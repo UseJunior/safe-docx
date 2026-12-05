@@ -11,6 +11,7 @@ import { extractRoundTripComparisonText } from '../fieldComparisonSemantics.js';
 import { constructTaggedTree, verifyGlobalEqualContentInvariant } from './taggedTreeConstruction.js';
 import {
   COMPARISON_REVISION_ATTRIBUTE,
+  COMPARISON_FORMAT_FRAGMENT_ATTRIBUTE,
   createPreservePlan,
   serializeTaggedTree,
   verifySerializedMoveRanges,
@@ -99,6 +100,13 @@ function isEmptyRevisionMarker(wrapper: Element): boolean {
 export interface TaggedTreePublication {
   xml: string;
   stats: CompareStats;
+  /**
+   * The statistics taken from the tagged tree and the move relations, before
+   * the published story adds its own. A caller that re-reads statistics from
+   * a story it finalized with the markers retained passes these, not
+   * `stats`, so story-derived counts are not added twice.
+   */
+  treeStats: Parameters<typeof consumeTaggedPublicationStatistics>[1];
   serializedRangeStats: {
     insertedRanges: number;
     deletedRanges: number;
@@ -457,6 +465,32 @@ function countModifiedParagraphs(document: Document): number {
   return modified;
 }
 
+/**
+ * Format changes on text that word refinement kept as common (#937): a run
+ * whose text and direct formatting both changed is refined into deleted,
+ * inserted and retained fragments, and the retained ones carry this
+ * comparison's `w:rPrChange`. The tagged tree has no property delta for
+ * them, so they are counted here, one change per run of adjacent marked
+ * fragments (however many runs the refinement split it into) and one atom
+ * per `tagged-token-v1` unit, as for a run property delta. Strips the
+ * private marker.
+ */
+function consumeRefinedFormatChanges(document: Document): { changes: number; atoms: number } {
+  let changes = 0;
+  let atoms = 0;
+  const marked = Array.from(document.getElementsByTagNameNS(WORDPROCESSINGML_NAMESPACE, 'r'))
+    .filter((run) => run.hasAttribute(COMPARISON_FORMAT_FRAGMENT_ATTRIBUTE));
+  const members = new Set<Element>(marked);
+  for (const run of marked) {
+    let previous = run.previousSibling;
+    while (previous && previous.nodeType !== 1) previous = previous.previousSibling;
+    if (!previous || !members.has(previous as Element)) changes++;
+    atoms += comparisonAtomKeys(run).length;
+  }
+  for (const run of marked) run.removeAttribute(COMPARISON_FORMAT_FRAGMENT_ATTRIBUTE);
+  return { changes, atoms: Math.max(atoms, changes) };
+}
+
 function consumeSerializedRangeStats(document: Document): TaggedTreePublication['serializedRangeStats'] {
   const stats = { insertedRanges: 0, deletedRanges: 0, moveFromRanges: 0, moveToRanges: 0 };
   for (const element of [document.documentElement, ...Array.from(document.getElementsByTagName('*'))]) {
@@ -530,6 +564,7 @@ export function consumeTaggedPublicationStatistics(
     }
   }
   const modifiedParagraphs = countModifiedParagraphs(document);
+  const refinedFormat = consumeRefinedFormatChanges(document);
   const serializedRangeStats = consumeSerializedRangeStats(document);
   const stats: CompareStats = {
     atomMetricVersion: 'tagged-token-v1',
@@ -541,8 +576,8 @@ export function consumeTaggedPublicationStatistics(
     insertedAtoms: treeStats.insertedAtoms,
     deletedAtoms: treeStats.deletedAtoms,
     modifiedParagraphs,
-    formatChanges: treeStats.formatChanges,
-    formatChangeAtoms: treeStats.formatChangeAtoms,
+    formatChanges: treeStats.formatChanges + refinedFormat.changes,
+    formatChangeAtoms: treeStats.formatChangeAtoms + refinedFormat.atoms,
     insertedTableRows,
     deletedTableRows,
     moves: treeStats.moves,
@@ -606,6 +641,7 @@ export function buildTaggedTreePublication(
   return {
     xml: input.retainStatisticsMarkers ? markedXml : consumed.xml,
     stats: consumed.stats,
+    treeStats,
     serializedRangeStats: consumed.serializedRangeStats,
     moves: constructed.moves,
     unrepresentedChanges: [...collectContentControlPropertyChanges(constructed.tree), ...leftOutTables],

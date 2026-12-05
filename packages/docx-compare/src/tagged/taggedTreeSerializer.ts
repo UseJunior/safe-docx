@@ -67,6 +67,13 @@ export class UnsupportedBlockContainerRevisionError extends ComparisonError {
 
 const OPERATION_PROVENANCE_ATTRIBUTE = 'data-safe-docx-operation';
 export const COMPARISON_REVISION_ATTRIBUTE = 'data-safe-docx-comparison-revision';
+/**
+ * Private marker on a run that word refinement kept as common text but
+ * whose direct formatting changed (#937): its `w:rPrChange` is a format
+ * change the tagged tree does not see, so the statistics count it from the
+ * published story. Stripped with the revision markers.
+ */
+export const COMPARISON_FORMAT_FRAGMENT_ATTRIBUTE = 'data-safe-docx-comparison-format-fragment';
 const DIRECT_PROPERTY_BY_CONTAINER: Readonly<Record<string, string>> = {
   p: 'w:pPr',
   r: 'w:rPr',
@@ -2313,6 +2320,7 @@ function emitCommonRun(
         changedProperties: getChangedPropertyNames(before, after),
       },
     }, allocateRevision());
+    live.setAttribute(COMPARISON_FORMAT_FRAGMENT_ATTRIBUTE, '1');
   }
   return live;
 }
@@ -3461,11 +3469,9 @@ export function serializeTaggedTree(
     });
   }
   if (!options.retainComparisonRevisionMarkers) {
-    if (emitted.hasAttribute(COMPARISON_REVISION_ATTRIBUTE)) {
-      emitted.removeAttribute(COMPARISON_REVISION_ATTRIBUTE);
-    }
-    for (const element of Array.from(emitted.getElementsByTagName('*'))) {
+    for (const element of [emitted, ...Array.from(emitted.getElementsByTagName('*'))]) {
       element.removeAttribute(COMPARISON_REVISION_ATTRIBUTE);
+      element.removeAttribute(COMPARISON_FORMAT_FRAGMENT_ATTRIBUTE);
     }
   }
   return new XMLSerializer().serializeToString(emitted);

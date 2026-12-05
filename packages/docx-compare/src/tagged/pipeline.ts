@@ -618,7 +618,7 @@ export async function buildStandaloneTaggedPackage(
           options.minimumRevisionId,
           comparisonRevisionPredicate(options.author, options.date),
         ),
-        taggedPublication.stats,
+        taggedPublication.treeStats,
       ),
       unrepresentedChanges: taggedPublication.unrepresentedChanges,
     };

@@ -165,7 +165,13 @@ export interface CompareStats {
   deletedAtoms: number;
   /** Same value as modifications, exposed without overloading the term. */
   modifiedParagraphs: number;
-  /** Contiguous format-only change ranges. */
+  /**
+   * Contiguous format-only change ranges: text whose direct formatting the
+   * redline changes without changing the text. When one run's text and
+   * formatting both change, its retained text counts here once per
+   * contiguous stretch, however many runs it is split into; its inserted
+   * and deleted text counts in insertions and deletions.
+   */
   formatChanges: number;
   /** Format-only `tagged-token-v1` units for granular/benchmark consumers. */
   formatChangeAtoms: number;

@@ -193,7 +193,7 @@ describe('tagged publication range statistics', () => {
     expect(propertyChanges).toHaveLength(1);
   });
 
-  test('characterizes split run-property revisions absent from formatting totals', () => {
+  test('counts split run-property revisions once in the formatting totals (#937)', () => {
     const formatted = (property: string, text: string) => '<w:p><w:r>'
       + `<w:rPr>${property}</w:rPr><w:t>${text}</w:t>`
       + '</w:r></w:p>';
@@ -205,10 +205,11 @@ describe('tagged publication range statistics', () => {
     expectRetainedMarkersAndStatsAliasesAgree(publication, { assertFormatting: false });
     expect(publication.stats.insertedRanges).toBe(1);
     expect(publication.stats.deletedRanges).toBe(1);
-    // #937 tracks the crossed text-and-formatting path separately from its
-    // restorative whole-paragraph property-revision case.
+    // The retained "alpha " is split into two runs, each with its own
+    // w:rPrChange; they are one contiguous format change (#937).
     expect(generatedElements(publication, 'rPrChange')).toHaveLength(2);
-    expect(publication.stats.formatChanges).toBe(0);
+    expect(publication.stats.formatChanges).toBe(1);
+    expect(publication.stats.formatChangeAtoms).toBe(2);
   });
 
   transformationTest('counts an opaque inline subtree after whole-node wrapping', () => {
