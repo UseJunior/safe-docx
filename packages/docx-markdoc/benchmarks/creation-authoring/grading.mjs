@@ -815,29 +815,31 @@ export const ASSERTIONS = {
       || (style(legend).b && !(bodyBefore && style(bodyBefore).b))
       || (style(legend).i && !(bodyBefore && style(bodyBefore).i)));
     const words = legend ? normalizeText(legend.text) : '';
+    // Dotted abbreviations ("U.S.") are not sentence ends: drop their periods before reading clauses.
+    const plain = words.replace(/\b(?:[A-Za-z]\.){2,}/gu, (m) => m.replace(/\./gu, ''));
     // The legend must restrict transfer ("may not be sold or transferred ... without registration or
     // an exemption"), with registration or an exemption as alternative ways out. Merely mentioning transfer
     // and exemption is not enough: "may be freely transferred", "even if an exemption applies", "without
     // both registration and an exemption" and "only if an exemption is available" fail.
-    const restricts = (/(?:\b(?:may|shall|can|will|must)\s+not|\bcannot|\bno)\b[^.;]{0,120}?\b(?:transfer\w*|sold|sale|sell|offered|pledged|hypothecated|assigned|disposed)\b/iu.test(words)
-        || /\b(?:transfer\w*|sale|sales|resale\w*|disposition\w*)\b[^.;]{0,60}?\b(?:is|are)\s+(?:prohibited|restricted|not permitted)\b/iu.test(words)
+    const restricts = (/(?:\b(?:may|shall|can|will|must)\s+not|\bcannot|\bno)\b[^.;]{0,120}?\b(?:transfer\w*|sold|sale|sell|offered|pledged|hypothecated|assigned|disposed)\b/iu.test(plain)
+        || /\b(?:transfer\w*|sale|sales|resale\w*|disposition\w*)\b[^.;]{0,60}?\b(?:is|are)\s+(?:prohibited|restricted|not permitted)\b/iu.test(plain)
         // "may be transferred only if registered or exempt", "may only be sold upon registration or an exemption"
-        || /\b(?:transfer\w*|sold|sale|sell|offered|pledged|hypothecated|assigned|disposed)\b[^.;]{0,80}?\bonly\s+(?:if|upon|when|after|pursuant to|in compliance with)\b/iu.test(words)
-        || /\bonly\s+be\s+(?:transfer\w*|sold|offered|pledged|hypothecated|assigned|disposed)\b[^.;]{0,40}?\b(?:if|upon|when|after|pursuant to|in compliance with)\b/iu.test(words))
+        || /\b(?:transfer\w*|sold|sale|sell|offered|pledged|hypothecated|assigned|disposed)\b[^.;]{0,80}?\bonly\s+(?:if|upon|when|after|pursuant to|in compliance with)\b/iu.test(plain)
+        || /\bonly\s+be\s+(?:transfer\w*|sold|offered|pledged|hypothecated|assigned|disposed)\b[^.;]{0,40}?\b(?:if|upon|when|after|pursuant to|in compliance with)\b/iu.test(plain))
       // An exemption must be a way out of the restriction, not something the legend sets aside.
-      && [...words.matchAll(/\b(?:without|absent|in the absence of|unless|except|other than|only\s+(?:if|upon|when|after|pursuant to|in compliance with)|only\s+be\s+\w+\s+(?:if|upon|when|after|pursuant to|in compliance with))\b([^.;]{0,160}?)\bexempt\w*/giu)].some((m) => {
+      && [...plain.matchAll(/\b(?:without|absent|in the absence of|unless|except|other than|only\s+(?:if|upon|when|after|pursuant to|in compliance with)|only\s+be\s+\w+\s+(?:if|upon|when|after|pursuant to|in compliance with))\b([^.;]{0,160}?)\bexempt\w*/giu)].some((m) => {
         // The whole clause, to the end of its sentence, so either order of the alternatives is seen.
-        const clause = words.slice(m.index).split(/[.;]/u)[0];
+        const clause = plain.slice(m.index).split(/[.;]/u)[0];
         // Registration and an exemption are alternatives, in either order: "registration or an exemption",
         // "an exemption applies or the shares are registered". Not "both ... and", and not an exemption
         // alone ("an exemption from registration" names registration without offering it).
         return !/regardless|notwithstanding|even if|whether or not|irrespective|\bboth\b/iu.test(clause)
           && (/\bregist\w*\b.*?\bor\b.*?\bexempt/iu.test(clause) || /\bexempt\w*\b(?!\s+from\s+regist).*?\bor\b.*?\bregist/iu.test(clause));
       })
-      && !/\bfreely\b|\beven if\b|\bregardless\b/iu.test(words);
+      && !/\bfreely\b|\beven if\b|\bregardless\b/iu.test(plain);
     return [
       check('the document ends with the Securities Act legend', at >= 0 && at >= items.length - 2),
-      check('the legend says the shares are not registered and may not be transferred without registration or an exemption', /not (been )?registered/iu.test(words) && restricts && /exempt\w*/iu.test(words), words.slice(0, 160)),
+      check('the legend says the shares are not registered and may not be transferred without registration or an exemption', /not (been )?registered/iu.test(plain) && restricts && /exempt\w*/iu.test(plain), words.slice(0, 160)),
       check('the legend is set apart from the body text (alignment, indent, border, shading, spacing, a box, capitals, bold or italic)', apart),
     ];
   },
@@ -856,8 +858,10 @@ export const ASSERTIONS = {
   't15-no-header-on-first-page': (f) => {
     const first = f.sections[0];
     const want = 'Draft - Subject to Review';
+    const running = f.sections.flatMap((s, i) => pageKinds(f, s).filter((page) => !(i === 0 && page === 'first')).map((page) => resolvedHeader(s, 'header', page)));
     return [
-      check('the running header reads Draft - Subject to Review', storyText(first?.header.default).includes(want), storyText(first?.header.default)),
+      // Every page after the first: odd pages, even pages when set, and the pages of later sections.
+      check('the running header reads Draft - Subject to Review', running.length > 0 && running.every((part) => storyText(part).includes(want)), running.map((part) => `"${storyText(part)}"`).join(' / ')),
       check('the first page has its own empty header', Boolean(first?.titlePg) && storyText(first?.header.first) === '', `titlePg=${first?.titlePg}, first="${storyText(first?.header.first)}"`),
     ];
   },

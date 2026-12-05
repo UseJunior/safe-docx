@@ -222,7 +222,7 @@ Calibration:
 
 - every `.mdoc` reference and every python-docx reference passes its own
   task's assertions (`--check-references`);
-- thirty-three mutations of the references each break one requirement or
+- thirty-five mutations of the references each break one requirement or
   rephrase it legitimately, and `--check-references` checks that the named
   assertion fails, or that the document still passes. Breaking examples are a
   horizontal or reordered chart, a chart without its workbook, with bytes that
@@ -232,19 +232,21 @@ Calibration:
   tables or a second page, a legend without its operative statements or one
   that lets the shares be freely transferred, sets the exemption aside or
   demands both registration and an exemption, a
-  blank first-page or wrong even-page or cover footer, and a missing
+  blank first-page or wrong even-page or cover footer, a missing even-page
+  running header, and a missing
   keep-with-next. Passing examples underline more than
   the defined terms, write the legend as "transfer is prohibited in the
   absence of registration", "except pursuant to an effective registration
   statement or an available exemption", "may be transferred only if
-  registered or if an exemption is available" or "unless an exemption
-  applies or the shares are registered", and give amounts as plain
+  registered or if an exemption is available", "unless an exemption
+  applies or the shares are registered" or "unless registered under the U.S.
+  Securities Act of 1933 or an exemption is available", and give amounts as plain
   numbers under an Amount header;
 - graded against the other tasks' assertions, the references fail all of
   them except one: t01's articles and sections also pass t02's three items
   with two sub-items under the second;
 - the 120 sources that passed `validate --create` in the post-#1640 #1641 run
-  all built documents that pass their assertions. Seven review rounds then
+  all built documents that pass their assertions. Eight review rounds then
   found wrong documents that passed, and those assertions were tightened. So a
   zero "produced but wrong" count is only as strong as the assertions.
 
