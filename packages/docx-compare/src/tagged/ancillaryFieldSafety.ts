@@ -27,7 +27,7 @@ import {
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 import { ComparisonError } from '../errors.js';
 import { compareCodeUnits } from '@usejunior/docx-core';
-import { appendAll, XmlParseLimitError } from '@usejunior/docx-core';
+import { appendAll, isUnattributedXmlParseError, XmlPartParseError } from '@usejunior/docx-core';
 
 const serializer = new XMLSerializer();
 const NOTE_PARTS = [
@@ -730,8 +730,9 @@ export async function evaluateAncillaryFieldSafety(
   try {
     return await evaluateAncillaryFieldSafetyUnsafe(input);
   } catch (error) {
-    // Refused input stays an input error, not a proof failure.
-    if (error instanceof AncillaryStorySafetyError || error instanceof XmlParseLimitError) throw error;
+    // Only XML that does not parse is a safety refusal. Its own refusals, a
+    // refused input and any other error (a defect) propagate as they are.
+    if (!(error instanceof XmlPartParseError) && !isUnattributedXmlParseError(error)) throw error;
     throw new AncillaryStorySafetyError([{
       category: 'strict_field_structure',
       code: 'ANCILLARY_PACKAGE_XML_INVALID',

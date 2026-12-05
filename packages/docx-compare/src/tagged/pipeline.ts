@@ -12,7 +12,7 @@ import {
   parseXml,
   OOXML,
 } from '@usejunior/docx-core';
-import { DocxArchive, XmlParseLimitError } from '@usejunior/docx-core';
+import { DocxArchive, XmlPartParseError } from '@usejunior/docx-core';
 import type {
   CompareResult,
   CompareStats,
@@ -701,8 +701,9 @@ export async function buildStandaloneTaggedPackage(
       await mergeAuxiliaryPartDefinitions(revisedArchive, resultArchive, taggedXml, descriptor);
     } catch (error) {
       if (descriptor.label !== 'footnote' && descriptor.label !== 'endnote') throw error;
-      // Refused input stays an input error, not a proof failure.
-      if (error instanceof XmlParseLimitError) throw error;
+      // Only a note part that does not parse is a safety refusal. A refused
+      // input stays an input error, and any other error is a defect.
+      if (!(error instanceof XmlPartParseError) && !isUnattributedXmlParseError(error)) throw error;
       throw new AncillaryStorySafetyError([{
         category: 'strict_field_structure',
         code: 'NOTE_PART_XML_INVALID',
