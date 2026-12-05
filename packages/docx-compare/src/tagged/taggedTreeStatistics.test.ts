@@ -68,8 +68,15 @@ function expectRetainedMarkersAndStatsAliasesAgree(
   publication: TaggedTreePublication,
   options: { assertFormatting?: boolean } = {},
 ): void {
-  const inserted = generatedElements(publication, 'ins');
-  const deleted = generatedElements(publication, 'del');
+  // A wrapper holding only zero-width boundaries is not a range (#1023).
+  const boundaryOnly = (element: Element): boolean => {
+    const children = Array.from(element.childNodes);
+    return children.length > 0 && children.every((child) => child.nodeType === 1
+      && ['bookmarkStart', 'bookmarkEnd', 'commentRangeStart', 'commentRangeEnd', 'permStart', 'permEnd', 'proofErr']
+        .includes((child as Element).localName));
+  };
+  const inserted = generatedElements(publication, 'ins').filter((element) => !boundaryOnly(element));
+  const deleted = generatedElements(publication, 'del').filter((element) => !boundaryOnly(element));
   const movedFrom = generatedElements(publication, 'moveFrom');
   const movedTo = generatedElements(publication, 'moveTo');
 
@@ -129,7 +136,7 @@ describe('tagged publication range statistics', () => {
     expect(generatedElements(publication, 'del')[0]!.textContent).toBe('beta gamma ');
   });
 
-  transformationTest('counts wrappers split around bookmark and comment-range boundaries', () => {
+  transformationTest('does not count boundary-only wrappers as ranges (#1023)', () => {
     for (const boundary of [
       {
         name: 'bookmark',
@@ -162,11 +169,11 @@ describe('tagged publication range statistics', () => {
 
       expectRetainedMarkersAndStatsAliasesAgree(publication);
       expect(publication.stats.insertedRanges, boundary.name).toBe(1);
-      expect(publication.stats.deletedRanges, boundary.name).toBe(3);
+      expect(publication.stats.deletedRanges, boundary.name).toBe(1);
       expect(withoutBoundary.stats.deletedRanges, boundary.name).toBe(1);
-      // Characterization: compared with the control's one text deletion, this
-      // public total contains two boundary-only wrappers. #938 tracks the
-      // range-counting rule; #1022 removed the trailing-text churn.
+      // The boundaries keep wrappers of their own, which show nothing and are
+      // not counted as ranges (#1023), so the count equals the control's;
+      // #1022 removed the trailing-text churn.
       expect(generatedDeletions.map((element) => element.textContent), boundary.name)
         .toEqual(['', 'beta gamma', '']);
       expect(generatedInsertions[0]!.textContent, boundary.name).toBe('new');

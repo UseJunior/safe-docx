@@ -491,12 +491,29 @@ function consumeRefinedFormatChanges(document: Document): { changes: number; ato
   return { changes, atoms: Math.max(atoms, changes) };
 }
 
+const ZERO_WIDTH_RANGE_MARKERS = new Set([
+  'bookmarkStart', 'bookmarkEnd', 'commentRangeStart', 'commentRangeEnd', 'permStart', 'permEnd', 'proofErr',
+]);
+
+/**
+ * A wrapper that holds only zero-width range markers: a bookmark or comment
+ * boundary inside an edited span, which shows nothing and is not a
+ * human-facing range (#1023). An empty paragraph-mark revision is not one.
+ */
+function holdsOnlyRangeMarkers(element: Element): boolean {
+  const children = Array.from(element.childNodes);
+  return children.length > 0 && children.every((child) =>
+    child.nodeType === 1 && (child as Element).namespaceURI === WORDPROCESSINGML_NAMESPACE
+    && ZERO_WIDTH_RANGE_MARKERS.has((child as Element).localName));
+}
+
 function consumeSerializedRangeStats(document: Document): TaggedTreePublication['serializedRangeStats'] {
   const stats = { insertedRanges: 0, deletedRanges: 0, moveFromRanges: 0, moveToRanges: 0 };
   for (const element of [document.documentElement, ...Array.from(document.getElementsByTagName('*'))]) {
     if (!element.hasAttribute(COMPARISON_REVISION_ATTRIBUTE)) continue;
     const classification = element.getAttribute(COMPARISON_REVISION_ATTRIBUTE);
     element.removeAttribute(COMPARISON_REVISION_ATTRIBUTE);
+    if (classification === '1' && holdsOnlyRangeMarkers(element)) continue;
     if (classification === 'moveFrom') stats.moveFromRanges++;
     else if (classification === 'moveTo') stats.moveToRanges++;
     else if (element.localName === 'ins') stats.insertedRanges++;
