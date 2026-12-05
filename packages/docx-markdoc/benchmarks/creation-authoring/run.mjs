@@ -568,6 +568,9 @@ function table(rows) {
 const pct = (n, d) => (d === 0 ? 'n/a' : `${n}/${d} (${Math.round((100 * n) / d)}%)`);
 const mean = (values) => (values.length === 0 ? 0 : values.reduce((a, b) => a + b, 0) / values.length);
 const round = (n) => Math.round(n).toLocaleString('en-US');
+/** A mean over a sample that may be empty: null when nothing was measured, so it is not shown as 0. */
+const measuredMean = (values) => (values.length === 0 ? null : mean(values));
+const shown = (n) => (n === null || n === undefined ? 'not measured' : round(n));
 
 function countBy(values) {
   const counts = new Map();
@@ -605,10 +608,10 @@ function summarizeGraded(allRecords) {
     firstLoud: count((r) => r.firstOutcome === 'declined' || r.firstOutcome === 'error'),
     firstWrong: count((r) => r.firstOutcome === 'wrong'),
     retried: count((r) => r.attempts.length > 1),
-    meanInput: mean(metered.map((a) => a.tokens.input)),
-    meanOutput: mean(metered.map((a) => a.tokens.output)),
+    meanInput: measuredMean(metered.map((a) => a.tokens.input)),
+    meanOutput: measuredMean(metered.map((a) => a.tokens.output)),
     unmeteredCalls: calls.length - metered.length,
-    meanRunTokens: mean(runTokens),
+    meanRunTokens: measuredMean(runTokens),
     meanRunSeconds: mean(runSeconds),
     meanToolSeconds: mean(calls.map((a) => a.toolSeconds ?? 0)),
     costUsd: calls.reduce((sum, a) => sum + (a.costUsd ?? 0), 0),
@@ -676,7 +679,7 @@ function renderSummary(meta, records, tasks) {
         const docTokens = pair.arm === 'markdoc' ? (meta.contextTokens?.[pair.model] ? round(meta.contextTokens[pair.model].delta) : 'not measured') : 'none supplied';
         // Everything the first prompt carries besides the task text: help, output contract, environment brief.
         const overhead = select(pair, 'inside').filter((r) => !r.invalid && r.attempts[0]?.promptChars !== undefined).map((r) => r.attempts[0].promptChars - (taskPromptLength.get(r.task) ?? 0));
-        return [label(pair), docTokens, overhead.length ? round(mean(overhead)) : 'not recorded', round(s.meanInput), round(s.meanOutput), round(s.meanRunTokens), `${s.meanRunSeconds.toFixed(1)} s`, `${s.meanToolSeconds.toFixed(2)} s`, s.costUsd ? `$${s.costUsd.toFixed(2)}` : 'not reported'];
+        return [label(pair), docTokens, overhead.length ? round(mean(overhead)) : 'not recorded', shown(s.meanInput), shown(s.meanOutput), shown(s.meanRunTokens), `${s.meanRunSeconds.toFixed(1)} s`, `${s.meanToolSeconds.toFixed(2)} s`, s.costUsd ? `$${s.costUsd.toFixed(2)}` : 'not reported'];
       }),
     ]));
     const unmetered = pairs.map((pair) => [label(pair), summarizeGraded(select(pair, 'inside')).unmeteredCalls]).filter(([, n]) => n > 0);
@@ -715,7 +718,7 @@ function renderSummary(meta, records, tasks) {
     lines.push(`- Schema errors: ${topList(s.schemaErrors, 10)}`);
     if (pair.arm === 'python-docx') lines.push(`- Script failures (all attempts): ${topList(s.exceptions, 20)}`);
     if (pair.arm === 'markdoc' && s.createFailures.length) lines.push(`- Sources that validated but failed \`create\`: ${topList(s.createFailures, 5)}`);
-    lines.push(`- Latency and cost, all tasks: mean ${s.meanRunSeconds.toFixed(1)} s and ${round(s.meanRunTokens)} tokens per task run${s.costUsd ? `; reported cost $${s.costUsd.toFixed(2)}` : ''}`);
+    lines.push(`- Latency and cost, all tasks: mean ${s.meanRunSeconds.toFixed(1)} s and ${shown(s.meanRunTokens)} tokens per task run${s.costUsd ? `; reported cost $${s.costUsd.toFixed(2)}` : ''}`);
     lines.push('');
   }
 
@@ -988,6 +991,12 @@ function selfTest() {
   assert.equal(costs.meanToolSeconds, 1);
   assert.equal(costs.costUsd, 0);
   assert.equal(costs.unmeteredCalls, 1);
+  // Nothing metered: the means are unknown, shown as not measured rather than 0.
+  const blind = summarizeGraded([unmeteredRun]);
+  assert.equal(blind.meanInput, null);
+  assert.equal(blind.meanRunTokens, null);
+  assert.equal(shown(blind.meanInput), 'not measured');
+  assert.equal(shown(0), '0');
   // A validator that cannot run is not a document rejection.
   assert.equal(classifySchemaResult({ status: 1, stdout: '', stderr: 'check_emitted_document_schema: xmllint not found. Install libxml2.' }), null);
   assert.equal(classifySchemaResult({ status: 0, stdout: '', stderr: '' }).valid, true);
