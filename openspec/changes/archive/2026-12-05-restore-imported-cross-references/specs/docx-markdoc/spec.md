@@ -20,7 +20,7 @@ reference's number in its read-back, round-trip and PDF checks.
 - **AND** a source without ids or xrefs SHALL produce no bookmark
 
 #### Scenario: [SDX-MDOC-XREF-02] malformed ids and cross-references fail closed with a code and a line
-- **GIVEN** sources with an xref to an unknown id, to a heading, to a bullet item, a duplicated id, an id that is not kebab-case, an id on a plain paragraph, an unknown `number` or `format`, an xref with content or without `to`, and an xref inside `{% fill %}` or `{% literal %}`
+- **GIVEN** sources with an xref to an unknown id, a number xref to an unnumbered heading or to a bullet item, a duplicated id, an id that is not kebab-case, an id on a plain paragraph, an unknown `number` or `format`, an xref with content or without `to`, and an xref inside `{% fill %}` or `{% literal %}`
 - **WHEN** each is created
 - **THEN** creation SHALL fail before writing any output, with `XREF_UNKNOWN_ID`, `XREF_TARGET_NOT_NUMBERED`, `DUPLICATE_ID`, `INVALID_ID`, `ID_PLACEMENT` or `INVALID_CROSS_REFERENCE`, and with the source line where the error is
 - **AND** the message for an unknown id SHALL name the id
