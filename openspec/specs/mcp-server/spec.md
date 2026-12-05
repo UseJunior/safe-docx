@@ -786,3 +786,980 @@ comments from the document as a threaded tree structure.
 - **THEN** the session edit revision SHALL remain N
 - **AND** no edit count increment SHALL occur
 
+### Requirement: Comment Range Metadata Exposure
+
+The Safe-Docx MCP server `get_comments` tool SHALL expose the structural range metadata
+resolved from `commentRangeStart`/`commentRangeEnd` markers as optional snake_case fields
+on each comment: `end_paragraph_id` (string or null), `start_run_index`, `start_char_offset`,
+`end_run_index`, and `end_char_offset` (numbers). Comments without range markers SHALL leave
+these fields undefined so the existing response shape is unchanged for legacy documents.
+
+#### Scenario: single-paragraph range comment exposes range metadata
+- **GIVEN** a document with a comment whose range markers cover a span within one paragraph
+- **WHEN** `get_comments` is called
+- **THEN** the comment SHALL include `end_paragraph_id` equal to `anchored_paragraph_id`
+- **AND** SHALL include numeric `start_run_index`, `start_char_offset`, `end_run_index`,
+  and `end_char_offset` describing the covered span
+
+#### Scenario: multi-paragraph range comment exposes start and end paragraph ids
+- **GIVEN** a document with a comment whose range starts in one paragraph and ends in a later paragraph
+- **WHEN** `get_comments` is called
+- **THEN** the comment's `anchored_paragraph_id` SHALL identify the paragraph containing
+  `commentRangeStart`
+- **AND** `end_paragraph_id` SHALL identify the distinct paragraph containing `commentRangeEnd`
+
+#### Scenario: comment without range markers leaves range fields undefined
+- **GIVEN** a document with a comment that has a `commentReference` but no
+  `commentRangeStart`/`commentRangeEnd` markers
+- **WHEN** `get_comments` is called
+- **THEN** `end_paragraph_id`, `start_run_index`, `start_char_offset`, `end_run_index`,
+  and `end_char_offset` SHALL be absent from the serialized comment
+- **AND** all previously specified fields SHALL be unchanged
+
+#### Scenario: threaded replies pass range metadata through
+- **GIVEN** a document with a reply nested under a range-anchored root comment
+- **WHEN** `get_comments` is called
+- **THEN** each entry in `replies` SHALL carry the same optional range fields as root
+  comments, populated from the reply's own resolved range metadata when present
+
+### Requirement: Inline footnote bodies in read_file
+
+The `read_file` tool SHALL accept an opt-in `include_footnotes` boolean (default `false`).
+When true and `format` is `json`, each returned paragraph node SHALL carry a `footnotes`
+array of `{id, display_number, text}` objects for the footnotes anchored to that paragraph.
+The payload SHALL be windowed to the returned paragraph slice and SHALL count toward the
+existing read token budget. Bootstrap scaffolding (display number 0 or empty body) and
+orphaned footnotes (no anchored paragraph) SHALL be excluded from inline output;
+`get_footnotes` remains the authoritative whole-document enumeration. The flag SHALL have
+no effect on TOON or simple output in v1.
+
+#### Scenario: include_footnotes attaches anchored footnote bodies to json paragraph nodes
+- **GIVEN** a document whose paragraphs carry footnotes
+- **WHEN** `read_file` is called with `format` `json` and `include_footnotes` true
+- **THEN** each anchoring paragraph node SHALL include a `footnotes` array
+- **AND** each entry SHALL carry `id`, `display_number`, and the footnote body `text`
+- **AND** paragraphs without footnotes SHALL NOT carry a `footnotes` key
+
+#### Scenario: include_footnotes defaults off and existing json output is unchanged
+- **GIVEN** a document whose paragraphs carry footnotes
+- **WHEN** `read_file` is called with `format` `json` and no `include_footnotes`
+- **THEN** no returned node SHALL carry a `footnotes` key
+
+#### Scenario: a paginated json walk returns each inline footnote exactly once
+- **GIVEN** a document with footnotes anchored to different paragraphs
+- **WHEN** the document is read as `json` with `include_footnotes` true across multiple
+  `offset`/`limit` slices
+- **THEN** each footnote SHALL appear only on the slice containing its anchor paragraph
+- **AND** a full paginated walk SHALL surface each eligible footnote exactly once
+
+#### Scenario: inline footnote payload counts toward the read token budget
+- **GIVEN** a paragraph whose anchored footnote body alone exceeds the default read budget
+- **WHEN** `read_file` is called with `format` `json`, `include_footnotes` true, and no
+  explicit pagination
+- **THEN** the footnote payload SHALL count toward the budget like any other node content
+- **AND** the response SHALL truncate the slice and signal pagination exactly as today
+
+#### Scenario: scaffolding and orphaned footnotes are excluded from inline output
+- **GIVEN** a footnotes part containing a referenced footnote with an empty body and a
+  footnote no paragraph references
+- **WHEN** `read_file` is called with `format` `json` and `include_footnotes` true
+- **THEN** neither footnote SHALL appear in any node's `footnotes` array
+- **AND** `get_footnotes` SHALL still return both
+
+#### Scenario: include_footnotes has no effect on toon and simple output
+- **GIVEN** a document whose paragraphs carry footnotes
+- **WHEN** `read_file` is called with `include_footnotes` true and `format` `toon` or `simple`
+- **THEN** the rendered content SHALL be identical to the same read without the flag
+
+#### Scenario: footnote markers stay single-rendered when bodies are inlined
+- **GIVEN** a real-document paragraph containing inline footnote references
+- **WHEN** `read_file` renders it as `json` with `include_footnotes` true
+- **THEN** each `[^N]` marker derived from `footnote_refs` SHALL appear exactly once in
+  `text` and exactly once in `clean_text`
+
+#### Scenario: the NVCA fixture round-trips all anchored footnotes inline
+- **GIVEN** the NVCA SPA regression fixture with over one hundred anchored footnotes
+- **WHEN** the document is fully walked as `json` with `include_footnotes` true
+- **THEN** the union of inline `footnotes` entries SHALL equal the eligible set reported by
+  `get_footnotes`, each appearing exactly once
+
+### Requirement: Optional Fingerprint Ordinal Disambiguation on read_file JSON
+
+The `read_file` tool SHALL accept an optional `include_fingerprint_ordinal` boolean parameter
+(default `false`). When `include_fingerprint_ordinal=true` AND `include_fingerprint=true` AND
+`format="json"` for a DOCX session, the server SHALL emit three additional fields on each
+paragraph node alongside `content_fingerprint`:
+
+- `content_fingerprint_ordinal`: a 1-based integer giving the paragraph's position, in
+  document order, among all paragraphs in the document that share its `content_fingerprint`.
+- `content_fingerprint_count_in_document`: an integer giving the total number of paragraphs in
+  the document that share that `content_fingerprint`.
+- `portable_paragraph_ref`: the convenience composite string
+  `"<content_fingerprint>#<content_fingerprint_ordinal>"`.
+
+Ordinals and counts SHALL be computed over the **entire document** in document order, not over
+the returned (paginated, `offset`/`limit`, or `node_ids`-filtered) slice. A paragraph in a
+returned slice SHALL report the same ordinal and count it would report in a full read of the
+document.
+
+For a paragraph whose `content_fingerprint` is unique in the document, the ordinal SHALL be `1`
+and the count SHALL be `1`.
+
+The ordinal is a read-only disambiguator, NOT an edit anchor. Reordering duplicate paragraphs
+MAY change ordinals. Edit tools SHALL NOT accept a `content_fingerprint`, an ordinal or a
+`portable_paragraph_ref` as an anchor; they SHALL continue to accept the paragraph identifiers
+they accepted before (a `_bk_*` ID or, for DOCX, another bookmark name whose `w:id`-paired range
+covers exactly that one paragraph), and the paragraph `id` SHALL remain unchanged. The `content_fingerprint` algorithm SHALL remain
+unchanged (NFKC normalization, Cf/invisible stripping, whitespace collapse + trim,
+`sha256:nfkc:<16hex>`).
+
+The flag SHALL have no effect unless `include_fingerprint=true` is also set: when
+`include_fingerprint_ordinal=true` is passed without `include_fingerprint=true`, no ordinal
+fields SHALL be emitted.
+
+When `include_fingerprint_ordinal=true` is passed with `format="toon"` or `format="simple"`,
+the flag SHALL have no effect (TOON and simple outputs are unchanged). When passed with a
+Google Docs session (`google_doc_id`), the server SHALL silently ignore the flag.
+
+#### Scenario: opt-in ordinal adds disambiguation fields on JSON output
+- **GIVEN** a DOCX session
+- **WHEN** `read_file` is called with `format="json"`, `include_fingerprint=true`, and `include_fingerprint_ordinal=true`
+- **THEN** each paragraph object SHALL include integer `content_fingerprint_ordinal` and `content_fingerprint_count_in_document` fields
+- **AND** a `portable_paragraph_ref` string of the form `<content_fingerprint>#<ordinal>`
+
+#### Scenario: unique paragraph fingerprint reports ordinal 1 and count 1
+- **GIVEN** a DOCX session whose paragraphs all have distinct normalized text
+- **WHEN** `read_file` is called with `format="json"`, `include_fingerprint=true`, and `include_fingerprint_ordinal=true`
+- **THEN** every paragraph SHALL report `content_fingerprint_ordinal` of `1`
+- **AND** `content_fingerprint_count_in_document` of `1`
+
+#### Scenario: duplicate normalized text receives deterministic document-order ordinals
+- **GIVEN** a DOCX session with the same normalized paragraph text appearing three times
+- **WHEN** `read_file` is called with `format="json"`, `include_fingerprint=true`, and `include_fingerprint_ordinal=true`
+- **THEN** the three duplicate paragraphs SHALL receive `content_fingerprint_ordinal` values `1`, `2`, `3` in document order
+- **AND** each SHALL report `content_fingerprint_count_in_document` of `3`
+
+#### Scenario: whitespace-only variants share fingerprint and get distinct ordinals
+- **GIVEN** a DOCX session with two paragraphs whose visible text differs only by collapsible whitespace
+- **WHEN** `read_file` is called with `format="json"`, `include_fingerprint=true`, and `include_fingerprint_ordinal=true`
+- **THEN** the two paragraphs SHALL share the same `content_fingerprint`
+- **AND** SHALL receive distinct `content_fingerprint_ordinal` values `1` and `2`
+
+#### Scenario: ordinal fields require include_fingerprint
+- **GIVEN** a DOCX session
+- **WHEN** `read_file` is called with `format="json"` and `include_fingerprint_ordinal=true` but without `include_fingerprint`
+- **THEN** paragraph objects SHALL NOT contain `content_fingerprint_ordinal`, `content_fingerprint_count_in_document`, or `portable_paragraph_ref`
+
+#### Scenario: portable_paragraph_ref composes fingerprint and ordinal
+- **GIVEN** a DOCX session
+- **WHEN** `read_file` is called with `format="json"`, `include_fingerprint=true`, and `include_fingerprint_ordinal=true`
+- **THEN** each `portable_paragraph_ref` SHALL equal that node's `content_fingerprint` followed by `#` and its `content_fingerprint_ordinal`
+
+#### Scenario: counts are document-wide across paginated windows
+- **GIVEN** a DOCX session with a duplicated paragraph appearing three times across the document
+- **WHEN** `read_file` is called with a `limit`/`node_ids` window that returns only some of the duplicates plus `include_fingerprint=true` and `include_fingerprint_ordinal=true`
+- **THEN** the returned duplicate paragraphs SHALL report `content_fingerprint_count_in_document` of `3`
+- **AND** their `content_fingerprint_ordinal` values SHALL match their document-order positions
+
+#### Scenario: default JSON output omits ordinal fields
+- **GIVEN** a DOCX session
+- **WHEN** `read_file` is called with `format="json"` and `include_fingerprint=true` but no `include_fingerprint_ordinal`
+- **THEN** paragraph objects SHALL contain `content_fingerprint` but NOT `content_fingerprint_ordinal`, `content_fingerprint_count_in_document`, or `portable_paragraph_ref`
+
+#### Scenario: TOON format ignores include_fingerprint_ordinal
+- **GIVEN** a DOCX session
+- **WHEN** `read_file` is called with `format="toon"`, `include_fingerprint=true`, and `include_fingerprint_ordinal=true`
+- **THEN** the TOON output SHALL be identical to the output produced without the flags
+
+#### Scenario: simple format ignores include_fingerprint_ordinal
+- **GIVEN** a DOCX session
+- **WHEN** `read_file` is called with `format="simple"`, `include_fingerprint=true`, and `include_fingerprint_ordinal=true`
+- **THEN** the simple output SHALL be identical to the output produced without the flags
+
+#### Scenario: Google Docs ignores include_fingerprint_ordinal
+- **GIVEN** a Google Docs session
+- **WHEN** `read_file` is dispatched with `google_doc_id`, `format="json"`, `include_fingerprint=true`, and `include_fingerprint_ordinal=true`
+- **THEN** the call SHALL succeed
+- **AND** gdocs nodes SHALL NOT contain `content_fingerprint_ordinal`, `content_fingerprint_count_in_document`, or `portable_paragraph_ref`
+
+### Requirement: Document Outline Tool
+The Safe-Docx MCP server SHALL provide a read-only `get_document_outline` tool that returns a compact structural map of a document's headings, each carrying the stable paragraph id so an agent can follow up with a targeted read or edit. The tool SHALL operate on DOCX sessions.
+
+#### Scenario: word-style headings are projected with level and paragraph id
+- **WHEN** `get_document_outline` is called on a document containing Word `HeadingN`-styled paragraphs
+- **THEN** the response SHALL include an `outline` array with one entry per heading paragraph
+- **AND** each entry SHALL include the heading `text`, the outline `level`, the heading `source`, and the stable `paragraph_id`
+
+#### Scenario: heuristic headings are excluded by default and included on opt-in
+- **WHEN** `get_document_outline` is called on a document whose only headings are heuristic (manual title / run-in / centered-caps, not Word styles)
+- **THEN** the default response SHALL omit those headings from `outline`
+- **AND** WHEN the same call sets `include_heuristic_headings=true` the response SHALL include those headings with their heuristic `source`
+
+#### Scenario: markdown format renders an indented outline
+- **WHEN** `get_document_outline` is called with `format="markdown"`
+- **THEN** the response SHALL return a `content` string rendering the headings as an indented Markdown outline
+- **AND** the depth of each heading SHALL reflect its outline level
+
+### Requirement: Contract Surface Classification
+
+Every MCP tool SHALL declare a contract-surface classification of its writes:
+`revisionable` (AI-attributed writes emit native OOXML tracked-change markup),
+`package-mutation` (writes mutate package-level parts with no native revision
+wrapper), or `internal` (read-only utilities, tracked-change consumers, and
+derived-output tools). The classification SHALL be advertised in the tool's
+description and in the exported tool metadata, and SHALL mirror the ratified
+inventory in `packages/docx-core/SUPPORT.md`.
+
+A tool MAY be `revisionable` and also mutate package parts; such tools SHALL set
+`emitsNonRevisionChanges` and record manifest entries for the untracked portion.
+
+#### Scenario: every tool declares a contract surface
+- **GIVEN** the MCP tool catalog is loaded
+- **WHEN** each tool is inspected
+- **THEN** every tool SHALL declare a surface of `revisionable`, `package-mutation`, or `internal`
+- **AND** the dual-surface tools that also record non-revision changes SHALL be exactly `add_comment`, `delete_comment`, and `add_footnote`
+
+#### Scenario: revisionable edit tools emit valid AI tracked changes
+- **GIVEN** an AI-authored session over a document
+- **WHEN** a fresh-emission revisionable edit tool performs a write
+- **THEN** the write SHALL succeed
+- **AND** the resulting document SHALL contain at least one AI-authored tracked-change element
+- **AND** AI revision validation SHALL report no errors
+
+#### Scenario: revisionable edits produce no untracked AI body content
+- **GIVEN** an AI-authored session over a single paragraph
+- **WHEN** `replace_text` rewrites text under the AI actor
+- **THEN** the inserted text SHALL appear only inside a `w:ins` tracked-change wrapper
+- **AND** no AI-introduced text SHALL remain as a bare untracked run in the body
+
+### Requirement: Non-Revision Change Manifest
+
+The MCP server SHALL maintain a per-session manifest of package-level
+(non-revision) mutations — writes whose effect is not, and cannot be, captured by
+OOXML tracked-change markup. Dual-surface tools SHALL record an entry naming the
+package parts they mutated, and the `save` report SHALL surface the manifest as
+`non_revision_changes` so those mutations are accounted for rather than landing
+silently.
+
+#### Scenario: comment side-part writes are recorded in the save manifest
+- **GIVEN** an AI-authored session in which a comment has been added
+- **WHEN** the document is saved
+- **THEN** the save report SHALL include a non-revision change entry for `add_comment`
+- **AND** the entry SHALL name `word/comments.xml` among the mutated parts
+
+#### Scenario: footnote part creation is recorded in the save manifest
+- **GIVEN** an AI-authored session in which a footnote has been added
+- **WHEN** the document is saved
+- **THEN** the save report SHALL include a non-revision change entry for `add_footnote`
+- **AND** the entry SHALL name `word/footnotes.xml` among the mutated parts
+
+#### Scenario: tracked-only edits report no non-revision changes
+- **GIVEN** an AI-authored session in which only a body text edit was performed
+- **WHEN** the document is saved
+- **THEN** the save report SHALL NOT include a non-revision change manifest
+
+#### Scenario: comment reply mode is package-only with no tracked element
+- **GIVEN** an AI-authored session containing a root comment
+- **WHEN** a threaded reply is added
+- **THEN** the reply SHALL NOT emit any new tracked-change element
+- **AND** the reply SHALL record a non-revision change entry naming comment side parts only, never `word/document.xml`
+
+#### Scenario: comment reply deletion is package-only
+- **GIVEN** an AI-authored session containing a root comment and a threaded reply
+- **WHEN** the reply is deleted
+- **THEN** the deletion SHALL record a non-revision change entry naming comment side parts only, never `word/document.xml`
+
+### Requirement: Selective Accept/Reject by Revision Identity
+
+The MCP server SHALL provide `accept_ai_edits` and `reject_ai_edits` tools that
+resolve tracked changes only within a target set — named by explicit
+`revision_ids` (`w:id` values) or by `author` — and leave every non-targeted
+revision byte-untouched across document.xml and supported side-story parts.
+
+`accept_ai_edits` SHALL apply the targeted revisions (insertions promoted,
+deletions removed, property/paragraph-mark changes resolved). `reject_ai_edits`
+SHALL revert them (insertions removed, deletions restored, properties reverted).
+Each SHALL require at least one of `revision_ids` or `author`.
+
+#### Scenario: accept ai edits by author preserves foreign revisions
+- **GIVEN** a session document with interleaved AI-authored and reviewer-authored revisions
+- **WHEN** `accept_ai_edits` is called with the AI author
+- **THEN** the AI revisions SHALL be accepted
+- **AND** the reviewer's revisions SHALL remain present and unchanged
+
+#### Scenario: reject ai edits by author preserves foreign revisions
+- **GIVEN** a session document with interleaved AI-authored and reviewer-authored revisions
+- **WHEN** `reject_ai_edits` is called with the AI author
+- **THEN** the AI revisions SHALL be reverted
+- **AND** the reviewer's revisions SHALL remain present and unchanged
+
+#### Scenario: accept ai edits by explicit revision ids
+- **GIVEN** a session document containing several AI revisions
+- **WHEN** `accept_ai_edits` is called with a subset of `revision_ids`
+- **THEN** only the listed revisions SHALL be accepted
+- **AND** the response SHALL report the `selected_revision_ids` actually resolved
+
+#### Scenario: missing selector is rejected
+- **GIVEN** a session document
+- **WHEN** `accept_ai_edits` is called with neither `revision_ids` nor `author`
+- **THEN** the server SHALL reject the request with error code `MISSING_PARAMETER`
+
+#### Scenario: ambiguous overlap hard-errors with structured overlaps
+- **GIVEN** a session document where an AI revision structurally contains a reviewer revision
+- **WHEN** `accept_ai_edits` is called for the AI author without `normalize_first`
+- **THEN** the server SHALL fail with error code `AMBIGUOUS_REVISION_OVERLAP`
+- **AND** the response SHALL include a structured `overlaps` list naming the offending revision pair
+
+#### Scenario: normalize first bypasses the ambiguity error
+- **GIVEN** a session document with an ambiguous revision overlap
+- **WHEN** `accept_ai_edits` is called with `normalize_first` set
+- **THEN** the operation SHALL succeed on a best-effort basis
+- **AND** the non-targeted revision SHALL still be present
+
+### Requirement: Write-Time Canonical Redline on Save
+The `save` tool SHALL produce its redline artifact by serializing the session document's write-time tracked markup directly, without comparison or reconstruction. Comparison-based redlining SHALL be available only through the `compare_documents` tool. The clean artifact SHALL be produced by accepting the AI author's tracked edits, preserving pre-existing third-party revisions and leaving body blocks the AI never touched byte-identical to the source.
+
+#### Scenario: default save serializes write-time tracked markup without comparison
+- **GIVEN** a tracked session whose AI author has edited a paragraph
+- **WHEN** `save` is called with tracked (or both) output
+- **THEN** the redline artifact SHALL contain the write-time `w:ins`/`w:del` markup as authored
+- **AND** the response SHALL report `tracked_changes_source` as `write-time`
+- **AND** no comparison or reconstruction engine SHALL be invoked
+
+#### Scenario: clean artifact accepts AI edits and preserves untouched blocks
+- **GIVEN** a tracked session with an edit to one paragraph among several
+- **WHEN** the clean artifact is generated
+- **THEN** the edited paragraph SHALL carry the accepted final text with no residual tracked-change markup
+- **AND** paragraphs the AI never touched SHALL remain byte-identical to the source document (issue #408)
+
+#### Scenario: comparison-only fields are absent from the save report
+- **WHEN** `save` completes on a tracked session
+- **THEN** the response SHALL NOT include `tracked_reconstruction_mode`, `tracked_fallback_reason`, or `tracked_blocks_restored`
+- **AND** the `tracked_changes_engine` and `fail_on_rebuild_fallback` parameters, if supplied, SHALL be accepted without affecting the output
+
+### Requirement: Deterministic Paragraph Numbering Formatting Tool
+The Safe-DOCX MCP server SHALL provide a DOCX-only `format_numbering` tool that targets one main-document paragraph by anchor and changes its direct `w:numPr` without changing visible paragraph text.
+
+#### Scenario: Remove direct paragraph numbering
+- **GIVEN** a target paragraph with a direct `w:numPr`
+- **WHEN** `format_numbering` is called with `remove: true`
+- **THEN** the server SHALL remove the target's direct `w:numPr`
+- **AND** SHALL preserve its text, anchor, and unrelated paragraph properties
+
+#### Scenario: Match another paragraph's explicit numbering
+- **GIVEN** source and target paragraph anchors in the same DOCX
+- **AND** the source has a complete direct `w:numPr`
+- **WHEN** `format_numbering` is called with the source as `match_paragraph_id`
+- **THEN** the target SHALL receive the source's explicit `w:numId` and `w:ilvl`
+- **AND** `word/numbering.xml` SHALL remain unchanged
+
+#### Scenario: Set an existing numbering reference directly
+- **GIVEN** a DOCX whose numbering part defines the requested numbering instance
+  and level
+- **WHEN** `format_numbering` is called with that `num_id` and `ilvl`
+- **THEN** the target SHALL receive a schema-ordered `w:numPr` containing
+  `w:ilvl` followed by `w:numId`
+- **AND** no numbering definition SHALL be created or modified
+
+#### Scenario: Identical direct numbering is a deterministic no-op
+- **GIVEN** the target already has the requested direct `w:numId` and `w:ilvl`
+- **WHEN** the same `format_numbering` request is repeated
+- **THEN** the server SHALL report that no mutation occurred
+- **AND** SHALL NOT increment edit accounting or add another property revision
+
+### Requirement: Paragraph Numbering Validation Is Transactional
+The paragraph numbering tool SHALL resolve and validate the complete request before mutating the document.
+
+#### Scenario: Mutually exclusive operation forms are enforced
+- **WHEN** a request supplies zero operation forms or combines remove, match, or
+  direct-reference forms
+- **THEN** the server SHALL reject it with a structured validation error
+- **AND** SHALL include remediation guidance describing the accepted forms
+
+#### Scenario: Match source must have complete direct numbering
+- **GIVEN** a source paragraph that is unnumbered or numbered only through style
+  inheritance
+- **WHEN** it is supplied as `match_paragraph_id`
+- **THEN** the server SHALL reject the request with a structured error
+- **AND** the target paragraph SHALL remain unchanged
+
+#### Scenario: Dangling numbering references are rejected before mutation
+- **WHEN** a direct or matched `numId` instance, abstract definition, or `ilvl`
+  cannot be resolved in `word/numbering.xml`
+- **THEN** the server SHALL reject the request with a structured error and hint
+- **AND** the serialized document XML SHALL remain unchanged
+
+#### Scenario: Removing absent direct numbering is explicit
+- **GIVEN** a target paragraph without a direct `w:numPr`
+- **WHEN** `format_numbering` is called with `remove: true`
+- **THEN** the server SHALL return a successful no-op with a warning
+- **AND** SHALL NOT claim that style-inherited numbering was removed
+
+#### Scenario: Unsupported providers are rejected
+- **WHEN** `format_numbering` targets an ODT file or Google Doc
+- **THEN** the server SHALL return a structured unsupported-provider error
+- **AND** SHALL NOT mutate the source
+
+### Requirement: Paragraph Numbering Changes Are Reviewable
+An effective direct-numbering mutation SHALL be represented as a native paragraph-property tracked change using the session revision context.
+
+#### Scenario: Effective numbering change emits prior properties
+- **GIVEN** a target whose direct numbering differs from the requested state
+- **WHEN** `format_numbering` applies the change
+- **THEN** the target `w:pPr` SHALL contain one `w:pPrChange` with the prior
+  paragraph properties
+- **AND** its revision ID, author, and date SHALL come from the session revision
+  context
+
+#### Scenario: Clean and tracked saves represent the same numbering edit
+- **GIVEN** a successful direct-numbering mutation
+- **WHEN** the session is saved in clean and tracked forms
+- **THEN** the clean output SHALL contain the requested current `w:numPr` state
+- **AND** the tracked output SHALL retain a reviewable `w:pPrChange`
+
+#### Scenario: Standard accept and reject semantics cover numbering changes
+- **GIVEN** a numbering mutation recorded as `w:pPrChange`
+- **WHEN** that property revision is accepted or rejected through supported
+  revision workflows
+- **THEN** acceptance SHALL keep the requested numbering state
+- **AND** rejection SHALL restore the prior direct numbering state
+
+### Requirement: Paragraph Numbering Mutation Preserves Document Identity
+The paragraph numbering tool SHALL limit its mutation to the selected paragraph's direct numbering property and revision record.
+
+#### Scenario: Text and paragraph anchors remain stable
+- **GIVEN** a document with stable paragraph anchors
+- **WHEN** one paragraph's direct numbering is changed
+- **THEN** paragraph count and visible text SHALL remain unchanged
+- **AND** every pre-existing paragraph anchor SHALL remain addressable
+
+#### Scenario: Non-target package content remains unchanged
+- **WHEN** `format_numbering` changes one paragraph
+- **THEN** unrelated paragraph properties and non-target paragraphs SHALL remain
+  unchanged
+- **AND** numbering definitions and non-body package parts SHALL remain unchanged
+
+### Requirement: Compare CLI output option
+
+The Safe-DOCX CLI SHALL allow a comparison output path to be supplied with either `-o <path>` or `--output <path>`, while preserving the existing third positional output argument for compatibility. It SHALL reject ambiguous output declarations and SHALL report unrecognized single-dash options as options rather than absorbing them as positional arguments.
+
+#### Scenario: [CLI-OUTPUT-01] Compare accepts the short output option
+
+- **WHEN** a user runs `safe-docx compare original.docx revised.docx -o result.docx`
+- **THEN** the comparison output path is `result.docx`
+
+#### Scenario: [CLI-OUTPUT-02] Compare accepts the long output option
+
+- **WHEN** a user runs `safe-docx compare --output result.docx original.docx revised.docx`
+- **THEN** the comparison output path is `result.docx`
+
+#### Scenario: [CLI-OUTPUT-03] Compare rejects conflicting output forms
+
+- **WHEN** a user supplies both the positional output and `-o` or `--output`
+- **THEN** the command fails with an error identifying the conflicting output forms
+
+#### Scenario: [CLI-OUTPUT-04] Compare rejects unknown single-dash options
+
+- **WHEN** a user supplies an unrecognized single-dash token such as `-x`
+- **THEN** the command fails with an unknown-option error that names the token
+
+### Requirement: Outline Entries Carry List Labels
+Each `get_document_outline` entry SHALL carry the heading paragraph's list label, as the document view computes it, when the paragraph has one, including numbering the paragraph inherits from its paragraph style.
+
+#### Scenario: numbered headings carry their list label
+- **GIVEN** a document whose Heading 1 / Heading 2 styles are linked to an "ARTICLE %1" level and a legal "Section %1.%2" level
+- **WHEN** `get_document_outline` is called
+- **THEN** each heading entry SHALL include `list_label` with the number Word displays ("ARTICLE I", "Section 1.01", "Section 1.02", "ARTICLE II", "Section 2.01")
+- **AND** the Markdown format SHALL prefix each heading with its label
+
+#### Scenario: unnumbered headings omit the list label
+- **GIVEN** a document whose headings carry no list numbering
+- **WHEN** `get_document_outline` is called
+- **THEN** its entries SHALL NOT include a `list_label` field
+
+### Requirement: Paragraph Alignment and Pagination Layout Controls
+
+The `format_layout` tool SHALL accept a `paragraph_properties` group for DOCX
+sessions that targets one or more paragraph ids and sets the direct paragraph
+alignment (`left`, `center`, `right` or `both`, written as `w:jc`) and sets
+(`true`) or removes (`false`) the direct `w:pageBreakBefore`, `w:keepNext`
+and `w:keepLines` properties, without changing paragraph text or count.
+
+#### Scenario: Center an existing paragraph as a tracked property change
+
+- **GIVEN** a two-paragraph document whose first paragraph is centered and whose second is left-aligned
+- **WHEN** `format_layout` is called with `paragraph_properties.alignment` set to `center` for the second paragraph
+- **THEN** the second paragraph SHALL carry `w:jc w:val="center"`
+- **AND** it SHALL carry one `w:pPrChange` whose snapshot holds the prior paragraph properties
+
+#### Scenario: Remove a redundant page break before a new section
+
+- **GIVEN** a paragraph with a direct `w:pageBreakBefore` that a `nextPage` section break now precedes
+- **WHEN** `format_layout` is called with `paragraph_properties.page_break_before` set to `false`
+- **THEN** the paragraph SHALL no longer carry a direct `w:pageBreakBefore`
+- **AND** its `w:pPrChange` snapshot SHALL still hold the removed property
+
+#### Scenario: Accept keeps and reject restores paragraph properties
+
+- **WHEN** a tracked alignment or pagination change is accepted
+- **THEN** the new properties SHALL remain and the `w:pPrChange` SHALL be removed
+- **WHEN** the same change is rejected instead
+- **THEN** the prior paragraph properties SHALL be restored
+
+#### Scenario: Existing paragraph-property revisions keep a sound baseline
+
+- **GIVEN** a paragraph whose alignment the same AI author already changed in a tracked `w:pPrChange`
+- **WHEN** a later `format_layout` call changes its spacing or pagination flags
+- **THEN** the paragraph SHALL keep one `w:pPrChange` whose snapshot is the state before the first change
+- **AND** rejecting the AI edits SHALL restore that state
+- **WHEN** the existing `w:pPrChange` belongs to a different author
+- **THEN** a `paragraph_properties` request for that paragraph, alone or combined with `paragraph_spacing`, SHALL fail with `FOREIGN_PARAGRAPH_REVISION` without mutating the session
+
+#### Scenario: Pagination flags are set in schema order
+
+- **WHEN** `keep_next`, `keep_lines` and `page_break_before` are set on a paragraph that already has a style, spacing and alignment
+- **THEN** the paragraph properties SHALL follow the `CT_PPrBase` child sequence
+
+#### Scenario: Unchanged paragraph properties are a no-op
+
+- **WHEN** every requested property already has the requested direct value, including an explicit on value such as `w:val="1"`
+- **THEN** the tool SHALL report zero affected paragraphs
+- **AND** it SHALL emit no revision markup and leave edit accounting unchanged
+
+#### Scenario: Invalid paragraph property input is rejected
+
+- **WHEN** `paragraph_properties` has an unsupported alignment, a non-boolean flag, no property, or a missing paragraph id in strict mode
+- **THEN** the tool SHALL return a structured error without mutating the session
+- **AND** Google Docs sessions SHALL receive `UNSUPPORTED_FOR_PROVIDER`
+
+### Requirement: Finalized session publication and artifact retirement
+The manager SHALL publish only prepared, finalized sessions. Failed candidate preparation SHALL preserve the prior active session. Successful publication SHALL remain successful even if retiring old artifacts fails, retaining cleanup information for retry. Expiry SHALL retire artifacts idempotently and exclude expired sessions from all lookups and listings. Clear-all SHALL drain scheduled cleanup and retry failed removals.
+
+#### Scenario: Finalized DOCX publication
+- **WHEN** a DOCX candidate is created
+- **THEN** normalization according to the caller's initial policy and paragraph anchoring SHALL complete before publication
+- **AND** repeated finalization SHALL preserve that policy and paragraph identity
+- **AND** comparison baselines SHALL remain lazy
+
+#### Scenario: Failed candidate preserves prior resource
+- **WHEN** loading, writing or finalizing a replacement fails
+- **THEN** the prior active session and its artifacts SHALL remain usable
+- **AND** any candidate artifacts SHALL be retired
+
+#### Scenario: Retirement failure after publication
+- **WHEN** removing the prior session's directory fails after replacement publication
+- **THEN** creation SHALL return the usable replacement
+- **AND** the old directory SHALL remain available for cleanup retry
+
+#### Scenario: Expiry and repeated cleanup
+- **WHEN** a session expires and is looked up or sessions are listed
+- **THEN** it SHALL be excluded immediately and its artifacts SHALL be scheduled for removal
+- **AND** clear-all SHALL drain pending removals safely even after repeated calls
+
+### Requirement: Provider opening and closure coordination
+The manager SHALL coordinate provider single-flight work by canonical session key, registering pending work before execution and removing it only by identity. Closing a path or all sessions SHALL permanently invalidate affected opening tickets, including opens without published sessions. A cancelled opener SHALL NOT publish a session and SHALL retire candidate artifacts without removing a newer session or pending entry. Cancellation SHALL survive close/reopen sequences without reusing ticket identity.
+
+#### Scenario: Close during provider opening
+- **WHEN** close targets an in-flight DOCX, ODF, or Google Docs open, or clears all sessions
+- **THEN** the opener SHALL return `SESSION_CLOSED` and no cancelled candidate SHALL become active
+- **AND** local candidate artifacts SHALL be retired
+- **AND** cancellation during canonical key resolution SHALL be retained for the matching key without cancelling unrelated paths
+
+#### Scenario: Reopen survives late old completion
+- **WHEN** an old open is invalidated, a new open starts, and the old open completes or fails last
+- **THEN** the new pending entry and published session SHALL survive
+- **AND** concurrent new callers SHALL share that new open
+
+#### Scenario: Immediate provider failure permits retry
+- **WHEN** provider work fails immediately or throws synchronously
+- **THEN** its pending entry SHALL be removed
+- **AND** a later open SHALL execute fresh work
+
+#### Scenario: Explicit local open respects closure
+- **WHEN** close invalidates an explicit `open_document` during loading or finalization
+- **THEN** it SHALL return `SESSION_CLOSED`, retire its candidate, and preserve a later reopened session
+
+### Requirement: Save Artifacts Match Selected Format and Generation
+The save implementation SHALL discriminate clean, tracked and both artifacts,
+requiring every selected buffer and tracked statistics before writing outputs.
+Outputs, validation, statistics, edit metadata and revision-policy reporting SHALL
+describe one captured document generation. Format precedence, aliases, bookmark
+policy and existing response fields SHALL remain compatible.
+
+#### Scenario: Requested cached artifact is missing
+- **GIVEN** a cache entry whose selected redline buffer or statistics are absent
+- **WHEN** a tracked or both save reuses that entry
+- **THEN** save fails with SAVE_ERROR before writing any output
+- **AND** no successful response silently omits a requested artifact
+
+#### Scenario: Mutation overlaps artifact generation
+- **GIVEN** a save captures revision N and begins isolated serialization
+- **WHEN** a mutation advances the session to N+1 before export completes
+- **THEN** all returned artifacts and statistics describe N
+- **AND** edit metadata and the package-change manifest describe N
+- **AND** the in-flight export does not repopulate the invalidated current cache
+- **AND** a subsequent save captures N+1
+
+#### Scenario: Format compatibility and cache reuse
+- **WHEN** saves select clean, tracked or both using explicit formats or aliases
+- **THEN** explicit format wins over tracked path, which wins over the boolean alias
+- **AND** the default remains both with the existing warning and response fields
+- **AND** repeated saves at the same revision reuse byte-identical artifacts
+
+### Requirement: Atomic local mutation publication
+The server SHALL serialize local session mutations and publish document changes, revision allocation, edit counters, cache invalidation and attribution together only after validating that the same unexpired session is active.
+
+#### Scenario: Precommit candidate remains invisible
+- **WHEN** a local mutation pauses before commit or fails after editing its candidate
+- **THEN** active reads and temporary resources remain unchanged
+
+#### Scenario: Retired generation cannot commit
+- **WHEN** a session closes, expires or is replaced during a mutation
+- **THEN** that candidate cannot publish into the active registry
+
+#### Scenario: No-op preserves bookkeeping
+- **WHEN** an operation leaves package contents unchanged
+- **THEN** counters, caches, revision allocator and attribution remain unchanged
+
+#### Scenario: ODF identity across transaction forks
+- **WHEN** insertion is followed by a transaction fork in an ODF session
+- **THEN** the fork preserves current session paragraph identities, allocator state and insertion response keys, with no existing IDs invalidated (see `preserve-odf-session-paragraph-ids`)
+
+### Requirement: Confirmed remote mutation accounting
+The server SHALL serialize Google mutations and retain bookkeeping for confirmed remote writes even when refresh fails, while marking the structure stale until successful refresh.
+
+#### Scenario: Remote write succeeds and refresh fails
+- **WHEN** batchUpdate succeeds but the subsequent structure fetch fails
+- **THEN** the edit is counted and the provider reports stale structure without claiming rollback
+
+### Requirement: Shared pagination admission accounting
+Read pagination SHALL share admission accounting across equivalent local and
+Google modes, separately tracking consumed input and rendered output. Every
+nonempty budgeted page SHALL admit at least one node and every nonterminal budgeted page
+SHALL return the exact next one-based input offset. Explicit offset, limit or
+nonempty node_ids SHALL continue to disable implicit budgeting.
+
+#### Scenario: First node exceeds the budget
+- **GIVEN** the first node exceeds the implicit content budget
+- **WHEN** a local read renders it
+- **THEN** it is returned with budget_exceeded_by_first_node
+- **AND** continuation resumes after exactly the consumed input
+
+#### Scenario: A table spans pages
+- **GIVEN** a contiguous table exceeds the remaining text budget
+- **WHEN** the page stops inside that table
+- **THEN** admitted cells appear once in document order with one closing marker
+- **AND** the continuation starts at the first unconsumed cell
+
+#### Scenario: Google formats and explicit selectors
+- **GIVEN** a Google document read using toon, simple or json
+- **WHEN** implicit budgeting is active
+- **THEN** the requested format is rendered using shared admission accounting
+- **AND** explicit pagination or targeting continues to bypass that budget
+
+### Requirement: Recoverable save publication
+The save tool SHALL preflight all requested destinations before requested output writes, reject aliased outputs, stage on each destination filesystem and recover original contents after ordinary publication failures. It SHALL preserve existing inode/security metadata semantics or refuse before destination mutation if preservation is unsupported. It SHALL report exact remaining recovery paths if rollback fails. It SHALL NOT claim crash atomicity across filesystems.
+
+#### Scenario: Destination preflight
+- **WHEN** either destination fails policy or filesystem checks, or outputs alias by canonical path, inode or filesystem name comparison for missing targets/parents
+- **THEN** neither requested artifact is written
+- **AND** existing symlink write-through and POSIX modes are preserved on supported targets; multiply linked targets are rejected before writing
+- **AND** safe private probes are cleaned before publication and distinct names remain supported on case-sensitive filesystems
+
+#### Scenario: Staging and publication recovery
+- **WHEN** staging, backup, either publication or output-handle closing fails
+- **THEN** existing files are restored and newly published files removed if recovery succeeds
+- **AND** even a partially written target whose write rejects SHALL be restored through its existing inode using verified complete original bytes
+- **AND** unused staging files and private empty staging directories are cleaned
+
+#### Scenario: Recovery needs attention
+- **WHEN** restoration, removal or staging cleanup fails
+- **THEN** the error identifies exact destination and surviving recovery paths
+- **AND** a backup that could not be restored is retained
+
+#### Scenario: Successful paired publication
+- **WHEN** publication succeeds
+- **THEN** both outputs contain the selected bytes from the same captured generation
+- **AND** existing destination inode, ownership/group, ACL and xattr write-through semantics are retained; new outputs use exclusive creation
+- **AND** cleanup failures after commit are reported with exact paths without claiming rollback
+
+### Requirement: Google write planning owns current structure
+Google document helpers SHALL serialize writes and explicit refreshes per document. The cached structure SHALL distinguish unloaded, current and stale-after-write states. Index-based edits and MCP layout request construction SHALL refresh stale structure before computing indexes while owning the write queue. Normal edits SHALL retain their post-edit refreshes. A rejected remote write SHALL NOT count as an acknowledged mutation. An acknowledged user write SHALL remain recorded even when a subsequent refresh fails; stale local state SHALL NOT be treated as a rollback of that remote write.
+
+#### Scenario: Raw write precedes cached-index planning
+- **WHEN** an acknowledged raw write shifts paragraph indexes
+- **THEN** a subsequent edit or MCP layout plan refreshes before resolving its target range
+- **AND** no request based on the stale cached indexes reaches the provider
+
+#### Scenario: Refresh fails after remote success
+- **WHEN** Google acknowledges an edit and the normal post-edit refresh fails
+- **THEN** confirmed-write and edit accounting remain recorded and structure remains stale
+- **AND** later index-based writes require a successful refresh before sending
+
+#### Scenario: Concurrent writes and refreshes
+- **WHEN** multiple writes and explicit refreshes target the same document concurrently
+- **THEN** request planning, acknowledgement and normal refresh complete in queue order
+- **AND** a failed operation releases the queue for recovery
+
+### Requirement: User-facing Google reads own current structure
+Google MCP `read_file` and `grep` SHALL await current structure before returning content or matches. If refresh of known-stale structure fails, they SHALL return the existing structured read/search error rather than stale success. Current structure SHALL NOT trigger an extra fetch. Reads and searches SHALL NOT increment confirmed-write or session edit accounting and SHALL preserve existing response fields, selectors and budget semantics.
+
+#### Scenario: Known-stale Google reads refresh before returning content
+- **WHEN** a remote edit is acknowledged but its normal refresh fails
+- **THEN** subsequent read_file and grep refresh and return the acknowledged document content or matches
+- **AND** the confirmed write and session edit counts do not change
+
+#### Scenario: Known-stale Google reads fail rather than serve old content
+- **WHEN** the freshness retry fails before read_file or grep uses a stale snapshot
+- **THEN** the tool returns READ_ERROR or SEARCH_ERROR respectively without stale content or matches
+- **AND** the snapshot stays stale and the acknowledged edit remains recorded
+
+#### Scenario: Current Google reads do not refetch
+- **WHEN** read_file or grep reads already-current structure, including after a successful normal edit refresh
+- **THEN** it returns its usual response without another API fetch or write
+
+### Requirement: Managed revision allocation readiness
+The server SHALL seed managed revision allocators once from supported stories
+before allocation, share concurrent seed attempts, and retry failed attempts.
+It SHALL preserve synchronous core emitter APIs and the established logical
+revision grouping policy.
+
+#### Scenario: Shared first seed and retry
+- **WHEN** concurrent tracked-edit callers first request revision contexts
+- **THEN** they share a seed and ready counter
+- **AND** a failed seed permits a later successful retry
+
+#### Scenario: Candidate allocation publication
+- **WHEN** a tracked mutation allocates IDs on an unpublished candidate
+- **THEN** failure, retirement or a no-op leaves active allocations unchanged
+- **AND** changed live candidates publish only if no conflicting direct allocation occurred
+- **AND** existing direct contexts continue to allocate beyond published IDs
+
+#### Scenario: Supported story maxima
+- **WHEN** supported current side stories contain higher revision identifiers
+- **THEN** the first tracked mutation allocates above those identifiers
+- **AND** non-revision identifiers do not affect seeding
+
+### Requirement: Paired comparison baseline publication
+The session manager SHALL lazily prepare normalized clean and bookmarked comparison baselines as one resource from the immutable original source, independently of live-session normalization options. It SHALL share one attempt among concurrent callers, publish only a complete pair, and permit retries after failure. Retired sessions or superseded sources SHALL NOT publish a pending pair.
+
+#### Scenario: Shared paired success
+- **WHEN** concurrent callers request original comparison baselines
+- **THEN** they SHALL receive the same complete pair from one preparation attempt
+- **AND** legacy fields SHALL reflect that pair only after both buffers are prepared
+
+#### Scenario: Shared failure and retry
+- **WHEN** any preparation stage fails
+- **THEN** all waiting callers SHALL reject and neither half SHALL become ready
+- **AND** later callers SHALL share a fresh attempt
+
+#### Scenario: Retirement or source replacement during preparation
+- **WHEN** a session expires, closes, is replaced, or its source is superseded during preparation
+- **THEN** the old attempt SHALL reject without publishing
+- **AND** it SHALL NOT disturb a newer attempt
+
+#### Scenario: Original baseline isolation
+- **WHEN** the live document was opened without normalization or has been edited
+- **THEN** both comparison baselines SHALL still contain the normalized immutable original
+- **AND** baseline preparation SHALL preserve live document, ZIP, cache and serialization history
+
+### Requirement: ODF session paragraph identity
+The ODF provider SHALL assign initial `p0..pN-1` paragraph IDs in stored document order, retain existing element identities throughout a session, and allocate new IDs monotonically. Internal transaction forks SHALL preserve both identity maps and allocator state. No paragraph identity markup SHALL be added to ODF. Actual reopen SHALL deterministically renumber stored order.
+
+ODF `insert_paragraph` SHALL retain existing response keys and report `invalidates_paragraph_ids_after: null` and `requires_reread_before_next_edit: false`. Reads, grep, comments and edits SHALL use the same session mapping.
+
+#### Scenario: [OSID-01] Retained anchors survive transactional insertions
+- **WHEN** paragraphs are inserted before and after existing anchors and subsequent MCP mutations fork the document
+- **THEN** reads, grep, comments and edits still resolve every retained ID to its original paragraph and new IDs increase monotonically
+
+#### Scenario: [OSID-02] Failed insertion leaves active identities intact
+- **WHEN** a mutation fails after allocating candidate paragraph IDs
+- **THEN** the active contents, identities and allocator remain unchanged and the next successful insertion uses the next active ID
+
+#### Scenario: [OSID-03] Reopen renumbers only stored order
+- **WHEN** an edited ODF document is saved and opened in a new session
+- **THEN** paragraphs and comments receive IDs in stored document order without identity markup being added to the file
+
+### Requirement: Session selective revision preservation policy
+The server SHALL model ordinary mode and selective-preservation mode explicitly,
+separating policy from last-action diagnostics. Only a successful selective
+resolution that changes document contents SHALL publish preservation mode and its
+action together with the changed document. Ordinary edits, non-revision edits,
+global acceptance and exports SHALL retain preservation mode for the session.
+A genuinely new or reopened session SHALL start in ordinary mode; the policy
+SHALL NOT add persisted DOCX metadata.
+
+#### Scenario: Selective preservation remains sticky across later edits and saves
+- **WHEN** a selective resolution changes the document and later ordinary edits or saves occur
+- **THEN** clean or both export SHALL require allow_discard_preserved_revisions when remaining AI revisions exist in the captured document
+- **AND** tracked export SHALL preserve the remaining human and AI revision set
+- **AND** acknowledgement SHALL affect only that export, leaving live policy and XML unchanged
+
+#### Scenario: Complete resolution and subsequent AI edits
+- **WHEN** all AI revisions have been resolved but third-party revisions remain
+- **THEN** clean export SHALL succeed while preserving third-party history
+- **AND** subsequent AI revisions SHALL again require acknowledgement for clean export
+
+#### Scenario: Failed and no-op selections do not publish policy
+- **WHEN** selective resolution fails, resolves no IDs, or selects only unresolved markup without changing XML
+- **THEN** document, counters, policy, extraction cache and save cache SHALL remain unchanged
+
+#### Scenario: Save captures policy and document generation together
+- **WHEN** a mutation overlaps a cached or fresh save export
+- **THEN** the response and artifacts SHALL use the captured generation and policy
+- **AND** stale exports SHALL NOT repopulate the live save cache
+- **AND** selective_revision_action SHALL retain only tool, selector, selectedRevisionIds and editRevision
+
+### Requirement: Empty Numbered Paragraph Check After Edits
+The server SHALL apply the `on_empty_numbered_paragraph` policy, which
+defaults to `warn`, when a DOCX `replace_text` edit leaves the paragraph it
+targeted displaying a list label (its own `w:numPr` or numbering inherited
+through its paragraph style) with no visible content after the label, and
+that paragraph had visible content before the edit. Visible
+content SHALL be judged as the paragraph reads once its tracked changes are
+accepted: non-whitespace text, a symbol glyph, a drawing, picture, object or
+equation, or a footnote or endnote reference counts; whitespace, tabs,
+breaks, range markers, field instructions and text inside `w:del` do not. A
+paragraph whose tracked mark deletion removes it on accept SHALL NOT be
+reported. Under `warn`, the response SHALL carry a warning naming the
+paragraph id, its list label and its text before the edit.
+
+#### Scenario: An edit that leaves only whitespace in a list item is reported
+- **GIVEN** a numbered list item whose text ends with a space
+- **WHEN** `replace_text` replaces the item text without that trailing space with an empty string, in tracked or untracked mode
+- **THEN** the edit SHALL succeed
+- **AND** `warnings` SHALL contain one entry naming the paragraph id, its list label and its text before the edit
+
+#### Scenario: A pre-existing empty numbered paragraph is not reported
+- **GIVEN** a document that already has an empty numbered paragraph
+- **WHEN** `replace_text` edits that paragraph or another paragraph without emptying it
+- **THEN** the response SHALL NOT carry an empty numbered paragraph warning
+
+#### Scenario: A whole-paragraph tracked deletion is not reported
+- **GIVEN** the default tracked mode
+- **WHEN** `replace_text` blanks the complete text of a numbered list item, so its text moves into `w:delText` and its paragraph mark is deleted
+- **THEN** the response SHALL NOT carry an empty numbered paragraph warning
+
+#### Scenario: An image-only list item is not reported
+- **GIVEN** a numbered list item holding text and a drawing
+- **WHEN** `replace_text` blanks the text
+- **THEN** the response SHALL NOT carry an empty numbered paragraph warning
+
+#### Scenario: A list item kept for an anchor is reported with the reason
+- **GIVEN** a numbered list item whose text is wrapped in a comment range
+- **WHEN** `replace_text` blanks its complete text
+- **THEN** the warning SHALL say the paragraph is kept because it holds a comment anchor
+
+#### Scenario: A style-numbered heading is checked
+- **GIVEN** a heading numbered only through its paragraph style that holds a bookmark
+- **WHEN** `replace_text` blanks its complete text
+- **THEN** the warning SHALL name the heading list label
+
+### Requirement: Empty Numbered Paragraph Policy Values
+`replace_text` and `batch_edit` SHALL accept an optional
+`on_empty_numbered_paragraph` parameter with the values `warn` (default),
+`error`, `remove_paragraph` and `ignore`. `error` SHALL refuse the edit with
+error code `EMPTY_NUMBERED_PARAGRAPH` and leave the document unchanged.
+`ignore` SHALL report nothing. `remove_paragraph` SHALL delete the
+paragraph's remaining whitespace through the same rules as blanking its
+complete text: untracked, the paragraph SHALL be removed; tracked, its
+remaining text and its paragraph mark SHALL be deleted as tracked changes.
+Under explicit `remove_paragraph`, local bookmarks wholly contained in an emptied numbered paragraph SHALL NOT keep it alive; their targeting REF fields SHALL be reported. Bookmarks spanning outside the paragraph and all other protected holders SHALL remain protected. A paragraph those rules keep SHALL NOT be removed, and the response SHALL
+say what keeps it. Any other value SHALL be rejected with `INVALID_PARAMS`
+before the document is changed.
+
+#### Scenario: error refuses the edit and leaves the document unchanged
+- **WHEN** `replace_text` with `on_empty_numbered_paragraph` `error` would leave an empty numbered paragraph
+- **THEN** the call SHALL fail with `EMPTY_NUMBERED_PARAGRAPH`
+- **AND** the session document and its edit count SHALL be unchanged
+
+#### Scenario: ignore reports nothing
+- **WHEN** `replace_text` with `on_empty_numbered_paragraph` `ignore` leaves an empty numbered paragraph
+- **THEN** the edit SHALL succeed without a warning and the paragraph SHALL remain
+
+#### Scenario: remove_paragraph removes the list item untracked
+- **GIVEN** untracked mode and a three-item numbered list
+- **WHEN** `replace_text` with `on_empty_numbered_paragraph` `remove_paragraph` leaves the middle item holding only whitespace
+- **THEN** the middle paragraph SHALL be removed and the list SHALL number the remaining items consecutively
+- **AND** the response SHALL say the paragraph was removed
+
+#### Scenario: remove_paragraph deletes the list item as a tracked change
+- **GIVEN** tracked mode and a three-item numbered list
+- **WHEN** `replace_text` with `on_empty_numbered_paragraph` `remove_paragraph` leaves the middle item holding only whitespace
+- **THEN** the remaining whitespace and the paragraph mark SHALL be tracked deletions
+- **AND** accepting all changes SHALL leave two numbered items, and rejecting all changes SHALL restore the original item text
+
+#### Scenario: remove_paragraph removes a local bookmarked numbered paragraph
+- **GIVEN** a numbered list item holding a bookmark wholly contained in the paragraph
+- **WHEN** `replace_text` with `on_empty_numbered_paragraph` `remove_paragraph` blanks its complete text
+- **THEN** the paragraph SHALL be removed and any fields targeting its bookmark SHALL be reported
+
+#### Scenario: An unknown policy value is rejected
+- **WHEN** `replace_text` or `batch_edit` is called with an `on_empty_numbered_paragraph` value outside the four
+- **THEN** the call SHALL fail with `INVALID_PARAMS` and the document SHALL be unchanged
+
+### Requirement: Batch Edit Empty Numbered Paragraph Policy
+`batch_edit` SHALL apply `on_empty_numbered_paragraph` to the end state of
+the batch, to the paragraphs its `replace_text` steps emptied. Each warning
+or removal notice SHALL be a `{ step_id, warning }` entry whose `step_id` is
+the step that emptied the paragraph. A paragraph a later step fills again
+SHALL NOT be reported. `remove_paragraph` SHALL run once after the last
+step, so every step's paragraph-id anchors resolve against the paragraphs
+validation checked. `error` SHALL refuse the whole batch with
+`EMPTY_NUMBERED_PARAGRAPH` before any step is applied.
+
+#### Scenario: A batch warning carries the step_id of the step that emptied the paragraph
+- **GIVEN** a batch of three `replace_text` steps of which only the second leaves a numbered list item holding only whitespace
+- **WHEN** `batch_edit` is called
+- **THEN** `warnings` SHALL contain exactly one empty numbered paragraph entry, with the second step's `step_id`
+
+#### Scenario: A paragraph a later step fills again is not reported
+- **GIVEN** a batch whose first step leaves a list item holding only whitespace and whose second step replaces that whitespace with new text
+- **WHEN** `batch_edit` is called
+- **THEN** the response SHALL NOT carry an empty numbered paragraph warning
+
+#### Scenario: remove_paragraph in a batch runs after the last step
+- **GIVEN** a batch whose first step leaves a list item holding only whitespace and whose second step inserts a paragraph after that item
+- **WHEN** `batch_edit` is called with `on_empty_numbered_paragraph` `remove_paragraph`
+- **THEN** both steps SHALL succeed
+- **AND** the emptied list item SHALL be removed after the second step, with a notice carrying the first step's `step_id`
+
+#### Scenario: error refuses the whole batch before any step is applied
+- **GIVEN** a batch whose second step leaves a list item holding only whitespace
+- **WHEN** `batch_edit` is called with `on_empty_numbered_paragraph` `error`
+- **THEN** the call SHALL fail with `EMPTY_NUMBERED_PARAGRAPH`, naming the second step's `step_id`
+- **AND** no step SHALL be applied to the session document
+
+### Requirement: Compare surfaces share one revision-grouping default
+
+Every compare surface SHALL default to `readable-semantic` revision grouping: the library `compareDocuments`, the `docx-comparison` CLI, the `safe-docx compare` CLI and the MCP `compare_documents` tool, with the default defined once as `DEFAULT_COMPARE_REVISION_GROUPING`.
+Both compare CLIs SHALL accept `--grouping <readable-semantic|token-minimal>` and
+`--no-moves`, SHALL pass them to the comparator, and SHALL reject any other
+`--grouping` value with an error naming the accepted values before reading inputs.
+
+#### Scenario: Every compare surface gives the same default redline
+
+- **GIVEN** a paragraph in which a three-word phrase is replaced by four words
+- **WHEN** the pair is compared through the library, both CLIs and the MCP tool with no grouping option
+- **THEN** every surface SHALL produce byte-identical document XML
+- **AND** the change SHALL be one deletion followed by one insertion
+
+#### Scenario: The grouping flag selects token-minimal output
+
+- **GIVEN** the same pair
+- **WHEN** either CLI runs with `--grouping token-minimal`
+- **THEN** the output SHALL equal the library's explicit `token-minimal` output
+
+#### Scenario: An unknown grouping value fails cleanly
+
+- **GIVEN** either compare CLI
+- **WHEN** it runs with `--grouping` set to an unsupported value
+- **THEN** it SHALL fail with an error naming the accepted values
+- **AND** no output file SHALL be written
+
+#### Scenario: The no-moves flag suppresses move markup
+
+- **GIVEN** a pair whose paragraphs are reordered and compare with moves by default
+- **WHEN** either CLI runs with `--no-moves`
+- **THEN** the output SHALL contain no `w:moveFrom` or `w:moveTo` markup
+
