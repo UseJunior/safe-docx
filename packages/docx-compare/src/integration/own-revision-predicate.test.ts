@@ -20,7 +20,7 @@ import { duplicateRevisionIdsInPackage } from '../testing/revisionIdUniqueness.j
 
 const test = testAllure
   .epic('Document Comparison')
-  .withLabels({ feature: 'docx-comparison', story: 'Deterministic Output', severity: 'critical' });
+  .withLabels({ feature: 'DOCX Comparison', story: 'Deterministic Output', severity: 'critical' });
 
 const captured = vi.hoisted(() => ({ calls: [] as Array<{ document: Buffer; keep?: (element: Element) => boolean }> }));
 

@@ -22,7 +22,7 @@ import { compareDocuments } from '../index.js';
 import { testAllure } from '../testing/allure-test.js';
 import { buildCase, type Profile, type Tier } from '../testing/scalingCases.js';
 
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'docx-comparison', story: 'Scaling' });
+const test = testAllure.epic('Document Comparison').withLabels({ feature: 'DOCX Comparison', story: 'Scaling' });
 
 const BUDGET_FILE = fileURLToPath(new URL('./operation-counter-budgets.json', import.meta.url));
 const UPDATE = process.env.SAFE_DOCX_UPDATE_COUNTER_BUDGETS === '1';

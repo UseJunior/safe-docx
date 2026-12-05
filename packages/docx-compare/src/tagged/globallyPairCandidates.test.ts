@@ -15,7 +15,7 @@ import { globallyPairCandidates } from './taggedTreeConstruction.js';
 
 const test = testAllure
   .epic('Document Comparison')
-  .withLabels({ feature: 'docx-comparison', story: 'Deterministic Output' });
+  .withLabels({ feature: 'DOCX Comparison', story: 'Deterministic Output' });
 
 const SCALE = 1e9;
 const MARGIN = 100;

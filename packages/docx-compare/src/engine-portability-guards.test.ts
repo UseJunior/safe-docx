@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect } from 'vitest';
 import { testAllure } from './testing/allure-test.js';
 
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'docx-comparison', story: 'Deterministic Output' });
+const test = testAllure.epic('Document Comparison').withLabels({ feature: 'DOCX Comparison', story: 'Deterministic Output' });
 
 const SOURCE = fileURLToPath(new URL('.', import.meta.url));
 // Built at run time so this file does not match itself.

@@ -10,7 +10,7 @@ import { testAllure } from './testing/allure-test.js';
 import { alignComparisonSequences, alignKeyedSequences, type SequenceAlignment } from './textAlignment.js';
 import { weightedLcsPairs } from './weightedAlignment.js';
 
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'docx-comparison' });
+const test = testAllure.epic('Document Comparison').withLabels({ feature: 'DOCX Comparison' });
 
 function referencePlain<T>(original: readonly T[], revised: readonly T[], equal: (a: T, b: T) => boolean): SequenceAlignment {
   const dp = Array.from({ length: original.length + 1 }, () => Array<number>(revised.length + 1).fill(0));

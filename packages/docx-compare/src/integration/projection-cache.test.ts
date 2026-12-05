@@ -15,7 +15,7 @@ import { defaultSuitePairs, directions } from '../testing/comparisonPairs.js';
 
 const test = testAllure
   .epic('Document Comparison')
-  .withLabels({ feature: 'docx-comparison', story: 'Deterministic Output', severity: 'critical' });
+  .withLabels({ feature: 'DOCX Comparison', story: 'Deterministic Output', severity: 'critical' });
 
 const toggle = vi.hoisted(() => ({ enabled: true }));
 

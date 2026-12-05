@@ -14,7 +14,7 @@ import { compareForProof, finalPackageProofFailures } from '../testing/finalPack
 
 const test = testAllure
   .epic('Document Comparison')
-  .withLabels({ feature: 'docx-comparison', story: 'Scaling', severity: 'critical' });
+  .withLabels({ feature: 'DOCX Comparison', story: 'Scaling', severity: 'critical' });
 
 vi.mock('../weightedAlignment.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../weightedAlignment.js')>();

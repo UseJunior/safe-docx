@@ -9,7 +9,7 @@ import { describe, expect } from 'vitest';
 import { testAllure } from '../testing/allure-test.js';
 import { anchorLcsPairs, internKeys, preferenceIsUniform, uniqueKeyPairs } from './anchorAlignment.js';
 
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'docx-comparison' });
+const test = testAllure.epic('Document Comparison').withLabels({ feature: 'DOCX Comparison' });
 
 function referenceAnchorPairs(
   originalLength: number,

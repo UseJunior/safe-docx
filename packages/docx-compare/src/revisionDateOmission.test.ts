@@ -12,7 +12,7 @@ import { buildDocxFromBodyXml } from './testing/ooxml-fixtures.js';
 
 const test = testAllure
   .epic('Document Comparison')
-  .withLabels({ feature: 'docx-comparison', story: 'Deterministic Output' });
+  .withLabels({ feature: 'DOCX Comparison', story: 'Deterministic Output' });
 
 const PLACEHOLDER = new Date('1901-01-01T00:00:00Z');
 const STAMP = '1901-01-01T00:00:00Z';
