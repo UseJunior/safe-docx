@@ -25,6 +25,7 @@ import {
   type SupportedComplexField,
 } from './opaquePassthrough.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
+import { ComparisonError } from '../errors.js';
 
 const serializer = new XMLSerializer();
 const NOTE_PARTS = [
@@ -46,11 +47,17 @@ const IGNORED_STRICT_ISSUES = new Set([
   'DELETED_TEXT_OUTSIDE_DELETION',
 ]);
 
-export class AncillaryStorySafetyError extends Error {
+export class AncillaryStorySafetyError extends ComparisonError {
   readonly issues: AncillaryStorySafetyIssue[];
 
-  constructor(issues: AncillaryStorySafetyIssue[]) {
-    super(`Ancillary story safety check failed with ${issues.length} issue(s)`);
+  constructor(issues: AncillaryStorySafetyIssue[], cause?: unknown) {
+    // The per-issue codes stay in `issues`; the error as a whole is the
+    // ancillary-story gate refusing to publish.
+    super(`Ancillary story safety check failed with ${issues.length} issue(s)`, {
+      code: 'ANCILLARY_STORY_UNSAFE',
+      family: 'ComparisonProofFailure',
+      cause,
+    });
     this.name = 'AncillaryStorySafetyError';
     this.issues = issues;
   }
@@ -727,6 +734,6 @@ export async function evaluateAncillaryFieldSafety(
       code: 'ANCILLARY_PACKAGE_XML_INVALID',
       detail: error instanceof Error ? error.message : String(error),
       locator: packageLocator('word/document.xml'),
-    }]);
+    }], error);
   }
 }

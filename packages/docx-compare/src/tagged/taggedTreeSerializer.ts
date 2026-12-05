@@ -37,6 +37,7 @@ import {
   type TaggedMoveRelation,
   type TaggedNode,
 } from './taggedTree.js';
+import { ComparisonError } from '../errors.js';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -49,13 +50,16 @@ const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
  * Text-box, header/footer and note stories do not publish unrepresented
  * changes, so there the comparison still refuses it.
  */
-export class UnsupportedBlockContainerRevisionError extends Error {
+export class UnsupportedBlockContainerRevisionError extends ComparisonError {
   constructor(
     readonly change: 'insert' | 'delete',
     readonly container: 'sdt' | 'customXml',
     readonly partPath: string = 'word/document.xml',
   ) {
-    super(`Unsupported ${change} of a block-level ${container} container`);
+    super(`Unsupported ${change} of a block-level ${container} container`, {
+      code: 'UNSUPPORTED_BLOCK_CONTAINER_REVISION',
+      family: 'UnsupportedContent',
+    });
     this.name = 'UnsupportedBlockContainerRevisionError';
   }
 }

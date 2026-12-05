@@ -166,6 +166,12 @@ import {
   compareNoteDefinitions,
   findCorrespondingNotePairs,
 } from './ancillaryNoteComparison.js';
+import {
+  ComparisonError,
+  ComparisonInputError,
+  comparisonErrorInfo,
+  withComparisonErrors,
+} from '../errors.js';
 
 const OFFICE_RELATIONSHIP_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const PACKAGE_RELATIONSHIP_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -233,7 +239,7 @@ export interface StandaloneTaggedPackageResult {
  * formatting gate. Structured evidence remains available to callers without
  * parsing the error message.
  */
-export class TaggedPublicationSafetyError extends Error {
+export class TaggedPublicationSafetyError extends ComparisonError {
   readonly checks: TaggedPublicationSafetyChecks;
   readonly failedChecks: TaggedPublicationSafetyCheckName[];
   readonly failureDetails?: ReconstructionSafetyFailureDetails;
@@ -247,7 +253,10 @@ export class TaggedPublicationSafetyError extends Error {
     firstDiffSummary?: ReconstructionSafetyFailureSummary;
     formattingFidelity: ProjectedFormattingFidelity;
   }) {
-    super(`Tagged publication failed safety checks: ${options.failedChecks.join(', ')}`);
+    super(`Tagged publication failed safety checks: ${options.failedChecks.join(', ')}`, {
+      code: 'PUBLICATION_PROOF_FAILED',
+      family: 'ComparisonProofFailure',
+    });
     this.name = 'TaggedPublicationSafetyError';
     this.checks = options.checks;
     this.failedChecks = options.failedChecks;
@@ -373,8 +382,12 @@ async function reconcileTaggedNotes(options: {
       );
     } catch (error) {
       // A definition whose in-place comparison fails its own Accept/Reject
-      // projection check keeps the separate-definition redline, which still
-      // tracks every change; the result package is left untouched.
+      // projection check, or meets content it does not support, keeps the
+      // separate-definition redline, which still tracks every change; the
+      // result package is left untouched. Any other error is a defect and
+      // propagates rather than silently degrading the redline.
+      const family = comparisonErrorInfo(error)?.family;
+      if (family !== 'ComparisonProofFailure' && family !== 'UnsupportedContent') throw error;
       debugTaggedComparison('note definition comparison declined', {
         kind,
         originalId: pair.originalId,
@@ -551,7 +564,7 @@ export async function buildStandaloneTaggedPackage(
     !findBody(parseDocumentXml(originalXml)) ||
     !findBody(parseDocumentXml(revisedXml))
   ) {
-    throw new Error('Could not find w:body in one or both documents');
+    throw new ComparisonInputError('DOCUMENT_BODY_MISSING', 'Could not find w:body in one or both documents');
   }
   const publish = async (): Promise<{
     taggedOriginalXml: string;
@@ -2398,6 +2411,14 @@ export async function compareDocumentsAtomizer(
   original: Buffer,
   revised: Buffer,
   options: AtomizerOptions = {},
+): Promise<TaggedCompareResult> {
+  return withComparisonErrors(() => runTaggedComparison(original, revised, options));
+}
+
+async function runTaggedComparison(
+  original: Buffer,
+  revised: Buffer,
+  options: AtomizerOptions,
 ): Promise<TaggedCompareResult> {
   debugTaggedComparison('starting revised-base comparison', {
     originalBytes: original.length,

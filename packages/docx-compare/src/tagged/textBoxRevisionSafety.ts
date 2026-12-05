@@ -51,6 +51,7 @@ import { importRelationshipTarget } from './relationshipIdCollision.js';
 import { rowShape } from './tableTopologyGuard.js';
 import { PayloadFingerprints, resolvePartPath, sectionIndexOf } from './picturePayload.js';
 import type { UnrepresentedChange, UnrepresentedDrawingChange } from '../compare-types.js';
+import { ComparisonError } from '../errors.js';
 
 const WORD_2010_NS = 'http://schemas.microsoft.com/office/word/2010/wordml';
 const VML_NS = 'urn:schemas-microsoft-com:vml';
@@ -79,7 +80,7 @@ export interface TextBoxRevisionChange {
   container?: string;
 }
 
-export class UnsupportedTextBoxRevisionError extends Error {
+export class UnsupportedTextBoxRevisionError extends ComparisonError {
   readonly changes: TextBoxRevisionChange[];
 
   constructor(changes: TextBoxRevisionChange[]) {
@@ -103,6 +104,7 @@ export class UnsupportedTextBoxRevisionError extends Error {
     super(
       `The requested ${subject} change is outside the comparison engine's ` +
         `supported Word-readable story subset. Changed container(s): ${locations}`,
+      { code: 'UNSUPPORTED_TEXT_BOX_REVISION', family: 'UnsupportedContent' },
     );
     this.name = 'UnsupportedTextBoxRevisionError';
     this.changes = changes;

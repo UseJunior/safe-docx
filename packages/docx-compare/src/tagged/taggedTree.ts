@@ -25,6 +25,7 @@
 
 import type { WmlElement } from '@usejunior/docx-core';
 import { childElements, CorrelationStatus } from '@usejunior/docx-core';
+import { ComparisonError } from '../errors.js';
 
 /** The two input documents a comparison projects back to. */
 export type Side = 'original' | 'revised';
@@ -701,11 +702,14 @@ export function describeViolations(violations: ProjectionViolation[]): string {
  * the pipeline this replaces reacts to a failed check by trying a different
  * atomization, which is what lets an incomplete checker ship a wrong redline.
  */
-export class ProjectionContractError extends Error {
+export class ProjectionContractError extends ComparisonError {
   readonly violations: ProjectionViolation[];
 
   constructor(violations: ProjectionViolation[]) {
-    super(`tagged tree violates its projection contract:\n${describeViolations(violations)}`);
+    super(`tagged tree violates its projection contract:\n${describeViolations(violations)}`, {
+      code: 'PROJECTION_CONTRACT_VIOLATION',
+      family: 'ComparisonProofFailure',
+    });
     this.name = 'ProjectionContractError';
     this.violations = violations;
   }

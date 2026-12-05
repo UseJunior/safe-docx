@@ -1,6 +1,7 @@
 import { childElements, inventoryTableOccupancy, parseXml, TableOccupancyError } from '@usejunior/docx-core';
 import type { TaggedNode } from './taggedTree.js';
 import { isBlockContainer } from './blockContainer.js';
+import { ComparisonError } from '../errors.js';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -15,7 +16,7 @@ export interface TableProjectionMismatch {
   readonly mismatch: TableFootprintMismatch;
 }
 
-export class UnsupportedTableTopologyComparisonError extends Error {
+export class UnsupportedTableTopologyComparisonError extends ComparisonError {
   readonly partPath = 'word/document.xml';
   constructor(
     readonly feature: UnsupportedTableTopologyFeature,
@@ -25,10 +26,18 @@ export class UnsupportedTableTopologyComparisonError extends Error {
     readonly columnIndex?: number,
     /** Set when `feature` is `projection`: the side and first footprint difference. */
     readonly projectionMismatch?: TableProjectionMismatch,
+    cause?: unknown,
   ) {
     super(`Unsupported table comparison topology: ${feature} at table ${tableIndex}`
       + (rowIndex === undefined ? '' : `, row ${rowIndex}`)
-      + (projectionMismatch ? ` (${projectionMismatch.projection} projection ${projectionMismatch.mismatch.feature})` : ''));
+      + (projectionMismatch ? ` (${projectionMismatch.projection} projection ${projectionMismatch.mismatch.feature})` : ''),
+    // A projection mismatch is the engine's own table proof refusing its
+    // result, and an occupancy failure is the guard unable to establish the
+    // table's layout; every other feature is a table shape the engine does
+    // not support.
+    feature === 'projection' || feature === 'occupancy'
+      ? { code: feature === 'projection' ? 'TABLE_PROJECTION_MISMATCH' : 'TABLE_OCCUPANCY_UNRESOLVED', family: 'ComparisonProofFailure', cause }
+      : { code: 'UNSUPPORTED_TABLE_TOPOLOGY', family: 'UnsupportedContent', cause });
     this.name = 'UnsupportedTableTopologyComparisonError';
   }
 }
@@ -147,7 +156,9 @@ function rejectChangedRow(original: Element, revised: Element, originalTable: El
         ? error.feature as 'vMerge' | 'hMerge' | 'topologyRevision' : 'occupancy';
       throw new UnsupportedTableTopologyComparisonError(feature, tableIndex, rowIndex, error.cellIndex);
     }
-    throw new UnsupportedTableTopologyComparisonError('occupancy', tableIndex, rowIndex);
+    throw new UnsupportedTableTopologyComparisonError(
+      'occupancy', tableIndex, rowIndex, undefined, undefined, undefined, error,
+    );
   }
   throw new UnsupportedTableTopologyComparisonError('occupancy', tableIndex, rowIndex);
 }

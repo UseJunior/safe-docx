@@ -5,6 +5,7 @@
  * in `@usejunior/docx-core`; comparison depends on core, never the reverse.
  */
 
+import { withComparisonErrors } from './errors.js';
 import { compareDocumentsAtomizer } from './tagged/pipeline.js';
 import { assertComparisonRevisionFidelity } from './tagged/revisionFidelity.js';
 import { choosePlaceholderRevisionDate, omitPlaceholderRevisionDates } from './revisionDateOmission.js';
@@ -89,6 +90,14 @@ export async function compareDocuments(
   revised: Uint8Array,
   options: CompareOptions = {},
 ): Promise<CompareResult> {
+  return withComparisonErrors(() => runCompareDocuments(original, revised, options));
+}
+
+async function runCompareDocuments(
+  original: Uint8Array,
+  revised: Uint8Array,
+  options: CompareOptions,
+): Promise<CompareResult> {
   for (const option of REMOVED_COMPARISON_OPTIONS) {
     if (Object.hasOwn(options, option)) {
       throw new TypeError(
@@ -157,6 +166,17 @@ export async function compareDocuments(
   };
 }
 
+export {
+  ComparisonError,
+  ComparisonInputError,
+  ComparisonInternalError,
+  ComparisonTimeoutError,
+  COMPARISON_ERROR_FAMILIES,
+  comparisonErrorInfo,
+  type ComparisonErrorFamily,
+  type ComparisonErrorOptions,
+} from './errors.js';
+export { NoteDefinitionComparisonDeclinedError } from './tagged/ancillaryNoteComparison.js';
 export * from './move-detection.js';
 export {
   areRunPropertiesEqual,

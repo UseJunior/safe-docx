@@ -5,7 +5,7 @@
 Every export of the package root with its full signature or members. A
 change to this file is a change to the public surface: review it as one.
 
-Exports: 98
+Exports: 107
 
 ## `AncillaryBindingLocator` (interface)
 
@@ -108,11 +108,15 @@ AncillaryBindingLocator | AncillaryFieldLocator | AncillaryHeaderFooterStoryLoca
 ## `AncillaryStorySafetyError` (class)
 
 ```ts
-extends Error
-constructor(issues: Array<AncillaryStorySafetyIssue>): AncillaryStorySafetyError
+extends ComparisonError
+constructor(issues: Array<AncillaryStorySafetyIssue>, cause?: unknown): AncillaryStorySafetyError
 cause?: unknown
 message: string
 name: string
+readonly code: string
+readonly detail?: unknown
+readonly family: ComparisonErrorFamily
+readonly hint?: string | undefined
 readonly issues: Array<AncillaryStorySafetyIssue>
 stack?: string | undefined
 ```
@@ -142,6 +146,12 @@ strictFieldStructure: "passed"
 
 ```ts
 ReadonlyArray<CompareRevisionGrouping>
+```
+
+## `COMPARISON_ERROR_FAMILIES` (value)
+
+```ts
+ReadonlyArray<ComparisonErrorFamily>
 ```
 
 ## `CompareOptions` (interface)
@@ -193,6 +203,67 @@ movedParagraphs: number
 moves: number
 ```
 
+## `ComparisonError` (class)
+
+```ts
+extends Error
+constructor(message: string, options: ComparisonErrorOptions): ComparisonError
+cause?: unknown
+message: string
+name: string
+readonly code: string
+readonly detail?: unknown
+readonly family: ComparisonErrorFamily
+readonly hint?: string | undefined
+stack?: string | undefined
+```
+
+## `ComparisonErrorFamily` (type)
+
+```ts
+"UnsupportedContent" | "ComparisonProofFailure" | "ComparisonInputError" | "ComparisonTimeout" | "ComparisonInternalError"
+```
+
+## `ComparisonErrorOptions` (interface)
+
+```ts
+cause?: unknown
+code: string
+detail?: unknown
+family: ComparisonErrorFamily
+hint?: string | undefined
+```
+
+## `ComparisonInputError` (class)
+
+```ts
+extends ComparisonError
+constructor(code: string, message: string, options?: { hint?: string | undefined; detail?: unknown; cause?: unknown; }): ComparisonInputError
+cause?: unknown
+message: string
+name: string
+readonly code: string
+readonly detail?: unknown
+readonly family: ComparisonErrorFamily
+readonly hint?: string | undefined
+stack?: string | undefined
+```
+
+## `ComparisonInternalError` (class)
+
+```ts
+extends ComparisonError
+constructor(cause: unknown): ComparisonInternalError
+cause?: unknown
+message: string
+name: string
+readonly code: string
+readonly detail?: unknown
+readonly family: ComparisonErrorFamily
+readonly hint?: string | undefined
+stack?: string | undefined
+```
+
 ## `ComparisonStrategy` (type)
 
 ```ts
@@ -203,6 +274,21 @@ moves: number
 
 ```ts
 "tagged_tree_publication_safety_check_failed"
+```
+
+## `ComparisonTimeoutError` (class)
+
+```ts
+extends ComparisonError
+constructor(message: string, options?: { detail?: unknown; }): ComparisonTimeoutError
+cause?: unknown
+message: string
+name: string
+readonly code: string
+readonly detail?: unknown
+readonly family: ComparisonErrorFamily
+readonly hint?: string | undefined
+stack?: string | undefined
 ```
 
 ## `DEFAULT_COMPARE_REVISION_GROUPING` (value)
@@ -275,6 +361,21 @@ unselected: Array<Element>
 
 ```ts
 isChoiceSatisfiable?: ((choice: Element, requires: readonly RequiredNamespace[]) => boolean) | undefined
+```
+
+## `NoteDefinitionComparisonDeclinedError` (class)
+
+```ts
+extends ComparisonError
+constructor(reason: string): NoteDefinitionComparisonDeclinedError
+cause?: unknown
+message: string
+name: string
+readonly code: string
+readonly detail?: unknown
+readonly family: ComparisonErrorFamily
+readonly hint?: string | undefined
+stack?: string | undefined
 ```
 
 ## `ParagraphPropertyMismatchDetails` (interface)
@@ -495,16 +596,20 @@ rejectText: boolean
 ## `TaggedPublicationSafetyError` (class)
 
 ```ts
-extends Error
+extends ComparisonError
 constructor(options: { checks: TaggedPublicationSafetyChecks; failedChecks: Array<TaggedPublicationSafetyCheckName>; failureDetails?: ReconstructionSafetyFailureDetails | undefined; firstDiffSummary?: ReconstructionSafetyFailureSummary | undefined; formattingFidelity: ProjectedFormattingFidelity; }): TaggedPublicationSafetyError
 cause?: unknown
 message: string
 name: string
 readonly checks: TaggedPublicationSafetyChecks
+readonly code: string
+readonly detail?: unknown
 readonly failedChecks: Array<TaggedPublicationSafetyCheckName>
 readonly failureDetails?: ReconstructionSafetyFailureDetails | undefined
+readonly family: ComparisonErrorFamily
 readonly firstDiffSummary?: ReconstructionSafetyFailureSummary | undefined
 readonly formattingFidelity: ProjectedFormattingFidelity
+readonly hint?: string | undefined
 stack?: string | undefined
 ```
 
@@ -602,13 +707,17 @@ story: "body"
 ## `UnsupportedBlockContainerRevisionError` (class)
 
 ```ts
-extends Error
+extends ComparisonError
 constructor(change: "insert" | "delete", container: "sdt" | "customXml", partPath?: string): UnsupportedBlockContainerRevisionError
 cause?: unknown
 message: string
 name: string
 readonly change: "insert" | "delete"
+readonly code: string
 readonly container: "sdt" | "customXml"
+readonly detail?: unknown
+readonly family: ComparisonErrorFamily
+readonly hint?: string | undefined
 readonly partPath: string
 stack?: string | undefined
 ```
@@ -616,14 +725,18 @@ stack?: string | undefined
 ## `UnsupportedTableTopologyComparisonError` (class)
 
 ```ts
-extends Error
-constructor(feature: UnsupportedTableTopologyFeature, tableIndex: number, rowIndex?: number | undefined, cellIndex?: number | undefined, columnIndex?: number | undefined, projectionMismatch?: TableProjectionMismatch | undefined): UnsupportedTableTopologyComparisonError
+extends ComparisonError
+constructor(feature: UnsupportedTableTopologyFeature, tableIndex: number, rowIndex?: number | undefined, cellIndex?: number | undefined, columnIndex?: number | undefined, projectionMismatch?: TableProjectionMismatch | undefined, cause?: unknown): UnsupportedTableTopologyComparisonError
 cause?: unknown
 message: string
 name: string
 readonly cellIndex?: number | undefined
+readonly code: string
 readonly columnIndex?: number | undefined
+readonly detail?: unknown
+readonly family: ComparisonErrorFamily
 readonly feature: UnsupportedTableTopologyFeature
+readonly hint?: string | undefined
 readonly partPath: "word/document.xml"
 readonly projectionMismatch?: TableProjectionMismatch | undefined
 readonly rowIndex?: number | undefined
@@ -634,12 +747,16 @@ stack?: string | undefined
 ## `UnsupportedTextBoxRevisionError` (class)
 
 ```ts
-extends Error
+extends ComparisonError
 constructor(changes: Array<TextBoxRevisionChange>): UnsupportedTextBoxRevisionError
 cause?: unknown
 message: string
 name: string
 readonly changes: Array<TextBoxRevisionChange>
+readonly code: string
+readonly detail?: unknown
+readonly family: ComparisonErrorFamily
+readonly hint?: string | undefined
 stack?: string | undefined
 ```
 
@@ -719,6 +836,12 @@ stack?: string | undefined
 
 ```ts
 (expected: string, actual: string, normalize?: (text: string) => string): { identical: boolean; normalizedIdentical: boolean; expectedLength: number; actualLength: number; differences: Array<string>; }
+```
+
+## `comparisonErrorInfo` (function)
+
+```ts
+(error: unknown): { code: string; family: ComparisonErrorFamily; } | undefined
 ```
 
 ## `countWords` (function)
