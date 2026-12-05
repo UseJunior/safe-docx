@@ -1,6 +1,6 @@
 import type { WmlElement } from '@usejunior/docx-core';
 import { childElements, countOperation, isW } from '@usejunior/docx-core';
-import { alignComparisonSequences, tokenizeComparisonText } from '../textAlignment.js';
+import { alignKeyedSequences, tokenizeComparisonText } from '../textAlignment.js';
 import { revisionProvenance, verifyTaggedTree, type BothNode } from './taggedTree.js';
 import { recordDegradation } from '../degradations.js';
 
@@ -155,7 +155,7 @@ function joinSeams(
   }
   budget.cells -= cost;
   const align = (tokens: readonly Token[]) =>
-    alignComparisonSequences(singleTokens, tokens, (left, right) => left.value === right.value).matches;
+    alignKeyedSequences(singleTokens.map((token) => token.value), tokens.map((token) => token.value)).matches;
   const matches = align(memberTokens);
   if (matches.length < MIN_ALIGNED_RATIO * singleTokens.length ||
       matches.length < MIN_ALIGNED_RATIO * memberTokens.length) return undefined;

@@ -7,7 +7,7 @@
 
 import { describe, expect } from 'vitest';
 import { testAllure } from '../testing/allure-test.js';
-import { anchorLcsPairs, internKeys } from './anchorAlignment.js';
+import { anchorLcsPairs, internKeys, preferenceIsUniform } from './anchorAlignment.js';
 
 const test = testAllure.epic('Document Comparison').withLabels({ feature: 'docx-comparison' });
 
@@ -27,6 +27,30 @@ function referenceAnchorPairs(
   let j = 0;
   while (i < originalLength && j < revisedLength) {
     if (anchors(i, j)) pairs.push([i++, j++]);
+    else if (dp[i + 1]![j]! >= dp[i]![j + 1]!) i++;
+    else j++;
+  }
+  return pairs;
+}
+
+function referencePreferredAnchorPairs(
+  originalLength: number,
+  revisedLength: number,
+  anchors: (i: number, j: number) => boolean,
+  preferred: (i: number, j: number) => boolean,
+): Array<[number, number]> {
+  const scale = Math.min(originalLength, revisedLength) + 1;
+  const dp = Array.from({ length: originalLength + 1 }, () => Array<number>(revisedLength + 1).fill(0));
+  const take = (i: number, j: number): number =>
+    anchors(i, j) ? scale + (preferred(i, j) ? 1 : 0) + dp[i + 1]![j + 1]! : -1;
+  for (let i = originalLength - 1; i >= 0; i--) {
+    for (let j = revisedLength - 1; j >= 0; j--) dp[i]![j] = Math.max(take(i, j), dp[i + 1]![j]!, dp[i]![j + 1]!);
+  }
+  const pairs: Array<[number, number]> = [];
+  let i = 0;
+  let j = 0;
+  while (i < originalLength && j < revisedLength) {
+    if (take(i, j) === dp[i]![j]!) pairs.push([i++, j++]);
     else if (dp[i + 1]![j]! >= dp[i]![j + 1]!) i++;
     else j++;
   }
@@ -79,5 +103,31 @@ describe('anchorLcsPairs', () => {
     check([], ['a']);
     check(['a'], []);
     check(Array.from({ length: 100 }, (_, i) => `p${i}`), Array.from({ length: 100 }, (_, i) => `q${i}`));
+  });
+  test('a uniform preference leaves the weighted anchor table equal to the bit-parallel one', () => {
+    const random = generator(77);
+    let uniformRounds = 0;
+    for (let round = 0; round < 1500; round++) {
+      const alphabet = 1 + Math.floor(random() * 5);
+      const labels = 1 + Math.floor(random() * 3);
+      const mode = round % 3;
+      const sequence = () => Array.from({ length: Math.floor(random() * 40) }, () => ({
+        key: `k${Math.floor(random() * alphabet)}`,
+        label: mode === 0 ? 'one' : mode === 1 ? undefined : (random() < 0.3 ? undefined : `l${Math.floor(random() * labels)}`),
+      }));
+      const original = sequence();
+      const revised = sequence();
+      const keys = internKeys(original.map((item) => item.key), revised.map((item) => item.key));
+      const preference = { original: original.map((item) => item.label), revised: revised.map((item) => item.label) };
+      if (!preferenceIsUniform(keys.original, keys.revised, preference)) continue;
+      uniformRounds++;
+      const salt = Math.floor(random() * 1e9);
+      const accept = round % 2 === 0 ? undefined : (i: number, j: number) => ((i * 13 + j * 7 + salt) % 4) !== 0;
+      const anchors = (i: number, j: number) => original[i]!.key === revised[j]!.key && (accept ? accept(i, j) : true);
+      const preferred = (i: number, j: number) => original[i]!.label !== undefined && original[i]!.label === revised[j]!.label;
+      expect(anchorLcsPairs(keys.original, keys.revised, accept), `round ${round}`)
+        .toEqual(referencePreferredAnchorPairs(original.length, revised.length, anchors, preferred));
+    }
+    expect(uniformRounds).toBeGreaterThan(900);
   });
 });

@@ -41,6 +41,41 @@ export function internKeys(
   return { original: intern(original), revised: intern(revised) };
 }
 
+/**
+ * Whether every equal-key pair across the sides is preferred, or none is,
+ * where a pair is preferred when both preference values are defined and
+ * equal. Then a preference adds the same bonus to every match, and a
+ * preference-weighted alignment equals the plain one.
+ */
+export function preferenceIsUniform(
+  originalKeys: Int32Array,
+  revisedKeys: Int32Array,
+  preference: { original: ReadonlyArray<string | undefined>; revised: ReadonlyArray<string | undefined> },
+): boolean {
+  const left = new Map<number, Set<string | undefined>>();
+  const right = new Map<number, Set<string | undefined>>();
+  const collect = (keys: Int32Array, values: ReadonlyArray<string | undefined>, into: Map<number, Set<string | undefined>>) => {
+    for (let index = 0; index < keys.length; index++) {
+      let set = into.get(keys[index]!);
+      if (!set) into.set(keys[index]!, set = new Set());
+      set.add(values[index]);
+    }
+  };
+  collect(originalKeys, preference.original, left);
+  collect(revisedKeys, preference.revised, right);
+  let always = true;
+  let never = true;
+  for (const [key, leftValues] of left) {
+    const rightValues = right.get(key);
+    if (!rightValues) continue;
+    const [only] = leftValues;
+    if (!(leftValues.size === 1 && rightValues.size === 1 && only !== undefined && rightValues.has(only))) always = false;
+    for (const value of leftValues) if (value !== undefined && rightValues.has(value)) never = false;
+    if (!always && !never) return false;
+  }
+  return true;
+}
+
 function popcount(word: number): number {
   let value = word - ((word >>> 1) & 0x55555555);
   value = (value & 0x33333333) + ((value >>> 2) & 0x33333333);

@@ -9,7 +9,7 @@ import {
 } from '@usejunior/docx-core';
 import type { RevisionAttributionRange } from '../compare-types.js';
 import { getChangedPropertyNames } from '../propertyNaming.js';
-import { alignComparisonSequences, tokenizeComparisonText } from '../textAlignment.js';
+import { alignKeyedSequences, tokenizeComparisonText } from '../textAlignment.js';
 import {
   countWords,
   normalizedWordSequence,
@@ -44,7 +44,8 @@ import { recordDegradation } from '../degradations.js';
 import { compareCodeUnits } from '@usejunior/docx-core';
 import { appendAll } from '@usejunior/docx-core';
 import { currentTimeBudget } from '../timeBudget.js';
-import { anchorLcsPairs, internKeys } from './anchorAlignment.js';
+import { anchorLcsPairs, internKeys, preferenceIsUniform } from './anchorAlignment.js';
+import { weightedLcsPairs } from '../weightedAlignment.js';
 
 const PROPERTY_SCOPE_BY_CONTAINER: Readonly<Record<string, { child: string; scope: PropertyScope }>> = {
   r: { child: 'rPr', scope: 'run' },
@@ -425,31 +426,9 @@ function preferredAnchorPairs(
     originalKeys[i] === revisedKeys[j] && (accept ? accept(i, j) : true);
   // A pair outweighs every preference: score = pairs * scale + preferred pairs.
   const scale = Math.min(originalLength, revisedLength) + 1;
-  countOperation('dp.preferredAnchorPairs.cells', (originalLength + 1) * (revisedLength + 1));
-  const budget = currentTimeBudget();
-  // One flat table; a score is below scale², so 32 bits hold it when that fits.
-  const width = revisedLength + 1;
-  const dp = scale * scale <= 0xffffffff
-    ? new Uint32Array((originalLength + 1) * width)
-    : new Float64Array((originalLength + 1) * width);
-  const take = (i: number, j: number): number =>
-    anchors(i, j) ? scale + (preferred(i, j) ? 1 : 0) + dp[(i + 1) * width + j + 1]! : -1;
-  for (let i = originalLength - 1; i >= 0; i--) {
-    budget.check('dp.preferredAnchorPairs');
-    for (let j = revisedLength - 1; j >= 0; j--) {
-      dp[i * width + j] = Math.max(take(i, j), dp[(i + 1) * width + j]!, dp[i * width + j + 1]!);
-    }
-  }
-  const pairs: Array<[number, number]> = [];
-  let i = 0;
-  let j = 0;
-  while (i < originalLength && j < revisedLength) {
-    if (take(i, j) === dp[i * width + j]!) {
-      pairs.push([i++, j++]);
-    } else if (dp[(i + 1) * width + j]! >= dp[i * width + j + 1]!) i++;
-    else j++;
-  }
-  return pairs;
+  return weightedLcsPairs(originalLength, revisedLength,
+    (i, j) => anchors(i, j) ? scale + (preferred(i, j) ? 1 : 0) : 0,
+    'dp.preferredAnchorPairs');
 }
 
 /**
@@ -545,11 +524,12 @@ function textConsistentRunAnchors(
   // Text decides the alignment; formatting only chooses among equally long
   // alignments, so an inserted space beside a bold word is not taken for the
   // unformatted space that was already there.
-  const middle = alignComparisonSequences(
-    leftTokens.slice(prefix, leftTokens.length - suffix),
-    rightTokens.slice(prefix, rightTokens.length - suffix),
-    (a, b) => a.value === b.value,
-    identical,
+  const leftMiddle = leftTokens.slice(prefix, leftTokens.length - suffix);
+  const rightMiddle = rightTokens.slice(prefix, rightTokens.length - suffix);
+  const middle = alignKeyedSequences(
+    leftMiddle.map((token) => token.value),
+    rightMiddle.map((token) => token.value),
+    { original: leftMiddle.map((token) => token.formatting), revised: rightMiddle.map((token) => token.formatting) },
   );
   for (const match of middle.matches) mapToken(prefix + match.originalIndex, prefix + match.revisedIndex);
   return (originalIndex, revisedIndex) => {
@@ -626,12 +606,19 @@ function lcsPairs(
   // Keys hold only a paragraph's list and level. Among equally long
   // alignments, prefer pairing paragraphs that show the same list label, so
   // duplicate clauses ("[Reserved]") pair by number (#1253).
-  const preferred = originalNumberingIdentities.size > 0 && revisedNumberingIdentities.size > 0
+  let preferred = originalNumberingIdentities.size > 0 && revisedNumberingIdentities.size > 0
     ? (i: number, j: number): boolean => {
       const identity = originalNumberingIdentities.get(original[i]!);
       return identity !== undefined && identity === revisedNumberingIdentities.get(revised[j]!);
     }
     : undefined;
+  // A list-label preference that holds for every equal-key pair, or for
+  // none, cannot change the alignment.
+  const uniform = preferred !== undefined && preferenceIsUniform(interned.original, interned.revised, {
+    original: original.map((element) => originalNumberingIdentities.get(element)),
+    revised: revised.map((element) => revisedNumberingIdentities.get(element)),
+  });
+  if (uniform) preferred = undefined;
   const textOnly = anchorPairs(interned.original, interned.revised, undefined, preferred);
   const consistentAnchor = textConsistentRunAnchors(original, revised);
   // With no plain text run on either side every anchor is consistent, and the

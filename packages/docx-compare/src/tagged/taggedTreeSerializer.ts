@@ -7,7 +7,7 @@ import {
   REVISION_ID_ELEMENT_NAME_SET,
   WML,
 } from '@usejunior/docx-core';
-import { alignComparisonSequences, tokenizeComparisonText } from '../textAlignment.js';
+import { alignKeyedSequences, tokenizeComparisonText } from '../textAlignment.js';
 import type { RevisionAttribution, RevisionGroupingPolicy } from '../compare-types.js';
 import { DEFAULT_COMPARE_REVISION_GROUPING } from '../compare-types.js';
 import { getChangedPropertyNames } from '../propertyNaming.js';
@@ -2641,11 +2641,16 @@ function refineSimpleRunGap(
   // Among equally long alignments, prefer pairing tokens whose runs share
   // formatting, so a space beside an inserted formatted word is not taken for
   // the differently formatted space already there (#743).
-  const minimalAlignment = alignComparisonSequences(
-    left,
-    right,
-    (a, b) => a.value === b.value,
-    (a, b) => runPropertySignature(a.run) === runPropertySignature(b.run),
+  const signatures = new Map<WmlElement, string>();
+  const signatureOf = (run: WmlElement): string => {
+    let signature = signatures.get(run);
+    if (signature === undefined) signatures.set(run, signature = runPropertySignature(run));
+    return signature;
+  };
+  const minimalAlignment = alignKeyedSequences(
+    left.map((token) => token.value),
+    right.map((token) => token.value),
+    { original: left.map((token) => signatureOf(token.run)), revised: right.map((token) => signatureOf(token.run)) },
   );
   const bridgeMatches = revisionGrouping === 'readable-whitespace' && concatenate
     ? new Set(minimalAlignment.matches.flatMap((match, index, matches) => {
