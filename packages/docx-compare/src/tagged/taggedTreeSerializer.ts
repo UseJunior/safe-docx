@@ -995,7 +995,13 @@ function containWholeParagraphMoveRange(
   if (start.parentNode !== endpoint.paragraph) {
     start.parentNode!.removeChild(start);
     const { paragraphProperties } = paragraphMarkProperties(endpoint.paragraph);
-    endpoint.paragraph.insertBefore(start, paragraphProperties?.nextSibling ?? endpoint.paragraph.firstChild);
+    // After w:pPr when there is one (w:pPr must stay the first child), else
+    // first. A w:pPr that is the last child (an empty paragraph) has a null
+    // nextSibling, which means append, not "fall back to firstChild".
+    endpoint.paragraph.insertBefore(
+      start,
+      paragraphProperties ? paragraphProperties.nextSibling : endpoint.paragraph.firstChild,
+    );
   }
   if (containEnd && end.parentNode !== endpoint.paragraph) {
     end.parentNode!.removeChild(end);
