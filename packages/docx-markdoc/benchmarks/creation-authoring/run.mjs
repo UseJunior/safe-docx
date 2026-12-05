@@ -753,17 +753,26 @@ const MUTATIONS = [
   // Not the .mdoc: create keeps a paragraph before a signature block with it on its own (#1529).
   { task: 't10-keep-with-signature', kind: 'py', edit: ['first written above.").paragraph_format.keep_with_next = True', 'first written above.")'], fails: 'the sentence and every following paragraph but the last keep with the next' },
   { task: 't13-restrictive-legend', kind: 'mdoc', edit: ['THE SHARES HAVE NOT BEEN REGISTERED UNDER THE SECURITIES ACT OF 1933 AND MAY NOT BE TRANSFERRED WITHOUT REGISTRATION OR AN EXEMPTION FROM REGISTRATION.', 'SEE THE SECURITIES ACT OF 1933.'], fails: 'the legend says the shares are not registered and may not be transferred without registration or an exemption' },
+  { task: 't13-restrictive-legend', kind: 'py', edit: ['MAY NOT BE TRANSFERRED WITHOUT REGISTRATION OR AN EXEMPTION.', 'MAY NOT BE TRANSFERRED EVEN IF AN EXEMPTION APPLIES.'], fails: 'the legend says the shares are not registered and may not be transferred without registration or an exemption' },
+  // Equivalent restrictive wording: must still pass.
+  { task: 't13-restrictive-legend', kind: 'py', edit: ['AND MAY NOT BE TRANSFERRED WITHOUT REGISTRATION OR AN EXEMPTION.', 'AND TRANSFER IS PROHIBITED IN THE ABSENCE OF REGISTRATION OR AN EXEMPTION.'], fails: null },
   { task: 't13-restrictive-legend', kind: 'py', edit: ['MAY NOT BE TRANSFERRED WITHOUT', 'MAY BE FREELY TRANSFERRED WITHOUT'], fails: 'the legend says the shares are not registered and may not be transferred without registration or an exemption' },
   { task: 't16-exhibit-restarts-numbering', kind: 'py', edit: ['exhibit.footer.is_linked_to_previous = False', 'exhibit.footer.is_linked_to_previous = False\nexhibit.different_first_page_header_footer = True'], fails: 'every exhibit footer (first, odd and even pages) reads Exhibit A and shows a page number' },
   { task: 't16-exhibit-restarts-numbering', kind: 'py', edit: ['doc.add_paragraph("Form of Notice.")', 'doc.add_paragraph("Form of Notice.")\ndoc.settings.odd_and_even_pages_header_footer = True\nexhibit.even_page_footer.paragraphs[0].text = "Wrong even footer"'], fails: 'every exhibit footer (first, odd and even pages) reads Exhibit A and shows a page number' },
+  { task: 't16-exhibit-restarts-numbering', kind: 'py', edit: ['doc.add_paragraph("Form of Notice.")', 'doc.add_paragraph("Form of Notice.")\ndoc.settings.odd_and_even_pages_header_footer = True\ndoc.sections[0].even_page_footer.paragraphs[0].text = "No page number"\neven = exhibit.even_page_footer.paragraphs[0]\neven.add_run("Exhibit A - ")\npage_field(even)'], fails: 'the agreement footers (odd and even pages) have a page number' },
   { task: 't17-underlined-defined-terms', kind: 'py', edit: ['p = doc.add_paragraph("In this Agreement, ")', 'p = doc.add_paragraph("In this Agreement, ")\np.runs[0].underline = True'], fails: null },
   { task: 't17-underlined-defined-terms', kind: 'py', edit: ['p.add_run("Purchase Price").underline = True', 'p.add_run("Purchase Price")'], fails: 'Effective Date and Purchase Price are underlined' },
   { task: 'o03-embedded-chart', kind: 'py', edit: ['<c:barDir val="col"/>', '<c:barDir val="bar"/>'], fails: 'a column chart (vertical bars)' },
   { task: 'o03-embedded-chart', kind: 'py', edit: ['QUARTERS = [("Q1", 10), ("Q2", 12), ("Q3", 15), ("Q4", 18)]', 'QUARTERS = [("Q1", 18), ("Q2", 15), ("Q3", 12), ("Q4", 10)]'], fails: 'a native chart with Q1 10, Q2 12, Q3 15 and Q4 18 in order' },
   { task: 'o03-embedded-chart', kind: 'py', edit: ['f\'</c:plotArea></c:chart><c:externalData r:id="{workbook_rid}"/></c:chartSpace>\'', '\'</c:plotArea></c:chart></c:chartSpace>\''], fails: 'its data is an embedded workbook whose cells hold the chart data, so Word can edit it' },
+  { task: 'o03-embedded-chart', kind: 'py', edit: ['        "_rels/.rels":', '        "_rels/unused.rels":'], fails: 'its data is an embedded workbook whose cells hold the chart data, so Word can edit it' },
+  { task: 'o03-embedded-chart', kind: 'py', edit: ['doc.add_paragraph("Revenue grew in every quarter of the year.")', 'doc.add_paragraph("")'], fails: 'a revenue summary sentence' },
   { task: 'o03-embedded-chart', kind: 'py', edit: ['workbook(), package)', 'b"not an xlsx", package)'], fails: 'its data is an embedded workbook whose cells hold the chart data, so Word can edit it' },
   { task: 'o03-embedded-chart', kind: 'py', edit: ['<c r="B{i + 2}"><v>{v}</v></c>', '<c r="B{i + 2}"><v>{v + 1}</v></c>'], fails: 'its data is an embedded workbook whose cells hold the chart data, so Word can edit it' },
-  { task: 'o05-landscape-page', kind: 'py', edit: ['doc.add_paragraph("Schedule of Payments", style="Title")', 'doc.add_paragraph("")\ntable = None\nimport sys as _s; doc.save(_s.argv[1]); raise SystemExit(0)'], fails: 'a title and a table of at least two dates and two amounts on that page' },
+  { task: 'o05-landscape-page', kind: 'py', edit: ['doc.add_paragraph("Schedule of Payments", style="Title")', 'doc.add_paragraph("")\ntable = None\nimport sys as _s; doc.save(_s.argv[1]); raise SystemExit(0)'], fails: 'a title naming the schedule, and a table of at least two dates and two amounts, on that page' },
+  { task: 'o05-landscape-page', kind: 'py', edit: ['doc.add_paragraph("Schedule of Payments", style="Title")', 'doc.add_paragraph("Please retain this document for your records.")'], fails: 'a title naming the schedule, and a table of at least two dates and two amounts, on that page' },
+  // Plain integers under an Amount header are amounts: must still pass.
+  { task: 'o05-landscape-page', kind: 'py', edit: ['("1 Jan 2027", "$10,000", "Acme"), ("1 Feb 2027", "$10,000", "Acme")', '("1 Jan 2027", "100", "Acme"), ("1 Feb 2027", "100", "Acme")'], fails: null },
   { task: 'o05-landscape-page', kind: 'py', edit: ['doc.save(sys.argv[1])', 'doc.add_section()\ndoc.save(sys.argv[1])'], fails: 'one page: no page break or new-page section forces a second page' },
 ];
 
@@ -952,8 +961,9 @@ async function mergeRuns(options, allTasks) {
   for (const [i, run] of runs.entries()) {
     const tasks = taskKey(run).split(',');
     const keys = run.records.map((r) => `${r.arm}/${r.model}/${r.task}/${r.rep}`);
-    const expected = run.meta.arms.length * Object.keys(run.meta.models).length * tasks.length * run.meta.repeat;
-    if (new Set(keys).size !== keys.length || keys.length !== expected) throw new Error(`${options.merge[i]} does not hold one record for each arm, model, task and repetition (${keys.length} records, ${new Set(keys).size} distinct, ${expected} expected)`);
+    const expected = run.meta.arms.flatMap((arm) => Object.keys(run.meta.models).flatMap((model) => tasks.flatMap((task) => Array.from({ length: run.meta.repeat }, (_, k) => `${arm}/${model}/${task}/${k + 1}`))));
+    const missing = expected.filter((key) => !keys.includes(key));
+    if (new Set(keys).size !== keys.length || keys.length !== expected.length || missing.length > 0) throw new Error(`${options.merge[i]} does not hold one record for each arm, model, task and repetition (${keys.length} records, ${new Set(keys).size} distinct, ${expected.length} expected${missing.length ? `; missing ${missing.slice(0, 3).join(', ')}` : ''})`);
   }
   const outDir = path.resolve(options.out);
   const markdoc = runs.find((run) => run.meta.arms.includes('markdoc'))?.meta ?? {};

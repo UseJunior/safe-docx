@@ -39,15 +39,23 @@ async function readWorkbookCells(buffer) {
   let zip;
   try { zip = await JSZip.loadAsync(buffer); } catch { return null; }
   const text = async (name) => (zip.file(name) ? zip.file(name).async('string') : null);
-  const workbook = parse(await text('xl/workbook.xml'));
+  // A workbook package Excel opens: content types, and a root relationship to the workbook part.
+  const types = parse(await text('[Content_Types].xml'));
+  const rootRels = parse(await text('_rels/.rels'));
+  const officeDocument = rootRels ? Array.from(rootRels.getElementsByTagName('Relationship')).find((rel) => /\/officeDocument$/u.test(rel.getAttribute('Type') ?? '')) : undefined;
+  if (!types || !officeDocument) return null;
+  const workbookPath = officeDocument.getAttribute('Target').replace(/^\//u, '');
+  const workbookDir = workbookPath.includes('/') ? workbookPath.slice(0, workbookPath.lastIndexOf('/') + 1) : '';
+  const registered = Array.from(types.getElementsByTagName('Override')).some((o) => o.getAttribute('PartName') === `/${workbookPath}` && /spreadsheetml\.(sheet|template)\.main\+xml$/u.test(o.getAttribute('ContentType') ?? ''));
+  const workbook = registered ? parse(await text(workbookPath)) : null;
   if (!workbook || descendants(workbook, SML, 'sheet').length === 0) return null;
   const rels = new Map();
-  const relsDoc = parse(await text('xl/_rels/workbook.xml.rels'));
+  const relsDoc = parse(await text(`${workbookDir}_rels/${workbookPath.slice(workbookDir.length)}.rels`));
   for (const rel of relsDoc ? Array.from(relsDoc.getElementsByTagName('Relationship')) : []) {
     const target = rel.getAttribute('Target');
-    rels.set(rel.getAttribute('Id'), target.startsWith('/') ? target.slice(1) : `xl/${target}`);
+    rels.set(rel.getAttribute('Id'), target.startsWith('/') ? target.slice(1) : `${workbookDir}${target}`);
   }
-  const sharedDoc = parse(await text('xl/sharedStrings.xml'));
+  const sharedDoc = parse(await text(`${workbookDir}sharedStrings.xml`));
   const shared = sharedDoc ? descendants(sharedDoc, SML, 'si').map((si) => descendants(si, SML, 't').map((t) => t.textContent).join('')) : [];
   const sheets = new Map();
   for (const sheet of descendants(workbook, SML, 'sheet')) {
@@ -482,8 +490,13 @@ export async function readDocxFacts(buffer) {
   const readBlock = async (c, location, relMap, context, withNumbering, out) => {
     if (isW(c, 'p')) out.push(await readParagraph(c, location, relMap, context, withNumbering));
     else if (isW(c, 'tbl')) {
-      for (const row of elements(c).filter((e) => isW(e, 'tr'))) {
-        for (const cell of elements(row).filter((e) => isW(e, 'tc'))) await readBlocks(cell, 'table', relMap, context, withNumbering, out);
+      for (const [r, row] of elements(c).filter((e) => isW(e, 'tr')).entries()) {
+        for (const [k, cell] of elements(row).filter((e) => isW(e, 'tc')).entries()) {
+          const first = out.length;
+          await readBlocks(cell, 'table', relMap, context, withNumbering, out);
+          // Row and column within the innermost table, so assertions can read a column by its header.
+          for (const p of out.slice(first)) p.cell ??= { row: r, col: k };
+        }
       }
     } else if (isW(c, 'sdt')) await readBlocks(wChild(c, 'sdtContent'), location, relMap, context, withNumbering, out);
     else if (isW(c, 'customXml')) await readBlocks(c, location, relMap, context, withNumbering, out);
@@ -793,10 +806,12 @@ export const ASSERTIONS = {
       || (style(legend).i && !(bodyBefore && style(bodyBefore).i)));
     const words = legend ? normalizeText(legend.text) : '';
     // The legend must restrict transfer ("may not be sold or transferred ... without registration or
-    // an exemption"), not merely mention transfer and exemption: "may be freely transferred" fails.
-    const restricts = /\b(?:may|shall|can|will|must)\s+not\b|\bcannot\b|\bno\s+(?:sale|transfer)\b/iu.test(words)
-      && /(?:\b(?:may|shall|can|will|must)\s+not|\bcannot|\bno)\b[^.;]{0,120}?\b(?:transfer\w*|sold|sale|sell|offered|pledged|hypothecated|assigned|disposed)\b/iu.test(words)
-      && !/\bfreely\b/iu.test(words);
+    // an exemption"), with registration or an exemption as the way out. Merely mentioning transfer and
+    // exemption is not enough: "may be freely transferred" and "even if an exemption applies" fail.
+    const restricts = (/(?:\b(?:may|shall|can|will|must)\s+not|\bcannot|\bno)\b[^.;]{0,120}?\b(?:transfer\w*|sold|sale|sell|offered|pledged|hypothecated|assigned|disposed)\b/iu.test(words)
+        || /\b(?:transfer\w*|sale|sales|resale\w*|disposition\w*)\b[^.;]{0,60}?\b(?:is|are)\s+(?:prohibited|restricted|not permitted)\b/iu.test(words))
+      && /\b(?:without|absent|in the absence of|unless|except|other than)\b[^.;]{0,160}?\b(?:registration|registered|exempt\w*)\b/iu.test(words)
+      && !/\bfreely\b|\beven if\b/iu.test(words);
     return [
       check('the document ends with the Securities Act legend', at >= 0 && at >= items.length - 2),
       check('the legend says the shares are not registered and may not be transferred without registration or an exemption', /not (been )?registered/iu.test(words) && restricts && /exempt\w*/iu.test(words), words.slice(0, 160)),
@@ -829,10 +844,13 @@ export const ASSERTIONS = {
     const exhibit = at < 0 ? undefined : f.sections[paragraphs[at].section];
     const main = f.sections[0];
     const pageField = (part) => (part?.fields ?? []).some((instr) => /^PAGE\b/iu.test(instr));
+    // The agreement's running footers (odd and, when set, even pages); a cover-page footer may be blank.
+    const agreementSections = exhibit && f.sections.indexOf(exhibit) > 0 ? f.sections.slice(0, f.sections.indexOf(exhibit)) : [main].filter(Boolean);
+    const agreementFooters = agreementSections.flatMap((s) => pageKinds(f, s).filter((page) => page !== 'first').map((page) => resolvedHeader(s, 'footer', page)));
     const exhibitFooters = exhibit ? pageKinds(f, exhibit).map((page) => resolvedHeader(exhibit, 'footer', page)) : [];
     const exhibitPages = paragraphs.slice(exhibit?.start ?? 0, at + 1).some((p) => p.breakBefore || p.pageBreaks.length > 0) || (exhibit && exhibit.start > 0 && ['nextPage', 'oddPage', 'evenPage'].includes(exhibit.type));
     return [
-      check('the agreement footer has a page number', pageField(main?.footer.default) && !storyText(main?.footer.default).includes('Exhibit A')),
+      check('the agreement footers (odd and even pages) have a page number', agreementFooters.length > 0 && agreementFooters.every((part) => pageField(part) && !storyText(part).includes('Exhibit A')), agreementFooters.map((part) => `"${storyText(part)}"`).join(' / ')),
       check('Exhibit A is its own section, starting on a new page', Boolean(exhibit) && f.sections.indexOf(exhibit) > 0 && exhibitPages),
       check('every exhibit footer (first, odd and even pages) reads Exhibit A and shows a page number', exhibitFooters.length > 0 && exhibitFooters.every((part) => storyText(part).includes('Exhibit A') && pageField(part)), exhibitFooters.map((part) => `"${storyText(part)}"`).join(' / ')),
       check('the exhibit page numbers restart at 1', exhibit?.pageNumberStart === 1),
@@ -882,6 +900,7 @@ export const ASSERTIONS = {
     const workbookOk = Boolean(chart) && chart.embeddedWorkbook && chart.series.filter(isQuarters).some((s) => (s.workbookValues ?? []).join(',') === '10,12,15,18' && labels(s.workbookCategories) === 'Q1,Q2,Q3,Q4');
     const describe = f.charts.map((c) => `${c.types.join('/')} ${c.barDir}: ${c.series.map((s) => s.categories.map((x, i) => `${x}=${s.values[i]}`).join(',')).join(' | ')}${c.embeddedWorkbook ? ' +workbook' : ''}`).join('; ');
     return [
+      check('a revenue summary sentence', nonEmpty(f).some((p) => p.location === 'body' && /revenue/iu.test(p.text) && normalizeText(p.text).split(' ').length >= 4)),
       check('a native chart with Q1 10, Q2 12, Q3 15 and Q4 18 in order', Boolean(chart), describe),
       check('a column chart (vertical bars)', Boolean(chart) && chart.types.includes('barChart') && chart.barDir === 'col'),
       check('its data is an embedded workbook whose cells hold the chart data, so Word can edit it', workbookOk),
@@ -898,12 +917,18 @@ export const ASSERTIONS = {
     const s = f.sections[tableParagraphs[0]?.section ?? f.sections.length - 1];
     const cells = tableParagraphs.map((p) => normalizeText(p.text));
     const dates = cells.filter((t) => /\b(19|20)\d{2}\b|\b\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}\b|\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.? \d/iu.test(t)).length;
-    const amounts = cells.filter((t) => /[$€£]\s?\d|\b\d{1,3}(,\d{3})+(\.\d+)?\b|\b\d+\.\d{2}\b/u.test(t)).length;
-    const title = nonEmpty(f).some((p) => p.location === 'body' && normalizeText(p.text).length > 0 && f.sections[p.section] === s);
+    // An amount is money-shaped, or any number in a column whose header names an amount or currency.
+    const amountColumns = new Set(tableParagraphs.filter((p) => p.cell?.row === 0 && /amount|payment|sum|[$€£]|\b(USD|EUR|GBP)\b/iu.test(p.text)).map((p) => p.cell.col));
+    const amounts = tableParagraphs.filter((p) => {
+      const t = normalizeText(p.text);
+      return /[$€£]\s?\d|\b\d{1,3}(,\d{3})+(\.\d+)?\b|\b\d+\.\d{2}\b/u.test(t) || (p.cell?.row > 0 && amountColumns.has(p.cell.col) && /^[$€£]?\s?\d[\d,]*(\.\d+)?(\s?(USD|EUR|GBP))?$/u.test(t));
+    }).length;
+    // The title names the schedule: a paragraph on that page, outside the table, about schedule or payments.
+    const title = nonEmpty(f).some((p) => p.location === 'body' && /schedule|payment/iu.test(p.text) && f.sections[p.section] === s);
     const pages = forcedPages(f).length;
     return [
       check('the schedule is on a landscape page, 11 in wide by 8.5 in tall', landscape(s), s ? `${s.width}x${s.height} ${s.orient}` : 'no section'),
-      check('a title and a table of at least two dates and two amounts on that page', title && tableParagraphs.length > 0 && tableParagraphs.every((p) => f.sections[p.section] === s) && dates >= 2 && amounts >= 2, `${dates} date cell(s), ${amounts} amount cell(s)`),
+      check('a title naming the schedule, and a table of at least two dates and two amounts, on that page', title && tableParagraphs.length > 0 && tableParagraphs.every((p) => f.sections[p.section] === s) && dates >= 2 && amounts >= 2, `${dates} date cell(s), ${amounts} amount cell(s)`),
       check('one page: no page break or new-page section forces a second page', pages === 1, `${pages} page(s) at forced breaks`),
     ];
   },
