@@ -100,26 +100,74 @@ export async function attributeXmlParseError(
   return (await findUnparseableXmlPart(buffer, source)) ?? error;
 }
 
+/** Severity of an xmldom diagnostic. A `fatalError` still throws after it is reported. */
+export type XmlDiagnosticLevel = 'warning' | 'error' | 'fatalError';
+
+/** Receives xmldom's diagnostics instead of the console. */
+export type XmlDiagnosticSink = (level: XmlDiagnosticLevel, message: string) => void;
+
 export interface ParseXmlOptions {
   /**
    * Package path of the part being parsed (for example `word/styles.xml`).
    * When given, a parse failure throws {@link XmlPartParseError} naming it.
    */
   partName?: string;
+  /**
+   * Where this parse's diagnostics go. Without it, the sink of the enclosing
+   * {@link withXmlDiagnosticSink} scope is used, and without one of those
+   * the console (`console.error`), as before.
+   */
+  onDiagnostic?: XmlDiagnosticSink;
 }
+
+interface DiagnosticScope {
+  run<T>(sink: XmlDiagnosticSink, fn: () => T): T;
+  current(): XmlDiagnosticSink | undefined;
+}
+
+/**
+ * An async-context scope on Node (AsyncLocalStorage, looked up at run time so
+ * the browser build imports no Node module); `undefined` where there is none.
+ */
+const diagnosticScope: DiagnosticScope | undefined = (() => {
+  const getBuiltinModule = (globalThis as {
+    process?: { getBuiltinModule?: (id: string) => unknown };
+  }).process?.getBuiltinModule;
+  if (typeof getBuiltinModule !== 'function') return undefined;
+  const hooks = getBuiltinModule('node:async_hooks') as {
+    AsyncLocalStorage?: new <S>() => { run<T>(store: S, fn: () => T): T; getStore(): S | undefined };
+  } | undefined;
+  if (!hooks?.AsyncLocalStorage) return undefined;
+  const storage = new hooks.AsyncLocalStorage<XmlDiagnosticSink>();
+  return { run: (sink, fn) => storage.run(sink, fn), current: () => storage.getStore() };
+})();
+
+/**
+ * Run `fn` with every {@link parseXml} inside it, including in awaited work
+ * it starts, reporting diagnostics to `sink` instead of the console. A
+ * library entry point uses it to stay quiet on malformed input without
+ * threading an option through every parse. Where no async context exists
+ * (a browser), `fn` runs unchanged and diagnostics keep going to the console.
+ */
+export function withXmlDiagnosticSink<T>(sink: XmlDiagnosticSink, fn: () => T): T {
+  return diagnosticScope ? diagnosticScope.run(sink, fn) : fn();
+}
+
+/** A sink that drops every diagnostic. */
+export const IGNORE_XML_DIAGNOSTICS: XmlDiagnosticSink = () => {};
 
 export function parseXml(xml: string, options?: ParseXmlOptions): XmlDoc {
   const text = stripXmlLeadingNoise(xml);
   try {
     try {
-      return parseXmlText(text);
+      return parseXmlText(text, options?.onDiagnostic);
     } catch (error) {
       // Only on this specific failure: drop exact repeats of a namespace
       // declaration and parse again, so the hot path never scans (#1032).
       if (!isRedefinedNamespaceDeclarationError(error)) throw error;
       const repaired = removeRepeatedNamespaceDeclarations(text);
       if (repaired === null) throw error;
-      return parseXmlText(repaired);
+      return parseXmlText(repaired, options?.onDiagnostic);
     }
   } catch (error) {
     if (options?.partName !== undefined) throw new XmlPartParseError(options.partName, error);
@@ -134,18 +182,30 @@ export function parseXml(xml: string, options?: ParseXmlOptions): XmlDoc {
  * logging it as fatal would be noise. Returning normally keeps xmldom's
  * behaviour; a `fatalError` still throws `ParseError` after reporting.
  */
-function reportXmlDiagnostic(level: string, message: string, context: unknown): void {
+function reportXmlDiagnostic(
+  sink: XmlDiagnosticSink | undefined,
+  level: string,
+  message: string,
+  context: unknown,
+): void {
   if (level === 'fatalError' && REDEFINED_NAMESPACE_DECLARATION.test(message)) return;
+  const target = sink ?? diagnosticScope?.current();
+  if (target) {
+    target(level as XmlDiagnosticLevel, message);
+    return;
+  }
   const locator = (context as { locator?: { lineNumber?: number; columnNumber?: number } } | undefined)?.locator;
   const where = locator ? `\n@#[line:${locator.lineNumber},col:${locator.columnNumber}]` : '';
   console.error(`[xmldom ${level}]\t${message}`, where);
 }
 
-function parseXmlText(text: string): XmlDoc {
+function parseXmlText(text: string, sink?: XmlDiagnosticSink): XmlDoc {
   // application/xml ensures XML parsing rules (vs HTML-ish parsing).
   // xmldom 0.9.x returns its own module-scoped Document type; cast to global
   // Document to avoid type conflicts with the DOM lib.
-  const doc = new DOMParser({ onError: reportXmlDiagnostic }).parseFromString(
+  const onError = (level: string, message: string, context: unknown) =>
+    reportXmlDiagnostic(sink, level, message, context);
+  const doc = new DOMParser({ onError }).parseFromString(
     text,
     'application/xml',
   ) as unknown as Document;

@@ -170,8 +170,8 @@ import {
   ComparisonError,
   ComparisonInputError,
   comparisonErrorInfo,
-  withComparisonErrors,
 } from '../errors.js';
+import { atComparisonBoundary } from '../boundary.js';
 
 const OFFICE_RELATIONSHIP_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const PACKAGE_RELATIONSHIP_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -2412,7 +2412,7 @@ export async function compareDocumentsAtomizer(
   revised: Buffer,
   options: AtomizerOptions = {},
 ): Promise<TaggedCompareResult> {
-  return withComparisonErrors(() => runTaggedComparison(original, revised, options));
+  return atComparisonBoundary(() => runTaggedComparison(original, revised, options));
 }
 
 async function runTaggedComparison(
