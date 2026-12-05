@@ -20,6 +20,10 @@ export interface CompareCommandArgs {
   detectMoves?: boolean;
   /** Default: false (revisions dated now). `--no-date` sets true: new revisions carry no `w:date`. */
   omitDate?: boolean;
+  /** Default: false. `--ignore-formatting` sets true: formatting-only differences are not tracked. */
+  ignoreFormatting?: boolean;
+  /** Default: false. `--revision-fidelity` sets true: verify every final story before writing. */
+  revisionFidelity?: boolean;
 }
 
 export interface CompareCommandResult {
@@ -79,6 +83,8 @@ export async function runCompareCommand(
     revisionGrouping: args.revisionGrouping ?? DEFAULT_COMPARE_REVISION_GROUPING,
     detectMoves: args.detectMoves ?? true,
     ...(args.omitDate ? { date: null } : {}),
+    ...(args.ignoreFormatting ? { ignoreFormatting: true } : {}),
+    ...(args.revisionFidelity ? { revisionFidelity: true } : {}),
   });
   await writeFileAtomically(outputAbs, result.document);
 

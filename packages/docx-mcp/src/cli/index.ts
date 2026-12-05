@@ -77,6 +77,12 @@ function parseCompareArgs(args: string[]): CompareCommandArgs {
       case '--no-date':
         options.omitDate = true;
         break;
+      case '--ignore-formatting':
+        options.ignoreFormatting = true;
+        break;
+      case '--revision-fidelity':
+        options.revisionFidelity = true;
+        break;
       default:
         throw new Error(`Unknown option for compare command: ${token}`);
     }
