@@ -566,6 +566,17 @@ jobs:
           done
           echo "npm ci failed after 3 attempts"
           exit 1
+      # The authored pairs come largely from the Internet Archive, which is
+      # slow and intermittently unavailable. Every cached file is re-verified
+      # against its SHA-256 by the prepare step, so a stale cache only costs a
+      # download, never a wrong input.
+      - name: Restore comparison corpus cache
+        if: env.CI_RUN_HEAVY == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/open-agreements-cache
+          key: real-comparison-corpus-${{ hashFiles('packages/docx-compare/src/integration/real-corpus-manifest.json', 'packages/docx-compare/src/integration/real-corpus-pairs-manifest.json') }}
+          restore-keys: real-comparison-corpus-
       - name: Materialize SHA-256-verified comparison corpus
         if: env.CI_RUN_HEAVY == 'true'
         env:
