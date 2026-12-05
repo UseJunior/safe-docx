@@ -828,8 +828,9 @@ function checkParagraphLayoutAttributes(node: MarkdocNode, line: number | undefi
 
 /**
  * A footnote body: one line of text, or paragraphs of text. Each paragraph
- * may hold inline formatting, `{% u %}`, `{% smallcaps %}`, `{% fill %}` and `{% literal %}`,
- * but not a list, table, heading, line break, or another footnote.
+ * may hold inline formatting, `{% u %}`, `{% fill %}` and `{% literal %}`,
+ * but not a list, table, heading, line break, `{% smallcaps %}` (see
+ * checkFormattingTag), or another footnote.
  */
 function checkFootnoteBlock(node: MarkdocNode, line: number | undefined): void {
   footnoteId(node, line);
