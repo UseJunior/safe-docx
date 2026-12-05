@@ -1,0 +1,103 @@
+# `@usejunior/docx-compare` benchmark report
+
+What a comparison costs at each size, how it fares on real document pairs,
+and how close its redlines come to the smallest possible edit. Measured on
+the production-hardening branch, 2026-12-05.
+
+## How it was measured
+
+- **Host:** one macOS workstation shared with other jobs; the 1-minute load
+  average stayed around 18-21 during the scaling run, so wall times are
+  inflated and best read as upper bounds and trends.
+- **Node:** 26.8.1.
+- **Scaling:** `scripts/scaling-harness.mjs`, one child process per case,
+  killed at a 60 s deadline. That run used the tsx CLI wrapper, which (fixed
+  in `c387fdba`) kept the requested 2 GB heap ceiling from reaching the
+  worker: the effective heap limit was about 4 GB. Peak RSS is reported as
+  measured.
+- **Inputs:** deterministic generated pairs (`src/testing/scalingCases.ts`).
+  Profiles: `sparse` (few edits), `dense` (many edits), `rewrite` (most text
+  replaced), `reorder` (blocks moved), `resegment` (runs re-split without a
+  text change), `numbering` (list paragraphs).
+
+The operation counters the harness records are deterministic and are the CI
+regression signal (`operation-counter-budgets.test.ts`); wall time and RSS
+here are trend data.
+
+## Scaling
+
+Wall time / peak RSS per case. `timeout` = killed at 60 s; `oom` = heap
+exhausted.
+
+### Paragraphs
+
+| Profile | 1k | 2k | 4k | 8k | 16k | 32k |
+|---|---|---|---|---|---|---|
+| sparse | 1.0 s / 251 MB | 2.1 s / 354 MB | 4.6 s / 544 MB | 10.2 s / 772 MB | 22.8 s / 1.3 GB | timeout |
+| dense | 1.5 s / 231 MB | 3.7 s / 460 MB | 10.7 s / 485 MB | 17.1 s / 799 MB | 30.7 s / 1.2 GB | timeout |
+| rewrite | 3.0 s / 570 MB | 6.5 s / 806 MB | 12.5 s / 2.0 GB | 31.4 s / 2.8 GB | 52.8 s / 3.5 GB | oom |
+| reorder | 1.8 s / 381 MB | 4.0 s / 541 MB | 16.4 s / 833 MB | 35.0 s / 1.0 GB | 57.2 s / 2.0 GB | timeout |
+| numbering | 2.9 s / 526 MB | 14.7 s / 606 MB | 29.2 s / 638 MB | 27.0 s / 1.3 GB | 54.6 s / 2.7 GB | timeout |
+| resegment | 3.6 s / 333 MB | 11.1 s / 510 MB | 36.8 s / 851 MB | timeout | | |
+
+The largest real document pinned in the corpus (ILPA) has about 860
+paragraphs. Every profile handles 16,000 paragraphs except `resegment`, the
+outlier: 8,000 re-segmented paragraphs pass the 60 s deadline.
+
+### Other tiers
+
+| Tier | Largest size | sparse | dense | rewrite | reorder |
+|---|---|---|---|---|---|
+| Table rows | 2,000 rows | 26.8 s / 747 MB | 16.6 s / 1.0 GB | 32.2 s / 1.8 GB | 32.0 s / 1.3 GB |
+| Nested tables | 200 | 2.8 s / 490 MB | 3.0 s / 553 MB | 3.9 s / 425 MB | 3.9 s / 531 MB |
+| Footnotes | 1,000 notes | 3.1 s / 491 MB | 4.4 s / 420 MB | 9.1 s / 488 MB | |
+| Header stories | 60 | 0.6 s / 222 MB | 0.6 s / 224 MB | 0.7 s / 230 MB | |
+| Images | 200 | 2.0 s / 340 MB | 1.9 s / 358 MB | 1.9 s / 350 MB | |
+| One paragraph | 20,000 words | 3.1 s / 594 MB | 2.6 s / 612 MB | 9.1 s / 622 MB | 4.2 s / 685 MB |
+
+No case crashed or failed with an untyped error; every case either
+succeeded or hit the harness bound.
+
+### Library time budget
+
+With `timeBudgetMs` set, the library stops itself with
+`COMPARISON_TIME_BUDGET_EXCEEDED`. How far past the budget it runs on the
+largest cases has not been measured yet (the harness now passes
+`--time-budget-ms`). For a hard bound on time and memory, use the worker
+recipe in the README.
+
+## Real document pairs
+
+Twenty publicly available before/after pairs (NVCA model documents, Common
+Paper, Bonterms, UK government, YC SAFE; `real-corpus-pairs-manifest.json`),
+each compared original to revised with its outcome pinned:
+
+| Outcome | Pairs |
+|---|---|
+| Redline published, both proofs pass | 13 |
+| Refused: publication proof failed (fail closed, no bytes) | 4 (`formattingFidelity` on 3; the UK MSC pair also fails paragraph topology and properties) |
+| Refused: `UNSUPPORTED_TEXT_BOX_REVISION` | 2 |
+| Refused: `ANCILLARY_STORY_UNSAFE` | 1 |
+
+Every refusal is a typed error; none publishes a redline whose Accept All or
+Reject All differs from the inputs. The seven refusals are the main body of
+remaining correctness work.
+
+## Redline quality
+
+The quality ratchet (`redline-quality-ratchet.corpus.test.ts`) compares the
+tokens a redline marks as changed with the minimal token edit distance
+between the two documents (the lower bound), under `token-minimal`
+grouping, in both directions. A ratio of 1 is minimal.
+
+| Pair | Changed tokens / lower bound |
+|---|---|
+| Synthetic fixtures (insert, delete, run-level, multiple changes) | 1.0 |
+| `complete-rewrite` | 1.57 |
+| ILPA model LPA (about 860 paragraphs) | 6.5 forward, 7.3 reverse |
+| p-unit agreement v2 | 6.9 forward, 7.8 reverse |
+
+On the two real documents the redline marks about seven times the minimal
+number of tokens. Which constructs account for the difference has not been
+broken down yet. The ratchet stops the ratios from getting worse; it does
+not drive them down.
