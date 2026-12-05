@@ -224,7 +224,7 @@ story: string
 ## `ComparisonDegradationKind` (type)
 
 ```ts
-"runAnchorAlignmentCapped" | "paragraphJoinGapCapped" | "paragraphJoinBudgetExhausted" | "noteDefinitionFallback" | "storyPartLeftUncompared" | "tableGuardRetried" | "noteLifecycleRerun" | "numberingPartUnreadable" | "orphanBookmarkRepaired" | "alignmentCellCapExceeded" | "alignmentPreferenceCapped" | "statisticsAlignmentCapped"
+"runAnchorAlignmentCapped" | "paragraphJoinGapCapped" | "paragraphJoinBudgetExhausted" | "noteDefinitionFallback" | "storyPartLeftUncompared" | "tableGuardRetried" | "noteLifecycleRerun" | "numberingPartUnreadable" | "orphanBookmarkRepaired" | "alignmentCellCapExceeded" | "alignmentPreferenceCapped" | "statisticsAlignmentCapped" | "fuzzyMoveCandidatesCapped"
 ```
 
 ## `ComparisonDiagnostics` (interface)

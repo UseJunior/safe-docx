@@ -1,3 +1,4 @@
+import { recordDegradations } from '../degradations.js';
 import { describe, expect } from 'vitest';
 import { XMLSerializer } from '@xmldom/xmldom';
 import { parseXml, validateBookmarkIntegrity, validateFieldStructure } from '@usejunior/docx-core';
@@ -191,6 +192,28 @@ describe('complete tagged-tree construction', () => {
       });
     },
   );
+
+  test('past the fuzzy-move candidate cap only exact moves are kept, and the cap is reported', async () => {
+    const original = body([
+      'Stable opening anchor remains unchanged.',
+      'Exact moved clause remains stable and intact.',
+      'Supplier shall deliver quarterly reports to buyer promptly.',
+      'Stable closing anchor remains unchanged.',
+    ]);
+    const revised = body([
+      'Stable opening anchor remains unchanged.',
+      'Stable closing anchor remains unchanged.',
+      'Exact moved clause remains stable and intact.',
+      'Supplier shall deliver all quarterly reports to buyer promptly.',
+    ]);
+    const { result, diagnostics } = await recordDegradations('word/document.xml', async () => constructTaggedTree(original, revised, {
+      moveSimilarityThreshold: 0.8,
+      moveMinimumWordCount: 5,
+      maxFuzzyMoveCandidatePairs: 0,
+    }));
+    expect(result.moves.map((move) => move.source.node.textContent)).toEqual(['Exact moved clause remains stable and intact.']);
+    expect(diagnostics?.degradations.map((degradation) => degradation.kind)).toContain('fuzzyMoveCandidatesCapped');
+  });
 
   test('certifies move endpoint membership and unique direction IDs', () => {
     const original = body(['A', 'B']);

@@ -375,6 +375,13 @@ function tableGridDelta(original: WmlElement, revised: WmlElement): PropertyDelt
 const MAX_RUN_ANCHOR_ALIGNMENT_CELLS = 4_000_000;
 
 /**
+ * Candidate pairs (unpaired source × unpaired destination paragraphs) past
+ * which similarity moves are not searched: about a second for the scores
+ * and another for the assignment. Exact moves are still detected.
+ */
+export const MAX_FUZZY_MOVE_CANDIDATE_PAIRS = 250_000;
+
+/**
  * A run of one text element (and optional rPr): the only run the serializer's
  * gap refinement can re-align once its anchor is rejected. A run with several
  * text elements, a tab, break, field code, or other content falls back to a
@@ -1039,6 +1046,8 @@ export interface TaggedTreeConstructionOptions {
   revisionAttributionRanges?: readonly RevisionAttributionRange[];
   /** @internal First package-wide ID available to generated comparison revisions. */
   minimumRevisionId?: number;
+  /** @internal Fuzzy-move candidate-pair cap. Default: MAX_FUZZY_MOVE_CANDIDATE_PAIRS. */
+  maxFuzzyMoveCandidatePairs?: number;
 }
 
 type ResolvedTaggedTreeConstructionOptions = Required<Pick<
@@ -1049,6 +1058,7 @@ type ResolvedTaggedTreeConstructionOptions = Required<Pick<
   | 'moveMinimumWordCount'
   | 'caseInsensitiveMove'
   | 'revisionAttributionRanges'
+  | 'maxFuzzyMoveCandidatePairs'
 >>;
 
 function constructBoth(
@@ -1670,7 +1680,7 @@ function classifyMoves(
   allocateRangeId: () => number,
   settings: Required<Pick<
     TaggedTreeConstructionOptions,
-    'moveSimilarityThreshold' | 'moveMinimumWordCount' | 'caseInsensitiveMove'
+    'moveSimilarityThreshold' | 'moveMinimumWordCount' | 'caseInsensitiveMove' | 'maxFuzzyMoveCandidatePairs'
   >>,
 ): TaggedMoveRelation[] {
   const { originals: originalCandidates, revised: revisedCandidates } =
@@ -1714,6 +1724,14 @@ function classifyMoves(
   const residualRevised = revisedCandidates.filter((candidate) =>
     !candidate.paragraphOwner &&
     !bound.has(candidate.node) && countWords(candidate.text) >= settings.moveMinimumWordCount);
+  // The score matrix and the assignment grow with the product of the
+  // candidate counts (the assignment cubically); past the cap only the exact
+  // moves found above are kept (plan Step 4.5).
+  if (residualOriginals.length * residualRevised.length > settings.maxFuzzyMoveCandidatePairs) {
+    countOperation('cap.fuzzyMoveCandidates');
+    recordDegradation('fuzzyMoveCandidatesCapped');
+    return relations;
+  }
   const originalSequences = residualOriginals.map((candidate) =>
     normalizedWordSequence(candidate.text, settings.caseInsensitiveMove));
   const revisedSequences = residualRevised.map((candidate) =>
@@ -1771,6 +1789,7 @@ export function constructTaggedTree(
     caseInsensitiveMove:
       options.caseInsensitiveMove ?? DEFAULT_MOVE_DETECTION_SETTINGS.caseInsensitiveMove,
     revisionAttributionRanges: options.revisionAttributionRanges ?? [],
+    maxFuzzyMoveCandidatePairs: options.maxFuzzyMoveCandidatePairs ?? MAX_FUZZY_MOVE_CANDIDATE_PAIRS,
   };
   const numberingEnabled = options.numberingEnabled ?? true;
   const originalNumberingIdentities = computeNumberingIdentities(
