@@ -1039,9 +1039,25 @@ such as an unclosed tag, and headings below `###`.
   {% paragraph-layout align="left" indent-left="0.5" keep-with-next=true %}If to the Buyer:{% /paragraph-layout %}
   ```
 
+  The flags also take their WordprocessingML names, `keepNext=true` and
+  `keepLines=true`, since they mean exactly what `w:keepNext` and
+  `w:keepLines` mean. `create` reads them as `keep-with-next` and
+  `keep-lines` (the document is the same either way), and `pull` writes only
+  the canonical names. The other attributes have no OOXML aliases, because
+  their values differ from OOXML's: indents are in inches, never twips (`w:ind
+  w:left="720"` is `indent-left="0.5"`), and `align="justify"` is `w:jc`
+  `both`.
+
   A tag without an attribute or text, a value outside its list, a flag set to
-  anything but `true`, or a hanging indent larger than the left indent fails
-  with `INVALID_PARAGRAPH_LAYOUT`.
+  anything but `true`, a hanging indent larger than the left indent, or both
+  spellings of one flag (`keepNext=true keep-with-next=true`) fails with
+  `INVALID_PARAGRAPH_LAYOUT`. A value outside its list is reported with what
+  the attribute means and its unit, and with its inch value when it reads as
+  twips (`indent-left="720"`). An unknown attribute fails with
+  `UNSUPPORTED_CREATION_ATTRIBUTE`; when it is an OOXML name (`left`,
+  `firstLine`, `hanging`, `jc`) or a near miss of an attribute's name
+  (`keepnext`, `keep_with_next`, `indent_left`), the error names the attribute
+  meant and repeats its hint.
 - `{% run-in-paragraph level="…" heading="…" %}…{% /run-in-paragraph %}` writes a
   paragraph in the run-in house style, its live number and heading running into
   the body text: `level` is `article` ("2."), `section` ("2.01", zero-padded,
