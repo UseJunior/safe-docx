@@ -2380,7 +2380,7 @@
       },
       "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
       "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:ind",
-      "claimRationale": "`w:ind` sets a paragraph's indentation. A `docx-markdoc create`\n`{% paragraph-layout %}` paragraph carries `w:left`, `w:firstLine` and\n`w:hanging` in twips (`w:hanging` never larger than `w:left`, so the first\nline stays inside the text area). `w:firstLine` and `w:hanging` are mutually\nexclusive (if both are present, `w:firstLine` is ignored), so `create`\nrejects a tag that asks for both and `pull` writes neither back as a tag. The\nread-back reads every attribute of a body paragraph's direct `w:ind`, and the\nbuild compares it with the source. Style-level indents, `w:start`/`w:end` and\nthe character-unit attributes are not written by `create`.",
+      "claimRationale": "`w:ind` sets a paragraph's indentation. A `docx-markdoc create`\n`{% paragraph-layout %}` paragraph carries `w:left`, `w:firstLine` and\n`w:hanging` in twips (`w:hanging` never larger than `w:left`, so the first\nline stays inside the text area). `w:firstLine` and `w:hanging` are mutually\nexclusive (if both are present, `w:firstLine` is ignored), so `create`\nrejects a tag that asks for both, and `pull` writes no tag for an added or\nretyped paragraph that sets both (it reports the formatting instead). The\nread-back reads every attribute of a body paragraph's direct `w:ind`, and the\nbuild compares it with the source. Style-level indents, `w:start`/`w:end` and\nthe character-unit attributes are not written by `create`.",
       "evidence": [
         {
           "kind": "source",

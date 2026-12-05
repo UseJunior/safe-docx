@@ -15,9 +15,12 @@ before any output, since ECMA-376 § 17.3.1.12 makes `w:firstLine` and
 The read-back and the round trip SHALL compare the first-line indent as part
 of each paragraph's layout, the round trip reading it straight from the
 source. `pull` SHALL write a body paragraph's direct `w:firstLine` as
-`indent-first` when it writes the paragraph in a `{% paragraph-layout %}`
-tag, and SHALL not write a tag for a paragraph that sets both `w:firstLine`
-and `w:hanging`.
+`indent-first` when it writes an added or retyped paragraph in a
+`{% paragraph-layout %}` tag, and SHALL not write a tag for an added or
+retyped paragraph that sets both `w:firstLine` and `w:hanging`. A paragraph
+pull matches to its source by its words SHALL keep its source tag; when its
+`w:ind` changed, pull SHALL report the formatting change and mark the pull
+incomplete, as for any other indent.
 
 #### Scenario: [SDX-MDOC-PARAFIRST-01] indent-first writes a first-line indent and is verified
 - **GIVEN** an agreement whose body paragraph is in `{% paragraph-layout indent-first="0.5" %}`, an (a) clause in `{% paragraph-layout indent-first="1" %}`, and an (i) clause in `{% paragraph-layout align="left" indent-left="0.5" indent-first="1" %}`

@@ -1089,7 +1089,8 @@ decision.
 `w:hanging` in twips (`w:hanging` never larger than `w:left`, so the first
 line stays inside the text area). `w:firstLine` and `w:hanging` are mutually
 exclusive (if both are present, `w:firstLine` is ignored), so `create`
-rejects a tag that asks for both and `pull` writes neither back as a tag. The
+rejects a tag that asks for both, and `pull` writes no tag for an added or
+retyped paragraph that sets both (it reports the formatting instead). The
 read-back reads every attribute of a body paragraph's direct `w:ind`, and the
 build compares it with the source. Style-level indents, `w:start`/`w:end` and
 the character-unit attributes are not written by `create`.
