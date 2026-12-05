@@ -182,6 +182,64 @@ function trimHunk(before: PullParagraph, after: PullParagraph, hunk: Hunk): Hunk
   return { oStart, oEnd, eStart, eEnd };
 }
 
+/**
+ * Word hunks with each pure insertion or deletion slid to where the text
+ * around it keeps its formatting, and the equal ranges between them. Where the
+ * inserted (or deleted) text repeats the characters beside it, the diff could
+ * cut it on either side of them: " New" typed at the end of underlined
+ * "Middle" before " after." is cut as "New " after the plain space, which
+ * would place underlined text in the plain text after the span. Of the cuts
+ * the text allows, the one whose kept characters change formatting least is
+ * the edit Word made (the underlined space is new, the plain one kept), so the
+ * text is placed by its own formatting; a tie keeps the diff's cut.
+ */
+function slideCuts(before: PullParagraph, after: PullParagraph, hunks: readonly Hunk[]): { hunks: Hunk[]; equal: Array<{ o: number; e: number; length: number }> } {
+  const differs = (o: number, e: number) => ((before.formats[o] ?? '') === (after.formats[e] ?? '') ? 0 : 1);
+  const slid: Hunk[] = [];
+  for (const [index, hunk] of hunks.entries()) {
+    const { oStart, oEnd, eStart, eEnd } = hunk;
+    const insertion = oStart === oEnd && eStart < eEnd;
+    const deletion = eStart === eEnd && oStart < oEnd;
+    if (!insertion && !deletion) {
+      slid.push(hunk);
+      continue;
+    }
+    // Moved by k, the cut keeps aligning equal characters; one kept character pairs with another partner per step.
+    // An insertion moves within the edited text, a deletion within the build; neither crosses its neighbouring hunks.
+    const text = insertion ? after.text : before.text;
+    const [from, to] = insertion ? [eStart, eEnd] : [oStart, oEnd];
+    const room = { left: oStart - (slid.at(-1)?.oEnd ?? 0), right: (hunks[index + 1]?.oStart ?? before.text.length) - oEnd };
+    // The kept character a step passes over, as [build, edited] index pairs before and after the step.
+    const step = (k: number): [number, number, number, number] => {
+      if (k < 0) return insertion ? [oStart + k, eStart + k, oStart + k, eEnd + k] : [oStart + k, eStart + k, oEnd + k, eStart + k];
+      return insertion ? [oStart + k - 1, eEnd + k - 1, oStart + k - 1, eStart + k - 1] : [oEnd + k - 1, eStart + k - 1, oStart + k - 1, eStart + k - 1];
+    };
+    let best = 0;
+    let bestCost = 0;
+    for (let k = 1, cost = 0; k <= room.left && text[to - k] === text[from - k]; k += 1) {
+      const [o0, e0, o1, e1] = step(-k);
+      cost += differs(o1, e1) - differs(o0, e0);
+      if (cost < bestCost) [best, bestCost] = [-k, cost];
+    }
+    for (let k = 1, cost = 0; k <= room.right && text[from + k - 1] === text[to + k - 1]; k += 1) {
+      const [o0, e0, o1, e1] = step(k);
+      cost += differs(o1, e1) - differs(o0, e0);
+      if (cost < bestCost || (cost === bestCost && cost < 0 && k < -best)) [best, bestCost] = [k, cost];
+    }
+    slid.push({ oStart: oStart + best, oEnd: oEnd + best, eStart: eStart + best, eEnd: eEnd + best });
+  }
+  // The equal ranges are what lies between the hunks.
+  const equal: Array<{ o: number; e: number; length: number }> = [];
+  let o = 0;
+  let e = 0;
+  for (const hunk of [...slid, { oStart: before.text.length, oEnd: before.text.length, eStart: after.text.length, eEnd: after.text.length }]) {
+    if (hunk.oStart > o) equal.push({ o, e, length: hunk.oStart - o });
+    o = hunk.oEnd;
+    e = hunk.eEnd;
+  }
+  return { hunks: slid, equal };
+}
+
 /** Dice similarity of two paragraphs' words. */
 function similarity(a: string, b: string): number {
   const words = (text: string) => (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
@@ -999,7 +1057,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
       const changed = [...new Set([...was, ...now])].filter((part) => !(was.has(part) && now.has(part))).map((part) => part.split(/[=(]/u)[0]);
       diagnostics.push({ code: 'PULL_PARAGRAPH_FORMATTING', message: `${where}: its paragraph formatting changed (${[...new Set(changed)].join(', ')}), which create does not express`, line: sp.line, paragraph: pair.o + 1 });
     }
-    const { hunks, equal } = wordDiff(before.text, after.text);
+    const { hunks, equal } = slideCuts(before, after, wordDiff(before.text, after.text).hunks);
     for (const change of formattingChanges(before, after, equal).slice(0, 5)) {
       diagnostics.push({ code: 'PULL_DIRECT_FORMATTING', message: `${where}: "${change.text.trim()}" changed from ${describeFormat(change.from)} to ${describeFormat(change.to)}, which pull does not write`, line: sp.line, paragraph: pair.o + 1 });
     }
