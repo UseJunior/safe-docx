@@ -269,7 +269,9 @@ function runCodex(model, prompt, outFile) {
   checkCodexAuthLink();
   const sessions = path.join(home, 'sessions');
   const rollouts = existsSync(sessions) ? listFiles(sessions).filter((file) => file.endsWith('.jsonl')) : [];
-  const rolloutCalls = rollouts.flatMap((file) => rolloutToolCalls(readFileSync(file, 'utf8')));
+  const parsed = rollouts.map((file) => rolloutToolCalls(readFileSync(file, 'utf8')));
+  const rolloutCalls = parsed.flatMap((r) => r.calls);
+  const readable = parsed.length > 0 && parsed.every((r) => r.readable);
   // Each call is a new thread: clear the rollouts so the next call reads only its own.
   rmSync(sessions, { recursive: true, force: true });
   const reply = existsSync(lastMessage) ? readFileSync(lastMessage, 'utf8') : '';
@@ -289,9 +291,9 @@ function runCodex(model, prompt, outFile) {
     reply,
     transcript: `${result.stdout}\n--- stderr ---\n${result.stderr}`,
     seconds,
-    // A missing rollout means the tool record is unreadable, so the call cannot be shown tool-free.
-    toolUse: toolItems.length > 0 || left.length > 0 || (result.status === 0 && rollouts.length === 0),
-    toolItems: rollouts.length === 0 && result.status === 0 ? ['no session rollout'] : toolItems,
+    // Without a readable rollout the tool record is incomplete, so the call cannot be shown tool-free.
+    toolUse: toolItems.length > 0 || left.length > 0 || (result.status === 0 && !readable),
+    toolItems: result.status === 0 && !readable ? [...toolItems, rollouts.length === 0 ? 'no session rollout' : 'unreadable session rollout'] : toolItems,
     failure: result.status === 0 ? undefined : `codex exited ${result.status}: ${result.stderr.slice(-400)}`,
   };
 }
@@ -499,7 +501,11 @@ function selfTest() {
     JSON.stringify({ type: 'event_msg', payload: { type: 'item_completed' } }),
     'not json',
   ].join('\n');
-  assert.deepEqual(rolloutToolCalls(rollout), ['function_call:list_agents', 'custom_tool_call:exec']);
+  assert.deepEqual(rolloutToolCalls(rollout), { calls: ['function_call:list_agents', 'custom_tool_call:exec'], readable: false });
+  const completeRollout = [JSON.stringify({ type: 'response_item', payload: { type: 'function_call', name: 'list_agents' } }), JSON.stringify({ type: 'event_msg', payload: { type: 'task_complete' } })].join('\n');
+  assert.deepEqual(rolloutToolCalls(completeRollout), { calls: ['function_call:list_agents'], readable: true });
+  assert.equal(rolloutToolCalls('').readable, false);
+  assert.equal(rolloutToolCalls(`${completeRollout}\n{broken`).readable, false);
   const withExcluded = summarizeModel([
     { attempts: [{ pass: true, usesExpected: true, errors: [], names: [] }] },
     { invalid: 'model call failed', attempts: [{ pass: false, errors: [], names: [], callFailure: 'Not logged in' }] },

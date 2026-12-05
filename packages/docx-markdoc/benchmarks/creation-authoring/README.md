@@ -142,7 +142,8 @@ The model sees only the CLI's own documentation and the task:
   - a call that used a tool:
     - Claude: more than one turn, or a file left behind;
     - Codex: any `*_call` item in the session rollout, a JSON tool item, a
-      file left behind, or no readable rollout at all.
+      file left behind, or no readable rollout (missing, empty, holding a
+      line that isn't JSON, or without the turn's `task_complete` event).
 
 ## Scoring
 

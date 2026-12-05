@@ -166,24 +166,32 @@ export function scanNames(source, grammar) {
  * The tool calls in a Codex session rollout (one JSON object per line): every `response_item` whose payload
  * type ends in `_call`, such as `function_call` (collaboration tools), `custom_tool_call` (the code-mode
  * `exec`), `local_shell_call` or `web_search_call`. The rollout, not `codex exec --json`, is the record to
- * read: the JSONL output drops collaboration calls and every item type it has no mapping for.
+ * read: the JSONL output drops collaboration calls and every item type it has no mapping for. `readable` is
+ * false for an empty rollout, a line that is not JSON, or one without the turn's `task_complete` event, since
+ * a damaged record cannot show a call was tool-free.
  */
 export function rolloutToolCalls(rollout) {
   const calls = [];
+  let entries = 0;
+  let malformed = 0;
+  let complete = false;
   for (const line of String(rollout ?? '').split('\n')) {
     if (!line.trim()) continue;
     let entry;
     try {
       entry = JSON.parse(line);
     } catch {
+      malformed += 1;
       continue;
     }
+    entries += 1;
     const payload = entry?.payload;
+    if (entry?.type === 'event_msg' && payload?.type === 'task_complete') complete = true;
     if (entry?.type === 'response_item' && typeof payload?.type === 'string' && payload.type.endsWith('_call')) {
       calls.push(payload.name ? `${payload.type}:${payload.name}` : payload.type);
     }
   }
-  return calls;
+  return { calls, readable: entries > 0 && malformed === 0 && complete };
 }
 
 /** Whether a source shows the construct its task is about (`expects`, a multiline regex). */
