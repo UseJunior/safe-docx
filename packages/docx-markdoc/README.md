@@ -992,11 +992,13 @@ such as an unclosed tag, and headings below `###`.
   Word's `w:doNotExpandShiftReturn`, which LibreOffice honours too.
 - `{% paragraph-layout %}…{% /paragraph-layout %}` gives body paragraphs their own layout, from a
   closed vocabulary: `align` is `left`, `center`, `right` or `justify`;
-  `indent-left` and `indent-hanging` are `0.25`, `0.5`, `0.75`, `1`,
-  `1.25`, `1.5`, `1.75` or `2` (inches). `indent-left` moves every line in
-  from the left margin; with `indent-hanging` the first line starts that
-  much further left. A hanging indent needs an `indent-left` at least as
-  large. Numbers may be quoted or not (`indent-left=0.5`). Each paragraph
+  `indent-left`, `indent-first` and `indent-hanging` are `0.25`, `0.5`,
+  `0.75`, `1`, `1.25`, `1.5`, `1.75` or `2` (inches). `indent-left` moves
+  every line in from the left margin; with `indent-first` the first line
+  starts that much further right (`w:firstLine`), and with `indent-hanging`
+  that much further left. A hanging indent needs an `indent-left` at least as
+  large, and a paragraph takes `indent-first` or `indent-hanging`, not both.
+  Numbers may be quoted or not (`indent-left=0.5`). Each paragraph
   inside the tag gets the same layout, and the tag holds what
   `{% center %}` holds, line breaks included:
 
@@ -1010,6 +1012,8 @@ such as an unclosed tag, and headings below `###`.
   {% paragraph-layout align="left" indent-left="0.5" %}Acme Corporation\
   1 Example Street\
   Example City, ST 00000{% /paragraph-layout %}
+
+  {% paragraph-layout indent-first="0.5" %}The Seller shall deliver the Shares at Closing.{% /paragraph-layout %}
   ```
 
   Two flags control page breaks: `keep-with-next=true` keeps the paragraph on

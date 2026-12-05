@@ -6,7 +6,7 @@ import { CREATION_STYLE } from './profile.js';
 import { keptWithNextBeforeStyle } from './keep-next-rules.js';
 import { readPullDocx, type PullDocx, type PullParagraph, type PullStory } from './pull-docx.js';
 import { buildSourceMap, lineStartsOf, type SourceHolder, type SourceMap, type SourceParagraph, type SourcePiece } from './pull-source.js';
-import { PARAGRAPH_LAYOUT_HANGING_INDENTS, PARAGRAPH_LAYOUT_LEFT_INDENTS, RUNNING_TEXT_KEYS } from './validate.js';
+import { PARAGRAPH_LAYOUT_FIRST_LINE_INDENTS, PARAGRAPH_LAYOUT_HANGING_INDENTS, PARAGRAPH_LAYOUT_LEFT_INDENTS, RUNNING_TEXT_KEYS } from './validate.js';
 
 /**
  * Something in the edited DOCX that `pull` reports but does not write into
@@ -806,7 +806,7 @@ const LAYOUT_ALIGN: Record<string, string> = { left: 'left', start: 'left', cent
 
 /**
  * The `{% paragraph-layout %}` attributes that write a body paragraph's own
- * alignment, left/hanging indent and keep-with-next/keep-lines, or undefined when it sets none or sets a
+ * alignment, left/first-line/hanging indent and keep-with-next/keep-lines, or undefined when it sets none or sets a
  * value the tag's closed vocabulary cannot write (left to the formatting check).
  */
 function paragraphLayoutAttributes(paragraph: PullParagraph, generatedKeep = false): string | undefined {
@@ -826,15 +826,20 @@ function paragraphLayoutAttributes(paragraph: PullParagraph, generatedKeep = fal
   if (ind !== undefined) {
     const inches = (twips: string) => String(Number(twips) / 1440);
     let left: string | undefined;
+    let firstLine: string | undefined;
     let hanging: string | undefined;
     for (const pair of ind.split(' ').filter(Boolean)) {
       const [name, value = ''] = pair.split('=');
       if (!/^\d+$/u.test(value)) return undefined;
       if (name === 'left' && (PARAGRAPH_LAYOUT_LEFT_INDENTS as readonly string[]).includes(inches(value))) left = inches(value);
+      else if (name === 'firstLine' && (PARAGRAPH_LAYOUT_FIRST_LINE_INDENTS as readonly string[]).includes(inches(value))) firstLine = inches(value);
       else if (name === 'hanging' && (PARAGRAPH_LAYOUT_HANGING_INDENTS as readonly string[]).includes(inches(value))) hanging = inches(value);
       else return undefined;
     }
+    // The tag cannot write both (create rejects the pair); ECMA-376 § 17.3.1.12 ignores firstLine when both are set.
+    if (firstLine !== undefined && hanging !== undefined) return undefined;
     if (left !== undefined) attributes.push(`indent-left="${left}"`);
+    if (firstLine !== undefined) attributes.push(`indent-first="${firstLine}"`);
     if (hanging !== undefined) attributes.push(`indent-hanging="${hanging}"`);
   }
   if (keepNext) attributes.push('keep-with-next=true');

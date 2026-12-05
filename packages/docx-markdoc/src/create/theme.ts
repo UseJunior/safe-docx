@@ -298,15 +298,17 @@ function contentParagraphs(node: MarkdocNode): MarkdocNode[] {
 
 /**
  * The direct paragraph properties of a `{% paragraph-layout %}`: its alignment, its
- * left and hanging indents in twips, and its keep-with-next and keep-lines flags. Validation has already held each value
+ * left, first-line and hanging indents in twips, and its keep-with-next and keep-lines flags. Validation has already held each value
  * to its closed list.
  */
 export function paragraphLayoutOf(attributes: Record<string, unknown>): Pick<ParagraphSpec, 'alignment' | 'indent' | 'keepNext' | 'keepLines'> {
   const align = paragraphLayoutValue(attributes.align) as ParagraphLayoutAlignment | undefined;
   const left = paragraphLayoutValue(attributes['indent-left']);
+  const firstLine = paragraphLayoutValue(attributes['indent-first']);
   const hanging = paragraphLayoutValue(attributes['indent-hanging']);
   const indent = {
     ...(left === undefined ? {} : { leftTwips: twipsFromIn(Number(left)) }),
+    ...(firstLine === undefined ? {} : { firstLineTwips: twipsFromIn(Number(firstLine)) }),
     ...(hanging === undefined ? {} : { hangingTwips: twipsFromIn(Number(hanging)) }),
   };
   return {

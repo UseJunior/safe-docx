@@ -65,7 +65,8 @@ import { parseCreationFrontmatter } from './validate.js';
  * - each paragraph of a `{% paragraph-layout %}` is a body paragraph carrying, in its own
  *   `w:pPr`, the tag's alignment as `w:jc` (`justify` is `both`) and its
  *   indents as `w:ind` in twips (1440 to the inch): `indent-left` as
- *   `w:left`, `indent-hanging` as `w:hanging` (see {@link SourceBodyEntry.layout});
+ *   `w:left`, `indent-first` as `w:firstLine`, `indent-hanging` as `w:hanging`
+ *   (see {@link SourceBodyEntry.layout});
  *   no other body paragraph sets either directly.
  */
 
@@ -128,7 +129,7 @@ export type SourceBodyEntry = {
   tableOfContents?: true;
   /**
    * For a paragraph of a `{% paragraph-layout %}`: its direct `w:jc`, `w:ind`, `w:keepNext` and `w:keepLines` as one
-   * token, `jc=<val>` then `ind.left=<twips>` and `ind.hanging=<twips>`, then
+   * token, `jc=<val>` then `ind.left=<twips>`, `ind.firstLine=<twips>` and `ind.hanging=<twips>`, then
    * `keepNext` and `keepLines` for `keep-with-next` and `keep-lines`
    * (`jc=left ind.left=720 ind.hanging=720 keepNext`), in the form the read-back
    * writes. Absent on every other paragraph.
@@ -163,8 +164,10 @@ function sourceParagraphLayout(node: MarkdocNode): string {
     return inches === undefined ? undefined : Math.round(Number(inches) * 1440);
   };
   const left = twips('indent-left');
+  const firstLine = twips('indent-first');
   const hanging = twips('indent-hanging');
   if (left !== undefined) parts.push(`ind.left=${left}`);
+  if (firstLine !== undefined) parts.push(`ind.firstLine=${firstLine}`);
   if (hanging !== undefined) parts.push(`ind.hanging=${hanging}`);
   if (node.attributes['keep-with-next'] === true) parts.push('keepNext');
   if (node.attributes['keep-lines'] === true) parts.push('keepLines');

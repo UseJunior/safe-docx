@@ -75,6 +75,12 @@ export type ParagraphLayoutAlignment = (typeof PARAGRAPH_LAYOUT_ALIGNMENTS)[numb
  */
 export const PARAGRAPH_LAYOUT_LEFT_INDENTS = ['0.25', '0.5', '0.75', '1', '1.25', '1.5', '1.75', '2'] as const;
 /**
+ * `{% paragraph-layout indent-first="…" %}` values, in inches: how far the first line
+ * starts to the right of the others (`w:ind w:firstLine`), the usual first-line
+ * indent of a legal body paragraph. It cannot be combined with `indent-hanging`.
+ */
+export const PARAGRAPH_LAYOUT_FIRST_LINE_INDENTS = ['0.25', '0.5', '0.75', '1', '1.25', '1.5', '1.75', '2'] as const;
+/**
  * `{% paragraph-layout indent-hanging="…" %}` values, in inches: how far the first line
  * starts to the left of the others. It needs an `indent-left` at least as
  * large, so the first line never starts in the margin.
@@ -84,6 +90,7 @@ export const PARAGRAPH_LAYOUT_HANGING_INDENTS = ['0.25', '0.5', '0.75', '1', '1.
 export const PARAGRAPH_LAYOUT_ATTRIBUTES: Readonly<Record<string, readonly string[]>> = {
   align: PARAGRAPH_LAYOUT_ALIGNMENTS,
   'indent-left': PARAGRAPH_LAYOUT_LEFT_INDENTS,
+  'indent-first': PARAGRAPH_LAYOUT_FIRST_LINE_INDENTS,
   'indent-hanging': PARAGRAPH_LAYOUT_HANGING_INDENTS,
 };
 /**
@@ -771,8 +778,11 @@ function checkTextBlockContent(node: MarkdocNode, line: number | undefined): voi
 
 /**
  * `{% paragraph-layout %}` attributes: at least one, each from its closed list
- * (`PARAGRAPH_LAYOUT_ATTRIBUTES`) or a flag set to `true` (`PARAGRAPH_LAYOUT_FLAGS`), and an `indent-hanging` no larger than its
+ * (`PARAGRAPH_LAYOUT_ATTRIBUTES`) or a flag set to `true` (`PARAGRAPH_LAYOUT_FLAGS`), never both
+ * `indent-first` and `indent-hanging`, and an `indent-hanging` no larger than its
  * `indent-left`, so the first line never starts in the left margin.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.12
  */
 function checkParagraphLayoutAttributes(node: MarkdocNode, line: number | undefined): void {
   const given = Object.keys(PARAGRAPH_LAYOUT_ATTRIBUTES).filter((key) => node.attributes[key] !== undefined);
@@ -789,6 +799,10 @@ function checkParagraphLayoutAttributes(node: MarkdocNode, line: number | undefi
     }
   }
   const hanging = paragraphLayoutValue(node.attributes['indent-hanging']);
+  // w:ind's firstLine and hanging are mutually exclusive: one paragraph's first line moves one way or the other.
+  if (hanging !== undefined && paragraphLayoutValue(node.attributes['indent-first']) !== undefined) {
+    creationError('INVALID_PARAGRAPH_LAYOUT', `paragraph-layout cannot combine indent-first and indent-hanging: the first line is indented one way or the other, not both.`, node, line);
+  }
   if (hanging !== undefined) {
     const left = paragraphLayoutValue(node.attributes['indent-left']);
     if (left === undefined || Number(left) < Number(hanging)) {
