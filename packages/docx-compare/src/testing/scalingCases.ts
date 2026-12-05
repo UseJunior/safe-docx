@@ -47,17 +47,32 @@ function editTexts(texts: string[], profile: Profile, random: () => number): str
     case 'sparse':
     case 'dense': {
       const rate = profile === 'sparse' ? 0.01 : 0.3;
-      return texts.map((text) => (random() < rate ? `${text} amended ${sentence(random, 3)}` : text));
+      let edited = false;
+      const out = texts.map((text) => {
+        if (random() >= rate) return text;
+        edited = true;
+        return `${text} amended ${sentence(random, 3)}`;
+      });
+      // A short input can draw no edit and compare two identical documents;
+      // then the middle unit is edited. Inputs that drew an edit (and their
+      // random streams) are unchanged by this.
+      if (!edited && out.length > 0) {
+        const middle = Math.floor(out.length / 2);
+        out[middle] = `${out[middle]} amended ${sentence(random, 3)}`;
+      }
+      return out;
     }
     case 'rewrite':
       return texts.map((text) => sentence(random, text.split(' ').length));
     case 'reorder': {
-      // Swap adjacent blocks of 10 paragraphs.
+      // Swap adjacent blocks of 10 units (smaller blocks for inputs under
+      // 20 units, which would otherwise not change at all).
       const out = [...texts];
-      for (let i = 0; i + 20 <= out.length; i += 20) {
-        const a = out.slice(i, i + 10);
-        out.splice(i, 10, ...out.slice(i + 10, i + 20));
-        out.splice(i + 10, 10, ...a);
+      const block = Math.min(10, Math.floor(out.length / 2));
+      for (let i = 0; block > 0 && i + 2 * block <= out.length; i += 2 * block) {
+        const a = out.slice(i, i + block);
+        out.splice(i, block, ...out.slice(i + block, i + 2 * block));
+        out.splice(i + block, block, ...a);
       }
       return out;
     }
