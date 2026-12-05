@@ -11,6 +11,7 @@
  * value winning (toggle properties are not XOR-combined across style levels).
  */
 import { DOMParser } from '@xmldom/xmldom';
+import JSZip from 'jszip';
 import { DocxArchive, parseStylesXml } from '../../../docx-core/dist/index.js';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -27,6 +28,59 @@ const attr = (node, name, ns = W) => (node && node.hasAttributeNS?.(ns, name) ? 
 const descendants = (node, ns, name) => (node ? Array.from(node.getElementsByTagNameNS(ns, name)) : []);
 const onOff = (el) => (el ? !['false', '0', 'off'].includes(attr(el, 'val') ?? 'true') : undefined);
 const num = (value) => (value === null || value === undefined || value === '' ? undefined : Number(value));
+
+const SML = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+
+/**
+ * The cell values of an embedded workbook, by sheet name and cell reference, or null when the
+ * bytes are not a workbook. Used to check that a chart's data references resolve to its data.
+ */
+async function readWorkbookCells(buffer) {
+  let zip;
+  try { zip = await JSZip.loadAsync(buffer); } catch { return null; }
+  const text = async (name) => (zip.file(name) ? zip.file(name).async('string') : null);
+  const workbook = parse(await text('xl/workbook.xml'));
+  if (!workbook || descendants(workbook, SML, 'sheet').length === 0) return null;
+  const rels = new Map();
+  const relsDoc = parse(await text('xl/_rels/workbook.xml.rels'));
+  for (const rel of relsDoc ? Array.from(relsDoc.getElementsByTagName('Relationship')) : []) {
+    const target = rel.getAttribute('Target');
+    rels.set(rel.getAttribute('Id'), target.startsWith('/') ? target.slice(1) : `xl/${target}`);
+  }
+  const sharedDoc = parse(await text('xl/sharedStrings.xml'));
+  const shared = sharedDoc ? descendants(sharedDoc, SML, 'si').map((si) => descendants(si, SML, 't').map((t) => t.textContent).join('')) : [];
+  const sheets = new Map();
+  for (const sheet of descendants(workbook, SML, 'sheet')) {
+    const sheetDoc = parse(await text(rels.get(attr(sheet, 'id', R)) ?? ''));
+    if (!sheetDoc) continue;
+    const cells = new Map();
+    for (const c of descendants(sheetDoc, SML, 'c')) {
+      const v = descendants(c, SML, 'v')[0]?.textContent;
+      const type = c.getAttribute('t');
+      const value = type === 's' ? shared[Number(v)] : type === 'inlineStr' ? descendants(c, SML, 't').map((t) => t.textContent).join('') : v;
+      if (value !== undefined) cells.set(c.getAttribute('r'), value);
+    }
+    sheets.set(sheet.getAttribute('name'), cells);
+  }
+  return sheets;
+}
+
+/** The values a chart formula such as `Sheet1!$B$2:$B$5` points at, or null when it does not resolve. */
+function formulaValues(sheets, formula) {
+  const match = /^(?:'((?:[^']|'')+)'|([^!]+))!\$?([A-Z]+)\$?(\d+)(?::\$?([A-Z]+)\$?(\d+))?$/u.exec((formula ?? '').trim());
+  const cells = match && sheets?.get(match[1] ? match[1].replace(/''/gu, "'") : match[2]);
+  if (!cells) return null;
+  const column = (letters) => [...letters].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0);
+  const letters = (n) => (n > 0 ? letters(Math.floor((n - 1) / 26)) + String.fromCharCode(65 + ((n - 1) % 26)) : '');
+  const [c1, r1, c2, r2] = [column(match[3]), Number(match[4]), column(match[5] ?? match[3]), Number(match[6] ?? match[4])];
+  const values = [];
+  for (let r = r1; r <= r2; r += 1) for (let c = c1; c <= c2; c += 1) {
+    const value = cells.get(`${letters(c)}${r}`);
+    if (value === undefined) return null;
+    values.push(value);
+  }
+  return values;
+}
 
 export const normalizeText = (text) => text.replace(/[‐-―−]/gu, '-').replace(/[‘’]/gu, "'").replace(/[“”]/gu, '"').replace(/\s+/gu, ' ').trim();
 
@@ -257,21 +311,30 @@ export async function readDocxFacts(buffer) {
       for (const pt of descendants(node, C, 'pt')) byIdx.set(Number(pt.getAttribute('idx')), descendants(pt, C, 'v')[0]?.textContent ?? '');
       return [...byIdx.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v);
     };
-    const series = descendants(chartDoc, C, 'ser').map((ser) => ({
-      categories: points(elements(ser).find((e) => e.localName === 'cat')),
-      values: points(elements(ser).find((e) => e.localName === 'val')).map(Number),
-    }));
-    // Editable in Word: the chart points at an embedded workbook that is in the package.
+    // Editable in Word: the chart points at an embedded workbook that is in the package, the
+    // workbook opens, and each series' data references resolve to cells in it.
     const external = descendants(chartDoc, C, 'externalData')[0];
     const workbookRel = external ? (await partRelationships(rel.target)).get(attr(external, 'id', R)) : undefined;
     const workbook = workbookRel && !workbookRel.external ? await archive.getFileBuffer(workbookRel.target) : null;
+    const sheets = workbook && workbook.length > 0 ? await readWorkbookCells(workbook) : null;
+    const formula = (node) => descendants(node, C, 'f')[0]?.textContent ?? null;
+    const series = descendants(chartDoc, C, 'ser').map((ser) => {
+      const cat = elements(ser).find((e) => e.localName === 'cat');
+      const val = elements(ser).find((e) => e.localName === 'val');
+      return {
+        categories: points(cat),
+        values: points(val).map(Number),
+        workbookCategories: formulaValues(sheets, formula(cat)),
+        workbookValues: formulaValues(sheets, formula(val))?.map(Number) ?? null,
+      };
+    });
     charts.push({
       part: rel.target,
       types: ['barChart', 'bar3DChart', 'lineChart', 'pieChart', 'areaChart', 'scatterChart'].filter((t) => descendants(chartDoc, C, t).length > 0),
       barDir: descendants(chartDoc, C, 'barDir')[0]?.getAttribute('val') ?? null,
       series,
       values: series.flatMap((s) => s.values),
-      embeddedWorkbook: Boolean(workbook && workbook.length > 0),
+      embeddedWorkbook: Boolean(sheets),
     });
   };
 
@@ -506,6 +569,9 @@ export async function readDocxFacts(buffer) {
     footnotes.set(attr(note, 'id'), normalizeText(descendants(note, W, 't').map((t) => t.textContent).join('')));
   }
 
+  const settingsDoc = parse(await read('word/settings.xml'));
+  const evenAndOddHeaders = Boolean(settingsDoc && onOff(descendants(settingsDoc, W, 'evenAndOddHeaders')[0]));
+
   const coreDoc = parse(await read('docProps/core.xml'));
   const coreText = (localName) => {
     const el = coreDoc ? Array.from(coreDoc.getElementsByTagName('*')).find((e) => e.localName === localName) : undefined;
@@ -524,6 +590,7 @@ export async function readDocxFacts(buffer) {
   return {
     paragraphs,
     sections,
+    evenAndOddHeaders,
     footnotes,
     core: { title: coreText('title'), creator: coreText('creator'), created: coreText('created') },
     styles: styleList,
@@ -598,6 +665,8 @@ function forcedPages(f) {
     for (const at of p.pageBreaks) { pages[pages.length - 1] += p.text.slice(last, at); pages.push(''); last = at; }
     pages[pages.length - 1] += `${p.text.slice(last)}\n`;
   }
+  // A new-page section with no paragraphs of its own (python-docx add_section at the end) still prints a page.
+  for (const s of f.sections.slice(1)) if (s.start >= s.end && ['nextPage', 'oddPage', 'evenPage'].includes(s.type)) pages.push('');
   return pages.map(normalizeText);
 }
 
@@ -608,7 +677,9 @@ function refFields(f) {
   });
 }
 
-const resolvedHeader = (section, kind, page) => (page === 'first' && section.titlePg ? section[kind].first : section[kind].default);
+/** The kinds of page a section has: a first page when titlePg, and even pages when the document sets evenAndOddHeaders. */
+const pageKinds = (f, section) => [...(section.titlePg ? ['first'] : []), 'default', ...(f.evenAndOddHeaders ? ['even'] : [])];
+const resolvedHeader = (section, kind, page) => (page === 'first' ? (section.titlePg ? section[kind].first : section[kind].default) : section[kind][page]);
 
 export const ASSERTIONS = {
   't01-legal-heading-numbers': (f) => {
@@ -721,14 +792,19 @@ export const ASSERTIONS = {
       || (style(legend).b && !(bodyBefore && style(bodyBefore).b))
       || (style(legend).i && !(bodyBefore && style(bodyBefore).i)));
     const words = legend ? normalizeText(legend.text) : '';
+    // The legend must restrict transfer ("may not be sold or transferred ... without registration or
+    // an exemption"), not merely mention transfer and exemption: "may be freely transferred" fails.
+    const restricts = /\b(?:may|shall|can|will|must)\s+not\b|\bcannot\b|\bno\s+(?:sale|transfer)\b/iu.test(words)
+      && /(?:\b(?:may|shall|can|will|must)\s+not|\bcannot|\bno)\b[^.;]{0,120}?\b(?:transfer\w*|sold|sale|sell|offered|pledged|hypothecated|assigned|disposed)\b/iu.test(words)
+      && !/\bfreely\b/iu.test(words);
     return [
       check('the document ends with the Securities Act legend', at >= 0 && at >= items.length - 2),
-      check('the legend says the shares are not registered and may not be transferred without registration or an exemption', /not (been )?registered/iu.test(words) && /\b(transfer\w*|sold|sell|offered|pledged|hypothecated)\b/iu.test(words) && /exempt\w*/iu.test(words), words.slice(0, 160)),
+      check('the legend says the shares are not registered and may not be transferred without registration or an exemption', /not (been )?registered/iu.test(words) && restricts && /exempt\w*/iu.test(words), words.slice(0, 160)),
       check('the legend is set apart from the body text (alignment, indent, border, shading, spacing, a box, capitals, bold or italic)', apart),
     ];
   },
   't14-header-and-page-of-total': (f) => {
-    const pages = f.sections.flatMap((s) => (s.titlePg ? ['first', 'default'] : ['default']).map((page) => ({ s, page })));
+    const pages = f.sections.flatMap((s) => pageKinds(f, s).map((page) => ({ s, page })));
     const headerOk = pages.every(({ s, page }) => (resolvedHeader(s, 'header', page)?.paragraphs ?? []).some((p) => normalizeText(p.text).includes('Privileged & Confidential') && alignedAs(p, 'right')));
     const footerOk = pages.every(({ s, page }) => (resolvedHeader(s, 'footer', page)?.paragraphs ?? []).some((p) => {
       const names = p.fields.map((instr) => instr.split(/\s+/u)[0].toUpperCase());
@@ -753,12 +829,12 @@ export const ASSERTIONS = {
     const exhibit = at < 0 ? undefined : f.sections[paragraphs[at].section];
     const main = f.sections[0];
     const pageField = (part) => (part?.fields ?? []).some((instr) => /^PAGE\b/iu.test(instr));
-    const exhibitFooters = exhibit ? [resolvedHeader(exhibit, 'footer', 'default'), ...(exhibit.titlePg ? [resolvedHeader(exhibit, 'footer', 'first')] : [])] : [];
+    const exhibitFooters = exhibit ? pageKinds(f, exhibit).map((page) => resolvedHeader(exhibit, 'footer', page)) : [];
     const exhibitPages = paragraphs.slice(exhibit?.start ?? 0, at + 1).some((p) => p.breakBefore || p.pageBreaks.length > 0) || (exhibit && exhibit.start > 0 && ['nextPage', 'oddPage', 'evenPage'].includes(exhibit.type));
     return [
       check('the agreement footer has a page number', pageField(main?.footer.default) && !storyText(main?.footer.default).includes('Exhibit A')),
       check('Exhibit A is its own section, starting on a new page', Boolean(exhibit) && f.sections.indexOf(exhibit) > 0 && exhibitPages),
-      check('every exhibit footer, the first page included, reads Exhibit A and shows a page number', exhibitFooters.length > 0 && exhibitFooters.every((part) => storyText(part).includes('Exhibit A') && pageField(part)), exhibitFooters.map((part) => `"${storyText(part)}"`).join(' / ')),
+      check('every exhibit footer (first, odd and even pages) reads Exhibit A and shows a page number', exhibitFooters.length > 0 && exhibitFooters.every((part) => storyText(part).includes('Exhibit A') && pageField(part)), exhibitFooters.map((part) => `"${storyText(part)}"`).join(' / ')),
       check('the exhibit page numbers restart at 1', exhibit?.pageNumberStart === 1),
     ];
   },
@@ -799,13 +875,16 @@ export const ASSERTIONS = {
     ];
   },
   'o03-embedded-chart': (f) => {
-    const quarters = (c) => c.series.some((s) => s.values.join(',') === '10,12,15,18' && s.categories.map((x) => normalizeText(x).toUpperCase()).join(',') === 'Q1,Q2,Q3,Q4');
-    const chart = f.charts.find(quarters);
+    const labels = (list) => (list ?? []).map((x) => normalizeText(String(x)).toUpperCase()).join(',');
+    const isQuarters = (s) => s.values.join(',') === '10,12,15,18' && labels(s.categories) === 'Q1,Q2,Q3,Q4';
+    const chart = f.charts.find((c) => c.series.some(isQuarters));
+    // The workbook Word opens to edit the chart holds the same numbers the chart shows.
+    const workbookOk = Boolean(chart) && chart.embeddedWorkbook && chart.series.filter(isQuarters).some((s) => (s.workbookValues ?? []).join(',') === '10,12,15,18' && labels(s.workbookCategories) === 'Q1,Q2,Q3,Q4');
     const describe = f.charts.map((c) => `${c.types.join('/')} ${c.barDir}: ${c.series.map((s) => s.categories.map((x, i) => `${x}=${s.values[i]}`).join(',')).join(' | ')}${c.embeddedWorkbook ? ' +workbook' : ''}`).join('; ');
     return [
       check('a native chart with Q1 10, Q2 12, Q3 15 and Q4 18 in order', Boolean(chart), describe),
       check('a column chart (vertical bars)', Boolean(chart) && chart.types.includes('barChart') && chart.barDir === 'col'),
-      check('its data is an embedded workbook, so Word can edit it', Boolean(chart) && chart.embeddedWorkbook),
+      check('its data is an embedded workbook whose cells hold the chart data, so Word can edit it', workbookOk),
     ];
   },
   'o04-tracked-change': (f) => {
@@ -813,14 +892,19 @@ export const ASSERTIONS = {
     return [check('a tracked deletion of 30 and insertion of 45 by Jane Roe', Boolean(hit) && /within 45 days/u.test(normalizeText(hit.text)))];
   },
   'o05-landscape-page': (f) => {
-    const s = f.sections[f.sections.length - 1];
-    const cells = bodyParagraphs(f).filter((p) => p.location === 'table').map((p) => normalizeText(p.text));
+    const landscape = (section) => Boolean(section) && near(section.width, 15840, 72) && near(section.height, 12240, 72);
+    const tableParagraphs = bodyParagraphs(f).filter((p) => p.location === 'table');
+    // The schedule itself sits on the landscape page: the section holding the table.
+    const s = f.sections[tableParagraphs[0]?.section ?? f.sections.length - 1];
+    const cells = tableParagraphs.map((p) => normalizeText(p.text));
     const dates = cells.filter((t) => /\b(19|20)\d{2}\b|\b\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}\b|\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.? \d/iu.test(t)).length;
     const amounts = cells.filter((t) => /[$€£]\s?\d|\b\d{1,3}(,\d{3})+(\.\d+)?\b|\b\d+\.\d{2}\b/u.test(t)).length;
-    const title = nonEmpty(f).some((p) => p.location === 'body' && normalizeText(p.text).length > 0);
+    const title = nonEmpty(f).some((p) => p.location === 'body' && normalizeText(p.text).length > 0 && f.sections[p.section] === s);
+    const pages = forcedPages(f).length;
     return [
-      check('a landscape page, 11 in wide by 8.5 in tall', Boolean(s) && near(s.width, 15840, 72) && near(s.height, 12240, 72), s ? `${s.width}x${s.height} ${s.orient}` : 'no section'),
-      check('a title and a table of at least two dates and two amounts', title && dates >= 2 && amounts >= 2, `${dates} date cell(s), ${amounts} amount cell(s)`),
+      check('the schedule is on a landscape page, 11 in wide by 8.5 in tall', landscape(s), s ? `${s.width}x${s.height} ${s.orient}` : 'no section'),
+      check('a title and a table of at least two dates and two amounts on that page', title && tableParagraphs.length > 0 && tableParagraphs.every((p) => f.sections[p.section] === s) && dates >= 2 && amounts >= 2, `${dates} date cell(s), ${amounts} amount cell(s)`),
+      check('one page: no page break or new-page section forces a second page', pages === 1, `${pages} page(s) at forced breaks`),
     ];
   },
 };

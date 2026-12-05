@@ -753,13 +753,18 @@ const MUTATIONS = [
   // Not the .mdoc: create keeps a paragraph before a signature block with it on its own (#1529).
   { task: 't10-keep-with-signature', kind: 'py', edit: ['first written above.").paragraph_format.keep_with_next = True', 'first written above.")'], fails: 'the sentence and every following paragraph but the last keep with the next' },
   { task: 't13-restrictive-legend', kind: 'mdoc', edit: ['THE SHARES HAVE NOT BEEN REGISTERED UNDER THE SECURITIES ACT OF 1933 AND MAY NOT BE TRANSFERRED WITHOUT REGISTRATION OR AN EXEMPTION FROM REGISTRATION.', 'SEE THE SECURITIES ACT OF 1933.'], fails: 'the legend says the shares are not registered and may not be transferred without registration or an exemption' },
-  { task: 't16-exhibit-restarts-numbering', kind: 'py', edit: ['exhibit.footer.is_linked_to_previous = False', 'exhibit.footer.is_linked_to_previous = False\nexhibit.different_first_page_header_footer = True'], fails: 'every exhibit footer, the first page included, reads Exhibit A and shows a page number' },
+  { task: 't13-restrictive-legend', kind: 'py', edit: ['MAY NOT BE TRANSFERRED WITHOUT', 'MAY BE FREELY TRANSFERRED WITHOUT'], fails: 'the legend says the shares are not registered and may not be transferred without registration or an exemption' },
+  { task: 't16-exhibit-restarts-numbering', kind: 'py', edit: ['exhibit.footer.is_linked_to_previous = False', 'exhibit.footer.is_linked_to_previous = False\nexhibit.different_first_page_header_footer = True'], fails: 'every exhibit footer (first, odd and even pages) reads Exhibit A and shows a page number' },
+  { task: 't16-exhibit-restarts-numbering', kind: 'py', edit: ['doc.add_paragraph("Form of Notice.")', 'doc.add_paragraph("Form of Notice.")\ndoc.settings.odd_and_even_pages_header_footer = True\nexhibit.even_page_footer.paragraphs[0].text = "Wrong even footer"'], fails: 'every exhibit footer (first, odd and even pages) reads Exhibit A and shows a page number' },
   { task: 't17-underlined-defined-terms', kind: 'py', edit: ['p = doc.add_paragraph("In this Agreement, ")', 'p = doc.add_paragraph("In this Agreement, ")\np.runs[0].underline = True'], fails: null },
   { task: 't17-underlined-defined-terms', kind: 'py', edit: ['p.add_run("Purchase Price").underline = True', 'p.add_run("Purchase Price")'], fails: 'Effective Date and Purchase Price are underlined' },
   { task: 'o03-embedded-chart', kind: 'py', edit: ['<c:barDir val="col"/>', '<c:barDir val="bar"/>'], fails: 'a column chart (vertical bars)' },
   { task: 'o03-embedded-chart', kind: 'py', edit: ['QUARTERS = [("Q1", 10), ("Q2", 12), ("Q3", 15), ("Q4", 18)]', 'QUARTERS = [("Q1", 18), ("Q2", 15), ("Q3", 12), ("Q4", 10)]'], fails: 'a native chart with Q1 10, Q2 12, Q3 15 and Q4 18 in order' },
-  { task: 'o03-embedded-chart', kind: 'py', edit: ['f\'</c:plotArea></c:chart><c:externalData r:id="{workbook_rid}"/></c:chartSpace>\'', '\'</c:plotArea></c:chart></c:chartSpace>\''], fails: 'its data is an embedded workbook, so Word can edit it' },
-  { task: 'o05-landscape-page', kind: 'py', edit: ['doc.add_paragraph("Schedule of Payments", style="Title")', 'doc.add_paragraph("")\ntable = None\nimport sys as _s; doc.save(_s.argv[1]); raise SystemExit(0)'], fails: 'a title and a table of at least two dates and two amounts' },
+  { task: 'o03-embedded-chart', kind: 'py', edit: ['f\'</c:plotArea></c:chart><c:externalData r:id="{workbook_rid}"/></c:chartSpace>\'', '\'</c:plotArea></c:chart></c:chartSpace>\''], fails: 'its data is an embedded workbook whose cells hold the chart data, so Word can edit it' },
+  { task: 'o03-embedded-chart', kind: 'py', edit: ['workbook(), package)', 'b"not an xlsx", package)'], fails: 'its data is an embedded workbook whose cells hold the chart data, so Word can edit it' },
+  { task: 'o03-embedded-chart', kind: 'py', edit: ['<c r="B{i + 2}"><v>{v}</v></c>', '<c r="B{i + 2}"><v>{v + 1}</v></c>'], fails: 'its data is an embedded workbook whose cells hold the chart data, so Word can edit it' },
+  { task: 'o05-landscape-page', kind: 'py', edit: ['doc.add_paragraph("Schedule of Payments", style="Title")', 'doc.add_paragraph("")\ntable = None\nimport sys as _s; doc.save(_s.argv[1]); raise SystemExit(0)'], fails: 'a title and a table of at least two dates and two amounts on that page' },
+  { task: 'o05-landscape-page', kind: 'py', edit: ['doc.save(sys.argv[1])', 'doc.add_section()\ndoc.save(sys.argv[1])'], fails: 'one page: no page break or new-page section forces a second page' },
 ];
 
 async function checkReferences(options, tasks) {
@@ -940,6 +945,17 @@ async function mergeRuns(options, allTasks) {
   const modelKey = (run) => JSON.stringify(Object.entries(run.meta.models).map(([key, m]) => [key, m.model, m.effort]).sort());
   if (new Set(runs.map(modelKey)).size > 1) throw new Error(`The runs used different models: ${runs.map(modelKey).join(' vs ')}`);
   if (new Set(runs.map((run) => run.meta.repeat)).size > 1) throw new Error(`The runs have different repetition counts: ${runs.map((run) => run.meta.repeat).join(', ')}`);
+  // ...over the same tasks, with one record for every arm, model, task and repetition, so the
+  // pooled rates compare like with like.
+  const taskKey = (run) => [...new Set(run.records.map((r) => r.task))].sort().join(',');
+  if (new Set(runs.map(taskKey)).size > 1) throw new Error(`The runs cover different tasks: ${runs.map(taskKey).join(' vs ')}`);
+  for (const [i, run] of runs.entries()) {
+    const tasks = taskKey(run).split(',');
+    const keys = run.records.map((r) => `${r.arm}/${r.model}/${r.task}/${r.rep}`);
+    const expected = run.meta.arms.length * Object.keys(run.meta.models).length * tasks.length * run.meta.repeat;
+    if (new Set(keys).size !== keys.length || keys.length !== expected) throw new Error(`${options.merge[i]} does not hold one record for each arm, model, task and repetition (${keys.length} records, ${new Set(keys).size} distinct, ${expected} expected)`);
+  }
+  const outDir = path.resolve(options.out);
   const markdoc = runs.find((run) => run.meta.arms.includes('markdoc'))?.meta ?? {};
   const python = runs.find((run) => run.meta.arms.includes('python-docx'))?.meta ?? {};
   const meta = {
@@ -955,7 +971,8 @@ async function mergeRuns(options, allTasks) {
     codexPreflight: markdoc.codexPreflight ?? python.codexPreflight,
     // The grader that re-graded the documents is this checkout's, not the one each run started with.
     harness: gitState(ownPackageDir),
-    merged: runs.map((run, i) => ({ file: options.merge[i], arms: run.meta.arms, startedAt: run.meta.startedAt, harness: run.meta.harness })),
+    // A merged input keeps the provenance of the runs it was merged from.
+    merged: runs.flatMap((run, i) => run.meta.merged ?? [{ file: options.merge[i], arms: run.meta.arms, startedAt: run.meta.startedAt, harness: run.meta.harness }]),
   };
   // Re-grade every saved document with the current grader, and run the schema check where a run
   // predates it. A produced document that cannot be found stops the merge instead of scoring as clean.
@@ -968,7 +985,8 @@ async function mergeRuns(options, allTasks) {
         const docx = [a.docx && path.join(dir, a.docx), path.join(base, `attempt-${k + 1}.docx`), path.join(base, `attempt-${k + 1}-out`, `attempt-${k + 1}.docx`)].filter(Boolean).find(existsSync);
         if (!docx) throw new Error(`No saved document for ${r.arm} ${r.model} ${r.task} rep ${r.rep} attempt ${k + 1} under ${dir}`);
         const grade = await gradeDocx(readFileSync(docx), r.task);
-        Object.assign(a, { docx: path.relative(dir, docx), readable: grade.readable, correct: grade.correct, checks: grade.checks, gradeError: grade.error });
+        // Stored relative to the merged results.json, so that file can itself be merged again.
+        Object.assign(a, { docx: path.relative(outDir, docx), readable: grade.readable, correct: grade.correct, checks: grade.checks, gradeError: grade.error });
         if (!a.schema) a.schema = schemaCheck(docx);
       }
       if (!r.invalid) Object.assign(r, outcomes(r.attempts));
@@ -976,7 +994,6 @@ async function mergeRuns(options, allTasks) {
   }
   const records = runs.flatMap((run) => run.records);
   const ids = new Set(records.map((r) => r.task));
-  const outDir = path.resolve(options.out);
   mkdirSync(outDir, { recursive: true });
   writeFileSync(path.join(outDir, 'results.json'), JSON.stringify({ meta, records }, null, 2));
   const summary = renderSummary(meta, records, allTasks.filter((task) => ids.has(task.id)));

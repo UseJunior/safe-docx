@@ -68,10 +68,12 @@ recorded.
 
 `<out-dir> --merge <results.json>...` renders one summary from runs recorded
 separately, such as the two arms. It refuses runs with overlapping arms,
-different models or different repetition counts. It re-grades every saved
-document with this checkout's grader, runs the schema check where a run
-predates it, and stops if a produced document is missing. With one
-results.json it just re-grades and re-renders.
+different models, different repetition counts or different tasks, and a run
+that lacks a record for some arm, model, task and repetition. It re-grades
+every saved document with this checkout's grader, runs the schema check where
+a run predates it, and stops if a produced document is missing. With one
+results.json it just re-grades and re-renders. The merged results.json points
+at the saved documents relative to itself, so it can be merged again.
 
 The out-dir receives, per arm, model and task, each prompt, raw reply,
 transcript, extracted `.mdoc` or `.py`, the validator, `create` or script
@@ -220,18 +222,22 @@ Calibration:
 
 - every `.mdoc` reference and every python-docx reference passes its own
   task's assertions (`--check-references`);
-- ten mutations of the references each break one requirement, and
+- fifteen mutations of the references each break one requirement, and
   `--check-references` checks that the named assertion fails. Examples are a
-  horizontal or reordered chart, a chart without its workbook, a landscape
-  page with no table, a legend without its operative statements, a blank
-  first-page exhibit footer, and a missing keep-with-next. One mutation
-  underlines more than the defined terms and must still pass;
+  horizontal or reordered chart, a chart without its workbook, with bytes
+  that are not a workbook or with workbook cells that differ from the chart,
+  a landscape page with no table or with a second page, a legend without its
+  operative statements or one that says the shares may be freely transferred,
+  a blank first-page or wrong even-page exhibit footer, and a missing
+  keep-with-next. One mutation underlines more than the defined terms and must
+  still pass;
 - graded against the other tasks' assertions, the references fail all of
   them except one: t01's articles and sections also pass t02's three items
   with two sub-items under the second;
 - the 120 sources that passed `validate --create` in the post-#1640 #1641 run
-  all built documents that pass their assertions. Review then found four
-  wrong documents that passed, and those assertions were tightened. So a
+  all built documents that pass their assertions. Two review rounds then
+  found eight kinds of wrong document that passed, and those assertions were
+  tightened. So a
   zero "produced but wrong" count is only as strong as the assertions.
 
 Toggle properties are not XOR-combined across style levels, and the grader
