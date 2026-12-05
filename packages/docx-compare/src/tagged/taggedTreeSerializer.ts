@@ -2071,6 +2071,28 @@ function insertSectionBoundaryParagraphs(root: WmlElement): void {
   }
 }
 
+/**
+ * Remove comparison-authored content revisions that hold no content: a
+ * `w:ins`/`w:del` whose runs carry nothing but `w:rPr` (#1150). Such a run
+ * renders nothing and Accept and Reject give the same text with or without
+ * it, but Word lists the wrapper as an empty revision and the range
+ * statistics counted it (a one-word edit reported two deletions). Paragraph
+ * mark and table row markers are not content revisions and stay.
+ */
+function dropContentFreeComparisonRevisions(root: WmlElement): void {
+  const wrappers = Array.from(root.getElementsByTagNameNS(W_NS, '*')).filter((element) =>
+    (element.localName === 'ins' || element.localName === 'del')
+    && element.getAttribute(COMPARISON_REVISION_ATTRIBUTE) === '1'
+    && !['rPr', 'trPr', 'tcPr'].includes((element.parentNode as Element | null)?.localName ?? ''));
+  for (const wrapper of wrappers) {
+    const children = childElements(wrapper as WmlElement);
+    const contentFree = children.length > 0 && children.every((child) =>
+      child.namespaceURI === W_NS && child.localName === 'r'
+      && childElements(child).every((part) => part.localName === 'rPr'));
+    if (contentFree) wrapper.parentNode?.removeChild(wrapper);
+  }
+}
+
 function wrapPreserved(node: WmlElement, stack: readonly RevisionProvenance[]): WmlElement {
   let current = node;
   for (let index = stack.length - 1; index >= 0; index--) {
@@ -3430,6 +3452,7 @@ export function serializeTaggedTree(
   // a deletion, which must not include fields re-expressed from simple ones.
   expandRevisionWrappedSimpleFields(emitted);
   hoistLiteralInsertionsFromDeletedFieldInstructions(emitted);
+  dropContentFreeComparisonRevisions(emitted);
   if (revisionGrouping === 'readable-semantic') {
     groupReadableSemanticRevisions(emitted, {
       allocateRevision,
