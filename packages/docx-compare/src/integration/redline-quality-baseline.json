@@ -1,0 +1,112 @@
+{
+  "complete-rewrite:forward": {
+    "changedTokens": 22,
+    "lowerBound": 14,
+    "ratio": 1.571429
+  },
+  "complete-rewrite:reverse": {
+    "changedTokens": 22,
+    "lowerBound": 14,
+    "ratio": 1.571429
+  },
+  "empty-to-content:forward": {
+    "changedTokens": 6,
+    "lowerBound": 6,
+    "ratio": 1
+  },
+  "empty-to-content:reverse": {
+    "changedTokens": 6,
+    "lowerBound": 6,
+    "ratio": 1
+  },
+  "multiple-changes:forward": {
+    "changedTokens": 6,
+    "lowerBound": 6,
+    "ratio": 1
+  },
+  "multiple-changes:reverse": {
+    "changedTokens": 6,
+    "lowerBound": 6,
+    "ratio": 1
+  },
+  "no-change:forward": {
+    "changedTokens": 0,
+    "lowerBound": 0,
+    "ratio": 0
+  },
+  "no-change:reverse": {
+    "changedTokens": 0,
+    "lowerBound": 0,
+    "ratio": 0
+  },
+  "paragraph-delete:forward": {
+    "changedTokens": 6,
+    "lowerBound": 6,
+    "ratio": 1
+  },
+  "paragraph-delete:reverse": {
+    "changedTokens": 6,
+    "lowerBound": 6,
+    "ratio": 1
+  },
+  "paragraph-insert:forward": {
+    "changedTokens": 7,
+    "lowerBound": 7,
+    "ratio": 1
+  },
+  "paragraph-insert:reverse": {
+    "changedTokens": 7,
+    "lowerBound": 7,
+    "ratio": 1
+  },
+  "run-level-change:forward": {
+    "changedTokens": 4,
+    "lowerBound": 4,
+    "ratio": 1
+  },
+  "run-level-change:reverse": {
+    "changedTokens": 4,
+    "lowerBound": 4,
+    "ratio": 1
+  },
+  "simple-price-change:forward": {
+    "changedTokens": 2,
+    "lowerBound": 2,
+    "ratio": 1
+  },
+  "simple-price-change:reverse": {
+    "changedTokens": 2,
+    "lowerBound": 2,
+    "ratio": 1
+  },
+  "simple-word-change:forward": {
+    "changedTokens": 2,
+    "lowerBound": 2,
+    "ratio": 1
+  },
+  "simple-word-change:reverse": {
+    "changedTokens": 2,
+    "lowerBound": 2,
+    "ratio": 1
+  },
+  "split-run-boundary-change:forward": {
+    "changedTokens": 9,
+    "lowerBound": 9,
+    "ratio": 1
+  },
+  "split-run-boundary-change:reverse": {
+    "changedTokens": 9,
+    "lowerBound": 9,
+    "ratio": 1
+  },
+  "word-authored text box:forward": {
+    "changedTokens": 32,
+    "lowerBound": 57,
+    "ratio": 0.561404
+  },
+  "word-authored text box:reverse": {
+    "changedTokens": 32,
+    "lowerBound": 57,
+    "ratio": 0.561404
+  }
+}

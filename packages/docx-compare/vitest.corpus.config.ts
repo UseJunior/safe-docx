@@ -20,6 +20,7 @@ export default defineConfig({
       'src/integration/taggedTreeMinimality.corpus.test.ts',
       'src/integration/real-corpus-bookmark-inventory.corpus.test.ts',
       'src/integration/final-package-proof.corpus.test.ts',
+      'src/integration/redline-quality-ratchet.corpus.test.ts',
     ],
     exclude: [],
   },
