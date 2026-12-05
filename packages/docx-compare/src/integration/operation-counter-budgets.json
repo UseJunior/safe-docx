@@ -9,8 +9,10 @@
     "dp.noteAlignByKey.cells": 3721,
     "dp.shadowTokenScore.cells": 8424,
     "dp.similarParagraphPairs.cells": 1006,
-    "projection.accept": 77,
-    "projection.reject": 77
+    "projection.accept": 74,
+    "projection.accept.cached": 3,
+    "projection.reject": 73,
+    "projection.reject.cached": 4
   },
   "footnotes/60/rewrite": {
     "admission.input": 2,
@@ -22,8 +24,10 @@
     "dp.noteAlignByKey.cells": 3721,
     "dp.shadowTokenScore.cells": 19440,
     "dp.similarParagraphPairs.cells": 1384,
-    "projection.accept": 245,
-    "projection.reject": 245
+    "projection.accept": 242,
+    "projection.accept.cached": 3,
+    "projection.reject": 241,
+    "projection.reject.cached": 4
   },
   "footnotes/60/sparse": {
     "admission.input": 2,
@@ -35,8 +39,10 @@
     "dp.noteAlignByKey.cells": 3721,
     "dp.shadowTokenScore.cells": 468,
     "dp.similarParagraphPairs.cells": 853,
-    "projection.accept": 9,
-    "projection.reject": 9
+    "projection.accept": 6,
+    "projection.accept.cached": 3,
+    "projection.reject": 5,
+    "projection.reject.cached": 4
   },
   "headerStories/15/dense": {
     "admission.input": 2,
@@ -47,8 +53,10 @@
     "dp.anchorPairs.words": 126,
     "dp.shadowTokenScore.cells": 160,
     "dp.similarParagraphPairs.cells": 148,
-    "projection.accept": 100,
-    "projection.reject": 102
+    "projection.accept": 22,
+    "projection.accept.cached": 78,
+    "projection.reject": 25,
+    "projection.reject.cached": 77
   },
   "images/30/dense": {
     "admission.input": 2,
@@ -59,8 +67,10 @@
     "dp.anchorPairs.words": 789,
     "dp.shadowTokenScore.cells": 48,
     "dp.similarParagraphPairs.cells": 1447,
-    "projection.accept": 7,
-    "projection.reject": 7
+    "projection.accept": 2,
+    "projection.accept.cached": 5,
+    "projection.reject": 2,
+    "projection.reject.cached": 5
   },
   "nestedTables/20/rewrite": {
     "admission.input": 2,
@@ -71,8 +81,10 @@
     "dp.anchorPairs.words": 1296,
     "dp.shadowTokenScore.cells": 3520,
     "dp.similarParagraphPairs.cells": 1334,
-    "projection.accept": 6,
-    "projection.reject": 6
+    "projection.accept": 4,
+    "projection.accept.cached": 2,
+    "projection.reject": 4,
+    "projection.reject.cached": 2
   },
   "nestedTables/20/sparse": {
     "admission.input": 2,
@@ -83,8 +95,10 @@
     "dp.anchorPairs.words": 814,
     "dp.shadowTokenScore.cells": 128,
     "dp.similarParagraphPairs.cells": 1374,
-    "projection.accept": 5,
-    "projection.reject": 5
+    "projection.accept": 3,
+    "projection.accept.cached": 2,
+    "projection.reject": 3,
+    "projection.reject.cached": 2
   },
   "paragraphs/300/dense": {
     "admission.input": 2,
@@ -95,8 +109,10 @@
     "dp.anchorPairs.words": 5947,
     "dp.shadowTokenScore.cells": 66048,
     "dp.similarParagraphPairs.cells": 1631,
-    "projection.accept": 5,
-    "projection.reject": 5
+    "projection.accept": 2,
+    "projection.accept.cached": 3,
+    "projection.reject": 2,
+    "projection.reject.cached": 3
   },
   "paragraphs/300/numbering": {
     "admission.input": 2,
@@ -106,8 +122,10 @@
     "dp.anchorPairs.anchors": 1202,
     "dp.anchorPairs.words": 5411,
     "dp.similarParagraphPairs.cells": 3604,
-    "projection.accept": 5,
-    "projection.reject": 5
+    "projection.accept": 2,
+    "projection.accept.cached": 3,
+    "projection.reject": 2,
+    "projection.reject.cached": 3
   },
   "paragraphs/300/reorder": {
     "admission.input": 2,
@@ -118,8 +136,10 @@
     "dp.anchorPairs.words": 6947,
     "dp.shadowTokenScore.cells": 80640,
     "dp.similarParagraphPairs.cells": 1483,
-    "projection.accept": 6,
-    "projection.reject": 6
+    "projection.accept": 3,
+    "projection.accept.cached": 3,
+    "projection.reject": 3,
+    "projection.reject.cached": 3
   },
   "paragraphs/300/resegment": {
     "admission.input": 2,
@@ -131,8 +151,10 @@
     "dp.anchorPairs.words": 148284,
     "dp.shadowTokenScore.cells": 107112,
     "dp.similarParagraphPairs.cells": 3570,
-    "projection.accept": 6,
-    "projection.reject": 5
+    "projection.accept": 3,
+    "projection.accept.cached": 3,
+    "projection.reject": 2,
+    "projection.reject.cached": 3
   },
   "paragraphs/300/rewrite": {
     "admission.input": 2,
@@ -143,8 +165,10 @@
     "dp.anchorPairs.words": 17381,
     "dp.shadowTokenScore.cells": 172800,
     "dp.similarParagraphPairs.cells": 1203,
-    "projection.accept": 5,
-    "projection.reject": 5
+    "projection.accept": 2,
+    "projection.accept.cached": 3,
+    "projection.reject": 2,
+    "projection.reject.cached": 3
   },
   "paragraphs/300/sparse": {
     "admission.input": 2,
@@ -155,8 +179,10 @@
     "dp.anchorPairs.words": 3955,
     "dp.shadowTokenScore.cells": 1536,
     "dp.similarParagraphPairs.cells": 1799,
-    "projection.accept": 5,
-    "projection.reject": 5
+    "projection.accept": 2,
+    "projection.accept.cached": 3,
+    "projection.reject": 2,
+    "projection.reject.cached": 3
   },
   "singleParagraph/800/dense": {
     "admission.input": 2,
@@ -167,8 +193,10 @@
     "dp.anchorPairs.words": 122717,
     "dp.shadowTokenScore.cells": 2624000,
     "dp.similarParagraphPairs.cells": 7,
-    "projection.accept": 5,
-    "projection.reject": 5
+    "projection.accept": 2,
+    "projection.accept.cached": 3,
+    "projection.reject": 2,
+    "projection.reject.cached": 3
   },
   "singleParagraph/800/reorder": {
     "admission.input": 2,
@@ -179,8 +207,10 @@
     "dp.anchorPairs.words": 159905,
     "dp.shadowTokenScore.cells": 2560000,
     "dp.similarParagraphPairs.cells": 7,
-    "projection.accept": 5,
-    "projection.reject": 5
+    "projection.accept": 2,
+    "projection.accept.cached": 3,
+    "projection.reject": 2,
+    "projection.reject.cached": 3
   },
   "singleParagraph/800/rewrite": {
     "admission.input": 2,
@@ -191,8 +221,10 @@
     "dp.anchorPairs.words": 159905,
     "dp.shadowTokenScore.cells": 2560000,
     "dp.similarParagraphPairs.cells": 7,
-    "projection.accept": 5,
-    "projection.reject": 5
+    "projection.accept": 2,
+    "projection.accept.cached": 3,
+    "projection.reject": 2,
+    "projection.reject.cached": 3
   },
   "singleParagraph/800/sparse": {
     "admission.input": 2,
@@ -203,8 +235,10 @@
     "dp.anchorPairs.words": 81554,
     "dp.shadowTokenScore.cells": 2572800,
     "dp.similarParagraphPairs.cells": 7,
-    "projection.accept": 5,
-    "projection.reject": 5
+    "projection.accept": 2,
+    "projection.accept.cached": 3,
+    "projection.reject": 2,
+    "projection.reject.cached": 3
   },
   "tableRows/60/dense": {
     "admission.input": 2,
@@ -215,8 +249,10 @@
     "dp.anchorPairs.words": 1686,
     "dp.shadowTokenScore.cells": 6272,
     "dp.similarParagraphPairs.cells": 2414,
-    "projection.accept": 5,
-    "projection.reject": 5
+    "projection.accept": 2,
+    "projection.accept.cached": 3,
+    "projection.reject": 2,
+    "projection.reject.cached": 3
   },
   "tableRows/60/reorder": {
     "admission.input": 2,
@@ -227,8 +263,10 @@
     "dp.anchorPairs.words": 2738,
     "dp.shadowTokenScore.cells": 8448,
     "dp.similarParagraphPairs.cells": 5098,
-    "projection.accept": 5,
-    "projection.reject": 5
+    "projection.accept": 2,
+    "projection.accept.cached": 3,
+    "projection.reject": 2,
+    "projection.reject.cached": 3
   },
   "tableRows/60/rewrite": {
     "admission.input": 2,
@@ -239,8 +277,10 @@
     "dp.anchorPairs.words": 2756,
     "dp.shadowTokenScore.cells": 8448,
     "dp.similarParagraphPairs.cells": 5098,
-    "projection.accept": 5,
-    "projection.reject": 5
+    "projection.accept": 2,
+    "projection.accept.cached": 3,
+    "projection.reject": 2,
+    "projection.reject.cached": 3
   },
   "tableRows/60/sparse": {
     "admission.input": 2,
@@ -251,7 +291,9 @@
     "dp.anchorPairs.words": 1398,
     "dp.shadowTokenScore.cells": 128,
     "dp.similarParagraphPairs.cells": 2294,
-    "projection.accept": 5,
-    "projection.reject": 5
+    "projection.accept": 2,
+    "projection.accept.cached": 3,
+    "projection.reject": 2,
+    "projection.reject.cached": 3
   }
 }

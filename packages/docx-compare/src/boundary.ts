@@ -10,6 +10,7 @@
  *   when the caller asked.
  */
 
+import { withProjectionCache } from './projectionCache.js';
 import { IGNORE_XML_DIAGNOSTICS, withXmlDiagnosticSink, withXmlParseHardening } from '@usejunior/docx-core';
 import { resolveComparisonLimits } from './admission.js';
 import type { ComparisonLimits } from './compare-types.js';
@@ -33,7 +34,7 @@ export async function atComparisonBoundary<T>(
     const { maxXmlDepth } = resolveComparisonLimits(limits);
     return await withTimeBudget(timeBudgetMs, () =>
       withXmlDiagnosticSink(IGNORE_XML_DIAGNOSTICS, () =>
-        withXmlParseHardening({ refuseDoctype: true, maxElementDepth: maxXmlDepth }, run)));
+        withXmlParseHardening({ refuseDoctype: true, maxElementDepth: maxXmlDepth }, () => withProjectionCache(run))));
   } catch (error) {
     const normalized = toComparisonError(error);
     throw errorDetail === 'redacted' ? redactComparisonError(normalized) : normalized;
