@@ -386,7 +386,7 @@ function renderSummary(meta, records, tasks) {
   const summaries = Object.fromEntries(Object.keys(meta.models).map((key) => [key, summarizeModel(records.filter((r) => r.model === key))]));
   lines.push('## Pass rates', '');
   lines.push(table([
-    ['Model', 'First-try pass', 'After one retry', 'Passing source matches the task pattern', 'Top first-try failure classes', 'OOXML-style names (w:-prefixed)', 'Excluded runs (failed call or tool use)'],
+    ['Model', 'First-try pass', 'After one retry', 'Passing source matches the task pattern', 'Top first-try failure classes', 'OOXML-style names, accepted aliases included (w:-prefixed)', 'Excluded runs (failed call or tool use)'],
     ...Object.entries(summaries).map(([key, s]) => [
       `${key} (\`${meta.models[key].model || meta.models[key].harness}\`)`,
       s.firstTry,
@@ -421,7 +421,8 @@ function renderSummary(meta, records, tasks) {
     lines.push(`- Error codes: ${topList(s.codes, 20)}`);
     lines.push(`- Guessed names and values (from the first error of each failed attempt): ${topList(s.guessed, 30)}`);
     lines.push(`- Names the grammar does not admit, anywhere in the sources: ${topList(s.unknownNames, 30)}`);
-    lines.push(`- OOXML-style names: ${topList(s.ooxmlNames, 30)}`);
+    lines.push(`- OOXML-style names (rejected or accepted as aliases): ${topList(s.ooxmlNames, 30)}`);
+    lines.push(`- Admitted aliases written: ${topList(s.aliases, 30)}`);
     lines.push(`- Latency: ${s.calls} calls, ${s.totalSeconds} s total, ${s.meanSeconds} s mean${s.costUsd ? `; reported cost $${s.costUsd.toFixed(2)}` : ''}`);
     lines.push('');
   }
@@ -493,6 +494,19 @@ function selfTest() {
   assert.deepEqual(summary.firstTryClasses, [['Markdoc syntax', 1], ['unknown tag', 1]]);
   assert.equal(summary.prefixedCount, 1);
   assert.equal(summary.sourcesWithOoxml, 1);
+  // A dist with #1640's specs admits keepNext as an alias: valid, but still an OOXML-style name written.
+  const aliasGrammar = grammarFromDist({
+    CREATION_BLOCK_TAGS: { 'paragraph-layout': new Set(['keep-with-next']) },
+    CREATION_INLINE_TAGS: {},
+    CREATION_FRONTMATTER_KEYS: new Set(),
+    PARAGRAPH_LAYOUT_ATTRIBUTE_SPECS: [{ name: 'keep-with-next', values: 'true-only', aliases: ['keepNext'] }],
+  });
+  const aliasScan = scanNames('{% paragraph-layout keepNext=true %}\nx\n{% /paragraph-layout %}\n', aliasGrammar);
+  assert.deepEqual(aliasScan, [{ kind: 'alias', name: 'keepNext', on: 'paragraph-layout', ooxml: 'camelCase' }]);
+  const aliasSummary = summarizeModel([{ attempts: [{ pass: true, errors: [], names: aliasScan }] }]);
+  assert.equal(aliasSummary.aliasCount, 1);
+  assert.equal(aliasSummary.ooxmlCount, 1);
+  assert.deepEqual(aliasSummary.unknownNames, []);
   const rollout = [
     JSON.stringify({ type: 'response_item', payload: { type: 'message', role: 'assistant' } }),
     JSON.stringify({ type: 'response_item', payload: { type: 'function_call', name: 'list_agents' } }),
