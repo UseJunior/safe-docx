@@ -104,6 +104,7 @@ import {
 } from './revision-parts.js';
 import { acceptChanges as acceptChangesImpl, type AcceptChangesResult } from './accept_changes.js';
 import { rejectChanges as rejectChangesImpl, type RejectChangesResult } from './reject_changes.js';
+import { acceptStylePropertyChanges, rejectStylePropertyChanges } from './style_revisions.js';
 import {
   collectRevisionElements,
   resolveSelectedIds,
@@ -965,6 +966,7 @@ export class DocxDocument {
       }
     }
 
+    total.propertyChangesResolved += this.resolveStyleRevisions('accept');
     return total;
   }
 
@@ -1007,7 +1009,30 @@ export class DocxDocument {
       }
     }
 
+    total.propertyChangesReverted += this.resolveStyleRevisions('reject');
     return total;
+  }
+
+  /**
+   * Resolve the property-change records of the style-definitions part
+   * (`w:pPrChange` / `w:rPrChange` / `w:trPrChange` / `w:tcPrChange` under a
+   * style, a table-style override or the document defaults). The part holds
+   * no story content, so it gets this records-only pass rather than a body
+   * sweep, and it stays out of the story lists other revision consumers walk.
+   * Revision ids are package-wide, so a selective `filter` applies here too.
+   *
+   * @see https://github.com/UseJunior/safe-docx/issues/1586
+   */
+  private resolveStyleRevisions(mode: 'accept' | 'reject', filter?: (el: Element) => boolean): number {
+    if (!this.stylesXml) return 0;
+    const resolved = mode === 'accept'
+      ? acceptStylePropertyChanges(this.stylesXml, { filter })
+      : rejectStylePropertyChanges(this.stylesXml, { filter });
+    if (resolved > 0) {
+      this.zip.writeText('word/styles.xml', serializeXml(this.stylesXml));
+      this.markMutated();
+    }
+    return resolved;
   }
 
   /**
@@ -1031,7 +1056,11 @@ export class DocxDocument {
       if (xml) stories.push({ path: partPath, doc: parseXml(xml) });
     }
 
-    const allRevisionElements = stories.flatMap((s) => collectRevisionElements(s.doc));
+    // Style-definition records share the package-wide id space (#1586).
+    const allRevisionElements = [
+      ...stories.flatMap((s) => collectRevisionElements(s.doc)),
+      ...(this.stylesXml ? collectRevisionElements(this.stylesXml) : []),
+    ];
     const selectedIds = resolveSelectedIds(allRevisionElements, selector);
 
     if (!selector.normalizeFirst) {
@@ -1078,6 +1107,7 @@ export class DocxDocument {
       }
     }
 
+    total.propertyChangesResolved += this.resolveStyleRevisions('accept', filter);
     return { result: total, selectedIds: matchedIds };
   }
 
@@ -1114,6 +1144,7 @@ export class DocxDocument {
       }
     }
 
+    total.propertyChangesReverted += this.resolveStyleRevisions('reject', filter);
     return { result: total, selectedIds: matchedIds };
   }
 
@@ -2067,7 +2098,9 @@ export class DocxDocument {
     // last flushed document.xml. Never flush seed-only reads into the live ZIP.
     const stories = this.zip.fork();
     stories.writeText('word/document.xml', serializeXml(main));
-    return [main, ...await getSidePartRevisionSeedDocs(stories)];
+    // Style-definition records (#1586) share the package-wide id space.
+    const styles = this.stylesXml ? [this.stylesXml.cloneNode(true) as Document] : [];
+    return [main, ...await getSidePartRevisionSeedDocs(stories), ...styles];
   }
 
   /**
