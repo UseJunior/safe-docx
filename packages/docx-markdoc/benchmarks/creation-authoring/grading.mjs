@@ -487,15 +487,17 @@ export async function readDocxFacts(buffer) {
     return record;
   };
 
+  let tableCount = 0;
   const readBlock = async (c, location, relMap, context, withNumbering, out) => {
     if (isW(c, 'p')) out.push(await readParagraph(c, location, relMap, context, withNumbering));
     else if (isW(c, 'tbl')) {
+      const table = tableCount++;
       for (const [r, row] of elements(c).filter((e) => isW(e, 'tr')).entries()) {
         for (const [k, cell] of elements(row).filter((e) => isW(e, 'tc')).entries()) {
           const first = out.length;
           await readBlocks(cell, 'table', relMap, context, withNumbering, out);
           // Row and column within the innermost table, so assertions can read a column by its header.
-          for (const p of out.slice(first)) p.cell ??= { row: r, col: k };
+          for (const p of out.slice(first)) p.cell ??= { table, row: r, col: k };
         }
       }
     } else if (isW(c, 'sdt')) await readBlocks(wChild(c, 'sdtContent'), location, relMap, context, withNumbering, out);
@@ -712,13 +714,21 @@ export const ASSERTIONS = {
   't04-cross-reference': (f) => {
     const paragraphs = bodyParagraphs(f);
     const refs = refFields(f).filter((ref) => /\\[nrw]/iu.test(ref.switches));
+    // The Termination section runs from its numbered heading to the next sibling section heading.
+    const sectionHead = (p) => p.numbered || /^(?:(?:section|article)\s+)?\d+(?:\.\d+)*[.)]?\s/iu.test(normalizeText(p.text));
+    const startsWith = (p, word) => new RegExp(`^(?:(?:section|article)\\s+)?(?:[\\dA-Z.()]+\\s+)?${word}\\b`, 'iu').test(normalizeText(p.text));
+    const start = paragraphs.findIndex((p) => sectionHead(p) && startsWith(p, 'termination'));
+    const head = paragraphs[start];
+    const sibling = (p) => p !== head && (head.numbered ? p.numbered && p.lvlText === head.lvlText && p.numFmt === head.numFmt : sectionHead(p) && p.styleId === head.styleId);
+    const end = start < 0 ? -1 : paragraphs.findIndex((p, i) => i > start && sibling(p));
+    const inTermination = (ref) => start >= 0 && ref.index >= start && (end < 0 || ref.index < end);
     const good = refs.filter((ref) => {
       const target = paragraphs.find((p) => p.bookmarks.includes(ref.bookmark));
-      return target && target.numbered && /payment/iu.test(target.text);
+      return inTermination(ref) && target && target.numbered && /payment/iu.test(target.text);
     });
     return [
       check('a REF field that shows a paragraph number (\\n, \\r or \\w)', refs.length > 0, refFields(f).map((r) => `REF ${r.bookmark}${r.switches}`).join('; ')),
-      check('the field points at a bookmark on the numbered Payment section', good.length > 0),
+      check('the field sits in the Termination section and points at a bookmark on the numbered Payment section', good.length > 0, start < 0 ? 'no numbered Termination section' : `Termination at ${start}, refs at ${refs.map((r) => r.index).join(', ')}`),
     ];
   },
   't05-right-aligned-address': (f) => {
@@ -810,8 +820,9 @@ export const ASSERTIONS = {
     // exemption is not enough: "may be freely transferred" and "even if an exemption applies" fail.
     const restricts = (/(?:\b(?:may|shall|can|will|must)\s+not|\bcannot|\bno)\b[^.;]{0,120}?\b(?:transfer\w*|sold|sale|sell|offered|pledged|hypothecated|assigned|disposed)\b/iu.test(words)
         || /\b(?:transfer\w*|sale|sales|resale\w*|disposition\w*)\b[^.;]{0,60}?\b(?:is|are)\s+(?:prohibited|restricted|not permitted)\b/iu.test(words))
-      && /\b(?:without|absent|in the absence of|unless|except|other than)\b[^.;]{0,160}?\b(?:registration|registered|exempt\w*)\b/iu.test(words)
-      && !/\bfreely\b|\beven if\b/iu.test(words);
+      // An exemption must be a way out of the restriction, not something the legend sets aside.
+      && [...words.matchAll(/\b(?:without|absent|in the absence of|unless|except|other than)\b([^.;]{0,160}?)\bexempt\w*/giu)].some((m) => !/regardless|notwithstanding|even if|whether or not|irrespective/iu.test(m[1]))
+      && !/\bfreely\b|\beven if\b|\bregardless\b/iu.test(words);
     return [
       check('the document ends with the Securities Act legend', at >= 0 && at >= items.length - 2),
       check('the legend says the shares are not registered and may not be transferred without registration or an exemption', /not (been )?registered/iu.test(words) && restricts && /exempt\w*/iu.test(words), words.slice(0, 160)),
@@ -844,13 +855,14 @@ export const ASSERTIONS = {
     const exhibit = at < 0 ? undefined : f.sections[paragraphs[at].section];
     const main = f.sections[0];
     const pageField = (part) => (part?.fields ?? []).some((instr) => /^PAGE\b/iu.test(instr));
-    // The agreement's running footers (odd and, when set, even pages); a cover-page footer may be blank.
+    // The agreement's footers on odd, even and first pages; a cover-page footer may be blank, but not wrong.
     const agreementSections = exhibit && f.sections.indexOf(exhibit) > 0 ? f.sections.slice(0, f.sections.indexOf(exhibit)) : [main].filter(Boolean);
-    const agreementFooters = agreementSections.flatMap((s) => pageKinds(f, s).filter((page) => page !== 'first').map((page) => resolvedHeader(s, 'footer', page)));
+    const agreementFooters = agreementSections.flatMap((s) => pageKinds(f, s).map((page) => ({ page, part: resolvedHeader(s, 'footer', page) })))
+      .filter(({ page, part }) => page !== 'first' || storyText(part) !== '' || (part?.fields ?? []).length > 0).map(({ part }) => part);
     const exhibitFooters = exhibit ? pageKinds(f, exhibit).map((page) => resolvedHeader(exhibit, 'footer', page)) : [];
     const exhibitPages = paragraphs.slice(exhibit?.start ?? 0, at + 1).some((p) => p.breakBefore || p.pageBreaks.length > 0) || (exhibit && exhibit.start > 0 && ['nextPage', 'oddPage', 'evenPage'].includes(exhibit.type));
     return [
-      check('the agreement footers (odd and even pages) have a page number', agreementFooters.length > 0 && agreementFooters.every((part) => pageField(part) && !storyText(part).includes('Exhibit A')), agreementFooters.map((part) => `"${storyText(part)}"`).join(' / ')),
+      check('the agreement footers (odd, even, and a first page that is not blank) have a page number', agreementFooters.length > 0 && agreementFooters.every((part) => pageField(part) && !storyText(part).includes('Exhibit A')), agreementFooters.map((part) => `"${storyText(part)}"`).join(' / ')),
       check('Exhibit A is its own section, starting on a new page', Boolean(exhibit) && f.sections.indexOf(exhibit) > 0 && exhibitPages),
       check('every exhibit footer (first, odd and even pages) reads Exhibit A and shows a page number', exhibitFooters.length > 0 && exhibitFooters.every((part) => storyText(part).includes('Exhibit A') && pageField(part)), exhibitFooters.map((part) => `"${storyText(part)}"`).join(' / ')),
       check('the exhibit page numbers restart at 1', exhibit?.pageNumberStart === 1),
@@ -915,16 +927,28 @@ export const ASSERTIONS = {
     const tableParagraphs = bodyParagraphs(f).filter((p) => p.location === 'table');
     // The schedule itself sits on the landscape page: the section holding the table.
     const s = f.sections[tableParagraphs[0]?.section ?? f.sections.length - 1];
-    const cells = tableParagraphs.map((p) => normalizeText(p.text));
-    const dates = cells.filter((t) => /\b(19|20)\d{2}\b|\b\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}\b|\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.? \d/iu.test(t)).length;
-    // An amount is money-shaped, or any number in a column whose header names an amount or currency.
-    const amountColumns = new Set(tableParagraphs.filter((p) => p.cell?.row === 0 && /amount|payment|sum|[$€£]|\b(USD|EUR|GBP)\b/iu.test(p.text)).map((p) => p.cell.col));
-    const amounts = tableParagraphs.filter((p) => {
+    // Count dates and amounts per table: the schedule is one table holding at least two of each.
+    const isDate = (t) => /\b(19|20)\d{2}\b|\b\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}\b|\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.? \d/iu.test(t);
+    const tally = (paragraphs) => {
+      // An amount is money-shaped, or any number in a column whose header names an amount or currency.
+      const amountColumns = new Set(paragraphs.filter((p) => p.cell?.row === 0 && /amount|payment|sum|[$€£]|\b(USD|EUR|GBP)\b/iu.test(p.text)).map((p) => p.cell.col));
+      const amounts = paragraphs.filter((p) => {
+        const t = normalizeText(p.text);
+        return /[$€£]\s?\d|\b\d{1,3}(,\d{3})+(\.\d+)?\b|\b\d+\.\d{2}\b/u.test(t) || (p.cell?.row > 0 && amountColumns.has(p.cell.col) && /^[$€£]?\s?\d[\d,]*(\.\d+)?(\s?(USD|EUR|GBP))?$/u.test(t));
+      }).length;
+      return { dates: paragraphs.filter((p) => isDate(normalizeText(p.text))).length, amounts };
+    };
+    const tables = [...new Set(tableParagraphs.map((p) => p.cell?.table))].map((id) => tally(tableParagraphs.filter((p) => p.cell?.table === id)));
+    const best = tables.find((t) => t.dates >= 2 && t.amounts >= 2) ?? tables[0] ?? { dates: 0, amounts: 0 };
+    const { dates, amounts } = best;
+    // The title names the schedule: a short, title-like paragraph before the table on that page, not a sentence.
+    const body = bodyParagraphs(f);
+    const firstCell = body.findIndex((p) => p.location === 'table');
+    const title = body.slice(0, Math.max(firstCell, 0)).some((p) => {
       const t = normalizeText(p.text);
-      return /[$€£]\s?\d|\b\d{1,3}(,\d{3})+(\.\d+)?\b|\b\d+\.\d{2}\b/u.test(t) || (p.cell?.row > 0 && amountColumns.has(p.cell.col) && /^[$€£]?\s?\d[\d,]*(\.\d+)?(\s?(USD|EUR|GBP))?$/u.test(t));
-    }).length;
-    // The title names the schedule: a paragraph on that page, outside the table, about schedule or payments.
-    const title = nonEmpty(f).some((p) => p.location === 'body' && /schedule|payment/iu.test(p.text) && f.sections[p.section] === s);
+      const titleLike = /title|heading/iu.test(p.styleId ?? '') || (t.split(' ').length <= 8 && !/[.:;,]$/u.test(t));
+      return p.location === 'body' && /schedule|payment/iu.test(t) && titleLike && f.sections[p.section] === s;
+    });
     const pages = forcedPages(f).length;
     return [
       check('the schedule is on a landscape page, 11 in wide by 8.5 in tall', landscape(s), s ? `${s.width}x${s.height} ${s.orient}` : 'no section'),
