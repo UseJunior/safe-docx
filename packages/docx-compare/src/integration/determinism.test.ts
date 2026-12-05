@@ -70,3 +70,43 @@ describe('deterministic output across system clocks', () => {
     }
   }
 });
+
+describe('one clock reading per comparison', () => {
+  /**
+   * Without a `date`, every story used to read the clock on its own, so one
+   * redline could carry several timestamps. The clock here moves an hour on
+   * every reading; the output must still carry exactly one revision date.
+   */
+  test('default output carries exactly one revision timestamp even when the clock moves', async () => {
+    // A text-box story is compared as its own nested story.
+    const pair = defaultSuitePairs().find((candidate) => candidate.name === 'word-authored text box')!;
+    const [, original, revised] = directions(pair)[0]!;
+    const RealDate = Date;
+    let readings = 0;
+    class MovingDate extends RealDate {
+      constructor(...args: unknown[]) {
+        if (args.length === 0) {
+          readings += 1;
+          super(RealDate.UTC(2030, 0, 1) + readings * 3_600_000);
+        } else {
+          super(...(args as [number]));
+        }
+      }
+    }
+    vi.stubGlobal('Date', MovingDate);
+    let result: Awaited<ReturnType<typeof compareDocuments>>;
+    try {
+      result = await compareDocuments(original, revised, { author: 'Determinism' });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    const zip = await JSZip.loadAsync(result.document);
+    const dates = new Set<string>();
+    for (const name of Object.keys(zip.files).filter((entry) => /^word\/[^/]+\.xml$/u.test(entry))) {
+      const xml = await zip.file(name)!.async('string');
+      for (const match of xml.matchAll(/\bw:date="([^"]+)"/gu)) dates.add(match[1]!);
+    }
+    expect(readings).toBeGreaterThan(0);
+    expect(dates.size).toBe(1);
+  }, 60_000);
+});

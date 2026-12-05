@@ -2438,9 +2438,12 @@ export async function compareAdmittedDocuments(
   revised: Buffer,
   options: AtomizerOptions = {},
 ): Promise<TaggedCompareResult> {
+  // One clock reading for the whole comparison: every story, nested or
+  // not, stamps its revisions with the same date when the caller gave none.
+  const dated: AtomizerOptions = { ...options, date: options.date ?? new Date() };
   const { result, diagnostics } = await recordDegradations(
     'word/document.xml',
-    () => runTaggedComparison(original, revised, options),
+    () => runTaggedComparison(original, revised, dated),
   );
   return diagnostics ? { ...result, diagnostics } : result;
 }
