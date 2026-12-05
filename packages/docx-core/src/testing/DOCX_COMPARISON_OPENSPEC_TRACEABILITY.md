@@ -10,6 +10,10 @@ This matrix maps docx-core OpenSpec `#### Scenario:` entries to scenario mapping
 | Scenario | Status | Test Files | Notes |
 |---|---|---|---|
 | A behavior fix closes an explicit divergence | covered | `packages/docx-compare/src/integration/strategy-differential-manifest.corpus.test.ts` |  |
+| A cached-result-only change preserves field scaffolding | covered | `packages/docx-compare/src/testing/asposeFieldOracle.test.ts` |  |
+| A move and an edit are reported separately | covered | `packages/docx-compare/src/compare-move-stats.test.ts` |  |
+| A pure move is distinguishable from an unchanged document | covered | `packages/docx-compare/src/compare-move-stats.test.ts` |  |
+| A rewritten paragraph with a highlighted placeholder groups into one deletion and one insertion | covered | `packages/docx-compare/src/tagged/readableSemanticGrouping.test.ts` |  |
 | Accept permits correct renumbering | covered | `packages/docx-compare/src/tagged/noteReferenceIdentity.test.ts` |  |
 | Allocated revision identifiers avoid input collisions | covered | `packages/docx-compare/src/tagged/taggedTreeSerializer.test.ts` |  |
 | An unmodeled subtree must declare itself opaque | covered | `packages/docx-compare/src/tagged/taggedTree.test.ts` |  |
@@ -18,6 +22,7 @@ This matrix maps docx-core OpenSpec `#### Scenario:` entries to scenario mapping
 | Bold added markup | covered | `packages/docx-compare/src/openspec.traceability.test.ts` |  |
 | Bold removed markup | covered | `packages/docx-compare/src/openspec.traceability.test.ts` |  |
 | Building footnote mapping | covered | `packages/docx-compare/src/openspec.traceability.test.ts` |  |
+| CI validates evidence without Aspose or its license | covered | `packages/docx-compare/src/testing/asposeFieldOracle.test.ts` |  |
 | Comparison refuses a WML Strict input with the same typed error as load | covered | `packages/docx-compare/src/tagged/conformanceGate.test.ts` |  |
 | Complete field deletion does not leave live controls | covered | `packages/docx-compare/src/tagged/taggedTreeSerializer.test.ts` |  |
 | Contained phrase scores complete containment | covered | `packages/docx-compare/src/openspec.traceability.test.ts` |  |
@@ -40,14 +45,19 @@ This matrix maps docx-core OpenSpec `#### Scenario:` entries to scenario mapping
 | Format detection enabled by default | covered | `packages/docx-compare/src/openspec.traceability.test.ts` |  |
 | Get format change revisions | covered | `packages/docx-compare/src/openspec.traceability.test.ts` |  |
 | Identical text returns one | covered | `packages/docx-compare/src/openspec.traceability.test.ts` |  |
+| Instruction changes replace the complete complex field | covered | `packages/docx-compare/src/testing/asposeFieldOracle.test.ts` |  |
 | Known property has a friendly name | covered | `packages/docx-compare/src/openspec.traceability.test.ts` |  |
 | Linked property-change facets share a normalized logical signature | covered | `packages/docx-compare/src/integration/strategy-differential.test.ts` |  |
+| Local oracle configuration has a fail-closed trust boundary | covered | `packages/docx-compare/src/testing/asposeFieldOracle.test.ts` |  |
 | Matched formatting difference receives format status | covered | `packages/docx-compare/src/openspec.traceability.test.ts` |  |
 | Matched-but-differing nodes retain both representatives | covered | `packages/docx-compare/src/tagged/taggedTree.test.ts` |  |
 | Missing corpus evidence fails loudly | covered | `packages/docx-compare/src/integration/strategy-differential-manifest.corpus.test.ts`, `packages/docx-compare/src/integration/strategy-differential.test.ts` |  |
+| Mixed run formatting does not disable grouping | covered | `packages/docx-compare/src/tagged/readableSemanticGrouping.test.ts` |  |
 | Move detection disabled | covered | `packages/docx-compare/src/openspec.traceability.test.ts` |  |
+| Move fields are zero without detected moves | covered | `packages/docx-compare/src/compare-move-stats.test.ts` |  |
 | Multiple operations retain disjoint rationale ranges | covered | `packages/docx-compare/src/integration/tagged-rationale-attribution.test.ts` |  |
 | Multiple properties changed | covered | `packages/docx-compare/src/openspec.traceability.test.ts` |  |
+| Non-text atoms are barriers that grouping never crosses | covered | `packages/docx-compare/src/tagged/readableSemanticGrouping.test.ts` |  |
 | One package preserves both source projections | covered | `packages/docx-compare/src/tagged/relationshipIdCollision.test.ts` |  |
 | Original-side bookmark collisions preserve reference targets | covered | `packages/docx-compare/src/tagged/bookmarkProjectionCompatibility.test.ts`, `packages/docx-compare/src/tagged/consumerCompatibility-bookmark-ranges.test.ts` |  |
 | Orphan list item renders with parent format | covered | `packages/docx-compare/src/openspec.traceability.test.ts` |  |
@@ -62,24 +72,34 @@ This matrix maps docx-core OpenSpec `#### Scenario:` entries to scenario mapping
 | Provenance survives a boundary split | covered | `packages/docx-compare/src/tagged/taggedTreeSerializer.test.ts` |  |
 | Public comparison reports only tagged result metadata | covered | `packages/docx-compare/src/public-result-metadata.test.ts` |  |
 | Public comparison uses one deterministic tagged publication | covered | `packages/docx-compare/src/compare-options.test.ts`, `packages/docx-compare/src/tagged/taggedTreeShadow.test.ts` |  |
+| Readable semantic grouping is the library default | covered | `packages/docx-compare/src/tagged/readableSemanticGrouping.test.ts` |  |
 | Reader agreement does not bypass native formatting failure | covered | `packages/docx-compare/src/tagged/readerNativeReleaseGate.test.ts` |  |
 | Reject restores the original numbered paragraph | covered | `packages/docx-compare/src/tagged/noteReferenceIdentity.test.ts` |  |
 | Removing bold is reported | covered | `packages/docx-compare/src/openspec.traceability.test.ts` |  |
 | Reordering that satisfies coverage is rejected | covered | `packages/docx-compare/src/tagged/taggedTree.test.ts` |  |
 | Reserved footnote IDs excluded from numbering | covered | `packages/docx-compare/src/openspec.traceability.test.ts` |  |
 | Residual matching is globally deterministic | covered | `packages/docx-compare/src/tagged/taggedTreeConstruction.test.ts` |  |
+| Retargeted TOC PAGEREF keeps its cache suppressed | covered | `packages/docx-compare/src/fieldComparisonSemantics.test.ts` |  |
 | Revision and bookmark identifiers may overlap numerically | covered | `packages/docx-compare/src/integration/strategy-differential.test.ts` |  |
 | Revision identifier reuse across logical signatures fails | covered | `packages/docx-compare/src/integration/strategy-differential.test.ts` |  |
 | Sequential numbering ignores XML IDs | covered | `packages/docx-compare/src/openspec.traceability.test.ts` |  |
 | Serialized multi-author stacks preserve both projections | covered | `packages/docx-compare/src/tagged/taggedTreeSerializer.test.ts` |  |
 | Serialized wrapper transformations determine range totals | covered | `packages/docx-compare/src/openspec.traceability.test.ts`, `packages/docx-compare/src/tagged/taggedTreeStatistics.test.ts` |  |
+| Short common words between replacements are absorbed while real anchors stay plain | covered | `packages/docx-compare/src/tagged/readableSemanticGrouping.test.ts` |  |
 | Sibling fragments of one logical revision may share an identifier | covered | `packages/docx-compare/src/integration/strategy-differential.test.ts` |  |
 | Skipped soak remains explicit | covered | `packages/docx-compare/src/openspec.traceability.test.ts` |  |
 | Standalone publication has no legacy assembly dependency | covered | `packages/docx-compare/src/tagged/taggedTreeShadow.test.ts` |  |
+| Suppression boundary remains narrow | covered | `packages/docx-compare/src/fieldComparisonSemantics.test.ts` |  |
+| TOC PAGEREF identity uses shared classification | covered | `packages/docx-compare/src/fieldComparisonSemantics.test.ts` |  |
 | Tagged emission produces one range pair per logical move | covered | `packages/docx-compare/src/openspec.traceability.test.ts` |  |
 | Tagged nodes receive correlation status | covered | `packages/docx-compare/src/openspec.traceability.test.ts` |  |
+| The ILPA trust boundary records agreement and divergence | covered | `packages/docx-compare/src/testing/asposeFieldOracle.test.ts` |  |
+| Unclassifiable PAGEREF still suppresses its cache | covered | `packages/docx-compare/src/fieldComparisonSemantics.test.ts` |  |
 | Unknown property remains distinguishable | covered | `packages/docx-compare/src/openspec.traceability.test.ts` |  |
 | Volatile TOC cache changes are suppressed before final gates | covered | `packages/docx-compare/src/integration/strategy-differential.test.ts` |  |
+| accepting a tracked section-break removal does not leave a ghost section | covered | `packages/docx-compare/src/tagged/formattingFidelity.test.ts` |  |
+| an added default section break survives accept-all | covered | `packages/docx-compare/src/tagged/trackChangesAcceptorAst.test.ts` |  |
+| live and final section properties are preserved | covered | `packages/docx-compare/src/tagged/trackChangesAcceptorAst.test.ts` |  |
 
 ## Cross-Implementation Conformance
 
