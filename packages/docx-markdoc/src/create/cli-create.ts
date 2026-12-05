@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { link, lstat, mkdir, mkdtemp, open, readFile, realpath, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
+import { link, lstat, mkdir, mkdtemp, open, readFile, realpath, rename, rm, rmdir, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { renderPlainPdf, type PlainPdfVerdict } from '../pdf/plain-render.js';
 import type { PdfRenderTools } from '../pdf/tools.js';
@@ -482,6 +482,70 @@ export async function lintCreationSource(markdocPath: string, options: { profile
   };
 }
 
+/** A directory this run created for the output directory, by canonical path and identity. */
+type CreatedDirectory = { path: string; dev: number; ino: number };
+
+/** Each prefix of `target` that ends a path segment, in order: `a/b/../c` gives `a`, `a/b`, `a/b/..`, `a/b/../c`. */
+function pathPrefixes(target: string): string[] {
+  const segment = process.platform === 'win32' ? /[^\\/]+/gu : /[^/]+/gu;
+  return Array.from(target.matchAll(segment), (match) => target.slice(0, match.index + match[0].length));
+}
+
+/**
+ * Create the output directory and every missing level, recording each
+ * directory this run created, in order, by canonical path and identity. Each
+ * prefix of the given path is created on its own, as the system resolves it,
+ * so a level that a later `..` steps back out of (`new/../sibling/deep`
+ * creates `new` too) and a level below a symlinked parent are both recorded
+ * as the directories they really are. A prefix that exists, or cannot be
+ * made, is skipped; `mkdir(outputDir, { recursive: true })` then has the last
+ * word, so the result and errors are the ones it always gave. If that fails,
+ * the directories made so far are taken back before the error is thrown.
+ */
+async function makeOutputDirectory(outputDir: string): Promise<CreatedDirectory[]> {
+  const created: CreatedDirectory[] = [];
+  try {
+    for (const prefix of pathPrefixes(outputDir)) {
+      try {
+        await mkdir(prefix);
+      } catch {
+        continue;
+      }
+      try {
+        const canonical = await realpath(prefix);
+        const { dev, ino } = await lstat(canonical);
+        created.push({ path: canonical, dev, ino });
+      } catch {
+        // Not identifiable, so never removed.
+      }
+    }
+    await mkdir(outputDir, { recursive: true });
+    return created;
+  } catch (error) {
+    await removeCreatedDirectories(created);
+    throw error;
+  }
+}
+
+/**
+ * After a failed run, remove the directories it created, newest first, while
+ * each is still the same directory and empty. `rmdir` refuses a directory that
+ * holds anything (a `<stem>.failed-verification.json`, a kept staging or
+ * recovery directory, another writer's files, a level this run created below
+ * it), so those stay. Errors are swallowed: the run's own failure is what the
+ * caller reports.
+ */
+async function removeCreatedDirectories(created: CreatedDirectory[]): Promise<void> {
+  for (const directory of [...created].reverse()) {
+    try {
+      const current = await lstat(directory.path);
+      if (current.isDirectory() && current.dev === directory.dev && current.ino === directory.ino) await rmdir(directory.path);
+    } catch {
+      // Kept: not empty, gone, or not removable.
+    }
+  }
+}
+
 export async function runCreateCommand(
   args: string[],
   deps: { renderTools?: PdfRenderTools; fileOps?: Partial<PublishFileOps> } = {},
@@ -489,8 +553,26 @@ export async function runCreateCommand(
   const options = parseCreateCliArgs(args);
   const ops = { ...DEFAULT_FILE_OPS, ...deps.fileOps };
   const stem = path.basename(options.markdocPath, path.extname(options.markdocPath));
-  await mkdir(options.outputDir, { recursive: true });
-  const outputDir = await realpath(options.outputDir);
+  // A failed run publishes nothing, so it also takes back the directories it
+  // created for the output directory, when they are still empty (#1627).
+  const created = await makeOutputDirectory(options.outputDir);
+  try {
+    return await createInOutputDir(options, deps, ops, stem, await realpath(options.outputDir));
+  } catch (error) {
+    // The stem lock is released by now, so it does not keep the directory from being empty.
+    await removeCreatedDirectories(created);
+    throw error;
+  }
+}
+
+/** Take the stem lock in the canonical `outputDir`, build and publish, and on a verification failure write the mismatch report. */
+async function createInOutputDir(
+  options: CreateCliArgs,
+  deps: { renderTools?: PdfRenderTools },
+  ops: PublishFileOps,
+  stem: string,
+  outputDir: string,
+): Promise<CreateCliResult> {
   const outputs = {
     docx: path.join(outputDir, `${stem}.docx`),
     text: path.join(outputDir, `${stem}.txt`),

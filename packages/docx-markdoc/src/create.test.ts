@@ -383,7 +383,8 @@ describe('Traceability: Markdoc document creation without a template', () => {
         expect(Buffer.compare(await readFile(path.join(out, 'consent.docx')), before)).toBe(0);
         await expect(runCreateCommand([source, path.join(dir, 'strict'), '--require-pdf'], { renderTools: missingTools }))
           .rejects.toMatchObject({ code: 'CREATION_PDF_FAILED' });
-        expect(await readdir(path.join(dir, 'strict'))).toEqual([]);
+        // The failed run takes back the output directory it created (#1627).
+        await expect(readdir(path.join(dir, 'strict'))).rejects.toMatchObject({ code: 'ENOENT' });
 
         await writeFile(source, '# CONSENT\n\nThe Board approves [the amended plan].');
         const rebuilt = await runCreateCommand([source, out, '--replace', '--no-pdf']);
@@ -563,7 +564,8 @@ describe('Traceability: Markdoc document creation without a template', () => {
         }) as unknown as typeof open;
         await expect(runCreateCommand([source, locked, '--no-pdf'], { fileOps: { open: failingLockOpen } })).rejects.toThrow('no space for the lock');
         expect(closed).toBe(true);
-        expect(await listing(locked)).toEqual([]);
+        // The lock is removed, and with it the empty output directory this run created (#1627).
+        await expect(readdir(locked)).rejects.toMatchObject({ code: 'ENOENT' });
         await runCreateCommand([source, locked, '--no-pdf']);
         expect(await listing(locked)).toEqual(['doc.docx', 'doc.txt', 'doc.verification.json']);
 
