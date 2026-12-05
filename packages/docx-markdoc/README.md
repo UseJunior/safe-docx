@@ -858,6 +858,17 @@ such as an unclosed tag, and headings below `###`.
   (`{% u %}less{% /u %} the Closing Debt Amount`). It nests with bold,
   italic, fill-ins and `{% literal %}`, and takes no attributes. An empty
   `{% u %}` fails with `INVALID_UNDERLINE`; `<u>…</u>` fails as HTML.
+- `{% smallcaps %}Certain Definitions{% /smallcaps %}` sets its content in
+  small capitals (`w:smallCaps`) and nothing outside it, so an article title
+  `ARTICLE I` then a tab, then
+  `{% smallcaps %}Certain Definitions{% /smallcaps %}.` keeps the label and
+  the period in ordinary letters. Like `{% u %}`, it nests with bold, italic,
+  `{% u %}`, fill-ins and `{% literal %}`, may stand alone as a paragraph,
+  and takes no attributes. An empty `{% smallcaps %}` fails with
+  `INVALID_SMALL_CAPS`. Footnote text cannot be set in small caps yet: the
+  tag in a footnote fails with `INVALID_FOOTNOTE`, and a
+  `{% xref show="text" /%}` in a footnote cannot point at a target that
+  holds small caps (`XREF_TEXT_TARGET_UNSUPPORTED`); see #1622.
 - `{% fnref id="price" /%}` places a footnote reference, and a top-level
   `{% footnote id="price" %}See Schedule A.{% /footnote %}` block holds its
   text. Put each block anywhere at the top level, such as after the paragraph
@@ -929,7 +940,7 @@ such as an unclosed tag, and headings below `###`.
   Word copies the target's own formatting into the result, keeping an
   italic word italic and a fill highlighted, so the cached result does the
   same. `show="text"` takes no `number` or `format`. It cannot sit inside
-  bold, italic or `{% u %}`, because Word drops that formatting when it
+  bold, italic, `{% u %}` or `{% smallcaps %}`, because Word drops that formatting when it
   updates the field (`INVALID_CROSS_REFERENCE`). In a bold table header row
   it is not bolded. A text target that holds an xref or a line break, or has
   no text, fails with `XREF_TEXT_TARGET_UNSUPPORTED`. When the heading is
@@ -1188,8 +1199,8 @@ How it works:
 - With `--apply` the changes it can express go into a new file,
   `<stem>.pulled.mdoc` beside the source or `--output new.mdoc`; an existing
   file is never overwritten and the inputs are only read. Markup around
-  unchanged text stays as written. Edits inside a fill-in, bold, italic or
-  underlined text, or a signer's name or date, are made in place. A deletion
+  unchanged text stays as written. Edits inside a fill-in, bold, italic,
+  underlined or small-caps text, or a signer's name or date, are made in place. A deletion
   across a markup boundary deletes from each side, and new text whose
   formatting changes at the boundary goes to each side; deleting or typing
   over a whole fill-in, span or cross-reference (with its field) removes its
@@ -1197,7 +1208,7 @@ How it works:
   item of a numbered list gives its number to the next item. New text is escaped so Markdown reads it as text. Added
   paragraphs take their markup from their Word style (`#`, `##`, `###`,
   `>`, `{% center %}`, `{% legend %}`, list items, body text) and their bold,
-  italic and underline. A one-line header or footer text and page numbers
+  italic, underline and small caps. A one-line header or footer text and page numbers
   map to the [running-text keys](#running-headers-footers-and-first-pages).
 - Every change is applied on its own and kept only when the source still
   builds and reads back as expected; then the whole pulled source must pass

@@ -122,7 +122,8 @@ export const TOC_ENTRY_UNSUPPORTED_TEXT = /["\\\u0000-\u001f]/u;
 /**
  * Inline tags and the attributes each admits. `literal` makes its content
  * literal text and `fill` marks a fill-in (both checked below); `u` underlines
- * its content and, like `**` and `*`, keeps the context it sits in; `fnref`
+ * its content and `smallcaps` sets it in small capitals, and both, like `**`
+ * and `*`, keep the context they sit in; `fnref`
  * places the reference mark of the `{% footnote %}` block with the same id;
  * `xref` places a cross-reference to the heading or list item whose `{% #id %}`
  * it names (`to`). It shows the target's number (`show="number"`, the
@@ -138,6 +139,7 @@ export const CREATION_INLINE_TAGS: Record<string, ReadonlySet<string>> = {
   literal: new Set(),
   fill: new Set(),
   u: new Set(),
+  smallcaps: new Set(),
   'esign-anchor': new Set(),
   fnref: new Set(['id']),
   xref: new Set(['to', 'show', 'number', 'format']),
@@ -442,7 +444,7 @@ function checkInline(children: MarkdocNode[], line: number | undefined, highligh
   }
   let depth = 0;
   let fillDepth = 0;
-  // Bold, italic or underline around the current node.
+  // Bold, italic, underline or small caps around the current node.
   let formatted = 0;
   const visit = (node: MarkdocNode, literal: boolean): void => {
     switch (node.type) {
@@ -516,8 +518,8 @@ function checkInline(children: MarkdocNode[], line: number | undefined, highligh
           }
           return;
         }
-        if (node.tag === 'u') {
-          if (!node.children.map((child) => inlineText(child)).join('')) creationError('INVALID_UNDERLINE', '{% u %} needs text, such as {% u %}Purchase Price{% /u %}.', node, line);
+        if (node.tag === 'u' || node.tag === 'smallcaps') {
+          checkFormattingTag(node, line);
           formatted += 1;
           node.children.forEach((child) => visit(child, literal));
           formatted -= 1;
@@ -533,6 +535,24 @@ function checkInline(children: MarkdocNode[], line: number | undefined, highligh
   children.forEach((child) => visit(child, false));
   if (!text) creationError('EMPTY_CREATION_BLOCK', 'Empty block.', undefined, line);
   if (depth > 0) creationError('UNBALANCED_FILL_IN', `Unclosed '[' in fill-in text (fill-ins: brackets); wrap literal brackets in {% literal %}.`, undefined, line);
+}
+
+/**
+ * One `{% u %}` or `{% smallcaps %}` formatting tag: it needs text, and a
+ * small-caps tag may not sit in a footnote. Creation verifies a footnote by
+ * importing it back as an annotation, and annotation runs carry bold,
+ * italic, underline, colour, highlight and size only, so small caps there
+ * would fail that import (ANNOTATION_IMPORT_UNSUPPORTED) after the build.
+ * Attributes are checked by the caller.
+ */
+function checkFormattingTag(node: MarkdocNode, line: number | undefined): void {
+  if (!node.children.map((child) => inlineText(child)).join('')) {
+    if (node.tag === 'u') creationError('INVALID_UNDERLINE', '{% u %} needs text, such as {% u %}Purchase Price{% /u %}.', node, line);
+    creationError('INVALID_SMALL_CAPS', '{% smallcaps %} needs text, such as {% smallcaps %}Certain Definitions{% /smallcaps %}.', node, line);
+  }
+  if (node.tag === 'smallcaps' && inFootnoteBody) {
+    creationError('INVALID_FOOTNOTE', 'A footnote cannot contain {% smallcaps %}; footnote text supports bold, italic and {% u %} formatting only.', node, line);
+  }
 }
 
 /** One `{% xref /%}`: self-closing, outside literal text and fill-ins, with a well-formed id and options. */
@@ -551,7 +571,7 @@ function checkCrossReferenceTag(node: MarkdocNode, line: number | undefined, ins
   }
   if (show === 'text' && formatted) {
     // Word writes the result as the target's runs with their own formatting when it updates the field.
-    creationError('INVALID_CROSS_REFERENCE', '{% xref show="text" /%} shows the target\'s text with the target\'s formatting, and Word drops bold, italic or underline around it when fields update; move it outside the emphasis.', node, line);
+    creationError('INVALID_CROSS_REFERENCE', '{% xref show="text" /%} shows the target\'s text with the target\'s formatting, and Word drops bold, italic, underline or small caps around it when fields update; move it outside the emphasis.', node, line);
   }
   if (number !== undefined && (typeof number !== 'string' || !XREF_NUMBERS.has(number))) {
     creationError('INVALID_CROSS_REFERENCE', `{% xref /%} number must be "full", "paragraph" or "relative", got ${JSON.stringify(number)}.`, node, line);
@@ -568,7 +588,7 @@ function checkCrossReferenceTag(node: MarkdocNode, line: number | undefined, ins
 /**
  * One `{% tc level=N %}…{% /tc %}`: its content shows where it sits and is
  * also the text of a table-of-contents entry at `level` (a TC field). The
- * content is plain text, bold, italic or underlined, on one line, without a
+ * content is plain text, bold, italic, underlined or small caps, on one line, without a
  * double quote or backslash, which a TC instruction cannot carry.
  */
 function checkTableOfContentsEntryTag(node: MarkdocNode, line: number | undefined, inside: 'literal' | 'fill' | 'footnote' | null): void {
@@ -577,8 +597,17 @@ function checkTableOfContentsEntryTag(node: MarkdocNode, line: number | undefine
   if (!(TOC_ENTRY_LEVELS as readonly unknown[]).includes(level)) {
     creationError('INVALID_TOC_ENTRY', `{% tc %} needs level=1, 2 or 3, the table-of-contents level it lists at; got ${JSON.stringify(level ?? null)}.`, node, line);
   }
-  const plain = (child: MarkdocNode): boolean => child.type === 'text' || ((child.type === 'strong' || child.type === 'em' || (child.type === 'tag' && child.tag === 'u')) && child.children.every(plain));
-  if (!node.children.every(plain)) creationError('INVALID_TOC_ENTRY', '{% tc %} content must be plain text, bold, italic or underlined: no fill, cross-reference, footnote or line break.', node, line);
+  const plain = (child: MarkdocNode): boolean => child.type === 'text' || ((child.type === 'strong' || child.type === 'em' || (child.type === 'tag' && (child.tag === 'u' || child.tag === 'smallcaps'))) && child.children.every(plain));
+  if (!node.children.every(plain)) creationError('INVALID_TOC_ENTRY', '{% tc %} content must be plain text, bold, italic, underlined or small caps: no fill, cross-reference, footnote or line break.', node, line);
+  // Formatting tags inside the entry are not visited by checkInline, so they get the same checks here.
+  const formattingTags = (child: MarkdocNode): void => {
+    if (child.type === 'tag') {
+      checkAttributes(child, CREATION_INLINE_TAGS[child.tag!]!);
+      checkFormattingTag(child, line);
+    }
+    child.children.forEach(formattingTags);
+  };
+  node.children.forEach(formattingTags);
   const text = node.children.map((child) => inlineText(child)).join('');
   if (!text.trim()) creationError('INVALID_TOC_ENTRY', '{% tc %} needs text, such as {% tc level=1 %}Definitions{% /tc %}.', node, line);
   if (TOC_ENTRY_UNSUPPORTED_TEXT.test(text)) creationError('INVALID_TOC_ENTRY', `{% tc %} text '${text.slice(0, 40)}' holds a double quote or backslash, which a table-of-contents entry cannot carry.`, node, line);
@@ -800,7 +829,8 @@ function checkParagraphLayoutAttributes(node: MarkdocNode, line: number | undefi
 /**
  * A footnote body: one line of text, or paragraphs of text. Each paragraph
  * may hold inline formatting, `{% u %}`, `{% fill %}` and `{% literal %}`,
- * but not a list, table, heading, line break, or another footnote.
+ * but not a list, table, heading, line break, `{% smallcaps %}` (see
+ * checkFormattingTag), or another footnote.
  */
 function checkFootnoteBlock(node: MarkdocNode, line: number | undefined): void {
   footnoteId(node, line);
@@ -1148,9 +1178,9 @@ function collectTargets(node: MarkdocNode, ordered: boolean, line: number | unde
 }
 
 /** Every `{% xref /%}` under `node`, in document order, with the line of its nearest block. */
-type CrossReferenceSite = { to: string; show?: string; number?: string; format?: string; line?: number; node: MarkdocNode };
+type CrossReferenceSite = { to: string; show?: string; number?: string; format?: string; line?: number; node: MarkdocNode; inFootnote?: true };
 
-function collectCrossReferences(node: MarkdocNode, line: number | undefined, out: CrossReferenceSite[]): void {
+function collectCrossReferences(node: MarkdocNode, line: number | undefined, out: CrossReferenceSite[], inFootnote = false): void {
   const here = lineOf(node) ?? line;
   if (node.type === 'tag' && node.tag === 'xref') {
     const { show, number, format } = node.attributes;
@@ -1161,9 +1191,11 @@ function collectCrossReferences(node: MarkdocNode, line: number | undefined, out
       ...(number === undefined ? {} : { number: String(number) }),
       ...(format === undefined ? {} : { format: String(format) }),
       ...(here === undefined ? {} : { line: here }),
+      ...(inFootnote ? { inFootnote: true as const } : {}),
     });
   }
-  for (const child of node.children) collectCrossReferences(child, here, out);
+  const footnote = inFootnote || (node.type === 'tag' && node.tag === 'footnote');
+  for (const child of node.children) collectCrossReferences(child, here, out, footnote);
 }
 
 /**
@@ -1199,7 +1231,8 @@ function holdsType(node: MarkdocNode, type: string): boolean {
  * A text reference shows its target's text, so any heading or list item may
  * be its target, numbered or not. The target may hold text, emphasis, fills
  * and footnote references (Word leaves the reference mark out of the
- * result); a cross-reference or a line break in it is refused, because what
+ * result); small caps too, except for a reference in a footnote, whose text
+ * cannot carry them. A cross-reference or a line break in it is refused, because what
  * Word shows for one inside a REF result is not measured, and a target
  * without text would show nothing.
  */
@@ -1213,6 +1246,8 @@ function checkTextReferenceTarget(reference: CrossReferenceSite, target: TargetS
   );
   if (content.some((node) => holdsTag(node, 'xref'))) fail('holds a cross-reference; a text reference shows text only, so point it at a target without one');
   if (content.some((node) => holdsType(node, 'hardbreak'))) fail('holds a line break; a text reference shows one line of text');
+  // The result copies the target's formatting, and footnote text cannot carry small caps (see checkFormattingTag).
+  if (reference.inFootnote && content.some((node) => holdsTag(node, 'smallcaps'))) fail('holds {% smallcaps %}, which a text reference in a footnote cannot show; footnote text supports bold, italic and {% u %} formatting only');
   const text = content.map((node) => inlineText(node).replace(/\[xref\]/gu, '')).join('');
   if (!text.trim()) fail('has no text to show');
 }

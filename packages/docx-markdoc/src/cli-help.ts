@@ -316,6 +316,7 @@ const CREATION_TAG_HELP: Readonly<Record<string, string>> = {
   literal: '{% literal %}...{% /literal %}: literal text, no markup',
   fill: '{% fill %}...{% /fill %}: a fill-in',
   u: '{% u %}...{% /u %}: underlined text',
+  smallcaps: '{% smallcaps %}...{% /smallcaps %}: text in small capitals',
   fnref: '{% fnref id="..." /%}: a footnote reference mark',
   tc: `{% tc level=${TOC_ENTRY_LEVELS.join(' | ')} %}...{% /tc %}: text that also lists in the table of contents at that level`,
   xref: `{% xref to="..." /%}: a cross-reference to a {% #id %} heading, list item or run-in paragraph; show=${either([...XREF_SHOWS])}, number=${either([...XREF_NUMBERS])}, format=${either([...XREF_FORMATS])}`,

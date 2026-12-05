@@ -592,8 +592,10 @@ function inlineText(node: MarkdocNode, references: CrossReferenceTexts = new Map
 
 /**
  * Tags that stand for a whole block when they are a paragraph's only content.
- * Inline tags (`fill`, `literal`, `u`) are never blocks: a paragraph holding
- * only `{% u %}Defined Term{% /u %}` is still a body paragraph with that text.
+ * Inline tags (`fill`, `literal`, `u`, `smallcaps`) are never blocks: a
+ * paragraph holding only `{% u %}Defined Term{% /u %}` or
+ * `{% smallcaps %}Certain Definitions{% /smallcaps %}` is still a body
+ * paragraph with that text.
  */
 const BLOCK_TAGS: ReadonlySet<string> = new Set(['center', 'legend', 'paragraph-layout', 'signer', 'table', 'section', 'page-break', 'footnote', 'run-in-paragraph', 'toc']);
 
