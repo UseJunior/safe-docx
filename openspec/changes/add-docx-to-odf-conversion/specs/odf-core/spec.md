@@ -57,7 +57,7 @@ rectangular grid.
 - **THEN** the output `table:table` declares the full column count, leading header rows sit in `table:table-header-rows`, grid gaps are filled with empty cells (recorded in the lossiness report), and the multi-paragraph cell keeps separate `text:p` children
 
 #### Scenario: [CONV-10] Dropped constructs are reported, not silent
-- **WHEN** a document containing unmappable constructs (e.g. font/color formatting, grid gaps) is converted
+- **WHEN** a document containing unmappable constructs (e.g. grid gaps) is converted
 - **THEN** the result's `lossiness` array names each downgraded construct with a count
 
 #### Scenario: [CONV-11] Converted output reopens through odf-core with matching text

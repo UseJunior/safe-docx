@@ -11,7 +11,8 @@ the `.odt` file extension for race-free, synchronous routing; reusing an open OD
 session via an aliased path whose spelling does not end in `.odt` is a Phase-2
 refinement.) The `read_file`,
 `replace_text`, `save`, `get_file_status`, and `close_file` tools SHALL service ODF
-sessions; every other tool invoked against an ODF session (or a `.odt` `file_path`)
+sessions, and later requirements MAY give other tools an ODF handler; every tool without
+an ODF handler that is invoked against an ODF session (or a `.odt` `file_path`)
 SHALL return an `UNSUPPORTED_FOR_ODF` error rather than running DOCX logic — enforced
 by a provider-check chokepoint in the shared session resolver so unsupported tools
 never reach DOCX-only fields. Genuinely unsupported extensions SHALL still return

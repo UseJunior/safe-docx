@@ -30,7 +30,7 @@ The system SHALL parse table cells with full metadata including `tableIndex`, `t
 
 ### Requirement: Named Range Anchors
 
-The system SHALL use Google Docs Named Ranges with the `_bk_` prefix as stable paragraph anchors. Anchors SHALL be injected at `startIndex` to `startIndex+1` for each unanchored paragraph. Anchor names SHALL be generated as `_bk_` followed by a zero-padded 12-digit hex counter.
+The system SHALL use Google Docs Named Ranges with the `_bk_` prefix as stable paragraph anchors. Anchors SHALL be injected at `startIndex` to `startIndex+1` for each unanchored paragraph. Anchor names SHALL be generated as `_bk_` followed by a zero-padded 10-digit hex counter.
 
 #### Scenario: [GDC-06] Inject anchors into all paragraphs
 - **WHEN** `injectAnchors()` is called on a document with unanchored paragraphs
