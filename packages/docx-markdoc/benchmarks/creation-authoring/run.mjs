@@ -245,7 +245,8 @@ function runClaude(model, prompt, _outFile, systemPrompt) {
     seconds,
     costUsd: parsed.total_cost_usd,
     // Cached and uncached input both count: each call starts a new session, so the cache split is incidental.
-    tokens: { input: (usage.input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0), output: usage.output_tokens ?? 0 },
+    // No usage reported means unknown, not zero: leave tokens unset so no mean or calibration counts it.
+    tokens: Number.isFinite(usage.input_tokens) ? { input: usage.input_tokens + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0), output: usage.output_tokens ?? 0 } : undefined,
     // With --tools "" one turn is the whole conversation; more turns or a file left behind means a tool ran.
     toolUse: (parsed.num_turns ?? 1) > 1 || left.length > 0,
     failure: parsed.is_error ? String(parsed.result ?? 'error') : undefined,
@@ -348,7 +349,9 @@ function runCodex(model, prompt, outFile) {
     }
   });
   const items = events.flatMap((event) => (event.type === 'item.completed' && event.item ? [event.item.type] : []));
-  const tokens = events.filter((event) => event.type === 'turn.completed' && event.usage).reduce((sum, event) => ({ input: sum.input + (event.usage.input_tokens ?? 0), output: sum.output + (event.usage.output_tokens ?? 0) }), { input: 0, output: 0 });
+  const usages = events.filter((event) => event.type === 'turn.completed' && Number.isFinite(event.usage?.input_tokens)).map((event) => event.usage);
+  // No reported usage means unknown, not zero.
+  const tokens = usages.length > 0 ? usages.reduce((sum, u) => ({ input: sum.input + u.input_tokens, output: sum.output + (u.output_tokens ?? 0) }), { input: 0, output: 0 }) : undefined;
   // Messages, reasoning and transport errors are not tool calls; anything else (a command, a patch, an MCP or
   // code-mode call, a web search) is.
   const toolItems = [...items.filter((type) => !['agent_message', 'reasoning', 'error'].includes(type)), ...rolloutCalls];
@@ -578,8 +581,10 @@ function summarizeGraded(allRecords) {
   const n = records.length;
   const first = records.map((r) => r.attempts[0]);
   const count = (predicate) => records.filter(predicate).length;
-  const calls = allRecords.flatMap((r) => r.attempts);
-  const runTokens = records.map((r) => r.attempts.reduce((sum, a) => sum + (a.tokens?.input ?? 0) + (a.tokens?.output ?? 0), 0));
+  // Costs describe the scored task runs only; excluded runs are counted separately.
+  const calls = records.flatMap((r) => r.attempts);
+  const metered = calls.filter((a) => a.tokens);
+  const runTokens = records.filter((r) => r.attempts.every((a) => a.tokens)).map((r) => r.attempts.reduce((sum, a) => sum + a.tokens.input + a.tokens.output, 0));
   const runSeconds = records.map((r) => r.attempts.reduce((sum, a) => sum + (a.seconds ?? 0) + (a.toolSeconds ?? 0), 0));
   const wrong = records.filter((r) => r.outcome === 'wrong');
   return {
@@ -600,8 +605,9 @@ function summarizeGraded(allRecords) {
     firstLoud: count((r) => r.firstOutcome === 'declined' || r.firstOutcome === 'error'),
     firstWrong: count((r) => r.firstOutcome === 'wrong'),
     retried: count((r) => r.attempts.length > 1),
-    meanInput: mean(calls.map((a) => a.tokens?.input ?? 0)),
-    meanOutput: mean(calls.map((a) => a.tokens?.output ?? 0)),
+    meanInput: mean(metered.map((a) => a.tokens.input)),
+    meanOutput: mean(metered.map((a) => a.tokens.output)),
+    unmeteredCalls: calls.length - metered.length,
     meanRunTokens: mean(runTokens),
     meanRunSeconds: mean(runSeconds),
     meanToolSeconds: mean(calls.map((a) => a.toolSeconds ?? 0)),
@@ -673,6 +679,8 @@ function renderSummary(meta, records, tasks) {
         return [label(pair), docTokens, overhead.length ? round(mean(overhead)) : 'not recorded', round(s.meanInput), round(s.meanOutput), round(s.meanRunTokens), `${s.meanRunSeconds.toFixed(1)} s`, `${s.meanToolSeconds.toFixed(2)} s`, s.costUsd ? `$${s.costUsd.toFixed(2)}` : 'not reported'];
       }),
     ]));
+    const unmetered = pairs.map((pair) => [label(pair), summarizeGraded(select(pair, 'inside')).unmeteredCalls]).filter(([, n]) => n > 0);
+    if (unmetered.length > 0) lines.push('', `Calls with no reported token usage, left out of the token means: ${unmetered.map(([l, n]) => `${l} ${n}`).join(', ')}.`);
     lines.push('');
   }
 
@@ -759,7 +767,7 @@ function measureContextTokens(ctx, modelKey, dir) {
   const withContext = run(`${contextPrompt(ctx.help)}\n\n${ask}`, 'with-context');
   const without = run(ask, 'without-context');
   // A call that used a tool carries the tool's context too, so it cannot measure the help text.
-  if (!withContext.ok || !without.ok || withContext.toolUse || without.toolUse || !withContext.tokens || !without.tokens) return undefined;
+  if (!withContext.ok || !without.ok || withContext.toolUse || without.toolUse || !Number.isFinite(withContext.tokens?.input) || !Number.isFinite(without.tokens?.input)) return undefined;
   return { withContext: withContext.tokens.input, without: without.tokens.input, delta: withContext.tokens.input - without.tokens.input };
 }
 
@@ -970,6 +978,16 @@ function selfTest() {
   assert.deepEqual(graded.failedChecks, [['o01 a box', 1]]);
   assert.deepEqual(graded.exceptions, [['AttributeError', 1]]);
   assert.deepEqual(Object.keys(ASSERTIONS).length >= 25, true);
+  // Costs count scored task runs only, and a call with no reported usage is left out of the token means.
+  const scored = { outcome: 'correct', firstOutcome: 'correct', attempts: [{ produced: true, correct: true, tokens: { input: 100, output: 20 }, seconds: 1, toolSeconds: 1, costUsd: 0 }] };
+  const excludedRun = { invalid: 'model used a tool', outcome: 'excluded', attempts: [{ tokens: { input: 900, output: 180 }, seconds: 1, costUsd: 5, toolUse: true }] };
+  const unmeteredRun = { outcome: 'correct', firstOutcome: 'correct', attempts: [{ produced: true, correct: true, seconds: 1, toolSeconds: 1 }] };
+  const costs = summarizeGraded([scored, excludedRun, unmeteredRun]);
+  assert.equal(costs.meanInput, 100);
+  assert.equal(costs.meanRunTokens, 120);
+  assert.equal(costs.meanToolSeconds, 1);
+  assert.equal(costs.costUsd, 0);
+  assert.equal(costs.unmeteredCalls, 1);
   // A validator that cannot run is not a document rejection.
   assert.equal(classifySchemaResult({ status: 1, stdout: '', stderr: 'check_emitted_document_schema: xmllint not found. Install libxml2.' }), null);
   assert.equal(classifySchemaResult({ status: 0, stdout: '', stderr: '' }).valid, true);

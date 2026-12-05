@@ -309,10 +309,15 @@ does not lay out pages, so "on the same page" is checked through
   (Claude: input plus cache creation plus cache reads; Codex: the
   `turn.completed` usage). Codex's input includes its own system prompt of
   about 10k tokens, in both arms.
-- **Documentation in context.** For the markdoc arm, the help text measured
+- **Supplied documentation.** For the markdoc arm, the help text measured
   in each model's own tokens: two extra calls per model, one carrying the
-  help text and one not, and the difference in input tokens. The python-docx
-  arm has no documentation in context, only the task prompt.
+  help text and one not, and the difference in input tokens. A calibration
+  call that used a tool or reported no token usage leaves the figure unset.
+  The python-docx arm gets no documentation. Its first prompt still carries
+  a short environment brief and output contract besides the task text; the
+  summary reports that size, in characters, for both arms. Cost figures
+  count scored task runs only, and a call that reports no token usage is
+  left out of the token means and named under the table.
 - **Wall time.** Model time plus tool time (validate and create, or the
   sandboxed script) per task run, across both attempts.
 - **Schema validity.** Every document that comes out also goes through the
@@ -380,14 +385,16 @@ baseline (2026-12-05):
 - Claude's reported cost was about $1 per repetition.
 
 Codex runs on the ChatGPT login and doesn't report a cost. Each Codex call
-also sends about 17k tokens of Codex's own system prompt. The summary records
+also sends Codex's own system prompt: about 10k tokens in the graded run
+(the #1641 runs noted about 17k). The summary records
 the wall time per model and, for Claude, the cost `claude -p` reports.
 `validate --create` is a lint, so the eval is light on the host apart from
 the model CLIs.
 
 The graded run (#1648) is 25 tasks × 2 arms × 2 models per repetition. In
-the first one (2026-12-05), a 3-repetition run of one arm took about 20 to
-25 minutes. For 3 repetitions of all 25 tasks, Claude's reported cost was
+the first one (2026-12-05), a 3-repetition run took about 20 to 25 minutes
+for the Markdoc arm and about 45 minutes for python-docx, whose replies are
+longer. For 3 repetitions of all 25 tasks, Claude's reported cost was
 about $2 for the Markdoc arm and $4 for python-docx, whose replies are
 longer. `create --no-pdf` adds about 1.5 s per Markdoc document, and a
 sandboxed script about 0.2 s.
