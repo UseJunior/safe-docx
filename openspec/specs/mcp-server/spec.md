@@ -632,69 +632,8 @@ Safe-Docx runtime distribution SHALL remain Node/TypeScript-only and SHALL NOT r
 - **THEN** the operation SHALL complete without invoking external process execution APIs
 - **AND** no Python/Aspose runtime process SHALL be required
 
-### Requirement: Plan Initialization for Coordinated Multi-Agent Editing
-The Safe-Docx MCP server SHALL provide an `init_plan` tool that emits plan-context metadata for orchestrating multiple sub-agent plan submissions against a shared document revision.
-
-#### Scenario: init_plan returns revision-bound context
-- **WHEN** `init_plan` is called with `session_id` or `file_path`
-- **THEN** the server returns a plan context containing resolved session/file metadata
-- **AND** includes `base_revision` derived from the active editing session
-- **AND** includes a generated `plan_context_id` for caller-side audit correlation
-
-#### Scenario: init_plan uses file-first session resolution
-- **WHEN** `init_plan` is called with `file_path` and no `session_id`
-- **THEN** the server resolves a session using standard file-first behavior
-- **AND** returns `resolved_session_id` and `resolved_file_path`
-
-### Requirement: Deterministic Plan Merge and Conflict Analysis
-The Safe-Docx MCP server SHALL provide `merge_plans` to deterministically combine multiple sub-agent plans and detect structural conflicts before apply.
-
-#### Scenario: merge_plans returns merged artifact when no conflicts
-- **GIVEN** multiple valid plans sharing one `base_revision`
-- **AND** no hard conflicts are detected
-- **WHEN** `merge_plans` is called
-- **THEN** the server returns `has_conflicts=false`
-- **AND** returns a deterministic `merged_plan` artifact preserving stable step order
-
-#### Scenario: merge_plans reports base-revision conflict
-- **GIVEN** plans with mismatched `base_revision` values
-- **WHEN** `merge_plans` is called
-- **THEN** the server reports a `BASE_REVISION_CONFLICT`
-
-#### Scenario: merge_plans reports overlapping replace ranges
-- **GIVEN** two replace steps targeting the same paragraph with overlapping `[start,end)` ranges
-- **WHEN** `merge_plans` is called
-- **THEN** the server reports `OVERLAPPING_REPLACE_RANGE`
-
-#### Scenario: merge_plans reports unknown-range conflict for same paragraph
-- **GIVEN** two replace steps targeting the same paragraph
-- **AND** one or both steps omit explicit range metadata
-- **WHEN** `merge_plans` is called
-- **THEN** the server reports `UNKNOWN_REPLACE_RANGE`
-
-#### Scenario: merge_plans reports insert-slot collision
-- **GIVEN** two insert steps targeting the same anchor paragraph and same insertion position
-- **WHEN** `merge_plans` is called
-- **THEN** the server reports `INSERT_SLOT_COLLISION`
-
-#### Scenario: merge_plans reports duplicate step IDs
-- **GIVEN** two submitted steps share the same `step_id`
-- **WHEN** `merge_plans` is called
-- **THEN** the server reports `DUPLICATE_STEP_ID`
-
-#### Scenario: merge_plans fails by default when conflicts exist
-- **GIVEN** one or more hard conflicts are detected
-- **WHEN** `merge_plans` is called without overriding conflict behavior
-- **THEN** the server returns an error result with conflict diagnostics
-
-#### Scenario: merge_plans can return diagnostics without hard failure
-- **GIVEN** one or more hard conflicts are detected
-- **WHEN** `merge_plans` is called with `fail_on_conflict=false`
-- **THEN** the server returns success with `has_conflicts=true`
-- **AND** includes conflict diagnostics and a partial merged artifact for caller review
-
 ### Requirement: Canonical Edit and Insert Naming Only
-The Safe-Docx MCP surface SHALL expose canonical mutation tool names and SHALL NOT expose legacy smart aliases.
+The Safe-Docx MCP surface SHALL expose canonical mutation tool names and SHALL NOT expose legacy smart aliases. (The former `merge_plans` plan-operation alias-rejection scenario is removed together with the `merge_plans` tool; alias rejection for batch steps is covered by the Batch Edit Tool requirement.)
 
 #### Scenario: canonical names are advertised
 - **WHEN** clients request the MCP tool catalog
@@ -703,11 +642,6 @@ The Safe-Docx MCP surface SHALL expose canonical mutation tool names and SHALL N
 #### Scenario: legacy aliases are unavailable
 - **WHEN** clients inspect the MCP tool catalog
 - **THEN** `smart_edit` and `smart_insert` are not listed
-
-#### Scenario: legacy aliases are rejected inside plan operations
-- **GIVEN** a merge plan step declares `operation: smart_edit` or `operation: smart_insert`
-- **WHEN** `merge_plans` validates that step
-- **THEN** the step is rejected with an unsupported operation conflict
 
 ### Requirement: MCP Tool Catalog Uses File-First Entry Without open_document
 The MCP-exposed tool surface SHALL rely on file-first session entry and SHALL NOT expose `open_document` as a callable MCP tool.
@@ -1810,4 +1744,442 @@ file write.
 - **WHEN** `compare_documents` runs with an unsupported `revision_grouping` value
 - **THEN** the tool SHALL fail with `INVALID_PARAMS`
 - **AND** no output file SHALL be written
+
+### Requirement: Document Export
+
+The Safe-Docx MCP server SHALL provide an `export` tool that renders a DOCX document to a
+portable text format (Markdown initially) and writes the result to a file. The tool is not
+read-only: it writes an output file and returns the written path, the byte count, and — by
+default — the rendered content.
+
+#### Scenario: markdown export writes a file and returns its path and content
+- **GIVEN** an open DOCX session
+- **WHEN** `export` is called with `format` `markdown`
+- **THEN** the response SHALL be successful
+- **AND** it SHALL include `format`, `output_path`, `bytes_written`, and `markdown`
+- **AND** the file at `output_path` SHALL exist and contain the returned Markdown
+
+#### Scenario: default output path derives from the source path
+- **GIVEN** an open DOCX session for a file ending in `.docx`
+- **WHEN** `export` is called without `output_path`
+- **THEN** `output_path` SHALL be the source path with its extension replaced by `.md`
+
+#### Scenario: explicit output_path is honored
+- **WHEN** `export` is called with an `output_path`
+- **THEN** the Markdown SHALL be written to that path
+- **AND** `output_path` in the response SHALL reflect it
+
+#### Scenario: overwrite of an existing output file is blocked by default
+- **GIVEN** a file already exists at the target `output_path`
+- **WHEN** `export` is called without `allow_overwrite`
+- **THEN** the response SHALL be an `OVERWRITE_BLOCKED` error
+- **AND** the existing file SHALL be left unchanged
+
+#### Scenario: allow_overwrite permits replacing an existing output file
+- **GIVEN** a file already exists at the target `output_path`
+- **WHEN** `export` is called with `allow_overwrite` true
+- **THEN** the response SHALL be successful
+- **AND** the file SHALL contain the freshly rendered Markdown
+
+#### Scenario: unknown export format is rejected
+- **WHEN** `export` is called with a `format` other than a supported value
+- **THEN** the response SHALL be an `INVALID_FORMAT` error
+
+#### Scenario: include_markdown false omits the rendered content
+- **WHEN** `export` is called with `include_markdown` false
+- **THEN** the response SHALL still include `output_path` and `bytes_written`
+- **AND** the response SHALL NOT include the `markdown` content
+
+#### Scenario: export resolves a session from file_path
+- **WHEN** `export` is called with `file_path` and no `session_id`
+- **THEN** the server SHALL resolve a session per standard resolution rules and export it
+
+#### Scenario: export rejects a Google Docs source
+- **WHEN** `export` is called with a `google_doc_id`
+- **THEN** the response SHALL be an `UNSUPPORTED_FOR_PROVIDER` error
+
+### Requirement: HTML Export Format
+
+The Safe-Docx MCP server's `export` tool SHALL support rendering a DOCX document to semantic
+HTML in addition to Markdown. When `format` is `html` the tool writes an `.html` file and
+returns the rendered HTML under a format-agnostic `content` key. The tool remains DOCX only and
+is not read-only.
+
+#### Scenario: html export writes a file and returns its path and content
+- **GIVEN** an open DOCX session
+- **WHEN** `export` is called with `format` `html`
+- **THEN** the response SHALL be successful
+- **AND** it SHALL include `format` `html`, `output_path`, `bytes_written`, and `content`
+- **AND** the file at `output_path` SHALL exist and contain the returned HTML
+
+#### Scenario: default html output path derives from the source path
+- **GIVEN** an open DOCX session for a file ending in `.docx`
+- **WHEN** `export` is called with `format` `html` and no `output_path`
+- **THEN** `output_path` SHALL be the source path with its extension replaced by `.html`
+
+#### Scenario: html overwrite of an existing output file is blocked by default
+- **GIVEN** a file already exists at the target `.html` `output_path`
+- **WHEN** `export` is called with `format` `html` and without `allow_overwrite`
+- **THEN** the response SHALL be an `OVERWRITE_BLOCKED` error
+- **AND** the existing file SHALL be left unchanged
+
+#### Scenario: include_markdown false omits the rendered html content
+- **WHEN** `export` is called with `format` `html` and `include_markdown` false
+- **THEN** the response SHALL still include `output_path` and `bytes_written`
+- **AND** the response SHALL NOT include the `content` value
+
+#### Scenario: html export rejects a Google Docs source
+- **WHEN** `export` is called with `format` `html` and a `google_doc_id`
+- **THEN** the response SHALL be an `UNSUPPORTED_FOR_PROVIDER` error
+
+### Requirement: Plain Text Export Format
+
+The Safe-Docx MCP server's `export` tool SHALL support a `plaintext` format that renders a
+DOCX document to plain text (no markup) and writes it to a `.txt` file. The rendered content
+is returned under a generic `content` field (the canonical rendered-content key for every
+format); for the `plaintext` format the deprecated `markdown` alias is NOT present. As with
+other formats, the tool is not read-only and is subject to the existing overwrite and write-
+path guards. DOCX only.
+
+#### Scenario: plaintext export writes a .txt file and returns its content
+- **GIVEN** an open DOCX session
+- **WHEN** `export` is called with `format` `plaintext`
+- **THEN** the response SHALL be successful
+- **AND** it SHALL include `format`, `output_path`, `bytes_written`, and `content`
+- **AND** the file at `output_path` SHALL exist and contain the returned content
+
+#### Scenario: plaintext export does not return a markdown field
+- **GIVEN** an open DOCX session
+- **WHEN** `export` is called with `format` `plaintext`
+- **THEN** the response SHALL include `content`
+- **AND** the response SHALL NOT include a `markdown` field
+
+#### Scenario: plaintext default output path swaps the extension for .txt
+- **GIVEN** an open DOCX session for a file ending in `.docx`
+- **WHEN** `export` is called with `format` `plaintext` and no `output_path`
+- **THEN** `output_path` SHALL be the source path with its extension replaced by `.txt`
+
+#### Scenario: plaintext export strips inline formatting
+- **GIVEN** an open DOCX session
+- **WHEN** `export` is called with `format` `plaintext`
+- **THEN** the returned content SHALL carry no inline formatting tags
+
+#### Scenario: plaintext overwrite is blocked by default
+- **GIVEN** a `.txt` file already exists at the target `output_path`
+- **WHEN** `export` is called with `format` `plaintext` and without `allow_overwrite`
+- **THEN** the response SHALL be an `OVERWRITE_BLOCKED` error
+- **AND** the existing file SHALL be left unchanged
+
+### Requirement: Transactional AI Revision Guard
+
+The MCP server SHALL validate AI-authored revision markup before committing write-tool mutations to a live DOCX session.
+
+Write-tool validation SHALL run on a cloned mutation result. If validation fails, the live session document, edit revision, cached document view, and download cache SHALL remain unchanged.
+
+#### Scenario: invalid AI revision mutation is rejected
+- **GIVEN** a write tool would produce malformed AI-authored tracked-change markup
+- **WHEN** the tool is invoked
+- **THEN** the server SHALL reject the request with error code `AI_REVISION_VALIDATION_FAILED`
+- **AND** the response SHALL include structured validator diagnostics
+
+#### Scenario: failed validation leaves session unchanged
+- **GIVEN** a session with a known edit revision and document content
+- **WHEN** a write tool mutation fails AI revision validation
+- **THEN** the session edit revision SHALL remain unchanged
+- **AND** subsequent `read_file` output SHALL match the pre-call session content
+- **AND** no stale save artifacts SHALL be invalidated or regenerated
+
+#### Scenario: foreign revision anomalies do not block AI writes
+- **GIVEN** a session document contains malformed foreign-authored revision markup
+- **WHEN** an AI write operation produces valid AI-authored revision markup
+- **THEN** the write SHALL succeed
+- **AND** the validation diagnostics MAY include warnings for the foreign-authored anomalies
+
+### Requirement: Save Rejects Invalid AI Revisions
+
+The `save` tool SHALL run AI revision validation before writing redline artifacts from a DOCX session.
+
+#### Scenario: save fails on invalid AI revisions
+- **GIVEN** a session containing malformed AI-authored revision markup
+- **WHEN** `save` is called for a redline artifact
+- **THEN** the server SHALL fail the request with error code `INVALID_AI_REVISIONS`
+- **AND** no malformed redline artifact SHALL be written
+
+#### Scenario: save reports foreign revision warnings
+- **GIVEN** a session containing valid AI-authored revisions and malformed foreign-authored revisions
+- **WHEN** `save` is called
+- **THEN** the save SHALL NOT fail solely because of the foreign-authored revisions
+- **AND** the response SHALL include validator warnings when diagnostics are returned
+
+### Requirement: Batch Edit Tool
+The Safe-Docx MCP server SHALL provide a `batch_edit` tool that applies multiple edit steps to the session document in a single call. It validates all steps up front, runs a conflict pre-flight over the validated steps, then executes them sequentially. It is the single-agent front door for multi-edit batches; the server SHALL NOT expose `init_plan`, `merge_plans`, or `apply_plan`.
+
+#### Scenario: batch_edit applies all valid steps in order
+- **GIVEN** a session with a document and a batch of N valid edit steps
+- **WHEN** `batch_edit` is called with those steps
+- **THEN** the server SHALL validate all steps first
+- **AND** SHALL execute all N steps sequentially on the session document
+- **AND** SHALL return `success: true` with per-step results and `completed_count` equal to N
+
+#### Scenario: batch_edit validation failure applies zero steps
+- **GIVEN** a batch containing one or more invalid steps (missing target id, non-unique `old_string` match, or unsupported operation)
+- **WHEN** `batch_edit` is called
+- **THEN** the server SHALL report validation diagnostics for all invalid steps
+- **AND** SHALL NOT apply any step to the session document
+- **AND** SHALL return `success: false`
+
+#### Scenario: batch_edit conflict pre-flight rejects overlapping replace ranges
+- **GIVEN** two `replace_text` steps targeting the same paragraph whose resolved `[start,end)` ranges overlap
+- **WHEN** `batch_edit` is called
+- **THEN** the server SHALL run the conflict pre-flight after validation resolves each `old_string` to a concrete range
+- **AND** SHALL report an `OVERLAPPING_REPLACE_RANGE` conflict
+- **AND** SHALL NOT apply any step
+
+#### Scenario: batch_edit conflict pre-flight rejects duplicate step ids
+- **GIVEN** a batch where two steps share the same `step_id`
+- **WHEN** `batch_edit` is called
+- **THEN** the server SHALL report a `DUPLICATE_STEP_ID` conflict
+- **AND** SHALL NOT apply any step
+
+#### Scenario: batch_edit conflict pre-flight rejects insert-slot collision
+- **GIVEN** two `insert_paragraph` steps targeting the same anchor paragraph and the same insertion position
+- **WHEN** `batch_edit` is called
+- **THEN** the server SHALL report an `INSERT_SLOT_COLLISION` conflict
+- **AND** SHALL NOT apply any step
+
+#### Scenario: batch_edit preserves run formatting on replace
+- **GIVEN** a paragraph whose target text is split across multiple runs
+- **WHEN** `batch_edit` applies a `replace_text` step over that text
+- **THEN** the replacement SHALL preserve the surrounding run formatting
+
+#### Scenario: batch_edit execution failure stops at first failing step
+- **GIVEN** a batch that passes validation and conflict pre-flight but whose step at index k fails during execution
+- **WHEN** `batch_edit` is called
+- **THEN** the server SHALL stop at the first failing step and SHALL NOT attempt later steps
+- **AND** the response SHALL include `completed_step_ids`, `failed_step_id`, and `failed_step_index`
+- **AND** the contract SHALL be partial-on-execution-failure, NOT all-or-nothing
+
+#### Scenario: batch_edit reads steps from plan_file_path json array
+- **WHEN** `batch_edit` is called with `plan_file_path` pointing to a JSON file containing an array of steps
+- **THEN** the server SHALL validate the path with `enforceReadPathPolicy()`
+- **AND** SHALL reject files without a `.json` extension or exceeding 1 MB
+- **AND** SHALL parse the file as a JSON array of steps and apply them as if provided inline
+
+#### Scenario: batch_edit rejects both steps and plan_file_path together
+- **WHEN** `batch_edit` is called with both `steps` and `plan_file_path`
+- **THEN** the server SHALL return an error without applying any step
+
+#### Scenario: batch_edit rejects unsupported operations and legacy aliases
+- **GIVEN** a step whose `operation` is not `replace_text` or `insert_paragraph` (including legacy `smart_edit` / `smart_insert`)
+- **WHEN** `batch_edit` is called with that step
+- **THEN** the batch SHALL be rejected without applying any step
+- **AND** the diagnostic SHALL name the offending operation and suggest using `replace_text` or `insert_paragraph`
+
+### Requirement: Document outline includes all deterministic heading sources by default
+
+`get_document_outline` SHALL include `word_style`, `list_metadata`, and
+`outline_level` headings without an inference opt-in. Existing heuristic
+heading sources SHALL remain excluded by default and included only when
+`include_heuristic_headings=true`.
+
+#### Scenario: [HEAD-OUTLINE-01] Default outline includes mixed deterministic sources
+
+- **GIVEN** a DOCX with headings sourced from a built-in style, active list
+  metadata, and effective outline level
+- **WHEN** `get_document_outline` is called with default options
+- **THEN** all three headings SHALL appear in document order
+- **AND** each entry SHALL expose its exact `source`, `level`, text, and stable
+  paragraph id
+
+#### Scenario: [HEAD-OUTLINE-02] Heuristic boundary remains opt-in
+
+- **GIVEN** a DOCX containing deterministic and heuristic headings
+- **WHEN** `get_document_outline` is called without
+  `include_heuristic_headings`
+- **THEN** only deterministic headings SHALL appear
+- **AND** when `include_heuristic_headings=true`, the existing heuristic
+  headings SHALL also appear with their existing source values
+
+#### Scenario: [HEAD-OUTLINE-03] Structured levels exceed Markdown syntax safely
+
+- **GIVEN** a deterministic Heading 7 through Heading 9
+- **WHEN** JSON output is requested
+- **THEN** the exact level 7 through 9 SHALL be returned
+- **AND** when Markdown output is requested, rendering SHALL clamp the visual
+  ATX depth to 6 without changing the underlying structured heading level
+
+### Requirement: MCP reference documents heading provenance
+
+Generated MCP reference material SHALL document the `HeadingValue` fields, all
+deterministic and heuristic source values, first-match precedence, default
+outline filtering, and the Markdown depth clamp.
+
+#### Scenario: [HEAD-OUTLINE-04] Generated reference lists the complete taxonomy
+
+- **WHEN** the generated MCP tool reference is rebuilt
+- **THEN** it SHALL list `word_style`, `list_metadata`, `outline_level`,
+  `run_in_header`, `title_with_period`, `title_with_colon`,
+  `title_caps_centered`, and `title_bare`
+- **AND** it SHALL distinguish default deterministic sources from opt-in
+  heuristic sources
+
+### Requirement: DOCX Section Discovery Tool
+The Safe-DOCX MCP server SHALL provide a read-only DOCX `get_sections` tool that
+returns canonical main-document section properties in document order.
+
+#### Scenario: Section discovery returns selectable boundaries
+- **WHEN** `get_sections` is called for a DOCX session
+- **THEN** each section SHALL include its zero-based `section_index`,
+  `location`, and nullable `anchor_paragraph_id`
+- **AND** each section SHALL project its existing page-number, page-size,
+  margin, and header/footer-reference metadata
+
+#### Scenario: File-first and session reuse are supported
+- **WHEN** `get_sections` is called with a DOCX `file_path`
+- **THEN** the server SHALL resolve or reuse a session under the standard
+  file-first contract
+- **AND** repeated reads SHALL NOT increment edit accounting
+
+### Requirement: DOCX Section Page Number Formatting Tool
+The Safe-DOCX MCP server SHALL provide a revisionable DOCX `format_section` tool
+that sets `page_number_start` on one section selected by `section_index`.
+
+#### Scenario: Page numbering restarts at the requested value
+- **GIVEN** a valid section index and non-negative safe integer
+- **WHEN** `format_section` sets `page_number_start`
+- **THEN** the resulting section SHALL report that restart
+- **AND** an effective edit SHALL be represented by `w:sectPrChange`
+
+#### Scenario: Identical restart does not create an edit
+- **GIVEN** a section already using the requested restart
+- **WHEN** `format_section` is called
+- **THEN** the response SHALL report `changed: false`
+- **AND** session edit accounting SHALL remain unchanged
+
+#### Scenario: Invalid input is transactional
+- **WHEN** `section_index` is absent, negative, unsafe, or out of range, or
+  `page_number_start` is not a non-negative safe integer
+- **THEN** the server SHALL return a structured validation or not-found error
+- **AND** serialized document XML SHALL remain unchanged
+
+#### Scenario: Unsupported providers are rejected
+- **WHEN** `get_sections` or `format_section` targets ODT or Google Docs
+- **THEN** the server SHALL return a structured unsupported-provider error
+- **AND** SHALL NOT mutate the source
+
+### Requirement: Section Formatting Preserves Untargeted Content
+The section formatting tool SHALL limit its live-document mutation to the
+selected section's requested properties (its page-number restart, plus any page
+size or margins the request also sets) and tracked prior-properties record.
+
+#### Scenario: Page setup and references survive formatting
+- **GIVEN** a selected section with page size, margins, page-number format,
+  columns, and header/footer references
+- **WHEN** `format_section` changes its restart
+- **THEN** all those untargeted settings and relationships SHALL remain unchanged
+- **AND** section count, paragraph count, anchors, and visible text SHALL remain
+  unchanged
+
+#### Scenario: Clean and tracked saves agree on current state
+- **GIVEN** a successful section restart mutation
+- **WHEN** the session is saved in clean and tracked forms
+- **THEN** both outputs SHALL contain the requested current restart
+- **AND** only the tracked output SHALL retain the reviewable prior-properties
+  record
+
+### Requirement: DOCX Section Page Setup Formatting
+The Safe-DOCX MCP server SHALL extend `format_section` with atomic partial
+`page_size` and `margins` inputs while retaining `page_number_start`.
+
+#### Scenario: Mixed page setup request is revisionable
+- **GIVEN** a valid section index and page-setup leaf values
+- **WHEN** `format_section` changes page numbering, page size, orientation, or
+  margins in one call
+- **THEN** the response SHALL return previous and resulting section projections
+- **AND** one effective edit SHALL be represented by one `w:sectPrChange`
+
+#### Scenario: Page setup objects support partial updates
+- **GIVEN** a selected section with existing `w:pgSz` and `w:pgMar`
+- **WHEN** `page_size` or `margins` supplies only selected leaf values
+- **THEN** the supplied values SHALL change
+- **AND** unspecified values SHALL remain unchanged
+
+#### Scenario: Empty or invalid requests are transactional
+- **WHEN** no writable leaf is provided, an object is empty, a value is outside
+  its accepted integer domain, orientation is invalid, or a missing element
+  cannot be created completely
+- **THEN** the server SHALL return a structured validation error with a
+  corrective hint
+- **AND** serialized document XML and edit accounting SHALL remain unchanged
+
+#### Scenario: Identical mixed request does not create an edit
+- **GIVEN** every requested section property already has the supplied value
+- **WHEN** `format_section` is called
+- **THEN** the response SHALL report `changed: false`
+- **AND** no revision or edit count SHALL be added
+
+#### Scenario: Existing page-number-only calls remain compatible
+- **WHEN** `format_section` is called with only `page_number_start`
+- **THEN** it SHALL retain the existing restart behavior and response fields
+
+#### Scenario: Unsupported providers remain rejected
+- **WHEN** page setup formatting targets ODT or Google Docs
+- **THEN** the server SHALL return a structured unsupported-provider error
+- **AND** SHALL NOT mutate the source
+
+### Requirement: DOCX Page Setup Formatting Preserves Document Topology
+The extended section formatting tool SHALL preserve document topology and all
+untargeted section content.
+
+#### Scenario: Page setup and relationships remain narrowly scoped
+- **GIVEN** a selected section with page-number format, columns, break type,
+  page borders, and header/footer references
+- **WHEN** page size or margins change
+- **THEN** all untargeted settings and relationships SHALL remain unchanged
+- **AND** section count, paragraph count, anchors, and visible text SHALL remain
+  unchanged
+
+#### Scenario: Clean and tracked saves agree on current page setup
+- **GIVEN** a successful page-setup mutation
+- **WHEN** the session is saved in clean and tracked forms
+- **THEN** both outputs SHALL contain the requested current page setup
+- **AND** only the tracked output SHALL retain the reviewable prior-properties
+  record
+
+### Requirement: DOCX Section Break Insertion Tool
+
+The MCP server SHALL expose `insert_section_break` for DOCX sessions. The tool
+SHALL target a stable paragraph id, require a supported break type, optionally
+control following-section property inheritance, and optionally apply the same
+page-number/page-size/margin fields supported by `format_section`.
+
+#### Scenario: Insert and project a section break
+
+- **WHEN** a caller inserts a section break after a current direct body paragraph
+- **THEN** the response SHALL return the inserted boundary paragraph id
+- **AND** it SHALL return the old and new section indexes and before/after section and paragraph counts
+- **AND** `get_sections` SHALL immediately expose the new topology
+
+#### Scenario: Invalid input does not mutate the session
+
+- **WHEN** the paragraph id, break type, inheritance flag, or following-section properties are invalid
+- **THEN** the tool SHALL return a structured actionable error
+- **AND** the live session SHALL remain unchanged
+
+#### Scenario: AI mutation policy is enforced
+
+- **WHEN** the tool is invoked in an AI-attributed session
+- **THEN** revision preflight SHALL verify that the mutation produces supported tracked markup
+- **AND** the live mutation SHALL use the same revision context
+
+### Requirement: Refuse revision-fidelity violations before publication
+Tracked mutation and comparison tools SHALL return structured fidelity failures without publishing candidate session state or writing output files.
+
+#### Scenario: Broken edit preserves active state
+- **WHEN** an edit preview fails revision fidelity
+- **THEN** the active document, revision allocations and source file remain unchanged
+
+#### Scenario: Compare refuses before writing output
+- **WHEN** final comparison output fails revision fidelity
+- **THEN** the tool returns structured diagnostics and writes no output
 
