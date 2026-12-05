@@ -46,7 +46,8 @@ that sets `page_number_start` on one section selected by `section_index`.
 
 ### Requirement: Section Formatting Preserves Untargeted Content
 The section formatting tool SHALL limit its live-document mutation to the
-selected section's page-number restart and tracked prior-properties record.
+selected section's requested properties (its page-number restart, plus any page
+size or margins the request also sets) and tracked prior-properties record.
 
 #### Scenario: Page setup and references survive formatting
 - **GIVEN** a selected section with page size, margins, page-number format,
