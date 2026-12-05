@@ -754,6 +754,15 @@ function noteIdentity(note: Element): string {
 }
 
 /**
+ * A suffix that makes an identity string unequal to every other one: an
+ * unreadable part must never compare equal to anything, including another
+ * unreadable part. A process-wide counter, not a random number, so nothing
+ * in a comparison depends on randomness.
+ */
+let neverEqualCounter = 0;
+const neverEqualSerial = (): string => `never-equal-${++neverEqualCounter}`;
+
+/**
  * The stories a header/footer field can read, as one comparable identity:
  * the main story, read as `fieldReadableStory` shows it, and the footnote
  * and endnote stories a reader lays out (`reachableNotesIdentity`), each
@@ -773,7 +782,7 @@ async function readableStoriesIdentity(
   project: (xml: string) => string,
   label: string,
 ): Promise<string> {
-  const unique = (reason: string): string => `unreadable:${label}:${reason}:${Math.random()}`;
+  const unique = (reason: string): string => `unreadable:${label}:${reason}:${neverEqualSerial()}`;
   const lines: string[] = [];
   try {
     lines.push(`document\n${fieldReadableStory(projectedDocumentXml)}`);
@@ -1109,7 +1118,7 @@ async function storyFormattingEnvironment(
   for (const relsPath of relsPaths) {
     const ownerFolder = relsPath.replace(/(^|\/)_rels\/[^/]+$/u, '');
     const relationships = await relationshipList(archive, relsPath, ownerFolder);
-    if (!relationships) return `unparseable:${relsPath}:${Math.random()}`;
+    if (!relationships) return `unparseable:${relsPath}:${neverEqualSerial()}`;
     relationshipsByPart.set(relsPath, relationships);
     for (const relationship of relationships) {
       if (relationship.external) continue;
@@ -1138,7 +1147,7 @@ async function storyFormattingEnvironment(
   for (const relationship of relationshipsByPart.get('_rels/.rels') ?? []) {
     if (relationship.external || !/\/custom-properties$/u.test(relationship.type)) continue;
     const xml = await archive.getFile(relationship.path);
-    if (xml !== null && /\blinkTarget\s*=/u.test(xml)) return `linked-properties:${Math.random()}`;
+    if (xml !== null && /\blinkTarget\s*=/u.test(xml)) return `linked-properties:${neverEqualSerial()}`;
   }
   const propertyParts = new Set((relationshipsByPart.get('_rels/.rels') ?? [])
     .filter((relationship) => !relationship.external && DOCUMENT_PROPERTIES_ROLE.has(relationship.type))
@@ -1163,7 +1172,7 @@ async function storyFormattingEnvironment(
   try {
     contentTypes = contentTypesXml === null ? undefined : parseXml(contentTypesXml);
   } catch {
-    return `unparseable:[Content_Types].xml:${Math.random()}`;
+    return `unparseable:[Content_Types].xml:${neverEqualSerial()}`;
   }
   const overrides = new Map<string, string>();
   const defaults = new Map<string, string>();
@@ -1187,7 +1196,7 @@ async function storyFormattingEnvironment(
   digest.update(`\ncontent-types\n${paths.map((path) => `${path}=${contentTypeOf(path)}`).join('\n')}`);
   for (const path of paths) {
     const bytes = await archive.getFileBuffer(path);
-    if (bytes === null) return `unreadable:${path}:${Math.random()}`;
+    if (bytes === null) return `unreadable:${path}:${neverEqualSerial()}`;
     let entry: string;
     // Only parts whose role needs normalizing (settings, styles, numbering
     // and the other WordprocessingML parts that carry session ids, and the
