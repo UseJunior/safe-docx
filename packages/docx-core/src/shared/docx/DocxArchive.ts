@@ -9,6 +9,16 @@ import JSZip from 'jszip';
 import { isXmlPartPath, stripXmlLeadingNoise } from '../../primitives/xml.js';
 import { countOperation } from '../diagnostics/operationCounters.js';
 
+/**
+ * The timestamp a part written without an explicit date gets: the DOS epoch
+ * Word itself writes for every part. JSZip otherwise stamps each written part
+ * with the system clock, so identical content saved twice gave different
+ * bytes. JSZip encodes it in UTC, so the bytes do not depend on the host time
+ * zone. Parts loaded from an input keep their own dates; a caller-pinned date
+ * still wins.
+ */
+const ZIP_ENTRY_DATE = new Date(Date.UTC(1980, 0, 1, 0, 0, 0));
+
 /** Standard paths within a DOCX archive */
 export const DOCX_PATHS = {
   DOCUMENT: 'word/document.xml',
@@ -73,7 +83,8 @@ export class DocxArchive {
   <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
   <Default Extension="xml" ContentType="application/xml"/>
   <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
-</Types>`
+</Types>`,
+      { date: ZIP_ENTRY_DATE },
     );
 
     // Add minimal document
@@ -82,7 +93,8 @@ export class DocxArchive {
       `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
   <w:body/>
-</w:document>`
+</w:document>`,
+      { date: ZIP_ENTRY_DATE },
     );
 
     // Add relationships
@@ -91,7 +103,8 @@ export class DocxArchive {
       `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
-</Relationships>`
+</Relationships>`,
+      { date: ZIP_ENTRY_DATE },
     );
 
     return new DocxArchive(zip);
@@ -116,7 +129,7 @@ export class DocxArchive {
   setDocumentXml(xml: string, options?: { date?: Date }): void {
     this.zip.file(DOCX_PATHS.DOCUMENT, xml, {
       createFolders: false,
-      ...(options?.date ? { date: options.date } : {}),
+      date: options?.date ?? ZIP_ENTRY_DATE,
     });
     this.modified.add(DOCX_PATHS.DOCUMENT);
   }
@@ -152,7 +165,7 @@ export class DocxArchive {
   setFile(path: string, content: string | Uint8Array, options?: { date?: Date }): void {
     this.zip.file(path, content, {
       createFolders: false,
-      ...(options?.date ? { date: options.date } : {}),
+      date: options?.date ?? ZIP_ENTRY_DATE,
     });
     this.modified.add(path);
   }
