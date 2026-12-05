@@ -222,7 +222,7 @@ Calibration:
 
 - every `.mdoc` reference and every python-docx reference passes its own
   task's assertions (`--check-references`);
-- twenty-eight mutations of the references each break one requirement or
+- thirty mutations of the references each break one requirement or
   rephrase it legitimately, and `--check-references` checks that the named
   assertion fails, or that the document still passes. Breaking examples are a
   horizontal or reordered chart, a chart without its workbook, with bytes that
@@ -234,14 +234,15 @@ Calibration:
   blank first-page or wrong even-page or cover footer, and a missing
   keep-with-next. Passing examples underline more than
   the defined terms, write the legend as "transfer is prohibited in the
-  absence of registration" or "except pursuant to an effective registration
-  statement or an available exemption", and give amounts as plain numbers under an Amount
-  header;
+  absence of registration", "except pursuant to an effective registration
+  statement or an available exemption" or "may be transferred only if
+  registered or if an exemption is available", and give amounts as plain
+  numbers under an Amount header;
 - graded against the other tasks' assertions, the references fail all of
   them except one: t01's articles and sections also pass t02's three items
   with two sub-items under the second;
 - the 120 sources that passed `validate --create` in the post-#1640 #1641 run
-  all built documents that pass their assertions. Four review rounds then
+  all built documents that pass their assertions. Five review rounds then
   found wrong documents that passed, and those assertions were tightened. So a
   zero "produced but wrong" count is only as strong as the assertions.
 
@@ -278,7 +279,9 @@ does not lay out pages, so "on the same page" is checked through
   schema. The summary reports this beside correctness, never inside it.
   Rejections for elements from an Office extension namespace the vendored
   schema does not define, such as `wps:wsp` for a text box, are counted on
-  their own. A document the check never saw is counted as not checked.
+  their own. A document the check never saw, or saw while the validator itself
+  could not run (no `xmllint`, say), is counted as not checked, and the next
+  `--merge` checks it again.
 
 Both arms' prompts invite `UNSUPPORTED:` and say the source will be built,
 so the markdoc arm's validity rates here are not directly comparable to the

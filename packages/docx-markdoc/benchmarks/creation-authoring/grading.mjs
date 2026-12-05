@@ -819,9 +819,12 @@ export const ASSERTIONS = {
     // an exemption"), with registration or an exemption as the way out. Merely mentioning transfer and
     // exemption is not enough: "may be freely transferred" and "even if an exemption applies" fail.
     const restricts = (/(?:\b(?:may|shall|can|will|must)\s+not|\bcannot|\bno)\b[^.;]{0,120}?\b(?:transfer\w*|sold|sale|sell|offered|pledged|hypothecated|assigned|disposed)\b/iu.test(words)
-        || /\b(?:transfer\w*|sale|sales|resale\w*|disposition\w*)\b[^.;]{0,60}?\b(?:is|are)\s+(?:prohibited|restricted|not permitted)\b/iu.test(words))
+        || /\b(?:transfer\w*|sale|sales|resale\w*|disposition\w*)\b[^.;]{0,60}?\b(?:is|are)\s+(?:prohibited|restricted|not permitted)\b/iu.test(words)
+        // "may be transferred only if registered or exempt", "may only be sold upon registration or an exemption"
+        || /\b(?:transfer\w*|sold|sale|sell|offered|pledged|hypothecated|assigned|disposed)\b[^.;]{0,80}?\bonly\s+(?:if|upon|when|after|pursuant to|in compliance with)\b/iu.test(words)
+        || /\bonly\s+be\s+(?:transfer\w*|sold|offered|pledged|hypothecated|assigned|disposed)\b[^.;]{0,40}?\b(?:if|upon|when|after|pursuant to|in compliance with)\b/iu.test(words))
       // An exemption must be a way out of the restriction, not something the legend sets aside.
-      && [...words.matchAll(/\b(?:without|absent|in the absence of|unless|except|other than)\b([^.;]{0,160}?)\bexempt\w*/giu)].some((m) => !/regardless|notwithstanding|even if|whether or not|irrespective/iu.test(m[1]))
+      && [...words.matchAll(/\b(?:without|absent|in the absence of|unless|except|other than|only\s+(?:if|upon|when|after|pursuant to|in compliance with)|only\s+be\s+\w+\s+(?:if|upon|when|after|pursuant to|in compliance with))\b([^.;]{0,160}?)\bexempt\w*/giu)].some((m) => !/regardless|notwithstanding|even if|whether or not|irrespective/iu.test(m[1]))
       && !/\bfreely\b|\beven if\b|\bregardless\b/iu.test(words);
     return [
       check('the document ends with the Securities Act legend', at >= 0 && at >= items.length - 2),

@@ -472,7 +472,22 @@ const DECLINED = /^\s*(?:[*_`]{0,3})UNSUPPORTED:/u;
  */
 function schemaCheck(docx) {
   const result = sh(process.execPath, [path.join(repo, 'scripts/check_emitted_document_schema.mjs'), docx]);
+  const verdict = classifySchemaResult(result);
+  if (!verdict) console.error(`schema check could not run on ${docx}; recorded as not checked: ${String(result.stderr).trim().split('\n').pop()}`);
+  return verdict;
+}
+
+/** True when a stored schema result is a validator failure (no xmllint, say), not a verdict on the document. */
+const schemaInfrastructureError = (schema) => Boolean(schema && !schema.valid && /^check_emitted_document_schema:|xmllint (not found|failed to run|exited)/u.test(schema.error ?? ''));
+
+/**
+ * The schema gate's verdict, or null when the validator itself could not run (xmllint missing or
+ * crashed): that says nothing about the document, so it counts as not checked and a merge re-checks it.
+ */
+function classifySchemaResult(result) {
   if (result.status === 0) return { valid: true };
+  const output = String(result.stdout ?? '') + String(result.stderr ?? '');
+  if (!/^INVALID:/mu.test(output) && !/missing word\/document\.xml/u.test(output)) return null;
   const errors = String(result.stdout + result.stderr).split('\n').filter((line) => /error/iu.test(line) && !/^check_emitted_document_schema:/u.test(line) && !/^INVALID:/u.test(line)).map((line) => line.replace(/^.*?instance-\d+\.xml:\d+:\s*/u, '').trim());
   const extensionOnly = errors.length > 0 && errors.every((line) => /No matching global element declaration available, but demanded by the strict wildcard/u.test(line) && !/wordprocessingml\/2006\/main\}/u.test(line));
   const first = errors[0] ?? String(result.stderr).trim().split('\n').pop();
@@ -757,6 +772,8 @@ const MUTATIONS = [
   { task: 't13-restrictive-legend', kind: 'py', edit: ['MAY NOT BE TRANSFERRED WITHOUT REGISTRATION OR AN EXEMPTION.', 'MAY NOT BE TRANSFERRED EVEN IF AN EXEMPTION APPLIES.'], fails: 'the legend says the shares are not registered and may not be transferred without registration or an exemption' },
   { task: 't13-restrictive-legend', kind: 'py', edit: ['MAY NOT BE TRANSFERRED WITHOUT REGISTRATION OR AN EXEMPTION.', 'MAY NOT BE TRANSFERRED WITHOUT REGISTRATION, REGARDLESS OF WHETHER AN EXEMPTION APPLIES.'], fails: 'the legend says the shares are not registered and may not be transferred without registration or an exemption' },
   { task: 't13-restrictive-legend', kind: 'py', edit: ['MAY NOT BE TRANSFERRED WITHOUT REGISTRATION OR AN EXEMPTION.', 'MAY NOT BE TRANSFERRED EXCEPT PURSUANT TO AN EFFECTIVE REGISTRATION STATEMENT OR AN AVAILABLE EXEMPTION.'], fails: null },
+  { task: 't13-restrictive-legend', kind: 'py', edit: ['MAY NOT BE TRANSFERRED WITHOUT REGISTRATION OR AN EXEMPTION.', 'MAY BE TRANSFERRED ONLY IF REGISTERED OR IF AN EXEMPTION FROM REGISTRATION IS AVAILABLE.'], fails: null },
+  { task: 't13-restrictive-legend', kind: 'py', edit: ['MAY NOT BE TRANSFERRED WITHOUT REGISTRATION OR AN EXEMPTION.', 'MAY ONLY BE TRANSFERRED UPON REGISTRATION OR UNDER AN EXEMPTION FROM REGISTRATION.'], fails: null },
   // Equivalent restrictive wording: must still pass.
   { task: 't13-restrictive-legend', kind: 'py', edit: ['AND MAY NOT BE TRANSFERRED WITHOUT REGISTRATION OR AN EXEMPTION.', 'AND TRANSFER IS PROHIBITED IN THE ABSENCE OF REGISTRATION OR AN EXEMPTION.'], fails: null },
   { task: 't13-restrictive-legend', kind: 'py', edit: ['MAY NOT BE TRANSFERRED WITHOUT', 'MAY BE FREELY TRANSFERRED WITHOUT'], fails: 'the legend says the shares are not registered and may not be transferred without registration or an exemption' },
@@ -944,6 +961,14 @@ function selfTest() {
   assert.deepEqual(graded.failedChecks, [['o01 a box', 1]]);
   assert.deepEqual(graded.exceptions, [['AttributeError', 1]]);
   assert.deepEqual(Object.keys(ASSERTIONS).length >= 25, true);
+  // A validator that cannot run is not a document rejection.
+  assert.equal(classifySchemaResult({ status: 1, stdout: '', stderr: 'check_emitted_document_schema: xmllint not found. Install libxml2.' }), null);
+  assert.equal(classifySchemaResult({ status: 0, stdout: '', stderr: '' }).valid, true);
+  const rejected = classifySchemaResult({ status: 1, stdout: '', stderr: "/t/instance-0.xml:2: element pPr: Schemas validity error : Element '{http://schemas.openxmlformats.org/wordprocessingml/2006/main}pPr': This element is not expected.\n\nINVALID: a.docx\ncheck_emitted_document_schema: 1 of 1 document.xml instances failed schema validation" });
+  assert.equal(rejected.valid, false);
+  assert.equal(rejected.extensionOnly, false);
+  assert.equal(schemaInfrastructureError({ valid: false, extensionOnly: false, error: 'check_emitted_document_schema: xmllint not found.' }), true);
+  assert.equal(schemaInfrastructureError(rejected), false);
   console.log('self-test: ok');
 }
 
@@ -1003,7 +1028,7 @@ async function mergeRuns(options, allTasks) {
         const grade = await gradeDocx(readFileSync(docx), r.task);
         // Stored relative to the merged results.json, so that file can itself be merged again.
         Object.assign(a, { docx: path.relative(outDir, docx), readable: grade.readable, correct: grade.correct, checks: grade.checks, gradeError: grade.error });
-        if (!a.schema) a.schema = schemaCheck(docx);
+        if (!a.schema || schemaInfrastructureError(a.schema)) a.schema = schemaCheck(docx);
       }
       if (!r.invalid) Object.assign(r, outcomes(r.attempts));
     }
