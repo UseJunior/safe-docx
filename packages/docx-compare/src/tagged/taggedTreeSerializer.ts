@@ -3419,16 +3419,28 @@ export function serializeTaggedTree(
   // would pair with both the deleted original endpoint and the inserted revised
   // endpoint. Split that shared marker into del/ins alternatives atomically.
   const splitBookmarkIds = new Set<string>();
-  const findSplitBookmarkIds = (node: TaggedNode): void => {
+  const findSplitBookmarkIds = (node: TaggedNode, joinPart = false): void => {
     if (node.tag === 'original') {
       const boundary = representative(node, 'original');
       if (boundary?.localName === 'bookmarkStart' || boundary?.localName === 'bookmarkEnd') {
         const id = boundary.getAttributeNS(W_NS, 'id');
         if (id) splitBookmarkIds.add(id);
+      } else if (boundary && node.children.length === 0 && !node.paragraphJoin && !joinPart) {
+        // A deleted paragraph (or other leaf) is emitted whole, so an endpoint
+        // inside it is not a node of its own: a bookmark starting at the
+        // opening of a deleted paragraph and ending in a kept one (#1533).
+        // A paragraph join (or one of its parts) is not deleted, only its
+        // mark is, so its markers stay where they are.
+        for (const tag of ['bookmarkStart', 'bookmarkEnd'] as const) {
+          for (const inner of Array.from(boundary.getElementsByTagNameNS(W_NS, tag))) {
+            const id = inner.getAttributeNS(W_NS, 'id');
+            if (id) splitBookmarkIds.add(id);
+          }
+        }
       }
     }
-    node.children.forEach(findSplitBookmarkIds);
-    paragraphJoinParts(node).forEach(findSplitBookmarkIds);
+    for (const child of node.children) findSplitBookmarkIds(child, joinPart);
+    for (const part of paragraphJoinParts(node)) findSplitBookmarkIds(part, true);
   };
   findSplitBookmarkIds(tree);
   const revisionGrouping = options.revisionGrouping ?? DEFAULT_COMPARE_REVISION_GROUPING;
