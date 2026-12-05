@@ -7,7 +7,7 @@
     "dp.anchorPairs.anchors": 2465,
     "dp.anchorPairs.words": 999,
     "dp.noteAlignByKey.cells": 3721,
-    "dp.shadowTokenScore.cells": 25764,
+    "dp.shadowTokenScore.cells": 8424,
     "dp.similarParagraphPairs.cells": 1006,
     "projection.accept": 77,
     "projection.reject": 77
@@ -20,7 +20,7 @@
     "dp.anchorPairs.anchors": 7395,
     "dp.anchorPairs.words": 2809,
     "dp.noteAlignByKey.cells": 3721,
-    "dp.shadowTokenScore.cells": 36780,
+    "dp.shadowTokenScore.cells": 19440,
     "dp.similarParagraphPairs.cells": 1384,
     "projection.accept": 245,
     "projection.reject": 245
@@ -33,7 +33,7 @@
     "dp.anchorPairs.anchors": 647,
     "dp.anchorPairs.words": 625,
     "dp.noteAlignByKey.cells": 3721,
-    "dp.shadowTokenScore.cells": 17808,
+    "dp.shadowTokenScore.cells": 468,
     "dp.similarParagraphPairs.cells": 853,
     "projection.accept": 9,
     "projection.reject": 9
@@ -45,7 +45,7 @@
     "archive.loadBytes": 366571,
     "dp.anchorPairs.anchors": 136,
     "dp.anchorPairs.words": 126,
-    "dp.shadowTokenScore.cells": 1120,
+    "dp.shadowTokenScore.cells": 160,
     "dp.similarParagraphPairs.cells": 148,
     "projection.accept": 100,
     "projection.reject": 102
@@ -57,7 +57,7 @@
     "archive.loadBytes": 223363,
     "dp.anchorPairs.anchors": 789,
     "dp.anchorPairs.words": 789,
-    "dp.shadowTokenScore.cells": 1108,
+    "dp.shadowTokenScore.cells": 48,
     "dp.similarParagraphPairs.cells": 1447,
     "projection.accept": 7,
     "projection.reject": 7
@@ -69,7 +69,7 @@
     "archive.loadBytes": 89235,
     "dp.anchorPairs.anchors": 1298,
     "dp.anchorPairs.words": 1296,
-    "dp.shadowTokenScore.cells": 3554,
+    "dp.shadowTokenScore.cells": 3520,
     "dp.similarParagraphPairs.cells": 1334,
     "projection.accept": 6,
     "projection.reject": 6
@@ -81,7 +81,7 @@
     "archive.loadBytes": 78323,
     "dp.anchorPairs.anchors": 823,
     "dp.anchorPairs.words": 814,
-    "dp.shadowTokenScore.cells": 5225,
+    "dp.shadowTokenScore.cells": 128,
     "dp.similarParagraphPairs.cells": 1374,
     "projection.accept": 5,
     "projection.reject": 5
@@ -93,7 +93,7 @@
     "archive.loadBytes": 216781,
     "dp.anchorPairs.anchors": 16596,
     "dp.anchorPairs.words": 5947,
-    "dp.shadowTokenScore.cells": 189312,
+    "dp.shadowTokenScore.cells": 66048,
     "dp.similarParagraphPairs.cells": 1631,
     "projection.accept": 5,
     "projection.reject": 5
@@ -105,7 +105,6 @@
     "archive.loadBytes": 222532,
     "dp.anchorPairs.anchors": 1202,
     "dp.anchorPairs.words": 5411,
-    "dp.shadowTokenScore.cells": 172800,
     "dp.similarParagraphPairs.cells": 3604,
     "projection.accept": 5,
     "projection.reject": 5
@@ -117,7 +116,7 @@
     "archive.loadBytes": 235164,
     "dp.anchorPairs.anchors": 18070,
     "dp.anchorPairs.words": 6947,
-    "dp.shadowTokenScore.cells": 167040,
+    "dp.shadowTokenScore.cells": 80640,
     "dp.similarParagraphPairs.cells": 1483,
     "projection.accept": 6,
     "projection.reject": 6
@@ -130,7 +129,7 @@
     "cap.joinAlignmentBudget": 2,
     "dp.anchorPairs.anchors": 109816,
     "dp.anchorPairs.words": 148284,
-    "dp.shadowTokenScore.cells": 175656,
+    "dp.shadowTokenScore.cells": 107112,
     "dp.similarParagraphPairs.cells": 3570,
     "projection.accept": 6,
     "projection.reject": 5
@@ -154,7 +153,7 @@
     "archive.loadBytes": 204924,
     "dp.anchorPairs.anchors": 1554,
     "dp.anchorPairs.words": 3955,
-    "dp.shadowTokenScore.cells": 173184,
+    "dp.shadowTokenScore.cells": 1536,
     "dp.similarParagraphPairs.cells": 1799,
     "projection.accept": 5,
     "projection.reject": 5
@@ -178,7 +177,6 @@
     "archive.loadBytes": 86704,
     "dp.anchorPairs.anchors": 6,
     "dp.anchorPairs.words": 6,
-    "dp.shadowTokenScore.cells": 2560000,
     "dp.similarParagraphPairs.cells": 10,
     "projection.accept": 5,
     "projection.reject": 5
@@ -202,7 +200,6 @@
     "archive.loadBytes": 86106,
     "dp.anchorPairs.anchors": 6,
     "dp.anchorPairs.words": 6,
-    "dp.shadowTokenScore.cells": 2560000,
     "dp.similarParagraphPairs.cells": 10,
     "projection.accept": 5,
     "projection.reject": 5
@@ -214,7 +211,7 @@
     "archive.loadBytes": 107320,
     "dp.anchorPairs.anchors": 2347,
     "dp.anchorPairs.words": 1686,
-    "dp.shadowTokenScore.cells": 14664,
+    "dp.shadowTokenScore.cells": 6272,
     "dp.similarParagraphPairs.cells": 2414,
     "projection.accept": 5,
     "projection.reject": 5
@@ -226,7 +223,7 @@
     "archive.loadBytes": 117673,
     "dp.anchorPairs.anchors": 2866,
     "dp.anchorPairs.words": 2738,
-    "dp.shadowTokenScore.cells": 8456,
+    "dp.shadowTokenScore.cells": 8448,
     "dp.similarParagraphPairs.cells": 5098,
     "projection.accept": 5,
     "projection.reject": 5
@@ -238,7 +235,7 @@
     "archive.loadBytes": 120888,
     "dp.anchorPairs.anchors": 2917,
     "dp.anchorPairs.words": 2756,
-    "dp.shadowTokenScore.cells": 8456,
+    "dp.shadowTokenScore.cells": 8448,
     "dp.similarParagraphPairs.cells": 5098,
     "projection.accept": 5,
     "projection.reject": 5
@@ -250,7 +247,6 @@
     "archive.loadBytes": 99184,
     "dp.anchorPairs.anchors": 1330,
     "dp.anchorPairs.words": 1392,
-    "dp.shadowTokenScore.cells": 11528,
     "dp.similarParagraphPairs.cells": 2296,
     "projection.accept": 5,
     "projection.reject": 5

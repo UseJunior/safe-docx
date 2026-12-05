@@ -243,6 +243,14 @@ function unalignedParagraphAtoms(
 ): { deleted: number; inserted: number } {
   const n = before.keys.length;
   const m = after.keys.length;
+  // Identical streams with nothing moved: every weight is positive and at
+  // its largest, so matching each atom to itself is the only optimum and
+  // nothing is unaligned (plan Step 4.4). Moved content changes weights,
+  // so it always takes the table.
+  if (n === m && before.keys.every((key, index) => key === after.keys[index])
+    && !before.isolated.includes(true) && !after.isolated.includes(true)) {
+    return { deleted: 0, inserted: 0 };
+  }
   const whitespaceKeys = [...before.whitespaceToken, ...after.whitespaceToken]
     .filter((token) => token >= 0).length;
   const weight = (i: number, j: number): number =>
