@@ -1,0 +1,161 @@
+/**
+ * Each input is admitted once, before any archive is opened (openspec change
+ * add-docx-compare-v1-contract). Before this, a legacy .doc, a truncated zip
+ * or a missing part failed deep in the pipeline with a plain Error, and
+ * nothing bounded the inflated size of an entry.
+ */
+
+import JSZip from 'jszip';
+import { afterEach, beforeEach, describe, expect, vi, type MockInstance } from 'vitest';
+import { startOperationCounting, stopOperationCounting } from '@usejunior/docx-core';
+import {
+  compareDocuments,
+  compareDocumentsAtomizer,
+  comparisonErrorInfo,
+  type ComparisonLimits,
+} from '../index.js';
+import { testAllure } from '../testing/allure-test.js';
+import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
+
+const TEST_FEATURE = 'add-docx-compare-v1-contract';
+
+const test = testAllure
+  .epic('Document Comparison')
+  .withLabels({ feature: TEST_FEATURE, story: 'Input Admission', severity: 'critical' });
+
+let consoleSpies: MockInstance[] = [];
+
+beforeEach(() => {
+  consoleSpies = (['error', 'warn', 'log', 'info', 'debug'] as const).map((method) =>
+    vi.spyOn(console, method).mockImplementation(() => {}));
+});
+
+afterEach(() => {
+  for (const spy of consoleSpies) expect(spy, 'console output').not.toHaveBeenCalled();
+  vi.restoreAllMocks();
+});
+
+const validDocx = () => buildDocxFromBodyXml('<w:p><w:r><w:t>Admitted text.</w:t></w:r></w:p>');
+
+async function rezip(docx: Buffer, edit: (zip: JSZip) => void | Promise<void>): Promise<Buffer> {
+  const zip = await JSZip.loadAsync(docx);
+  await edit(zip);
+  return zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+}
+
+/** Compare `revised` against a valid original and return the failure's code and family. */
+async function refusal(revised: unknown, limits?: Partial<ComparisonLimits>) {
+  const failure = await compareDocuments(await validDocx(), revised as Buffer, limits ? { limits } : {})
+    .then(() => undefined, (error: unknown) => error);
+  return { info: comparisonErrorInfo(failure), side: (failure as { detail?: { side?: string } })?.detail?.side };
+}
+
+/** Replace every occurrence of one ASCII string with another of the same length. */
+function patchAscii(bytes: Buffer, from: string, to: string): Buffer {
+  expect(from.length).toBe(to.length);
+  const copy = Buffer.from(bytes);
+  const needle = Buffer.from(from, 'latin1');
+  for (let at = copy.indexOf(needle); at !== -1; at = copy.indexOf(needle, at + 1)) copy.write(to, at, 'latin1');
+  return copy;
+}
+
+describe('input admission', () => {
+  test.openspec('a legacy binary document is refused before parsing')(
+    'a CFB/OLE2 file is INPUT_IS_CFB',
+    async () => {
+      const cfb = Buffer.concat([Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]), Buffer.alloc(504)]);
+      expect(await refusal(cfb)).toEqual({ info: { code: 'INPUT_IS_CFB', family: 'ComparisonInputError' }, side: 'revised' });
+    },
+  );
+
+  test.openspec('malformed input produces no console output')(
+    'each malformed input yields its documented code and no console output',
+    async () => {
+      const valid = await validDocx();
+      const cases: Array<[string, unknown, string]> = [
+        ['a string', 'not bytes', 'INPUT_TYPE_INVALID'],
+        ['an empty buffer', Buffer.alloc(0), 'INPUT_NOT_ZIP'],
+        ['plain text', Buffer.from('hello, world'), 'INPUT_NOT_ZIP'],
+        ['a truncated zip', valid.subarray(0, Math.floor(valid.length / 2)), 'INPUT_ZIP_CORRUPT'],
+        ['no [Content_Types].xml', await rezip(valid, (zip) => { zip.remove('[Content_Types].xml'); }), 'INPUT_MISSING_PART'],
+        ['no word/document.xml', await rezip(valid, (zip) => { zip.remove('word/document.xml'); }), 'INPUT_MISSING_PART'],
+        [
+          'two entries named word/document.xml',
+          patchAscii(
+            await rezip(valid, async (zip) => {
+              zip.file('word/documenX.xml', await zip.file('word/document.xml')!.async('string'));
+            }),
+            'word/documenX.xml',
+            'word/document.xml',
+          ),
+          'INPUT_DUPLICATE_ENTRY',
+        ],
+      ];
+      for (const [label, input, code] of cases) {
+        expect((await refusal(input)).info?.code, label).toBe(code);
+      }
+    },
+    60_000,
+  );
+
+  test.openspec('an over-limit archive is refused')(
+    'entry, total, count and ratio limits each refuse with their own code',
+    async () => {
+      const media = await rezip(await validDocx(), (zip) => { zip.file('word/media/blob.bin', Buffer.alloc(4096, 7)); });
+      expect((await refusal(media, { maxEntryBytes: 2048 })).info?.code).toBe('INPUT_ENTRY_TOO_LARGE');
+      expect((await refusal(media, { maxTotalBytes: 4096 })).info?.code).toBe('INPUT_TOTAL_TOO_LARGE');
+      expect((await refusal(media, { maxEntries: 2 })).info?.code).toBe('INPUT_TOO_MANY_ENTRIES');
+      expect((await refusal(media, { maxInputBytes: 100 })).info?.code).toBe('INPUT_TOO_LARGE');
+      // 2 MiB of zeros deflates about 1000:1, past the default 500:1.
+      const bomb = await rezip(await validDocx(), (zip) => { zip.file('word/media/zeros.bin', Buffer.alloc(2 * 1024 * 1024)); });
+      expect((await refusal(bomb)).info?.code).toBe('INPUT_COMPRESSION_RATIO_EXCEEDED');
+    },
+    60_000,
+  );
+
+  test('an entry whose size header lies is stopped on the inflate stream', async () => {
+    const payload = Buffer.alloc(3 * 1024 * 1024, 0x41);
+    const honest = await rezip(await validDocx(), (zip) => { zip.file('word/media/lie.bin', payload); });
+    // Rewrite the declared uncompressed size (local header and central
+    // directory) of that entry from 3 MiB to 16 bytes.
+    const declared = Buffer.alloc(4);
+    declared.writeUInt32LE(payload.length);
+    const small = Buffer.alloc(4);
+    small.writeUInt32LE(16);
+    const lying = Buffer.from(honest);
+    for (let at = lying.indexOf(declared); at !== -1; at = lying.indexOf(declared, at + 1)) small.copy(lying, at);
+    const { info } = await refusal(lying, { maxEntryBytes: 1024 * 1024, maxCompressionRatio: 1e9 });
+    expect(info?.code).toBe('INPUT_ENTRY_TOO_LARGE');
+  }, 60_000);
+
+  test('a main part other than word/document.xml is an UnsupportedContent refusal', async () => {
+    const relocated = await rezip(await validDocx(), async (zip) => {
+      const rels = await zip.file('_rels/.rels')!.async('string');
+      zip.file('_rels/.rels', rels.replace('Target="word/document.xml"', 'Target="word/main.xml"'));
+    });
+    expect((await refusal(relocated)).info).toEqual({ code: 'MAIN_PART_RELOCATED', family: 'UnsupportedContent' });
+  }, 60_000);
+
+  test('a non-positive limit is option misuse (TypeError)', async () => {
+    const valid = await validDocx();
+    await expect(compareDocuments(valid, valid, { limits: { maxEntries: 0 } })).rejects.toBeInstanceOf(TypeError);
+  });
+
+  test('each public entry point admits each input exactly once', async () => {
+    const [original, revised] = await Promise.all([
+      validDocx(),
+      buildDocxFromBodyXml('<w:p><w:r><w:t>Admitted changed text.</w:t></w:r></w:p>'),
+    ]);
+    for (const run of [
+      () => compareDocuments(original, revised, { date: null }),
+      () => compareDocumentsAtomizer(original, revised),
+    ]) {
+      startOperationCounting();
+      try {
+        await run();
+      } finally {
+        expect(stopOperationCounting()['admission.input']).toBe(2);
+      }
+    }
+  }, 60_000);
+});

@@ -6,7 +6,8 @@
  */
 
 import { atComparisonBoundary } from './boundary.js';
-import { compareDocumentsAtomizer } from './tagged/pipeline.js';
+import { compareAdmittedDocuments } from './tagged/pipeline.js';
+import { admitComparisonInputs } from './admission.js';
 import { assertComparisonRevisionFidelity } from './tagged/revisionFidelity.js';
 import { choosePlaceholderRevisionDate, omitPlaceholderRevisionDates } from './revisionDateOmission.js';
 import { COMPARE_REVISION_GROUPINGS, DEFAULT_COMPARE_REVISION_GROUPING, type CompareOptions, type CompareResult } from './compare-types.js';
@@ -27,6 +28,7 @@ export {
 } from './compare-types.js';
 
 export type {
+  ComparisonLimits,
   ComparisonDegradation,
   ComparisonDegradationKind,
   ComparisonDiagnostics,
@@ -110,6 +112,7 @@ async function runCompareDocuments(
     }
   }
   const {
+    limits,
     author,
     revisionFidelity,
     date,
@@ -127,13 +130,14 @@ async function runCompareDocuments(
   if (date !== undefined && date !== null && !(date instanceof Date && !Number.isNaN(date.getTime()))) {
     throw new TypeError('Unsupported date: expected a valid Date, null (omit w:date) or undefined (now).');
   }
+  await admitComparisonInputs(original, revised, limits);
   // `null`: run with a placeholder timestamp absent from both inputs, then
   // strip exactly that value, so pre-existing revisions keep their dates.
   const placeholderDate = date === null
     ? await choosePlaceholderRevisionDate([original as Buffer, revised as Buffer])
     : undefined;
   const originalBookmarkNames = revisionFidelity === true ? new Map<string, string>() : undefined;
-  const tagged = await compareDocumentsAtomizer(original as Buffer, revised as Buffer, {
+  const tagged = await compareAdmittedDocuments(original as Buffer, revised as Buffer, {
     author,
     onOriginalBookmarkRenames: originalBookmarkNames && (renames => {
       for (const [source, generated] of renames) originalBookmarkNames.set(generated, source);
@@ -181,6 +185,7 @@ export {
   type ComparisonErrorOptions,
 } from './errors.js';
 export { NoteDefinitionComparisonDeclinedError } from './tagged/ancillaryNoteComparison.js';
+export { DEFAULT_COMPARISON_LIMITS } from './admission.js';
 export * from './move-detection.js';
 export {
   areRunPropertiesEqual,

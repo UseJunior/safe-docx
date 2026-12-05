@@ -19,6 +19,7 @@ are declared in [`numberingIntegration.ts`](src/tagged/numberingIntegration.ts).
 
 | Setting | Surface | Tagged observable and evidence |
 | --- | --- | --- |
+| `limits` | Public / low-level | Input admission limits (`maxInputBytes`, `maxEntries`, `maxEntryBytes`, `maxTotalBytes`, `maxCompressionRatio`), checked once per input before any archive is opened; an exceeded limit throws a `ComparisonInputError` naming it. Defaults are `DEFAULT_COMPARISON_LIMITS`; a non-positive value is a `TypeError`. Covered by `src/integration/input-admission.test.ts`. |
 | `author` | Public / low-level | Supplies `w:author` on generated revision and property-change markup; covered by `src/tagged/taggedTreeSerializer.test.ts`. |
 | `revisionFidelity` | Public | When true, refuses final bytes whose accept/reject projections diverge. Enabled by default in MCP. Covered by `../docx-core/test-primitives/revision_fidelity.test.ts` and `../docx-mcp/src/tools/revision_fidelity.test.ts`. |
 | `date` | Public / low-level | Supplies normalized `w:date` on generated revision and property-change markup; covered by `src/tagged/taggedTreeSerializer.test.ts`. |

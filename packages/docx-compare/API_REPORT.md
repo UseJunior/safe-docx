@@ -5,7 +5,7 @@
 Every export of the package root with its full signature or members. A
 change to this file is a change to the public surface: review it as one.
 
-Exports: 110
+Exports: 112
 
 ## `AncillaryBindingLocator` (interface)
 
@@ -161,6 +161,7 @@ author?: string | undefined
 date?: Date | null | undefined
 detectMoves?: boolean | undefined
 ignoreFormatting?: boolean | undefined
+limits?: Partial<ComparisonLimits> | undefined
 revisionFidelity?: boolean | undefined
 revisionGrouping?: CompareRevisionGrouping | undefined
 ```
@@ -285,6 +286,16 @@ readonly hint?: string | undefined
 stack?: string | undefined
 ```
 
+## `ComparisonLimits` (interface)
+
+```ts
+maxCompressionRatio: number
+maxEntries: number
+maxEntryBytes: number
+maxInputBytes: number
+maxTotalBytes: number
+```
+
 ## `ComparisonStrategy` (type)
 
 ```ts
@@ -316,6 +327,12 @@ stack?: string | undefined
 
 ```ts
 CompareRevisionGrouping
+```
+
+## `DEFAULT_COMPARISON_LIMITS` (value)
+
+```ts
+Readonly<ComparisonLimits>
 ```
 
 ## `FormattingDimensionTally` (interface)

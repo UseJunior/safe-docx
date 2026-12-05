@@ -1,6 +1,25 @@
+/** Input admission limits; see DEFAULT_COMPARISON_LIMITS for the defaults. */
+export interface ComparisonLimits {
+  /** Largest input file, in bytes. */
+  maxInputBytes: number;
+  /** Most entries in one archive. */
+  maxEntries: number;
+  /** Largest inflated entry, in bytes. */
+  maxEntryBytes: number;
+  /** Largest total inflated size of one archive, in bytes. */
+  maxTotalBytes: number;
+  /** Highest inflated-to-compressed ratio for an entry larger than 1 MiB. */
+  maxCompressionRatio: number;
+}
+
 export interface CompareOptions {
   /** Fail closed on accept/reject projection mismatch when enabled. Default false. */
   revisionFidelity?: boolean;
+  /**
+   * Input admission limits. Each input is checked once before parsing;
+   * the defaults (DEFAULT_COMPARISON_LIMITS) sit far above real documents.
+   */
+  limits?: Partial<ComparisonLimits>;
   /** Author name for revision tracking. Default: "Comparison" */
   author?: string;
   /**

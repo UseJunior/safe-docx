@@ -172,6 +172,8 @@ import {
   comparisonErrorInfo,
 } from '../errors.js';
 import { atComparisonBoundary } from '../boundary.js';
+import { admitComparisonInputs } from '../admission.js';
+import type { ComparisonLimits } from '../compare-types.js';
 import { inDegradationStory, recordDegradation, recordDegradations } from '../degradations.js';
 
 const OFFICE_RELATIONSHIP_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -1078,6 +1080,8 @@ async function canonicalizeRelationshipReferences(
  * Options for the atomizer pipeline.
  */
 export interface AtomizerOptions {
+  /** Input admission limits, checked once per input before parsing. */
+  limits?: Partial<ComparisonLimits>;
   /** Author name for track changes. Default: "Comparison" */
   author?: string;
   /** Timestamp for track changes. Default: current time */
@@ -2417,12 +2421,26 @@ export async function compareDocumentsAtomizer(
   options: AtomizerOptions = {},
 ): Promise<TaggedCompareResult> {
   return atComparisonBoundary(async () => {
-    const { result, diagnostics } = await recordDegradations(
-      'word/document.xml',
-      () => runTaggedComparison(original, revised, options),
-    );
-    return diagnostics ? { ...result, diagnostics } : result;
+    await admitComparisonInputs(original, revised, options.limits);
+    return compareAdmittedDocuments(original, revised, options);
   });
+}
+
+/**
+ * The comparison for inputs that have already passed admission, recording
+ * degradations. compareDocuments calls it after admitting its inputs itself,
+ * so each input is checked once. @internal
+ */
+export async function compareAdmittedDocuments(
+  original: Buffer,
+  revised: Buffer,
+  options: AtomizerOptions = {},
+): Promise<TaggedCompareResult> {
+  const { result, diagnostics } = await recordDegradations(
+    'word/document.xml',
+    () => runTaggedComparison(original, revised, options),
+  );
+  return diagnostics ? { ...result, diagnostics } : result;
 }
 
 async function runTaggedComparison(

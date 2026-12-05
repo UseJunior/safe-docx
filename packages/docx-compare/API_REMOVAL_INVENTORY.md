@@ -5,7 +5,7 @@
 This inventory adjudicates every package-root export before the tagged-spine breaking release.
 “Deprecated” means retained for one release; “breaking removal” means intentionally absent now.
 
-- Stable compatibility surface: 88
+- Stable compatibility surface: 90
 - Deprecated for one release: 22
 - Documented breaking removals: 58
 
@@ -65,6 +65,7 @@ This inventory adjudicates every package-root export before the tagged-spine bre
 | `ComparisonErrorOptions` | interface | `src/errors.ts` | yes | stable compatibility |
 | `ComparisonInputError` | class | `src/errors.ts` | yes | stable compatibility |
 | `ComparisonInternalError` | class | `src/errors.ts` | yes | stable compatibility |
+| `ComparisonLimits` | interface | `src/compare-types.ts` | yes | stable compatibility |
 | `ComparisonStrategy` | type | `src/compare-types.ts` | yes | deprecate one release |
 | `ComparisonStrategyFallbackReason` | type | `src/compare-types.ts` | yes | deprecate one release |
 | `ComparisonTimeoutError` | class | `src/errors.ts` | yes | stable compatibility |
@@ -76,6 +77,7 @@ This inventory adjudicates every package-root export before the tagged-spine bre
 | `createComparisonUnitAtom` | function | `src/atomizer.ts` | no | breaking removal |
 | `createRevisionIdState` | function | `src/move-detection.ts` | no | breaking removal |
 | `DEFAULT_COMPARE_REVISION_GROUPING` | value | `src/compare-types.ts` | yes | stable compatibility |
+| `DEFAULT_COMPARISON_LIMITS` | value | `src/admission.ts` | yes | stable compatibility |
 | `DEFAULT_RECONSTRUCTION_MODE` | value | `src/comparison-defaults.ts` | no | breaking removal |
 | `detectFormatChangesInAtomList` | function | `src/format-detection.ts` | no | breaking removal |
 | `detectMovesInAtomList` | function | `src/move-detection.ts` | no | breaking removal |
@@ -190,6 +192,7 @@ This inventory adjudicates every package-root export before the tagged-spine bre
 | `detectMoves` | stable compatibility |
 | `engine` | breaking removal |
 | `ignoreFormatting` | stable compatibility |
+| `limits` | stable compatibility |
 | `maxWordRefinementChangeRanges` | breaking removal |
 | `premergeRuns` | breaking removal |
 | `reconstructionMode` | breaking removal |
