@@ -22,12 +22,12 @@
       "word/footnotes.xml",
       "word/endnotes.xml",
       "word/comments.xml",
-      "word/glossary/document.xml"
+      "word/glossary/document.xml",
+      "word/styles.xml"
     ],
     "preservationOnly": [
       "word/header*.xml",
       "word/footer*.xml",
-      "word/styles.xml",
       "word/numbering.xml"
     ]
   },
