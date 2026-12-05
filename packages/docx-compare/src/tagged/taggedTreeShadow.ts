@@ -285,13 +285,12 @@ function unalignedParagraphAtoms(
 
 function deriveTaggedTreeStats(tree: TaggedNode, movedNodes: ReadonlySet<TaggedNode>): Pick<
   CompareStats,
-  'insertedAtoms' | 'deletedAtoms' | 'modifiedParagraphs' | 'formatChanges' | 'formatChangeAtoms'
+  'insertedAtoms' | 'deletedAtoms' | 'formatChanges' | 'formatChangeAtoms'
 > {
   let insertedAtoms = 0;
   let deletedAtoms = 0;
   let formatChanges = 0;
   let formatChangeAtoms = 0;
-  let modifiedParagraphs = 0;
 
   const atomCounts = (node: TaggedNode, insideMove = false): void => {
     const moved = insideMove || movedNodes.has(node);
@@ -378,24 +377,84 @@ function deriveTaggedTreeStats(tree: TaggedNode, movedNodes: ReadonlySet<TaggedN
       formatChanges++;
       formatChangeAtoms++;
     }
-    if (node.tag === 'both' && node.revised.localName === 'p') {
-      let hasOriginal = false;
-      let hasRevised = false;
-      const scanParagraph = (descendant: TaggedNode): void => {
-        if (movedNodes.has(descendant)) return;
-        if (descendant !== node && descendant.tag === 'both' && descendant.revised.localName === 'p') return;
-        if (descendant.tag === 'original' && !movedNodes.has(descendant)) hasOriginal = true;
-        if (descendant.tag === 'revised' && !movedNodes.has(descendant)) hasRevised = true;
-        descendant.children.forEach(scanParagraph);
-      };
-      node.children.forEach(scanParagraph);
-      if (hasOriginal && hasRevised) modifiedParagraphs++;
-    }
     node.children.forEach(visit);
     paragraphJoinParts(node).forEach(visit);
   };
   visit(tree);
-  return { insertedAtoms, deletedAtoms, modifiedParagraphs, formatChanges, formatChangeAtoms };
+  return { insertedAtoms, deletedAtoms, formatChanges, formatChangeAtoms };
+}
+
+/** Parents whose `w:ins`/`w:del` mark a paragraph mark, a table row or a cell, not content. */
+const NON_CONTENT_MARKER_PARENTS = new Set(['rPr', 'trPr', 'tcPr']);
+
+function nearestParagraph(node: Node | null): Element | undefined {
+  for (let current = node; current; current = current.parentNode) {
+    if (current.nodeType === 1 && (current as Element).namespaceURI === WORDPROCESSINGML_NAMESPACE
+      && (current as Element).localName === 'p') return current as Element;
+  }
+  return undefined;
+}
+
+const INSERTED = 1;
+const DELETED = 2;
+const UNCHANGED = 4;
+
+/**
+ * Paragraphs present in both documents whose published content gained or
+ * lost text (#1149). A paragraph counts when it holds comparison-inserted or
+ * comparison-deleted content together with either the other kind or some
+ * content the comparison left unchanged; a paragraph whose content is all
+ * inserted or all deleted is a whole-paragraph insertion or deletion. A
+ * split or merge records the paragraph mark and the joining whitespace and
+ * is not a modification (#873): a paragraph whose own mark the comparison
+ * revised counts only when its edited content includes non-whitespace text
+ * (a move can re-author the mark of a paragraph that was also edited).
+ *
+ * Counted on the published story: the tagged tree also credited a paragraph
+ * whose runs were only re-segmented, because run-gap refinement collapses
+ * those to common text after construction. Moved content is neither an edit
+ * nor unchanged content here. A nested paragraph (a text box) counts for
+ * itself, not its host. Must run before `consumeSerializedRangeStats` strips
+ * the markers.
+ */
+function countModifiedParagraphs(document: Document): number {
+  const state = new Map<Element, number>();
+  const markRevised = new Set<Element>();
+  const editedText = new Set<Element>();
+  for (const marker of Array.from(document.getElementsByTagNameNS(WORDPROCESSINGML_NAMESPACE, '*'))) {
+    if ((marker.localName !== 'ins' && marker.localName !== 'del') || !marker.hasAttribute(COMPARISON_REVISION_ATTRIBUTE)) continue;
+    const parent = marker.parentNode as Element | null;
+    if (parent?.localName !== 'rPr' || (parent.parentNode as Element | null)?.localName !== 'pPr') continue;
+    const paragraph = nearestParagraph(parent);
+    if (paragraph) markRevised.add(paragraph);
+  }
+  for (const run of Array.from(document.getElementsByTagNameNS(WORDPROCESSINGML_NAMESPACE, 'r'))) {
+    if (!childElements(run).some((child) => child.localName !== 'rPr')) continue;
+    const paragraph = nearestParagraph(run.parentNode);
+    if (!paragraph) continue;
+    let flag = UNCHANGED;
+    for (let current = run.parentNode as Element | null; current && current !== paragraph; current = current.parentNode as Element | null) {
+      const classification = current.getAttribute?.(COMPARISON_REVISION_ATTRIBUTE);
+      if (!classification) continue;
+      const parent = current.parentNode as Element | null;
+      if (parent && NON_CONTENT_MARKER_PARENTS.has(parent.localName)) continue;
+      flag = classification !== '1' || current.localName.startsWith('move')
+        ? 0
+        : current.localName === 'ins' ? INSERTED : current.localName === 'del' ? DELETED : 0;
+      break;
+    }
+    if (!flag) continue;
+    state.set(paragraph, (state.get(paragraph) ?? 0) | flag);
+    if (flag !== UNCHANGED && /\S/u.test(run.textContent ?? '')) editedText.add(paragraph);
+  }
+  let modified = 0;
+  for (const [paragraph, value] of state) {
+    const edited = value & (INSERTED | DELETED);
+    if (edited === 0 || (edited === value && edited !== (INSERTED | DELETED))) continue;
+    if (markRevised.has(paragraph) && !editedText.has(paragraph)) continue;
+    modified++;
+  }
+  return modified;
 }
 
 function consumeSerializedRangeStats(document: Document): TaggedTreePublication['serializedRangeStats'] {
@@ -450,7 +509,6 @@ export function consumeTaggedPublicationStatistics(
     CompareStats,
     | 'insertedAtoms'
     | 'deletedAtoms'
-    | 'modifiedParagraphs'
     | 'formatChanges'
     | 'formatChangeAtoms'
     | 'moves'
@@ -471,17 +529,18 @@ export function consumeTaggedPublicationStatistics(
       else if (marker.localName === 'del') deletedTableRows++;
     }
   }
+  const modifiedParagraphs = countModifiedParagraphs(document);
   const serializedRangeStats = consumeSerializedRangeStats(document);
   const stats: CompareStats = {
     atomMetricVersion: 'tagged-token-v1',
     insertions: serializedRangeStats.insertedRanges,
     deletions: serializedRangeStats.deletedRanges,
-    modifications: treeStats.modifiedParagraphs,
+    modifications: modifiedParagraphs,
     insertedRanges: serializedRangeStats.insertedRanges,
     deletedRanges: serializedRangeStats.deletedRanges,
     insertedAtoms: treeStats.insertedAtoms,
     deletedAtoms: treeStats.deletedAtoms,
-    modifiedParagraphs: treeStats.modifiedParagraphs,
+    modifiedParagraphs,
     formatChanges: treeStats.formatChanges,
     formatChangeAtoms: treeStats.formatChangeAtoms,
     insertedTableRows,

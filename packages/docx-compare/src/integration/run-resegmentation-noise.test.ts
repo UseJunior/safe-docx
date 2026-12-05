@@ -59,9 +59,10 @@ describe('run re-segmentation of identical text', () => {
     const { stats, hasRevision } = await compareSegments([' ', '[', ' n'], [' [', ' ', 'n']);
     expect(hasRevision).toBe(false);
     expect(stats).toMatchObject({ insertedRanges: 0, deletedRanges: 0, insertedAtoms: 0, deletedAtoms: 0 });
-    // Pinned: the paragraph is still counted as modified although nothing
-    // changed. That is #1149 (stats only); fixing it flips this to 0.
-    expect(stats.modifications).toBe(1);
+    // Nothing changed, so no paragraph is modified (#1149: the count is
+    // taken from the published redline, not the tagged tree).
+    expect(stats.modifications).toBe(0);
+    expect(stats.modifiedParagraphs).toBe(0);
   }, 60_000);
 
   test('random re-segmentations of punctuation, spaces and NBSP carry no revision', async () => {

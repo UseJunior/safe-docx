@@ -146,8 +146,13 @@ export interface CompareStats {
    */
   deletions: number;
   /**
-   * Paragraphs containing both inserted and deleted content. Format-only
-   * changes are reported separately in formatChanges.
+   * Paragraphs present in both documents whose text the redline changes:
+   * the main story's paragraphs holding comparison-inserted or -deleted
+   * content alongside unchanged content or the other kind. A whole inserted
+   * or deleted paragraph, a move, a paragraph split or merge (its mark and
+   * joining whitespace), and runs that were only re-segmented do not count.
+   * Counted on the published redline. Format-only changes are reported
+   * separately in formatChanges.
    */
   modifications: number;
   /** Same value as insertions, exposed with explicit range-level semantics. */
