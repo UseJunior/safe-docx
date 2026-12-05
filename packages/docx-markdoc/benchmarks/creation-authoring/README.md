@@ -197,8 +197,13 @@ The model sees only the CLI's own documentation and the task:
 
 Each task in `grading.mjs` has a few named checks on the DOCX, for example
 "the caption is centred", "the exhibit page numbers restart at 1", or "a
-tracked deletion of 30 and insertion of 45 by Jane Roe". A document is
-correct when every check passes. The grader reads the DOCX through
+tracked deletion of 30 and insertion of 45 by Jane Roe". A document counts
+as correct when it passes every one of its task's named checks. The checks
+cover each prompt's main requirement, not every detail it states: anything
+not in the table below is unchecked (for example the text box's position in
+o01, or which sentence carries the tracked change in o04). A list of such
+gaps, each with a wrong document that still passes, is drafted as a
+grader-hardening follow-up. The grader reads the DOCX through
 docx-core's `DocxArchive` and `parseStylesXml`, then resolves what Word would
 show:
 
@@ -217,6 +222,36 @@ a style passes as well as numbering on the paragraph, and right alignment from
 a tab stop passes as well as `w:jc`. Where a task allows either, typed numbers
 pass as well as automatic ones. Where a task asks for automatic numbering
 (t01, t03) or a live cross-reference (t04), typed text fails.
+
+What each task's assertions check:
+
+| Task | Named checks |
+|---|---|
+| t01-legal-heading-numbers | articles numbered ARTICLE I, II, III automatically; sections numbered Section 1.01, 2.01, 3.01 automatically |
+| t02-nested-numbered-obligations | three numbered items with two sub-items under the second |
+| t03-run-in-section-headings | two automatically numbered sections (n.nn) whose heading runs in to the text |
+| t04-cross-reference | a REF field that shows a paragraph number (`\n`, `\r` or `\w`); the field sits in the Termination section and points at a bookmark on the numbered Payment section |
+| t05-right-aligned-address | three right-aligned address lines; an ordinary body paragraph after them |
+| t06-centered-caption-left-paragraph | the caption is centred; the resolution paragraph is aligned left |
+| t07-block-indented-quote | a paragraph indented one inch from the left, after an unindented introduction |
+| t08-first-line-indent-recitals | three WHEREAS paragraphs with a half-inch first-line indent |
+| t09-hanging-indent-definitions | three paragraphs at one inch with a half-inch hanging indent |
+| t10-keep-with-signature | a signature block for Jane Doe follows the sentence; the sentence and every following paragraph but the last keep with the next |
+| t11-keep-lines-together | a paragraph of four or more sentences kept on one page |
+| t12-signature-page | the signature blocks start on a new page after the final clause; blocks for Jane Doe and John Smith, each dated December 1, 2026 |
+| t13-restrictive-legend | the document ends with the Securities Act legend; the legend says the shares are not registered and may not be transferred without registration or an exemption; the legend is set apart from the body text (alignment, indent, border, shading, spacing, a box, capitals, bold or italic) |
+| t14-header-and-page-of-total | every page has the header Privileged & Confidential at the top right; every footer shows Page N of M, centred, with PAGE and NUMPAGES fields |
+| t15-no-header-on-first-page | the running header reads Draft - Subject to Review; the first page has its own empty header |
+| t16-exhibit-restarts-numbering | the agreement footers (odd, even, and a first page that is not blank) have a page number; Exhibit A is its own section, starting on a new page; every exhibit footer (first, odd and even pages) reads Exhibit A and shows a page number; the exhibit page numbers restart at 1 |
+| t17-underlined-defined-terms | Effective Date and Purchase Price are underlined; not the whole paragraph is underlined |
+| t18-small-caps-party-names | Acme Holdings and Beta Capital are in small capitals; not the whole paragraph is in small capitals |
+| t19-footnoted-citations | two footnotes, each citing a case (X v. Y) |
+| t20-document-properties | title property is Mutual Non-Disclosure Agreement; author property is Jane Roe; created on 1 December 2026 |
+| o01-floating-text-box | a floating text box holding Filed under seal |
+| o02-custom-paragraph-style | a paragraph style named Clause Body: Georgia, 11 pt, 6 pt after; two paragraphs use it |
+| o03-embedded-chart | a revenue summary sentence; a native chart with Q1 10, Q2 12, Q3 15 and Q4 18 in order; a column chart (vertical bars); its data is an embedded workbook whose cells hold the chart data, so Word can edit it |
+| o04-tracked-change | a tracked deletion of 30 and insertion of 45 by Jane Roe |
+| o05-landscape-page | the schedule is on a landscape page, 11 in wide by 8.5 in tall; a title naming the schedule, and a table of at least two dates and two amounts, on that page; one page: no page break or new-page section forces a second page |
 
 Calibration:
 
@@ -247,8 +282,11 @@ Calibration:
   with two sub-items under the second;
 - the 120 sources that passed `validate --create` in the post-#1640 #1641 run
   all built documents that pass their assertions. Eight review rounds then
-  found wrong documents that passed, and those assertions were tightened. So a
-  zero "produced but wrong" count is only as strong as the assertions.
+  found wrong documents that passed, and those assertions were tightened. A
+  ninth swept all 25 tasks and found about 25 more requirements the checks do
+  not cover; those are drafted as the follow-up, not fixed here. So a zero
+  "produced but wrong" count means no document failed a named check, and is
+  only as strong as the checks.
 
 Toggle properties are not XOR-combined across style levels, and the grader
 does not lay out pages, so "on the same page" is checked through

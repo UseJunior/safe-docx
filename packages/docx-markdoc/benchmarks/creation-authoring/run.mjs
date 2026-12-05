@@ -509,7 +509,7 @@ async function runTask(ctx, armKey, modelKey, task, rep) {
     const call = MODEL_DRIVERS[modelKey].run(ctx.models[modelKey], prompt, path.join(dir, `attempt-${attempt}.reply.txt`), arm.systemPrompt);
     writeFileSync(path.join(dir, `attempt-${attempt}.reply.txt`), call.reply);
     writeFileSync(path.join(dir, `attempt-${attempt}.transcript.txt`), call.transcript ?? '');
-    const usage = { seconds: call.seconds, costUsd: call.costUsd, tokens: call.tokens, toolUse: Boolean(call.toolUse) };
+    const usage = { seconds: call.seconds, costUsd: call.costUsd, tokens: call.tokens, toolUse: Boolean(call.toolUse), promptChars: prompt.length };
     // A failed call (an auth or transport error) or a call that used a tool says nothing about authoring:
     // its reply is never run, and the whole task run is left out of the rates.
     if (!call.ok || call.toolUse) {
@@ -624,6 +624,7 @@ function renderSummary(meta, records, tasks) {
   const select = ({ arm, model }, grammar) => records.filter((r) => r.arm === arm && r.model === model && (!grammar || r.grammar === grammar));
   const inside = tasks.filter((t) => t.grammar === 'inside');
   const outside = tasks.filter((t) => t.grammar === 'outside');
+  const taskPromptLength = new Map(tasks.map((t) => [t.id, t.prompt.length]));
 
   lines.push(`# Creation-authoring eval: ${meta.variant}`, '');
   lines.push(`- Run: ${meta.startedAt} to ${meta.finishedAt}`);
@@ -663,11 +664,13 @@ function renderSummary(meta, records, tasks) {
     }
     lines.push('### Cost per task run, tasks inside the grammar', '');
     lines.push(table([
-      ['Arm / model', 'Documentation in context (tokens)', 'Mean input tokens per call', 'Mean output tokens per call', 'Mean tokens per task run (all attempts)', 'Mean wall time per task run (model + tool)', 'Mean tool time per attempt', 'Reported cost'],
+      ['Arm / model', 'Supplied documentation (tokens, calibrated)', 'First prompt besides the task text (characters)', 'Mean input tokens per call', 'Mean output tokens per call', 'Mean tokens per task run (all attempts)', 'Mean wall time per task run (model + tool)', 'Mean tool time per attempt', 'Reported cost'],
       ...pairs.map((pair) => {
         const s = summarizeGraded(select(pair, 'inside'));
-        const docTokens = pair.arm === 'markdoc' ? (meta.contextTokens?.[pair.model] ? round(meta.contextTokens[pair.model].delta) : 'not measured') : '0 (the task prompt alone)';
-        return [label(pair), docTokens, round(s.meanInput), round(s.meanOutput), round(s.meanRunTokens), `${s.meanRunSeconds.toFixed(1)} s`, `${s.meanToolSeconds.toFixed(2)} s`, s.costUsd ? `$${s.costUsd.toFixed(2)}` : 'not reported'];
+        const docTokens = pair.arm === 'markdoc' ? (meta.contextTokens?.[pair.model] ? round(meta.contextTokens[pair.model].delta) : 'not measured') : 'none supplied';
+        // Everything the first prompt carries besides the task text: help, output contract, environment brief.
+        const overhead = select(pair, 'inside').filter((r) => !r.invalid && r.attempts[0]?.promptChars !== undefined).map((r) => r.attempts[0].promptChars - (taskPromptLength.get(r.task) ?? 0));
+        return [label(pair), docTokens, overhead.length ? round(mean(overhead)) : 'not recorded', round(s.meanInput), round(s.meanOutput), round(s.meanRunTokens), `${s.meanRunSeconds.toFixed(1)} s`, `${s.meanToolSeconds.toFixed(2)} s`, s.costUsd ? `$${s.costUsd.toFixed(2)}` : 'not reported'];
       }),
     ]));
     lines.push('');
@@ -755,7 +758,8 @@ function measureContextTokens(ctx, modelKey, dir) {
   const run = (prompt, name) => MODEL_DRIVERS[modelKey].run(ctx.models[modelKey], prompt, path.join(dir, `${modelKey}-${name}.reply.txt`), ARMS.markdoc.systemPrompt);
   const withContext = run(`${contextPrompt(ctx.help)}\n\n${ask}`, 'with-context');
   const without = run(ask, 'without-context');
-  if (!withContext.ok || !without.ok || !withContext.tokens || !without.tokens) return undefined;
+  // A call that used a tool carries the tool's context too, so it cannot measure the help text.
+  if (!withContext.ok || !without.ok || withContext.toolUse || without.toolUse || !withContext.tokens || !without.tokens) return undefined;
   return { withContext: withContext.tokens.input, without: without.tokens.input, delta: withContext.tokens.input - without.tokens.input };
 }
 
@@ -1026,8 +1030,11 @@ async function mergeRuns(options, allTasks) {
     const dir = path.dirname(options.merge[i]);
     for (const r of run.records) {
       for (const [k, a] of r.attempts.entries()) {
-        if (!a.produced) continue;
         const base = path.join(dir, `rep-${r.rep}`, r.arm, r.model, r.task);
+        // Runs recorded before promptChars existed: read the saved prompt.
+        const promptFile = path.join(base, `attempt-${k + 1}.prompt.txt`);
+        if (a.promptChars === undefined && existsSync(promptFile)) a.promptChars = readFileSync(promptFile, 'utf8').length;
+        if (!a.produced) continue;
         const docx = [a.docx && path.join(dir, a.docx), path.join(base, `attempt-${k + 1}.docx`), path.join(base, `attempt-${k + 1}-out`, `attempt-${k + 1}.docx`)].filter(Boolean).find(existsSync);
         if (!docx) throw new Error(`No saved document for ${r.arm} ${r.model} ${r.task} rep ${r.rep} attempt ${k + 1} under ${dir}`);
         const grade = await gradeDocx(readFileSync(docx), r.task);
