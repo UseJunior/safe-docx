@@ -205,6 +205,22 @@ is absent where degradations cannot be recorded (no async context).
 `result.unrepresentedChanges`, when present, lists changes that the redline
 does not track, such as package parts the engine carries whole.
 
+## Statistics
+
+`result.stats` (`CompareStats`) describes the redline the comparison
+publishes. Revisions already present in either input are never counted.
+
+| Field | Meaning |
+|---|---|
+| `insertions` / `insertedRanges` | Contiguous stretches of content the comparison marks as inserted. Equal values; `insertedRanges` names the unit. Not an inventory of every `w:ins` element in the package. |
+| `deletions` / `deletedRanges` | The same for deleted content. |
+| `modifications` / `modifiedParagraphs` | Paragraphs present in both documents whose text the redline changes: they hold inserted or deleted content beside unchanged content (or both kinds). A wholly inserted or deleted paragraph, a move, a split or merge (its paragraph mark and joining whitespace), and runs that were only re-segmented do not count. |
+| `insertedAtoms` / `deletedAtoms` | Inserted and deleted units under `atomMetricVersion` (`tagged-token-v1`): word, whitespace and edge-punctuation tokens plus supported non-text leaves. A paragraph split adds one inserted atom per new paragraph mark; a merge one deleted atom per removed mark. |
+| `formatChanges` / `formatChangeAtoms` | Stretches of text whose direct formatting the redline changes without changing the text, and their units. When one run's text and formatting both change, its unchanged text counts here once; its inserted and deleted text count as insertions and deletions. |
+| `insertedTableRows` / `deletedTableRows` | Whole table rows the comparison marks as inserted or deleted, nested tables included. |
+| `moves` / `movedParagraphs` | Detected moves, one per source/destination pair, and those whose source is a whole paragraph. Moved content is never also counted as inserted or deleted: a pure move reports `moves > 0` with every insertion and deletion field at 0. |
+| `moveFromRanges` / `moveToRanges` | Move-source and move-destination revision ranges; one whole-paragraph move usually yields more than one of each. |
+
 ## Determinism
 
 The same inputs and options give the same bytes, whatever the clock: every

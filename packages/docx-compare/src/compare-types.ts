@@ -132,17 +132,19 @@ export interface CompareStats {
    */
   atomMetricVersion: 'tagged-token-v1';
   /**
-   * Human-facing inserted change ranges. This counts contiguous inserted atom
-   * runs in the tagged main-story alignment, before ancillary reconciliation.
-   * A note edit may subsequently move into its definition without a second
-   * count; this is not a final-package w:ins element inventory.
+   * Human-facing inserted change ranges: the contiguous stretches of content
+   * the comparison marks as inserted in the published story, counted before
+   * ancillary (note) reconciliation, so a note edit that moves into its
+   * definition is not counted twice. Revisions already in the inputs are
+   * not counted. This is not a final-package w:ins element inventory.
    */
   insertions: number;
   /**
-   * Human-facing deleted change ranges. This counts contiguous deleted atom
-   * runs in the tagged main-story alignment, before ancillary reconciliation.
-   * A note edit may subsequently move into its definition without a second
-   * count; this is not a final-package w:del element inventory.
+   * Human-facing deleted change ranges: the contiguous stretches of content
+   * the comparison marks as deleted in the published story, counted before
+   * ancillary (note) reconciliation, so a note edit that moves into its
+   * definition is not counted twice. Revisions already in the inputs are
+   * not counted. This is not a final-package w:del element inventory.
    */
   deletions: number;
   /**
