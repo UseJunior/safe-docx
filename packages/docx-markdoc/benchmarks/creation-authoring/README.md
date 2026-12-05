@@ -304,6 +304,13 @@ the wall time per model and, for Claude, the cost `claude -p` reports.
 `validate --create` is a lint, so the eval is light on the host apart from
 the model CLIs.
 
+The graded run (#1648) is 25 tasks × 2 arms × 2 models per repetition. In
+the first one (2026-12-05), a 3-repetition run of one arm took about 20 to
+25 minutes. For 3 repetitions of all 25 tasks, Claude's reported cost was
+about $2 for the Markdoc arm and $4 for python-docx, whose replies are
+longer. `create --no-pdf` adds about 1.5 s per Markdoc document, and a
+sandboxed script about 0.2 s.
+
 ## Re-running after a grammar change
 
 Build the commit you want to measure, then run the same command with a new
