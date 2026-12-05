@@ -216,6 +216,7 @@ export const markdocConfig: Config = {
         style: { type: String },
         size: { type: Number },
         bold: { type: Boolean }, italic: { type: Boolean }, underline: { type: Boolean },
+        smallcaps: { type: Boolean },
         color: { type: String }, highlight: { type: String },
       },
     },
@@ -507,6 +508,7 @@ function annotationBody(node: Node, issues: ValidationIssue[]): AnnotationParagr
         ...(inline.attributes.bold === true ? { bold: true } : {}),
         ...(inline.attributes.italic === true ? { italic: true } : {}),
         ...(inline.attributes.underline === true ? { underline: true } : {}),
+        ...(inline.attributes.smallcaps === true ? { smallCaps: true } : {}),
         ...(inline.attributes.color === undefined ? {} : { color: String(inline.attributes.color).toUpperCase() }),
         ...(inline.attributes.highlight === undefined ? {} : { highlight: String(inline.attributes.highlight) as AnnotationRunStyle['highlight'] }),
       };

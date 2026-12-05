@@ -223,12 +223,14 @@ export type AddCommentParams = {
  * A structured comment-body run and its admitted character formatting.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.2.29
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.2.33
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.2.38
  * @see #951
+ * @see https://github.com/UseJunior/safe-docx/issues/1622
  */
 export type CommentBodyRun = {
   text: string;
-  style?: { styleId?: string; fontSizeHalfPoints?: number; bold?: boolean; italic?: boolean; underline?: boolean; color?: string; highlight?: string };
+  style?: { styleId?: string; fontSizeHalfPoints?: number; bold?: boolean; italic?: boolean; smallCaps?: boolean; underline?: boolean; color?: string; highlight?: string };
   hyperlink?: { destination: string };
   /** The run is (part of) the cached result of a complex field; consecutive runs with the same field form one. */
   field?: BodyRunField;
@@ -776,6 +778,7 @@ function buildCommentBodyRun(doc: Document, bodyRun: CommentBodyRun): Element {
     }
     if (style.bold) rPr.appendChild(doc.createElementNS(OOXML.W_NS, 'w:b'));
     if (style.italic) rPr.appendChild(doc.createElementNS(OOXML.W_NS, 'w:i'));
+    if (style.smallCaps) rPr.appendChild(doc.createElementNS(OOXML.W_NS, 'w:smallCaps'));
     if (style.underline) {
       const underline = doc.createElementNS(OOXML.W_NS, 'w:u');
       underline.setAttributeNS(OOXML.W_NS, 'w:val', 'single');
@@ -1646,6 +1649,8 @@ function extractCommentParagraphs(commentEl: Element, styles: StylesModel, theme
       baseline: { bold: false, italic: false, underline: false, suppressed: false },
       fontBaseline: { modalColor: null, colorSuppressed: false, modalFontSizePt: 0, fontSizeSuppressed: true, modalFontName: '', fontNameSuppressed: true },
       formattingMode: 'full',
+      // docx-markdoc reads this back as annotation runs, which keep small caps (#1622).
+      includeSmallCaps: true,
     }));
     result.push({ text: annotated.map((run) => run.text).join(''), tagged_text, style });
   }

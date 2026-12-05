@@ -25,11 +25,12 @@ write small-caps runs of an added paragraph back as the tag.
 - **AND** the round-trip comparison SHALL pass with the small-caps text read as plain text
 
 #### Scenario: [SDX-MDOC-SMALLCAPS-03] malformed small caps fails closed
-- **GIVEN** sources with an empty `{% smallcaps %}`, a self-closing `{% smallcaps /%}`, a `{% smallcaps %}` with an attribute, a `{% smallcaps %}` on its own lines as a block, a `{% xref show="text" /%}` inside `{% smallcaps %}`, a `{% smallcaps %}` with an attribute and a self-closing one inside a `{% tc %}` entry, a `{% smallcaps %}` in a footnote, and a `{% xref show="text" /%}` in a footnote whose target holds `{% smallcaps %}`
+- **GIVEN** sources with an empty `{% smallcaps %}`, a self-closing `{% smallcaps /%}`, a `{% smallcaps %}` with an attribute, a `{% smallcaps %}` on its own lines as a block, a `{% xref show="text" /%}` inside `{% smallcaps %}`, and a `{% smallcaps %}` with an attribute and a self-closing one inside a `{% tc %}` entry
 - **WHEN** each is created
-- **THEN** creation SHALL fail before writing any output with `INVALID_SMALL_CAPS`, `INVALID_SMALL_CAPS`, `UNSUPPORTED_CREATION_ATTRIBUTE`, `UNSUPPORTED_CREATION_TAG`, `INVALID_CROSS_REFERENCE`, `UNSUPPORTED_CREATION_ATTRIBUTE`, `INVALID_SMALL_CAPS`, `INVALID_FOOTNOTE` and `XREF_TEXT_TARGET_UNSUPPORTED` respectively
+- **THEN** creation SHALL fail before writing any output with `INVALID_SMALL_CAPS`, `INVALID_SMALL_CAPS`, `UNSUPPORTED_CREATION_ATTRIBUTE`, `UNSUPPORTED_CREATION_TAG`, `INVALID_CROSS_REFERENCE`, `UNSUPPORTED_CREATION_ATTRIBUTE` and `INVALID_SMALL_CAPS` respectively
 - **AND** a `{% smallcaps %}` holding only spaces SHALL build a small-caps run of those spaces
 - **AND** a valid `{% smallcaps %}` inside a `{% tc %}` entry, and a body `{% xref show="text" /%}` whose target holds `{% smallcaps %}`, SHALL build with the small-caps runs
+- **AND** a `{% smallcaps %}` in a footnote, and a `{% xref show="text" /%}` in a footnote whose target holds `{% smallcaps %}`, SHALL build (change `admit-annotation-smallcaps`)
 
 #### Scenario: [SDX-MDOC-SMALLCAPS-04] the generic engine passes small caps to the theme and the default preset sets it
 - **GIVEN** a paragraph with `{% smallcaps %}` around bold text, a soft break and a code span, and a `{% field %}` inside `{% smallcaps %}` inside `{% u %}`

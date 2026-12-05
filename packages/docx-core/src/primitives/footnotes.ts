@@ -51,8 +51,8 @@ const XMLNS_NS = 'http://www.w3.org/2000/xmlns/';
  * One paragraph of a footnote body, retained at the same node-level fidelity as
  * a document-body paragraph: the flattened visible `text`, an inline-tagged
  * rendering (`tagged_text`) that preserves run-level bold/italic/underline/
- * highlight/color/font (via {@link emitFormattingTags} in `full` mode — no
- * baseline suppression, so every deviation survives), and the paragraph's
+ * small caps/highlight/color/font (via {@link emitFormattingTags} in `full`
+ * mode — no baseline suppression, so every deviation survives), and the paragraph's
  * `w:pStyle` id (e.g. `FootnoteText`).
  */
 export type FootnoteParagraph = {
@@ -110,14 +110,18 @@ export type AddFootnoteParams = {
  * Admitted character formatting for a generated footnote run.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.2.29
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.2.33
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.2.38
  * @see #951
+ * @see https://github.com/UseJunior/safe-docx/issues/1622
  */
 export type FootnoteRunStyle = {
   styleId?: string;
   fontSizeHalfPoints?: number;
   bold?: boolean;
   italic?: boolean;
+  /** Small capitals (`w:smallCaps`). */
+  smallCaps?: boolean;
   underline?: boolean;
   color?: string;
   highlight?: 'black' | 'blue' | 'cyan' | 'green' | 'magenta' | 'red' | 'yellow' | 'white' | 'darkBlue' | 'darkCyan' | 'darkGreen' | 'darkMagenta' | 'darkRed' | 'darkYellow' | 'darkGray' | 'lightGray' | 'none';
@@ -482,6 +486,8 @@ function extractFootnoteParagraphs(
         baseline: FOOTNOTE_TAG_BASELINE,
         fontBaseline: { modalColor: null, colorSuppressed: false, modalFontSizePt: 0, fontSizeSuppressed: true, modalFontName: '', fontNameSuppressed: true },
         formattingMode: 'full',
+        // docx-markdoc reads this back as annotation runs, which keep small caps (#1622).
+        includeSmallCaps: true,
       }),
     );
 
@@ -770,6 +776,7 @@ function buildStyledTextRun(doc: Document, text: string, style?: FootnoteRunStyl
     }
     if (style.bold) onOff('b');
     if (style.italic) onOff('i');
+    if (style.smallCaps) onOff('smallCaps');
     if (style.underline) {
       const u = doc.createElementNS(OOXML.W_NS, 'w:u');
       u.setAttributeNS(OOXML.W_NS, 'w:val', 'single');

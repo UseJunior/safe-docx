@@ -71,7 +71,7 @@ function escapeAttribute(text: string): string {
 function parseTaggedRuns(tagged: string, annotationId: string): AnnotationRun[] {
   const runs: AnnotationRun[] = [];
   const stack: AnnotationRunStyle[] = [{}];
-  const tokens = tagged.split(/(<\/?(?:b|i|u|highlight|font)(?:\s[^>]*)?>)/g).filter(Boolean);
+  const tokens = tagged.split(/(<\/?(?:b|i|u|smallcaps|highlight|font)(?:\s[^>]*)?>)/g).filter(Boolean);
   const current = (): AnnotationRunStyle => stack.at(-1)!;
   for (const token of tokens) {
     if (!token.startsWith('<')) {
@@ -87,6 +87,7 @@ function parseTaggedRuns(tagged: string, annotationId: string): AnnotationRun[] 
     if (token === '<b>') next.bold = true;
     else if (token === '<i>') next.italic = true;
     else if (token === '<u>') next.underline = true;
+    else if (token === '<smallcaps>') next.smallCaps = true;
     else if (token.startsWith('<highlight')) {
       const color = /\bcolor="([^"]+)"/.exec(token)?.[1] ?? 'yellow';
       next.highlight = color as AnnotationRunStyle['highlight'];
@@ -381,10 +382,12 @@ function isAdmittedParagraphProperty(element: Element): boolean {
  * Validate the admitted annotation-body subset and resolve each external link
  * against the relationship part owned by the annotation source part.
  *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.2.33
  * @conformance ECMA-376 edition 5, Part 1 § 17.16.22
  * @conformance ECMA-376 edition 5, Part 2 § 6.5.2.3
  * @conformance ECMA-376 edition 5, Part 2 § 6.5.3.4
  * @see #956
+ * @see https://github.com/UseJunior/safe-docx/issues/1622
  */
 function assertAdmittedAnnotationElement(
   container: Element,
@@ -393,7 +396,7 @@ function assertAdmittedAnnotationElement(
   styles: StylesModel,
   relationshipsDocument: Document | null,
 ): Map<Element, string> {
-  const admitted = new Set(['p', 'pPr', 'pStyle', 'r', 'rPr', 't', marker, 'b', 'i', 'u', 'color', 'highlight', 'rStyle', 'vertAlign', 'sz', 'hyperlink', 'fldChar', 'instrText']);
+  const admitted = new Set(['p', 'pPr', 'pStyle', 'r', 'rPr', 't', marker, 'b', 'i', 'smallCaps', 'u', 'color', 'highlight', 'rStyle', 'vertAlign', 'sz', 'hyperlink', 'fldChar', 'instrText']);
   assertOnlyReferenceFields(container, annotationId);
   const relationships = parseRelationshipEntries(relationshipsDocument);
   const resolvedHyperlinks = new Map<Element, string>();
@@ -435,7 +438,7 @@ function assertAdmittedAnnotationElement(
       const run = element.parentNode as Element | null;
       const markerRun = Boolean(run?.getElementsByTagNameNS(OOXML.W_NS, marker).length);
       for (const property of Array.from(element.childNodes).filter((child) => child.nodeType === 1) as Element[]) {
-        const allowed = ['b', 'i', 'u', 'color', 'highlight', 'sz'];
+        const allowed = ['b', 'i', 'smallCaps', 'u', 'color', 'highlight', 'sz'];
         const nonApplicableFallback = COMPLEX_SCRIPT_TWINS.has(property.localName)
           && !COMPLEX_SCRIPT_TEXT.test(run?.textContent ?? '');
         if (property.localName === W.rStyle && !markerRun) {
@@ -501,6 +504,7 @@ function annotationMarkdoc(annotation: CanonicalAnnotation): string[] {
           ...(style.styleId ? [`style="${escapeAttribute(style.styleId)}"`] : []),
           ...(style.fontSizeHalfPoints ? [`size=${style.fontSizeHalfPoints}`] : []),
           ...(style.bold ? ['bold=true'] : []), ...(style.italic ? ['italic=true'] : []), ...(style.underline ? ['underline=true'] : []),
+          ...(style.smallCaps ? ['smallcaps=true'] : []),
           ...(style.color ? [`color="${style.color}"`] : []), ...(style.highlight ? [`highlight="${style.highlight}"`] : []),
         ];
         content.push(`{% annotation-run ${styleAttributes.join(' ')} %}${escapeText(run.text)}{% /annotation-run %}`);

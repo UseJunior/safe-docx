@@ -263,6 +263,14 @@ describe('stripAllInlineTags', () => {
     });
   });
 
+  test('strips annotation-body small-caps tags (#1622)', async ({ given, when, then }: AllureBddContext) => {
+    await given('a string with a small-caps tag', () => {});
+    await when('stripAllInlineTags is called', () => {});
+    await then('the small-caps tags are removed', () => {
+      expect(stripAllInlineTags('Plain <smallcaps>Note</smallcaps>.')).toBe('Plain Note.');
+    });
+  });
+
   test('strips hyperlink tags', async ({ given, when, then }: AllureBddContext) => {
     await given('a string with a hyperlink tag', () => {});
     await when('stripAllInlineTags is called', () => {});

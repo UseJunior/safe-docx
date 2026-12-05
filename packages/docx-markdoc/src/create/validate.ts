@@ -545,20 +545,15 @@ function checkInline(children: MarkdocNode[], line: number | undefined, highligh
 }
 
 /**
- * One `{% u %}` or `{% smallcaps %}` formatting tag: it needs text, and a
- * small-caps tag may not sit in a footnote. Creation verifies a footnote by
- * importing it back as an annotation, and annotation runs carry bold,
- * italic, underline, colour, highlight and size only, so small caps there
- * would fail that import (ANNOTATION_IMPORT_UNSUPPORTED) after the build.
+ * One `{% u %}` or `{% smallcaps %}` formatting tag: it needs text. Both may
+ * sit in a footnote: creation verifies a footnote by importing it back as an
+ * annotation, and annotation runs keep underline and small caps (#1622).
  * Attributes are checked by the caller.
  */
 function checkFormattingTag(node: MarkdocNode, line: number | undefined): void {
   if (!node.children.map((child) => inlineText(child)).join('')) {
     if (node.tag === 'u') creationError('INVALID_UNDERLINE', '{% u %} needs text, such as {% u %}Purchase Price{% /u %}.', node, line);
     creationError('INVALID_SMALL_CAPS', '{% smallcaps %} needs text, such as {% smallcaps %}Certain Definitions{% /smallcaps %}.', node, line);
-  }
-  if (node.tag === 'smallcaps' && inFootnoteBody) {
-    creationError('INVALID_FOOTNOTE', 'A footnote cannot contain {% smallcaps %}; footnote text supports bold, italic and {% u %} formatting only.', node, line);
   }
 }
 
@@ -842,9 +837,9 @@ function checkParagraphLayoutAttributes(node: MarkdocNode, line: number | undefi
 
 /**
  * A footnote body: one line of text, or paragraphs of text. Each paragraph
- * may hold inline formatting, `{% u %}`, `{% fill %}` and `{% literal %}`,
- * but not a list, table, heading, line break, `{% smallcaps %}` (see
- * checkFormattingTag), or another footnote.
+ * may hold inline formatting, `{% u %}`, `{% smallcaps %}`, `{% fill %}` and
+ * `{% literal %}`, but not a list, table, heading, line break, or another
+ * footnote.
  */
 function checkFootnoteBlock(node: MarkdocNode, line: number | undefined): void {
   footnoteId(node, line);
@@ -1245,10 +1240,10 @@ function holdsType(node: MarkdocNode, type: string): boolean {
  * A text reference shows its target's text, so any heading or list item may
  * be its target, numbered or not. The target may hold text, emphasis, fills
  * and footnote references (Word leaves the reference mark out of the
- * result); small caps too, except for a reference in a footnote, whose text
- * cannot carry them. A cross-reference or a line break in it is refused, because what
- * Word shows for one inside a REF result is not measured, and a target
- * without text would show nothing.
+ * result) and small caps, in body text and in footnotes alike. A
+ * cross-reference or a line break in it is refused, because what Word shows
+ * for one inside a REF result is not measured, and a target without text
+ * would show nothing.
  */
 function checkTextReferenceTarget(reference: CrossReferenceSite, target: TargetSite): void {
   const content = targetContent(target.node);
@@ -1260,8 +1255,6 @@ function checkTextReferenceTarget(reference: CrossReferenceSite, target: TargetS
   );
   if (content.some((node) => holdsTag(node, 'xref'))) fail('holds a cross-reference; a text reference shows text only, so point it at a target without one');
   if (content.some((node) => holdsType(node, 'hardbreak'))) fail('holds a line break; a text reference shows one line of text');
-  // The result copies the target's formatting, and footnote text cannot carry small caps (see checkFormattingTag).
-  if (reference.inFootnote && content.some((node) => holdsTag(node, 'smallcaps'))) fail('holds {% smallcaps %}, which a text reference in a footnote cannot show; footnote text supports bold, italic and {% u %} formatting only');
   const text = content.map((node) => inlineText(node).replace(/\[xref\]/gu, '')).join('');
   if (!text.trim()) fail('has no text to show');
 }

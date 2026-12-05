@@ -3,6 +3,13 @@
 // Headers are represented via a dedicated column (not inline tags) in TOON output.
 
 export const HIGHLIGHT_TAG = 'highlight';
+/**
+ * Small-caps run tag. Only annotation bodies (comment and footnote `tagged_text`) carry it;
+ * the body document view never emits it.
+ *
+ * @see https://github.com/UseJunior/safe-docx/issues/1622
+ */
+export const SMALL_CAPS_TAG = 'smallcaps';
 
 // Formatting tag helpers ───────────────────────────────────────────
 
@@ -68,11 +75,11 @@ export function stripFontTags(text: string): string {
 // ReDoS — `js/polynomial-redos` — on uncontrolled document text) and the trailing
 // `|<a\s+href="[^"]*">` alternative (already covered by the `a` name + `[^>]*`).
 const ALL_INLINE_TAGS_RE =
-  /<\/?(?:b|i|u|highlight|highlighting|a|font|header|RunInHeader|definition)\b[^>]*>/g;
+  /<\/?(?:b|i|u|highlight|highlighting|smallcaps|a|font|header|RunInHeader|definition)\b[^>]*>/g;
 
 /**
  * Strip ALL known inline tags from text. Handles `<b>`, `<i>`, `<u>`,
- * `<highlight>`, `<highlighting>`, `<a href="...">`, `</a>`, `<font ...>`,
+ * `<highlight>`, `<highlighting>`, `<smallcaps>`, `<a href="...">`, `</a>`, `<font ...>`,
  * `</font>`, `<header>`, `</header>`, `<RunInHeader>`, `</RunInHeader>`,
  * `<definition>`, `</definition>`.
  *

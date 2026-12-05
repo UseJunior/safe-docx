@@ -689,6 +689,24 @@ characters only. `docx-markdoc import` admits it in an annotation body when
 the run or paragraph holds no complex-script text, where it changes
 nothing.
 
+## [ECMA-PART1-17-3-2-33] w:smallCaps small caps in annotation bodies
+
+```yaml
+edition: 5
+part: 1
+section: "17.3.2.33"
+url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
+schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:smallCaps
+verifiedBy: packages/docx-core/src/primitives/formatting_tags.ts; packages/docx-core/src/primitives/comments.ts; packages/docx-core/src/primitives/footnotes.ts; packages/docx-markdoc/src/import.ts; packages/docx-markdoc/src/annotation-smallcaps.test.ts
+```
+
+Part 1 §17.3.2.33 defines `w:smallCaps` as a toggle property (§17.7.3) that
+displays the run's lowercase letters as smaller capitals without changing the
+characters. Comment and footnote `tagged_text` carries a run's effective small
+caps as `<smallcaps>`; `docx-markdoc import` admits `w:smallCaps` in an
+annotation body, keeps it on the annotation run, and comment and footnote
+projection write it back as `w:smallCaps`.
+
 ## [ECMA-PART1-17-16-22] w:hyperlink container preservation under tracked changes
 
 ```yaml

@@ -8,10 +8,17 @@
   stays in ordinary letters. It nests with bold, italic, `{% u %}` and
   fill-ins, and `pull` writes it back, both around edited text and for a
   paragraph added in Word. Agreements commonly set article titles in small
-  caps; until now a created document had to use plain capitals. Footnote
-  text cannot be set in small caps yet (#1622). Formatting tags inside a
-  `{% tc %}` entry are now checked for attributes and text like any other.
-  (#1606)
+  caps; until now a created document had to use plain capitals. Formatting
+  tags inside a `{% tc %}` entry are now checked for attributes and text like
+  any other. (#1606)
+- Footnote and comment text keeps small caps. `docx-markdoc create` builds
+  `{% smallcaps %}` inside a `{% footnote %}`, and a footnote
+  `{% xref show="text" /%}` whose target holds small caps, instead of
+  refusing them; annotation import keeps `w:smallCaps` as
+  `{% annotation-run smallcaps=true %}` and comment and footnote projection
+  write it back. Comment and footnote `tagged_text` (for example
+  `read_file` with footnotes) marks those runs with `<smallcaps>`; body text
+  output is unchanged. (#1622)
 
 ## 0.26.1
 

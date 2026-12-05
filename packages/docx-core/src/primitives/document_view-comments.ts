@@ -16,7 +16,8 @@ type DocumentViewCommentWithRuntime = DocumentViewComment & {
 
 // Matches the exact set of TOON inline formatting tags that emitFormattingTags() can emit:
 //   <b>, </b>, <i>, </i>, <u>, </u>, <highlight>, <highlight color="...">, </highlight>,
-//   <a href="...">, </a>, <font ATTR=...>, </font>
+//   <a href="...">, </a>, <font ATTR=...>, </font>, and in annotation bodies only
+//   <smallcaps>, </smallcaps>
 // Anything else in the form `<...>` is literal document text (e.g., `<Borrower>` placeholders
 // in legal templates, or stylesheet samples like `<font>`) and must be counted as visible
 // characters, not skipped as markup.
@@ -26,7 +27,7 @@ type DocumentViewCommentWithRuntime = DocumentViewComment & {
 // `<font>`. Allowing the bare forms would cause literal `<a>` / `<font>` in document text to
 // be silently skipped, shifting marker positions. `<highlight>` appears both bare (compact
 // mode) and attributed (full mode carries the source w:highlight value).
-export const TOON_INLINE_TAG_RE = /^(?:<\/?(?:b|i|u|highlight)>|<\/(?:a|font)>|<(?:a|font|highlight)\s[^>]*>)/;
+export const TOON_INLINE_TAG_RE = /^(?:<\/?(?:b|i|u|highlight|smallcaps)>|<\/(?:a|font)>|<(?:a|font|highlight)\s[^>]*>)/;
 
 /**
  * Split a TOON inline-tag string (`DocumentViewNode.tagged_text` produced with

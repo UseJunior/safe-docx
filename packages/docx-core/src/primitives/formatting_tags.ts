@@ -1,12 +1,13 @@
 // Inline formatting tag emission for run-level formatting visibility in TOON output.
 //
 // Adds <b>, <i>, <u>, <highlighting>, <font>, and <a href="..."> tags around runs that
-// deviate from baselines. BIU uses a document-wide char-weighted modal baseline.
+// deviate from baselines. Annotation bodies (comments, footnotes) may also ask for
+// <smallcaps>, see `emitFormattingTags`. BIU uses a document-wide char-weighted modal baseline.
 // Font properties (color, size, face) use paragraph-local baselines.
 // When >=60% of non-header body chars share the same tuple/value, that becomes the
 // suppressed baseline and only deviating runs get tags.
 
-import { HIGHLIGHT_TAG } from './semantic_tags.js';
+import { HIGHLIGHT_TAG, SMALL_CAPS_TAG } from './semantic_tags.js';
 import type { RunFormatting } from './styles.js';
 
 // ── Formatting mode ─────────────────────────────────────────────────
@@ -198,6 +199,8 @@ type ActiveTags = {
   // The source w:highlight value (e.g. "green"), or null when unhighlighted. Compact mode
   // emits the value-less <highlight> regardless; full mode carries it as a color attribute.
   highlightVal: string | null;
+  // Only ever true when the caller opted into small caps (annotation bodies).
+  smallCaps: boolean;
   color: string | null;
   fontSize: number | null; // points (display units)
   fontName: string | null;
@@ -210,6 +213,7 @@ function tagsEqual(a: ActiveTags, b: ActiveTags): boolean {
     a.italic === b.italic &&
     a.underline === b.underline &&
     a.highlightVal === b.highlightVal &&
+    a.smallCaps === b.smallCaps &&
     a.color === b.color &&
     a.fontSize === b.fontSize &&
     a.fontName === b.fontName
@@ -230,6 +234,7 @@ function hasFontAttrs(tags: ActiveTags): boolean {
 
 function closeTags(out: string[], tags: ActiveTags): void {
   if (tags.highlightVal !== null) out.push(`</${HIGHLIGHT_TAG}>`);
+  if (tags.smallCaps) out.push(`</${SMALL_CAPS_TAG}>`);
   if (tags.underline) out.push('</u>');
   if (tags.italic) out.push('</i>');
   if (tags.bold) out.push('</b>');
@@ -259,6 +264,7 @@ function openTags(out: string[], tags: ActiveTags, mode: FormattingMode): void {
   if (tags.bold) out.push('<b>');
   if (tags.italic) out.push('<i>');
   if (tags.underline) out.push('<u>');
+  if (tags.smallCaps) out.push(`<${SMALL_CAPS_TAG}>`);
   if (tags.highlightVal !== null) {
     // Only full mode carries the source w:highlight value; compact mode stays byte-identical
     // to the historical value-less form (mergeAdjacentTags collapses adjacent pairs there).
@@ -274,11 +280,12 @@ function desiredTagsForRun(
   run: AnnotatedRun,
   baseline: FormattingBaseline,
   fontBaseline: FontBaseline | null,
+  includeSmallCaps: boolean,
 ): ActiveTags {
   if (run.isHeaderRun) {
     return {
       hyperlinkUrl: null,
-      bold: false, italic: false, underline: false, highlightVal: null,
+      bold: false, italic: false, underline: false, highlightVal: null, smallCaps: false,
       color: null, fontSize: null, fontName: null,
     };
   }
@@ -347,30 +354,45 @@ function desiredTagsForRun(
   return {
     hyperlinkUrl: run.hyperlinkUrl,
     bold, italic, underline, highlightVal,
+    // Absolute, like full-mode b/i/u: an unresolved value is not small caps.
+    smallCaps: includeSmallCaps && run.formatting.smallCaps === true,
     color, fontSize, fontName,
   };
 }
 
+/**
+ * Wrap each run's text in the inline formatting tags it deviates by.
+ *
+ * `includeSmallCaps` adds a `<smallcaps>` tag around runs whose effective `w:smallCaps` is on.
+ * Only annotation bodies (comments, footnotes) ask for it, because docx-markdoc reads their
+ * `tagged_text` back as annotation runs and must not lose small caps. The body document view
+ * leaves it off, so `read_file` output for body text is unchanged by it.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.2.33
+ * @see https://github.com/UseJunior/safe-docx/issues/1622
+ */
 export function emitFormattingTags(params: {
   runs: AnnotatedRun[];
   baseline: FormattingBaseline;
   fontBaseline?: FontBaseline | null;
   formattingMode?: FormattingMode;
+  includeSmallCaps?: boolean;
 }): string {
   const { runs, baseline, fontBaseline } = params;
   const mode = params.formattingMode ?? 'compact';
+  const includeSmallCaps = params.includeSmallCaps ?? false;
   if (runs.length === 0) return '';
 
   const out: string[] = [];
   let active: ActiveTags = {
     hyperlinkUrl: null,
-    bold: false, italic: false, underline: false, highlightVal: null,
+    bold: false, italic: false, underline: false, highlightVal: null, smallCaps: false,
     color: null, fontSize: null, fontName: null,
   };
 
   for (const run of runs) {
     if (!run.text) continue;
-    const desired = desiredTagsForRun(run, baseline, fontBaseline ?? null);
+    const desired = desiredTagsForRun(run, baseline, fontBaseline ?? null, includeSmallCaps);
     if (!tagsEqual(active, desired)) {
       closeTags(out, active);
       openTags(out, desired, mode);
@@ -397,6 +419,7 @@ export function mergeAdjacentTags(tagged: string): string {
       .replace(/<\/b><b>/g, '')
       .replace(/<\/i><i>/g, '')
       .replace(/<\/u><u>/g, '')
+      .replace(new RegExp(`</${SMALL_CAPS_TAG}><${SMALL_CAPS_TAG}>`, 'g'), '')
       .replace(new RegExp(`</${HIGHLIGHT_TAG}><${HIGHLIGHT_TAG}>`, 'g'), '');
 
     // Collapse identical adjacent font tags: </font><font color="X" size="Y"> → remove if same

@@ -232,12 +232,13 @@ describe('Traceability: inline small caps in created documents', () => {
       const entry = await createDocumentFromMarkdoc('{% tc level=1 %}**{% smallcaps %}Term{% /smallcaps %}**{% /tc %}');
       expect(entry.certificate.passed).toBe(true);
       expect((await bodyRuns(entry.docx))[0]).toEqual([{ text: 'Term', smallCaps: true, b: true }]);
-      // Footnote text cannot carry small caps (creation verifies a note by importing it as an annotation, whose runs
-      // have no small caps), so a small-caps tag in a note, or a text reference in a note to a small-caps target,
-      // fails before any output instead of after the build.
-      expect(await failure('Text{% fnref id="n" /%}.\n\n{% footnote id="n" %}Plain {% smallcaps %}Note{% /smallcaps %}.{% /footnote %}')).toMatchObject({ code: 'INVALID_FOOTNOTE', message: expect.stringContaining('{% smallcaps %}') });
+      // Annotation runs keep small caps (#1622), so a small-caps tag in a note, and a text reference in a note to a
+      // small-caps target, build; annotation-smallcaps.test.ts checks the note's runs.
+      const note = await createDocumentFromMarkdoc('Text{% fnref id="n" /%}.\n\n{% footnote id="n" %}Plain {% smallcaps %}Note{% /smallcaps %}.{% /footnote %}');
+      expect(note.certificate.passed).toBe(true);
       const target = '## {% smallcaps %}Scope{% /smallcaps %} Terms {% #scope %}\n\n';
-      expect(await failure(`${target}Text{% fnref id="n" /%}.\n\n{% footnote id="n" %}See {% xref to="scope" show="text" /%}.{% /footnote %}`)).toMatchObject({ code: 'XREF_TEXT_TARGET_UNSUPPORTED', message: expect.stringContaining('{% smallcaps %}') });
+      const noteReference = await createDocumentFromMarkdoc(`${target}Text{% fnref id="n" /%}.\n\n{% footnote id="n" %}See {% xref to="scope" show="text" /%}.{% /footnote %}`);
+      expect(noteReference.certificate.passed).toBe(true);
       // In body text the same text reference is fine and its cached result keeps the target's small caps.
       const body = await createDocumentFromMarkdoc(`${target}See {% xref to="scope" show="text" /%}.`);
       expect(body.certificate.passed).toBe(true);

@@ -266,4 +266,14 @@ describe('OpenSpec traceability: add-markdown-export (Markdown serializer)', () 
       });
     },
   );
+
+  test(
+    'an annotation-body small-caps tag is stripped, keeping its text (#1622)',
+    async ({ then }: AllureBddContext) => {
+      const out = inlineTagsToMarkdown('Plain <smallcaps>Note</smallcaps>.');
+      await then('Markdown has no small caps, so only the text remains', async () => {
+        expect(out).toBe('Plain Note.');
+      });
+    },
+  );
 });
