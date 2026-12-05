@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, open, readdir, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, open, readdir, realpath, rename, rm, rmdir, stat, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect } from 'vitest';
@@ -33,6 +33,9 @@ const droppedWord: PdfRenderTools = {
     return { code: 0, stdout: 'CONSENT\nThe Board approves plan.\nThe officers may act.\n\f', stderr: '' };
   },
 };
+
+/** Directory permissions bind only a non-root POSIX user. */
+const itWithPermissions = process.platform === 'win32' || process.getuid?.() === 0 ? it.skip : it;
 
 describe('create removes the output directories a failed run created (#1627)', () => {
   async function withDir(body: (dir: string) => Promise<void>): Promise<void> {
@@ -87,14 +90,42 @@ describe('create removes the output directories a failed run created (#1627)', (
       expect(await readdir(real)).toEqual([]);
       expect((await readdir(dir)).sort()).toEqual(['bad.mdoc', 'link', 'real']);
 
-      // `..` after a symlink resolves physically: lexical/.. is real, not dir. The walk follows the directories mkdir
-      // really created (real/new/deep), and a pre-existing empty dir/new/deep that a lexical walk would hit stays.
+      // `..` after a symlink resolves physically: lexical/.. is real, not dir. Cleanup removes the directories mkdir
+      // really created (real/new/deep), and a pre-existing empty dir/new/deep that a lexical path would name stays.
       await mkdir(path.join(real, 'sub'));
       await symlink(path.join(real, 'sub'), path.join(dir, 'lexical'));
       await mkdir(path.join(dir, 'new', 'deep'), { recursive: true });
       await failure(runCreateCommand([source, `${dir}/lexical/../new/deep`, '--no-pdf']));
       expect(await readdir(real)).toEqual(['sub']);
       expect(await readdir(path.join(dir, 'new'))).toEqual(['deep']);
+    });
+  });
+
+  it('removes a created level that a later `..` steps back out of, and keeps one that existed', async () => {
+    await withDir(async (dir) => {
+      const source = path.join(dir, 'bad.mdoc');
+      await writeFile(source, UNKNOWN_TAG);
+      // mkdir -p of new/../sibling/deep creates new as well as sibling and sibling/deep.
+      const error = await failure(runCreateCommand([source, `${dir}/new/../sibling/deep`, '--no-pdf']));
+      expect(error.code).toBe('UNSUPPORTED_CREATION_TAG');
+      expect(await readdir(dir)).toEqual(['bad.mdoc']);
+
+      await mkdir(path.join(dir, 'new'));
+      await failure(runCreateCommand([source, `${dir}/new/../sibling/deep`, '--no-pdf']));
+      expect((await readdir(dir)).sort()).toEqual(['bad.mdoc', 'new']);
+      expect(await readdir(path.join(dir, 'new'))).toEqual([]);
+    });
+  });
+
+  it('removes the levels it created when creating the output directory itself fails', async () => {
+    await withDir(async (dir) => {
+      const source = path.join(dir, 'bad.mdoc');
+      await writeFile(source, UNKNOWN_TAG);
+      await writeFile(path.join(dir, 'afile'), 'not a directory');
+      // new is created, then afile/deep cannot be: the mkdir error is reported and new is taken back.
+      const error = await failure(runCreateCommand([source, `${dir}/new/../afile/deep`, '--no-pdf']));
+      expect(error.code).toMatch(/^(ENOTDIR|EEXIST)$/u);
+      expect((await readdir(dir)).sort()).toEqual(['afile', 'bad.mdoc']);
     });
   });
 
@@ -133,6 +164,45 @@ describe('create removes the output directories a failed run created (#1627)', (
       }) as unknown as typeof open;
       await failure(runCreateCommand([source, out, '--no-pdf'], { fileOps: { open: openAndOccupy } }));
       expect(await readdir(out)).toEqual(['other.txt']);
+    });
+  });
+
+  it('keeps a directory that replaced the one it created', async () => {
+    await withDir(async (dir) => {
+      const source = path.join(dir, 'doc.mdoc');
+      await writeFile(source, VALID);
+      const out = path.join(dir, 'out');
+      // While the lock is taken, the created directory moves away and a new empty one takes its path.
+      const swapThenFail = (async () => {
+        await rename(out, path.join(dir, 'moved'));
+        await mkdir(out);
+        throw new Error('original lock error');
+      }) as unknown as typeof open;
+      const error = await failure(runCreateCommand([source, out, '--no-pdf'], { fileOps: { open: swapThenFail } }));
+      expect(error.message).toBe('original lock error');
+      expect(await readdir(out)).toEqual([]);
+      expect(await readdir(path.join(dir, 'moved'))).toEqual([]);
+    });
+  });
+
+  itWithPermissions('reports the original error when a created directory cannot be removed', async () => {
+    await withDir(async (dir) => {
+      const source = path.join(dir, 'bad.mdoc');
+      await writeFile(source, UNKNOWN_TAG);
+      const out = path.join(dir, 'out', 'deep');
+      // A read-only parent makes rmdir of out/deep fail with EACCES.
+      const lockThenLockParent = (async (file: string, flags: string) => {
+        await chmod(path.join(dir, 'out'), 0o555);
+        return open(file, flags);
+      }) as unknown as typeof open;
+      try {
+        const error = await failure(runCreateCommand([source, out, '--no-pdf'], { fileOps: { open: lockThenLockParent } }));
+        expect(error.code).toBe('UNSUPPORTED_CREATION_TAG');
+        expect(await readdir(out)).toEqual([]);
+      } finally {
+        await chmod(path.join(dir, 'out'), 0o755);
+      }
+      await rmdir(out);
     });
   });
 

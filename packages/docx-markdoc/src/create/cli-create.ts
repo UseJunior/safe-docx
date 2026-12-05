@@ -485,50 +485,63 @@ export async function lintCreationSource(markdocPath: string, options: { profile
 /** A directory this run created for the output directory, by canonical path and identity. */
 type CreatedDirectory = { path: string; dev: number; ino: number };
 
+/** Each prefix of `target` that ends a path segment, in order: `a/b/../c` gives `a`, `a/b`, `a/b/..`, `a/b/../c`. */
+function pathPrefixes(target: string): string[] {
+  const segment = process.platform === 'win32' ? /[^\\/]+/gu : /[^/]+/gu;
+  return Array.from(target.matchAll(segment), (match) => target.slice(0, match.index + match[0].length));
+}
+
 /**
- * The directories `mkdir(outputDir, { recursive: true })` created, deepest
- * first: canonical `outputDir` up to the canonical form of `firstCreated`,
- * the first directory that call created. That directory was new and empty
- * when this run made it, so every directory between it and `outputDir` was
- * created by this run too. Canonical paths are walked so a symlinked parent
- * or a `..` cannot point the walk at another directory; when the chain cannot
- * be worked out, it is empty and nothing will be removed.
+ * Create the output directory and every missing level, recording each
+ * directory this run created, in order, by canonical path and identity. Each
+ * prefix of the given path is created on its own, as the system resolves it,
+ * so a level that a later `..` steps back out of (`new/../sibling/deep`
+ * creates `new` too) and a level below a symlinked parent are both recorded
+ * as the directories they really are. A prefix that exists, or cannot be
+ * made, is skipped; `mkdir(outputDir, { recursive: true })` then has the last
+ * word, so the result and errors are the ones it always gave. If that fails,
+ * the directories made so far are taken back before the error is thrown.
  */
-async function createdDirectories(outputDir: string, firstCreated: string | undefined): Promise<CreatedDirectory[]> {
-  if (firstCreated === undefined) return [];
+async function makeOutputDirectory(outputDir: string): Promise<CreatedDirectory[]> {
+  const created: CreatedDirectory[] = [];
   try {
-    const top = await realpath(firstCreated);
-    const chain: string[] = [];
-    for (let current = outputDir; ; current = path.dirname(current)) {
-      chain.push(current);
-      if (current === top) break;
-      if (path.dirname(current) === current) return [];
+    for (const prefix of pathPrefixes(outputDir)) {
+      try {
+        await mkdir(prefix);
+      } catch {
+        continue;
+      }
+      try {
+        const canonical = await realpath(prefix);
+        const { dev, ino } = await lstat(canonical);
+        created.push({ path: canonical, dev, ino });
+      } catch {
+        // Not identifiable, so never removed.
+      }
     }
-    return await Promise.all(chain.map(async (target) => {
-      const { dev, ino } = await lstat(target);
-      return { path: target, dev, ino };
-    }));
-  } catch {
-    return [];
+    await mkdir(outputDir, { recursive: true });
+    return created;
+  } catch (error) {
+    await removeCreatedDirectories(created);
+    throw error;
   }
 }
 
 /**
- * After a failed run, remove the directories it created, deepest first, while
+ * After a failed run, remove the directories it created, newest first, while
  * each is still the same directory and empty. `rmdir` refuses a directory that
  * holds anything (a `<stem>.failed-verification.json`, a kept staging or
- * recovery directory, another run's lock), and the walk stops at the first
- * directory it keeps, since every parent then holds it. Errors are swallowed:
- * the run's own failure is what the caller reports.
+ * recovery directory, another writer's files, a level this run created below
+ * it), so those stay. Errors are swallowed: the run's own failure is what the
+ * caller reports.
  */
 async function removeCreatedDirectories(created: CreatedDirectory[]): Promise<void> {
-  for (const directory of created) {
+  for (const directory of [...created].reverse()) {
     try {
       const current = await lstat(directory.path);
-      if (!current.isDirectory() || current.dev !== directory.dev || current.ino !== directory.ino) return;
-      await rmdir(directory.path);
+      if (current.isDirectory() && current.dev === directory.dev && current.ino === directory.ino) await rmdir(directory.path);
     } catch {
-      return;
+      // Kept: not empty, gone, or not removable.
     }
   }
 }
@@ -542,12 +555,9 @@ export async function runCreateCommand(
   const stem = path.basename(options.markdocPath, path.extname(options.markdocPath));
   // A failed run publishes nothing, so it also takes back the directories it
   // created for the output directory, when they are still empty (#1627).
-  const firstCreated = await mkdir(options.outputDir, { recursive: true });
-  let created: CreatedDirectory[] = [];
+  const created = await makeOutputDirectory(options.outputDir);
   try {
-    const outputDir = await realpath(options.outputDir);
-    created = await createdDirectories(outputDir, firstCreated);
-    return await createInOutputDir(options, deps, ops, stem, outputDir);
+    return await createInOutputDir(options, deps, ops, stem, await realpath(options.outputDir));
   } catch (error) {
     // The stem lock is released by now, so it does not keep the directory from being empty.
     await removeCreatedDirectories(created);
