@@ -53,7 +53,13 @@
 
 import { countOperation, posix } from '@usejunior/docx-core';
 import { XMLSerializer } from '@xmldom/xmldom';
-import { DocxArchive, OOXML, parseXml } from '@usejunior/docx-core';
+import {
+  DocxArchive,
+  isUnattributedXmlParseError,
+  OOXML,
+  parseXml,
+  XmlPartParseError,
+} from '@usejunior/docx-core';
 import {
   effectiveStorySlot,
   resolveEffectiveStoryBindings,
@@ -272,9 +278,12 @@ export async function normalizeExplicitStorySlots(
 ): Promise<StorySlotNormalization> {
   try {
     return await normalizeReadableStorySlots(original, revised);
-  } catch {
-    // An input this pass cannot read is left as it is, so the comparison
-    // reports it with its own typed error.
+  } catch (error) {
+    // An input whose XML this pass cannot parse is left as it is, so the
+    // comparison reports it with its own typed error. Admission has already
+    // refused anything that is not a readable package; any other error here
+    // is a defect and propagates.
+    if (!(error instanceof XmlPartParseError) && !isUnattributedXmlParseError(error)) throw error;
     return { original, revised, slots: [] };
   }
 }
