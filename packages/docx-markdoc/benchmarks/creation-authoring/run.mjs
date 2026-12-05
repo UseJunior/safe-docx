@@ -134,9 +134,12 @@ function retryPrompt(help, task, previous, errorText) {
   ].join('\n');
 }
 
-/** A new empty directory outside the repo for one model call. */
+/**
+ * A new empty directory outside the repo for one model call. Both CLIs show the model its working
+ * directory, so the name says nothing about the tool under test.
+ */
 function newRoom() {
-  const room = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'mdoc-eval-room-')));
+  const room = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'eval-room-')));
   if (room.startsWith(repo + path.sep)) throw new Error(`Room ${room} is inside the repo`);
   return room;
 }
@@ -184,6 +187,17 @@ function runClaude(model, prompt) {
   };
 }
 
+/**
+ * Codex settings shared by the eval calls and the context preflight: the shell, apps, plugins, hooks,
+ * browser, computer use, image generation, memories, sub-agents, goals and the sleep tool off, web
+ * search off, and no skills catalogue or apps instructions. What remains is the `exec` JavaScript
+ * isolate (no file system or network) with `apply_patch` and MCP-resource helpers, plus
+ * user-input and messaging functions; see README.md.
+ */
+const CODEX_DISABLED_FEATURES = ['shell_tool', 'unified_exec', 'apps', 'plugins', 'hooks', 'image_generation', 'browser_use', 'computer_use', 'in_app_browser', 'memories', 'multi_agent', 'goals', 'sleep_tool', 'code_mode_host'];
+const CODEX_CONFIG = ['web_search=disabled', 'skills.include_instructions=false', 'include_apps_instructions=false'];
+const codexSettings = () => [...CODEX_DISABLED_FEATURES.flatMap((f) => ['--disable', f]), ...CODEX_CONFIG.flatMap((c) => ['-c', c])];
+
 let codexHome;
 /**
  * A throwaway CODEX_HOME holding only a symlink to the real auth.json, so the
@@ -193,9 +207,28 @@ function codexHomeDir() {
   if (codexHome) return codexHome;
   const realAuth = path.join(process.env.CODEX_HOME ?? path.join(os.homedir(), '.codex'), 'auth.json');
   if (!existsSync(realAuth)) throw new Error(`No codex auth at ${realAuth}; run codex login first.`);
-  codexHome = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'mdoc-eval-codex-home-')));
+  codexHome = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'eval-codex-home-')));
   symlinkSync(realAuth, path.join(codexHome, 'auth.json'));
   return codexHome;
+}
+
+/**
+ * Render the exact context a Codex eval call starts from (`codex debug prompt-input`, no model call) and
+ * check it: no text about docx-markdoc or safe-docx, and the tool names it offers, for the summary.
+ */
+function codexPreflight(model) {
+  const home = codexHomeDir();
+  const room = newRoom();
+  const modelArgs = model.argv.filter((arg, i, all) => !(arg === '-m' || all[i - 1] === '-m'));
+  const result = sh('codex', ['debug', 'prompt-input', '-c', `model="${model.model}"`, ...modelArgs, ...codexSettings(), 'probe'], { cwd: room, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, CODEX_HOME: home } });
+  closeRoom(room);
+  if (result.status !== 0) throw new Error(`codex debug prompt-input exited ${result.status}: ${result.stderr.slice(-400)}`);
+  const items = JSON.parse(result.stdout);
+  const tools = items.filter((item) => item.type === 'additional_tools').flatMap((item) => item.tools ?? []).flatMap((ns) => (ns.tools ?? []).map((tool) => `${ns.name}.${tool.name}`));
+  const text = JSON.stringify(items.filter((item) => item.type !== 'additional_tools')).toLowerCase();
+  const leaks = ['markdoc', 'safe-docx', 'mdoc', 'agents.md instructions'].filter((needle) => text.includes(needle));
+  if (leaks.length > 0) throw new Error(`Codex context mentions ${leaks.join(', ')}; the clean room is broken.`);
+  return { tools, contextChars: text.length };
 }
 
 function checkCodexAuthLink() {
@@ -219,8 +252,7 @@ function runCodex(model, prompt, outFile) {
     'exec', ...model.argv,
     '--sandbox', 'read-only',
     '--skip-git-repo-check', '--ephemeral', '--ignore-rules',
-    ...['shell_tool', 'apps', 'plugins', 'hooks', 'image_generation', 'browser_use', 'computer_use', 'in_app_browser', 'memories'].flatMap((f) => ['--disable', f]),
-    '-c', 'web_search=disabled',
+    ...codexSettings(),
     '-C', room,
     '-o', lastMessage,
     '--json',
@@ -238,7 +270,9 @@ function runCodex(model, prompt, outFile) {
       return [];
     }
   });
-  const toolItems = items.filter((type) => type !== 'agent_message' && type !== 'reasoning');
+  // Messages, reasoning and transport errors are not tool calls; anything else (a command, a patch, an MCP or
+  // code-mode call, a web search) is.
+  const toolItems = items.filter((type) => !['agent_message', 'reasoning', 'error'].includes(type));
   return {
     ok: result.status === 0 && reply.trim() !== '',
     reply,
@@ -258,7 +292,9 @@ function validate(file) {
 function gitState() {
   const head = sh('git', ['rev-parse', 'HEAD'], { cwd: repo }).stdout.trim();
   const dirty = sh('git', ['status', '--porcelain', '--', 'packages/docx-markdoc/src', 'packages/docx-core/src'], { cwd: repo }).stdout.trim() !== '';
-  return { head, dirty };
+  // The last commit that changed the code the dist is built from: HEAD can be a later commit that only touches benchmarks/.
+  const source = sh('git', ['log', '-1', '--format=%H', '--', 'packages/docx-markdoc/src', 'packages/docx-core/src'], { cwd: repo }).stdout.trim();
+  return { head, source, dirty };
 }
 
 function attemptRecord(source, check, grammar, task, call) {
@@ -291,6 +327,14 @@ function runTask(modelKey, model, task, help, grammar, outDir, rep) {
     const call = MODEL_DRIVERS[modelKey].run(model, prompt, path.join(dir, `attempt-${attempt}.reply.txt`));
     writeFileSync(path.join(dir, `attempt-${attempt}.reply.txt`), call.reply);
     writeFileSync(path.join(dir, `attempt-${attempt}.transcript.txt`), call.transcript ?? '');
+    // A failed call (an auth or transport error) or a call that used a tool says nothing about authoring:
+    // its reply is never validated, and the whole task run is left out of the rates.
+    if (!call.ok || call.toolUse) {
+      const invalid = !call.ok ? 'model call failed' : 'model used a tool';
+      attempts.push({ pass: false, errors: [], names: [], seconds: call.seconds, costUsd: call.costUsd, toolUse: Boolean(call.toolUse), callFailure: call.failure ?? invalid });
+      console.log(`  rep ${rep} ${modelKey} ${task.id} attempt ${attempt}: EXCLUDED, ${invalid}${call.failure ? `: ${call.failure.slice(0, 200)}` : ''}`);
+      return { rep, model: modelKey, task: task.id, area: task.area, attempts, invalid };
+    }
     const source = extractSource(call.reply);
     let check = { pass: false, stderr: '', status: undefined };
     if (source !== undefined) {
@@ -319,15 +363,16 @@ function renderSummary(meta, records, tasks) {
   const lines = [];
   lines.push(`# Creation-authoring eval: ${meta.variant}`, '');
   lines.push(`- Run: ${meta.startedAt} to ${meta.finishedAt}`);
-  lines.push(`- Measured commit: \`${meta.git.head}\`${meta.git.dirty ? ' (docx-markdoc or docx-core src had uncommitted changes)' : ''}; dist at \`${path.relative(repo, cli)}\``);
+  lines.push(`- Measured commit: \`${meta.git.head}\`${meta.git.source && meta.git.source !== meta.git.head ? ` (docx-markdoc and docx-core src last changed in \`${meta.git.source}\`)` : ''}${meta.git.dirty ? ' (docx-markdoc or docx-core src had uncommitted changes)' : ''}; dist at \`${path.relative(repo, cli)}\``);
   lines.push(`- Context: \`create --help\` + \`validate --help\` (${meta.contextChars} characters, sha256 \`${meta.contextSha256.slice(0, 16)}\`)`);
   lines.push(`- Tasks: ${tasks.length}, each run ${meta.repeat} time${meta.repeat === 1 ? '' : 's'} per model (rates count task runs); one retry after a failure`);
+  if (meta.codexPreflight) lines.push(`- Codex preflight: rendered context free of docx-markdoc and safe-docx text; tools offered: ${meta.codexPreflight.tools.map((t) => `\`${t}\``).join(', ')}`);
   for (const [key, model] of Object.entries(meta.models)) lines.push(`- ${key}: role \`${model.role}\`, ${model.harness} \`${model.model || '(default)'}\`${model.effort ? `, effort ${model.effort}` : ''}`);
   lines.push('');
   const summaries = Object.fromEntries(Object.keys(meta.models).map((key) => [key, summarizeModel(records.filter((r) => r.model === key))]));
   lines.push('## Pass rates', '');
   lines.push(table([
-    ['Model', 'First-try pass', 'After one retry', 'Passing source uses the asked-for construct', 'Top first-try failure classes', 'OOXML-style names (w:-prefixed)', 'Calls with tool use'],
+    ['Model', 'First-try pass', 'After one retry', 'Passing source matches the task pattern', 'Top first-try failure classes', 'OOXML-style names (w:-prefixed)', 'Excluded runs (failed call or tool use)'],
     ...Object.entries(summaries).map(([key, s]) => [
       `${key} (\`${meta.models[key].model || meta.models[key].harness}\`)`,
       s.firstTry,
@@ -335,7 +380,7 @@ function renderSummary(meta, records, tasks) {
       s.onTask,
       topList(s.firstTryClasses),
       `${s.ooxmlCount} in ${s.sourcesWithOoxml}/${s.sources} sources (${s.prefixedCount})`,
-      String(s.toolUse),
+      s.excluded === 0 ? '0' : `${s.excluded}: ${topList(s.excludedReasons)}`,
     ]),
   ]));
   lines.push('');
@@ -369,6 +414,7 @@ function renderSummary(meta, records, tasks) {
   lines.push('## Per task', '');
   const cell = (record) => {
     if (!record) return 'not run';
+    if (record.invalid) return `excluded (${record.invalid})`;
     const [first, second] = record.attempts;
     if (first.pass) return 'pass';
     const firstCodes = first.errors.map((e) => e.code).join(', ');
@@ -416,7 +462,12 @@ function selfTest() {
     'attribute:w:jc:prefixed',
     'tag:indent:-',
   ]);
-  assert.equal(usesExpectedConstruct('  1. a\n', '^\\s+(\\d+\\.|[-*+])\\s'), true);
+  // A quoted value may hold % or %}; frontmatter values are text, not tags.
+  assert.deepEqual(scanNames('{% paragraph-layout align="100%" keepNext=true %}\nx\n{% /paragraph-layout %}\n', grammar).map((n) => n.name), ['keepNext']);
+  assert.deepEqual(scanNames('{% signer name="A %} B" w:date="x" /%}\n', grammar).map((n) => n.name), ['w:date']);
+  assert.deepEqual(scanNames('---\ntitle: "{% keepNext %}"\n---\nText\n', grammar), []);
+  assert.equal(usesExpectedConstruct('1. a\n2. b\n   1. c\n', '^ {2,}(\\d+\\.|[-*+])\\s'), true);
+  assert.equal(usesExpectedConstruct(' 1. flat\n', '^ {2,}(\\d+\\.|[-*+])\\s'), false);
   const summary = summarizeModel([
     { attempts: [{ pass: true, usesExpected: true, errors: [], names: [] }] },
     { attempts: [{ pass: false, errors: [{ code: 'A', klass: 'unknown tag', guessed: 'indent' }], names: [{ kind: 'tag', name: 'indent' }] }, { pass: true, usesExpected: false, errors: [], names: [] }] },
@@ -428,6 +479,12 @@ function selfTest() {
   assert.deepEqual(summary.firstTryClasses, [['Markdoc syntax', 1], ['unknown tag', 1]]);
   assert.equal(summary.prefixedCount, 1);
   assert.equal(summary.sourcesWithOoxml, 1);
+  const withExcluded = summarizeModel([
+    { attempts: [{ pass: true, usesExpected: true, errors: [], names: [] }] },
+    { invalid: 'model call failed', attempts: [{ pass: false, errors: [], names: [], callFailure: 'Not logged in' }] },
+  ]);
+  assert.equal(withExcluded.firstTry, '1/1 (100%)');
+  assert.equal(withExcluded.excluded, 1);
   console.log('self-test: ok');
 }
 
@@ -475,6 +532,7 @@ async function main() {
 
   const records = [];
   try {
+    if (models.codex) meta.codexPreflight = codexPreflight(models.codex);
     for (let rep = 1; rep <= options.repeat; rep += 1) {
       for (const task of tasks) {
         for (const key of options.models) {

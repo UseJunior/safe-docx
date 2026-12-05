@@ -140,8 +140,11 @@ export function scanNames(source, grammar) {
       if (key && !grammar.frontmatterKeys.has(key)) unknown.push({ kind: 'frontmatter', name: key });
     }
   }
-  const tagRe = /\{%\s*(\/?)([^\s%/]+)([^%]*?)\/?\s*%\}/gu;
-  for (let match = tagRe.exec(text); match; match = tagRe.exec(text)) {
+  // Tags are read from the body only, so frontmatter values such as `title: "{% x %}"` are text. Quoted
+  // attribute values may hold `%` or `%}`, so the tag body is matched string by string.
+  const body = front ? text.slice(front[0].length) : text;
+  const tagRe = /\{%\s*(\/?)([^\s%/"']+)((?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^%"']|%(?!\}))*?)\/?\s*%\}/gu;
+  for (let match = tagRe.exec(body); match; match = tagRe.exec(body)) {
     const [, closing, tag, rest] = match;
     if (tag.startsWith('#') || tag.startsWith('.')) continue;
     if (!grammar.allTags.has(tag)) {
@@ -151,8 +154,8 @@ export function scanNames(source, grammar) {
     if (closing) continue;
     const allowed = grammar.attributes.get(tag) ?? new Set();
     const attrRe = /(?:^|\s)([A-Za-z_][\w:.-]*)\s*=/gu;
-    const body = withoutStrings(rest);
-    for (let attr = attrRe.exec(body); attr; attr = attrRe.exec(body)) {
+    const attrs = withoutStrings(rest);
+    for (let attr = attrRe.exec(attrs); attr; attr = attrRe.exec(attrs)) {
       if (!allowed.has(attr[1])) unknown.push({ kind: 'attribute', name: attr[1], on: tag });
     }
   }
@@ -178,7 +181,11 @@ function pct(n, d) {
  * Per-model totals over the run's records. A record is one task for one
  * model: its attempts, each with `pass`, `errors` (classified) and `names`.
  */
-export function summarizeModel(records) {
+export function summarizeModel(allRecords) {
+  // A record whose model call failed, or whose model used a tool, measures nothing about authoring: it is
+  // left out of every rate and counted on its own.
+  const invalid = allRecords.filter((r) => r.invalid);
+  const records = allRecords.filter((r) => !r.invalid);
   const tasks = records.length;
   const firstPass = records.filter((r) => r.attempts[0]?.pass).length;
   const anyPass = records.filter((r) => r.attempts.some((a) => a.pass)).length;
@@ -190,10 +197,11 @@ export function summarizeModel(records) {
   const ooxml = allNames.filter((n) => n.ooxml);
   const prefixed = ooxml.filter((n) => n.ooxml === 'prefixed');
   const sourcesWithOoxml = records.flatMap((r) => r.attempts).filter((a) => (a.names ?? []).some((n) => n.ooxml)).length;
-  const attempts = records.flatMap((r) => r.attempts);
+  const attempts = allRecords.flatMap((r) => r.attempts);
   const seconds = attempts.map((a) => a.seconds ?? 0);
   const cost = attempts.reduce((sum, a) => sum + (a.costUsd ?? 0), 0);
   const toolUse = attempts.filter((a) => a.toolUse).length;
+  const scoredSources = records.flatMap((r) => r.attempts).length;
   return {
     tasks,
     firstTry: pct(firstPass, tasks),
@@ -212,12 +220,14 @@ export function summarizeModel(records) {
     ooxmlCount: ooxml.length,
     prefixedCount: prefixed.length,
     sourcesWithOoxml,
-    sources: attempts.length,
+    sources: scoredSources,
     calls: attempts.length,
     totalSeconds: Math.round(seconds.reduce((a, b) => a + b, 0)),
     meanSeconds: attempts.length ? Math.round(seconds.reduce((a, b) => a + b, 0) / attempts.length) : 0,
     costUsd: cost,
     toolUse,
+    excluded: invalid.length,
+    excludedReasons: countBy(invalid.map((r) => r.invalid)),
   };
 }
 

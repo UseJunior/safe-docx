@@ -16,7 +16,7 @@ help, or nothing. Refs #1641.
 
 | File | What it is |
 |---|---|
-| `tasks.json` | 20 drafting requests phrased as a lawyer would ask. None names a tag or an attribute. Each has an `expects` regex for the construct the task is about. |
+| `tasks.json` | 20 drafting requests phrased as a lawyer would ask. None names a tag or an attribute. Each has an `expects` regex: a coarse source pattern for the construct and values the task asks for. |
 | `references/<task>.mdoc` | A hand-written source per task that passes `validate --create`. It shows each task can be done with the grammar the help describes. |
 | `run.mjs` | The harness: model calls, validation, the one retry, scoring, and the summary. |
 | `scoring.mjs` | Source extraction, error parsing, failure classes and name scanning, as pure functions. |
@@ -86,6 +86,9 @@ The model sees only the CLI's own documentation and the task:
   outside the repo, deleted afterwards. Every call starts a new
   conversation, the retry included. The retry repeats the context and adds
   the previous source and the validator's exact error text.
+- **Neutral names.** Both CLIs show the model its working directory, so the
+  temp directories are named `eval-room-*` and `eval-codex-home-*`. A name
+  containing "mdoc" was itself a hint, which the Codex preflight below caught.
 - **Claude.** `claude -p` runs with:
   - `--tools ""` (no tools);
   - `--strict-mcp-config` and an empty `--mcp-config` (no MCP servers);
@@ -94,42 +97,58 @@ The model sees only the CLI's own documentation and the task:
   - `--disable-slash-commands`;
   - its own `--system-prompt`.
 
-  Asked in a probe, it reports no tools and no instructions beyond the
-  system prompt. The harness still sees the account email and the temp
-  directory. Sessions are persisted, because a local guard on this machine
-  refuses `--no-session-persistence`. That doesn't affect isolation: each
-  call is a new session in a new directory.
+  Asked in a probe, it reported no tools and no instructions beyond the
+  system prompt. It does see the account email and the temp directory.
+  Admin-managed settings and the hooks of managed plugins survive
+  `--safe-mode`; the baseline machine has no managed settings directory
+  (`/Library/Application Support/ClaudeCode/`). Sessions
+  are persisted, because a local guard on this machine refuses
+  `--no-session-persistence`. That doesn't affect isolation: each call is a
+  new session in a new directory.
 - **Codex.** `codex exec` runs with:
   - `--sandbox read-only`;
-  - the shell tool, apps, plugins, hooks, memories, browser, computer use
-    and image generation disabled;
+  - `--ephemeral` and `--ignore-rules`;
+  - these features disabled: the shell, unified exec, apps, plugins, hooks,
+    browser, computer use, image generation, memories, sub-agents, goals and
+    the sleep tool;
   - web search off;
-  - `--ephemeral` and `--ignore-rules`.
+  - no skills catalogue and no apps instructions.
 
   It also runs under a throwaway `CODEX_HOME` that holds only a symlink to
   the real `auth.json`. The user's own `~/.codex/AGENTS.md` mentions
   `docx-markdoc create` and its error codes, and the default home would load
-  it, along with the user's skills and MCP servers. Codex still loads its
-  built-in system skills catalogue, none about docx-markdoc. If Codex ever
-  replaced the auth symlink with a file, the harness would stop with a
-  message.
-- **Tool-use check.** A call counts as having used a tool if it:
-  - left a file in its directory;
-  - took more than one turn (Claude);
-  - emitted a non-message item (Codex).
+  it, along with the user's skills and MCP servers. If Codex ever replaced
+  the auth symlink with a file, the harness would stop with a message.
 
-  The summary reports the count, which should be 0.
+  Codex can't be made entirely tool-free: the `exec` JavaScript isolate and
+  the collaboration functions stay. The isolate has no file system or
+  network, and its nested tools are `apply_patch` and MCP-resource helpers;
+  the sandbox is read-only and there are no MCP servers. None of them can
+  read repo text, and any use of one excludes the call (below).
+- **Codex preflight.** Before the first call, the harness renders the exact
+  context a call starts from with `codex debug prompt-input`, which makes no
+  model call. It stops if that context mentions markdoc, mdoc, safe-docx or
+  AGENTS.md instructions, and records the tool names it offers in the
+  summary. Claude has no equivalent, so its isolation rests on the flags and
+  the probe.
+- **Excluded runs.** These attempts are not validated, and their task run is
+  left out of every rate and counted in its own column:
+  - a model call that failed, such as an auth or transport error (an error
+    message can be valid plain-text Markdoc, so it must not score);
+  - a call that used a tool: more than one turn or a file left behind for
+    Claude; for Codex, any completed item other than a message, reasoning or
+    a transport error.
 
 ## Scoring
 
 - **Pass.** `validate --create` exits 0. Validation stops at the first
   error, so each failed attempt has one diagnostic.
 - **First try / after retry.** First-try pass, and pass on either attempt.
-- **Uses the asked-for construct.** Of the passing sources, how many match
-  the task's `expects` pattern, e.g. a hanging-indent task that passes
-  without a hanging indent. This is reported but doesn't gate the pass
-  rate. Validity is what the eval measures; the document's look is not
-  graded.
+- **Matches the task pattern.** Of the passing sources, how many match the
+  task's `expects` regex, e.g. a hanging-indent task must show
+  `indent-hanging="0.5"` with `indent-left="1"`. It is a coarse source
+  check, reported but never gating the pass rate. It does not show that the
+  rendered document is right; #1648 adds assertions on the DOCX.
 - **Failure classes.** Each diagnostic is classified as one of:
   - **unknown attribute**: `UNSUPPORTED_CREATION_ATTRIBUTE`.
   - **wrong value or unit**: a "must be …, got …" diagnostic, or

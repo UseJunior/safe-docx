@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "note": "Drafting requests phrased as a lawyer would ask. None names a tag or an attribute. Each is achievable with the creation grammar: references/<id>.mdoc is a hand-written source that passes validate --create. `expects` is a regex the source should contain when it actually uses the construct the task is about; it is reported beside the pass rate and never gates it.",
+  "note": "Drafting requests phrased as a lawyer would ask. None names a tag or an attribute. Each is achievable with the creation grammar: references/<id>.mdoc is a hand-written source that passes validate --create. `expects` is a coarse source pattern (a multiline regex) for the construct and values the task asks for; it is reported beside the pass rate, never gates it, and does not prove the rendered document is right.",
   "tasks": [
     {
       "id": "t01-legal-heading-numbers",
@@ -12,7 +12,7 @@
       "id": "t02-nested-numbered-obligations",
       "area": "headings and numbered clauses",
       "prompt": "Draft a confidentiality clause that lists the recipient's obligations as three numbered items, where the second obligation has two sub-items beneath it.",
-      "expects": "^\\s+(\\d+\\.|[-*+])\\s"
+      "expects": "^(?: {2,}|\\t)(\\d+\\.|[-*+])\\s"
     },
     {
       "id": "t03-run-in-section-headings",
@@ -42,37 +42,37 @@
       "id": "t07-block-indented-quote",
       "area": "paragraph alignment, indents and keep intent",
       "prompt": "Draft a provision that introduces a statutory definition and then sets the definition out as its own paragraph, indented one inch from the left margin.",
-      "expects": "indent-left"
+      "expects": "\\{%[^%]*indent-left\\s*=\\s*\"?1(\\.0+)?[\"\\s/%]"
     },
     {
       "id": "t08-first-line-indent-recitals",
       "area": "paragraph alignment, indents and keep intent",
       "prompt": "Draft three recitals (WHEREAS clauses) for an asset purchase agreement, each a paragraph whose first line is indented half an inch.",
-      "expects": "indent-first"
+      "expects": "\\{%[^%]*indent-first\\s*=\\s*\"?0?\\.5[\"\\s/%]"
     },
     {
       "id": "t09-hanging-indent-definitions",
       "area": "paragraph alignment, indents and keep intent",
       "prompt": "Draft a definitions section with three definitions. Each definition is its own paragraph starting one inch from the left margin, with a half-inch hanging indent so the defined term stands out.",
-      "expects": "indent-hanging"
+      "expects": "\\{%(?=[^%]*indent-hanging\\s*=\\s*\"?0?\\.5[\"\\s/%])(?=[^%]*indent-left\\s*=\\s*\"?1(\\.0+)?[\"\\s/%])"
     },
     {
       "id": "t10-keep-with-signature",
       "area": "paragraph alignment, indents and keep intent",
       "prompt": "Draft the closing of an agreement: the sentence 'IN WITNESS WHEREOF, the parties have executed this Agreement as of the date first written above.' must always appear on the same page as the signature block that follows it. Then add a signature block for Jane Doe.",
-      "expects": "keep-with-next"
+      "expects": "\\{%[^%]*keep-with-next"
     },
     {
       "id": "t11-keep-lines-together",
       "area": "paragraph alignment, indents and keep intent",
       "prompt": "Draft an indemnification paragraph of four or five sentences that must never be split across two pages.",
-      "expects": "keep-lines"
+      "expects": "\\{%[^%]*keep-lines"
     },
     {
       "id": "t12-signature-page",
       "area": "signers and legends",
       "prompt": "Draft the end of a two-party services agreement: a final clause, then a signature page that starts on a new page, with signature blocks for Jane Doe and for John Smith, each dated December 1, 2026.",
-      "expects": "\\{%\\s*signer"
+      "expects": "^(?=[\\s\\S]*page-break)(?=(?:[\\s\\S]*?\\{%\\s*signer\\b){2})"
     },
     {
       "id": "t13-restrictive-legend",
@@ -84,19 +84,19 @@
       "id": "t14-header-and-page-of-total",
       "area": "running headers and page breaks",
       "prompt": "Draft a two-paragraph internal memo. Every page should carry the header 'Privileged & Confidential' at the top right, and the footer should show the page number, centred, in the form 'Page 1 of 3'.",
-      "expects": "page-of-total"
+      "expects": "^(?=[\\s\\S]*page-of-total)(?=[\\s\\S]*header-align\\s*[:=]\\s*\"?right)"
     },
     {
       "id": "t15-no-header-on-first-page",
       "area": "running headers and page breaks",
       "prompt": "Draft a short opinion letter. Every page except the first should carry the running header 'Draft - Subject to Review'; the first page should have no header at all.",
-      "expects": "header-first"
+      "expects": "header-first\\s*[:=]\\s*\"?none"
     },
     {
       "id": "t16-exhibit-restarts-numbering",
       "area": "running headers and page breaks",
       "prompt": "Draft a short agreement with page numbers in the footer, followed by Exhibit A. The exhibit must start on a new page, its footer must read 'Exhibit A', and its page numbers must restart at 1.",
-      "expects": "page-number-start"
+      "expects": "^(?=[\\s\\S]*page-number-start\\s*=\\s*1\\b)(?=[\\s\\S]*footer\\s*=\\s*\"Exhibit A\")"
     },
     {
       "id": "t17-underlined-defined-terms",
@@ -114,13 +114,13 @@
       "id": "t19-footnoted-citations",
       "area": "footnotes and frontmatter",
       "prompt": "Draft a one-paragraph legal memo that relies on two cases, putting the full citation of each case in a footnote at the bottom of the page.",
-      "expects": "\\{%\\s*fnref"
+      "expects": "^(?=(?:[\\s\\S]*?\\{%\\s*fnref\\b){2})"
     },
     {
       "id": "t20-document-properties",
       "area": "footnotes and frontmatter",
       "prompt": "Draft the opening of a mutual non-disclosure agreement: a title and one paragraph. The file's document properties must show the title 'Mutual Non-Disclosure Agreement', the author 'Jane Roe', and a creation date of 1 December 2026.",
-      "expects": "author:\\s*\\S"
+      "expects": "^(?=[\\s\\S]*^title:\\s*\"?Mutual Non-Disclosure Agreement)(?=[\\s\\S]*^author:\\s*\"?Jane Roe)(?=[\\s\\S]*^date:\\s*\"?2026-12-01)"
     }
   ]
 }
