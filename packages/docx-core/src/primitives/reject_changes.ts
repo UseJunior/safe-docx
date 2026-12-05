@@ -745,7 +745,8 @@ function restorePropertyChangesPass(
         //
         // `w:trPrChange` carries CT_TrPrBase, which has no row-revision
         // children of its own, so transplanting the survivors cannot collide
-        // with the restored properties.
+        // with the restored properties. CT_TrPr appends `ins?, del?` after
+        // the CT_TrPrBase properties, so the survivors go last, in order.
         if (localName === 'tcPrChange') {
           for (const marker of Array.from(parentProp.childNodes).filter((node): node is Element =>
             node.nodeType === 1 && ['cellIns', 'cellDel', 'cellMerge'].some(name => isW(node, name)))) {
@@ -761,9 +762,7 @@ function restorePropertyChangesPass(
               node.nodeType === 1
               && (isW(node as Element, 'ins') || isW(node as Element, 'del')))
             .map((marker) => marker.cloneNode(true));
-          for (const marker of survivingRowMarkers.reverse()) {
-            restored.insertBefore(marker, restored.firstChild);
-          }
+          for (const marker of survivingRowMarkers) restored.appendChild(marker);
         }
         if (localName === 'sectPrChange') {
           const liveReferences = Array.from(parentProp.childNodes)
