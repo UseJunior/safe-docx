@@ -1564,8 +1564,16 @@ function collectMoveCandidates(tree: TaggedNode): {
   };
 }
 
-/** Maximum-weight bipartite assignment with deterministic document-order ties. */
-/** @internal Deterministic maximum-weight matcher used by tagged fuzzy moves. */
+/**
+ * @internal Deterministic maximum-weight matcher used by tagged fuzzy moves.
+ *
+ * Maximum-weight bipartite assignment; among maximum-weight assignments, the
+ * one with the smallest sum of document-order ranks (`row * columns + column`).
+ * Costs are exact integer pairs (primary: the negated score quantized to
+ * 1e-9, secondary: the rank) compared lexicographically, so a tie-break can
+ * never outweigh a real score difference. A float epsilon did: its rank term
+ * grew with the matrix and passed the pairing margin at about a million cells.
+ */
 export function globallyPairCandidates(
   scores: ReadonlyArray<ReadonlyArray<number | undefined>>,
 ): Array<[number, number]> {
@@ -1582,47 +1590,76 @@ export function globallyPairCandidates(
   if (rowCount === 0 || realColumnCount === 0) return [];
   const columnCount = realColumnCount + rowCount;
   countOperation('assignment.globallyPairCandidates.cells', rowCount * columnCount);
-  const u = Array<number>(rowCount + 1).fill(0);
-  const v = Array<number>(columnCount + 1).fill(0);
-  const matchedRow = Array<number>(columnCount + 1).fill(0);
-  const previousColumn = Array<number>(columnCount + 1).fill(0);
-  const cost = (row: number, column: number): number => {
-    if (column > realColumnCount) return 0;
+  // Primary units: 1e-9 of a score. An eligible pair beats a dummy column by
+  // PAIRING_MARGIN even at score 0; an ineligible one costs more than any pair.
+  const SCALE = 1e9;
+  const PAIRING_MARGIN = 100;
+  const INELIGIBLE = SCALE;
+  const costPrimary = new Float64Array((rowCount + 1) * (columnCount + 1));
+  const costSecondary = new Float64Array((rowCount + 1) * (columnCount + 1));
+  for (let row = 1; row <= rowCount; row++) {
     const originalRow = activeRows[row - 1]!;
-    const originalColumn = activeColumns[column - 1]!;
-    const score = scores[originalRow]?.[originalColumn];
-    if (score === undefined) return 1;
-    const tieRank = originalRow * originalColumnCount + originalColumn;
-    return -score - 1e-7 + tieRank * 1e-12;
-  };
+    for (let column = 1; column <= realColumnCount; column++) {
+      const originalColumn = activeColumns[column - 1]!;
+      const score = scores[originalRow]?.[originalColumn];
+      const at = row * (columnCount + 1) + column;
+      if (score === undefined) {
+        costPrimary[at] = INELIGIBLE;
+      } else {
+        costPrimary[at] = -(Math.round(score * SCALE) + PAIRING_MARGIN);
+        costSecondary[at] = originalRow * originalColumnCount + originalColumn;
+      }
+    }
+  }
+  const uP = new Float64Array(rowCount + 1);
+  const uS = new Float64Array(rowCount + 1);
+  const vP = new Float64Array(columnCount + 1);
+  const vS = new Float64Array(columnCount + 1);
+  const matchedRow = new Int32Array(columnCount + 1);
+  const previousColumn = new Int32Array(columnCount + 1);
+  const minimumP = new Float64Array(columnCount + 1);
+  const minimumS = new Float64Array(columnCount + 1);
+  const used = new Uint8Array(columnCount + 1);
+  const less = (aP: number, aS: number, bP: number, bS: number): boolean => aP < bP || (aP === bP && aS < bS);
   for (let row = 1; row <= rowCount; row++) {
     matchedRow[0] = row;
     let column0 = 0;
-    const minimum = Array<number>(columnCount + 1).fill(Number.POSITIVE_INFINITY);
-    const used = Array<boolean>(columnCount + 1).fill(false);
+    minimumP.fill(Number.POSITIVE_INFINITY);
+    minimumS.fill(Number.POSITIVE_INFINITY);
+    used.fill(0);
     do {
-      used[column0] = true;
+      used[column0] = 1;
       const activeRow = matchedRow[column0]!;
-      let delta = Number.POSITIVE_INFINITY;
+      let deltaP = Number.POSITIVE_INFINITY;
+      let deltaS = Number.POSITIVE_INFINITY;
       let column1 = 0;
+      const base = activeRow * (columnCount + 1);
       for (let column = 1; column <= columnCount; column++) {
         if (used[column]) continue;
-        const current = cost(activeRow, column) - u[activeRow]! - v[column]!;
-        if (current < minimum[column]!) {
-          minimum[column] = current;
+        const currentP = costPrimary[base + column]! - uP[activeRow]! - vP[column]!;
+        const currentS = costSecondary[base + column]! - uS[activeRow]! - vS[column]!;
+        if (less(currentP, currentS, minimumP[column]!, minimumS[column]!)) {
+          minimumP[column] = currentP;
+          minimumS[column] = currentS;
           previousColumn[column] = column0;
         }
-        if (minimum[column]! < delta) {
-          delta = minimum[column]!;
+        if (less(minimumP[column]!, minimumS[column]!, deltaP, deltaS)) {
+          deltaP = minimumP[column]!;
+          deltaS = minimumS[column]!;
           column1 = column;
         }
       }
       for (let column = 0; column <= columnCount; column++) {
         if (used[column]) {
           const assignedRow = matchedRow[column]!;
-          u[assignedRow] = u[assignedRow]! + delta;
-          v[column] = v[column]! - delta;
-        } else minimum[column] = minimum[column]! - delta;
+          uP[assignedRow] = uP[assignedRow]! + deltaP;
+          uS[assignedRow] = uS[assignedRow]! + deltaS;
+          vP[column] = vP[column]! - deltaP;
+          vS[column] = vS[column]! - deltaS;
+        } else {
+          minimumP[column] = minimumP[column]! - deltaP;
+          minimumS[column] = minimumS[column]! - deltaS;
+        }
       }
       column0 = column1;
     } while (matchedRow[column0] !== 0);
@@ -1632,7 +1669,7 @@ export function globallyPairCandidates(
       column0 = column1;
     } while (column0 !== 0);
   }
-  return matchedRow.flatMap((row, column) => {
+  return Array.from(matchedRow).flatMap((row, column) => {
     if (row === 0 || column === 0 || column > realColumnCount) return [];
     const pair: [number, number] = [activeRows[row - 1]!, activeColumns[column - 1]!];
     return scores[pair[0]]?.[pair[1]] !== undefined ? [pair] : [];
