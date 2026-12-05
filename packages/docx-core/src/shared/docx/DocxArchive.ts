@@ -7,6 +7,7 @@
 
 import JSZip from 'jszip';
 import { isXmlPartPath, stripXmlLeadingNoise } from '../../primitives/xml.js';
+import { countOperation } from '../diagnostics/operationCounters.js';
 
 /** Standard paths within a DOCX archive */
 export const DOCX_PATHS = {
@@ -41,6 +42,8 @@ export class DocxArchive {
    * @returns A DocxArchive instance
    */
   static async load(buffer: Uint8Array): Promise<DocxArchive> {
+    countOperation('archive.load');
+    countOperation('archive.loadBytes', buffer.byteLength);
     const zip = await JSZip.loadAsync(buffer);
 
     // Verify this is a valid DOCX
@@ -210,6 +213,7 @@ export class DocxArchive {
    * Clone this archive (deep copy).
    */
   async clone(): Promise<DocxArchive> {
+    countOperation('archive.clone');
     const buffer = await this.save();
     return DocxArchive.load(buffer);
   }
