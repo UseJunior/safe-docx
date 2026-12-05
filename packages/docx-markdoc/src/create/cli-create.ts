@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { link, lstat, mkdir, mkdtemp, open, readFile, realpath, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
+import { link, lstat, mkdir, mkdtemp, open, readFile, realpath, rename, rm, rmdir, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { renderPlainPdf, type PlainPdfVerdict } from '../pdf/plain-render.js';
 import type { PdfRenderTools } from '../pdf/tools.js';
@@ -482,6 +482,57 @@ export async function lintCreationSource(markdocPath: string, options: { profile
   };
 }
 
+/** A directory this run created for the output directory, by canonical path and identity. */
+type CreatedDirectory = { path: string; dev: number; ino: number };
+
+/**
+ * The directories `mkdir(outputDir, { recursive: true })` created, deepest
+ * first: canonical `outputDir` up to the canonical form of `firstCreated`,
+ * the first directory that call created. That directory was new and empty
+ * when this run made it, so every directory between it and `outputDir` was
+ * created by this run too. Canonical paths are walked so a symlinked parent
+ * or a `..` cannot point the walk at another directory; when the chain cannot
+ * be worked out, it is empty and nothing will be removed.
+ */
+async function createdDirectories(outputDir: string, firstCreated: string | undefined): Promise<CreatedDirectory[]> {
+  if (firstCreated === undefined) return [];
+  try {
+    const top = await realpath(firstCreated);
+    const chain: string[] = [];
+    for (let current = outputDir; ; current = path.dirname(current)) {
+      chain.push(current);
+      if (current === top) break;
+      if (path.dirname(current) === current) return [];
+    }
+    return await Promise.all(chain.map(async (target) => {
+      const { dev, ino } = await lstat(target);
+      return { path: target, dev, ino };
+    }));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * After a failed run, remove the directories it created, deepest first, while
+ * each is still the same directory and empty. `rmdir` refuses a directory that
+ * holds anything (a `<stem>.failed-verification.json`, a kept staging or
+ * recovery directory, another run's lock), and the walk stops at the first
+ * directory it keeps, since every parent then holds it. Errors are swallowed:
+ * the run's own failure is what the caller reports.
+ */
+async function removeCreatedDirectories(created: CreatedDirectory[]): Promise<void> {
+  for (const directory of created) {
+    try {
+      const current = await lstat(directory.path);
+      if (!current.isDirectory() || current.dev !== directory.dev || current.ino !== directory.ino) return;
+      await rmdir(directory.path);
+    } catch {
+      return;
+    }
+  }
+}
+
 export async function runCreateCommand(
   args: string[],
   deps: { renderTools?: PdfRenderTools; fileOps?: Partial<PublishFileOps> } = {},
@@ -489,8 +540,29 @@ export async function runCreateCommand(
   const options = parseCreateCliArgs(args);
   const ops = { ...DEFAULT_FILE_OPS, ...deps.fileOps };
   const stem = path.basename(options.markdocPath, path.extname(options.markdocPath));
-  await mkdir(options.outputDir, { recursive: true });
-  const outputDir = await realpath(options.outputDir);
+  // A failed run publishes nothing, so it also takes back the directories it
+  // created for the output directory, when they are still empty (#1627).
+  const firstCreated = await mkdir(options.outputDir, { recursive: true });
+  let created: CreatedDirectory[] = [];
+  try {
+    const outputDir = await realpath(options.outputDir);
+    created = await createdDirectories(outputDir, firstCreated);
+    return await createInOutputDir(options, deps, ops, stem, outputDir);
+  } catch (error) {
+    // The stem lock is released by now, so it does not keep the directory from being empty.
+    await removeCreatedDirectories(created);
+    throw error;
+  }
+}
+
+/** Take the stem lock in the canonical `outputDir`, build and publish, and on a verification failure write the mismatch report. */
+async function createInOutputDir(
+  options: CreateCliArgs,
+  deps: { renderTools?: PdfRenderTools },
+  ops: PublishFileOps,
+  stem: string,
+  outputDir: string,
+): Promise<CreateCliResult> {
   const outputs = {
     docx: path.join(outputDir, `${stem}.docx`),
     text: path.join(outputDir, `${stem}.txt`),

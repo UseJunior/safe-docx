@@ -134,7 +134,8 @@ describe('creation edge cases', () => {
         });
       }) as unknown as typeof open;
       await expect(runCreateCommand([source, out, '--no-pdf'], { fileOps: { open: failingClose } })).rejects.toThrow('close failed');
-      expect(await readdir(out)).toEqual([]);
+      // The lock is gone, and so is the output directory this run created for it (#1627).
+      expect(await readdir(dir)).toEqual(['doc.mdoc']);
       await runCreateCommand([source, out, '--no-pdf']);
       expect((await readdir(out)).sort()).toEqual(['doc.docx', 'doc.txt', 'doc.verification.json']);
     } finally {
