@@ -718,7 +718,8 @@ function renderSummary(meta, records, tasks) {
     lines.push(`- Schema errors: ${topList(s.schemaErrors, 10)}`);
     if (pair.arm === 'python-docx') lines.push(`- Script failures (all attempts): ${topList(s.exceptions, 20)}`);
     if (pair.arm === 'markdoc' && s.createFailures.length) lines.push(`- Sources that validated but failed \`create\`: ${topList(s.createFailures, 5)}`);
-    lines.push(`- Latency and cost, all tasks: mean ${s.meanRunSeconds.toFixed(1)} s and ${shown(s.meanRunTokens)} tokens per task run${s.costUsd ? `; reported cost $${s.costUsd.toFixed(2)}` : ''}`);
+    const tokenPart = s.meanRunTokens === null ? ' per task run; tokens per task run were not measured' : ` and ${shown(s.meanRunTokens)} tokens per task run`;
+    lines.push(`- Latency and cost, all tasks: mean ${s.meanRunSeconds.toFixed(1)} s${tokenPart}${s.costUsd ? `; reported cost $${s.costUsd.toFixed(2)}` : ''}`);
     lines.push('');
   }
 
