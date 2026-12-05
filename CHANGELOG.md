@@ -23,6 +23,14 @@
   deleted there from inside it; before, they went after the closing tag and
   the pull was left incomplete. Text typed in plain formatting right after a
   span still stays outside it. (#1623)
+- `docx-markdoc import` keeps comment and footnote text that looks like a
+  formatting tag as text. A comment reading `Use <b>bold</b> here.` imported
+  as bold "bold" with the `<b>` and `</b>` gone, and a compile that
+  re-projected the comment wrote that back; the same happened with `<i>`,
+  `<u>`, `<highlight …>` and `<font …>`. Import now reads each run's text and
+  formatting from the run itself instead of re-parsing `read_file`'s tagged
+  text, which does not escape tag characters. `read_file` output is
+  unchanged. (#1637)
 
 ## 0.26.1
 

@@ -234,3 +234,113 @@ describe('Traceability: small caps in annotation bodies', () => {
     LOAD_SENSITIVE_TIMEOUT_MS,
   );
 });
+
+/** Text typed into a comment or footnote that looks like each formatting tag family `tagged_text` uses. */
+const LITERAL_TAG_TEXTS = [
+  'Use <b>bold</b> and <u>x</u> here.',
+  'An <i>aside</i> and a stray </b> tag.',
+  'Mark <highlight color="green">this</highlight> and <highlight>that</highlight>.',
+  'Set <font color="FF0000" size="14">red</font> or <font face="Serif">serif</font> text.',
+];
+const LITERAL_TAG_TEXT = LITERAL_TAG_TEXTS.join(' ');
+
+/** Runs that mix literal tag text with real formatting, in a body written through the generator. */
+const MIXED_RUNS = [
+  { text: '<b>', style: { bold: true } },
+  { text: ' plain <i> ' },
+  { text: 'under</u>', style: { underline: true, highlight: 'green' as const } },
+  { text: ' <font size="9">', style: { italic: true, color: 'FF0000', fontSizeHalfPoints: 28 } },
+];
+
+/** A one-paragraph document holding a comment or a footnote with the given text or body. */
+async function sourceWithAnnotation(kind: 'comment' | 'footnote', text: string, body?: Array<{ runs: typeof MIXED_RUNS }>): Promise<Buffer> {
+  const document = await DocxDocument.load(await buildSyntheticDocx({ paragraphs: ['Alpha beta gamma.'] }));
+  document.insertParagraphBookmarks(`annotation-literal-${kind}`);
+  const paragraphId = document.buildDocumentView().nodes[0]!.id;
+  if (kind === 'comment') {
+    await document.addComment({ paragraphId, start: 0, end: 5, author: 'Alice', initials: 'AL', text, ...(body ? { body } : {}) });
+  } else {
+    await document.addFootnote({ paragraphId, visibleOffset: 5, text, ...(body ? { presentation: { body } } : {}) });
+  }
+  return (await document.toBuffer({ cleanBookmarks: false })).buffer;
+}
+
+/** The text and inline formatting of each run, without the properties a footnote paragraph style contributes. */
+function formattingOf(runs: ReadonlyArray<{ text: string; style?: Record<string, unknown> }>): Array<Record<string, unknown>> {
+  return runs.map((run) => {
+    const { bold, italic, underline, highlight, color, smallCaps } = run.style ?? {};
+    return Object.fromEntries(Object.entries({ text: run.text, bold, italic, underline, highlight, color, smallCaps }).filter(([, value]) => value !== undefined));
+  });
+}
+
+/** Import, then project every annotation as `presentation` and import the result again. */
+async function projectAndReimport(source: Buffer, presentation: 'comment' | 'footnote') {
+  const imported = await importDocxToMarkdoc(source);
+  const compiled = await compileMarkdoc(imported.anchoredSource, imported.markdoc.replace(
+    /source-presentation="(comment|footnote)"/u, (match) => `${match} presentation="${presentation}"`,
+  ));
+  return { imported, compiled, reimported: await importDocxToMarkdoc(compiled.tracked) };
+}
+
+const literalTagTest = testAllure.epic('DOCX Markdoc').withLabels({
+  feature: TEST_FEATURE,
+  story: 'Issue 1637 literal tag text in comment and footnote bodies',
+  severity: 'critical',
+});
+
+describe('Traceability: literal tag text in annotation bodies', () => {
+  literalTagTest.openspec('[SDX-MDOC-NOTESMALLCAPS-03] inherited and explicitly-off small caps round-trip and literal tag text stays text')(
+    'Scenario: comment and footnote text that looks like a b, i, u, highlight or font tag imports as that text and round-trips',
+    async () => {
+      // The issue's repro first: before #1637 its tags became bold and underline and the tag characters were lost.
+      const repro = await importDocxToMarkdoc(await sourceWithAnnotation('comment', LITERAL_TAG_TEXTS[0]!));
+      expect(repro.annotations[0]!.body).toEqual([{ runs: [{ text: 'Use <b>bold</b> and <u>x</u> here.' }] }]);
+
+      const text = LITERAL_TAG_TEXT;
+      for (const kind of ['comment', 'footnote'] as const) {
+        const source = await sourceWithAnnotation(kind, text);
+        const imported = await importDocxToMarkdoc(source);
+        const [paragraph] = imported.annotations[0]!.body;
+        // One run holding the text verbatim, with no formatting the tag characters would have meant.
+        expect(formattingOf(paragraph!.runs)).toEqual([{ text }]);
+        if (kind === 'comment') expect(paragraph!.runs).toEqual([{ text }]);
+        expect(requireMarkdoc(imported.markdoc).annotations[0]!.body[0]!.runs.map((run) => run.text).join('')).toBe(text);
+
+        for (const presentation of ['comment', 'footnote'] as const) {
+          const { compiled, reimported } = await projectAndReimport(source, presentation);
+          const projected = await DocxDocument.load(compiled.tracked);
+          const written = presentation === 'comment'
+            ? (await projected.getComments()).flatMap((comment) => comment.paragraphs.map((item) => item.text))
+            : (await projected.getFootnotes()).flatMap((note) => note.paragraphs.map((item) => item.text));
+          expect(written.join('').trim()).toBe(text);
+          expect(formattingOf(reimported.annotations[0]!.body[0]!.runs)).toEqual([{ text }]);
+        }
+      }
+    },
+    LOAD_SENSITIVE_TIMEOUT_MS * 2,
+  );
+
+  literalTagTest.openspec('[SDX-MDOC-NOTESMALLCAPS-03] inherited and explicitly-off small caps round-trip and literal tag text stays text')(
+    'Scenario: real run formatting beside literal tag text imports per run and round-trips through comments and footnotes',
+    async () => {
+      const expected = formattingOf(MIXED_RUNS);
+      for (const kind of ['comment', 'footnote'] as const) {
+        const source = await sourceWithAnnotation(kind, MIXED_RUNS.map((run) => run.text).join(''), [{ runs: MIXED_RUNS }]);
+        const imported = await importDocxToMarkdoc(source);
+        const runs = imported.annotations[0]!.body[0]!.runs;
+        expect(formattingOf(runs)).toEqual(expected);
+        expect(runs.at(-1)!.style?.fontSizeHalfPoints).toBe(28);
+        if (kind === 'comment') expect(runs).toEqual(MIXED_RUNS);
+        expect(formattingOf(requireMarkdoc(imported.markdoc).annotations[0]!.body[0]!.runs)).toEqual(expected);
+
+        for (const presentation of ['comment', 'footnote'] as const) {
+          const { reimported } = await projectAndReimport(source, presentation);
+          const reimportedRuns = reimported.annotations[0]!.body[0]!.runs;
+          expect(formattingOf(reimportedRuns)).toEqual(expected);
+          expect(reimportedRuns.at(-1)!.style?.fontSizeHalfPoints).toBe(28);
+        }
+      }
+    },
+    LOAD_SENSITIVE_TIMEOUT_MS * 2,
+  );
+});
