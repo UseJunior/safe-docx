@@ -27,7 +27,7 @@ import {
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 import { ComparisonError } from '../errors.js';
 import { compareCodeUnits } from '@usejunior/docx-core';
-import { appendAll } from '@usejunior/docx-core';
+import { appendAll, XmlParseLimitError } from '@usejunior/docx-core';
 
 const serializer = new XMLSerializer();
 const NOTE_PARTS = [
@@ -730,7 +730,8 @@ export async function evaluateAncillaryFieldSafety(
   try {
     return await evaluateAncillaryFieldSafetyUnsafe(input);
   } catch (error) {
-    if (error instanceof AncillaryStorySafetyError) throw error;
+    // Refused input stays an input error, not a proof failure.
+    if (error instanceof AncillaryStorySafetyError || error instanceof XmlParseLimitError) throw error;
     throw new AncillaryStorySafetyError([{
       category: 'strict_field_structure',
       code: 'ANCILLARY_PACKAGE_XML_INVALID',

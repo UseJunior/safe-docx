@@ -7,7 +7,7 @@
 
 import JSZip from 'jszip';
 import { afterEach, beforeEach, describe, expect, vi, type MockInstance } from 'vitest';
-import { startOperationCounting, stopOperationCounting } from '@usejunior/docx-core';
+import { buildSyntheticDocx, startOperationCounting, stopOperationCounting } from '@usejunior/docx-core';
 import {
   compareDocuments,
   compareDocumentsAtomizer,
@@ -135,6 +135,48 @@ describe('input admission', () => {
     });
     expect((await refusal(relocated)).info).toEqual({ code: 'MAIN_PART_RELOCATED', family: 'UnsupportedContent' });
   }, 60_000);
+
+  test.openspec('a part with a DOCTYPE or excessive nesting is refused')(
+    'a DOCTYPE in the main or a secondary part is XML_DOCTYPE_REFUSED on both entry points',
+    async () => {
+      // A footnotes part is a secondary story the comparison parses on its own.
+      const valid = await buildSyntheticDocx({ paragraphs: ['Body text.'], footnoteOnParagraph: 0, footnoteText: 'Footnote text.' });
+      const withDoctype = (part: string) => rezip(valid, async (zip) => {
+        const xml = await zip.file(part)!.async('string');
+        zip.file(part, xml.replace(/^(<\?xml[^>]*\?>)?/u, '$1<!DOCTYPE root [<!ENTITY term "expanded">]>'));
+      });
+      for (const part of ['word/document.xml', 'word/footnotes.xml']) {
+        const input = await withDoctype(part);
+        for (const [entry, run] of [
+          ['compareDocuments', () => compareDocuments(valid, input)],
+          ['compareDocumentsAtomizer', () => compareDocumentsAtomizer(valid, input)],
+        ] as const) {
+          const failure = await run().then(() => undefined, (error: unknown) => error);
+          expect(comparisonErrorInfo(failure), `${part} via ${entry}`).toEqual({ code: 'XML_DOCTYPE_REFUSED', family: 'ComparisonInputError' });
+        }
+      }
+    },
+    60_000,
+  );
+
+  test.openspec('a part with a DOCTYPE or excessive nesting is refused')(
+    'nesting past limits.maxXmlDepth is XML_DEPTH_EXCEEDED, and a higher limit admits it',
+    async () => {
+      // 150 nested content controls: about 300 levels, past the 256 default.
+      const deep = (text: string) => '<w:sdt><w:sdtContent>'.repeat(150)
+        + `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>` + '</w:sdtContent></w:sdt>'.repeat(150);
+      const [original, revised] = await Promise.all([
+        buildDocxFromBodyXml(deep('Nested original text.')),
+        buildDocxFromBodyXml(deep('Nested revised text.')),
+      ]);
+      const failure = await compareDocuments(original, revised).then(() => undefined, (error: unknown) => error);
+      expect(comparisonErrorInfo(failure)).toEqual({ code: 'XML_DEPTH_EXCEEDED', family: 'ComparisonInputError' });
+      expect(failure).toMatchObject({ reason: 'elementDepth', limit: 256 });
+      const admitted = await compareDocuments(original, revised, { date: null, limits: { maxXmlDepth: 1000 } });
+      expect(admitted.stats.modifications + admitted.stats.insertions + admitted.stats.deletions).toBeGreaterThan(0);
+    },
+    120_000,
+  );
 
   test('a non-positive limit is option misuse (TypeError)', async () => {
     const valid = await validDocx();

@@ -12,7 +12,7 @@ import {
   parseXml,
   OOXML,
 } from '@usejunior/docx-core';
-import { DocxArchive } from '@usejunior/docx-core';
+import { DocxArchive, XmlParseLimitError } from '@usejunior/docx-core';
 import type {
   CompareResult,
   CompareStats,
@@ -701,6 +701,8 @@ export async function buildStandaloneTaggedPackage(
       await mergeAuxiliaryPartDefinitions(revisedArchive, resultArchive, taggedXml, descriptor);
     } catch (error) {
       if (descriptor.label !== 'footnote' && descriptor.label !== 'endnote') throw error;
+      // Refused input stays an input error, not a proof failure.
+      if (error instanceof XmlParseLimitError) throw error;
       throw new AncillaryStorySafetyError([{
         category: 'strict_field_structure',
         code: 'NOTE_PART_XML_INVALID',
@@ -2425,7 +2427,7 @@ export async function compareDocumentsAtomizer(
   return atComparisonBoundary(async () => {
     await admitComparisonInputs(original, revised, options.limits);
     return compareAdmittedDocuments(original, revised, options);
-  }, options.errorDetail);
+  }, options.errorDetail, options.limits);
 }
 
 /**

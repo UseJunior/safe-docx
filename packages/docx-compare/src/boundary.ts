@@ -1,20 +1,29 @@
 /**
- * What every public comparison entry point does around its work: parse
- * diagnostics never reach the console (the caller's stderr is not ours to
- * write to, and malformed input must not be noisy), and every error leaves
- * normalized to a comparison error family, redacted when the caller asked.
+ * What every public comparison entry point does around its work:
+ * - parse diagnostics never reach the console (the caller's stderr is not
+ *   ours to write to, and malformed input must not be noisy);
+ * - every XML part parsed is hardened: a DOCTYPE is refused, and so is
+ *   nesting past `limits.maxXmlDepth` (on Node; where there is no async
+ *   context, as in a browser, parses run without these refusals);
+ * - every error leaves normalized to a comparison error family, redacted
+ *   when the caller asked.
  */
 
-import { IGNORE_XML_DIAGNOSTICS, withXmlDiagnosticSink } from '@usejunior/docx-core';
+import { IGNORE_XML_DIAGNOSTICS, withXmlDiagnosticSink, withXmlParseHardening } from '@usejunior/docx-core';
+import { resolveComparisonLimits } from './admission.js';
+import type { ComparisonLimits } from './compare-types.js';
 import { toComparisonError } from './errors.js';
 import { redactComparisonError, type ComparisonErrorDetail } from './redaction.js';
 
 export async function atComparisonBoundary<T>(
   run: () => Promise<T>,
   errorDetail: ComparisonErrorDetail | undefined = 'full',
+  limits?: Partial<ComparisonLimits>,
 ): Promise<T> {
   try {
-    return await withXmlDiagnosticSink(IGNORE_XML_DIAGNOSTICS, run);
+    const { maxXmlDepth } = resolveComparisonLimits(limits);
+    return await withXmlDiagnosticSink(IGNORE_XML_DIAGNOSTICS, () =>
+      withXmlParseHardening({ refuseDoctype: true, maxElementDepth: maxXmlDepth }, run));
   } catch (error) {
     const normalized = toComparisonError(error);
     throw errorDetail === 'redacted' ? redactComparisonError(normalized) : normalized;

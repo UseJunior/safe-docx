@@ -96,7 +96,7 @@ export async function compareDocuments(
   revised: Uint8Array,
   options: CompareOptions = {},
 ): Promise<CompareResult> {
-  return atComparisonBoundary(() => runCompareDocuments(original, revised, options), options?.errorDetail);
+  return atComparisonBoundary(() => runCompareDocuments(original, revised, options), options?.errorDetail, options?.limits);
 }
 
 async function runCompareDocuments(

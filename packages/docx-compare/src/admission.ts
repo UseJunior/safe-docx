@@ -24,8 +24,11 @@ const MIB = 1024 * 1024;
 
 /**
  * Defaults far above the largest document in the pinned corpus (44 entries,
- * a 1 MB largest entry, 1.4 MB inflated, ratio 53), sized for real contracts
- * with embedded media. Callers tighten them with the `limits` option.
+ * a 1 MB largest entry, 1.4 MB inflated, ratio 53, XML nesting 24), sized
+ * for real contracts with embedded media. The depth default is about a third
+ * of the depth where the engine's recursion first overflowed (between 1,600
+ * and 2,000 nested content controls; 120 nested tables, depth 363, still
+ * compare). Callers tighten them with the `limits` option.
  */
 export const DEFAULT_COMPARISON_LIMITS: Readonly<ComparisonLimits> = Object.freeze({
   maxInputBytes: 256 * MIB,
@@ -33,6 +36,7 @@ export const DEFAULT_COMPARISON_LIMITS: Readonly<ComparisonLimits> = Object.free
   maxEntryBytes: 256 * MIB,
   maxTotalBytes: 1024 * MIB,
   maxCompressionRatio: 500,
+  maxXmlDepth: 256,
 });
 
 /** Entries smaller than this are not ratio-checked: small XML compresses very well legitimately. */

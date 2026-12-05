@@ -307,6 +307,7 @@ maxEntries: number
 maxEntryBytes: number
 maxInputBytes: number
 maxTotalBytes: number
+maxXmlDepth: number
 ```
 
 ## `ComparisonStrategy` (type)

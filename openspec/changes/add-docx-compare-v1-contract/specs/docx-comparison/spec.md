@@ -21,7 +21,7 @@ Every error `compareDocuments` or `compareDocumentsAtomizer` raises, other than 
 
 ### Requirement: Comparison Admits Input Once Within Limits
 
-Before opening either input archive, the comparison SHALL check each input once: its type, that it is not a CFB/OLE2 file (a legacy `.doc` or an encrypted package), that it is a zip archive, its entry count, each entry's and the total inflated size, and the compression ratio. Defaults SHALL lie above the largest document in the pinned corpus, and a `limits` option SHALL override them. A failed check SHALL raise a `ComparisonInputError` with a code per check and SHALL write nothing to stdout or stderr.
+Before opening either input archive, the comparison SHALL check each input once: its type, that it is not a CFB/OLE2 file (a legacy `.doc` or an encrypted package), that it is a zip archive, its entry count, each entry's and the total inflated size, and the compression ratio. Defaults SHALL lie above the largest document in the pinned corpus, and a `limits` option SHALL override them. A failed check SHALL raise a `ComparisonInputError` with a code per check and SHALL write nothing to stdout or stderr. Every XML part the comparison parses SHALL be refused as a `ComparisonInputError` when it carries a document type declaration (`XML_DOCTYPE_REFUSED`) or nests elements deeper than `limits.maxXmlDepth` (`XML_DEPTH_EXCEEDED`), wherever in the package the part is.
 
 #### Scenario: a legacy binary document is refused before parsing
 
@@ -37,6 +37,11 @@ Before opening either input archive, the comparison SHALL check each input once:
 
 - **WHEN** an input is truncated, lacks `[Content_Types].xml` or holds malformed XML
 - **THEN** the comparison raises its documented error and nothing is written to stdout or stderr
+
+#### Scenario: a part with a DOCTYPE or excessive nesting is refused
+
+- **WHEN** the main document or a secondary story part carries a document type declaration, or an input nests elements deeper than `limits.maxXmlDepth`
+- **THEN** the comparison raises a `ComparisonInputError` with code `XML_DOCTYPE_REFUSED` or `XML_DEPTH_EXCEEDED`, and a higher `maxXmlDepth` admits the deeply nested input
 
 ### Requirement: Comparison Reports Degradations
 

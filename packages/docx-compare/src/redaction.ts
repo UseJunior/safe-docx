@@ -75,6 +75,7 @@ const PROJECTORS: Readonly<Record<string, Projector>> = {
   }),
   XmlPartParseError: (error) => pick(error, ['partName', 'source']),
   XmlNamespaceRedeclarationError: (error) => pick(error, ['attributeName']),
+  XmlParseLimitError: (error) => pick(error, ['reason', 'limit', 'partName']),
 };
 
 /** Copy `key` from `source` to `target` with its own enumerability, if present. */

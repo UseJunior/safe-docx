@@ -96,9 +96,13 @@ const CORE_CODE_FAMILIES: Readonly<Record<string, ComparisonErrorFamily>> = {
 };
 
 /** docx-core's uncoded errors that may reach the comparison boundary, by `name`. */
-const CORE_NAMED_ERRORS: Readonly<Record<string, { code: string; family: ComparisonErrorFamily }>> = {
+const CORE_NAMED_ERRORS: Readonly<Record<string, { code: string | ((error: Error) => string); family: ComparisonErrorFamily }>> = {
   XmlPartParseError: { code: 'XML_PART_UNPARSEABLE', family: 'ComparisonInputError' },
   XmlNamespaceRedeclarationError: { code: 'XML_NAMESPACE_REDECLARED', family: 'ComparisonInputError' },
+  XmlParseLimitError: {
+    code: (error) => ((error as { reason?: unknown }).reason === 'doctype' ? 'XML_DOCTYPE_REFUSED' : 'XML_DEPTH_EXCEEDED'),
+    family: 'ComparisonInputError',
+  },
 };
 
 /** The `code` and `family` of a comparison error, read structurally. */
@@ -135,7 +139,9 @@ export function toComparisonError(error: unknown): unknown {
     const coded = typeof code === 'string' ? CORE_CODE_FAMILIES[code] : undefined;
     if (coded) return annotate(error, undefined, coded);
     const named = Object.hasOwn(CORE_NAMED_ERRORS, error.name) ? CORE_NAMED_ERRORS[error.name] : undefined;
-    if (named && code === undefined) return annotate(error, named.code, named.family);
+    if (named && code === undefined) {
+      return annotate(error, typeof named.code === 'function' ? named.code(error) : named.code, named.family);
+    }
   }
   return new ComparisonInternalError(error);
 }

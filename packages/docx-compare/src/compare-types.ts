@@ -10,6 +10,12 @@ export interface ComparisonLimits {
   maxTotalBytes: number;
   /** Highest inflated-to-compressed ratio for an entry larger than 1 MiB. */
   maxCompressionRatio: number;
+  /**
+   * Deepest element nesting in any XML part (the root element is depth 1).
+   * Deeper input is refused as `XML_DEPTH_EXCEEDED` instead of exhausting
+   * the call stack.
+   */
+  maxXmlDepth: number;
 }
 
 export interface CompareOptions {
