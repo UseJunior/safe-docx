@@ -6,10 +6,37 @@ import { createHash as nodeHash } from 'node:crypto';
 import nodePath from 'node:path';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { hashPortable as hash, createHash } from '../packages/docx-core/dist/runtime/hash.js';
-import { posix } from '../packages/docx-core/dist/runtime/posix.js';
-import * as nodeCore from '@usejunior/docx-core';
-import { compareDocuments as nodeCompare } from '@usejunior/docx-compare';
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+// This check deliberately runs the BUILT packages (what ships), not src/. A fresh
+// worktree has no dist/, and static imports of it would fail at link time with a
+// bare ERR_MODULE_NOT_FOUND that reads like a real failure. Check first, then load.
+const repoRoot = fileURLToPath(new URL('..', import.meta.url));
+const requiredBuildOutputs = [
+  'packages/docx-core/dist/index.js',
+  'packages/docx-core/dist/node.js',
+  'packages/docx-core/dist/runtime/hash.js',
+  'packages/docx-core/dist/runtime/posix.js',
+  'packages/docx-compare/dist/index.js',
+  'packages/docx-compare/dist/node.js',
+  'packages/docx-compare/dist/tagged/relationshipIdCollision.js',
+];
+const missingBuildOutputs = requiredBuildOutputs.filter(path => !existsSync(nodePath.join(repoRoot, path)));
+if (missingBuildOutputs.length > 0) {
+  console.error([
+    'check_browser_runtime: built package output is missing. This check tests the built packages, not src/.',
+    ...missingBuildOutputs.map(path => `  missing: ${path}`),
+    'Build them first (also needed once in every fresh worktree):',
+    '  npm run build -w @usejunior/docx-core -w @usejunior/docx-compare',
+  ].join('\n'));
+  process.exit(1);
+}
+
+const { hashPortable: hash, createHash } = await import('../packages/docx-core/dist/runtime/hash.js');
+const { posix } = await import('../packages/docx-core/dist/runtime/posix.js');
+const nodeCore = await import('@usejunior/docx-core');
+const { compareDocuments: nodeCompare } = await import('@usejunior/docx-compare');
 
 // Differential checks include both padding boundaries, multi-block data, UTF-8,
 // unpaired surrogates, binary subarrays and incremental updates.
