@@ -106,8 +106,7 @@ The model sees only the CLI's own documentation and the task:
   `--no-session-persistence`. That doesn't affect isolation: each call is a
   new session in a new directory.
 - **Codex.** `codex exec` runs with:
-  - `--sandbox read-only`;
-  - `--ephemeral` and `--ignore-rules`;
+  - `--sandbox read-only` and `--ignore-rules`;
   - these features disabled: the shell, unified exec, apps, plugins, hooks,
     browser, computer use, image generation, memories, sub-agents, goals and
     the sleep tool;
@@ -124,7 +123,12 @@ The model sees only the CLI's own documentation and the task:
   the collaboration functions stay. The isolate has no file system or
   network, and its nested tools are `apply_patch` and MCP-resource helpers;
   the sandbox is read-only and there are no MCP servers. None of them can
-  read repo text, and any use of one excludes the call (below).
+  read repo text, and any use of one excludes the call (below). Tool use is
+  read from the session rollout that Codex writes into the throwaway home.
+  It is not read from `codex exec --json`: in Codex 0.174 that stream drops
+  collaboration calls and code-mode `exec` calls. A live probe that called
+  `list_agents` and `exec` showed neither in the JSON stream but both in
+  the rollout. The rollout is deleted after each call.
 - **Codex preflight.** Before the first call, the harness renders the exact
   context a call starts from with `codex debug prompt-input`, which makes no
   model call. It stops if that context mentions markdoc, mdoc, safe-docx or
@@ -135,9 +139,10 @@ The model sees only the CLI's own documentation and the task:
   left out of every rate and counted in its own column:
   - a model call that failed, such as an auth or transport error (an error
     message can be valid plain-text Markdoc, so it must not score);
-  - a call that used a tool: more than one turn or a file left behind for
-    Claude; for Codex, any completed item other than a message, reasoning or
-    a transport error.
+  - a call that used a tool:
+    - Claude: more than one turn, or a file left behind;
+    - Codex: any `*_call` item in the session rollout, a JSON tool item, a
+      file left behind, or no readable rollout at all.
 
 ## Scoring
 

@@ -29,6 +29,7 @@ import {
   extractSource,
   grammarFromDist,
   parseValidateErrors,
+  rolloutToolCalls,
   scanNames,
   summarizeModel,
   topList,
@@ -231,6 +232,10 @@ function codexPreflight(model) {
   return { tools, contextChars: text.length };
 }
 
+function listFiles(dir) {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? listFiles(path.join(dir, entry.name)) : [path.join(dir, entry.name)]));
+}
+
 function checkCodexAuthLink() {
   // If codex ever replaced the link with a file (a token refresh written by rename), the real auth.json would go stale: stop loudly.
   if (!lstatSync(path.join(codexHome, 'auth.json')).isSymbolicLink()) {
@@ -251,7 +256,8 @@ function runCodex(model, prompt, outFile) {
   const result = sh('codex', [
     'exec', ...model.argv,
     '--sandbox', 'read-only',
-    '--skip-git-repo-check', '--ephemeral', '--ignore-rules',
+    // Not --ephemeral: the session rollout, written into the throwaway CODEX_HOME, is the only full record of tool calls.
+    '--skip-git-repo-check', '--ignore-rules',
     ...codexSettings(),
     '-C', room,
     '-o', lastMessage,
@@ -261,6 +267,11 @@ function runCodex(model, prompt, outFile) {
   const seconds = (Date.now() - started) / 1000;
   const left = closeRoom(room);
   checkCodexAuthLink();
+  const sessions = path.join(home, 'sessions');
+  const rollouts = existsSync(sessions) ? listFiles(sessions).filter((file) => file.endsWith('.jsonl')) : [];
+  const rolloutCalls = rollouts.flatMap((file) => rolloutToolCalls(readFileSync(file, 'utf8')));
+  // Each call is a new thread: clear the rollouts so the next call reads only its own.
+  rmSync(sessions, { recursive: true, force: true });
   const reply = existsSync(lastMessage) ? readFileSync(lastMessage, 'utf8') : '';
   const items = result.stdout.split('\n').flatMap((line) => {
     try {
@@ -272,14 +283,15 @@ function runCodex(model, prompt, outFile) {
   });
   // Messages, reasoning and transport errors are not tool calls; anything else (a command, a patch, an MCP or
   // code-mode call, a web search) is.
-  const toolItems = items.filter((type) => !['agent_message', 'reasoning', 'error'].includes(type));
+  const toolItems = [...items.filter((type) => !['agent_message', 'reasoning', 'error'].includes(type)), ...rolloutCalls];
   return {
     ok: result.status === 0 && reply.trim() !== '',
     reply,
     transcript: `${result.stdout}\n--- stderr ---\n${result.stderr}`,
     seconds,
-    toolUse: toolItems.length > 0 || left.length > 0,
-    toolItems,
+    // A missing rollout means the tool record is unreadable, so the call cannot be shown tool-free.
+    toolUse: toolItems.length > 0 || left.length > 0 || (result.status === 0 && rollouts.length === 0),
+    toolItems: rollouts.length === 0 && result.status === 0 ? ['no session rollout'] : toolItems,
     failure: result.status === 0 ? undefined : `codex exited ${result.status}: ${result.stderr.slice(-400)}`,
   };
 }
@@ -331,7 +343,7 @@ function runTask(modelKey, model, task, help, grammar, outDir, rep) {
     // its reply is never validated, and the whole task run is left out of the rates.
     if (!call.ok || call.toolUse) {
       const invalid = !call.ok ? 'model call failed' : 'model used a tool';
-      attempts.push({ pass: false, errors: [], names: [], seconds: call.seconds, costUsd: call.costUsd, toolUse: Boolean(call.toolUse), callFailure: call.failure ?? invalid });
+      attempts.push({ pass: false, errors: [], names: [], seconds: call.seconds, costUsd: call.costUsd, toolUse: Boolean(call.toolUse), toolItems: call.toolItems, callFailure: call.failure ?? invalid });
       console.log(`  rep ${rep} ${modelKey} ${task.id} attempt ${attempt}: EXCLUDED, ${invalid}${call.failure ? `: ${call.failure.slice(0, 200)}` : ''}`);
       return { rep, model: modelKey, task: task.id, area: task.area, attempts, invalid };
     }
@@ -479,6 +491,15 @@ function selfTest() {
   assert.deepEqual(summary.firstTryClasses, [['Markdoc syntax', 1], ['unknown tag', 1]]);
   assert.equal(summary.prefixedCount, 1);
   assert.equal(summary.sourcesWithOoxml, 1);
+  const rollout = [
+    JSON.stringify({ type: 'response_item', payload: { type: 'message', role: 'assistant' } }),
+    JSON.stringify({ type: 'response_item', payload: { type: 'function_call', name: 'list_agents' } }),
+    JSON.stringify({ type: 'response_item', payload: { type: 'function_call_output' } }),
+    JSON.stringify({ type: 'response_item', payload: { type: 'custom_tool_call', name: 'exec' } }),
+    JSON.stringify({ type: 'event_msg', payload: { type: 'item_completed' } }),
+    'not json',
+  ].join('\n');
+  assert.deepEqual(rolloutToolCalls(rollout), ['function_call:list_agents', 'custom_tool_call:exec']);
   const withExcluded = summarizeModel([
     { attempts: [{ pass: true, usesExpected: true, errors: [], names: [] }] },
     { invalid: 'model call failed', attempts: [{ pass: false, errors: [], names: [], callFailure: 'Not logged in' }] },

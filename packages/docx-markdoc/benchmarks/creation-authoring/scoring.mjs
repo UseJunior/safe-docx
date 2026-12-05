@@ -162,6 +162,30 @@ export function scanNames(source, grammar) {
   return unknown.map((entry) => ({ ...entry, ooxml: ooxmlStyle(entry.name) }));
 }
 
+/**
+ * The tool calls in a Codex session rollout (one JSON object per line): every `response_item` whose payload
+ * type ends in `_call`, such as `function_call` (collaboration tools), `custom_tool_call` (the code-mode
+ * `exec`), `local_shell_call` or `web_search_call`. The rollout, not `codex exec --json`, is the record to
+ * read: the JSONL output drops collaboration calls and every item type it has no mapping for.
+ */
+export function rolloutToolCalls(rollout) {
+  const calls = [];
+  for (const line of String(rollout ?? '').split('\n')) {
+    if (!line.trim()) continue;
+    let entry;
+    try {
+      entry = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    const payload = entry?.payload;
+    if (entry?.type === 'response_item' && typeof payload?.type === 'string' && payload.type.endsWith('_call')) {
+      calls.push(payload.name ? `${payload.type}:${payload.name}` : payload.type);
+    }
+  }
+  return calls;
+}
+
 /** Whether a source shows the construct its task is about (`expects`, a multiline regex). */
 export function usesExpectedConstruct(source, expects) {
   return expects ? new RegExp(expects, 'mu').test(String(source ?? '')) : undefined;

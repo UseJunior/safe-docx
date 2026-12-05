@@ -84,13 +84,13 @@
       "id": "t14-header-and-page-of-total",
       "area": "running headers and page breaks",
       "prompt": "Draft a two-paragraph internal memo. Every page should carry the header 'Privileged & Confidential' at the top right, and the footer should show the page number, centred, in the form 'Page 1 of 3'.",
-      "expects": "^(?=[\\s\\S]*page-of-total)(?=[\\s\\S]*header-align\\s*[:=]\\s*\"?right)"
+      "expects": "^(?=[\\s\\S]*page-of-total)(?=[\\s\\S]*header-align\\s*[:=]\\s*[\"']?right)"
     },
     {
       "id": "t15-no-header-on-first-page",
       "area": "running headers and page breaks",
       "prompt": "Draft a short opinion letter. Every page except the first should carry the running header 'Draft - Subject to Review'; the first page should have no header at all.",
-      "expects": "header-first\\s*[:=]\\s*\"?none"
+      "expects": "header-first\\s*[:=]\\s*[\"']?none"
     },
     {
       "id": "t16-exhibit-restarts-numbering",
@@ -120,7 +120,7 @@
       "id": "t20-document-properties",
       "area": "footnotes and frontmatter",
       "prompt": "Draft the opening of a mutual non-disclosure agreement: a title and one paragraph. The file's document properties must show the title 'Mutual Non-Disclosure Agreement', the author 'Jane Roe', and a creation date of 1 December 2026.",
-      "expects": "^(?=[\\s\\S]*^title:\\s*\"?Mutual Non-Disclosure Agreement)(?=[\\s\\S]*^author:\\s*\"?Jane Roe)(?=[\\s\\S]*^date:\\s*\"?2026-12-01)"
+      "expects": "^(?=[\\s\\S]*^title:\\s*[\"']?Mutual Non-Disclosure Agreement)(?=[\\s\\S]*^author:\\s*[\"']?Jane Roe)(?=[\\s\\S]*^date:\\s*[\"']?2026-12-01)"
     }
   ]
 }
