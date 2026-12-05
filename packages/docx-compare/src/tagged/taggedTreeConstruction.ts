@@ -44,6 +44,7 @@ import { recordDegradation } from '../degradations.js';
 import { compareCodeUnits } from '@usejunior/docx-core';
 import { appendAll } from '@usejunior/docx-core';
 import { currentTimeBudget } from '../timeBudget.js';
+import { anchorLcsPairs, internKeys } from './anchorAlignment.js';
 
 const PROPERTY_SCOPE_BY_CONTAINER: Readonly<Record<string, { child: string; scope: PropertyScope }>> = {
   r: { child: 'rPr', scope: 'run' },
@@ -393,37 +394,18 @@ function isRefinableGapContent(element: WmlElement): boolean {
 }
 
 /**
- * Longest common subsequence of child indices under an anchor predicate,
- * taking the first anchor in document order on ties.
+ * Longest common subsequence of child indices whose interned keys are equal
+ * and `accept` holds, taking the first anchor in document order on ties
+ * (see {@link anchorLcsPairs}).
  */
 function anchorPairs(
-  originalLength: number,
-  revisedLength: number,
-  anchors: (i: number, j: number) => boolean,
+  originalKeys: Int32Array,
+  revisedKeys: Int32Array,
+  accept: ((i: number, j: number) => boolean) | undefined,
   preferred?: (i: number, j: number) => boolean,
 ): Array<[number, number]> {
-  if (preferred) return preferredAnchorPairs(originalLength, revisedLength, anchors, preferred);
-  countOperation('dp.anchorPairs.cells', (originalLength + 1) * (revisedLength + 1));
-  const budget = currentTimeBudget();
-  const dp = Array.from({ length: originalLength + 1 }, () => Array<number>(revisedLength + 1).fill(0));
-  for (let i = originalLength - 1; i >= 0; i--) {
-    budget.check('dp.anchorPairs');
-    for (let j = revisedLength - 1; j >= 0; j--) {
-      dp[i]![j] = anchors(i, j)
-        ? 1 + dp[i + 1]![j + 1]!
-        : Math.max(dp[i + 1]![j]!, dp[i]![j + 1]!);
-    }
-  }
-  const pairs: Array<[number, number]> = [];
-  let i = 0;
-  let j = 0;
-  while (i < originalLength && j < revisedLength) {
-    if (anchors(i, j)) {
-      pairs.push([i++, j++]);
-    } else if (dp[i + 1]![j]! >= dp[i]![j + 1]!) i++;
-    else j++;
-  }
-  return pairs;
+  if (preferred) return preferredAnchorPairs(originalKeys, revisedKeys, accept, preferred);
+  return anchorLcsPairs(originalKeys, revisedKeys, accept);
 }
 
 /**
@@ -432,31 +414,39 @@ function anchorPairs(
  * preferred pair it is the alignment `anchorPairs` returns.
  */
 function preferredAnchorPairs(
-  originalLength: number,
-  revisedLength: number,
-  anchors: (i: number, j: number) => boolean,
+  originalKeys: Int32Array,
+  revisedKeys: Int32Array,
+  accept: ((i: number, j: number) => boolean) | undefined,
   preferred: (i: number, j: number) => boolean,
 ): Array<[number, number]> {
+  const originalLength = originalKeys.length;
+  const revisedLength = revisedKeys.length;
+  const anchors = (i: number, j: number): boolean =>
+    originalKeys[i] === revisedKeys[j] && (accept ? accept(i, j) : true);
   // A pair outweighs every preference: score = pairs * scale + preferred pairs.
   const scale = Math.min(originalLength, revisedLength) + 1;
   countOperation('dp.preferredAnchorPairs.cells', (originalLength + 1) * (revisedLength + 1));
   const budget = currentTimeBudget();
-  const dp = Array.from({ length: originalLength + 1 }, () => Array<number>(revisedLength + 1).fill(0));
+  // One flat table; a score is below scale², so 32 bits hold it when that fits.
+  const width = revisedLength + 1;
+  const dp = scale * scale <= 0xffffffff
+    ? new Uint32Array((originalLength + 1) * width)
+    : new Float64Array((originalLength + 1) * width);
   const take = (i: number, j: number): number =>
-    anchors(i, j) ? scale + (preferred(i, j) ? 1 : 0) + dp[i + 1]![j + 1]! : -1;
+    anchors(i, j) ? scale + (preferred(i, j) ? 1 : 0) + dp[(i + 1) * width + j + 1]! : -1;
   for (let i = originalLength - 1; i >= 0; i--) {
     budget.check('dp.preferredAnchorPairs');
     for (let j = revisedLength - 1; j >= 0; j--) {
-      dp[i]![j] = Math.max(take(i, j), dp[i + 1]![j]!, dp[i]![j + 1]!);
+      dp[i * width + j] = Math.max(take(i, j), dp[(i + 1) * width + j]!, dp[i * width + j + 1]!);
     }
   }
   const pairs: Array<[number, number]> = [];
   let i = 0;
   let j = 0;
   while (i < originalLength && j < revisedLength) {
-    if (take(i, j) === dp[i]![j]!) {
+    if (take(i, j) === dp[i * width + j]!) {
       pairs.push([i++, j++]);
-    } else if (dp[i + 1]![j]! >= dp[i]![j + 1]!) i++;
+    } else if (dp[(i + 1) * width + j]! >= dp[i * width + j + 1]!) i++;
     else j++;
   }
   return pairs;
@@ -486,8 +476,8 @@ function pairGaps(
 function textConsistentRunAnchors(
   original: readonly WmlElement[],
   revised: readonly WmlElement[],
-): (originalIndex: number, revisedIndex: number) => boolean {
-  if (!original.some(isPlainTextRun) || !revised.some(isPlainTextRun)) return () => true;
+): ((originalIndex: number, revisedIndex: number) => boolean) | undefined {
+  if (!original.some(isPlainTextRun) || !revised.some(isPlainTextRun)) return undefined;
   const formatting = (element: WmlElement): string => {
     if (element.localName !== 'r') return element.localName ?? element.tagName;
     const properties = childElements(element).find((child) => child.localName === 'rPr');
@@ -632,7 +622,7 @@ function lcsPairs(
     key(element, originalFields.get(index), originalNumberingIdentities));
   const revisedKeys = revised.map((element, index) => cellKeys?.revised.get(element) ??
     key(element, revisedFields.get(index), revisedNumberingIdentities));
-  const keyed = (i: number, j: number): boolean => originalKeys[i] === revisedKeys[j];
+  const interned = internKeys(originalKeys, revisedKeys);
   // Keys hold only a paragraph's list and level. Among equally long
   // alignments, prefer pairing paragraphs that show the same list label, so
   // duplicate clauses ("[Reserved]") pair by number (#1253).
@@ -642,14 +632,12 @@ function lcsPairs(
       return identity !== undefined && identity === revisedNumberingIdentities.get(revised[j]!);
     }
     : undefined;
-  const textOnly = anchorPairs(original.length, revised.length, keyed, preferred);
+  const textOnly = anchorPairs(interned.original, interned.revised, undefined, preferred);
   const consistentAnchor = textConsistentRunAnchors(original, revised);
-  const consistent = anchorPairs(
-    original.length,
-    revised.length,
-    (i, j) => keyed(i, j) && consistentAnchor(i, j),
-    preferred,
-  );
+  // With no plain text run on either side every anchor is consistent, and the
+  // second alignment would repeat the first.
+  if (!consistentAnchor) return textOnly;
+  const consistent = anchorPairs(interned.original, interned.revised, consistentAnchor, preferred);
   // Use the text-consistent anchors only when every gap they change can be
   // re-aligned by gap refinement; otherwise a rejected anchor would turn
   // unchanged structural content into a delete-plus-insert.
