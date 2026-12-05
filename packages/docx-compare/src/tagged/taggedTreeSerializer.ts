@@ -882,7 +882,8 @@ function markWholeParagraph(
   return paragraph;
 }
 
-interface WholeParagraphMoveEndpoint {
+/** @internal */
+export interface WholeParagraphMoveEndpoint {
   paragraph: WmlElement;
   predecessor?: WmlElement;
   terminal: boolean;
@@ -930,7 +931,8 @@ function closesBodyStory(container: WmlElement): boolean {
     (candidate.namespaceURI === W_NS && candidate.localName === 'sectPr'));
 }
 
-function wholeParagraphMoveEndpoint(
+/** @internal Exported for the #1056 guard test only. */
+export function wholeParagraphMoveEndpoint(
   root: WmlElement,
   direction: 'From' | 'To',
   rangeId: number,
@@ -947,6 +949,16 @@ function wholeParagraphMoveEndpoint(
   if (startParent.namespaceURI === W_NS && startParent.localName === 'p') {
     paragraph = startParent;
     if (endParent !== paragraph && endParent !== paragraph.parentNode) return undefined;
+    // A body-level end belongs to this one paragraph only when nothing but
+    // range boundaries lies between them; otherwise the range spans later
+    // blocks, and containing its end in the paragraph would shorten it (#1056).
+    if (endParent !== paragraph) {
+      const blocks = childElements(endParent);
+      const paragraphIndex = blocks.indexOf(paragraph);
+      const endIndex = blocks.indexOf(end);
+      if (paragraphIndex < 0 || endIndex <= paragraphIndex || blocks.slice(paragraphIndex + 1, endIndex)
+        .some((block) => !RANGE_BOUNDARY_LOCALS.has(block.localName))) return undefined;
+    }
     const children = childElements(paragraph);
     const startIndex = children.indexOf(start);
     const endIndex = endParent === paragraph ? children.indexOf(end) : children.length;
