@@ -222,7 +222,7 @@ Calibration:
 
 - every `.mdoc` reference and every python-docx reference passes its own
   task's assertions (`--check-references`);
-- thirty mutations of the references each break one requirement or
+- thirty-two mutations of the references each break one requirement or
   rephrase it legitimately, and `--check-references` checks that the named
   assertion fails, or that the document still passes. Breaking examples are a
   horizontal or reordered chart, a chart without its workbook, with bytes that
@@ -230,7 +230,8 @@ Calibration:
   chart, a missing revenue sentence, a cross-reference outside the Termination
   section, a landscape page with no table, no title, the rows split across
   tables or a second page, a legend without its operative statements or one
-  that lets the shares be freely transferred or sets the exemption aside, a
+  that lets the shares be freely transferred, sets the exemption aside or
+  demands both registration and an exemption, a
   blank first-page or wrong even-page or cover footer, and a missing
   keep-with-next. Passing examples underline more than
   the defined terms, write the legend as "transfer is prohibited in the
@@ -242,7 +243,7 @@ Calibration:
   them except one: t01's articles and sections also pass t02's three items
   with two sub-items under the second;
 - the 120 sources that passed `validate --create` in the post-#1640 #1641 run
-  all built documents that pass their assertions. Five review rounds then
+  all built documents that pass their assertions. Six review rounds then
   found wrong documents that passed, and those assertions were tightened. So a
   zero "produced but wrong" count is only as strong as the assertions.
 

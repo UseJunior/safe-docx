@@ -816,15 +816,18 @@ export const ASSERTIONS = {
       || (style(legend).i && !(bodyBefore && style(bodyBefore).i)));
     const words = legend ? normalizeText(legend.text) : '';
     // The legend must restrict transfer ("may not be sold or transferred ... without registration or
-    // an exemption"), with registration or an exemption as the way out. Merely mentioning transfer and
-    // exemption is not enough: "may be freely transferred" and "even if an exemption applies" fail.
+    // an exemption"), with registration or an exemption as alternative ways out. Merely mentioning transfer
+    // and exemption is not enough: "may be freely transferred", "even if an exemption applies", "without
+    // both registration and an exemption" and "only if an exemption is available" fail.
     const restricts = (/(?:\b(?:may|shall|can|will|must)\s+not|\bcannot|\bno)\b[^.;]{0,120}?\b(?:transfer\w*|sold|sale|sell|offered|pledged|hypothecated|assigned|disposed)\b/iu.test(words)
         || /\b(?:transfer\w*|sale|sales|resale\w*|disposition\w*)\b[^.;]{0,60}?\b(?:is|are)\s+(?:prohibited|restricted|not permitted)\b/iu.test(words)
         // "may be transferred only if registered or exempt", "may only be sold upon registration or an exemption"
         || /\b(?:transfer\w*|sold|sale|sell|offered|pledged|hypothecated|assigned|disposed)\b[^.;]{0,80}?\bonly\s+(?:if|upon|when|after|pursuant to|in compliance with)\b/iu.test(words)
         || /\bonly\s+be\s+(?:transfer\w*|sold|offered|pledged|hypothecated|assigned|disposed)\b[^.;]{0,40}?\b(?:if|upon|when|after|pursuant to|in compliance with)\b/iu.test(words))
       // An exemption must be a way out of the restriction, not something the legend sets aside.
-      && [...words.matchAll(/\b(?:without|absent|in the absence of|unless|except|other than|only\s+(?:if|upon|when|after|pursuant to|in compliance with)|only\s+be\s+\w+\s+(?:if|upon|when|after|pursuant to|in compliance with))\b([^.;]{0,160}?)\bexempt\w*/giu)].some((m) => !/regardless|notwithstanding|even if|whether or not|irrespective/iu.test(m[1]))
+      && [...words.matchAll(/\b(?:without|absent|in the absence of|unless|except|other than|only\s+(?:if|upon|when|after|pursuant to|in compliance with)|only\s+be\s+\w+\s+(?:if|upon|when|after|pursuant to|in compliance with))\b([^.;]{0,160}?)\bexempt\w*/giu)].some((m) => !/regardless|notwithstanding|even if|whether or not|irrespective|\bboth\b/iu.test(m[1])
+        // Registration and an exemption are alternatives: "registration or an exemption", not "both ... and".
+        && /\bregist\w*\b[^.;]*?\bor\b/iu.test(m[0]))
       && !/\bfreely\b|\beven if\b|\bregardless\b/iu.test(words);
     return [
       check('the document ends with the Securities Act legend', at >= 0 && at >= items.length - 2),
