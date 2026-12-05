@@ -133,6 +133,7 @@ Allure labels via `testAllure.conformance({…})`; source code carries
 | `ECMA-PART1-17-9-26` | w:startOverride numbering level start override | 5 | 1 | 17.9.26 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:startOverride` | packages/docx-core/src/generation/emit/numbering-part.ts; packages/docx-core/src/primitives/numbering.ts; packages/docx-core/test-primitives/numbering.test.ts |
 | `ECMA-PART1-17-9-17` | w:numFmt numbering format | 5 | 1 | 17.9.17 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:numFmt` | packages/docx-core/src/generation/schema-enum-domains.ts; packages/docx-core/src/generation/emit/numbering-part.ts; packages/docx-core/src/generation/validate-spec.ts |
 | `ECMA-PART1-17-9-11` | w:lvlText numbering level text | 5 | 1 | 17.9.11 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:lvlText` | packages/docx-core/src/generation/emit/numbering-part.ts |
+| `ECMA-PART1-17-18-33` | ST_FtnEdn special footnote and endnote types | 5 | 1 | 17.18.33 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:ST_FtnEdn` | packages/docx-core/src/primitives/footnotes.ts; packages/docx-core/src/primitives/reserved_footnote_types.test.ts |
 | `ECMA-PART1-17-18-59` | ST_NumberFormat alphabetic list numbers | 5 | 1 | 17.18.59 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:ST_NumberFormat` | packages/docx-core/src/primitives/numbering.ts; packages/docx-core/src/generation/generation-cross-references.test.ts |
 | `ECMA-PART1-17-9-25` | w:start numbering level starting value | 5 | 1 | 17.9.25 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:start` | packages/docx-core/src/generation/emit/numbering-part.ts |
 | `ECMA-PART1-17-9-28` | w:suff content between numbering symbol and text | 5 | 1 | 17.9.28 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:suff` | packages/docx-core/src/generation/emit/numbering-part.ts; packages/docx-core/src/generation/validate-spec.ts |
@@ -2100,6 +2101,21 @@ Word 16.114 instead shows no number for such a level, and a REF field to it
 shows `0` (recorded in `scripts/oracle/word/evidence/issue-1236-word-16.114.json`,
 `deeperLevelPlaceholders`), so generated cross-references to such a level are
 refused (`resolveReferenceNumber` in `packages/docx-core/src/primitives/numbering.ts`).
+
+### ECMA-PART1-17-18-33 — ST_FtnEdn special footnote and endnote types
+
+- **Edition:** ECMA-376 5
+- **Part / Section:** Part 1 § 17.18.33
+- **Canonical URL:** https://ecma-international.org/publications-and-standards/standards/ecma-376/
+- **Schema reference:** `spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:ST_FtnEdn`
+- **Verified by:** packages/docx-core/src/primitives/footnotes.ts; packages/docx-core/src/primitives/reserved_footnote_types.test.ts
+
+The type lists `normal` and three special notes the application places
+itself: `separator`, `continuationSeparator` ("placed between the main text
+contents and the continued footnotes/endnotes on all subsequent pages") and
+`continuationNotice` ("placed on the bottom of each page where the note shall
+continue"). `isReservedFootnote` treats all three as reserved, so footnote
+listing and display numbering skip them (#1588).
 
 ### ECMA-PART1-17-18-59 — ST_NumberFormat alphabetic list numbers
 

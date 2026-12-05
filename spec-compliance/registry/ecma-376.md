@@ -2307,6 +2307,24 @@ shows `0` (recorded in `scripts/oracle/word/evidence/issue-1236-word-16.114.json
 `deeperLevelPlaceholders`), so generated cross-references to such a level are
 refused (`resolveReferenceNumber` in `packages/docx-core/src/primitives/numbering.ts`).
 
+## [ECMA-PART1-17-18-33] ST_FtnEdn special footnote and endnote types
+
+```yaml
+edition: 5
+part: 1
+section: "17.18.33"
+url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
+schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:ST_FtnEdn
+verifiedBy: packages/docx-core/src/primitives/footnotes.ts; packages/docx-core/src/primitives/reserved_footnote_types.test.ts
+```
+
+The type lists `normal` and three special notes the application places
+itself: `separator`, `continuationSeparator` ("placed between the main text
+contents and the continued footnotes/endnotes on all subsequent pages") and
+`continuationNotice` ("placed on the bottom of each page where the note shall
+continue"). `isReservedFootnote` treats all three as reserved, so footnote
+listing and display numbering skip them (#1588).
+
 ## [ECMA-PART1-17-18-59] ST_NumberFormat alphabetic list numbers
 
 ```yaml

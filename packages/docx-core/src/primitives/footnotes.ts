@@ -154,9 +154,17 @@ function getWAttr(el: Element, localName: string): string | null {
   return el.getAttributeNS(OOXML.W_NS, localName) ?? el.getAttribute(`w:${localName}`) ?? el.getAttribute(localName);
 }
 
+/**
+ * Whether a footnote or endnote is one of the special notes the application
+ * renders itself rather than a note a user wrote: ST_FtnEdn defines
+ * `separator`, `continuationSeparator` and `continuationNotice` besides
+ * `normal` (#1588).
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.18.33
+ */
 export function isReservedFootnote(footnoteEl: Element): boolean {
   const typ = getWAttr(footnoteEl, 'type');
-  return typ === 'separator' || typ === 'continuationSeparator';
+  return typ === 'separator' || typ === 'continuationSeparator' || typ === 'continuationNotice';
 }
 
 // ── Part bootstrapping ──────────────────────────────────────────────────
