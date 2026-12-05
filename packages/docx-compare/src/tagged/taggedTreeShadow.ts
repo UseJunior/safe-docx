@@ -1,4 +1,4 @@
-import { createHash } from '@usejunior/docx-core';
+import { countOperation, createHash } from '@usejunior/docx-core';
 import { XMLSerializer } from '@xmldom/xmldom';
 import {
   childElements,
@@ -244,6 +244,7 @@ function unalignedParagraphAtoms(
   const weight = (i: number, j: number): number =>
     (before.whitespaceToken[i]! >= 0 ? 1 : 2 * whitespaceKeys + 1)
     * (before.isolated[i] || after.isolated[j] ? 1 : 2);
+  countOperation('dp.shadowTokenScore.cells', (n + 1) * (m + 1));
   const score = Array.from({ length: n + 1 }, () => new Float64Array(m + 1));
   for (let i = n - 1; i >= 0; i--) {
     for (let j = m - 1; j >= 0; j--) {

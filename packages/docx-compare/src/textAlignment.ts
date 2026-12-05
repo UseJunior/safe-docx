@@ -1,3 +1,5 @@
+import { countOperation } from '@usejunior/docx-core';
+
 export interface SequenceMatch {
   originalIndex: number;
   revisedIndex: number;
@@ -51,6 +53,7 @@ export function alignComparisonSequences<T>(
   prefer?: (original: T, revised: T) => boolean,
 ): SequenceAlignment {
   if (prefer) return alignWithPreference(original, revised, equal, prefer);
+  countOperation('dp.alignComparisonSequences.cells', (original.length + 1) * (revised.length + 1));
   const dp = Array.from({ length: original.length + 1 }, () =>
     Array<number>(revised.length + 1).fill(0));
   for (let i = original.length - 1; i >= 0; i--) {
@@ -89,6 +92,7 @@ function alignWithPreference<T>(
   const weight = (i: number, j: number): number => equal(original[i]!, revised[j]!)
     ? matchWeight + (prefer(original[i]!, revised[j]!) ? 1 : 0)
     : 0;
+  countOperation('dp.alignWithPreference.cells', (original.length + 1) * (revised.length + 1));
   const dp = Array.from({ length: original.length + 1 }, () =>
     Array<number>(revised.length + 1).fill(0));
   for (let i = original.length - 1; i >= 0; i--) {

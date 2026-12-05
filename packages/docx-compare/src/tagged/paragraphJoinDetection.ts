@@ -1,5 +1,5 @@
 import type { WmlElement } from '@usejunior/docx-core';
-import { childElements, isW } from '@usejunior/docx-core';
+import { childElements, countOperation, isW } from '@usejunior/docx-core';
 import { alignComparisonSequences, tokenizeComparisonText } from '../textAlignment.js';
 import { revisionProvenance, verifyTaggedTree, type BothNode } from './taggedTree.js';
 
@@ -147,6 +147,7 @@ function joinSeams(
   // The full alignment plus one per member to prove each member contributes.
   const cost = singleTokens.length * memberTokens.length * (members.length + 1);
   if (cost > budget.cells) {
+    countOperation('cap.joinAlignmentBudget');
     budget.cells = 0;
     return undefined;
   }
@@ -273,9 +274,12 @@ export function detectParagraphJoins(
   revisedGap: readonly WmlElement[],
   buildPart: (original: WmlElement, revised: WmlElement) => BothNode,
 ): ParagraphJoinGroup[] {
+  if (originalGap.length * revisedGap.length > MAX_GAP_PAIRS) {
+    countOperation('cap.joinGapPairs');
+    return [];
+  }
   if (originalGap.length === 0 || revisedGap.length === 0 ||
-      originalGap.length + revisedGap.length < 3 ||
-      originalGap.length * revisedGap.length > MAX_GAP_PAIRS) return [];
+      originalGap.length + revisedGap.length < 3) return [];
   const originals = originalGap.map(eligibleParagraph);
   const revisions = revisedGap.map(eligibleParagraph);
   if (originals.every((paragraph) => !paragraph) || revisions.every((paragraph) => !paragraph)) return [];

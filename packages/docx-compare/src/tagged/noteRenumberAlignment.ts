@@ -1,5 +1,5 @@
 import { XMLSerializer } from '@xmldom/xmldom';
-import { type DocxArchive, OOXML, parseXml } from '@usejunior/docx-core';
+import { countOperation, type DocxArchive, OOXML, parseXml } from '@usejunior/docx-core';
 import { canonicalNoteId } from './ancillaryFieldSafety.js';
 
 const W = OOXML.W_NS;
@@ -129,6 +129,7 @@ async function readSide(archive: DocxArchive, kind: NoteKind): Promise<NoteSide 
 
 /** Longest common subsequence of two key lists, as index pairs. */
 function alignByKey(left: string[], right: string[]): Array<[number, number]> {
+  countOperation('dp.noteAlignByKey.cells', (left.length + 1) * (right.length + 1));
   const table = Array.from({ length: left.length + 1 }, () => new Array<number>(right.length + 1).fill(0));
   for (let i = left.length - 1; i >= 0; i--) {
     for (let j = right.length - 1; j >= 0; j--) {

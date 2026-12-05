@@ -2,6 +2,7 @@ import type { WmlElement } from '@usejunior/docx-core';
 import {
   buildSectPrBaseSnapshot,
   childElements,
+  countOperation,
   DEFAULT_MOVE_DETECTION_SETTINGS,
   findParagraphByBookmarkId,
   getParagraphRuns,
@@ -398,6 +399,7 @@ function anchorPairs(
   preferred?: (i: number, j: number) => boolean,
 ): Array<[number, number]> {
   if (preferred) return preferredAnchorPairs(originalLength, revisedLength, anchors, preferred);
+  countOperation('dp.anchorPairs.cells', (originalLength + 1) * (revisedLength + 1));
   const dp = Array.from({ length: originalLength + 1 }, () => Array<number>(revisedLength + 1).fill(0));
   for (let i = originalLength - 1; i >= 0; i--) {
     for (let j = revisedLength - 1; j >= 0; j--) {
@@ -431,6 +433,7 @@ function preferredAnchorPairs(
 ): Array<[number, number]> {
   // A pair outweighs every preference: score = pairs * scale + preferred pairs.
   const scale = Math.min(originalLength, revisedLength) + 1;
+  countOperation('dp.preferredAnchorPairs.cells', (originalLength + 1) * (revisedLength + 1));
   const dp = Array.from({ length: originalLength + 1 }, () => Array<number>(revisedLength + 1).fill(0));
   const take = (i: number, j: number): number =>
     anchors(i, j) ? scale + (preferred(i, j) ? 1 : 0) + dp[i + 1]![j + 1]! : -1;
@@ -536,7 +539,10 @@ function textConsistentRunAnchors(
   // The quadratic token alignment is bounded; past the bound, run anchors
   // keep their text-only identity.
   if ((leftTokens.length - prefix - suffix) * (rightTokens.length - prefix - suffix) >
-      MAX_RUN_ANCHOR_ALIGNMENT_CELLS) return () => true;
+      MAX_RUN_ANCHOR_ALIGNMENT_CELLS) {
+    countOperation('cap.runAnchorAlignment');
+    return () => true;
+  }
   // Text decides the alignment; formatting only chooses among equally long
   // alignments, so an inserted space beside a bold word is not taken for the
   // unformatted space that was already there.
@@ -997,6 +1003,7 @@ function similarParagraphPairs(
     if (similarity < GAP_PAIRING_SIMILARITY) return -1;
     return isTableRow(left) && isTableRow(right) ? similarity * similarity : similarity;
   }));
+  countOperation('dp.similarParagraphPairs.cells', (original.length + 1) * (revised.length + 1));
   const dp = Array.from({ length: original.length + 1 }, () => Array<number>(revised.length + 1).fill(0));
   for (let i = original.length - 1; i >= 0; i--) {
     for (let j = revised.length - 1; j >= 0; j--) {
@@ -1571,6 +1578,7 @@ export function globallyPairCandidates(
   const realColumnCount = activeColumns.length;
   if (rowCount === 0 || realColumnCount === 0) return [];
   const columnCount = realColumnCount + rowCount;
+  countOperation('assignment.globallyPairCandidates.cells', rowCount * columnCount);
   const u = Array<number>(rowCount + 1).fill(0);
   const v = Array<number>(columnCount + 1).fill(0);
   const matchedRow = Array<number>(columnCount + 1).fill(0);

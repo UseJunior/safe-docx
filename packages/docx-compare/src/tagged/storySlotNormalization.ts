@@ -51,7 +51,7 @@
  * @see https://github.com/UseJunior/safe-docx/issues/1475
  */
 
-import { posix } from '@usejunior/docx-core';
+import { countOperation, posix } from '@usejunior/docx-core';
 import { XMLSerializer } from '@xmldom/xmldom';
 import { DocxArchive, OOXML, parseXml } from '@usejunior/docx-core';
 import {
@@ -341,6 +341,7 @@ function alignSections(original: SideState, revised: SideState): Array<[number, 
   const left = original.sections.map(sectionAnchor);
   const right = revised.sections.map(sectionAnchor);
   if (left.length === right.length) return left.map((_anchor, index) => [index, index]);
+  countOperation('dp.alignSections.cells', (left.length + 1) * (right.length + 1));
   const lengths: number[][] = Array.from({ length: left.length + 1 }, () => new Array<number>(right.length + 1).fill(0));
   for (let i = left.length - 1; i >= 0; i -= 1) {
     for (let j = right.length - 1; j >= 0; j -= 1) {

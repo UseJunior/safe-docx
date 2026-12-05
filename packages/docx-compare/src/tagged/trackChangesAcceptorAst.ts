@@ -7,6 +7,7 @@
 
 import { parseDocumentXml, serializeToXml } from './xmlToWmlElement.js';
 import {
+  countOperation,
   removeAllByTagName,
   unwrapAllByTagName,
   findAllByTagName,
@@ -736,6 +737,7 @@ function preserveCrossParagraphBookmarksForReject(
  * @returns Document XML with all changes accepted
  */
 export function acceptAllChanges(documentXml: string): string {
+  countOperation('projection.accept');
   const root = parseDocumentXml(documentXml);
 
   // Custom XML markup revision ranges first, as docx-core does: unwrapping a
@@ -873,6 +875,7 @@ export function acceptAllChanges(documentXml: string): string {
  * @returns Document XML with all changes rejected
  */
 export function rejectAllChanges(documentXml: string): string {
+  countOperation('projection.reject');
   const root = parseDocumentXml(documentXml);
 
   // Custom XML markup revision ranges first, as docx-core does (#1471).
