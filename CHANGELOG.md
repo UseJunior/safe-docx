@@ -23,6 +23,12 @@
   deleted there from inside it; before, they went after the closing tag and
   the pull was left incomplete. Text typed in plain formatting right after a
   span still stays outside it. (#1623)
+- `docx-markdoc pull` writes words typed at the end of one formatted span and
+  at the start of the next, with one plain space between them
+  (`**Left New** **New Right**`), inside each span's markup, and deleting them
+  again from inside each span. Before, the two edits were pulled as one
+  insertion into the second span and the pull was left incomplete with
+  `PULL_REBUILD_DIFFERS`, or `PULL_EDIT_NOT_VERIFIED` for the deletion. (#1638)
 
 ## 0.26.1
 
