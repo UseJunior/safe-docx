@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { runCompareCli } from './compare-two.js';
+import { compareCliErrorReport, runCompareCli } from './compare-two.js';
 
 export async function runCli(argv = process.argv): Promise<void> {
   const result = await runCompareCli(argv.slice(2));
@@ -25,9 +25,12 @@ export async function runCli(argv = process.argv): Promise<void> {
 // realpath-resolved before comparing against import.meta.url (which node
 // always resolves to the real dist file). See #398.
 if (process.argv[1] && pathToFileURL(realpathSync(process.argv[1])).href === import.meta.url) {
-  runCli(process.argv).catch((err) => {
+  runCli(process.argv).catch((err: unknown) => {
+    // One JSON line on stderr and an exit status per error family, so a
+    // script can branch on either (see the usage text).
+    const report = compareCliErrorReport(err);
     // eslint-disable-next-line no-console
-    console.error(err?.message ?? String(err));
-    process.exit(1);
+    console.error(JSON.stringify(report.payload));
+    process.exitCode = report.exitCode;
   });
 }

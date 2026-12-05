@@ -72,6 +72,9 @@ describe('docx-comparison CLI argument parsing', () => {
           revisionGrouping: 'readable-semantic',
           detectMoves: true,
           omitDate: false,
+          ignoreFormatting: false,
+          revisionFidelity: false,
+          force: false,
         },
       });
     });
@@ -104,6 +107,9 @@ describe('docx-comparison CLI argument parsing', () => {
           revisionGrouping: 'token-minimal',
           detectMoves: false,
           omitDate: true,
+          ignoreFormatting: false,
+          revisionFidelity: false,
+          force: false,
         },
       });
     });

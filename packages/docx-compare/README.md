@@ -30,14 +30,38 @@ and the `docx-comparison` CLI defaulted to `'token-minimal'`; pass
 
 ```sh
 docx-comparison original.docx revised.docx [output.docx] \
-  [--author "Name"] [--grouping readable-semantic|token-minimal] [--no-moves] [--no-date]
+  [--author "Name"] [--grouping readable-semantic|token-minimal] [--no-moves] [--no-date] \
+  [--ignore-formatting] [--revision-fidelity] [--force]
 ```
 
+The same command is installed as `safe-docx-compare`.
 `--grouping` defaults to `readable-semantic`; an unknown value fails with the
 list of accepted values. `--no-moves` turns move detection off (on by default).
 `--no-date` omits `w:date` from the revisions the comparison creates (by
 default they carry the current time); move-range start markers, where the
-schema requires `w:date`, get `1970-01-01T00:00:00Z`. `safe-docx compare` accepts the same flags.
+schema requires `w:date`, get `1970-01-01T00:00:00Z`. `--ignore-formatting` and
+`--revision-fidelity` set the library options of the same names.
+`safe-docx compare` accepts these flags except `--force`.
+
+The output path defaults to `<revised>.REDLINE.docx`. An existing output file
+is never replaced unless `--force` is given; the redline is written through a
+temporary file, so a failed run leaves no partial output.
+
+On success, stdout is one JSON line (`output`, `bytes`, `stats`, and
+`unrepresented_changes` with `warnings` when there are any; the warnings are
+also printed to stderr). On failure, stderr is one JSON line,
+`{"error":{"code","family","message","hint"}}`, and the exit status names the
+error family:
+
+| Exit | Meaning |
+|---|---|
+| 0 | Success |
+| 1 | `ComparisonInternalError` or anything unexpected |
+| 2 | Usage: an unknown flag or missing value (`CLI_USAGE`), or the output exists (`CLI_OUTPUT_EXISTS`) |
+| 3 | `ComparisonInputError`, including an unreadable input file (`CLI_INPUT_FILE_UNREADABLE`) |
+| 4 | `UnsupportedContent` |
+| 5 | `ComparisonProofFailure` |
+| 6 | `ComparisonTimeout` |
 
 ## Revision dates
 
