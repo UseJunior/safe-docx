@@ -28,6 +28,8 @@ import { leaveOutRowlessTables, replaceSkeletonChangedRows } from './tableTopolo
 import { collectContentControlPropertyChanges } from './unrepresentedChanges.js';
 import { appendAll } from '@usejunior/docx-core';
 import { weightedLcsPairs } from '../weightedAlignment.js';
+import { anchorLcsPairs, internKeys } from './anchorAlignment.js';
+import { recordDegradation } from '../degradations.js';
 
 export type TaggedTreeDivergenceClass = 'projection-inequivalent' | 'projection-equivalent';
 
@@ -248,9 +250,16 @@ function unalignedParagraphAtoms(
     * (before.isolated[i] || after.isolated[j] ? 1 : 2);
   const matchedBefore = new Uint8Array(n);
   const matchedAfter = new Uint8Array(m);
-  for (const [i, j] of weightedLcsPairs(n, m,
+  let pairs = weightedLcsPairs(n, m,
     (i, j) => before.keys[i] === after.keys[j] ? weight(i, j) : 0,
-    'dp.shadowTokenScore')) {
+    'dp.shadowTokenScore');
+  if (!pairs) {
+    // Past the cap the statistics count an unweighted alignment of the keys.
+    recordDegradation('statisticsAlignmentCapped');
+    const keys = internKeys(before.keys, after.keys);
+    pairs = anchorLcsPairs(keys.original, keys.revised);
+  }
+  for (const [i, j] of pairs) {
     matchedBefore[i] = 1;
     matchedAfter[j] = 1;
   }

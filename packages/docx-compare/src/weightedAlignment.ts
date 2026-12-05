@@ -22,22 +22,35 @@
 import { countOperation } from '@usejunior/docx-core';
 import { currentTimeBudget } from './timeBudget.js';
 
+/**
+ * Cells past which a weighted table is not filled: about 10 s of work and
+ * 250 MB of decisions. Callers fall back to an unweighted alignment and
+ * report a degradation.
+ */
+export const MAX_WEIGHTED_CELLS = 1_000_000_000;
+
 const RIGHT = 0;
 const DOWN = 1;
 const DIAGONAL = 2;
 
 /**
- * Pairs (i, j) taken by the walk described above. `weight` returns 0 for a
- * pair that cannot be matched.
+ * Pairs (i, j) taken by the walk described above, or undefined when the
+ * table would exceed `maxCells`. `weight` returns 0 for a pair that cannot
+ * be matched.
  */
 export function weightedLcsPairs(
   originalLength: number,
   revisedLength: number,
   weight: (i: number, j: number) => number,
   stage: string,
-): Array<[number, number]> {
+  maxCells: number = MAX_WEIGHTED_CELLS,
+): Array<[number, number]> | undefined {
   const n = originalLength;
   const m = revisedLength;
+  if (n * m > maxCells) {
+    countOperation(`cap.${stage}`);
+    return undefined;
+  }
   countOperation(`${stage}.cells`, (n + 1) * (m + 1));
   if (n === 0 || m === 0) return [];
   const budget = currentTimeBudget();

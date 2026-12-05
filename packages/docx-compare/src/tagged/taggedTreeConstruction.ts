@@ -426,9 +426,12 @@ function preferredAnchorPairs(
     originalKeys[i] === revisedKeys[j] && (accept ? accept(i, j) : true);
   // A pair outweighs every preference: score = pairs * scale + preferred pairs.
   const scale = Math.min(originalLength, revisedLength) + 1;
-  return weightedLcsPairs(originalLength, revisedLength,
+  const pairs = weightedLcsPairs(originalLength, revisedLength,
     (i, j) => anchors(i, j) ? scale + (preferred(i, j) ? 1 : 0) : 0,
     'dp.preferredAnchorPairs');
+  if (pairs) return pairs;
+  recordDegradation('alignmentPreferenceCapped');
+  return anchorLcsPairs(originalKeys, revisedKeys, accept);
 }
 
 /**

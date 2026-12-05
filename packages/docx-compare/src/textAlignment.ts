@@ -1,5 +1,6 @@
 import { appendAll } from '@usejunior/docx-core';
-import { weightedLcsPairs } from './weightedAlignment.js';
+import { recordDegradation } from './degradations.js';
+import { MAX_WEIGHTED_CELLS, weightedLcsPairs } from './weightedAlignment.js';
 import { anchorLcsPairs, internKeys, preferenceIsUniform } from './tagged/anchorAlignment.js';
 
 export interface SequenceMatch {
@@ -57,7 +58,8 @@ export function alignComparisonSequences<T>(
   const pair = prefer
     ? (i: number, j: number): number => equal(original[i]!, revised[j]!) ? (prefer(original[i]!, revised[j]!) ? 2 : 1) : 0
     : (i: number, j: number): number => equal(original[i]!, revised[j]!) ? 1 : 0;
-  return weightedAlignment(original.length, revised.length, pair, prefer ? 'dp.alignWithPreference' : 'dp.alignComparisonSequences');
+  // The public aligner keeps its unbounded table.
+  return weightedAlignment(original.length, revised.length, pair, prefer ? 'dp.alignWithPreference' : 'dp.alignComparisonSequences', Number.POSITIVE_INFINITY)!;
 }
 
 /**
@@ -85,7 +87,10 @@ export function alignKeyedSequences(
   const pair = (i: number, j: number): number => keys.original[i] !== keys.revised[j]
     ? 0
     : preferred.original[i]! >= 0 && preferred.original[i] === preferred.revised[j] ? 2 : 1;
-  return weightedAlignment(original.length, revised.length, pair, 'dp.alignWithPreference');
+  const weighted = weightedAlignment(original.length, revised.length, pair, 'dp.alignWithPreference', MAX_WEIGHTED_CELLS);
+  if (weighted) return weighted;
+  recordDegradation('alignmentPreferenceCapped');
+  return toSequenceAlignment(anchorLcsPairs(keys.original, keys.revised), original.length, revised.length);
 }
 
 function internPreference(
@@ -111,7 +116,8 @@ function weightedAlignment(
   revisedLength: number,
   pair: (i: number, j: number) => number,
   counter: string,
-): SequenceAlignment {
+  maxCells: number,
+): SequenceAlignment | undefined {
   // One match outweighs every possible preference bonus, so the alignment
   // stays a longest common subsequence and preference only orders ties.
   const matchWeight = Math.min(originalLength, revisedLength) + 1;
@@ -119,8 +125,8 @@ function weightedAlignment(
     const kind = pair(i, j);
     return kind === 0 ? 0 : matchWeight + kind - 1;
   };
-  const pairs = weightedLcsPairs(originalLength, revisedLength, weight, counter);
-  return toSequenceAlignment(pairs, originalLength, revisedLength);
+  const pairs = weightedLcsPairs(originalLength, revisedLength, weight, counter, maxCells);
+  return pairs && toSequenceAlignment(pairs, originalLength, revisedLength);
 }
 
 function toSequenceAlignment(

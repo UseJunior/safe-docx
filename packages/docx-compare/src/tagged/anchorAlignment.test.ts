@@ -7,7 +7,7 @@
 
 import { describe, expect } from 'vitest';
 import { testAllure } from '../testing/allure-test.js';
-import { anchorLcsPairs, internKeys, preferenceIsUniform } from './anchorAlignment.js';
+import { anchorLcsPairs, internKeys, preferenceIsUniform, uniqueKeyPairs } from './anchorAlignment.js';
 
 const test = testAllure.epic('Document Comparison').withLabels({ feature: 'docx-comparison' });
 
@@ -129,5 +129,20 @@ describe('anchorLcsPairs', () => {
         .toEqual(referencePreferredAnchorPairs(original.length, revised.length, anchors, preferred));
     }
     expect(uniformRounds).toBeGreaterThan(900);
+  });
+  test('past the cap, only keys unique to both sides pair, in the longest increasing chain', () => {
+    const pairs = (original: string[], revised: string[]) => {
+      const keys = internKeys(original, revised);
+      return uniqueKeyPairs(keys.original, keys.revised);
+    };
+    const crossed = pairs(['a', 'b', 'c', 'd'], ['a', 'c', 'b', 'd']);
+    expect(crossed).toHaveLength(3);
+    expect([crossed[0], crossed[2]]).toEqual([[0, 0], [3, 3]]);
+    expect(pairs(['x', 'dup', 'y', 'dup'], ['dup', 'x', 'y'])).toEqual([[0, 1], [2, 2]]);
+    expect(pairs(['p', 'q', 'r'], ['r', 'q', 'p'])).toHaveLength(1);
+    expect(pairs([], ['a'])).toEqual([]);
+    const keys = internKeys(['a', 'b'], ['a', 'b']);
+    expect(anchorLcsPairs(keys.original, keys.revised, undefined, 0)).toEqual([[0, 0], [1, 1]]);
+    expect(anchorLcsPairs(keys.original, keys.revised, (i) => i !== 0, 0)).toEqual([[1, 1]]);
   });
 });

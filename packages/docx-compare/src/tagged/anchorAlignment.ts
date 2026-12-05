@@ -17,7 +17,16 @@
  */
 
 import { countOperation } from '@usejunior/docx-core';
+import { recordDegradation } from '../degradations.js';
 import { currentTimeBudget } from '../timeBudget.js';
+
+/**
+ * Bit-vector words (256 MB, about 2 billion cells) past which the alignment
+ * is not computed exactly: it pairs only elements whose key occurs once on
+ * each side, keeping the longest increasing chain of those pairs, and
+ * reports `alignmentCellCapExceeded`.
+ */
+export const MAX_ALIGNMENT_WORDS = 1 << 26;
 
 /** Interns keys so equal keys compare as equal integers. */
 export function internKeys(
@@ -92,10 +101,16 @@ export function anchorLcsPairs(
   originalKeys: Int32Array,
   revisedKeys: Int32Array,
   accept?: (i: number, j: number) => boolean,
+  maxWords: number = MAX_ALIGNMENT_WORDS,
 ): Array<[number, number]> {
   const n = originalKeys.length;
   const m = revisedKeys.length;
   if (n === 0 || m === 0) return [];
+  if ((n + 1) * ((m + 31) >>> 5) > maxWords) {
+    countOperation('cap.alignmentCells');
+    recordDegradation('alignmentCellCapExceeded');
+    return uniqueKeyPairs(originalKeys, revisedKeys, accept);
+  }
   const isAnchor = (i: number, j: number): boolean =>
     originalKeys[i] === revisedKeys[j] && (accept ? accept(i, j) : true);
 
@@ -173,4 +188,53 @@ export function anchorLcsPairs(
     else j++;
   }
   return pairs;
+}
+
+/**
+ * Pairs of elements whose key occurs exactly once on each side (and that
+ * `accept` admits), reduced to the longest chain increasing on both sides:
+ * patience-style pairing, O(n log n), used past the cell cap.
+ */
+export function uniqueKeyPairs(
+  originalKeys: Int32Array,
+  revisedKeys: Int32Array,
+  accept?: (i: number, j: number) => boolean,
+): Array<[number, number]> {
+  const counts = new Map<number, [number, number, number]>();
+  for (let i = 0; i < originalKeys.length; i++) {
+    const entry = counts.get(originalKeys[i]!) ?? [0, 0, -1];
+    entry[0]++;
+    counts.set(originalKeys[i]!, entry);
+  }
+  for (let j = 0; j < revisedKeys.length; j++) {
+    const entry = counts.get(revisedKeys[j]!);
+    if (!entry) continue;
+    entry[1]++;
+    entry[2] = j;
+  }
+  const candidates: Array<[number, number]> = [];
+  for (let i = 0; i < originalKeys.length; i++) {
+    const [left, right, j] = counts.get(originalKeys[i]!)!;
+    if (left === 1 && right === 1 && (!accept || accept(i, j))) candidates.push([i, j]);
+  }
+  // Longest strictly increasing subsequence of j (i already increases).
+  const tails: number[] = [];
+  const previous = new Int32Array(candidates.length).fill(-1);
+  for (let index = 0; index < candidates.length; index++) {
+    const j = candidates[index]![1];
+    let low = 0;
+    let high = tails.length;
+    while (low < high) {
+      const middle = (low + high) >>> 1;
+      if (candidates[tails[middle]!]![1] < j) low = middle + 1;
+      else high = middle;
+    }
+    if (low > 0) previous[index] = tails[low - 1]!;
+    tails[low] = index;
+  }
+  const chain: Array<[number, number]> = [];
+  for (let index = tails.length > 0 ? tails[tails.length - 1]! : -1; index >= 0; index = previous[index]!) {
+    chain.push(candidates[index]!);
+  }
+  return chain.reverse();
 }

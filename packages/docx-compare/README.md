@@ -195,6 +195,9 @@ deliberately took a coarser path than its best one, as
 | `noteLifecycleRerun` | Marking inserted or deleted notes failed a safety check and was undone and redone. |
 | `numberingPartUnreadable` | A numbering part could not be parsed; list labels were compared without it. |
 | `orphanBookmarkRepaired` | A bookmark start without its end, or the reverse, was given its partner. |
+| `alignmentCellCapExceeded` | An alignment passed its size cap (about 2 billion cells); only content found exactly once on each side was paired, so more shows as deleted and inserted. |
+| `alignmentPreferenceCapped` | An alignment passed its size cap (1 billion cells) for choosing among equally long alignments by formatting or list label; the longest one was kept without that choice. |
+| `statisticsAlignmentCapped` | The statistics for a very long paragraph passed their size cap; its counts come from a simpler alignment and may differ slightly. |
 
 An empty list means the comparison took its best path everywhere. The field
 is absent where degradations cannot be recorded (no async context).

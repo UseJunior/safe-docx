@@ -739,7 +739,13 @@ export type ComparisonDegradationKind =
   /** A numbering or styles part did not parse; list paragraphs compared without numbering identity. */
   | 'numberingPartUnreadable'
   /** An orphaned bookmark start or end was given a synthetic partner. */
-  | 'orphanBookmarkRepaired';
+  | 'orphanBookmarkRepaired'
+  /** An alignment passed its cell cap; only elements unique to both sides were paired. */
+  | 'alignmentCellCapExceeded'
+  /** A preference-weighted alignment passed its cell cap; the longest alignment was kept without the preference. */
+  | 'alignmentPreferenceCapped'
+  /** The statistics alignment of a paragraph passed its cell cap; its counts come from an unweighted alignment. */
+  | 'statisticsAlignmentCapped';
 
 export interface ComparisonDegradation {
   kind: ComparisonDegradationKind;
