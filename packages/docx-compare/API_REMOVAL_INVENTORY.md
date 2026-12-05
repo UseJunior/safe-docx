@@ -199,6 +199,7 @@ This inventory adjudicates every package-root export before the tagged-spine bre
 | `maxWordRefinementChangeRanges` | breaking removal |
 | `premergeRuns` | breaking removal |
 | `reconstructionMode` | breaking removal |
+| `revisionFidelity` | stable compatibility |
 | `revisionGrouping` | stable compatibility |
 | `timeBudgetMs` | stable compatibility |
 

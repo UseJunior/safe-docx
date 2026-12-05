@@ -191,6 +191,7 @@
     "maxWordRefinementChangeRanges": "breaking removal",
     "premergeRuns": "breaking removal",
     "reconstructionMode": "breaking removal",
+    "revisionFidelity": "stable compatibility",
     "revisionGrouping": "stable compatibility",
     "timeBudgetMs": "stable compatibility"
   },
