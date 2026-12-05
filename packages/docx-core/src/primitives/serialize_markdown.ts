@@ -75,8 +75,7 @@ function escapeLeadingBlockSyntax(line: string): string {
  * - `<u>`/`</u>`            → passed through verbatim (Markdown has no underline; raw `<u>`
  *                             is valid GFM HTML)
  * - `<a href="u">…</a>`     → `[…](u)`
- * - `<highlight>`/`<font …>`/`<smallcaps>` → tags stripped, inner text kept (no Markdown
- *                             equivalent — lossy)
+ * - `<highlight>`/`<font …>` → tags stripped, inner text kept (no Markdown equivalent — lossy)
  *
  * Literal text spans are Markdown-escaped; injected `[^n]` footnote markers are preserved.
  */
@@ -105,7 +104,7 @@ export function inlineTagsToMarkdown(text: string): string {
     } else if (tag === '</a>') {
       ops.push({ t: 'md', v: `](${linkUrls.pop() ?? ''})` });
     }
-    // <highlight>, </highlight>, <font …>, </font>, <smallcaps>, </smallcaps> → strip (emit nothing, keep inner text)
+    // <highlight>, </highlight>, <font …>, </font> → strip (emit nothing, keep inner text)
   }
 
   // Defensive: an unbalanced <a> (no closing tag) would leave a dangling "["; close it.

@@ -115,10 +115,8 @@ describe('Traceability: small caps in annotation bodies', () => {
   smallCapsConformance.openspec('[SDX-MDOC-NOTESMALLCAPS-02] annotation import keeps small caps and compile writes them back')(
     'Scenario: annotation import keeps small caps and compile writes them back',
     async () => {
-      // A created footnote: its tagged text carries the tag and its canonical run keeps small caps.
+      // A created footnote: its canonical run keeps small caps, read from the source run.
       const built = await createDocumentFromMarkdoc(REPRO);
-      const footnotes = await (await DocxDocument.load(built.docx)).getFootnotes();
-      expect(footnotes.find((note) => note.text.includes('Note'))!.paragraphs[0]!.tagged_text).toContain('<smallcaps>Note</smallcaps>');
       const imported = await importDocxToMarkdoc(built.docx);
       const runs = imported.annotations[0]!.body[0]!.runs;
       expect(runs.map((run) => [run.text, run.style?.smallCaps === true])).toEqual([['Plain ', false], ['Note', true], ['.', false]]);
@@ -154,31 +152,61 @@ describe('Traceability: small caps in annotation bodies', () => {
     LOAD_SENSITIVE_TIMEOUT_MS,
   );
 
-  smallCapsConformance.openspec('[SDX-MDOC-NOTESMALLCAPS-03] inherited small caps import and body tagged text stays unchanged')(
-    'Scenario: inherited small caps import and body tagged text stays unchanged',
+  smallCapsConformance.openspec('[SDX-MDOC-NOTESMALLCAPS-03] inherited and explicitly-off small caps round-trip and literal tag text stays text')(
+    'Scenario: inherited and explicitly-off small caps round-trip and literal tag text stays text',
     async () => {
-      // A footnote run whose character style turns small caps on: the effective value is tagged, the style kept.
+      // A footnote run whose character style turns small caps on (`on`), and one that turns it off directly over that style (`off`).
       const built = await createDocumentFromMarkdoc('Text{% fnref id="n" /%}.\n\n{% footnote id="n" %}Plain Note.{% /footnote %}');
       const zip = await JSZip.loadAsync(built.docx);
       const footnotesXml = await zip.file('word/footnotes.xml')!.async('string');
       const plain = '<w:r><w:t xml:space="preserve">Plain Note.</w:t></w:r>';
       expect(footnotesXml.split(plain)).toHaveLength(2);
-      zip.file('word/footnotes.xml', footnotesXml.replace(plain, '<w:r><w:rPr><w:rStyle w:val="SmallCapsTerm"/></w:rPr><w:t xml:space="preserve">Plain Note.</w:t></w:r>'));
+      zip.file('word/footnotes.xml', footnotesXml.replace(plain, [
+        '<w:r><w:rPr><w:rStyle w:val="SmallCapsTerm"/></w:rPr><w:t xml:space="preserve">Styled </w:t></w:r>',
+        '<w:r><w:rPr><w:rStyle w:val="SmallCapsTerm"/><w:smallCaps w:val="0"/></w:rPr><w:t xml:space="preserve">off</w:t></w:r>',
+      ].join('')));
       const stylesXml = await zip.file('word/styles.xml')!.async('string');
       zip.file('word/styles.xml', stylesXml.replace('</w:styles>', '<w:style w:type="character" w:styleId="SmallCapsTerm"><w:name w:val="Small Caps Term"/><w:rPr><w:smallCaps/></w:rPr></w:style></w:styles>'));
       const styled = await zip.generateAsync({ type: 'nodebuffer' });
+
+      // read_file's footnote tagged_text is unchanged: small caps travel on the run, not as a text tag.
+      const footnotes = await (await DocxDocument.load(styled)).getFootnotes();
+      expect(footnotes.flatMap((note) => note.paragraphs.map((paragraph) => paragraph.tagged_text)).join('')).not.toContain('smallcaps');
+
       const imported = await importDocxToMarkdoc(styled);
       expect(imported.annotations[0]!.body[0]!.runs).toEqual([
-        { text: 'Plain Note.', style: expect.objectContaining({ styleId: 'SmallCapsTerm', smallCaps: true }) },
+        { text: 'Styled ', style: expect.objectContaining({ styleId: 'SmallCapsTerm', smallCaps: true }) },
+        { text: 'off', style: expect.objectContaining({ styleId: 'SmallCapsTerm', smallCaps: false }) },
       ]);
+      expect(imported.markdoc).toMatch(/\{% annotation-run [^%]*smallcaps=false[^%]*%\}off\{% \/annotation-run %\}/u);
+      expect(requireMarkdoc(imported.markdoc).annotations[0]!.body[0]!.runs.map((run) => run.style?.smallCaps)).toEqual([true, false]);
 
-      // The body document view (read_file) never carries the annotation-only tag.
-      const body = await createDocumentFromMarkdoc('Plain {% smallcaps %}Body{% /smallcaps %} text.');
-      const bodyDocument = await DocxDocument.load(body.docx);
-      bodyDocument.insertParagraphBookmarks('annotation-smallcaps-body');
-      const view = bodyDocument.buildDocumentView({ showFormatting: true, formattingMode: 'full' });
-      expect(view.nodes.map((node) => node.tagged_text).join('\n')).not.toContain('smallcaps');
-      expect(view.nodes.map((node) => node.tagged_text).join('\n')).toContain('Body');
+      // Projected as a comment, then that comment projected as a footnote: the off stays an explicit w:val="0" and re-imports as off.
+      const asComment = await compileMarkdoc(imported.anchoredSource, imported.markdoc.replace(
+        'source-presentation="footnote"', 'source-presentation="footnote" presentation="comment"',
+      ));
+      const offRun = (xml: string) => /<w:r>(?:(?!<\/w:r>).)*?>off<\/w:t><\/w:r>/su.exec(xml)?.[0] ?? '';
+      const commentsXml = await (await JSZip.loadAsync(asComment.tracked)).file('word/comments.xml')!.async('string');
+      expect(offRun(commentsXml)).toContain('<w:smallCaps w:val="0"/>');
+      const commentImport = await importDocxToMarkdoc(asComment.tracked);
+      expect(commentImport.annotations[0]!.body[0]!.runs.map((run) => [run.text, run.style?.smallCaps])).toEqual([['Styled ', true], ['off', false]]);
+      const asFootnote = await compileMarkdoc(commentImport.anchoredSource, commentImport.markdoc.replace(
+        'source-presentation="comment"', 'source-presentation="comment" presentation="footnote"',
+      ));
+      const projectedFootnotes = await (await JSZip.loadAsync(asFootnote.tracked)).file('word/footnotes.xml')!.async('string');
+      expect(offRun(projectedFootnotes)).toContain('<w:smallCaps w:val="0"/>');
+      const footnoteImport = await importDocxToMarkdoc(asFootnote.tracked);
+      expect(footnoteImport.annotations[0]!.body[0]!.runs.map((run) => [run.text, run.style?.smallCaps])).toEqual([['Styled ', true], ['off', false]]);
+
+      // Characters that look like a tag are text: a comment typed as "<smallcaps>Note</smallcaps>" imports as that text, without small caps.
+      const literal = await DocxDocument.load(await buildSyntheticDocx({ paragraphs: ['Alpha beta gamma.'] }));
+      literal.insertParagraphBookmarks('annotation-smallcaps-literal');
+      await literal.addComment({
+        paragraphId: literal.buildDocumentView().nodes[0]!.id, start: 0, end: 5, author: 'Alice', initials: 'AL',
+        text: 'See <smallcaps>Note</smallcaps> end.',
+      });
+      const literalImport = await importDocxToMarkdoc((await literal.toBuffer({ cleanBookmarks: false })).buffer);
+      expect(literalImport.annotations[0]!.body[0]!.runs).toEqual([{ text: 'See <smallcaps>Note</smallcaps> end.' }]);
     },
     LOAD_SENSITIVE_TIMEOUT_MS,
   );

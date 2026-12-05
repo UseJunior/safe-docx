@@ -51,8 +51,8 @@ const XMLNS_NS = 'http://www.w3.org/2000/xmlns/';
  * One paragraph of a footnote body, retained at the same node-level fidelity as
  * a document-body paragraph: the flattened visible `text`, an inline-tagged
  * rendering (`tagged_text`) that preserves run-level bold/italic/underline/
- * small caps/highlight/color/font (via {@link emitFormattingTags} in `full`
- * mode — no baseline suppression, so every deviation survives), and the paragraph's
+ * highlight/color/font (via {@link emitFormattingTags} in `full` mode — no
+ * baseline suppression, so every deviation survives), and the paragraph's
  * `w:pStyle` id (e.g. `FootnoteText`).
  */
 export type FootnoteParagraph = {
@@ -120,7 +120,7 @@ export type FootnoteRunStyle = {
   fontSizeHalfPoints?: number;
   bold?: boolean;
   italic?: boolean;
-  /** Small capitals (`w:smallCaps`). */
+  /** Small capitals: `true` writes `w:smallCaps`, `false` writes `w:smallCaps w:val="0"` (off over a style that sets it). */
   smallCaps?: boolean;
   underline?: boolean;
   color?: string;
@@ -486,8 +486,6 @@ function extractFootnoteParagraphs(
         baseline: FOOTNOTE_TAG_BASELINE,
         fontBaseline: { modalColor: null, colorSuppressed: false, modalFontSizePt: 0, fontSizeSuppressed: true, modalFontName: '', fontNameSuppressed: true },
         formattingMode: 'full',
-        // docx-markdoc reads this back as annotation runs, which keep small caps (#1622).
-        includeSmallCaps: true,
       }),
     );
 
@@ -758,7 +756,7 @@ function appendFootnoteRuns(
 
 function buildStyledTextRun(doc: Document, text: string, style?: FootnoteRunStyle): Element {
   const run = doc.createElementNS(OOXML.W_NS, 'w:r');
-  if (style && Object.values(style).some((value) => value !== undefined && value !== false)) {
+  if (style && (Object.values(style).some((value) => value !== undefined && value !== false) || style.smallCaps === false)) {
     const rPr = doc.createElementNS(OOXML.W_NS, 'w:rPr');
     const onOff = (name: string): void => {
       const el = doc.createElementNS(OOXML.W_NS, `w:${name}`);
@@ -776,7 +774,11 @@ function buildStyledTextRun(doc: Document, text: string, style?: FootnoteRunStyl
     }
     if (style.bold) onOff('b');
     if (style.italic) onOff('i');
-    if (style.smallCaps) onOff('smallCaps');
+    if (style.smallCaps !== undefined) {
+      const smallCaps = doc.createElementNS(OOXML.W_NS, 'w:smallCaps');
+      if (!style.smallCaps) smallCaps.setAttributeNS(OOXML.W_NS, 'w:val', '0');
+      rPr.appendChild(smallCaps);
+    }
     if (style.underline) {
       const u = doc.createElementNS(OOXML.W_NS, 'w:u');
       u.setAttributeNS(OOXML.W_NS, 'w:val', 'single');

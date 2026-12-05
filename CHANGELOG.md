@@ -14,11 +14,10 @@
 - Footnote and comment text keeps small caps. `docx-markdoc create` builds
   `{% smallcaps %}` inside a `{% footnote %}`, and a footnote
   `{% xref show="text" /%}` whose target holds small caps, instead of
-  refusing them; annotation import keeps `w:smallCaps` as
-  `{% annotation-run smallcaps=true %}` and comment and footnote projection
-  write it back. Comment and footnote `tagged_text` (for example
-  `read_file` with footnotes) marks those runs with `<smallcaps>`; body text
-  output is unchanged. (#1622)
+  refusing them. Annotation import keeps a run's small caps as
+  `{% annotation-run smallcaps=true %}` (or `smallcaps=false` for a direct
+  off over a small-caps style), and comment and footnote projection write it
+  back as `w:smallCaps`. `read_file` output is unchanged. (#1622)
 
 ## 0.26.1
 

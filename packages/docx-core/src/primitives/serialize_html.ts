@@ -130,7 +130,6 @@ function fontTagToSpan(tag: string): string {
  * - `<b>`/`<i>`/`<u>`/`<a href="...">` → passed through verbatim (already valid, attribute-escaped HTML)
  * - `<highlight>`                       → `<mark>`
  * - `<font color=… size=… face=…>`      → `<span style="…">` (values sanitized)
- * - `<smallcaps>` (annotation bodies only) → `<span style="font-variant:small-caps">`
  *
  * Literal text spans are HTML-escaped; injected `[^n]` footnote markers become `<sup>` anchors.
  */
@@ -148,8 +147,6 @@ export function inlineTagsToHtml(text: string, refs?: FootnoteRefs): string {
     else if (tag === '</highlight>') out += '</mark>';
     else if (tag.startsWith('<font ')) out += fontTagToSpan(tag);
     else if (tag === '</font>') out += '</span>';
-    else if (tag === '<smallcaps>') out += '<span style="font-variant:small-caps">';
-    else if (tag === '</smallcaps>') out += '</span>';
     else if (tag.startsWith('<a ')) {
       // Rebuild the tag from the sole supported attribute. Literal document text can look like
       // a TOON tag, so passing the input tag through would retain injected event attributes.

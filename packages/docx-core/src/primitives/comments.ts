@@ -764,7 +764,7 @@ function appendCommentBodyRuns(
 function buildCommentBodyRun(doc: Document, bodyRun: CommentBodyRun): Element {
   const run = doc.createElementNS(OOXML.W_NS, 'w:r');
   const style = bodyRun.style;
-  if (style && Object.values(style).some((value) => value !== undefined && value !== false)) {
+  if (style && (Object.values(style).some((value) => value !== undefined && value !== false) || style.smallCaps === false)) {
     const rPr = doc.createElementNS(OOXML.W_NS, 'w:rPr');
     if (style.styleId) {
       const rStyle = doc.createElementNS(OOXML.W_NS, 'w:rStyle');
@@ -778,7 +778,12 @@ function buildCommentBodyRun(doc: Document, bodyRun: CommentBodyRun): Element {
     }
     if (style.bold) rPr.appendChild(doc.createElementNS(OOXML.W_NS, 'w:b'));
     if (style.italic) rPr.appendChild(doc.createElementNS(OOXML.W_NS, 'w:i'));
-    if (style.smallCaps) rPr.appendChild(doc.createElementNS(OOXML.W_NS, 'w:smallCaps'));
+    if (style.smallCaps !== undefined) {
+      // `false` is an explicit off over a character style that turns small caps on.
+      const smallCaps = doc.createElementNS(OOXML.W_NS, 'w:smallCaps');
+      if (!style.smallCaps) smallCaps.setAttributeNS(OOXML.W_NS, 'w:val', '0');
+      rPr.appendChild(smallCaps);
+    }
     if (style.underline) {
       const underline = doc.createElementNS(OOXML.W_NS, 'w:u');
       underline.setAttributeNS(OOXML.W_NS, 'w:val', 'single');
@@ -1649,8 +1654,6 @@ function extractCommentParagraphs(commentEl: Element, styles: StylesModel, theme
       baseline: { bold: false, italic: false, underline: false, suppressed: false },
       fontBaseline: { modalColor: null, colorSuppressed: false, modalFontSizePt: 0, fontSizeSuppressed: true, modalFontName: '', fontNameSuppressed: true },
       formattingMode: 'full',
-      // docx-markdoc reads this back as annotation runs, which keep small caps (#1622).
-      includeSmallCaps: true,
     }));
     result.push({ text: annotated.map((run) => run.text).join(''), tagged_text, style });
   }

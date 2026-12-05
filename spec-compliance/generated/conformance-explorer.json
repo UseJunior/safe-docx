@@ -2820,12 +2820,8 @@
       },
       "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
       "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:smallCaps",
-      "claimRationale": "Part 1 §17.3.2.33 defines `w:smallCaps` as a toggle property (§17.7.3) that\ndisplays the run's lowercase letters as smaller capitals without changing the\ncharacters. Comment and footnote `tagged_text` carries a run's effective small\ncaps as `<smallcaps>`; `docx-markdoc import` admits `w:smallCaps` in an\nannotation body, keeps it on the annotation run, and comment and footnote\nprojection write it back as `w:smallCaps`.",
+      "claimRationale": "Part 1 §17.3.2.33 defines `w:smallCaps` as a toggle property (§17.7.3) that\ndisplays the run's lowercase letters as smaller capitals without changing the\ncharacters. `docx-markdoc import` admits `w:smallCaps` in an annotation body\nand keeps the run's effective value on the annotation run (on, or an explicit\noff over a style that turns it on); comment and footnote projection write it\nback as `w:smallCaps`, with `w:val=\"0\"` for the explicit off.",
       "evidence": [
-        {
-          "kind": "source",
-          "path": "packages/docx-core/src/primitives/formatting_tags.ts"
-        },
         {
           "kind": "source",
           "path": "packages/docx-core/src/primitives/comments.ts"

@@ -320,16 +320,6 @@ describe('OpenSpec traceability: add-html-export (HTML serializer)', () => {
   );
 
   test(
-    'an annotation-body small-caps tag maps to a small-caps span (#1622)',
-    async ({ then }: AllureBddContext) => {
-      const out = inlineTagsToHtml('Plain <b><smallcaps>Note</smallcaps></b>.');
-      await then('the tag becomes a font-variant span and never leaks as raw markup', async () => {
-        expect(out).toBe('Plain <b><span style="font-variant:small-caps">Note</span></b>.');
-      });
-    },
-  );
-
-  test(
     'a hostile font face cannot inject extra CSS declarations',
     async ({ then }: AllureBddContext) => {
       // A `;` in the font name would split into a second CSS declaration if left unsanitized.

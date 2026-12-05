@@ -508,7 +508,7 @@ function annotationBody(node: Node, issues: ValidationIssue[]): AnnotationParagr
         ...(inline.attributes.bold === true ? { bold: true } : {}),
         ...(inline.attributes.italic === true ? { italic: true } : {}),
         ...(inline.attributes.underline === true ? { underline: true } : {}),
-        ...(inline.attributes.smallcaps === true ? { smallCaps: true } : {}),
+        ...(typeof inline.attributes.smallcaps === 'boolean' ? { smallCaps: inline.attributes.smallcaps } : {}),
         ...(inline.attributes.color === undefined ? {} : { color: String(inline.attributes.color).toUpperCase() }),
         ...(inline.attributes.highlight === undefined ? {} : { highlight: String(inline.attributes.highlight) as AnnotationRunStyle['highlight'] }),
       };
