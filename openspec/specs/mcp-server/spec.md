@@ -1763,3 +1763,51 @@ Both compare CLIs SHALL accept `--grouping <readable-semantic|token-minimal>` an
 - **WHEN** either CLI runs with `--no-moves`
 - **THEN** the output SHALL contain no `w:moveFrom` or `w:moveTo` markup
 
+### Requirement: Editing tools surface structural placement warnings
+
+Applicable paragraph insertion and restructuring tools SHALL expose structural diagnostics derived from the same product-neutral validators used by Markdoc.
+
+#### Scenario: Unsafe insertion returns corrective guidance
+
+- **GIVEN** an insertion request that would slice a parent from existing descendants
+- **WHEN** the tool resolves the requested anchor and intended hierarchy
+- **THEN** the tool response SHALL identify the unsafe relationship
+- **AND** SHALL include a deterministic suggested anchor when available
+
+#### Scenario: Atomic bonded pair shares one insertion slot
+
+- **GIVEN** exactly two batch insertion steps declare one bonded-pair identity, one anchor and position, and distinct source-proven heading/body peers
+- **WHEN** the requested operation order yields heading followed by body
+- **THEN** the batch SHALL permit the shared slot and apply both steps atomically
+- **AND** an unrelated third insertion at that slot SHALL remain a hard conflict
+
+### Requirement: Compare documents revision grouping parameter
+
+The `compare_documents` tool SHALL accept an optional `revision_grouping`
+parameter with the values `readable-semantic` and `token-minimal`. DOCX
+comparisons SHALL default to `readable-semantic`, pass the value to the
+comparator, and report the applied value as `revision_grouping` in the response.
+An unsupported value SHALL fail with `INVALID_PARAMS` before any comparison or
+file write.
+
+#### Scenario: compare_documents defaults to readable semantic grouping
+
+- **GIVEN** an original and a heavily rewritten DOCX paragraph
+- **WHEN** `compare_documents` runs without `revision_grouping`
+- **THEN** the response SHALL report `revision_grouping: "readable-semantic"`
+- **AND** the rewrite SHALL be saved as one deletion followed by one insertion with exact Accept All and Reject All text
+
+#### Scenario: compare_documents honors token-minimal grouping on request
+
+- **GIVEN** the same document pair
+- **WHEN** `compare_documents` runs with `revision_grouping: "token-minimal"`
+- **THEN** the response SHALL report `revision_grouping: "token-minimal"`
+- **AND** the saved redline SHALL contain the word-level deletion/insertion alternation
+
+#### Scenario: compare_documents rejects an unsupported revision grouping
+
+- **GIVEN** a valid document pair
+- **WHEN** `compare_documents` runs with an unsupported `revision_grouping` value
+- **THEN** the tool SHALL fail with `INVALID_PARAMS`
+- **AND** no output file SHALL be written
+

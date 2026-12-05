@@ -86,30 +86,126 @@ export const PARAGRAPH_LAYOUT_FIRST_LINE_INDENTS = ['0.25', '0.5', '0.75', '1', 
  * large, so the first line never starts in the margin.
  */
 export const PARAGRAPH_LAYOUT_HANGING_INDENTS = ['0.25', '0.5', '0.75', '1', '1.25', '1.5', '1.75', '2'] as const;
-/** The attributes of `{% paragraph-layout %}`, each taking a value from its closed list above. */
-export const PARAGRAPH_LAYOUT_ATTRIBUTES: Readonly<Record<string, readonly string[]>> = {
-  align: PARAGRAPH_LAYOUT_ALIGNMENTS,
-  'indent-left': PARAGRAPH_LAYOUT_LEFT_INDENTS,
-  'indent-first': PARAGRAPH_LAYOUT_FIRST_LINE_INDENTS,
-  'indent-hanging': PARAGRAPH_LAYOUT_HANGING_INDENTS,
-};
 /**
- * `{% paragraph-layout %}` pagination flags, each `true` when given: `keep-with-next`
- * keeps the paragraph on the page of the one after it (`w:keepNext`), and
- * `keep-lines` keeps all its lines on one page (`w:keepLines`).
+ * One attribute of a creation tag, with everything the grammar knows about it
+ * in one place: the shared checks read its aliases and its hint from here
+ * (#1640). The main authors of creation Markdoc are models that already know
+ * WordprocessingML, so an attribute names the OOXML spelling a model is likely
+ * to bring, and its error says what the value means and in which unit.
  */
-export const PARAGRAPH_LAYOUT_FLAGS = ['keep-with-next', 'keep-lines'] as const;
+export type CreationAttributeSpec = {
+  /** The canonical name: the only spelling `pull` and `--help` write. */
+  readonly name: string;
+  /** Its closed list of values, or `'true-only'` for a flag written only as `name=true`. */
+  readonly values: readonly string[] | 'true-only';
+  /**
+   * OOXML local names (without the `w:` prefix, which Markdoc's tag grammar
+   * cannot hold) accepted as a second spelling and renamed to `name` before
+   * validation and lowering. Only where the value means exactly what the OOXML
+   * element means: a boolean such as `keepNext`, never an indent (inches here,
+   * twips in OOXML) or `align` (`justify` here, `both` in `w:jc`).
+   */
+  readonly aliases?: readonly string[];
+  /**
+   * OOXML names that are not accepted, because their values mean something
+   * else, but that an error maps to this attribute (`left` for `indent-left`).
+   */
+  readonly ooxmlNames?: readonly string[];
+  /** What the value means and its unit, repeated in every error about the attribute. */
+  readonly hint: string;
+  /**
+   * For a value outside the list, what it would be in this attribute's terms
+   * when read the OOXML way (`720` twips is `indent-left="0.5"`; `w:jc` `both` is
+   * `align="justify"`), or undefined.
+   */
+  readonly ooxmlValue?: (value: string) => string | undefined;
+};
+
+/** A twips value as one of an inch list's words (`720` is `"0.5"`), for a model that wrote OOXML's unit. */
+function inchesFromTwips(name: string, values: readonly string[]): (value: string) => string | undefined {
+  return (value) => {
+    if (!/^\d+$/u.test(value)) return undefined;
+    const inches = String(Number(value) / 1440);
+    return values.includes(inches) ? `${value} twips is ${name}="${inches}"` : undefined;
+  };
+}
+
+/** `w:jc` values that have an `align` word under another name. */
+const ALIGN_FROM_JC: Readonly<Record<string, ParagraphLayoutAlignment>> = { both: 'justify', start: 'left', end: 'right' };
+
+/**
+ * The attributes of `{% paragraph-layout %}`, in the order diagnostics and
+ * `--help` list them: `align` and the indents take a value from their closed
+ * lists above; `keep-with-next` and `keep-lines` are pagination flags, each
+ * written only as `true`. `keep-with-next` keeps the paragraph on the page of
+ * the one after it (`w:keepNext`), and `keep-lines` keeps all its lines on one
+ * page (`w:keepLines`). The flags take their OOXML names as aliases, since
+ * both are booleans; the indents and `align` get hints instead.
+ */
+export const PARAGRAPH_LAYOUT_ATTRIBUTE_SPECS: readonly CreationAttributeSpec[] = [
+  {
+    name: 'align',
+    values: PARAGRAPH_LAYOUT_ALIGNMENTS,
+    ooxmlNames: ['jc'],
+    hint: 'align is the paragraph\'s own alignment (w:jc), in its own words, not w:jc\'s values ("justify", not "both")',
+    ooxmlValue: (value) => (ALIGN_FROM_JC[value] ? `w:jc="${value}" is align="${ALIGN_FROM_JC[value]}"` : undefined),
+  },
+  {
+    name: 'indent-left',
+    values: PARAGRAPH_LAYOUT_LEFT_INDENTS,
+    ooxmlNames: ['left', 'start'],
+    hint: 'indent-left is in inches from the left margin, one of 0.25–2 in steps of 0.25; not twips like w:ind/@w:left',
+    ooxmlValue: inchesFromTwips('indent-left', PARAGRAPH_LAYOUT_LEFT_INDENTS),
+  },
+  {
+    name: 'indent-first',
+    values: PARAGRAPH_LAYOUT_FIRST_LINE_INDENTS,
+    ooxmlNames: ['firstLine'],
+    hint: 'indent-first is in inches the first line starts right of the others, one of 0.25–2 in steps of 0.25, not with indent-hanging; not twips like w:ind/@w:firstLine',
+    ooxmlValue: inchesFromTwips('indent-first', PARAGRAPH_LAYOUT_FIRST_LINE_INDENTS),
+  },
+  {
+    name: 'indent-hanging',
+    values: PARAGRAPH_LAYOUT_HANGING_INDENTS,
+    ooxmlNames: ['hanging'],
+    hint: 'indent-hanging is in inches the first line starts left of the others, one of 0.25–2 in steps of 0.25, at most indent-left; not twips like w:ind/@w:hanging',
+    ooxmlValue: inchesFromTwips('indent-hanging', PARAGRAPH_LAYOUT_HANGING_INDENTS),
+  },
+  {
+    name: 'keep-with-next',
+    values: 'true-only',
+    aliases: ['keepNext'],
+    hint: 'keep-with-next (or keepNext) is a flag written keep-with-next=true, unquoted, and left out rather than set to false; it keeps the paragraph on the page of the next one (w:keepNext)',
+  },
+  {
+    name: 'keep-lines',
+    values: 'true-only',
+    aliases: ['keepLines'],
+    hint: 'keep-lines (or keepLines) is a flag written keep-lines=true, unquoted, and left out rather than set to false; it keeps all the paragraph\'s lines on one page (w:keepLines)',
+  },
+];
+
+/**
+ * Creation tags whose attributes are described one by one, with the code a
+ * malformed one fails with. The shared checks accept each alias, rename it to
+ * its canonical name, and give near misses and out-of-list values the
+ * attribute's hint.
+ */
+export const CREATION_ATTRIBUTE_SPECS: Readonly<Record<string, { readonly invalidCode: string; readonly attributes: readonly CreationAttributeSpec[] }>> = {
+  'paragraph-layout': { invalidCode: 'INVALID_PARAGRAPH_LAYOUT', attributes: PARAGRAPH_LAYOUT_ATTRIBUTE_SPECS },
+};
+
 /** A `{% paragraph-layout %}` attribute value as written: a number (`indent-left=0.5`) reads as its decimal text. */
 export function paragraphLayoutValue(value: unknown): string | undefined {
   if (typeof value === 'number' && Number.isFinite(value)) return String(value);
   return typeof value === 'string' ? value : undefined;
 }
 
-/** Block tags and the attributes each admits. */
+/** Block tags and the attributes each admits, by canonical name. */
 export const CREATION_BLOCK_TAGS: Record<string, ReadonlySet<string>> = {
   center: new Set(),
   legend: new Set(),
-  'paragraph-layout': new Set([...Object.keys(PARAGRAPH_LAYOUT_ATTRIBUTES), ...PARAGRAPH_LAYOUT_FLAGS]),
+  'paragraph-layout': new Set(PARAGRAPH_LAYOUT_ATTRIBUTE_SPECS.map((spec) => spec.name)),
   signer: new Set(['name', 'date']),
   'page-break': new Set(),
   section: new Set([...RUNNING_TEXT_KEYS, 'page-number-start']),
@@ -346,6 +442,10 @@ function orList(values: readonly string[]): string {
   return values.length === 1 ? values[0]! : `${values.slice(0, -1).join(', ')} or ${values.at(-1)}`;
 }
 
+function andList(values: readonly string[]): string {
+  return values.length === 1 ? values[0]! : `${values.slice(0, -1).join(', ')} and ${values.at(-1)}`;
+}
+
 function camelKey(key: string): string {
   return key.replace(/-([a-z])/gu, (_, letter: string) => letter.toUpperCase());
 }
@@ -405,9 +505,104 @@ export function soleInlineTag(paragraph: MarkdocNode): MarkdocNode | undefined {
   return only?.type === 'tag' && only.tag !== undefined && only.tag in CREATION_BLOCK_TAGS ? only : undefined;
 }
 
-function checkAttributes(node: MarkdocNode, allowed: ReadonlySet<string>): void {
+/**
+ * The spelling each canonical attribute was written in, for a tag whose
+ * aliases were renamed, so an error names what the author wrote.
+ */
+const writtenAttributeNames = new WeakMap<MarkdocNode, Map<string, string>>();
+
+/** An attribute's name as the author wrote it, with its canonical name when that differs (`keepNext (keep-with-next)`). */
+function writtenName(node: MarkdocNode, name: string): string {
+  const written = writtenAttributeNames.get(node)?.get(name);
+  return written === undefined || written === name ? name : `${written} (${name})`;
+}
+
+/**
+ * Rename each alias on `node` to its canonical name, in place, so validation
+ * and the lowering read one spelling. Two spellings of one attribute
+ * (`keepNext=true keep-with-next=true`) fail, even with equal values: the
+ * source would say one thing twice, and `pull` could write back only one.
+ */
+function canonicalizeAttributes(node: MarkdocNode, described: { readonly invalidCode: string; readonly attributes: readonly CreationAttributeSpec[] }, line: number | undefined): void {
+  const canonical = new Map<string, string>();
+  for (const spec of described.attributes) for (const alias of spec.aliases ?? []) canonical.set(alias, spec.name);
+  const written = new Map<string, string>();
   for (const key of Object.keys(node.attributes)) {
-    if (!allowed.has(key)) creationError('UNSUPPORTED_CREATION_ATTRIBUTE', `Tag '${node.tag}' does not admit attribute '${key}'.`, node);
+    const name = canonical.get(key) ?? key;
+    const earlier = written.get(name);
+    if (earlier !== undefined) {
+      creationError(described.invalidCode, `${node.tag} gives ${name} twice, as ${earlier} and as ${key}; write it once, as ${name}.`, node, line);
+    }
+    written.set(name, key);
+  }
+  const renamed = [...written].filter(([name, key]) => name !== key);
+  if (renamed.length === 0) return;
+  for (const [name, key] of renamed) {
+    node.attributes[name] = node.attributes[key];
+    delete node.attributes[key];
+  }
+  writtenAttributeNames.set(node, written);
+}
+
+/** An attribute name with case, `-` and `_` set aside: `keep_with_next`, `keepWithNext` and `keep-with-next` are one. */
+function attributeKey(name: string): string {
+  return name.toLowerCase().replace(/[-_]/gu, '');
+}
+
+/** Levenshtein distance between two short attribute keys. */
+function editDistance(a: string, b: string): number {
+  let previous = Array.from({ length: b.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= a.length; i++) {
+    const current = [i];
+    for (let j = 1; j <= b.length; j++) {
+      current[j] = Math.min(previous[j]! + 1, current[j - 1]! + 1, previous[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    previous = current;
+  }
+  return previous[b.length]!;
+}
+
+/**
+ * The attribute an unknown name most likely means: one whose canonical name,
+ * alias or OOXML name it equals once case, `-` and `_` are set aside, or
+ * misses by one edit (names of 4 to 7 characters) or two (8 or more). Names
+ * under 4 characters (`jc`) must match exactly, so `id` is not taken for
+ * `jc`. The first closest attribute in list order wins, so the answer is
+ * deterministic.
+ */
+function nearestAttribute(key: string, specs: readonly CreationAttributeSpec[]): CreationAttributeSpec | undefined {
+  const typed = attributeKey(key);
+  let best: { spec: CreationAttributeSpec; distance: number } | undefined;
+  for (const spec of specs) {
+    for (const name of [spec.name, ...(spec.aliases ?? []), ...(spec.ooxmlNames ?? [])]) {
+      const candidate = attributeKey(name);
+      const tolerance = candidate.length >= 8 ? 2 : candidate.length >= 4 ? 1 : 0;
+      const distance = editDistance(typed, candidate);
+      if (distance <= tolerance && (best === undefined || distance < best.distance)) best = { spec, distance };
+    }
+  }
+  return best?.spec;
+}
+
+/** An attribute's canonical name with its aliases, as diagnostics list it: `keep-with-next (or keepNext)`. */
+function spelledWithAliases(spec: CreationAttributeSpec): string {
+  return spec.aliases?.length ? `${spec.name} (or ${spec.aliases.join(' or ')})` : spec.name;
+}
+
+function checkAttributes(node: MarkdocNode, allowed: ReadonlySet<string>): void {
+  const described = CREATION_ATTRIBUTE_SPECS[node.tag ?? ''];
+  for (const key of Object.keys(node.attributes)) {
+    if (allowed.has(key)) continue;
+    const base = `Tag '${node.tag}' does not admit attribute '${key}'`;
+    if (!described) creationError('UNSUPPORTED_CREATION_ATTRIBUTE', `${base}.`, node);
+    const meant = nearestAttribute(key, described.attributes);
+    creationError(
+      'UNSUPPORTED_CREATION_ATTRIBUTE',
+      meant
+        ? `${base}; did you mean ${spelledWithAliases(meant)}? ${meant.hint}.`
+        : `${base}; it admits ${andList(described.attributes.map(spelledWithAliases))}.`,
+      node,
+    );
   }
 }
 
@@ -663,6 +858,9 @@ function checkTable(node: MarkdocNode): void {
 function checkBlockTag(node: MarkdocNode, topLevel: boolean, line: number | undefined): void {
   const allowed = CREATION_BLOCK_TAGS[node.tag ?? ''];
   if (!allowed) creationError('UNSUPPORTED_CREATION_TAG', `Unsupported tag '{% ${node.tag} %}'.`, node, line);
+  // Aliases become canonical names first, so every later check and the lowering read one spelling.
+  const described = CREATION_ATTRIBUTE_SPECS[node.tag!];
+  if (described) canonicalizeAttributes(node, described, line);
   checkAttributes(node, allowed);
   if (TOP_LEVEL_ONLY.has(node.tag!) && !topLevel) creationError('UNSUPPORTED_CREATION_SYNTAX', `{% ${node.tag} /%} must stand at the top level.`, node, line);
   switch (node.tag) {
@@ -801,25 +999,32 @@ function checkTextBlockContent(node: MarkdocNode, line: number | undefined): voi
 }
 
 /**
- * `{% paragraph-layout %}` attributes: at least one, each from its closed list
- * (`PARAGRAPH_LAYOUT_ATTRIBUTES`) or a flag set to `true` (`PARAGRAPH_LAYOUT_FLAGS`), never both
- * `indent-first` and `indent-hanging`, and an `indent-hanging` no larger than its
- * `indent-left`, so the first line never starts in the left margin.
+ * `{% paragraph-layout %}` attributes (`PARAGRAPH_LAYOUT_ATTRIBUTE_SPECS`), aliases
+ * already renamed: at least one, each from its closed list or a flag set to
+ * `true`, never both `indent-first` and `indent-hanging`, and an
+ * `indent-hanging` no larger than its `indent-left`, so the first line never
+ * starts in the left margin. A value outside its list fails with the
+ * attribute's hint, and with its reading as OOXML where it has one.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.12
  */
 function checkParagraphLayoutAttributes(node: MarkdocNode, line: number | undefined): void {
-  const given = Object.keys(PARAGRAPH_LAYOUT_ATTRIBUTES).filter((key) => node.attributes[key] !== undefined);
-  const flags = PARAGRAPH_LAYOUT_FLAGS.filter((key) => node.attributes[key] !== undefined);
-  if (given.length === 0 && flags.length === 0) creationError('INVALID_PARAGRAPH_LAYOUT', `{% paragraph-layout %} needs at least one of ${orList([...Object.keys(PARAGRAPH_LAYOUT_ATTRIBUTES), ...PARAGRAPH_LAYOUT_FLAGS])}.`, node, line);
-  for (const key of flags) {
-    if (node.attributes[key] !== true) creationError('INVALID_PARAGRAPH_LAYOUT', `paragraph-layout ${key} must be true (written ${key}=true), got ${JSON.stringify(node.attributes[key])}.`, node, line);
-  }
-  for (const key of given) {
-    const allowed = PARAGRAPH_LAYOUT_ATTRIBUTES[key]!;
-    const value = paragraphLayoutValue(node.attributes[key]);
-    if (value === undefined || !allowed.includes(value)) {
-      creationError('INVALID_PARAGRAPH_LAYOUT', `paragraph-layout ${key} must be ${orList(allowed.map((word) => `"${word}"`))}, got ${JSON.stringify(node.attributes[key])}.`, node, line);
+  const given = PARAGRAPH_LAYOUT_ATTRIBUTE_SPECS.filter((spec) => node.attributes[spec.name] !== undefined);
+  if (given.length === 0) creationError('INVALID_PARAGRAPH_LAYOUT', `{% paragraph-layout %} needs at least one of ${orList(PARAGRAPH_LAYOUT_ATTRIBUTE_SPECS.map((spec) => spec.name))}.`, node, line);
+  for (const spec of given) {
+    const raw = node.attributes[spec.name];
+    const name = writtenName(node, spec.name);
+    if (spec.values === 'true-only') {
+      if (raw !== true) {
+        const spelled = writtenAttributeNames.get(node)?.get(spec.name) ?? spec.name;
+        creationError('INVALID_PARAGRAPH_LAYOUT', `paragraph-layout ${name} must be true (written ${spelled}=true), got ${JSON.stringify(raw)}; ${spec.hint}.`, node, line);
+      }
+      continue;
+    }
+    const value = paragraphLayoutValue(raw);
+    if (value === undefined || !spec.values.includes(value)) {
+      const reading = value === undefined ? undefined : spec.ooxmlValue?.(value);
+      creationError('INVALID_PARAGRAPH_LAYOUT', `paragraph-layout ${name} must be ${orList(spec.values.map((word) => `"${word}"`))}, got ${JSON.stringify(raw)}; ${spec.hint}${reading ? `; ${reading}` : ''}.`, node, line);
     }
   }
   const hanging = paragraphLayoutValue(node.attributes['indent-hanging']);
