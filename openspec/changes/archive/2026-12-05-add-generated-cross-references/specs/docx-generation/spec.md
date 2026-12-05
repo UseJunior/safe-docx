@@ -35,7 +35,7 @@ the same bytes as before.
 - **AND** a full-context number SHALL pass over a parent level whose level text names a deeper level, so the #1236 `deep2` target reads `(a)` in both number forms, as Word shows it
 
 #### Scenario: [SDX-GEN-125] invalid bookmarks and cross-references are rejected
-- **GIVEN** bookmark names that Word's Bookmark dialog refuses, names repeated without regard to case, bookmarks outside the body, references to undeclared bookmarks, references in a footer, unknown number forms, and targets that are unnumbered, whose own level text names a deeper level (Word shows no number for it), whose number uses a placeholder past `%9`, or that render as empty text
+- **GIVEN** bookmark names that Word's Bookmark dialog refuses, names repeated without regard to case, bookmarks outside the body, references to undeclared bookmarks, references in a footer, unknown number forms, and number references to targets that are unnumbered, whose own level text names a deeper level (Word shows no number for it), whose number uses a placeholder past `%9`, or that render as empty text
 - **WHEN** each is generated
 - **THEN** generation SHALL fail with a `GenerationSpecError` whose path names the bookmark or the reference
 - **AND** a reference to an undeclared bookmark SHALL fail with `dangling_bookmark_reference`
