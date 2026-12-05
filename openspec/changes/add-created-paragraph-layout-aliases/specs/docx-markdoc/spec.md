@@ -30,8 +30,8 @@ created paragraph layout" defines for the flags: `indent-left`,
 tag does not admit SHALL fail with `UNSUPPORTED_CREATION_ATTRIBUTE`. When its
 name, with case, `-` and `_` set aside, equals an attribute's canonical name,
 alias or OOXML name (`left` or `start` for `indent-left`, `firstLine`,
-`hanging`, `jc` for `align`), or misses one by one edit (names of four to
-seven characters) or two (names of eight or more), the message SHALL name
+`hanging`, `jc` for `align`), or misses one by one edit (when that name, so set
+aside, has four to seven characters) or two (eight or more), the message SHALL name
 that attribute and repeat its hint; otherwise it SHALL list the attributes
 the tag admits. A value outside an attribute's list SHALL fail with
 `INVALID_PARAGRAPH_LAYOUT`, the message naming the list and repeating the
@@ -126,8 +126,11 @@ does not ask for one SHALL be set aside only where the source shows that
 `create` sets it by its own rule (the last paragraph before a legend or a
 first signer, or a run-in article), and SHALL fail the round trip anywhere
 else. `pull` SHALL write a body paragraph's direct `w:keepNext`
-and `w:keepLines` as the flags, by their canonical names only, when it writes
-the paragraph in a `{% paragraph-layout %}` tag, except a `w:keepNext` on a paragraph just before a legend or a signature block, which `create` sets again by its own rule.
+and `w:keepLines` as the flags when it writes the paragraph in a
+`{% paragraph-layout %}` tag, except a `w:keepNext` on a paragraph just before a legend or a signature block, which `create` sets again by its own rule.
+A tag `pull` writes anew, for an added or retyped paragraph, SHALL use the
+canonical names only; a tag `pull` keeps around a wording edit SHALL keep
+the spelling its source wrote, aliases included.
 
 #### Scenario: [SDX-MDOC-PARAKEEP-01] keep flags are written once, in schema order, and verified
 - **GIVEN** a notices section whose caption is in `{% paragraph-layout align="left" indent-left="0.5" keep-with-next=true %}`, an address block in `{% paragraph-layout align="left" indent-left="1" keep-lines=true %}`, and a closing line in `{% paragraph-layout keep-with-next=true %}` just before a first signer
@@ -168,3 +171,4 @@ the paragraph in a `{% paragraph-layout %}` tag, except a `w:keepNext` on a para
 - **GIVEN** a created document whose source writes a paragraph in `{% paragraph-layout keepNext=true keepLines=true %}`, edited in Word to retype all of that paragraph's words
 - **WHEN** the edit is pulled and the pulled source is created again
 - **THEN** the retyped paragraph SHALL be written in `{% paragraph-layout keep-with-next=true keep-lines=true %}`, with no alias in the pulled source, the pull SHALL be complete, and the rebuilt document SHALL carry the same `w:keepNext` and `w:keepLines`
+- **AND** the same document edited in Word to change one word of that paragraph SHALL pull back complete with the tag as its source wrote it, `keepNext=true keepLines=true`, and the rebuilt document SHALL carry the same `w:keepNext` and `w:keepLines`

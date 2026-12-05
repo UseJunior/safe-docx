@@ -193,6 +193,15 @@ describe('Traceability: OOXML aliases and descriptive attribute errors on create
       expect(again.certificate.passed).toBe(true);
       expect(keeps(await paragraphProperties(again.docx), 'Gamma.')).toEqual(keeps(await paragraphProperties(base.docx), 'Alpha.'));
       expect(keeps(await paragraphProperties(again.docx), 'Gamma.')).toEqual(['keepNext', 'keepLines']);
+
+      // A wording edit keeps the tag as the source wrote it, alias spelling included: pull rewrites only the words.
+      const worded = '{% paragraph-layout keepNext=true keepLines=true %}Alpha beta gamma.{% /paragraph-layout %}\n\nNext.\n';
+      const wordedBase = await createDocumentFromMarkdoc(worded);
+      const edited = await pullCreationEdits({ source: worded, base: wordedBase, edited: await editDocument(wordedBase.docx, (xml) => xml.replace('Alpha beta gamma.', 'Alpha delta gamma.')) });
+      expect(edited).toMatchObject({ complete: true, diagnostics: [], pulledSource: worded.replace('beta', 'delta') });
+      const rebuilt = await createDocumentFromMarkdoc(edited.pulledSource!);
+      expect(rebuilt.certificate.passed).toBe(true);
+      expect(keeps(await paragraphProperties(rebuilt.docx), 'Alpha delta gamma.')).toEqual(['keepNext', 'keepLines']);
     },
   );
 });

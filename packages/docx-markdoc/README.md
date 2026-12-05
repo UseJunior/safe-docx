@@ -1042,8 +1042,9 @@ such as an unclosed tag, and headings below `###`.
   The flags also take their WordprocessingML names, `keepNext=true` and
   `keepLines=true`, since they mean exactly what `w:keepNext` and
   `w:keepLines` mean. `create` reads them as `keep-with-next` and
-  `keep-lines` (the document is the same either way), and `pull` writes only
-  the canonical names. The other attributes have no OOXML aliases, because
+  `keep-lines` (the document is the same either way). Every tag `pull`
+  writes anew, for an added or retyped paragraph, uses the canonical names; a
+  tag `pull` keeps around a wording edit keeps the spelling the source wrote. The other attributes have no OOXML aliases, because
   their values differ from OOXML's: indents are in inches, never twips (`w:ind
   w:left="720"` is `indent-left="0.5"`), and `align="justify"` is `w:jc`
   `both`.

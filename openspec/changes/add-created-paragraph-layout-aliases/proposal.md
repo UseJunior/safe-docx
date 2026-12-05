@@ -26,7 +26,9 @@ the value is in inches. Every such miss costs a failed run and a blind retry
 - A value outside an attribute's list gets the hint as well as the list, and
   its reading as OOXML where it has one (`720` twips is `indent-left="0.5"`).
 - Error codes are unchanged; only the messages say more.
-- `pull` keeps writing canonical names only. `create --help` and the README
+- Every tag `pull` writes anew (an added or retyped paragraph) uses the
+  canonical names only; a tag it keeps around a wording edit keeps the
+  source's spelling. `create --help` and the README
   list the aliases and units.
 
 ## Impact
