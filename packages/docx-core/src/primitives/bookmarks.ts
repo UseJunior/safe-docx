@@ -46,15 +46,31 @@ export function getW14ParaId(p: Element): string | null {
   return null;
 }
 
+/**
+ * Text of the paragraphs immediately before and after the target, in document
+ * order (`''` at either end). Only the fallback seed uses it.
+ */
+type NeighborTexts = { prevText: string; nextText: string };
+
+/**
+ * Seed for a paragraph's deterministic `_bk_` name.
+ *
+ * A paragraph with Word's `w14:paraId` is named from that id alone. Otherwise
+ * the seed falls back to the paragraph's own text, its neighbours' text and its
+ * ancestor path. `readNeighborTexts` is called only on that fallback path, so
+ * paragraphs with an intrinsic id never pay for neighbour text extraction.
+ *
+ * @see #1617
+ */
 function buildParagraphSeed(params: {
   paragraph: Element;
-  prevText: string;
-  nextText: string;
+  readNeighborTexts: () => NeighborTexts;
 }): string {
-  const { paragraph, prevText, nextText } = params;
+  const { paragraph, readNeighborTexts } = params;
   const intrinsic = getW14ParaId(paragraph);
   if (intrinsic) return `intrinsic:w14:${intrinsic}`;
 
+  const { prevText, nextText } = readNeighborTexts();
   const text = normalizeText(getParagraphText(paragraph));
   const prev = normalizeText(prevText);
   const next = normalizeText(nextText);
@@ -64,14 +80,12 @@ function buildParagraphSeed(params: {
 
 function deriveDeterministicJrParaName(params: {
   paragraph: Element;
-  prevText: string;
-  nextText: string;
+  readNeighborTexts: () => NeighborTexts;
   usedNames: Set<string>;
 }): string {
   const seed = buildParagraphSeed({
     paragraph: params.paragraph,
-    prevText: params.prevText,
-    nextText: params.nextText,
+    readNeighborTexts: params.readNeighborTexts,
   });
   let attempt = 0;
   while (attempt < 10_000) {
@@ -363,12 +377,12 @@ export function insertParagraphBookmarks(
       : maxNumeric + 1;
     maxNumeric = numericId;
     if (reservation) reservation.nextNumericId = numericId + 1;
-    const prevText = i > 0 ? getParagraphText(paragraphs[i - 1]!) : '';
-    const nextText = i + 1 < paragraphs.length ? getParagraphText(paragraphs[i + 1]!) : '';
     const name = deriveDeterministicJrParaName({
       paragraph: p,
-      prevText,
-      nextText,
+      readNeighborTexts: () => ({
+        prevText: i > 0 ? getParagraphText(paragraphs[i - 1]!) : '',
+        nextText: i + 1 < paragraphs.length ? getParagraphText(paragraphs[i + 1]!) : '',
+      }),
       usedNames,
     });
 
@@ -393,10 +407,6 @@ export function insertSingleParagraphBookmark(
 ): string {
   const parent = p.parentNode;
   if (!parent) throw new Error('Paragraph has no parent');
-  const paragraphs = Array.from(doc.getElementsByTagNameNS(OOXML.W_NS, W.p));
-  const idx = paragraphs.indexOf(p);
-  const prevText = idx > 0 ? getParagraphText(paragraphs[idx - 1]!) : '';
-  const nextText = idx >= 0 && idx + 1 < paragraphs.length ? getParagraphText(paragraphs[idx + 1]!) : '';
   const usedNames = reservation?.usedNames ?? collectUsedJrParaNames(doc);
 
   let maxNumeric = 0;
@@ -411,10 +421,18 @@ export function insertSingleParagraphBookmark(
     ? Math.max(reservation.nextNumericId, maxNumeric + 1)
     : maxNumeric + 1;
   if (reservation) reservation.nextNumericId = numericId + 1;
+  // The document is not mutated before the bookmark is inserted below, so
+  // resolving the neighbours lazily sees the same paragraph list as an eager read.
   const name = deriveDeterministicJrParaName({
     paragraph: p,
-    prevText,
-    nextText,
+    readNeighborTexts: () => {
+      const paragraphs = Array.from(doc.getElementsByTagNameNS(OOXML.W_NS, W.p));
+      const idx = paragraphs.indexOf(p);
+      return {
+        prevText: idx > 0 ? getParagraphText(paragraphs[idx - 1]!) : '',
+        nextText: idx >= 0 && idx + 1 < paragraphs.length ? getParagraphText(paragraphs[idx + 1]!) : '',
+      };
+    },
     usedNames,
   });
 
