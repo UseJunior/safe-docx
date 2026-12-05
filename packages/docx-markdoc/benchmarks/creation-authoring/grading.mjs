@@ -825,9 +825,15 @@ export const ASSERTIONS = {
         || /\b(?:transfer\w*|sold|sale|sell|offered|pledged|hypothecated|assigned|disposed)\b[^.;]{0,80}?\bonly\s+(?:if|upon|when|after|pursuant to|in compliance with)\b/iu.test(words)
         || /\bonly\s+be\s+(?:transfer\w*|sold|offered|pledged|hypothecated|assigned|disposed)\b[^.;]{0,40}?\b(?:if|upon|when|after|pursuant to|in compliance with)\b/iu.test(words))
       // An exemption must be a way out of the restriction, not something the legend sets aside.
-      && [...words.matchAll(/\b(?:without|absent|in the absence of|unless|except|other than|only\s+(?:if|upon|when|after|pursuant to|in compliance with)|only\s+be\s+\w+\s+(?:if|upon|when|after|pursuant to|in compliance with))\b([^.;]{0,160}?)\bexempt\w*/giu)].some((m) => !/regardless|notwithstanding|even if|whether or not|irrespective|\bboth\b/iu.test(m[1])
-        // Registration and an exemption are alternatives: "registration or an exemption", not "both ... and".
-        && /\bregist\w*\b[^.;]*?\bor\b/iu.test(m[0]))
+      && [...words.matchAll(/\b(?:without|absent|in the absence of|unless|except|other than|only\s+(?:if|upon|when|after|pursuant to|in compliance with)|only\s+be\s+\w+\s+(?:if|upon|when|after|pursuant to|in compliance with))\b([^.;]{0,160}?)\bexempt\w*/giu)].some((m) => {
+        // The whole clause, to the end of its sentence, so either order of the alternatives is seen.
+        const clause = words.slice(m.index).split(/[.;]/u)[0];
+        // Registration and an exemption are alternatives, in either order: "registration or an exemption",
+        // "an exemption applies or the shares are registered". Not "both ... and", and not an exemption
+        // alone ("an exemption from registration" names registration without offering it).
+        return !/regardless|notwithstanding|even if|whether or not|irrespective|\bboth\b/iu.test(clause)
+          && (/\bregist\w*\b.*?\bor\b.*?\bexempt/iu.test(clause) || /\bexempt\w*\b(?!\s+from\s+regist).*?\bor\b.*?\bregist/iu.test(clause));
+      })
       && !/\bfreely\b|\beven if\b|\bregardless\b/iu.test(words);
     return [
       check('the document ends with the Securities Act legend', at >= 0 && at >= items.length - 2),
