@@ -27,6 +27,7 @@ import { guardBodyTableTopology } from './tableTopologyGuard.js';
 import { leaveOutRowlessTables, replaceSkeletonChangedRows } from './tableTopologyNormalization.js';
 import { collectContentControlPropertyChanges } from './unrepresentedChanges.js';
 import { appendAll } from '@usejunior/docx-core';
+import { currentTimeBudget } from '../timeBudget.js';
 
 export type TaggedTreeDivergenceClass = 'projection-inequivalent' | 'projection-equivalent';
 
@@ -246,8 +247,10 @@ function unalignedParagraphAtoms(
     (before.whitespaceToken[i]! >= 0 ? 1 : 2 * whitespaceKeys + 1)
     * (before.isolated[i] || after.isolated[j] ? 1 : 2);
   countOperation('dp.shadowTokenScore.cells', (n + 1) * (m + 1));
+  const budget = currentTimeBudget();
   const score = Array.from({ length: n + 1 }, () => new Float64Array(m + 1));
   for (let i = n - 1; i >= 0; i--) {
+    budget.check('dp.shadowTokenScore');
     for (let j = m - 1; j >= 0; j--) {
       let best = Math.max(score[i + 1]![j]!, score[i]![j + 1]!);
       if (before.keys[i] === after.keys[j]) best = Math.max(best, score[i + 1]![j + 1]! + weight(i, j));

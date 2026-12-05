@@ -63,6 +63,7 @@ import {
   DEFAULT_NUMBERING_OPTIONS,
 } from './numberingIntegration.js';
 import { trackStyleDefinitionChanges } from './styleDefinitionRevisions.js';
+import { checkTimeBudget } from '../timeBudget.js';
 export {
   validateFieldStructure,
   type FieldStory,
@@ -1089,6 +1090,8 @@ export interface AtomizerOptions {
   limits?: Partial<ComparisonLimits>;
   /** `'redacted'` strips document text from any error this call raises. Default `'full'`. */
   errorDetail?: 'redacted' | 'full';
+  /** Milliseconds the comparison may take; past it a ComparisonTimeoutError. No budget by default. */
+  timeBudgetMs?: number;
   /** Author name for track changes. Default: "Comparison" */
   author?: string;
   /** Timestamp for track changes. Default: current time */
@@ -1792,6 +1795,7 @@ async function compareDocumentsTaggedCore(
   guardTableTopology = true,
   representPicturePayloadSwaps = false,
 ): Promise<TaggedCompareResult> {
+  checkTimeBudget('story');
   const standalone = await buildStandaloneTaggedPackage(original, revised, {
     author: options.author ?? 'Comparison',
     date: options.date ?? new Date(),
@@ -2430,7 +2434,7 @@ export async function compareDocumentsAtomizer(
   return atComparisonBoundary(async () => {
     await admitComparisonInputs(original, revised, options.limits);
     return compareAdmittedDocuments(original, revised, options);
-  }, options.errorDetail, options.limits);
+  }, options);
 }
 
 /**
@@ -2487,6 +2491,7 @@ async function runTaggedComparison(
       normalized.revised,
       await compareDocumentsTagged(normalized.original, normalized.revised, options, blankSlotParts),
     );
+    checkTimeBudget('renumber');
     // Revision identifiers are unique across the document, not per part (#1466).
     const result = {
       ...audited,

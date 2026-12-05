@@ -1,4 +1,5 @@
 import { countOperation } from '@usejunior/docx-core';
+import { currentTimeBudget } from './timeBudget.js';
 
 /** Lowercase (optionally) and split text into its set of whitespace-delimited words. */
 export function normalizedWordSet(text: string, caseInsensitive: boolean): Set<string> {
@@ -91,9 +92,11 @@ export function wordSequenceSimilarity(
   if ((2 * sharedWords) / (words1.length + words2.length) < floor) return 0;
   const [outer, inner] = words1.length >= words2.length ? [words1, words2] : [words2, words1];
   countOperation('dp.wordSequenceSimilarity.cells', outer.length * inner.length);
+  const budget = currentTimeBudget();
   let previous = new Uint32Array(inner.length + 1);
   let current = new Uint32Array(inner.length + 1);
   for (let i = 1; i <= outer.length; i++) {
+    budget.check('dp.wordSequenceSimilarity');
     const word = outer[i - 1];
     for (let j = 1; j <= inner.length; j++) {
       current[j] = word === inner[j - 1]

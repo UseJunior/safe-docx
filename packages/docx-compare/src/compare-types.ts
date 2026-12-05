@@ -32,6 +32,14 @@ export interface CompareOptions {
    * until the 1.0 release, then `'redacted'`.
    */
   errorDetail?: 'redacted' | 'full';
+  /**
+   * Milliseconds the comparison may take, admission included. Checked at
+   * every stage and once per row of each alignment; past it the comparison
+   * raises a ComparisonTimeoutError (`COMPARISON_TIME_BUDGET_EXCEEDED`).
+   * Bounds time, not memory, and is enforced only where an async context
+   * exists (Node). No budget by default.
+   */
+  timeBudgetMs?: number;
   /** Author name for revision tracking. Default: "Comparison" */
   author?: string;
   /**

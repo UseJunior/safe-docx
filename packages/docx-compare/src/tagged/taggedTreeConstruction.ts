@@ -43,6 +43,7 @@ import {
 import { recordDegradation } from '../degradations.js';
 import { compareCodeUnits } from '@usejunior/docx-core';
 import { appendAll } from '@usejunior/docx-core';
+import { currentTimeBudget } from '../timeBudget.js';
 
 const PROPERTY_SCOPE_BY_CONTAINER: Readonly<Record<string, { child: string; scope: PropertyScope }>> = {
   r: { child: 'rPr', scope: 'run' },
@@ -403,8 +404,10 @@ function anchorPairs(
 ): Array<[number, number]> {
   if (preferred) return preferredAnchorPairs(originalLength, revisedLength, anchors, preferred);
   countOperation('dp.anchorPairs.cells', (originalLength + 1) * (revisedLength + 1));
+  const budget = currentTimeBudget();
   const dp = Array.from({ length: originalLength + 1 }, () => Array<number>(revisedLength + 1).fill(0));
   for (let i = originalLength - 1; i >= 0; i--) {
+    budget.check('dp.anchorPairs');
     for (let j = revisedLength - 1; j >= 0; j--) {
       dp[i]![j] = anchors(i, j)
         ? 1 + dp[i + 1]![j + 1]!
@@ -437,10 +440,12 @@ function preferredAnchorPairs(
   // A pair outweighs every preference: score = pairs * scale + preferred pairs.
   const scale = Math.min(originalLength, revisedLength) + 1;
   countOperation('dp.preferredAnchorPairs.cells', (originalLength + 1) * (revisedLength + 1));
+  const budget = currentTimeBudget();
   const dp = Array.from({ length: originalLength + 1 }, () => Array<number>(revisedLength + 1).fill(0));
   const take = (i: number, j: number): number =>
     anchors(i, j) ? scale + (preferred(i, j) ? 1 : 0) + dp[i + 1]![j + 1]! : -1;
   for (let i = originalLength - 1; i >= 0; i--) {
+    budget.check('dp.preferredAnchorPairs');
     for (let j = revisedLength - 1; j >= 0; j--) {
       dp[i]![j] = Math.max(take(i, j), dp[i + 1]![j]!, dp[i]![j + 1]!);
     }
@@ -1008,8 +1013,10 @@ function similarParagraphPairs(
     return isTableRow(left) && isTableRow(right) ? similarity * similarity : similarity;
   }));
   countOperation('dp.similarParagraphPairs.cells', (original.length + 1) * (revised.length + 1));
+  const budget = currentTimeBudget();
   const dp = Array.from({ length: original.length + 1 }, () => Array<number>(revised.length + 1).fill(0));
   for (let i = original.length - 1; i >= 0; i--) {
+    budget.check('dp.similarParagraphPairs');
     for (let j = revised.length - 1; j >= 0; j--) {
       const weight = weights[i]![j]!;
       const paired = weight >= 0 ? weight + dp[i + 1]![j + 1]! : -1;
@@ -1591,6 +1598,7 @@ export function globallyPairCandidates(
   if (rowCount === 0 || realColumnCount === 0) return [];
   const columnCount = realColumnCount + rowCount;
   countOperation('assignment.globallyPairCandidates.cells', rowCount * columnCount);
+  const budget = currentTimeBudget();
   // Primary units: 1e-9 of a score. An eligible pair beats a dummy column by
   // PAIRING_MARGIN even at score 0; an ineligible one costs more than any pair.
   const SCALE = 1e9;
@@ -1599,6 +1607,7 @@ export function globallyPairCandidates(
   const costPrimary = new Float64Array((rowCount + 1) * (columnCount + 1));
   const costSecondary = new Float64Array((rowCount + 1) * (columnCount + 1));
   for (let row = 1; row <= rowCount; row++) {
+    budget.check('assignment.globallyPairCandidates');
     const originalRow = activeRows[row - 1]!;
     for (let column = 1; column <= realColumnCount; column++) {
       const originalColumn = activeColumns[column - 1]!;

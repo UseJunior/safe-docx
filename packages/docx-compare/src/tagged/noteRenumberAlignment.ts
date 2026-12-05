@@ -1,6 +1,7 @@
 import { XMLSerializer } from '@xmldom/xmldom';
 import { countOperation, type DocxArchive, OOXML, parseXml } from '@usejunior/docx-core';
 import { canonicalNoteId } from './ancillaryFieldSafety.js';
+import { currentTimeBudget } from '../timeBudget.js';
 
 const W = OOXML.W_NS;
 const serializer = new XMLSerializer();
@@ -130,8 +131,10 @@ async function readSide(archive: DocxArchive, kind: NoteKind): Promise<NoteSide 
 /** Longest common subsequence of two key lists, as index pairs. */
 function alignByKey(left: string[], right: string[]): Array<[number, number]> {
   countOperation('dp.noteAlignByKey.cells', (left.length + 1) * (right.length + 1));
+  const budget = currentTimeBudget();
   const table = Array.from({ length: left.length + 1 }, () => new Array<number>(right.length + 1).fill(0));
   for (let i = left.length - 1; i >= 0; i--) {
+    budget.check('dp.noteAlignByKey');
     for (let j = right.length - 1; j >= 0; j--) {
       table[i]![j] = left[i] === right[j]
         ? table[i + 1]![j + 1]! + 1

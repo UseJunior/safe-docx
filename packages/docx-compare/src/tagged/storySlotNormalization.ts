@@ -70,6 +70,7 @@ import {
   type StoryRole,
 } from './effectiveStoryBindings.js';
 import { owningRelationshipsPath } from './storyRelationshipIdentity.js';
+import { currentTimeBudget } from '../timeBudget.js';
 
 const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const PACKAGE_RELATIONSHIPS_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -351,8 +352,10 @@ function alignSections(original: SideState, revised: SideState): Array<[number, 
   const right = revised.sections.map(sectionAnchor);
   if (left.length === right.length) return left.map((_anchor, index) => [index, index]);
   countOperation('dp.alignSections.cells', (left.length + 1) * (right.length + 1));
+  const budget = currentTimeBudget();
   const lengths: number[][] = Array.from({ length: left.length + 1 }, () => new Array<number>(right.length + 1).fill(0));
   for (let i = left.length - 1; i >= 0; i -= 1) {
+    budget.check('dp.alignSections');
     for (let j = right.length - 1; j >= 0; j -= 1) {
       lengths[i]![j] = left[i] === right[j]
         ? lengths[i + 1]![j + 1]! + 1

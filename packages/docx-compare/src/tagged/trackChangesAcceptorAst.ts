@@ -24,6 +24,7 @@ import {
   resolveCustomXmlRangeRevisions,
   resolveTableCellRevisions,
 } from '@usejunior/docx-core';
+import { checkTimeBudget } from '../timeBudget.js';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -738,6 +739,7 @@ function preserveCrossParagraphBookmarksForReject(
  */
 export function acceptAllChanges(documentXml: string): string {
   countOperation('projection.accept');
+  checkTimeBudget('projection.accept');
   const root = parseDocumentXml(documentXml);
 
   // Custom XML markup revision ranges first, as docx-core does: unwrapping a
@@ -876,6 +878,7 @@ export function acceptAllChanges(documentXml: string): string {
  */
 export function rejectAllChanges(documentXml: string): string {
   countOperation('projection.reject');
+  checkTimeBudget('projection.reject');
   const root = parseDocumentXml(documentXml);
 
   // Custom XML markup revision ranges first, as docx-core does (#1471).

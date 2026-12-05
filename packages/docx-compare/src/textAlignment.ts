@@ -1,5 +1,6 @@
 import { countOperation } from '@usejunior/docx-core';
 import { appendAll } from '@usejunior/docx-core';
+import { currentTimeBudget } from './timeBudget.js';
 
 export interface SequenceMatch {
   originalIndex: number;
@@ -55,9 +56,11 @@ export function alignComparisonSequences<T>(
 ): SequenceAlignment {
   if (prefer) return alignWithPreference(original, revised, equal, prefer);
   countOperation('dp.alignComparisonSequences.cells', (original.length + 1) * (revised.length + 1));
+  const budget = currentTimeBudget();
   const dp = Array.from({ length: original.length + 1 }, () =>
     Array<number>(revised.length + 1).fill(0));
   for (let i = original.length - 1; i >= 0; i--) {
+    budget.check('dp.alignComparisonSequences');
     for (let j = revised.length - 1; j >= 0; j--) {
       dp[i]![j] = equal(original[i]!, revised[j]!)
         ? dp[i + 1]![j + 1]! + 1
@@ -94,9 +97,11 @@ function alignWithPreference<T>(
     ? matchWeight + (prefer(original[i]!, revised[j]!) ? 1 : 0)
     : 0;
   countOperation('dp.alignWithPreference.cells', (original.length + 1) * (revised.length + 1));
+  const budget = currentTimeBudget();
   const dp = Array.from({ length: original.length + 1 }, () =>
     Array<number>(revised.length + 1).fill(0));
   for (let i = original.length - 1; i >= 0; i--) {
+    budget.check('dp.alignWithPreference');
     for (let j = revised.length - 1; j >= 0; j--) {
       const pair = weight(i, j);
       dp[i]![j] = Math.max(

@@ -171,6 +171,7 @@ ignoreFormatting?: boolean | undefined
 limits?: Partial<ComparisonLimits> | undefined
 revisionFidelity?: boolean | undefined
 revisionGrouping?: CompareRevisionGrouping | undefined
+timeBudgetMs?: number | undefined
 ```
 
 ## `CompareResult` (interface)

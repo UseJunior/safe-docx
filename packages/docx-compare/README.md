@@ -62,6 +62,7 @@ two installed copies of the package have different classes.
 | `ComparisonInputError` | The input is not a readable DOCX within limits. | `INPUT_TYPE_INVALID`, `INPUT_TOO_LARGE`, `INPUT_IS_CFB` (a legacy `.doc` or an encrypted package), `INPUT_NOT_ZIP`, `INPUT_ZIP_CORRUPT`, `INPUT_TOO_MANY_ENTRIES`, `INPUT_DUPLICATE_ENTRY`, `INPUT_ENTRY_TOO_LARGE`, `INPUT_TOTAL_TOO_LARGE`, `INPUT_COMPRESSION_RATIO_EXCEEDED`, `INPUT_MISSING_PART`, `DOCUMENT_BODY_MISSING`, `XML_PART_UNPARSEABLE`, `XML_NAMESPACE_REDECLARED`, `XML_DOCTYPE_REFUSED`, `XML_DEPTH_EXCEEDED` |
 | `UnsupportedContent` | The documents hold a change the engine cannot yet represent; it refuses rather than publish a wrong redline. | `UNSUPPORTED_TEXT_BOX_REVISION`, `UNSUPPORTED_BLOCK_CONTAINER_REVISION`, `UNSUPPORTED_TABLE_TOPOLOGY`, `UNSUPPORTED_CONFORMANCE_CLASS`, `MAIN_PART_RELOCATED` |
 | `ComparisonProofFailure` | The redline was built but failed a check it must pass before it is returned (Accept All must give the revised document, Reject All the original). Never an acceptable outcome: report it. | `PUBLICATION_PROOF_FAILED`, `PROJECTION_CONTRACT_VIOLATION`, `ANCILLARY_STORY_UNSAFE`, `TABLE_PROJECTION_MISMATCH`, `TABLE_OCCUPANCY_UNRESOLVED`, `REVISION_FIDELITY_VIOLATION` |
+| `ComparisonTimeout` | The comparison ran past `timeBudgetMs`. | `COMPARISON_TIME_BUDGET_EXCEEDED` |
 | `ComparisonInternalError` | A defect. `cause` holds the original error. | `COMPARISON_INTERNAL_ERROR` |
 
 Option misuse (an unknown option value, a non-positive limit) throws a plain
@@ -110,6 +111,72 @@ On Node, the refusals and the silence cover every parse inside the
 comparison. In a browser there is no async context to carry them: the
 DOCTYPE and depth refusals do not apply, and parse diagnostics go to the
 console.
+
+## Time budget
+
+`timeBudgetMs` bounds how long a comparison may run, admission included:
+
+```ts
+await compareDocuments(original, revised, { timeBudgetMs: 30_000 });
+```
+
+The deadline is checked at every stage and once per row of each alignment;
+past it the call throws a `ComparisonTimeoutError` (code
+`COMPARISON_TIME_BUDGET_EXCEEDED`, family `ComparisonTimeout`) whose `detail`
+names the stage. It bounds time, not memory, it cannot interrupt a single
+step that never reaches a check, and it is enforced only where there is an
+async context (Node, not a browser).
+
+To bound memory as well, or to survive a hard hang, run the comparison in a
+worker thread with a heap limit and terminate it on your own deadline:
+
+```js
+// compare-worker.mjs
+import { parentPort, workerData } from 'node:worker_threads';
+import { compareDocuments, comparisonErrorInfo } from '@usejunior/docx-compare';
+
+const { original, revised, options } = workerData;
+try {
+  const { document, stats } = await compareDocuments(original, revised, options);
+  parentPort.postMessage({ document, stats });
+} catch (error) {
+  parentPort.postMessage({ error: { message: error.message, ...comparisonErrorInfo(error) } });
+}
+```
+
+```js
+// compare-in-worker.mjs
+import { Worker } from 'node:worker_threads';
+
+/** Compare in a worker: bounded heap, and terminated if it runs past `deadlineMs`. */
+export function compareInWorker(original, revised, { deadlineMs = 60_000, maxHeapMb = 2048, ...options } = {}) {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(new URL('./compare-worker.mjs', import.meta.url), {
+      workerData: { original, revised, options },
+      resourceLimits: { maxOldGenerationSizeMb: maxHeapMb },
+    });
+    const timer = setTimeout(() => {
+      void worker.terminate();
+      reject(new Error(`comparison did not finish within ${deadlineMs} ms`));
+    }, deadlineMs);
+    worker.once('message', (message) => {
+      clearTimeout(timer);
+      void worker.terminate();
+      if (message.error) reject(Object.assign(new Error(message.error.message), message.error));
+      else resolve(message);
+    });
+    // Also raised when the heap limit is reached (ERR_WORKER_OUT_OF_MEMORY).
+    worker.once('error', (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+  });
+}
+```
+
+Results cross the thread boundary by structured clone, so `document` arrives
+as a `Uint8Array`; wrap it with `Buffer.from(document)` where a `Buffer` is
+needed.
 
 ## Diagnostics
 
