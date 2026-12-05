@@ -10,7 +10,6 @@ import { compareAdmittedDocuments } from './tagged/pipeline.js';
 import { admitComparisonInputs } from './admission.js';
 import { COMPARISON_ERROR_DETAILS } from './redaction.js';
 import { assertComparisonRevisionFidelity } from './tagged/revisionFidelity.js';
-import { choosePlaceholderRevisionDate, omitPlaceholderRevisionDates } from './revisionDateOmission.js';
 import { COMPARE_REVISION_GROUPINGS, DEFAULT_COMPARE_REVISION_GROUPING, type CompareOptions, type CompareResult } from './compare-types.js';
 export { UnsupportedTableTopologyComparisonError } from './tagged/tableTopologyGuard.js';
 
@@ -137,18 +136,13 @@ async function runCompareDocuments(
     throw new TypeError('Unsupported date: expected a valid Date, null (omit w:date) or undefined (now).');
   }
   await admitComparisonInputs(original, revised, limits);
-  // `null`: run with a placeholder timestamp absent from both inputs, then
-  // strip exactly that value, so pre-existing revisions keep their dates.
-  const placeholderDate = date === null
-    ? await choosePlaceholderRevisionDate([original as Buffer, revised as Buffer])
-    : undefined;
   const originalBookmarkNames = revisionFidelity === true ? new Map<string, string>() : undefined;
   const tagged = await compareAdmittedDocuments(original as Buffer, revised as Buffer, {
     author,
     onOriginalBookmarkRenames: originalBookmarkNames && (renames => {
       for (const [source, generated] of renames) originalBookmarkNames.set(generated, source);
     }),
-    date: placeholderDate ?? date ?? undefined,
+    date: date ?? undefined,
     formatDetection:
       ignoreFormatting === undefined
         ? undefined
@@ -158,11 +152,9 @@ async function runCompareDocuments(
         ? undefined
         : { detectMoves },
     revisionGrouping,
-  });
+  }, date === null);
 
-  const document = placeholderDate === undefined
-    ? tagged.document
-    : await omitPlaceholderRevisionDates(tagged.document, placeholderDate);
+  const document = tagged.document;
   if (originalBookmarkNames) {
     await assertComparisonRevisionFidelity(original, revised, document, originalBookmarkNames);
   }

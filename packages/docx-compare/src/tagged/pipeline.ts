@@ -172,6 +172,7 @@ import {
   comparisonErrorInfo,
 } from '../errors.js';
 import { atComparisonBoundary } from '../boundary.js';
+import { choosePlaceholderRevisionDate, finalizePlaceholderRevisionDates } from '../revisionDateOmission.js';
 import { admitComparisonInputs } from '../admission.js';
 import type { ComparisonLimits } from '../compare-types.js';
 import { inDegradationStory, recordDegradation, recordDegradations } from '../degradations.js';
@@ -463,14 +464,15 @@ function relationshipPartRelsPath(partPath: string): string {
 }
 
 /**
- * Whether a revision was written by this comparison (its author, and its
- * date when the caller fixed one), so its identifier stays put when a
- * preserved copy shares it.
+ * Whether a revision was written by this comparison, so its identifier stays
+ * put when a preserved copy shares it. The comparison runs with a placeholder
+ * date that occurs in neither input (see revisionDateOmission.ts), so author
+ * and that date identify its own revisions exactly, even when an input holds
+ * revisions of the same author and final date.
  */
-function comparisonRevisionPredicate(author: string, date?: Date): (element: Element) => boolean {
-  const stamp = date ? formatDate(date) : undefined;
-  return (element) => element.getAttribute('w:author') === author &&
-    (stamp === undefined || element.getAttribute('w:date') === stamp);
+function comparisonRevisionPredicate(author: string, placeholderDate: Date): (element: Element) => boolean {
+  const stamp = formatDate(placeholderDate);
+  return (element) => element.getAttribute('w:author') === author && element.getAttribute('w:date') === stamp;
 }
 
 /**
@@ -2434,21 +2436,29 @@ export async function compareDocumentsAtomizer(
 /**
  * The comparison for inputs that have already passed admission, recording
  * degradations. compareDocuments calls it after admitting its inputs itself,
- * so each input is checked once. @internal
+ * so each input is checked once; it passes `dateless` for `date: null`.
+ * @internal
  */
 export async function compareAdmittedDocuments(
   original: Buffer,
   revised: Buffer,
   options: AtomizerOptions = {},
+  dateless = false,
 ): Promise<TaggedCompareResult> {
-  // One clock reading for the whole comparison: every story, nested or
-  // not, stamps its revisions with the same date when the caller gave none.
-  const dated: AtomizerOptions = { ...options, date: options.date ?? new Date() };
+  // One clock reading for the whole comparison, written by every story.
+  const finalDate = dateless ? null : options.date ?? new Date();
+  // Every story stamps the placeholder, which marks this comparison's own
+  // revisions until it becomes finalDate at the end.
+  const placeholder = await choosePlaceholderRevisionDate([original, revised]);
   const { result, diagnostics } = await recordDegradations(
     'word/document.xml',
-    () => runTaggedComparison(original, revised, dated),
+    () => runTaggedComparison(original, revised, { ...options, date: placeholder }),
   );
-  return diagnostics ? { ...result, diagnostics } : result;
+  const finalized = {
+    ...result,
+    document: await finalizePlaceholderRevisionDates(result.document, placeholder, finalDate),
+  };
+  return diagnostics ? { ...finalized, diagnostics } : finalized;
 }
 
 async function runTaggedComparison(
@@ -2482,7 +2492,7 @@ async function runTaggedComparison(
       ...audited,
       document: await renumberDuplicateRevisionIdsAcrossParts(
         audited.document,
-        comparisonRevisionPredicate(options.author ?? 'Comparison', options.date),
+        comparisonRevisionPredicate(options.author ?? 'Comparison', options.date!),
       ),
     };
     // A style reference both sides share resolves through the revised

@@ -1,6 +1,16 @@
 /**
- * Support for `CompareOptions.date: null`, which publishes the comparison's
- * own revisions without a `w:date` attribute.
+ * The placeholder revision date every comparison runs with, and its
+ * replacement in the finished package.
+ *
+ * A comparison stamps its own revisions with a placeholder timestamp that
+ * occurs in neither input package. The stamp then marks exactly the
+ * revisions this comparison wrote, through nested-story saves and reloads,
+ * so they can be told apart from preserved revisions of the same author and
+ * date (a redline compared again). At the end the stamp becomes the real
+ * date, or under `CompareOptions.date: null` is removed.
+ *
+ * `date: null` publishes the comparison's own revisions without a `w:date`
+ * attribute.
  *
  * `w:date` is optional on every CT_TrackChange-derived revision element, so a
  * dateless revision is valid. The move-range start markers
@@ -77,13 +87,20 @@ const DATE_REQUIRED_LOCAL_NAMES = new Set(['moveFromRangeStart', 'moveToRangeSta
 const XML_DECLARATION = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
 
 /**
- * Remove every WordprocessingML `date` attribute whose value is the
- * placeholder, except on move-range start markers, where it becomes
- * {@link MOVE_RANGE_NEUTRAL_DATE}. The part is parsed so only real attributes are touched, never
- * text or another attribute's value that happens to spell the same stamp.
+ * Replace every WordprocessingML `date` attribute whose value is the
+ * placeholder with `replacement`'s stamp, or, when `replacement` is null,
+ * remove it, except on move-range start markers, where it becomes
+ * {@link MOVE_RANGE_NEUTRAL_DATE}. The part is parsed so only real
+ * attributes are touched, never text or another attribute's value that
+ * happens to spell the same stamp.
  */
-export async function omitPlaceholderRevisionDates(document: Buffer, placeholder: Date): Promise<Buffer> {
+export async function finalizePlaceholderRevisionDates(
+  document: Buffer,
+  placeholder: Date,
+  replacement: Date | null,
+): Promise<Buffer> {
   const stamp = formatDate(placeholder);
+  const replacementStamp = replacement === null ? null : formatDate(replacement);
   const archive = await DocxArchive.load(document);
   let changed = false;
   for (const { path, xml } of await packageXmlParts(archive)) {
@@ -94,7 +111,9 @@ export async function omitPlaceholderRevisionDates(document: Buffer, placeholder
     for (let index = 0; index < elements.length; index++) {
       const element = elements[index]!;
       if (element.getAttributeNS(W_NS, 'date') === stamp) {
-        if (element.namespaceURI === W_NS && DATE_REQUIRED_LOCAL_NAMES.has(element.localName ?? '')) {
+        if (replacementStamp !== null) {
+          element.setAttributeNS(W_NS, 'w:date', replacementStamp);
+        } else if (element.namespaceURI === W_NS && DATE_REQUIRED_LOCAL_NAMES.has(element.localName ?? '')) {
           element.setAttributeNS(W_NS, 'w:date', MOVE_RANGE_NEUTRAL_DATE);
         } else {
           element.removeAttributeNS(W_NS, 'date');
