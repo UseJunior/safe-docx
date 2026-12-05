@@ -11,6 +11,7 @@ import {
   type TaggedTreePublication,
 } from './taggedTreeShadow.js';
 import { COMPARISON_REVISION_ATTRIBUTE } from './taggedTreeSerializer.js';
+import { acceptAllChanges, extractTextWithParagraphs, rejectAllChanges } from './trackChangesAcceptorAst.js';
 
 const TEST_FEATURE = 'refactor-tagged-tree-redline-construction';
 const test = testAllure.epic('Document Comparison').withLabels({ feature: TEST_FEATURE });
@@ -436,6 +437,41 @@ describe('tagged publication range statistics', () => {
       .not.toEqual(expect.arrayContaining([4]));
     expect(new Set(rangeIds).size).toBe(rangeIds.length);
     expect(publication.stats).toMatchObject({ moves: 1, movedParagraphs: 1, moveFromRanges: 2, moveToRanges: 2 });
+  });
+
+  /**
+   * The exact low-gap shape from #1057: preserved move range ids 1 and 3 and
+   * wrapper ids 4 and 5. The lowest free id is 2, and a monotonic allocator
+   * counting up from it would hand out 3 again and duplicate a range end.
+   * @see https://github.com/UseJunior/safe-docx/issues/1057
+   */
+  transformationTest.openspec(PURE_MOVE)('allocates move range IDs around the low-gap ids 1 and 3 with exact projections', () => {
+    const priorMove = '<w:p><w:moveFromRangeStart w:id="1" w:name="priorMove" w:author="Prior" w:date="2026-01-01T00:00:00Z"/>'
+      + '<w:moveFrom w:id="4" w:author="Prior" w:date="2026-01-01T00:00:00Z"><w:r><w:t>prior moved text</w:t></w:r></w:moveFrom>'
+      + '<w:moveFromRangeEnd w:id="1"/></w:p>'
+      + '<w:p><w:moveToRangeStart w:id="3" w:name="priorMove" w:author="Prior" w:date="2026-01-01T00:00:00Z"/>'
+      + '<w:moveTo w:id="5" w:author="Prior" w:date="2026-01-01T00:00:00Z"><w:r><w:t>prior moved text</w:t></w:r></w:moveTo>'
+      + '<w:moveToRangeEnd w:id="3"/></w:p>';
+    const moved = 'this complete paragraph moves away to a new place';
+    const originalBody = priorMove + paragraph(moved) + paragraph('first stable paragraph') + paragraph('second stable paragraph');
+    const revisedBody = priorMove + paragraph('first stable paragraph') + paragraph('second stable paragraph') + paragraph(moved);
+    const publication = publish(originalBody, revisedBody);
+    const emitted = parseXml(publication.xml);
+    const ids = (localName: string) =>
+      Array.from(emitted.getElementsByTagNameNS(W_NS, localName)).map((element) => element.getAttributeNS(W_NS, 'id'));
+    const starts = [...ids('moveFromRangeStart'), ...ids('moveToRangeStart')];
+    const ends = [...ids('moveFromRangeEnd'), ...ids('moveToRangeEnd')];
+
+    // One generated move; its range ids avoid every preserved id (1, 3, 4, 5).
+    expect(publication.moves).toHaveLength(1);
+    const generated = publication.moves.flatMap((move) => [move.sourceRangeId, move.destinationRangeId]);
+    expect(generated.filter((id) => [1, 3, 4, 5].includes(id))).toEqual([]);
+    expect(new Set(starts).size).toBe(starts.length);
+    expect([...ends].sort()).toEqual([...starts].sort());
+    expect(extractTextWithParagraphs(acceptAllChanges(publication.xml)))
+      .toBe(extractTextWithParagraphs(acceptAllChanges(documentWithBody(revisedBody))));
+    expect(extractTextWithParagraphs(rejectAllChanges(publication.xml)))
+      .toBe(extractTextWithParagraphs(rejectAllChanges(documentWithBody(originalBody))));
   });
 
   transformationTest.openspec(NO_MOVES)('reports zero moves when move detection is disabled', () => {
