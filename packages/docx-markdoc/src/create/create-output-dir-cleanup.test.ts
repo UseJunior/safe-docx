@@ -110,6 +110,16 @@ describe('create removes the output directories a failed run created (#1627)', (
       expect(error.code).toBe('UNSUPPORTED_CREATION_TAG');
       expect(await readdir(dir)).toEqual(['bad.mdoc']);
 
+      // A kept branch does not stop the cleanup: new goes even though sibling/deep holds another writer's file.
+      const occupy = (async (file: string, flags: string) => {
+        await writeFile(path.join(path.dirname(file), 'other.txt'), 'theirs');
+        return open(file, flags);
+      }) as unknown as typeof open;
+      await failure(runCreateCommand([source, `${dir}/new/../sibling/deep`, '--no-pdf'], { fileOps: { open: occupy } }));
+      expect((await readdir(dir)).sort()).toEqual(['bad.mdoc', 'sibling']);
+      expect(await readdir(path.join(dir, 'sibling', 'deep'))).toEqual(['other.txt']);
+      await rm(path.join(dir, 'sibling'), { recursive: true });
+
       await mkdir(path.join(dir, 'new'));
       await failure(runCreateCommand([source, `${dir}/new/../sibling/deep`, '--no-pdf']));
       expect((await readdir(dir)).sort()).toEqual(['bad.mdoc', 'new']);
