@@ -14,6 +14,26 @@ const result = await compareDocuments(original, revised, {
 });
 ```
 
+## What it compares
+
+- Body text, word by word, including runs re-segmented without a text change.
+- Run, paragraph and table formatting (`w:rPrChange`, `w:pPrChange`, table
+  property changes), unless `ignoreFormatting` is set.
+- Whole paragraphs and table rows inserted or deleted, cells, nested tables.
+- Moves (`w:moveFrom`/`w:moveTo`), of unchanged and of edited text, unless
+  `detectMoves` is `false`.
+- A paragraph split into several or several merged into one, recorded as the
+  paragraph mark alone.
+- Headers and footers, footnotes and endnotes, text boxes, and the
+  properties of styles present in both documents, each as its own story.
+- Revisions already in either input are kept with their own author and date,
+  and the comparison is layered over them.
+
+What it does not represent as revisions is either refused with an
+`UnsupportedContent` code (see Errors) or listed in
+`result.unrepresentedChanges`. Known gaps: styles added or removed on one
+side only, `w:basedOn`/`w:next` changes and table-style properties (#1593).
+
 ## Revision grouping
 
 `revisionGrouping` defaults to `'readable-semantic'` (exported as
@@ -236,7 +256,7 @@ publishes. Revisions already present in either input are never counted.
 
 | Field | Meaning |
 |---|---|
-| `insertions` / `insertedRanges` | Contiguous stretches of content the comparison marks as inserted. Equal values; `insertedRanges` names the unit. Not an inventory of every `w:ins` element in the package. |
+| `insertions` / `insertedRanges` | Contiguous stretches of content the comparison marks as inserted. Equal values; `insertedRanges` names the unit. A wrapper holding only a bookmark or comment boundary shows nothing and is not counted. Not an inventory of every `w:ins` element in the package. |
 | `deletions` / `deletedRanges` | The same for deleted content. |
 | `modifications` / `modifiedParagraphs` | Paragraphs present in both documents whose text the redline changes: they hold inserted or deleted content beside unchanged content (or both kinds). A wholly inserted or deleted paragraph, a move, a split or merge (its paragraph mark and joining whitespace), and runs that were only re-segmented do not count. |
 | `insertedAtoms` / `deletedAtoms` | Inserted and deleted units under `atomMetricVersion` (`tagged-token-v1`): word, whitespace and edge-punctuation tokens plus supported non-text leaves. A paragraph split adds one inserted atom per new paragraph mark; a merge one deleted atom per removed mark. |
@@ -244,6 +264,33 @@ publishes. Revisions already present in either input are never counted.
 | `insertedTableRows` / `deletedTableRows` | Whole table rows the comparison marks as inserted or deleted, nested tables included. |
 | `moves` / `movedParagraphs` | Detected moves, one per source/destination pair, and those whose source is a whole paragraph. Moved content is never also counted as inserted or deleted: a pure move reports `moves > 0` with every insertion and deletion field at 0. |
 | `moveFromRanges` / `moveToRanges` | Move-source and move-destination revision ranges; one whole-paragraph move usually yields more than one of each. |
+
+## Runtime support
+
+CI tests Node 20 and 22. `engines` still allows Node 18, which is end of life;
+the 1.0 release is expected to require Node 20.
+
+The input safety checks (DOCTYPE and nesting refusals), the time budget, the
+quiet parsing and `diagnostics.degradations` are carried in an async context
+reached through `process.getBuiltinModule`, which Node provides from 20.16.0
+and 22.3.0. On an older Node, as in a browser, the comparison still runs and
+its publication proofs still apply, but those four do not. Use Node 20.16 or
+later for untrusted input.
+
+Outside Node the package root resolves to a build that imports no Node
+module, so it can be bundled for a browser; no CI job builds one yet.
+`CompareResult.document` is typed as Node's `Buffer` on every entry;
+narrowing it to `Uint8Array` is a 1.0 change.
+
+## Security notes
+
+- Inputs are untrusted ZIP and XML: limits are checked before parsing, a
+  DOCTYPE is refused, nesting is bounded, and nothing is fetched or executed
+  (external relationship targets are compared as text, never resolved).
+- Error messages can quote document text. Pass `errorDetail: 'redacted'`
+  when errors reach logs or other users (see Errors).
+- For hostile input, also bound memory and wall time with the worker recipe
+  under Time budget.
 
 ## Determinism
 
