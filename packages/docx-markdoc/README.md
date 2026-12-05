@@ -1205,7 +1205,10 @@ How it works:
   unchanged text stays as written. Edits inside a fill-in, bold, italic,
   underlined or small-caps text, or a signer's name or date, are made in place. A deletion
   across a markup boundary deletes from each side, and new text whose
-  formatting changes at the boundary goes to each side; deleting or typing
+  formatting changes at the boundary goes to each side. Text typed or
+  deleted at a span's edge goes inside or outside it by its own formatting:
+  words typed at the end of underlined text, which Word underlines, go
+  inside `{% u %}`, and words typed plain after it stay outside; deleting or typing
   over a whole fill-in, span or cross-reference (with its field) removes its
   markup; markup around text the edit keeps always stays. Deleting the first
   item of a numbered list gives its number to the next item. New text is escaped so Markdown reads it as text. Added

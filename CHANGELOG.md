@@ -18,6 +18,11 @@
   `{% annotation-run smallcaps=true %}` (or `smallcaps=false` for a direct
   off over a small-caps style), and comment and footnote projection write it
   back as `w:smallCaps`. `read_file` output is unchanged. (#1622)
+- `docx-markdoc pull` writes words typed at the end of a `{% u %}`,
+  `{% smallcaps %}`, bold or italic span inside the span's markup, and words
+  deleted there from inside it; before, they went after the closing tag and
+  the pull was left incomplete. Text typed in plain formatting right after a
+  span still stays outside it. (#1623)
 
 ## 0.26.1
 

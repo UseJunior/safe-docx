@@ -697,6 +697,54 @@ describe('Traceability: pull brings Word edits on a create output back into its 
     60_000,
   );
 
+  test.openspec('[SDX-MDOC-PULL-03] text typed or deleted at either end of a formatted span is placed by its own formatting')(
+    'Scenario: text typed or deleted at either end of a formatted span is placed by its own formatting',
+    async () => {
+      // Word extends a run's formatting to text typed at its end, space included: " New" is underlined after "Middle".
+      // The word diff cuts that insertion as "New " after the plain space instead, so placement must not trust the cut (issue 1623).
+      for (const [open, close] of [['{% u %}', '{% /u %}'], ['{% smallcaps %}', '{% /smallcaps %}'], ['**', '**'], ['*', '*']]) {
+        const source = `Before ${open}Middle${close} after.\n\nEnd.\n`;
+        const base = await build(source);
+        const run = async (document: (xml: string) => string) => pullCreationEdits({ source, base, edited: await edit(base.docx, { document }) });
+        const appended = await run((xml) => once(xml, '>Middle<', '>Middle New<'));
+        expect(appended.diagnostics, open).toEqual([]);
+        expect(appended.complete, open).toBe(true);
+        expect(appended.pulledSource, open).toBe(`Before ${open}Middle New${close} after.\n\nEnd.\n`);
+        // Typed at the span's start: inside it, as before.
+        const prepended = await run((xml) => once(xml, '>Middle<', '>New Middle<'));
+        expect(prepended.diagnostics, open).toEqual([]);
+        expect(prepended.pulledSource, open).toBe(`Before ${open}New Middle${close} after.\n\nEnd.\n`);
+        // Typed in plain text right after the span, alone or as its own run: outside it.
+        const plainAfter = await run((xml) => once(xml, '> after.<', '> New after.<'));
+        expect(plainAfter.diagnostics, open).toEqual([]);
+        expect(plainAfter.complete, open).toBe(true);
+        expect(plainAfter.pulledSource, open).toBe(`Before ${open}Middle${close} New after.\n\nEnd.\n`);
+        const plainRun = await run((xml) => once(xml, '>Middle</w:t></w:r>', '>Middle</w:t></w:r><w:r><w:t xml:space="preserve"> New</w:t></w:r>'));
+        expect(plainRun.diagnostics, open).toEqual([]);
+        expect(plainRun.pulledSource, open).toBe(`Before ${open}Middle${close} New after.\n\nEnd.\n`);
+        // The same holds for deleting the span's last word, and for deleting plain words right after it.
+        const longer = `Before ${open}Middle New${close} after.\n\nEnd.\n`;
+        const longerBase = await build(longer);
+        const truncated = await pullCreationEdits({ source: longer, base: longerBase, edited: await edit(longerBase.docx, { document: (xml) => once(xml, '>Middle New<', '>Middle<') }) });
+        expect(truncated.diagnostics, open).toEqual([]);
+        expect(truncated.pulledSource, open).toBe(source);
+        const trailing = `Before ${open}Middle${close} New after.\n\nEnd.\n`;
+        const trailingBase = await build(trailing);
+        const unsaid = await pullCreationEdits({ source: trailing, base: trailingBase, edited: await edit(trailingBase.docx, { document: (xml) => once(xml, '> New after.<', '> after.<') }) });
+        expect(unsaid.diagnostics, open).toEqual([]);
+        expect(unsaid.pulledSource, open).toBe(source);
+      }
+      // New text whose formatting matches neither side (struck through, after an underlined span) is still diagnosed.
+      const source = 'Before {% u %}Middle{% /u %} after.\n\nEnd.\n';
+      const base = await build(source);
+      const struck = await pullCreationEdits({ source, base, edited: await edit(base.docx, { document: (xml) => once(xml, '>Middle</w:t></w:r>', '>Middle</w:t></w:r><w:r><w:rPr><w:strike/></w:rPr><w:t xml:space="preserve"> New</w:t></w:r>') }) });
+      expect(struck.complete).toBe(false);
+      expect(struck.diagnostics.map((diagnostic) => diagnostic.code)).toContain('PULL_DIRECT_FORMATTING');
+      expect(struck.diagnostics.map((diagnostic) => diagnostic.message).join('\n')).toMatch(/"New" is struck through in the edited DOCX but goes into plain text/u);
+    },
+    60_000,
+  );
+
   test.openspec('[SDX-MDOC-PULL-04] tracked changes and a mismatched certificate or source are refused with exit code 1')(
     'Scenario: tracked changes and a mismatched certificate or source are refused with exit code 1',
     async () => {
