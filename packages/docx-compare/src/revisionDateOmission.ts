@@ -90,9 +90,14 @@ const XML_DECLARATION = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
  * Replace every WordprocessingML `date` attribute whose value is the
  * placeholder with `replacement`'s stamp, or, when `replacement` is null,
  * remove it, except on move-range start markers, where it becomes
- * {@link MOVE_RANGE_NEUTRAL_DATE}. The part is parsed so only real
- * attributes are touched, never text or another attribute's value that
- * happens to spell the same stamp.
+ * {@link MOVE_RANGE_NEUTRAL_DATE}.
+ *
+ * The placeholder occurs in neither input and the comparison writes it only
+ * as the `w:date` attribute of elements it creates, which the serializer
+ * always spells ` w:date="<stamp>"`; so an exact replacement of that text
+ * touches nothing else, and needs no parse. A part where the stamp is still
+ * present afterwards, spelled some other way, is rewritten through the
+ * parser instead, which only ever touches real attributes.
  */
 export async function finalizePlaceholderRevisionDates(
   document: Buffer,
@@ -100,31 +105,41 @@ export async function finalizePlaceholderRevisionDates(
   replacement: Date | null,
 ): Promise<Buffer> {
   const stamp = formatDate(placeholder);
-  const replacementStamp = replacement === null ? null : formatDate(replacement);
+  const attribute = ` w:date="${stamp}"`;
+  const replacementAttribute = replacement === null ? '' : ` w:date="${formatDate(replacement)}"`;
   const archive = await DocxArchive.load(document);
   let changed = false;
   for (const { path, xml } of await packageXmlParts(archive)) {
     if (!xml.includes(stamp)) continue;
-    const doc = parseXml(xml);
-    let removed = 0;
-    const elements = doc.getElementsByTagName('*');
-    for (let index = 0; index < elements.length; index++) {
-      const element = elements[index]!;
-      if (element.getAttributeNS(W_NS, 'date') === stamp) {
-        if (replacementStamp !== null) {
-          element.setAttributeNS(W_NS, 'w:date', replacementStamp);
-        } else if (element.namespaceURI === W_NS && DATE_REQUIRED_LOCAL_NAMES.has(element.localName ?? '')) {
-          element.setAttributeNS(W_NS, 'w:date', MOVE_RANGE_NEUTRAL_DATE);
-        } else {
-          element.removeAttributeNS(W_NS, 'date');
-        }
-        removed += 1;
-      }
-    }
-    if (removed === 0) continue;
-    const serialized = serializeXml(doc);
-    archive.setFile(path, serialized.startsWith('<?xml') ? serialized : XML_DECLARATION + serialized);
+    let rewritten = replacement === null
+      ? xml.replace(MOVE_RANGE_START_TAG, (tag) => tag.split(attribute).join(` w:date="${MOVE_RANGE_NEUTRAL_DATE}"`))
+      : xml;
+    rewritten = rewritten.split(attribute).join(replacementAttribute);
+    if (rewritten.includes(stamp)) rewritten = rewriteDatesThroughParser(xml, stamp, replacement);
+    archive.setFile(path, rewritten);
     changed = true;
   }
   return changed ? archive.save() : document;
+}
+
+/** A `w:moveFromRangeStart` / `w:moveToRangeStart` start tag; attribute values are double-quoted by the serializer. */
+const MOVE_RANGE_START_TAG = /<w:move(?:From|To)RangeStart(?:\s+[^\s=/>]+="[^"]*")*\s*\/?>/gu;
+
+function rewriteDatesThroughParser(xml: string, stamp: string, replacement: Date | null): string {
+  const replacementStamp = replacement === null ? null : formatDate(replacement);
+  const doc = parseXml(xml);
+  const elements = doc.getElementsByTagName('*');
+  for (let index = 0; index < elements.length; index++) {
+    const element = elements[index]!;
+    if (element.getAttributeNS(W_NS, 'date') !== stamp) continue;
+    if (replacementStamp !== null) {
+      element.setAttributeNS(W_NS, 'w:date', replacementStamp);
+    } else if (element.namespaceURI === W_NS && DATE_REQUIRED_LOCAL_NAMES.has(element.localName ?? '')) {
+      element.setAttributeNS(W_NS, 'w:date', MOVE_RANGE_NEUTRAL_DATE);
+    } else {
+      element.removeAttributeNS(W_NS, 'date');
+    }
+  }
+  const serialized = serializeXml(doc);
+  return serialized.startsWith('<?xml') ? serialized : XML_DECLARATION + serialized;
 }
