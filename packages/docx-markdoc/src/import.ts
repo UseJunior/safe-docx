@@ -5,10 +5,16 @@ import {
   W,
   ZIP_EPOCH,
   computeContentFingerprint,
+  extractAnnotationRunFormatting,
   extractEffectiveRunFormatting,
   parseRelationshipEntries,
+  parseThemeXml,
+  parseXml,
+  type RunFormatting,
   type StylesModel,
+  type ThemeModel,
 } from '@usejunior/docx-core';
+import JSZip from 'jszip';
 import { sha256 } from './hash.js';
 import { DocxMarkdocError } from './errors.js';
 import { anchorSelectedStories, selectedStories } from './story-inventory.js';
@@ -69,44 +75,42 @@ function escapeAttribute(text: string): string {
   return text.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 }
 
-function parseTaggedRuns(tagged: string, annotationId: string): AnnotationRun[] {
-  const runs: AnnotationRun[] = [];
-  const stack: AnnotationRunStyle[] = [{}];
-  const tokens = tagged.split(/(<\/?(?:b|i|u|highlight|font)(?:\s[^>]*)?>)/g).filter(Boolean);
-  const current = (): AnnotationRunStyle => stack.at(-1)!;
-  for (const token of tokens) {
-    if (!token.startsWith('<')) {
-      if (token) runs.push({ text: token, ...(Object.keys(current()).length ? { style: { ...current() } } : {}) });
-      continue;
+/**
+ * The canonical style of one annotation body run, read from the run's
+ * resolved formatting (`extractAnnotationRunFormatting`, the same resolution
+ * docx-core uses for comment and footnote `tagged_text`). It keeps exactly what
+ * the `tagged_text` tags carried: bold, italic and underline when on, the
+ * highlight value, a six-digit colour and the size declared above the document
+ * defaults. A declared font name has no canonical form, so it fails closed.
+ *
+ * Annotation import used to re-parse `tagged_text`, whose run text is not
+ * escaped: the characters `<b>` typed in a comment and a generated `<b>` tag
+ * were the same string, so literal tag text became formatting and vanished.
+ *
+ * @see https://github.com/UseJunior/safe-docx/issues/1637
+ */
+function annotationRunStyle(formatting: RunFormatting, annotationId: string): AnnotationRunStyle {
+  const style: AnnotationRunStyle = {};
+  const fontName = formatting.fontName || null;
+  const rawColor = formatting.colorHex && formatting.colorHex !== 'auto' ? formatting.colorHex : null;
+  const rawSize = formatting.fontSizePt !== null && formatting.fontSizePt !== 0 ? formatting.fontSizePt : null;
+  if (fontName !== null || rawColor !== null || rawSize !== null) {
+    if (fontName !== null) throw new DocxMarkdocError('ANNOTATION_IMPORT_UNSUPPORTED', `Annotation ${annotationId} uses unsupported font metadata.`, { annotationId, fontName });
+    const size = rawSize !== null && /^[0-9]+(?:\.[0-9]+)?$/u.test(String(rawSize)) ? rawSize : null;
+    if (size !== null) {
+      const halfPoints = size * 2;
+      if (!Number.isInteger(halfPoints) || halfPoints <= 0) throw new DocxMarkdocError('ANNOTATION_IMPORT_UNSUPPORTED', `Annotation ${annotationId} has an unsupported font size.`, { annotationId, fontSizePt: size });
+      style.fontSizeHalfPoints = halfPoints;
     }
-    if (token.startsWith('</')) {
-      if (stack.length === 1) throw new DocxMarkdocError('ANNOTATION_IMPORT_UNSUPPORTED', `Annotation ${annotationId} has unbalanced formatting tags.`, { annotationId });
-      stack.pop();
-      continue;
-    }
-    const next = { ...current() };
-    if (token === '<b>') next.bold = true;
-    else if (token === '<i>') next.italic = true;
-    else if (token === '<u>') next.underline = true;
-    else if (token.startsWith('<highlight')) {
-      const color = /\bcolor="([^"]+)"/.exec(token)?.[1] ?? 'yellow';
-      next.highlight = color as AnnotationRunStyle['highlight'];
-    } else if (token.startsWith('<font')) {
-      if (/\b(?:name|face)=/.test(token)) throw new DocxMarkdocError('ANNOTATION_IMPORT_UNSUPPORTED', `Annotation ${annotationId} uses unsupported font metadata.`, { annotationId, token });
-      const size = /\bsize="([0-9]+(?:\.[0-9]+)?)"/.exec(token)?.[1];
-      if (size) {
-        const halfPoints = Number(size) * 2;
-        if (!Number.isInteger(halfPoints) || halfPoints <= 0) throw new DocxMarkdocError('ANNOTATION_IMPORT_UNSUPPORTED', `Annotation ${annotationId} has an unsupported font size.`, { annotationId, token });
-        next.fontSizeHalfPoints = halfPoints;
-      }
-      const color = /\bcolor="([0-9A-Fa-f]{6})"/.exec(token)?.[1];
-      if (color) next.color = color.toUpperCase();
-      if (!color && !size) throw new DocxMarkdocError('ANNOTATION_IMPORT_UNSUPPORTED', `Annotation ${annotationId} has an unsupported font declaration.`, { annotationId, token });
-    }
-    stack.push(next);
+    const color = rawColor !== null && /^[0-9A-Fa-f]{6}$/u.test(rawColor) ? rawColor.toUpperCase() : null;
+    if (color !== null) style.color = color;
+    if (color === null && size === null) throw new DocxMarkdocError('ANNOTATION_IMPORT_UNSUPPORTED', `Annotation ${annotationId} has an unsupported font declaration.`, { annotationId, ...(rawColor !== null ? { color: rawColor } : {}), ...(rawSize !== null ? { fontSizePt: rawSize } : {}) });
   }
-  if (stack.length !== 1) throw new DocxMarkdocError('ANNOTATION_IMPORT_UNSUPPORTED', `Annotation ${annotationId} has unbalanced formatting tags.`, { annotationId });
-  return runs;
+  if (formatting.bold === true) style.bold = true;
+  if (formatting.italic === true) style.italic = true;
+  if (formatting.underline === true) style.underline = true;
+  if (typeof formatting.highlightVal === 'string') style.highlight = formatting.highlightVal as AnnotationRunStyle['highlight'];
+  return style;
 }
 
 /**
@@ -153,24 +157,41 @@ function withCrossReferences(runs: AnnotationRun[], references: readonly Paragra
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.2.33
  * @see https://github.com/UseJunior/safe-docx/issues/1622
  */
-function runSmallCaps(run: Element, paragraph: Element, styles: StylesModel): boolean | undefined {
-  const pPr = Array.from(paragraph.childNodes).find((node): node is Element => node.nodeType === 1
-    && (node as Element).namespaceURI === OOXML.W_NS && (node as Element).localName === W.pPr) ?? null;
-  const pStyle = pPr ? Array.from(pPr.getElementsByTagNameNS(OOXML.W_NS, W.pStyle))[0] as Element | undefined : undefined;
-  const paragraphStyleId = pStyle ? (pStyle.getAttributeNS(OOXML.W_NS, W.val) ?? pStyle.getAttribute('w:val')) : null;
-  const effective = extractEffectiveRunFormatting({ run, paragraphPPr: pPr, paragraphStyleId, styles }).smallCaps === true;
+function runSmallCaps(run: Element, paragraph: AnnotationParagraphContext, styles: StylesModel, theme: ThemeModel): boolean | undefined {
+  const effective = extractEffectiveRunFormatting({ run, paragraphPPr: paragraph.pPr, paragraphStyleId: paragraph.styleId, styles, theme }).smallCaps === true;
   const rPr = Array.from(run.childNodes).find((node): node is Element => node.nodeType === 1
     && (node as Element).namespaceURI === OOXML.W_NS && (node as Element).localName === W.rPr);
   const direct = rPr ? Array.from(rPr.childNodes).some((node) => node.nodeType === 1
     && (node as Element).namespaceURI === OOXML.W_NS && (node as Element).localName === W.smallCaps) : false;
   if (effective) return true;
   if (direct) return false;
-  const withoutParagraph = extractEffectiveRunFormatting({ run, paragraphPPr: null, paragraphStyleId: null, styles }).smallCaps === true;
+  const withoutParagraph = extractEffectiveRunFormatting({ run, paragraphPPr: null, paragraphStyleId: null, styles, theme }).smallCaps === true;
   return withoutParagraph ? false : undefined;
 }
 
+/** A source annotation paragraph's own `w:pPr` and `w:pStyle` value, the context its runs' formatting resolves in. */
+type AnnotationParagraphContext = { pPr: Element | null; styleId: string | null };
+
+function annotationParagraphContext(paragraph: Element): AnnotationParagraphContext {
+  const ownChild = (parent: Element, localName: string): Element | null => Array.from(parent.childNodes)
+    .find((node): node is Element => node.nodeType === 1
+      && (node as Element).namespaceURI === OOXML.W_NS && (node as Element).localName === localName) ?? null;
+  const pPr = ownChild(paragraph, W.pPr);
+  const pStyle = pPr ? ownChild(pPr, W.pStyle) : null;
+  const styleId = pStyle ? (pStyle.getAttributeNS(OOXML.W_NS, W.val) || pStyle.getAttribute('w:val') || null) : null;
+  return { pPr, styleId };
+}
+
+/**
+ * The canonical body of one comment or footnote, read run by run from its
+ * source paragraphs: text from `w:t`, formatting from each run's resolved
+ * properties. Nothing is read back from `tagged_text`, so text that looks like
+ * a formatting tag stays text.
+ *
+ * @see https://github.com/UseJunior/safe-docx/issues/1637
+ */
 function bodyFromParagraphs(
-  paragraphs: Array<{ tagged_text: string }>,
+  paragraphs: ReadonlyArray<unknown>,
   container: Element,
   annotationId: string,
   marker: 'annotationRef' | 'footnoteRef',
@@ -178,21 +199,23 @@ function bodyFromParagraphs(
   bookmarks: ReadonlyMap<string, BookmarkTarget>,
   report: ImportedCrossReferences,
   styles: StylesModel,
+  theme: ThemeModel,
 ): AnnotationParagraph[] {
   if (paragraphs.length === 0) throw new DocxMarkdocError('ANNOTATION_IMPORT_UNSUPPORTED', `Annotation ${annotationId} has no admitted paragraphs.`, { annotationId });
   const sourceParagraphs = Array.from(container.getElementsByTagNameNS(OOXML.W_NS, W.p)) as Element[];
-  return paragraphs.map((paragraph, paragraphIndex) => {
-    const parsed = parseTaggedRuns(paragraph.tagged_text, annotationId);
-    const sourceParagraph = sourceParagraphs[paragraphIndex];
-    if (!sourceParagraph) return { runs: parsed };
+  if (sourceParagraphs.length !== paragraphs.length) {
+    throw new DocxMarkdocError('ANNOTATION_IMPORT_UNSUPPORTED', `Annotation ${annotationId} paragraphs do not match its definition.`, { annotationId });
+  }
+  return sourceParagraphs.map((sourceParagraph) => {
     const { references, unsupported } = paragraphCrossReferences(sourceParagraph, { bookmarks });
     for (const item of unsupported) report.keptAsText.push({ location: annotationId, instruction: item.instruction, reason: item.reason });
-    const spans: Array<{ start: number; end: number; styleId?: string; fontSizeHalfPoints?: number; smallCaps?: boolean; hyperlinkDestination?: string }> = [];
-    let offset = 0;
+    const context = annotationParagraphContext(sourceParagraph);
+    const runs: AnnotationRun[] = [];
     for (const run of Array.from(sourceParagraph.getElementsByTagNameNS(OOXML.W_NS, W.r)) as Element[]) {
       if (run.getElementsByTagNameNS(OOXML.W_NS, marker).length > 0) continue;
       const text = Array.from(run.getElementsByTagNameNS(OOXML.W_NS, W.t)).map((node) => (node as Element).textContent ?? '').join('');
       if (!text) continue;
+      const formatting = extractAnnotationRunFormatting({ run, paragraphPPr: context.pPr, paragraphStyleId: context.styleId, styles, theme });
       const rStyle = Array.from(run.getElementsByTagNameNS(OOXML.W_NS, W.rStyle))[0] as Element | undefined;
       const styleId = rStyle?.getAttributeNS(OOXML.W_NS, W.val) ?? rStyle?.getAttribute('w:val') ?? undefined;
       const size = Array.from(run.getElementsByTagNameNS(OOXML.W_NS, 'sz'))[0] as Element | undefined;
@@ -202,40 +225,18 @@ function bodyFromParagraphs(
       const hyperlink = parent?.nodeType === 1 && parent.namespaceURI === OOXML.W_NS
         && parent.localName === W.hyperlink ? parent : undefined;
       const hyperlinkDestination = hyperlink ? hyperlinks.get(hyperlink) : undefined;
-      const smallCaps = runSmallCaps(run, sourceParagraph, styles);
-      spans.push({
-        start: offset,
-        end: offset + text.length,
+      const smallCaps = runSmallCaps(run, context, styles, theme);
+      const style: AnnotationRunStyle = {
+        ...annotationRunStyle(formatting, annotationId),
         ...(styleId ? { styleId } : {}),
         ...(fontSizeHalfPoints ? { fontSizeHalfPoints } : {}),
         ...(smallCaps !== undefined ? { smallCaps } : {}),
-        ...(hyperlinkDestination ? { hyperlinkDestination } : {}),
+      };
+      runs.push({
+        text,
+        ...(Object.keys(style).length ? { style } : {}),
+        ...(hyperlinkDestination ? { hyperlink: { destination: hyperlinkDestination } } : {}),
       });
-      offset += text.length;
-    }
-    const runs: AnnotationRun[] = [];
-    let parsedOffset = 0;
-    for (const run of parsed) {
-      let consumed = 0;
-      while (consumed < run.text.length) {
-        const position = parsedOffset + consumed;
-        const span = spans.find((candidate) => candidate.start <= position && candidate.end > position);
-        const length = Math.min(run.text.length - consumed, span ? span.end - position : run.text.length - consumed);
-        const text = run.text.slice(consumed, consumed + length);
-        const style = {
-          ...(run.style ?? {}),
-          ...(span?.styleId ? { styleId: span.styleId } : {}),
-          ...(span?.fontSizeHalfPoints ? { fontSizeHalfPoints: span.fontSizeHalfPoints } : {}),
-          ...(span?.smallCaps !== undefined ? { smallCaps: span.smallCaps } : {}),
-        };
-        runs.push({
-          text,
-          ...(Object.keys(style).length ? { style } : {}),
-          ...(span?.hyperlinkDestination ? { hyperlink: { destination: span.hyperlinkDestination } } : {}),
-        });
-        consumed += length;
-      }
-      parsedOffset += run.text.length;
     }
     if (references.length > 0 && runs.map((run) => run.text).join('') !== buildParagraphIndex(sourceParagraph).text) {
       // The note's text does not line up with its fields: keep them as text, which compile then refuses to rewrite.
@@ -487,6 +488,15 @@ function assertAdmittedAnnotationElement(
   return resolvedHyperlinks;
 }
 
+/**
+ * The package theme, which `DocxDocument` reads from the same part when it
+ * resolves comment and footnote run colours and fonts.
+ */
+async function documentTheme(source: Buffer): Promise<ThemeModel> {
+  const themeXml = await (await JSZip.loadAsync(source)).file('word/theme/theme1.xml')?.async('string');
+  return parseThemeXml(themeXml ? parseXml(themeXml) : null);
+}
+
 function elementByWordId(document: Document | null, localName: string, id: number): Element | null {
   if (!document) return null;
   return Array.from(document.getElementsByTagNameNS(OOXML.W_NS, localName))
@@ -612,6 +622,7 @@ export async function importDocxToMarkdoc(source: Buffer): Promise<ImportResult>
   }
   const annotations: CanonicalAnnotation[] = [];
   const styles = anchored.getStylesModel();
+  const theme = await documentTheme(anchoredSource);
   const [commentsXml, footnotesXml, commentsRelationships, footnotesRelationships] = await Promise.all([
     anchored.getCommentsXmlClone(),
     anchored.getFootnotesXmlClone(),
@@ -650,7 +661,7 @@ export async function importDocxToMarkdoc(source: Buffer): Promise<ImportResult>
     }
     const annotation: CanonicalAnnotation = {
       id,
-      body: bodyFromParagraphs(comment.paragraphs, commentElement, id, 'annotationRef', hyperlinks, bookmarks, report, styles),
+      body: bodyFromParagraphs(comment.paragraphs, commentElement, id, 'annotationRef', hyperlinks, bookmarks, report, styles, theme),
       author: comment.author || undefined,
       initials: comment.initials || undefined,
       date: comment.date || undefined,
@@ -685,7 +696,7 @@ export async function importDocxToMarkdoc(source: Buffer): Promise<ImportResult>
     const reference = footnote.referencePoints[0]!;
     const anchor: AnnotationAnchor = { kind: 'point', point: { paragraphId: reference.paragraphId, offset: reference.textOffset } };
     annotations.push({
-      id, body: withoutMarkSeparatorSpace(bodyFromParagraphs(footnote.paragraphs, footnoteElement, id, 'footnoteRef', hyperlinks, bookmarks, report, styles), footnoteElement), audience: 'unspecified', semanticRole: 'substantive-footnote',
+      id, body: withoutMarkSeparatorSpace(bodyFromParagraphs(footnote.paragraphs, footnoteElement, id, 'footnoteRef', hyperlinks, bookmarks, report, styles, theme), footnoteElement), audience: 'unspecified', semanticRole: 'substantive-footnote',
       sourcePresentation: 'footnote', sourceAnchor: anchor, anchor,
     });
   }
