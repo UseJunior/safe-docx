@@ -10,6 +10,18 @@
  *
  *   node scripts/scaling-harness.mjs [--tiers a,b] [--profiles x,y]
  *        [--deadline-ms 120000] [--heap-mb 4096] [--max-size N] [--out file.json]
+ *        [--time-budget-ms N]
+ *
+ * --time-budget-ms also passes the library's own timeBudgetMs, so a case
+ * that stops itself records `error:ComparisonTimeoutError ...` with its
+ * wall time: the measure of how far past the budget the library runs.
+ * The harness deadline stays the outer bound.
+ *
+ * The case runs in node with tsx loaded in-process (`--import tsx`). The
+ * tsx CLI would run it in a grandchild: SIGKILL would stop only the
+ * wrapper, the grandchild would hold stdout open until it finished, and
+ * --max-old-space-size would not reach it (measured: a 256 MB cap gave
+ * the grandchild a 4192 MB heap).
  *
  * Results: one JSON line per case on stdout, and the whole run as JSON in
  * --out (default .tmp/scaling/<timestamp>.json at the repo root). Operation
@@ -27,7 +39,6 @@ import { fileURLToPath } from 'node:url';
 
 const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const REPO_ROOT = resolve(PACKAGE_ROOT, '../..');
-const TSX_CLI = join(REPO_ROOT, 'node_modules/tsx/dist/cli.mjs');
 const CASE_SCRIPT = join(PACKAGE_ROOT, 'scripts/scaling-case.mts');
 
 /** Size ladders per tier, doubling (plan 0.1). */
@@ -50,10 +61,13 @@ function option(name, fallback) {
 }
 
 /** Run one case in a child process; resolves with its result record. */
-export function runCase({ tier, size, profile, deadlineMs, heapMb }) {
+export function runCase({ tier, size, profile, deadlineMs, heapMb, timeBudgetMs }) {
   return new Promise((resolveCase) => {
     const started = Date.now();
-    const child = spawn(process.execPath, [`--max-old-space-size=${heapMb}`, TSX_CLI, CASE_SCRIPT, tier, String(size), profile], {
+    const child = spawn(process.execPath, [
+      `--max-old-space-size=${heapMb}`, '--import', 'tsx', CASE_SCRIPT, tier, String(size), profile,
+      ...(timeBudgetMs === undefined ? [] : [String(timeBudgetMs)]),
+    ], {
       cwd: PACKAGE_ROOT,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -79,6 +93,8 @@ async function main() {
   const tiers = option('tiers', Object.keys(LADDERS).join(',')).split(',');
   const profiles = option('profiles', PROFILES.join(',')).split(',');
   const deadlineMs = Number(option('deadline-ms', '120000'));
+  const budgetOption = option('time-budget-ms', undefined);
+  const timeBudgetMs = budgetOption === undefined ? undefined : Number(budgetOption);
   const heapMb = Number(option('heap-mb', '4096'));
   const maxSize = Number(option('max-size', 'Infinity'));
   const out = option('out', join(REPO_ROOT, '.tmp/scaling', `${new Date().toISOString().replace(/[:.]/gu, '-')}.json`));
@@ -89,7 +105,7 @@ async function main() {
     for (const profile of profiles) {
       if (PROFILE_TIERS[profile] && !PROFILE_TIERS[profile].includes(tier)) continue;
       for (const size of ladder.filter((candidate) => candidate <= maxSize)) {
-        const result = await runCase({ tier, size, profile, deadlineMs, heapMb });
+        const result = await runCase({ tier, size, profile, deadlineMs, heapMb, timeBudgetMs });
         results.push(result);
         process.stdout.write(`${JSON.stringify(result)}\n`);
         // A bound ends the ladder for this tier/profile: larger sizes only cost time.
