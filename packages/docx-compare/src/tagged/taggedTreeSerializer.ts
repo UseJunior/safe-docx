@@ -3213,8 +3213,15 @@ function emitNode(
   if (node.tag === 'both' && node.opaque && base.namespaceURI === W_NS && base.localName === 'sectPr') {
     // An aligned section is published whole from the revised side (#1100).
     // A prior w:sectPrChange in that input is not this comparison's revision
-    // and would be reverted by Reject All; drop it as the delta path does.
+    // and would be reverted by Reject All; drop it as the delta path does,
+    // unless the original carries the same record: then Reject All of the
+    // original reverts it too, and it is preserved like any prior revision
+    // (#1632).
+    const originalRecord = node.original.namespaceURI === W_NS && node.original.localName === 'sectPr'
+      ? childElements(node.original).find((child) => child.namespaceURI === W_NS && child.localName === 'sectPrChange')
+      : undefined;
     for (const stale of childElements(base).filter((child) => child.localName === 'sectPrChange')) {
+      if (originalRecord && canonicalElement(stale) === canonicalElement(originalRecord)) continue;
       base.removeChild(stale);
     }
   }
