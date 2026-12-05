@@ -40,6 +40,7 @@ import {
   type TaggedMoveRelation,
   type TaggedNode,
 } from './taggedTree.js';
+import { recordDegradation } from '../degradations.js';
 
 const PROPERTY_SCOPE_BY_CONTAINER: Readonly<Record<string, { child: string; scope: PropertyScope }>> = {
   r: { child: 'rPr', scope: 'run' },
@@ -541,6 +542,7 @@ function textConsistentRunAnchors(
   if ((leftTokens.length - prefix - suffix) * (rightTokens.length - prefix - suffix) >
       MAX_RUN_ANCHOR_ALIGNMENT_CELLS) {
     countOperation('cap.runAnchorAlignment');
+    recordDegradation('runAnchorAlignmentCapped');
     return () => true;
   }
   // Text decides the alignment; formatting only chooses among equally long

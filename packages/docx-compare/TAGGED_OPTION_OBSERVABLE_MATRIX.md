@@ -37,7 +37,10 @@ are declared in [`numberingIntegration.ts`](src/tagged/numberingIntegration.ts).
 | `taggedTreeFormattingFidelityEvaluator` | Internal low-level test seam | Replaces only the final source-projected formatting evaluation so fail-closed fidelity behavior can be exercised; covered by `src/tagged/taggedTreeShadow.test.ts`. |
 
 Successful stable results report `engine: 'tagged-tree'` and do not carry
-requested-strategy, reconstruction-mode, or fallback metadata. Unsafe
+requested-strategy or reconstruction-mode metadata. The deliberate fallbacks
+taken inside the one implementation (a capped alignment, a note definition
+kept separate, a part left uncompared) are listed in
+`diagnostics.degradations`; covered by `src/integration/degradations.test.ts`. Unsafe
 publication throws a typed error instead of returning an alternate
 implementation's output. `src/public-result-metadata.test.ts` keeps the runtime
 shape, the exact `CompareResult` type, and `api-removal-policy.json` in sync.

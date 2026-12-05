@@ -5,7 +5,7 @@
 Every export of the package root with its full signature or members. A
 change to this file is a change to the public surface: review it as one.
 
-Exports: 107
+Exports: 110
 
 ## `AncillaryBindingLocator` (interface)
 
@@ -169,6 +169,7 @@ revisionGrouping?: CompareRevisionGrouping | undefined
 
 ```ts
 ancillaryFieldEvidence?: AncillaryFieldEvidence | undefined
+diagnostics?: ComparisonDiagnostics | undefined
 document: Buffer<ArrayBufferLike>
 engine: "tagged-tree"
 stats: CompareStats
@@ -201,6 +202,26 @@ moveFromRanges: number
 moveToRanges: number
 movedParagraphs: number
 moves: number
+```
+
+## `ComparisonDegradation` (interface)
+
+```ts
+count: number
+kind: ComparisonDegradationKind
+story: string
+```
+
+## `ComparisonDegradationKind` (type)
+
+```ts
+"runAnchorAlignmentCapped" | "paragraphJoinGapCapped" | "paragraphJoinBudgetExhausted" | "noteDefinitionFallback" | "storyPartLeftUncompared" | "tableGuardRetried" | "noteLifecycleRerun" | "numberingPartUnreadable" | "orphanBookmarkRepaired"
+```
+
+## `ComparisonDiagnostics` (interface)
+
+```ts
+degradations: Array<ComparisonDegradation>
 ```
 
 ## `ComparisonError` (class)

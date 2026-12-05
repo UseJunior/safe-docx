@@ -27,6 +27,9 @@ export {
 } from './compare-types.js';
 
 export type {
+  ComparisonDegradation,
+  ComparisonDegradationKind,
+  ComparisonDiagnostics,
   CompareOptions,
   CompareRevisionGrouping,
   CompareResult,
@@ -163,6 +166,7 @@ async function runCompareDocuments(
     ...(tagged.ancillaryFieldEvidence === undefined
       ? {}
       : { ancillaryFieldEvidence: tagged.ancillaryFieldEvidence }),
+    ...(tagged.diagnostics === undefined ? {} : { diagnostics: tagged.diagnostics }),
   };
 }
 

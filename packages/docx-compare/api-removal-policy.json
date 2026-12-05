@@ -33,6 +33,9 @@
       "CompareStats",
       "DEFAULT_COMPARE_REVISION_GROUPING",
       "compareTexts",
+      "ComparisonDegradation",
+      "ComparisonDegradationKind",
+      "ComparisonDiagnostics",
       "ComparisonError",
       "ComparisonErrorFamily",
       "ComparisonErrorOptions",
@@ -187,6 +190,7 @@
   "publicResultFields": {
     "stable compatibility": [
       "ancillaryFieldEvidence",
+      "diagnostics",
       "document",
       "stats",
       "unrepresentedChanges"

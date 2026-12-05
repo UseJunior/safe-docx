@@ -172,6 +172,7 @@ import {
   comparisonErrorInfo,
 } from '../errors.js';
 import { atComparisonBoundary } from '../boundary.js';
+import { inDegradationStory, recordDegradation, recordDegradations } from '../degradations.js';
 
 const OFFICE_RELATIONSHIP_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const PACKAGE_RELATIONSHIP_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -369,7 +370,7 @@ async function reconcileTaggedNotes(options: {
     let comparedChildren: Element[];
     const definitionChanges: UnrepresentedChange[] = [];
     try {
-      comparedChildren = compareNoteDefinitions(
+      comparedChildren = inDegradationStory(part, () => compareNoteDefinitions(
         importedSide === 'original' ? importedEntry : originalEntry,
         importedSide === 'revised' ? importedEntry : revisedEntry,
         {
@@ -379,7 +380,7 @@ async function reconcileTaggedNotes(options: {
           revisionGrouping: options.revisionGrouping,
           unrepresentedChanges: definitionChanges,
         },
-      );
+      ));
     } catch (error) {
       // A definition whose in-place comparison fails its own Accept/Reject
       // projection check, or meets content it does not support, keeps the
@@ -388,6 +389,7 @@ async function reconcileTaggedNotes(options: {
       // propagates rather than silently degrading the redline.
       const family = comparisonErrorInfo(error)?.family;
       if (family !== 'ComparisonProofFailure' && family !== 'UnsupportedContent') throw error;
+      recordDegradation('noteDefinitionFallback', part);
       debugTaggedComparison('note definition comparison declined', {
         kind,
         originalId: pair.originalId,
@@ -1954,6 +1956,7 @@ async function compareDocumentsTagged(
       }]);
     }
     if (!sharesRevisedPart(story)) return;
+    if (!refusedPartPaths.has(story.partPath)) recordDegradation('storyPartLeftUncompared', story.partPath);
     refusedPartPaths.add(story.partPath);
     representedPartPaths.delete(story.partPath);
     for (let index = storyResults.length - 1; index >= 0; index -= 1) {
@@ -2035,14 +2038,14 @@ async function compareDocumentsTagged(
     // wraps a table row or cell in a revision wrapper, which the schema
     // forbids: its part is then refused the same way.
     const compareNestedStory = (guardTableTopology: boolean): Promise<TaggedCompareResult> =>
-      compareDocumentsTaggedCore(
+      inDegradationStory(story.partPath, () => compareDocumentsTaggedCore(
         lifecycleEmptySide ?? story.original,
         lifecycleEmptySide ?? story.revised,
         options,
         bookmarkNameReservations,
         nextPackageRevisionId,
         guardTableTopology,
-      );
+      ));
     let result: TaggedCompareResult;
     try {
       result = await compareNestedStory(true);
@@ -2056,6 +2059,7 @@ async function compareDocumentsTagged(
         refuseStoryPart(story, 'the table-topology guard refused the story');
         return;
       }
+      recordDegradation('tableGuardRetried', story.partPath);
       result = await compareNestedStory(false);
       if (await revisionWrapsTableStructure(result.document)) {
         refuseStoryPart(story, 'the text-box story comparison would wrap a table row or cell in a revision');
@@ -2412,7 +2416,13 @@ export async function compareDocumentsAtomizer(
   revised: Buffer,
   options: AtomizerOptions = {},
 ): Promise<TaggedCompareResult> {
-  return atComparisonBoundary(() => runTaggedComparison(original, revised, options));
+  return atComparisonBoundary(async () => {
+    const { result, diagnostics } = await recordDegradations(
+      'word/document.xml',
+      () => runTaggedComparison(original, revised, options),
+    );
+    return diagnostics ? { ...result, diagnostics } : result;
+  });
 }
 
 async function runTaggedComparison(

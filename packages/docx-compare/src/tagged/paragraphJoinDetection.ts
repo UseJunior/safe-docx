@@ -2,6 +2,7 @@ import type { WmlElement } from '@usejunior/docx-core';
 import { childElements, countOperation, isW } from '@usejunior/docx-core';
 import { alignComparisonSequences, tokenizeComparisonText } from '../textAlignment.js';
 import { revisionProvenance, verifyTaggedTree, type BothNode } from './taggedTree.js';
+import { recordDegradation } from '../degradations.js';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const W14_NS = 'http://schemas.microsoft.com/office/word/2010/wordml';
@@ -148,6 +149,7 @@ function joinSeams(
   const cost = singleTokens.length * memberTokens.length * (members.length + 1);
   if (cost > budget.cells) {
     countOperation('cap.joinAlignmentBudget');
+    recordDegradation('paragraphJoinBudgetExhausted');
     budget.cells = 0;
     return undefined;
   }
@@ -276,6 +278,7 @@ export function detectParagraphJoins(
 ): ParagraphJoinGroup[] {
   if (originalGap.length * revisedGap.length > MAX_GAP_PAIRS) {
     countOperation('cap.joinGapPairs');
+    recordDegradation('paragraphJoinGapCapped');
     return [];
   }
   if (originalGap.length === 0 || revisedGap.length === 0 ||

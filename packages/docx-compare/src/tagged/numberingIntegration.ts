@@ -16,6 +16,7 @@ import {
   parseStylesXml,
   parseXml,
 } from '@usejunior/docx-core';
+import { recordDegradation } from '../degradations.js';
 
 /**
  * Options for numbering integration.
@@ -42,13 +43,16 @@ export interface NumberingIdentityParts {
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
-/** Parse an optional part; a part that does not parse contributes nothing. */
+/**
+ * Parse an optional part; a part that does not parse contributes nothing,
+ * and the comparison reports the lost numbering identity as a degradation.
+ */
 function parsePart(xml: string | undefined, partName: string): Document | null {
   if (!xml) return null;
   try {
     return parseXml(xml, { partName });
-  } catch (error) {
-    console.warn(`Failed to parse ${partName}:`, error);
+  } catch {
+    recordDegradation('numberingPartUnreadable', partName);
     return null;
   }
 }

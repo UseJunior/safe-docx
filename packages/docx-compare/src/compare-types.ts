@@ -677,6 +677,44 @@ export interface AncillaryFieldEvidence {
   ranges: AncillaryFieldRangeEvidence[];
 }
 
+/**
+ * Deliberate fallbacks a comparison took. Each still yields a correct
+ * redline (Accept gives the revised document, Reject the original), but a
+ * coarser one, or one with a part left uncompared.
+ */
+export type ComparisonDegradationKind =
+  /** A paragraph's run-anchor alignment exceeded its cell cap; its run anchors kept text-only identity. */
+  | 'runAnchorAlignmentCapped'
+  /** A gap was too large to search for paragraph joins and splits. */
+  | 'paragraphJoinGapCapped'
+  /** The join and split search spent its alignment budget; later candidates were not examined. */
+  | 'paragraphJoinBudgetExhausted'
+  /** A note definition kept the separate-definition redline instead of an in-place comparison. */
+  | 'noteDefinitionFallback'
+  /** A header or footer part was left uncompared (it is also listed in unrepresentedChanges). */
+  | 'storyPartLeftUncompared'
+  /** A nested story the table-topology guard refused was compared again without the guard. */
+  | 'tableGuardRetried'
+  /** Note reference separation in lifecycle order was refused and rerun without it. */
+  | 'noteLifecycleRerun'
+  /** A numbering or styles part did not parse; list paragraphs compared without numbering identity. */
+  | 'numberingPartUnreadable'
+  /** An orphaned bookmark start or end was given a synthetic partner. */
+  | 'orphanBookmarkRepaired';
+
+export interface ComparisonDegradation {
+  kind: ComparisonDegradationKind;
+  /** Package path of the story or part the fallback applied to. */
+  story: string;
+  /** How many times the fallback was taken there. */
+  count: number;
+}
+
+export interface ComparisonDiagnostics {
+  /** Every deliberate fallback, sorted by story then kind; empty for a full comparison. */
+  degradations: ComparisonDegradation[];
+}
+
 export interface CompareResult {
   /** The resulting DOCX with track changes */
   document: Buffer;
@@ -694,4 +732,9 @@ export interface CompareResult {
    * ancillary stories. Absence means unavailable evidence, not a pass.
    */
   ancillaryFieldEvidence?: AncillaryFieldEvidence;
+  /**
+   * The deliberate fallbacks the comparison took. Absent where they could not
+   * be recorded (a runtime without an async context); absence is not "none".
+   */
+  diagnostics?: ComparisonDiagnostics;
 }

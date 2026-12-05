@@ -5,7 +5,7 @@
 This inventory adjudicates every package-root export before the tagged-spine breaking release.
 “Deprecated” means retained for one release; “breaking removal” means intentionally absent now.
 
-- Stable compatibility surface: 85
+- Stable compatibility surface: 88
 - Deprecated for one release: 22
 - Documented breaking removals: 58
 
@@ -56,6 +56,9 @@ This inventory adjudicates every package-root export before the tagged-spine bre
 | `CompareStats` | interface | `src/compare-types.ts` | yes | stable compatibility |
 | `compareTexts` | function | `src/tagged/trackChangesAcceptorAst.ts` | yes | stable compatibility |
 | `COMPARISON_ERROR_FAMILIES` | value | `src/errors.ts` | yes | stable compatibility |
+| `ComparisonDegradation` | interface | `src/compare-types.ts` | yes | stable compatibility |
+| `ComparisonDegradationKind` | type | `src/compare-types.ts` | yes | stable compatibility |
+| `ComparisonDiagnostics` | interface | `src/compare-types.ts` | yes | stable compatibility |
 | `ComparisonError` | class | `src/errors.ts` | yes | stable compatibility |
 | `ComparisonErrorFamily` | type | `src/errors.ts` | yes | stable compatibility |
 | `comparisonErrorInfo` | function | `src/errors.ts` | yes | stable compatibility |
@@ -201,6 +204,7 @@ This inventory adjudicates every package-root export before the tagged-spine bre
 | `comparisonStrategyFallbackReason` | no | breaking removal |
 | `comparisonStrategyRequested` | no | breaking removal |
 | `comparisonStrategyUsed` | no | breaking removal |
+| `diagnostics` | yes | stable compatibility |
 | `document` | yes | stable compatibility |
 | `engine` | yes | truthful tagged replacement |
 | `fallbackDiagnostics` | no | breaking removal |

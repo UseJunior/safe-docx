@@ -1,0 +1,110 @@
+/**
+ * A comparison reports every deliberate fallback it took
+ * (openspec change add-docx-compare-v1-contract). Before
+ * `diagnostics.degradations` a capped alignment or an unreadable numbering
+ * part produced a coarser redline silently, or with a console warning the
+ * caller never saw.
+ */
+
+import JSZip from 'jszip';
+import { afterEach, describe, expect, vi } from 'vitest';
+import { compareDocuments } from '../index.js';
+import { testAllure } from '../testing/allure-test.js';
+import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
+
+const TEST_FEATURE = 'add-docx-compare-v1-contract';
+
+const test = testAllure
+  .epic('Document Comparison')
+  .withLabels({ feature: TEST_FEATURE, story: 'Comparison Degradations', severity: 'critical' });
+
+const OPTIONS = { author: 'Degradations', date: null } as const;
+const paragraph = (text: string) => `<w:p><w:r><w:t xml:space="preserve">${text}</w:t></w:r></w:p>`;
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe('comparison degradations', () => {
+  test.openspec('a full comparison reports no degradation')(
+    'a one-word edit reports an empty degradation list',
+    async () => {
+      const result = await compareDocuments(
+        await buildDocxFromBodyXml(paragraph('The quick brown fox.')),
+        await buildDocxFromBodyXml(paragraph('The quick red fox.')),
+        OPTIONS,
+      );
+      expect(result.diagnostics).toEqual({ degradations: [] });
+    },
+    60_000,
+  );
+
+  test.openspec('a capped alignment is reported')(
+    'a paragraph past the run-anchor cell cap reports runAnchorAlignmentCapped for the body',
+    async () => {
+      // 1,200 words with every tenth one changed, first and last included, so
+      // the prefix and suffix trim leaves about 2,400 tokens a side: past the
+      // 4,000,000-cell bound.
+      const words = Array.from({ length: 1200 }, (_, index) => `word${index}`);
+      const edited = words.map((word, index) => (index % 10 === 0 || index === words.length - 1 ? `${word}x` : word));
+      const result = await compareDocuments(
+        await buildDocxFromBodyXml(paragraph(words.join(' '))),
+        await buildDocxFromBodyXml(paragraph(edited.join(' '))),
+        OPTIONS,
+      );
+      expect(result.diagnostics?.degradations).toContainEqual(
+        expect.objectContaining({ kind: 'runAnchorAlignmentCapped', story: 'word/document.xml' }),
+      );
+    },
+    300_000,
+  );
+
+  test('an unreadable numbering part is reported instead of written to the console', async () => {
+    const list = (text: string) =>
+      `<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>${text}</w:t></w:r></w:p>`;
+    const breakNumbering = async (docx: Buffer) => {
+      const zip = await JSZip.loadAsync(docx);
+      zip.file('word/numbering.xml', '<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:abstractNum>');
+      const types = await zip.file('[Content_Types].xml')!.async('string');
+      if (!types.includes('/word/numbering.xml')) {
+        zip.file('[Content_Types].xml', types.replace('</Types>',
+          '<Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/></Types>'));
+      }
+      return zip.generateAsync({ type: 'nodebuffer' });
+    };
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const result = await compareDocuments(
+      await breakNumbering(await buildDocxFromBodyXml(list('First item'))),
+      await breakNumbering(await buildDocxFromBodyXml(list('First changed item'))),
+      OPTIONS,
+    );
+
+    expect(warn).not.toHaveBeenCalled();
+    expect(error).not.toHaveBeenCalled();
+    // One record per unreadable side.
+    expect(result.diagnostics?.degradations).toEqual([
+      { kind: 'numberingPartUnreadable', story: 'word/numbering.xml', count: 2 },
+    ]);
+  }, 60_000);
+
+  test('concurrent comparisons record their own degradations', async () => {
+    const words = Array.from({ length: 1200 }, (_, index) => `word${index}`);
+    const edited = words.map((word, index) => (index % 10 === 0 || index === words.length - 1 ? `${word}x` : word));
+    const [capped, plain] = await Promise.all([
+      (async () => compareDocuments(
+        await buildDocxFromBodyXml(paragraph(words.join(' '))),
+        await buildDocxFromBodyXml(paragraph(edited.join(' '))),
+        OPTIONS,
+      ))(),
+      (async () => compareDocuments(
+        await buildDocxFromBodyXml(paragraph('Alpha beta.')),
+        await buildDocxFromBodyXml(paragraph('Alpha gamma.')),
+        OPTIONS,
+      ))(),
+    ]);
+    expect(capped.diagnostics?.degradations.map((entry) => entry.kind)).toContain('runAnchorAlignmentCapped');
+    expect(plain.diagnostics).toEqual({ degradations: [] });
+  }, 300_000);
+});
