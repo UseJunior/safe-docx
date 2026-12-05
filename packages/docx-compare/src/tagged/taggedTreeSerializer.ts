@@ -38,6 +38,7 @@ import {
   type TaggedNode,
 } from './taggedTree.js';
 import { ComparisonError } from '../errors.js';
+import { appendAll, maxOf } from '@usejunior/docx-core';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -2165,7 +2166,7 @@ function refineRunReplacement(
             revisionGrouping,
           );
           if (refined) {
-            emitted.push(...refined);
+            appendAll(emitted, refined);
             continue;
           }
         }
@@ -2850,19 +2851,19 @@ function emitAtomicRetargetedField(
     const newTypes = fieldTypes(newRun);
     if (oldTypes.join('|') !== newTypes.join('|')) break;
     if (cursor === start && oldTypes[0] !== 'begin') break;
-    instructions.original.push(...Array.from(
+    appendAll(instructions.original, Array.from(
       oldRun.getElementsByTagNameNS(W_NS, WML.INSTR_TEXT.localName),
       (instruction) => instruction.textContent ?? '',
     ));
-    instructions.revised.push(...Array.from(
+    appendAll(instructions.revised, Array.from(
       newRun.getElementsByTagNameNS(W_NS, WML.INSTR_TEXT.localName),
       (instruction) => instruction.textContent ?? '',
     ));
-    controls.original.push(...Array.from(
+    appendAll(controls.original, Array.from(
       oldRun.getElementsByTagNameNS(W_NS, WML.FLD_CHAR.localName),
       (field) => new XMLSerializer().serializeToString(field),
     ));
-    controls.revised.push(...Array.from(
+    appendAll(controls.revised, Array.from(
       newRun.getElementsByTagNameNS(W_NS, WML.FLD_CHAR.localName),
       (field) => new XMLSerializer().serializeToString(field),
     ));
@@ -3038,7 +3039,7 @@ function emitNode(
       }
       if (child.tag !== 'both' && child.paragraphJoin) {
         if (child.paragraphJoin.members[0] === child) {
-          emitted.push(...emitParagraphJoin(child.paragraphJoin, (part) => emitNode(
+          appendAll(emitted, emitParagraphJoin(child.paragraphJoin, (part) => emitNode(
             part, plan, 'revised', moves, allocateRevision, allocateBookmarkId,
             originalBookmarkIds, splitBookmarkIds, revisionGrouping,
           ), allocateRevision));
@@ -3101,7 +3102,7 @@ function emitNode(
       }
       const atomicField = emitAtomicRetargetedField(node.children, index, plan, allocateRevision);
       if (atomicField) {
-        emitted.push(...atomicField.emitted);
+        appendAll(emitted, atomicField.emitted);
         index = atomicField.end - 1;
         continue;
       }
@@ -3160,7 +3161,7 @@ function emitNode(
               spanned,
             );
             if (refined) {
-              emitted.push(...refined);
+              appendAll(emitted, refined);
               index = end - 1;
               refinedGap = true;
               break;
@@ -3174,7 +3175,7 @@ function emitNode(
           !moveFor(child, moves) && !moveFor(next, moves)) {
         const refined = refineRunReplacement(child, next, allocateRevision, revisionGrouping);
         if (refined) {
-          emitted.push(...refined);
+          appendAll(emitted, refined);
           index++;
           continue;
         }
@@ -3365,7 +3366,7 @@ export function serializeTaggedTree(
     ...Array.from(root.getElementsByTagNameNS(W_NS, 'bookmarkEnd')),
   ]).map((element) => Number(element.getAttributeNS(W_NS, 'id')))
     .filter((id) => Number.isSafeInteger(id) && id >= 0);
-  let nextBookmarkId = Math.max(-1, ...usedBookmarkIds) + 1;
+  let nextBookmarkId = maxOf(-1, usedBookmarkIds) + 1;
   const originalBookmarkIds = new Map<string, string>();
   // When one endpoint of an original range is side-only but its counterpart is
   // aligned on both sides, the aligned marker cannot remain unconditional: it

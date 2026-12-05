@@ -27,6 +27,7 @@ import type { WmlElement } from '@usejunior/docx-core';
 import { childElements, CorrelationStatus } from '@usejunior/docx-core';
 import { ComparisonError } from '../errors.js';
 import { compareCodeUnits } from '@usejunior/docx-core';
+import { appendAll } from '@usejunior/docx-core';
 
 /** The two input documents a comparison projects back to. */
 export type Side = 'original' | 'revised';
@@ -660,11 +661,11 @@ export function verifyPropertyDelta(delta: PropertyDelta, path: string): Project
 function verifyDeltas(node: TaggedNode, path: string): ProjectionViolation[] {
   const violations: ProjectionViolation[] = [];
   if (node.tag === 'both' && node.propertyDelta) {
-    violations.push(...verifyPropertyDelta(node.propertyDelta, path));
+    appendAll(violations, verifyPropertyDelta(node.propertyDelta, path));
   }
   node.children.forEach((child, i) => {
     const element = child.tag === 'both' ? child.original : child.node;
-    violations.push(...verifyDeltas(child, childPath(path, element, i + 1)));
+    appendAll(violations, verifyDeltas(child, childPath(path, element, i + 1)));
   });
   return violations;
 }

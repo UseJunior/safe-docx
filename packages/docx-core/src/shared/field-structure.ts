@@ -1,5 +1,6 @@
 import { parseXml } from '../primitives/xml.js';
 import { OOXML } from '../primitives/namespaces.js';
+import { appendAll } from '../primitives/bounded_spread.js';
 
 export interface FieldStory {
   label: string;
@@ -129,7 +130,7 @@ export function collectFieldStructureIssues(input: string | FieldStory[]): Field
 
   const issues: FieldStructureIssue[] = [];
   for (const story of input) {
-    issues.push(...collectFieldStructureIssuesForStory(story.xml, story.label));
+    appendAll(issues, collectFieldStructureIssuesForStory(story.xml, story.label));
   }
   return issues;
 }
@@ -187,8 +188,8 @@ export function collectStrictFieldStructureIssues(
     : input;
   const issues: FieldStructureIssue[] = [];
   for (const story of stories) {
-    issues.push(...collectFieldStructureIssuesForStory(story.xml, story.label));
-    issues.push(...collectStrictStackIssuesForStory(story.xml, story.label));
+    appendAll(issues, collectFieldStructureIssuesForStory(story.xml, story.label));
+    appendAll(issues, collectStrictStackIssuesForStory(story.xml, story.label));
   }
   return issues;
 }

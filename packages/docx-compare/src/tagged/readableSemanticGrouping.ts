@@ -28,6 +28,7 @@
 import { XMLSerializer } from '@xmldom/xmldom';
 import type { WmlElement } from '@usejunior/docx-core';
 import { childElements } from '@usejunior/docx-core';
+import { appendAll } from '@usejunior/docx-core';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const XML_NS = 'http://www.w3.org/XML/1998/namespace';
@@ -291,8 +292,8 @@ function rebuildCluster(
   const deletedRuns: WmlElement[] = [];
   const insertedRuns: WmlElement[] = [];
   for (const item of items) {
-    if (item.kind === 'del') deletedRuns.push(...(childElements(item.element) as WmlElement[]));
-    else if (item.kind === 'ins') insertedRuns.push(...(childElements(item.element) as WmlElement[]));
+    if (item.kind === 'del') appendAll(deletedRuns, (childElements(item.element) as WmlElement[]));
+    else if (item.kind === 'ins') appendAll(insertedRuns, (childElements(item.element) as WmlElement[]));
     else if (item.kind === 'equal') {
       const { original, revised } = splitEqualRun(item.element);
       deletedRuns.push(original);

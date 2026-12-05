@@ -25,12 +25,26 @@ function sourceFiles(directory: string): string[] {
   });
 }
 
-describe('engine string ordering', () => {
+describe('engine portability guards', () => {
   test('no engine source sorts with locale collation', () => {
     const offenders = sourceFiles(SOURCE)
       .map((path) => relative(SOURCE, path))
       .filter((path) => !EXEMPT.test(path))
       .filter((path) => readFileSync(join(SOURCE, path), 'utf8').includes(LOCALE_COMPARE));
+    expect(offenders).toEqual([]);
+  });
+
+  /**
+   * Spreading a document-sized array into a call throws RangeError past
+   * about 100,000 elements (production-hardening plan Step 1.6); the engine
+   * uses appendAll and maxOf from docx-core instead.
+   */
+  test('no engine source spreads an array into push or Math.max/min', () => {
+    const spread = new RegExp(String.raw`\.push\(\.\.\.|Math\.(max|min)\([^)]*\.\.\.`, 'u');
+    const offenders = sourceFiles(SOURCE)
+      .map((path) => relative(SOURCE, path))
+      .filter((path) => !EXEMPT.test(path))
+      .filter((path) => readFileSync(join(SOURCE, path), 'utf8').split('\n').some((line) => spread.test(line)));
     expect(offenders).toEqual([]);
   });
 });

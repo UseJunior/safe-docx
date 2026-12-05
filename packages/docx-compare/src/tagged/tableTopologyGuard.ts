@@ -2,6 +2,7 @@ import { childElements, inventoryTableOccupancy, parseXml, TableOccupancyError }
 import type { TaggedNode } from './taggedTree.js';
 import { isBlockContainer } from './blockContainer.js';
 import { ComparisonError } from '../errors.js';
+import { appendAll } from '@usejunior/docx-core';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -301,7 +302,7 @@ function wrappedChildren(parent: Element, names: ReadonlySet<string>): Element[]
   for (const child of childElements(parent)) {
     if (child.namespaceURI !== W_NS) continue;
     if (names.has(child.localName)) found.push(child);
-    else if (CONTENT_WRAPPERS.has(child.localName)) found.push(...wrappedChildren(child, names));
+    else if (CONTENT_WRAPPERS.has(child.localName)) appendAll(found, wrappedChildren(child, names));
   }
   return found;
 }

@@ -1,4 +1,5 @@
 import { countOperation } from '@usejunior/docx-core';
+import { appendAll } from '@usejunior/docx-core';
 
 export interface SequenceMatch {
   originalIndex: number;
@@ -34,7 +35,7 @@ export function tokenizeComparisonText(text: string): string[] {
       parts.push(token);
       continue;
     }
-    parts.push(...splitTokenAtPunctuationEdges(token));
+    appendAll(parts, splitTokenAtPunctuationEdges(token));
   }
   return parts;
 }

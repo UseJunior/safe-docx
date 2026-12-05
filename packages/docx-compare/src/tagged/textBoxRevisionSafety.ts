@@ -53,6 +53,7 @@ import { PayloadFingerprints, resolvePartPath, sectionIndexOf } from './pictureP
 import type { UnrepresentedChange, UnrepresentedDrawingChange } from '../compare-types.js';
 import { ComparisonError } from '../errors.js';
 import { compareCodeUnits } from '@usejunior/docx-core';
+import { appendAll, maxOf } from '@usejunior/docx-core';
 
 const WORD_2010_NS = 'http://schemas.microsoft.com/office/word/2010/wordml';
 const VML_NS = 'urn:schemas-microsoft-com:vml';
@@ -3263,7 +3264,7 @@ async function ancillaryStoryInputs(
     );
     if (slotLifecycle) {
       stories.push(slotLifecycle);
-      representedChanges.push(...pair.revised.bindings.map((binding) => ({
+      appendAll(representedChanges, pair.revised.bindings.map((binding) => ({
         scope: binding.kind,
         kind: 'changed' as const,
         sectionIndex: binding.sectionOrdinal,
@@ -3281,9 +3282,9 @@ async function ancillaryStoryInputs(
       revisedDocumentXml,
     );
     if (lifecycle) {
-      stories.push(...lifecycle);
+      appendAll(stories, lifecycle);
       lifecyclePartPaths.push(pair.revised.targetPath);
-      representedChanges.push(...pair.revised.bindings.map((binding) => ({
+      appendAll(representedChanges, pair.revised.bindings.map((binding) => ({
         scope: binding.kind,
         kind: 'changed' as const,
         sectionIndex: binding.sectionOrdinal,
@@ -3384,7 +3385,7 @@ async function ancillaryStoryInputs(
           revised: await storyRevisedArchive.save(),
         });
         if (drawingsDescribeOnlyTheirBoxes) {
-          representedChanges.push(...pair.revised.bindings.map((binding) => ({
+          appendAll(representedChanges, pair.revised.bindings.map((binding) => ({
             scope: binding.kind,
             kind: 'changed' as const,
             sectionIndex: binding.sectionOrdinal,
@@ -3537,7 +3538,7 @@ async function ancillaryStoryInputs(
           ) === pair.revised.canonical
         ) {
           drawingAccountedPartPaths.push(pair.revised.targetPath);
-          representedChanges.push(...pair.revised.bindings.map((binding) => ({
+          appendAll(representedChanges, pair.revised.bindings.map((binding) => ({
             scope: binding.kind,
             kind: 'changed' as const,
             sectionIndex: binding.sectionOrdinal,
@@ -5279,7 +5280,7 @@ function renumberCopiedDrawings(
   packageRoots: readonly Element[],
   allocated: Set<number> = new Set(),
 ): void {
-  let nextDocPrId = Math.max(0, ...allocated) + 1;
+  let nextDocPrId = maxOf(0, allocated) + 1;
   for (const root of packageRoots) {
     for (const docPr of Array.from(root.getElementsByTagNameNS(WORDPROCESSING_DRAWING_NS, 'docPr'))) {
       const id = Number.parseInt(docPr.getAttribute('id') ?? '', 10);

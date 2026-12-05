@@ -1,5 +1,6 @@
 import { XMLSerializer } from '@xmldom/xmldom';
 import { DocxArchive, parseXml } from '@usejunior/docx-core';
+import { maxOf } from '@usejunior/docx-core';
 
 const MAX_BOOKMARK_NAME_LENGTH = 40;
 const GENERATED_NAME_PREFIX = '_safe_docx_original_';
@@ -247,7 +248,7 @@ export function disambiguateOriginalBookmarkIds(
     ...Array.from(document.getElementsByTagName('w:bookmarkEnd')),
   ]).map((boundary) => Number(boundary.getAttribute('w:id')))
     .filter((id) => Number.isSafeInteger(id) && id >= 0);
-  let nextId = Math.max(-1, ...usedNumericIds) + 1;
+  let nextId = maxOf(-1, usedNumericIds) + 1;
   const replacements = new Map<string, string>();
   for (const [id, starts] of originalStarts) {
     if (starts.length !== 1) continue;

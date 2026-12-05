@@ -26,6 +26,7 @@ import { paragraphJoinParts, representative, type TaggedMoveRelation, type Tagge
 import { guardBodyTableTopology } from './tableTopologyGuard.js';
 import { leaveOutRowlessTables, replaceSkeletonChangedRows } from './tableTopologyNormalization.js';
 import { collectContentControlPropertyChanges } from './unrepresentedChanges.js';
+import { appendAll } from '@usejunior/docx-core';
 
 export type TaggedTreeDivergenceClass = 'projection-inequivalent' | 'projection-equivalent';
 
@@ -511,7 +512,7 @@ export function buildTaggedTreePublication(
   if (input.guardTableTopology) {
     // The main body always sets it; a header, footer or text-box story sets
     // it first and drops it only when it refuses that story's tables (#1393).
-    leftOutTables.push(...leaveOutRowlessTables(constructed.tree));
+    appendAll(leftOutTables, leaveOutRowlessTables(constructed.tree));
     replaceSkeletonChangedRows(constructed.tree);
     guardBodyTableTopology(constructed.tree);
   }
@@ -588,7 +589,7 @@ export function runTaggedTreeShadow(input: TaggedTreeShadowInput): TaggedTreeSha
   });
   const diagnostics = verifyGlobalEqualContentInvariant(constructed.tree, constructed.moves);
   const shadowXml = buildTaggedTreeShadowXml(input);
-  diagnostics.push(...verifySerializedMoveRanges(shadowXml, constructed.moves));
+  appendAll(diagnostics, verifySerializedMoveRanges(shadowXml, constructed.moves));
 
   const expectedAccept = text(acceptAllChanges(input.revisedXml));
   const expectedReject = text(rejectAllChanges(input.originalXml));

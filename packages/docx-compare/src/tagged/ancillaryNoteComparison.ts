@@ -16,6 +16,7 @@ import {
   parseDocumentXml,
 } from './xmlToWmlElement.js';
 import { ComparisonError } from '../errors.js';
+import { appendAll } from '@usejunior/docx-core';
 
 const serializer = new XMLSerializer();
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -358,7 +359,7 @@ export function findCorrespondingNotePairs(
       }
       pairs.push({ originalId, revisedId, ordinal, originalSequence, revisedSequence });
     }
-    if (aligned) candidates.push(...pairs);
+    if (aligned) appendAll(candidates, pairs);
   }
   return candidates;
 }

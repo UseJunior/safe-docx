@@ -24,6 +24,7 @@
  */
 
 import { OOXML } from './namespaces.js';
+import { appendAll } from './bounded_spread.js';
 
 const W_NS = OOXML.W_NS;
 
@@ -89,7 +90,8 @@ function collectRanges(root: Element): RangeRecord[] {
       for (let child = el.firstChild; child; child = child.nextSibling) {
         if (child.nodeType === 1) visit(child as Element);
       }
-      open.splice(0, open.length, ...outer);
+      open.length = 0;
+      appendAll(open, outer);
       return;
     }
 

@@ -23,6 +23,7 @@ import { rejectChanges } from './reject_changes.js';
 import { getParagraphText } from './text.js';
 import { getParagraphBookmarkId, findParagraphByBookmarkId } from './bookmarks.js';
 import type { Comment } from './comments.js';
+import { appendAll } from './bounded_spread.js';
 
 const W_NS = OOXML.W_NS;
 
@@ -309,10 +310,10 @@ function ownChildrenThroughWrappers(el: Element, localName: string): Element[] {
       out.push(child);
     } else if (isW(child, 'sdt')) {
       for (const content of directChildren(child, 'sdtContent')) {
-        out.push(...ownChildrenThroughWrappers(content, localName));
+        appendAll(out, ownChildrenThroughWrappers(content, localName));
       }
     } else if (isW(child, 'customXml')) {
-      out.push(...ownChildrenThroughWrappers(child, localName));
+      appendAll(out, ownChildrenThroughWrappers(child, localName));
     }
   }
   return out;

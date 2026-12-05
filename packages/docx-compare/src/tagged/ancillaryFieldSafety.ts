@@ -27,6 +27,7 @@ import {
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 import { ComparisonError } from '../errors.js';
 import { compareCodeUnits } from '@usejunior/docx-core';
+import { appendAll } from '@usejunior/docx-core';
 
 const serializer = new XMLSerializer();
 const NOTE_PARTS = [
@@ -197,7 +198,7 @@ function inspectNotePart(
     else seen.add(id);
     entries.push({ id, element });
   }
-  issues.push(...[...duplicates].sort((a, b) => {
+  appendAll(issues, [...duplicates].sort((a, b) => {
     const left = BigInt(a);
     const right = BigInt(b);
     return left < right ? -1 : left > right ? 1 : 0;
@@ -507,7 +508,7 @@ async function evaluateAncillaryFieldSafetyUnsafe(
       selectingBindings: targetBindings.map(publicBindingLocator),
     };
     const storyStrictIssues = strictIssues(finalXml, targetPath, locator);
-    issues.push(...storyStrictIssues);
+    appendAll(issues, storyStrictIssues);
     if (storyStrictIssues.length > 0) continue;
     if (sourceXml === null) {
       issues.push({
@@ -525,8 +526,8 @@ async function evaluateAncillaryFieldSafetyUnsafe(
       sourceSide,
       provenance,
     );
-    issues.push(...comparison.issues);
-    ranges.push(...comparison.ranges);
+    appendAll(issues, comparison.issues);
+    appendAll(ranges, comparison.ranges);
     stories.push({
       storyKind: targetBindings[0]!.kind,
       normalizedPartPath: targetPath,
@@ -562,7 +563,7 @@ async function evaluateAncillaryFieldSafetyUnsafe(
           note.entry,
           input.baseSide,
         );
-        issues.push(...baseInspection.issues);
+        appendAll(issues, baseInspection.issues);
       }
       if (sourceContributes && sourceXml !== null) {
         sourceInspection = inspectNotePart(
@@ -572,10 +573,10 @@ async function evaluateAncillaryFieldSafetyUnsafe(
           note.entry,
           input.mergeSourceSide,
         );
-        issues.push(...sourceInspection.issues);
+        appendAll(issues, sourceInspection.issues);
       }
       finalInspection = inspectNotePart(finalXml, note.path, note.root, note.entry);
-      issues.push(...finalInspection.issues);
+      appendAll(issues, finalInspection.issues);
     } catch (error) {
       issues.push({
         category: 'strict_field_structure',
@@ -616,7 +617,7 @@ async function evaluateAncillaryFieldSafetyUnsafe(
         `${note.path}:${entry.id}`,
         locator,
       );
-      issues.push(...entryStrictIssues);
+      appendAll(issues, entryStrictIssues);
       if (entryStrictIssues.length > 0) continue;
       if (
         !sourceEntry ||
@@ -672,8 +673,8 @@ async function evaluateAncillaryFieldSafetyUnsafe(
             },
         ];
         for (const comparison of sideComparisons) {
-          issues.push(...comparison.issues);
-          ranges.push(...comparison.ranges);
+          appendAll(issues, comparison.issues);
+          appendAll(ranges, comparison.ranges);
         }
         stories.push({
           storyKind: note.storyKind,
@@ -701,8 +702,8 @@ async function evaluateAncillaryFieldSafetyUnsafe(
         sourceSide,
         provenance,
       );
-      issues.push(...comparison.issues);
-      ranges.push(...comparison.ranges);
+      appendAll(issues, comparison.issues);
+      appendAll(ranges, comparison.ranges);
       stories.push({
         storyKind: note.storyKind,
         normalizedPartPath: note.path,

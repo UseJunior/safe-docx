@@ -42,6 +42,7 @@ import {
 } from './taggedTree.js';
 import { recordDegradation } from '../degradations.js';
 import { compareCodeUnits } from '@usejunior/docx-core';
+import { appendAll } from '@usejunior/docx-core';
 
 const PROPERTY_SCOPE_BY_CONTAINER: Readonly<Record<string, { child: string; scope: PropertyScope }>> = {
   r: { child: 'rPr', scope: 'run' },
@@ -1320,7 +1321,7 @@ function constructBoth(
       }
       const join: ParagraphJoin = { kind: group.kind, members, parts: group.parts };
       for (const member of members) member.paragraphJoin = join;
-      children.push(...members);
+      appendAll(children, members);
     }
     emitPlainGap(originalEnd, revisedEnd);
   };
