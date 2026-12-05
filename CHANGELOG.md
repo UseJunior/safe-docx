@@ -12,6 +12,11 @@
   text cannot be set in small caps yet (#1622). Formatting tags inside a
   `{% tc %}` entry are now checked for attributes and text like any other.
   (#1606)
+- `docx-markdoc pull` writes words typed at the end of a `{% u %}`,
+  `{% smallcaps %}`, bold or italic span inside the span's markup, and words
+  deleted there from inside it; before, they went after the closing tag and
+  the pull was left incomplete. Text typed in plain formatting right after a
+  span still stays outside it. (#1623)
 
 ## 0.26.1
 
