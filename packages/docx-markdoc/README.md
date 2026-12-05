@@ -865,10 +865,9 @@ such as an unclosed tag, and headings below `###`.
   the period in ordinary letters. Like `{% u %}`, it nests with bold, italic,
   `{% u %}`, fill-ins and `{% literal %}`, may stand alone as a paragraph,
   and takes no attributes. An empty `{% smallcaps %}` fails with
-  `INVALID_SMALL_CAPS`. Footnote text cannot be set in small caps yet: the
-  tag in a footnote fails with `INVALID_FOOTNOTE`, and a
-  `{% xref show="text" /%}` in a footnote cannot point at a target that
-  holds small caps (`XREF_TEXT_TARGET_UNSUPPORTED`); see #1622.
+  `INVALID_SMALL_CAPS`. It works in footnote text too, and a
+  `{% xref show="text" /%}` in a footnote may point at a target that holds
+  small caps.
 - `{% fnref id="price" /%}` places a footnote reference, and a top-level
   `{% footnote id="price" %}See Schedule A.{% /footnote %}` block holds its
   text. Put each block anywhere at the top level, such as after the paragraph

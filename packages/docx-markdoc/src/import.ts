@@ -5,6 +5,7 @@ import {
   W,
   ZIP_EPOCH,
   computeContentFingerprint,
+  extractEffectiveRunFormatting,
   parseRelationshipEntries,
   type StylesModel,
 } from '@usejunior/docx-core';
@@ -139,6 +140,35 @@ function withCrossReferences(runs: AnnotationRun[], references: readonly Paragra
   return result;
 }
 
+/**
+ * A source run's small caps as the canonical run keeps it: `true` when it is
+ * on, whether set directly or through a style, `false` when it is off but the
+ * run turns it off directly or its own character style chain would turn it on
+ * outside this paragraph (small caps is a toggle, so a paragraph style that
+ * also sets it cancels it, and projection keeps the character style but not
+ * the paragraph), and undefined otherwise. It is read from the run itself, not
+ * from `tagged_text`, whose tags cannot be told apart from the same
+ * characters typed as text.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.2.33
+ * @see https://github.com/UseJunior/safe-docx/issues/1622
+ */
+function runSmallCaps(run: Element, paragraph: Element, styles: StylesModel): boolean | undefined {
+  const pPr = Array.from(paragraph.childNodes).find((node): node is Element => node.nodeType === 1
+    && (node as Element).namespaceURI === OOXML.W_NS && (node as Element).localName === W.pPr) ?? null;
+  const pStyle = pPr ? Array.from(pPr.getElementsByTagNameNS(OOXML.W_NS, W.pStyle))[0] as Element | undefined : undefined;
+  const paragraphStyleId = pStyle ? (pStyle.getAttributeNS(OOXML.W_NS, W.val) ?? pStyle.getAttribute('w:val')) : null;
+  const effective = extractEffectiveRunFormatting({ run, paragraphPPr: pPr, paragraphStyleId, styles }).smallCaps === true;
+  const rPr = Array.from(run.childNodes).find((node): node is Element => node.nodeType === 1
+    && (node as Element).namespaceURI === OOXML.W_NS && (node as Element).localName === W.rPr);
+  const direct = rPr ? Array.from(rPr.childNodes).some((node) => node.nodeType === 1
+    && (node as Element).namespaceURI === OOXML.W_NS && (node as Element).localName === W.smallCaps) : false;
+  if (effective) return true;
+  if (direct) return false;
+  const withoutParagraph = extractEffectiveRunFormatting({ run, paragraphPPr: null, paragraphStyleId: null, styles }).smallCaps === true;
+  return withoutParagraph ? false : undefined;
+}
+
 function bodyFromParagraphs(
   paragraphs: Array<{ tagged_text: string }>,
   container: Element,
@@ -147,6 +177,7 @@ function bodyFromParagraphs(
   hyperlinks: ReadonlyMap<Element, string>,
   bookmarks: ReadonlyMap<string, BookmarkTarget>,
   report: ImportedCrossReferences,
+  styles: StylesModel,
 ): AnnotationParagraph[] {
   if (paragraphs.length === 0) throw new DocxMarkdocError('ANNOTATION_IMPORT_UNSUPPORTED', `Annotation ${annotationId} has no admitted paragraphs.`, { annotationId });
   const sourceParagraphs = Array.from(container.getElementsByTagNameNS(OOXML.W_NS, W.p)) as Element[];
@@ -156,7 +187,7 @@ function bodyFromParagraphs(
     if (!sourceParagraph) return { runs: parsed };
     const { references, unsupported } = paragraphCrossReferences(sourceParagraph, { bookmarks });
     for (const item of unsupported) report.keptAsText.push({ location: annotationId, instruction: item.instruction, reason: item.reason });
-    const spans: Array<{ start: number; end: number; styleId?: string; fontSizeHalfPoints?: number; hyperlinkDestination?: string }> = [];
+    const spans: Array<{ start: number; end: number; styleId?: string; fontSizeHalfPoints?: number; smallCaps?: boolean; hyperlinkDestination?: string }> = [];
     let offset = 0;
     for (const run of Array.from(sourceParagraph.getElementsByTagNameNS(OOXML.W_NS, W.r)) as Element[]) {
       if (run.getElementsByTagNameNS(OOXML.W_NS, marker).length > 0) continue;
@@ -171,11 +202,13 @@ function bodyFromParagraphs(
       const hyperlink = parent?.nodeType === 1 && parent.namespaceURI === OOXML.W_NS
         && parent.localName === W.hyperlink ? parent : undefined;
       const hyperlinkDestination = hyperlink ? hyperlinks.get(hyperlink) : undefined;
+      const smallCaps = runSmallCaps(run, sourceParagraph, styles);
       spans.push({
         start: offset,
         end: offset + text.length,
         ...(styleId ? { styleId } : {}),
         ...(fontSizeHalfPoints ? { fontSizeHalfPoints } : {}),
+        ...(smallCaps !== undefined ? { smallCaps } : {}),
         ...(hyperlinkDestination ? { hyperlinkDestination } : {}),
       });
       offset += text.length;
@@ -193,6 +226,7 @@ function bodyFromParagraphs(
           ...(run.style ?? {}),
           ...(span?.styleId ? { styleId: span.styleId } : {}),
           ...(span?.fontSizeHalfPoints ? { fontSizeHalfPoints: span.fontSizeHalfPoints } : {}),
+          ...(span?.smallCaps !== undefined ? { smallCaps: span.smallCaps } : {}),
         };
         runs.push({
           text,
@@ -381,10 +415,12 @@ function isAdmittedParagraphProperty(element: Element): boolean {
  * Validate the admitted annotation-body subset and resolve each external link
  * against the relationship part owned by the annotation source part.
  *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.2.33
  * @conformance ECMA-376 edition 5, Part 1 § 17.16.22
  * @conformance ECMA-376 edition 5, Part 2 § 6.5.2.3
  * @conformance ECMA-376 edition 5, Part 2 § 6.5.3.4
  * @see #956
+ * @see https://github.com/UseJunior/safe-docx/issues/1622
  */
 function assertAdmittedAnnotationElement(
   container: Element,
@@ -393,7 +429,7 @@ function assertAdmittedAnnotationElement(
   styles: StylesModel,
   relationshipsDocument: Document | null,
 ): Map<Element, string> {
-  const admitted = new Set(['p', 'pPr', 'pStyle', 'r', 'rPr', 't', marker, 'b', 'i', 'u', 'color', 'highlight', 'rStyle', 'vertAlign', 'sz', 'hyperlink', 'fldChar', 'instrText']);
+  const admitted = new Set(['p', 'pPr', 'pStyle', 'r', 'rPr', 't', marker, 'b', 'i', 'smallCaps', 'u', 'color', 'highlight', 'rStyle', 'vertAlign', 'sz', 'hyperlink', 'fldChar', 'instrText']);
   assertOnlyReferenceFields(container, annotationId);
   const relationships = parseRelationshipEntries(relationshipsDocument);
   const resolvedHyperlinks = new Map<Element, string>();
@@ -435,7 +471,7 @@ function assertAdmittedAnnotationElement(
       const run = element.parentNode as Element | null;
       const markerRun = Boolean(run?.getElementsByTagNameNS(OOXML.W_NS, marker).length);
       for (const property of Array.from(element.childNodes).filter((child) => child.nodeType === 1) as Element[]) {
-        const allowed = ['b', 'i', 'u', 'color', 'highlight', 'sz'];
+        const allowed = ['b', 'i', 'smallCaps', 'u', 'color', 'highlight', 'sz'];
         const nonApplicableFallback = COMPLEX_SCRIPT_TWINS.has(property.localName)
           && !COMPLEX_SCRIPT_TEXT.test(run?.textContent ?? '');
         if (property.localName === W.rStyle && !markerRun) {
@@ -501,6 +537,7 @@ function annotationMarkdoc(annotation: CanonicalAnnotation): string[] {
           ...(style.styleId ? [`style="${escapeAttribute(style.styleId)}"`] : []),
           ...(style.fontSizeHalfPoints ? [`size=${style.fontSizeHalfPoints}`] : []),
           ...(style.bold ? ['bold=true'] : []), ...(style.italic ? ['italic=true'] : []), ...(style.underline ? ['underline=true'] : []),
+          ...(style.smallCaps === undefined ? [] : [`smallcaps=${style.smallCaps}`]),
           ...(style.color ? [`color="${style.color}"`] : []), ...(style.highlight ? [`highlight="${style.highlight}"`] : []),
         ];
         content.push(`{% annotation-run ${styleAttributes.join(' ')} %}${escapeText(run.text)}{% /annotation-run %}`);
@@ -613,7 +650,7 @@ export async function importDocxToMarkdoc(source: Buffer): Promise<ImportResult>
     }
     const annotation: CanonicalAnnotation = {
       id,
-      body: bodyFromParagraphs(comment.paragraphs, commentElement, id, 'annotationRef', hyperlinks, bookmarks, report),
+      body: bodyFromParagraphs(comment.paragraphs, commentElement, id, 'annotationRef', hyperlinks, bookmarks, report, styles),
       author: comment.author || undefined,
       initials: comment.initials || undefined,
       date: comment.date || undefined,
@@ -648,7 +685,7 @@ export async function importDocxToMarkdoc(source: Buffer): Promise<ImportResult>
     const reference = footnote.referencePoints[0]!;
     const anchor: AnnotationAnchor = { kind: 'point', point: { paragraphId: reference.paragraphId, offset: reference.textOffset } };
     annotations.push({
-      id, body: withoutMarkSeparatorSpace(bodyFromParagraphs(footnote.paragraphs, footnoteElement, id, 'footnoteRef', hyperlinks, bookmarks, report), footnoteElement), audience: 'unspecified', semanticRole: 'substantive-footnote',
+      id, body: withoutMarkSeparatorSpace(bodyFromParagraphs(footnote.paragraphs, footnoteElement, id, 'footnoteRef', hyperlinks, bookmarks, report, styles), footnoteElement), audience: 'unspecified', semanticRole: 'substantive-footnote',
       sourcePresentation: 'footnote', sourceAnchor: anchor, anchor,
     });
   }

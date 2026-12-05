@@ -7,8 +7,9 @@
       attributes, nesting with bold, italic, `{% u %}`, fill-ins and literal
       text (`-02`).
 - [x] 1.3 Fail closed on an empty tag, attributes (also inside `{% tc %}`),
-      block placement, a text cross-reference inside the tag, the tag in a
-      footnote, and a footnote text reference to a small-caps target (`-03`).
+      block placement and a text cross-reference inside the tag (`-03`). The
+      footnote refusals first added here were lifted by
+      `admit-annotation-smallcaps` (#1622).
 
 ## 2. Verification and pull
 

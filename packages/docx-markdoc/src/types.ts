@@ -25,8 +25,10 @@ export type AnnotationAnchor = AnnotationPointAnchor | AnnotationRangeAnchor;
  * Canonical formatting retained while projecting annotation body runs.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.2.29
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.2.33
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.2.38
  * @see #951
+ * @see https://github.com/UseJunior/safe-docx/issues/1622
  */
 export type AnnotationRunStyle = {
   /** Named Word character style retained through comment/footnote projection. */
@@ -35,6 +37,8 @@ export type AnnotationRunStyle = {
   fontSizeHalfPoints?: number;
   bold?: boolean;
   italic?: boolean;
+  /** Small capitals (`w:smallCaps`). */
+  smallCaps?: boolean;
   underline?: boolean;
   color?: string;
   highlight?: 'black' | 'blue' | 'cyan' | 'green' | 'magenta' | 'red' | 'yellow' | 'white' | 'darkBlue' | 'darkCyan' | 'darkGreen' | 'darkMagenta' | 'darkRed' | 'darkYellow' | 'darkGray' | 'lightGray' | 'none';
