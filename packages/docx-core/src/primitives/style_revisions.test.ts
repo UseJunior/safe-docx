@@ -165,6 +165,42 @@ describe('style-definition revisions (#1586)', () => {
     expect(wChild(wChild(style(root, 'Normal'), 'rPr'), 'rPrChange')).toBeDefined();
   });
 
+  test('an author selector keeps style and body records apart when an imported package reuses an id', async () => {
+    const stylesXml =
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="${W}">` +
+      '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/>' +
+      '<w:rPr><w:sz w:val="28"/><w:rPrChange w:id="7" w:author="StyleAuthor"><w:rPr><w:sz w:val="24"/></w:rPr></w:rPrChange></w:rPr>' +
+      '</w:style></w:styles>';
+    const build = async () => {
+      const zip = await DocxZip.load(await buildDocxFromBodyXml(
+        '<w:p><w:ins w:id="7" w:author="BodyAuthor"><w:r><w:t>Kept</w:t></w:r></w:ins></w:p>',
+      ));
+      zip.writeText('word/styles.xml', stylesXml);
+      return zip.toBuffer();
+    };
+    const bodyText = async (doc: DocxDocument) => {
+      const zip = await DocxZip.load((await doc.toBuffer()).buffer);
+      const body = parseXml(await zip.readText('word/document.xml'));
+      return Array.from(body.getElementsByTagNameNS(W, 't')).map((t) => t.textContent).join('');
+    };
+
+    const styleOnly = await DocxDocument.load(await build());
+    const styleResult = await styleOnly.rejectAIEdits({ author: 'StyleAuthor' });
+    expect(styleResult.selectedIds).toEqual(['7']);
+    expect(styleResult.result.insertionsRemoved).toBe(0);
+    expect(styleResult.result.propertyChangesReverted).toBe(1);
+    expect(await bodyText(styleOnly)).toBe('Kept');
+    let root = (await stylesAfter((await styleOnly.toBuffer()).buffer)).documentElement;
+    expect(props(wChild(style(root, 'Normal'), 'rPr'))).toEqual(['sz[val=24]']);
+
+    const bodyOnly = await DocxDocument.load(await build());
+    const bodyResult = await bodyOnly.rejectAIEdits({ author: 'BodyAuthor' });
+    expect(bodyResult.result.insertionsRemoved).toBe(1);
+    expect(bodyResult.result.propertyChangesReverted).toBe(0);
+    root = (await stylesAfter((await bodyOnly.toBuffer()).buffer)).documentElement;
+    expect(wChild(wChild(style(root, 'Normal'), 'rPr'), 'rPrChange')).toBeDefined();
+  });
+
   test('new revision ids are seeded above the style records', async () => {
     const doc = await DocxDocument.load(await buildPackage());
     expect(inferStartingRevisionIdState(...await doc.getRevisionSeedDocuments()).nextId).toBe(9009);
