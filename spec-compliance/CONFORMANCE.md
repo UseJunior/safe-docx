@@ -63,7 +63,7 @@ Allure labels via `testAllure.conformance({…})`; source code carries
 | `ECMA-PART1-17-6-11` | w:pgMar page margin emission | 5 | 1 | 17.6.11 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:pgMar` | packages/docx-core/src/primitives/sections.ts; packages/docx-core/src/generation/emit/section.ts |
 | `ECMA-PART1-17-3-1-24` | w:pBdr paragraph border collection | 5 | 1 | 17.3.1.24 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:pBdr` | packages/docx-core/src/generation/emit/borders.ts; packages/docx-core/src/generation/generation-paragraph-borders.test.ts |
 | `ECMA-PART1-17-3-1-26` | w:pPr child-element ordering | 5 | 1 | 17.3.1.26 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:pPr` | packages/docx-core/src/generation/ordering.ts; packages/docx-core/src/generation/emit/properties.ts; packages/docx-core/src/generation/ordering-schema.test.ts; packages/docx-core/src/generation/generation-styles-formatting.test.ts |
-| `ECMA-PART1-17-3-1-12` | w:ind paragraph indentation | 5 | 1 | 17.3.1.12 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:ind` | packages/docx-core/src/generation/emit/properties.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/paragraph-layout.test.ts |
+| `ECMA-PART1-17-3-1-12` | w:ind paragraph indentation | 5 | 1 | 17.3.1.12 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:ind` | packages/docx-core/src/generation/emit/properties.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/paragraph-layout.test.ts; packages/docx-markdoc/src/create/paragraph-first-line-indent.test.ts |
 | `ECMA-PART1-17-3-1-13` | w:jc paragraph alignment | 5 | 1 | 17.3.1.13 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:jc` | packages/docx-core/src/primitives/layout.ts; packages/docx-mcp/src/tools/format_layout_paragraph_properties.test.ts |
 | `ECMA-PART1-17-3-1-14` | w:keepLines keep paragraph lines together | 5 | 1 | 17.3.1.14 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:keepLines` | packages/docx-core/src/primitives/layout.ts; packages/docx-mcp/src/tools/format_layout_paragraph_properties.test.ts |
 | `ECMA-PART1-17-3-1-15` | w:keepNext keep paragraph with next | 5 | 1 | 17.3.1.15 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:keepNext` | packages/docx-core/src/primitives/layout.ts; packages/docx-mcp/src/tools/format_layout_paragraph_properties.test.ts |
@@ -1082,15 +1082,18 @@ decision.
 - **Part / Section:** Part 1 § 17.3.1.12
 - **Canonical URL:** https://ecma-international.org/publications-and-standards/standards/ecma-376/
 - **Schema reference:** `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:ind`
-- **Verified by:** packages/docx-core/src/generation/emit/properties.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/paragraph-layout.test.ts
+- **Verified by:** packages/docx-core/src/generation/emit/properties.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/paragraph-layout.test.ts; packages/docx-markdoc/src/create/paragraph-first-line-indent.test.ts
 
 `w:ind` sets a paragraph's indentation. A `docx-markdoc create`
-`{% paragraph-layout %}` paragraph carries `w:left` and `w:hanging` in twips
-(`w:hanging` never larger than `w:left`, so the first line stays inside the
-text area). The read-back reads every attribute of a body paragraph's direct
-`w:ind`, and the build compares it with the source. Style-level indents,
-`w:start`/`w:end`, the character-unit attributes and `w:firstLine` are not
-written by `create`.
+`{% paragraph-layout %}` paragraph carries `w:left`, `w:firstLine` and
+`w:hanging` in twips (`w:hanging` never larger than `w:left`, so the first
+line stays inside the text area). `w:firstLine` and `w:hanging` are mutually
+exclusive (if both are present, `w:firstLine` is ignored), so `create`
+rejects a tag that asks for both, and `pull` writes no tag for an added or
+retyped paragraph that sets both (it reports the formatting instead). The
+read-back reads every attribute of a body paragraph's direct `w:ind`, and the
+build compares it with the source. Style-level indents, `w:start`/`w:end` and
+the character-unit attributes are not written by `create`.
 
 ### ECMA-PART1-17-3-1-13 — w:jc paragraph alignment
 

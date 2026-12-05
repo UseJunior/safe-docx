@@ -1080,16 +1080,19 @@ part: 1
 section: "17.3.1.12"
 url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
 schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:ind
-verifiedBy: packages/docx-core/src/generation/emit/properties.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/paragraph-layout.test.ts
+verifiedBy: packages/docx-core/src/generation/emit/properties.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/paragraph-layout.test.ts; packages/docx-markdoc/src/create/paragraph-first-line-indent.test.ts
 ```
 
 `w:ind` sets a paragraph's indentation. A `docx-markdoc create`
-`{% paragraph-layout %}` paragraph carries `w:left` and `w:hanging` in twips
-(`w:hanging` never larger than `w:left`, so the first line stays inside the
-text area). The read-back reads every attribute of a body paragraph's direct
-`w:ind`, and the build compares it with the source. Style-level indents,
-`w:start`/`w:end`, the character-unit attributes and `w:firstLine` are not
-written by `create`.
+`{% paragraph-layout %}` paragraph carries `w:left`, `w:firstLine` and
+`w:hanging` in twips (`w:hanging` never larger than `w:left`, so the first
+line stays inside the text area). `w:firstLine` and `w:hanging` are mutually
+exclusive (if both are present, `w:firstLine` is ignored), so `create`
+rejects a tag that asks for both, and `pull` writes no tag for an added or
+retyped paragraph that sets both (it reports the formatting instead). The
+read-back reads every attribute of a body paragraph's direct `w:ind`, and the
+build compares it with the source. Style-level indents, `w:start`/`w:end` and
+the character-unit attributes are not written by `create`.
 
 ## [ECMA-PART1-17-3-1-13] w:jc paragraph alignment
 
