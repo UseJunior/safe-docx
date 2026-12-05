@@ -1082,6 +1082,8 @@ async function canonicalizeRelationshipReferences(
 export interface AtomizerOptions {
   /** Input admission limits, checked once per input before parsing. */
   limits?: Partial<ComparisonLimits>;
+  /** `'redacted'` strips document text from any error this call raises. Default `'full'`. */
+  errorDetail?: 'redacted' | 'full';
   /** Author name for track changes. Default: "Comparison" */
   author?: string;
   /** Timestamp for track changes. Default: current time */
@@ -2423,7 +2425,7 @@ export async function compareDocumentsAtomizer(
   return atComparisonBoundary(async () => {
     await admitComparisonInputs(original, revised, options.limits);
     return compareAdmittedDocuments(original, revised, options);
-  });
+  }, options.errorDetail);
 }
 
 /**

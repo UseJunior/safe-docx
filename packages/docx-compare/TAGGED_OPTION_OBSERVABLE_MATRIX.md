@@ -20,6 +20,7 @@ are declared in [`numberingIntegration.ts`](src/tagged/numberingIntegration.ts).
 | Setting | Surface | Tagged observable and evidence |
 | --- | --- | --- |
 | `limits` | Public / low-level | Input admission limits (`maxInputBytes`, `maxEntries`, `maxEntryBytes`, `maxTotalBytes`, `maxCompressionRatio`), checked once per input before any archive is opened; an exceeded limit throws a `ComparisonInputError` naming it. Defaults are `DEFAULT_COMPARISON_LIMITS`; a non-positive value is a `TypeError`. Covered by `src/integration/input-admission.test.ts`. |
+| `errorDetail` | Public / low-level | `'redacted'` rebuilds any error the call raises on its own class with only its name, code, family, hint and an allowlist of structural fields, so no message, field, stack or cause carries document text; `'full'` (the default until 1.0) keeps everything. Any other value is a `TypeError`. Covered by `src/redaction.test.ts`. |
 | `author` | Public / low-level | Supplies `w:author` on generated revision and property-change markup; covered by `src/tagged/taggedTreeSerializer.test.ts`. |
 | `revisionFidelity` | Public | When true, refuses final bytes whose accept/reject projections diverge. Enabled by default in MCP. Covered by `../docx-core/test-primitives/revision_fidelity.test.ts` and `../docx-mcp/src/tools/revision_fidelity.test.ts`. |
 | `date` | Public / low-level | Supplies normalized `w:date` on generated revision and property-change markup; covered by `src/tagged/taggedTreeSerializer.test.ts`. |

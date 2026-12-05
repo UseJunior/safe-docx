@@ -20,6 +20,12 @@ export interface CompareOptions {
    * the defaults (DEFAULT_COMPARISON_LIMITS) sit far above real documents.
    */
   limits?: Partial<ComparisonLimits>;
+  /**
+   * `'redacted'`: an error this call raises carries no document text (its
+   * class, code, family, hint and structural fields only). Default `'full'`
+   * until the 1.0 release, then `'redacted'`.
+   */
+  errorDetail?: 'redacted' | 'full';
   /** Author name for revision tracking. Default: "Comparison" */
   author?: string;
   /**

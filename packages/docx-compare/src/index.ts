@@ -8,6 +8,7 @@
 import { atComparisonBoundary } from './boundary.js';
 import { compareAdmittedDocuments } from './tagged/pipeline.js';
 import { admitComparisonInputs } from './admission.js';
+import { COMPARISON_ERROR_DETAILS } from './redaction.js';
 import { assertComparisonRevisionFidelity } from './tagged/revisionFidelity.js';
 import { choosePlaceholderRevisionDate, omitPlaceholderRevisionDates } from './revisionDateOmission.js';
 import { COMPARE_REVISION_GROUPINGS, DEFAULT_COMPARE_REVISION_GROUPING, type CompareOptions, type CompareResult } from './compare-types.js';
@@ -95,7 +96,7 @@ export async function compareDocuments(
   revised: Uint8Array,
   options: CompareOptions = {},
 ): Promise<CompareResult> {
-  return atComparisonBoundary(() => runCompareDocuments(original, revised, options));
+  return atComparisonBoundary(() => runCompareDocuments(original, revised, options), options?.errorDetail);
 }
 
 async function runCompareDocuments(
@@ -120,6 +121,11 @@ async function runCompareDocuments(
     detectMoves,
     revisionGrouping = DEFAULT_COMPARE_REVISION_GROUPING,
   } = options;
+  if (options.errorDetail !== undefined && !COMPARISON_ERROR_DETAILS.includes(options.errorDetail)) {
+    throw new TypeError(
+      `Unsupported errorDetail: ${String(options.errorDetail)}. Expected one of: ${COMPARISON_ERROR_DETAILS.join(', ')}.`,
+    );
+  }
   if (!COMPARE_REVISION_GROUPINGS.includes(revisionGrouping)) {
     throw new TypeError(
       `Unsupported revisionGrouping: ${String(revisionGrouping)}. ` +
@@ -186,6 +192,7 @@ export {
 } from './errors.js';
 export { NoteDefinitionComparisonDeclinedError } from './tagged/ancillaryNoteComparison.js';
 export { DEFAULT_COMPARISON_LIMITS } from './admission.js';
+export { COMPARISON_ERROR_DETAILS, type ComparisonErrorDetail } from './redaction.js';
 export * from './move-detection.js';
 export {
   areRunPropertiesEqual,

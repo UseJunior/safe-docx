@@ -5,7 +5,7 @@
 This inventory adjudicates every package-root export before the tagged-spine breaking release.
 “Deprecated” means retained for one release; “breaking removal” means intentionally absent now.
 
-- Stable compatibility surface: 90
+- Stable compatibility surface: 92
 - Deprecated for one release: 22
 - Documented breaking removals: 58
 
@@ -55,11 +55,13 @@ This inventory adjudicates every package-root export before the tagged-spine bre
 | `compareSourceProjectedFormattingFidelity` | function | `src/tagged/formattingFidelity.ts` | yes | stable compatibility |
 | `CompareStats` | interface | `src/compare-types.ts` | yes | stable compatibility |
 | `compareTexts` | function | `src/tagged/trackChangesAcceptorAst.ts` | yes | stable compatibility |
+| `COMPARISON_ERROR_DETAILS` | value | `src/redaction.ts` | yes | stable compatibility |
 | `COMPARISON_ERROR_FAMILIES` | value | `src/errors.ts` | yes | stable compatibility |
 | `ComparisonDegradation` | interface | `src/compare-types.ts` | yes | stable compatibility |
 | `ComparisonDegradationKind` | type | `src/compare-types.ts` | yes | stable compatibility |
 | `ComparisonDiagnostics` | interface | `src/compare-types.ts` | yes | stable compatibility |
 | `ComparisonError` | class | `src/errors.ts` | yes | stable compatibility |
+| `ComparisonErrorDetail` | type | `src/redaction.ts` | yes | stable compatibility |
 | `ComparisonErrorFamily` | type | `src/errors.ts` | yes | stable compatibility |
 | `comparisonErrorInfo` | function | `src/errors.ts` | yes | stable compatibility |
 | `ComparisonErrorOptions` | interface | `src/errors.ts` | yes | stable compatibility |
@@ -191,6 +193,7 @@ This inventory adjudicates every package-root export before the tagged-spine bre
 | `date` | stable compatibility |
 | `detectMoves` | stable compatibility |
 | `engine` | breaking removal |
+| `errorDetail` | stable compatibility |
 | `ignoreFormatting` | stable compatibility |
 | `limits` | stable compatibility |
 | `maxWordRefinementChangeRanges` | breaking removal |

@@ -139,12 +139,3 @@ export function toComparisonError(error: unknown): unknown {
   }
   return new ComparisonInternalError(error);
 }
-
-/** Run a public entry point so every error it raises leaves normalized. */
-export async function withComparisonErrors<T>(run: () => Promise<T>): Promise<T> {
-  try {
-    return await run();
-  } catch (error) {
-    throw toComparisonError(error);
-  }
-}

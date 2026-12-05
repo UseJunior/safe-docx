@@ -5,7 +5,7 @@
 Every export of the package root with its full signature or members. A
 change to this file is a change to the public surface: review it as one.
 
-Exports: 112
+Exports: 114
 
 ## `AncillaryBindingLocator` (interface)
 
@@ -148,6 +148,12 @@ strictFieldStructure: "passed"
 ReadonlyArray<CompareRevisionGrouping>
 ```
 
+## `COMPARISON_ERROR_DETAILS` (value)
+
+```ts
+ReadonlyArray<ComparisonErrorDetail>
+```
+
 ## `COMPARISON_ERROR_FAMILIES` (value)
 
 ```ts
@@ -160,6 +166,7 @@ ReadonlyArray<ComparisonErrorFamily>
 author?: string | undefined
 date?: Date | null | undefined
 detectMoves?: boolean | undefined
+errorDetail?: "redacted" | "full" | undefined
 ignoreFormatting?: boolean | undefined
 limits?: Partial<ComparisonLimits> | undefined
 revisionFidelity?: boolean | undefined
@@ -238,6 +245,12 @@ readonly detail?: unknown
 readonly family: ComparisonErrorFamily
 readonly hint?: string | undefined
 stack?: string | undefined
+```
+
+## `ComparisonErrorDetail` (type)
+
+```ts
+"redacted" | "full"
 ```
 
 ## `ComparisonErrorFamily` (type)
