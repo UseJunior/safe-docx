@@ -149,6 +149,9 @@ test('paragraph bookmark names and ids are unchanged on a mixed intrinsic/fallba
     expect(new Set(starts.map((s) => s.name)).size).toBe(starts.length);
     const paragraphs = paragraphsOf(doc);
     expect(readIndexes(paragraphs)).toEqual(fallbackReadSet(paragraphs.length, MIXED_FALLBACK_INDEXES));
+    // One read of each fallback paragraph and of each of its neighbours: six
+    // interior fallback paragraphs x 3, plus the last paragraph (no next) x 2.
+    expect(textReads).toHaveBeenCalledTimes(20);
     await allureJsonAttachment('Bookmarks', starts);
   });
 });
@@ -198,6 +201,7 @@ test('single-paragraph insertion keeps pinned names for intrinsic, fallback, col
   let paragraphs!: Element[];
   const names: Record<string, string> = {};
   const reads: Record<string, number[]> = {};
+  const readCounts: Record<string, number> = {};
   await given('the mixed document before any bookmark insertion', () => {
     doc = parseBody(MIXED_BODY);
     paragraphs = paragraphsOf(doc);
@@ -207,6 +211,7 @@ test('single-paragraph insertion keeps pinned names for intrinsic, fallback, col
       textReads.mockClear();
       names[label] = insertSingleParagraphBookmark(doc, p);
       reads[label] = readIndexes(paragraphs);
+      readCounts[label] = textReads.mock.calls.length;
     };
     insert('intrinsic', paragraphs[0]!);
     insert('fallback', paragraphs[1]!);
@@ -236,6 +241,9 @@ test('single-paragraph insertion keeps pinned names for intrinsic, fallback, col
       tableCell: [8, 9, 10],
       last: [10, 11],
       detached: [-1],
+    });
+    expect(readCounts).toEqual({
+      intrinsic: 0, fallback: 3, emptyFirst: 3, emptyCollision: 3, tableCell: 3, last: 2, detached: 1,
     });
     expect(getParagraphBookmarkId(paragraphs[4]!)).toBe(SINGLE_EXPECTED.emptyCollision);
     // The detached paragraph's bookmark lands in its detached parent, so only
