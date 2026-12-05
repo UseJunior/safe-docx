@@ -51,6 +51,98 @@ transitional schema requires `w:date`: they get the fixed neutral date
 Revisions already present in either input keep their own dates.
 The MCP `compare_documents` tool takes `revision_date: 'now' | 'none' | <ISO 8601>`.
 
+## Errors
+
+Every error a comparison raises carries a stable `code` and a `family`.
+Branch on `code` (or on `comparisonErrorInfo(error)`), not on `instanceof`:
+two installed copies of the package have different classes.
+
+| Family | Meaning | Codes |
+|---|---|---|
+| `ComparisonInputError` | The input is not a readable DOCX within limits. | `INPUT_TYPE_INVALID`, `INPUT_TOO_LARGE`, `INPUT_IS_CFB` (a legacy `.doc` or an encrypted package), `INPUT_NOT_ZIP`, `INPUT_ZIP_CORRUPT`, `INPUT_TOO_MANY_ENTRIES`, `INPUT_DUPLICATE_ENTRY`, `INPUT_ENTRY_TOO_LARGE`, `INPUT_TOTAL_TOO_LARGE`, `INPUT_COMPRESSION_RATIO_EXCEEDED`, `INPUT_MISSING_PART`, `DOCUMENT_BODY_MISSING`, `XML_PART_UNPARSEABLE`, `XML_NAMESPACE_REDECLARED`, `XML_DOCTYPE_REFUSED`, `XML_DEPTH_EXCEEDED` |
+| `UnsupportedContent` | The documents hold a change the engine cannot yet represent; it refuses rather than publish a wrong redline. | `UNSUPPORTED_TEXT_BOX_REVISION`, `UNSUPPORTED_BLOCK_CONTAINER_REVISION`, `UNSUPPORTED_TABLE_TOPOLOGY`, `UNSUPPORTED_CONFORMANCE_CLASS`, `MAIN_PART_RELOCATED` |
+| `ComparisonProofFailure` | The redline was built but failed a check it must pass before it is returned (Accept All must give the revised document, Reject All the original). Never an acceptable outcome: report it. | `PUBLICATION_PROOF_FAILED`, `PROJECTION_CONTRACT_VIOLATION`, `ANCILLARY_STORY_UNSAFE`, `TABLE_PROJECTION_MISMATCH`, `TABLE_OCCUPANCY_UNRESOLVED`, `REVISION_FIDELITY_VIOLATION` |
+| `ComparisonInternalError` | A defect. `cause` holds the original error. | `COMPARISON_INTERNAL_ERROR` |
+
+Option misuse (an unknown option value, a non-positive limit) throws a plain
+`TypeError`. Errors may also carry `hint` and `detail`.
+
+### Keeping document text out of errors
+
+A proof failure's details quote the paragraphs that failed, and a wrapped
+cause can quote anything. Pass `errorDetail: 'redacted'` when errors are
+logged or leave your trust boundary: the error keeps its class, `code`,
+`family`, `hint` and structural fields (failed checks, part names, indexes)
+and drops every string that can hold document text, its `cause` included.
+`'full'` is the default.
+
+## Input limits and input safety
+
+Each input is checked once, before it is parsed, against `limits`:
+
+| Limit | Default |
+|---|---|
+| `maxInputBytes` | 256 MiB |
+| `maxEntries` | 10,000 |
+| `maxEntryBytes` (inflated, counted on the stream) | 256 MiB |
+| `maxTotalBytes` (inflated) | 1 GiB |
+| `maxCompressionRatio` (entries over 1 MiB) | 500 |
+| `maxXmlDepth` (element nesting in any part) | 256 |
+
+The defaults sit far above real contracts (the largest pinned corpus
+document has 44 entries, 1.4 MB inflated, compression ratio 53 and nesting
+depth 24). Tighten them for untrusted input:
+
+```ts
+await compareDocuments(original, revised, {
+  limits: { maxInputBytes: 20 * 1024 * 1024, maxTotalBytes: 100 * 1024 * 1024 },
+  errorDetail: 'redacted',
+});
+```
+
+Every XML part is parsed with a document type declaration refused (the
+parser does not expand the entities a DTD declares, so the compared text
+could differ from what a reader that expands them shows) and with nesting limited to `maxXmlDepth`. Parse
+diagnostics are discarded, so a comparison writes nothing to stdout or
+stderr (debug output appears only when `DOCX_COMPARISON_DEBUG` is set).
+
+On Node, the refusals and the silence cover every parse inside the
+comparison. In a browser there is no async context to carry them: the
+DOCTYPE and depth refusals do not apply, and parse diagnostics go to the
+console.
+
+## Diagnostics
+
+`result.diagnostics.degradations` lists every place the comparison
+deliberately took a coarser path than its best one, as
+`{ kind, story, count }`:
+
+| Kind | Meaning |
+|---|---|
+| `runAnchorAlignmentCapped` | Aligning the runs of a paragraph pair passed its size cap; runs were matched by text alone. |
+| `paragraphJoinGapCapped` | One gap was too large to look for paragraphs joined or split; they show as deleted and inserted. |
+| `paragraphJoinBudgetExhausted` | The budget for join and split detection ran out; the rest of the comparison does not look for them. |
+| `noteDefinitionFallback` | A footnote or endnote could not be compared in place and is tracked as a whole definition. |
+| `storyPartLeftUncompared` | A story part shared with the revised document was not compared in place. |
+| `tableGuardRetried` | The table-topology guard refused a nested story, which was compared again with the guard off; the final proofs still apply. |
+| `noteLifecycleRerun` | Marking inserted or deleted notes failed a safety check and was undone and redone. |
+| `numberingPartUnreadable` | A numbering part could not be parsed; list labels were compared without it. |
+| `orphanBookmarkRepaired` | A bookmark start without its end, or the reverse, was given its partner. |
+
+An empty list means the comparison took its best path everywhere. The field
+is absent where degradations cannot be recorded (no async context).
+`result.unrepresentedChanges`, when present, lists changes that the redline
+does not track, such as package parts the engine carries whole.
+
+## Determinism
+
+The same inputs and options give the same bytes, whatever the clock: every
+zip entry has a fixed date, ordering never uses locale collation, nothing is
+random, and a comparison without `date` reads the
+clock once, so every revision it writes carries the same timestamp. With a
+fixed `date` or `date: null` the output does not depend on when it ran. CI
+checks recorded digests on every supported Node version.
+
 ## Package provenance
 
 The output package always starts from the revised DOCX archive. Safe DOCX adds tagged revision markup to that package while preserving revised-side package metadata and parts, including relationship and content-type topology, section properties, headers and footers, and revision-session identifiers.
