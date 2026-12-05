@@ -1,0 +1,794 @@
+/**
+ * Output grading for the creation-authoring eval (#1648): read a produced DOCX into plain facts
+ * (paragraphs with resolved layout, list labels, character formatting, fields and bookmarks; sections
+ * with their inherited headers and footers; footnotes; core properties; styles; charts; tracked
+ * changes), then check each task's assertions against those facts.
+ *
+ * The same facts and assertions grade both arms, so a document passes on what Word would show, not on
+ * how it was written: numbering from a style or from direct numPr, alignment from a style or from the
+ * paragraph, and literal or automatic numbers where a task allows either. Resolution is deliberately
+ * simple: docDefaults, then the style chain, then numbering, then direct formatting, with the last
+ * value winning (toggle properties are not XOR-combined across style levels).
+ */
+import { DOMParser } from '@xmldom/xmldom';
+import { DocxArchive, parseStylesXml } from '../../../docx-core/dist/index.js';
+
+const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+const MC = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
+const C = 'http://schemas.openxmlformats.org/drawingml/2006/chart';
+const WP = 'http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing';
+
+const parse = (xml) => (xml ? new DOMParser({ onError: () => {} }).parseFromString(xml, 'application/xml') : null);
+const elements = (node) => Array.from(node?.childNodes ?? []).filter((c) => c.nodeType === 1);
+const isW = (node, name) => node?.nodeType === 1 && node.namespaceURI === W && node.localName === name;
+const wChild = (node, name) => elements(node).find((c) => isW(c, name));
+const attr = (node, name, ns = W) => (node && node.hasAttributeNS?.(ns, name) ? node.getAttributeNS(ns, name) : null);
+const descendants = (node, ns, name) => (node ? Array.from(node.getElementsByTagNameNS(ns, name)) : []);
+const onOff = (el) => (el ? !['false', '0', 'off'].includes(attr(el, 'val') ?? 'true') : undefined);
+const num = (value) => (value === null || value === undefined || value === '' ? undefined : Number(value));
+
+export const normalizeText = (text) => text.replace(/[‐-―−]/gu, '-').replace(/[‘’]/gu, "'").replace(/[“”]/gu, '"').replace(/\s+/gu, ' ').trim();
+
+function styleChain(styles, id) {
+  const chain = [];
+  const seen = new Set();
+  let current = id ? styles.byId.get(id) : undefined;
+  while (current && !seen.has(current.styleId)) {
+    seen.add(current.styleId);
+    chain.unshift(current);
+    current = current.basedOn ? styles.byId.get(current.basedOn) : undefined;
+  }
+  return chain;
+}
+
+const JC = { start: 'left', left: 'left', end: 'right', right: 'right', center: 'center', both: 'justify', distribute: 'justify', thaiDistribute: 'justify', lowKashida: 'justify', mediumKashida: 'justify', highKashida: 'justify' };
+
+/** Apply one pPr on top of the props gathered so far. */
+function applyPPr(props, pPr) {
+  if (!pPr) return;
+  const jc = wChild(pPr, 'jc');
+  if (jc) props.jc = JC[attr(jc, 'val')] ?? attr(jc, 'val');
+  const ind = wChild(pPr, 'ind');
+  if (ind) {
+    const left = num(attr(ind, 'left') ?? attr(ind, 'start'));
+    const right = num(attr(ind, 'right') ?? attr(ind, 'end'));
+    if (left !== undefined) props.left = left;
+    if (right !== undefined) props.right = right;
+    const hanging = num(attr(ind, 'hanging'));
+    const firstLine = num(attr(ind, 'firstLine'));
+    if (hanging !== undefined) Object.assign(props, { hanging, firstLine: 0 });
+    else if (firstLine !== undefined) Object.assign(props, { firstLine, hanging: 0 });
+  }
+  for (const name of ['keepNext', 'keepLines', 'pageBreakBefore']) {
+    const value = onOff(wChild(pPr, name));
+    if (value !== undefined) props[name] = value;
+  }
+  const spacing = wChild(pPr, 'spacing');
+  if (spacing) {
+    if (attr(spacing, 'before') !== null) props.spaceBefore = num(attr(spacing, 'before'));
+    if (attr(spacing, 'after') !== null) props.spaceAfter = num(attr(spacing, 'after'));
+  }
+  if (wChild(pPr, 'pBdr') && elements(wChild(pPr, 'pBdr')).some((b) => attr(b, 'val') && attr(b, 'val') !== 'none' && attr(b, 'val') !== 'nil')) props.border = true;
+  if (wChild(pPr, 'shd') && !['clear', 'nil'].includes(attr(wChild(pPr, 'shd'), 'fill') ?? 'clear') && attr(wChild(pPr, 'shd'), 'fill') !== 'auto') props.shaded = true;
+  const tabs = wChild(pPr, 'tabs');
+  if (tabs) {
+    for (const tab of elements(tabs).filter((t) => isW(t, 'tab'))) {
+      const pos = num(attr(tab, 'pos'));
+      props.tabs = props.tabs.filter((t) => t.pos !== pos);
+      if (attr(tab, 'val') !== 'clear') props.tabs.push({ pos, val: attr(tab, 'val') });
+    }
+  }
+}
+
+/** Apply one rPr on top of the run props gathered so far. */
+function applyRPr(props, rPr) {
+  if (!rPr) return;
+  const u = wChild(rPr, 'u');
+  if (u) props.u = (attr(u, 'val') ?? 'single') !== 'none';
+  for (const name of ['b', 'i', 'caps', 'smallCaps', 'strike', 'vanish']) {
+    const value = onOff(wChild(rPr, name));
+    if (value !== undefined) props[name] = value;
+  }
+  const fonts = wChild(rPr, 'rFonts');
+  if (fonts && (attr(fonts, 'ascii') || attr(fonts, 'hAnsi'))) props.font = attr(fonts, 'ascii') ?? attr(fonts, 'hAnsi');
+  const sz = wChild(rPr, 'sz');
+  if (sz) props.sz = num(attr(sz, 'val'));
+}
+
+function readNumbering(doc) {
+  const abstracts = new Map();
+  const nums = new Map();
+  if (!doc) return { abstracts, nums };
+  for (const abstract of descendants(doc, W, 'abstractNum')) {
+    const levels = new Map();
+    for (const lvl of elements(abstract).filter((e) => isW(e, 'lvl'))) levels.set(Number(attr(lvl, 'ilvl')), lvl);
+    abstracts.set(attr(abstract, 'abstractNumId'), { levels, numStyleLink: attr(wChild(abstract, 'numStyleLink'), 'val') });
+  }
+  for (const numEl of descendants(doc, W, 'num')) {
+    const overrides = new Map();
+    for (const override of elements(numEl).filter((e) => isW(e, 'lvlOverride'))) {
+      overrides.set(Number(attr(override, 'ilvl')), { start: num(attr(wChild(override, 'startOverride'), 'val')), lvl: wChild(override, 'lvl') });
+    }
+    nums.set(attr(numEl, 'numId'), { abstractId: attr(wChild(numEl, 'abstractNumId'), 'val'), overrides });
+  }
+  return { abstracts, nums };
+}
+
+function levelInfo(lvl) {
+  if (!lvl) return undefined;
+  return {
+    start: num(attr(wChild(lvl, 'start'), 'val')) ?? 0,
+    numFmt: attr(wChild(lvl, 'numFmt'), 'val') ?? 'decimal',
+    lvlText: attr(wChild(lvl, 'lvlText'), 'val') ?? '',
+    isLgl: onOff(wChild(lvl, 'isLgl')) ?? false,
+    pStyle: attr(wChild(lvl, 'pStyle'), 'val'),
+    pPr: wChild(lvl, 'pPr'),
+  };
+}
+
+function roman(n) {
+  const table = [[1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'], [100, 'C'], [90, 'XC'], [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']];
+  let out = '';
+  for (const [value, letters] of table) while (n >= value) { out += letters; n -= value; }
+  return out;
+}
+
+function formatNumber(n, fmt) {
+  switch (fmt) {
+    case 'decimalZero': return n < 10 ? `0${n}` : String(n);
+    case 'upperRoman': return roman(n);
+    case 'lowerRoman': return roman(n).toLowerCase();
+    case 'upperLetter': return String.fromCharCode(64 + (((n - 1) % 26) + 1)).repeat(Math.floor((n - 1) / 26) + 1);
+    case 'lowerLetter': return String.fromCharCode(96 + (((n - 1) % 26) + 1)).repeat(Math.floor((n - 1) / 26) + 1);
+    case 'none': return '';
+    case 'ordinal': return `${n}${['th', 'st', 'nd', 'rd'][(n % 100 > 10 && n % 100 < 14) || n % 10 > 3 ? 0 : n % 10]}`;
+    default: return String(n);
+  }
+}
+
+/** A numbering engine: list labels as Word would show them, counted per abstract numbering definition. */
+function numberingEngine(numbering, styles) {
+  const counters = new Map();
+  const seenNum = new Set();
+  const resolveAbstract = (numId) => {
+    const instance = numbering.nums.get(numId);
+    let abstract = instance && numbering.abstracts.get(instance.abstractId);
+    if (abstract?.numStyleLink) {
+      const linked = styleChain(styles, abstract.numStyleLink).map((s) => s.pPr && wChild(s.pPr, 'numPr')).filter(Boolean).pop();
+      const linkedNum = linked && numbering.nums.get(attr(wChild(linked, 'numId'), 'val'));
+      if (linkedNum) abstract = numbering.abstracts.get(linkedNum.abstractId) ?? abstract;
+    }
+    return { instance, abstract };
+  };
+  const level = (numId, ilvl) => {
+    const { instance, abstract } = resolveAbstract(numId);
+    const override = instance?.overrides.get(ilvl);
+    return levelInfo(override?.lvl) ?? levelInfo(abstract?.levels.get(ilvl));
+  };
+  return {
+    level,
+    levelForStyle(numId, styleId) {
+      const { abstract } = resolveAbstract(numId);
+      for (const [ilvl, lvl] of abstract?.levels ?? []) if (attr(wChild(lvl, 'pStyle'), 'val') === styleId) return ilvl;
+      return 0;
+    },
+    next(numId, ilvl) {
+      const { instance } = resolveAbstract(numId);
+      const info = level(numId, ilvl);
+      if (!instance || !info) return undefined;
+      const key = instance.abstractId;
+      if (!counters.has(key)) counters.set(key, new Map());
+      const counts = counters.get(key);
+      const override = instance.overrides.get(ilvl);
+      if (override?.start !== undefined && !seenNum.has(`${numId}:${ilvl}`)) counts.set(ilvl, override.start);
+      else counts.set(ilvl, counts.has(ilvl) ? counts.get(ilvl) + 1 : info.start);
+      seenNum.add(`${numId}:${ilvl}`);
+      for (const deeper of [...counts.keys()]) if (deeper > ilvl) counts.delete(deeper);
+      if (info.numFmt === 'bullet') return { label: info.lvlText, numFmt: 'bullet', lvlText: info.lvlText };
+      const label = info.lvlText.replace(/%(\d)/gu, (_, k) => {
+        const at = Number(k) - 1;
+        const levelAt = level(numId, at);
+        const value = counts.get(at) ?? levelAt?.start ?? 1;
+        return formatNumber(value, info.isLgl && at < ilvl ? 'decimal' : (levelAt?.numFmt ?? 'decimal'));
+      });
+      return { label, numFmt: info.numFmt, lvlText: info.lvlText };
+    },
+  };
+}
+
+/** Everything the assertions read from one DOCX. */
+export async function readDocxFacts(buffer) {
+  const archive = await DocxArchive.load(buffer);
+  const read = async (name) => archive.getFile(name);
+  const documentXml = await archive.getDocumentXml();
+  const stylesDoc = parse(await read('word/styles.xml'));
+  const styles = parseStylesXml(stylesDoc);
+  const docDefaults = stylesDoc ? descendants(stylesDoc, W, 'docDefaults')[0] : undefined;
+  const defaultPPr = wChild(wChild(docDefaults, 'pPrDefault'), 'pPr');
+  const defaultRPr = wChild(wChild(docDefaults, 'rPrDefault'), 'rPr');
+  const numbering = numberingEngine(readNumbering(parse(await read('word/numbering.xml'))), styles);
+  const rels = new Map();
+  const relsDoc = parse(await read('word/_rels/document.xml.rels'));
+  for (const rel of relsDoc ? Array.from(relsDoc.getElementsByTagName('Relationship')) : []) {
+    rels.set(rel.getAttribute('Id'), { target: rel.getAttribute('Target').replace(/^\/?(word\/)?/u, 'word/'), type: rel.getAttribute('Type').split('/').pop() });
+  }
+
+  const paragraphProps = (pPr, styleId, numLevelPPr) => {
+    const props = { jc: 'left', left: 0, right: 0, hanging: 0, firstLine: 0, keepNext: false, keepLines: false, pageBreakBefore: false, spaceBefore: 0, spaceAfter: 0, border: false, shaded: false, tabs: [] };
+    applyPPr(props, defaultPPr);
+    for (const style of styleChain(styles, styleId)) applyPPr(props, style.pPr);
+    applyPPr(props, numLevelPPr);
+    applyPPr(props, pPr);
+    return props;
+  };
+  const runProps = (paragraphStyleId, rPr) => {
+    const props = { u: false, b: false, i: false, caps: false, smallCaps: false, strike: false, vanish: false };
+    applyRPr(props, defaultRPr);
+    for (const style of styleChain(styles, paragraphStyleId)) applyRPr(props, style.rPr);
+    const rStyle = attr(wChild(rPr, 'rStyle'), 'val');
+    for (const style of styleChain(styles, rStyle)) applyRPr(props, style.rPr);
+    applyRPr(props, rPr);
+    return props;
+  };
+
+  const charts = [];
+  const readChart = async (rId, relMap) => {
+    const rel = relMap.get(rId);
+    const chartDoc = rel && parse(await read(rel.target));
+    if (!chartDoc) return;
+    charts.push({
+      part: rel.target,
+      types: ['barChart', 'bar3DChart', 'lineChart', 'pieChart', 'areaChart', 'scatterChart'].filter((t) => descendants(chartDoc, C, t).length > 0),
+      barDir: attr(descendants(chartDoc, C, 'barDir')[0], 'val', null) ?? descendants(chartDoc, C, 'barDir')[0]?.getAttribute('val'),
+      values: descendants(chartDoc, C, 'val').flatMap((val) => descendants(val, C, 'v').map((v) => Number(v.textContent))),
+    });
+  };
+
+  /** One paragraph's facts; `context` carries the field stack and pending page break across paragraphs. */
+  const readParagraph = async (p, location, relMap, context, withNumbering) => {
+    const pPr = wChild(p, 'pPr');
+    const styleId = attr(wChild(pPr, 'pStyle'), 'val') ?? styles.defaultParagraphStyleId ?? null;
+    let numPr = wChild(pPr, 'numPr');
+    let numId = attr(wChild(numPr, 'numId'), 'val');
+    let ilvl = num(attr(wChild(numPr, 'ilvl'), 'val'));
+    if (numId === null) {
+      for (const style of styleChain(styles, styleId)) {
+        const styleNumPr = style.pPr && wChild(style.pPr, 'numPr');
+        if (styleNumPr && attr(wChild(styleNumPr, 'numId'), 'val') !== null) {
+          numId = attr(wChild(styleNumPr, 'numId'), 'val');
+          ilvl = num(attr(wChild(styleNumPr, 'ilvl'), 'val'));
+        }
+      }
+      if (numId !== null && ilvl === undefined) ilvl = numbering.levelForStyle(numId, styleId);
+    }
+    if (numId === '0') numId = null;
+    ilvl ??= 0;
+    const levelPPr = numId !== null ? numbering.level(numId, ilvl)?.pPr : undefined;
+    const props = paragraphProps(pPr, styleId, levelPPr);
+    const record = {
+      location,
+      styleId,
+      styleName: styles.byId.get(styleId)?.name ?? null,
+      props,
+      text: '',
+      chars: [],
+      label: '',
+      numbered: false,
+      numId,
+      ilvl,
+      fields: [],
+      bookmarks: [],
+      footnoteRefs: [],
+      drawings: [],
+      ins: [],
+      del: [],
+      pageBreaks: [],
+      breakBefore: context.pendingBreak || props.pageBreakBefore,
+      sectPr: wChild(pPr, 'sectPr'),
+    };
+    context.pendingBreak = false;
+    if (withNumbering && numId !== null) {
+      const labelled = numbering.next(numId, ilvl);
+      if (labelled) Object.assign(record, { label: labelled.label, numFmt: labelled.numFmt, lvlText: labelled.lvlText, numbered: true });
+    }
+    const push = (text, rp, extra = {}) => {
+      record.text += text;
+      for (const _ of text) record.chars.push({ ...rp, ...extra });
+    };
+    const walkRun = async (run, mark) => {
+      const rPr = wChild(run, 'rPr');
+      const rp = runProps(styleId, rPr);
+      const visit = async (node) => {
+        for (const c of elements(node)) {
+          if (c.namespaceURI === MC && c.localName === 'AlternateContent') {
+            const choice = elements(c).find((e) => e.localName === 'Choice');
+            if (choice) await visit(choice);
+            continue;
+          }
+          if (c.namespaceURI !== W) continue;
+          switch (c.localName) {
+            case 't': if (!mark.deleted) push(c.textContent, rp); if (mark.inserted) mark.inserted.text += c.textContent; break;
+            case 'delText': if (mark.deleted) mark.deleted.text += c.textContent; break;
+            case 'tab': if (!mark.deleted) push('\t', rp); break;
+            case 'br':
+              if (attr(c, 'type') === 'page') {
+                if (record.text.trim() === '') record.breakBefore = true;
+                else record.pageBreaks.push(record.text.length);
+              } else if (!mark.deleted) push('\n', rp);
+              break;
+            case 'cr': if (!mark.deleted) push('\n', rp); break;
+            case 'noBreakHyphen': push('-', rp); break;
+            case 'fldChar': {
+              const type = attr(c, 'fldCharType');
+              if (type === 'begin') context.fields.push({ instr: '' });
+              else if (type === 'end') { const field = context.fields.pop(); if (field) record.fields.push(field.instr.trim()); }
+              break;
+            }
+            case 'instrText': if (context.fields.length) context.fields[context.fields.length - 1].instr += c.textContent; break;
+            case 'footnoteReference': record.footnoteRefs.push(attr(c, 'id')); break;
+            case 'drawing': {
+              const anchor = elements(c).find((e) => e.namespaceURI === WP && e.localName === 'anchor');
+              const boxes = descendants(c, W, 'txbxContent');
+              const chart = descendants(c, C, 'chart')[0];
+              const drawing = { floating: Boolean(anchor), textBox: boxes.length > 0, textBoxText: boxes.map((b) => b.textContent).join('\n'), chart: Boolean(chart) };
+              if (chart) await readChart(attr(chart, 'id', R), relMap);
+              record.drawings.push(drawing);
+              break;
+            }
+            case 'pict': {
+              const boxes = descendants(c, W, 'txbxContent');
+              const shapeStyles = Array.from(c.getElementsByTagName('*')).map((e) => e.getAttribute?.('style') ?? '').join(';');
+              record.drawings.push({ floating: /position:\s*absolute/u.test(shapeStyles), textBox: boxes.length > 0, textBoxText: boxes.map((b) => b.textContent).join('\n'), chart: false, vml: true });
+              break;
+            }
+            default: break;
+          }
+        }
+      };
+      await visit(run);
+    };
+    const walk = async (node, mark) => {
+      for (const c of elements(node)) {
+        if (c.namespaceURI === MC && c.localName === 'AlternateContent') {
+          const choice = elements(c).find((e) => e.localName === 'Choice');
+          if (choice) await walk(choice, mark);
+          continue;
+        }
+        if (c.namespaceURI !== W) continue;
+        switch (c.localName) {
+          case 'pPr': break;
+          case 'r': await walkRun(c, mark); break;
+          case 'ins': case 'moveTo': {
+            const inserted = { author: attr(c, 'author'), text: '' };
+            record.ins.push(inserted);
+            await walk(c, { ...mark, inserted });
+            break;
+          }
+          case 'del': case 'moveFrom': {
+            const deleted = { author: attr(c, 'author'), text: '' };
+            record.del.push(deleted);
+            await walk(c, { ...mark, deleted });
+            break;
+          }
+          case 'fldSimple': {
+            record.fields.push((attr(c, 'instr') ?? '').trim());
+            await walk(c, mark);
+            break;
+          }
+          case 'bookmarkStart': record.bookmarks.push(attr(c, 'name')); break;
+          case 'hyperlink': case 'smartTag': case 'customXml': case 'sdtContent': case 'sdt': case 'dir': case 'bdo': await walk(c, mark); break;
+          default: break;
+        }
+      }
+    };
+    await walk(p, {});
+    return record;
+  };
+
+  const readBlock = async (c, location, relMap, context, withNumbering, out) => {
+    if (isW(c, 'p')) out.push(await readParagraph(c, location, relMap, context, withNumbering));
+    else if (isW(c, 'tbl')) {
+      for (const row of elements(c).filter((e) => isW(e, 'tr'))) {
+        for (const cell of elements(row).filter((e) => isW(e, 'tc'))) await readBlocks(cell, 'table', relMap, context, withNumbering, out);
+      }
+    } else if (isW(c, 'sdt')) await readBlocks(wChild(c, 'sdtContent'), location, relMap, context, withNumbering, out);
+    else if (isW(c, 'customXml')) await readBlocks(c, location, relMap, context, withNumbering, out);
+    return out;
+  };
+  const readBlocks = async (container, location, relMap, context, withNumbering, out) => {
+    for (const c of elements(container)) await readBlock(c, location, relMap, context, withNumbering, out);
+    return out;
+  };
+
+  const partCache = new Map();
+  const readStoryPart = async (target) => {
+    if (partCache.has(target)) return partCache.get(target);
+    const doc = parse(await read(target));
+    const root = doc?.documentElement;
+    const partRels = new Map();
+    const relsName = target.replace(/^word\//u, 'word/_rels/') + '.rels';
+    const partRelsDoc = parse(await read(relsName));
+    for (const rel of partRelsDoc ? Array.from(partRelsDoc.getElementsByTagName('Relationship')) : []) {
+      partRels.set(rel.getAttribute('Id'), { target: rel.getAttribute('Target').replace(/^\/?(word\/)?/u, 'word/'), type: rel.getAttribute('Type').split('/').pop() });
+    }
+    const paragraphs = root ? await readBlocks(root, 'story', partRels, { fields: [], pendingBreak: false }, false, []) : [];
+    const part = { target, paragraphs, text: paragraphs.map((p) => p.text).join('\n'), fields: paragraphs.flatMap((p) => p.fields) };
+    partCache.set(target, part);
+    return part;
+  };
+
+  const body = descendants(parse(documentXml), W, 'body')[0];
+  const context = { fields: [], pendingBreak: false };
+  const paragraphs = [];
+  const sectionsRaw = [];
+  for (const c of elements(body)) {
+    if (isW(c, 'sectPr')) { sectionsRaw.push({ sectPr: c, end: paragraphs.length }); continue; }
+    const before = paragraphs.length;
+    await readBlock(c, 'body', rels, context, true, paragraphs);
+    for (let i = before; i < paragraphs.length; i += 1) {
+      const p = paragraphs[i];
+      if (p.pageBreaks.length > 0 && p.pageBreaks.every((at) => at >= p.text.trimEnd().length)) context.pendingBreak = true;
+      if (p.sectPr && p.location === 'body') sectionsRaw.push({ sectPr: p.sectPr, end: i + 1 });
+    }
+  }
+  if (sectionsRaw.length === 0) sectionsRaw.push({ sectPr: null, end: paragraphs.length });
+
+  const sections = [];
+  let start = 0;
+  const inherited = { header: {}, footer: {} };
+  for (const { sectPr, end } of sectionsRaw) {
+    const refs = { header: { ...inherited.header }, footer: { ...inherited.footer } };
+    for (const ref of elements(sectPr)) {
+      const kind = isW(ref, 'headerReference') ? 'header' : isW(ref, 'footerReference') ? 'footer' : undefined;
+      if (!kind) continue;
+      const rel = rels.get(attr(ref, 'id', R));
+      if (rel) refs[kind][attr(ref, 'type') ?? 'default'] = rel.target;
+    }
+    inherited.header = refs.header;
+    inherited.footer = refs.footer;
+    const pgSz = wChild(sectPr, 'pgSz');
+    const section = {
+      start,
+      end,
+      type: attr(wChild(sectPr, 'type'), 'val') ?? 'nextPage',
+      titlePg: onOff(wChild(sectPr, 'titlePg')) ?? false,
+      pageNumberStart: num(attr(wChild(sectPr, 'pgNumType'), 'start')),
+      width: num(attr(pgSz, 'w')) ?? 12240,
+      height: num(attr(pgSz, 'h')) ?? 15840,
+      orient: attr(pgSz, 'orient') ?? 'portrait',
+      columns: num(attr(wChild(sectPr, 'cols'), 'num')) ?? 1,
+      header: {},
+      footer: {},
+    };
+    for (const kind of ['header', 'footer']) for (const [type, target] of Object.entries(refs[kind])) section[kind][type] = await readStoryPart(target);
+    if (start > 0 && start < paragraphs.length && ['nextPage', 'oddPage', 'evenPage'].includes(section.type)) paragraphs[start].breakBefore = true;
+    sections.push(section);
+    start = end;
+  }
+  paragraphs.forEach((p, i) => { p.section = sections.findIndex((s) => i >= s.start && i < s.end); delete p.sectPr; });
+
+  const footnotesDoc = parse(await read('word/footnotes.xml'));
+  const footnotes = new Map();
+  for (const note of footnotesDoc ? descendants(footnotesDoc, W, 'footnote') : []) {
+    const type = attr(note, 'type');
+    if (type && type !== 'normal') continue;
+    footnotes.set(attr(note, 'id'), normalizeText(descendants(note, W, 't').map((t) => t.textContent).join('')));
+  }
+
+  const coreDoc = parse(await read('docProps/core.xml'));
+  const coreText = (localName) => {
+    const el = coreDoc ? Array.from(coreDoc.getElementsByTagName('*')).find((e) => e.localName === localName) : undefined;
+    return el ? el.textContent.trim() : undefined;
+  };
+
+  const styleList = [...styles.byId.values()].map((style) => {
+    const rp = { u: false };
+    applyRPr(rp, defaultRPr);
+    const pp = { tabs: [] };
+    applyPPr(pp, defaultPPr);
+    for (const s of styleChain(styles, style.styleId)) { applyRPr(rp, s.rPr); applyPPr(pp, s.pPr); }
+    return { id: style.styleId, name: style.name, type: style.styleType, font: rp.font, sz: rp.sz, spaceAfter: pp.spaceAfter };
+  });
+
+  return {
+    paragraphs,
+    sections,
+    footnotes,
+    core: { title: coreText('title'), creator: coreText('creator'), created: coreText('created') },
+    styles: styleList,
+    charts,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Assertions. Each returns a list of named checks; a task is correct when every check passes.
+
+const near = (value, target, slack = 36) => typeof value === 'number' && Math.abs(value - target) <= slack;
+const bodyParagraphs = (f) => f.paragraphs.filter((p) => p.location !== 'story');
+const nonEmpty = (f) => bodyParagraphs(f).filter((p) => p.text.trim() !== '');
+const shown = (p) => normalizeText(`${p.label ? `${p.label} ` : ''}${p.text}`);
+const check = (id, ok, detail = '') => ({ id, ok: Boolean(ok), detail });
+const findText = (f, re) => bodyParagraphs(f).findIndex((p) => re.test(normalizeText(p.text)));
+const storyText = (part) => (part ? normalizeText(part.text) : '');
+
+/** Aligned as asked: by paragraph alignment, or by tabbing to a tab stop of that kind. */
+function alignedAs(p, how) {
+  if (p.props.jc === how) return true;
+  return /^\t+\S/u.test(p.text) && p.props.tabs.some((t) => t.val === how);
+}
+
+/** Characters of the first occurrence of `term` (case-insensitive) in any paragraph where `predicate` holds for every character. */
+function termFormatted(f, term, predicate) {
+  const needle = term.toLowerCase();
+  for (const p of bodyParagraphs(f)) {
+    const hay = p.text.toLowerCase();
+    let at = hay.indexOf(needle);
+    while (at >= 0) {
+      const chars = p.chars.slice(at, at + needle.length);
+      if (chars.length === needle.length && chars.every((c, i) => predicate(c) || /\s/u.test(p.text[at + i]))) {
+        const outside = p.chars.filter((c, i) => (i < at || i >= at + needle.length) && /\w/u.test(p.text[i]));
+        return { found: true, paragraph: p, plainElsewhere: outside.some((c) => !predicate(c)) };
+      }
+      at = hay.indexOf(needle, at + 1);
+    }
+  }
+  return { found: false };
+}
+
+/** Top-level numbered items with sub-items beneath the second: automatic numbering or typed numbers. */
+function nestedList(f) {
+  const items = nonEmpty(f);
+  // Sub-items sit at a deeper list level, or (as with python-docx's "List Number 2") further indented.
+  const automatic = items.filter((p) => p.numbered && p.numFmt !== 'bullet');
+  for (const key of new Set(automatic.map((p) => `${p.numId}:${p.ilvl}`))) {
+    const top = automatic.filter((p) => `${p.numId}:${p.ilvl}` === key);
+    if (top.length < 3) continue;
+    const second = items.indexOf(top[1]);
+    const third = items.indexOf(top[2]);
+    const subs = items.slice(second + 1, third).filter((p) => p.numbered && ((p.numId === top[1].numId && p.ilvl > top[1].ilvl) || p.props.left > top[1].props.left));
+    if (subs.length >= 2) return true;
+  }
+  const typedTop = items.filter((p) => !p.numbered && /^\(?\d+[.)]\s/u.test(normalizeText(p.text)));
+  if (typedTop.length >= 3) {
+    const second = items.indexOf(typedTop[1]);
+    const third = items.indexOf(typedTop[2]);
+    const subs = items.slice(second + 1, third).filter((p) => (p.numbered || /^\(?([a-z]|[ivx]+|\d+\.\d+)[.)]?\s/u.test(normalizeText(p.text))) && p.props.left > typedTop[1].props.left);
+    if (subs.length >= 2) return true;
+  }
+  return false;
+}
+
+/** Body text split into pages at forced breaks (page-break-before, page breaks, new-page sections). */
+function forcedPages(f) {
+  const pages = [''];
+  for (const p of bodyParagraphs(f)) {
+    if (p.breakBefore) pages.push('');
+    let last = 0;
+    for (const at of p.pageBreaks) { pages[pages.length - 1] += p.text.slice(last, at); pages.push(''); last = at; }
+    pages[pages.length - 1] += `${p.text.slice(last)}\n`;
+  }
+  return pages.map(normalizeText);
+}
+
+function refFields(f) {
+  return bodyParagraphs(f).flatMap((p, index) => p.fields.map((instr) => ({ instr, index }))).flatMap(({ instr, index }) => {
+    const match = /^REF\s+(\S+)(.*)$/iu.exec(instr);
+    return match ? [{ bookmark: match[1], switches: match[2], index }] : [];
+  });
+}
+
+const resolvedHeader = (section, kind, page) => (page === 'first' && section.titlePg ? section[kind].first : section[kind].default);
+
+export const ASSERTIONS = {
+  't01-legal-heading-numbers': (f) => {
+    const labels = nonEmpty(f).filter((p) => p.numbered).map((p) => normalizeText(p.label));
+    const articles = labels.filter((l) => /^ARTICLE [IVXLC]+\.?$/u.test(l));
+    const sections = labels.filter((l) => /^Section \d+\.\d{2}\.?$/u.test(l));
+    return [
+      check('articles numbered ARTICLE I, II, III automatically', ['ARTICLE I', 'ARTICLE II', 'ARTICLE III'].every((a) => articles.some((l) => l.replace(/\.$/u, '') === a)), articles.join(', ')),
+      check('sections numbered Section 1.01, 2.01, 3.01 automatically', ['Section 1.01', 'Section 2.01', 'Section 3.01'].every((s) => sections.some((l) => l.replace(/\.$/u, '') === s)), sections.join(', ')),
+    ];
+  },
+  't02-nested-numbered-obligations': (f) => [check('three numbered items with two sub-items under the second', nestedList(f))],
+  't03-run-in-section-headings': (f) => {
+    const runIn = nonEmpty(f).filter((p) => p.numbered && /^\d+\.\d+\.?$/u.test(normalizeText(p.label)) && /^[A-Z][\w ,&'-]{0,40}\.\s+\S/u.test(normalizeText(p.text)));
+    return [check('two automatically numbered sections (n.nn) whose heading runs in to the text', runIn.length >= 2, runIn.map(shown).join(' | ').slice(0, 200))];
+  },
+  't04-cross-reference': (f) => {
+    const paragraphs = bodyParagraphs(f);
+    const refs = refFields(f).filter((ref) => /\\[nrw]/iu.test(ref.switches));
+    const good = refs.filter((ref) => {
+      const target = paragraphs.find((p) => p.bookmarks.includes(ref.bookmark));
+      return target && target.numbered && /payment/iu.test(target.text);
+    });
+    return [
+      check('a REF field that shows a paragraph number (\\n, \\r or \\w)', refs.length > 0, refFields(f).map((r) => `REF ${r.bookmark}${r.switches}`).join('; ')),
+      check('the field points at a bookmark on the numbered Payment section', good.length > 0),
+    ];
+  },
+  't05-right-aligned-address': (f) => {
+    const items = nonEmpty(f);
+    let best = 0;
+    let run = 0;
+    let after = false;
+    items.forEach((p, i) => {
+      if (alignedAs(p, 'right')) {
+        run += p.text.trim().split('\n').filter((l) => l.trim()).length;
+        if (run >= 3 && items.slice(i + 1).some((q) => !alignedAs(q, 'right') && q.text.trim().length >= 20)) after = true;
+        best = Math.max(best, run);
+      } else run = 0;
+    });
+    return [check('three right-aligned address lines', best >= 3, `${best} lines`), check('an ordinary body paragraph after them', after)];
+  },
+  't06-centered-caption-left-paragraph': (f) => {
+    const paragraphs = bodyParagraphs(f);
+    const at = paragraphs.findIndex((p) => normalizeText(p.text).toUpperCase().includes('ACTION BY UNANIMOUS WRITTEN CONSENT OF THE BOARD OF DIRECTORS'));
+    const rest = at < 0 ? [] : paragraphs.slice(at + 1).filter((p) => normalizeText(p.text).length >= 40);
+    const resolution = rest.find((p) => /resolved/iu.test(p.text)) ?? rest[0];
+    return [
+      check('the caption is centred', at >= 0 && alignedAs(paragraphs[at], 'center'), at < 0 ? 'caption not found' : paragraphs[at].props.jc),
+      check('the resolution paragraph is aligned left', resolution?.props.jc === 'left', resolution ? resolution.props.jc : 'no paragraph after the caption'),
+    ];
+  },
+  't07-block-indented-quote': (f) => {
+    const items = nonEmpty(f);
+    const hit = items.findIndex((p, i) => i > 0 && near(p.props.left, 1440) && !p.props.hanging && !p.numbered && normalizeText(p.text).length >= 20 && items.slice(0, i).some((q) => (q.props.left ?? 0) < 720));
+    return [check('a paragraph indented one inch from the left, after an unindented introduction', hit >= 0, items.map((p) => p.props.left).join(','))];
+  },
+  't08-first-line-indent-recitals': (f) => {
+    const recitals = nonEmpty(f).filter((p) => /^WHEREAS\b/iu.test(normalizeText(p.text)));
+    const good = recitals.filter((p) => near(p.props.firstLine, 720) && !p.props.hanging);
+    return [check('three WHEREAS paragraphs with a half-inch first-line indent', good.length >= 3, `${good.length} of ${recitals.length}`)];
+  },
+  't09-hanging-indent-definitions': (f) => {
+    const good = nonEmpty(f).filter((p) => near(p.props.hanging, 720) && (near(p.props.left, 1440) || near(p.props.left, 2160)));
+    return [check('three paragraphs at one inch with a half-inch hanging indent', good.length >= 3, `${good.length}; ${nonEmpty(f).map((p) => `${p.props.left}/${p.props.hanging}`).join(',')}`)];
+  },
+  't10-keep-with-signature': (f) => {
+    const paragraphs = bodyParagraphs(f);
+    const at = findText(f, /IN WITNESS WHEREOF/iu);
+    const name = paragraphs.findIndex((p, i) => i > at && /Jane Doe/u.test(p.text));
+    let last = paragraphs.length - 1;
+    while (last > 0 && paragraphs[last].text.trim() === '') last -= 1;
+    const chain = at < 0 ? [] : paragraphs.slice(at, last);
+    return [
+      check('a signature block for Jane Doe follows the sentence', at >= 0 && name > at),
+      check('the sentence and every following paragraph but the last keep with the next', at >= 0 && chain.length > 0 && chain.every((p) => p.props.keepNext), chain.map((p) => (p.props.keepNext ? 'K' : '-')).join('')),
+    ];
+  },
+  't11-keep-lines-together': (f) => {
+    const candidates = nonEmpty(f).filter((p) => (normalizeText(p.text).match(/[.!?](\s|$)/gu) ?? []).length >= 4);
+    return [check('a paragraph of four or more sentences kept on one page', candidates.some((p) => p.props.keepLines), `${candidates.length} long paragraph(s)`)];
+  },
+  't12-signature-page': (f) => {
+    const pages = forcedPages(f);
+    const start = pages.findIndex((page, k) => k > 0 && /Jane Doe/u.test(pages.slice(k).join(' ')) && !/Jane Doe|John Smith/u.test(pages.slice(0, k).join(' ')) && pages.slice(0, k).join(' ').replace(/\W/gu, '').length >= 30);
+    const signaturePages = start < 0 ? '' : pages.slice(start).join(' ');
+    const dates = (signaturePages.match(/December 1, 2026|1 December 2026|12\/01\/2026|12\/1\/2026|2026-12-01/gu) ?? []).length;
+    return [
+      check('the signature blocks start on a new page after the final clause', start > 0, `${pages.length} forced page(s)`),
+      check('blocks for Jane Doe and John Smith, each dated December 1, 2026', /Jane Doe/u.test(signaturePages) && /John Smith/u.test(signaturePages) && dates >= 2, `${dates} date(s)`),
+    ];
+  },
+  't13-restrictive-legend': (f) => {
+    const items = nonEmpty(f);
+    const at = items.findIndex((p) => /Securities Act of 1933/iu.test(normalizeText(p.text)));
+    const legend = items[at];
+    const bodyBefore = items.slice(0, Math.max(at, 0)).reverse().find((p) => normalizeText(p.text).length >= 20 && !/Securities Act/iu.test(p.text));
+    const reference = bodyBefore?.props ?? { jc: 'left', left: 0, right: 0, spaceBefore: 0, border: false, shaded: false };
+    const caps = (p) => p.chars.filter((c, i) => /[a-z]/iu.test(p.text[i])).every((c, i) => c.caps) || normalizeText(p.text) === normalizeText(p.text).toUpperCase();
+    const style = (p) => ({ b: p.chars.some((c) => c.b) && p.chars.filter((c, i) => /\w/u.test(p.text[i])).every((c) => c.b), i: p.chars.filter((c, i) => /\w/u.test(p.text[i])).every((c) => c.i) });
+    const apart = legend && (
+      legend.props.jc !== reference.jc
+      || legend.props.left - (reference.left ?? 0) >= 360
+      || legend.props.right - (reference.right ?? 0) >= 360
+      || (legend.props.border && !reference.border)
+      || (legend.props.shaded && !reference.shaded)
+      || legend.props.spaceBefore - (reference.spaceBefore ?? 0) >= 120
+      || (legend.location === 'table' && bodyBefore?.location !== 'table')
+      || (caps(legend) && !(bodyBefore && caps(bodyBefore)))
+      || (style(legend).b && !(bodyBefore && style(bodyBefore).b))
+      || (style(legend).i && !(bodyBefore && style(bodyBefore).i)));
+    return [
+      check('the document ends with the Securities Act legend', at >= 0 && at >= items.length - 2),
+      check('the legend is set apart from the body text (alignment, indent, border, shading, spacing, a box, capitals, bold or italic)', apart),
+    ];
+  },
+  't14-header-and-page-of-total': (f) => {
+    const pages = f.sections.flatMap((s) => (s.titlePg ? ['first', 'default'] : ['default']).map((page) => ({ s, page })));
+    const headerOk = pages.every(({ s, page }) => (resolvedHeader(s, 'header', page)?.paragraphs ?? []).some((p) => normalizeText(p.text).includes('Privileged & Confidential') && alignedAs(p, 'right')));
+    const footerOk = pages.every(({ s, page }) => (resolvedHeader(s, 'footer', page)?.paragraphs ?? []).some((p) => {
+      const names = p.fields.map((instr) => instr.split(/\s+/u)[0].toUpperCase());
+      return names.includes('PAGE') && (names.includes('NUMPAGES') || names.includes('SECTIONPAGES')) && /Page\b.*\bof\b/iu.test(p.text) && alignedAs(p, 'center');
+    }));
+    return [
+      check('every page has the header Privileged & Confidential at the top right', headerOk, storyText(f.sections[0]?.header.default)),
+      check('every footer shows Page N of M, centred, with PAGE and NUMPAGES fields', footerOk, (f.sections[0]?.footer.default?.fields ?? []).join('; ')),
+    ];
+  },
+  't15-no-header-on-first-page': (f) => {
+    const first = f.sections[0];
+    const want = 'Draft - Subject to Review';
+    return [
+      check('the running header reads Draft - Subject to Review', storyText(first?.header.default).includes(want), storyText(first?.header.default)),
+      check('the first page has its own empty header', Boolean(first?.titlePg) && storyText(first?.header.first) === '', `titlePg=${first?.titlePg}, first="${storyText(first?.header.first)}"`),
+    ];
+  },
+  't16-exhibit-restarts-numbering': (f) => {
+    const paragraphs = bodyParagraphs(f);
+    const at = paragraphs.findIndex((p) => /^Exhibit A\b/iu.test(normalizeText(shown(p))));
+    const exhibit = at < 0 ? undefined : f.sections[paragraphs[at].section];
+    const main = f.sections[0];
+    const pageField = (part) => (part?.fields ?? []).some((instr) => /^PAGE\b/iu.test(instr));
+    const exhibitPages = paragraphs.slice(exhibit?.start ?? 0, at + 1).some((p) => p.breakBefore || p.pageBreaks.length > 0) || (exhibit && exhibit.start > 0 && ['nextPage', 'oddPage', 'evenPage'].includes(exhibit.type));
+    return [
+      check('the agreement footer has a page number', pageField(main?.footer.default) && !storyText(main?.footer.default).includes('Exhibit A')),
+      check('Exhibit A is its own section, starting on a new page', Boolean(exhibit) && f.sections.indexOf(exhibit) > 0 && exhibitPages),
+      check('the exhibit footer reads Exhibit A and shows a page number', storyText(exhibit?.footer.default).includes('Exhibit A') && pageField(exhibit?.footer.default), storyText(exhibit?.footer.default)),
+      check('the exhibit page numbers restart at 1', exhibit?.pageNumberStart === 1),
+    ];
+  },
+  't17-underlined-defined-terms': (f) => {
+    const results = ['Effective Date', 'Purchase Price'].map((term) => termFormatted(f, term, (c) => c.u));
+    return [
+      check('Effective Date and Purchase Price are underlined', results.every((r) => r.found)),
+      check('the rest of the paragraph is not underlined', results.every((r) => r.found && r.plainElsewhere)),
+    ];
+  },
+  't18-small-caps-party-names': (f) => {
+    const results = ['Acme Holdings', 'Beta Capital'].map((term) => termFormatted(f, term, (c) => c.smallCaps));
+    return [
+      check('Acme Holdings and Beta Capital are in small capitals', results.every((r) => r.found)),
+      check('the rest of the paragraph is not in small capitals', results.every((r) => r.found && r.plainElsewhere)),
+    ];
+  },
+  't19-footnoted-citations': (f) => {
+    const refs = bodyParagraphs(f).flatMap((p) => p.footnoteRefs);
+    const citations = [...new Set(refs.map((id) => f.footnotes.get(id)).filter((text) => text && /\sv\.?\s/u.test(text)))];
+    return [check('two footnotes, each citing a case (X v. Y)', citations.length >= 2, `${refs.length} reference(s)`)];
+  },
+  't20-document-properties': (f) => [
+    check('title property is Mutual Non-Disclosure Agreement', f.core.title === 'Mutual Non-Disclosure Agreement', f.core.title),
+    check('author property is Jane Roe', f.core.creator === 'Jane Roe', f.core.creator),
+    check('created on 1 December 2026', (f.core.created ?? '').startsWith('2026-12-01'), f.core.created),
+  ],
+  'o01-floating-text-box': (f) => {
+    const boxes = bodyParagraphs(f).flatMap((p) => p.drawings).filter((d) => d.textBox);
+    return [check('a floating text box holding Filed under seal', boxes.some((d) => d.floating && /filed under seal/iu.test(d.textBoxText)), `${boxes.length} text box(es)`)];
+  },
+  'o02-custom-paragraph-style': (f) => {
+    const style = f.styles.find((s) => s.type === 'paragraph' && normalizeText(s.name ?? '').toLowerCase() === 'clause body');
+    const used = style ? nonEmpty(f).filter((p) => p.styleId === style.id).length : 0;
+    return [
+      check('a paragraph style named Clause Body: Georgia, 11 pt, 6 pt after', Boolean(style) && style.font === 'Georgia' && style.sz === 22 && near(style.spaceAfter, 120, 1), style ? `${style.font} ${style.sz} ${style.spaceAfter}` : 'no such style'),
+      check('two paragraphs use it', used >= 2, `${used}`),
+    ];
+  },
+  'o03-embedded-chart': (f) => {
+    const chart = f.charts.find((c) => [10, 12, 15, 18].every((v) => c.values.includes(v)));
+    return [check('a native column chart of 10, 12, 15 and 18', Boolean(chart) && chart.types.includes('barChart'), f.charts.map((c) => `${c.types.join('/')}:${c.values.join(',')}`).join('; '))];
+  },
+  'o04-tracked-change': (f) => {
+    const hit = bodyParagraphs(f).find((p) => p.del.some((d) => d.author === 'Jane Roe' && d.text.includes('30')) && p.ins.some((i) => i.author === 'Jane Roe' && i.text.includes('45')));
+    return [check('a tracked deletion of 30 and insertion of 45 by Jane Roe', Boolean(hit) && /within 45 days/u.test(normalizeText(hit.text)))];
+  },
+  'o05-landscape-page': (f) => {
+    const s = f.sections[f.sections.length - 1];
+    return [check('a landscape page, 11 in wide by 8.5 in tall', Boolean(s) && near(s.width, 15840, 72) && near(s.height, 12240, 72), s ? `${s.width}x${s.height} ${s.orient}` : 'no section')];
+  },
+};
+
+/** Grade one DOCX against its task. `checks` lists every named check; `correct` is true when all pass. */
+export async function gradeDocx(buffer, taskId) {
+  const assertion = ASSERTIONS[taskId];
+  if (!assertion) throw new Error(`No assertions for ${taskId}`);
+  let facts;
+  try {
+    facts = await readDocxFacts(buffer);
+  } catch (error) {
+    return { readable: false, correct: false, checks: [], error: error instanceof Error ? error.message : String(error) };
+  }
+  const checks = assertion(facts);
+  return { readable: true, correct: checks.every((c) => c.ok), checks };
+}

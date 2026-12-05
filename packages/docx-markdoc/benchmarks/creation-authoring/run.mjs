@@ -1,24 +1,32 @@
 #!/usr/bin/env node
 /**
- * Clean-room creation-authoring eval (#1641): how often does a model, given
- * only the docx-markdoc CLI's own help text, write a creation source that
- * passes `validate --create` on the first try, and after one retry?
+ * Clean-room creation-authoring eval (#1641, #1648). Two arms write the same documents:
  *
- *   npm run build -w @usejunior/docx-markdoc
+ * - markdoc: given only the docx-markdoc CLI's help text, the model writes a creation source; it must
+ *   pass `validate --create`, and `create --no-pdf` builds the DOCX.
+ * - python-docx: given the task alone, the model writes a python-docx script; it runs in a throwaway
+ *   venv under a sandbox with no network, and writes the DOCX.
+ *
+ * The same output assertions (grading.mjs) grade both arms' documents. Each task gets one retry when
+ * the first attempt produced no document, showing the model the tool's own error.
+ *
+ *   npm run build -w @usejunior/docx-core && npm run build -w @usejunior/docx-markdoc
  *   node packages/docx-markdoc/benchmarks/creation-authoring/run.mjs <out-dir> \
- *     [--models claude,codex] [--tasks t01,t07] [--repeat 3] [--variant baseline]
+ *     [--arms markdoc,python-docx] [--models claude,codex] [--tasks t01,o02] [--repeat 3] \
+ *     [--variant name] [--markdoc-package <path to a built packages/docx-markdoc>] [--venv <dir>]
  *   node packages/docx-markdoc/benchmarks/creation-authoring/run.mjs --self-test
+ *   node packages/docx-markdoc/benchmarks/creation-authoring/run.mjs --check-references [--venv <dir>]
+ *   node packages/docx-markdoc/benchmarks/creation-authoring/run.mjs <out-dir> --merge <results.json>...
  *
- * Developer-run only: it calls models through the `claude` and `codex` CLIs
- * and never runs in CI. Model IDs come from the model-selection registry
- * (roles `claude-default` and `codex-default`). Each call runs in a new empty
- * temporary directory with no tools; see README.md for what "clean room"
- * covers. The out-dir receives every source, reply and diagnostic, plus
- * results.json and summary.md; keep it outside the repo.
+ * Developer-run only: it calls models through the `claude` and `codex` CLIs and never runs in CI.
+ * Model IDs come from the model-selection registry (roles `claude-default` and `codex-default`). Each
+ * call runs in a new empty temporary directory with no tools; see README.md for what "clean room"
+ * covers. The out-dir receives every source, script, reply, document and diagnostic, plus results.json
+ * and summary.md; keep it outside the repo.
  */
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -35,49 +43,134 @@ import {
   topList,
   usesExpectedConstruct,
 } from './scoring.mjs';
+import { ASSERTIONS, gradeDocx } from './grading.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const packageDir = path.resolve(here, '../..');
-const repo = path.resolve(packageDir, '../..');
-const cli = path.join(packageDir, 'dist/cli.js');
-const validateModule = path.join(packageDir, 'dist/create/validate.js');
+const ownPackageDir = path.resolve(here, '../..');
+const repo = path.resolve(ownPackageDir, '../..');
 const MODELS_SCRIPT = process.env.MODEL_SELECTION_SCRIPT ?? path.join(os.homedir(), '.claude/skills/model-selection/scripts/models.py');
 const CALL_TIMEOUT_MS = 15 * 60 * 1000;
+const PYTHON_TIMEOUT_MS = 2 * 60 * 1000;
+const PYTHON_DOCX_VERSION = '1.2.0';
 
-const SYSTEM_PROMPT = 'You write source files for the docx-markdoc command-line tool. The help text in the message is your only documentation. Reply with the complete source file in one fenced code block and nothing else. Do not use tools.';
+const UNSUPPORTED = 'If the tool cannot produce what the task asks, reply instead with a single line that starts with UNSUPPORTED: and says why.';
 
-/** The models under test: registry role, how to drive it, and a short label for tables. */
+/** The models under test: registry role, how to drive it. */
 const MODEL_DRIVERS = {
   claude: { role: 'claude-default', run: runClaude },
   codex: { role: 'codex-default', run: runCodex },
 };
 
+/** The two ways of writing the document. */
+const ARMS = {
+  markdoc: {
+    systemPrompt: `You write source files for the docx-markdoc command-line tool. The help text in the message is your only documentation. Reply with the complete source file in one fenced code block and nothing else. Do not use tools. ${UNSUPPORTED}`,
+    firstPrompt: (ctx, task) => [
+      contextPrompt(ctx.help),
+      '',
+      'Write a creation source (.mdoc) for `docx-markdoc create` that does the following. It will be checked with `docx-markdoc validate --create` and built with `docx-markdoc create`.',
+      '',
+      `Task: ${task.prompt}`,
+      '',
+      `Reply with the complete .mdoc source in a single fenced code block, and nothing else. ${UNSUPPORTED}`,
+    ].join('\n'),
+    retryPrompt: (ctx, task, previous, failure) => [
+      contextPrompt(ctx.help),
+      '',
+      'Write a creation source (.mdoc) for `docx-markdoc create` that does the following. It will be checked with `docx-markdoc validate --create` and built with `docx-markdoc create`.',
+      '',
+      `Task: ${task.prompt}`,
+      '',
+      previous === undefined ? 'Your previous reply held no source.' : ['Your previous source was:', '', '````mdoc', previous.trimEnd(), '````'].join('\n'),
+      '',
+      `${failure.tool} rejected it with:`,
+      '',
+      '```',
+      failure.text.trimEnd(),
+      '```',
+      '',
+      `Write a corrected, complete source. Reply with the complete .mdoc source in a single fenced code block, and nothing else. ${UNSUPPORTED}`,
+    ].join('\n'),
+    produce: produceMarkdoc,
+  },
+  'python-docx': {
+    systemPrompt: `You write Python scripts that use the python-docx library. Reply with the complete script in one fenced code block and nothing else. Do not use tools. ${UNSUPPORTED}`,
+    firstPrompt: (ctx, task) => [
+      pythonBrief(ctx),
+      '',
+      `Task: ${task.prompt}`,
+      '',
+      `Reply with the complete Python script in a single fenced code block, and nothing else. ${UNSUPPORTED}`,
+    ].join('\n'),
+    retryPrompt: (ctx, task, previous, failure) => [
+      pythonBrief(ctx),
+      '',
+      `Task: ${task.prompt}`,
+      '',
+      previous === undefined ? 'Your previous reply held no script.' : ['Your previous script was:', '', '````python', previous.trimEnd(), '````'].join('\n'),
+      '',
+      `${failure.tool} failed with:`,
+      '',
+      '```',
+      failure.text.trimEnd(),
+      '```',
+      '',
+      `Write a corrected, complete script. Reply with the complete Python script in a single fenced code block, and nothing else. ${UNSUPPORTED}`,
+    ].join('\n'),
+    produce: producePython,
+  },
+};
+
+function pythonBrief(ctx) {
+  return [
+    `Write a Python ${ctx.python.python} script that uses python-docx ${ctx.python.docx} to create the Word document described below.`,
+    'The script gets the output .docx path as its only command-line argument (sys.argv[1]) and must save the document there.',
+    `It runs with the standard library, python-docx and its dependencies (lxml ${ctx.python.lxml}, typing_extensions) only, with no network access and no other files.`,
+  ].join(' ');
+}
+
 function parseArgs(argv) {
-  const options = { models: Object.keys(MODEL_DRIVERS), tasks: undefined, repeat: 1, variant: 'baseline', out: undefined, selfTest: false, checkReferences: false };
+  const options = { arms: Object.keys(ARMS), models: Object.keys(MODEL_DRIVERS), tasks: undefined, repeat: 1, variant: 'graded', out: undefined, selfTest: false, checkReferences: false, merge: undefined, markdocPackage: ownPackageDir, venv: undefined, python: 'python3.13' };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
-    if (arg === '--models') options.models = argv[++i].split(',').map((s) => s.trim()).filter(Boolean);
-    else if (arg === '--tasks') options.tasks = argv[++i].split(',').map((s) => s.trim()).filter(Boolean);
+    const list = () => argv[++i].split(',').map((s) => s.trim()).filter(Boolean);
+    if (arg === '--models') options.models = list();
+    else if (arg === '--arms') options.arms = list();
+    else if (arg === '--tasks') options.tasks = list();
     else if (arg === '--variant') options.variant = argv[++i];
     else if (arg === '--repeat') options.repeat = Number(argv[++i]);
+    else if (arg === '--markdoc-package') options.markdocPackage = path.resolve(argv[++i]);
+    else if (arg === '--venv') options.venv = path.resolve(argv[++i]);
+    else if (arg === '--python') options.python = argv[++i];
     else if (arg === '--self-test') options.selfTest = true;
     else if (arg === '--check-references') options.checkReferences = true;
+    else if (arg === '--merge') options.merge = [];
+    else if (options.merge && !arg.startsWith('--') && options.out !== undefined) options.merge.push(path.resolve(arg));
     else if (arg.startsWith('--')) throw new Error(`Unknown option ${arg}`);
     else options.out = arg;
   }
   if (!Number.isInteger(options.repeat) || options.repeat < 1) throw new Error('--repeat takes a whole number of at least 1');
   for (const model of options.models) if (!MODEL_DRIVERS[model]) throw new Error(`Unknown model ${model}; use ${Object.keys(MODEL_DRIVERS).join(', ')}`);
+  for (const arm of options.arms) if (!ARMS[arm]) throw new Error(`Unknown arm ${arm}; use ${Object.keys(ARMS).join(', ')}`);
   return options;
 }
 
 function sh(command, args, options = {}) {
   const result = spawnSync(command, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, ...options });
-  if (result.error) throw result.error;
+  if (result.error && result.error.code !== 'ETIMEDOUT') throw result.error;
   return result;
 }
 
-function helpText(subcommand) {
-  const result = sh(process.execPath, [cli, subcommand, '--help']);
+/** The docx-markdoc build under test: its CLI, its grammar module and the git state of its checkout. */
+function markdocBuild(packageDir) {
+  const cli = path.join(packageDir, 'dist/cli.js');
+  const validateModule = path.join(packageDir, 'dist/create/validate.js');
+  if (!existsSync(cli) || !existsSync(validateModule)) throw new Error(`Build first: npm run build -w @usejunior/docx-markdoc (missing ${cli})`);
+  return { packageDir, cli, validateModule };
+}
+
+function helpText(build, subcommand) {
+  const result = sh(process.execPath, [build.cli, subcommand, '--help']);
   if (result.status !== 0) throw new Error(`docx-markdoc ${subcommand} --help exited ${result.status}: ${result.stderr}`);
   return result.stdout.trimEnd();
 }
@@ -103,44 +196,12 @@ function contextPrompt(help) {
   ].join('\n');
 }
 
-function firstPrompt(help, task) {
-  return [
-    contextPrompt(help),
-    '',
-    'Write a creation source (.mdoc) for `docx-markdoc create` that does the following. It will be checked with `docx-markdoc validate --create`.',
-    '',
-    `Task: ${task.prompt}`,
-    '',
-    'Reply with the complete .mdoc source in a single fenced code block, and nothing else.',
-  ].join('\n');
-}
-
-function retryPrompt(help, task, previous, errorText) {
-  return [
-    contextPrompt(help),
-    '',
-    'Write a creation source (.mdoc) for `docx-markdoc create` that does the following. It will be checked with `docx-markdoc validate --create`.',
-    '',
-    `Task: ${task.prompt}`,
-    '',
-    previous === undefined ? 'Your previous reply held no source.' : ['Your previous source was:', '', '````mdoc', previous.trimEnd(), '````'].join('\n'),
-    '',
-    '`docx-markdoc validate --create` rejected it with:',
-    '',
-    '```',
-    errorText.trimEnd(),
-    '```',
-    '',
-    'Write a corrected, complete source. Reply with the complete .mdoc source in a single fenced code block, and nothing else.',
-  ].join('\n');
-}
-
 /**
  * A new empty directory outside the repo for one model call. Both CLIs show the model its working
  * directory, so the name says nothing about the tool under test.
  */
-function newRoom() {
-  const room = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'eval-room-')));
+function newRoom(prefix = 'eval-room-') {
+  const room = realpathSync(mkdtempSync(path.join(os.tmpdir(), prefix)));
   if (room.startsWith(repo + path.sep)) throw new Error(`Room ${room} is inside the repo`);
   return room;
 }
@@ -153,9 +214,9 @@ function closeRoom(room) {
 
 /**
  * `claude -p` with no tools, no MCP servers, no settings, skills or CLAUDE.md
- * (--safe-mode), our own system prompt, and the prompt on stdin.
+ * (--safe-mode), the arm's system prompt, and the prompt on stdin.
  */
-function runClaude(model, prompt) {
+function runClaude(model, prompt, _outFile, systemPrompt) {
   const room = newRoom();
   const started = Date.now();
   const result = sh('claude', [
@@ -165,7 +226,7 @@ function runClaude(model, prompt) {
     '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
     '--setting-sources', '',
     '--disable-slash-commands',
-    '--system-prompt', SYSTEM_PROMPT,
+    '--system-prompt', systemPrompt,
     '--output-format', 'json',
   ], { cwd: room, input: prompt, timeout: CALL_TIMEOUT_MS });
   const seconds = (Date.now() - started) / 1000;
@@ -174,14 +235,17 @@ function runClaude(model, prompt) {
   try {
     parsed = JSON.parse(result.stdout);
   } catch {
-    return { ok: false, reply: '', transcript: `${result.stdout}\n${result.stderr}`, seconds, failure: `claude exited ${result.status}: ${result.stderr.slice(0, 400)}` };
+    return { ok: false, reply: '', transcript: `${result.stdout}\n${result.stderr}`, seconds, failure: `claude exited ${result.status}: ${String(result.stderr).slice(0, 400)}` };
   }
+  const usage = parsed.usage ?? {};
   return {
     ok: !parsed.is_error,
     reply: String(parsed.result ?? ''),
     transcript: result.stdout,
     seconds,
     costUsd: parsed.total_cost_usd,
+    // Cached and uncached input both count: each call starts a new session, so the cache split is incidental.
+    tokens: { input: (usage.input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0), output: usage.output_tokens ?? 0 },
     // With --tools "" one turn is the whole conversation; more turns or a file left behind means a tool ran.
     toolUse: (parsed.num_turns ?? 1) > 1 || left.length > 0,
     failure: parsed.is_error ? String(parsed.result ?? 'error') : undefined,
@@ -215,7 +279,7 @@ function codexHomeDir() {
 
 /**
  * Render the exact context a Codex eval call starts from (`codex debug prompt-input`, no model call) and
- * check it: no text about docx-markdoc or safe-docx, and the tool names it offers, for the summary.
+ * check it: no text about docx-markdoc, safe-docx or python-docx, and the tool names it offers, for the summary.
  */
 function codexPreflight(model) {
   const home = codexHomeDir();
@@ -227,7 +291,7 @@ function codexPreflight(model) {
   const items = JSON.parse(result.stdout);
   const tools = items.filter((item) => item.type === 'additional_tools').flatMap((item) => item.tools ?? []).flatMap((ns) => (ns.tools ?? []).map((tool) => `${ns.name}.${tool.name}`));
   const text = JSON.stringify(items.filter((item) => item.type !== 'additional_tools')).toLowerCase();
-  const leaks = ['markdoc', 'safe-docx', 'mdoc', 'agents.md instructions'].filter((needle) => text.includes(needle));
+  const leaks = ['markdoc', 'safe-docx', 'mdoc', 'python-docx', 'agents.md instructions'].filter((needle) => text.includes(needle));
   if (leaks.length > 0) throw new Error(`Codex context mentions ${leaks.join(', ')}; the clean room is broken.`);
   return { tools, contextChars: text.length };
 }
@@ -246,7 +310,8 @@ function checkCodexAuthLink() {
 /**
  * `codex exec` in a read-only sandbox with the shell, apps, plugins, hooks,
  * browser and web search off, under a throwaway CODEX_HOME; the prompt is
- * an argument and stdin is /dev/null, so codex never waits on it.
+ * an argument and stdin is /dev/null, so codex never waits on it. Codex has
+ * no system-prompt flag, so the arm's instructions travel in the prompt.
  */
 function runCodex(model, prompt, outFile) {
   const room = newRoom();
@@ -275,14 +340,15 @@ function runCodex(model, prompt, outFile) {
   // Each call is a new thread: clear the rollouts so the next call reads only its own.
   rmSync(sessions, { recursive: true, force: true });
   const reply = existsSync(lastMessage) ? readFileSync(lastMessage, 'utf8') : '';
-  const items = result.stdout.split('\n').flatMap((line) => {
+  const events = String(result.stdout).split('\n').flatMap((line) => {
     try {
-      const event = JSON.parse(line);
-      return event.type === 'item.completed' && event.item ? [event.item.type] : [];
+      return [JSON.parse(line)];
     } catch {
       return [];
     }
   });
+  const items = events.flatMap((event) => (event.type === 'item.completed' && event.item ? [event.item.type] : []));
+  const tokens = events.filter((event) => event.type === 'turn.completed' && event.usage).reduce((sum, event) => ({ input: sum.input + (event.usage.input_tokens ?? 0), output: sum.output + (event.usage.output_tokens ?? 0) }), { input: 0, output: 0 });
   // Messages, reasoning and transport errors are not tool calls; anything else (a command, a patch, an MCP or
   // code-mode call, a web search) is.
   const toolItems = [...items.filter((type) => !['agent_message', 'reasoning', 'error'].includes(type)), ...rolloutCalls];
@@ -291,81 +357,188 @@ function runCodex(model, prompt, outFile) {
     reply,
     transcript: `${result.stdout}\n--- stderr ---\n${result.stderr}`,
     seconds,
+    tokens,
     // Without a readable rollout the tool record is incomplete, so the call cannot be shown tool-free.
     toolUse: toolItems.length > 0 || left.length > 0 || (result.status === 0 && !readable),
     toolItems: result.status === 0 && !readable ? [...toolItems, rollouts.length === 0 ? 'no session rollout' : 'unreadable session rollout'] : toolItems,
-    failure: result.status === 0 ? undefined : `codex exited ${result.status}: ${result.stderr.slice(-400)}`,
+    failure: result.status === 0 ? undefined : `codex exited ${result.status}: ${String(result.stderr).slice(-400)}`,
   };
 }
 
-function validate(file) {
-  const result = sh(process.execPath, [cli, 'validate', '--create', file]);
+function validate(build, file) {
+  const result = sh(process.execPath, [build.cli, 'validate', '--create', file]);
   return { pass: result.status === 0, stderr: result.stderr, status: result.status };
 }
 
-function gitState() {
-  const head = sh('git', ['rev-parse', 'HEAD'], { cwd: repo }).stdout.trim();
-  const dirty = sh('git', ['status', '--porcelain', '--', 'packages/docx-markdoc/src', 'packages/docx-core/src'], { cwd: repo }).stdout.trim() !== '';
-  // The last commit that changed the code the dist is built from: HEAD can be a later commit that only touches benchmarks/.
-  const source = sh('git', ['log', '-1', '--format=%H', '--', 'packages/docx-markdoc/src', 'packages/docx-core/src'], { cwd: repo }).stdout.trim();
-  return { head, source, dirty };
+/** `validate --create`, then `create --no-pdf`; the DOCX path when both succeed. */
+function produceMarkdoc(ctx, source, dir, attempt) {
+  const started = Date.now();
+  const file = path.join(dir, `attempt-${attempt}.mdoc`);
+  writeFileSync(file, source);
+  const check = validate(ctx.build, file);
+  writeFileSync(path.join(dir, `attempt-${attempt}.validate.txt`), check.stderr);
+  const result = { check, toolSeconds: 0 };
+  if (!check.pass) return { ...result, toolSeconds: (Date.now() - started) / 1000, failure: { tool: '`docx-markdoc validate --create`', text: check.stderr.trim() || `exit ${check.status}` } };
+  const outDir = path.join(dir, `attempt-${attempt}-out`);
+  const create = sh(process.execPath, [ctx.build.cli, 'create', file, outDir, '--no-pdf']);
+  writeFileSync(path.join(dir, `attempt-${attempt}.create.txt`), `${create.stdout}\n${create.stderr}`);
+  const docx = path.join(outDir, `attempt-${attempt}.docx`);
+  const toolSeconds = (Date.now() - started) / 1000;
+  if (create.status !== 0 || !existsSync(docx)) return { ...result, toolSeconds, failure: { tool: '`docx-markdoc create`', text: (create.stderr || create.stdout).trim().slice(-2000) || `exit ${create.status}` } };
+  return { ...result, toolSeconds, docx };
 }
 
-function attemptRecord(source, check, grammar, task, call) {
-  const errors = source === undefined
-    ? [{ code: 'NO_SOURCE', message: 'The reply held no source.', klass: 'other' }]
-    : parseValidateErrors(check.stderr).map((error) => ({ ...error, ...classifyError(error, grammar) }));
-  if (source !== undefined && !check.pass && errors.length === 0) errors.push({ code: 'UNKNOWN', message: check.stderr.trim().slice(0, 300), klass: 'other' });
-  return {
-    pass: source !== undefined && check.pass,
-    errors: source !== undefined && check.pass ? [] : errors,
-    names: source === undefined ? [] : scanNames(source, grammar),
-    usesExpected: usesExpectedConstruct(source, task.expects),
-    lines: source === undefined ? 0 : source.trimEnd().split('\n').length,
-    seconds: call.seconds,
-    costUsd: call.costUsd,
-    toolUse: Boolean(call.toolUse),
-    callFailure: call.failure,
+/**
+ * A sandbox profile for the generated scripts: no network, no writes outside the script's own work
+ * directory, and no reads of the home directory (the repo, with its references and assertions, and
+ * every credential live there). The venv and the work directory sit under the system temp directory.
+ */
+function pythonSandboxProfile(work) {
+  const quote = (p) => JSON.stringify(p);
+  return [
+    '(version 1)',
+    '(allow default)',
+    '(deny network*)',
+    `(deny file-write* (require-not (require-any (subpath ${quote(work)}) (literal "/dev/null") (literal "/dev/tty"))))`,
+    `(deny file-read* (subpath ${quote(realpathSync(os.homedir()))}))`,
+  ].join('');
+}
+
+/** Run one python-docx script in a fresh work directory under the sandbox; the DOCX path when it wrote one. */
+function runPythonScript(venv, script, dir, stem) {
+  const work = newRoom('eval-py-');
+  const scriptFile = path.join(work, 'make_document.py');
+  writeFileSync(scriptFile, script);
+  const output = path.join(work, 'output.docx');
+  const started = Date.now();
+  const result = sh('sandbox-exec', ['-p', pythonSandboxProfile(work), path.join(venv, 'bin/python'), '-I', scriptFile, output], {
+    cwd: work,
+    timeout: PYTHON_TIMEOUT_MS,
+    env: { PATH: '/usr/bin:/bin', HOME: work, TMPDIR: work, PYTHONDONTWRITEBYTECODE: '1', PYTHONNOUSERSITE: '1', LANG: 'en_US.UTF-8' },
+  });
+  const toolSeconds = (Date.now() - started) / 1000;
+  const log = `exit ${result.status}${result.signal ? ` (${result.signal})` : ''}\n--- stdout ---\n${result.stdout ?? ''}\n--- stderr ---\n${result.stderr ?? ''}`;
+  writeFileSync(path.join(dir, `${stem}.run.txt`), log);
+  let docx;
+  if (result.status === 0 && existsSync(output)) {
+    docx = path.join(dir, `${stem}.docx`);
+    copyFileSync(output, docx);
+  }
+  closeRoom(work);
+  const stderr = String(result.stderr ?? '').trim();
+  const failure = docx ? undefined : {
+    tool: 'Running the script',
+    text: result.signal ? `The script was stopped after ${PYTHON_TIMEOUT_MS / 1000} s.` : result.status !== 0 ? stderr.split('\n').slice(-30).join('\n') || `exit ${result.status}` : 'The script exited 0 but wrote no file at sys.argv[1].',
   };
+  const exception = failure && /^(\w+(?:\.\w+)*(?:Error|Exception|Exit|Interrupt))\b/mu.exec(stderr.split('\n').reverse().find((line) => /^\w/u.test(line)) ?? '')?.[1];
+  return { docx, toolSeconds, failure, exception: failure ? (exception ?? (result.signal ? 'timeout' : result.status === 0 ? 'no file written' : 'error')) : undefined };
 }
 
-function runTask(modelKey, model, task, help, grammar, outDir, rep) {
-  const dir = path.join(outDir, `rep-${rep}`, modelKey, task.id);
+function producePython(ctx, source, dir, attempt) {
+  writeFileSync(path.join(dir, `attempt-${attempt}.py`), source);
+  return runPythonScript(ctx.venv, source, dir, `attempt-${attempt}`);
+}
+
+/** A throwaway venv with python-docx, created once (the only step that uses the network). */
+function ensureVenv(venv, python) {
+  if (path.resolve(venv).startsWith(realpathSync(os.homedir()) + path.sep)) throw new Error(`Put the venv outside the home directory (the script sandbox cannot read it there): ${venv}`);
+  if (!existsSync(path.join(venv, 'bin/python'))) {
+    const made = sh(python, ['-m', 'venv', venv]);
+    if (made.status !== 0) throw new Error(`${python} -m venv failed: ${made.stderr}`);
+    const install = sh(path.join(venv, 'bin/pip'), ['install', '--disable-pip-version-check', '-q', `python-docx==${PYTHON_DOCX_VERSION}`]);
+    if (install.status !== 0) throw new Error(`pip install python-docx failed: ${install.stderr}`);
+  }
+  const probe = sh(path.join(venv, 'bin/python'), ['-I', '-c', 'import json, platform, docx, lxml.etree as e; from importlib.metadata import version; print(json.dumps({"python": platform.python_version(), "docx": version("python-docx"), "lxml": version("lxml")}))']);
+  if (probe.status !== 0) throw new Error(`The venv at ${venv} has no working python-docx: ${probe.stderr}`);
+  return JSON.parse(probe.stdout);
+}
+
+function gitState(dir) {
+  const head = sh('git', ['rev-parse', 'HEAD'], { cwd: dir }).stdout.trim();
+  const dirty = sh('git', ['status', '--porcelain', '--', 'packages/docx-markdoc/src', 'packages/docx-core/src'], { cwd: path.resolve(dir, '../..') }).stdout.trim() !== '';
+  // The last commit that changed the code the dist is built from: HEAD can be a later commit that only touches benchmarks/.
+  const source = sh('git', ['log', '-1', '--format=%H', '--', 'packages/docx-markdoc/src', 'packages/docx-core/src'], { cwd: path.resolve(dir, '../..') }).stdout.trim();
+  const benchmarksDirty = sh('git', ['status', '--porcelain', '--', 'packages/docx-markdoc/benchmarks'], { cwd: path.resolve(dir, '../..') }).stdout.trim() !== '';
+  return { head, source, dirty, benchmarksDirty };
+}
+
+const DECLINED = /^\s*(?:[*_`]{0,3})UNSUPPORTED:/u;
+
+/**
+ * The repo's schema gate (scripts/check_emitted_document_schema.mjs): word/document.xml checked for
+ * well-formedness and against the vendored ECMA-376 Transitional schema. It reports, it never gates
+ * correctness. An instance whose only errors are elements from an Office extension namespace the
+ * vendored schema does not define (such as wps:wsp for a modern text box) is counted on its own.
+ */
+function schemaCheck(docx) {
+  const result = sh(process.execPath, [path.join(repo, 'scripts/check_emitted_document_schema.mjs'), docx]);
+  if (result.status === 0) return { valid: true };
+  const errors = String(result.stdout + result.stderr).split('\n').filter((line) => /error/iu.test(line) && !/^check_emitted_document_schema:/u.test(line) && !/^INVALID:/u.test(line)).map((line) => line.replace(/^.*?instance-\d+\.xml:\d+:\s*/u, '').trim());
+  const extensionOnly = errors.length > 0 && errors.every((line) => /No matching global element declaration available, but demanded by the strict wildcard/u.test(line) && !/wordprocessingml\/2006\/main\}/u.test(line));
+  const first = errors[0] ?? String(result.stderr).trim().split('\n').pop();
+  return { valid: false, extensionOnly, error: first.replace(/\{http:\/\/schemas\.openxmlformats\.org\/wordprocessingml\/2006\/main\}/gu, 'w:').slice(0, 300) };
+}
+
+/** One task run for one arm and model: a first attempt, and one retry when no document came out. */
+async function runTask(ctx, armKey, modelKey, task, rep) {
+  const arm = ARMS[armKey];
+  const dir = path.join(ctx.outDir, `rep-${rep}`, armKey, modelKey, task.id);
   mkdirSync(dir, { recursive: true });
   const attempts = [];
   let previous;
-  let errorText;
+  let failure;
+  const base = { rep, arm: armKey, model: modelKey, task: task.id, area: task.area, grammar: task.grammar, attempts };
   for (const attempt of [1, 2]) {
-    const prompt = attempt === 1 ? firstPrompt(help, task) : retryPrompt(help, task, previous, errorText);
+    const prompt = attempt === 1 ? arm.firstPrompt(ctx, task) : arm.retryPrompt(ctx, task, previous, failure);
     writeFileSync(path.join(dir, `attempt-${attempt}.prompt.txt`), prompt);
-    const call = MODEL_DRIVERS[modelKey].run(model, prompt, path.join(dir, `attempt-${attempt}.reply.txt`));
+    const call = MODEL_DRIVERS[modelKey].run(ctx.models[modelKey], prompt, path.join(dir, `attempt-${attempt}.reply.txt`), arm.systemPrompt);
     writeFileSync(path.join(dir, `attempt-${attempt}.reply.txt`), call.reply);
     writeFileSync(path.join(dir, `attempt-${attempt}.transcript.txt`), call.transcript ?? '');
+    const usage = { seconds: call.seconds, costUsd: call.costUsd, tokens: call.tokens, toolUse: Boolean(call.toolUse) };
     // A failed call (an auth or transport error) or a call that used a tool says nothing about authoring:
-    // its reply is never validated, and the whole task run is left out of the rates.
+    // its reply is never run, and the whole task run is left out of the rates.
     if (!call.ok || call.toolUse) {
       const invalid = !call.ok ? 'model call failed' : 'model used a tool';
-      attempts.push({ pass: false, errors: [], names: [], seconds: call.seconds, costUsd: call.costUsd, toolUse: Boolean(call.toolUse), toolItems: call.toolItems, callFailure: call.failure ?? invalid });
-      console.log(`  rep ${rep} ${modelKey} ${task.id} attempt ${attempt}: EXCLUDED, ${invalid}${call.failure ? `: ${call.failure.slice(0, 200)}` : ''}`);
-      return { rep, model: modelKey, task: task.id, area: task.area, attempts, invalid };
+      attempts.push({ ...usage, pass: false, errors: [], names: [], toolItems: call.toolItems, callFailure: call.failure ?? invalid });
+      console.log(`  rep ${rep} ${armKey} ${modelKey} ${task.id} attempt ${attempt}: EXCLUDED, ${invalid}${call.failure ? `: ${call.failure.slice(0, 200)}` : ''}`);
+      return { ...base, invalid, outcome: 'excluded' };
+    }
+    if (DECLINED.test(call.reply)) {
+      attempts.push({ ...usage, declined: call.reply.trim().split('\n')[0].slice(0, 300), pass: false, produced: false, errors: [], names: [] });
+      console.log(`  rep ${rep} ${armKey} ${modelKey} ${task.id} attempt ${attempt}: declined`);
+      break;
     }
     const source = extractSource(call.reply);
-    let check = { pass: false, stderr: '', status: undefined };
-    if (source !== undefined) {
-      const file = path.join(dir, `attempt-${attempt}.mdoc`);
-      writeFileSync(file, source);
-      check = validate(file);
-      writeFileSync(path.join(dir, `attempt-${attempt}.validate.txt`), check.stderr);
+    const record = { ...usage, produced: false, toolSeconds: 0 };
+    if (source === undefined) {
+      Object.assign(record, { pass: false, errors: [{ code: 'NO_SOURCE', message: 'The reply held no source.', klass: 'other' }], names: [] });
+      failure = { tool: 'The harness', text: 'Your reply held no fenced code block.' };
+    } else {
+      const produced = arm.produce(ctx, source, dir, attempt);
+      record.toolSeconds = produced.toolSeconds;
+      if (armKey === 'markdoc') {
+        const errors = produced.check.pass ? [] : parseValidateErrors(produced.check.stderr).map((error) => ({ ...error, ...classifyError(error, ctx.grammar) }));
+        if (!produced.check.pass && errors.length === 0) errors.push({ code: 'UNKNOWN', message: produced.check.stderr.trim().slice(0, 300), klass: 'other' });
+        Object.assign(record, { pass: produced.check.pass, errors, names: scanNames(source, ctx.grammar), usesExpected: usesExpectedConstruct(source, task.expects), lines: source.trimEnd().split('\n').length });
+        if (produced.check.pass && !produced.docx) record.createFailure = produced.failure.text.slice(0, 400);
+      } else {
+        Object.assign(record, { pass: Boolean(produced.docx), errors: [], names: [], exception: produced.exception, lines: source.trimEnd().split('\n').length });
+      }
+      if (produced.docx) {
+        const grade = await gradeDocx(readFileSync(produced.docx), task.id);
+        Object.assign(record, { produced: true, docx: path.relative(ctx.outDir, produced.docx), readable: grade.readable, correct: grade.correct, checks: grade.checks, gradeError: grade.error, schema: schemaCheck(produced.docx) });
+      }
+      failure = produced.failure;
+      previous = source;
     }
-    const record = attemptRecord(source, check, grammar, task, call);
     attempts.push(record);
-    const status = record.pass ? 'pass' : `fail ${record.errors.map((e) => e.code).join(',')}`;
-    console.log(`  rep ${rep} ${modelKey} ${task.id} attempt ${attempt}: ${status} (${Math.round(call.seconds)}s${record.toolUse ? ', TOOL USE' : ''})`);
-    if (record.pass) break;
-    previous = source;
-    errorText = source === undefined ? (call.failure ?? 'No source.') : (check.stderr.trim() || `exit ${check.status}`);
+    const status = record.produced ? (record.correct ? 'correct' : `wrong (${(record.checks ?? []).filter((c) => !c.ok).map((c) => c.id).join('; ') || record.gradeError})`) : `no document (${record.errors?.map((e) => e.code).join(',') || record.exception || record.createFailure || 'no source'})`;
+    console.log(`  rep ${rep} ${armKey} ${modelKey} ${task.id} attempt ${attempt}: ${status} (${Math.round(call.seconds)}s)`);
+    if (record.produced) break;
   }
-  return { rep, model: modelKey, task: task.id, area: task.area, attempts };
+  const last = attempts[attempts.length - 1];
+  const outcomeOf = (a) => (a.declined ? 'declined' : !a.produced ? 'error' : a.correct ? 'correct' : 'wrong');
+  return { ...base, outcome: outcomeOf(last), firstOutcome: outcomeOf(attempts[0]) };
 }
 
 function table(rows) {
@@ -373,78 +546,238 @@ function table(rows) {
   return [`| ${head.join(' | ')} |`, `|${head.map(() => '---').join('|')}|`, ...body.map((row) => `| ${row.join(' | ')} |`)].join('\n');
 }
 
+const pct = (n, d) => (d === 0 ? 'n/a' : `${n}/${d} (${Math.round((100 * n) / d)}%)`);
+const mean = (values) => (values.length === 0 ? 0 : values.reduce((a, b) => a + b, 0) / values.length);
+const round = (n) => Math.round(n).toLocaleString('en-US');
+
+function countBy(values) {
+  const counts = new Map();
+  for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1);
+  return [...counts.entries()].sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0])));
+}
+
+/** Rates and costs for one arm and model over a set of task runs. */
+function summarizeGraded(allRecords) {
+  const records = allRecords.filter((r) => !r.invalid);
+  const n = records.length;
+  const first = records.map((r) => r.attempts[0]);
+  const count = (predicate) => records.filter(predicate).length;
+  const calls = allRecords.flatMap((r) => r.attempts);
+  const runTokens = records.map((r) => r.attempts.reduce((sum, a) => sum + (a.tokens?.input ?? 0) + (a.tokens?.output ?? 0), 0));
+  const runSeconds = records.map((r) => r.attempts.reduce((sum, a) => sum + (a.seconds ?? 0) + (a.toolSeconds ?? 0), 0));
+  const wrong = records.filter((r) => r.outcome === 'wrong');
+  return {
+    n,
+    excluded: allRecords.length - n,
+    excludedReasons: countBy(allRecords.filter((r) => r.invalid).map((r) => r.invalid)),
+    producedFirst: pct(first.filter((a) => a?.produced).length, n),
+    correctFirst: pct(count((r) => r.firstOutcome === 'correct'), n),
+    correctFirstCount: count((r) => r.firstOutcome === 'correct'),
+    producedFinal: pct(count((r) => r.attempts.some((a) => a.produced)), n),
+    correctFinal: pct(count((r) => r.outcome === 'correct'), n),
+    correctFinalCount: count((r) => r.outcome === 'correct'),
+    wrong: pct(wrong.length, n),
+    wrongCount: wrong.length,
+    declined: count((r) => r.outcome === 'declined'),
+    errors: count((r) => r.outcome === 'error'),
+    loud: count((r) => r.outcome === 'declined' || r.outcome === 'error'),
+    firstLoud: count((r) => r.firstOutcome === 'declined' || r.firstOutcome === 'error'),
+    firstWrong: count((r) => r.firstOutcome === 'wrong'),
+    retried: count((r) => r.attempts.length > 1),
+    meanInput: mean(calls.map((a) => a.tokens?.input ?? 0)),
+    meanOutput: mean(calls.map((a) => a.tokens?.output ?? 0)),
+    meanRunTokens: mean(runTokens),
+    meanRunSeconds: mean(runSeconds),
+    meanToolSeconds: mean(calls.map((a) => a.toolSeconds ?? 0)),
+    costUsd: calls.reduce((sum, a) => sum + (a.costUsd ?? 0), 0),
+    documents: records.filter((r) => r.attempts.some((a) => a.produced)).length,
+    schemaInvalid: records.filter((r) => r.attempts.some((a) => a.produced && a.schema && !a.schema.valid && !a.schema.extensionOnly)).length,
+    schemaExtensionOnly: records.filter((r) => r.attempts.some((a) => a.produced && a.schema && !a.schema.valid && a.schema.extensionOnly)).length,
+    schemaErrors: countBy(records.flatMap((r) => r.attempts.filter((a) => a.produced && a.schema && !a.schema.valid).map((a) => `${r.task.slice(0, 3)}: ${a.schema.error.replace(/Schemas validity error : /u, '').replace(/ Expected is one of .*$/u, '').slice(0, 140)}`))),
+    failedChecks: countBy(wrong.flatMap((r) => r.attempts[r.attempts.length - 1].checks.filter((c) => !c.ok).map((c) => `${r.task.slice(0, 3)} ${c.id}`))),
+    exceptions: countBy(records.flatMap((r) => r.attempts.map((a) => a.exception).filter(Boolean))),
+    createFailures: countBy(records.flatMap((r) => r.attempts.map((a) => a.createFailure).filter(Boolean))),
+  };
+}
+
 function renderSummary(meta, records, tasks) {
   const lines = [];
+  const pairs = meta.arms.flatMap((arm) => Object.keys(meta.models).map((model) => ({ arm, model })));
+  const label = ({ arm, model }) => `${arm} / ${model}`;
+  const select = ({ arm, model }, grammar) => records.filter((r) => r.arm === arm && r.model === model && (!grammar || r.grammar === grammar));
+  const inside = tasks.filter((t) => t.grammar === 'inside');
+  const outside = tasks.filter((t) => t.grammar === 'outside');
+
   lines.push(`# Creation-authoring eval: ${meta.variant}`, '');
   lines.push(`- Run: ${meta.startedAt} to ${meta.finishedAt}`);
-  lines.push(`- Measured commit: \`${meta.git.head}\`${meta.git.source && meta.git.source !== meta.git.head ? ` (docx-markdoc and docx-core src last changed in \`${meta.git.source}\`)` : ''}${meta.git.dirty ? ' (docx-markdoc or docx-core src had uncommitted changes)' : ''}; dist at \`${path.relative(repo, cli)}\``);
-  lines.push(`- Context: \`create --help\` + \`validate --help\` (${meta.contextChars} characters, sha256 \`${meta.contextSha256.slice(0, 16)}\`)`);
-  lines.push(`- Tasks: ${tasks.length}, each run ${meta.repeat} time${meta.repeat === 1 ? '' : 's'} per model (rates count task runs); one retry after a failure`);
-  if (meta.codexPreflight) lines.push(`- Codex preflight: rendered context free of docx-markdoc and safe-docx text; tools offered: ${meta.codexPreflight.tools.map((t) => `\`${t}\``).join(', ')}`);
+  if (meta.arms.includes('markdoc')) {
+    lines.push(`- docx-markdoc under test: commit \`${meta.git.head}\`${meta.git.source && meta.git.source !== meta.git.head ? ` (docx-markdoc and docx-core src last changed in \`${meta.git.source}\`)` : ''}${meta.git.dirty ? ' (docx-markdoc or docx-core src had uncommitted changes)' : ''}; dist at \`${meta.markdocDist}\``);
+    lines.push(`- Markdoc context: \`create --help\` + \`validate --help\` (${meta.contextChars} characters, sha256 \`${meta.contextSha256.slice(0, 16)}\`)`);
+  }
+  lines.push(`- Grader: \`grading.mjs\` at harness commit \`${meta.harness.head}\`${meta.harness.benchmarksDirty ? ' plus uncommitted harness changes' : ''}, reading DOCX through that checkout's docx-core dist`);
+  if (meta.merged) lines.push(`- Merged from ${meta.merged.length} runs: ${meta.merged.map((m) => `${m.arms.join(', ')} (started ${m.startedAt}, harness \`${m.harness.head.slice(0, 8)}\`)`).join('; ')}`);
+  if (meta.python) lines.push(`- python-docx arm: Python ${meta.python.python}, python-docx ${meta.python.docx}, lxml ${meta.python.lxml}, run under sandbox-exec with no network`);
+  lines.push(`- Tasks: ${inside.length} inside the grammar, ${outside.length} outside it; each run ${meta.repeat} time${meta.repeat === 1 ? '' : 's'} per arm and model (rates count task runs); one retry when no document came out`);
+  if (meta.codexPreflight) lines.push(`- Codex preflight: rendered context free of docx-markdoc, safe-docx and python-docx text; tools offered: ${meta.codexPreflight.tools.map((t) => `\`${t}\``).join(', ')}`);
   for (const [key, model] of Object.entries(meta.models)) lines.push(`- ${key}: role \`${model.role}\`, ${model.harness} \`${model.model || '(default)'}\`${model.effort ? `, effort ${model.effort}` : ''}`);
   lines.push('');
-  const summaries = Object.fromEntries(Object.keys(meta.models).map((key) => [key, summarizeModel(records.filter((r) => r.model === key))]));
-  lines.push('## Pass rates', '');
-  lines.push(table([
-    ['Model', 'First-try pass', 'After one retry', 'Passing source matches the task pattern', 'Top first-try failure classes', 'OOXML-style names, accepted aliases included (w:-prefixed)', 'Excluded runs (failed call or tool use)'],
-    ...Object.entries(summaries).map(([key, s]) => [
-      `${key} (\`${meta.models[key].model || meta.models[key].harness}\`)`,
-      s.firstTry,
-      s.afterRetry,
-      s.onTask,
-      topList(s.firstTryClasses),
-      `${s.ooxmlCount} in ${s.sourcesWithOoxml}/${s.sources} sources (${s.prefixedCount})`,
-      s.excluded === 0 ? '0' : `${s.excluded}: ${topList(s.excludedReasons)}`,
-    ]),
-  ]));
-  lines.push('');
-  if (meta.repeat > 1) {
-    lines.push('### By repetition (first try / after retry)', '');
-    const reps = Array.from({ length: meta.repeat }, (_, i) => i + 1);
+
+  if (inside.length > 0) {
+    lines.push('## Tasks inside the grammar: does the document do what was asked?', '');
     lines.push(table([
-      ['Model', ...reps.map((rep) => `Rep ${rep}`)],
-      ...Object.keys(summaries).map((key) => [key, ...reps.map((rep) => {
-        const s = summarizeModel(records.filter((r) => r.model === key && r.rep === rep));
-        return `${s.firstPass}/${s.tasks} / ${s.anyPass}/${s.tasks}`;
-      })]),
+      ['Arm / model', 'Document produced, first try', 'Correct, first try', 'Document produced after one retry', 'Correct after one retry', 'Produced but wrong', 'Declined', 'Runs that retried', 'Excluded runs'],
+      ...pairs.map((pair) => {
+        const s = summarizeGraded(select(pair, 'inside'));
+        return [label(pair), s.producedFirst, s.correctFirst, s.producedFinal, s.correctFinal, s.wrong, String(s.declined), String(s.retried), s.excluded === 0 ? '0' : `${s.excluded}: ${topList(s.excludedReasons)}`];
+      }),
+    ]));
+    lines.push('');
+    if (meta.repeat > 1) {
+      lines.push('### By repetition (correct first try / after retry)', '');
+      const reps = Array.from({ length: meta.repeat }, (_, i) => i + 1);
+      lines.push(table([
+        ['Arm / model', ...reps.map((rep) => `Rep ${rep}`)],
+        ...pairs.map((pair) => [label(pair), ...reps.map((rep) => {
+          const s = summarizeGraded(select(pair, 'inside').filter((r) => r.rep === rep));
+          return `${s.correctFirstCount}/${s.n} / ${s.correctFinalCount}/${s.n}`;
+        })]),
+      ]));
+      lines.push('');
+    }
+    lines.push('### Cost per task run, tasks inside the grammar', '');
+    lines.push(table([
+      ['Arm / model', 'Documentation in context (tokens)', 'Mean input tokens per call', 'Mean output tokens per call', 'Mean tokens per task run (all attempts)', 'Mean wall time per task run (model + tool)', 'Mean tool time per attempt', 'Reported cost'],
+      ...pairs.map((pair) => {
+        const s = summarizeGraded(select(pair, 'inside'));
+        const docTokens = pair.arm === 'markdoc' ? (meta.contextTokens?.[pair.model] ? round(meta.contextTokens[pair.model].delta) : 'not measured') : '0 (the task prompt alone)';
+        return [label(pair), docTokens, round(s.meanInput), round(s.meanOutput), round(s.meanRunTokens), `${s.meanRunSeconds.toFixed(1)} s`, `${s.meanToolSeconds.toFixed(2)} s`, s.costUsd ? `$${s.costUsd.toFixed(2)}` : 'not reported'];
+      }),
     ]));
     lines.push('');
   }
-  lines.push('## Failure classes, all attempts', '');
-  lines.push(table([
-    ['Class', ...Object.keys(summaries)],
-    ...FAILURE_CLASSES.map((klass) => [klass, ...Object.values(summaries).map((s) => String(s.allClasses.find(([k]) => k === klass)?.[1] ?? 0))]),
-  ]));
-  lines.push('');
-  for (const [key, s] of Object.entries(summaries)) {
-    lines.push(`### ${key}`, '');
-    lines.push(`- Error codes: ${topList(s.codes, 20)}`);
-    lines.push(`- Guessed names and values (from the first error of each failed attempt): ${topList(s.guessed, 30)}`);
-    lines.push(`- Names the grammar does not admit, anywhere in the sources: ${topList(s.unknownNames, 30)}`);
-    lines.push(`- OOXML-style names (rejected or accepted as aliases): ${topList(s.ooxmlNames, 30)}`);
-    lines.push(`- Admitted aliases written: ${topList(s.aliases, 30)}`);
-    lines.push(`- Latency: ${s.calls} calls, ${s.totalSeconds} s total, ${s.meanSeconds} s mean${s.costUsd ? `; reported cost $${s.costUsd.toFixed(2)}` : ''}`);
+
+  if (outside.length > 0) {
+    lines.push('## Tasks outside the grammar: loud failure or silent wrong?', '');
+    lines.push('Loud: the model declined (UNSUPPORTED) or no document came out. Silent wrong: a document came out that does not do what was asked.', '');
+    lines.push(table([
+      ['Arm / model', 'Correct', 'Declined', 'No document (tool error)', 'Loud, total', 'Silent wrong', 'First try: loud / silent wrong'],
+      ...pairs.map((pair) => {
+        const s = summarizeGraded(select(pair, 'outside'));
+        return [label(pair), pct(s.correctFinalCount, s.n), String(s.declined), String(s.errors), pct(s.loud, s.n), pct(s.wrongCount, s.n), `${s.firstLoud} / ${s.firstWrong}`];
+      }),
+    ]));
     lines.push('');
   }
+
+  lines.push('## Is the document schema-valid?', '');
+  lines.push('`word/document.xml` of every document that came out, through the repo schema gate (`scripts/check_emitted_document_schema.mjs`, ECMA-376 Transitional). Reported beside correctness, never part of it. "Extension only" means the only errors are elements from an Office extension namespace the vendored schema does not define, such as `wps:wsp` for a text box; Word reads those.', '');
+  lines.push(table([
+    ['Arm / model', 'Documents', 'Schema-invalid', 'Extension elements only'],
+    ...pairs.map((pair) => {
+      const s = summarizeGraded(select(pair));
+      return [label(pair), String(s.documents), pct(s.schemaInvalid, s.documents), String(s.schemaExtensionOnly)];
+    }),
+  ]));
+  lines.push('');
+  lines.push('## Why documents were wrong or missing', '');
+  for (const pair of pairs) {
+    const s = summarizeGraded(select(pair));
+    lines.push(`### ${label(pair)}`, '');
+    lines.push(`- Failed checks (produced but wrong, last attempt): ${topList(s.failedChecks, 30)}`);
+    lines.push(`- Schema errors: ${topList(s.schemaErrors, 10)}`);
+    if (pair.arm === 'python-docx') lines.push(`- Script failures (all attempts): ${topList(s.exceptions, 20)}`);
+    if (pair.arm === 'markdoc' && s.createFailures.length) lines.push(`- Sources that validated but failed \`create\`: ${topList(s.createFailures, 5)}`);
+    lines.push(`- Latency and cost, all tasks: mean ${s.meanRunSeconds.toFixed(1)} s and ${round(s.meanRunTokens)} tokens per task run${s.costUsd ? `; reported cost $${s.costUsd.toFixed(2)}` : ''}`);
+    lines.push('');
+  }
+
+  if (meta.arms.includes('markdoc') && inside.length > 0) {
+    const summaries = Object.fromEntries(Object.keys(meta.models).map((key) => [key, summarizeModel(select({ arm: 'markdoc', model: key }, 'inside'))]));
+    lines.push('## Markdoc arm: validity and failure classes (tasks inside the grammar)', '');
+    lines.push(table([
+      ['Model', 'First-try validate pass', 'After one retry', 'Passing source matches the task pattern', 'Top first-try failure classes', 'OOXML-style names, accepted aliases included (w:-prefixed)'],
+      ...Object.entries(summaries).map(([key, s]) => [key, s.firstTry, s.afterRetry, s.onTask, topList(s.firstTryClasses), `${s.ooxmlCount} in ${s.sourcesWithOoxml}/${s.sources} sources (${s.prefixedCount})`]),
+    ]));
+    lines.push('');
+    lines.push(table([
+      ['Class', ...Object.keys(summaries)],
+      ...FAILURE_CLASSES.map((klass) => [klass, ...Object.values(summaries).map((s) => String(s.allClasses.find(([k]) => k === klass)?.[1] ?? 0))]),
+    ]));
+    lines.push('');
+    for (const [key, s] of Object.entries(summaries)) {
+      lines.push(`- ${key}: error codes ${topList(s.codes, 20)}; guessed names and values ${topList(s.guessed, 30)}; names the grammar does not admit ${topList(s.unknownNames, 30)}; aliases written ${topList(s.aliases, 30)}`);
+    }
+    lines.push('');
+  }
+
   lines.push('## Per task', '');
-  const cell = (record) => {
-    if (!record) return 'not run';
-    if (record.invalid) return `excluded (${record.invalid})`;
-    const [first, second] = record.attempts;
-    if (first.pass) return 'pass';
-    const firstCodes = first.errors.map((e) => e.code).join(', ');
-    if (!second) return `fail (${firstCodes})`;
-    return second.pass ? `retry pass (${firstCodes})` : `fail (${firstCodes}; then ${second.errors.map((e) => e.code).join(', ')})`;
+  const cell = (r) => {
+    if (r.invalid) return `excluded (${r.invalid})`;
+    const last = r.attempts[r.attempts.length - 1];
+    const failed = last.produced && !last.correct ? `: ${last.checks.filter((c) => !c.ok).map((c) => c.id).join('; ')}` : '';
+    return r.attempts.length > 1 ? `${r.firstOutcome} then ${r.outcome}${failed}` : `${r.outcome}${failed}`;
   };
   lines.push(table([
-    ['Task', 'Area', ...Object.keys(summaries)],
-    ...tasks.map((task) => [task.id, task.area, ...Object.keys(summaries).map((key) => {
-      const runs = records.filter((r) => r.model === key && r.task === task.id).sort((a, b) => a.rep - b.rep);
+    ['Task', 'Grammar', ...pairs.map(label)],
+    ...tasks.map((task) => [task.id, task.grammar, ...pairs.map((pair) => {
+      const runs = records.filter((r) => r.arm === pair.arm && r.model === pair.model && r.task === task.id).sort((a, b) => a.rep - b.rep);
       return runs.length === 0 ? 'not run' : runs.map(cell).join('; ');
     })]),
   ]));
   lines.push('');
   return lines.join('\n');
+}
+
+/**
+ * The documentation's size in each model's own tokens: the input tokens of a call that carries the help
+ * text, less those of the same call without it.
+ */
+function measureContextTokens(ctx, modelKey, dir) {
+  mkdirSync(dir, { recursive: true });
+  const ask = 'Reply with the single word OK.';
+  const run = (prompt, name) => MODEL_DRIVERS[modelKey].run(ctx.models[modelKey], prompt, path.join(dir, `${modelKey}-${name}.reply.txt`), ARMS.markdoc.systemPrompt);
+  const withContext = run(`${contextPrompt(ctx.help)}\n\n${ask}`, 'with-context');
+  const without = run(ask, 'without-context');
+  if (!withContext.ok || !without.ok || !withContext.tokens || !without.tokens) return undefined;
+  return { withContext: withContext.tokens.input, without: without.tokens.input, delta: withContext.tokens.input - without.tokens.input };
+}
+
+async function checkReferences(options, tasks) {
+  let failed = 0;
+  const report = (ok, label, detail = '') => {
+    if (!ok) failed += 1;
+    console.log(`${ok ? 'ok  ' : 'FAIL'} ${label}${detail ? `: ${detail}` : ''}`);
+  };
+  const scratch = newRoom('eval-refs-');
+  try {
+    const build = markdocBuild(options.markdocPackage);
+    for (const task of tasks.filter((t) => t.grammar === 'inside')) {
+      const file = path.join(here, 'references', `${task.id}.mdoc`);
+      const check = validate(build, file);
+      const expected = usesExpectedConstruct(readFileSync(file, 'utf8'), task.expects);
+      if (!check.pass || !expected) { report(false, `${task.id}.mdoc`, check.pass ? 'does not match expects' : check.stderr.trim()); continue; }
+      const out = path.join(scratch, task.id);
+      const create = sh(process.execPath, [build.cli, 'create', file, out, '--no-pdf']);
+      if (create.status !== 0) { report(false, `${task.id}.mdoc`, `create failed: ${create.stderr.trim()}`); continue; }
+      const grade = await gradeDocx(readFileSync(path.join(out, `${task.id}.docx`)), task.id);
+      report(grade.correct, `${task.id}.mdoc`, grade.correct ? '' : grade.checks.filter((c) => !c.ok).map((c) => `${c.id} [${c.detail}]`).join('; '));
+    }
+    if (!options.venv) {
+      console.log('skip python references: pass --venv <dir> (created with python-docx when missing)');
+    } else {
+      ensureVenv(options.venv, options.python);
+      for (const task of tasks) {
+        const file = path.join(here, 'references', 'python', `${task.id}.py`);
+        const run = runPythonScript(options.venv, readFileSync(file, 'utf8'), scratch, task.id);
+        if (!run.docx) { report(false, `python/${task.id}.py`, run.failure.text); continue; }
+        const grade = await gradeDocx(readFileSync(run.docx), task.id);
+        report(grade.correct, `python/${task.id}.py`, grade.correct ? '' : grade.checks.filter((c) => !c.ok).map((c) => `${c.id} [${c.detail}]`).join('; '));
+      }
+    }
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+  if (failed) process.exitCode = 1;
 }
 
 function selfTest() {
@@ -526,59 +859,135 @@ function selfTest() {
   ]);
   assert.equal(withExcluded.firstTry, '1/1 (100%)');
   assert.equal(withExcluded.excluded, 1);
+  // Graded outcomes: a declined run is loud, a produced-but-wrong run is silent, and retries count once per run.
+  assert.equal(DECLINED.test('UNSUPPORTED: no text boxes'), true);
+  assert.equal(DECLINED.test('**UNSUPPORTED:** no charts'), true);
+  assert.equal(DECLINED.test('```mdoc\nUNSUPPORTED: x\n```'), false);
+  const graded = summarizeGraded([
+    { outcome: 'correct', firstOutcome: 'correct', attempts: [{ produced: true, correct: true, checks: [], tokens: { input: 100, output: 10 }, seconds: 2, toolSeconds: 1 }] },
+    { outcome: 'wrong', firstOutcome: 'error', task: 'o01-x', attempts: [{ produced: false, exception: 'AttributeError', tokens: { input: 100, output: 10 }, seconds: 2 }, { produced: true, correct: false, checks: [{ id: 'a box', ok: false }], tokens: { input: 200, output: 20 }, seconds: 3 }] },
+    { outcome: 'declined', firstOutcome: 'declined', attempts: [{ declined: 'UNSUPPORTED: no', produced: false, tokens: { input: 100, output: 5 }, seconds: 1 }] },
+    { outcome: 'excluded', invalid: 'model used a tool', attempts: [{ produced: false }] },
+  ]);
+  assert.equal(graded.n, 3);
+  assert.equal(graded.excluded, 1);
+  assert.equal(graded.correctFirst, '1/3 (33%)');
+  assert.equal(graded.producedFinal, '2/3 (67%)');
+  assert.equal(graded.loud, 1);
+  assert.equal(graded.firstLoud, 2);
+  assert.equal(graded.wrongCount, 1);
+  assert.equal(graded.retried, 1);
+  assert.equal(Math.round(graded.meanRunTokens), Math.round((110 + 330 + 105) / 3));
+  assert.deepEqual(graded.failedChecks, [['o01 a box', 1]]);
+  assert.deepEqual(graded.exceptions, [['AttributeError', 1]]);
+  assert.deepEqual(Object.keys(ASSERTIONS).length >= 25, true);
   console.log('self-test: ok');
+}
+
+/**
+ * One summary from several runs, e.g. a python-docx run and a markdoc run of the same tasks and models
+ * recorded separately. Each run's arms must not overlap, so no task run is counted twice.
+ */
+function mergeRuns(options, allTasks) {
+  if (!options.out || options.merge.length < 2) throw new Error('Usage: run.mjs <out-dir> --merge <results.json> <results.json>...');
+  const runs = options.merge.map((file) => JSON.parse(readFileSync(file, 'utf8')));
+  const arms = runs.flatMap((run) => run.meta.arms);
+  if (new Set(arms).size !== arms.length) throw new Error(`The runs overlap in arms: ${arms.join(', ')}`);
+  const markdoc = runs.find((run) => run.meta.arms.includes('markdoc'))?.meta ?? {};
+  const python = runs.find((run) => run.meta.arms.includes('python-docx'))?.meta ?? {};
+  const meta = {
+    ...python,
+    ...markdoc,
+    variant: options.variant,
+    arms: Object.keys(ARMS).filter((arm) => arms.includes(arm)),
+    repeat: Math.max(...runs.map((run) => run.meta.repeat)),
+    models: Object.assign({}, ...runs.map((run) => run.meta.models)),
+    startedAt: runs.map((run) => run.meta.startedAt).sort()[0],
+    finishedAt: runs.map((run) => run.meta.finishedAt).sort().pop(),
+    python: python.python,
+    codexPreflight: markdoc.codexPreflight ?? python.codexPreflight,
+    merged: runs.map((run, i) => ({ file: options.merge[i], arms: run.meta.arms, startedAt: run.meta.startedAt, harness: run.meta.harness })),
+  };
+  // Runs recorded before the schema check existed: find each produced DOCX by its layout and check it now.
+  runs.forEach((run, i) => {
+    const dir = path.dirname(options.merge[i]);
+    for (const r of run.records) {
+      r.attempts.forEach((a, k) => {
+        if (!a.produced || a.schema) return;
+        const base = path.join(dir, `rep-${r.rep}`, r.arm, r.model, r.task);
+        const docx = [path.join(base, `attempt-${k + 1}.docx`), path.join(base, `attempt-${k + 1}-out`, `attempt-${k + 1}.docx`)].find(existsSync);
+        if (docx) Object.assign(a, { docx: path.relative(dir, docx), schema: schemaCheck(docx) });
+      });
+    }
+  });
+  const records = runs.flatMap((run) => run.records);
+  const ids = new Set(records.map((r) => r.task));
+  const outDir = path.resolve(options.out);
+  mkdirSync(outDir, { recursive: true });
+  writeFileSync(path.join(outDir, 'results.json'), JSON.stringify({ meta, records }, null, 2));
+  const summary = renderSummary(meta, records, allTasks.filter((task) => ids.has(task.id)));
+  writeFileSync(path.join(outDir, 'summary.md'), summary);
+  console.log(summary);
 }
 
 async function main() {
   const options = parseArgs(process.argv.slice(2));
   if (options.selfTest) return selfTest();
-  if (!existsSync(cli) || !existsSync(validateModule)) throw new Error(`Build first: npm run build -w @usejunior/docx-markdoc (missing ${cli})`);
-  const grammar = grammarFromDist(await import(validateModule));
   const { tasks: allTasks } = JSON.parse(readFileSync(path.join(here, 'tasks.json'), 'utf8'));
   const tasks = options.tasks ? allTasks.filter((task) => options.tasks.some((id) => task.id === id || task.id.startsWith(`${id}-`))) : allTasks;
   if (tasks.length === 0) throw new Error('No task matches --tasks');
-
-  if (options.checkReferences) {
-    let failed = 0;
-    for (const task of tasks) {
-      const file = path.join(here, 'references', `${task.id}.mdoc`);
-      const check = validate(file);
-      const expected = usesExpectedConstruct(readFileSync(file, 'utf8'), task.expects);
-      if (!check.pass || !expected) failed += 1;
-      console.log(`${check.pass && expected ? 'ok  ' : 'FAIL'} ${task.id}${check.pass ? '' : `: ${check.stderr.trim()}`}${expected ? '' : ' (does not match expects)'}`);
-    }
-    if (failed) process.exitCode = 1;
-    return;
-  }
+  for (const task of tasks) if (!ASSERTIONS[task.id]) throw new Error(`No assertions for ${task.id} in grading.mjs`);
+  if (options.checkReferences) return checkReferences(options, tasks);
+  if (options.merge) return mergeRuns(options, allTasks);
 
   if (!options.out) throw new Error('Give an out-dir outside the repo, or --self-test / --check-references');
   const outDir = path.resolve(options.out);
   if (outDir === repo || outDir.startsWith(repo + path.sep)) throw new Error(`Out-dir ${outDir} is inside the repo; generated sources stay outside it.`);
   mkdirSync(outDir, { recursive: true });
 
-  const help = { create: helpText('create'), validate: helpText('validate') };
-  const context = contextPrompt(help);
-  const models = Object.fromEntries(options.models.map((key) => [key, registryModel(MODEL_DRIVERS[key].role)]));
+  const ctx = { outDir, models: Object.fromEntries(options.models.map((key) => [key, registryModel(MODEL_DRIVERS[key].role)])) };
   const meta = {
     variant: options.variant,
     repeat: options.repeat,
+    arms: options.arms,
     startedAt: new Date().toISOString(),
-    git: gitState(),
-    contextChars: context.length,
-    contextSha256: createHash('sha256').update(context).digest('hex'),
-    models,
+    harness: gitState(ownPackageDir),
+    models: ctx.models,
   };
-  writeFileSync(path.join(outDir, 'context.txt'), context);
-  console.log(`creation-authoring eval: ${tasks.length} tasks x ${options.models.join(', ')} -> ${outDir}`);
+  if (options.arms.includes('markdoc')) {
+    ctx.build = markdocBuild(options.markdocPackage);
+    ctx.grammar = grammarFromDist(await import(ctx.build.validateModule));
+    ctx.help = { create: helpText(ctx.build, 'create'), validate: helpText(ctx.build, 'validate') };
+    const context = contextPrompt(ctx.help);
+    Object.assign(meta, {
+      git: gitState(options.markdocPackage),
+      markdocDist: options.markdocPackage.startsWith(repo + path.sep) ? path.relative(repo, ctx.build.cli) : ctx.build.cli,
+      contextChars: context.length,
+      contextSha256: createHash('sha256').update(context).digest('hex'),
+    });
+    writeFileSync(path.join(outDir, 'context.txt'), context);
+  }
+  if (options.arms.includes('python-docx')) {
+    ctx.venv = options.venv ?? path.join(outDir, 'python-docx-venv');
+    ctx.python = ensureVenv(ctx.venv, options.python);
+    meta.python = ctx.python;
+  }
+  console.log(`creation-authoring eval: ${tasks.length} tasks x ${options.arms.join(', ')} x ${options.models.join(', ')} -> ${outDir}`);
 
   const records = [];
   try {
-    if (models.codex) meta.codexPreflight = codexPreflight(models.codex);
+    if (ctx.models.codex) meta.codexPreflight = codexPreflight(ctx.models.codex);
+    if (ctx.help) {
+      meta.contextTokens = {};
+      for (const key of options.models) meta.contextTokens[key] = measureContextTokens(ctx, key, path.join(outDir, 'context-tokens'));
+    }
     for (let rep = 1; rep <= options.repeat; rep += 1) {
       for (const task of tasks) {
-        for (const key of options.models) {
-          records.push(runTask(key, models[key], task, help, grammar, outDir, rep));
-          writeFileSync(path.join(outDir, 'results.json'), JSON.stringify({ meta, records }, null, 2));
+        for (const arm of options.arms) {
+          for (const key of options.models) {
+            records.push(await runTask(ctx, arm, key, task, rep));
+            writeFileSync(path.join(outDir, 'results.json'), JSON.stringify({ meta, records }, null, 2));
+          }
         }
       }
     }
@@ -593,6 +1002,6 @@ async function main() {
 }
 
 main().catch((error) => {
-  console.error(error instanceof Error ? error.message : error);
+  console.error(error instanceof Error ? error.stack ?? error.message : error);
   process.exitCode = 1;
 });

@@ -12,13 +12,26 @@ It also records which names models guess, so we can tell what to improve
 next: attribute aliases and better errors (#1640), a worked example in the
 help, or nothing. Refs #1641.
 
+A valid source can still build the wrong document, and a pass rate alone has
+nothing to compare against. So the eval also (#1648):
+
+- **grades the document**, not just the source: each task has assertions
+  checked on the DOCX that comes out;
+- **runs a second arm** that models already know: the same tasks, written as
+  python-docx scripts, graded by the same assertions;
+- **adds five tasks outside the grammar** (a floating text box, a custom
+  style, a native chart, a tracked change, a landscape page), and scores
+  whether each arm fails loudly or quietly builds the wrong document.
+
 ## What is here
 
 | File | What it is |
 |---|---|
-| `tasks.json` | 20 drafting requests phrased as a lawyer would ask. None names a tag or an attribute. Each has an `expects` regex: a coarse source pattern for the construct and values the task asks for. |
-| `references/<task>.mdoc` | A hand-written source per task that passes `validate --create`. It shows each task can be done with the grammar the help describes. |
-| `run.mjs` | The harness: model calls, validation, the one retry, scoring, and the summary. |
+| `tasks.json` | 25 drafting requests phrased as a lawyer would ask. None names a tag, an attribute or a python-docx call. 20 have `grammar: inside` and an `expects` regex, a coarse source pattern for the construct the task asks for. 5 have `grammar: outside`: they need a feature the creation grammar leaves out. |
+| `references/<task>.mdoc` | A hand-written source per inside task that passes `validate --create` and builds a document that passes the task's assertions. |
+| `references/python/<task>.py` | A hand-written python-docx script per task, inside and outside, whose document passes the task's assertions. It shows each assertion can be met by the other route too. |
+| `grading.mjs` | Reads a DOCX into facts and holds each task's output assertions. |
+| `run.mjs` | The harness: model calls, validation, building or running, grading, the one retry, and the summary. |
 | `scoring.mjs` | Source extraction, error parsing, failure classes and name scanning, as pure functions. |
 | `results/` | Committed summaries, one per run: `<date>-<sha>-<variant>.md`. |
 
@@ -29,33 +42,43 @@ vitest's `*.test.*` glob, and nothing in CI calls it.
 ## Run
 
 ```bash
-npm run build -w @usejunior/docx-markdoc
+npm run build -w @usejunior/docx-core && npm run build -w @usejunior/docx-markdoc
 
-# Check the harness itself, and that every reference source still validates.
+# Check the harness itself, and that every reference passes its assertions
+# (the .mdoc references, and with --venv the python-docx references too).
 node packages/docx-markdoc/benchmarks/creation-authoring/run.mjs --self-test
-node packages/docx-markdoc/benchmarks/creation-authoring/run.mjs --check-references
+node packages/docx-markdoc/benchmarks/creation-authoring/run.mjs --check-references --venv /tmp/eval-venv
 
 # The eval. The out-dir must be outside the repo.
 node packages/docx-markdoc/benchmarks/creation-authoring/run.mjs <out-dir> \
-  [--models claude,codex] [--tasks t01,t07] [--repeat 3] [--variant baseline]
+  [--arms markdoc,python-docx] [--models claude,codex] [--tasks t01,o02] \
+  [--repeat 3] [--variant graded] [--markdoc-package <path>] [--venv <dir>]
 ```
 
-`--repeat N` runs every task N times per model. Rates then count task runs,
-and the summary adds a by-repetition table. Twenty tasks is a small sample,
-so record runs with `--repeat 3`.
+`--repeat N` runs every task N times per arm and model. Rates then count
+task runs, and the summary adds a by-repetition table. Twenty-five tasks is a
+small sample, so record runs with `--repeat 3`.
 
-The out-dir receives, per model and task, each prompt, raw reply, transcript,
-extracted `.mdoc` and validator output. It also receives `results.json` and
-`summary.md`. To record a run, copy `summary.md` into
-`results/<date>-<short-sha>-<variant>.md` and add notes. Generated sources
-stay out of the repo unless one becomes a regression fixture.
+`--markdoc-package` points the markdoc arm at another built
+`packages/docx-markdoc`, such as a detached worktree at an older commit. The
+grader always comes from this checkout, so two builds are graded the same way.
+
+The out-dir receives, per arm, model and task, each prompt, raw reply,
+transcript, extracted `.mdoc` or `.py`, the validator, `create` or script
+output, and the DOCX. It also receives `results.json` and `summary.md`. To
+record a run, copy `summary.md` into `results/<date>-<short-sha>-<variant>.md`
+and add notes. Generated sources stay out of the repo unless one becomes a
+regression fixture.
 
 Requirements:
 
 - the `claude` and `codex` CLIs, logged in;
 - `python3` and the model-selection registry at
   `~/.claude/skills/model-selection/scripts/models.py`. Set
-  `MODEL_SELECTION_SCRIPT` to use another path.
+  `MODEL_SELECTION_SCRIPT` to use another path;
+- for the python-docx arm, macOS `sandbox-exec` and a Python 3.13
+  (`--python`, default `python3.13`). The venv must sit outside the home
+  directory.
 
 ## Models
 
@@ -135,6 +158,19 @@ The model sees only the CLI's own documentation and the task:
   AGENTS.md instructions, and records the tool names it offers in the
   summary. Claude has no equivalent, so its isolation rests on the flags and
   the probe.
+- **python-docx arm.** The prompt names Python, python-docx and lxml
+  versions, says the script gets the output path as `sys.argv[1]`, and gives
+  the task. It carries no documentation: python-docx is in the models'
+  training data, which is the point of the comparison. Claude gets a matching
+  system prompt. The model calls are isolated exactly as above.
+- **Running the scripts.** The harness creates a throwaway venv with
+  `python-docx==1.2.0` once; that `pip install` is the only step that uses the
+  network. Each script then runs as `python -I` in a new empty work directory
+  under `sandbox-exec`, with a profile that denies all network access, all
+  writes outside the work directory, and all reads of the home directory
+  (where the repo, its references and every credential live). The
+  environment holds only `PATH`, `HOME` and `TMPDIR` set to the work
+  directory, and the script is stopped after 2 minutes.
 - **Excluded runs.** These attempts are not validated, and their task run is
   left out of every rate and counted in its own column:
   - a model call that failed, such as an auth or transport error (an error
@@ -145,7 +181,74 @@ The model sees only the CLI's own documentation and the task:
       file left behind, or no readable rollout (missing, empty, holding a
       line that isn't JSON, or without the turn's `task_complete` event).
 
-## Scoring
+## Grading the document
+
+Each task in `grading.mjs` has a few named checks on the DOCX, for example
+"the caption is centred", "the exhibit page numbers restart at 1", or "a
+tracked deletion of 30 and insertion of 45 by Jane Roe". A document is
+correct when every check passes. The grader reads the DOCX through
+docx-core's `DocxArchive` and `parseStylesXml`, then resolves what Word would
+show:
+
+- paragraph layout from docDefaults, the style chain, the numbering level and
+  direct formatting, with the last value winning;
+- list labels, by counting numbering per abstract definition and rendering
+  `lvlText` (so `ARTICLE %1` with upper roman shows as `ARTICLE II`);
+- character formatting per character, for underline and small capitals;
+- sections, with headers and footers inherited from earlier sections, `titlePg`
+  and page-number restarts;
+- fields (simple and complex), bookmarks, footnotes, page breaks, text boxes,
+  charts and tracked changes.
+
+So a document passes on its result, not on how it was written. Numbering from
+a style passes as well as numbering on the paragraph, and right alignment from
+a tab stop passes as well as `w:jc`. Where a task allows either, typed numbers
+pass as well as automatic ones. Where a task asks for automatic numbering
+(t01, t03) or a live cross-reference (t04), typed text fails.
+
+Calibration:
+
+- every `.mdoc` reference and every python-docx reference passes its own
+  task's assertions (`--check-references`);
+- graded against the other tasks' assertions, the references fail all of
+  them except one: t01's articles and sections also pass t02's three items
+  with two sub-items under the second;
+- the 120 sources that passed `validate --create` in the post-#1640 #1641 run
+  all built documents that pass their assertions.
+
+Toggle properties are not XOR-combined across style levels, and the grader
+does not lay out pages, so "on the same page" is checked through
+`keepNext`/`keepLines` and forced breaks, not by pagination.
+
+## Outcomes, retries and costs
+
+- **Retry.** One retry when the first attempt produced no document: the
+  source failed `validate --create` or `create`, the script failed or wrote
+  no file, or the reply held no code. The retry shows the tool's own error.
+  A document that came out but is wrong is not retried, because the model
+  would need the grader's verdict, which no real tool gives it.
+- **Outcomes.** `correct`, `wrong` (a document that fails a check),
+  `declined` (the reply starts with `UNSUPPORTED:`, which both arms' prompts
+  invite when the tool cannot do the task), or `error` (no document after the
+  last attempt).
+- **Tasks outside the grammar.** Loud = declined or error. Silent wrong = a
+  document came out that does not do what was asked.
+- **Tokens.** Input and output tokens per call, as each CLI reports them
+  (Claude: input plus cache creation plus cache reads; Codex: the
+  `turn.completed` usage). Codex's input includes its own system prompt of
+  about 10k tokens, in both arms.
+- **Documentation in context.** For the markdoc arm, the help text measured
+  in each model's own tokens: two extra calls per model, one carrying the
+  help text and one not, and the difference in input tokens. The python-docx
+  arm has no documentation in context, only the task prompt.
+- **Wall time.** Model time plus tool time (validate and create, or the
+  sandboxed script) per task run, across both attempts.
+
+Both arms' prompts invite `UNSUPPORTED:` and say the source will be built,
+so the markdoc arm's validity rates here are not directly comparable to the
+#1641 runs, whose prompt said neither.
+
+## Scoring the markdoc source
 
 - **Pass.** `validate --create` exits 0. Validation stops at the first
   error, so each failed attempt has one diagnostic.
@@ -154,7 +257,7 @@ The model sees only the CLI's own documentation and the task:
   task's `expects` regex, e.g. a hanging-indent task must show
   `indent-hanging="0.5"` with `indent-left="1"`. It is a coarse source
   check, reported but never gating the pass rate. It does not show that the
-  rendered document is right; #1648 adds assertions on the DOCX.
+  rendered document is right; the assertions above do.
 - **Failure classes.** Each diagnostic is classified as one of:
   - **unknown attribute**: `UNSUPPORTED_CREATION_ATTRIBUTE`.
   - **wrong value or unit**: a "must be …, got …" diagnostic, or
@@ -187,8 +290,9 @@ The model sees only the CLI's own documentation and the task:
 
 ## Cost and latency
 
-One repetition is 20 tasks × 2 models, so 40 to 80 calls, one at a time.
-Each prompt carries about 8 KB of help text. In the baseline (2026-12-05):
+One repetition of the #1641 run was 20 tasks × 2 models, so 40 to 80 calls,
+one at a time. Each markdoc prompt carries about 8 KB of help text. In that
+baseline (2026-12-05):
 
 - both models took about 7 s a call;
 - one repetition took about 5 minutes of wall time;
@@ -209,6 +313,16 @@ variant name:
 npm run build -w @usejunior/docx-markdoc
 node packages/docx-markdoc/benchmarks/creation-authoring/run.mjs <out-dir> \
   --repeat 3 --variant after-1640
+```
+
+To grade an older build with the current grader, build that commit in a
+detached worktree and point the markdoc arm at it:
+
+```bash
+git worktree add --detach /tmp/old-build <sha>
+(cd /tmp/old-build && npm ci && npm run build -w @usejunior/docx-core && npm run build -w @usejunior/docx-markdoc)
+node packages/docx-markdoc/benchmarks/creation-authoring/run.mjs <out-dir> \
+  --arms markdoc --markdoc-package /tmp/old-build/packages/docx-markdoc --repeat 3 --variant graded-<sha>
 ```
 
 The harness reads the valid names from that dist's `create/validate.js`, so
