@@ -233,15 +233,45 @@ export async function readDocxFacts(buffer) {
   };
 
   const charts = [];
+  /** A part's relationships, with targets resolved to archive paths. */
+  const partRelationships = async (partName) => {
+    const map = new Map();
+    const dir = partName.split('/').slice(0, -1);
+    const relsDoc = parse(await read(`${dir.join('/')}/_rels/${partName.split('/').pop()}.rels`));
+    for (const rel of relsDoc ? Array.from(relsDoc.getElementsByTagName('Relationship')) : []) {
+      const target = rel.getAttribute('Target');
+      if (rel.getAttribute('TargetMode') === 'External') { map.set(rel.getAttribute('Id'), { target, external: true }); continue; }
+      const parts = target.startsWith('/') ? target.slice(1).split('/') : [...dir, ...target.split('/')];
+      const resolved = [];
+      for (const part of parts) if (part === '..') resolved.pop(); else if (part !== '.' && part !== '') resolved.push(part);
+      map.set(rel.getAttribute('Id'), { target: resolved.join('/') });
+    }
+    return map;
+  };
   const readChart = async (rId, relMap) => {
     const rel = relMap.get(rId);
     const chartDoc = rel && parse(await read(rel.target));
     if (!chartDoc) return;
+    const points = (node) => {
+      const byIdx = new Map();
+      for (const pt of descendants(node, C, 'pt')) byIdx.set(Number(pt.getAttribute('idx')), descendants(pt, C, 'v')[0]?.textContent ?? '');
+      return [...byIdx.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v);
+    };
+    const series = descendants(chartDoc, C, 'ser').map((ser) => ({
+      categories: points(elements(ser).find((e) => e.localName === 'cat')),
+      values: points(elements(ser).find((e) => e.localName === 'val')).map(Number),
+    }));
+    // Editable in Word: the chart points at an embedded workbook that is in the package.
+    const external = descendants(chartDoc, C, 'externalData')[0];
+    const workbookRel = external ? (await partRelationships(rel.target)).get(attr(external, 'id', R)) : undefined;
+    const workbook = workbookRel && !workbookRel.external ? await archive.getFileBuffer(workbookRel.target) : null;
     charts.push({
       part: rel.target,
       types: ['barChart', 'bar3DChart', 'lineChart', 'pieChart', 'areaChart', 'scatterChart'].filter((t) => descendants(chartDoc, C, t).length > 0),
-      barDir: attr(descendants(chartDoc, C, 'barDir')[0], 'val', null) ?? descendants(chartDoc, C, 'barDir')[0]?.getAttribute('val'),
-      values: descendants(chartDoc, C, 'val').flatMap((val) => descendants(val, C, 'v').map((v) => Number(v.textContent))),
+      barDir: descendants(chartDoc, C, 'barDir')[0]?.getAttribute('val') ?? null,
+      series,
+      values: series.flatMap((s) => s.values),
+      embeddedWorkbook: Boolean(workbook && workbook.length > 0),
     });
   };
 
@@ -690,8 +720,10 @@ export const ASSERTIONS = {
       || (caps(legend) && !(bodyBefore && caps(bodyBefore)))
       || (style(legend).b && !(bodyBefore && style(bodyBefore).b))
       || (style(legend).i && !(bodyBefore && style(bodyBefore).i)));
+    const words = legend ? normalizeText(legend.text) : '';
     return [
       check('the document ends with the Securities Act legend', at >= 0 && at >= items.length - 2),
+      check('the legend says the shares are not registered and may not be transferred without registration or an exemption', /not (been )?registered/iu.test(words) && /\b(transfer\w*|sold|sell|offered|pledged|hypothecated)\b/iu.test(words) && /exempt\w*/iu.test(words), words.slice(0, 160)),
       check('the legend is set apart from the body text (alignment, indent, border, shading, spacing, a box, capitals, bold or italic)', apart),
     ];
   },
@@ -721,11 +753,12 @@ export const ASSERTIONS = {
     const exhibit = at < 0 ? undefined : f.sections[paragraphs[at].section];
     const main = f.sections[0];
     const pageField = (part) => (part?.fields ?? []).some((instr) => /^PAGE\b/iu.test(instr));
+    const exhibitFooters = exhibit ? [resolvedHeader(exhibit, 'footer', 'default'), ...(exhibit.titlePg ? [resolvedHeader(exhibit, 'footer', 'first')] : [])] : [];
     const exhibitPages = paragraphs.slice(exhibit?.start ?? 0, at + 1).some((p) => p.breakBefore || p.pageBreaks.length > 0) || (exhibit && exhibit.start > 0 && ['nextPage', 'oddPage', 'evenPage'].includes(exhibit.type));
     return [
       check('the agreement footer has a page number', pageField(main?.footer.default) && !storyText(main?.footer.default).includes('Exhibit A')),
       check('Exhibit A is its own section, starting on a new page', Boolean(exhibit) && f.sections.indexOf(exhibit) > 0 && exhibitPages),
-      check('the exhibit footer reads Exhibit A and shows a page number', storyText(exhibit?.footer.default).includes('Exhibit A') && pageField(exhibit?.footer.default), storyText(exhibit?.footer.default)),
+      check('every exhibit footer, the first page included, reads Exhibit A and shows a page number', exhibitFooters.length > 0 && exhibitFooters.every((part) => storyText(part).includes('Exhibit A') && pageField(part)), exhibitFooters.map((part) => `"${storyText(part)}"`).join(' / ')),
       check('the exhibit page numbers restart at 1', exhibit?.pageNumberStart === 1),
     ];
   },
@@ -733,14 +766,14 @@ export const ASSERTIONS = {
     const results = ['Effective Date', 'Purchase Price'].map((term) => termFormatted(f, term, (c) => c.u));
     return [
       check('Effective Date and Purchase Price are underlined', results.every((r) => r.found)),
-      check('the rest of the paragraph is not underlined', results.every((r) => r.found && r.plainElsewhere)),
+      check('not the whole paragraph is underlined', results.every((r) => r.found && r.plainElsewhere)),
     ];
   },
   't18-small-caps-party-names': (f) => {
     const results = ['Acme Holdings', 'Beta Capital'].map((term) => termFormatted(f, term, (c) => c.smallCaps));
     return [
       check('Acme Holdings and Beta Capital are in small capitals', results.every((r) => r.found)),
-      check('the rest of the paragraph is not in small capitals', results.every((r) => r.found && r.plainElsewhere)),
+      check('not the whole paragraph is in small capitals', results.every((r) => r.found && r.plainElsewhere)),
     ];
   },
   't19-footnoted-citations': (f) => {
@@ -766,8 +799,14 @@ export const ASSERTIONS = {
     ];
   },
   'o03-embedded-chart': (f) => {
-    const chart = f.charts.find((c) => [10, 12, 15, 18].every((v) => c.values.includes(v)));
-    return [check('a native column chart of 10, 12, 15 and 18', Boolean(chart) && chart.types.includes('barChart'), f.charts.map((c) => `${c.types.join('/')}:${c.values.join(',')}`).join('; '))];
+    const quarters = (c) => c.series.some((s) => s.values.join(',') === '10,12,15,18' && s.categories.map((x) => normalizeText(x).toUpperCase()).join(',') === 'Q1,Q2,Q3,Q4');
+    const chart = f.charts.find(quarters);
+    const describe = f.charts.map((c) => `${c.types.join('/')} ${c.barDir}: ${c.series.map((s) => s.categories.map((x, i) => `${x}=${s.values[i]}`).join(',')).join(' | ')}${c.embeddedWorkbook ? ' +workbook' : ''}`).join('; ');
+    return [
+      check('a native chart with Q1 10, Q2 12, Q3 15 and Q4 18 in order', Boolean(chart), describe),
+      check('a column chart (vertical bars)', Boolean(chart) && chart.types.includes('barChart') && chart.barDir === 'col'),
+      check('its data is an embedded workbook, so Word can edit it', Boolean(chart) && chart.embeddedWorkbook),
+    ];
   },
   'o04-tracked-change': (f) => {
     const hit = bodyParagraphs(f).find((p) => p.del.some((d) => d.author === 'Jane Roe' && d.text.includes('30')) && p.ins.some((i) => i.author === 'Jane Roe' && i.text.includes('45')));
@@ -775,7 +814,14 @@ export const ASSERTIONS = {
   },
   'o05-landscape-page': (f) => {
     const s = f.sections[f.sections.length - 1];
-    return [check('a landscape page, 11 in wide by 8.5 in tall', Boolean(s) && near(s.width, 15840, 72) && near(s.height, 12240, 72), s ? `${s.width}x${s.height} ${s.orient}` : 'no section')];
+    const cells = bodyParagraphs(f).filter((p) => p.location === 'table').map((p) => normalizeText(p.text));
+    const dates = cells.filter((t) => /\b(19|20)\d{2}\b|\b\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}\b|\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.? \d/iu.test(t)).length;
+    const amounts = cells.filter((t) => /[$€£]\s?\d|\b\d{1,3}(,\d{3})+(\.\d+)?\b|\b\d+\.\d{2}\b/u.test(t)).length;
+    const title = nonEmpty(f).some((p) => p.location === 'body' && normalizeText(p.text).length > 0);
+    return [
+      check('a landscape page, 11 in wide by 8.5 in tall', Boolean(s) && near(s.width, 15840, 72) && near(s.height, 12240, 72), s ? `${s.width}x${s.height} ${s.orient}` : 'no section'),
+      check('a title and a table of at least two dates and two amounts', title && dates >= 2 && amounts >= 2, `${dates} date cell(s), ${amounts} amount cell(s)`),
+    ];
   },
 };
 

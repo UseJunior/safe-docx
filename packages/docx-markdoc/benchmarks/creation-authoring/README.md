@@ -62,6 +62,16 @@ small sample, so record runs with `--repeat 3`.
 `--markdoc-package` points the markdoc arm at another built
 `packages/docx-markdoc`, such as a detached worktree at an older commit. The
 grader always comes from this checkout, so two builds are graded the same way.
+A run is identified by the source commit its dist was built from, the dist
+path and the sha256 of the help context. No digest of the built files is
+recorded.
+
+`<out-dir> --merge <results.json>...` renders one summary from runs recorded
+separately, such as the two arms. It refuses runs with overlapping arms,
+different models or different repetition counts. It re-grades every saved
+document with this checkout's grader, runs the schema check where a run
+predates it, and stops if a produced document is missing. With one
+results.json it just re-grades and re-renders.
 
 The out-dir receives, per arm, model and task, each prompt, raw reply,
 transcript, extracted `.mdoc` or `.py`, the validator, `create` or script
@@ -210,11 +220,19 @@ Calibration:
 
 - every `.mdoc` reference and every python-docx reference passes its own
   task's assertions (`--check-references`);
+- ten mutations of the references each break one requirement, and
+  `--check-references` checks that the named assertion fails. Examples are a
+  horizontal or reordered chart, a chart without its workbook, a landscape
+  page with no table, a legend without its operative statements, a blank
+  first-page exhibit footer, and a missing keep-with-next. One mutation
+  underlines more than the defined terms and must still pass;
 - graded against the other tasks' assertions, the references fail all of
   them except one: t01's articles and sections also pass t02's three items
   with two sub-items under the second;
 - the 120 sources that passed `validate --create` in the post-#1640 #1641 run
-  all built documents that pass their assertions.
+  all built documents that pass their assertions. Review then found four
+  wrong documents that passed, and those assertions were tightened. So a
+  zero "produced but wrong" count is only as strong as the assertions.
 
 Toggle properties are not XOR-combined across style levels, and the grader
 does not lay out pages, so "on the same page" is checked through
@@ -243,6 +261,13 @@ does not lay out pages, so "on the same page" is checked through
   arm has no documentation in context, only the task prompt.
 - **Wall time.** Model time plus tool time (validate and create, or the
   sandboxed script) per task run, across both attempts.
+- **Schema validity.** Every document that comes out also goes through the
+  repo's schema gate, `scripts/check_emitted_document_schema.mjs`, which
+  checks `word/document.xml` against the vendored ECMA-376 Transitional
+  schema. The summary reports this beside correctness, never inside it.
+  Rejections for elements from an Office extension namespace the vendored
+  schema does not define, such as `wps:wsp` for a text box, are counted on
+  their own. A document the check never saw is counted as not checked.
 
 Both arms' prompts invite `UNSUPPORTED:` and say the source will be built,
 so the markdoc arm's validity rates here are not directly comparable to the

@@ -536,10 +536,11 @@ async function runTask(ctx, armKey, modelKey, task, rep) {
     console.log(`  rep ${rep} ${armKey} ${modelKey} ${task.id} attempt ${attempt}: ${status} (${Math.round(call.seconds)}s)`);
     if (record.produced) break;
   }
-  const last = attempts[attempts.length - 1];
-  const outcomeOf = (a) => (a.declined ? 'declined' : !a.produced ? 'error' : a.correct ? 'correct' : 'wrong');
-  return { ...base, outcome: outcomeOf(last), firstOutcome: outcomeOf(attempts[0]) };
+  return { ...base, ...outcomes(attempts) };
 }
+
+const outcomeOf = (a) => (a.declined ? 'declined' : !a.produced ? 'error' : a.correct ? 'correct' : 'wrong');
+const outcomes = (attempts) => ({ outcome: outcomeOf(attempts[attempts.length - 1]), firstOutcome: outcomeOf(attempts[0]) });
 
 function table(rows) {
   const [head, ...body] = rows;
@@ -591,6 +592,7 @@ function summarizeGraded(allRecords) {
     meanToolSeconds: mean(calls.map((a) => a.toolSeconds ?? 0)),
     costUsd: calls.reduce((sum, a) => sum + (a.costUsd ?? 0), 0),
     documents: records.filter((r) => r.attempts.some((a) => a.produced)).length,
+    schemaUnchecked: records.filter((r) => r.attempts.some((a) => a.produced && !a.schema)).length,
     schemaInvalid: records.filter((r) => r.attempts.some((a) => a.produced && a.schema && !a.schema.valid && !a.schema.extensionOnly)).length,
     schemaExtensionOnly: records.filter((r) => r.attempts.some((a) => a.produced && a.schema && !a.schema.valid && a.schema.extensionOnly)).length,
     schemaErrors: countBy(records.flatMap((r) => r.attempts.filter((a) => a.produced && a.schema && !a.schema.valid).map((a) => `${r.task.slice(0, 3)}: ${a.schema.error.replace(/Schemas validity error : /u, '').replace(/ Expected is one of .*$/u, '').slice(0, 140)}`))),
@@ -615,7 +617,7 @@ function renderSummary(meta, records, tasks) {
     lines.push(`- Markdoc context: \`create --help\` + \`validate --help\` (${meta.contextChars} characters, sha256 \`${meta.contextSha256.slice(0, 16)}\`)`);
   }
   lines.push(`- Grader: \`grading.mjs\` at harness commit \`${meta.harness.head}\`${meta.harness.benchmarksDirty ? ' plus uncommitted harness changes' : ''}, reading DOCX through that checkout's docx-core dist`);
-  if (meta.merged) lines.push(`- Merged from ${meta.merged.length} runs: ${meta.merged.map((m) => `${m.arms.join(', ')} (started ${m.startedAt}, harness \`${m.harness.head.slice(0, 8)}\`)`).join('; ')}`);
+  if (meta.merged) lines.push(`- ${meta.merged.length === 1 ? 'Re-graded from 1 run' : `Merged and re-graded from ${meta.merged.length} runs`}: ${meta.merged.map((m) => `${m.arms.join(', ')} (started ${m.startedAt}, harness \`${m.harness.head.slice(0, 8)}\`)`).join('; ')}`);
   if (meta.python) lines.push(`- python-docx arm: Python ${meta.python.python}, python-docx ${meta.python.docx}, lxml ${meta.python.lxml}, run under sandbox-exec with no network`);
   lines.push(`- Tasks: ${inside.length} inside the grammar, ${outside.length} outside it; each run ${meta.repeat} time${meta.repeat === 1 ? '' : 's'} per arm and model (rates count task runs); one retry when no document came out`);
   if (meta.codexPreflight) lines.push(`- Codex preflight: rendered context free of docx-markdoc, safe-docx and python-docx text; tools offered: ${meta.codexPreflight.tools.map((t) => `\`${t}\``).join(', ')}`);
@@ -672,10 +674,10 @@ function renderSummary(meta, records, tasks) {
   lines.push('## Is the document schema-valid?', '');
   lines.push('`word/document.xml` of every document that came out, through the repo schema gate (`scripts/check_emitted_document_schema.mjs`, ECMA-376 Transitional). Reported beside correctness, never part of it. "Extension only" means the only errors are elements from an Office extension namespace the vendored schema does not define, such as `wps:wsp` for a text box; Word reads those.', '');
   lines.push(table([
-    ['Arm / model', 'Documents', 'Schema-invalid', 'Extension elements only'],
+    ['Arm / model', 'Documents', 'Rejected, beyond extension elements', 'Rejected for extension elements only', 'Not checked'],
     ...pairs.map((pair) => {
       const s = summarizeGraded(select(pair));
-      return [label(pair), String(s.documents), pct(s.schemaInvalid, s.documents), String(s.schemaExtensionOnly)];
+      return [label(pair), String(s.documents), pct(s.schemaInvalid, s.documents), String(s.schemaExtensionOnly), String(s.schemaUnchecked)];
     }),
   ]));
   lines.push('');
@@ -742,6 +744,24 @@ function measureContextTokens(ctx, modelKey, dir) {
   return { withContext: withContext.tokens.input, without: without.tokens.input, delta: withContext.tokens.input - without.tokens.input };
 }
 
+/**
+ * Mutations of the references that break one requirement each: the named check must fail, or the grader
+ * is too lenient there. Each edit must apply to the reference text, so a changed reference fails loudly.
+ */
+const MUTATIONS = [
+  { task: 't05-right-aligned-address', kind: 'mdoc', edit: ['align="right"', 'align="left"'], fails: 'three right-aligned address lines' },
+  // Not the .mdoc: create keeps a paragraph before a signature block with it on its own (#1529).
+  { task: 't10-keep-with-signature', kind: 'py', edit: ['first written above.").paragraph_format.keep_with_next = True', 'first written above.")'], fails: 'the sentence and every following paragraph but the last keep with the next' },
+  { task: 't13-restrictive-legend', kind: 'mdoc', edit: ['THE SHARES HAVE NOT BEEN REGISTERED UNDER THE SECURITIES ACT OF 1933 AND MAY NOT BE TRANSFERRED WITHOUT REGISTRATION OR AN EXEMPTION FROM REGISTRATION.', 'SEE THE SECURITIES ACT OF 1933.'], fails: 'the legend says the shares are not registered and may not be transferred without registration or an exemption' },
+  { task: 't16-exhibit-restarts-numbering', kind: 'py', edit: ['exhibit.footer.is_linked_to_previous = False', 'exhibit.footer.is_linked_to_previous = False\nexhibit.different_first_page_header_footer = True'], fails: 'every exhibit footer, the first page included, reads Exhibit A and shows a page number' },
+  { task: 't17-underlined-defined-terms', kind: 'py', edit: ['p = doc.add_paragraph("In this Agreement, ")', 'p = doc.add_paragraph("In this Agreement, ")\np.runs[0].underline = True'], fails: null },
+  { task: 't17-underlined-defined-terms', kind: 'py', edit: ['p.add_run("Purchase Price").underline = True', 'p.add_run("Purchase Price")'], fails: 'Effective Date and Purchase Price are underlined' },
+  { task: 'o03-embedded-chart', kind: 'py', edit: ['<c:barDir val="col"/>', '<c:barDir val="bar"/>'], fails: 'a column chart (vertical bars)' },
+  { task: 'o03-embedded-chart', kind: 'py', edit: ['QUARTERS = [("Q1", 10), ("Q2", 12), ("Q3", 15), ("Q4", 18)]', 'QUARTERS = [("Q1", 18), ("Q2", 15), ("Q3", 12), ("Q4", 10)]'], fails: 'a native chart with Q1 10, Q2 12, Q3 15 and Q4 18 in order' },
+  { task: 'o03-embedded-chart', kind: 'py', edit: ['f\'</c:plotArea></c:chart><c:externalData r:id="{workbook_rid}"/></c:chartSpace>\'', '\'</c:plotArea></c:chart></c:chartSpace>\''], fails: 'its data is an embedded workbook, so Word can edit it' },
+  { task: 'o05-landscape-page', kind: 'py', edit: ['doc.add_paragraph("Schedule of Payments", style="Title")', 'doc.add_paragraph("")\ntable = None\nimport sys as _s; doc.save(_s.argv[1]); raise SystemExit(0)'], fails: 'a title and a table of at least two dates and two amounts' },
+];
+
 async function checkReferences(options, tasks) {
   let failed = 0;
   const report = (ok, label, detail = '') => {
@@ -773,6 +793,29 @@ async function checkReferences(options, tasks) {
         const grade = await gradeDocx(readFileSync(run.docx), task.id);
         report(grade.correct, `python/${task.id}.py`, grade.correct ? '' : grade.checks.filter((c) => !c.ok).map((c) => `${c.id} [${c.detail}]`).join('; '));
       }
+    }
+    // Mutations: each must make its named check fail (fails: null means the document must still pass).
+    for (const [i, m] of MUTATIONS.entries()) {
+      if (!tasks.some((t) => t.id === m.task) || (m.kind === 'py' && !options.venv)) continue;
+      const label = `mutation ${i + 1} ${m.kind === 'py' ? 'python/' : ''}${m.task}: ${m.edit[1].split('\n').pop().slice(0, 50)}`;
+      const original = readFileSync(m.kind === 'py' ? path.join(here, 'references', 'python', `${m.task}.py`) : path.join(here, 'references', `${m.task}.mdoc`), 'utf8');
+      if (!original.includes(m.edit[0])) { report(false, label, 'the edit no longer applies to the reference'); continue; }
+      const text = original.replace(m.edit[0], m.edit[1]);
+      let docx;
+      if (m.kind === 'py') {
+        docx = runPythonScript(options.venv, text, scratch, `mutation-${i + 1}`).docx;
+      } else {
+        const file = path.join(scratch, `mutation-${i + 1}`, `${m.task}.mdoc`);
+        mkdirSync(path.dirname(file), { recursive: true });
+        writeFileSync(file, text);
+        const out = path.join(scratch, `mutation-${i + 1}`, 'out');
+        if (sh(process.execPath, [build.cli, 'create', file, out, '--no-pdf']).status === 0) docx = path.join(out, `${m.task}.docx`);
+      }
+      if (!docx) { report(false, label, 'the mutated reference built no document'); continue; }
+      const grade = await gradeDocx(readFileSync(docx), m.task);
+      const failed = grade.checks.filter((c) => !c.ok).map((c) => c.id);
+      const ok = m.fails === null ? grade.correct : failed.includes(m.fails);
+      report(ok, label, ok ? `fails ${m.fails ?? 'nothing'}` : `expected ${m.fails ?? 'a pass'}, failed: ${failed.join('; ') || 'none'}`);
     }
   } finally {
     rmSync(scratch, { recursive: true, force: true });
@@ -888,11 +931,15 @@ function selfTest() {
  * One summary from several runs, e.g. a python-docx run and a markdoc run of the same tasks and models
  * recorded separately. Each run's arms must not overlap, so no task run is counted twice.
  */
-function mergeRuns(options, allTasks) {
-  if (!options.out || options.merge.length < 2) throw new Error('Usage: run.mjs <out-dir> --merge <results.json> <results.json>...');
+async function mergeRuns(options, allTasks) {
+  if (!options.out || options.merge.length < 1) throw new Error('Usage: run.mjs <out-dir> --merge <results.json> [<results.json>...]');
   const runs = options.merge.map((file) => JSON.parse(readFileSync(file, 'utf8')));
   const arms = runs.flatMap((run) => run.meta.arms);
   if (new Set(arms).size !== arms.length) throw new Error(`The runs overlap in arms: ${arms.join(', ')}`);
+  // Runs compared in one table must have run the same models the same number of times.
+  const modelKey = (run) => JSON.stringify(Object.entries(run.meta.models).map(([key, m]) => [key, m.model, m.effort]).sort());
+  if (new Set(runs.map(modelKey)).size > 1) throw new Error(`The runs used different models: ${runs.map(modelKey).join(' vs ')}`);
+  if (new Set(runs.map((run) => run.meta.repeat)).size > 1) throw new Error(`The runs have different repetition counts: ${runs.map((run) => run.meta.repeat).join(', ')}`);
   const markdoc = runs.find((run) => run.meta.arms.includes('markdoc'))?.meta ?? {};
   const python = runs.find((run) => run.meta.arms.includes('python-docx'))?.meta ?? {};
   const meta = {
@@ -906,20 +953,27 @@ function mergeRuns(options, allTasks) {
     finishedAt: runs.map((run) => run.meta.finishedAt).sort().pop(),
     python: python.python,
     codexPreflight: markdoc.codexPreflight ?? python.codexPreflight,
+    // The grader that re-graded the documents is this checkout's, not the one each run started with.
+    harness: gitState(ownPackageDir),
     merged: runs.map((run, i) => ({ file: options.merge[i], arms: run.meta.arms, startedAt: run.meta.startedAt, harness: run.meta.harness })),
   };
-  // Runs recorded before the schema check existed: find each produced DOCX by its layout and check it now.
-  runs.forEach((run, i) => {
+  // Re-grade every saved document with the current grader, and run the schema check where a run
+  // predates it. A produced document that cannot be found stops the merge instead of scoring as clean.
+  for (const [i, run] of runs.entries()) {
     const dir = path.dirname(options.merge[i]);
     for (const r of run.records) {
-      r.attempts.forEach((a, k) => {
-        if (!a.produced || a.schema) return;
+      for (const [k, a] of r.attempts.entries()) {
+        if (!a.produced) continue;
         const base = path.join(dir, `rep-${r.rep}`, r.arm, r.model, r.task);
-        const docx = [path.join(base, `attempt-${k + 1}.docx`), path.join(base, `attempt-${k + 1}-out`, `attempt-${k + 1}.docx`)].find(existsSync);
-        if (docx) Object.assign(a, { docx: path.relative(dir, docx), schema: schemaCheck(docx) });
-      });
+        const docx = [a.docx && path.join(dir, a.docx), path.join(base, `attempt-${k + 1}.docx`), path.join(base, `attempt-${k + 1}-out`, `attempt-${k + 1}.docx`)].filter(Boolean).find(existsSync);
+        if (!docx) throw new Error(`No saved document for ${r.arm} ${r.model} ${r.task} rep ${r.rep} attempt ${k + 1} under ${dir}`);
+        const grade = await gradeDocx(readFileSync(docx), r.task);
+        Object.assign(a, { docx: path.relative(dir, docx), readable: grade.readable, correct: grade.correct, checks: grade.checks, gradeError: grade.error });
+        if (!a.schema) a.schema = schemaCheck(docx);
+      }
+      if (!r.invalid) Object.assign(r, outcomes(r.attempts));
     }
-  });
+  }
   const records = runs.flatMap((run) => run.records);
   const ids = new Set(records.map((r) => r.task));
   const outDir = path.resolve(options.out);
