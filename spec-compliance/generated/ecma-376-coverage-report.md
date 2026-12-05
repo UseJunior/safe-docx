@@ -52,6 +52,7 @@ This operation-specific matrix distinguishes semantic implementation from preser
 | `advanced-revision.custom-xml-ranges` | `preservation-only` | emit=`non-goal`<br>accept=`preservation-only`<br>reject=`preservation-only`<br>validate=`implemented`<br>comparison.inplace=`non-goal`<br>comparison.rebuild=`non-goal`<br>reconstruction.inplace=`preservation-only`<br>reconstruction.rebuild=`non-goal` |
 | `advanced-revision.annotations-and-ranges` | `preservation-only` | emit=`non-goal`<br>accept=`preservation-only`<br>reject=`preservation-only`<br>comparison.inplace=`non-goal`<br>comparison.rebuild=`non-goal`<br>reconstruction.inplace=`preservation-only`<br>reconstruction.rebuild=`non-goal` |
 | `advanced-revision.conflicts` | `non-goal` | emit=`non-goal`<br>accept=`non-goal`<br>reject=`non-goal`<br>comparison.inplace=`non-goal`<br>comparison.rebuild=`non-goal`<br>reconstruction.inplace=`preservation-only`<br>reconstruction.rebuild=`non-goal` |
+| `advanced-revision.selected-header-footer-stories` | `implemented` | emit=`non-goal`<br>accept=`implemented`<br>reject=`implemented`<br>comparison.inplace=`non-goal`<br>comparison.rebuild=`non-goal`<br>reconstruction.inplace=`non-goal`<br>reconstruction.rebuild=`non-goal` |
 | `advanced-revision.header-footer-stories` | `preservation-only` | emit=`non-goal`<br>accept=`conformance-gap`<br>reject=`conformance-gap`<br>preserve=`preservation-only`<br>comparison.inplace=`non-goal`<br>comparison.rebuild=`non-goal`<br>reconstruction.inplace=`non-goal`<br>reconstruction.rebuild=`non-goal` |
 
 ## Generated vocabulary use

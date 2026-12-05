@@ -9,7 +9,7 @@ import { createZipBuffer, readZipText } from '../primitives/zip.js';
 import { validateAiRevisions } from '../primitives/validate_ai_revisions.js';
 import { compareDocumentsAtomizer as compareDocuments } from '@usejunior/docx-compare';
 import { buildSyntheticDocx, getResultParts } from './synthetic-docx-fixture.js';
-import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
+import { buildDocxFromBodyXml, buildDocxWithAncillaryParts, paragraphWithText } from '../testing/ooxml-fixtures.js';
 import { revisionEvidence, revisionEvidenceCases } from '../testing/revision-evidence.js';
 
 const test = testAllure.epic('Document Comparison').withLabels({
@@ -17,6 +17,7 @@ const test = testAllure.epic('Document Comparison').withLabels({
 });
 
 const W_NS = OOXML.W_NS;
+const REL_BASE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const MC_NS = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
 const XMLNS_NS = 'http://www.w3.org/2000/xmlns/';
 const metadata = 'q:id="7" q:author="Reviewer" q:date="2026-07-20T12:00:00Z"';
@@ -587,7 +588,7 @@ describe('ECMA-376 advanced revision records', () => {
     );
 
   test(
-      '[ADV-STORY-BOUNDARY-01] sweeps fixed side stories while preserving header and footer revisions',
+      '[ADV-STORY-BOUNDARY-01] sweeps fixed side stories while preserving header and footer parts no section selects',
       async ({ given, when, then, and }: AllureBddContext) => {
         const revision = `<w:ins w:id="7" w:author="Reviewer" w:date="2026-07-20T12:00:00Z"><w:r><w:t>tracked</w:t></w:r></w:ins>`;
         const packageBytes = await createZipBuffer({
@@ -599,7 +600,7 @@ describe('ECMA-376 advanced revision records', () => {
           'word/footer1.xml': `<w:ftr xmlns:w="${W_NS}"><w:p>${revision}</w:p></w:ftr>`,
         });
 
-        await given('a DOCX with the same insertion in a swept note story and unswept header/footer stories', () => {});
+        await given('a DOCX with the same insertion in a swept note story and in header/footer parts no section selects', () => {});
         const doc = await DocxDocument.load(packageBytes);
         const rejectedDoc = await DocxDocument.load(packageBytes);
         await when('package-wide accept is applied', async () => {
@@ -618,16 +619,16 @@ describe('ECMA-376 advanced revision records', () => {
           expect(footnotes).not.toContain('<w:ins');
           expect(footnotes).toContain('tracked');
         });
-        await and('header and footer revisions remain preservation-only', () => {
+        await and('revisions in unselected header and footer parts remain preservation-only', () => {
           expect(header).toContain('<w:ins');
           expect(footer).toContain('<w:ins');
           expect(rejectedHeader).toContain('<w:ins');
           expect(rejectedFooter).toContain('<w:ins');
         });
         await revisionEvidence('ADV-STORY-BOUNDARY-01', revisionEvidenceCases({
-          elements: ['header story revisions', 'footer story revisions'],
+          elements: ['unselected header story revisions', 'unselected footer story revisions'],
           operations: ['accept', 'reject', 'preserve'],
-          story: (element) => element.startsWith('header') ? 'header' : 'footer',
+          story: (element) => element.includes('header') ? 'header' : 'footer',
           buildFixture: (_element, context) => ({ story: context.story, content: 'tracked' }),
           run: async (fixture, _element, context) => {
             const tracked = fixture.content === 'none'
@@ -646,6 +647,73 @@ describe('ECMA-376 advanced revision records', () => {
             return readZipText(output, `word/${context.story}1.xml`);
           },
           observe: (xml) => xml?.includes('<w:ins') === true && xml.includes('tracked'),
+          mutations: () => [
+            {
+              name: 'remove-target',
+              apply: (fixture, context) => ({ fixture: { ...fixture, content: 'none' }, context }),
+            },
+            {
+              name: 'corrupt-target',
+              apply: (fixture, context) => ({ fixture: { ...fixture, content: 'corrupt' }, context }),
+            },
+          ],
+        }));
+      },
+    );
+
+  test
+    .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.10.5' })(
+      '[ADV-STORY-SELECTED-01] resolves revisions in header and footer parts a section selects',
+      async ({ given, when, then }: AllureBddContext) => {
+        const story = (kind: 'header' | 'footer', content: string) => {
+          const root = kind === 'header' ? 'hdr' : 'ftr';
+          const tracked = content === 'none'
+            ? ''
+            : `<w:ins w:id="7" w:author="Reviewer" w:date="2026-07-20T12:00:00Z"><w:r><w:t>${content}</w:t></w:r></w:ins>`;
+          return `<w:${root} xmlns:w="${W_NS}"><w:p><w:r><w:t>kept </w:t></w:r>${tracked}</w:p></w:${root}>`;
+        };
+        const packageFor = (kind: 'header' | 'footer', content: string) => buildDocxWithAncillaryParts({
+          bodyXml: paragraphWithText('body'),
+          sectPrXml: `<w:sectPr><w:${kind}Reference w:type="default" r:id="rIdStory"/></w:sectPr>`,
+          relationships: [{ id: 'rIdStory', type: `${REL_BASE}/${kind}`, target: `${kind}1.xml` }],
+          parts: [{
+            path: `word/${kind}1.xml`,
+            contentType: `application/vnd.openxmlformats-officedocument.wordprocessingml.${kind}+xml`,
+            xml: story(kind, content),
+          }],
+        });
+        const project = async (kind: 'header' | 'footer', content: string, operation: string) => {
+          const loaded = await DocxDocument.load(await packageFor(kind, content));
+          if (operation === 'accept') await loaded.acceptChanges();
+          else await loaded.rejectChanges();
+          return readZipText((await loaded.toBuffer({ cleanBookmarks: false })).buffer, `word/${kind}1.xml`);
+        };
+
+        await given('header and footer parts bound to the section through relationships, each holding an insertion', () => {});
+        const [accepted, rejected] = await when('package-wide accept and reject are applied', () =>
+          Promise.all([project('header', 'tracked', 'accept'), project('header', 'tracked', 'reject')]),
+        );
+        await then('accept keeps the inserted text and reject removes it, with no wrapper left', () => {
+          expect(accepted).not.toContain('<w:ins');
+          expect(accepted).toContain('tracked');
+          expect(rejected).not.toContain('<w:ins');
+          expect(rejected).not.toContain('tracked');
+          expect(rejected).toContain('kept');
+        });
+        await revisionEvidence('ADV-STORY-SELECTED-01', revisionEvidenceCases({
+          elements: ['selected header story revisions', 'selected footer story revisions'],
+          operations: ['accept', 'reject'],
+          story: (element) => element.includes('header') ? 'header' : 'footer',
+          buildFixture: (_element, context) => ({ story: context.story as 'header' | 'footer', content: 'tracked' }),
+          run: async (fixture, _element, context) => ({
+            input: story(fixture.story, fixture.content),
+            output: await project(fixture.story, fixture.content, context.operation),
+          }),
+          observe: (run, _element, context) => {
+            if (!run.input.includes('<w:ins') || !run.input.includes('tracked')) return false;
+            if (!run.output || run.output.includes('<w:ins') || !run.output.includes('kept')) return false;
+            return context.operation === 'accept' ? run.output.includes('tracked') : !run.output.includes('tracked');
+          },
           mutations: () => [
             {
               name: 'remove-target',
