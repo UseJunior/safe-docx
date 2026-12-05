@@ -1704,3 +1704,326 @@ holds small caps.
 - **AND** the footnote's `tagged_text` SHALL carry no `<smallcaps>` tag
 - **AND** the comment SHALL import as that text in one run without small caps
 
+### Requirement: Footnotes in created documents
+
+The creation grammar SHALL admit an inline `{% fnref id="…" /%}` footnote
+reference and a top-level `{% footnote id="…" %}…{% /footnote %}` block holding
+the note's text. The id SHALL only pair a reference with its body; notes SHALL
+be numbered by reference order. `docx-markdoc create` SHALL verify footnotes in
+its read-back, round-trip and PDF checks.
+
+#### Scenario: [SDX-MDOC-FOOTNOTE-01] a reference tag and a footnote block create a numbered footnote
+- **GIVEN** references in a body paragraph, a list item and a table cell, with a two-paragraph note holding bold, underlined and italic text and a one-line note holding a `{% fill %}`
+- **WHEN** the source is created
+- **THEN** the DOCX SHALL hold `w:footnoteReference` ids 1, 2 and 3 in reference order, and the footnote blocks SHALL leave no body paragraph
+- **AND** each note paragraph SHALL carry `FootnoteText`, and its runs SHALL carry the authored bold, italic, underline and fill highlight
+- **AND** the certificate SHALL pass, with a footnote read-back check and a footnote round-trip comparison of note text and reference places whose negative controls are detected
+- **AND** the text mirror SHALL list each note after the body, opening with its number
+
+#### Scenario: [SDX-MDOC-FOOTNOTE-02] notes are numbered by reference order, wherever their bodies sit
+- **GIVEN** a footnote body declared before the paragraph that references it, and a second body after it that is referenced first
+- **WHEN** the source is created
+- **THEN** the note referenced first SHALL be number 1, whatever its id or the order of the bodies
+- **AND** a source without footnotes SHALL report the footnote check's negative control as not applicable and SHALL produce no footnotes part
+
+#### Scenario: [SDX-MDOC-FOOTNOTE-03] malformed footnotes fail closed with a code and a line
+- **GIVEN** sources with a reference or body with a missing or empty id, a reference with content or inside `{% literal %}` or `{% fill %}`, an empty body, a line break or a list in a body, a reference or body inside a body, a duplicated id, a body referenced twice, a reference with no body, a body with no reference, and a body nested in a list item
+- **WHEN** each is created
+- **THEN** creation SHALL fail before writing any output, with `INVALID_FOOTNOTE`, `NESTED_FOOTNOTE`, `DUPLICATE_FOOTNOTE_ID`, `DUPLICATE_FOOTNOTE_REFERENCE`, `FOOTNOTE_REFERENCE_WITHOUT_BODY`, `FOOTNOTE_BODY_WITHOUT_REFERENCE` or `UNSUPPORTED_CREATION_SYNTAX`, and with the source line where the error is
+
+#### Scenario: [SDX-MDOC-FOOTNOTE-04] the PDF word check reads each note at the foot of its reference page
+- **GIVEN** PDF page texts where each page shows its footer region, its body with each footnote number joined to the word before it, and then its footnote area: the rest of a note continued from the page before, then each note that starts on the page
+- **WHEN** the PDF words are compared with the source
+- **THEN** the comparison SHALL pass and report each page's footnote area
+- **AND** it SHALL fail when a note loses a word, a note starts on a different page from its reference, notes appear out of order, or a reference number is missing
+- **AND** a reference printed in the later fragment of a table row split across pages SHALL require its note on that later page, a repeated table header SHALL be expected without its footnote number, and a page holding only the rest of a continued note SHALL pass under the footer of the content before it
+- **AND** an inserted empty page, or a continuation page under another section's footer, SHALL fail
+- **AND** real LibreOffice PDFs of a long note that continues onto the next page, a note that continues onto a page with no body text, a note in a repeated header row and a note in a row split across pages SHALL pass
+
+#### Scenario: [SDX-MDOC-FOOTNOTE-07] the PDF word check accepts punctuation that pdftotext splits from a footnote number
+- **GIVEN** a reference directly followed by `.`, `,`, `;`, `:` or `)` in body text and in a list item, and a footnote holding a cross-reference followed by punctuation, with PDF page texts where `pdftotext -raw` sets the punctuation after a footnote number apart as its own token (`Closing1 .`)
+- **WHEN** the PDF words are compared with the source
+- **THEN** the comparison SHALL pass, accepting a word that holds a footnote number broken only right after its numbers into consecutive tokens on one page, and SHALL report each such word
+- **AND** the word read whole SHALL pass as before, and so SHALL a justified line exported without space glyphs that ends in such a broken word, when the layout text shows its spaces
+- **AND** source text or footer text that merely looks like a split reference (`Closing1 .` written out, before or after the reference) SHALL be compared as written: it SHALL pass printed as written and SHALL fail printed joined, and a written-out `Closing1.` printed apart SHALL fail
+- **AND** it SHALL fail when the punctuation after a reference is dropped, changed, doubled or moved before the number, when the break is not right after a footnote number, when the number is lost, or when the punctuation after a cross-reference in a footnote is dropped
+- **AND** a real LibreOffice PDF of references followed by each of those marks SHALL pass
+
+#### Scenario: [SDX-MDOC-FOOTNOTE-08] every footnote reference in the source is placed in the DOCX
+- **GIVEN** a source with footnote references, and the same source built through a lowering that drops a reference and its note and projects the loss consistently
+- **WHEN** each is verified
+- **THEN** the footnote check SHALL count every `{% fnref /%}` in the source's syntax tree, found without the text walker or the lowering, and SHALL require the text walker to reach each of them and the DOCX body to place one `w:footnoteReference` for each
+- **AND** the first SHALL pass, with a negative control that drops one placed reference and is detected; a source without references SHALL report that control as not applicable
+- **AND** the dropped reference SHALL fail the build although the read-back comparison with the lowering's own projection passes
+- **AND** the CLI summary SHALL report the notes and references, `footnotes ok (N notes, M references; negative controls ok)`
+
+#### Scenario: [SDX-MDOC-FOOTNOTE-05] created footnotes survive import and compile
+- **GIVEN** a created document with footnotes
+- **WHEN** it is imported to Markdoc and compiled back, preserving annotations
+- **THEN** the import SHALL hold one footnote annotation per note
+- **AND** the compiled document's footnotes SHALL have the same numbers, paragraph text, formatting and `FootnoteText` styles as the created document's
+- **AND** import SHALL admit the `w:bCs` and `w:iCs` twins on text without complex-script characters, and SHALL fail closed with `ANNOTATION_IMPORT_UNSUPPORTED` when the text holds Hebrew, Arabic, Indic, Thai or other complex-script characters
+
+#### Scenario: [SDX-MDOC-FOOTNOTE-06] the round trip checks where each reference sits against the source
+- **GIVEN** a created document, and the same source built through a lowering that moves a reference and projects the moved place consistently: within its paragraph, into another paragraph or table cell with the same text, or across a literal `‸` in the text; and two notes with the same text whose references are moved together
+- **WHEN** each is verified
+- **THEN** the round trip SHALL compare, in reference order and field by field, the place of each reference taken from the source (which non-empty body paragraph holds it, counted independently on each side, and the text before and after it) with the place of each imported footnote anchor, with negative controls that move one reference within its paragraph and to a neighbouring paragraph
+- **AND** the moved references SHALL fail the build even though the read-back check, which compares with the lowering's own projection, passes
+
+### Requirement: Cross-references in created documents
+
+The creation grammar SHALL admit a `{% #id %}` annotation on a heading or list
+item and an inline self-closing `{% xref to="id" /%}` tag with optional
+`number="full" | "paragraph"` and `format="section"`. An id SHALL become a
+bookmark on its paragraph. An xref SHALL become a REF field to a numbered list
+item, showing the number Word shows. `docx-markdoc create` SHALL verify each
+reference's number in its read-back, round-trip and PDF checks.
+
+#### Scenario: [SDX-MDOC-XREF-01] ids and xref tags create bookmarks and REF fields with the numbers Word shows
+- **GIVEN** a source with ids on a heading and on nested list items, and xrefs in both number forms, with `format="section"`, in a body paragraph, a table cell and a footnote
+- **WHEN** the source is created
+- **THEN** each id SHALL be a bookmark on its paragraph, named with hyphens mapped to underscores
+- **AND** each xref SHALL be a ` REF <name> \w \h ` or ` REF <name> \n \h ` field whose cached result is the number Word shows (`2(a)(i)`, `(i)`, `2`)
+- **AND** `format="section"` SHALL write `Section ` as literal text before the field
+- **AND** the read-back SHALL read each field as its cached result and record where it sits, its instruction and each bookmark's paragraph, and the certificate SHALL pass, with a cross-reference check whose negative controls are detected
+- **AND** a list's 28th nested item SHALL be referenced as `(bb)`
+- **AND** a source without ids or xrefs SHALL produce no bookmark
+
+#### Scenario: [SDX-MDOC-XREF-02] malformed ids and cross-references fail closed with a code and a line
+- **GIVEN** sources with an xref to an unknown id, a number xref to an unnumbered heading or to a bullet item, a duplicated id, an id that is not kebab-case, an id on a plain paragraph, an unknown `number` or `format`, an xref with content or without `to`, and an xref inside `{% fill %}` or `{% literal %}`
+- **WHEN** each is created
+- **THEN** creation SHALL fail before writing any output, with `XREF_UNKNOWN_ID`, `XREF_TARGET_NOT_NUMBERED`, `DUPLICATE_ID`, `INVALID_ID`, `ID_PLACEMENT` or `INVALID_CROSS_REFERENCE`, and with the source line where the error is
+- **AND** the message for an unknown id SHALL name the id
+- **AND** a source holding a C0 control character other than tab, line feed or carriage return SHALL fail with `INVALID_CHARACTER` and its line
+
+#### Scenario: [SDX-MDOC-XREF-03] verification checks each cross-reference's number and destination against the source
+- **GIVEN** a created document, and the same source built through lowerings that point a reference at the wrong item, at another item showing the same number, change its number switch where both forms show the same number, move a bookmark to another paragraph, or move the field onto an equal literal number elsewhere
+- **WHEN** each is verified
+- **THEN** the first SHALL pass
+- **AND** a wrong number SHALL pass the read-back check but fail the round trip, which numbers the targets from the source
+- **AND** each of the others SHALL fail the cross-reference check, which compares every REF instruction and where it sits (story, paragraph and the text either side) with the `{% xref /%}` it came from, and every named bookmark's paragraph with the item marked with that id, although the document's text is unchanged
+- **AND** a target item that holds a footnote reference SHALL compare by its text without the note
+- **AND** every xref tag in the source's syntax tree SHALL be counted, so a tag the source text walker never reached would fail the build; a tag after a signer's name, which the signature block never rendered, SHALL be refused with `INVALID_SIGNER` before anything is built
+
+#### Scenario: [SDX-MDOC-XREF-04] the PDF checks expect the number as LibreOffice renders it
+- **GIVEN** a source with full-context references to nested list items
+- **WHEN** its PDF expectations are projected
+- **THEN** the word check and the required-text needles SHALL expect LibreOffice's form, which keeps the period of `1.` before `(` (`2.(a)(i)`), while the DOCX checks expect Word's form (`2(a)(i)`)
+- **AND** a real LibreOffice PDF of the source SHALL pass the PDF checks
+
+#### Scenario: [SDX-MDOC-XREF-05] cross-references survive import and compile as REF fields
+- **GIVEN** a created document with cross-references in the body and a footnote
+- **WHEN** it is imported to Markdoc and compiled back, preserving annotations
+- **THEN** each reference SHALL import as an `{% xref %}` tag over its number text, and `format="section"` SHALL stay literal text before it
+- **AND** the footnote SHALL keep its text and its REF field, and the body SHALL keep every field's instruction
+- **AND** a footnote holding a field other than REF, an unbalanced field, a second separator or instruction text in a field's result SHALL fail closed with `ANNOTATION_IMPORT_UNSUPPORTED`
+
+#### Scenario: [SDX-MDOC-XREF-06] the CLI summary reports the cross-reference check
+- **GIVEN** sources with several cross-references, with a single cross-reference target, and with none
+- **WHEN** each is created through the CLI
+- **THEN** the summary SHALL report `cross-references ok (N references; negative controls ok)` after the footnotes entry
+- **AND** a negative control that is not applicable (no other target to point a reference at) SHALL be named as not applicable, never counted as ok
+- **AND** a source without cross-references SHALL have no cross-references entry
+
+### Requirement: Text cross-references in created documents
+
+The creation grammar SHALL admit `show="number" | "text"` on `{% xref /%}`.
+`show="number"` is the default. `{% xref to="id" show="text" /%}` SHALL
+become a REF field with no number switch, showing the text of the heading or
+list item marked `{% #id %}`, numbered or not: its text without its number
+and without footnote reference marks, with the target's own formatting.
+`show="text"` SHALL take neither `number` nor `format`, and SHALL not sit
+inside bold, italic or underline. `docx-markdoc create` SHALL verify each
+text reference against text the oracle reads from the source.
+
+#### Scenario: [SDX-MDOC-XREFTEXT-01] show="text" cross-references show the target text without its number or footnote marks
+- **GIVEN** a source with `heading-numbers: legal` and text references, in the body, a table cell and a footnote, to an Article, a Section holding a footnote reference and a fill, a clause holding an italic word, and a bullet item, beside number references
+- **WHEN** the source is created
+- **THEN** each text reference SHALL be a ` REF <name> \h ` field that reads back as its target's text, without "ARTICLE I", "Section 1.01" or a list label, and without footnote marks, and a fill SHALL keep its brackets
+- **AND** its cached result SHALL keep the target's run formatting (the italic word, the highlighted fill)
+- **AND** the certificate SHALL pass, with a cross-reference check that counts 8 text references and detects every negative control, the text-extent control included
+
+#### Scenario: [SDX-MDOC-XREFTEXT-02] malformed text cross-references fail closed with a code and a line
+- **GIVEN** sources with `show="page"`, `show="text"` with `number` or `format`, a text reference inside bold, italic or `{% u %}`, a text reference to an unknown id, and text targets holding an xref or a line break
+- **WHEN** each is created
+- **THEN** creation SHALL fail with `INVALID_CROSS_REFERENCE`, `XREF_UNKNOWN_ID` or `XREF_TEXT_TARGET_UNSUPPORTED` and the line of the reference
+- **AND** a text reference to an unnumbered heading or a bullet item SHALL be created, while a number reference to one still fails with `XREF_TARGET_NOT_NUMBERED`
+
+#### Scenario: [SDX-MDOC-XREFTEXT-03] verification checks each text cross-reference's instruction, target and bookmarked text
+- **GIVEN** lowerings that point a text reference at another heading, turn it into a number reference, or point it at a heading with the same text
+- **WHEN** each is verified
+- **THEN** a reference retargeted to a different text SHALL pass the read-back check but fail the round trip, which reads the target's text from the source
+- **AND** each SHALL fail the cross-reference check on its instruction, although a same-text twin leaves every paragraph's text unchanged
+- **AND** with only same-text targets the retargeting control SHALL be not applicable, while the text-extent control, which shortens a bookmark by one character, SHALL be detected
+
+#### Scenario: [SDX-MDOC-XREFTEXT-04] the CLI summary counts text cross-references
+- **GIVEN** sources with number and text references, with number references only, and with a single text reference
+- **WHEN** each is created through the CLI
+- **THEN** the summary SHALL read `cross-references ok (12 references: 4 number, 8 text; negative controls ok)` for the first
+- **AND** a source with number references only SHALL keep the summary it had before, without a text-extent control
+
+#### Scenario: [SDX-MDOC-XREFTEXT-05] text cross-references import as xref tags and the PDF checks expect the same text
+- **GIVEN** a created document with text references
+- **WHEN** it is imported, compiled back, and its PDF expectations are projected for LibreOffice
+- **THEN** each text reference SHALL import as an `{% xref show="text" %}` tag over its text, and compile SHALL write the same ` REF <name> \h ` field back
+- **AND** the LibreOffice projection SHALL expect the same text as Word's, adding a period after a leading number only for full-context number references
+
+#### Scenario: [SDX-MDOC-XREFTEXT-06] a real LibreOffice PDF of text cross-references passes the PDF checks
+- **GIVEN** the source of SDX-MDOC-XREFTEXT-01
+- **WHEN** it is created with `--require-pdf`
+- **THEN** the PDF SHALL render and pass the word check
+
+### Requirement: Relative cross-references in created documents
+
+The creation grammar SHALL admit `number="relative"` on `{% xref /%}`. It
+SHALL become a REF field with the `\r` switch, showing the target's number
+relative to where the xref sits, as Word shows it. `number="relative"` SHALL
+take no `format`. `docx-markdoc create` SHALL fail closed, with a code and a
+line, where LibreOffice would number the field differently from Word or
+Word's result is not measured, and SHALL verify each relative reference
+against a number the oracle reads from the source and the xref's place.
+
+#### Scenario: [SDX-MDOC-XREFREL-01] number="relative" cross-references show the numbers Word shows from where they sit
+- **GIVEN** the two created sources recorded in the #1258 oracle evidence: one with `heading-numbers: legal` and relative references from another Article, the same Section, a sibling clause, the target itself, a heading's paragraph, a table cell, a footnote and a preface list, and one of plain ordered lists
+- **WHEN** each source is created
+- **THEN** the certificate SHALL pass, and each field's cached result SHALL equal the result Word showed after updating fields
+- **AND** the cross-reference check SHALL count every reference as relative and detect every negative control, the relative-context control included
+
+#### Scenario: [SDX-MDOC-XREFREL-02] relative cross-references follow a Section inserted in Word as create numbers it
+- **GIVEN** Word's after-update results once a Heading 2 paragraph was inserted before a Section, and between a reference and its target's clauses
+- **WHEN** the source with the same Section added is created
+- **THEN** each field's cached result SHALL equal Word's result after the insertion
+
+#### Scenario: [SDX-MDOC-XREFREL-03] relative cross-references Word and LibreOffice would number differently fail closed with a code and a line
+- **GIVEN** relative references after a restarted list or another list, to a clause directly under an Article from outside that Article's clauses, with `format`, with `show="text"`, and to a bullet item
+- **WHEN** each is created
+- **THEN** creation SHALL fail with `XREF_RELATIVE_ACROSS_LISTS`, `XREF_FULL_NUMBER_UNDER_ARTICLE`, `INVALID_CROSS_REFERENCE` or `XREF_TARGET_NOT_NUMBERED` and the line of the reference
+- **AND** relative references before every list, in a continuing list, in a footnote, or after the next heading SHALL be created
+
+#### Scenario: [SDX-MDOC-XREFREL-04] verification checks each relative cross-reference against the number the oracle reads from where it sits
+- **GIVEN** a lowering that writes a relative reference as a full-context one and projects its number consistently
+- **WHEN** it is verified
+- **THEN** the read-back SHALL pass but the round trip and the cross-reference check SHALL fail on the instruction
+- **AND** with every relative reference showing its full number the relative-context control SHALL be not applicable
+
+#### Scenario: [SDX-MDOC-XREFREL-05] the CLI summary counts relative cross-references and the PDF checks expect LibreOffice numbers
+- **GIVEN** a source with a number, a relative and a text reference, and the plain-list source
+- **WHEN** they are created and projected for LibreOffice
+- **THEN** the summary SHALL read `cross-references ok (3 references: 1 number, 1 relative, 1 text; negative controls ok)`
+- **AND** a relative number that keeps level 0 SHALL be expected as `2.(b)` in the PDF, and one that drops it as `(b)`
+
+#### Scenario: [SDX-MDOC-XREFREL-06] a real LibreOffice PDF of relative cross-references passes the PDF checks
+- **GIVEN** the two recorded created sources
+- **WHEN** each is created with `--require-pdf`
+- **THEN** the PDF render and the PDF word check SHALL pass
+
+#### Scenario: [SDX-MDOC-XREFREL-07] relative cross-references in or after clauses directly under an Article show the numbers Word shows
+- **GIVEN** `heading-numbers: legal` clauses directly under an Article, which show the Section level at its start value, holding and followed by relative references to a clause of an earlier Section, to their Article, and to those clauses themselves
+- **WHEN** the source is created
+- **THEN** the certificate SHALL pass, and each cached result SHALL be the number Word shows per the #1284 oracle evidence (the start-value Section level compared at its value: `(a)`, `(a)(i)` among the Article's clauses; `Section 1.01(a)` and `ARTICLE II` elsewhere)
+- **AND** a relative reference to such a clause from another Article SHALL still fail with `XREF_FULL_NUMBER_UNDER_ARTICLE`, because there Word shows `ARTICLE II(a)` and LibreOffice `Section 2.01(a)`
+
+### Requirement: Cross-references in imported documents
+
+Import SHALL restore a REF field whose bookmark marks one paragraph, in a body
+paragraph, a table cell, a footnote or a comment, as an inline
+`{% xref %}…{% /xref %}` tag over the field's cached result: ` REF <name> \w \h `
+as the full number, ` REF <name> \n \h ` as `number="paragraph"`,
+` REF <name> \r \h ` as `number="relative"`, and ` REF <name> \h ` as
+`show="text"`, with `hyperlink=false` for a field without `\h`. The tag SHALL name its target by `to="id"` where the bookmark name maps
+back to one kebab-case id, and by `bookmark="name"` otherwise. A REF field
+the dialect cannot carry SHALL stay text and be reported with a reason, and
+compile SHALL refuse to rewrite a paragraph or note that holds one. Compile
+SHALL write each tag back as the source's field, with the same instruction,
+bookmark and target, SHALL admit edits to the text around a reference only,
+and SHALL fail closed with a specific code on any tag that disagrees with the
+source or that it cannot write.
+
+#### Scenario: [SDX-MDOC-XREFIMPORT-01] import restores each REF field as an xref tag and compile writes the same fields back
+- **GIVEN** a created agreement with `heading-numbers: legal` and full, paragraph and text references in body paragraphs, a table cell and a footnote
+- **WHEN** it is imported and compiled back unedited, preserving annotations
+- **THEN** each of the seven fields SHALL import as an `{% xref %}` tag over its cached result, and the parsed scaffold SHALL record each reference's offsets, text and form
+- **AND** the compiled document SHALL hold the same REF fields, with the same instructions and results, in the body and the footnote, and the same bookmarks on the same paragraphs
+- **AND** importing the compiled document SHALL give the same tags
+
+#### Scenario: [SDX-MDOC-XREFIMPORT-02] an edit beside cross-references changes the text around each field and keeps the field
+- **GIVEN** the imported agreement, with edits that add words before, between and after references, at the very start of a paragraph that opens with one, and in the table cell holding only one
+- **WHEN** it is compiled
+- **THEN** the certificate SHALL pass, and the clean document SHALL hold the source's fields, with the same instructions and results, in the edited paragraphs
+- **AND** the tracked document's inserted words SHALL sit outside every field result
+- **AND** the clean document SHALL import again with the references in the edited paragraphs
+- **AND** an edit of a paragraph whose REF field marker shares its run with text outside the field SHALL fail with `XREF_EDIT_UNSUPPORTED` (reason `shared-marker-run`), while the paragraph left unedited SHALL compile
+
+#### Scenario: [SDX-MDOC-XREFIMPORT-03] the tag names its target by id where the bookmark name maps back, and by the bookmark name otherwise
+- **GIVEN** fields naming a kebab-case id's bookmark, Word's hidden `_Ref…` bookmark (one without `\h`), and the shortened, hashed bookmark of a long id
+- **WHEN** they are imported and compiled
+- **THEN** the first SHALL import as `to="id"`, the others as `bookmark="name"`, and the one without `\h` with `hyperlink=false`
+- **AND** a name that is not kebab-case mapped to underscores, or that ends in a hash, SHALL never map back to an id
+- **AND** compile SHALL write each field back with its instruction, and `to="id"` and `bookmark="name"` SHALL denote the same reference
+
+#### Scenario: [SDX-MDOC-XREFIMPORT-04] a REF field the dialect cannot carry stays text, and compile refuses to rewrite it
+- **GIVEN** copies of the created agreement whose REF field has a `\p` or `\* MERGEFORMAT` switch or two number switches (`\w \n`, `\r \w`), names a missing or a repeated bookmark, nests a field, holds a tracked insertion or a tab, or has an empty result or none
+- **WHEN** each is imported and compiled, unedited and with an edit to the field's paragraph
+- **THEN** import SHALL keep the field as text and report it in `crossReferences.keptAsText` with its reason
+- **AND** an unedited compile SHALL keep the field as it is, and an edit of its paragraph SHALL fail with `XREF_SOURCE_UNSUPPORTED` naming the reason
+- **AND** a source whose REF field sits in its own tracked deletion SHALL compile unedited
+- **AND** such a field in a footnote SHALL fail with `XREF_SOURCE_UNSUPPORTED` even unedited, a non-REF field in a footnote SHALL still fail import with `ANNOTATION_IMPORT_UNSUPPORTED`, and a reference unlinked to plain text SHALL import as text
+
+#### Scenario: [SDX-MDOC-XREFIMPORT-05] compile fails closed on xref tags that disagree with the source or that it cannot write
+- **GIVEN** the imported agreement with a tag retargeted, switched to another form or removed; an edit that retypes, drops or adds a reference or formats runs beside one; a reference in an inserted or a header paragraph; malformed tags; a note reference to no bookmark; and the deletion of a referenced paragraph
+- **WHEN** each is compiled
+- **THEN** compile SHALL fail with `XREF_DRIFT`, `XREF_EDIT_UNSUPPORTED`, `INVALID_MARKDOC` (`XREF_UNSUPPORTED_LOCATION`, `INVALID_CROSS_REFERENCE`) or `XREF_TARGET_MISSING` respectively, before writing output
+
+#### Scenario: [SDX-MDOC-XREFIMPORT-06] a document Word edited and updated fields in imports with live references, and compile keeps each field
+- **GIVEN** the created agreement after Word 16.114.3 inserted a clause before a referenced one, updated every field and saved (`scripts/oracle/word/evidence/issue-1260-word-16.114.json`)
+- **WHEN** the saved copy is imported and compiled with an edit beside a reference
+- **THEN** the results `create` cached SHALL equal Word's results for the unedited document
+- **AND** every field SHALL import as a tag over the renumbered result Word wrote (`Section 1.01(c)`), with none kept as text
+- **AND** the compiled document SHALL hold every field with its instruction and result, and every bookmark on its paragraph
+
+#### Scenario: [SDX-MDOC-XREFIMPORT-07] relative references import as number="relative" beside full and text references, and compile keeps each field
+- **GIVEN** the legal-headings source of `scripts/oracle/word/evidence/issue-1258-word-16.114.json`, with relative references in clauses, a table cell and a footnote, and a paragraph holding a full, a text and a relative reference to the same Section's clause
+- **WHEN** it is created, imported, and compiled with edits beside references
+- **THEN** every REF field SHALL be restored, each ` REF <name> \r \h ` as `number="relative"` over its cached result (`(b)` inside the target's Section, `Section 2.02(b)` elsewhere)
+- **AND** the compiled document SHALL hold every field with its instruction and result, the footnote's ` REF adjustment_b \r \h ` included, and every bookmark on its paragraph
+- **AND** the compiled document SHALL import again with the same relative tags
+
+### Requirement: Document properties of created documents
+
+The creation frontmatter SHALL admit `modified` (`YYYY-MM-DD` or a UTC ISO
+timestamp, not earlier than `date`), `last-modified-by` (text) and
+`application` (text, or `none`). `author` SHALL remain the `dc:creator`.
+`modified` SHALL be written as `dcterms:modified` in place of `date`;
+`last-modified-by` as `cp:lastModifiedBy`; `application` as the
+`Application` element of `docProps/app.xml`, which `application: none`
+SHALL leave out. Without `application`, `Application` SHALL be `safe-docx`,
+and a source without the new keys SHALL build the bytes it built before.
+Building SHALL stay deterministic: the same source SHALL build the same
+bytes.
+
+The build SHALL verify the properties: `checks.properties` SHALL read them
+back from the DOCX and compare them with the values read straight from the
+source's frontmatter (never from the lowering), with a negative control that
+changes the expected `Application`. A mismatch SHALL fail the build with
+`CREATION_VERIFICATION_FAILED`. The CLI summary SHALL name the document
+dates and, when the frontmatter has no `date`, SHALL say that both dates are
+the fixed default 2006-01-01T00:00:00Z.
+
+#### Scenario: [SDX-MDOC-DOCPROPS-01] frontmatter chooses the modified date, last author and application
+- **GIVEN** a source with `author`, `date`, a later `modified`, `last-modified-by` and `application: Acme Drafting`, and the same source with `application: none`
+- **WHEN** each is created twice
+- **THEN** the first DOCX SHALL carry `dc:creator`, `dcterms:created`, `dcterms:modified`, `cp:lastModifiedBy` and `Application` with those values
+- **AND** the second DOCX SHALL have no `Application` element
+- **AND** each source SHALL build byte-identical DOCX files on both runs
+
+#### Scenario: [SDX-MDOC-DOCPROPS-02] the properties are read back with a negative control and the 2006 default is reported
+- **GIVEN** a source without `date` or the new keys
+- **WHEN** it is created through the CLI
+- **THEN** `checks.properties` SHALL pass with its negative control detected, and record created and modified 2006-01-01T00:00:00Z and `Application` `safe-docx`
+- **AND** the summary SHALL say that the created and modified dates are 2006-01-01T00:00:00Z because the frontmatter has no `date`
+- **AND** a lowering transformed to write a different `Application` SHALL fail with `CREATION_VERIFICATION_FAILED`
+
+#### Scenario: [SDX-MDOC-DOCPROPS-03] invalid property keys are refused
+- **WHEN** the frontmatter has a `modified` that is not a date or is earlier than `date`, or an empty `application` or `last-modified-by`
+- **THEN** creation SHALL fail with `UNSUPPORTED_CREATION_FRONTMATTER` before anything is written
+
