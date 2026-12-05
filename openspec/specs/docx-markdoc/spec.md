@@ -194,3 +194,1513 @@ incomplete, as for any other indent.
 - **THEN** the retyped paragraph SHALL be written in a tag with the same `indent-first` (and `indent-left` where it had one), the edited one SHALL keep its tag, each pull SHALL be complete, and the rebuilt document SHALL carry the same `w:firstLine`
 - **AND** a retyped paragraph whose `w:ind` sets both `w:firstLine` and `w:hanging` SHALL not be written in a tag, and the pull SHALL report its formatting
 
+### Requirement: Hash-pinned DOCX sources have a complete compact Markdoc projection
+
+The system SHALL import a DOCX into a compact Markdoc document that identifies
+an immutable anchored source package by cryptographic hash and represents every
+admitted body paragraph exactly once, in source order, with stable paragraph
+identity, source-text fingerprint, readable text, and inherited style identity.
+
+#### Scenario: [SDX-MDOC-01] Compact projection covers the pinned source
+- **GIVEN** an admitted DOCX whose body paragraphs can be assigned stable Safe DOCX bookmark IDs
+- **WHEN** the document is imported to canonical Markdoc
+- **THEN** the source package hash and every admitted paragraph ID, fingerprint, text, order, and inherited style identity SHALL be represented
+- **AND** unchanged paragraphs SHALL remain readable full-document context
+
+#### Scenario: [SDX-MDOC-02] Import does not mutate the caller's original
+- **GIVEN** a DOCX without stable Safe DOCX paragraph bookmarks
+- **WHEN** import requires bookmark allocation
+- **THEN** the system SHALL create and hash a separate anchored source copy
+- **AND** SHALL NOT overwrite or mutate the caller's original DOCX
+
+### Requirement: Changed language is canonical as clean before and after states
+
+The canonical Markdoc SHALL represent each changed source paragraph as explicit
+clean `before` and `after` states. Inline `ins` and `del` markup SHALL be a
+generated review projection rather than editable canonical input.
+
+#### Scenario: [SDX-MDOC-03] Inline edit resolves three projections
+- **GIVEN** a changed paragraph containing one clean before state and one clean after state
+- **WHEN** the system resolves the paragraph
+- **THEN** the original projection SHALL equal the before state
+- **AND** the revised projection SHALL equal the after state
+- **AND** the tracked projection SHALL be deterministically derived by Safe DOCX comparison
+- **AND** rejecting and accepting that tracked projection SHALL reproduce the two clean states
+
+#### Scenario: [SDX-MDOC-04] Inline revision markup is rejected as canonical input
+- **GIVEN** canonical changed language containing inline `ins` or `del` tags instead of clean states
+- **WHEN** the Markdoc is validated
+- **THEN** validation SHALL fail with a stable diagnostic before any DOCX output is written
+
+### Requirement: Whole-source-unit operations make both legal states explicit
+
+The system SHALL support source-anchored whole-paragraph replacement and
+deletion with an explicit clean before state checked against the source and a
+clean after state, plus paragraph insertion with an empty before state relative
+to a stable source anchor.
+
+#### Scenario: [SDX-MDOC-05] Whole paragraph replacement resolves original from source
+- **GIVEN** a `change` operation naming one stable paragraph ID and its expected fingerprint
+- **WHEN** the operation compiles
+- **THEN** its before body SHALL exactly equal the hash-verified source paragraph
+- **AND** its after body SHALL be the revised paragraph text
+
+#### Scenario: [SDX-MDOC-06] Missing or ambiguous source operation fails closed
+- **GIVEN** a whole-unit operation whose anchor is absent, duplicated, stale, or has a mismatched fingerprint
+- **WHEN** compilation is attempted
+- **THEN** compilation SHALL fail transactionally
+- **AND** SHALL write neither clean nor tracked output
+
+### Requirement: Rationale remains adjacent and separately projectable
+
+The system SHALL associate drafting rationale with a stable edit operation while
+allowing the canonical syntax to place that rationale adjacent to the affected
+text. Rationale SHALL NOT enter original or revised operative text projections.
+
+#### Scenario: [SDX-MDOC-07] Adjacent rationale binds to one operation
+- **GIVEN** a rationale block adjacent to an edit and carrying or resolving to a stable operation ID
+- **WHEN** the Markdoc compiles
+- **THEN** the edit IR SHALL associate the rationale with exactly that operation
+- **AND** clean and tracked operative text SHALL exclude rationale text
+
+#### Scenario: [SDX-MDOC-08] Orphan or multiply bound rationale is rejected
+- **GIVEN** rationale that resolves to no operation or more than one operation
+- **WHEN** validation runs
+- **THEN** validation SHALL fail with a stable diagnostic
+
+### Requirement: Formatting inheritance is explicit and fail-closed
+
+Each edit operation SHALL declare or deterministically inherit an admitted
+formatting policy. The compiler SHALL refuse an operation whose source
+formatting cannot be preserved under that policy without ambiguity.
+
+#### Scenario: [SDX-MDOC-09] Simple replacement inherits source formatting
+- **GIVEN** a source paragraph with one semantically uniform text style
+- **AND** a clean-state paragraph replacement declaring source inheritance
+- **WHEN** clean and tracked outputs are produced
+- **THEN** the revised text SHALL inherit the admitted source paragraph and run properties
+
+#### Scenario: [SDX-MDOC-09] Localized edits preserve mixed source formatting
+- **GIVEN** a source paragraph containing multiple coalesced run-formatting classes
+- **AND** every replacement lies wholly within one source formatting class
+- **WHEN** clean and tracked outputs are produced
+- **THEN** unchanged spans SHALL retain their source run properties
+- **AND** inserted replacement text SHALL inherit the formatting class of its deleted source span
+- **AND** deleting the whole paragraph SHALL require no run-formatting choice
+
+#### Scenario: [SDX-MDOC-10] Mixed-format boundary requests detail instead of guessing
+- **GIVEN** an edit boundary spanning incompatible run properties under the declared policy
+- **WHEN** compilation cannot choose one inherited result deterministically
+- **THEN** compilation SHALL fail with a diagnostic identifying the anchor and required selective detail
+- **AND** SHALL NOT silently flatten or choose formatting
+
+#### Scenario: [SDX-MDOC-10] Explicit source span resolves an ambiguous boundary
+- **GIVEN** an insertion or replacement whose implicit formatting source is ambiguous
+- **AND** the operation names a unique source substring occupying one coalesced formatting class
+- **WHEN** compilation runs
+- **THEN** inserted text SHALL inherit that source substring's run properties
+- **AND** a missing, repeated, or mixed-format source substring SHALL fail validation
+
+### Requirement: Inspection detail is generated and non-canonical
+
+The system SHALL generate selective or full normalized formatting-detail views
+without embedding raw OOXML in canonical Markdoc or treating Word run
+fragmentation as authoring semantics.
+
+#### Scenario: [SDX-MDOC-11] Selective detail coalesces equivalent runs
+- **GIVEN** a source paragraph containing adjacent Word runs with identical semantic formatting
+- **WHEN** selective detail is requested for that paragraph
+- **THEN** the inspection view SHALL coalesce those runs for readability
+- **AND** SHALL retain hashes linking the normalized view to the source paragraph and run properties
+
+#### Scenario: [SDX-MDOC-12] Detail view cannot silently become a second source
+- **GIVEN** a generated inspection view edited independently of canonical Markdoc
+- **WHEN** compilation is attempted without explicit reconciliation
+- **THEN** the system SHALL reject it as non-canonical
+
+### Requirement: Compilation proves source and redline round trips
+
+Successful compilation SHALL emit clean and native tracked-change DOCX outputs
+plus a machine-readable verification certificate. Success requires source and
+scaffold identity, exact-once operation application, reject-all equivalence to
+source, accept-all equivalence to clean, and preservation of unchanged admitted
+content under documented comparison rules.
+
+#### Scenario: [SDX-MDOC-13] Verified replay produces both document states
+- **GIVEN** valid canonical Markdoc and its matching pinned source DOCX
+- **WHEN** compilation and verification complete
+- **THEN** rejecting all revisions in tracked output SHALL equal the pinned source under the declared comparison
+- **AND** accepting all revisions SHALL equal clean output
+- **AND** every operation SHALL report exactly one application
+- **AND** the certificate SHALL report every invariant and admitted/excluded capability
+
+#### Scenario: [SDX-MDOC-14] Verification failure withholds outputs
+- **GIVEN** any failed source, scaffold, operation, accept/reject, or preservation invariant
+- **WHEN** compilation runs in strict mode
+- **THEN** the process SHALL fail non-zero and SHALL NOT publish partial outputs
+
+### Requirement: Edit history exports are minimally contrastive and provenance-aware
+
+The system SHALL export language-neutral edit records from a source/revision or
+caller-supplied adjacent Markdoc revisions, including bounded context,
+inserted/deleted text, rationale, source identities, and verification status.
+It SHALL accept explicit provenance labels but SHALL NOT infer actor, causation,
+authorization, privilege, or training eligibility.
+
+#### Scenario: [SDX-MDOC-15] Source-to-revision export yields minimal contrasts
+- **GIVEN** verified Markdoc containing clean before/after and whole-unit edits
+- **WHEN** edit records are exported
+- **THEN** each record SHALL contain the smallest represented inserted/deleted contrast supported by the operation plus bounded surrounding context
+- **AND** SHALL retain operation, source, rationale, and verification provenance
+
+#### Scenario: [SDX-MDOC-16] Adjacent revisions preserve supplied correction labels
+- **GIVEN** two caller-supplied Markdoc revisions and explicit metadata labeling an AI draft and human correction
+- **WHEN** the revisions are exported as edit pairs
+- **THEN** the records SHALL retain those supplied labels
+- **AND** the system SHALL not invent a label for an omitted or ambiguous actor, instruction, or reason
+
+### Requirement: Delivery certification is distinct from projection verification
+
+The system SHALL distinguish exact DOCX projection verification from draft
+completeness and delivery readiness. A successful accept/reject round trip SHALL
+NOT imply that every required drafting decision was implemented.
+
+#### Scenario: [SDX-MDOC-17] Rolled-back operation blocks delivery readiness
+- **GIVEN** a required drafting decision naming an operation that is absent from the canonical edit plan
+- **WHEN** the remaining edit plan compiles to an exact accept/reject projection
+- **THEN** projection verification SHALL pass
+- **AND** the aggregate `passed` verdict SHALL be false
+- **AND** the requirement SHALL be reported as blocked
+- **AND** draft completeness and delivery readiness SHALL fail
+
+#### Scenario: [SDX-MDOC-18] Explicit waiver resolves a requirement without inventing authority
+- **GIVEN** an unsatisfied requirement and a waiver containing a non-empty caller-supplied authority and reason
+- **WHEN** completeness is assessed
+- **THEN** the requirement SHALL be reported as waived with the supplied values verbatim
+- **AND** the system SHALL NOT infer, synthesize, or silently create waiver authority or rationale
+
+### Requirement: Atomic change sets cannot partially apply
+
+The system SHALL support domain-neutral atomic change sets that enumerate their
+member operation IDs. Every named member MUST be present before any member is
+applied.
+
+#### Scenario: [SDX-MDOC-19] Missing atomic member fails before mutation
+- **GIVEN** an atomic change set whose operation list includes an absent operation
+- **WHEN** compilation is attempted
+- **THEN** compilation SHALL fail before document mutation
+- **AND** no remaining member of that change set SHALL be partially applied
+
+### Requirement: Revised-text assertions contribute to delivery readiness
+
+The system SHALL support general exact-string `present` and `absent` assertions
+against the complete revised body-text projection. Assertion results SHALL be
+recorded separately from accept/reject projection verification.
+
+#### Scenario: [SDX-MDOC-20] Orphan remnant fails an absence assertion
+- **GIVEN** a revised document retaining text declared by an `absent` assertion
+- **WHEN** completeness is assessed after clean replay
+- **THEN** the assertion SHALL fail
+- **AND** delivery readiness SHALL fail even if accept/reject projection verification passes
+
+### Requirement: Explicit run formatting is scoped and additive
+
+The system SHALL permit a canonical replacement operation to declare direct
+character formatting for newly generated text using a closed, domain-neutral
+property vocabulary. The compiler SHALL clone the admitted inherited source
+template first and apply only the explicitly declared overlay afterward.
+
+#### Scenario: [SDX-MDOC-21] Plain source text becomes an explicitly formatted replacement
+- **GIVEN** one plain source date and one replacement operation that generates a single blank
+- **AND** the operation explicitly declares yellow highlight and single underline
+- **WHEN** the operation compiles
+- **THEN** only the generated blank SHALL carry direct yellow highlight and single underline
+- **AND** undeclared inherited run properties SHALL remain unchanged
+
+#### Scenario: [SDX-MDOC-22] Formatting is never inferred from replacement text
+- **GIVEN** a replacement that generates underscores or other fill-in text
+- **AND** no explicit run-format declaration
+- **WHEN** the operation compiles
+- **THEN** the replacement SHALL inherit only its admitted source template
+- **AND** the system SHALL NOT infer highlight, underline, or any document-domain formatting
+
+#### Scenario: [SDX-MDOC-23] Explicit formatting scope fails closed when ambiguous
+- **GIVEN** one operation-level run-format declaration whose before/after alignment yields multiple generated replacement hunks
+- **WHEN** validation or compilation determines the generated scope
+- **THEN** compilation SHALL fail before mutation with a stable ambiguity diagnostic
+- **AND** unchanged or unrelated text SHALL NOT be restyled
+
+#### Scenario: [SDX-MDOC-24] Explicit formatting supports one zero-width insertion
+- **GIVEN** one operation that inserts a single generated text hunk at a deterministic source boundary
+- **AND** the operation declares admitted run formatting
+- **WHEN** the operation compiles
+- **THEN** the generated insertion SHALL receive the declared overlay on the inherited boundary template
+- **AND** neighboring source text SHALL retain its existing properties
+
+### Requirement: Formatting inheritance and explicit formatting remain distinct
+
+The system SHALL treat `format-source` solely as selection of an existing source
+run template. Explicit run formatting SHALL be represented separately and SHALL
+NOT change the source substring used for inherited formatting.
+
+#### Scenario: [SDX-MDOC-25] Plain format source remains plain without an overlay
+- **GIVEN** an operation whose `format-source` names one unique unformatted source substring
+- **AND** the operation declares no run-format overlay
+- **WHEN** replacement text is generated
+- **THEN** that replacement SHALL remain unhighlighted and not directly underlined
+
+#### Scenario: [SDX-MDOC-26] Overlay preserves unrelated inherited properties
+- **GIVEN** an admitted source template with font, size, color, bold, or italic properties
+- **AND** an explicit overlay declaring only highlight and underline
+- **WHEN** replacement text is generated
+- **THEN** the replacement SHALL retain every undeclared inherited property
+- **AND** SHALL add exactly the declared highlight and underline values
+
+### Requirement: Projection certification includes semantic formatting fidelity
+
+The system SHALL verify semantic formatting fidelity between the pinned source
+and reject-all projection and between the generated clean output and accept-all
+projection. Both checks SHALL contribute to projection verification and delivery
+readiness independently of exact text checks.
+
+#### Scenario: [SDX-MDOC-27] Formatting survives both tracked projections
+- **GIVEN** a compiled tracked document with explicit or inherited direct run formatting
+- **WHEN** projection verification runs
+- **THEN** reject-all formatting SHALL be semantically equivalent to the pinned source
+- **AND** accept-all formatting SHALL be semantically equivalent to the generated clean output
+- **AND** harmless run fragmentation or canonical XML ordering SHALL NOT alone cause failure
+
+#### Scenario: [SDX-MDOC-28] Dropped direct formatting blocks delivery
+- **GIVEN** tracked output whose accepted projection drops a declared highlight or underline while preserving exact text
+- **WHEN** certification runs
+- **THEN** accept-text verification MAY pass
+- **BUT** formatting projection verification SHALL fail with a bounded property-specific diagnostic
+- **AND** `projectionPassed`, `passed`, and `deliveryReady` SHALL be false
+
+#### Scenario: [SDX-MDOC-29] Certificate does not invent expected formatting
+- **GIVEN** plain source text and a canonical operation with no explicit new formatting declaration
+- **WHEN** the clean and tracked outputs remain plain
+- **THEN** formatting projection verification SHALL pass
+- **AND** the system SHALL NOT report missing formatting based on the semantic appearance of the replacement text
+
+### Requirement: Inline run formatting identifies generated spans exactly
+
+The system SHALL permit a clean `after` state to declare direct character
+formatting on one or more exact inline spans. The IR SHALL retain revised-text
+offsets for each declaration, and replay SHALL apply each overlay only to its
+declared generated interval.
+
+#### Scenario: [SDX-MDOC-30] Two generated spans in one paragraph are independently formatted
+- **GIVEN** one replacement operation whose alignment produces two generated hunks
+- **AND** each intended blank is wrapped by its own inline run-format declaration
+- **WHEN** the operation compiles
+- **THEN** both declared blanks SHALL carry their declared overlays
+- **AND** intervening unchanged text SHALL retain its existing formatting
+
+#### Scenario: [SDX-MDOC-31] Repeated generated text requires no occurrence selector
+- **GIVEN** two generated spans with identical visible text in one clean `after` state
+- **WHEN** each occurrence is wrapped inline
+- **THEN** the parser SHALL retain distinct exact revised-text offsets
+- **AND** replay SHALL format each occurrence without text-search ambiguity
+
+#### Scenario: [SDX-MDOC-32] Inline formatting cannot reach unchanged text
+- **GIVEN** an inline run-format span that includes any unchanged text or crosses a generated-hunk boundary
+- **WHEN** scope validation runs
+- **THEN** compilation SHALL fail before mutation with a stable scope diagnostic
+- **AND** no output SHALL be emitted
+
+#### Scenario: [SDX-MDOC-33] Inline formatting spans are structurally unambiguous
+- **GIVEN** an empty, nested, or overlapping inline run-format declaration
+- **WHEN** canonical Markdoc validation runs
+- **THEN** validation SHALL fail with a stable diagnostic
+- **AND** no operation SHALL enter replay
+
+### Requirement: Canonical Markdoc can declare deterministic compilation identity
+
+The system SHALL accept at most one compilation profile declaring tracked-
+revision identity, external rationale-comment identity and policy, and an
+optional pinned build date. It SHALL validate the profile before mutation. When
+the build date is omitted, it SHALL capture one current UTC instant and use that
+same instant for revision and comment metadata.
+
+#### Scenario: [SDX-MDOC-49] CLI-only replay materializes attributed external comments
+- **GIVEN** a canonical Markdoc revision with a complete compilation profile and an explicitly external-facing rationale
+- **WHEN** it is compiled through the CLI without a JavaScript wrapper
+- **THEN** the tracked revision and native rationale comment SHALL use the declared identities and dates
+- **AND** repeating the compile with identical inputs SHALL preserve semantic attribution
+
+#### Scenario: [SDX-MDOC-50] Incomplete or duplicate profiles fail before mutation
+- **GIVEN** duplicate compilation profiles or enabled comments without complete deterministic comment identity
+- **WHEN** compilation begins
+- **THEN** validation SHALL fail with a stable actionable diagnostic
+- **AND** no DOCX output SHALL be written
+
+### Requirement: Rationale visibility is explicit and fail-closed
+
+Each rationale SHALL declare exactly `internal` or `external-facing` visibility.
+Missing, unknown, misspelled, differently cased, or legacy category-only
+metadata SHALL fail validation before mutation.
+
+#### Scenario: [SDX-MDOC-51] Only exact visibility authorizes external output
+- **GIVEN** rationales with internal or external-facing visibility
+- **WHEN** external rationale comments are enabled
+- **THEN** only exact `visibility="external-facing"` rationales SHALL become native comments
+- **AND** internal rationales SHALL remain private metadata without producing a warning
+
+#### Scenario: [SDX-MDOC-57] Missing or legacy visibility fails cleanly
+- **GIVEN** a rationale with absent, unknown, misspelled, differently cased, or legacy category-only metadata
+- **WHEN** validation runs
+- **THEN** validation SHALL fail before document mutation with an actionable visibility diagnostic
+
+### Requirement: Compilation override provenance is auditable
+
+The system SHALL let a complete CLI rendering override supersede Markdoc's
+external-comment rendering policy and SHALL record the resolved configuration
+source in the verification certificate.
+
+#### Scenario: [SDX-MDOC-52] CLI suppression override is visible and wins
+- **GIVEN** a Markdoc profile that includes external comments and a CLI override that suppresses them
+- **WHEN** compilation succeeds
+- **THEN** no external rationale comment SHALL be rendered
+- **AND** the CLI SHALL warn that external rationales were present but suppressed
+- **AND** the certificate SHALL identify the rendering policy as a CLI override
+
+### Requirement: External comments are conspicuous and default to included
+
+When external-facing rationales are present, the CLI SHALL include them by
+default unless an explicit Markdoc omit policy or complete CLI suppression
+override applies. Included output SHALL be conspicuous in both the filename and
+CLI response.
+
+#### Scenario: [SDX-MDOC-58] Present external rationales render by default
+- **GIVEN** valid external-facing rationales and complete comment identity
+- **WHEN** CLI compilation runs without a rendering override
+- **THEN** those rationales SHALL become native comments
+- **AND** the tracked filename SHALL contain `EXTERNAL COMMENTS INCLUDED`
+- **AND** CLI output SHALL state that external comments were included
+
+#### Scenario: [SDX-MDOC-59] Suppressed external rationales warn
+- **GIVEN** one or more external-facing rationales and an effective omit policy
+- **WHEN** CLI compilation succeeds
+- **THEN** CLI output SHALL warn that external rationales were present but not included
+- **AND** it SHALL NOT suggest including or externalizing any internal rationale
+
+### Requirement: Internal rationale export requires an alarming runtime capability
+
+The system SHALL exclude internal rationale from DOCX comments unless the caller
+supplies the exact `--dangerously-include-internal-comments` CLI flag and a
+distinct explicit internal output path. Canonical Markdoc SHALL NOT be able to
+grant this capability.
+
+#### Scenario: [SDX-MDOC-53] Markdoc cannot silently enable internal comments
+- **GIVEN** valid Markdoc containing internal rationales and any document-level metadata
+- **WHEN** compilation runs without the dangerous CLI flag
+- **THEN** no internal rationale SHALL appear in any DOCX comment
+
+#### Scenario: [SDX-MDOC-54] Internal artifact is conspicuously named and certified
+- **GIVEN** the dangerous flag and a distinct explicit internal output path
+- **WHEN** an internal-review redline is generated
+- **THEN** its filename SHALL end in `INTERNAL COMMENTS INCLUDED.docx`
+- **AND** any necessary truncation SHALL preserve the complete warning suffix and extension
+- **AND** CLI and certificate output SHALL disclose internal-comment inclusion
+
+#### Scenario: [SDX-MDOC-55] Internal output cannot collide with another artifact
+- **GIVEN** an internal output path equal to the source, clean, or external tracked path, or an existing file without overwrite authorization
+- **WHEN** compilation begins
+- **THEN** it SHALL fail before writing or overwriting any artifact
+
+### Requirement: Compile performs validation before replay
+
+The compile command SHALL invoke the same syntactic and semantic Markdoc
+validation used by the standalone validate command before document mutation.
+Standalone validation SHALL remain available as a no-output fast-feedback path.
+
+#### Scenario: [SDX-MDOC-56] Invalid Markdoc fails identically through validate and compile
+- **GIVEN** canonical Markdoc with a validation defect
+- **WHEN** validate and compile are invoked independently
+- **THEN** both SHALL report the same stable validation code and location
+- **AND** compile SHALL write no document output
+
+### Requirement: One operation can carry separate private and public explanations
+
+The system SHALL permit one internal rationale and one external-facing rationale
+for the same operation. It SHALL enforce uniqueness independently for each
+visibility and SHALL preserve the existing rendering authorization boundary.
+
+#### Scenario: [SDX-MDOC-60] External-only compilation keeps paired internal rationale private
+- **GIVEN** one operation with one internal and one external-facing rationale
+- **WHEN** compilation includes external comments without the dangerous internal-comment capability
+- **THEN** the external-facing rationale SHALL become a native comment
+- **AND** the internal rationale text SHALL be absent from every output DOCX part
+
+#### Scenario: [SDX-MDOC-61] Duplicate rationale visibility fails before mutation
+- **GIVEN** one operation with more than one rationale in the same visibility class
+- **WHEN** validation runs
+- **THEN** validation SHALL fail before document mutation with a stable duplicate-visibility diagnostic
+
+#### Scenario: [SDX-MDOC-62] Dangerous export renders both paired explanations
+- **GIVEN** one operation with one internal and one external-facing rationale
+- **WHEN** compilation explicitly enables both external and dangerous internal comments
+- **THEN** both rationales SHALL become distinct native comments attributed to that operation
+
+#### Scenario: [SDX-MDOC-63] Structured export preserves paired explanations
+- **GIVEN** one operation with one internal and one external-facing rationale
+- **WHEN** structured edit pairs are exported
+- **THEN** both rationale records and their visibility values SHALL be preserved without overwrite
+
+### Requirement: Annotation run style fidelity
+
+The annotation importer SHALL admit named character styles whose complete
+`basedOn` chain resolves exclusively to character styles in the source styles part, retain the original style
+identifier and direct half-point font size in the canonical annotation body,
+and re-emit those values when projecting the body as either a comment or a
+footnote. Missing or cyclic style chains SHALL fail closed.
+
+#### Scenario: [SDX-MDOC-101] inherited named style survives annotation projection
+
+- **GIVEN** an annotation body run with a named character style inherited through `basedOn` and a direct `w:sz`
+- **WHEN** the annotation is imported and projected as a comment or footnote
+- **THEN** the canonical run SHALL retain the style identifier and half-point size
+- **AND** each output SHALL contain the corresponding `w:rStyle` and `w:sz`
+
+#### Scenario: [SDX-MDOC-102] invalid named style chains fail closed
+
+- **GIVEN** an annotation body run whose style is missing, has a non-character member, or whose `basedOn` chain is cyclic
+- **WHEN** the annotation is imported
+- **THEN** import SHALL fail with `ANNOTATION_IMPORT_UNSUPPORTED`
+- **AND** the error SHALL identify whether the chain is missing or cyclic
+
+#### Scenario: [SDX-MDOC-103] real styled footnotes reach the next unsupported boundary
+
+- **GIVEN** a real Word document containing FootnoteTextChar, FootnoteReference, and Hyperlink run styles
+- **WHEN** its annotations are imported
+- **THEN** named run styles and direct font sizes SHALL NOT cause rejection
+- **AND** admitted external hyperlink containers SHALL NOT cause rejection
+- **AND** a later unsupported bookmark marker SHALL still fail closed explicitly
+
+### Requirement: External annotation hyperlink fidelity
+
+The annotation importer SHALL resolve each relationship-backed external
+`w:hyperlink` against the owning comment or footnote relationship part and
+retain its destination explicitly on every canonical run inside the wrapper.
+Canonical Markdoc SHALL serialize and parse that destination without inferring
+link identity from formatting. Comment and footnote projection SHALL emit a
+valid hyperlink wrapper plus a collision-free external hyperlink relationship
+in the destination part while retaining visible text and all admitted run
+formatting.
+
+Internal anchor hyperlinks, bookmark markers, unsupported wrapper contents,
+and missing, dangling, mistyped, non-external, or malformed relationships SHALL
+fail closed with stable actionable diagnostics.
+
+#### Scenario: [SDX-MDOC-104] comment and footnote links survive every projection
+
+- **GIVEN** a comment or footnote body containing a relationship-backed external hyperlink with mixed run formatting
+- **WHEN** the annotation is imported, serialized to Markdoc, parsed, and projected as either a comment or a footnote
+- **THEN** the canonical runs and output package SHALL retain the exact destination, visible text, named character style, and direct half-point size
+- **AND** the output hyperlink relationship SHALL belong to the destination annotation part with `TargetMode="External"`
+
+#### Scenario: [SDX-MDOC-105] relationship allocation is deterministic and collision-free
+
+- **GIVEN** multiple annotation hyperlinks with repeated destinations and destination relationship parts containing pre-existing IDs of any relationship type
+- **WHEN** annotations are projected
+- **THEN** repeated destinations SHALL resolve deterministically without duplicating semantic link targets
+- **AND** each new relationship ID SHALL be unique within its destination relationship part
+- **AND** source relationship IDs SHALL NOT be assumed reusable
+
+#### Scenario: [SDX-MDOC-106] invalid external hyperlink structures fail closed
+
+- **GIVEN** an annotation hyperlink with a missing or dangling ID, wrong relationship type, missing or non-external target mode, empty target, or unsupported wrapper child
+- **WHEN** annotations are imported
+- **THEN** import SHALL fail with `ANNOTATION_IMPORT_UNSUPPORTED`
+- **AND** the diagnostic SHALL identify the annotation and stable reason plus relevant relationship details
+
+#### Scenario: [SDX-MDOC-107] internal navigation stays unsupported
+
+- **GIVEN** an annotation body containing `w:hyperlink w:anchor`, `w:bookmarkStart`, or `w:bookmarkEnd`
+- **WHEN** annotations are imported
+- **THEN** import SHALL fail explicitly at that internal navigation structure
+- **AND** no navigation markup SHALL be silently discarded
+
+### Requirement: Annotation-only projection preserves existing revisions
+
+The compiler SHALL admit annotation-only compilation from a source containing
+supported existing tracked revisions. It SHALL preserve each existing revision's
+serialized XML, type, ID, author, date, content, accept/reject semantics,
+relative order within its story, and WordprocessingML story placement while
+applying canonical annotation body edits and presentation choices.
+
+Supported existing revisions are the containers and range markers that
+accept/reject resolves — `w:ins`, `w:del`, the move family, and the six
+property-change kinds — plus `w:tblGridChange`, in the document, header,
+footer, footnote, endnote, and comment stories. A source containing any
+supported existing revision SHALL reject operative text edits before mutation.
+An existing comment whose canonical presentation and anchor are unchanged
+SHALL update its body in place without moving range markers or reference runs,
+including when those anchors lie inside, span, or are adjacent to a revision
+container. Annotation projection SHALL otherwise fail closed with structured
+revision diagnostics whenever it cannot preserve existing revision XML.
+
+#### Scenario: [SDX-MDOC-92] Existing insertion survives ranged-comment editing
+- **GIVEN** a source containing an existing insertion and an admitted ranged comment
+- **WHEN** the canonical comment body is edited and projected
+- **THEN** the edited comment SHALL reopen with its range intact
+- **AND** the existing insertion SHALL retain exact XML and accept/reject semantics
+
+#### Scenario: [SDX-MDOC-93] Existing deletion survives point-comment editing
+- **GIVEN** a source containing an existing deletion and an admitted point comment after the deletion
+- **WHEN** the canonical comment body is edited and projected
+- **THEN** the edited point comment SHALL reopen at the same visible coordinate
+- **AND** the existing deletion SHALL retain exact XML and accept/reject semantics
+
+#### Scenario: [SDX-MDOC-94] Existing revisions survive footnote presentation changes
+- **GIVEN** a source containing an existing revision and an admitted point footnote
+- **WHEN** the footnote body is edited and projected as a footnote or point comment
+- **THEN** each annotation projection SHALL contain the edited body at the canonical point
+- **AND** the existing revision SHALL retain exact XML and accept/reject semantics
+
+#### Scenario: [SDX-MDOC-95] Operative edits with existing revisions fail closed
+- **GIVEN** a source containing existing revisions and a canonical compile request containing operative text edits
+- **WHEN** compilation is attempted
+- **THEN** compilation SHALL fail before document mutation with revision and operation diagnostics
+- **AND** SHALL publish no partial output
+
+#### Scenario: [SDX-MDOC-96] Reply topology survives beside existing revisions
+- **GIVEN** a source containing an existing revision and an admitted comment thread
+- **WHEN** a reply body is edited and the thread is projected as comments
+- **THEN** the edited reply SHALL reopen under its original root comment
+- **AND** the existing revision SHALL retain exact XML and accept/reject semantics
+
+#### Scenario: [SDX-MDOC-97] Comment anchors inside revision containers remain in place
+- **GIVEN** a source containing existing insertion or deletion containers and an admitted comment inside, spanning, or adjacent to them
+- **WHEN** the canonical comment body is edited and projected
+- **THEN** the compiler SHALL update only the comment body in `word/comments.xml`
+- **AND** SHALL preserve comment identity, metadata, threading, anchors, existing revision XML, and accept/reject semantics
+
+#### Scenario: [SDX-MDOC-98] Property-change revisions gate operative edits
+- **GIVEN** a source whose only existing revision is a paragraph property change
+- **WHEN** a canonical compile request containing an operative text edit is attempted
+- **THEN** compilation SHALL fail before document mutation with revision and operation diagnostics
+
+### Requirement: Existing table-cell text is editable without structural drift
+
+Canonical brownfield Markdoc SHALL admit anchored text replacement, paragraph
+insertion, and paragraph deletion inside an existing table cell while
+preserving the surrounding table topology. An inserted paragraph's formatting
+source MUST belong to the same physical cell, and the complete operation set
+MUST leave a direct paragraph as the final block in that cell. The compiler SHALL keep
+vertical-merge continuation cells fail-closed because they have no independently
+visible content, and SHALL continue to reject operations that
+insert or remove rows, columns, cells, grid spans, or merge topology unless
+those operations use a separately admitted structural-table contract.
+
+#### Scenario: [SDX-MDOC-108] Table-cell text replacement preserves topology
+- **GIVEN** a hash-pinned source containing an anchored paragraph in a table cell
+- **WHEN** canonical Markdoc replaces text and inserts or safely deletes a paragraph in that cell
+- **THEN** clean output and accept-all tracked output SHALL contain the revised text
+- **AND** reject-all tracked output SHALL contain the source text
+- **AND** row, cell, grid, merge, and unrelated-cell content SHALL remain unchanged
+
+#### Scenario: [SDX-MDOC-109] Required cell paragraph remains fail-closed
+- **GIVEN** canonical Markdoc requests deletion that would leave a cell without a trailing direct paragraph, uses a formatting source from another cell, or targets a vertical-merge continuation cell
+- **WHEN** compilation is attempted
+- **THEN** compilation SHALL fail before document mutation
+- **AND** the diagnostic SHALL identify unsupported table structure
+
+### Requirement: Tag-free Markdoc can generate a body in a declared house style
+
+The system SHALL compile a tag-free canonical Markdoc body against a declared
+DOCX template and explicit existing paragraph-style mapping. Canonical body
+text SHALL be the only source of emitted body text, and unsupported Markdown or
+unresolvable style IDs SHALL fail before any output is written.
+
+#### Scenario: [SDX-MDOC-GREEN-01] headings and paragraphs use declared template styles
+- **GIVEN** a valid one-section template and tag-free Markdoc containing ATX headings and plain paragraphs
+- **WHEN** greenfield compilation runs with a style profile whose used style IDs exist in the template
+- **THEN** the clean DOCX body SHALL contain exactly the canonical heading and paragraph blocks in authored order
+- **AND** each block SHALL use its resolved declared template paragraph style
+
+#### Scenario: [SDX-MDOC-GREEN-02] unsupported syntax or style mapping fails transactionally
+- **GIVEN** canonical input containing an unsupported parsed Markdown construct or a used heading/body style absent from the template
+- **WHEN** greenfield compilation begins
+- **THEN** it SHALL fail with a stable actionable diagnostic before writing any output
+- **AND** literal legal-form text such as `Name: _____`, `A & B`, and `#not-a-heading` SHALL remain admissible while parsed `*emphasis*` and a standalone `_____` thematic break SHALL be rejected
+
+### Requirement: Greenfield compilation preserves the admitted template package graph
+
+The system SHALL preserve the admitted template's final section properties,
+styles, numbering, theme, selected header/footer bindings, and all package
+parts outside `word/document.xml`. It SHALL reject template body topology whose
+preservation would require substantive noncanonical body content.
+
+#### Scenario: [SDX-MDOC-GREEN-03] house-style and running-story scaffolding survive body replacement
+- **GIVEN** an admitted template with styles, numbering, page setup, and relationship-selected headers or footers
+- **WHEN** a greenfield body is compiled
+- **THEN** the final section properties and selected story bindings SHALL be semantically unchanged
+- **AND** every package part outside `word/document.xml` SHALL retain identical uncompressed bytes
+
+#### Scenario: [SDX-MDOC-GREEN-04] ambiguous template topology is refused
+- **GIVEN** a template with multiple sections, non-final section properties, existing revisions, or an invalid selected-story relationship graph
+- **WHEN** greenfield compilation begins
+- **THEN** it SHALL fail before output instead of flattening or guessing how to preserve that topology
+
+### Requirement: Greenfield certificates bind inputs, output, and preservation evidence
+
+The system SHALL emit a versioned verification certificate binding the exact
+canonical Markdoc, template DOCX, optional style profile, and output DOCX bytes.
+The certificate SHALL include body/style projection evidence, changed-part
+inventory, section and selected-story preservation evidence, and confirmation
+that the clean output contains no tracked revisions.
+
+#### Scenario: [SDX-MDOC-GREEN-05] successful build is reproducible and independently auditable
+- **GIVEN** identical template, canonical Markdoc, and style-profile bytes
+- **WHEN** greenfield compilation runs twice
+- **THEN** the DOCX outputs and certificate content SHALL be byte-identical
+- **AND** the certificate SHALL identify `word/document.xml` as the only changed package part
+- **AND** all input and output hashes and projection checks SHALL pass
+- **AND** no selected revision story SHALL contain an element from the tracked-change element set
+
+#### Scenario: [SDX-MDOC-GREEN-06] greenfield output never invents a reject-state redline
+- **GIVEN** a presentation template whose placeholder body is not substantive source text
+- **WHEN** greenfield compilation succeeds
+- **THEN** it SHALL emit a clean DOCX and verification certificate
+- **AND** it SHALL NOT emit or certify a tracked redline against the template body
+
+### Requirement: Retained common text supports explicit format-only changes
+
+The system SHALL permit canonical Markdoc to declare a closed, domain-neutral
+direct-format mutation over an exact non-empty span of text retained by the
+source/revised alignment. The declaration SHALL preserve visible text and every
+undeclared property.
+
+#### Scenario: [SDX-MDOC-130] Retained highlight is removed declaratively
+- **GIVEN** source text whose completed value carries direct yellow highlight
+- **AND** the same visible value is common in the authored revised state
+- **WHEN** that exact revised occurrence declares `highlight="none"`
+- **THEN** the clean occurrence SHALL have no direct highlight
+- **AND** its text and every undeclared direct property SHALL remain unchanged
+
+#### Scenario: [SDX-MDOC-131] Repeated retained text is selected by authored position
+- **GIVEN** one paragraph containing repeated identical visible values
+- **AND** only one revised occurrence is wrapped by a retained-format declaration
+- **WHEN** the document compiles
+- **THEN** only the wrapped aligned occurrence SHALL change formatting
+- **AND** no substring occurrence heuristic SHALL select a different value
+
+#### Scenario: [SDX-MDOC-132] Retained formatting uses a closed set-or-remove vocabulary
+- **GIVEN** a retained span declaring admitted highlight or underline set/remove values
+- **WHEN** canonical validation runs
+- **THEN** omission SHALL mean preserve the source property
+- **AND** unknown properties or values SHALL fail before mutation
+
+### Requirement: Retained formatting scope is alignment-proven and transactional
+
+The system SHALL map each retained-format interval wholly to one common
+source/revised alignment interval and one coalesced source formatting class.
+Invalid scope SHALL fail before package mutation or output emission.
+
+#### Scenario: [SDX-MDOC-133] Generated text cannot use retained formatting
+- **GIVEN** a retained-format declaration that overlaps any generated or deleted text
+- **WHEN** scope validation runs
+- **THEN** compilation SHALL fail with a stable non-common-scope diagnostic
+- **AND** the author SHALL use generated-text `run-format` for a generated span
+
+#### Scenario: [SDX-MDOC-134] Mixed-format retained scope fails closed
+- **GIVEN** one retained-format declaration whose mapped source interval spans multiple coalesced direct-format classes
+- **WHEN** scope validation runs
+- **THEN** compilation SHALL fail with a stable mixed-format diagnostic
+- **AND** no source class SHALL be chosen heuristically
+
+#### Scenario: [SDX-MDOC-135] Retained declarations are structurally unambiguous
+- **GIVEN** an empty, nested, overlapping, unsupported, or deterministic no-op retained-format declaration
+- **WHEN** canonical or compiler validation runs
+- **THEN** validation SHALL fail with a stable diagnostic
+- **AND** no output artifact SHALL be emitted
+
+### Requirement: Format-only compilation emits native property revisions
+
+The system SHALL express a retained-span direct-format change in tracked output
+through native `w:rPrChange` markup that snapshots the prior direct run
+properties. It SHALL NOT represent a property-only span as text deletion and
+insertion.
+
+#### Scenario: [SDX-MDOC-136] Property-only edit has exact clean and tracked states
+- **GIVEN** one admitted retained span that removes direct yellow highlight
+- **WHEN** clean and tracked artifacts compile
+- **THEN** clean SHALL contain the unchanged text without highlight or revision markup
+- **AND** tracked SHALL contain current unhighlighted properties plus `w:rPrChange` with the prior highlighted `w:rPr`
+- **AND** every character of the declared interval SHALL appear in tracked output outside any `w:ins`, `w:del`, `w:moveFrom`, or `w:moveTo` element
+- **AND** the declared interval's text in reject-all and accept-all SHALL equal the source and clean text at the mapped offsets
+
+#### Scenario: [SDX-MDOC-137] Accept and reject restore both text and formatting
+- **GIVEN** tracked output containing an admitted retained-format change
+- **WHEN** accept-all and reject-all projections are independently evaluated
+- **THEN** accept-all SHALL be textually and semantically formatting-equivalent to clean
+- **AND** reject-all SHALL be textually and semantically formatting-equivalent to the hash-pinned source
+
+#### Scenario: [SDX-MDOC-138] Format-only text revision overlap blocks delivery
+- **GIVEN** tracked output that reproduces the right accept/reject text but emits `w:ins`, `w:del`, `w:moveFrom`, or `w:moveTo` covering any character of a declared property-only interval
+- **WHEN** certification runs
+- **THEN** the certificate SHALL report the format-only text-revision violation
+- **AND** projection success and delivery readiness SHALL be false
+
+### Requirement: Markdoc uses readable revision grouping without a public selector
+
+Every Markdoc compilation SHALL apply bounded readable-whitespace grouping
+after token-minimal validation. Canonical Markdoc, the TypeScript compile API,
+and the CLI SHALL NOT expose a revision-grouping selector. Former Markdoc
+declarations, CLI flags, and JavaScript runtime options SHALL fail before
+comparison or document mutation. The compilation certificate SHALL retain
+literal `policy: 'readable-whitespace'` and `source: 'default'` fields, where
+`default` means fixed rather than caller-selectable, with actual
+`coalescedSpaceTokens` and `groupedChains` totals.
+
+#### Scenario: [SDX-MDOC-139] Default compilation uses readable grouping
+- **GIVEN** valid brownfield Markdoc
+- **WHEN** compilation succeeds
+- **THEN** the compiler SHALL use bounded readable-whitespace grouping
+- **AND** the compilation certificate SHALL identify the fixed default behavior
+
+#### Scenario: [SDX-MDOC-140] Legacy Markdoc selector is rejected
+- **GIVEN** Markdoc declaring `revision-grouping="readable-whitespace"` or `revision-grouping="token-minimal"`
+- **WHEN** compilation is requested
+- **THEN** validation SHALL reject the declaration before document mutation
+
+#### Scenario: [SDX-MDOC-141] Legacy runtime selectors are unavailable
+- **GIVEN** a CLI invocation with `--revision-grouping`
+- **WHEN** its arguments are parsed
+- **THEN** the CLI SHALL reject the flag before document mutation
+- **AND** the TypeScript compile-options type SHALL not include `revisionGrouping`
+- **AND** a JavaScript API call with an own `revisionGrouping` option, even when its value is `undefined`, SHALL fail with `REVISION_GROUPING_REMOVED` before comparison or document mutation
+
+### Requirement: Readable grouping may coalesce only eligible plain-space bridges
+
+The system SHALL group a chain of at least two
+replacement hunks whose source ranges and replacement text are both nonempty
+when every intervening source and revised slice is the same nonempty U+0020-only
+whitespace. Each bridge SHALL appear on both revision sides. Eligibility SHALL
+be decided only after the token-minimal hunk set has passed the same run-format,
+inline-format, and retained-format validation required by the token-minimal hunk set, so
+grouping SHALL NOT change whether an operation validates. A merged chain SHALL
+resolve to the same single run-property signature as every constituent hunk, or
+the same explicit `format-source`; otherwise it SHALL remain ungrouped without
+introducing a new error.
+
+The merged hunk SHALL use the chain's outer source and revised bounds and the
+exact revised slice between those bounds. A bridge intersecting a resolved
+retained-format interval SHALL terminate the chain.
+
+The transform SHALL preserve exact accept-all/reject-all text and semantic
+formatting projections and consistent operation-attribution evidence. It SHALL
+NOT bridge any common lexical token (including repeated tokens a different
+alignment could have replaced), punctuation, tabs, line breaks, pure insertions
+or deletions, retained-format intervals, protected structure, incompatible
+formatting, existing revisions, operation boundaries, or paragraph/story boundaries.
+
+#### Scenario: [SDX-MDOC-142] Multi-word replacement becomes one readable pair
+- **GIVEN** a replacement chain whose fragments are separated only by eligible ordinary spaces and resolve to one compatible source format
+- **WHEN** it compiles normally
+- **THEN** the chain's deleted content and inserted content SHALL each be contiguous, with no ordinary text between the last deletion wrapper and first insertion wrapper
+- **AND** accepting and rejecting revisions SHALL reproduce the exact revised and source text and semantic formatting respectively
+- **AND** operation-attribution evidence SHALL remain consistent
+- **AND** the compilation certificate SHALL disclose the grouped chain and coalesced-space count
+
+#### Scenario: [SDX-MDOC-143] Internal minimal validation precedes grouping
+- **GIVEN** a replacement chain that fails token-minimal run-format, inline-format, or retained-format validation
+- **WHEN** compilation is requested
+- **THEN** readable grouping SHALL NOT make the operation valid
+- **AND** no document mutation SHALL occur
+
+#### Scenario: [SDX-MDOC-144] Ineligible boundaries stop grouping without changing validity
+- **GIVEN** fragments separated by punctuation, a common lexical token including a repeated-token ambiguity, a tab or line break, a pure insertion or deletion, a retained-format interval, protected structure, incompatible formatting, an existing revision, or an operation or paragraph boundary
+- **WHEN** compilation is requested
+- **THEN** the compiler SHALL NOT coalesce across that boundary
+- **AND** an otherwise valid operation SHALL remain valid and use its ungrouped hunks
+- **AND** common lexical, punctuation, anchored whitespace, and structural tokens SHALL retain their existing zero-loss obligations
+
+#### Scenario: [SDX-MDOC-145] A lone replacement does not consume neighboring spaces
+- **GIVEN** one replacement hunk with ordinary spaces beside it
+- **WHEN** compilation is requested
+- **THEN** the compiler SHALL retain the spaces as ordinary text
+- **AND** SHALL NOT enlarge the revision solely to consume whitespace
+
+#### Scenario: [SDX-MDOC-146] Preserved revisions are not attributed to this build
+- **GIVEN** a source whose permitted pre-existing revisions include grouped whitespace
+- **WHEN** a Markdoc build preserves those revisions without authoring a new replacement
+- **THEN** the compilation certificate SHALL report zero grouped chains and zero coalesced spaces introduced by this build
+
+### Requirement: CLI reports validation issues by code and line
+
+When a `docx-markdoc` command fails with a `DocxMarkdocError`, the CLI SHALL
+write one `ERROR <code>: <message>` line to stderr per validation issue the
+error carries, appending ` (line N)` when the issue has a line, or a single
+`ERROR <code>: <message>` line when the error carries no issues. The CLI SHALL
+print the error's stack only when the `DEBUG` environment variable is set, SHALL
+keep printing the stack of any other exception, and SHALL exit with code 1.
+
+#### Scenario: [SDX-MDOC-151] A missing edit name is reported with its line
+- **GIVEN** a Markdoc document whose `change` tag has an empty `edit=` name
+- **WHEN** `docx-markdoc validate` runs on it without `DEBUG`
+- **THEN** stderr SHALL contain a line `ERROR MISSING_EDIT_NAME: <message> (line N)` naming the tag's line
+- **AND** stderr SHALL contain no stack trace
+- **AND** the process SHALL exit with code 1
+
+#### Scenario: [SDX-MDOC-152] Several issues print one line each
+- **GIVEN** a Markdoc document that fails validation with more than one issue
+- **WHEN** `docx-markdoc validate` runs on it
+- **THEN** stderr SHALL contain exactly one `ERROR <code>: <message> (line N)` line per issue, in validation order
+- **AND** a `DocxMarkdocError` carrying no issues SHALL print a single `ERROR <code>: <message>` line
+- **AND** an issue entry without a string `code` or `message` (such as a story topology audit issue) SHALL fall back to the error's own code and message rather than print `undefined`
+
+#### Scenario: [SDX-MDOC-153] DEBUG appends the stack
+- **GIVEN** the same invalid Markdoc document
+- **WHEN** `docx-markdoc validate` runs on it with `DEBUG` set
+- **THEN** stderr SHALL print the `ERROR` lines followed by the error's stack
+- **AND** an exception that is not a `DocxMarkdocError` SHALL print its stack whether or not `DEBUG` is set
+
+### Requirement: Import output depends only on the input bytes
+
+`importDocxToMarkdoc` SHALL write every entry of the anchored package with a
+fixed date rather than the time of import, so that the anchored source, its
+`source sha256` and the emitted Markdoc are byte-identical for byte-identical
+input regardless of when the import runs. The `source sha256` SHALL remain the
+SHA-256 of the anchored package bytes that `compileMarkdoc` receives.
+
+#### Scenario: [SDX-MDOC-154] Imports across a ZIP timestamp tick are byte-identical and still compile
+- **GIVEN** a DOCX whose body and a selected header both receive anchors on import
+- **WHEN** it is imported twice with the system clock advanced by more than two seconds between the imports
+- **THEN** the two anchored sources SHALL be byte-identical
+- **AND** the two Markdoc outputs SHALL be byte-identical, including `source sha256`
+- **AND** every entry of the anchored package SHALL carry the fixed date
+- **AND** the Markdoc of the first import SHALL compile against the anchored source of the second without `SOURCE_HASH_DRIFT`
+
+### Requirement: Re-emitted source comments keep their date state
+
+A source comment or reply that `compileMarkdoc` re-emits (because its author, initials, anchor or thread parent changed) SHALL carry the source comment's `w:date` when the source had one and SHALL carry no `w:date` when the source had none.
+A newly authored comment with no `date` attribute SHALL still be stamped with
+the compile time.
+
+#### Scenario: [SDX-MDOC-154] An undated source thread is re-emitted without a date
+- **GIVEN** a source document whose comment thread carries no `w:date`
+- **WHEN** the root's `author` changes and the Markdoc is compiled
+- **THEN** no `w:comment` in the output SHALL carry a `w:date`
+- **AND** the re-emitted root and its replies SHALL keep their text, initials and thread linkage
+- **AND** a dated source thread through the same change SHALL keep each comment's source date
+- **AND** a newly authored comment with no `date` attribute SHALL carry a `w:date`
+
+### Requirement: Resolved Markdoc operations receive structural validation
+
+The system SHALL validate resolved Markdoc operations against the pinned source document's ordered hierarchy before mutating a document or writing output. Diagnostics SHALL have stable codes, severity, operation and anchor identity, structural evidence, and a corrective anchor when one is deterministic.
+
+#### Scenario: Parent-child slicing fails before mutation
+
+- **GIVEN** a section-level insertion anchored between a parent paragraph and its existing descendants
+- **WHEN** the inserted level would separate those descendants from their parent
+- **THEN** validation SHALL emit a parent-child-slicing diagnostic
+- **AND** SHALL identify the last descendant before the ancestor boundary as the suggested anchor
+- **AND** strict compilation SHALL write no output
+
+#### Scenario: Nested peer insertion is not misdiagnosed
+
+- **GIVEN** an insertion whose intended level is at or below the first following child's level
+- **WHEN** structural validation runs
+- **THEN** the parent-child-slicing validator SHALL pass
+
+#### Scenario: Validation output is actionable and stable
+
+- **GIVEN** a structurally unsafe resolved operation
+- **WHEN** `docx-markdoc validate` or compilation preflight reports it
+- **THEN** both surfaces SHALL use the same stable diagnostic code and evidence fields
+
+#### Scenario: Bonded run-in subsection requires two paragraphs
+
+- **GIVEN** the source repeatedly pairs a run-in heading (a deterministic heading whose paragraph mark is a Word style separator) with a distinct body-follower style
+- **WHEN** an insertion supplies only the heading half or orders the insertions so a heading is not immediately followed by its body
+- **THEN** strict validation SHALL fail before mutation
+- **AND** SHALL identify both structural peer styles without relying on title-case text
+
+### Requirement: Generic Markdoc to DocumentSpec engine
+
+`docx-markdoc` SHALL provide a generic engine that lowers a Markdoc AST to
+docx-core `DocumentSpec` blocks through caller-supplied seams (a theme, block
+and inline tag plugins, a field resolver and a block transform hook), SHALL
+keep its lenient rendering contract for existing adapters, and SHALL fail
+loudly on any node or tag no seam handles.
+
+#### Scenario: [SDX-MDOC-156] the engine keeps its lenient adapter contract
+- **GIVEN** Markdoc with a link, a code span, soft and hard breaks, an empty paragraph, filled and unfilled fields and a list nested five deep
+- **WHEN** it is rendered with the default theme
+- **THEN** the link SHALL keep only its text, the code span SHALL render as plain text, and both breaks SHALL render as spaces
+- **AND** a paragraph with no runs SHALL render nothing
+- **AND** the field SHALL render through the caller's resolver and theme, and an unresolved field without a resolver SHALL throw
+- **AND** list levels deeper than the cap SHALL reuse the deepest level
+
+#### Scenario: [SDX-MDOC-156] domain behaviour plugs in through tags and transformBlock
+- **GIVEN** a block tag plugin and a transformBlock hook
+- **WHEN** Markdoc using the tag and a paragraph matched by the hook is rendered
+- **THEN** the plugin's blocks and the hook's replacement SHALL appear in document order
+- **AND** an inline tag plugin SHALL render inside text, and a plugin requesting `breakLines` SHALL receive line breaks instead of spaces
+
+#### Scenario: [SDX-MDOC-156] unhandled nodes fail loudly with a typed error
+- **GIVEN** an image, a blockquote, an unknown block tag and an unknown inline tag
+- **WHEN** each is rendered without a handling plugin
+- **THEN** rendering SHALL throw `MarkdocxUnhandledNodeError` carrying the node type and tag name
+
+### Requirement: Markdoc document creation without a template
+
+`docx-markdoc` SHALL create a new DOCX from a `.mdoc` source and an optional
+house-style profile, without a template, by lowering a closed Markdoc grammar
+onto `generateDocx` through the generic markdocx engine. Formatting SHALL
+come from named paragraph styles over document defaults.
+
+#### Scenario: [SDX-MDOC-CREATE-01] block grammar lowers to named styles over house defaults
+- **GIVEN** a source with a title, headings, body paragraphs, a quote, centred text, a legend and bold and italic runs
+- **WHEN** it is created with the default profile
+- **THEN** the document defaults SHALL pin Times New Roman 11pt on all four font channels with 8pt after and 1.15 line spacing
+- **AND** each block SHALL reference its documented paragraph style, and body runs SHALL carry no direct font or size
+
+#### Scenario: [SDX-MDOC-CREATE-02] only explicit fill-in markup is highlighted; bare brackets are literal
+- **GIVEN** a paragraph with nested `{% fill %}` markup, a fill-in inside bold text, a quoted alteration `[t]he`, `[sic]`, a bracketed cross-reference, unbalanced brackets, and a legend containing brackets
+- **WHEN** it is created with the default `fill-ins: markup`
+- **THEN** each `{% fill %}` SHALL render as its text wrapped in brackets, with the brackets and text highlighted yellow, including nested and inside bold text
+- **AND** every bare bracket SHALL be literal text, never highlighted and never an error, balanced or not
+- **AND** `{% fill %}` inside `{% literal %}`, inside a legend, or with no text SHALL fail with `INVALID_FILL_IN`
+
+#### Scenario: [SDX-MDOC-CREATE-02] fill-ins: brackets restores automatic bracket highlighting
+- **GIVEN** frontmatter `fill-ins: brackets`
+- **WHEN** a paragraph with nested brackets, brackets inside bold text, a legend and a `literal` tag is created
+- **THEN** every character from an opening bracket to its matching closing bracket SHALL be highlighted, as in v0.24
+- **AND** the legend and `literal` content SHALL carry no highlight
+- **AND** an unbalanced bracket outside those exemptions SHALL fail with `UNBALANCED_FILL_IN` and a line number
+
+#### Scenario: [SDX-MDOC-CREATE-03] unsupported and legacy syntax fails closed
+- **GIVEN** sources containing a link, an image, a code span, an unknown tag, unknown frontmatter, an unclosed tag, inline HTML outside `{% literal %}`, a nested ordered list that does not start at 1, and whole-paragraph `<center>`, `<signer>` or `<!-- pagebreak -->` markup outside `{% literal %}`
+- **WHEN** each is created
+- **THEN** creation SHALL fail before writing any output, with a stable error code and the source line, and legacy markup SHALL name the Markdoc tag to use
+
+### Requirement: Signature blocks, sections and footers
+
+The creation grammar SHALL lay out signature blocks with a tab-aligned date
+column and paragraph spacing rather than empty paragraphs, and SHALL create
+next-page sections whose footers are either linked to the previous section or
+unlinked with declared content.
+
+#### Scenario: [SDX-MDOC-CREATE-04] signer blocks align dates without spacer paragraphs
+- **GIVEN** a lead-in paragraph followed by two consecutive signers with dates
+- **WHEN** it is created
+- **THEN** each signer SHALL be one paragraph containing the signature line, a line break, the name, a tab and the date, with a left tab stop at the profile position
+- **AND** the first signer SHALL have 42pt before and the second 30pt, both SHALL keep lines together, and the lead-in SHALL keep with next
+- **AND** the document SHALL contain no empty paragraphs
+
+#### Scenario: [SDX-MDOC-CREATE-15] signer content is one line of text
+- **GIVEN** signers whose content is a name followed, on its own line, by a `{% fnref /%}`, an `{% xref /%}`, a block `{% fill %}`, a second line of text or a line break (in block or inline form), or whose content is a list, a heading, or only a tag on its own line
+- **WHEN** each is created
+- **THEN** creation SHALL fail before writing any output with `INVALID_SIGNER` and the source line, because the signature block renders only one line of name and anything else would be dropped silently
+- **AND** one line of content, in block or inline form and holding a footnote reference, a fill or formatting, SHALL still create its signature block
+
+#### Scenario: [SDX-MDOC-CREATE-05] sections carry linked or unlinked footers and page numbers
+- **GIVEN** frontmatter `page-numbers: true`, a `section` tag with a footer, and a later `section` tag with no footer attributes
+- **WHEN** it is created
+- **THEN** the document SHALL have three sections, and each non-final `w:sectPr` SHALL sit on the last paragraph of its section
+- **AND** when the section's final content paragraph is effectively justified, or it ends in a table, that last paragraph SHALL be a generated dedicated break with zero before/after spacing, an exact one-twip line and a one-point paragraph mark; other content endings SHALL retain last-content-paragraph placement
+- **AND** the first footer SHALL contain a centred PAGE field, the second SHALL be unlinked with the declared centred italic text, and the third SHALL have no footer reference so it inherits the second
+- **AND** a section declaring only `page-numbers=false` SHALL get an unlinked empty footer instead of inheriting
+
+### Requirement: Lists and tables in created documents
+
+The creation grammar SHALL bind ordered and bullet lists to real `w:numbering`
+definitions and SHALL create rectangular tables.
+
+#### Scenario: [SDX-MDOC-CREATE-06] ordered lists use legal multilevel numbering
+- **GIVEN** a three-level nested ordered list, a second top-level list starting at 3, and a bullet list
+- **WHEN** it is created
+- **THEN** list paragraphs SHALL carry `w:numPr` and no literal number text
+- **AND** the levels SHALL render `1.`, `(a)` and `(i)`, the second list SHALL start at 3, and the bullet list SHALL use a bullet format
+
+#### Scenario: [SDX-MDOC-CREATE-07] tables lower with a repeated bold header row
+- **GIVEN** a `table` tag with a header row, two body rows and `widths="30,70"`
+- **WHEN** it is created
+- **THEN** the table SHALL have a two-column grid split 30/70 of the text width, single borders, and a first row marked as a repeating header with bold text
+- **AND** a ragged table SHALL fail with a line number
+
+### Requirement: Verified creation output
+
+Every creation SHALL verify its own output and SHALL publish no output when
+any verification fails.
+
+#### Scenario: [SDX-MDOC-CREATE-08] read-back, footer and determinism checks have negative controls
+- **GIVEN** a source that uses every construct in the grammar
+- **WHEN** it is created
+- **THEN** the paragraph text read back from the DOCX bytes SHALL equal the plain-text projection of the lowered DocumentSpec, and the comparator SHALL reject a one-character perturbation of that projection
+- **AND** the footer inventory SHALL equal its projection, and the comparator SHALL reject a perturbed footer
+- **AND** a second compilation SHALL be byte-identical
+- **AND** the certificate SHALL record the source, profile and output SHA-256 and every check outcome
+
+#### Scenario: [SDX-MDOC-CREATE-09] a created document is a brownfield source
+- **GIVEN** a created document
+- **WHEN** it is imported with `docx-markdoc import` and a body paragraph is changed with a `change` block
+- **THEN** every body paragraph SHALL be anchored and compilation SHALL produce a redline whose only revision is that change
+
+#### Scenario: [SDX-MDOC-CREATE-10] the CLI writes docx, text mirror and certificate, and the PDF check is honest
+- **GIVEN** the `create` command with an existing output directory
+- **WHEN** it runs without `--replace` against existing outputs, including a stale PDF
+- **THEN** it SHALL refuse and leave the existing files unchanged
+- **AND** a failure while publishing SHALL leave every existing output byte-identical, and a file appearing at an output path during the build SHALL never be overwritten without `--replace`
+- **AND** with `--replace` a stale artifact the build does not produce SHALL be removed
+- **AND** an output that aliases an input through a symlinked directory or a hard link SHALL be refused
+- **AND** a second run publishing to the same output directory and stem while one is active SHALL fail with `CREATION_LOCKED`, leaving the first run's outputs intact
+- **AND** a rollback SHALL remove an output only if, when checked, its inode is that of the file this run staged, so a file another writer placed there earlier is kept, and an original that cannot be restored SHALL be kept in a named recovery directory rather than deleted
+- **AND** a lock whose initialization fails SHALL be closed and removed, so the stem can be retried at once
+- **AND** a successful run SHALL write `<stem>.docx`, `<stem>.txt` from the read-back, and `<stem>.verification.json`
+- **AND** when LibreOffice or `pdftotext` is unavailable the PDF check SHALL be recorded as `not_run`, and `--require-pdf` SHALL make that a failure
+
+#### Scenario: [SDX-MDOC-CREATE-11] the created DOCX re-imports to the source text, with negative controls
+- **GIVEN** a source that uses every construct in the grammar
+- **WHEN** it is created
+- **THEN** the body and footer paragraphs of the DOCX re-imported through `docx-markdoc import` SHALL equal, after Unicode NFC and whitespace collapsing only, plain text read from the original Markdoc without the lowering or the DocumentSpec
+- **AND** a deleted word, paragraph, table cell and footer text SHALL each be detected as negative controls
+- **AND** a lowering that drops a paragraph, word, table cell or footer text from both the DocumentSpec and its projection SHALL fail this check while the read-back check passes, and the certificate SHALL record each mismatch with its source line and the missing and extra word spans
+
+#### Scenario: [SDX-MDOC-CREATE-12] the PDF text layer matches the source word for word
+- **GIVEN** a rendered PDF that passed the required-text check
+- **WHEN** its text layer is aligned word by word with the source text
+- **THEN** a missing source word SHALL fail with `CREATION_PDF_WORDS_MISMATCH`, including a word that also appears in a footer or next to a repeated copy of itself
+- **AND** generated list labels SHALL be expected words computed from the grammar's numbering, so a generated label cannot stand in for a deleted literal one
+- **AND** each page SHALL begin with exactly its section's effective footer text and its own page number, so a missing, wrong-section or misnumbered footer fails and a numeric footer cannot hide a missing body number
+- **AND** a table header row SHALL be accepted again only at the top of a page where that table continues
+- **AND** any other extra word SHALL fail, and texts too different to align SHALL fail rather than pass
+- **AND** a justified line that LibreOffice exported without space glyphs (read back as one token) SHALL match only when that token spells, character for character, a run of two or more consecutive source words and that is its one reading which the `pdftotext -layout` text of the same page shows, spaced, more often than the raw text does, with one such surplus occurrence for each token split into it; a word dropped from, added to or moved within that line SHALL still fail unless the page's layout text shows the source reading in a place the raw text does not
+- **AND** a source word holding a dash that LibreOffice wrapped right after the dash (read back as tokens that each end their raw line with a dash, then the token that starts the next line) SHALL match only when those tokens are consecutive in one page's body, the alignment placed none of them, and within that stretch of the alignment it left missing a source word that is exactly their concatenation, each missing word used once; a stray dash, a dash followed by a space on its line, a joined form that differs from the source word a word wrapped across a page break, and a wrap whose fragment the alignment matched to a neighbouring source word spelled the same SHALL still fail
+- **AND** real LibreOffice PDFs of every construct, a table whose cells wrap, a table spanning pages, inherited and unlinked section footers, and a numeric footer SHALL pass
+
+#### Scenario: [SDX-MDOC-CREATE-13] a failed verification leaves a mismatch report and publishes nothing
+- **GIVEN** a build whose verification finds a mismatch
+- **WHEN** it fails
+- **THEN** it SHALL publish nothing and leave every existing output, including `<stem>.verification.json`, byte-identical
+- **AND** it SHALL write `<stem>.failed-verification.json` with the failing checks and mismatches, and the error SHALL name that path or say why it could not be written
+- **AND** the next successful build SHALL remove the report
+
+#### Scenario: [SDX-MDOC-CREATE-14] --replace rebuilds only the DOCX the last build certified
+- **GIVEN** an output directory whose `<stem>.docx` may have been edited after the last build
+- **WHEN** `create` runs with `--replace`
+- **THEN** it SHALL rebuild only when the DOCX's SHA-256 equals the `docxSha256` of a passing `<stem>.verification.json`
+- **AND** an edited DOCX, or one whose certificate is missing, unreadable, failed or has no fingerprint, SHALL be refused with `CREATION_OUTPUT_EDITED`, leaving every file unchanged
+- **AND** a DOCX edited or appearing during the build SHALL be caught at publication and the publication rolled back
+- **AND** with `--dangerously-overwrite-edited-docx` the build SHALL proceed and keep the exact displaced bytes in a named `.<stem>.create-overwritten-…` directory, and a publication failure SHALL restore the edited DOCX in place
+
+### Requirement: Inline underline in created documents
+
+The creation grammar SHALL admit an inline `{% u %}…{% /u %}` tag that
+singly underlines exactly its content. The generic markdocx engine SHALL
+render the same tag itself, passing `underline` to the theme in the inline
+style, and its default preset SHALL underline the runs it builds.
+
+#### Scenario: [SDX-MDOC-UNDERLINE-01] defined terms, run-in headings and operator words underline only the tagged text
+- **GIVEN** a defined term `{% u %}Purchase Price{% /u %}.` followed by its definition, a run-in heading `Section 2.04` then a tab then `{% u %}Closing Deliveries and Payments{% /u %}.`, and an operator word `{% u %}less{% /u %} the Closing Debt Amount`
+- **WHEN** the source is created
+- **THEN** the runs holding "Purchase Price", "Closing Deliveries and Payments" and "less" SHALL each carry `w:u` with `w:val` `single`
+- **AND** every other run, including each following period, the tab and the heading number, SHALL carry no `w:u`
+- **AND** the build SHALL pass its verification checks
+
+#### Scenario: [SDX-MDOC-UNDERLINE-02] underline nests with other inline formatting and passes the round trip
+- **GIVEN** `{% u %}` around bold and italic text, inside bold text, inside another `{% u %}`, around and inside a `{% fill %}`, inside `{% literal %}`, in a heading, a list item, a table cell, a legend and a signer name, a bracket fill-in that opens inside `{% u %}` and closes outside it under `fill-ins: brackets`, and a paragraph whose only content is `{% u %}`
+- **WHEN** the source is created
+- **THEN** each underlined run SHALL also keep its bold, italic and highlight formatting, and adjacent runs with the same formatting SHALL merge
+- **AND** a bracket fill-in SHALL stay highlighted across the `{% u %}` boundary while only the tagged text is underlined, and legend text SHALL be underlined but never highlighted
+- **AND** the paragraph whose only content is `{% u %}` SHALL be a body paragraph with that text
+- **AND** the round-trip comparison SHALL pass with the underlined text read as plain text
+
+#### Scenario: [SDX-MDOC-UNDERLINE-03] malformed underline fails closed
+- **GIVEN** sources with an empty `{% u %}`, a `{% u %}` with an attribute, a `{% u %}` on its own lines as a block, and inline `<u>` HTML
+- **WHEN** each is created
+- **THEN** creation SHALL fail before writing any output with `INVALID_UNDERLINE`, `UNSUPPORTED_CREATION_ATTRIBUTE`, `UNSUPPORTED_CREATION_TAG` and `UNSUPPORTED_HTML` respectively
+- **AND** the `UNSUPPORTED_HTML` message SHALL name `{% u %}`
+
+#### Scenario: [SDX-MDOC-UNDERLINE-04] the generic engine passes underline to the theme and the default preset underlines
+- **GIVEN** a paragraph with `{% u %}` around bold text, a soft break and a code span, and a `{% field %}` inside `{% u %}`
+- **WHEN** it is rendered with `renderMarkdocxToDocumentSpec` and the default preset
+- **THEN** the runs inside the tag SHALL carry `underline` `single` with their bold formatting, and runs outside it SHALL carry no `underline` key
+- **AND** a custom theme SHALL receive `underline` `single` in the inline style passed to its `renderText` for text inside the tag, and none outside it
+
+### Requirement: Continuous list numbering in created documents
+
+`docx-markdoc create` SHALL number every top-level ordered list with one
+shared abstract numbering definition. A list whose first marker is the
+previous ordered list's last number plus one SHALL continue that list's
+numbering instance with no start override, so Word renumbers it when a clause
+is inserted in an earlier list. A list with any other first marker SHALL
+restart the count with a new numbering instance carrying a level-0
+`w:startOverride` equal to its marker. The numbers Word shows, and the
+cross-reference results generation caches, SHALL equal the source markers.
+
+#### Scenario: [SDX-MDOC-LISTSEQ-01] ordered lists split by headings continue one Word list
+- **GIVEN** three ordered lists separated by headings, numbered `1.`–`2.`, `3.`–`4.` and `5.`, with nested items and a bullet list between two of them
+- **WHEN** the source is created
+- **THEN** every ordered list paragraph SHALL use the same `w:numId`, over one ordered abstract definition, with no `w:lvlOverride`
+- **AND** the read side SHALL label the items `1.` to `5.` with each nested item `(a)`
+- **AND** after a clause is inserted after the first item, the read side SHALL label every later item one higher
+- **AND** a first list starting at `3.` SHALL set the definition's level-0 start to 3
+
+#### Scenario: [SDX-MDOC-LISTSEQ-02] a list whose first marker does not continue restarts with a start override
+- **GIVEN** a list `1.`–`2.`, a list restarting at `1.`, a list continuing it at `3.`, and a list starting at `10.`, separated by headings
+- **WHEN** the source is created
+- **THEN** the document SHALL have one ordered abstract definition with three `w:num` instances: the default, one with a level-0 `w:startOverride` of 1 and one with 10
+- **AND** the list continuing the restarted list SHALL use the restarted list's `w:numId`
+- **AND** after a clause is inserted in the first list, the restarted list and the `10.` list SHALL keep their numbers, and after one is inserted in the restarted list, the list continuing it SHALL be one higher
+
+#### Scenario: [SDX-MDOC-LISTSEQ-03] cross-references into continued and restarted lists show the numbers Word shows
+- **GIVEN** xrefs to items in a continuing list, in a restarted list and in a list after the restarted one
+- **WHEN** the source is created
+- **THEN** the certificate SHALL pass, including the cross-reference check
+- **AND** each REF field's cached result SHALL be the target's number as Word shows it
+- **AND** in Word 16.114, after a clause is inserted in the first list and fields are updated, the later continuing clauses and the REF results to them SHALL be one higher while a restarted list keeps its numbers, as recorded in `scripts/oracle/word/evidence/issue-1252-word-16.114.json`
+- **AND** the read side's labels for the recorded document, before and after each recorded insertion, SHALL equal the list strings Word showed
+
+### Requirement: Numbered headings in created documents
+
+With frontmatter `heading-numbers: legal`, `docx-markdoc create` SHALL
+number each `##` heading `ARTICLE I`, `ARTICLE II`, … and each `###` heading
+`Section <article>.<nn>`, through one abstract numbering definition whose
+heading levels link to the Heading 1 and Heading 2 styles. The ordered
+lists under a numbered heading SHALL be that definition's clause levels,
+numbered `(a)`, `(i)`, `(A)` and restarting under each heading. An
+`{% xref %}` SHALL be able to name a numbered heading or such a clause, and
+its cached result SHALL be the number Word shows. The read-back, round-trip,
+cross-reference and PDF checks SHALL hold the numbers to the source. A
+source that Word would number differently from its markers SHALL fail
+closed. Without the key, headings SHALL stay unnumbered.
+
+#### Scenario: [SDX-MDOC-HEADNUM-01] heading-numbers legal numbers headings and the clause lists under them with one style-linked definition
+- **GIVEN** a source with `heading-numbers: legal`, a list before the first heading, two `##` headings, `###` headings, nested ordered lists under them, a list continuing after a paragraph, and a bullet list
+- **WHEN** the source is created
+- **THEN** the certificate SHALL pass, and the read side SHALL label the headings `ARTICLE I`, `Section 1.01`, `ARTICLE II`, `Section 2.01` and the clauses `(a)`, `(b)`, `(i)`, `(A)`, `(c)`, with the earlier list numbered `1.` and the bullet kept
+- **AND** the heading definition SHALL be `ARTICLE %1` upper Roman linked to Heading1, `Section %1.%2` decimal-zero with `w:isLgl` linked to Heading2, then `(%3)`, `(%4)`, `(%5)`, with no level text ending in a period
+- **AND** the heading paragraphs SHALL carry no `w:numPr` of their own, and the Heading1 and Heading2 styles SHALL carry levels 0 and 1
+- **AND** without the key, headings SHALL be unnumbered and a literal heading number SHALL stay text
+
+#### Scenario: [SDX-MDOC-HEADNUM-02] cross-references to numbered headings and their clauses show the numbers Word shows and renumber with them
+- **GIVEN** xrefs to Articles, Sections and clauses in both number forms
+- **WHEN** the source is created
+- **THEN** a heading SHALL show its label in both forms (`ARTICLE I`, `Section 1.01`), and a clause `Section 1.01(b)(i)(A)` in full and `(A)` as a paragraph number
+- **AND** in Word 16.114, the after-update REF results of the recorded document SHALL equal the cached results, as recorded in `scripts/oracle/word/evidence/issue-1250-word-16.114.json`
+- **AND** the read side's labels SHALL equal Word's list strings before and after a Section is inserted in Article II or Article I and after an Article is inserted, and Word's REF results after the insertion SHALL be the renumbered targets' new numbers
+
+#### Scenario: [SDX-MDOC-HEADNUM-03] verification holds numbered headings and their references to the source
+- **GIVEN** a source with numbered headings, and lowerings that number the Sections from 2 (projected consistently) or move a heading's bookmark to another heading
+- **WHEN** each is verified
+- **THEN** the source projection SHALL give each heading its label as generated text, each clause its `(a)`-style marker, and each heading bookmark its heading's text, with the same reference texts for LibreOffice
+- **AND** the renumbered lowering SHALL pass the read-back but fail the round trip, and the moved bookmark SHALL fail the cross-reference check
+- **AND** the PDF word check SHALL expect each heading label as two words and fail when a label is missing or wrong
+- **AND** a real LibreOffice PDF of the source SHALL pass the PDF checks
+
+#### Scenario: [SDX-MDOC-HEADNUM-04] heading numbering fails closed on sources Word would number differently
+- **GIVEN** sources with an unknown `heading-numbers` value, a `###` before any `##`, a heading repeating its number, a list under a heading that neither starts at 1 nor continues the list before it under the same heading, a Section after clauses directly under its Article, a full-form xref to a clause directly under an Article, `format="section"` on a heading-numbered target, and an xref to the title
+- **WHEN** each is created
+- **THEN** creation SHALL fail with `UNSUPPORTED_CREATION_FRONTMATTER`, `HEADING_NUMBER_SKIPS_LEVEL`, `DUPLICATE_HEADING_NUMBER`, `HEADING_LIST_START`, `SECTION_AFTER_ARTICLE_CLAUSES`, `XREF_FULL_NUMBER_UNDER_ARTICLE`, `INVALID_CROSS_REFERENCE` or `XREF_TARGET_NOT_NUMBERED`, with the source line where it applies
+- **AND** a paragraph-form xref to a clause directly under an Article SHALL show `(a)`, and a list continuing the previous list under the same heading SHALL be admitted
+- **AND** an xref to an unnumbered heading SHALL name `heading-numbers: legal` in its message
+
+### Requirement: Running headers, footer layout and first pages in created documents
+
+`docx-markdoc create` SHALL admit running-text keys in the frontmatter (for
+the first section) and as `{% section %}` attributes (for the next section):
+`header`, `header-align`, `header-first`, `footer`, `footer-align`,
+`footer-italic`, `footer-layout`, `footer-first`, `page-numbers`,
+`page-number-align` and `page-number-format`. A section that declares no
+header or footer SHALL inherit the previous one with its first-page variant.
+A section whose header or footer has a first-page variant SHALL get
+`w:titlePg` and both first-page slots: the variant, or a copy of the
+section's own header or footer. The read-back, round-trip and PDF checks
+SHALL hold headers, first-page slots and generated page words to the
+source, each with negative controls. A source without the new keys SHALL
+build the same DOCX and certificate as before.
+
+#### Scenario: [SDX-MDOC-RUNHEAD-01] a running header is declared in the frontmatter or on a section and inherits like the footer
+- **GIVEN** a frontmatter `header` with `header-align: right`, a section that declares nothing, a section with its own left-aligned header and a section with `header=false`
+- **WHEN** the source is created
+- **THEN** the declaring sections SHALL reference header parts holding one Header-style paragraph with that text and a direct `w:jc` (`center` by default), the empty header SHALL hold an empty paragraph, and the inheriting section SHALL reference no header
+- **AND** the read-back, the certificate and the round trip SHALL record each section's header, the `deletedHeaderText` control SHALL be detected, and the header text SHALL be required PDF text
+
+#### Scenario: [SDX-MDOC-RUNHEAD-02] footer text and page numbers take an alignment, a format, an upright choice and a one-line layout
+- **GIVEN** footers with `footer-align`, `footer-italic: false`, `page-number-align`, `page-number-format` `dashed` and `page-of-total`, and `footer-layout: one-line`
+- **WHEN** each is created
+- **THEN** the paragraphs SHALL carry the declared `w:jc`, upright or italic text, `- PAGE -` or `Page PAGE of NUMPAGES` runs, and for one line a left-aligned paragraph with a right tab stop at the right margin, the text, a tab and the number
+- **AND** the oracle SHALL match a field marker with any decimal number and nothing else
+
+#### Scenario: [SDX-MDOC-RUNHEAD-03] first-page header and footer variants are independent and the other first-page slot copies its default
+- **GIVEN** `header-first: none` alone, `footer-first` text alone, both variants, first-page header text alone, and sections inheriting and replacing variants
+- **WHEN** each is created
+- **THEN** each section with a variant in effect SHALL have `w:titlePg` and both first-page slots, the slot without a variant holding a copy of the section's header or footer, so a first page keeps its page number
+- **AND** an inheriting section SHALL write its first-page slots itself, a section that declares a header without a variant SHALL drop `w:titlePg` unless its footer has one, and a source without variants SHALL have no `w:titlePg`
+- **AND** a section with `w:titlePg` SHALL require only its first-page header and footer text, so a one-page section whose other header or footer never shows still builds with `--require-pdf`
+
+#### Scenario: [SDX-MDOC-RUNHEAD-04] verification catches a lost header, a lost first-page slot and wrong generated page words
+- **GIVEN** lowerings corrupted in the spec and projection alike (a shortened header, a first-page footer without its page number, the header shown on a first page that drops it) and PDF page texts with a missing, wrong or misplaced header or page word
+- **WHEN** each is verified
+- **THEN** the round trip SHALL fail on the header or the first-page slot, and the PDF word check SHALL fail on each wrong page text while passing the right ones
+
+#### Scenario: [SDX-MDOC-RUNHEAD-05] malformed running-text keys fail closed
+- **GIVEN** unknown values, a formatting key without the text it formats, `none` without a header or footer, one-line footers without both parts or with an alignment, and a boolean header in the frontmatter
+- **WHEN** each is created
+- **THEN** creation SHALL fail before writing output with `UNSUPPORTED_CREATION_FRONTMATTER`, or `INVALID_SECTION` with the tag's line
+
+#### Scenario: [SDX-MDOC-RUNHEAD-06] a source without the new keys builds what it built before
+- **GIVEN** a source with a footer and page numbers and no new key
+- **WHEN** it is created
+- **THEN** the DOCX SHALL have no header part, no `w:titlePg` and no Header style, the footer SHALL be the italic centred text and a bare `PAGE` field, and the certificate SHALL carry no header check, control or projection
+
+#### Scenario: [SDX-MDOC-RUNHEAD-07] the synthetic letters build with create --require-pdf and every check passes
+- **GIVEN** a one-page letter with a right-aligned header, a centred `Page 1 of 1` and a bold Re: line, and a two-page letter with `header-first: none`
+- **WHEN** each is built with `create --require-pdf`, with no post-processing
+- **THEN** every check SHALL pass, the first PDF SHALL show the header and `Page 1 of 1`, and the second SHALL show no header and the number 1 on page 1 and the header and the number 2 on page 2
+
+### Requirement: Subcommand help and one-line usage errors
+
+Every `docx-markdoc` subcommand SHALL print its usage, arguments, options and
+outputs to stdout and exit 0 when its arguments include `--help` or `-h`.
+`create --help` SHALL also list every frontmatter key with its values, the
+`{% section %}` attributes, and every block and inline tag with its
+attributes, read from the creation grammar's constants. A usage error SHALL
+print one `ERROR CLI_USAGE: <message> Run 'docx-markdoc <command> --help' for
+usage.` line to stderr and exit 1, and a file-system error on a named path
+SHALL print one `ERROR <code>: <message>` line; neither SHALL print a stack
+unless `DEBUG` is set. Any other exception SHALL keep printing its stack.
+
+#### Scenario: [SDX-MDOC-CLIHELP-01] every subcommand prints its help and exits 0
+- **GIVEN** each subcommand: import, validate, inspect, compile, verify, compile-greenfield, create, export-edits and comments-to-footnotes
+- **WHEN** it runs with `--help`, with `-h`, or with `--help` after other arguments
+- **THEN** stdout SHALL hold its usage, arguments, options and outputs, stderr SHALL be empty, and the exit code SHALL be 0
+- **AND** the top-level `--help` SHALL list every subcommand's synopsis
+
+#### Scenario: [SDX-MDOC-CLIHELP-02] usage errors print one line and no stack
+- **GIVEN** an unknown option, a missing or extra argument, an option without its value, an unknown command, no command, and a missing input file
+- **WHEN** the CLI runs each, in-process and through the real entry point
+- **THEN** stderr SHALL be one `ERROR` line naming the command's `--help` (or the file-system code), with no stack frame, and the exit code SHALL be 1
+- **AND** with `DEBUG` set the stack SHALL follow, and an exception that is neither a usage, file-system nor `DocxMarkdocError` SHALL print its stack
+
+#### Scenario: [SDX-MDOC-CLIHELP-03] create help lists the whole creation grammar from its constants
+- **GIVEN** the creation grammar constants: frontmatter keys, running-text keys, block and inline tags with their attributes, and the closed value sets
+- **WHEN** `create --help` is printed
+- **THEN** it SHALL list every key with a described value, every section attribute, every tag with each attribute, and every closed value
+- **AND** a key added to the constants without a description SHALL be marked undocumented, which the test detects
+
+### Requirement: Validate a creation source without building it
+
+The CLI SHALL lint a creation source with `docx-markdoc validate --create
+<document.mdoc> [--style-profile profile.json]`, which SHALL run the checks `create` runs on a source before it
+renders anything (source characters, frontmatter, the closed tag grammar, the
+running-text keys and the section structure), SHALL print the same
+`ERROR <code>: <message>` lines with the same line numbers that `create`
+prints for the same source, SHALL exit 1 on any problem, and SHALL write
+nothing. `validate` without `--create` SHALL keep its brownfield behaviour
+and SHALL NOT detect creation sources.
+
+#### Scenario: [SDX-MDOC-CLIHELP-04] the issue's creation source passes and nothing is written
+- **GIVEN** the creation source of #1223 gap 5 (frontmatter, bold text, a `{% section footer %}` and a `{% signer %}`)
+- **WHEN** `validate --create` runs on it
+- **THEN** it SHALL exit 0 and print a JSON summary with its sections and frontmatter
+- **AND** the directory holding the source SHALL list the same files, with the same sizes and modification times, as before
+
+#### Scenario: [SDX-MDOC-CLIHELP-05] a bad creation source fails with the message and line create prints
+- **GIVEN** creation sources with an unknown frontmatter key, a frontmatter `header-align` without header text, a `{% section header-align %}` without header text, and an empty section
+- **WHEN** `validate --create` and `create --no-pdf` each run on them
+- **THEN** both SHALL exit 1 and print the same `ERROR` lines, including the tag's line where there is one
+- **AND** an anchored source with `--create`, or `--style-profile` without `--create`, SHALL be a usage error
+
+#### Scenario: [SDX-MDOC-CLIHELP-06] brownfield validate is unchanged
+- **GIVEN** a brownfield `.mdoc` imported from a DOCX, and the creation source of #1223 gap 5
+- **WHEN** `validate` runs on each without `--create`
+- **THEN** the imported file SHALL print the same JSON as `requireMarkdoc`, and the creation source SHALL still fail with the brownfield grammar's errors
+
+### Requirement: Pull Word edits on a create output back into its creation source
+
+`docx-markdoc pull <edited.docx> <document.mdoc>` SHALL compare an edited
+`create` output with the build its certificate records, regenerated from the
+certified source, and report each body change against source lines and each
+header or footer change per section. With `--apply` it SHALL write the
+changes it can express into a new `.mdoc` that keeps the creation markup of
+unchanged text, and SHALL keep a change only when the source still builds
+and reads back as the edited DOCX. Every edit it cannot express SHALL be
+reported as a typed diagnostic, and the paragraph it touches SHALL stay as
+it was. It SHALL refuse tracked changes and a source or build the
+certificate does not record. It SHALL exit 0 for no changes, 2 for reported
+changes or diagnostics and 1 for an error. `create --replace` SHALL accept
+the edited DOCX in place of the certified one only when a complete pull's
+record binds that DOCX to the source being built.
+
+#### Scenario: [SDX-MDOC-PULL-01] each known edit is reported at its source line and nothing is dropped silently
+- **GIVEN** a created letter edited by XML surgery: a Word save that restates style and settings defaults (heading outline levels, a redundant left alignment, the default tab stop), a wording change, a defined-term change, a deleted heading, an added paragraph, a filled-in fill, edits inside bold and underlined text, list items edited, deleted and added, a signer name, an added header and `Page X of Y` footer, and a second section's footer
+- **WHEN** each is pulled, and all four of the issue's edits at once
+- **THEN** each change SHALL be reported with its kind and source line, the pull SHALL be complete, and the pulled source SHALL keep the frontmatter, signer, fill, cross-reference, underline, bold and section markup and rebuild to the edited body text, headers and footers
+- **AND** an edit inside a cross-reference, a re-aligned style, a changed default tab stop, a changed title, changed margins, a word made bold, a re-aligned paragraph, a comment, a two-line header, a tab and an emptied fill-in SHALL each raise its diagnostic and leave the pull incomplete
+- **AND** the harness SHALL fail when a reported change, its line or a diagnostic is removed, or when a pull claims completeness for a source that does not rebuild to the edited DOCX
+
+#### Scenario: [SDX-MDOC-PULL-02] pull --apply writes a new .mdoc that keeps the creation markup and rebuilds to the edited body
+- **GIVEN** a created letter whose DOCX was edited in place
+- **WHEN** `pull` runs without and then with `--apply`
+- **THEN** it SHALL print each change with its source line and exit 2, write nothing without `--apply`, write `<stem>.pulled.mdoc` and the pull record with it, leave the source unchanged, and refuse to overwrite an existing output
+- **AND** the pulled source SHALL rebuild to the edited body text, and an unedited DOCX SHALL report no changes and exit 0
+
+#### Scenario: [SDX-MDOC-PULL-03] an edit across markup is split or diagnosed, never written into the markup
+- **GIVEN** edits around a bold span and a fill-in: a deletion across the span's boundary, an insertion whose formatting changes there, a fill-in typed over entirely, the span deleted entirely, a fill-in emptied inside its brackets, and new text holding Markdown syntax
+- **WHEN** each is pulled
+- **THEN** the boundary edits SHALL be split between the two sides, a container the edit covers SHALL be replaced, the new text SHALL be escaped, and the emptied fill-in SHALL raise `PULL_EDIT_CROSSES_MARKUP` with the paragraph left unwritten
+
+#### Scenario: [SDX-MDOC-PULL-04] tracked changes and a mismatched certificate or source are refused with exit code 1
+- **GIVEN** an edited DOCX holding a tracked insertion, a source other than the certified one, a DOCX without a certificate beside it, and `--output` without `--apply`
+- **WHEN** `pull` runs
+- **THEN** it SHALL exit 1 with `PULL_TRACKED_CHANGES`, `PULL_SOURCE_CHANGED`, `PULL_CERTIFICATE_MISSING` or a usage error and write nothing, and `--certificate` SHALL locate a certificate kept elsewhere
+
+#### Scenario: [SDX-MDOC-PULL-05] create --replace accepts the edited DOCX only after a complete pull of exactly the source it builds
+- **GIVEN** a created DOCX edited in place and pulled with `--apply`
+- **WHEN** `create --replace` builds the original source, the pulled source with a later edit, and exactly the pulled source
+- **THEN** the first two SHALL be refused with `CREATION_OUTPUT_EDITED`, and the last SHALL pass every check, keep the edited bytes, note the replacement, reproduce the edited body text and remove the record
+- **AND** an incomplete pull SHALL write no record, so `create --replace` still refuses
+
+#### Scenario: [SDX-MDOC-PULL-06] numbering, table structure, even-page running text and kept markup are never lost silently
+- **GIVEN** a list restarted at 7 in `word/numbering.xml` (alone and beside a wording edit), a list label made red or letter-spaced, `Normal` made bold, a body word letter-spaced, a heading explicitly un-bolded, un-underlined or set to automatic colour beside a wording edit, a heading's paragraph mark set in 72 pt or explicitly not bold (each alone and beside a wording edit), an added paragraph whose mark is set in 72 pt or explicitly not bold, a paragraph retyped from scratch (first, in the middle and last), a whole first list or a list's last item deleted, a list item retyped from scratch (first, last, a bullet, a list's only item, and beside the body paragraph after or before it), an item and a body paragraph added together after a list item, a body paragraph added after a list, the bridge, the second list and the last paragraph retyped together, the last paragraph after a table retyped, a paragraph retyped or added before a list whose first item is deleted, the first paragraph or list item after a table deleted (the next taking the spacing create puts after a table) or followed by an added one that Word gave the same spacing (that spacing is create's own, so it is not reported where it moves with an edit, even where given by hand), an ordered list's first two items deleted, the paragraphs between two bullet or two ordered lists deleted (alone, beside an edit, a deletion, an added or retyped item, every item retyped in the first, the second or both lists, an item added to the first list, a first-item deletion in the second list, before a list with the other delimiter, and across three lists), a whole ordered list retyped, a bullet item retyped and moved into the list before it, an underline recoloured, a footnote run letter-spaced, a used style deleted, a footer paragraph indented, a page number made bold (all its runs, or only the run that displays it) or given a `\* roman` switch, a cross-reference retargeted to a same-text heading or given a switch (each alone and beside a wording edit, in the body and in a footnote), a cross-reference moved to a later occurrence of its own text, a footnote mark moved, made bold or set to baseline, a heading anchor moved to its same-text twin and a heading's bookmark shortened while the body or only a footnote cross-references it (each alone and beside a wording edit), Word dropping a footnote mark's direct superscript, a hidden `_Hlk` bookmark added, text typed at a heading's end outside its bookmark, italics moved, a tab or a line break typed within a cross-reference's cached result (each alone and beside a wording edit), a cross-reference result split into more runs, a section set in two columns, Word's default `w:cols` and `w:docGrid`, an even-page header (plain and as a tracked insertion), two table cells merged with `w:gridSpan`, a column resized and a table caption added beside a wording edit, the cell margins Word adds on save, an edit beside a `{% literal %}` span, and plain text typed over a whole bold span
+- **WHEN** each is pulled
+- **THEN** the restart and the label formatting SHALL raise `PULL_NUMBERING_CHANGED`, the bold `Normal` and the deleted style `PULL_STYLE_CHANGED`, the letter-spaced word, the explicit off values, the recoloured underline and the moved cross-reference italics, tab and break `PULL_DIRECT_FORMATTING`, the letter-spaced footnote `PULL_FOOTNOTES_CHANGED`, the paragraph marks and the item moved into another list `PULL_PARAGRAPH_FORMATTING`, the two columns `PULL_PAGE_SETUP`, the indented footer a running-text diagnostic, the bold or switched page number `PULL_FOOTER_UNMAPPED`, the retargeted, switched or moved body cross-reference `PULL_EDIT_IN_CROSS_REFERENCE`, the retargeted or switched footnote cross-reference and the moved, bold or baseline footnote mark `PULL_FOOTNOTES_CHANGED`, the moved anchor and the shortened bookmark `PULL_BOOKMARKS_CHANGED`, the merge, the resized column and the caption `PULL_TABLE_STRUCTURE` and the even-page header `PULL_HEADER_UNMAPPED`, each leaving the pull incomplete so no pull record is written, and the tracked insertion SHALL be refused with `PULL_TRACKED_CHANGES`
+- **AND** the Word-added cell margins, columns and grid the split cross-reference result, a re-spaced cross-reference instruction, the dropped mark superscript and the hidden bookmark SHALL report no change, the retyped paragraphs and list items SHALL be written in the old ones' places, the list deletions SHALL be written with the rest renumbered, the lists either side of a deleted paragraph SHALL stay two lists (the second taking the other delimiter), the text typed at the heading's end and the edit beside the span SHALL be written without removing the anchor's or the span's markup, and the typed-over bold span SHALL be replaced
+- **AND** edits beside entities (`&amp;`, `&#169;`), escapes, soft and hard line breaks, one-line and block `center` and `legend` tags, nested list items, signer names holding an escaped quote or a character outside the BMP, and section footers with their own alignment, italics, number position or layout SHALL be written at their source lines and rebuild to the edited text, and the keep-with-next create sets before a legend or signature SHALL not be reported where it moves with an edit
+
+### Requirement: Equivalent placement for boundary insertions
+
+When a body-paragraph edit declares no formatting, compilation SHALL place a
+pure insertion that lands on an ambiguous formatting boundary at an equivalent
+offset (one producing identical text) inside a single formatting class when
+such an offset exists and every such offset inherits the same formatting,
+moving only across U+0020 spaces and never across a range marker, and SHALL
+still fail closed otherwise.
+
+#### Scenario: [SDX-MDOC-155] a boundary insertion moves to an equivalent in-run offset
+- **GIVEN** a paragraph with a plain run, a highlighted fill-in run and a plain run
+- **WHEN** an edit inserts space-delimited words immediately before the fill-in without `format-source`
+- **THEN** compilation SHALL succeed, and the inserted words SHALL inherit the plain run with no highlight
+- **AND** the clean paragraph text SHALL equal the authored after text
+- **AND** an insertion with no adjacent space to move across, a move that would cross a bookmark or other range marker, or equivalent offsets that inherit different formats SHALL still fail with `MIXED_FORMATTING_REQUIRES_DETAIL`
+- **AND** an edit that names `format-source` SHALL keep the diff's exact offset and inherit the named source
+
+### Requirement: Authored columns in received rectangular tables
+
+Compilation SHALL admit an `insert-table-column` operation anchored to a
+paragraph of a direct-body simple rectangular table. `width-twips` SHALL
+be a positive safe integer. An omitted `column-index` SHALL append; an
+explicit index SHALL identify a zero-based grid boundary. The operation
+SHALL have an edit name and one `column-cell` per source row. A new cell
+SHALL have either a plain text attribute, including empty text, or one or
+more plain-text paragraphs.
+
+#### Scenario: [SDX-MDOC-COLUMN-01] a response column compiles with inverse tracked projections
+
+- **GIVEN** an imported rectangular table and a column operation with one cell per row
+- **WHEN** the operation is compiled with an omitted, beginning or interior column index
+- **THEN** clean output SHALL contain the authored cells at that boundary, with all their paragraphs, a new declared grid width, and the core primitive's neighbour-derived cell properties and table-width bookkeeping
+- **AND** unaffected source cells SHALL retain their content and properties
+- **AND** tracked output SHALL use the existing grid/row comparison representation, Accept All SHALL match clean output, Reject All SHALL match the source, the topology certificate SHALL pass, and emitted OOXML SHALL validate
+
+#### Scenario: [SDX-MDOC-COLUMN-02] landscape applies to the containing section
+
+- **GIVEN** a column operation with `landscape=true` on a table in a section with explicit page dimensions
+- **WHEN** the operation is compiled
+- **THEN** clean output SHALL rotate that section using the existing section-property primitive, preserving other sections and unrelated package parts
+- **AND** tracked Accept All SHALL match the clean page setup and Reject All SHALL restore the source setup
+
+#### Scenario: [SDX-MDOC-COLUMN-03] ambiguous or unsupported column requests fail before output
+
+- **GIVEN** an invalid width/index, wrong cell count, missing edit or anchor, a non-table anchor, a merged/nested/wrapped/offset table, pending revisions, repeated column edits on one table, a mixed row/column structural edit on that table, or unsupported cell markup
+- **WHEN** the source is parsed or compiled
+- **THEN** it SHALL fail with a specific diagnostic and SHALL not modify the pinned source or publish partial output
+- **AND** attempts to export the column as paragraph edit pairs SHALL fail explicitly instead of omitting it
+
+- **AND** a selected rationale SHALL fail explicitly if the comparison cannot attribute an exact range; it SHALL never be placed on an unrelated revision
+
+### Requirement: E-signature placement anchors
+
+The creation compiler SHALL render inline `{% esign-anchor %}` content as searchable text with fixed formatting for placement on white pages. The tag SHALL accept one nonempty plain-text marker without whitespace or inline formatting.
+
+#### Scenario: [SDX-MDOC-ESIGN-01] A signature marker survives PDF conversion
+
+- **WHEN** a placement marker is authored immediately before a signature line on a white page
+- **THEN** the generated PDF text layer contains the marker with coordinates at the line start
+- **AND** the marker is invisible on the rendered page and the signature line does not visibly move
+
+### Requirement: Inline small caps in created documents
+
+The creation grammar SHALL admit an inline `{% smallcaps %}…{% /smallcaps %}`
+tag that sets exactly its content in small capitals (`w:smallCaps`). The
+generic markdocx engine SHALL render the same tag itself, passing `smallCaps`
+to the theme in the inline style, and its default preset SHALL set small caps
+on the runs it builds. `pull` SHALL keep the tag around edited text and SHALL
+write small-caps runs of an added paragraph back as the tag.
+
+#### Scenario: [SDX-MDOC-SMALLCAPS-01] an article title in small caps sets only the tagged text in small capitals
+- **GIVEN** a paragraph holding only `{% smallcaps %}Certain Definitions{% /smallcaps %}`, and a paragraph `ARTICLE I` then a tab then `{% smallcaps %}Certain Definitions{% /smallcaps %}.` followed by body text, and a plain paragraph
+- **WHEN** each source is created
+- **THEN** the runs holding "Certain Definitions" SHALL carry `w:smallCaps` and read back with the same text
+- **AND** every other run, including the label, the tab, the following period and the plain paragraph, SHALL carry no `w:smallCaps`
+- **AND** the build SHALL pass its verification checks
+
+#### Scenario: [SDX-MDOC-SMALLCAPS-02] small caps nests with bold, italic and underline and passes the round trip
+- **GIVEN** `{% smallcaps %}` around bold and italic text, inside bold text, inside and around `{% u %}` with bold and italic together, inside another `{% smallcaps %}`, around and inside a `{% fill %}`, inside `{% literal %}`, in a heading, a list item, a table cell, a legend and a signer name, a bracket fill-in that crosses the tag boundary under `fill-ins: brackets`, and a paragraph whose only content is `{% smallcaps %}`
+- **WHEN** the source is created
+- **THEN** each small-caps run SHALL also keep its bold, italic, underline and highlight formatting, with `w:smallCaps` in schema order among the run properties, and adjacent runs with the same formatting SHALL merge
+- **AND** a bracket fill-in SHALL stay highlighted across the boundary while only the tagged text is small caps, and legend text SHALL be small caps but never highlighted
+- **AND** the paragraph whose only content is `{% smallcaps %}` SHALL be a body paragraph with that text
+- **AND** the round-trip comparison SHALL pass with the small-caps text read as plain text
+
+#### Scenario: [SDX-MDOC-SMALLCAPS-03] malformed small caps fails closed
+- **GIVEN** sources with an empty `{% smallcaps %}`, a self-closing `{% smallcaps /%}`, a `{% smallcaps %}` with an attribute, a `{% smallcaps %}` on its own lines as a block, a `{% xref show="text" /%}` inside `{% smallcaps %}`, and a `{% smallcaps %}` with an attribute and a self-closing one inside a `{% tc %}` entry
+- **WHEN** each is created
+- **THEN** creation SHALL fail before writing any output with `INVALID_SMALL_CAPS`, `INVALID_SMALL_CAPS`, `UNSUPPORTED_CREATION_ATTRIBUTE`, `UNSUPPORTED_CREATION_TAG`, `INVALID_CROSS_REFERENCE`, `UNSUPPORTED_CREATION_ATTRIBUTE` and `INVALID_SMALL_CAPS` respectively
+- **AND** a `{% smallcaps %}` holding only spaces SHALL build a small-caps run of those spaces
+- **AND** a valid `{% smallcaps %}` inside a `{% tc %}` entry, and a body `{% xref show="text" /%}` whose target holds `{% smallcaps %}`, SHALL build with the small-caps runs
+- **AND** a `{% smallcaps %}` in a footnote, and a `{% xref show="text" /%}` in a footnote whose target holds `{% smallcaps %}`, SHALL build (change `admit-annotation-smallcaps`)
+
+#### Scenario: [SDX-MDOC-SMALLCAPS-04] the generic engine passes small caps to the theme and the default preset sets it
+- **GIVEN** a paragraph with `{% smallcaps %}` around bold text, a soft break and a code span, and a `{% field %}` inside `{% smallcaps %}` inside `{% u %}`
+- **WHEN** it is rendered with `renderMarkdocxToDocumentSpec` and the default preset
+- **THEN** the runs inside the tag SHALL carry `smallCaps` with their bold and underline formatting, and runs outside it SHALL carry no `smallCaps` key
+- **AND** a custom theme SHALL receive `smallCaps` in the inline style passed to its `renderText` for text inside the tag, and none outside it
+
+#### Scenario: [SDX-MDOC-SMALLCAPS-05] pull keeps small caps on edited text and writes it back for an added paragraph
+- **GIVEN** a created document with a small-caps article title, edited in Word once by rewording the title and once by adding a paragraph whose runs are plain, small caps, and small caps with bold and single underline
+- **WHEN** `pull` runs on each edit
+- **THEN** it SHALL report no diagnostics and a complete result
+- **AND** the reworded title SHALL stay inside `{% smallcaps %}`, and the added paragraph SHALL be written as `Plain, {% smallcaps %}small{% /smallcaps %} and {% u %}{% smallcaps %}**stressed**{% /smallcaps %}{% /u %} words.`
+- **AND** the pulled source SHALL build again with `w:smallCaps` on exactly those runs
+
+### Requirement: Small caps in annotation bodies
+
+Annotation import SHALL admit `w:smallCaps` in comment and footnote body
+runs and SHALL read each run's effective small caps from the source run,
+keeping it on the canonical annotation run as on (`smallcaps=true` on
+`{% annotation-run %}`) or, when it is off but the run turns it off directly
+or its own character style chain would turn it on outside its paragraph, as
+off (`smallcaps=false`). Comment and footnote projection SHALL write it back as
+`w:smallCaps`, with `w:val="0"` for off. Text that looks like a formatting
+tag SHALL import as text. Creation SHALL build a footnote holding
+`{% smallcaps %}` and a footnote `{% xref show="text" /%}` whose target
+holds small caps.
+
+#### Scenario: [SDX-MDOC-NOTESMALLCAPS-01] a footnote holding small caps builds with w:smallCaps on exactly the tagged text
+- **GIVEN** the source `Text{% fnref id="n" /%}.` with `{% footnote id="n" %}Plain {% smallcaps %}Note{% /smallcaps %}.{% /footnote %}`, and a footnote holding a text reference to a small-caps heading and small caps nested in bold and `{% u %}`
+- **WHEN** each source is created
+- **THEN** creation SHALL pass its verification checks
+- **AND** the footnote runs in `word/footnotes.xml` holding the tagged text SHALL carry `w:smallCaps` with the same text, and every other run, body runs included, SHALL carry none
+- **AND** a no-edit `pull` of the built document SHALL report no changes and no diagnostics
+
+#### Scenario: [SDX-MDOC-NOTESMALLCAPS-02] annotation import keeps small caps and compile writes them back
+- **GIVEN** a created footnote holding small caps, and a comment whose body holds small caps alone and with bold
+- **WHEN** each is imported, its Markdoc parsed, and compiled with the annotation presented as a comment and as a footnote
+- **THEN** the imported run holding the small-caps text SHALL carry `smallcaps=true` and no other run SHALL
+- **AND** each projection SHALL write `w:smallCaps` on exactly the small-caps runs, and re-importing it SHALL keep small caps on the same runs
+
+#### Scenario: [SDX-MDOC-NOTESMALLCAPS-03] inherited and explicitly-off small caps round-trip and literal tag text stays text
+- **GIVEN** a footnote with a run whose character style turns small caps on and a run with the same style that turns small caps off directly, a footnote whose paragraph style and run character style both set small caps (which cancel as a toggle), and a comment whose text is `See <smallcaps>Note</smallcaps> end.`
+- **WHEN** the first footnote is imported, projected as a comment, re-imported, projected as a footnote and re-imported, the second footnote is imported, projected as a comment and re-imported, and the comment is imported
+- **THEN** each import of the first footnote SHALL keep the style identifier and carry small caps on for the first run and off for the second, and each projection SHALL write `w:smallCaps w:val="0"` on the second run
+- **AND** the second footnote's run SHALL import as off and its comment projection SHALL write `w:smallCaps w:val="0"` beside the character style
+- **AND** the footnote's `tagged_text` SHALL carry no `<smallcaps>` tag
+- **AND** the comment SHALL import as that text in one run without small caps
+
