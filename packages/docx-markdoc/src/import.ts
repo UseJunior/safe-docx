@@ -142,10 +142,13 @@ function withCrossReferences(runs: AnnotationRun[], references: readonly Paragra
 
 /**
  * A source run's small caps as the canonical run keeps it: `true` when it is
- * on, whether set directly or through a style, `false` when the run turns it
- * off directly (which may override a style that turns it on), and undefined
- * otherwise. It is read from the run itself, not from `tagged_text`, whose
- * tags cannot be told apart from the same characters typed as text.
+ * on, whether set directly or through a style, `false` when it is off but the
+ * run turns it off directly or its own character style chain would turn it on
+ * outside this paragraph (small caps is a toggle, so a paragraph style that
+ * also sets it cancels it, and projection keeps the character style but not
+ * the paragraph), and undefined otherwise. It is read from the run itself, not
+ * from `tagged_text`, whose tags cannot be told apart from the same
+ * characters typed as text.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.2.33
  * @see https://github.com/UseJunior/safe-docx/issues/1622
@@ -161,7 +164,9 @@ function runSmallCaps(run: Element, paragraph: Element, styles: StylesModel): bo
   const direct = rPr ? Array.from(rPr.childNodes).some((node) => node.nodeType === 1
     && (node as Element).namespaceURI === OOXML.W_NS && (node as Element).localName === W.smallCaps) : false;
   if (effective) return true;
-  return direct ? false : undefined;
+  if (direct) return false;
+  const withoutParagraph = extractEffectiveRunFormatting({ run, paragraphPPr: null, paragraphStyleId: null, styles }).smallCaps === true;
+  return withoutParagraph ? false : undefined;
 }
 
 function bodyFromParagraphs(

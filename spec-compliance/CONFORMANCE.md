@@ -780,9 +780,10 @@ nothing.
 Part 1 §17.3.2.33 defines `w:smallCaps` as a toggle property (§17.7.3) that
 displays the run's lowercase letters as smaller capitals without changing the
 characters. `docx-markdoc import` admits `w:smallCaps` in an annotation body
-and keeps the run's effective value on the annotation run (on, or an explicit
-off over a style that turns it on); comment and footnote projection write it
-back as `w:smallCaps`, with `w:val="0"` for the explicit off.
+and keeps the run's effective value on the annotation run: on, or an explicit
+off where the run turns it off directly or where its character style alone
+would turn it on (a toggle a small-caps paragraph style cancels). Comment and
+footnote projection write it back as `w:smallCaps`, with `w:val="0"` for off.
 
 ### ECMA-PART1-17-16-22 — w:hyperlink container preservation under tracked changes
 

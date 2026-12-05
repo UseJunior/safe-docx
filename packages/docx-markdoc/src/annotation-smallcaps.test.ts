@@ -198,6 +198,29 @@ describe('Traceability: small caps in annotation bodies', () => {
       const footnoteImport = await importDocxToMarkdoc(asFootnote.tracked);
       expect(footnoteImport.annotations[0]!.body[0]!.runs.map((run) => [run.text, run.style?.smallCaps])).toEqual([['Styled ', true], ['off', false]]);
 
+      // Small caps is a toggle: a paragraph style and a character style that both set it cancel. Projection keeps the
+      // character style but not the paragraph, so the off is kept explicitly and the text does not turn small caps on.
+      const cancelBase = await JSZip.loadAsync(built.docx);
+      const cancelFootnotes = await cancelBase.file('word/footnotes.xml')!.async('string');
+      cancelBase.file('word/footnotes.xml', cancelFootnotes
+        .replace(/w:pStyle w:val="FootnoteText"/gu, 'w:pStyle w:val="CancelSmallCaps"')
+        .replace(plain, '<w:r><w:rPr><w:rStyle w:val="CapsChar"/></w:rPr><w:t xml:space="preserve">Plain Note.</w:t></w:r>'));
+      const cancelStyles = await cancelBase.file('word/styles.xml')!.async('string');
+      cancelBase.file('word/styles.xml', cancelStyles.replace('</w:styles>', [
+        '<w:style w:type="paragraph" w:styleId="CancelSmallCaps"><w:name w:val="Cancel Small Caps"/><w:rPr><w:smallCaps/></w:rPr></w:style>',
+        '<w:style w:type="character" w:styleId="CapsChar"><w:name w:val="Caps Char"/><w:rPr><w:smallCaps/></w:rPr></w:style></w:styles>',
+      ].join('')));
+      const cancelImport = await importDocxToMarkdoc(await cancelBase.generateAsync({ type: 'nodebuffer' }));
+      expect(cancelImport.annotations[0]!.body[0]!.runs).toEqual([
+        { text: 'Plain Note.', style: expect.objectContaining({ styleId: 'CapsChar', smallCaps: false }) },
+      ]);
+      const cancelComment = await compileMarkdoc(cancelImport.anchoredSource, cancelImport.markdoc.replace(
+        'source-presentation="footnote"', 'source-presentation="footnote" presentation="comment"',
+      ));
+      const cancelCommentsXml = await (await JSZip.loadAsync(cancelComment.tracked)).file('word/comments.xml')!.async('string');
+      expect(cancelCommentsXml).toMatch(/<w:rStyle w:val="CapsChar"\/>(?:(?!<\/w:r>).)*<w:smallCaps w:val="0"\/>(?:(?!<\/w:r>).)*Plain Note\./su);
+      expect((await importDocxToMarkdoc(cancelComment.tracked)).annotations[0]!.body[0]!.runs.map((run) => run.style?.smallCaps)).toEqual([false]);
+
       // Characters that look like a tag are text: a comment typed as "<smallcaps>Note</smallcaps>" imports as that text, without small caps.
       const literal = await DocxDocument.load(await buildSyntheticDocx({ paragraphs: ['Alpha beta gamma.'] }));
       literal.insertParagraphBookmarks('annotation-smallcaps-literal');

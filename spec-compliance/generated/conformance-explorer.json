@@ -2820,7 +2820,7 @@
       },
       "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
       "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:smallCaps",
-      "claimRationale": "Part 1 §17.3.2.33 defines `w:smallCaps` as a toggle property (§17.7.3) that\ndisplays the run's lowercase letters as smaller capitals without changing the\ncharacters. `docx-markdoc import` admits `w:smallCaps` in an annotation body\nand keeps the run's effective value on the annotation run (on, or an explicit\noff over a style that turns it on); comment and footnote projection write it\nback as `w:smallCaps`, with `w:val=\"0\"` for the explicit off.",
+      "claimRationale": "Part 1 §17.3.2.33 defines `w:smallCaps` as a toggle property (§17.7.3) that\ndisplays the run's lowercase letters as smaller capitals without changing the\ncharacters. `docx-markdoc import` admits `w:smallCaps` in an annotation body\nand keeps the run's effective value on the annotation run: on, or an explicit\noff where the run turns it off directly or where its character style alone\nwould turn it on (a toggle a small-caps paragraph style cancels). Comment and\nfootnote projection write it back as `w:smallCaps`, with `w:val=\"0\"` for off.",
       "evidence": [
         {
           "kind": "source",
