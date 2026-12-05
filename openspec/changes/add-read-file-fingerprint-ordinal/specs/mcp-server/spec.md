@@ -25,8 +25,10 @@ For a paragraph whose `content_fingerprint` is unique in the document, the ordin
 and the count SHALL be `1`.
 
 The ordinal is a read-only disambiguator, NOT an edit anchor. Reordering duplicate paragraphs
-MAY change ordinals. Edit tools SHALL continue to accept ONLY `_bk_*` identifiers as anchors,
-and the paragraph `id` SHALL remain unchanged. The `content_fingerprint` algorithm SHALL remain
+MAY change ordinals. Edit tools SHALL NOT accept a `content_fingerprint`, an ordinal or a
+`portable_paragraph_ref` as an anchor; they SHALL continue to accept the paragraph identifiers
+they accepted before (a `_bk_*` ID or, for DOCX, another bookmark name whose `w:id`-paired range
+covers exactly that one paragraph), and the paragraph `id` SHALL remain unchanged. The `content_fingerprint` algorithm SHALL remain
 unchanged (NFKC normalization, Cf/invisible stripping, whitespace collapse + trim,
 `sha256:nfkc:<16hex>`).
 
