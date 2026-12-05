@@ -2133,10 +2133,14 @@ function refineRunReplacement(
     originalContent.every((child, index) => child.localName === revisedContent[index]!.localName)
   ) {
     const emitted: WmlElement[] = [];
-    const tabTextOnly = originalContent.some((child) => child.localName === 'tab')
-      && originalContent.every((child, index) => (child.localName === 't' || child.localName === 'tab')
-        && (child.localName !== 'tab' || new XMLSerializer().serializeToString(child)
-          === new XMLSerializer().serializeToString(revisedContent[index]!)));
+    // Text whose run also carries other content (#1026 tabs, #1169 a w:br
+    // Word and python-docx write in the same run as the text): when every
+    // non-text child is the same on both sides, those children are emitted
+    // unchanged below and only a changed w:t differs, so it is refined at
+    // word granularity like a run holding text alone.
+    const auxiliaryContentUnchanged = originalContent.every((child, index) => child.localName === 't'
+      || new XMLSerializer().serializeToString(child)
+        === new XMLSerializer().serializeToString(revisedContent[index]!));
     const fragmentRun = (source: WmlElement, content: WmlElement): WmlElement => {
       const run = cloneElement(source);
       for (const child of childElements(run)) {
@@ -2153,7 +2157,7 @@ function refineRunReplacement(
       } else {
         const beforeText = beforeChild.textContent ?? '';
         const afterText = afterChild.textContent ?? '';
-        if (tabTextOnly && beforeChild.localName === 't' && afterChild.localName === 't'
+        if (auxiliaryContentUnchanged && beforeChild.localName === 't' && afterChild.localName === 't'
             && beforeText.length > 0 && afterText.length > 0 && beforeText !== afterText) {
           const beforeRun = fragmentRun(original, beforeChild);
           const afterRun = fragmentRun(revised, afterChild);
