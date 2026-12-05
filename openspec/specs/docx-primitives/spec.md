@@ -604,3 +604,1010 @@ sentinel when the field has no paragraph ancestor.
 - **WHEN** DOCX-buffer field refresh runs
 - **THEN** the result SHALL list those parts as skipped stories
 
+### Requirement: Prevent Double Elevation on Reference Styles
+The system SHALL detect and fix double-elevation defects on allowlisted reference styles (`FootnoteReference`, `EndnoteReference`) where both `w:vertAlign="superscript"` and a positive `w:position` are present. The effective property values SHALL be resolved using nearest-in-chain-wins semantics along the `basedOn` inheritance chain. Parent/ancestor styles SHALL never be mutated.
+
+#### Scenario: [SDX-DE-001] remove position when vertAlign superscript is present on same style
+- **GIVEN** a `FootnoteReference` style with `w:vertAlign="superscript"` and `w:position="6"` in its rPr
+- **WHEN** `preventDoubleElevation()` is called
+- **THEN** `w:position` SHALL be removed from the style's rPr
+- **AND** `w:vertAlign` SHALL be preserved
+- **AND** `doubleElevationsFixed` SHALL be 1
+
+#### Scenario: [SDX-DE-002] no-op when only vertAlign is present
+- **GIVEN** a `FootnoteReference` style with only `w:vertAlign="superscript"`
+- **WHEN** `preventDoubleElevation()` is called
+- **THEN** the style SHALL be unchanged
+- **AND** `doubleElevationsFixed` SHALL be 0
+
+#### Scenario: [SDX-DE-003] no-op when only position is present
+- **GIVEN** a `FootnoteReference` style with `w:position="6"` but no `w:vertAlign`
+- **WHEN** `preventDoubleElevation()` is called
+- **THEN** the style SHALL be unchanged
+- **AND** `doubleElevationsFixed` SHALL be 0
+
+#### Scenario: [SDX-DE-004] detect vertAlign through basedOn inheritance chain
+- **GIVEN** a parent style with `w:vertAlign="superscript"` and a `FootnoteReference` style with `w:position="6"` based on that parent
+- **WHEN** `preventDoubleElevation()` is called
+- **THEN** the child's `w:position` SHALL be removed
+- **AND** `doubleElevationsFixed` SHALL be 1
+
+#### Scenario: [SDX-DE-005] child baseline overrides ancestor superscript (no fix)
+- **GIVEN** a parent style with `w:vertAlign="superscript"` and a `FootnoteReference` style with `w:vertAlign="baseline"` + `w:position="6"` based on that parent
+- **WHEN** `preventDoubleElevation()` is called
+- **THEN** the style SHALL be unchanged (child baseline overrides ancestor superscript)
+- **AND** `doubleElevationsFixed` SHALL be 0
+
+#### Scenario: [SDX-DE-006] inherited position neutralized locally
+- **GIVEN** a parent style with `w:position="6"` and a `FootnoteReference` style with `w:vertAlign="superscript"` based on that parent (no local position)
+- **WHEN** `preventDoubleElevation()` is called
+- **THEN** `w:position w:val="0"` SHALL be added to the `FootnoteReference` style's rPr
+- **AND** the parent style's `w:position` SHALL be unchanged
+- **AND** `doubleElevationsFixed` SHALL be 1
+
+#### Scenario: [SDX-DE-007] shared parent not mutated (sibling safety)
+- **GIVEN** a parent style with `w:position="6"`, a `FootnoteReference` child with `w:vertAlign="superscript"`, and a `SiblingStyle` child (no vertAlign), both based on the parent
+- **WHEN** `preventDoubleElevation()` is called
+- **THEN** `FootnoteReference` SHALL get `w:position="0"` locally
+- **AND** parent's `w:position="6"` SHALL be preserved
+- **AND** `SiblingStyle` SHALL be unaffected
+
+#### Scenario: [SDX-DE-008] idempotent on already-fixed styles
+- **GIVEN** a styles document that has already been fixed
+- **WHEN** `preventDoubleElevation()` is called a second time
+- **THEN** `doubleElevationsFixed` SHALL be 0
+
+#### Scenario: [SDX-DE-009] preserve subscript with position
+- **GIVEN** a `FootnoteReference` style with `w:vertAlign="subscript"` and `w:position="6"`
+- **WHEN** `preventDoubleElevation()` is called
+- **THEN** both properties SHALL be preserved
+- **AND** `doubleElevationsFixed` SHALL be 0
+
+#### Scenario: [SDX-DE-010] negative position preserved
+- **GIVEN** a `FootnoteReference` style with `w:vertAlign="superscript"` and `w:position="-4"`
+- **WHEN** `preventDoubleElevation()` is called
+- **THEN** both properties SHALL be preserved
+- **AND** `doubleElevationsFixed` SHALL be 0
+
+#### Scenario: [SDX-DE-011] non-target style is not modified
+- **GIVEN** a custom character style "MyStyle" with `w:vertAlign="superscript"` and `w:position="6"` (not in the default allowlist)
+- **WHEN** `preventDoubleElevation()` is called with default options
+- **THEN** the style SHALL be unchanged
+- **AND** `doubleElevationsFixed` SHALL be 0
+
+#### Scenario: [SDX-DE-012] handles both FootnoteReference and EndnoteReference
+- **GIVEN** both `FootnoteReference` and `EndnoteReference` styles with double elevation
+- **WHEN** `preventDoubleElevation()` is called
+- **THEN** both SHALL be fixed
+- **AND** `doubleElevationsFixed` SHALL be 2
+
+### Requirement: Markdown serialization primitive
+
+The docx-core primitives SHALL provide a serializer that converts a structured document view
+(`DocumentViewNode[]` with inline formatting tags) and its footnotes into GitHub-Flavored
+Markdown. The serialization is intentionally lossy: constructs without a Markdown equivalent
+are downgraded as specified below rather than preserved for round-tripping. The inline-tag
+tokenizer is the reusable core shared with future serializers (HTML, text).
+
+#### Scenario: word-style headings become ATX headings
+- **GIVEN** a node whose heading source is `word_style` with a numeric level N (1–6)
+- **WHEN** the document is serialized to Markdown
+- **THEN** the paragraph SHALL render as an ATX heading with N leading `#` characters
+
+#### Scenario: heuristic headings remain paragraphs
+- **GIVEN** a node with a heuristic heading (level null, e.g. a run-in bold prefix)
+- **WHEN** the document is serialized to Markdown
+- **THEN** the node SHALL render as a normal paragraph, not an ATX heading
+
+#### Scenario: inline bold italic and link tags map to Markdown
+- **GIVEN** tagged text containing `<b>`, `<i>`, and `<a href="...">` tags
+- **WHEN** the text is converted with the inline tokenizer
+- **THEN** `<b>` SHALL map to `**`, `<i>` to `*`, and `<a href="u">t</a>` to `[t](u)`
+
+#### Scenario: underline passes through as raw HTML and font and highlight tags are stripped
+- **GIVEN** tagged text containing `<u>`, `<font ...>`, and `<highlight>` tags
+- **WHEN** the text is converted with the inline tokenizer
+- **THEN** `<u>` SHALL be emitted verbatim as raw HTML
+- **AND** `<font ...>` and `<highlight>` tags SHALL be removed while their inner text is kept
+
+#### Scenario: nested ordered and bullet lists are indented by level
+- **GIVEN** list nodes at increasing `list_level` values
+- **WHEN** the document is serialized to Markdown
+- **THEN** each item SHALL be indented in proportion to its level
+- **AND** auto-numbered numeric items SHALL render as `1.` ordered items and unlabeled items as `-` bullets
+
+#### Scenario: legal list labels are preserved
+- **GIVEN** a list item carrying a literal label such as `Section 2.1`, `Article IV`, or `(a)`
+- **WHEN** the document is serialized to Markdown
+- **THEN** the literal label SHALL appear in the rendered item rather than being replaced by a bare `1.`
+
+#### Scenario: a table renders as a GFM table
+- **GIVEN** nodes sharing a `table_context.table_id` forming rows and columns
+- **WHEN** the document is serialized to Markdown
+- **THEN** they SHALL render as a GFM pipe table with a header separator row
+
+#### Scenario: merged cell gaps are filled to preserve the grid
+- **GIVEN** a table whose `col_index` values skip positions because of horizontally merged cells
+- **WHEN** the document is serialized to Markdown
+- **THEN** the missing grid positions SHALL be filled with empty cells so every row has the full column count
+
+#### Scenario: footnote definitions are appended
+- **GIVEN** a document with footnotes
+- **WHEN** the document is serialized to Markdown
+- **THEN** `[^n]: ...` definitions SHALL be appended, ordered by display number
+
+#### Scenario: footnote markers are preserved when escaping text
+- **GIVEN** text containing an injected `[^1]` footnote marker
+- **WHEN** the text is escaped for Markdown
+- **THEN** the `[^1]` marker SHALL remain intact and match its appended definition
+
+#### Scenario: Markdown-significant characters in text are escaped
+- **GIVEN** literal text containing characters such as `*`, `_`, `[`, or a leading `#`
+- **WHEN** the text is serialized to Markdown
+- **THEN** those characters SHALL be backslash-escaped so they render literally
+
+### Requirement: HTML serialization primitive
+
+The docx-core primitives SHALL provide a serializer that converts a structured document view
+(`DocumentViewNode[]` with inline formatting tags) and its footnotes into semantic HTML. The
+serialization is the semantic tier (structural elements wrapping inline formatting), not a
+pixel-faithful rendering: constructs without a clean semantic mapping are downgraded as
+specified below. The inline-tag tokenizer is the reusable core shared with the Markdown
+serializer, so the two never re-derive the tag grammar.
+
+#### Scenario: word-style headings become heading elements
+- **GIVEN** a node whose heading source is `word_style` with a numeric level N (1–6)
+- **WHEN** the document is serialized to HTML
+- **THEN** the paragraph SHALL render as an `<hN>` element with the level clamped to 1–6
+
+#### Scenario: heuristic headings remain paragraphs
+- **GIVEN** a node with a heuristic heading (level null, e.g. a run-in bold prefix)
+- **WHEN** the document is serialized to HTML
+- **THEN** the node SHALL render as a `<p>` element, not a heading element
+
+#### Scenario: inline bold italic underline and link tags map to HTML
+- **GIVEN** tagged text containing `<b>`, `<i>`, `<u>`, and `<a href="...">` tags
+- **WHEN** the text is converted with the inline tokenizer
+- **THEN** `<b>`, `<i>`, `<u>` SHALL be emitted as HTML `<b>`, `<i>`, `<u>` elements
+- **AND** `<a href="u">t</a>` SHALL render as an anchor whose `href` attribute is escaped
+
+#### Scenario: highlight maps to mark and font maps to a styled span
+- **GIVEN** tagged text containing `<highlight>` and `<font color=... size=... face=...>` tags
+- **WHEN** the text is converted with the inline tokenizer
+- **THEN** `<highlight>` SHALL render as a `<mark>` element
+- **AND** `<font ...>` SHALL render as a `<span>` whose `style` carries the color, font-size
+  (in points), and font-family, with every CSS value sanitized so it cannot break out of the
+  attribute
+
+#### Scenario: consecutive list nodes group into nested lists
+- **GIVEN** consecutive list nodes at varying `list_level` values
+- **WHEN** the document is serialized to HTML
+- **THEN** they SHALL be grouped into nested `<ul>`/`<ol>` elements whose depth reflects the
+  levels, and the lists SHALL be well-formed (every opened list is closed)
+
+#### Scenario: auto-numbered lists render as ordered lists
+- **GIVEN** a list node whose `is_auto_numbered` is true
+- **WHEN** the document is serialized to HTML
+- **THEN** it SHALL render inside an `<ol>` element regardless of how its label classifies
+
+#### Scenario: legal list labels are preserved
+- **GIVEN** a list item carrying a literal label such as `Section 2.1`, `Article IV`, or `(a)`
+- **WHEN** the document is serialized to HTML
+- **THEN** the literal label SHALL appear in the rendered `<li>`
+
+#### Scenario: a table renders as an HTML table
+- **GIVEN** nodes sharing a `table_context.table_id` forming rows and columns
+- **WHEN** the document is serialized to HTML
+- **THEN** they SHALL render as a `<table>` with a `<thead>` header row and a `<tbody>` of data rows
+
+#### Scenario: merged cell gaps are filled to preserve the grid
+- **GIVEN** a table whose `col_index` values skip positions because of horizontally merged cells
+- **WHEN** the document is serialized to HTML
+- **THEN** the missing grid positions SHALL be filled with empty cells so every row has the full
+  column count
+
+#### Scenario: footnotes render as anchors and a definitions section
+- **GIVEN** a document with footnotes
+- **WHEN** the document is serialized to HTML
+- **THEN** each injected `[^n]` marker SHALL render as a superscript anchor linking to the
+  definition, and a footnotes `<section>` SHALL list the definitions, each linking back to its
+  reference
+
+#### Scenario: text special characters are HTML-escaped
+- **GIVEN** literal text containing characters such as `&`, `<`, `>`, or `"`
+- **WHEN** the text is serialized to HTML
+- **THEN** those characters SHALL be replaced with HTML entities so they render literally
+
+#### Scenario: a full HTML document is emitted by default
+- **GIVEN** a structured document view
+- **WHEN** it is serialized to HTML without the fragment option
+- **THEN** the output SHALL be a complete document with a doctype, a `<head>` (charset and
+  title), and a `<body>`
+- **AND** with the fragment option the output SHALL contain only the body-level elements
+
+### Requirement: Plain text serialization primitive
+
+The docx-core primitives SHALL provide a serializer that converts a structured document view
+(`DocumentViewNode[]` with inline formatting tags) and its footnotes into plain text with no
+markup. The serialization is intentionally lossy: all inline and semantic formatting is
+stripped, and only block structure survives as whitespace separators.
+
+#### Scenario: all inline and semantic tags are stripped
+- **GIVEN** tagged text containing `<b>`, `<i>`, `<u>`, `<a href="...">`, `<highlight>`, `<font ...>`, and heading marker tags
+- **WHEN** the document is serialized to plain text
+- **THEN** every such tag SHALL be removed while its inner text is kept
+
+#### Scenario: paragraphs are separated by a blank line
+- **GIVEN** consecutive paragraph nodes
+- **WHEN** the document is serialized to plain text
+- **THEN** each paragraph's visible text SHALL appear with a blank line separating adjacent blocks
+
+#### Scenario: headings render as plain paragraphs
+- **GIVEN** a node whose heading source is `word_style` with a numeric level
+- **WHEN** the document is serialized to plain text
+- **THEN** it SHALL render as its plain text with no heading markup (no `#`)
+
+#### Scenario: list items render as simple bullets indented by level
+- **GIVEN** list nodes at increasing `list_level` values with no literal label
+- **WHEN** the document is serialized to plain text
+- **THEN** each item SHALL render as a `- ` bullet indented in proportion to its level
+
+#### Scenario: literal list labels are preserved
+- **GIVEN** a list item carrying a literal label such as `Section 2.1`, `Article IV`, or `(a)`
+- **WHEN** the document is serialized to plain text
+- **THEN** the literal label SHALL appear in the rendered bullet
+
+#### Scenario: a table renders as tab-separated rows
+- **GIVEN** nodes sharing a `table_context.table_id` forming rows and columns
+- **WHEN** the document is serialized to plain text
+- **THEN** each row SHALL render on its own line with cells separated by tab characters
+
+#### Scenario: merged cell gaps are filled to keep the column count
+- **GIVEN** a table whose `col_index` values skip positions because of horizontally merged cells
+- **WHEN** the document is serialized to plain text
+- **THEN** the missing grid positions SHALL render as empty tab-delimited fields so every row has the full column count
+
+#### Scenario: empty cells at table boundaries are preserved
+- **GIVEN** a document that starts or ends with a table row whose boundary cell is empty
+- **WHEN** the document is serialized to plain text
+- **THEN** the leading/trailing empty tab field SHALL be preserved (not stripped by document-level trimming) so the row keeps its full column count
+
+#### Scenario: intra-cell newlines collapse to a space
+- **GIVEN** a table cell whose text contains a line break
+- **WHEN** the document is serialized to plain text
+- **THEN** the line break SHALL be collapsed to a space rather than splitting the tab-delimited row
+
+#### Scenario: footnote markers are preserved and definitions appended
+- **GIVEN** a document with footnotes whose `[^n]` markers are injected into the text
+- **WHEN** the document is serialized to plain text
+- **THEN** the inline `[^n]` markers SHALL be preserved
+- **AND** `[^n] ...` definitions SHALL be appended at the end, ordered by display number
+
+### Requirement: Full-Mode Highlight Color Tags
+
+When the document view is built with `formattingMode: 'full'`, TOON highlight tags SHALL carry
+the source `w:highlight` value as a `color` attribute (`<highlight color="green">`), and the
+shared tokenizer grammar (`TOON_INLINE_TAG_RE`) and highlight strip helpers SHALL accept the
+attributed form. Compact-mode output SHALL remain byte-identical to the value-less form,
+including the merging of adjacent highlight runs whose colors differ.
+
+#### Scenario: [HLCOLOR-01] Full mode emits the highlight value, compact mode does not
+- **WHEN** a paragraph with a `green`-highlighted run is rendered with `formattingMode: 'full'` and again with the default compact mode
+- **THEN** the full-mode `tagged_text` contains `<highlight color="green">…</highlight>` while compact mode contains the value-less `<highlight>…</highlight>`, and `tokenizeToonInline` yields the attributed open tag as a single `tag` token
+
+#### Scenario: [HLCOLOR-02] Adjacent different-color highlights stay merged in compact mode
+- **WHEN** two adjacent runs highlighted with different colors are rendered in compact mode
+- **THEN** the emitted tags collapse to one `<highlight>…</highlight>` span exactly as before the value plumbing existed
+
+### Requirement: Style-Chain Run Formatting Extraction
+
+`@usejunior/docx-core` SHALL export `extractStyleRunFormatting(styles, styleId)` resolving a
+style's `basedOn` chain into tri-state run formatting (`bold`/`italic` as `boolean | null`,
+`fontName`/`colorHex` as `string | null`, `fontSizePt` as `number | null`) where `null` means
+the chain never specifies the property, and `DocxDocument` SHALL expose `getStylesModel()`
+returning the parsed styles model of the loaded document.
+
+#### Scenario: [STYLEFMT-01] Chain resolution distinguishes unspecified from false
+- **WHEN** formatting is extracted for a style chain where `Heading1` is based on a `Heading` base that sets bold and a 20pt size, and `Heading1` itself sets only a color
+- **THEN** the result carries `bold: true` and `fontSizePt: 20` from the base, the color from `Heading1`, and `italic: null` because no chain member specifies italics
+
+### Requirement: AI Revision Validation
+
+The docx-primitives library SHALL validate AI-authored tracked-change markup across DOCX story parts using the ECMA-376 tracked-change vocabulary supported by SafeDocX.
+
+AI-authored revision anomalies SHALL be returned as errors. Foreign-authored revision anomalies SHALL be returned as warnings. The validator SHALL NOT hard-error solely because a valid-but-unemitted tracked-change element type appears.
+
+#### Scenario: valid AI revision markup passes
+- **GIVEN** a document containing AI-authored tracked changes with valid `w:id`, `w:author`, and `w:date` metadata
+- **WHEN** AI revision validation runs for that AI author
+- **THEN** the result SHALL contain no errors
+
+#### Scenario: malformed AI revision metadata fails
+- **GIVEN** a document containing an AI-authored tracked change with a missing author, non-integer `w:id`, or invalid `w:date`
+- **WHEN** AI revision validation runs for that AI author
+- **THEN** the result SHALL contain a hard validation error identifying the malformed revision
+
+#### Scenario: malformed foreign revision metadata warns
+- **GIVEN** a document containing a foreign-authored tracked change with malformed metadata
+- **WHEN** AI revision validation runs for the configured AI author
+- **THEN** the result SHALL report a warning
+- **AND** the result SHALL NOT report a hard error for that foreign revision
+
+#### Scenario: AI revision IDs are unique across story parts
+- **GIVEN** a document containing two AI-authored revisions with the same `w:id` in different story parts
+- **WHEN** AI revision validation runs
+- **THEN** the result SHALL contain a hard validation error for duplicate AI revision IDs
+
+#### Scenario: paired range markers are balanced
+- **GIVEN** a document containing AI-touched range markers such as move, comment, permission, or custom XML start/end pairs
+- **WHEN** AI revision validation runs
+- **THEN** every start marker SHALL have a matching end marker with the same ID in the same story
+- **AND** missing or mismatched AI-touched pairs SHALL be hard validation errors
+
+#### Scenario: field structure remains valid
+- **GIVEN** a document containing AI-authored tracked changes around Word fields
+- **WHEN** AI revision validation runs
+- **THEN** field begin/separate/end state SHALL remain valid per story
+- **AND** deleted field code text SHALL use deletion-safe field text elements
+
+#### Scenario: tracked-change placement rules are enforced
+- **GIVEN** a document containing AI-authored tracked-change elements in structural locations
+- **WHEN** AI revision validation runs
+- **THEN** cell change records SHALL appear under `w:tcPr`
+- **AND** table-grid change records SHALL appear under `w:tblGrid`
+- **AND** section-property change records SHALL appear under `w:sectPr`
+- **AND** numbering change records SHALL appear under paragraph or run properties
+
+### Requirement: DOCX Package Revision Invariants
+
+The docx-primitives library SHALL validate package-level invariants for AI-touched side effects associated with revision-bearing operations.
+
+#### Scenario: relationship targets resolve to package parts
+- **GIVEN** an AI-touched relationship whose target mode is not external
+- **WHEN** package revision invariant validation runs
+- **THEN** the relationship target SHALL resolve relative to the source `.rels` part
+- **AND** the resolved target part SHALL exist in the DOCX package
+
+#### Scenario: external relationship targets are exempt
+- **GIVEN** a relationship with `TargetMode="External"`
+- **WHEN** package revision invariant validation runs
+- **THEN** the validator SHALL NOT require the target URI to exist as a package part
+
+#### Scenario: created side parts are registered
+- **GIVEN** an AI operation creates a side part such as comments, footnotes, or people metadata
+- **WHEN** package revision invariant validation runs
+- **THEN** the created side part SHALL have a matching `[Content_Types].xml` registration
+
+### Requirement: Deterministic Locator Resolution
+The system SHALL provide `resolveLocator(view, locator)` that resolves a `Locator` against a `DocumentViewNode[]` to at most one text span, deterministically. A `Locator` SHALL consist of an optional ordered `scope` (one or more `section` steps), a required single `primary` step, and optional ordered `assertions`. Resolution SHALL be total and reproducible: identical inputs SHALL always yield identical output, with no randomness, no scoring, no confidence weighting, and no fuzzy matching. The returned `match` offsets SHALL be **raw** paragraph-text offsets (consumable directly by `replaceParagraphTextRange`/`replaceTextAtRange`), translated from the `clean_text` match position via the offset map.
+
+#### Scenario: primary resolves exactly one span
+- **GIVEN** a view and a locator whose `primary` regex matches exactly one span in scope
+- **WHEN** `resolveLocator` is called
+- **THEN** `match` SHALL be `{ nodeId, start, end }` with raw-text offsets
+- **AND** `unresolved` SHALL be `false`
+
+#### Scenario: zero matches is unresolved
+- **GIVEN** a locator whose `primary` step matches nothing in scope
+- **WHEN** `resolveLocator` is called
+- **THEN** `match` SHALL be `null`
+- **AND** `unresolved` SHALL be `true`
+
+#### Scenario: multiple matches is unresolved, never a guess
+- **GIVEN** a locator whose `primary` step matches more than once in scope
+- **WHEN** `resolveLocator` is called
+- **THEN** `unresolved` SHALL be `true`
+- **AND** the resolver SHALL NOT pick the first or any "best" match
+
+#### Scenario: resolution is reproducible
+- **GIVEN** the same view and locator
+- **WHEN** `resolveLocator` is called twice
+- **THEN** both calls SHALL return byte-identical results
+
+### Requirement: Locator Scope Narrowing
+A `section` scope step SHALL narrow resolution to a contiguous region of the view: from the single heading node it matches, up to (but excluding) the next heading at outline level `≤ untilLevel`. A `section` step SHALL match **exactly one** heading in the current scope; zero or multiple matching headings SHALL make the locator `unresolved`. Multiple `scope` steps SHALL apply in order, each narrowing within the previous region.
+
+#### Scenario: section narrows to its region
+- **GIVEN** a view with a heading "Preamble" followed by body paragraphs and a later heading
+- **AND** a locator with `scope: [{ kind: 'section', headingText: 'Preamble' }]` and a `primary` regex present both inside and outside the region
+- **WHEN** `resolveLocator` is called
+- **THEN** only the occurrence inside the Preamble region SHALL be considered
+
+#### Scenario: repeated heading is unresolved
+- **GIVEN** a view containing two headings with identical text matched by a `section` step
+- **WHEN** `resolveLocator` is called
+- **THEN** `unresolved` SHALL be `true`
+- **AND** the resolver SHALL NOT silently choose the first heading
+
+### Requirement: Locator Step Kinds
+The resolver SHALL support four deterministic step kinds. `section` SHALL match a heading by `headingText`/`headingRegex`/`headingStyleId` and SHALL be valid ONLY as a `scope` step — it SHALL NOT be used as a `primary` or assertion, because it denotes a region, not a span. `regex` SHALL match against node `clean_text` and report 0, 1, or many matches; a pattern that yields a zero-length match SHALL be treated as invalid and make the locator `unresolved` (no heuristic advance). `contextual` SHALL require a `contextPattern` to precede the `targetPattern` within a node, optionally gated by `rowLabelPattern` over `table_context.col_header`; its `targetPattern` SHALL likewise be non-zero-length. `fingerprint` SHALL select a whole node whose content fingerprint — computed from the node's raw visible text (`node.raw_text`, falling back to `node.text` when absent) via `computeContentFingerprint`, consistent with that function's existing definition — equals the given `sha256:nfkc:` value; it is a node-level anchor and SHALL NOT denote a sub-span.
+
+#### Scenario: section is scope-only
+- **GIVEN** a locator whose `primary` (or an assertion) is a `section` step
+- **WHEN** `resolveLocator` is called
+- **THEN** it SHALL be rejected as invalid because `section` does not produce a span
+
+#### Scenario: zero-length regex is unresolved
+- **GIVEN** a `regex` primary whose pattern can match an empty string
+- **WHEN** `resolveLocator` is called
+- **THEN** `unresolved` SHALL be `true`
+- **AND** no zero-length span SHALL be returned
+
+#### Scenario: contextual requires context before target
+- **GIVEN** a node "by and among NewCo, Inc., a Delaware corporation and the Investors"
+- **AND** a `contextual` step with `contextPattern: "by and among"` and `targetPattern: "[A-Z][\\w, .]+, a Delaware corporation"`
+- **WHEN** `resolveLocator` is called
+- **THEN** the span matching the target after the context SHALL be returned
+
+#### Scenario: fingerprint selects a whole node
+- **GIVEN** a `fingerprint` primary whose value equals one node's `computeContentFingerprint(node.raw_text)` (raw visible text)
+- **WHEN** `resolveLocator` is called
+- **THEN** the match SHALL span that whole node
+- **AND** no sub-span offset narrowing SHALL be applied
+
+### Requirement: Locator Assertions
+Assertions SHALL corroborate, never select. A `regex` or `contextual` assertion SHALL be satisfied only when it resolves to the **same** `{ nodeId, start, end }` as `primary` (raw coordinate system, post-translation). A `fingerprint` assertion SHALL be satisfied when it matches the **same `nodeId`** as `primary` — span equality SHALL NOT apply to fingerprint assertions, since a fingerprint is a whole-node anchor. Each assertion result SHALL be reported in `assertionResults`; any failed assertion is a drift signal.
+
+#### Scenario: span assertion must equal primary span
+- **GIVEN** a resolved primary span and a `regex` assertion resolving to a different span in the same node
+- **WHEN** `resolveLocator` is called
+- **THEN** that assertion's result SHALL be `ok: false`
+
+#### Scenario: fingerprint assertion matches node identity only
+- **GIVEN** a resolved primary span and a `fingerprint` assertion whose value equals the primary node's fingerprint
+- **WHEN** `resolveLocator` is called
+- **THEN** that assertion's result SHALL be `ok: true`
+- **AND** the whole-node fingerprint SHALL NOT be compared against the primary sub-span offsets
+
+#### Scenario: failed assertion does not change the match
+- **GIVEN** a resolved primary span and a failing assertion
+- **WHEN** `resolveLocator` is called
+- **THEN** `match` SHALL still be the primary span
+- **AND** the failure SHALL be reported in `assertionResults`
+
+### Requirement: Clean-to-Raw Offset Map
+The system SHALL provide a per-node `clean_text → raw` offset map that translates a character offset in a node's `clean_text` to the corresponding offset in its raw visible text. The map SHALL account for the transforms `clean_text` actually applies: leading/trailing trim, CR/LF removal, and manual list-label stripping. It SHALL NOT assume internal whitespace collapse, because `clean_text` does not collapse internal whitespace (only `computeContentFingerprint` does). This map generalizes the scalar `visible_offset_correction` for offset translation and SHALL be the mechanism by which locator matches (authored against `clean_text`) become raw offsets for mutation.
+
+#### Scenario: leading trim is mapped
+- **GIVEN** a paragraph whose raw text has leading whitespace that `clean_text` trims
+- **WHEN** a clean_text offset is translated
+- **THEN** the resulting raw offset SHALL include the trimmed leading length
+
+#### Scenario: stripped list label is mapped
+- **GIVEN** a paragraph with a manual list label stripped from `clean_text`
+- **WHEN** a clean_text offset is translated
+- **THEN** the raw offset SHALL include the stripped-label length
+
+#### Scenario: identity when clean equals raw
+- **GIVEN** a paragraph whose `clean_text` equals its raw text
+- **WHEN** any offset is translated
+- **THEN** the raw offset SHALL equal the clean offset
+
+### Requirement: Populated Free buildDocumentView
+The free `buildDocumentView(params)` export SHALL return populated nodes equivalent to `DocxDocument.buildDocumentView()`, by sharing a common pure core. The previous behavior of returning an empty `nodes` array SHALL be removed. Both the method and the free function SHALL include only paragraphs carrying a `_bk_*` bookmark id, and neither SHALL insert bookmarks.
+
+#### Scenario: free function returns populated nodes
+- **GIVEN** a parsed document XML whose paragraphs carry `_bk_*` bookmark ids
+- **WHEN** the free `buildDocumentView(params)` is called
+- **THEN** it SHALL return one node per bookmarked paragraph (not an empty array)
+
+#### Scenario: free function matches the method
+- **GIVEN** the same bookmarked document loaded via `DocxDocument`
+- **WHEN** both the free function and `DocxDocument.buildDocumentView()` run with equivalent options
+- **THEN** their node lists SHALL be equivalent
+
+### Requirement: Deterministic heading metadata carries explicit provenance
+
+The document view SHALL classify explicit DOCX heading intent using the existing
+`HeadingValue` object. It SHALL retain all existing source values and add
+`list_metadata` and `outline_level`. Deterministic classification SHALL use
+first-match precedence `word_style` → `list_metadata` → `outline_level` before
+evaluating existing heuristic detectors.
+
+#### Scenario: [HEAD-PROV-01] Effective outline level classifies a generic paragraph
+
+- **GIVEN** a paragraph whose effective `w:outlineLvl` is 1 and whose paragraph
+  style and active numbering level do not identify a built-in heading
+- **WHEN** the document view is built
+- **THEN** `heading.level` SHALL be 2
+- **AND** `heading.source` SHALL be `outline_level`
+- **AND** a direct paragraph outline level SHALL override a style-chain value
+
+#### Scenario: [HEAD-PROV-02] Body-text and malformed outline values do not classify
+
+- **GIVEN** a paragraph whose effective `w:outlineLvl` is body-text value 9,
+  missing, malformed, negative, or outside the supported OOXML range
+- **WHEN** no higher-precedence heading evidence or heuristic applies
+- **THEN** the paragraph SHALL NOT receive a heading from `outline_level`
+
+#### Scenario: [HEAD-PROV-03] Active numbering-level style association classifies
+
+- **GIVEN** a paragraph on numbering level 1 whose active
+  `w:lvl/w:pStyle` resolves to a recognized Heading 2 style
+- **WHEN** the document view is built
+- **THEN** `heading.level` SHALL be 2
+- **AND** `heading.source` SHALL be `list_metadata`
+- **AND** a heading association on a different numbering level SHALL NOT
+  classify the paragraph
+
+#### Scenario: [HEAD-PROV-04] Built-in heading style wins conflicting metadata
+
+- **GIVEN** a paragraph with a recognized Heading 1 paragraph style, an active
+  list level associated with Heading 2, and effective outline level 2
+- **WHEN** the document view is built
+- **THEN** `heading.level` SHALL be 1
+- **AND** `heading.source` SHALL be `word_style`
+
+### Requirement: Built-in heading recognition is localized and bounded
+
+The document view SHALL recognize literal Heading 1 through Heading 9 style IDs
+and a maintained built-in-name alias table covering at least English, French,
+German, Spanish, and Japanese. Matching SHALL be exact after documented Unicode
+and whitespace normalization and SHALL NOT use fuzzy similarity.
+
+#### Scenario: [HEAD-PROV-05] Localized built-in name maps to its heading level
+
+- **GIVEN** a paragraph style whose display name is the French built-in name
+  `Titre 1`
+- **WHEN** a paragraph uses that style
+- **THEN** `heading.level` SHALL be 1
+- **AND** `heading.source` SHALL be `word_style`
+
+#### Scenario: [HEAD-PROV-06] TOC style is not a built-in heading alias
+
+- **GIVEN** a paragraph using a `TOC 1` style and no other heading evidence
+- **WHEN** the document view is built
+- **THEN** the paragraph SHALL NOT receive a deterministic heading
+
+#### Scenario: [HEAD-PROV-07] Nested deterministic headings retain order and levels
+
+- **GIVEN** three document-order paragraphs classified at levels 1, 2, and 1
+  through any deterministic sources
+- **WHEN** the document view is built
+- **THEN** the three headings SHALL retain document order
+- **AND** their levels SHALL be 1, 2, and 1 respectively
+
+### Requirement: Deterministic Main-Document Section Inventory
+The DOCX primitives library SHALL enumerate canonically placed main-document
+section properties in document order without treating nested revision snapshots
+as live sections.
+
+#### Scenario: Paragraph boundaries precede the final body section
+- **GIVEN** a document with direct `w:p/w:pPr/w:sectPr` boundaries and a final
+  direct `w:body/w:sectPr`
+- **WHEN** the section inventory is read
+- **THEN** paragraph-boundary sections SHALL appear in document order
+- **AND** the final body section SHALL appear last
+
+#### Scenario: Section inventory projects existing settings
+- **GIVEN** section properties containing page numbering, page size, margins,
+  and header/footer references
+- **WHEN** the section inventory is read
+- **THEN** the corresponding values and relationship roles SHALL be returned
+- **AND** reading SHALL NOT mutate serialized document XML
+
+#### Scenario: Revision snapshots are not live sections
+- **GIVEN** a live `w:sectPr` containing `w:sectPrChange/w:sectPr`
+- **WHEN** the section inventory is read
+- **THEN** the nested prior-properties snapshot SHALL NOT receive a
+  `section_index`
+
+### Requirement: Section Page Number Restart Mutation
+The DOCX primitives library SHALL set the page-number restart of one indexed
+main-document section by changing only `w:sectPr/w:pgNumType/@w:start`.
+
+#### Scenario: Missing page numbering settings are created in schema order
+- **GIVEN** a valid section without `w:pgNumType`
+- **WHEN** its restart is set
+- **THEN** one `w:pgNumType` SHALL be inserted in the `CT_SectPr` schema slot
+- **AND** its `w:start` SHALL equal the requested non-negative integer
+
+#### Scenario: Existing page numbering attributes are preserved
+- **GIVEN** `w:pgNumType` with format or chapter-number attributes
+- **WHEN** its restart is changed
+- **THEN** only `w:start` SHALL change
+- **AND** `w:fmt`, `w:chapStyle`, and `w:chapSep` SHALL remain unchanged
+
+#### Scenario: Unrelated section properties are preserved
+- **GIVEN** a section with page size, margins, columns, and header/footer
+  references
+- **WHEN** its restart is changed
+- **THEN** those untargeted properties and relationships SHALL remain unchanged
+- **AND** section count, paragraph count, and visible text SHALL remain unchanged
+
+#### Scenario: Identical page number restart is a deterministic no-op
+- **GIVEN** a section whose `w:start` already equals the requested value
+- **WHEN** the same restart is requested
+- **THEN** the mutation SHALL report `changed: false`
+- **AND** SHALL NOT allocate or append a section-property revision
+
+### Requirement: Section Page Number Changes Are Reviewable
+An effective section restart mutation SHALL be represented as a native
+section-property tracked change.
+
+#### Scenario: Prior section properties are captured
+- **GIVEN** a section whose page-number restart changes
+- **WHEN** the mutation receives a revision context
+- **THEN** the live `w:sectPr` SHALL contain one `w:sectPrChange`
+- **AND** its nested `w:sectPr` SHALL contain the prior section properties
+- **AND** no `w:sectPrChange` SHALL be nested inside that snapshot
+
+#### Scenario: Accept and reject preserve section semantics
+- **GIVEN** a restart recorded as `w:sectPrChange`
+- **WHEN** the revision is accepted or rejected
+- **THEN** acceptance SHALL keep the requested restart
+- **AND** rejection SHALL restore the prior restart and unrelated properties
+
+### Requirement: Atomic Section Page Setup Mutation
+The DOCX primitives library SHALL atomically apply a non-empty partial page
+setup mutation to one indexed main-document section.
+
+#### Scenario: Existing page size receives a partial update
+- **GIVEN** a section with `w:pgSz` width, height, orientation, and paper code
+- **WHEN** a subset of width, height, or orientation is changed
+- **THEN** only the requested attributes SHALL change
+- **AND** the paper code and unspecified page-size attributes SHALL remain
+  unchanged
+
+#### Scenario: Missing page size is created with explicit dimensions
+- **GIVEN** a section without `w:pgSz`
+- **WHEN** positive width and height plus an optional orientation are requested
+- **THEN** one `w:pgSz` SHALL be inserted in its `CT_SectPr` schema slot
+- **AND** a request lacking either dimension SHALL fail before mutation
+
+#### Scenario: Existing margins receive a partial update
+- **GIVEN** a section with a complete `w:pgMar`
+- **WHEN** one or more margins are changed
+- **THEN** only the requested margin attributes SHALL change
+- **AND** unspecified margins SHALL remain unchanged
+
+#### Scenario: Missing margins require the complete attribute set
+- **GIVEN** a section without `w:pgMar`
+- **WHEN** all seven required margins are requested
+- **THEN** one complete `w:pgMar` SHALL be inserted in its `CT_SectPr` schema
+  slot
+- **AND** an incomplete margin request SHALL fail before mutation
+
+#### Scenario: Page setup values follow their OOXML domains
+- **WHEN** a page-setup mutation is validated
+- **THEN** page dimensions SHALL be positive safe integers
+- **AND** top and bottom margins SHALL be signed safe integers
+- **AND** other margins SHALL be non-negative safe integers
+- **AND** orientation SHALL be `portrait` or `landscape`
+
+#### Scenario: Mixed page setup changes are atomic
+- **GIVEN** a request changing page numbering, page size, and margins together
+- **WHEN** the mutation succeeds with a revision context
+- **THEN** all requested values SHALL be applied
+- **AND** exactly one `w:sectPrChange` SHALL snapshot the section state before
+  the request
+
+#### Scenario: Identical page setup is a deterministic no-op
+- **GIVEN** every requested page-setup value already matches the section
+- **WHEN** the mutation is applied
+- **THEN** it SHALL report `changed: false`
+- **AND** serialized XML and revision allocation SHALL remain unchanged
+
+### Requirement: Section Page Setup Preservation And Review
+An effective page-setup mutation SHALL preserve untargeted section semantics and
+remain reversible through native section-property revisions.
+
+#### Scenario: Untargeted section properties survive page setup editing
+- **GIVEN** a section with page-number format, break type, columns, page
+  borders, and header/footer references
+- **WHEN** its page setup changes
+- **THEN** those untargeted settings and relationships SHALL remain unchanged
+- **AND** section count, paragraph count, anchors, and visible text SHALL remain
+  unchanged
+
+#### Scenario: Accept and reject preserve page setup semantics
+- **GIVEN** page setup changes recorded by one `w:sectPrChange`
+- **WHEN** the revision is accepted or rejected
+- **THEN** acceptance SHALL keep every requested current value
+- **AND** rejection SHALL restore the complete prior page setup and unrelated
+  properties
+
+### Requirement: Anchored Main-Document Section Break Insertion
+
+The DOCX primitive SHALL insert exactly one dedicated section-boundary paragraph
+after a uniquely resolved direct `w:body/w:p` anchor. The boundary SHALL contain
+a live `w:sectPr` cloned from the containing section, SHALL use the requested
+section break type, and SHALL preserve all existing header/footer relationship
+references.
+
+#### Scenario: Insert a boundary inside the final section
+
+- **GIVEN** a body paragraph inside a section terminated by a final body `w:sectPr`
+- **WHEN** a `nextPage` section break is inserted after that paragraph
+- **THEN** one dedicated boundary paragraph SHALL be inserted after the anchor
+- **AND** the document SHALL expose one additional ordered section
+- **AND** the new boundary SHALL preserve the containing section's page setup and relationship references
+
+#### Scenario: Reject unsupported or stale anchors atomically
+
+- **WHEN** the anchor is missing, ambiguous, nested outside the direct body, or already ends a section
+- **THEN** the primitive SHALL return a typed error
+- **AND** the document SHALL remain unchanged
+
+### Requirement: Following Section Initialization
+
+The primitive SHALL allow the following section to retain its existing
+properties or reset its non-relationship properties before applying an optional
+atomic page-number/page-setup override. Header/footer relationship references
+SHALL remain live and unchanged in either mode.
+
+#### Scenario: Inherit and override the following section
+
+- **WHEN** insertion requests inherited properties and a page-number restart
+- **THEN** the following section SHALL preserve untargeted properties and references
+- **AND** it SHALL contain the requested restart
+
+#### Scenario: Reset non-relationship properties
+
+- **WHEN** insertion disables property inheritance
+- **THEN** the following section SHALL retain direct header/footer references
+- **AND** untargeted page and layout properties SHALL be removed
+- **AND** requested explicit overrides SHALL be applied
+
+### Requirement: Section Break Insertion Is Reviewable
+
+When revision attribution is supplied, the inserted boundary SHALL be recorded
+as an inserted paragraph mark. Any following-section property change SHALL be
+recorded as one `w:sectPrChange`.
+
+#### Scenario: Accept and reject restore topology
+
+- **GIVEN** a tracked section-break insertion with following-section overrides
+- **WHEN** tracked changes are accepted
+- **THEN** the additional section and overrides SHALL remain without revision markup
+- **WHEN** tracked changes are rejected
+- **THEN** the original section count and original following-section properties SHALL be restored
+
+### Requirement: Native Accept Removes Tracked Paragraph Section-Break Removals
+
+When accepting a selected `w:sectPrChange` whose paragraph-owned `w:sectPr` has no other element child and whose snapshot records at least one prior section property, the acceptance engine SHALL remove that paragraph-owned `w:sectPr`, so no ghost section break remains. It SHALL NOT remove the body-level final `w:sectPr`, a paragraph-owned `w:sectPr` with any live section-property child, or an empty paragraph-owned `w:sectPr` whose snapshot is also empty (the shape of an added default-property break). A selective accept SHALL remove only containers whose `w:sectPrChange` the filter selects. Native `acceptChanges` and docx-compare's `acceptAllChanges` SHALL apply the same rule.
+
+#### Scenario: native accept removes a tracked paragraph section-break removal
+
+- **GIVEN** a paragraph-owned `w:sectPr` whose only child is a `w:sectPrChange` whose snapshot holds prior section properties
+- **WHEN** all changes are accepted
+- **THEN** no paragraph-owned `w:sectPr` remains for that break
+- **AND** the body-level final section properties are unchanged
+
+#### Scenario: native accept keeps an added default section break
+
+- **GIVEN** a paragraph-owned `w:sectPr` whose only child is a `w:sectPrChange` with an empty `w:sectPr` snapshot
+- **WHEN** all changes are accepted
+- **THEN** the paragraph-owned `w:sectPr` remains without its change record
+
+#### Scenario: native accept preserves live and final section properties
+
+- **GIVEN** a paragraph-owned `w:sectPr` with a live property child and a body-level `w:sectPr`, each carrying a `w:sectPrChange`
+- **WHEN** all changes are accepted
+- **THEN** both section-properties containers remain with their live properties
+
+#### Scenario: selective accept leaves foreign section-break history untouched
+
+- **GIVEN** tracked section-break removals by a target author and a foreign author
+- **WHEN** only the target author's revisions are accepted
+- **THEN** the target break's paragraph-owned `w:sectPr` is removed
+- **AND** the foreign paragraph, including its `w:sectPrChange`, is byte-identical
+
+#### Scenario: native accept and comparison accept agree on section-break removals
+
+- **GIVEN** a document with a tracked section-break removal and an added default section break
+- **WHEN** it is accepted by native `acceptChanges` and by docx-compare's `acceptAllChanges`
+- **THEN** both projections keep the same paragraph-owned section breaks
+
+### Requirement: Removing a Section Boundary Carries Its Header/Footer References Forward
+
+When accepting a deleted paragraph mark or rejecting an inserted paragraph mark removes a paragraph-owned `w:sectPr`, the acceptance and rejection engines SHALL treat the next section in document order as the survivor: the next paragraph-owned `w:sectPr`, or else the body-level `w:sectPr`. If the survivor has no `w:headerReference` or `w:footerReference`, the engines SHALL copy every header/footer reference of the removed `w:sectPr` onto it, ahead of its other children. If the survivor has any header/footer reference of its own, the engines SHALL leave its references unchanged. The survivor SHALL keep its own `w:titlePg` and page setup. Native `acceptChanges`/`rejectChanges` and docx-compare's `acceptAllChanges`/`rejectAllChanges` SHALL apply the same rule, matching Word's Accept All and Reject All.
+
+#### Scenario: accepting a deleted section break carries its references to a linked final section
+
+- **GIVEN** a paragraph whose deleted mark owns a `w:sectPr` with default, first-page and even-page header and footer references, followed by a body-level `w:sectPr` with no references
+- **WHEN** all changes are accepted
+- **THEN** one section remains
+- **AND** it is bound to the removed section's six headers and footers
+
+#### Scenario: rejecting an inserted section break carries its references to a linked final section
+
+- **GIVEN** an empty paragraph whose inserted mark owns a `w:sectPr` with header and footer references, followed by a body-level `w:sectPr` with no references
+- **WHEN** all changes are rejected
+- **THEN** one section remains
+- **AND** it is bound to the removed section's headers and footers
+
+#### Scenario: a following paragraph-level section receives the references
+
+- **GIVEN** a removed section boundary followed by a paragraph-owned `w:sectPr` with no references and a final section with its own references
+- **WHEN** the boundary is removed by accept or reject
+- **THEN** the paragraph-owned survivor is bound to the removed section's headers and footers
+- **AND** the final section keeps its own references
+
+#### Scenario: a following section with any reference of its own keeps only its own
+
+- **GIVEN** a removed section boundary with every header and footer type, followed by a section that has only a default header, or only a default footer, or only a first-page header
+- **WHEN** the boundary is removed by accept or reject
+- **THEN** the survivor's references are unchanged
+
+#### Scenario: the survivor keeps its own title-page setting
+
+- **GIVEN** a removed section boundary with `w:titlePg` and a following section without it, and a removed boundary without `w:titlePg` and a following section with it
+- **WHEN** the boundary is removed by accept or reject
+- **THEN** each survivor keeps its own `w:titlePg` setting and page size
+
+#### Scenario: a survivor bound to every header and footer is unchanged
+
+- **GIVEN** a removed section boundary followed by a section bound to all six header and footer types
+- **WHEN** the boundary is removed by accept or reject
+- **THEN** the survivor's `w:sectPr` is unchanged
+
+### Requirement: Resolving a Snapshot-less Section Property Change Keeps the Live Section
+
+When a `w:sectPrChange` has no `w:sectPr` snapshot child, the acceptance and rejection engines SHALL resolve it by removing only the `w:sectPrChange` element. The live `w:sectPr` SHALL keep its page setup, `w:titlePg` and header/footer references, and a paragraph-owned `w:sectPr` SHALL remain a section break. No references SHALL be carried to the following section. A section break SHALL be removed only when its paragraph mark is itself a revision that the operation removes; its references then carry forward as for any removed section boundary. Native `acceptChanges`/`rejectChanges` and docx-compare's `acceptAllChanges`/`rejectAllChanges` SHALL apply the same rule, matching Word's Accept All and Reject All.
+
+#### Scenario: rejecting a snapshot-less paragraph section change keeps the section break
+
+- **GIVEN** a paragraph-owned landscape `w:sectPr` with `w:titlePg`, with or without header and footer references, whose `w:sectPrChange` has no snapshot, followed by a body-level `w:sectPr`
+- **WHEN** all changes are rejected
+- **THEN** both sections remain
+- **AND** the paragraph section keeps its page setup, `w:titlePg` and references
+- **AND** the body section's references are unchanged
+
+#### Scenario: rejecting a snapshot-less body section change keeps the final section
+
+- **GIVEN** a body-level landscape `w:sectPr` with `w:titlePg`, with or without references, whose `w:sectPrChange` has no snapshot
+- **WHEN** all changes are rejected
+- **THEN** the body section keeps its page setup, `w:titlePg` and references
+
+#### Scenario: accepting a snapshot-less section change keeps the live section
+
+- **GIVEN** a paragraph-owned or body-level `w:sectPr` whose `w:sectPrChange` has no snapshot
+- **WHEN** all changes are accepted
+- **THEN** only the record is removed
+
+#### Scenario: a snapshot-less section change on a removed break still carries its references
+
+- **GIVEN** a paragraph-owned `w:sectPr` with references and a snapshot-less `w:sectPrChange`, whose paragraph mark is inserted or deleted
+- **WHEN** rejecting the inserted mark, or accepting the deleted mark
+- **THEN** the break is removed and the following section receives its references
+- **AND** accepting the inserted mark, or rejecting the deleted mark, keeps the break with its page setup and references
+
+### Requirement: Document mutation history and versioned views
+DocxDocument SHALL maintain a monotonically increasing, instance-local mutation
+version covering body, selected story, and package-part edits. It SHALL expose
+`markMutated(): void` for callers that mutate exposed DOM elements and
+`getMutationVersion(): number` for observing history. Cached views SHALL be
+reused only when their version and all rendering options match. Reads and
+serialization SHALL NOT reset or decrease mutation history. Versions are
+invalidation tokens, not exact counts of edits; conservative advancement after
+a failed operation is allowed, and callers SHALL NOT infer transactional rollback
+from a version.
+
+#### Scenario: Reads preserve mutation history and valid cache identity
+- **GIVEN** an edited document with a cached view
+- **WHEN** the caller reads the view repeatedly or changes rendering options
+- **THEN** the mutation version SHALL remain unchanged
+- **AND** a view with matching options and version SHALL reuse its nodes.
+
+#### Scenario: Built-in and notified edits invalidate older views
+- **WHEN** a body, selected story, or package-part edit succeeds, or an exposed
+  DOM edit is followed by `markMutated()`
+- **THEN** the version SHALL increase and older cached views SHALL NOT be reused
+- **AND** proofing-marker-only and rsid-only normalization SHALL count as edits.
+
+#### Scenario: Temporary story contexts restore body state without rewinding history
+- **WHEN** a synchronous temporary-story callback reads or mutates a story,
+  including a callback that throws
+- **THEN** the body DOM and bookmark reservation SHALL be restored
+- **AND** a body cache SHALL NOT be served inside the temporary story
+- **AND** the prior body cache SHALL be restored only if its version still matches
+- **AND** an observed mutation version SHALL never decrease.
+
+#### Scenario: Serialization failure preserves mutation history and baseline
+- **WHEN** isolated serialization fails and is retried
+- **THEN** the live cache, mutation version, and original minimal-reserialization
+  baseline SHALL remain intact.
+
+### Requirement: Shared semantic serializer boundaries
+
+HTML, Markdown and DOCX-to-ODF serialization SHALL share document-order table
+runs and list boundaries while preserving format-specific headings, empty
+paragraphs, table-cell paragraph grouping, and nesting. The block iterator SHALL
+be exported from docx-core without mutating its input. Tables SHALL take precedence
+over heading and list metadata; format-specific heading predicates SHALL take
+precedence over list predicates.
+
+#### Scenario: repeated noncontiguous table IDs remain separate groups
+- **WHEN** a table ID reappears after an intervening block
+- **THEN** the iterator emits separate table runs in document order
+- **AND** adjacent different table IDs also remain separate
+
+#### Scenario: format-specific list interruptions preserve spacing and labels
+- **WHEN** headings, paragraphs, tables, or an ODF spacing/manual-label boundary interrupt list items
+- **THEN** each renderer closes the current list before the interruption
+- **AND** nested levels and table-cell paragraphs retain their existing format-specific representation
+
+#### Scenario: public iterator preserves input identity and empty paragraphs
+- **WHEN** a package consumer iterates a readonly document view
+- **THEN** it receives the original nodes exactly once in document order
+- **AND** empty paragraphs remain explicit paragraph blocks
+
+### Requirement: Replacement sibling-range preflight
+Text replacement SHALL validate that its indexed endpoint runs are attached,
+share a parent and form a forward-reachable inclusive sibling range before any
+boundary split or other DOM write.
+
+#### Scenario: Inconsistent endpoints fail without partial mutation
+- **GIVEN** an indexed replacement range with reversed, detached, non-sibling or unreachable endpoint runs
+- **WHEN** replacement is attempted
+- **THEN** the operation fails before splitting runs
+- **AND** the entire document DOM is unchanged
+
+#### Scenario: A single-node range is reachable
+- **GIVEN** an attached run that supplies both endpoints
+- **WHEN** a valid text range or zero-length insertion is replaced
+- **THEN** preflight accepts the range and existing replacement semantics apply
+
+### Requirement: Local embedded-content deletion segments
+Text replacement SHALL preserve embedded objects and sibling markers in their
+original order and use private deletion-segment state that terminates at each
+preserved boundary. Existing text-only revision grouping SHALL remain unchanged.
+
+#### Scenario: Accept and reject survive DOCX serialization
+- **GIVEN** text interleaved with embedded objects, including consecutive objects or mixed runs inside supported wrappers
+- **WHEN** the text is replaced with tracked changes and saved/reopened
+- **THEN** accepting reproduces the clean replacement's complete text/object order
+- **AND** rejecting restores the original complete text/object order
+- **AND** both projections survive another DOCX save/reopen
+
+### Requirement: Ordered revision resolution passes
+The accept/reject implementation SHALL express its established resolution order
+as private named passes, preserving selectors, counters and supported revision
+results. Unsupported structural records SHALL retain their existing policy.
+
+#### Scenario: structural and nested revisions interact
+- **WHEN** accept/reject resolves rows, nested content wrappers, property history and paragraph marks
+- **THEN** row topology SHALL resolve before mark discovery, bookmark analysis before content removal, and property history before final paragraph merging
+- **AND** surviving objects and text SHALL retain document order
+
+#### Scenario: selective and deferred revisions survive
+- **WHEN** a filter selects only some revisions
+- **THEN** foreign revision subtrees and deferred structural records SHALL retain their established representation
+
+#### Scenario: resolution fails on an unpublished mutation fork
+- **WHEN** a later story resolution throws after earlier passes changed an unpublished document fork
+- **THEN** the low-level operation SHALL propagate the failure without claiming atomicity
+- **AND** session publication safety SHALL remain the caller's responsibility
+
+### Requirement: Portable editing and comparison entry points
+The core and comparison default entry points SHALL bundle and execute without Node built-ins or Node global polyfills. Node-only oracle and filesystem helpers SHALL be available through `/node` entry points. Existing digest outputs SHALL remain byte-identical.
+
+#### Scenario: Browser execution without polyfills
+- **WHEN** a browser bundle generates, edits, saves and compares DOCX bytes
+- **THEN** it completes without Buffer, process, require or Node built-ins
+- **AND** accepting and rejecting the comparison recovers the corresponding text
+
+#### Scenario: Stable digest identity
+- **WHEN** text or binary content is hashed in the portable runtime
+- **THEN** SHA-256 and legacy SHA-1 hex digests match the previous Node implementation byte for byte
+
+### Requirement: Runtime revision fidelity
+The engine SHALL reject tracked output whose Reject All projection differs from its source projection or whose Accept All projection differs from the independent intended result. The failure SHALL carry `REVISION_FIDELITY_VIOLATION`, the failed side, part and location. Direct guard calls and MCP tools SHALL enable the check by default and MAY explicitly disable it for performance. The comparison library SHALL allow callers to opt into the check.
+
+#### Scenario: Valid tracked edits preserve both projections
+- **WHEN** a valid tracked insertion, deletion or formatting change is checked
+- **THEN** both effective projections match and publication is allowed
+
+#### Scenario: Broken revisions fail closed with a location
+- **WHEN** a tracked candidate loses source or intended content
+- **THEN** validation fails with the affected side, part and location
+
+#### Scenario: Referenced notes and assets survive resolution
+- **WHEN** an output drops a note reference, note body, drawing or embedded object payload
+- **THEN** the guard refuses the output
+
+#### Scenario: Explicit performance opt-out
+- **WHEN** a caller explicitly disables revision fidelity
+- **THEN** this round-trip check is skipped
+
