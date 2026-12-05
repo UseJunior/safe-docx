@@ -8,7 +8,10 @@
   stays in ordinary letters. It nests with bold, italic, `{% u %}` and
   fill-ins, and `pull` writes it back, both around edited text and for a
   paragraph added in Word. Agreements commonly set article titles in small
-  caps; until now a created document had to use plain capitals. (#1606)
+  caps; until now a created document had to use plain capitals. Footnote
+  text cannot be set in small caps yet (#1622). Formatting tags inside a
+  `{% tc %}` entry are now checked for attributes and text like any other.
+  (#1606)
 
 ## 0.26.1
 

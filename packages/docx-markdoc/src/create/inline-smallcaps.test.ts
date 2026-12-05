@@ -225,6 +225,23 @@ describe('Traceability: inline small caps in created documents', () => {
       expect(await failure('Lead.\n\n{% smallcaps %}\nCertain Definitions\n{% /smallcaps %}')).toMatchObject({ code: 'UNSUPPORTED_CREATION_TAG' });
       // Word writes a text cross-reference's result in the target's own formatting, so small caps cannot wrap one.
       expect(await failure('## Scope {% #scope %}\n\nSee {% smallcaps %}{% xref to="scope" show="text" /%}{% /smallcaps %}.')).toMatchObject({ code: 'INVALID_CROSS_REFERENCE' });
+      // Inside a {% tc %} entry, which checkInline does not walk, the same attribute and empty-tag checks apply.
+      expect(await failure('{% tc level=1 %}{% smallcaps style="all" %}Term{% /smallcaps %}{% /tc %}')).toMatchObject({ code: 'UNSUPPORTED_CREATION_ATTRIBUTE' });
+      expect(await failure('{% tc level=1 %}**Term{% smallcaps /%}**{% /tc %}')).toMatchObject({ code: 'INVALID_SMALL_CAPS' });
+      expect(await failure('{% tc level=1 %}{% u style="double" %}Term{% /u %}{% /tc %}')).toMatchObject({ code: 'UNSUPPORTED_CREATION_ATTRIBUTE' });
+      const entry = await createDocumentFromMarkdoc('{% tc level=1 %}**{% smallcaps %}Term{% /smallcaps %}**{% /tc %}');
+      expect(entry.certificate.passed).toBe(true);
+      expect((await bodyRuns(entry.docx))[0]).toEqual([{ text: 'Term', smallCaps: true, b: true }]);
+      // Footnote text cannot carry small caps (creation verifies a note by importing it as an annotation, whose runs
+      // have no small caps), so a small-caps tag in a note, or a text reference in a note to a small-caps target,
+      // fails before any output instead of after the build.
+      expect(await failure('Text{% fnref id="n" /%}.\n\n{% footnote id="n" %}Plain {% smallcaps %}Note{% /smallcaps %}.{% /footnote %}')).toMatchObject({ code: 'INVALID_FOOTNOTE', message: expect.stringContaining('{% smallcaps %}') });
+      const target = '## {% smallcaps %}Scope{% /smallcaps %} Terms {% #scope %}\n\n';
+      expect(await failure(`${target}Text{% fnref id="n" /%}.\n\n{% footnote id="n" %}See {% xref to="scope" show="text" /%}.{% /footnote %}`)).toMatchObject({ code: 'XREF_TEXT_TARGET_UNSUPPORTED', message: expect.stringContaining('{% smallcaps %}') });
+      // In body text the same text reference is fine and its cached result keeps the target's small caps.
+      const body = await createDocumentFromMarkdoc(`${target}See {% xref to="scope" show="text" /%}.`);
+      expect(body.certificate.passed).toBe(true);
+      expect((await bodyRuns(body.docx))[1]).toContainEqual({ text: 'Scope', smallCaps: true });
       // Small-caps whitespace is text, not an empty tag.
       const blank = await createDocumentFromMarkdoc('Name: {% smallcaps %}   {% /smallcaps %}');
       expect((await bodyRuns(blank.docx))[0]).toEqual([{ text: 'Name: ' }, { text: '   ', smallCaps: true }]);
