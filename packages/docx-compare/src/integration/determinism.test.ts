@@ -12,6 +12,7 @@
  */
 
 import { createHash } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
 import JSZip from 'jszip';
 import { afterEach, describe, expect, vi } from 'vitest';
 import { compareDocuments } from '../index.js';
@@ -109,4 +110,30 @@ describe('one clock reading per comparison', () => {
     expect(readings).toBeGreaterThan(0);
     expect(dates.size).toBe(1);
   }, 60_000);
+});
+
+describe('the same bytes on every Node version', () => {
+  /**
+   * Each CI job (one per Node version) checks these recorded digests, so a
+   * runtime-dependent difference fails in the job whose runtime differs.
+   * An intended output change re-records them: run this file with
+   * SAFE_DOCX_UPDATE_DETERMINISM_DIGESTS=1 and review the JSON diff.
+   */
+  const DIGESTS_PATH = new URL('./determinism-digests.json', import.meta.url);
+  const recorded = JSON.parse(readFileSync(DIGESTS_PATH, 'utf8')) as Record<string, Record<string, string>>;
+  const updating = process.env.SAFE_DOCX_UPDATE_DETERMINISM_DIGESTS === '1';
+  const observed: Record<string, Record<string, string>> = {};
+
+  for (const name of ['simple-word-change', 'word-authored text box']) {
+    test(`${name} with a fixed date matches its recorded part and package digests`, async () => {
+      const [, original, revised] = directions(defaultSuitePairs().find((candidate) => candidate.name === name)!)[0]!;
+      const result = await compareDocuments(original, revised, { author: 'Determinism', date: new Date('2026-01-02T03:04:05Z') });
+      observed[name] = { ...(await partDigests(result.document)), '<package>': sha256(result.document) };
+      if (updating) {
+        writeFileSync(DIGESTS_PATH, `${JSON.stringify({ ...recorded, ...observed }, null, 1)}\n`);
+        return;
+      }
+      expect(observed[name]).toEqual(recorded[name]);
+    }, 60_000);
+  }
 });
