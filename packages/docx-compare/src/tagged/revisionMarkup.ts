@@ -300,16 +300,20 @@ export async function renumberDuplicateRevisionIdsAcrossParts(
     seedRevisionIdsFromMarkup(state, root);
     parts.push({ path, root });
   }
-  let maximum = 0n;
+  // Fresh identifiers go above the largest one held, counting only those a
+  // number can hold exactly: an identifier at or past 2^53 cannot collide
+  // with one allocated below it, and the reservation set compares exact
+  // decimal strings. If even the largest exact identifier leaves too little
+  // room, allocation fills gaps from 1 instead; it still skips every held one.
+  const annotations = parts.flatMap(({ root }) => revisionAnnotationsWithIds(root));
+  let maximum = 0;
   for (const id of state.usedRevisionIds) {
-    const value = BigInt(id);
-    if (value > maximum) maximum = value;
+    const value = Number(id);
+    if (Number.isSafeInteger(value) && value > maximum) maximum = value;
   }
-  if (maximum >= BigInt(Number.MAX_SAFE_INTEGER)) return document;
-  state.nextId = Number(maximum) + 1;
+  state.nextId = maximum < Number.MAX_SAFE_INTEGER - annotations.length ? maximum + 1 : 1;
   // One pass over every part in order, so the comparison's own revisions keep
   // their identifiers against a copy in any part.
-  const annotations = parts.flatMap(({ root }) => revisionAnnotationsWithIds(root));
   const renumbered = renumberAnnotations(annotations, () => allocateRevisionId(state), { keep });
   if (renumbered.size === 0) return document;
   for (const { path, root } of parts) {
