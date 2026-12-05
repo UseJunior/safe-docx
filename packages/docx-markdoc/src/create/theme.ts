@@ -31,6 +31,7 @@ function coalesce(runs: InlineSpec[]): InlineSpec[] {
       && Boolean(previous.bold) === Boolean(run.bold)
       && Boolean(previous.italic) === Boolean(run.italic)
       && previous.underline === run.underline
+      && Boolean(previous.smallCaps) === Boolean(run.smallCaps)
       && previous.highlight === run.highlight
       && previous.colorHex === run.colorHex
       && previous.sizePt === run.sizePt
@@ -50,6 +51,7 @@ function textRun(text: string, style: InlineStyle, highlighted: boolean): TextRu
     ...(style.bold ? { bold: true } : {}),
     ...(style.italic ? { italic: true } : {}),
     ...(style.underline ? { underline: style.underline } : {}),
+    ...(style.smallCaps ? { smallCaps: true } : {}),
     ...(highlighted ? { highlight: 'yellow' as const } : {}),
   };
 }
@@ -428,7 +430,7 @@ export function creationPlugins(
     { tag: 'fill', renderInline: (node, api, style) => theme.fill(style, () => api.renderInlineChildren(node, style)) },
     {
       // The mark carries no run formatting of its own: it takes the
-      // FootnoteReference style whatever bold or underline surrounds it.
+      // FootnoteReference style whatever bold, underline or small caps surrounds it.
       tag: 'fnref',
       renderInline: (node, api) => {
         const body = footnotes.get(String(node.attributes.id));
@@ -454,6 +456,7 @@ export function creationPlugins(
           ...(style.bold ? { bold: true } : {}),
           ...(style.italic ? { italic: true } : {}),
           ...(style.underline ? { underline: style.underline } : {}),
+          ...(style.smallCaps ? { smallCaps: true } : {}),
         };
         return [
           ...(node.attributes.format === 'section' ? theme.renderText('Section ', style) : []),

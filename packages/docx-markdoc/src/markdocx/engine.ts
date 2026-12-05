@@ -5,21 +5,30 @@ import {throwUnhandledBlock, throwUnhandledTag} from './ast.js';
 
 /**
  * Inline formatting carried down the inline tree. `underline` is set by the
- * built-in `{% u %}…{% /u %}` tag. Text and field runs are built by the
- * theme, so a theme's `renderText` and `fieldRuns` must copy `underline` onto
- * the runs they emit; a theme that copies only bold and italic drops it.
+ * built-in `{% u %}…{% /u %}` tag and `smallCaps` by the built-in
+ * `{% smallcaps %}…{% /smallcaps %}` tag. Text and field runs are built by the
+ * theme, so a theme's `renderText` and `fieldRuns` must copy `underline` and
+ * `smallCaps` onto the runs they emit; a theme that copies only bold and
+ * italic drops them.
  */
-export type InlineStyle = {bold?: boolean; italic?: boolean; underline?: 'single'; breakLines?: boolean};
+export type InlineStyle = {bold?: boolean; italic?: boolean; underline?: 'single'; smallCaps?: boolean; breakLines?: boolean};
 
 /**
- * The built-in underline tag. Like `field`, it is reserved: the engine renders
- * it itself, before inline plugins, so every consumer gets it without one.
+ * The built-in underline and small-caps tags. Like `field`, they are reserved:
+ * the engine renders them itself, before inline plugins, so every consumer
+ * gets them without one.
  */
 const UNDERLINE_TAG = 'u';
+const SMALL_CAPS_TAG = 'smallcaps';
 
 /** The direct run formatting an engine-built text run carries for `style`. */
-function styleRunProps(style: InlineStyle): {bold?: boolean; italic?: boolean; underline?: 'single'} {
-  return {bold: style.bold, italic: style.italic, ...(style.underline ? {underline: style.underline} : {})};
+function styleRunProps(style: InlineStyle): {bold?: boolean; italic?: boolean; underline?: 'single'; smallCaps?: boolean} {
+  return {
+    bold: style.bold,
+    italic: style.italic,
+    ...(style.underline ? {underline: style.underline} : {}),
+    ...(style.smallCaps ? {smallCaps: true} : {}),
+  };
 }
 
 /**
@@ -239,6 +248,8 @@ function renderInline(
     }
     // `{% u %}` underlines its content (single) and nests freely with strong, em and other inline tags.
     if (node.tag === UNDERLINE_TAG) return api.renderInlineChildren(node, {...style, underline: 'single'});
+    // `{% smallcaps %}` sets its content in small capitals (`w:smallCaps`) and nests the same way.
+    if (node.tag === SMALL_CAPS_TAG) return api.renderInlineChildren(node, {...style, smallCaps: true});
     const plugin = inlineTags.get(String(node.tag ?? ''));
     if (plugin) return plugin.renderInline(node, api, style);
     throwUnhandledTag(node);

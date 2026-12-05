@@ -307,15 +307,19 @@ function describeFormat(signature: string): string {
   return signature.split(',').map((part) => (part.endsWith('=off') ? `explicitly not ${names[part.slice(0, -4)] ?? part.slice(0, -4)}` : names[part] ?? part)).join(', ');
 }
 
-/** The run formatting `pull` can write as markup: bold, italic and single underline. */
+/** The run formatting `pull` can write as markup: bold, italic, single underline and small caps. */
 function markupFor(signature: string): { open: string; close: string } | undefined {
   const parts = signature ? signature.split(',') : [];
-  if (parts.some((part) => part !== 'b' && part !== 'i' && part !== 'u=single')) return undefined;
+  if (parts.some((part) => part !== 'b' && part !== 'i' && part !== 'u=single' && part !== 'smallCaps')) return undefined;
   let open = '';
   let close = '';
   if (parts.includes('u=single')) {
     open += '{% u %}';
     close = `{% /u %}${close}`;
+  }
+  if (parts.includes('smallCaps')) {
+    open += '{% smallcaps %}';
+    close = `{% /smallcaps %}${close}`;
   }
   if (parts.includes('b')) {
     open += '**';
@@ -770,7 +774,7 @@ function planHunk(
   return { splices, crossReferences: units.filter((unit) => unit.crossReference).length, ...(removesMarkup ? { removesMarkup: true as const } : {}) };
 }
 
-/** Inline creation markup for an added paragraph, from its runs: bold, italic and underline as markup, other formatting reported. */
+/** Inline creation markup for an added paragraph, from its runs: bold, italic, underline and small caps as markup, other formatting reported. */
 function addedInline(paragraph: PullParagraph, notes: PullDiagnostic[], where: string): string {
   let out = '';
   let index = 0;

@@ -4,14 +4,14 @@ import { soleInlineTag } from './validate.js';
 
 /**
  * A formatting container in a paragraph's inline markup: the paragraph
- * itself (`root`), `**strong**`, `*em*`, `{% u %}`, `{% fill %}` or
- * `{% literal %}`. Text directly inside one container can be rewritten as one
+ * itself (`root`), `**strong**`, `*em*`, `{% u %}`, `{% smallcaps %}`,
+ * `{% fill %}` or `{% literal %}`. Text directly inside one container can be rewritten as one
  * span of the source; text in two containers cannot without moving markup.
  */
 export type SourceHolder = {
   id: number;
   parent: number | null;
-  kind: 'root' | 'strong' | 'em' | 'u' | 'fill' | 'literal' | 'attribute';
+  kind: 'root' | 'strong' | 'em' | 'u' | 'smallcaps' | 'fill' | 'literal' | 'attribute';
   /** The container's extent in the paragraph's read-back text. */
   start: number;
   end: number;
@@ -352,7 +352,7 @@ function mapUnit(source: string, unit: ParagraphUnit, built: BuiltParagraph): { 
           break;
         }
         case 'tag': {
-          if (node.tag === 'fill' || node.tag === 'u' || node.tag === 'literal') {
+          if (node.tag === 'fill' || node.tag === 'u' || node.tag === 'smallcaps' || node.tag === 'literal') {
             const [open] = consumeTag();
             const inner = openHolder(node.tag, holder, open);
             if (node.tag === 'fill') fixed('[', inner.id, 'fill-bracket');

@@ -122,7 +122,8 @@ export const TOC_ENTRY_UNSUPPORTED_TEXT = /["\\\u0000-\u001f]/u;
 /**
  * Inline tags and the attributes each admits. `literal` makes its content
  * literal text and `fill` marks a fill-in (both checked below); `u` underlines
- * its content and, like `**` and `*`, keeps the context it sits in; `fnref`
+ * its content and `smallcaps` sets it in small capitals, and both, like `**`
+ * and `*`, keep the context they sit in; `fnref`
  * places the reference mark of the `{% footnote %}` block with the same id;
  * `xref` places a cross-reference to the heading or list item whose `{% #id %}`
  * it names (`to`). It shows the target's number (`show="number"`, the
@@ -138,6 +139,7 @@ export const CREATION_INLINE_TAGS: Record<string, ReadonlySet<string>> = {
   literal: new Set(),
   fill: new Set(),
   u: new Set(),
+  smallcaps: new Set(),
   'esign-anchor': new Set(),
   fnref: new Set(['id']),
   xref: new Set(['to', 'show', 'number', 'format']),
@@ -442,7 +444,7 @@ function checkInline(children: MarkdocNode[], line: number | undefined, highligh
   }
   let depth = 0;
   let fillDepth = 0;
-  // Bold, italic or underline around the current node.
+  // Bold, italic, underline or small caps around the current node.
   let formatted = 0;
   const visit = (node: MarkdocNode, literal: boolean): void => {
     switch (node.type) {
@@ -516,8 +518,11 @@ function checkInline(children: MarkdocNode[], line: number | undefined, highligh
           }
           return;
         }
-        if (node.tag === 'u') {
-          if (!node.children.map((child) => inlineText(child)).join('')) creationError('INVALID_UNDERLINE', '{% u %} needs text, such as {% u %}Purchase Price{% /u %}.', node, line);
+        if (node.tag === 'u' || node.tag === 'smallcaps') {
+          if (!node.children.map((child) => inlineText(child)).join('')) {
+            if (node.tag === 'u') creationError('INVALID_UNDERLINE', '{% u %} needs text, such as {% u %}Purchase Price{% /u %}.', node, line);
+            creationError('INVALID_SMALL_CAPS', '{% smallcaps %} needs text, such as {% smallcaps %}Certain Definitions{% /smallcaps %}.', node, line);
+          }
           formatted += 1;
           node.children.forEach((child) => visit(child, literal));
           formatted -= 1;
@@ -551,7 +556,7 @@ function checkCrossReferenceTag(node: MarkdocNode, line: number | undefined, ins
   }
   if (show === 'text' && formatted) {
     // Word writes the result as the target's runs with their own formatting when it updates the field.
-    creationError('INVALID_CROSS_REFERENCE', '{% xref show="text" /%} shows the target\'s text with the target\'s formatting, and Word drops bold, italic or underline around it when fields update; move it outside the emphasis.', node, line);
+    creationError('INVALID_CROSS_REFERENCE', '{% xref show="text" /%} shows the target\'s text with the target\'s formatting, and Word drops bold, italic, underline or small caps around it when fields update; move it outside the emphasis.', node, line);
   }
   if (number !== undefined && (typeof number !== 'string' || !XREF_NUMBERS.has(number))) {
     creationError('INVALID_CROSS_REFERENCE', `{% xref /%} number must be "full", "paragraph" or "relative", got ${JSON.stringify(number)}.`, node, line);
@@ -568,7 +573,7 @@ function checkCrossReferenceTag(node: MarkdocNode, line: number | undefined, ins
 /**
  * One `{% tc level=N %}…{% /tc %}`: its content shows where it sits and is
  * also the text of a table-of-contents entry at `level` (a TC field). The
- * content is plain text, bold, italic or underlined, on one line, without a
+ * content is plain text, bold, italic, underlined or small caps, on one line, without a
  * double quote or backslash, which a TC instruction cannot carry.
  */
 function checkTableOfContentsEntryTag(node: MarkdocNode, line: number | undefined, inside: 'literal' | 'fill' | 'footnote' | null): void {
@@ -577,8 +582,8 @@ function checkTableOfContentsEntryTag(node: MarkdocNode, line: number | undefine
   if (!(TOC_ENTRY_LEVELS as readonly unknown[]).includes(level)) {
     creationError('INVALID_TOC_ENTRY', `{% tc %} needs level=1, 2 or 3, the table-of-contents level it lists at; got ${JSON.stringify(level ?? null)}.`, node, line);
   }
-  const plain = (child: MarkdocNode): boolean => child.type === 'text' || ((child.type === 'strong' || child.type === 'em' || (child.type === 'tag' && child.tag === 'u')) && child.children.every(plain));
-  if (!node.children.every(plain)) creationError('INVALID_TOC_ENTRY', '{% tc %} content must be plain text, bold, italic or underlined: no fill, cross-reference, footnote or line break.', node, line);
+  const plain = (child: MarkdocNode): boolean => child.type === 'text' || ((child.type === 'strong' || child.type === 'em' || (child.type === 'tag' && (child.tag === 'u' || child.tag === 'smallcaps'))) && child.children.every(plain));
+  if (!node.children.every(plain)) creationError('INVALID_TOC_ENTRY', '{% tc %} content must be plain text, bold, italic, underlined or small caps: no fill, cross-reference, footnote or line break.', node, line);
   const text = node.children.map((child) => inlineText(child)).join('');
   if (!text.trim()) creationError('INVALID_TOC_ENTRY', '{% tc %} needs text, such as {% tc level=1 %}Definitions{% /tc %}.', node, line);
   if (TOC_ENTRY_UNSUPPORTED_TEXT.test(text)) creationError('INVALID_TOC_ENTRY', `{% tc %} text '${text.slice(0, 40)}' holds a double quote or backslash, which a table-of-contents entry cannot carry.`, node, line);
@@ -799,7 +804,7 @@ function checkParagraphLayoutAttributes(node: MarkdocNode, line: number | undefi
 
 /**
  * A footnote body: one line of text, or paragraphs of text. Each paragraph
- * may hold inline formatting, `{% u %}`, `{% fill %}` and `{% literal %}`,
+ * may hold inline formatting, `{% u %}`, `{% smallcaps %}`, `{% fill %}` and `{% literal %}`,
  * but not a list, table, heading, line break, or another footnote.
  */
 function checkFootnoteBlock(node: MarkdocNode, line: number | undefined): void {
