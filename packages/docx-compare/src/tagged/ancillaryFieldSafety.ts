@@ -26,6 +26,7 @@ import {
 } from './opaquePassthrough.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 import { ComparisonError } from '../errors.js';
+import { compareCodeUnits } from '@usejunior/docx-core';
 
 const serializer = new XMLSerializer();
 const NOTE_PARTS = [
@@ -491,7 +492,7 @@ async function evaluateAncillaryFieldSafetyUnsafe(
     else bindingsByTarget.set(binding.targetPath, [binding]);
   }
 
-  for (const [targetPath, targetBindings] of [...bindingsByTarget].sort(([a], [b]) => a.localeCompare(b))) {
+  for (const [targetPath, targetBindings] of [...bindingsByTarget].sort(([a], [b]) => compareCodeUnits(a, b))) {
     const finalXml = resultParts.get(targetPath)!;
     const baseXml = await input.baseArchive.getFile(targetPath);
     const importedXml = baseXml === null

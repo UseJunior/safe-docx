@@ -41,6 +41,7 @@ import {
   type TaggedNode,
 } from './taggedTree.js';
 import { recordDegradation } from '../degradations.js';
+import { compareCodeUnits } from '@usejunior/docx-core';
 
 const PROPERTY_SCOPE_BY_CONTAINER: Readonly<Record<string, { child: string; scope: PropertyScope }>> = {
   r: { child: 'rPr', scope: 'run' },
@@ -97,7 +98,7 @@ function semanticAttributeSignature(element: WmlElement): string {
     })
     .map((attribute) => [attribute.namespaceURI ?? '', attribute.localName ?? attribute.name, attribute.value])
     .sort(([leftNamespace, leftName], [rightNamespace, rightName]) =>
-      `${leftNamespace}:${leftName}`.localeCompare(`${rightNamespace}:${rightName}`)));
+      compareCodeUnits(`${leftNamespace}:${leftName}`, `${rightNamespace}:${rightName}`)));
 }
 function alignmentKey(
   element: WmlElement,

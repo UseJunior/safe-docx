@@ -52,6 +52,7 @@ import { rowShape } from './tableTopologyGuard.js';
 import { PayloadFingerprints, resolvePartPath, sectionIndexOf } from './picturePayload.js';
 import type { UnrepresentedChange, UnrepresentedDrawingChange } from '../compare-types.js';
 import { ComparisonError } from '../errors.js';
+import { compareCodeUnits } from '@usejunior/docx-core';
 
 const WORD_2010_NS = 'http://schemas.microsoft.com/office/word/2010/wordml';
 const VML_NS = 'urn:schemas-microsoft-com:vml';
@@ -1994,7 +1995,7 @@ async function selectedAncillaryState(
 
   const stories: SelectedAncillaryStory[] = [];
   for (const [targetPath, bindings] of [...bindingsByTarget].sort(
-    ([left], [right]) => left.localeCompare(right),
+    ([left], [right]) => compareCodeUnits(left, right),
   )) {
     const xml = parts.get(targetPath)!;
     const root = parseXml(xml).documentElement;
@@ -2040,7 +2041,7 @@ function bucketStories(
     else buckets.set(key, [story]);
   }
   for (const bucket of buckets.values()) {
-    bucket.sort((left, right) => left.targetPath.localeCompare(right.targetPath));
+    bucket.sort((left, right) => compareCodeUnits(left.targetPath, right.targetPath));
   }
   return buckets;
 }
@@ -2479,7 +2480,7 @@ function ordinarySectionTopologyFingerprints(documentXml: string): string[] {
         for (const reference of references) reference.parentNode?.removeChild(reference);
         const key = (reference: Element): string =>
           `${reference.localName}:${reference.getAttributeNS(OOXML.W_NS, 'type') ?? reference.getAttribute('w:type') ?? ''}`;
-        for (const reference of references.sort((left, right) => key(left).localeCompare(key(right)))) {
+        for (const reference of references.sort((left, right) => compareCodeUnits(key(left), key(right)))) {
           clone.insertBefore(reference, placeholder);
         }
         clone.removeChild(placeholder);
@@ -2515,7 +2516,7 @@ function sectionSignatures(
     const bindings = state.auditBindings
       .filter((binding) => binding.sectionOrdinal === sectionOrdinal)
       .sort((left, right) =>
-        `${left.kind}:${left.role}`.localeCompare(`${right.kind}:${right.role}`),
+        compareCodeUnits(`${left.kind}:${left.role}`, `${right.kind}:${right.role}`),
       );
     const slots = bindings.map((binding) => {
       const selected = state.stories.find(

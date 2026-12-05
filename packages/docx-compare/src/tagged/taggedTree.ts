@@ -26,6 +26,7 @@
 import type { WmlElement } from '@usejunior/docx-core';
 import { childElements, CorrelationStatus } from '@usejunior/docx-core';
 import { ComparisonError } from '../errors.js';
+import { compareCodeUnits } from '@usejunior/docx-core';
 
 /** The two input documents a comparison projects back to. */
 export type Side = 'original' | 'revised';
@@ -444,7 +445,7 @@ export function elementSignature(element: WmlElement): string {
     if (attr.name === 'xmlns' || attr.name.startsWith('xmlns:')) continue;
     attrs.push([attr.namespaceURI ?? '', attr.localName ?? attr.name, attr.value]);
   }
-  attrs.sort((a, b) => (a[0] === b[0] ? a[1].localeCompare(b[1]) : a[0].localeCompare(b[0])));
+  attrs.sort((a, b) => (a[0] === b[0] ? compareCodeUnits(a[1], b[1]) : compareCodeUnits(a[0], b[0])));
 
   let ownText = '';
   for (let i = 0; i < element.childNodes.length; i++) {

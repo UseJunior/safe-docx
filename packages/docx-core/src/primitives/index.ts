@@ -24,6 +24,7 @@ export * from './text.js';
 export * from './body_fields.js';
 export * from './paragraph-index.js';
 export * from './xml.js';
+export * from './code_unit_order.js';
 export * from './dom-helpers.js';
 export * from './zip.js';
 export * from './merge_runs.js';
