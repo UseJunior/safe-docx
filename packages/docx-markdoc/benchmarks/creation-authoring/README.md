@@ -179,6 +179,11 @@ The model sees only the CLI's own documentation and the task:
   The prefixed count answers the colon question in #1640. Markdoc rejects
   `:` in a tag, so a prefixed attribute shows up as a Markdoc syntax error.
   The scan still counts it.
+- **Aliases.** From #1640 on, `{% paragraph-layout %}` also admits OOXML
+  aliases such as `keepNext`. The harness reads them from the measured
+  dist's `PARAGRAPH_LAYOUT_ATTRIBUTE_SPECS`. An alias is valid, so it is
+  not a guessed name, but it still counts as an OOXML-style name written.
+  The summary lists alias uses on their own line.
 
 ## Cost and latency
 

@@ -93,9 +93,19 @@ export function classifyError(error, grammar) {
 export function grammarFromDist(validate) {
   const tags = { ...validate.CREATION_BLOCK_TAGS, ...validate.CREATION_INLINE_TAGS };
   const attributes = new Map(Object.entries(tags).map(([tag, allowed]) => [tag, new Set(allowed)]));
+  // Attribute aliases (#1640): `PARAGRAPH_LAYOUT_ATTRIBUTE_SPECS` lists, per attribute, the alias names
+  // the tag also admits. A dist without it (before #1640) has none.
+  const aliases = new Map();
+  for (const spec of validate.PARAGRAPH_LAYOUT_ATTRIBUTE_SPECS ?? []) {
+    for (const alias of spec.aliases ?? []) {
+      attributes.get('paragraph-layout')?.add(alias);
+      aliases.set(`paragraph-layout ${alias}`, spec.name);
+    }
+  }
   return {
     allTags: new Set(Object.keys(tags)),
     attributes,
+    aliases,
     frontmatterKeys: new Set(validate.CREATION_FRONTMATTER_KEYS),
   };
 }
@@ -127,8 +137,10 @@ function withoutStrings(text) {
 
 /**
  * Every tag, attribute and frontmatter name the source uses that the grammar
- * does not admit there. This reads the whole source, so it finds guesses past
- * the first error `validate` stops at.
+ * does not admit there, plus (kind `alias`) every admitted alias such as
+ * `keepNext`: an OOXML name the grammar accepts is still an OOXML name the
+ * model wrote. This reads the whole source, so it finds guesses past the
+ * first error `validate` stops at.
  */
 export function scanNames(source, grammar) {
   const unknown = [];
@@ -157,6 +169,7 @@ export function scanNames(source, grammar) {
     const attrs = withoutStrings(rest);
     for (let attr = attrRe.exec(attrs); attr; attr = attrRe.exec(attrs)) {
       if (!allowed.has(attr[1])) unknown.push({ kind: 'attribute', name: attr[1], on: tag });
+      else if (grammar.aliases?.has(`${tag} ${attr[1]}`)) unknown.push({ kind: 'alias', name: attr[1], on: tag });
     }
   }
   return unknown.map((entry) => ({ ...entry, ooxml: ooxmlStyle(entry.name) }));
@@ -225,10 +238,14 @@ export function summarizeModel(allRecords) {
   const onTask = passing.filter((a) => a.usesExpected).length;
   const firstErrors = records.flatMap((r) => (r.attempts[0]?.pass ? [] : r.attempts[0]?.errors ?? []));
   const allErrors = records.flatMap((r) => r.attempts.flatMap((a) => a.errors ?? []));
-  const allNames = records.flatMap((r) => r.attempts.flatMap((a) => a.names ?? []));
-  const ooxml = allNames.filter((n) => n.ooxml);
+  const written = records.flatMap((r) => r.attempts.flatMap((a) => a.names ?? []));
+  const aliasNames = written.filter((n) => n.kind === 'alias');
+  const allNames = written.filter((n) => n.kind !== 'alias');
+  // OOXML-style names count whether the grammar rejects them or accepts them as aliases.
+  const ooxml = written.filter((n) => n.ooxml);
   const prefixed = ooxml.filter((n) => n.ooxml === 'prefixed');
   const sourcesWithOoxml = records.flatMap((r) => r.attempts).filter((a) => (a.names ?? []).some((n) => n.ooxml)).length;
+  const aliasCount = aliasNames.length;
   const attempts = allRecords.flatMap((r) => r.attempts);
   const seconds = attempts.map((a) => a.seconds ?? 0);
   const cost = attempts.reduce((sum, a) => sum + (a.costUsd ?? 0), 0);
@@ -250,6 +267,8 @@ export function summarizeModel(allRecords) {
     unknownNames: countBy(allNames.map((n) => `${n.kind}: ${n.on ? `${n.on} ` : ''}${n.name}`)),
     ooxmlNames: countBy(ooxml.map((n) => `${n.name} (${n.ooxml})`)),
     ooxmlCount: ooxml.length,
+    aliasCount,
+    aliases: countBy(aliasNames.map((n) => `${n.on} ${n.name}`)),
     prefixedCount: prefixed.length,
     sourcesWithOoxml,
     sources: scoredSources,
