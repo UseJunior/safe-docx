@@ -3635,7 +3635,7 @@
         "strategy": "tagged-tree",
         "projections": {
           "accept": {
-            "xmlSha256": "837b2fad08e6fdf6d62a9ea56486d1f58f17606f7ec9ceb878f7243b98628bd9",
+            "xmlSha256": "f31889fc1ccead38f23ea3afa52cdf1a0a37f9e83cfc5cc0a4856f8e9816bd5a",
             "textSha256": "568c7b6ebd9faa4e5878fce85038fdabd4579d90303f33837a0d97d9d836674d",
             "sourceTextSha256": "568c7b6ebd9faa4e5878fce85038fdabd4579d90303f33837a0d97d9d836674d",
             "matchesSourceText": true,
@@ -3683,7 +3683,7 @@
           {
             "path": "word/document.xml",
             "bytes": 26497,
-            "sha256": "f588404bea213bb78f4c4fe628703c4d454e482e9101c5e46845bb3d000fc6b3",
+            "sha256": "e0127714b1ffa1b08729a9eef77159f66617f49cc663a15b59d8d2affa4723c4",
             "kind": "xml"
           },
           {

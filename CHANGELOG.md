@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+- `compareDocuments` publishes a redline that inserts a paragraph directly
+  before an empty paragraph the original already had. Before, the comparison
+  refused with `TaggedPublicationSafetyError` (`formattingFidelity`): its
+  formatting check read Reject All the way LibreOffice merges paragraphs,
+  giving the empty paragraph the inserted paragraph's alignment, spacing,
+  style and mark font. Word, Aspose.Words and the spec keep the empty
+  paragraph's own formatting. The check now reads every merge that way, as
+  the paragraph-property check already did, and no longer counts the empty
+  final paragraph a removed final paragraph mark leaves behind. In
+  LibreOffice, Reject All of such a redline can still show the inserted
+  paragraph's formatting on that empty paragraph. When a whole paragraph is
+  deleted after a paragraph whose mark is formatted differently (for example
+  a bold heading mark before an italic body paragraph), the redline now
+  deletes the paragraph's own mark rather than the heading's, so Accept All
+  in Word keeps the heading's mark formatting. Before a table or another
+  non-paragraph block (a content control or custom XML element), the
+  deletion still moves to the heading's mark and the deleted paragraph's
+  mark records its own formatting in a formatting revision. At the end of the document it
+  also still moves there, without that revision: Word cannot accept or
+  reject any revision on a document's last paragraph mark, so the heading's
+  paragraph mark takes the last paragraph's mark formatting on Accept All.
+  (#1664)
 - `compareDocuments` tracks a header or footer that holds a simple field
   (`w:fldSimple`, such as Word's `Page <PAGE>` footer) when the header or
   footer is attached, dropped, or comes or goes with a section break. Before,

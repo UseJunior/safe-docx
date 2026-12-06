@@ -277,6 +277,25 @@ export function findFollowingSiblingParagraph(p: Element): Element | undefined {
   return undefined;
 }
 
+/**
+ * What follows a paragraph in its parent once block-level range/annotation
+ * markers are skipped, as {@link findFollowingSiblingParagraph} skips them:
+ * another paragraph, some other block (table, sdt, ...), or nothing but the
+ * section properties, so the paragraph's mark is its story's last (#1664).
+ */
+export function followingBlockKind(p: Element): 'paragraph' | 'other' | 'end' {
+  const parent = parentElement(p);
+  if (!parent) return 'end';
+  const siblings = childElements(parent);
+  for (let i = siblings.indexOf(p) + 1; i > 0 && i < siblings.length; i++) {
+    const sibling = siblings[i]!;
+    if (sibling.tagName === 'w:p') return 'paragraph';
+    if (RANGE_MARKUP_BLOCK_SIBLING_TAGS.has(sibling.tagName) || sibling.tagName === 'w:sectPr') continue;
+    return 'other';
+  }
+  return 'end';
+}
+
 /** True iff the paragraph still holds content beyond w:pPr and bare annotation markers. */
 function paragraphHasContent(p: Element, forFormatting = false): boolean {
   return childElements(p).some(

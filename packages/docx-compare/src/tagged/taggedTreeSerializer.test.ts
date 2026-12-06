@@ -512,10 +512,11 @@ describe('tagged-tree shadow serializer', () => {
   });
 
   test('orders a relocated paragraph deletion before paragraph-mark formatting', () => {
+    // Both marks format alike: marks that differ never relocate (#1664).
     const markProperties = '<w:rPr><w:b/></w:rPr>';
     const original = documentBody(
       `<w:p><w:pPr>${markProperties}</w:pPr><w:r><w:t>Keep</w:t></w:r></w:p>` +
-      '<w:p><w:r><w:t>Delete</w:t></w:r></w:p>',
+      `<w:p><w:pPr>${markProperties}</w:pPr><w:r><w:t>Delete</w:t></w:r></w:p>`,
     );
     const revised = documentBody(`<w:p><w:pPr>${markProperties}</w:pPr><w:r><w:t>Keep</w:t></w:r></w:p>`);
     const constructed = constructTaggedTree(original, revised);
