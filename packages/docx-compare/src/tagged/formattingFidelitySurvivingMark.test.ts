@@ -285,7 +285,7 @@ describe('formatting fidelity at the story\'s last paragraph mark', () => {
 
   test.openspec('[SDX-CMP-FIDMARK-09] Only the paragraph merged into the last mark has its mark formatting excused')(
     'excuses only the paragraph-mark run properties of the paragraph merged into the story\'s last mark',
-    async ({ given, when, then }: AllureBddContext) => {
+    async ({ when, then }: AllureBddContext) => {
       const deletedHeading = `<w:p><w:pPr><w:jc w:val="both"/><w:rPr><w:del w:id="1" ${REVISION}/><w:b/></w:rPr></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t>HEADING</w:t></w:r></w:p>`;
       const deletedLast = `<w:p><w:pPr><w:jc w:val="both"/><w:rPr><w:i/></w:rPr></w:pPr><w:del w:id="2" ${REVISION}><w:r><w:delText>GONE</w:delText></w:r></w:del></w:p>`;
       const boldHeading = (alignment: string) =>
