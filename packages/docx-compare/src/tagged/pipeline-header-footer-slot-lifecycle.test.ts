@@ -26,6 +26,7 @@ import { describe, expect } from 'vitest';
 import JSZip from 'jszip';
 import { DocxArchive, DocxDocument, OOXML, parseXml } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
+import { PAGE_NUMBER_FOOTER_PARAGRAPH } from '../testing/footer-story-fixture.js';
 import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { extractRoundTripComparisonText } from '../fieldComparisonSemantics.js';
 import { compareDocumentsAtomizer, type TaggedCompareResult } from './pipeline.js';
@@ -567,6 +568,67 @@ describe('header/footer attached to or dropped from a surviving section (#1394)'
       expect(reported.map((change) => change.kind)).toEqual(['added', 'removed', 'changed', 'changed']);
     });
   });
+});
+
+/**
+ * The field instructions a projection leaves live in the default footer the
+ * package selects: each `w:fldSimple` instruction and each complex field's
+ * `w:instrText`, trimmed.
+ */
+async function liveFooterFieldInstructions(buffer: Buffer, project: Projection): Promise<string[]> {
+  const archive = await DocxArchive.load(buffer);
+  const bindings = resolveEffectiveStoryBindings({
+    documentXml: project(await archive.getDocumentXml()),
+    relationshipsXml: await archive.getFile('word/_rels/document.xml.rels'),
+  });
+  const path = pageStorySlots(bindings).find(({ slot }) => slot.kind === 'footer')?.slot.targetPath;
+  if (!path) return [];
+  const footer = parseXml(project((await archive.getFile(path))!));
+  return [
+    ...Array.from(footer.getElementsByTagNameNS(W_NS, 'fldSimple'))
+      .map((field) => field.getAttributeNS(W_NS, 'instr') ?? ''),
+    ...Array.from(footer.getElementsByTagNameNS(W_NS, 'instrText')).map((element) => element.textContent ?? ''),
+  ].map((instruction) => instruction.trim());
+}
+
+describe('a header/footer slot whose story holds a simple field (#1663)', { timeout: LOAD_SENSITIVE_TIMEOUT_MS }, () => {
+  test.openspec('[SDX-CMP-SLOTLIFE-01] A header or footer attached to a surviving section is tracked as inserted content')(
+    'tracks an attached page-number footer so Reject All leaves no live field',
+    async ({ given, when, then }: AllureBddContext) => {
+      const [original, revised] = await given('one section with no footer; the revision adds a page-number footer', () =>
+        Promise.all([
+          packageWith(paragraph('Body'), '', []),
+          packageWith(paragraph('Body, revised'), ref('footer', 'rIdF'), [
+            story('rIdF', 'footer', 'footer1.xml', PAGE_NUMBER_FOOTER_PARAGRAPH),
+          ]),
+        ]));
+      const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+      await expectSlotRedline({ then }, original, revised, result);
+      await then('Reject All leaves no field in the footer and Accept All keeps both', async () => {
+        expect(await liveFooterFieldInstructions(result.document, rejectAllChanges)).toEqual([]);
+        expect(await liveFooterFieldInstructions(result.document, acceptAllChanges)).toEqual(['PAGE', 'NUMPAGES']);
+      });
+    },
+  );
+
+  test.openspec('[SDX-CMP-SLOTLIFE-02] A header or footer dropped from a surviving section is tracked as deleted content')(
+    'tracks a dropped page-number footer so Accept All leaves no live field',
+    async ({ given, when, then }: AllureBddContext) => {
+      const [original, revised] = await given('one section with a page-number footer; the revision drops it', () =>
+        Promise.all([
+          packageWith(paragraph('Body'), ref('footer', 'rIdF'), [
+            story('rIdF', 'footer', 'footer1.xml', PAGE_NUMBER_FOOTER_PARAGRAPH),
+          ]),
+          packageWith(paragraph('Body, revised'), '', []),
+        ]));
+      const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+      await expectSlotRedline({ then }, original, revised, result);
+      await then('Accept All leaves no field in the footer and Reject All restores both', async () => {
+        expect(await liveFooterFieldInstructions(result.document, acceptAllChanges)).toEqual([]);
+        expect(await liveFooterFieldInstructions(result.document, rejectAllChanges)).toEqual(['PAGE', 'NUMPAGES']);
+      });
+    },
+  );
 });
 
 const STYLE_NS = 'urn:oasis:names:tc:opendocument:xmlns:style:1.0';

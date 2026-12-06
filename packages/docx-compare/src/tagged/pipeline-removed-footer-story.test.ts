@@ -20,6 +20,11 @@ import {
   parseXml,
 } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
+import {
+  buildThreeSectionsFooterOnFirst,
+  PAGE_NUMBER_FOOTER_XML,
+  shownFooterSlots,
+} from '../testing/footer-story-fixture.js';
 import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { extractRoundTripComparisonText } from '../fieldComparisonSemantics.js';
 import { compareDocumentsAtomizer } from './pipeline.js';
@@ -514,5 +519,27 @@ describe('relationship-selected story removed with its section (#754)', () => {
       expect(result.unrepresentedChanges).toBeUndefined();
     },
     30_000,
+  );
+
+  test.openspec('[SDX-CMP-UNREP-04] Story selected only by a removed section slot is a tracked deletion')(
+    'tracks a simple-field page-number footer removed with its sections so Accept All leaves no live field',
+    async ({ given, when, then }: AllureBddContext) => {
+      // A reader evaluates a simple field whether or not it caches a result,
+      // so the field itself must be tracked, not only the runs inside it (#1663).
+      const original = await given('three sections, the first selecting a page-number footer the others inherit', () =>
+        buildThreeSectionsFooterOnFirst(PAGE_NUMBER_FOOTER_XML));
+      const revised = await given('the section breaks and the footer removed', () => buildThreeSectionsFooterOnFirst(null));
+      const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+      await then('Accept All shows the revised blank footer, with no field left live', async () => {
+        expect(await shownFooterSlots(result.document, acceptAllChanges)).toEqual(
+          await shownFooterSlots(revised, acceptAllChanges));
+        expect((await shownFooterSlots(result.document, acceptAllChanges)).join('')).not.toContain('PAGE');
+      });
+      await then('Reject All restores the footer, both fields included, on every section', async () => {
+        const rejected = await shownFooterSlots(result.document, rejectAllChanges);
+        expect(rejected).toEqual(await shownFooterSlots(original, rejectAllChanges));
+        expect(rejected.every((slot) => slot.includes('fields=[PAGE,NUMPAGES]'))).toBe(true);
+      });
+    },
   );
 });
