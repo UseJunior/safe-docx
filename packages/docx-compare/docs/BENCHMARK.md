@@ -83,6 +83,20 @@ Every refusal is a typed error; none publishes a redline whose Accept All or
 Reject All differs from the inputs. The seven refusals are the main body of
 remaining correctness work.
 
+### Microsoft Word reading of the 13 published redlines
+
+Measured 2026-12-06 with Word 16 for Mac: `word-fidelity-check` opens each
+redline, and `scripts/oracle/word/accept-reject` runs Word's Accept All and
+Reject All on it.
+
+| Check | Result |
+|---|---|
+| Opens without a repair dialog | 13 of 13 (one, nvca-coi-2024-to-2025, failed before 07a375fa and 370bb1ae; 0.26.1 fails it too) |
+| Word Accept All gives the revised document | 11 of 11 that Word resolved |
+| Word Reject All agrees with this package's Reject All | 10 of 11 (nvca-rofra-2024-to-2026 paragraph 91 differs, #1669) |
+| Word Reject All gives the original document | 3 of 11; on 8 pairs header or footer edits are untracked and listed in `unrepresentedChanges` (#763), and on ROFR paragraph 91 differs |
+| Word leaves a revision unresolved | 2 pairs (cp-csa-full-v1-to-v2.1: 1; yc-safe-cap-us-to-cayman: 2; #1669) |
+
 ## Redline quality
 
 The quality ratchet (`redline-quality-ratchet.corpus.test.ts`) compares the
