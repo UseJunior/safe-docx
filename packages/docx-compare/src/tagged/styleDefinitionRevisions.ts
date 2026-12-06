@@ -159,9 +159,9 @@ export function originalPropertyRecord(
   return record;
 }
 
-/** The prefixes a root's `mc:Ignorable` lists. */
-function ignorablePrefixes(root: Element): string[] {
-  return (root.getAttributeNS(MC_NS, 'Ignorable') ?? '').split(/\s+/u).filter(Boolean);
+/** The prefixes an element's own `mc:Ignorable` lists. */
+function ignorablePrefixes(element: Element): string[] {
+  return (element.getAttributeNS(MC_NS, 'Ignorable') ?? '').split(/\s+/u).filter(Boolean);
 }
 
 /** The prefix `root` declares for `namespace`, if any. */
@@ -173,23 +173,45 @@ function declaredPrefix(root: Element, namespace: string): string | undefined {
 }
 
 /**
+ * The markup-compatibility context the original part sets up anywhere in it:
+ * a prefix it binds to each namespace, and the namespaces some `mc:Ignorable`
+ * names. Declarations and `mc:Ignorable` may sit on the part root, on a
+ * property container, or on the extension element itself; a snapshot copy
+ * loses whatever sat above the copied child, so the whole part is read.
+ */
+function originalCompatibilityContext(originalRoot: Element): { prefixes: Map<string, string>; ignorable: Set<string> } {
+  const prefixes = new Map<string, string>();
+  const ignorable = new Set<string>();
+  for (const element of [originalRoot, ...Array.from(originalRoot.getElementsByTagName('*'))]) {
+    for (const attribute of Array.from(element.attributes)) {
+      if (attribute.prefix === 'xmlns' && !prefixes.has(attribute.value)) prefixes.set(attribute.value, attribute.localName);
+    }
+    for (const prefix of ignorablePrefixes(element)) {
+      const namespace = element.lookupNamespaceURI(prefix);
+      if (namespace) ignorable.add(namespace);
+    }
+  }
+  return { prefixes, ignorable };
+}
+
+/**
  * Give the compared part the markup-compatibility context that content copied
  * from the original part relies on. A snapshot taken from the original can
  * hold an extension element or attribute (for example `w14:glow`) that the
- * original root declares ignorable through `mc:Ignorable`; copied into a part
- * whose root neither declares the namespace nor lists it as ignorable, it
- * would make the part invalid (under the Markup Compatibility rules a
- * consumer rejects a non-ignorable namespace it does not understand). For each such namespace
- * the compared root gets the original's prefix declaration and, when the
- * original lists that prefix as ignorable, an `mc:Ignorable` entry. When the
- * compared root already binds that prefix to another namespace, the
- * extension content is dropped from the copies instead: it is ignorable by
- * definition, and the schema-defined properties are what Reject restores.
+ * original makes ignorable through `mc:Ignorable`, on the part root or on any
+ * ancestor of the extension. Copied into a part that neither declares the
+ * namespace nor lists it as ignorable, it would make the part invalid (under
+ * the Markup Compatibility rules a consumer rejects a non-ignorable namespace
+ * it does not understand). For each such namespace the compared root gets
+ * the original's prefix declaration and, when some `mc:Ignorable` in the
+ * original names that namespace, an `mc:Ignorable` entry. When the compared
+ * root already binds that prefix to another namespace, the extension content
+ * is dropped from the copies instead: it is ignorable by definition, and the
+ * schema-defined properties are what Reject restores.
  *
  * @see https://github.com/UseJunior/safe-docx/issues/1644
  */
 export function adoptMarkupCompatibility(originalRoot: Element, comparedRoot: Element, copies: readonly Element[]): void {
-  const originalIgnorable = new Set(ignorablePrefixes(originalRoot));
   const foreign = (namespace: string | null): namespace is string =>
     namespace !== null && namespace !== '' && namespace !== W && namespace !== XML_NS && namespace !== XMLNS_NS && namespace !== MC_NS;
   const namespaces = new Set<string>();
@@ -201,9 +223,11 @@ export function adoptMarkupCompatibility(originalRoot: Element, comparedRoot: El
       }
     }
   }
+  if (namespaces.size === 0) return;
+  const context = originalCompatibilityContext(originalRoot);
   const dropped = new Set<string>();
   for (const namespace of namespaces) {
-    const originalPrefix = declaredPrefix(originalRoot, namespace);
+    const originalPrefix = context.prefixes.get(namespace);
     let prefix = declaredPrefix(comparedRoot, namespace);
     if (!prefix) {
       if (!originalPrefix || comparedRoot.hasAttributeNS(XMLNS_NS, originalPrefix)) {
@@ -213,7 +237,7 @@ export function adoptMarkupCompatibility(originalRoot: Element, comparedRoot: El
       comparedRoot.setAttributeNS(XMLNS_NS, `xmlns:${originalPrefix}`, namespace);
       prefix = originalPrefix;
     }
-    if (!originalPrefix || !originalIgnorable.has(originalPrefix)) continue;
+    if (!context.ignorable.has(namespace)) continue;
     const ignorable = ignorablePrefixes(comparedRoot);
     if (ignorable.includes(prefix)) continue;
     const mcPrefix = declaredPrefix(comparedRoot, MC_NS) ?? (comparedRoot.hasAttributeNS(XMLNS_NS, 'mc') ? undefined : 'mc');

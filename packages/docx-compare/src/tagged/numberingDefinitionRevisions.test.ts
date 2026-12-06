@@ -330,6 +330,33 @@ describe('list definitions that differ between the two documents (#1644)', () =>
     60000,
   );
 
+  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.31' })(
+    'carries an ignorable scope the original declares below the part root',
+    async () => {
+      const W14 = 'http://schemas.microsoft.com/office/word/2010/wordml';
+      const MC = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
+      const part = (rPr: string, extra = '') =>
+        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:numbering xmlns:w="${W}"${extra}>` +
+        '<w:abstractNum w:abstractNumId="0"><w:nsid w:val="1A2B3C4D"/><w:lvl w:ilvl="0"><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/>' +
+        `${rPr}</w:lvl></w:abstractNum><w:num w:numId="9"><w:abstractNumId w:val="0"/></w:num></w:numbering>`;
+      const revised = await build(() => part('<w:rPr><w:b/></w:rPr>'));
+      // mc:Ignorable on the property container; on the extension element itself.
+      const originals = [
+        part(`<w:rPr xmlns:mc="${MC}" mc:Ignorable="w14"><w:i/><w14:glow w14:rad="0"/></w:rPr>`, ` xmlns:w14="${W14}"`),
+        part(`<w:rPr><w:i/><w14:glow xmlns:w14="${W14}" xmlns:mc="${MC}" mc:Ignorable="w14" w14:rad="0"/></w:rPr>`),
+      ];
+      for (const xml of originals) {
+        const original = await build(() => xml);
+        const result = await compareDocumentsAtomizer(original, revised, OPTIONS);
+        const numbering = await numberingOf(result.document);
+        expect(numbering).toContain('<w14:glow');
+        await assertSchema(result.document);
+      }
+    },
+    // Two comparisons plus four xmllint schema runs.
+    60000,
+  );
+
   test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.29' })(
     'gives a new style record an identifier no numbering record holds',
     async () => {
