@@ -1,0 +1,311 @@
+import { describe, expect } from 'vitest';
+import JSZip from 'jszip';
+import { spawnSync } from 'node:child_process';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { DocxDocument, parseXml } from '@usejunior/docx-core';
+import { compareDocumentsAtomizer } from './pipeline.js';
+import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
+import { formatUnrepresentedChangeWarnings } from '../unrepresented-change-warnings.js';
+import { testAllure } from '../testing/allure-test.js';
+
+const test = testAllure
+  .epic('Document Comparison')
+  .withLabels({ feature: 'Numbering Definition Revisions' });
+
+const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+const schemaScript = fileURLToPath(new URL('../../../../scripts/check_emitted_document_schema.mjs', import.meta.url));
+const fixture = fileURLToPath(new URL('../testing/fixtures/simple-price-change/original.docx', import.meta.url));
+const NUMBERING = 'word/numbering.xml';
+const OPTIONS = { moveDetection: { detectMoves: false } } as const;
+
+async function assertSchema(buffer: Buffer): Promise<void> {
+  const directory = await mkdtemp(join(tmpdir(), 'sdx-numbering-defs-'));
+  try {
+    const path = join(directory, 'compared.docx');
+    await writeFile(path, buffer);
+    const check = spawnSync(process.execPath, [schemaScript, path], { encoding: 'utf8' });
+    expect(check.status, check.stdout + check.stderr).toBe(0);
+    // The script reads only word/document.xml from a package; the numbering
+    // part, which this change edits, is validated as its own instance.
+    const numberingPath = join(directory, 'numbering.xml');
+    await writeFile(numberingPath, await numberingOf(buffer));
+    const numberingCheck = spawnSync(process.execPath, [schemaScript, numberingPath], { encoding: 'utf8' });
+    expect(numberingCheck.status, numberingCheck.stdout + numberingCheck.stderr).toBe(0);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+
+async function numberingOf(docx: Buffer): Promise<string> {
+  return (await JSZip.loadAsync(docx)).file(NUMBERING)!.async('string');
+}
+
+/**
+ * The `simple-price-change` fixture (a Word-saved package with nine single-level
+ * lists) with its first paragraph numbered by `numId` and its numbering part
+ * rewritten by `edit`.
+ */
+async function build(edit: (numbering: string) => string = (xml) => xml, numId = '9'): Promise<Buffer> {
+  const zip = await JSZip.loadAsync(await readFile(fixture));
+  const document = await zip.file('word/document.xml')!.async('string');
+  zip.file('word/document.xml', document.replace('<w:body><w:p>',
+    `<w:body><w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="${numId}"/></w:numPr></w:pPr>`));
+  zip.file(NUMBERING, edit(await zip.file(NUMBERING)!.async('string')));
+  return zip.generateAsync({ type: 'nodebuffer' });
+}
+
+/** The issue's revision: every `%1.` label becomes `(%1)` and every 360-twip hanging indent moves to 2880/720. */
+const REVISE = (xml: string): string => xml
+  .replaceAll('<w:lvlText w:val="%1."/>', '<w:lvlText w:val="(%1)"/>')
+  .replace(/<w:ind w:left="\d+" w:hanging="360"\/>/gu, '<w:ind w:left="2880" w:hanging="720"/>');
+
+function children(element: Element | null | undefined): Element[] {
+  return element ? Array.from(element.childNodes).filter((n): n is Element => n.nodeType === 1) : [];
+}
+
+function wChild(element: Element | null | undefined, name: string): Element | undefined {
+  return children(element).find((c) => c.namespaceURI === W && c.localName === name);
+}
+
+/** Order-insensitive form of a property container. */
+function props(container: Element | undefined): string {
+  const visit = (node: Element): string => {
+    const attrs = Array.from(node.attributes).filter((a) => !a.name.startsWith('xmlns'))
+      .map((a) => `${a.localName}=${a.value}`).sort().join(',');
+    return `${node.localName}[${attrs}](${children(node).map(visit).sort().join('')})`;
+  };
+  return children(container).map(visit).sort().join('');
+}
+
+/** Each level's paragraph and number-text run properties, keyed by its definition and level. */
+function levelProperties(xml: string): Record<string, string> {
+  const root = parseXml(xml).documentElement;
+  const out: Record<string, string> = {};
+  for (const level of Array.from(root.getElementsByTagNameNS(W, 'lvl'))) {
+    const holder = level.parentNode as Element;
+    const key = holder.localName === 'abstractNum'
+      ? `abstract ${holder.getAttributeNS(W, 'abstractNumId')}`
+      : `num ${(holder.parentNode as Element).getAttributeNS(W, 'numId')}`;
+    out[`${key} level ${level.getAttributeNS(W, 'ilvl')} pPr`] = props(wChild(level, 'pPr'));
+    out[`${key} level ${level.getAttributeNS(W, 'ilvl')} rPr`] = props(wChild(level, 'rPr'));
+  }
+  return out;
+}
+
+function recordCount(xml: string): number {
+  const doc = parseXml(xml);
+  return doc.getElementsByTagNameNS(W, 'pPrChange').length + doc.getElementsByTagNameNS(W, 'rPrChange').length;
+}
+
+async function project(docx: Buffer, mode: 'accept' | 'reject'): Promise<string> {
+  const doc = await DocxDocument.load(docx);
+  if (mode === 'accept') await doc.acceptChanges();
+  else await doc.rejectChanges();
+  return numberingOf((await doc.toBuffer({ cleanBookmarks: false })).buffer);
+}
+
+function level0(xml: string, abstractNumId: string): Element {
+  const abstract = Array.from(parseXml(xml).documentElement.getElementsByTagNameNS(W, 'abstractNum'))
+    .find((a) => a.getAttributeNS(W, 'abstractNumId') === abstractNumId)!;
+  return wChild(abstract, 'lvl')!;
+}
+
+describe('list definitions that differ between the two documents (#1644)', () => {
+  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.29' })(
+    'records the level indent as a pPrChange and lists the level text as unrepresented',
+    async () => {
+      const original = await build();
+      const revised = await build(REVISE);
+      const result = await compareDocumentsAtomizer(original, revised, OPTIONS);
+      const numbering = await numberingOf(result.document);
+
+      // The numbered paragraph's level: indent recorded with the original value.
+      const record = wChild(wChild(level0(numbering, '0'), 'pPr'), 'pPrChange')!;
+      expect(record).toBeDefined();
+      expect(record.getAttributeNS(W, 'author')).toBe('Comparison');
+      expect(props(wChild(record, 'pPr'))).toContain('ind[hanging=360,left=1800]');
+      expect(props(wChild(level0(numbering, '0'), 'pPr'))).toContain('ind[hanging=720,left=2880]');
+      // The level text has no record: the redline carries the revised value.
+      expect(wChild(level0(numbering, '0'), 'lvlText')!.getAttributeNS(W, 'val')).toBe('(%1)');
+
+      const listed = (result.unrepresentedChanges ?? []).filter((change) => change.scope === 'numbering');
+      const forList = listed.find((change) => change.numbering?.abstractNumId === '0');
+      expect(forList).toEqual({
+        scope: 'numbering',
+        kind: 'changed',
+        sectionIndex: 0,
+        numbering: { partPath: NUMBERING, definition: 'abstractNum', abstractNumId: '0', ilvl: '0', elements: ['w:lvlText'] },
+      });
+      // Every `%1.` level is listed, and only for its level text.
+      expect(listed.every((change) => change.numbering?.elements.join() === 'w:lvlText')).toBe(true);
+      expect(listed.length).toBe((await numberingOf(original)).split('<w:lvlText w:val="%1."/>').length - 1);
+      expect(formatUnrepresentedChangeWarnings([forList!])[0]).toContain('abstract list definition 0, level 0 (w:lvlText) in word/numbering.xml');
+
+      await assertSchema(result.document);
+    },
+    // Two comparisons plus two xmllint schema runs.
+    60000,
+  );
+
+  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.9.22' })(
+    'reject restores the original level properties and accept keeps the revised ones with no record left',
+    async () => {
+      const original = await build();
+      const revised = await build(REVISE);
+      const result = await compareDocumentsAtomizer(original, revised, OPTIONS);
+      const originalLevels = levelProperties(await numberingOf(original));
+      const revisedLevels = levelProperties(await numberingOf(revised));
+
+      const rejected = await project(result.document, 'reject');
+      const accepted = await project(result.document, 'accept');
+      expect(levelProperties(rejected)).toEqual(originalLevels);
+      expect(levelProperties(accepted)).toEqual(revisedLevels);
+      expect(recordCount(rejected)).toBe(0);
+      expect(recordCount(accepted)).toBe(0);
+      expect(props(wChild(level0(rejected, '0'), 'pPr'))).toContain('ind[hanging=360,left=1800]');
+
+      // The comparison's own acceptor projects the same way.
+      const numbering = await numberingOf(result.document);
+      expect(levelProperties(rejectAllChanges(numbering))).toEqual(originalLevels);
+      expect(levelProperties(acceptAllChanges(numbering))).toEqual(revisedLevels);
+    },
+  );
+
+  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.9.6' })(
+    'leaves the numbering part untouched and lists nothing when the definitions match',
+    async () => {
+      const original = await build();
+      const revised = await build();
+      const result = await compareDocumentsAtomizer(original, revised, OPTIONS);
+      expect(await numberingOf(result.document)).toBe(await numberingOf(revised));
+      expect((result.unrepresentedChanges ?? []).filter((change) => change.scope === 'numbering')).toEqual([]);
+    },
+  );
+
+  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.31' })(
+    'records number-text run properties and a level override, and lists a changed start override',
+    async () => {
+      const addOverride = (start: string, indent: string, bold: boolean) => (xml: string) => xml.replace(
+        '<w:num w:numId="9"><w:abstractNumId w:val="0"/></w:num>',
+        `<w:num w:numId="9"><w:abstractNumId w:val="0"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="${start}"/>` +
+        `<w:lvl w:ilvl="0"><w:start w:val="${start}"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/>` +
+        `<w:pPr><w:ind w:left="${indent}" w:hanging="360"/></w:pPr>${bold ? '<w:rPr><w:b/></w:rPr>' : ''}</w:lvl></w:lvlOverride></w:num>`);
+      const withRunProperties = (xml: string) => xml.replace(
+        '<w:ind w:left="1440" w:hanging="360"/></w:pPr>',
+        '<w:ind w:left="1440" w:hanging="360"/></w:pPr><w:rPr><w:b/></w:rPr>');
+      const original = await build(addOverride('2', '720', false));
+      const revised = await build((xml) => withRunProperties(addOverride('5', '1080', true)(xml)));
+      const result = await compareDocumentsAtomizer(original, revised, OPTIONS);
+      const numbering = await numberingOf(result.document);
+
+      // abstractNum 1 gained number-text run properties: an empty snapshot.
+      const abstractRecord = wChild(wChild(level0(numbering, '1'), 'rPr'), 'rPrChange')!;
+      expect(children(wChild(abstractRecord, 'rPr'))).toEqual([]);
+      // The override level records both containers.
+      const overrideLevel = parseXml(numbering).getElementsByTagNameNS(W, 'lvlOverride')[0]!.getElementsByTagNameNS(W, 'lvl')[0]!;
+      expect(wChild(wChild(overrideLevel, 'pPr'), 'pPrChange')).toBeDefined();
+      expect(wChild(wChild(overrideLevel, 'rPr'), 'rPrChange')).toBeDefined();
+      expect(children(overrideLevel).map((c) => c.localName)).toEqual(['start', 'numFmt', 'lvlText', 'pPr', 'rPr']);
+
+      const listed = (result.unrepresentedChanges ?? []).filter((change) => change.scope === 'numbering');
+      expect(listed).toEqual([{
+        scope: 'numbering',
+        kind: 'changed',
+        sectionIndex: 0,
+        numbering: { partPath: NUMBERING, definition: 'num', numId: '9', ilvl: '0', elements: ['w:startOverride', 'w:start'] },
+      }]);
+
+      expect(levelProperties(await project(result.document, 'reject'))).toEqual(levelProperties(await numberingOf(original)));
+      expect(levelProperties(await project(result.document, 'accept'))).toEqual(levelProperties(await numberingOf(revised)));
+      await assertSchema(result.document);
+    },
+    // Two comparisons plus two xmllint schema runs.
+    60000,
+  );
+
+  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.9.6' })(
+    'pairs a renumbered definition by its nsid and records its level change',
+    async () => {
+      const original = await build();
+      // Word renumbered the definition (0 -> 99) but kept its list identity.
+      const revised = await build((xml) => REVISE(xml)
+        .replace('<w:abstractNum w:abstractNumId="0">', '<w:abstractNum w:abstractNumId="99">')
+        .replace('<w:num w:numId="9"><w:abstractNumId w:val="0"/></w:num>', '<w:num w:numId="9"><w:abstractNumId w:val="99"/></w:num>'));
+      const result = await compareDocumentsAtomizer(original, revised, OPTIONS);
+      const numbering = await numberingOf(result.document);
+      const record = wChild(wChild(level0(numbering, '99'), 'pPr'), 'pPrChange')!;
+      expect(props(wChild(record, 'pPr'))).toContain('ind[hanging=360,left=1800]');
+      const listed = (result.unrepresentedChanges ?? []).filter((change) => change.scope === 'numbering');
+      expect(listed.find((change) => change.numbering?.numId === '9')).toBeUndefined();
+      expect(listed.find((change) => change.numbering?.abstractNumId === '99')?.numbering?.elements).toEqual(['w:lvlText']);
+      expect(props(wChild(level0(await project(result.document, 'reject'), '99'), 'pPr'))).toContain('ind[hanging=360,left=1800]');
+    },
+  );
+
+  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.9.6' })(
+    'does not pair a definition whose nsid changed: no record, its instance listed as rebound',
+    async () => {
+      const original = await build();
+      const revised = await build((xml) => REVISE(xml).replace('<w:nsid w:val="FFFFFF7C"/>', '<w:nsid w:val="0A1B2C3D"/>'));
+      const result = await compareDocumentsAtomizer(original, revised, OPTIONS);
+      const numbering = await numberingOf(result.document);
+      expect(wChild(wChild(level0(numbering, '0'), 'pPr'), 'pPrChange')).toBeUndefined();
+      const listed = (result.unrepresentedChanges ?? []).filter((change) => change.scope === 'numbering');
+      expect(listed.filter((change) => change.numbering?.abstractNumId === '0')).toEqual([]);
+      expect(listed.find((change) => change.numbering?.numId === '9')).toEqual({
+        scope: 'numbering',
+        kind: 'changed',
+        sectionIndex: 0,
+        numbering: { partPath: NUMBERING, definition: 'num', numId: '9', elements: ['w:abstractNumId'] },
+      });
+    },
+  );
+
+  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.9.6' })(
+    'lists an instance rebound to another abstract definition without comparing its overrides',
+    async () => {
+      const original = await build();
+      const revised = await build((xml) => xml.replace(
+        '<w:num w:numId="9"><w:abstractNumId w:val="0"/></w:num>',
+        '<w:num w:numId="9"><w:abstractNumId w:val="1"/></w:num>'));
+      const result = await compareDocumentsAtomizer(original, revised, OPTIONS);
+      expect(recordCount(await numberingOf(result.document))).toBe(0);
+      expect((result.unrepresentedChanges ?? []).filter((change) => change.scope === 'numbering')).toEqual([{
+        scope: 'numbering',
+        kind: 'changed',
+        sectionIndex: 0,
+        numbering: { partPath: NUMBERING, definition: 'num', numId: '9', elements: ['w:abstractNumId'] },
+      }]);
+    },
+  );
+
+  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.29' })(
+    'keeps a prior level record and its author when the current properties are unchanged',
+    async () => {
+      const prior = (xml: string) => xml.replace(
+        '<w:ind w:left="1800" w:hanging="360"/></w:pPr>',
+        '<w:ind w:left="1800" w:hanging="360"/><w:pPrChange w:id="900" w:author="Prior Editor" w:date="2020-01-01T00:00:00Z"><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:pPrChange></w:pPr>');
+      const original = await build(prior);
+      const revised = await build();
+      const result = await compareDocumentsAtomizer(original, revised, OPTIONS);
+      const record = wChild(wChild(level0(await numberingOf(result.document), '0'), 'pPr'), 'pPrChange')!;
+      expect(record.getAttributeNS(W, 'author')).toBe('Prior Editor');
+      expect(props(wChild(record, 'pPr'))).toContain('ind[hanging=360,left=720]');
+      expect(levelProperties(await project(result.document, 'reject'))).toEqual(levelProperties(await project(original, 'reject')));
+    },
+  );
+
+  test('records and lists nothing when format detection is off', async () => {
+    const original = await build();
+    const revised = await build(REVISE);
+    const result = await compareDocumentsAtomizer(original, revised, {
+      ...OPTIONS,
+      formatDetection: { detectFormatChanges: false },
+    });
+    expect(await numberingOf(result.document)).toBe(await numberingOf(revised));
+    expect((result.unrepresentedChanges ?? []).filter((change) => change.scope === 'numbering')).toEqual([]);
+  });
+});

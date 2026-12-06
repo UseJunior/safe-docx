@@ -11,13 +11,16 @@ export interface StyleDefinitionRevisionOptions {
   date?: Date;
 }
 
-/** The styles part the main story's relationships name, or undefined. */
-async function stylesPartPath(archive: DocxArchive): Promise<string | undefined> {
+/**
+ * The part of `relationshipType` the main story's relationships name, or
+ * undefined. Shared with the numbering-definitions pass.
+ */
+export async function mainStoryRelatedPartPath(archive: DocxArchive, relationshipType: string): Promise<string | undefined> {
   const relationshipsXml = await archive.getFile('word/_rels/document.xml.rels');
   if (relationshipsXml === null) return undefined;
   for (const relationship of Array.from(parseXml(relationshipsXml).getElementsByTagNameNS(PACKAGE_RELATIONSHIPS_NS, 'Relationship'))) {
     if (relationship.getAttribute('TargetMode') === 'External') continue;
-    if (relationship.getAttribute('Type') !== STYLES_RELATIONSHIP_TYPE) continue;
+    if (relationship.getAttribute('Type') !== relationshipType) continue;
     const target = relationship.getAttribute('Target');
     if (!target) continue;
     const path = normalizeOpcRelationshipTarget({ ownerPart: 'word/document.xml', target }).target;
@@ -26,7 +29,12 @@ async function stylesPartPath(archive: DocxArchive): Promise<string | undefined>
   return undefined;
 }
 
-const children = (element: Element | null | undefined): Element[] => {
+/** The styles part the main story's relationships name, or undefined. */
+async function stylesPartPath(archive: DocxArchive): Promise<string | undefined> {
+  return mainStoryRelatedPartPath(archive, STYLES_RELATIONSHIP_TYPE);
+}
+
+export const children = (element: Element | null | undefined): Element[] => {
   const result: Element[] = [];
   for (let child = element?.firstChild ?? null; child; child = child.nextSibling) {
     if (child.nodeType === 1) result.push(child as Element);
@@ -34,11 +42,11 @@ const children = (element: Element | null | undefined): Element[] => {
   return result;
 };
 
-const wChild = (element: Element | null | undefined, name: string): Element | undefined =>
+export const wChild = (element: Element | null | undefined, name: string): Element | undefined =>
   children(element).find((child) => child.namespaceURI === W && child.localName === name);
 
 /** Order- and prefix-insensitive form of a property element's content. */
-function canonical(element: Element | undefined, skip: string): string {
+export function canonical(element: Element | undefined, skip: string): string {
   if (!element) return '';
   const visit = (node: Element): string => {
     const attributes = Array.from(node.attributes)
@@ -52,14 +60,14 @@ function canonical(element: Element | undefined, skip: string): string {
     .map(visit).join('');
 }
 
-interface PropertySlot {
+export interface PropertySlot {
   /** The property container name (`pPr` or `rPr`). */
   container: 'pPr' | 'rPr';
   /** Its change-record child (`pPrChange` or `rPrChange`). */
   change: 'pPrChange' | 'rPrChange';
 }
 
-const SLOTS: readonly PropertySlot[] = [
+export const SLOTS: readonly PropertySlot[] = [
   { container: 'pPr', change: 'pPrChange' },
   { container: 'rPr', change: 'rPrChange' },
 ];
@@ -68,7 +76,7 @@ const SLOTS: readonly PropertySlot[] = [
  * The properties a side shows once its own pending record is rejected: the
  * record's snapshot when there is one, else the current properties.
  */
-function rejectedProperties(properties: Element | undefined, slot: PropertySlot): string {
+export function rejectedProperties(properties: Element | undefined, slot: PropertySlot): string {
   const record = wChild(properties, slot.change);
   return record ? canonical(wChild(record, slot.container), '') : canonical(properties, slot.change);
 }
@@ -114,6 +122,69 @@ function ensureContainer(host: Element, slot: PropertySlot): Element {
   const before = children(host).find((child) => child.namespaceURI === W && after.includes(child.localName));
   host.insertBefore(container, before ?? null);
   return container;
+}
+
+/**
+ * The change record a revised property container gets so that Reject shows
+ * the original's properties: the original's own record (with its author)
+ * when the original carries one and the current properties are unchanged,
+ * otherwise a new record holding the original's Reject projection. The
+ * record's `w:id` is left for the caller to allocate.
+ */
+export function originalPropertyRecord(
+  comparedDocument: Document,
+  originalProperties: Element | undefined,
+  comparedProperties: Element | undefined,
+  slot: PropertySlot,
+  options: StyleDefinitionRevisionOptions,
+): Element {
+  const originalRecord = wChild(originalProperties, slot.change);
+  if (originalRecord && canonical(originalProperties, slot.change) === canonical(comparedProperties, slot.change)) {
+    return comparedDocument.importNode(originalRecord, true) as Element;
+  }
+  const record = comparedDocument.createElementNS(W, `w:${slot.change}`);
+  record.setAttributeNS(W, 'w:author', options.author);
+  if (options.date) record.setAttributeNS(W, 'w:date', formatDate(options.date));
+  const snapshot = comparedDocument.createElementNS(W, `w:${slot.container}`);
+  const source = originalRecord ? wChild(originalRecord, slot.container) : originalProperties;
+  for (const child of children(source)) {
+    if (child.namespaceURI === W && child.localName === slot.change) continue;
+    snapshot.appendChild(comparedDocument.importNode(child, true));
+  }
+  record.appendChild(snapshot);
+  return record;
+}
+
+/**
+ * The highest numeric `w:id` among the named parts, so a new record's
+ * identifier stays unique across the package's revisions. A part in `live`
+ * is read from that in-memory root instead of the archive. Read through the
+ * parser so any legal spelling of the attribute (quote style, prefix, a
+ * signed or zero-padded number) is counted by its value. Exact integers:
+ * ST_DecimalNumber is xsd:integer, past Number's safe range.
+ */
+export async function highestRevisionId(
+  archive: DocxArchive,
+  paths: readonly string[],
+  live: ReadonlyMap<string, Element>,
+): Promise<bigint> {
+  let maximum = 0n;
+  for (const path of new Set(paths)) {
+    const root = live.get(path) ?? await (async () => {
+      const xml = await archive.getFile(path);
+      return xml === null ? null : parseXml(xml).documentElement;
+    })();
+    if (!root) continue;
+    for (const element of [root, ...Array.from(root.getElementsByTagName('*'))]) {
+      const value = element.getAttributeNS(W, 'id');
+      if (!value) continue;
+      const digits = value.trim().replace(/^\+/u, '');
+      if (!/^-?\d+$/u.test(digits)) continue;
+      const numeric = BigInt(digits);
+      if (numeric > maximum) maximum = numeric;
+    }
+  }
+  return maximum;
 }
 
 /**
@@ -172,49 +243,14 @@ export async function trackStyleDefinitionChanges(
       const comparedProperties = wChild(comparedHost, slot.container);
       const target = rejectedProperties(originalProperties, slot);
       if (rejectedProperties(comparedProperties, slot) === target) continue;
-      const originalRecord = wChild(originalProperties, slot.change);
-      let record: Element;
-      if (originalRecord && canonical(originalProperties, slot.change) === canonical(comparedProperties, slot.change)) {
-        record = comparedDocument.importNode(originalRecord, true) as Element;
-      } else {
-        record = comparedDocument.createElementNS(W, `w:${slot.change}`);
-        record.setAttributeNS(W, 'w:author', options.author);
-        if (options.date) record.setAttributeNS(W, 'w:date', formatDate(options.date));
-        const snapshot = comparedDocument.createElementNS(W, `w:${slot.container}`);
-        const source = originalRecord ? wChild(originalRecord, slot.container) : originalProperties;
-        for (const child of children(source)) {
-          if (child.namespaceURI === W && child.localName === slot.change) continue;
-          snapshot.appendChild(comparedDocument.importNode(child, true));
-        }
-        record.appendChild(snapshot);
-      }
+      const record = originalPropertyRecord(comparedDocument, originalProperties, comparedProperties, slot, options);
       pending.push({ host: comparedHost, slot, record });
     }
   }
   if (pending.length === 0) return compared;
 
-  // Identifiers stay unique across the package's revisions.
-  // Read through the parser so any legal spelling of the attribute (quote
-  // style, prefix, a signed or zero-padded number) is counted by its value.
-  // Exact integers: ST_DecimalNumber is xsd:integer, past Number's safe range.
-  let maximum = 0n;
-  for (const path of [...await revisionStoryPartPaths(comparedArchive), comparedPath]) {
-    const root = path === comparedPath
-      ? comparedRoot
-      : await (async () => {
-        const xml = await comparedArchive.getFile(path);
-        return xml === null ? null : parseXml(xml).documentElement;
-      })();
-    if (!root) continue;
-    for (const element of [root, ...Array.from(root.getElementsByTagName('*'))]) {
-      const value = element.getAttributeNS(W, 'id');
-      if (!value) continue;
-      const digits = value.trim().replace(/^\+/u, '');
-      if (!/^-?\d+$/u.test(digits)) continue;
-      const numeric = BigInt(digits);
-      if (numeric > maximum) maximum = numeric;
-    }
-  }
+  let maximum = await highestRevisionId(comparedArchive, [...await revisionStoryPartPaths(comparedArchive), comparedPath],
+    new Map([[comparedPath, comparedRoot]]));
   for (const { host, slot, record } of pending) {
     const container = ensureContainer(host, slot);
     const stale = wChild(container, slot.change);

@@ -48,6 +48,15 @@ function describeScope(change: UnrepresentedChange): string {
     const source = change.kind === 'added' ? 'revised' : 'original';
     return `table with no rows${change.table ? ` (w:tbl #${change.table.index + 1} of the ${source} document)` : ''}`;
   }
+  if (change.scope === 'numbering') {
+    const numbering = change.numbering;
+    if (!numbering) return 'list definition';
+    const definition = numbering.definition === 'abstractNum'
+      ? `abstract list definition ${numbering.abstractNumId ?? ''}`.trim()
+      : `list instance ${numbering.numId ?? ''}`.trim();
+    const level = numbering.ilvl !== undefined ? `, level ${numbering.ilvl}` : '';
+    return `${definition}${level} (${numbering.elements.join(', ')}) in ${numbering.partPath}`;
+  }
   return change.role ? `${change.role} ${change.scope}` : change.scope;
 }
 
@@ -79,6 +88,8 @@ export function formatUnrepresentedChangeWarnings(
     `(sectionIndex ${change.sectionIndex}) has no tracked-change markup in the redline; ` +
     (change.scope === 'drawing'
       ? 'the redline shows the revised shape, which Reject All keeps. Review that part manually.'
+      : change.scope === 'numbering'
+        ? 'the redline carries the revised list definition for it, which Reject All keeps. Review that part manually.'
       : change.scope === 'table'
         ? `no revision can mark a table without rows, so the redline leaves it out and ` +
           `${change.kind === 'added' ? 'Accept All' : 'Reject All'} lacks it. It holds no text. Review that part manually.`

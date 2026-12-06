@@ -24,11 +24,11 @@
       "word/comments.xml",
       "word/glossary/document.xml",
       "word/styles.xml",
+      "word/numbering.xml (w:pPrChange / w:rPrChange under a numbering level only)",
       "header and footer parts a section selects through w:headerReference/w:footerReference"
     ],
     "preservationOnly": [
-      "header and footer parts no section selects",
-      "word/numbering.xml"
+      "header and footer parts no section selects"
     ]
   },
   "records": [
@@ -949,6 +949,83 @@
         }
       ],
       "notes": "Metadata and the XSD-declared numPr/fldChar parents are validated; semantic resolution and emission are absent."
+    },
+    {
+      "id": "advanced-revision.numbering-level-properties",
+      "elements": [
+        "numbering level pPrChange",
+        "numbering level rPrChange"
+      ],
+      "normativeSections": {
+        "numbering level pPrChange": [
+          "ECMA-PART1-17-9-22",
+          "ECMA-PART1-17-13-5-29"
+        ],
+        "numbering level rPrChange": [
+          "ECMA-PART1-17-9-6",
+          "ECMA-PART1-17-13-5-31"
+        ]
+      },
+      "classification": "implemented",
+      "operations": {
+        "emit": "non-goal",
+        "accept": "implemented",
+        "reject": "implemented",
+        "comparison": {
+          "inplace": "implemented",
+          "rebuild": "non-goal"
+        },
+        "reconstruction": {
+          "inplace": "non-goal",
+          "rebuild": "non-goal"
+        }
+      },
+      "evidence": [
+        {
+          "id": "ADV-NUMBERING-LEVEL-01",
+          "sources": [
+            "packages/docx-core/src/primitives/numbering_revisions.ts",
+            "packages/docx-core/src/primitives/document.ts",
+            "packages/docx-compare/src/tagged/numberingDefinitionRevisions.ts"
+          ],
+          "test": {
+            "path": "packages/docx-core/src/integration/advanced-revision-classification.test.ts"
+          },
+          "claims": [
+            {
+              "element": "numbering level pPrChange",
+              "operation": "accept",
+              "story": "numbering"
+            },
+            {
+              "element": "numbering level pPrChange",
+              "operation": "reject",
+              "story": "numbering"
+            },
+            {
+              "element": "numbering level pPrChange",
+              "operation": "comparison.inplace",
+              "story": "numbering"
+            },
+            {
+              "element": "numbering level rPrChange",
+              "operation": "accept",
+              "story": "numbering"
+            },
+            {
+              "element": "numbering level rPrChange",
+              "operation": "reject",
+              "story": "numbering"
+            },
+            {
+              "element": "numbering level rPrChange",
+              "operation": "comparison.inplace",
+              "story": "numbering"
+            }
+          ]
+        }
+      ],
+      "notes": "Covers w:pPrChange / w:rPrChange in the w:pPr (CT_PPrGeneral) and w:rPr (CT_RPr) of a w:lvl under w:abstractNum or w:num/w:lvlOverride in the numbering part. Package-wide and selective accept and reject resolve them in their own selection scope (#1644). Comparison records a paired level's paragraph and number-text run property change; the rest of a level (w:lvlText, w:numFmt, w:start, w:lvlRestart, w:pStyle, w:isLgl, w:suff, w:lvlJc), the w:num binding and level overrides have no revision record and are reported in unrepresentedChanges with scope numbering, while the redline carries the revised value. The paragraph-level numberingChange record is classified separately by advanced-revision.numbering-properties."
     },
     {
       "id": "advanced-revision.table-grid-and-exceptions",
