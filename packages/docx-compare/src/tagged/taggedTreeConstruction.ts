@@ -379,11 +379,14 @@ function tableGridDelta(original: WmlElement, revised: WmlElement): PropertyDelt
 const MAX_RUN_ANCHOR_ALIGNMENT_CELLS = 4_000_000;
 
 /**
- * Candidate pairs (unpaired source × unpaired destination paragraphs) past
- * which similarity moves are not searched: about a second for the scores
- * and another for the assignment. Exact moves are still detected.
+ * Assignment cells past which similarity moves are not searched. The
+ * assignment over `s` unpaired source and `d` unpaired destination
+ * paragraphs is a dense `s × (d + s)` table (one dummy column per source
+ * row), held twice as Float64Array: 1,000,000 cells is 16 MB. Measuring the
+ * score pairs `s × d` instead let 10,000 sources against one destination
+ * allocate about 1.6 GB. Exact moves are still detected past the cap.
  */
-export const MAX_FUZZY_MOVE_CANDIDATE_PAIRS = 250_000;
+export const MAX_FUZZY_MOVE_ASSIGNMENT_CELLS = 1_000_000;
 
 /**
  * A run of one text element (and optional rPr): the only run the serializer's
@@ -1050,8 +1053,8 @@ export interface TaggedTreeConstructionOptions {
   revisionAttributionRanges?: readonly RevisionAttributionRange[];
   /** @internal First package-wide ID available to generated comparison revisions. */
   minimumRevisionId?: number;
-  /** @internal Fuzzy-move candidate-pair cap. Default: MAX_FUZZY_MOVE_CANDIDATE_PAIRS. */
-  maxFuzzyMoveCandidatePairs?: number;
+  /** @internal Fuzzy-move assignment-cell cap. Default: MAX_FUZZY_MOVE_ASSIGNMENT_CELLS. */
+  maxFuzzyMoveAssignmentCells?: number;
 }
 
 type ResolvedTaggedTreeConstructionOptions = Required<Pick<
@@ -1062,7 +1065,7 @@ type ResolvedTaggedTreeConstructionOptions = Required<Pick<
   | 'moveMinimumWordCount'
   | 'caseInsensitiveMove'
   | 'revisionAttributionRanges'
-  | 'maxFuzzyMoveCandidatePairs'
+  | 'maxFuzzyMoveAssignmentCells'
 >>;
 
 function constructBoth(
@@ -1684,7 +1687,7 @@ function classifyMoves(
   allocateRangeId: () => number,
   settings: Required<Pick<
     TaggedTreeConstructionOptions,
-    'moveSimilarityThreshold' | 'moveMinimumWordCount' | 'caseInsensitiveMove' | 'maxFuzzyMoveCandidatePairs'
+    'moveSimilarityThreshold' | 'moveMinimumWordCount' | 'caseInsensitiveMove' | 'maxFuzzyMoveAssignmentCells'
   >>,
 ): TaggedMoveRelation[] {
   const { originals: originalCandidates, revised: revisedCandidates } =
@@ -1728,10 +1731,11 @@ function classifyMoves(
   const residualRevised = revisedCandidates.filter((candidate) =>
     !candidate.paragraphOwner &&
     !bound.has(candidate.node) && countWhitespaceWords(candidate.text) >= settings.moveMinimumWordCount);
-  // The score matrix and the assignment grow with the product of the
-  // candidate counts (the assignment cubically); past the cap only the exact
-  // moves found above are kept (plan Step 4.5).
-  if (residualOriginals.length * residualRevised.length > settings.maxFuzzyMoveCandidatePairs) {
+  // The assignment table is residualOriginals × (residualRevised +
+  // residualOriginals) cells (one dummy column per source row), and the
+  // score matrix is smaller; past the cap only the exact moves found above
+  // are kept (plan Step 4.5).
+  if (residualOriginals.length * (residualRevised.length + residualOriginals.length) > settings.maxFuzzyMoveAssignmentCells) {
     countOperation('cap.fuzzyMoveCandidates');
     recordDegradation('fuzzyMoveCandidatesCapped');
     return relations;
@@ -1793,7 +1797,7 @@ export function constructTaggedTree(
     caseInsensitiveMove:
       options.caseInsensitiveMove ?? DEFAULT_MOVE_DETECTION_SETTINGS.caseInsensitiveMove,
     revisionAttributionRanges: options.revisionAttributionRanges ?? [],
-    maxFuzzyMoveCandidatePairs: options.maxFuzzyMoveCandidatePairs ?? MAX_FUZZY_MOVE_CANDIDATE_PAIRS,
+    maxFuzzyMoveAssignmentCells: options.maxFuzzyMoveAssignmentCells ?? MAX_FUZZY_MOVE_ASSIGNMENT_CELLS,
   };
   const numberingEnabled = options.numberingEnabled ?? true;
   const originalNumberingIdentities = computeNumberingIdentities(

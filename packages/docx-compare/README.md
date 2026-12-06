@@ -324,7 +324,7 @@ deliberately took a coarser path than its best one, as
 | `orphanBookmarkRepaired` | Not reported by the current engine, which keeps both inputs' bookmarks exactly as authored; kept in the type until 1.0. |
 | `alignmentCellCapExceeded` | An alignment passed its size cap (about 2 billion cells); only content found exactly once on each side was paired, so more shows as deleted and inserted. |
 | `alignmentPreferenceCapped` | An alignment passed its size cap (1 billion cells) for choosing among equally long alignments by formatting or list label; the longest one was kept without that choice. |
-| `fuzzyMoveCandidatesCapped` | With move detection on, too many paragraphs were left unpaired (more than 250,000 candidate pairs) to search for moved text that was also edited; only moves of unchanged text were detected. |
+| `fuzzyMoveCandidatesCapped` | With move detection on, too many paragraphs were left unpaired (an assignment table over 1,000,000 cells, one row per unpaired source paragraph) to search for moved text that was also edited; only moves of unchanged text were detected. |
 | `statisticsAlignmentCapped` | The statistics for a very long paragraph passed their size cap; its counts come from a simpler alignment and may differ slightly. |
 
 An empty list means the comparison took its best path everywhere. A
