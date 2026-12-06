@@ -3,11 +3,13 @@
  * Gate 8). The examples are read from README.md itself, so the code run is
  * the code a reader copies:
  *
- * - each `ts` block runs as a module with `original` and `revised` bound to
- *   two real DOCX buffers and the package import pointed at this source;
+ * - each `ts` block runs as a module in a directory holding `original.docx`
+ *   and `revised.docx`, with `original` and `revised` bound to them unless the
+ *   block reads them itself, and the package import pointed at this source;
  * - the worker recipe's two `js` blocks are written out as the files they
  *   name and driven end to end;
- * - the `sh` usage synopsis names only flags the CLI accepts.
+ * - the `sh` usage synopsis names only flags the CLI accepts, and the install
+ *   line names this package.
  *
  * A new block of an unhandled kind fails the count check until it is run here.
  *
@@ -63,7 +65,8 @@ async function workspace(): Promise<string> {
 function runModule(dir: string, name: string, source: string) {
   const path = join(dir, name);
   writeFileSync(path, source);
-  return spawnSync(process.execPath, ['--import', 'tsx', path], { cwd: PACKAGE_DIR, encoding: 'utf8' });
+  const tsxLoader = pathToFileURL(join(PACKAGE_DIR, '..', '..', 'node_modules', 'tsx', 'dist', 'loader.mjs')).href;
+  return spawnSync(process.execPath, ['--import', tsxLoader, path], { cwd: dir, encoding: 'utf8' });
 }
 
 const pointAtSource = (code: string): string => code.replaceAll(PACKAGE_SPECIFIER, `'${ENTRY_URL}'`);
@@ -81,11 +84,12 @@ describe('README examples', () => {
       const imports = block.code.includes(PACKAGE_SPECIFIER)
         ? ''
         : `import { compareDocuments } from '${ENTRY_URL}';\n`;
+      const bindsInputs = /\bconst original\b/u.test(block.code);
       const result = runModule(dir, 'example.mts', [
-        "import { readFileSync } from 'node:fs';",
+        bindsInputs ? '' : "import { readFileSync as readInputFile } from 'node:fs';",
         imports,
-        `const original = readFileSync(${JSON.stringify(join(dir, 'original.docx'))});`,
-        `const revised = readFileSync(${JSON.stringify(join(dir, 'revised.docx'))});`,
+        bindsInputs ? '' : `const original = readInputFile(${JSON.stringify(join(dir, 'original.docx'))});`,
+        bindsInputs ? '' : `const revised = readInputFile(${JSON.stringify(join(dir, 'revised.docx'))});`,
         pointAtSource(block.code),
         "console.log('example-ok');",
       ].join('\n'));
@@ -120,6 +124,10 @@ describe('README examples', () => {
     const usage = await runCompareCli(['--help']);
     if (!('help' in usage) || !usage.help) throw new Error('expected help');
     for (const block of shellBlocks) {
+      if (block.code.startsWith('npm install')) {
+        expect(block.code.trim()).toBe('npm install @usejunior/docx-compare');
+        continue;
+      }
       const flags = [...block.code.matchAll(/--[a-z][a-z-]*/gu)].map((match) => match[0]);
       expect(flags.length).toBeGreaterThan(0);
       for (const flag of flags) expect(usage.text, flag).toContain(flag);

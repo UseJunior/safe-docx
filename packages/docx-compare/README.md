@@ -2,9 +2,16 @@
 
 `@usejunior/docx-compare` compares two DOCX buffers and returns a DOCX carrying tracked changes.
 
+```sh
+npm install @usejunior/docx-compare
+```
+
 ```ts
+import { readFile, writeFile } from 'node:fs/promises';
 import { compareDocuments } from '@usejunior/docx-compare';
 
+const original = await readFile('original.docx');
+const revised = await readFile('revised.docx');
 const result = await compareDocuments(original, revised, {
   author: 'Contract review',
   date: new Date('2026-08-17T00:00:00.000Z'),
@@ -12,7 +19,48 @@ const result = await compareDocuments(original, revised, {
   detectMoves: true,
   revisionGrouping: 'readable-semantic', // the default
 });
+await writeFile('redline.docx', result.document);
 ```
+
+The result holds `document` (the redline), `stats` (see Statistics),
+`diagnostics` (see Diagnostics), `unrepresentedChanges` (differences the
+redline does not track, when there are any) and `engine` (`'tagged-tree'`).
+
+Before a redline is returned, the package checks it with its own
+Accept/Reject implementation: Accept All must give the revised document and
+Reject All the original, compared on text, paragraph structure and
+properties, bookmarks, fields and formatting. A redline that fails is never
+returned; the call throws a `ComparisonProofFailure` (see Errors). The check
+uses this package's acceptor, not Word. Two kinds of difference fall outside
+it: those listed in `unrepresentedChanges`, and the style gaps under What it
+compares.
+
+## Options
+
+| Option | Type | Default | See |
+|---|---|---|---|
+| `author` | `string` | `'Comparison'` | |
+| `date` | `Date \| null` | the current time; `null` writes no `w:date` | Revision dates |
+| `ignoreFormatting` | `boolean` | `false` | What it compares |
+| `detectMoves` | `boolean` | `true` | What it compares |
+| `revisionGrouping` | `'readable-semantic' \| 'token-minimal'` | `'readable-semantic'` | Revision grouping |
+| `revisionFidelity` | `boolean` | `false` | Revision-fidelity check |
+| `limits` | `Partial<ComparisonLimits>` | see Input limits | Input limits and input safety |
+| `timeBudgetMs` | `number` | none: the call is unbounded unless set | Time budget |
+| `errorDetail` | `'full' \| 'redacted'` | `'full'` | Keeping document text out of errors |
+
+An unknown option value or a non-positive limit throws a `TypeError`.
+
+## For untrusted uploads
+
+1. Run on Node 20.16+ or 22.3+ (see Runtime support): on older Node the
+   DOCTYPE and depth refusals and the time budget are off.
+2. Tighten `limits` (Input limits) and set `timeBudgetMs`.
+3. Pass `errorDetail: 'redacted'` if errors are logged or shown to anyone
+   but the uploader.
+4. Run the comparison in a worker with a heap limit (the recipe under Time
+   budget): the time budget bounds time, not memory.
+5. Consider `revisionFidelity: true` for a second check of the final bytes.
 
 ## What it compares
 
@@ -29,10 +77,18 @@ const result = await compareDocuments(original, revised, {
 - Revisions already in either input are kept with their own author and date,
   and the comparison is layered over them.
 
-What it does not represent as revisions is either refused with an
+A difference it cannot represent as a revision is either refused with an
 `UnsupportedContent` code (see Errors) or listed in
-`result.unrepresentedChanges`. Known gaps: styles added or removed on one
-side only, `w:basedOn`/`w:next` changes and table-style properties (#1593).
+`result.unrepresentedChanges`. A non-empty `unrepresentedChanges` means the
+redline omits real differences: each entry names the scope (`section`,
+`header`, `footer`, `contentControl`, `picture`, `drawing` or `table`), the
+kind (`added`, `removed` or `changed`) and the section, and the redline
+carries the revised side's version of that content untracked.
+
+Known gap, neither tracked nor listed: styles added or removed on one side
+only, `w:basedOn`/`w:next` changes and table-style properties
+([#1593](https://github.com/UseJunior/safe-docx/issues/1593)). The redline
+keeps the revised side's styles, so Reject All does not restore them.
 
 ## Revision grouping
 
@@ -61,7 +117,8 @@ list of accepted values. `--no-moves` turns move detection off (on by default).
 default they carry the current time); move-range start markers, where the
 schema requires `w:date`, get `1970-01-01T00:00:00Z`. `--ignore-formatting` and
 `--revision-fidelity` set the library options of the same names.
-`safe-docx compare` accepts these flags except `--force`.
+`safe-docx compare` (the CLI of `@usejunior/docx-mcp`, which also serves
+the MCP `compare_documents` tool) accepts these flags except `--force`.
 
 The output path defaults to `<revised>.REDLINE.docx`. An existing output file
 is never replaced unless `--force` is given; the redline is written through a
@@ -70,13 +127,14 @@ temporary file, so a failed run leaves no partial output.
 On success, stdout is one JSON line (`output`, `bytes`, `stats`, and
 `unrepresented_changes` with `warnings` when there are any; the warnings are
 also printed to stderr). On failure, stderr is one JSON line,
-`{"error":{"code","family","message","hint"}}`, and the exit status names the
-error family:
+`{"error":{"code","family","message","hint"}}`: `code` and `message` are
+always present, `family` is absent for a usage error (exit 2), and `hint`
+appears only when the error has one. The exit status names the error family:
 
 | Exit | Meaning |
 |---|---|
 | 0 | Success |
-| 1 | `ComparisonInternalError` or anything unexpected |
+| 1 | `ComparisonInternalError`, or `CLI_INTERNAL_ERROR` for an error raised outside the comparison |
 | 2 | Usage: an unknown flag or missing value (`CLI_USAGE`), or the output exists (`CLI_OUTPUT_EXISTS`) |
 | 3 | `ComparisonInputError`, including an unreadable input file (`CLI_INPUT_FILE_UNREADABLE`) |
 | 4 | `UnsupportedContent` |
@@ -97,20 +155,32 @@ The MCP `compare_documents` tool takes `revision_date: 'now' | 'none' | <ISO 860
 
 ## Errors
 
-Every error a comparison raises carries a stable `code` and a `family`.
-Branch on `code` (or on `comparisonErrorInfo(error)`), not on `instanceof`:
-two installed copies of the package have different classes.
+Every error a comparison raises carries a stable `code` and a `family`,
+except option misuse, which is a plain `TypeError`. Branch on `code` (or on
+`comparisonErrorInfo(error)`), not on `instanceof`, which fails when a
+dependency tree holds two copies of the package:
+
+```ts
+import { compareDocuments, comparisonErrorInfo } from '@usejunior/docx-compare';
+
+try {
+  await compareDocuments(original, revised, { errorDetail: 'redacted' });
+} catch (error) {
+  const info = comparisonErrorInfo(error); // { code, family } or undefined
+  if (info?.family === 'UnsupportedContent') { /* tell the user why */ }
+  else throw error;
+}
+```
 
 | Family | Meaning | Codes |
 |---|---|---|
 | `ComparisonInputError` | The input is not a readable DOCX within limits. | `INPUT_TYPE_INVALID`, `INPUT_TOO_LARGE`, `INPUT_IS_CFB` (a legacy `.doc` or an encrypted package), `INPUT_NOT_ZIP`, `INPUT_ZIP_CORRUPT`, `INPUT_TOO_MANY_ENTRIES`, `INPUT_DUPLICATE_ENTRY`, `INPUT_ENTRY_TOO_LARGE`, `INPUT_TOTAL_TOO_LARGE`, `INPUT_COMPRESSION_RATIO_EXCEEDED`, `INPUT_MISSING_PART`, `DOCUMENT_BODY_MISSING`, `XML_PART_UNPARSEABLE`, `XML_NAMESPACE_REDECLARED`, `XML_DOCTYPE_REFUSED`, `XML_DEPTH_EXCEEDED` |
-| `UnsupportedContent` | The documents hold a change the engine cannot yet represent; it refuses rather than publish a wrong redline. | `UNSUPPORTED_TEXT_BOX_REVISION`, `UNSUPPORTED_BLOCK_CONTAINER_REVISION`, `UNSUPPORTED_TABLE_TOPOLOGY`, `UNSUPPORTED_CONFORMANCE_CLASS`, `MAIN_PART_RELOCATED`, `REVISION_ATTRIBUTION_UNAVAILABLE` (`./markdoc` only) |
-| `ComparisonProofFailure` | The redline was built but failed a check it must pass before it is returned (Accept All must give the revised document, Reject All the original). Never an acceptable outcome: report it. | `PUBLICATION_PROOF_FAILED`, `PROJECTION_CONTRACT_VIOLATION`, `ANCILLARY_STORY_UNSAFE`, `TABLE_PROJECTION_MISMATCH`, `TABLE_OCCUPANCY_UNRESOLVED`, `REVISION_FIDELITY_VIOLATION` |
+| `UnsupportedContent` | The documents hold a change the engine cannot yet represent; it refuses rather than publish a wrong redline. | `UNSUPPORTED_TEXT_BOX_REVISION`, `UNSUPPORTED_BLOCK_CONTAINER_REVISION`, `UNSUPPORTED_TABLE_TOPOLOGY`, `UNSUPPORTED_CONFORMANCE_CLASS`, `MAIN_PART_RELOCATED`, `REVISION_ATTRIBUTION_UNAVAILABLE` (only from the `./markdoc` subpath, docx-markdoc's attribution comparison) |
+| `ComparisonProofFailure` | The redline was built but failed a check it must pass before it is returned (Accept All must give the revised document, Reject All the original). No redline is returned. It is a library defect: fail the request and report the `code` and the redacted `detail` at https://github.com/UseJunior/safe-docx/issues. | `PUBLICATION_PROOF_FAILED`, `PROJECTION_CONTRACT_VIOLATION`, `ANCILLARY_STORY_UNSAFE`, `TABLE_PROJECTION_MISMATCH`, `TABLE_OCCUPANCY_UNRESOLVED`, `REVISION_FIDELITY_VIOLATION` |
 | `ComparisonTimeout` | The comparison ran past `timeBudgetMs`. | `COMPARISON_TIME_BUDGET_EXCEEDED` |
 | `ComparisonInternalError` | A defect. `cause` holds the original error. | `COMPARISON_INTERNAL_ERROR` |
 
-Option misuse (an unknown option value, a non-positive limit) throws a plain
-`TypeError`. Errors may also carry `hint` and `detail`.
+Errors may also carry `hint` and `detail`.
 
 ### Keeping document text out of errors
 
@@ -136,7 +206,8 @@ Each input is checked once, before it is parsed, against `limits`:
 
 The defaults sit far above real contracts (the largest pinned corpus
 document has 44 entries, 1.4 MB inflated, compression ratio 53 and nesting
-depth 24). Tighten them for untrusted input:
+depth 24). Tighten them for untrusted input; the values below are a
+reasonable starting point:
 
 ```ts
 await compareDocuments(original, revised, {
@@ -151,10 +222,12 @@ could differ from what a reader that expands them shows) and with nesting limite
 diagnostics are discarded, so a comparison writes nothing to stdout or
 stderr (debug output appears only when `DOCX_COMPARISON_DEBUG` is set).
 
-On Node, the refusals and the silence cover every parse inside the
-comparison. In a browser there is no async context to carry them: the
-DOCTYPE and depth refusals do not apply, and parse diagnostics go to the
-console.
+The size and archive limits above apply everywhere. The DOCTYPE and depth
+refusals and the silence need Node 20.16+ or 22.3+: there they cover every
+parse inside the comparison. On older Node, and in a browser, there is no
+async context to carry them: the DOCTYPE and depth refusals do not apply,
+and parse diagnostics go to the console. A caller can detect this:
+`result.diagnostics` is absent exactly when there is no async context.
 
 ## Time budget
 
@@ -222,6 +295,16 @@ Results cross the thread boundary by structured clone, so `document` arrives
 as a `Uint8Array`; wrap it with `Buffer.from(document)` where a `Buffer` is
 needed.
 
+## Revision-fidelity check
+
+The publication checks always run. `revisionFidelity: true` adds a second,
+independent check of the final bytes: it reads each part of the published
+package and of both inputs and requires Accept All and Reject All of every
+part to match, using docx-core's revision-fidelity checker. A mismatch
+throws `REVISION_FIDELITY_VIOLATION` (`ComparisonProofFailure`) with side,
+part and location details. It costs one more read and projection of the
+three packages. The MCP `compare_documents` tool turns it on by default.
+
 ## Diagnostics
 
 `result.diagnostics.degradations` lists every place the comparison
@@ -234,7 +317,7 @@ deliberately took a coarser path than its best one, as
 | `paragraphJoinGapCapped` | One gap was too large to look for paragraphs joined or split; they show as deleted and inserted. |
 | `paragraphJoinBudgetExhausted` | The budget for join and split detection ran out; the rest of the comparison does not look for them. |
 | `noteDefinitionFallback` | A footnote or endnote could not be compared in place and is tracked as a whole definition. |
-| `storyPartLeftUncompared` | A story part shared with the revised document was not compared in place. |
+| `storyPartLeftUncompared` | A header or footer part was published as the revised side's part without comparison; it is listed in `unrepresentedChanges`. |
 | `tableGuardRetried` | The table-topology guard refused a nested story, which was compared again with the guard off; the final proofs still apply. |
 | `noteLifecycleRerun` | Marking inserted or deleted notes failed a safety check and was undone and redone. |
 | `numberingPartUnreadable` | A numbering part could not be parsed; list labels were compared without it. |
@@ -244,10 +327,15 @@ deliberately took a coarser path than its best one, as
 | `fuzzyMoveCandidatesCapped` | With move detection on, too many paragraphs were left unpaired (more than 250,000 candidate pairs) to search for moved text that was also edited; only moves of unchanged text were detected. |
 | `statisticsAlignmentCapped` | The statistics for a very long paragraph passed their size cap; its counts come from a simpler alignment and may differ slightly. |
 
-An empty list means the comparison took its best path everywhere. The field
-is absent where degradations cannot be recorded (no async context).
-`result.unrepresentedChanges`, when present, lists changes that the redline
-does not track, such as package parts the engine carries whole.
+An empty list means the comparison took its best path everywhere. A
+degradation costs readability, not correctness: more content shows as
+deleted and inserted, and the Accept/Reject check still applies. The
+exception is `storyPartLeftUncompared`: that part's differences are not
+tracked, and the part is listed in `unrepresentedChanges` (only some such
+paths record the degradation yet, #1677). The field is absent where
+degradations cannot be recorded (no async context).
+`result.unrepresentedChanges`, when present, lists differences the redline
+does not track (see What it compares).
 
 ## Statistics
 
@@ -274,8 +362,8 @@ The input safety checks (DOCTYPE and nesting refusals), the time budget, the
 quiet parsing and `diagnostics.degradations` are carried in an async context
 reached through `process.getBuiltinModule`, which Node provides from 20.16.0
 and 22.3.0. On an older Node, as in a browser, the comparison still runs and
-its publication proofs still apply, but those four do not. Use Node 20.16 or
-later for untrusted input.
+its publication proofs still apply, but those four do not. Use Node 20.16+ or
+22.3+ for untrusted input.
 
 Outside Node the package root resolves to a build that imports no Node
 module, so it can be bundled for a browser. `npm run check:packed-consumers`
@@ -289,13 +377,16 @@ and the inputs), so a TypeScript project without `@types/node` needs
 
 ## Security notes
 
-- Inputs are untrusted ZIP and XML: limits are checked before parsing, a
-  DOCTYPE is refused, nesting is bounded, and nothing is fetched or executed
-  (external relationship targets are compared as text, never resolved).
+- Inputs are untrusted ZIP and XML: limits are checked before parsing, and
+  nothing is fetched or executed (external relationship targets are compared
+  as text, never resolved). On Node 20.16+ or 22.3+ a DOCTYPE is also
+  refused and nesting is bounded (see Runtime support).
 - Error messages can quote document text. Pass `errorDetail: 'redacted'`
   when errors reach logs or other users (see Errors).
 - For hostile input, also bound memory and wall time with the worker recipe
   under Time budget.
+- Concurrent comparisons in one process each keep their own time budget,
+  degradations and parse settings, carried per call in an async context.
 
 ## Determinism
 
@@ -306,18 +397,11 @@ clock once, so every revision it writes carries the same timestamp. With a
 fixed `date` or `date: null` the output does not depend on when it ran. CI
 checks recorded digests on every supported Node version.
 
-## Package provenance
+## Which package the output is built from
 
 The output package always starts from the revised DOCX archive. Safe DOCX adds tagged revision markup to that package while preserving revised-side package metadata and parts, including relationship and content-type topology, section properties, headers and footers, and revision-session identifiers.
 
-Publication fails closed with `TaggedPublicationSafetyError` when the tagged result cannot satisfy its safety gates. The public API does not silently switch to a legacy reconstruction result.
-
-Auxiliary ID collision repair keeps each part's parsed DOM private and exposes
-attribute values for allocation scans. Only an attribute change marks a part
-dirty. A flush clears that flag after the synchronous archive update succeeds;
-serialization or write errors propagate and leave the pending edits retryable.
-Clean flushes do not rewrite the part, and later attribute changes make it dirty
-again.
+Publication fails closed with `TaggedPublicationSafetyError` (code `PUBLICATION_PROOF_FAILED`) when the tagged result cannot satisfy its safety gates. The public API does not silently switch to a legacy reconstruction result.
 
 ## Breaking migration
 
@@ -341,10 +425,12 @@ optional own property instead of returning it with the value `undefined`.
 the deleted `attempts` property and `AncillaryStorySafetyAttempt` type; the sole
 tagged publisher does not make reconstruction-mode attempts.
 
-### Revision-fidelity publication guard
+## License and support
 
-Pass `{ revisionFidelity: true }` to validate final Accept All and Reject All
-projections before returning bytes. A mismatch throws
-`REVISION_FIDELITY_VIOLATION` with side, part and location diagnostics. The
-MCP `compare_documents` tool enables this check by default. Library callers
-can continue to inspect `unrepresentedChanges` on the diagnostic redline.
+Apache-2.0 (see `LICENSE`; third-party notices and provenance in
+`docs/PROVENANCE.md`). Runtime dependencies: `@usejunior/docx-core`,
+`@xmldom/xmldom` and `jszip`. The package is pre-1.0: the API report
+(`API_REPORT.md`) records the public surface, and `API_REMOVAL_INVENTORY.md`
+lists what 1.0 removes. Issues: https://github.com/UseJunior/safe-docx/issues.
+Performance figures are in `docs/BENCHMARK.md`; the design is in
+`docs/ARCHITECTURE.md`.
