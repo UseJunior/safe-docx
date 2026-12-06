@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DocxDocument, parseXml } from '@usejunior/docx-core';
 import { compareDocumentsAtomizer } from './pipeline.js';
+import { trackNumberingDefinitionChanges } from './numberingDefinitionRevisions.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 import { formatUnrepresentedChangeWarnings } from '../unrepresented-change-warnings.js';
 import { testAllure } from '../testing/allure-test.js';
@@ -401,5 +402,114 @@ describe('list definitions that differ between the two documents (#1644)', () =>
     });
     expect(await numberingOf(result.document)).toBe(await numberingOf(revised));
     expect((result.unrepresentedChanges ?? []).filter((change) => change.scope === 'numbering')).toEqual([]);
+  });
+
+  describe('pairing and listing edge cases, run on the pass directly', () => {
+    const X = 'urn:example:list-extension';
+    const part = (body: string) =>
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:numbering xmlns:w="${W}" xmlns:x="${X}">${body}</w:numbering>`;
+    const lvl = (ilvl: string, inner = '') =>
+      `<w:lvl w:ilvl="${ilvl}"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/>${inner}</w:lvl>`;
+    const abstract = (id: string, inner: string, nsid?: string) =>
+      `<w:abstractNum w:abstractNumId="${id}">${nsid ? `<w:nsid w:val="${nsid}"/>` : ''}${inner}</w:abstractNum>`;
+    const num = (id: string, inner: string) => `<w:num w:numId="${id}">${inner}</w:num>`;
+    const bind = (id: string) => `<w:abstractNumId w:val="${id}"/>`;
+    const override = (ilvl: string, inner: string) => `<w:lvlOverride w:ilvl="${ilvl}">${inner}</w:lvlOverride>`;
+    const RECORD_OPTIONS = { author: 'Comparison', date: new Date('2026-01-01T00:00:00Z') };
+
+    async function run(originalBody: string, revisedBody: string) {
+      const original = await build(() => part(originalBody));
+      const revised = await build(() => part(revisedBody));
+      const result = await trackNumberingDefinitionChanges(original, revised, RECORD_OPTIONS);
+      const listed = result.unrepresentedChanges.map((change) =>
+        `${change.kind} ${change.numbering!.definition} ${change.numbering!.abstractNumId ?? change.numbering!.numId}` +
+        `${change.numbering!.ilvl === undefined ? '' : `/${change.numbering!.ilvl}`} ${change.numbering!.elements.join(',')}`);
+      return { result, listed, revised };
+    }
+
+    test('lists added, removed, duplicated and extension-changed levels and keeps CT_Lvl order for a new pPr', async () => {
+      const { result, listed } = await run(
+        abstract('0', lvl('0', '<x:ext x:v="1"/><w:rPr><w:i/></w:rPr>') + lvl('1') + lvl('2', '<w:pPr><w:ind w:left="1"/></w:pPr>') +
+          lvl('2', '<w:pPr><w:ind w:left="2"/></w:pPr>') + lvl('4') + lvl('4'), 'AAAA0000') + num('9', bind('0')),
+        abstract('0', lvl('0', '<x:ext x:v="2"/><w:pPr><w:ind w:left="720"/></w:pPr><w:rPr><w:i/></w:rPr>') +
+          lvl('2', '<w:pPr><w:ind w:left="3"/></w:pPr>') + lvl('2', '<w:pPr><w:ind w:left="2"/></w:pPr>') + lvl('3') + lvl('4') + lvl('4'), 'AAAA0000') +
+          num('9', bind('0')),
+      );
+      expect(listed).toEqual([
+        'changed abstractNum 0/0 ext',
+        'removed abstractNum 0/1 w:lvl',
+        'changed abstractNum 0/2 w:lvl',
+        'added abstractNum 0/3 w:lvl',
+      ]);
+      // The level gained a pPr only in the revision: its record lands in a pPr placed before the existing rPr.
+      const level = Array.from(parseXml(await numberingOf(result.document)).getElementsByTagNameNS(W, 'lvl'))[0]!;
+      expect(children(level).slice(-2).map((child) => child.localName)).toEqual(['pPr', 'rPr']);
+      expect(wChild(wChild(level, 'pPr'), 'pPrChange')).toBeDefined();
+      const warnings = formatUnrepresentedChangeWarnings(result.unrepresentedChanges);
+      expect(warnings[0]).toContain('abstract list definition 0, level 0 (ext) in word/numbering.xml');
+    });
+
+    test('lists a numbering-style link change, and records but does not list an unused definition', async () => {
+      const { result, listed } = await run(
+        abstract('1', '<w:styleLink w:val="ListA"/>' + lvl('0'), 'BBBB0000') +
+          abstract('2', lvl('0', '<w:pPr><w:ind w:left="100"/></w:pPr>'), 'CCCC0000'),
+        abstract('1', '<w:styleLink w:val="ListB"/>' + lvl('0'), 'BBBB0000') +
+          abstract('2', lvl('0', '<w:pPr><w:ind w:left="200"/></w:pPr>'), 'CCCC0000'),
+      );
+      expect(listed).toEqual(['changed abstractNum 1 w:styleLink']);
+      expect(recordCount(await numberingOf(result.document))).toBe(1);
+      expect(formatUnrepresentedChangeWarnings(result.unrepresentedChanges)[0]).toContain('abstract list definition 1 (w:styleLink)');
+    });
+
+    test('lists duplicated, unbound and rebound instances and every kind of level-override difference', async () => {
+      const { result, listed } = await run(
+        abstract('3', lvl('0')) + abstract('4', lvl('0'), 'DDDD0000') + abstract('5', lvl('0'), 'EEEE0000') +
+          num('10', bind('3')) + num('10', bind('3')) + num('11', bind('3')) + num('13', bind('4')) + num('14', bind('3')) +
+          num('12', bind('3') + override('1', '<w:startOverride w:val="1"/>') + override('2', '<w:startOverride w:val="1"/>') +
+            override('3', '<w:startOverride w:val="1"/>') + override('4', lvl('4')) + override('5', '<w:startOverride w:val="1"/>') +
+            override('6', lvl('6', '<w:pPr><w:ind w:left="10"/></w:pPr>'))),
+        abstract('3', lvl('0')) + abstract('4', lvl('0')) + abstract('5', lvl('0'), 'EEEE0000') +
+          num('10', bind('3')) + num('11', '') + num('13', bind('4')) + num('14', bind('5')) +
+          num('12', bind('3') + override('0', '<w:startOverride w:val="1"/>') + override('2', '<w:startOverride w:val="1"/>') +
+            override('2', '<w:startOverride w:val="2"/>') + override('3', lvl('3')) + override('4', '') +
+            override('5', '<w:startOverride w:val="5"/>') + override('6', lvl('6', '<w:pPr><w:ind w:left="20"/></w:pPr>'))),
+      );
+      expect(listed).toEqual([
+        'changed num 10 w:num',
+        'changed num 11 w:abstractNumId',
+        'changed num 13 w:abstractNumId',
+        'changed num 14 w:abstractNumId',
+        'added num 12/0 w:lvlOverride',
+        'removed num 12/1 w:lvlOverride',
+        'changed num 12/2 w:lvlOverride',
+        'added num 12/3 w:startOverride,w:lvl',
+        'removed num 12/4 w:lvl',
+        'changed num 12/5 w:startOverride',
+      ]);
+      // The override level's indent is recorded; nothing else is.
+      expect(recordCount(await numberingOf(result.document))).toBe(1);
+      expect(formatUnrepresentedChangeWarnings(result.unrepresentedChanges)[4]).toContain('list instance 12, level 0 (w:lvlOverride)');
+    });
+
+    test('returns the revised package untouched when there is nothing to compare', async () => {
+      const same = abstract('0', lvl('0'), 'AAAA0000') + num('9', bind('0'));
+      // Identical parts.
+      const identical = await run(same, same);
+      expect(identical.result.document).toBe(identical.revised);
+      expect(identical.result.unrepresentedChanges).toEqual([]);
+      // Equivalent parts that differ only in serialization.
+      const reordered = await run(same, same.replace('<w:start w:val="1"/>', '<w:start  w:val="1" />'));
+      expect(reordered.result.document).toBe(reordered.revised);
+      // A part whose root is not w:numbering.
+      const original = await build(() => part(same));
+      const foreign = await build(() => '<?xml version="1.0"?><x:other xmlns:x="urn:x"/>');
+      expect((await trackNumberingDefinitionChanges(original, foreign, RECORD_OPTIONS)).document).toBe(foreign);
+      // A package without a numbering relationship.
+      const zip = await JSZip.loadAsync(original);
+      const rels = await zip.file('word/_rels/document.xml.rels')!.async('string');
+      zip.file('word/_rels/document.xml.rels', rels.replace(/<Relationship [^>]*relationships\/numbering"[^>]*\/>/u, ''));
+      const unrelated = await zip.generateAsync({ type: 'nodebuffer' });
+      expect((await trackNumberingDefinitionChanges(unrelated, original, RECORD_OPTIONS)).unrepresentedChanges).toEqual([]);
+    });
   });
 });
