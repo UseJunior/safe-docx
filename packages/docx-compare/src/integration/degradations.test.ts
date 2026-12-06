@@ -105,6 +105,26 @@ describe('comparison degradations', () => {
     );
   }, 120_000);
 
+  test('a join search that spends the budget to exactly zero still reports the next candidate it skips', async () => {
+    // A 1,250-word paragraph split into 7 parts holding its first 1,000 words
+    // costs 1,250 x 1,000 x 8 = 10,000,000 cells: the whole gap budget, with
+    // nothing left over. A second split later in the gap is then not searched,
+    // and that must be reported.
+    const words = Array.from({ length: 1250 }, (_, index) => `term${index}`);
+    const kept = words.slice(0, 1000);
+    const parts = Array.from({ length: 7 }, (_, part) => kept.slice(Math.round((part * 1000) / 7), Math.round(((part + 1) * 1000) / 7)));
+    const tail = Array.from({ length: 40 }, (_, index) => `tail${index}`);
+    const result = await compareDocuments(
+      await buildDocxFromBodyXml(paragraph(words.join(' ')) + paragraph(tail.join(' '))),
+      await buildDocxFromBodyXml(parts.map((part) => paragraph(part.join(' '))).join('')
+        + paragraph(tail.slice(0, 20).join(' ')) + paragraph(tail.slice(20).join(' '))),
+      OPTIONS,
+    );
+    expect(result.diagnostics?.degradations).toContainEqual(
+      expect.objectContaining({ kind: 'paragraphJoinBudgetExhausted', story: 'word/document.xml' }),
+    );
+  }, 120_000);
+
   test('an unmatched gap past the join pair cap reports paragraphJoinGapCapped', async () => {
     // 450 x 450 unmatched paragraphs is 202,500 candidate pairs, past 200,000.
     const original = Array.from({ length: 450 }, (_, index) => paragraph(`original clause ${index} alpha beta`));

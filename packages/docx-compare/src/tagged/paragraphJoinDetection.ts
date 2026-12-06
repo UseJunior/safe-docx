@@ -150,7 +150,10 @@ function joinSeams(
   if (cost > budget.cells) {
     countOperation('cap.joinAlignmentBudget');
     recordDegradation('paragraphJoinBudgetExhausted');
-    budget.cells = 0;
+    // Negative marks the budget refused, which stops the search. A budget
+    // spent to exactly zero is not refused yet: the next candidate still
+    // reaches this check and records the degradation.
+    budget.cells = -1;
     return undefined;
   }
   budget.cells -= cost;
@@ -305,7 +308,7 @@ export function detectParagraphJoins(
     singles.forEach((single, singleIndex) => {
       if (!single) return;
       const singleWords = single.tokenCount;
-      for (let start = 0; start + 1 < multiples.length && budget.cells > 0; start++) {
+      for (let start = 0; start + 1 < multiples.length && budget.cells >= 0; start++) {
         const members: EligibleParagraph[] = [];
         let memberWords = 0;
         for (let index = start; index < multiples.length && members.length < MAX_JOIN_PARAGRAPHS; index++) {
