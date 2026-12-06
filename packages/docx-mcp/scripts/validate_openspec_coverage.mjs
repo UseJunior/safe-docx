@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -71,65 +72,48 @@ async function listFilesRecursively(rootDir, predicate) {
   return out.sort();
 }
 
-function parseFeatureIdFromTest(rawContent, testFile) {
-  const content = stripComments(rawContent);
-  const direct = content.match(/const\s+TEST_FEATURE\s*=\s*['"]([^'"]+)['"]/);
-  if (direct) return direct[1];
-
-  if (!content.includes('OpenSpec traceability')) {
-    return null;
-  }
-
-  const described = content.match(/OpenSpec traceability:\s*([A-Za-z0-9_-]+)/);
-  if (described) return described[1];
-
-  throw new Error(`Cannot infer TEST_FEATURE from ${testFile}`);
-}
-
 /**
- * Remove `//` and block comments, keeping string and template literals intact,
- * so a commented-out tag or TEST_FEATURE declaration maps nothing while a URL
- * inside a string survives. Newlines inside removed comments are kept so line
- * structure is unchanged. Regex literals are not recognised; a quote inside
- * one can at worst hide a later tag, which fails closed as a missing mapping.
+ * Parse a test file as TypeScript so that comments and the contents of string,
+ * template and regex literals can never act as a feature declaration or a
+ * scenario tag; only real declarations and call expressions count.
  */
-function stripComments(content) {
-  let out = '';
-  let i = 0;
-  const n = content.length;
-  while (i < n) {
-    const ch = content[i];
-    const next = content[i + 1];
-    if (ch === '/' && next === '/') {
-      while (i < n && content[i] !== '\n') i++;
-      continue;
-    }
-    if (ch === '/' && next === '*') {
-      const end = content.indexOf('*/', i + 2);
-      const stop = end === -1 ? n : end + 2;
-      out += content.slice(i, stop).replace(/[^\n]/g, '');
-      i = stop;
-      continue;
-    }
-    if (ch === "'" || ch === '"' || ch === '`') {
-      let j = i + 1;
-      while (j < n && content[j] !== ch) {
-        if (content[j] === '\\') j++;
-        else if (ch !== '`' && content[j] === '\n') break;
-        j++;
-      }
-      out += content.slice(i, j + 1);
-      i = j + 1;
-      continue;
-    }
-    out += ch;
-    i++;
-  }
-  return out;
+function parseTestSource(content, testFile = 'test.ts') {
+  return ts.createSourceFile(testFile, content, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
 }
 
-function parseStoriesFromTest(rawContent) {
-  const content = stripComments(rawContent);
+function literalText(node) {
+  return node && (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) ? node.text : null;
+}
+
+function walk(node, visit) {
+  visit(node);
+  ts.forEachChild(node, (child) => walk(child, visit));
+}
+
+function parseFeatureIdFromTest(content, testFile) {
+  const source = parseTestSource(content, testFile);
+  let declared = null;
+  let described = null;
+  walk(source, (node) => {
+    if (declared === null && ts.isVariableDeclaration(node) && ts.isIdentifier(node.name)
+      && node.name.text === 'TEST_FEATURE') {
+      declared = literalText(node.initializer);
+    }
+    const text = literalText(node);
+    if (described === null && text !== null) {
+      const m = text.match(/OpenSpec traceability:\s*([A-Za-z0-9_-]+)/);
+      if (m) described = m[1];
+    }
+  });
+  if (declared) return declared;
+  if (described) return described;
+  if (content.includes('OpenSpec traceability')) {
+    throw new Error(`Cannot infer TEST_FEATURE from ${testFile}`);
+  }
+  return null;
+}
+
+function parseStoriesFromTest(content, testFile) {
   const stories = new Set();
   const storyIdsByName = new Map();
 
@@ -147,26 +131,22 @@ function parseStoriesFromTest(rawContent) {
     storyIdsByName.set(normalized, ids);
   }
 
-  const viaHelper = /tagScenario\(\s*(['"`])([\s\S]*?)\1\s*,/g;
-  let m = viaHelper.exec(content);
-  while (m) {
-    addStory(m[2]);
-    m = viaHelper.exec(content);
-  }
-
-  const direct = /allure\.story\(\s*(['"`])([\s\S]*?)\1\s*\)/g;
-  m = direct.exec(content);
-  while (m) {
-    addStory(m[2]);
-    m = direct.exec(content);
-  }
-
-  const viaOpenspec = /\.openspec\(\s*(['"`])([\s\S]*?)\1\s*\)/g;
-  m = viaOpenspec.exec(content);
-  while (m) {
-    addStory(m[2]);
-    m = viaOpenspec.exec(content);
-  }
+  // Tag forms: tagScenario('story', ...), allure.story('story'), x.openspec('story').
+  walk(parseTestSource(content, testFile), (node) => {
+    if (!ts.isCallExpression(node) || node.arguments.length === 0) return;
+    const callee = node.expression;
+    const value = literalText(node.arguments[0]);
+    if (value === null) return;
+    if (ts.isIdentifier(callee) && callee.text === 'tagScenario' && node.arguments.length >= 2) {
+      addStory(value);
+    } else if (ts.isPropertyAccessExpression(callee) && node.arguments.length === 1) {
+      const name = callee.name.text;
+      if (name === 'openspec'
+        || (name === 'story' && ts.isIdentifier(callee.expression) && callee.expression.text === 'allure')) {
+        addStory(value);
+      }
+    }
+  });
 
   return { stories, storyIdsByName };
 }
@@ -199,7 +179,7 @@ async function collectStoriesAcrossFiles(testFiles) {
   for (const tf of testFiles) {
     const content = await fs.readFile(tf, 'utf-8');
     const relTestFile = path.relative(PACKAGE_ROOT, tf).split(path.sep).join('/');
-    const parsed = parseStoriesFromTest(content);
+    const parsed = parseStoriesFromTest(content, tf);
     for (const story of parsed.stories) {
       const files = storyToFiles.get(story) ?? new Set();
       files.add(relTestFile);
@@ -348,7 +328,7 @@ async function validateFeatureCoverage({ feature, testFiles, featureSpecFiles, i
   for (const tf of testFiles) {
     const content = await fs.readFile(tf, 'utf-8');
     const relTestFile = path.relative(PACKAGE_ROOT, tf).split(path.sep).join('/');
-    const parsedStories = parseStoriesFromTest(content);
+    const parsedStories = parseStoriesFromTest(content, tf);
     for (const story of parsedStories.stories) {
       storySet.add(story);
       const files = storyToFiles.get(story) ?? new Set();
