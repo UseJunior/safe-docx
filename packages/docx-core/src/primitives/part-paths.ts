@@ -35,6 +35,17 @@ export const PACKAGE_RELATIONSHIPS_PART_PATH = '_rels/.rels';
 /** The conventional main document part, used when `_rels/.rels` names none. */
 export const CONVENTIONAL_MAIN_DOCUMENT_PART_PATH = 'word/document.xml';
 
+const CONTENT_TYPES_PART_PATH = '[Content_Types].xml';
+const CONTENT_TYPES_NS = 'http://schemas.openxmlformats.org/package/2006/content-types';
+const WML_CONTENT_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.';
+const RELATIONSHIPS_CONTENT_TYPE = 'application/vnd.openxmlformats-package.relationships+xml';
+const MAIN_DOCUMENT_CONTENT_TYPES: readonly string[] = [
+  `${WML_CONTENT_TYPE}document.main+xml`,
+  `${WML_CONTENT_TYPE}template.main+xml`,
+  'application/vnd.ms-word.document.macroEnabled.main+xml',
+  'application/vnd.ms-word.template.macroEnabledTemplate.main+xml',
+];
+
 const both = (name: string): readonly string[] => [
   `${TRANSITIONAL_RELATIONSHIP_PREFIX}${name}`,
   `${STRICT_RELATIONSHIP_PREFIX}${name}`,
@@ -64,26 +75,99 @@ interface RelatedPartSpec {
   types: readonly string[];
   /** Name relative to the main document part's directory when unrelated. */
   conventionalName: string;
+  /** Content type the part is declared with in `[Content_Types].xml`. */
+  contentType: string;
 }
 
 const RELATED_PARTS: Readonly<Record<MainDocumentRelatedPart, RelatedPartSpec>> = {
-  styles: { types: both('styles'), conventionalName: 'styles.xml' },
-  numbering: { types: both('numbering'), conventionalName: 'numbering.xml' },
-  theme: { types: both('theme'), conventionalName: 'theme/theme1.xml' },
-  settings: { types: both('settings'), conventionalName: 'settings.xml' },
-  footnotes: { types: both('footnotes'), conventionalName: 'footnotes.xml' },
-  endnotes: { types: both('endnotes'), conventionalName: 'endnotes.xml' },
-  comments: { types: both('comments'), conventionalName: 'comments.xml' },
+  styles: { types: both('styles'), conventionalName: 'styles.xml', contentType: `${WML_CONTENT_TYPE}styles+xml` },
+  numbering: { types: both('numbering'), conventionalName: 'numbering.xml', contentType: `${WML_CONTENT_TYPE}numbering+xml` },
+  theme: { types: both('theme'), conventionalName: 'theme/theme1.xml', contentType: 'application/vnd.openxmlformats-officedocument.theme+xml' },
+  settings: { types: both('settings'), conventionalName: 'settings.xml', contentType: `${WML_CONTENT_TYPE}settings+xml` },
+  footnotes: { types: both('footnotes'), conventionalName: 'footnotes.xml', contentType: `${WML_CONTENT_TYPE}footnotes+xml` },
+  endnotes: { types: both('endnotes'), conventionalName: 'endnotes.xml', contentType: `${WML_CONTENT_TYPE}endnotes+xml` },
+  comments: { types: both('comments'), conventionalName: 'comments.xml', contentType: `${WML_CONTENT_TYPE}comments+xml` },
   commentsExtended: {
     types: ['http://schemas.microsoft.com/office/2011/relationships/commentsExtended'],
     conventionalName: 'commentsExtended.xml',
+    contentType: `${WML_CONTENT_TYPE}commentsExtended+xml`,
   },
   people: {
     types: ['http://schemas.microsoft.com/office/2011/relationships/people'],
     conventionalName: 'people.xml',
+    contentType: `${WML_CONTENT_TYPE}people+xml`,
   },
-  glossary: { types: both('glossaryDocument'), conventionalName: 'glossary/document.xml' },
+  glossary: {
+    types: both('glossaryDocument'),
+    conventionalName: 'glossary/document.xml',
+    contentType: `${WML_CONTENT_TYPE}document.glossary+xml`,
+  },
 };
+
+type PartKind = 'document' | MainDocumentRelatedPart;
+
+/** Lower-cased content type → the kind of part it declares. */
+const KIND_BY_CONTENT_TYPE: ReadonlyMap<string, PartKind | 'relationships'> = new Map<string, PartKind | 'relationships'>([
+  [RELATIONSHIPS_CONTENT_TYPE, 'relationships'],
+  ...MAIN_DOCUMENT_CONTENT_TYPES.map((type) => [type.toLowerCase(), 'document'] as [string, PartKind]),
+  ...(Object.entries(RELATED_PARTS) as Array<[MainDocumentRelatedPart, RelatedPartSpec]>)
+    .map(([kind, spec]) => [spec.contentType.toLowerCase(), kind] as [string, PartKind]),
+]);
+
+type DeclaredKind = (path: string) => PartKind | 'relationships' | undefined;
+
+/**
+ * The kind of part `[Content_Types].xml` declares each part to be, from its
+ * Override, or from the `rels` extension Default for a Relationships part.
+ * Other Defaults (such as `xml` → `application/xml`) and unknown content
+ * types declare nothing, and so does a missing or malformed part.
+ */
+function declaredKindLookup(contentTypesXml: string | null | undefined): DeclaredKind {
+  if (!contentTypesXml) return () => undefined;
+  let types: Document;
+  try {
+    types = parseXml(contentTypesXml);
+  } catch {
+    return () => undefined;
+  }
+  const overrides = new Map<string, string>();
+  for (const override of Array.from(types.getElementsByTagNameNS(CONTENT_TYPES_NS, 'Override'))) {
+    const partName = override.getAttribute('PartName');
+    const contentType = override.getAttribute('ContentType');
+    if (partName && contentType) overrides.set(partName.replace(/^\//, '').toLowerCase(), contentType.toLowerCase());
+  }
+  const relationshipExtensions = new Set<string>();
+  for (const entry of Array.from(types.getElementsByTagNameNS(CONTENT_TYPES_NS, 'Default'))) {
+    if (entry.getAttribute('ContentType')?.toLowerCase() === RELATIONSHIPS_CONTENT_TYPE) {
+      relationshipExtensions.add((entry.getAttribute('Extension') ?? '').toLowerCase());
+    }
+  }
+  return (path) => {
+    const override = overrides.get(path.toLowerCase());
+    if (override !== undefined) return KIND_BY_CONTENT_TYPE.get(override);
+    return relationshipExtensions.has(posix.extname(path).slice(1).toLowerCase()) ? 'relationships' : undefined;
+  };
+}
+
+/**
+ * A relationship selects a part of `kind` only if the part exists and is
+ * not declared to be another kind of part: each WordprocessingML part type
+ * has its own content type (the main document part's is document.main+xml
+ * or template.main+xml). Without this, a dangling relationship would pick
+ * up whatever part later appears at its target, such as a comments part or
+ * a Relationships part.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 11.3.10
+ * @conformance ECMA-376 edition 5, Part 1 § 11.3.11
+ * @conformance ECMA-376 edition 5, Part 1 § 11.3.12
+ */
+function selectableAs(kind: PartKind, hasPart: HasPart, declaredKind: DeclaredKind): HasPart {
+  return (path) => {
+    if (!hasPart(path)) return false;
+    const declared = declaredKind(path);
+    return declared === undefined || declared === kind;
+  };
+}
 
 /** Resolved part names of one WordprocessingML package. */
 export interface DocxPartPaths {
@@ -179,9 +263,11 @@ function internalRelationshipTargets(
 }
 
 /**
- * Part names, lower-cased, that relationships already target, whether or
- * not the part exists: every package relationship's target, and the targets
- * of `ownerPart`'s relationships except those of `exceptTypes`. A part
+ * Part names, lower-cased, that are already spoken for: every package
+ * relationship's target and the targets of `ownerPart`'s relationships
+ * except those of `exceptTypes` (whether or not the part exists), plus the
+ * resolved names of the main document and of every related part whose
+ * types are not in `exceptTypes`. A part
  * created at one of these names would connect a dangling relationship of
  * another type, so creating it could change which part resolution selects;
  * a dangling `officeDocument` relationship would even move the main
@@ -198,7 +284,18 @@ export async function claimedRelationshipTargets(
   const ownerTargets = internalRelationshipTargets(
     await source.readTextOrNull(relationshipPartPath(ownerPart)), ownerPart, (type) => !exceptTypes.includes(type),
   );
-  return new Set([...packageTargets, ...ownerTargets].map((path) => path.toLowerCase()));
+  // Every other kind's resolved name too: a part with no relationship
+  // resolves to its conventional name, so creating another kind of part
+  // there would be read as that kind.
+  const resolved = await resolveDocxPartPaths(source);
+  const resolvedNames = [
+    resolved.document,
+    resolved.documentRels,
+    ...(Object.entries(RELATED_PARTS) as Array<[MainDocumentRelatedPart, RelatedPartSpec]>)
+      .filter(([, spec]) => !spec.types.some((type) => exceptTypes.includes(type)))
+      .map(([kind]) => resolved[kind]),
+  ];
+  return new Set([...packageTargets, ...ownerTargets, ...resolvedNames].map((path) => path.toLowerCase()));
 }
 
 /** `path`, or the first `name-N.ext` beside it, that `isFree` accepts. */
@@ -268,9 +365,13 @@ export function relationshipTargetFrom(ownerPart: string, partPath: string): str
   return directory === '.' || directory === '/' ? partPath : posix.relative(directory, partPath);
 }
 
-function mainDocumentPartPath(packageRelationshipsXml: string | null | undefined, hasPart: HasPart): string {
+function mainDocumentPartPath(
+  packageRelationshipsXml: string | null | undefined,
+  hasPart: HasPart,
+  declaredKind: DeclaredKind,
+): string {
   return findRelatedPartPathInRelationships(
-    packageRelationshipsXml, '/', OFFICE_DOCUMENT_RELATIONSHIP_TYPES, hasPart,
+    packageRelationshipsXml, '/', OFFICE_DOCUMENT_RELATIONSHIP_TYPES, selectableAs('document', hasPart, declaredKind),
   ) ?? CONVENTIONAL_MAIN_DOCUMENT_PART_PATH;
 }
 
@@ -278,10 +379,13 @@ function partPathsFor(
   document: string,
   mainRelationshipsXml: string | null | undefined,
   hasPart: HasPart,
+  declaredKind: DeclaredKind,
 ): DocxPartPaths {
   const related = {} as Record<MainDocumentRelatedPart, string>;
   for (const [part, spec] of Object.entries(RELATED_PARTS) as Array<[MainDocumentRelatedPart, RelatedPartSpec]>) {
-    related[part] = findRelatedPartPathInRelationships(mainRelationshipsXml, document, spec.types, hasPart)
+    related[part] = findRelatedPartPathInRelationships(
+      mainRelationshipsXml, document, spec.types, selectableAs(part, hasPart, declaredKind),
+    )
       ?? siblingPartPath(document, spec.conventionalName);
   }
   return { document, documentRels: relationshipPartPath(document), ...related };
@@ -289,7 +393,7 @@ function partPathsFor(
 
 /** The conventional part names Word writes, for a package with no relationships. */
 export const CONVENTIONAL_DOCX_PART_PATHS: DocxPartPaths = Object.freeze(
-  partPathsFor(CONVENTIONAL_MAIN_DOCUMENT_PART_PATH, null, () => false),
+  partPathsFor(CONVENTIONAL_MAIN_DOCUMENT_PART_PATH, null, () => false, () => undefined),
 );
 
 /**
@@ -304,8 +408,11 @@ export const CONVENTIONAL_DOCX_PART_PATHS: DocxPartPaths = Object.freeze(
  */
 export async function resolveDocxPartPaths(source: PackagePartSource): Promise<DocxPartPaths> {
   const hasPart = (path: string) => source.hasFile(path);
-  const document = mainDocumentPartPath(await source.readTextOrNull(PACKAGE_RELATIONSHIPS_PART_PATH), hasPart);
-  return partPathsFor(document, await source.readTextOrNull(relationshipPartPath(document)), hasPart);
+  const declaredKind = declaredKindLookup(await source.readTextOrNull(CONTENT_TYPES_PART_PATH));
+  const document = mainDocumentPartPath(
+    await source.readTextOrNull(PACKAGE_RELATIONSHIPS_PART_PATH), hasPart, declaredKind,
+  );
+  return partPathsFor(document, await source.readTextOrNull(relationshipPartPath(document)), hasPart, declaredKind);
 }
 
 /**
@@ -313,6 +420,7 @@ export async function resolveDocxPartPaths(source: PackagePartSource): Promise<D
  * such as a revision-fidelity parts map.
  */
 export function resolveDocxPartPathsSync(read: SyncRead, hasPart: HasPart = (path) => read(path) != null): DocxPartPaths {
-  const document = mainDocumentPartPath(read(PACKAGE_RELATIONSHIPS_PART_PATH), hasPart);
-  return partPathsFor(document, read(relationshipPartPath(document)), hasPart);
+  const declaredKind = declaredKindLookup(read(CONTENT_TYPES_PART_PATH));
+  const document = mainDocumentPartPath(read(PACKAGE_RELATIONSHIPS_PART_PATH), hasPart, declaredKind);
+  return partPathsFor(document, read(relationshipPartPath(document)), hasPart, declaredKind);
 }

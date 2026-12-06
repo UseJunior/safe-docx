@@ -198,6 +198,28 @@ describe('resolveDocxPartPaths', () => {
     expect((await resolveDocxPartPaths(dangling)).document).toBe('word/document.xml');
   });
 
+  test('skips a relationship whose target is declared as another kind of part', async () => {
+    const zip = await DocxZip.load(await buildPackage({
+      main: 'word/document.xml',
+      related: [{ ...stylesAt('word/lists.xml'), contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml' }],
+    }));
+    // A Relationships part (declared through the rels Default) is never the main document.
+    zip.writeText('_rels/.rels',
+      `${XML_DECL}<Relationships xmlns="${PKG_REL}">` +
+      `<Relationship Id="rId1" Type="${REL}/officeDocument" Target="word/_rels/document.xml.rels"/></Relationships>`);
+    const paths = await resolveDocxPartPaths(zip);
+    expect(paths.document).toBe('word/document.xml');
+    // A styles relationship to a part declared as numbering selects nothing.
+    expect(paths.styles).toBe('word/styles.xml');
+
+    // A part with no Override (only the generic xml Default) declares nothing and is still selected.
+    const undeclared = await JSZip.loadAsync(await buildPackage({ main: 'word/main.xml' }));
+    const types = (await undeclared.file('[Content_Types].xml')!.async('string')).replace(/<Override [^>]*\/>/g, '');
+    undeclared.file('[Content_Types].xml', types);
+    const undeclaredZip = await DocxZip.load(await undeclared.generateAsync({ type: 'nodebuffer' }));
+    expect((await resolveDocxPartPaths(undeclaredZip)).document).toBe('word/main.xml');
+  });
+
   test('skips external, unsafe and untyped relationships', () => {
     const relationships =
       `<Relationships xmlns="${PKG_REL}">` +
@@ -519,6 +541,46 @@ describe('DocxDocument on a package whose main document part has another name', 
     expect((await reloaded.getComments()).map((c) => c.text)).toEqual(['Own comments part']);
     expect((await partText(out, 'word/footnotes.xml'))).toContain('Own footnotes part');
     expect(await reloaded.getFootnotesXmlClone()).not.toBeNull();
+  });
+
+  test('does not create a part at the name another kind of part resolves to', async () => {
+    // The comments relationship dangles at footnotes.xml, the footnotes part's conventional name.
+    const zip = await JSZip.loadAsync(await buildPackage({ main: 'word/document.xml' }));
+    zip.file('word/_rels/document.xml.rels',
+      `${XML_DECL}<Relationships xmlns="${PKG_REL}">` +
+      `<Relationship Id="rId2" Type="${REL}/comments" Target="footnotes.xml"/></Relationships>`);
+    const doc = await DocxDocument.load(await zip.generateAsync({ type: 'nodebuffer' }));
+    const id = firstParagraphId(doc);
+    await doc.addComment({ paragraphId: id, author: 'Agent', text: 'A comment' });
+    await doc.addFootnote({ paragraphId: id, afterText: 'Numbered', text: 'A footnote' });
+    const out = (await doc.toBuffer({ cleanBookmarks: true })).buffer;
+    expect(await partText(out, 'word/comments.xml')).toContain('A comment');
+    // footnotes.xml stays free: the dangling comments relationship still names it.
+    expect(await partText(out, 'word/footnotes.xml')).toBeNull();
+    const footnotes = (await partText(out, 'word/footnotes-1.xml'))!;
+    expect(footnotes).toContain('<w:footnotes');
+    expect(footnotes).toContain('A footnote');
+    const reloaded = await DocxDocument.load(out);
+    expect((await reloaded.getComments()).map((c) => c.text)).toEqual(['A comment']);
+    const reloadedFootnotes = await reloaded.getFootnotesXmlClone();
+    expect(reloadedFootnotes?.documentElement?.localName).toBe('footnotes');
+  });
+
+  test('keeps the main document when a created relationships part is where a dangling officeDocument relationship points', async () => {
+    const doc = await withDanglingOfficeDocument('word/_rels/comments.xml.rels');
+    const id = firstParagraphId(doc);
+    await doc.addComment({
+      paragraphId: id, author: 'Agent', text: 'link',
+      body: [{ runs: [{ text: 'link', hyperlink: { destination: 'https://example.com' } }] }],
+    });
+    await doc.addComment({ paragraphId: id, author: 'Agent', text: 'second' });
+    doc.replaceText({ targetParagraphId: id, findText: 'Numbered', replaceText: 'Edited' });
+    const out = (await doc.toBuffer({ cleanBookmarks: true })).buffer;
+    expect(await partText(out, 'word/document.xml')).toContain('Edited');
+    const commentRels = (await partText(out, 'word/_rels/comments.xml.rels'))!;
+    expect(commentRels).toContain('https://example.com');
+    expect(commentRels).not.toContain('<w:document');
+    expect((await resolveDocxPartPaths(await DocxZip.load(out))).document).toBe('word/document.xml');
   });
 
   test('adds a header part beside the main document part', async () => {

@@ -2042,7 +2042,17 @@ export class DocxDocument {
    * resolving again (#1645).
    */
   private async refreshPartPaths(): Promise<void> {
-    this.partPaths = await resolveDocxPartPaths(this.zip);
+    const fresh = await resolveDocxPartPaths(this.zip);
+    // Only the parts bootstrap creates move. The main document and the
+    // definition parts whose DOMs this session holds keep their loaded names.
+    if (fresh.document !== this.partPaths.document) return;
+    this.partPaths = {
+      ...this.partPaths,
+      comments: fresh.comments,
+      commentsExtended: fresh.commentsExtended,
+      people: fresh.people,
+      footnotes: fresh.footnotes,
+    };
   }
 
   // ── Footnote methods ──────────────────────────────────────────────────
