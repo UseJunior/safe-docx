@@ -26,13 +26,12 @@ import { evenAndOddHeadersEnabled } from './effectiveStoryBindings.js';
 import {
   DOCUMENT_RELATIONSHIPS_PATH,
   SETTINGS_RELATIONSHIP_TYPE,
-  settingsPartLocation,
+  selectedSettingsPath,
 } from './settingsPart.js';
 import { UnsupportedTextBoxRevisionError } from './textBoxRevisionSafety.js';
 
 const PACKAGE_RELATIONSHIPS_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
 const CONTENT_TYPES_NS = 'http://schemas.openxmlformats.org/package/2006/content-types';
-const MC_NS = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
 const SETTINGS_CONTENT_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml';
 const CONTENT_TYPES_PATH = '[Content_Types].xml';
 
@@ -67,76 +66,103 @@ const isWml = (element: Element, name?: string): boolean =>
   element.namespaceURI === OOXML.W_NS && (name === undefined || element.localName === name);
 
 /**
- * The WordprocessingML settings an `mc:AlternateContent` child of
- * `w:settings` may stand for: the children of each of its `mc:Choice` and
- * `mc:Fallback` branches.
+ * Where a child of `w:settings` falls relative to `w:evenAndOddHeaders` in
+ * the `CT_Settings` sequence. A WordprocessingML setting is `preceding` or
+ * `following`; any other element (`mc:AlternateContent` and its branches, an
+ * extension element, a wrapper whose content a reader processes) stands for
+ * the settings it holds, at any depth: `neutral` when it holds none, and
+ * `mixed` when it holds settings on both sides. `switch` marks one holding
+ * `w:evenAndOddHeaders` itself.
  */
-function alternateSettings(element: Element): Element[] {
-  return Array.from(element.childNodes).filter(isElement)
-    .filter((branch) => branch.namespaceURI === MC_NS)
-    .flatMap((branch) => Array.from(branch.childNodes).filter(isElement));
+type SettingPosition = 'preceding' | 'following' | 'neutral' | 'mixed' | 'switch';
+
+function settingPosition(element: Element): SettingPosition {
+  if (isWml(element, 'evenAndOddHeaders')) return 'switch';
+  if (isWml(element)) return PRECEDING_SETTINGS.has(element.localName ?? '') ? 'preceding' : 'following';
+  const held = new Set(Array.from(element.childNodes).filter(isElement).map(settingPosition));
+  if (held.has('switch')) return 'switch';
+  if (held.has('mixed') || (held.has('preceding') && held.has('following'))) return 'mixed';
+  if (held.has('preceding')) return 'preceding';
+  if (held.has('following')) return 'following';
+  return 'neutral';
 }
 
 /**
- * Refuse a settings part whose `w:evenAndOddHeaders` sits in an
- * `mc:AlternateContent` branch: which branch a reader takes decides the
- * switch, and the comparison reads only a direct child.
+ * Refuse settings the comparison cannot read or write safely: a
+ * `w:evenAndOddHeaders` held by another element (an `mc:AlternateContent`
+ * branch at any depth, or a wrapper whose content a reader processes), where
+ * the branch a reader takes decides the switch; and, in the part the switch
+ * is written into, an element that holds settings on both sides of it, where
+ * no single position keeps every branch's sequence valid.
  */
-function refuseAlternateSwitch(settings: Document, path: string, side: string): void {
-  const wrapped = Array.from(settings.documentElement!.childNodes).filter(isElement)
-    .some((child) => child.namespaceURI === MC_NS && alternateSettings(child)
-      .some((setting) => isWml(setting, 'evenAndOddHeaders')));
-  if (!wrapped) return;
-  throw new UnsupportedTextBoxRevisionError([{
-    index: 0,
-    partPath: path,
-    container: `${path} w:evenAndOddHeaders (${side} document)`,
-    reason: 'w:evenAndOddHeaders inside mc:AlternateContent: which branch a reader selects decides whether even ' +
-      'pages show the even header and footer, so the comparison cannot tell which pages each story is on',
-  }]);
+function refuseUnsupportedSettings(settings: Document, path: string, side: string, writing: boolean): void {
+  const refuse = (reason: string): never => {
+    throw new UnsupportedTextBoxRevisionError([{
+      index: 0,
+      partPath: path,
+      container: `${path} w:evenAndOddHeaders (${side} document)`,
+      reason,
+    }]);
+  };
+  for (const child of Array.from(settings.documentElement!.childNodes).filter(isElement)) {
+    if (isWml(child)) continue;
+    const position = settingPosition(child);
+    if (position === 'switch') {
+      refuse('w:evenAndOddHeaders inside mc:AlternateContent or another wrapper: which branch a reader selects ' +
+        'decides whether even pages show the even header and footer, so the comparison cannot tell which pages ' +
+        'each story is on');
+    }
+    if (writing && position === 'mixed') {
+      refuse('a settings element whose branches hold settings on both sides of w:evenAndOddHeaders: no single ' +
+        'position for the switch keeps every branch in schema order');
+    }
+  }
 }
 
-/** A package's settings part, parsed, with where it lives. */
-async function readSettings(archive: DocxArchive, side: string): Promise<{
-  path: string;
-  related: boolean;
+/** A package's selected settings part, parsed, or null when it selects none. */
+interface SettingsState {
+  path: string | null;
   xml: string | null;
   document: Document | null;
-}> {
-  const location = settingsPartLocation(await archive.getFile(DOCUMENT_RELATIONSHIPS_PATH));
-  const xml = await archive.getFile(location.path);
-  const document = xml === null ? null : parseXml(xml);
-  if (document) refuseAlternateSwitch(document, location.path, side);
-  return { ...location, xml, document };
 }
 
-/** Turn `w:evenAndOddHeaders` on in a package, creating its settings part if it has none. */
-async function turnOnEvenAndOddHeaders(
-  archive: DocxArchive,
-  current: Awaited<ReturnType<typeof readSettings>>,
-): Promise<void> {
-  const { path, related } = current;
+async function readSettings(archive: DocxArchive, side: string): Promise<SettingsState> {
+  const path = selectedSettingsPath(await archive.getFile(DOCUMENT_RELATIONSHIPS_PATH));
+  const xml = path === null ? null : await archive.getFile(path);
+  const document = xml === null ? null : parseXml(xml);
+  if (document) refuseUnsupportedSettings(document, path!, side, false);
+  return { path, xml, document };
+}
+
+/**
+ * Turn `w:evenAndOddHeaders` on in a package. A package whose relationships
+ * select no settings part gets a new one, at a name no other part uses, with
+ * the relationship that selects it and its content type.
+ */
+async function turnOnEvenAndOddHeaders(archive: DocxArchive, current: SettingsState, side: string): Promise<string> {
+  let path = current.path;
+  if (path === null) {
+    path = 'word/settings.xml';
+    for (let index = 1; archive.hasFile(path); index++) path = `word/settings${index}.xml`;
+  }
   const settings = current.document ?? parseXml(`<w:settings xmlns:w="${OOXML.W_NS}"/>`);
+  if (current.document) refuseUnsupportedSettings(settings, path, side, true);
   const root = settings.documentElement!;
   for (const element of Array.from(root.childNodes).filter(isElement)) {
     if (isWml(element, 'evenAndOddHeaders')) root.removeChild(element);
   }
   const switchElement = settings.createElementNS(OOXML.W_NS, `${root.prefix ? `${root.prefix}:` : ''}evenAndOddHeaders`);
-  // An mc:AlternateContent that stands for a preceding setting precedes the
-  // switch too, so the sequence holds whichever branch a reader selects.
-  const precedes = (element: Element): boolean =>
-    (isWml(element) && PRECEDING_SETTINGS.has(element.localName ?? '')) ||
-    (element.namespaceURI === MC_NS && alternateSettings(element)
-      .some((setting) => isWml(setting) && PRECEDING_SETTINGS.has(setting.localName ?? '')));
+  // After the last child that is, or stands for, a preceding setting; a
+  // wrapper holding no settings does not constrain the position.
   const children = Array.from(root.childNodes).filter(isElement);
-  const lastPreceding = children.reduce<Element | undefined>((last, element) => (precedes(element) ? element : last), undefined);
-  const following = lastPreceding
-    ? children.slice(children.indexOf(lastPreceding) + 1)[0]
-    : children[0];
+  const lastPreceding = children.reduce<Element | undefined>(
+    (last, element) => (settingPosition(element) === 'preceding' ? element : last),
+    undefined,
+  );
+  const following = lastPreceding ? children[children.indexOf(lastPreceding) + 1] : children[0];
   root.insertBefore(switchElement, following ?? null);
   archive.setFile(path, new XMLSerializer().serializeToString(settings));
-  if (current.xml !== null && related) return;
-  if (!related) {
+  if (current.path === null) {
     const relationshipsXml = await archive.getFile(DOCUMENT_RELATIONSHIPS_PATH) ??
       `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${PACKAGE_RELATIONSHIPS_NS}"/>`;
     const relationships = parseXml(relationshipsXml);
@@ -151,18 +177,20 @@ async function turnOnEvenAndOddHeaders(
     relationships.documentElement!.appendChild(relationship);
     archive.setFile(DOCUMENT_RELATIONSHIPS_PATH, new XMLSerializer().serializeToString(relationships));
   }
+  if (current.xml !== null) return path;
   const contentTypesXml = await archive.getFile(CONTENT_TYPES_PATH);
-  if (!contentTypesXml) return;
+  if (!contentTypesXml) return path;
   const contentTypes = parseXml(contentTypesXml);
   const partName = `/${path}`;
   const declared = Array.from(contentTypes.getElementsByTagNameNS(CONTENT_TYPES_NS, 'Override'))
     .some((element) => element.getAttribute('PartName')?.toLowerCase() === partName.toLowerCase());
-  if (declared) return;
+  if (declared) return path;
   const override = contentTypes.createElementNS(CONTENT_TYPES_NS, 'Override');
   override.setAttribute('PartName', partName);
   override.setAttribute('ContentType', SETTINGS_CONTENT_TYPE);
   contentTypes.documentElement!.appendChild(override);
   archive.setFile(CONTENT_TYPES_PATH, new XMLSerializer().serializeToString(contentTypes));
+  return path;
 }
 
 /**
@@ -186,10 +214,10 @@ export async function alignEvenAndOddHeaders(
   const revisedOn = evenAndOddHeadersEnabled(revisedSettings.xml);
   if (originalOn === revisedOn) return { original, revised };
   const turnedOn = revisedOn;
-  const [archive, settings] = turnedOn
-    ? [originalArchive, originalSettings]
-    : [revisedArchive, revisedSettings];
-  await turnOnEvenAndOddHeaders(archive, settings);
+  const [archive, settings, side] = turnedOn
+    ? [originalArchive, originalSettings, 'original']
+    : [revisedArchive, revisedSettings, 'revised'];
+  const writtenPath = await turnOnEvenAndOddHeaders(archive, settings, side);
   const aligned = await archive.save();
   return {
     original: turnedOn ? aligned : original,
@@ -201,7 +229,7 @@ export async function alignEvenAndOddHeaders(
       setting: {
         name: 'w:evenAndOddHeaders',
         // The redline is built on the revised package, so it carries this part.
-        partPath: revisedSettings.path,
+        partPath: turnedOn ? revisedSettings.path! : writtenPath,
         projection: turnedOn ? 'reject' : 'accept',
       },
     },

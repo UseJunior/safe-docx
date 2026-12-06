@@ -274,17 +274,39 @@ async function withSettingsAt(buffer: Buffer, target: string): Promise<Buffer> {
   return Buffer.from(await zip.generateAsync({ type: 'uint8array' }));
 }
 
-/** The settings part a reader that takes each `mc:AlternateContent`'s `mc:Fallback` sees. */
-function fallbackSettingsView(settingsXml: string): string {
+const WRAP_NS = 'urn:safe-docx:test-wrapper';
+
+/**
+ * The settings part a reader that takes each `mc:AlternateContent`'s
+ * `mc:Fallback` (or, without one, its first `mc:Choice`) sees, with the test
+ * wrapper's content processed in place, at any depth; `choice` takes the
+ * first `mc:Choice` instead.
+ */
+function selectedSettingsView(settingsXml: string, branch: 'Fallback' | 'Choice' = 'Fallback'): string {
   const document = parseXml(settingsXml);
-  for (const alternate of Array.from(document.getElementsByTagNameNS(MC_NS, 'AlternateContent'))) {
-    const fallback = Array.from(alternate.childNodes).find((node) =>
-      node.nodeType === 1 && (node as Element).namespaceURI === MC_NS && (node as Element).localName === 'Fallback');
-    for (const child of Array.from(fallback?.childNodes ?? [])) alternate.parentNode!.insertBefore(child, alternate);
-    alternate.parentNode!.removeChild(alternate);
+  const root = document.documentElement!;
+  for (;;) {
+    const wrapper = [
+      ...Array.from(document.getElementsByTagNameNS(MC_NS, 'AlternateContent')),
+      ...Array.from(document.getElementsByTagNameNS(WRAP_NS, 'wrap')),
+    ][0];
+    if (!wrapper) break;
+    const branches = Array.from(wrapper.childNodes).filter((node): node is Element => node.nodeType === 1);
+    const chosen = wrapper.namespaceURI === WRAP_NS
+      ? wrapper
+      : branches.find((node) => node.localName === branch) ?? branches.find((node) => node.localName === 'Choice');
+    for (const child of Array.from(chosen?.childNodes ?? [])) wrapper.parentNode!.insertBefore(child, wrapper);
+    wrapper.parentNode!.removeChild(wrapper);
   }
+  root.removeAttributeNS(MC_NS, 'Ignorable');
+  root.removeAttributeNS(MC_NS, 'ProcessContent');
   return new XMLSerializer().serializeToString(document);
 }
+
+const settingNames = (settingsXml: string): string[] =>
+  Array.from(parseXml(settingsXml).documentElement!.childNodes)
+    .filter((node) => node.nodeType === 1)
+    .map((node) => (node as Element).localName!);
 
 /** Validates a settings part against the WordprocessingML schema (`CT_Settings`). */
 async function assertSettingsSchema(settingsXml: string): Promise<void> {
@@ -641,6 +663,7 @@ describe('header/footer redlines when even pages are turned on or off (#1665)', 
         ['revised, package-absolute', undefined, '/custom/settings.xml'],
         ['original, relative', 'config.xml', undefined],
         ['both, differently', '/custom/settings.xml', 'config.xml'],
+        ['revised, without an .xml name', undefined, 'config.settings'],
       ];
       for (const [label, originalTarget, revisedTarget] of moves) {
         const left = originalTarget ? await withSettingsAt(original, originalTarget) : original;
@@ -685,12 +708,11 @@ describe('header/footer redlines when even pages are turned on or off (#1665)', 
       const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
       await then('the switch follows the alternate zoom, and the fallback view validates against CT_Settings', async () => {
         const settings = (await readSettingsXml(await DocxArchive.load(result.document)))!;
-        const view = fallbackSettingsView(settings);
-        const names = Array.from(parseXml(view).documentElement!.childNodes)
-          .filter((node) => node.nodeType === 1)
-          .map((node) => (node as Element).localName);
-        expect(names).toEqual(['zoom', 'evenAndOddHeaders', 'compat']);
-        await assertSettingsSchema(view);
+        for (const branch of ['Fallback', 'Choice'] as const) {
+          const view = selectedSettingsView(settings, branch);
+          expect(settingNames(view)).toEqual(['zoom', 'evenAndOddHeaders', 'compat']);
+          await assertSettingsSchema(view);
+        }
         await assertSchema(result.document);
       });
     },
@@ -717,6 +739,108 @@ describe('header/footer redlines when even pages are turned on or off (#1665)', 
           );
         });
       }
+    },
+  );
+
+  test.openspec('[SDX-CMP-EVENODD-04] The switch is read and written in the settings part the document relationship selects')(
+    'keeps the settings sequence valid when a preceding setting sits in nested mc:AlternateContent or a processed wrapper',
+    async ({ given, when, then }: AllureBddContext) => {
+      // Review 6 of #1676: only immediate branch children were read.
+      const nested =
+        `<mc:AlternateContent xmlns:mc="${MC_NS}"><mc:Choice Requires="w14"><mc:AlternateContent>` +
+        '<mc:Choice Requires="w15"><w:zoom w:percent="120"/></mc:Choice><mc:Fallback><w:zoom w:percent="110"/></mc:Fallback>' +
+        '</mc:AlternateContent></mc:Choice><mc:Fallback><w:zoom w:percent="100"/></mc:Fallback></mc:AlternateContent>';
+      const wrapped = `<x:wrap xmlns:x="${WRAP_NS}"><w:zoom w:percent="100"/></x:wrap>`;
+      const pairs = await given('the turn-off shape whose revised w:zoom is nested in mc:AlternateContent, or in an ignorable wrapper the reader processes', async () => {
+        const [left, right] = await evenPagesOffWithDefaultEdit();
+        return Promise.all([
+          settingsXml(`${nested}<w:compat/>`),
+          `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:settings xmlns:w="${W_NS}" xmlns:mc="${MC_NS}" ` +
+            `xmlns:x="${WRAP_NS}" mc:Ignorable="x" mc:ProcessContent="x:wrap">${wrapped}<w:compat/></w:settings>`,
+        ].map(async (settings) => {
+          const archive = await DocxArchive.load(right);
+          archive.setFile('word/settings.xml', settings);
+          return [left, await archive.save()] as const;
+        }));
+      });
+      for (const [original, revised] of pairs) {
+        const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+        await then('every branch view puts the switch after w:zoom and validates against CT_Settings', async () => {
+          const settings = (await readSettingsXml(await DocxArchive.load(result.document)))!;
+          for (const branch of ['Fallback', 'Choice'] as const) {
+            const view = selectedSettingsView(settings, branch);
+            expect(settingNames(view)).toEqual(['zoom', 'evenAndOddHeaders', 'compat']);
+            await assertSettingsSchema(view);
+          }
+        });
+      }
+    },
+  );
+
+  test.openspec('[SDX-CMP-EVENODD-04] The switch is read and written in the settings part the document relationship selects')(
+    'refuses settings it cannot place the switch in, or whose switch sits in nested mc:AlternateContent',
+    async ({ given, when }: AllureBddContext) => {
+      // Review 6 of #1676: branches on both sides of the switch, and a nested
+      // switch that read as off although both documents are on.
+      const straddling =
+        `<mc:AlternateContent xmlns:mc="${MC_NS}"><mc:Choice Requires="w14"><w:zoom w:percent="100"/></mc:Choice>` +
+        '<mc:Fallback><w:compat/></mc:Fallback></mc:AlternateContent>';
+      const nestedSwitch =
+        `<mc:AlternateContent xmlns:mc="${MC_NS}"><mc:Choice Requires="w14"><mc:AlternateContent><mc:Choice Requires="w15">` +
+        '<w:evenAndOddHeaders/></mc:Choice><mc:Fallback><w:evenAndOddHeaders/></mc:Fallback></mc:AlternateContent></mc:Choice>' +
+        '<mc:Fallback><w:evenAndOddHeaders/></mc:Fallback></mc:AlternateContent>';
+      const cases = await given('the turn-off shape with straddling revised branches, and an on/on pair whose revised switch is nested', async () => {
+        const [left, right] = await evenPagesOffWithDefaultEdit();
+        const withSettings = async (buffer: Buffer, contents: string): Promise<Buffer> => {
+          const archive = await DocxArchive.load(buffer);
+          archive.setFile('word/settings.xml', settingsXml(contents));
+          return archive.save();
+        };
+        return [
+          [left, await withSettings(right, straddling), /no single position for the switch/u],
+          [left, await withSettings(left, nestedSwitch), /w:evenAndOddHeaders inside mc:AlternateContent/u],
+        ] as const;
+      });
+      for (const [original, revised, message] of cases) {
+        await when('the pair is compared, the comparison refuses with the settings diagnostic', async () => {
+          await expect(compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS)).rejects.toThrow(message);
+        });
+      }
+    },
+  );
+
+  test.openspec('[SDX-CMP-EVENODD-04] The switch is read and written in the settings part the document relationship selects')(
+    'ignores a settings part no relationship selects, and gives the redline one that is selected',
+    async ({ given, when, then }: AllureBddContext) => {
+      // Review 6 of #1676: an orphan word/settings.xml with the switch on was
+      // read as the revised settings, so the redline carried no selected
+      // settings part at all.
+      const [original, revised] = await given('even pages on in the original; the revised package holds word/settings.xml with the switch on but no relationship to it', async () => {
+        const [left] = await evenPagesOffWithDefaultEdit();
+        const right = await packageWith(paragraph('Body'), ref('header', 'rIdHd'), [part('rIdHd', 'header', 'header1.xml', 'New default')], { settingsContents: EVEN_AND_ODD });
+        const zip = await JSZip.loadAsync(right);
+        const relationships = await zip.file('word/_rels/document.xml.rels')!.async('string');
+        zip.file('word/_rels/document.xml.rels', relationships.replace(/<Relationship Id="rIdSettings"[^>]*\/>/u, ''));
+        return [left, Buffer.from(await zip.generateAsync({ type: 'uint8array' }))] as const;
+      });
+      expect(await readSettingsXml(await DocxArchive.load(revised))).toBeNull();
+      const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+      await then('the switch reads as turned off, and the redline selects a new settings part with the switch on', async () => {
+        expect(result.unrepresentedChanges).toEqual([{
+          scope: 'settings',
+          kind: 'removed',
+          sectionIndex: 0,
+          setting: { name: 'w:evenAndOddHeaders', partPath: 'word/settings1.xml', projection: 'accept' },
+        }]);
+        const archive = await DocxArchive.load(result.document);
+        expect(await archive.getFile('word/_rels/document.xml.rels')).toMatch(/relationships\/settings" Target="settings1\.xml"/u);
+        expect(await readSettingsXml(archive)).toContain('evenAndOddHeaders');
+        expect(await shownPages(result.document, rejectAllChanges)).toEqual(expect.arrayContaining([
+          '0:header:odd=Old default',
+          '0:header:even=Original even',
+        ]));
+        await assertSchema(result.document);
+      });
     },
   );
 });

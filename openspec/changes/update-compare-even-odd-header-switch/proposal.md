@@ -33,9 +33,11 @@ cannot undo the setting either.
   and the WARNING in the message follow.
 - Every reader finds the settings part through the main document's
   relationship (`settingsPart.ts`), so the switch the comparison writes is the
-  one every page check reads. The inserted switch keeps the `CT_Settings`
-  sequence around `mc:AlternateContent`, and a switch inside
-  `mc:AlternateContent` is refused with a diagnostic naming it.
+  one every page check reads; a part no relationship selects is not the
+  document's settings. The inserted switch keeps the `CT_Settings` sequence
+  around `mc:AlternateContent` and other wrappers at any depth; a wrapped
+  switch, or a wrapper straddling the switch's position, is refused with a
+  diagnostic naming it.
 - The publication checks are unchanged: they compare each projection against
   its source document read under the published switch, so exactly the even
   pages the switch moves are excused, and every other page, each story's text

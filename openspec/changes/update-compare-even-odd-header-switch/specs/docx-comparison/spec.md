@@ -17,9 +17,14 @@ settings part the revised package's document relationship selects, and the
 optional `projection` whose even pages differ from its source document:
 `reject` for a switch turned on, `accept` for one turned off. The settings part
 SHALL be found through the document relationship wherever it is, by every
-reader. A switch inside `mc:AlternateContent` SHALL be refused with a
-diagnostic naming it, and an inserted switch SHALL keep the settings sequence
-valid whichever `mc:AlternateContent` branch a reader selects. The library
+reader, and a part no relationship selects SHALL NOT be read as the
+document's settings; a redline that needs a settings part and has none
+selected SHALL get a new one, at an unused name, with the relationship that
+selects it. A switch held by `mc:AlternateContent` or another wrapper, at any
+depth, SHALL be refused with a diagnostic naming it, and an inserted switch
+SHALL keep the settings sequence valid whichever branch a reader selects; a
+wrapper whose branches hold settings on both sides of the switch SHALL be
+refused. The library
 result SHALL carry the entry; the `compare_documents` tool SHALL add its
 `warnings` string and a WARNING in its message, and the CLI SHALL print the
 warning and include the entry and warning in its JSON output. The publication checks SHALL excuse
@@ -55,8 +60,9 @@ other comparison.
 
 #### Scenario: [SDX-CMP-EVENODD-04] The switch is read and written in the settings part the document relationship selects
 
-- **GIVEN** the turn-off case with the settings part of either document moved to another relative or package-absolute target, or with a preceding setting or the switch itself inside `mc:AlternateContent`
+- **GIVEN** the turn-off case with the settings part of either document moved to another relative or package-absolute target, or left unselected at the usual name, or with a preceding setting or the switch itself inside `mc:AlternateContent` (nested or not) or a processed wrapper
 - **WHEN** the pair is compared
 - **THEN** a moved settings part SHALL yield the same projections on every page as the usual one, with both appliers, the report SHALL name the revised package's part, and revision fidelity SHALL accept the redline
-- **AND** an inserted switch SHALL follow a preceding setting given through `mc:AlternateContent`, and the settings part a fallback reader sees SHALL validate against `CT_Settings`
-- **AND** a switch inside `mc:AlternateContent`, on or off, SHALL be refused with a diagnostic naming it
+- **AND** an unselected settings part SHALL be ignored, and the redline SHALL select a new settings part with the switch on
+- **AND** an inserted switch SHALL follow a preceding setting given through a wrapper, and the settings part every branch's reader sees SHALL validate against `CT_Settings`
+- **AND** a wrapped switch, on or off, nested or not, and a wrapper whose branches straddle the switch's position SHALL be refused with a diagnostic naming the cause
