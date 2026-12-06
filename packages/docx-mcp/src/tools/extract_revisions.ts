@@ -59,9 +59,12 @@ export async function extractRevisions_tool(
       let attempts = 0;
       do {
         revision = session.editRevision;
+        // One document per attempt: a published edit replaces session.doc,
+        // and stories and comments must come from the same one.
+        const doc = session.doc;
         snapshot = {
-          revisionScope: await collectRevisionScope(session.doc),
-          comments: await session.doc.getComments(),
+          revisionScope: await collectRevisionScope(doc),
+          comments: await doc.getComments(),
         };
       } while (session.editRevision !== revision && ++attempts < 3);
       const { revisionScope, comments } = snapshot;

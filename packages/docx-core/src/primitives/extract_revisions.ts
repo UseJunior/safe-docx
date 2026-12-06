@@ -237,21 +237,46 @@ function paragraphIsEntirelyDeleted(p: Element): boolean {
   return hasContent;
 }
 
+/** Elements that own the revision markup beneath them. */
+const OWNER_LOCALS = new Set(['p', 'tbl', 'tr', 'tc']);
+
+/**
+ * The revision elements of one kind that belong to paragraph `p`: those whose
+ * nearest paragraph, table, row or cell ancestor is `p` itself. A paragraph
+ * holding a text box (`w:txbxContent`) contains the text box's own
+ * paragraphs and tables, whose revisions belong to them and are reported by
+ * their own records, never a second time by the enclosing paragraph.
+ */
+function ownedRevisionElements(p: Element, localName: string): Element[] {
+  const owned: Element[] = [];
+  const all = p.getElementsByTagNameNS(W_NS, localName);
+  for (let i = 0; i < all.length; i++) {
+    const el = all[i]!;
+    let cur: Node | null = el.parentNode;
+    while (cur && cur !== p) {
+      if (cur.nodeType === 1 && (cur as Element).namespaceURI === W_NS && OWNER_LOCALS.has((cur as Element).localName)) break;
+      cur = cur.parentNode;
+    }
+    if (cur === p) owned.push(el);
+  }
+  return owned;
+}
+
 /**
  * Check if a paragraph contains any revision wrappers or property change records.
  */
 function paragraphHasRevisions(p: Element): boolean {
   // Check for revision wrappers (w:ins, w:del, w:moveFrom, w:moveTo)
   for (const local of REVISION_WRAPPER_LOCALS) {
-    if (p.getElementsByTagNameNS(W_NS, local).length > 0) return true;
+    if (ownedRevisionElements(p, local).length > 0) return true;
   }
   // Check for property change records
   for (const local of PR_CHANGE_LOCALS) {
-    if (p.getElementsByTagNameNS(W_NS, local).length > 0) return true;
+    if (ownedRevisionElements(p, local).length > 0) return true;
   }
   // Check for custom XML range revisions
   for (const [local] of CUSTOM_XML_RANGE_STARTS) {
-    if (p.getElementsByTagNameNS(W_NS, local).length > 0) return true;
+    if (ownedRevisionElements(p, local).length > 0) return true;
   }
   return false;
 }
@@ -296,51 +321,33 @@ function makeEntry(el: Element, type: RevisionType, text: string): RevisionEntry
 function collectRevisionEntries(p: Element): RevisionEntry[] {
   const entries: RevisionEntry[] = [];
 
-  // Collect from w:ins wrappers
-  const insEls = p.getElementsByTagNameNS(W_NS, 'ins');
-  for (let i = 0; i < insEls.length; i++) {
-    const ins = insEls[i]!;
-    // Skip paragraph-level markers (inside pPr/rPr)
-    if (isInsidePPrOrRPr(ins, p)) continue;
-    entries.push(makeEntry(ins, 'INSERTION', getRevisionText(ins)));
-  }
-
-  // Collect from w:del wrappers
-  const delEls = p.getElementsByTagNameNS(W_NS, 'del');
-  for (let i = 0; i < delEls.length; i++) {
-    const del = delEls[i]!;
-    if (isInsidePPrOrRPr(del, p)) continue;
-    entries.push(makeEntry(del, 'DELETION', getRevisionText(del)));
-  }
-
-  // Collect from w:moveFrom wrappers
-  const moveFromEls = p.getElementsByTagNameNS(W_NS, 'moveFrom');
-  for (let i = 0; i < moveFromEls.length; i++) {
-    const mf = moveFromEls[i]!;
-    entries.push(makeEntry(mf, 'MOVE_FROM', getRevisionText(mf)));
-  }
-
-  // Collect from w:moveTo wrappers
-  const moveToEls = p.getElementsByTagNameNS(W_NS, 'moveTo');
-  for (let i = 0; i < moveToEls.length; i++) {
-    const mt = moveToEls[i]!;
-    entries.push(makeEntry(mt, 'MOVE_TO', getRevisionText(mt)));
+  // Content wrappers. Paragraph-level markers of w:ins / w:del (inside
+  // pPr/rPr) mark the paragraph mark itself, not content, and are skipped.
+  const wrappers: ReadonlyArray<[string, RevisionType, boolean]> = [
+    ['ins', 'INSERTION', true],
+    ['del', 'DELETION', true],
+    ['moveFrom', 'MOVE_FROM', false],
+    ['moveTo', 'MOVE_TO', false],
+  ];
+  for (const [localName, type, skipParagraphMark] of wrappers) {
+    for (const el of ownedRevisionElements(p, localName)) {
+      if (skipParagraphMark && isInsidePPrOrRPr(el, p)) continue;
+      entries.push(makeEntry(el, type, getRevisionText(el)));
+    }
   }
 
   // Collect FORMAT_CHANGE from *PrChange records
   for (const localName of PR_CHANGE_LOCALS) {
-    const changes = p.getElementsByTagNameNS(W_NS, localName);
-    for (let i = 0; i < changes.length; i++) {
-      entries.push(makeEntry(changes[i]!, 'FORMAT_CHANGE', ''));
+    for (const el of ownedRevisionElements(p, localName)) {
+      entries.push(makeEntry(el, 'FORMAT_CHANGE', ''));
     }
   }
 
   // Custom XML range revisions (the range's own start marker; its content is
   // reported by the wrappers above when it carries any)
   for (const [localName, type] of CUSTOM_XML_RANGE_STARTS) {
-    const starts = p.getElementsByTagNameNS(W_NS, localName);
-    for (let i = 0; i < starts.length; i++) {
-      entries.push(makeEntry(starts[i]!, type, ''));
+    for (const el of ownedRevisionElements(p, localName)) {
+      entries.push(makeEntry(el, type, ''));
     }
   }
 

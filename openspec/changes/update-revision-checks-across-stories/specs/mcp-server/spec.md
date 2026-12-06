@@ -9,7 +9,9 @@ SHALL report the parts they inspected in `parts_checked`, and
 comes from. Both tools SHALL cover the revision kinds accept/reject resolve,
 including ones outside a paragraph: cell insertions, deletions, merges and
 property changes, table property and grid changes, row property exceptions,
-body-level section property changes and custom XML range revisions.
+body-level section property changes and custom XML range revisions. A
+custom XML range that crosses structure, which accept/reject leave in place,
+SHALL still be reported.
 
 #### Scenario: A tracked change only in a section-selected footer is detected and located
 - **GIVEN** a DOCX whose only tracked change is in a footer part a section selects

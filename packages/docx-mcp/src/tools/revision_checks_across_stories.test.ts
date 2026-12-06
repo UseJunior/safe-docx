@@ -333,6 +333,43 @@ describe('Revision checks across stories', () => {
     expect(mgr.getExtractionCache(session)).toMatchObject({ revision: startRevision + 1, changes: [] });
   });
 
+  test('reads stories and comments from one document per attempt, even when edits outlast the retries', async () => {
+    const { mgr, filePath } = await openSession([], {
+      xml: documentXml(`<w:p><w:r><w:t>Base</w:t></w:r>${TRACKED_INSERTION}</w:p>`),
+    });
+    const session = (await mgr.getSessionByFilePath(filePath)) as DocxSession;
+    const startRevision = session.editRevision;
+    const calls: Array<[method: string, doc: unknown]> = [];
+    // Every story read publishes a new document (as a session edit does), so
+    // all three attempts are unstable and the last one is returned uncached.
+    const instrument = (doc: DocxSession['doc']): void => {
+      const stories = doc.getRevisionStoryClones.bind(doc);
+      const comments = doc.getComments.bind(doc);
+      doc.getRevisionStoryClones = async () => {
+        calls.push(['stories', doc]);
+        const result = await stories();
+        const next = doc.fork();
+        instrument(next);
+        session.doc = next;
+        session.editRevision += 1;
+        return result;
+      };
+      doc.getComments = async () => {
+        calls.push(['comments', doc]);
+        return comments();
+      };
+    };
+    instrument(session.doc);
+
+    const extracted = await extractRevisions_tool(mgr, { file_path: filePath }) as Json;
+    assertSuccess(extracted as { success: boolean }, 'extract_revisions');
+    expect(calls.map(([method]) => method)).toEqual(['stories', 'comments', 'stories', 'comments', 'stories', 'comments']);
+    for (let i = 0; i < calls.length; i += 2) expect(calls[i + 1]![1]).toBe(calls[i]![1]);
+    expect(extracted.edit_revision).toBe(startRevision + 2);
+    expect(session.editRevision).toBe(startRevision + 3);
+    expect(mgr.getExtractionCache(session)).toBeNull();
+  });
+
   test('has_tracked_changes retakes its snapshot when an edit lands mid-read', async () => {
     const { mgr, filePath } = await openSession([], {
       xml: documentXml(`<w:p><w:r><w:t>Base</w:t></w:r>${TRACKED_INSERTION}</w:p>`),

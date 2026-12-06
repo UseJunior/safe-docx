@@ -22,7 +22,11 @@ rejecting skipped a document that had revisions.
   body-level section property changes; custom XML range revisions) were
   invisible to both tools even in the body; `extract_revisions` now reports
   them as `cell`, `table`, `row`, `section` and `range` records, and
-  `has_tracked_changes` counts them.
+  `has_tracked_changes` counts them. A custom XML range that crosses
+  structure stays visible even though accept/reject leave it in place.
+- A paragraph holding a text box no longer reports the text box's
+  revisions a second time; each revision belongs to its nearest paragraph,
+  table, row or cell.
 - Every `extract_revisions` record names its `part` and `story` (`body`,
   `header`, `footer`, `footnote`, `endnote`, `comment`, `glossary`). A
   side-story paragraph the session has not indexed reports `para_id: null`.

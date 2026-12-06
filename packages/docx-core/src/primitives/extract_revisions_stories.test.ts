@@ -155,6 +155,30 @@ describe('revision extraction across stories (#1643)', () => {
     expect(record).toMatchObject({ para_id: null, story: 'header', before_text: 'Left Right', after_text: 'Left \nRight' });
   });
 
+  test('reports each revision inside a text box once, under the text box paragraph, table or cell that owns it', () => {
+    const textBox = (inner: string) =>
+      `<w:p><w:r><w:t>Outer</w:t></w:r><w:r><w:pict><w:txbxContent>${inner}</w:txbxContent></w:pict></w:r></w:p>`;
+    const cases: Array<[string, string, string[]]> = [
+      ['inline insertion', `<w:p><w:r><w:t>In box</w:t></w:r><w:ins ${REV(71)}><w:r><w:t> more</w:t></w:r></w:ins></w:p>`, ['paragraph:INSERTION:71']],
+      ['inline custom XML range', `<w:p><w:customXmlInsRangeStart ${REV(72)}/><w:r><w:t>Ranged</w:t></w:r><w:customXmlInsRangeEnd w:id="72"/></w:p>`, ['paragraph:INSERTION:72']],
+      ['cell property change',
+        `<w:tbl><w:tr><w:tc><w:tcPr><w:tcW w:w="0" w:type="auto"/><w:tcPrChange ${REV(73)}><w:tcPr/></w:tcPrChange></w:tcPr><w:p><w:r><w:t>Cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/>`,
+        ['cell:FORMAT_CHANGE:73']],
+      ['table grid change',
+        `<w:tbl><w:tblGrid><w:gridCol w:w="10"/><w:tblGridChange ${REV(74)}><w:tblGrid/></w:tblGridChange></w:tblGrid><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl><w:p/>`,
+        ['table:FORMAT_CHANGE:74']],
+    ];
+    for (const [, inner, expected] of cases) {
+      for (const root of ['document', 'comments']) {
+        const xml = root === 'document'
+          ? `<w:document xmlns:w="${W}"><w:body>${textBox(inner)}</w:body></w:document>`
+          : `<w:comments xmlns:w="${W}"><w:comment w:id="0" w:author="R">${textBox(inner)}</w:comment></w:comments>`;
+        const changes = extractRevisions(parseXml(xml), []).changes;
+        expect(changes.flatMap((c) => c.revisions.map((r) => `${c.scope ?? 'paragraph'}:${r.type}:${r.id}`))).toEqual(expected);
+      }
+    }
+  });
+
   test('classifies story parts by root element', () => {
     const root = (name: string) => parseXml(`<w:${name} xmlns:w="${W}"/>`);
     expect(classifyRevisionStory(root('document'))).toBe('body');
