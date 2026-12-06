@@ -27,11 +27,11 @@ scanning existing ids; `office:change-info` carrying `dc:creator` from `opts.aut
   unless that preceding paragraph is inside a table (see the table-boundary rule below).
 - A **run of one or more consecutive deleted** paragraphs SHALL be stored as a single
   `text:deletion` region (the deleted `text:p`s in document order plus one empty merge-artifact
-  `text:p`) with a single inline `text:change` marker. The marker SHALL be placed in the nearest
-  *surviving* (kept) paragraph — at the start of the following surviving paragraph (forward
-  merge) or the end of the preceding surviving paragraph (backward merge for a run reaching
-  end-of-document, unless that paragraph is inside a table) — **skipping over other deleted
-  paragraphs**; it SHALL NEVER anchor to a
+  `text:p`, except in the table-boundary cases below) with a single inline `text:change` marker.
+  Outside the table-boundary cases, the marker SHALL be placed in the nearest *surviving* (kept)
+  paragraph — at the start of the following surviving paragraph (forward merge) or the end of
+  the preceding surviving paragraph (backward merge for a run reaching end-of-document) —
+  **skipping over other deleted paragraphs**; it SHALL NEVER anchor to a
   paragraph that is itself deleted. `text:change` SHALL NOT be emitted as a direct block child
   of `office:text` (it is an inline element). When a deletion run has no surviving paragraph to
   anchor to (every paragraph deleted), the emitter SHALL fail closed rather than emit
@@ -50,16 +50,22 @@ scanning existing ids; `office:change-info` carrying `dc:creator` from `opts.aut
   deletion's restore point. (A forward marker would sit inside the inserted paragraph, and
   reject-all would merge the preceding paragraph with the restored one and leave a trailing
   empty paragraph.) When no preceding paragraph exists (`revisedCursor` 0), the forward
-  placement stands.
+  placement stands. When the preceding surviving paragraph is inside a table, the
+  table-boundary rule applies instead.
 - **Table boundary at end of document.** When the backward anchor for an end-of-document
   change would be a paragraph inside a table cell, the emitter SHALL NOT anchor there, and the
-  table-cell paragraph SHALL carry no change markers. An end-of-document insertion, or the
-  insertion half of a replaced last paragraph, SHALL bracket only the inserted run
-  (`text:change-start` at the start of its first paragraph, `text:change-end` at the end of its
-  last). A pure end-of-document deletion SHALL anchor its `text:change` marker at the start of a
-  residual empty body paragraph appended after the table. In both cases the `text:deletion`
-  region SHALL store only the deleted paragraphs, without a merge artifact, because the
-  residual empty paragraph is the merge slot.
+  table-cell paragraph SHALL carry no change markers:
+  - An end-of-document insertion SHALL bracket only the inserted run (`text:change-start` at
+    the start of its first paragraph, `text:change-end` at the end of its last).
+  - A replacement of the last paragraphs (a deletion run followed by an inserted run reaching
+    end-of-document) SHALL bracket only the inserted run, and SHALL place the deletion's
+    `text:change` marker at the start of the first inserted paragraph, immediately before the
+    insertion's `text:change-start`.
+  - A pure end-of-document deletion SHALL anchor its `text:change` marker at the start of a
+    residual empty body paragraph appended after the table.
+  In the replacement and pure-deletion cases the `text:deletion` region SHALL store only the
+  deleted paragraphs, without a merge artifact, because the residual empty paragraph left on
+  reject is the merge slot.
 
 `compareOdf` SHALL preserve the unchanged paragraphs' visible text and the rest of the revised
 document (styles, manifest, untouched parts) so the redline round-trips.
@@ -80,7 +86,7 @@ and the visible-text walk SHALL skip the `text:tracked-changes` subtree.
 - **THEN** an inline `text:change` marker sits at the start of the following kept paragraph and the deleted content is stored in a `text:deletion` region (no `text:change` is a block child of `office:text`)
 
 #### Scenario: [OCMP-04] Deleted last paragraph uses a backward-merge anchor
-- **WHEN** `compareOdf` deletes the last paragraph (no following kept paragraph)
+- **WHEN** `compareOdf` deletes the last paragraph (no following kept paragraph) and the preceding kept paragraph is a body paragraph, not one inside a table
 - **THEN** an inline `text:change` marker sits at the end of the preceding kept paragraph and the deleted content is stored in a `text:deletion` region
 
 #### Scenario: [OCMP-05] Change ids are unique and reserve the reader's id space

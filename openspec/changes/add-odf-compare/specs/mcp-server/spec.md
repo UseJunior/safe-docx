@@ -17,8 +17,8 @@ ODF compare handler directly (NOT through the session-resolution chokepoint, whi
 The response SHALL NOT carry `engine` or `reconstruction_mode`.
 
 The stats and `message` SHALL follow "ODF two-file `compare_documents` reports inline
-granularity": a whole-paragraph insertion or deletion counts one each, and a paragraph that
-differs only in part counts once in `modifications`.
+granularity": a whole-paragraph insertion or deletion counts one each, and each successfully emitted
+modify pair counts once in `modifications`.
 
 The ODF handler SHALL apply the same output-path safety as the DOCX tool: it SHALL reject when
 `save_to_local_path` resolves to either source file, and SHALL enforce the write-path policy

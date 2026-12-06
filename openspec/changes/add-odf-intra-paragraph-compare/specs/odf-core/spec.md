@@ -83,7 +83,7 @@ SHALL NOT appear in `getParagraphs()` or any visible-text walk.
 - **WHEN** a modify pair's span mapping fails
 - **THEN** that pair is emitted as a whole-paragraph deletion plus insertion with no partial inline markup, and stats count it as one insertion plus one deletion
 
-#### Scenario: [OCMPI-09] Stats count changed-regions
+#### Scenario: [OCMPI-09] Stats count modify pairs, inline spans and whole paragraphs
 - **WHEN** a compare produces one modify pair containing two deleted spans and one inserted span plus one whole-paragraph insertion
 - **THEN** stats report `modifications: 1`, `deletions: 2`, `insertions: 2`
 
