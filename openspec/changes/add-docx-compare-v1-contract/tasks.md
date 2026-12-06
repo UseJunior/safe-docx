@@ -27,4 +27,4 @@
 - [x] 4.2 Markdoc integration subpath export; docx-markdoc imports from it
 - [ ] 4.3 Non-breaking cleanups: `@deprecated` tags, `publicOptions` check, dead module removal, package LICENSE (done except deleting `comparison-defaults.ts`: `./dist/*` makes it a deep-importable path, so it moves to 4.4)
 - [ ] 4.4 Prepared breaking commit (not applied without approval): internals subpath, `./dist/*` removal, deprecated exports removed, proof seams closed, redacted default, `engines.node >=20`
-- [ ] 4.5 Consumer builds against the packed tarball (docx-mcp, docx-markdoc, browser without `@types/node`, Node `Buffer` caller)
+- [x] 4.5 Consumer builds against the packed tarball (docx-mcp, docx-markdoc, browser without `@types/node`, Node `Buffer` caller) (`check:packed-consumers`; docx-mcp checked once by hand, since its optional `google-docs-core` peer keeps it out of the script)

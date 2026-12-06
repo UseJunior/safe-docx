@@ -278,9 +278,14 @@ its publication proofs still apply, but those four do not. Use Node 20.16 or
 later for untrusted input.
 
 Outside Node the package root resolves to a build that imports no Node
-module, so it can be bundled for a browser; no CI job builds one yet.
-`CompareResult.document` is typed as Node's `Buffer` on every entry;
-narrowing it to `Uint8Array` is a 1.0 change.
+module, so it can be bundled for a browser. `npm run check:packed-consumers`
+bundles the packed package with esbuild and runs a comparison with no
+`process` or `Buffer` present; it returns the redline as a `Uint8Array`. Pass
+inputs created in the same realm as the package: admission checks
+`instanceof Uint8Array`, so bytes from another frame or VM context are
+refused. The declarations still name Node's `Buffer` (`CompareResult.document`
+and the inputs), so a TypeScript project without `@types/node` needs
+`skipLibCheck: true`; narrowing them to `Uint8Array` is a 1.0 change.
 
 ## Security notes
 
