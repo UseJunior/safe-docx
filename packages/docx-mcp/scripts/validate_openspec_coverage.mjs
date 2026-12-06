@@ -127,6 +127,49 @@ function parseStoriesFromTest(content) {
   return { stories, storyIdsByName };
 }
 
+/**
+ * Scenario names under `## MODIFIED Requirements`. A MODIFIED requirement
+ * restates every scenario of a requirement that an earlier change introduced;
+ * those tests stay with that change (a test file declares one TEST_FEATURE),
+ * so these scenarios may be mapped by any traceability test.
+ */
+function parseModifiedScenarioNames(content) {
+  const names = new Set();
+  let inModified = false;
+  for (const line of content.split('\n')) {
+    const section = line.match(/^##\s+(ADDED|MODIFIED|REMOVED|RENAMED) Requirements\s*$/);
+    if (section) {
+      inModified = section[1] === 'MODIFIED';
+      continue;
+    }
+    if (/^##\s+/.test(line)) inModified = false;
+    const scenario = inModified ? line.match(/^\s*####\s+Scenario:\s*(.+?)\s*$/) : null;
+    if (scenario) names.add(normalizeScenarioName(scenario[1]));
+  }
+  return names;
+}
+
+async function collectStoriesAcrossFiles(testFiles) {
+  const storyToFiles = new Map();
+  const storyIdsByName = new Map();
+  for (const tf of testFiles) {
+    const content = await fs.readFile(tf, 'utf-8');
+    const relTestFile = path.relative(PACKAGE_ROOT, tf).split(path.sep).join('/');
+    const parsed = parseStoriesFromTest(content);
+    for (const story of parsed.stories) {
+      const files = storyToFiles.get(story) ?? new Set();
+      files.add(relTestFile);
+      storyToFiles.set(story, files);
+    }
+    for (const [story, ids] of parsed.storyIdsByName) {
+      const existing = storyIdsByName.get(story) ?? new Set();
+      for (const id of ids) existing.add(id);
+      storyIdsByName.set(story, existing);
+    }
+  }
+  return { storyToFiles, storyIdsByName };
+}
+
 function parseSkippedStoriesFromTest(content) {
   const skipped = new Set();
 
@@ -252,7 +295,7 @@ function printSet(title, values) {
   }
 }
 
-async function validateFeatureCoverage({ feature, testFiles, featureSpecFiles }) {
+async function validateFeatureCoverage({ feature, testFiles, featureSpecFiles, inherited }) {
   const storySet = new Set();
   const skippedStorySet = new Set();
   const pendingMarkerSet = new Set();
@@ -301,9 +344,11 @@ async function validateFeatureCoverage({ feature, testFiles, featureSpecFiles })
   const scenarioEntries = [];
   const seenScenarios = new Set();
   const serialIdMap = new Map();
+  const modifiedScenarioNames = new Set();
   for (const sf of specFiles) {
     const content = await fs.readFile(sf, 'utf-8');
     for (const [id, name] of parseSerialIdMap(content)) serialIdMap.set(id, name);
+    for (const name of parseModifiedScenarioNames(content)) modifiedScenarioNames.add(name);
     for (const scenario of parseScenariosFromSpec(content)) {
       if (seenScenarios.has(scenario.name)) {
         continue;
@@ -356,6 +401,16 @@ async function validateFeatureCoverage({ feature, testFiles, featureSpecFiles })
     const existing = resolvedStoryIdsByName.get(resolvedName) ?? new Set();
     for (const id of ids) existing.add(id);
     resolvedStoryIdsByName.set(resolvedName, existing);
+  }
+
+  // MODIFIED scenarios not mapped by this feature's tests may be mapped by any
+  // traceability test (see parseModifiedScenarioNames).
+  for (const name of modifiedScenarioNames) {
+    if (resolvedStorySet.has(name) || !inherited?.storyToFiles.has(name)) continue;
+    resolvedStorySet.add(name);
+    resolvedStoryToFiles.set(name, new Set(inherited.storyToFiles.get(name)));
+    const ids = inherited.storyIdsByName.get(name);
+    if (ids) resolvedStoryIdsByName.set(name, new Set(ids));
   }
 
   const scenarios = scenarioEntries.map((entry) => entry.name).sort();
@@ -563,6 +618,8 @@ async function main() {
     byFeature.set(feature, list);
   }
 
+  const inherited = await collectStoriesAcrossFiles(traceabilityTestFiles);
+
   const mappedTraceabilityFeatures = [...byFeature.keys()]
     .filter((feature) => knownFeatures.includes(feature))
     .sort();
@@ -620,7 +677,7 @@ async function main() {
       continue;
     }
 
-    const report = await validateFeatureCoverage({ feature, testFiles: files, featureSpecFiles });
+    const report = await validateFeatureCoverage({ feature, testFiles: files, featureSpecFiles, inherited });
     reports.push(report);
     if (report.ok) {
       const extraSuffix = report.extra.length > 0

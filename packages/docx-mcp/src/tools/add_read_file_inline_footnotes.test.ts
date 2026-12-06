@@ -277,11 +277,12 @@ describe('OpenSpec traceability: add-read-file-inline-footnotes (read_file tool)
     },
   );
 
-  // Scenario name kept verbatim to the archived add-read-file-inline-footnotes
-  // spec (coverage maps by name). The behavior it now asserts is refined by
-  // #207: simple stays unchanged; toon gains a trailing #FOOTNOTES sidecar.
-  test.openspec('include_footnotes has no effect on toon and simple output')(
-    'include_footnotes has no effect on toon and simple output',
+  // The first tag is the archived add-read-file-inline-footnotes scenario name
+  // (coverage maps by name). add-read-file-structured-footnotes (#207) restated
+  // it as the second: simple stays unchanged; toon gains a trailing #FOOTNOTES
+  // sidecar.
+  test.openspec('include_footnotes has no effect on toon and simple output').openspec('include_footnotes leaves simple output unchanged and adds only a toon sidecar')(
+    'include_footnotes leaves simple output unchanged and adds only a toon sidecar',
     async ({ given, when, then }: AllureBddContext) => {
       const opened = await given('a document with footnotes on the first and last paragraphs', async () =>
         openTwoFootnoteFixture());
