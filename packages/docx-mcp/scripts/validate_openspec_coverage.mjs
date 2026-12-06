@@ -71,7 +71,8 @@ async function listFilesRecursively(rootDir, predicate) {
   return out.sort();
 }
 
-function parseFeatureIdFromTest(content, testFile) {
+function parseFeatureIdFromTest(rawContent, testFile) {
+  const content = stripComments(rawContent);
   const direct = content.match(/const\s+TEST_FEATURE\s*=\s*['"]([^'"]+)['"]/);
   if (direct) return direct[1];
 
@@ -86,15 +87,45 @@ function parseFeatureIdFromTest(content, testFile) {
 }
 
 /**
- * Drop block comments and whole-line `//` comments so a commented-out tag maps
- * nothing. Trailing `//` comments after code are kept, so string literals
- * holding `//` (URLs) survive. A `/*` inside a string literal can hide later
- * tags, which fails closed as a missing mapping.
+ * Remove `//` and block comments, keeping string and template literals intact,
+ * so a commented-out tag or TEST_FEATURE declaration maps nothing while a URL
+ * inside a string survives. Newlines inside removed comments are kept so line
+ * structure is unchanged. Regex literals are not recognised; a quote inside
+ * one can at worst hide a later tag, which fails closed as a missing mapping.
  */
 function stripComments(content) {
-  return content
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/^\s*\/\/.*$/gm, '');
+  let out = '';
+  let i = 0;
+  const n = content.length;
+  while (i < n) {
+    const ch = content[i];
+    const next = content[i + 1];
+    if (ch === '/' && next === '/') {
+      while (i < n && content[i] !== '\n') i++;
+      continue;
+    }
+    if (ch === '/' && next === '*') {
+      const end = content.indexOf('*/', i + 2);
+      const stop = end === -1 ? n : end + 2;
+      out += content.slice(i, stop).replace(/[^\n]/g, '');
+      i = stop;
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === '`') {
+      let j = i + 1;
+      while (j < n && content[j] !== ch) {
+        if (content[j] === '\\') j++;
+        else if (ch !== '`' && content[j] === '\n') break;
+        j++;
+      }
+      out += content.slice(i, j + 1);
+      i = j + 1;
+      continue;
+    }
+    out += ch;
+    i++;
+  }
+  return out;
 }
 
 function parseStoriesFromTest(rawContent) {
