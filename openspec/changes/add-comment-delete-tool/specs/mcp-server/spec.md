@@ -6,7 +6,7 @@ The Safe-Docx MCP server SHALL provide a `delete_comment` tool that removes a co
 #### Scenario: delete comment successfully
 - **GIVEN** a document with a comment (ID N) and no replies
 - **WHEN** `delete_comment` is called with `comment_id` N
-- **THEN** the response SHALL include `comment_id` and `session_id`
+- **THEN** the response SHALL include `comment_id` and `resolved_file_path`
 - **AND** `success` SHALL be true
 - **AND** subsequent `get_comments` SHALL NOT include the deleted comment
 
@@ -36,10 +36,11 @@ The Safe-Docx MCP server SHALL provide a `delete_comment` tool that removes a co
 - **WHEN** `delete_comment` is called with a `comment_id` that does not exist
 - **THEN** the response SHALL be a `COMMENT_NOT_FOUND` error
 
-#### Scenario: delete_comment supports session-or-file resolution
-- **WHEN** `delete_comment` is called with `file_path` and no `session_id`
-- **THEN** the server SHALL resolve a session per standard resolution rules
+#### Scenario: delete_comment resolves its session from file_path
+- **WHEN** `delete_comment` is called with `file_path`
+- **THEN** the server SHALL resolve the session for that file per the file-first resolution rules
+- **AND** the response SHALL include `resolved_file_path`
 
-#### Scenario: missing session context returns error
-- **WHEN** `delete_comment` is called without `session_id` or `file_path`
-- **THEN** the response SHALL be a `MISSING_SESSION_CONTEXT` error
+#### Scenario: missing file_path returns error
+- **WHEN** `delete_comment` is called without `file_path`
+- **THEN** the response SHALL be a `MISSING_FILE_PATH` error

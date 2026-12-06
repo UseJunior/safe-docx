@@ -206,8 +206,8 @@ describe('OpenSpec traceability: add-comment-delete-tool', () => {
     },
   );
 
-  humanReadableTest.openspec('missing session context returns error')(
-    'Scenario: missing session context returns error',
+  humanReadableTest.openspec('missing file_path returns error')(
+    'Scenario: missing file_path returns error',
     async () => {
       const mgr = createTestSessionManager();
       const result = await deleteComment(mgr, { comment_id: 0 });
@@ -215,8 +215,8 @@ describe('OpenSpec traceability: add-comment-delete-tool', () => {
     },
   );
 
-  humanReadableTest.openspec('delete_comment supports session-or-file resolution')(
-    'Scenario: session-or-file resolution',
+  humanReadableTest.openspec('delete_comment resolves its session from file_path')(
+    'Scenario: delete_comment resolves its session from file_path',
     async () => {
       const opened = await openSession(['Paragraph for file resolution.']);
 

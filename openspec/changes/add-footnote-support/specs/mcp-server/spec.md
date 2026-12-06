@@ -17,9 +17,9 @@ The `get_footnotes` MCP tool SHALL return all footnotes with their IDs, display 
 The `add_footnote` MCP tool SHALL create a footnote anchored to a target paragraph with optional text positioning.
 
 #### Scenario: add footnote successfully
-- **GIVEN** a valid session and paragraph ID
+- **GIVEN** a document and the ID of one of its paragraphs
 - **WHEN** `add_footnote` is called with target_paragraph_id and text
-- **THEN** the response SHALL include the allocated note_id and session_id
+- **THEN** the response SHALL include the allocated `note_id` and the document's `file_path`
 
 #### Scenario: error when anchor paragraph not found
 - **WHEN** `add_footnote` is called with a non-existent target_paragraph_id
@@ -35,9 +35,10 @@ The `update_footnote` MCP tool SHALL update the text content of an existing foot
 #### Scenario: update footnote successfully
 - **GIVEN** a document with a footnote
 - **WHEN** `update_footnote` is called with note_id and new_text
-- **THEN** the response SHALL confirm success with session_id
+- **THEN** the response SHALL confirm success
+- **AND** a subsequent `get_footnotes` SHALL return the new text
 
-#### Scenario: error when note not found
+#### Scenario: update_footnote errors when the note is not found
 - **WHEN** `update_footnote` is called with a non-existent note_id
 - **THEN** the response SHALL have error code `NOTE_NOT_FOUND`
 
@@ -49,7 +50,7 @@ The `delete_footnote` MCP tool SHALL remove a footnote and its reference from th
 - **WHEN** `delete_footnote` is called with note_id
 - **THEN** the response SHALL confirm success
 
-#### Scenario: error when note not found
+#### Scenario: delete_footnote errors when the note is not found
 - **WHEN** `delete_footnote` is called with a non-existent note_id
 - **THEN** the response SHALL have error code `NOTE_NOT_FOUND`
 
