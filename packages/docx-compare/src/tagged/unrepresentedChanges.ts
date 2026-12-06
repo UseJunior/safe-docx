@@ -1,5 +1,5 @@
 import { createHash } from '@usejunior/docx-core';
-import { selectedSettingsPath } from './settingsPart.js';
+import { selectedSettingsEntry } from './settingsPart.js';
 import {
   auditSectPr,
   DocxArchive,
@@ -626,7 +626,7 @@ async function packageProjectionView(
   const documentRelationships = await documentRelationshipList(source.archive);
   // Only a part the document relationship selects is the document's settings
   // (#1665); the formatting environment keeps the usual name as its fallback.
-  const selectedSettings = selectedSettingsPath(await source.archive.getFile('word/_rels/document.xml.rels'));
+  const selectedSettings = await selectedSettingsEntry(source.archive);
   const settingsPath = selectedSettings ?? 'word/settings.xml';
   let bindings: EffectiveStoryBindings | undefined = resolveEffectiveStoryBindings({
     documentXml: projectedXml,

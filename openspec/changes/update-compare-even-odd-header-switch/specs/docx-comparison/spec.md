@@ -17,7 +17,8 @@ settings part the revised package's document relationship selects, and the
 optional `projection` whose even pages differ from its source document:
 `reject` for a switch turned on, `accept` for one turned off. The settings part
 SHALL be found through the document relationship wherever it is, by every
-reader, and a part no relationship selects SHALL NOT be read as the
+reader, matching stored part names ignoring ASCII case as part names
+compare, and a part no relationship selects SHALL NOT be read as the
 document's settings; a redline that needs a settings part and has none
 selected SHALL get a new one, at an unused name, with the relationship that
 selects it. A switch held by `mc:AlternateContent` or another wrapper, at any
@@ -63,6 +64,7 @@ other comparison.
 - **GIVEN** the turn-off case with the settings part of either document moved to another relative or package-absolute target, or left unselected at the usual name, or with a preceding setting or the switch itself inside `mc:AlternateContent` (nested or not) or a processed wrapper
 - **WHEN** the pair is compared
 - **THEN** a moved settings part SHALL yield the same projections on every page as the usual one, with both appliers, the report SHALL name the revised package's part, and revision fidelity SHALL accept the redline
-- **AND** an unselected settings part SHALL be ignored, and the redline SHALL select a new settings part with the switch on
+- **AND** an unselected settings part SHALL be ignored, and the redline SHALL select a new settings part with the switch on, at a name no stored part matches ignoring ASCII case
+- **AND** a relationship target that differs from the stored part name only in ASCII case SHALL select that part
 - **AND** an inserted switch SHALL follow a preceding setting given through a wrapper, and the settings part every branch's reader sees SHALL validate against `CT_Settings`
 - **AND** a wrapped switch, on or off, nested or not, and a wrapper whose branches straddle the switch's position SHALL be refused with a diagnostic naming the cause

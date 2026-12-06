@@ -7,7 +7,8 @@
  * is not the document's settings, and a package with no such relationship has
  * none. A target resolves from the main document's folder (`word/`), or from
  * the package root when it starts with `/`, as Open Packaging Conventions
- * relationship targets do. Every reader of a header/footer display switch
+ * relationship targets do, and names the stored part whose name matches it
+ * ignoring ASCII case, as part names compare. Every reader of a header/footer display switch
  * goes through here, so the switch the comparison writes
  * (`alignEvenAndOddHeaders`) is the one every page check reads (#1665).
  *
@@ -36,14 +37,31 @@ export function selectedSettingsPath(relationshipsXml: string | null | undefined
   return path.replace(/^\/+/u, '');
 }
 
-/** The selected settings part's XML, or null when the package selects none or it is missing. */
-export async function readSettingsXml(archive: Pick<DocxArchive, 'getFile'>): Promise<string | null> {
+/** The stored entry whose part name matches `path` ignoring ASCII case, if any. */
+export function storedPartPath(entries: readonly string[], path: string): string | undefined {
+  const lower = path.toLowerCase();
+  return entries.find((entry) => entry === path) ?? entries.find((entry) => entry.toLowerCase() === lower);
+}
+
+/**
+ * The stored settings part the package selects: its entry name as stored, or
+ * the relationship's spelling when no entry matches; null when none is selected.
+ */
+export async function selectedSettingsEntry(archive: Pick<DocxArchive, 'getFile' | 'listFiles'>): Promise<string | null> {
   const path = selectedSettingsPath(await archive.getFile(DOCUMENT_RELATIONSHIPS_PATH));
+  return path === null ? null : storedPartPath(archive.listFiles(), path) ?? path;
+}
+
+/** The selected settings part's XML, or null when the package selects none or it is missing. */
+export async function readSettingsXml(archive: Pick<DocxArchive, 'getFile' | 'listFiles'>): Promise<string | null> {
+  const path = await selectedSettingsEntry(archive);
   return path === null ? null : archive.getFile(path);
 }
 
 /** The selected settings part's XML from a map of package parts by path. */
 export function settingsXmlFromParts(parts: Readonly<Record<string, string | undefined>>): string | null {
   const path = selectedSettingsPath(parts[DOCUMENT_RELATIONSHIPS_PATH]);
-  return path === null ? null : parts[path] ?? null;
+  if (path === null) return null;
+  const stored = storedPartPath(Object.keys(parts), path);
+  return stored === undefined ? null : parts[stored] ?? null;
 }

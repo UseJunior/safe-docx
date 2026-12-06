@@ -26,7 +26,8 @@ import { evenAndOddHeadersEnabled } from './effectiveStoryBindings.js';
 import {
   DOCUMENT_RELATIONSHIPS_PATH,
   SETTINGS_RELATIONSHIP_TYPE,
-  selectedSettingsPath,
+  selectedSettingsEntry,
+  storedPartPath,
 } from './settingsPart.js';
 import { UnsupportedTextBoxRevisionError } from './textBoxRevisionSafety.js';
 
@@ -127,7 +128,7 @@ interface SettingsState {
 }
 
 async function readSettings(archive: DocxArchive, side: string): Promise<SettingsState> {
-  const path = selectedSettingsPath(await archive.getFile(DOCUMENT_RELATIONSHIPS_PATH));
+  const path = await selectedSettingsEntry(archive);
   const xml = path === null ? null : await archive.getFile(path);
   const document = xml === null ? null : parseXml(xml);
   if (document) refuseUnsupportedSettings(document, path!, side, false);
@@ -142,8 +143,10 @@ async function readSettings(archive: DocxArchive, side: string): Promise<Setting
 async function turnOnEvenAndOddHeaders(archive: DocxArchive, current: SettingsState, side: string): Promise<string> {
   let path = current.path;
   if (path === null) {
+    // Part names compare ignoring ASCII case, so a new part avoids every
+    // stored name that matches it that way.
     path = 'word/settings.xml';
-    for (let index = 1; archive.hasFile(path); index++) path = `word/settings${index}.xml`;
+    for (let index = 1; storedPartPath(archive.listFiles(), path) !== undefined; index++) path = `word/settings${index}.xml`;
   }
   const settings = current.document ?? parseXml(`<w:settings xmlns:w="${OOXML.W_NS}"/>`);
   if (current.document) refuseUnsupportedSettings(settings, path, side, true);

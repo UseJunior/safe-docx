@@ -843,4 +843,53 @@ describe('header/footer redlines when even pages are turned on or off (#1665)', 
       });
     },
   );
+
+  test.openspec('[SDX-CMP-EVENODD-04] The switch is read and written in the settings part the document relationship selects')(
+    'matches the settings part by name ignoring ASCII case, as part names compare, when reading and when adding one',
+    async ({ given, when, then }: AllureBddContext) => {
+      // Review 7 of #1676: a relationship targeting Settings.xml for a stored
+      // word/SETTINGS.xml read as no settings (a false turn-off report and a
+      // second, equivalent settings part), and a new part could take a name
+      // equivalent to a disconnected one.
+      const storedAs = async (buffer: Buffer, related: boolean): Promise<Buffer> => {
+        const zip = await JSZip.loadAsync(buffer);
+        const settings = await zip.file('word/settings.xml')!.async('string');
+        zip.remove('word/settings.xml');
+        zip.file('word/SETTINGS.xml', settings);
+        const relationships = await zip.file('word/_rels/document.xml.rels')!.async('string');
+        zip.file('word/_rels/document.xml.rels', related
+          ? relationships.replace('Target="settings.xml"', 'Target="Settings.xml"')
+          : relationships.replace(/<Relationship Id="rIdSettings"[^>]*\/>/u, ''));
+        const contentTypes = await zip.file('[Content_Types].xml')!.async('string');
+        zip.file('[Content_Types].xml', contentTypes.replace('PartName="/word/settings.xml"', 'PartName="/word/SETTINGS.xml"'));
+        return Buffer.from(await zip.generateAsync({ type: 'uint8array' }));
+      };
+      const [original, revised] = await evenPagesOffWithDefaultEdit();
+      const [onOn, orphan] = await given('an on/on pair whose revised settings are stored as word/SETTINGS.xml under a Settings.xml target, and the same with that relationship removed', async () =>
+        [await storedAs(await withEvenPagesOn(revised), true), await storedAs(await withEvenPagesOn(revised), false)] as const);
+      const entries = async (buffer: Buffer): Promise<string[]> =>
+        Object.keys((await JSZip.loadAsync(buffer)).files).filter((name) => /^word\/settings\d*\.xml$/iu.test(name)).sort();
+      const same = await when('the on/on pair is compared with revision fidelity', () =>
+        compareDocuments(original, onOn, { ...COMPARE_OPTIONS, revisionFidelity: true }));
+      await then('nothing is reported and the output holds one settings part', async () => {
+        expect((same.unrepresentedChanges ?? []).filter((change) => change.scope === 'settings')).toEqual([]);
+        expect(await entries(Buffer.from(same.document))).toEqual(['word/SETTINGS.xml']);
+      });
+      const parted = await when('the pair with the disconnected word/SETTINGS.xml is compared with revision fidelity', () =>
+        compareDocuments(original, orphan, { ...COMPARE_OPTIONS, revisionFidelity: true }));
+      await then('the switch reads as turned off, the disconnected part stays, and a new part with no equivalent name is selected', async () => {
+        expect(parted.unrepresentedChanges).toEqual([{
+          scope: 'settings',
+          kind: 'removed',
+          sectionIndex: 0,
+          setting: { name: 'w:evenAndOddHeaders', partPath: 'word/settings1.xml', projection: 'accept' },
+        }]);
+        const zip = await JSZip.loadAsync(parted.document);
+        expect(await entries(Buffer.from(parted.document))).toEqual(['word/SETTINGS.xml', 'word/settings1.xml']);
+        expect(await zip.file('word/_rels/document.xml.rels')!.async('string')).toMatch(/relationships\/settings" Target="settings1\.xml"/u);
+        expect(await zip.file('[Content_Types].xml')!.async('string')).toContain('PartName="/word/settings1.xml"');
+        expect(await zip.file('word/settings1.xml')!.async('string')).toContain('evenAndOddHeaders');
+      });
+    },
+  );
 });
