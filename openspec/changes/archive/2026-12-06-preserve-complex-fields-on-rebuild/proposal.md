@@ -30,3 +30,7 @@ payload.
 - Affected code: comparison atom types, atomizer, opaque passthrough correlation,
   rebuild reconstruction, shared field fixtures, focused tests, ECMA registry
 - Ref: #582
+
+## Archived without spec changes
+
+Shipped in #617; #768 added scoped field evaluation and updated that preservation code. #898 removed forced rebuild, and the SDX-FIELD-REBUILD tags went with it. The five field sections the spec-compliance delta names are still in `spec-compliance/registry/ecma-376.md`, which canonical spec-compliance already governs through its general registry and citation requirements; its exact-topology and Lean evidence clauses are obsolete. It was archived with `--skip-specs`, so canonical specs are unchanged.

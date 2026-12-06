@@ -32,3 +32,7 @@ output. Peer-reviewed for exactness in #583 (Track A); broken out as #585.
 - Affected specs: `docx-comparison` (Comparison Unit Base Interface)
 - Affected code: `packages/docx-compare/src/atomizer.ts`,
   `packages/docx-compare/src/baselines/atomizer/{atomLcs,hierarchicalLcs,pipeline,numberingIntegration}.ts`
+
+## Archived without spec changes
+
+Shipped in #589. Its MODIFIED target, "Comparison Unit Base Interface", was removed with the legacy comparison spine (#898, #908). It was archived with `--skip-specs`, so canonical specs are unchanged.
