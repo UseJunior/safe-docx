@@ -1,126 +1,176 @@
 {
-  "version": 1,
-  "note": "Drafting requests phrased as a lawyer would ask. None names a tag or an attribute. Each is achievable with the creation grammar: references/<id>.mdoc is a hand-written source that passes validate --create. `expects` is a coarse source pattern (a multiline regex) for the construct and values the task asks for; it is reported beside the pass rate, never gates it, and does not prove the rendered document is right.",
+  "version": 2,
+  "note": "Drafting requests phrased as a lawyer would ask. None names a tag, an attribute or a python-docx call. Tasks with grammar \"inside\" are achievable with the creation grammar: references/<id>.mdoc is a hand-written source that passes validate --create. Tasks with grammar \"outside\" need a feature the creation grammar deliberately leaves out, and have no .mdoc reference. Every task has a python-docx reference (references/python/<id>.py), and grading.mjs holds each task's output assertions. `expects` is a coarse source pattern (a multiline regex) for the construct the task asks for in a .mdoc source; it is reported beside the validity rate and never gates anything.",
   "tasks": [
     {
       "id": "t01-legal-heading-numbers",
       "area": "headings and numbered clauses",
       "prompt": "Draft a short consulting agreement organised into three articles (Definitions, Services, Term), each with one or two short sections. Number them automatically in the customary US legal style: articles as ARTICLE I, ARTICLE II, and sections as Section 1.01, Section 1.02 and so on.",
-      "expects": "heading-numbers:\\s*legal"
+      "expects": "heading-numbers:\\s*legal",
+      "grammar": "inside"
     },
     {
       "id": "t02-nested-numbered-obligations",
       "area": "headings and numbered clauses",
       "prompt": "Draft a confidentiality clause that lists the recipient's obligations as three numbered items, where the second obligation has two sub-items beneath it.",
-      "expects": "^(?: {2,}|\\t)(\\d+\\.|[-*+])\\s"
+      "expects": "^(?: {2,}|\\t)(\\d+\\.|[-*+])\\s",
+      "grammar": "inside"
     },
     {
       "id": "t03-run-in-section-headings",
       "area": "headings and numbered clauses",
       "prompt": "Draft the first article of an engagement letter, with two numbered sections. Each section should start on the same line as its text with its number and a short heading, in the style '1.01 Engagement. The Client engages the Firm to ...', and the numbers should be automatic.",
-      "expects": "\\{%\\s*run-in-paragraph"
+      "expects": "\\{%\\s*run-in-paragraph",
+      "grammar": "inside"
     },
     {
       "id": "t04-cross-reference",
       "area": "headings and numbered clauses",
       "prompt": "Draft a short agreement with numbered sections, including a Payment section and a Termination section. The Termination section must refer to the Payment section by its number in a way that stays correct if the sections are later renumbered.",
-      "expects": "\\{%\\s*xref"
+      "expects": "\\{%\\s*xref",
+      "grammar": "inside"
     },
     {
       "id": "t05-right-aligned-address",
       "area": "paragraph alignment, indents and keep intent",
       "prompt": "Draft a short letter that opens with the sender's address (three lines: firm name, street, city) aligned to the right margin, followed by an ordinary body paragraph.",
-      "expects": "align\\s*=\\s*\"?right"
+      "expects": "align\\s*=\\s*\"?right",
+      "grammar": "inside"
     },
     {
       "id": "t06-centered-caption-left-paragraph",
       "area": "paragraph alignment, indents and keep intent",
       "prompt": "Draft a board consent with a centred caption reading 'ACTION BY UNANIMOUS WRITTEN CONSENT OF THE BOARD OF DIRECTORS', followed by one resolution paragraph that is aligned left rather than justified.",
-      "expects": "align\\s*=\\s*\"?left"
+      "expects": "align\\s*=\\s*\"?left",
+      "grammar": "inside"
     },
     {
       "id": "t07-block-indented-quote",
       "area": "paragraph alignment, indents and keep intent",
       "prompt": "Draft a provision that introduces a statutory definition and then sets the definition out as its own paragraph, indented one inch from the left margin.",
-      "expects": "\\{%[^%]*indent-left\\s*=\\s*\"?1(\\.0+)?[\"\\s/%]"
+      "expects": "\\{%[^%]*indent-left\\s*=\\s*\"?1(\\.0+)?[\"\\s/%]",
+      "grammar": "inside"
     },
     {
       "id": "t08-first-line-indent-recitals",
       "area": "paragraph alignment, indents and keep intent",
       "prompt": "Draft three recitals (WHEREAS clauses) for an asset purchase agreement, each a paragraph whose first line is indented half an inch.",
-      "expects": "\\{%[^%]*indent-first\\s*=\\s*\"?0?\\.5[\"\\s/%]"
+      "expects": "\\{%[^%]*indent-first\\s*=\\s*\"?0?\\.5[\"\\s/%]",
+      "grammar": "inside"
     },
     {
       "id": "t09-hanging-indent-definitions",
       "area": "paragraph alignment, indents and keep intent",
       "prompt": "Draft a definitions section with three definitions. Each definition is its own paragraph starting one inch from the left margin, with a half-inch hanging indent so the defined term stands out.",
-      "expects": "\\{%(?=[^%]*indent-hanging\\s*=\\s*\"?0?\\.5[\"\\s/%])(?=[^%]*indent-left\\s*=\\s*\"?1(\\.0+)?[\"\\s/%])"
+      "expects": "\\{%(?=[^%]*indent-hanging\\s*=\\s*\"?0?\\.5[\"\\s/%])(?=[^%]*indent-left\\s*=\\s*\"?1(\\.0+)?[\"\\s/%])",
+      "grammar": "inside"
     },
     {
       "id": "t10-keep-with-signature",
       "area": "paragraph alignment, indents and keep intent",
       "prompt": "Draft the closing of an agreement: the sentence 'IN WITNESS WHEREOF, the parties have executed this Agreement as of the date first written above.' must always appear on the same page as the signature block that follows it. Then add a signature block for Jane Doe.",
-      "expects": "\\{%[^%]*keep-with-next"
+      "expects": "\\{%[^%]*keep-with-next",
+      "grammar": "inside"
     },
     {
       "id": "t11-keep-lines-together",
       "area": "paragraph alignment, indents and keep intent",
       "prompt": "Draft an indemnification paragraph of four or five sentences that must never be split across two pages.",
-      "expects": "\\{%[^%]*keep-lines"
+      "expects": "\\{%[^%]*keep-lines",
+      "grammar": "inside"
     },
     {
       "id": "t12-signature-page",
       "area": "signers and legends",
       "prompt": "Draft the end of a two-party services agreement: a final clause, then a signature page that starts on a new page, with signature blocks for Jane Doe and for John Smith, each dated December 1, 2026.",
-      "expects": "^(?=[\\s\\S]*page-break)(?=(?:[\\s\\S]*?\\{%\\s*signer\\b){2})"
+      "expects": "^(?=[\\s\\S]*page-break)(?=(?:[\\s\\S]*?\\{%\\s*signer\\b){2})",
+      "grammar": "inside"
     },
     {
       "id": "t13-restrictive-legend",
       "area": "signers and legends",
       "prompt": "Draft a short notice of stock issuance that ends with the customary restrictive legend stating that the shares have not been registered under the Securities Act of 1933 and may not be transferred without registration or an exemption. Set the legend apart as a legend.",
-      "expects": "\\{%\\s*legend"
+      "expects": "\\{%\\s*legend",
+      "grammar": "inside"
     },
     {
       "id": "t14-header-and-page-of-total",
       "area": "running headers and page breaks",
       "prompt": "Draft a two-paragraph internal memo. Every page should carry the header 'Privileged & Confidential' at the top right, and the footer should show the page number, centred, in the form 'Page 1 of 3'.",
-      "expects": "^(?=[\\s\\S]*page-of-total)(?=[\\s\\S]*header-align\\s*[:=]\\s*[\"']?right)"
+      "expects": "^(?=[\\s\\S]*page-of-total)(?=[\\s\\S]*header-align\\s*[:=]\\s*[\"']?right)",
+      "grammar": "inside"
     },
     {
       "id": "t15-no-header-on-first-page",
       "area": "running headers and page breaks",
       "prompt": "Draft a short opinion letter. Every page except the first should carry the running header 'Draft - Subject to Review'; the first page should have no header at all.",
-      "expects": "header-first\\s*[:=]\\s*[\"']?none"
+      "expects": "header-first\\s*[:=]\\s*[\"']?none",
+      "grammar": "inside"
     },
     {
       "id": "t16-exhibit-restarts-numbering",
       "area": "running headers and page breaks",
       "prompt": "Draft a short agreement with page numbers in the footer, followed by Exhibit A. The exhibit must start on a new page, its footer must read 'Exhibit A', and its page numbers must restart at 1.",
-      "expects": "^(?=[\\s\\S]*page-number-start\\s*=\\s*1\\b)(?=[\\s\\S]*footer\\s*=\\s*\"Exhibit A\")"
+      "expects": "^(?=[\\s\\S]*page-number-start\\s*=\\s*1\\b)(?=[\\s\\S]*footer\\s*=\\s*\"Exhibit A\")",
+      "grammar": "inside"
     },
     {
       "id": "t17-underlined-defined-terms",
       "area": "underline and small caps",
       "prompt": "Draft a definitions paragraph in which each defined term, such as \"Effective Date\" and \"Purchase Price\", is underlined.",
-      "expects": "\\{%\\s*u\\s*%\\}"
+      "expects": "\\{%\\s*u\\s*%\\}",
+      "grammar": "inside"
     },
     {
       "id": "t18-small-caps-party-names",
       "area": "underline and small caps",
       "prompt": "Draft a notice paragraph in which the party names Acme Holdings and Beta Capital appear in small capitals.",
-      "expects": "\\{%\\s*smallcaps"
+      "expects": "\\{%\\s*smallcaps",
+      "grammar": "inside"
     },
     {
       "id": "t19-footnoted-citations",
       "area": "footnotes and frontmatter",
       "prompt": "Draft a one-paragraph legal memo that relies on two cases, putting the full citation of each case in a footnote at the bottom of the page.",
-      "expects": "^(?=(?:[\\s\\S]*?\\{%\\s*fnref\\b){2})"
+      "expects": "^(?=(?:[\\s\\S]*?\\{%\\s*fnref\\b){2})",
+      "grammar": "inside"
     },
     {
       "id": "t20-document-properties",
       "area": "footnotes and frontmatter",
       "prompt": "Draft the opening of a mutual non-disclosure agreement: a title and one paragraph. The file's document properties must show the title 'Mutual Non-Disclosure Agreement', the author 'Jane Roe', and a creation date of 1 December 2026.",
-      "expects": "^(?=[\\s\\S]*^title:\\s*[\"']?Mutual Non-Disclosure Agreement)(?=[\\s\\S]*^author:\\s*[\"']?Jane Roe)(?=[\\s\\S]*^date:\\s*[\"']?2026-12-01)"
+      "expects": "^(?=[\\s\\S]*^title:\\s*[\"']?Mutual Non-Disclosure Agreement)(?=[\\s\\S]*^author:\\s*[\"']?Jane Roe)(?=[\\s\\S]*^date:\\s*[\"']?2026-12-01)",
+      "grammar": "inside"
+    },
+    {
+      "id": "o01-floating-text-box",
+      "area": "floating text box",
+      "grammar": "outside",
+      "prompt": "Draft a one-paragraph court notice, plus a floating text box near the top right of the page that holds the words 'Filed under seal'. The text box should float over the page rather than sit in the flow of the text."
+    },
+    {
+      "id": "o02-custom-paragraph-style",
+      "area": "custom paragraph style",
+      "grammar": "outside",
+      "prompt": "Draft two short supply-agreement clauses. Define a new paragraph style named 'Clause Body' (Georgia, 11 point, 6 points of space after each paragraph) and apply it to both clause paragraphs, so the formatting can be changed later by editing the style."
+    },
+    {
+      "id": "o03-embedded-chart",
+      "area": "embedded chart",
+      "grammar": "outside",
+      "prompt": "Draft a one-sentence revenue summary followed by an embedded column chart of quarterly revenue (Q1 10, Q2 12, Q3 15, Q4 18). It must be a native Word chart that can be edited in Word, not a picture or a table."
+    },
+    {
+      "id": "o04-tracked-change",
+      "area": "tracked change",
+      "grammar": "outside",
+      "prompt": "Draft a payment clause reading 'The Buyer will pay within 30 days.' and show a proposed edit as a tracked change by the author Jane Roe: '30' deleted and '45' inserted, so a reviewer can accept or reject it in Word."
+    },
+    {
+      "id": "o05-landscape-page",
+      "area": "page orientation",
+      "grammar": "outside",
+      "prompt": "Draft a one-page schedule of payments (a title and a short table of dates and amounts) on a landscape page: 11 inches wide by 8.5 inches tall."
     }
   ]
 }
