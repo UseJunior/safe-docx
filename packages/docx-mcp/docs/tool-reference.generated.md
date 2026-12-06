@@ -331,7 +331,7 @@ Selectively reject tracked changes by revision id or author in the in-memory ses
 
 ## `has_tracked_changes`
 
-Check whether the document body contains tracked-change markers (insertions, deletions, moves, and property-change records). Read-only.
+Check whether the document contains tracked-change markers (insertions, deletions, moves, cell and custom XML range revisions, and property-change records including table-grid and cell-merge changes): the revision kinds accept_changes / reject_changes resolve, plus custom XML ranges that cross structure, which accept/reject leave in place and which therefore still count after accepting. Checks every story accept_changes / reject_changes resolve: the body, the headers and footers a section selects, footnotes, endnotes, comments and the glossary (scope "all_stories"; before #1643 only the body was checked, so counts now cover all stories). Style-definition and numbering-level property changes are not counted unless include_definition_changes is true; when they are skipped, definition_parts_not_checked and definition_changes_skipped say so, so false never means the package has no revisions. Reports parts_checked and per-part totals in parts_with_changes. Read-only.
 
 - readOnly: `true`
 - destructive: `false`
@@ -339,6 +339,7 @@ Check whether the document body contains tracked-change markers (insertions, del
 | Field | Type | Required | Notes |
 | --- | --- | --- | --- |
 | `file_path` | `string` | yes | Path to the DOCX or ODT file. |
+| `include_definition_changes` | `boolean` | no | Also check property-change records in the style definitions (word/styles.xml) and numbering levels (word/numbering.xml), which accept/reject also resolve. Default: false (definition edits are usually formatting noise; the skipped count is still reported). |
 
 ## `get_file_status`
 
@@ -495,7 +496,7 @@ Clear specific run-level formatting (bold, italic, underline, highlight, color, 
 
 ## `extract_revisions`
 
-Extract tracked changes as structured JSON with before/after text per paragraph, revision details, and comments. Table rows inserted or deleted as a whole, and row property changes (w:trPr > w:ins / w:del / w:trPrChange), are reported as records with scope "row", keyed by the row's first paragraph, whose revisions are ROW_INSERTION / ROW_DELETION / FORMAT_CHANGE entries carrying the revision id, author and date. Supports pagination via offset and limit. Read-only - does not modify the document.
+Extract tracked changes as structured JSON with before/after text per paragraph, revision details, and comments. Covers every story accept_changes / reject_changes resolve: the body, the headers and footers a section selects, footnotes, endnotes, comments and the glossary (before #1643 only the body). Each record names its part (e.g. "word/footer1.xml") and story (body, header, footer, footnote, endnote, comment, glossary); a side-story paragraph the session has not indexed has para_id null. Table rows inserted or deleted as a whole, and row property changes (w:trPr > w:ins / w:del / w:trPrChange), are reported as records with scope "row", keyed by the row's first paragraph (para_id null when the row has none), whose revisions are ROW_INSERTION / ROW_DELETION / FORMAT_CHANGE entries carrying the revision id, author and date. Other revisions outside a paragraph are reported too: cell insertions, deletions, merges and property changes (scope "cell", CELL_INSERTION / CELL_DELETION / FORMAT_CHANGE), table property and grid changes (scope "table"), body-level section property changes (scope "section"), insertion/deletion/move wrappers and run property changes that no paragraph owns, such as block-level math or a content control's end properties, including directly inside a text box (scope "block") and custom XML range revisions (scope "range"; a range that crosses structure is still listed after accept_changes, which leaves it in place). Style-definition and numbering-level property changes are included only with include_definition_changes, as scope "definition" records naming the style or level; otherwise definition_parts_not_checked and definition_changes_skipped report what was skipped. Supports pagination via offset and limit. Read-only - does not modify the document.
 
 - readOnly: `true`
 - destructive: `false`
@@ -505,3 +506,4 @@ Extract tracked changes as structured JSON with before/after text per paragraph,
 | `file_path` | `string` | yes | Path to the DOCX or ODT file. |
 | `offset` | `number` | no | 0-based offset for pagination. Default: 0. |
 | `limit` | `number` | no | Max entries per page (1-500). Default: 50. |
+| `include_definition_changes` | `boolean` | no | Also report property-change records in the style definitions (word/styles.xml) and numbering levels (word/numbering.xml), which accept/reject also resolve, after the story records. Default: false (definition edits are usually formatting noise; the skipped count is still reported). |
