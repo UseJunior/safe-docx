@@ -9,9 +9,13 @@
  *     for every model and arm;
  *   - enforces the shared tool-call budget: once the budget is spent, further
  *     calls get an error result naming the budget instead of reaching the
- *     server.
+ *     server;
+ *   - starts the server with a scrubbed environment: PATH, LANG and only the
+ *     variables passed with --env, so nothing from the user's shell (cloud
+ *     credentials such as GOOGLE_SERVICE_ACCOUNT_KEY, tokens, config paths)
+ *     reaches the server, whatever the model harness passes down.
  *
- *   node mcp-proxy.mjs --log <file.jsonl> --budget <n> -- <command> [args...]
+ *   node mcp-proxy.mjs --log <file.jsonl> --budget <n> [--env KEY=VALUE ...] -- <command> [args...]
  *
  * MCP's stdio transport is newline-delimited JSON (one message per line).
  */
@@ -29,7 +33,15 @@ const [command, ...args] = argv.slice(sep + 1);
 const logFile = opts[opts.indexOf('--log') + 1];
 const budget = Number(opts[opts.indexOf('--budget') + 1] ?? 30);
 
-const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'inherit'], env: process.env });
+const childEnv = { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', LANG: process.env.LANG ?? 'en_US.UTF-8' };
+opts.forEach((opt, i) => {
+  if (opt !== '--env') return;
+  const pair = opts[i + 1] ?? '';
+  const eq = pair.indexOf('=');
+  if (eq > 0) childEnv[pair.slice(0, eq)] = pair.slice(eq + 1);
+});
+
+const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'inherit'], env: childEnv });
 const pending = new Map();
 let calls = 0;
 

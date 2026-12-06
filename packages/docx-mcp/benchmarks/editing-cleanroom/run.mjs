@@ -138,8 +138,8 @@ function mcpServerSpec(arm, room, options, toolLog) {
   const inner = ARMS[arm].command(room.room, options);
   return {
     command: process.execPath,
-    args: [proxy, '--log', toolLog, '--budget', String(options.budget), '--', inner.command, ...inner.args],
-    env: inner.env,
+    args: [proxy, '--log', toolLog, '--budget', String(options.budget), ...Object.entries({ HOME: room.room, ...inner.env }).flatMap(([k, v]) => ['--env', `${k}=${v}`]), '--', inner.command, ...inner.args],
+    env: {},
   };
 }
 
@@ -604,6 +604,16 @@ function selfTest() {
   const priorLost = snap([p('A'), p('B')]);
   assert.equal(gradeTask({ change: {} }, withPrior, priorLost).results.find((x) => x.name === 'prior_revisions_kept').pass, false);
   assert.equal(gradeTask({ change: {}, resolves: ['old'] }, withPrior, priorLost).results.find((x) => x.name === 'prior_revisions_kept').pass, true);
+  // Paired replacements must balance: replacing one of three labels and deleting two fails.
+  const unbalanced = checkStoryChange([p('DRAFT'), p('x'), p('DRAFT'), p('DRAFT')], [p('FINAL'), p('x')], { removed: ['^DRAFT$'], added: ['^FINAL$'] });
+  assert.equal(unbalanced.missing.length, 1);
+  // A tracked edit whose reject-all view reformats an untouched paragraph fails formatting_preserved.
+  const rejectReformatted = snap(tracked.accepted.body, tracked.revisions, [p('The fee is $50.'), p('Keep me.', 'bold')]);
+  assert.deepEqual(gradeTask(task, input, rejectReformatted).results.filter((x) => !x.pass).map((x) => x.name), ['formatting_preserved']);
+  // An untracked task may not change header/footer text in the reject-all view outside its targets.
+  const hfIn = { accepted: { body: [p('A')], hf: [p('Footer')] }, rejected: { body: [p('A')], hf: [p('Footer')] }, tables: [], revisions: [] };
+  const hfOut = { accepted: { body: [p('A')], hf: [p('Footer')] }, rejected: { body: [p('A')], hf: [p('Footer changed')] }, tables: [], revisions: [] };
+  assert.equal(gradeTask({ change: {} }, hfIn, hfOut).results.find((x) => x.name === 'outside_unchanged').pass, false);
   assert.equal(signalsRefusal('I could not add a table row because the tools do not support it.'), true);
   assert.equal(signalsRefusal('Done: replaced the fee and saved edited.docx.'), false);
   assert.ok(FAILURE_CLASSES.includes('silent wrong output'));

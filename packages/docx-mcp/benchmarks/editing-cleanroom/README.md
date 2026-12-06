@@ -60,14 +60,17 @@ Each model call starts with no memory of anything:
 - **Working folder.** A new temporary folder outside the repo holding only the input document, under a neutral name. The output is saved next to it as `edited.docx`. Both are named by absolute path in the prompt.
 - **One tool source.** Each arm exposes exactly one MCP server, and the model has no other tools: no shell, no file reading, no web.
   - The **safe-docx arm** runs the server built from this checkout (`packages/docx-mcp/dist/cli.js serve`) with `SAFE_DOCX_ALLOWED_ROOTS` set to the room, so its tools cannot open anything outside it. The model's only documentation is the server's own tool descriptions.
-  - The **python-docx arm** gets one tool, `run_python`, which runs a script with a throwaway venv's interpreter (python-docx and lxml installed) under macOS `sandbox-exec`. The sandbox denies the network, denies writes outside the room, and denies reading files or listing directories in `$HOME`, `/private/tmp` and `/private/var/folders` other than the room and the venv. So a script cannot reach the repo, the corpus cache or other runs.
+  - The **python-docx arm** gets one tool, `run_python`, which runs a script with a throwaway venv's interpreter (python-docx and lxml installed) under macOS `sandbox-exec`. The sandbox denies the network and denies writes outside the room. It also denies reading files or listing directories anywhere except the room, the venv, the interpreter's own install and the system library roots (`/usr`, `/System`, `/Library`, `/private/etc`, `/opt/homebrew`, `/usr/local`). So a script cannot reach the repo, the corpus cache, other runs, the home folder or any other mount.
+  - **Server environment.** The proxy starts each arm's server with only `PATH`, `LANG`, `HOME` (set to the room) and the arm's own variables. No credentials or config paths from the user's shell (such as `GOOGLE_SERVICE_ACCOUNT_KEY` for safe-docx's Google Docs path) reach it.
 - **Claude.** `claude -p` with `--tools ''` (no built-in tools), `--strict-mcp-config --mcp-config <the arm's server>`, `--allowedTools mcp__<server>`, `--setting-sources ''` (no settings files, hence no CLAUDE.md or hooks), `--disable-slash-commands`, and a one-line system prompt. `--safe-mode` would also drop the `--mcp-config` server, so it is not used. Claude Code refuses `--no-session-persistence` in this setup, so the harness deletes the run's session folder under `~/.claude/projects/` afterwards. Tool search is off (`ENABLE_TOOL_SEARCH=false`), so every tool schema is in context from the first turn.
 - **Codex.** `codex exec` under a throwaway `CODEX_HOME` that holds a symlink to the real `auth.json` and a `config.toml` naming only the arm's MCP server, so the user's AGENTS.md, skills, plugins, other MCP servers and memories never load. The shell tool, apps, plugins, hooks, browser, image generation and memories are disabled, web search is off, the sandbox is read-only, and the session is ephemeral.
 - **Same prompt for every arm and model.** It states the input path, the output path, the arm's one-sentence tool note, the budget, and that nobody will answer questions. It asks for a short summary at the end, or a plain statement of what could not be done, and to leave anything undone untouched. Then it gives the lawyer's request.
 
 ## Budget and fairness
 
-Every arm and model gets one attempt per task, 30 tool calls (enforced by the proxy, which answers further calls with an error), and 15 minutes of wall time. Claude also gets `--max-turns` of budget + 5 as a backstop. Codex has no turn limit flag, so the proxy's tool-call cap is the binding limit for both.
+Every arm and model gets one attempt per task, 30 MCP tool requests (enforced by the proxy, which answers further requests with an error), and 15 minutes of wall time. Claude also gets `--max-turns` of budget + 5 as a backstop. Codex has no turn limit flag, so the proxy's request cap is the binding limit for both.
+
+A request is not the same unit on both arms. One `run_python` request runs a whole script, with a 120 s limit per script. A safe-docx request is one tool operation, or a list of them through `batch_edit`, and both harnesses allow it 300 s.
 
 The two harnesses differ in ways the eval does not control:
 
@@ -84,11 +87,11 @@ The input's and the output's paragraph lists are aligned by longest common subse
 
 | Assertion | Meaning |
 |---|---|
-| `target_changed` | The paragraphs the task names left the input, the paragraphs it asks for appear in the output, and every task-specific check passes. Checks cover same style or numbering as a named paragraph, position, table row contents, row count, hyperlink target, header/footer text, and revisions gone or still present. |
+| `target_changed` | The paragraphs the task names left the input, the paragraphs it asks for appear in the output, and every task-specific check passes. When old and new text are named in pairs, as many paragraphs must gain the new text as lost the old. Checks cover several things: same style, numbering or set of run formats as a named paragraph; position; table row contents and row count; hyperlink target; header/footer text; and revisions gone or still present. |
 | `tracked` | For tasks that ask for tracking: rejecting every revision in the output gives back the input's rejected text, and the output holds new revisions. |
-| `outside_unchanged` | No other paragraph's accepted text changed, in the body or in headers and footers. For tasks that do not ask for tracking, the rejected view also stays put except where the task allows. |
-| `formatting_preserved` | Every aligned paragraph the task does not target keeps its formatting signature. |
-| `prior_revisions_kept` | Tracked changes already in the input survive unless the task resolves them. They are compared per author, type and paragraph, so splitting or merging adjacent revisions of one author does not count as a change. |
+| `outside_unchanged` | No other paragraph's accepted text changed, in the body or in headers and footers. For untracked tasks, the rejected view, headers and footers included, may also change only where the task allows. For tracked tasks, the rejected view is checked under `tracked`. |
+| `formatting_preserved` | Every aligned paragraph the task does not target keeps its formatting signature. This applies to the accepted view, and also to the rejected view unless the task accepts or rejects revisions wholesale. |
+| `prior_revisions_kept` | Tracked changes already in the input survive unless the task resolves them or they sit in a paragraph the task targets. They are compared per part, author, type and paragraph (its text and its occurrence among same-text paragraphs), so splitting or merging adjacent revisions of one author does not count as a change. |
 | `schema_valid` | The output's `word/document.xml` raises no schema error that the input did not already have, per `scripts/check_emitted_document_schema.mjs`. That script preprocesses Markup Compatibility (w14 and mc attributes) before validating against the ECMA-376 Transitional schema. The input's baseline is taken after removing a leading byte-order mark, which every tool removes anyway. |
 
 A run's outcome is one of:
@@ -112,12 +115,12 @@ The committed results file may override a class after reading the transcript, an
 
 - `--self-test` exercises the alignment, the assertions and the refusal detector on synthetic snapshots.
 - `--check-tasks` confirms that every pattern a task names matches the input, and that no task passes on the untouched input.
-- `--calibrate` opens and saves every corpus document with no edit, three ways: a safe-docx tracked save, a safe-docx clean save and a python-docx save. Each round trip must grade clean as an identity task, so toolchain noise (run merging, rsids, revision splitting, a byte-order mark) cannot show up as an agent failure. All 45 round trips pass at the committed SHA.
+- `--calibrate` opens and saves every corpus document with no edit, three ways: a safe-docx tracked save, a safe-docx clean save and a python-docx save. Each round trip must grade as unchanged, so toolchain noise (run merging, rsids, revision splitting, a byte-order mark) cannot show up as an agent failure. All 45 round trips pass. This is identity under this grader, not proof of fidelity across the whole package.
 - Tasks that no arm or model passed are read by hand before a result is written up, to separate an impossible or mis-specified assertion from a real failure.
 
 ## Corpus and licensing
 
-The documents come from the [SuperDoc docx-corpus](https://huggingface.co/datasets/superdoc-dev/docx-corpus), which its dataset card licenses under ODC-By 1.0. Attribution: docx-corpus by SuperDoc (superdoc-dev). The dataset licence covers the dataset, not the rights in the underlying documents, which are third-party files collected from the public web. So the repo commits only the manifest (corpus id, source URL, sha256, why each was picked) and the fetch script. The bytes are never committed.
+The documents come from the [SuperDoc docx-corpus](https://huggingface.co/datasets/superdoc-dev/docx-corpus), which its dataset card licenses under ODC-By 1.0. Attribution: docx-corpus by SuperDoc (superdoc-dev). The dataset licence covers the dataset, not the rights in the underlying documents, which are third-party files collected from the public web. So the repo commits only the manifest (corpus id, source URL, sha256, why each was picked) and the fetch script. The bytes are never committed. `tasks.json` does quote short passages of the documents' text, and the names of the reviewers whose tracked changes some tasks act on, because its assertions need them.
 
 The dataset describes each row's id as the file's SHA-256. The bytes `docxcorp.us` serves today hash differently, so the manifest pins the hash of the served bytes, and `fetch-corpus.mjs` verifies that.
 
@@ -135,7 +138,8 @@ On a loaded machine, check the 1-minute load and swap before starting a batch: t
 
 - **One attempt per task, one run per combination.** Rates carry sampling noise, and a single task flipping moves a category by many points. The committed tables report counts, not just percentages.
 - **The task set reflects our priors.** It was written knowing what safe-docx supports, but `expectRefusal` marks the tasks we expected it not to support (hyperlinks, table rows, paragraph styles), and they are reported separately.
-- **Text-level alignment.** A task that moves text between paragraphs can show up as a removal plus an addition, which the task's patterns must allow. Formatting checks cover direct paragraph and run properties, not style definitions or section properties.
+- **Text-level alignment.** A task that moves text between paragraphs can show up as a removal plus an addition, which the task's patterns must allow.
+- **Formatting scope.** Formatting checks cover direct paragraph and run properties, not style definitions or section properties. For new paragraphs, run formatting is checked only where the task names a reference paragraph (`sameRunFormats`).
 - **Refusal detection is a phrase match** on the final message. It decides only between "refused" and "silent wrong output" for runs that failed, and the results file notes where reading the transcript changed a class.
 - **Schema validity** is checked on `word/document.xml` only, the part the gate script validates. Header and footer parts are not schema-checked.
 - **Harness asymmetry.** The model harnesses differ as described under Budget and fairness. The eval compares agent-plus-harness combinations, not bare models.

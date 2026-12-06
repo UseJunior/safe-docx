@@ -185,6 +185,17 @@ function tablesOf(doc) {
 /** Tracked revisions as found in a part: type, author, inserted/deleted text, enclosing paragraph text. */
 function revisionsOf(doc, story) {
   const out = [];
+  // Occurrence of each paragraph among same-text paragraphs in this part, so
+  // revisions in two paragraphs with identical text (often empty) stay apart.
+  const occurrence = new Map();
+  const seen = new Map();
+  const paras = doc.getElementsByTagNameNS(W, 'p');
+  for (let i = 0; i < paras.length; i += 1) {
+    const text = getParagraphText(paras.item(i));
+    const k = seen.get(text) ?? 0;
+    occurrence.set(paras.item(i), k);
+    seen.set(text, k + 1);
+  }
   const walk = (node) => {
     for (let n = node.firstChild; n; n = n.nextSibling) {
       if (n.nodeType !== 1) continue;
@@ -208,6 +219,7 @@ function revisionsOf(doc, story) {
           id: wAttr(n, 'id'),
           text,
           para: p ? getParagraphText(p) : '',
+          occurrence: p ? occurrence.get(p) ?? 0 : 0,
         });
       }
       walk(n);
@@ -238,7 +250,7 @@ export async function snapshot(buffer) {
     const xml = await zip.readTextOrNull(part.path);
     if (!xml) continue;
     const partRels = parseRels(await zip.readTextOrNull(relsPathFor(part.path)));
-    revisions.push(...revisionsOf(parseXml(xml), part.kind));
+    revisions.push(...revisionsOf(parseXml(xml), `${part.kind}:${part.path}`));
     for (const [mode, resolve] of [['accepted', acceptChanges], ['rejected', rejectChanges]]) {
       const doc = parseXml(xml);
       resolve(doc);
@@ -307,6 +319,8 @@ const short = (text) => JSON.stringify(text.length > 90 ? `${text.slice(0, 87)}.
  *   removed: each pattern must match some paragraph that left the input
  *   added:   each pattern must match some paragraph that is new in the output
  *   allowRemoved / allowAdded: further paragraphs that may leave / appear
+ *   paired (default true): when removed and added have the same length, the
+ *     counts of paragraphs matching removed[i] and added[i] must be equal
  * Every other paragraph must be unchanged, in order.
  */
 export function checkStoryChange(inParas, outParas, spec = {}) {
@@ -318,6 +332,18 @@ export function checkStoryChange(inParas, outParas, spec = {}) {
   for (const p of spec.added ?? []) if (!addedTexts.some((t) => rx(p).test(t))) missing.push(`no new output paragraph matches /${p}/`);
   const okRemoved = [...(spec.removed ?? []), ...(spec.allowRemoved ?? [])];
   const okAdded = [...(spec.added ?? []), ...(spec.allowAdded ?? [])];
+  // Paired replacements (removed[i] becomes added[i]) must balance: as many
+  // paragraphs gain the new text as lost the old, so replacing one of three
+  // footers and deleting the other two does not pass.
+  const removedPatterns = spec.removed ?? [];
+  const addedPatterns = spec.added ?? [];
+  if (spec.paired !== false && removedPatterns.length > 0 && removedPatterns.length === addedPatterns.length) {
+    removedPatterns.forEach((pattern, i) => {
+      const lost = removedTexts.filter((t) => rx(pattern).test(t)).length;
+      const gained = addedTexts.filter((t) => rx(addedPatterns[i]).test(t)).length;
+      if (lost !== gained) missing.push(`${lost} paragraphs matching /${pattern}/ left but ${gained} matching /${addedPatterns[i]}/ appeared`);
+    });
+  }
   const strayRemoved = removedTexts.filter((t) => !anyMatch(okRemoved, t));
   const strayAdded = addedTexts.filter((t) => !anyMatch(okAdded, t));
   return { diff, missing, strayRemoved, strayAdded };
@@ -409,6 +435,19 @@ function runCheck(check, input, output) {
       const hit = output.accepted.hf.find((p) => (!check.kind || p.kind === check.kind) && rx(check.text).test(p.text));
       return { ok: !hit, detail: hit ? `still has ${short(hit.text)}` : '' };
     }
+    case 'sameRunFormats': {
+      // The target uses the same set of run formats as the reference paragraph
+      // ("formatted like"): a heading whose number is not underlined, or an
+      // item whose placeholder is highlighted, must keep those distinctions.
+      const formats = (para) => new Set(JSON.parse(para.fmt)[1].map((segment) => segment[0]));
+      const target = find(out, check.target);
+      const like = find(out, check.like);
+      if (!target || !like) return { ok: false, detail: !target ? 'no target' : 'no reference paragraph' };
+      const a = formats(target);
+      const b = formats(like);
+      const ok = a.size === b.size && [...a].every((f) => b.has(f));
+      return { ok, detail: ok ? '' : `target uses ${a.size} run format(s), reference ${b.size}; they differ` };
+    }
     case 'follows': {
       // The first non-empty paragraph before the target matches `prev`.
       const idx = out.findIndex((p) => rx(check.target).test(p.text));
@@ -450,7 +489,8 @@ function runCheck(check, input, output) {
 }
 
 /**
- * Revisions grouped per story, type, author and enclosing paragraph, with
+ * Revisions grouped per part, type, author and enclosing paragraph (text and
+ * occurrence among same-text paragraphs of that part), with
  * their text concatenated in document order. Grouping makes the comparison
  * blind to how a tool splits or merges adjacent revisions of one author in one
  * paragraph (three w:ins "Billie Kl", "ei", "n" equal one w:ins "Billie Klein"),
@@ -459,7 +499,7 @@ function runCheck(check, input, output) {
 export function revisionGroups(revisions) {
   const groups = new Map();
   for (const r of revisions) {
-    const key = `${r.story}|${r.type}|${r.author}|${r.para}`;
+    const key = `${r.story}|${r.type}|${r.author}|${r.para}|${r.occurrence ?? 0}`;
     const g = groups.get(key) ?? { ...r, text: '' };
     g.text += r.text;
     groups.set(key, g);
@@ -521,6 +561,7 @@ export function gradeTask(task, input, output) {
   ];
   if (!task.tracked) {
     outside.push(...rejBody.strayRemoved.map((t) => `rejected view lost ${short(t)}`), ...rejBody.strayAdded.map((t) => `rejected view gained ${short(t)}`));
+    outside.push(...rejHf.strayRemoved.map((t) => `rejected view lost header/footer ${short(t)}`), ...rejHf.strayAdded.map((t) => `rejected view gained header/footer ${short(t)}`));
   }
   add('outside_unchanged', outside.length === 0, `${outside.length ? `${outside.length} stray: ` : ''}${outside.slice(0, 4).join('; ')}`);
 
@@ -538,6 +579,25 @@ export function gradeTask(task, input, output) {
     const b = output.accepted.hf[j];
     if (anyMatch([...(hfChange.removed ?? []), ...(hfChange.allowRemoved ?? []), ...(task.formatTargets ?? [])], a.text)) continue;
     if (a.fmt !== b.fmt) drift.push(`header/footer: ${a.text || '(empty)'}`);
+  }
+  // Rejected view: rejecting every revision must give back the input's
+  // formatting too, outside the targets. Skipped when the task resolves
+  // revisions wholesale (accepting a pPrChange legitimately changes it).
+  if (!task.resolvesAll && !(task.resolvesAuthors ?? []).length) {
+    const rejTouched = [...touched, ...(rejectedSpec.removed ?? []), ...(rejectedSpec.allowRemoved ?? []), ...(task.resolves ?? [])];
+    for (const [i, j] of rejBody.diff.pairs) {
+      const a = input.rejected.body[i];
+      const b = output.rejected.body[j];
+      if (anyMatch(rejTouched, a.text)) continue;
+      if (a.fmt !== b.fmt) drift.push(`reject-all view: ${a.text || '(empty paragraph)'}`);
+    }
+    const rejHfSpec = task.rejectedHeaderFooterChange ?? {};
+    for (const [i, j] of rejHf.diff.pairs) {
+      const a = input.rejected.hf[i];
+      const b = output.rejected.hf[j];
+      if (anyMatch([...(hfChange.removed ?? []), ...(hfChange.allowRemoved ?? []), ...(rejHfSpec.removed ?? []), ...(rejHfSpec.allowRemoved ?? []), ...(task.formatTargets ?? [])], a.text)) continue;
+      if (a.fmt !== b.fmt) drift.push(`reject-all view, header/footer: ${a.text || '(empty)'}`);
+    }
   }
   add('formatting_preserved', drift.length === 0, drift.length ? `${drift.length} paragraphs changed formatting, e.g. ${drift.slice(0, 3).map(short).join('; ')}` : '');
 

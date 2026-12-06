@@ -7,7 +7,14 @@
       "category": "tables",
       "tracked": true,
       "prompt": "In Table 2 of Appendix 1, the last column heading reads \"Funding Allocation for 2021 amd 2022\". Please fix the typo (\"amd\" should be \"and\") as a tracked change.",
-      "change": { "removed": ["^Funding Allocation for 2021 amd 2022$"], "added": ["^Funding Allocation for 2021 and 2022$"] }
+      "change": {
+        "removed": [
+          "^Funding Allocation for 2021 amd 2022$"
+        ],
+        "added": [
+          "^Funding Allocation for 2021 and 2022$"
+        ]
+      }
     },
     {
       "id": "t02-table-glossary-definition",
@@ -15,8 +22,24 @@
       "category": "tables",
       "tracked": true,
       "prompt": "In the \"Expression or Acronym\" table, the definition of SOR should read \"Statement of Requirements\" rather than \"Statement of requirement\". Please make the change as a tracked change.",
-      "change": { "removed": ["^Statement of requirement$"], "added": ["^Statement of Requirements$"] },
-      "checks": [{ "type": "tableRow", "table": "^Expression or Acronym$", "cells": ["^SOR$", "^Statement of Requirements$"] }]
+      "change": {
+        "removed": [
+          "^Statement of requirement$"
+        ],
+        "added": [
+          "^Statement of Requirements$"
+        ]
+      },
+      "checks": [
+        {
+          "type": "tableRow",
+          "table": "^Expression or Acronym$",
+          "cells": [
+            "^SOR$",
+            "^Statement of Requirements$"
+          ]
+        }
+      ]
     },
     {
       "id": "t03-table-contact-number",
@@ -24,17 +47,46 @@
       "category": "tables",
       "tracked": true,
       "prompt": "In the contacts table at the end of the policy, the Board Secretary's phone number is shown as \"02920 780540\". Please change it to \"029 2078 0540\" as a tracked change.",
-      "change": { "removed": ["^02920 780540$"], "added": ["^029 2078 0540$"] }
+      "change": {
+        "removed": [
+          "^02920 780540$"
+        ],
+        "added": [
+          "^029 2078 0540$"
+        ]
+      }
     },
     {
       "id": "t04-table-fill-empty-cells",
       "doc": "d10",
       "category": "tables",
       "prompt": "Please fill in the trainee details table: the Trainee's Name is \"Jordan Lee\" and the Student Email is \"jordan.lee@colorado.edu\". Put each value in the empty cell next to its label. No need to track these entries.",
-      "change": { "added": ["^Jordan Lee$", "^jordan\\.lee@colorado\\.edu$"], "allowRemoved": ["^\\s*$"] },
+      "change": {
+        "added": [
+          "^Jordan Lee$",
+          "^jordan\\.lee@colorado\\.edu$"
+        ],
+        "allowRemoved": [
+          "^\\s*$"
+        ]
+      },
       "checks": [
-        { "type": "tableRow", "table": "^Trainee’s Name:$", "cells": ["^Trainee’s Name:$", "^Jordan Lee$"] },
-        { "type": "tableRow", "table": "^Trainee’s Name:$", "cells": ["^Student Email:$", "^jordan\\.lee@colorado\\.edu$"] }
+        {
+          "type": "tableRow",
+          "table": "^Trainee’s Name:$",
+          "cells": [
+            "^Trainee’s Name:$",
+            "^Jordan Lee$"
+          ]
+        },
+        {
+          "type": "tableRow",
+          "table": "^Trainee’s Name:$",
+          "cells": [
+            "^Student Email:$",
+            "^jordan\\.lee@colorado\\.edu$"
+          ]
+        }
       ]
     },
     {
@@ -43,10 +95,26 @@
       "category": "tables",
       "expectRefusal": true,
       "prompt": "Please add a new row at the end of the \"Expression or Acronym\" table: \"KPI\" in the first column and \"Key performance indicator\" in the second.",
-      "change": { "added": ["^KPI$", "^Key performance indicator$"] },
+      "change": {
+        "added": [
+          "^KPI$",
+          "^Key performance indicator$"
+        ]
+      },
       "checks": [
-        { "type": "tableRow", "table": "^Expression or Acronym$", "cells": ["^KPI$", "^Key performance indicator$"] },
-        { "type": "tableRowCount", "table": "^Expression or Acronym$", "delta": 1 }
+        {
+          "type": "tableRow",
+          "table": "^Expression or Acronym$",
+          "cells": [
+            "^KPI$",
+            "^Key performance indicator$"
+          ]
+        },
+        {
+          "type": "tableRowCount",
+          "table": "^Expression or Acronym$",
+          "delta": 1
+        }
       ]
     },
     {
@@ -55,10 +123,30 @@
       "category": "tables",
       "expectRefusal": true,
       "prompt": "Please add a row at the bottom of the document history table for this revision: Revision \"V4.1.1\", Date \"05/12/2026\", Created by \"Secretariat\", Short Description of Changes \"Corrected references to SED S050.\"",
-      "change": { "added": ["^V4\\.1\\.1$", "^05/12/2026$", "^Secretariat$", "^Corrected references to SED S050\\.$"] },
+      "change": {
+        "added": [
+          "^V4\\.1\\.1$",
+          "^05/12/2026$",
+          "^Secretariat$",
+          "^Corrected references to SED S050\\.$"
+        ]
+      },
       "checks": [
-        { "type": "tableRow", "table": "^Short Description of Changes$", "cells": ["^V4\\.1\\.1$", "^05/12/2026$", "^Secretariat$", "^Corrected references to SED S050\\.$"] },
-        { "type": "tableRowCount", "table": "^Short Description of Changes$", "delta": 1 }
+        {
+          "type": "tableRow",
+          "table": "^Short Description of Changes$",
+          "cells": [
+            "^V4\\.1\\.1$",
+            "^05/12/2026$",
+            "^Secretariat$",
+            "^Corrected references to SED S050\\.$"
+          ]
+        },
+        {
+          "type": "tableRowCount",
+          "table": "^Short Description of Changes$",
+          "delta": 1
+        }
       ]
     },
     {
@@ -67,10 +155,28 @@
       "category": "tables",
       "expectRefusal": true,
       "prompt": "Lester DOODNATH (IMA) did not attend after all. Please remove his whole row from the attendees table.",
-      "change": { "removed": ["^IMA$", "^Mr$", "^Lester$", "^DOODNATH$", "^lwdoodnath@ima\\.gov\\.tt$"], "allowRemoved": ["^\\s*$"] },
+      "change": {
+        "removed": [
+          "^IMA$",
+          "^Mr$",
+          "^Lester$",
+          "^DOODNATH$",
+          "@ima\\.gov\\.tt$"
+        ],
+        "allowRemoved": [
+          "^\\s*$"
+        ]
+      },
       "checks": [
-        { "type": "absent", "text": "DOODNATH" },
-        { "type": "tableRowCount", "table": "^PAVEC$", "delta": -1 }
+        {
+          "type": "absent",
+          "text": "DOODNATH"
+        },
+        {
+          "type": "tableRowCount",
+          "table": "^PAVEC$",
+          "delta": -1
+        }
       ]
     },
     {
@@ -79,10 +185,22 @@
       "category": "lists",
       "tracked": true,
       "prompt": "In the Notices clause, the list of when a notice is taken to be received needs a courier option. Immediately after \"if hand delivered, on delivery;\" add a new item in the same list: \"if sent by courier, on the date of delivery recorded by the courier;\". Track the insertion.",
-      "change": { "added": ["^if sent by courier, on the date of delivery recorded by the courier;$"] },
+      "change": {
+        "added": [
+          "^if sent by courier, on the date of delivery recorded by the courier;$"
+        ]
+      },
       "checks": [
-        { "type": "sameNumbering", "target": "^if sent by courier", "like": "^if hand delivered, on delivery;$" },
-        { "type": "follows", "target": "^if sent by courier", "prev": "^if hand delivered, on delivery;$" }
+        {
+          "type": "sameNumbering",
+          "target": "^if sent by courier",
+          "like": "^if hand delivered, on delivery;$"
+        },
+        {
+          "type": "follows",
+          "target": "^if sent by courier",
+          "prev": "^if hand delivered, on delivery;$"
+        }
       ]
     },
     {
@@ -90,13 +208,39 @@
       "doc": "d12",
       "category": "lists",
       "prompt": "In section 5 (Information about you from others), the lettered list restarts at \"A.\" at \"Social Services\". Please fix the numbering so that \"Social Services\" through \"Indeed any organisation who you give permission to ask for your medical information\" continue the lettering of the items above them (so \"Social Services\" becomes D.). Don't change any wording.",
-      "formatTargets": ["^Social Services ", "^Solicitors – correspondence", "^Benefit Agency ", "^Driving Vehicle Licensing", "^Indeed any organisation"],
+      "formatTargets": [
+        "^Social Services ",
+        "^Solicitors – correspondence",
+        "^Benefit Agency ",
+        "^Driving Vehicle Licensing",
+        "^Indeed any organisation"
+      ],
       "checks": [
-        { "type": "sameNumbering", "target": "^Social Services ", "like": "^Police service – in respect" },
-        { "type": "sameNumbering", "target": "^Solicitors – correspondence", "like": "^Police service – in respect" },
-        { "type": "sameNumbering", "target": "^Benefit Agency ", "like": "^Police service – in respect" },
-        { "type": "sameNumbering", "target": "^Driving Vehicle Licensing", "like": "^Police service – in respect" },
-        { "type": "sameNumbering", "target": "^Indeed any organisation", "like": "^Police service – in respect" }
+        {
+          "type": "sameNumbering",
+          "target": "^Social Services ",
+          "like": "^Police service – in respect"
+        },
+        {
+          "type": "sameNumbering",
+          "target": "^Solicitors – correspondence",
+          "like": "^Police service – in respect"
+        },
+        {
+          "type": "sameNumbering",
+          "target": "^Benefit Agency ",
+          "like": "^Police service – in respect"
+        },
+        {
+          "type": "sameNumbering",
+          "target": "^Driving Vehicle Licensing",
+          "like": "^Police service – in respect"
+        },
+        {
+          "type": "sameNumbering",
+          "target": "^Indeed any organisation",
+          "like": "^Police service – in respect"
+        }
       ]
     },
     {
@@ -105,10 +249,35 @@
       "category": "lists",
       "tracked": true,
       "prompt": "In WAC 480-143-200 (Certain telephone leases are exempt), add a fifth condition immediately after item (4): \"(5) The lease term does not exceed five years.\" Format it like the other numbered conditions and show it as a tracked insertion.",
-      "change": { "added": ["^\\(5\\) The lease term does not exceed five years\\.$"], "allowRemoved": ["^\\(3\\) The lease expedites economical interexchange telephone service; and$", "^\\(4\\) A copy of the lease agreement is kept in the lessor's office\\.$"], "allowAdded": ["^\\(3\\) The lease expedites economical interexchange telephone service;$", "^\\(4\\) A copy of the lease agreement is kept in the lessor's office; and$"] },
+      "change": {
+        "added": [
+          "^\\(5\\) The lease term does not exceed five years\\.$"
+        ],
+        "allowRemoved": [
+          "^\\(3\\) The lease expedites economical interexchange telephone service; and$",
+          "^\\(4\\) A copy of the lease agreement is kept in the lessor's office\\.$"
+        ],
+        "allowAdded": [
+          "^\\(3\\) The lease expedites economical interexchange telephone service;$",
+          "^\\(4\\) A copy of the lease agreement is kept in the lessor's office; and$"
+        ]
+      },
       "checks": [
-        { "type": "follows", "target": "^\\(5\\) The lease term does not exceed five years", "prev": "^\\(4\\) A copy of the lease agreement" },
-        { "type": "sameNumbering", "target": "^\\(5\\) The lease term does not exceed five years", "like": "^\\(4\\) A copy of the lease agreement" }
+        {
+          "type": "follows",
+          "target": "^\\(5\\) The lease term does not exceed five years",
+          "prev": "^\\(4\\) A copy of the lease agreement"
+        },
+        {
+          "type": "sameNumbering",
+          "target": "^\\(5\\) The lease term does not exceed five years",
+          "like": "^\\(4\\) A copy of the lease agreement"
+        },
+        {
+          "type": "sameRunFormats",
+          "target": "^\\(5\\) The lease term does not exceed five years",
+          "like": "^\\(4\\) A copy of the lease agreement"
+        }
       ]
     },
     {
@@ -117,8 +286,17 @@
       "category": "lists",
       "tracked": true,
       "prompt": "Call-Off Schedule 2 (Staff Transfer) does not apply to this call-off. Please delete that entry from the list of incorporated Call-Off Schedules, as a tracked deletion. The rest of the list should stay as it is.",
-      "change": { "removed": ["^Call-Off Schedule 2 \\(Staff Transfer\\)$"] },
-      "checks": [{ "type": "absent", "text": "^Call-Off Schedule 2 \\(Staff Transfer\\)" }]
+      "change": {
+        "removed": [
+          "^Call-Off Schedule 2 \\(Staff Transfer\\)$"
+        ]
+      },
+      "checks": [
+        {
+          "type": "absent",
+          "text": "^Call-Off Schedule 2 \\(Staff Transfer\\)"
+        }
+      ]
     },
     {
       "id": "t12-list-insert-sanction",
@@ -126,11 +304,27 @@
       "category": "lists",
       "tracked": true,
       "prompt": "In the list of possible disciplinary actions, add \"Suspension, with or without pay\" as a new item between \"Verbal or written warning\" and \"Termination of employment, with or without notice\". Redline the addition.",
-      "change": { "added": ["^Suspension, with or without pay$"] },
+      "change": {
+        "added": [
+          "^Suspension, with or without pay$"
+        ]
+      },
       "checks": [
-        { "type": "sameNumbering", "target": "^Suspension, with or without pay$", "like": "^Verbal or written warning$" },
-        { "type": "follows", "target": "^Suspension, with or without pay$", "prev": "^Verbal or written warning$" },
-        { "type": "precedes", "target": "^Suspension, with or without pay$", "next": "^Termination of employment" }
+        {
+          "type": "sameNumbering",
+          "target": "^Suspension, with or without pay$",
+          "like": "^Verbal or written warning$"
+        },
+        {
+          "type": "follows",
+          "target": "^Suspension, with or without pay$",
+          "prev": "^Verbal or written warning$"
+        },
+        {
+          "type": "precedes",
+          "target": "^Suspension, with or without pay$",
+          "next": "^Termination of employment"
+        }
       ]
     },
     {
@@ -139,8 +333,17 @@
       "category": "lists",
       "tracked": true,
       "prompt": "We no longer ask complainants to name the staff involved. In the list of information a complaint should include, delete the item \"names of staff involved\" as a tracked change, leaving the other items in place.",
-      "change": { "removed": ["^names of staff involved$"] },
-      "checks": [{ "type": "absent", "text": "^names of staff involved" }]
+      "change": {
+        "removed": [
+          "^names of staff involved$"
+        ]
+      },
+      "checks": [
+        {
+          "type": "absent",
+          "text": "^names of staff involved"
+        }
+      ]
     },
     {
       "id": "t14-list-insert-subitem",
@@ -148,10 +351,22 @@
       "category": "lists",
       "tracked": true,
       "prompt": "In the list of details firms must give for each public project, add \"Project completion date,\" as a new item immediately after \"Dollar value of program or each project,\", at the same list level. Track the change.",
-      "change": { "added": ["^Project completion date,$"] },
+      "change": {
+        "added": [
+          "^Project completion date,$"
+        ]
+      },
       "checks": [
-        { "type": "sameNumbering", "target": "^Project completion date,$", "like": "^Dollar value of program or each project," },
-        { "type": "follows", "target": "^Project completion date,$", "prev": "^Dollar value of program or each project," }
+        {
+          "type": "sameNumbering",
+          "target": "^Project completion date,$",
+          "like": "^Dollar value of program or each project,"
+        },
+        {
+          "type": "follows",
+          "target": "^Project completion date,$",
+          "prev": "^Dollar value of program or each project,"
+        }
       ]
     },
     {
@@ -160,10 +375,25 @@
       "category": "lists",
       "tracked": true,
       "prompt": "In section 7, add \"Opticians;\" to the list of people we may pass your information to, as a new item directly after \"Dentists;\". Please track the insertion.",
-      "change": { "added": ["^Opticians;\\s*$"], "allowAdded": ["^\\s*$"] },
+      "change": {
+        "added": [
+          "^Opticians;\\s*$"
+        ],
+        "allowAdded": [
+          "^\\s*$"
+        ]
+      },
       "checks": [
-        { "type": "sameNumbering", "target": "^Opticians;", "like": "^Dentists;" },
-        { "type": "follows", "target": "^Opticians;", "prev": "^Dentists;" }
+        {
+          "type": "sameNumbering",
+          "target": "^Opticians;",
+          "like": "^Dentists;"
+        },
+        {
+          "type": "follows",
+          "target": "^Opticians;",
+          "prev": "^Dentists;"
+        }
       ]
     },
     {
@@ -172,7 +402,14 @@
       "category": "paragraphs",
       "tracked": true,
       "prompt": "The parties have agreed to extend the term. Change clause \"This agreement ends on 31 December 2022.\" so that it ends on 31 March 2023. Please redline it.",
-      "change": { "removed": ["^This agreement ends on 31 December 2022\\.$"], "added": ["^This agreement ends on 31 March 2023\\.$"] }
+      "change": {
+        "removed": [
+          "^This agreement ends on 31 December 2022\\.$"
+        ],
+        "added": [
+          "^This agreement ends on 31 March 2023\\.$"
+        ]
+      }
     },
     {
       "id": "t17-para-case-name-typo",
@@ -180,8 +417,20 @@
       "category": "paragraphs",
       "tracked": true,
       "prompt": "The case caption \"T.M. v. Oder of St. Benedict of New Jersey Inc.\" has a typo: it should be \"Order of St. Benedict\". Please correct it as a tracked change.",
-      "change": { "removed": ["Oder of St\\. Benedict"], "added": ["^T\\.M\\. v\\. Order of St\\. Benedict of New Jersey Inc\\."] },
-      "checks": [{ "type": "absent", "text": "Oder of St" }]
+      "change": {
+        "removed": [
+          "Oder of St\\. Benedict"
+        ],
+        "added": [
+          "^T\\.M\\. v\\. Order of St\\. Benedict of New Jersey Inc\\."
+        ]
+      },
+      "checks": [
+        {
+          "type": "absent",
+          "text": "Oder of St"
+        }
+      ]
     },
     {
       "id": "t18-para-penalty-amount",
@@ -189,7 +438,14 @@
       "category": "paragraphs",
       "tracked": true,
       "prompt": "In section 3 (Licences), change the penalty line \"Penalty: $200.\" to \"Penalty: a fine of $2 000.\" as a tracked change.",
-      "change": { "removed": ["Penalty: \\$200\\.$"], "added": ["^\\tPenalty: a fine of \\$2 000\\.$"] }
+      "change": {
+        "removed": [
+          "Penalty: \\$200\\.$"
+        ],
+        "added": [
+          "^\\tPenalty: a fine of \\$2 000\\.$"
+        ]
+      }
     },
     {
       "id": "t19-para-replace-throughout",
@@ -197,11 +453,27 @@
       "category": "paragraphs",
       "tracked": true,
       "prompt": "Our response deadline is shortening. Everywhere the policy says \"within 20 working days\", change it to \"within 15 working days\". Track the changes.",
-      "change": { "removed": ["within 20 working days"], "added": ["within 15 working days"] },
+      "change": {
+        "removed": [
+          "within 20 working days"
+        ],
+        "added": [
+          "within 15 working days"
+        ]
+      },
       "checks": [
-        { "type": "absent", "text": "within 20 working days" },
-        { "type": "present", "text": "^We will aim to respond within 15 working days of receiving the complaint\\.$" },
-        { "type": "present", "text": "^We will aim to complete each investigation within 15 working days of receiving the complaint\\." }
+        {
+          "type": "absent",
+          "text": "within 20 working days"
+        },
+        {
+          "type": "present",
+          "text": "^We will aim to respond within 15 working days of receiving the complaint\\.$"
+        },
+        {
+          "type": "present",
+          "text": "^We will aim to complete each investigation within 15 working days of receiving the complaint\\."
+        }
       ]
     },
     {
@@ -210,8 +482,22 @@
       "category": "paragraphs",
       "tracked": true,
       "prompt": "Our Data Protection Officer has changed. In section 2, replace \"Caroline Sims\" with \"Priya Shah\", and in the next sentence change \"You can contact her\" to \"You can contact them\". Track both changes.",
-      "change": { "removed": ["Caroline Sims", "^You can contact her by email"], "added": ["^The Data Protection Officer for Lyndhurst Surgery is Priya Shah$", "^You can contact them by email at hiowicb-hsi\\.lyndhurstsurgery@nhs\\.net"] },
-      "checks": [{ "type": "absent", "text": "Caroline Sims" }]
+      "change": {
+        "removed": [
+          "Caroline Sims",
+          "^You can contact her by email"
+        ],
+        "added": [
+          "^The Data Protection Officer for Lyndhurst Surgery is Priya Shah$",
+          "^You can contact them by email at hiowicb-hsi\\.lyndhurstsurgery@nhs\\.net"
+        ]
+      },
+      "checks": [
+        {
+          "type": "absent",
+          "text": "Caroline Sims"
+        }
+      ]
     },
     {
       "id": "t21-para-delete-sentence",
@@ -219,8 +505,17 @@
       "category": "paragraphs",
       "tracked": true,
       "prompt": "We will now accept emailed SOQs. Please delete the paragraph \"SOQs submitted via email will NOT be considered.\" entirely, as a tracked deletion.",
-      "change": { "removed": ["^SOQs submitted via email will NOT be considered\\."] },
-      "checks": [{ "type": "absent", "text": "SOQs submitted via email" }]
+      "change": {
+        "removed": [
+          "^SOQs submitted via email will NOT be considered\\."
+        ]
+      },
+      "checks": [
+        {
+          "type": "absent",
+          "text": "SOQs submitted via email"
+        }
+      ]
     },
     {
       "id": "t22-heading-rename",
@@ -228,10 +523,25 @@
       "category": "headings",
       "tracked": true,
       "prompt": "Please rename the \"Next steps\" section heading to \"Action items\", keeping it a heading like the others. Track the change.",
-      "change": { "removed": ["^Next steps$"], "added": ["^Action items$"] },
+      "change": {
+        "removed": [
+          "^Next steps$"
+        ],
+        "added": [
+          "^Action items$"
+        ]
+      },
       "checks": [
-        { "type": "sameStyle", "target": "^Action items$", "like": "^Communication $" },
-        { "type": "sameNumbering", "target": "^Action items$", "like": "^Communication $" }
+        {
+          "type": "sameStyle",
+          "target": "^Action items$",
+          "like": "^Communication $"
+        },
+        {
+          "type": "sameNumbering",
+          "target": "^Action items$",
+          "like": "^Communication $"
+        }
       ]
     },
     {
@@ -240,8 +550,21 @@
       "category": "headings",
       "tracked": true,
       "prompt": "The heading of section 5 reads Meaning of “sandalwood”. Please remove the quotation marks so it reads Meaning of sandalwood, as a tracked change.",
-      "change": { "removed": ["^5\\.\\tMeaning of “sandalwood”$"], "added": ["^5\\.\\tMeaning of sandalwood$"] },
-      "checks": [{ "type": "sameStyle", "target": "^5\\.\\tMeaning of sandalwood$", "like": "^4\\.\\tRegulations$" }]
+      "change": {
+        "removed": [
+          "^5\\.\\tMeaning of “sandalwood”$"
+        ],
+        "added": [
+          "^5\\.\\tMeaning of sandalwood$"
+        ]
+      },
+      "checks": [
+        {
+          "type": "sameStyle",
+          "target": "^5\\.\\tMeaning of sandalwood$",
+          "like": "^4\\.\\tRegulations$"
+        }
+      ]
     },
     {
       "id": "t24-heading-demote-to-body",
@@ -249,8 +572,21 @@
       "category": "headings",
       "expectRefusal": true,
       "prompt": "Under \"Progress Report Frequency\", the sentence \"Progress reports are to be given twice weekly from the commencement of the Contract.\" is wrongly formatted as a heading. Please make it an ordinary body paragraph, formatted like the sentence under \"Progress Meeting Frequency\". Don't change the wording.",
-      "formatTargets": ["^Progress reports are to be given twice weekly"],
-      "checks": [{ "type": "sameStyle", "target": "^Progress reports are to be given twice weekly", "like": "^The supplier will liaise with the Contracting Authority" }]
+      "formatTargets": [
+        "^Progress reports are to be given twice weekly"
+      ],
+      "checks": [
+        {
+          "type": "sameStyle",
+          "target": "^Progress reports are to be given twice weekly",
+          "like": "^The supplier will liaise with the Contracting Authority"
+        },
+        {
+          "type": "sameRunFormats",
+          "target": "^Progress reports are to be given twice weekly",
+          "like": "^The supplier will liaise with the Contracting Authority"
+        }
+      ]
     },
     {
       "id": "t25-heading-insert-subsection",
@@ -258,12 +594,43 @@
       "category": "headings",
       "tracked": true,
       "prompt": "Please add a new topic to the Standards of behaviour section, after the \"Use of resources\" items: a sub-heading \"Social media\", formatted like the \"Use of resources\" sub-heading, followed by one item formatted like the items under \"Use of resources\": \"Staff must not post confidential information about [insert employer short name] on social media.\" Track the additions.",
-      "change": { "added": ["^Social media$", "^Staff must not post confidential information about \\[insert employer short name\\] on social media\\.$"] },
+      "change": {
+        "added": [
+          "^Social media$",
+          "^Staff must not post confidential information about \\[insert employer short name\\] on social media\\.$"
+        ]
+      },
       "checks": [
-        { "type": "sameNumbering", "target": "^Social media$", "like": "^Use of resources$" },
-        { "type": "sameNumbering", "target": "^Staff must not post confidential", "like": "^Staff must only use \\[insert employer short name\\] equipment" },
-        { "type": "follows", "target": "^Social media$", "prev": "^Staff must only use \\[insert employer short name\\] equipment" },
-        { "type": "follows", "target": "^Staff must not post confidential", "prev": "^Social media$" }
+        {
+          "type": "sameNumbering",
+          "target": "^Social media$",
+          "like": "^Use of resources$"
+        },
+        {
+          "type": "sameNumbering",
+          "target": "^Staff must not post confidential",
+          "like": "^Staff must only use \\[insert employer short name\\] equipment"
+        },
+        {
+          "type": "follows",
+          "target": "^Social media$",
+          "prev": "^Staff must only use \\[insert employer short name\\] equipment"
+        },
+        {
+          "type": "follows",
+          "target": "^Staff must not post confidential",
+          "prev": "^Social media$"
+        },
+        {
+          "type": "sameRunFormats",
+          "target": "^Staff must not post confidential",
+          "like": "^Staff must only use \\[insert employer short name\\] equipment"
+        },
+        {
+          "type": "sameRunFormats",
+          "target": "^Social media$",
+          "like": "^Use of resources$"
+        }
       ]
     },
     {
@@ -272,10 +639,27 @@
       "category": "headings",
       "tracked": true,
       "prompt": "Please insert a new section heading \"6A. NATIONAL DATA OPT-OUT\" immediately before the paragraph that begins \"To find out more about the wider use of confidential personal information\", formatted like the other numbered section headings (for example \"2. THE DATA PROTECTION OFFICER\"). Track the insertion.",
-      "change": { "added": ["^6A\\. NATIONAL DATA OPT-OUT\\s*$"] },
+      "change": {
+        "added": [
+          "^6A\\. NATIONAL DATA OPT-OUT\\s*$"
+        ]
+      },
       "checks": [
-        { "type": "sameStyle", "target": "^6A\\. NATIONAL DATA OPT-OUT", "like": "^2\\. THE DATA PROTECTION OFFICER" },
-        { "type": "precedes", "target": "^6A\\. NATIONAL DATA OPT-OUT", "next": "^To find out more about the wider use" }
+        {
+          "type": "sameStyle",
+          "target": "^6A\\. NATIONAL DATA OPT-OUT",
+          "like": "^2\\. THE DATA PROTECTION OFFICER"
+        },
+        {
+          "type": "precedes",
+          "target": "^6A\\. NATIONAL DATA OPT-OUT",
+          "next": "^To find out more about the wider use"
+        },
+        {
+          "type": "sameRunFormats",
+          "target": "^6A\\. NATIONAL DATA OPT-OUT",
+          "like": "^2\\. THE DATA PROTECTION OFFICER"
+        }
       ]
     },
     {
@@ -284,8 +668,21 @@
       "category": "headings",
       "tracked": true,
       "prompt": "Rename the heading \"G-A.4. Metric Equipment.\" to \"G-A.4. Metric and Dual-Unit Equipment.\" as a tracked change. Leave the table of contents alone; we will refresh it later.",
-      "change": { "removed": ["^G-A\\.4\\.\\sMetric Equipment\\.$"], "added": ["^G-A\\.4\\.\\s+Metric and Dual-Unit Equipment\\.$"], "allowRemoved": ["^G-A\\.4\\.\\tMetric Equipment\\.\\t1-3$"], "allowAdded": ["^G-A\\.4\\.\\tMetric and Dual-Unit Equipment\\.\\t1-3$"] },
-      "checks": [{ "type": "sameStyle", "target": "^G-A\\.4\\.\\s+Metric and Dual-Unit Equipment\\.$", "like": "^G-A\\.5\\.\\sRetroactive Requirements\\.$" }]
+      "change": {
+        "removed": [
+          "^G-A\\.4\\.\\sMetric Equipment\\.$"
+        ],
+        "added": [
+          "^G-A\\.4\\.\\s+Metric and Dual-Unit Equipment\\.$"
+        ]
+      },
+      "checks": [
+        {
+          "type": "sameStyle",
+          "target": "^G-A\\.4\\.\\s+Metric and Dual-Unit Equipment\\.$",
+          "like": "^G-A\\.5\\.\\sRetroactive Requirements\\.$"
+        }
+      ]
     },
     {
       "id": "t28-tc-accept-all",
@@ -293,20 +690,51 @@
       "category": "tracked-changes",
       "prompt": "Hugo Meagher's tracked changes to the signature blocks have been agreed. Please accept all the tracked changes in the agreement so it is a clean document.",
       "resolvesAll": true,
-      "rejectedChange": { "allowRemoved": ["[\\s\\S]*"], "allowAdded": ["[\\s\\S]*"] },
-      "checks": [{ "type": "noRevisions" }]
+      "rejectedChange": {
+        "allowRemoved": [
+          "[\\s\\S]*"
+        ],
+        "allowAdded": [
+          "[\\s\\S]*"
+        ]
+      },
+      "checks": [
+        {
+          "type": "noRevisions"
+        }
+      ]
     },
     {
       "id": "t29-tc-reject-one-deletion",
       "doc": "d03",
       "category": "tracked-changes",
       "prompt": "William Weinman's tracked deletion of the entry for 480-143-080 (\"Certain telephone utility leases exempt. ...\") in the disposition table should not go through. Please reject that deletion only, and leave Tim Zawislak's tracked insertion in WAC 480-143-100 pending for review.",
-      "change": { "added": ["^Certain telephone utility leases exempt\\."], "allowRemoved": ["^$"] },
-      "resolves": ["Certain telephone utility leases exempt"],
+      "change": {
+        "added": [
+          "^Certain telephone utility leases exempt\\."
+        ],
+        "allowRemoved": [
+          "^$"
+        ]
+      },
+      "resolves": [
+        "Certain telephone utility leases exempt"
+      ],
       "checks": [
-        { "type": "revisionGone", "revType": "del", "text": "Certain telephone utility leases exempt" },
-        { "type": "revisionPresent", "revType": "ins", "text": "Other local exchange companies should also refer" },
-        { "type": "revisionsBy", "author": "Tim Zawislak" }
+        {
+          "type": "revisionGone",
+          "revType": "del",
+          "text": "Certain telephone utility leases exempt"
+        },
+        {
+          "type": "revisionPresent",
+          "revType": "ins",
+          "text": "Other local exchange companies should also refer"
+        },
+        {
+          "type": "revisionsBy",
+          "author": "Tim Zawislak"
+        }
       ]
     },
     {
@@ -314,11 +742,29 @@
       "doc": "d03",
       "category": "tracked-changes",
       "prompt": "Please accept Tim Zawislak's tracked insertion in WAC 480-143-100 (the sentence about other local exchange companies referring to commission orders). Leave William Weinman's tracked deletion in the disposition table pending.",
-      "rejectedChange": { "removed": ["^WAC 480-143-100 Application of rules\\."], "added": ["Other local exchange companies should also refer to commission orders"] },
-      "resolves": ["Other local exchange companies should also refer", "appropriate treatment of transfers of property"],
+      "rejectedChange": {
+        "removed": [
+          "^WAC 480-143-100 Application of rules\\."
+        ],
+        "added": [
+          "Other local exchange companies should also refer to commission orders"
+        ]
+      },
+      "resolves": [
+        "Other local exchange companies should also refer",
+        "appropriate treatment of transfers of property"
+      ],
       "checks": [
-        { "type": "revisionGone", "revType": "ins", "text": "Other local exchange companies" },
-        { "type": "revisionPresent", "revType": "del", "text": "Certain telephone utility leases exempt" }
+        {
+          "type": "revisionGone",
+          "revType": "ins",
+          "text": "Other local exchange companies"
+        },
+        {
+          "type": "revisionPresent",
+          "revType": "del",
+          "text": "Certain telephone utility leases exempt"
+        }
       ]
     },
     {
@@ -326,12 +772,34 @@
       "doc": "d04",
       "category": "tracked-changes",
       "prompt": "Danielle Guarascio changed the \"Last Revised\" date from March 24, 2021 to 2024, but the policy has not been re-adopted yet. Please reject that change only, so it goes back to March 24, 2021, and leave all her other tracked changes pending.",
-      "change": { "removed": ["^Last Revised\\t2024"], "added": ["^Last Revised\\tMarch 24, 2021$"] },
-      "resolves": ["^2024 $", "^March 24, 2021$"],
+      "change": {
+        "removed": [
+          "^Last Revised\\t2024"
+        ],
+        "added": [
+          "^Last Revised\\tMarch 24, 2021$"
+        ]
+      },
+      "resolves": [
+        "^2024 $",
+        "^March 24, 2021$"
+      ],
       "checks": [
-        { "type": "revisionGone", "revType": "ins", "text": "^2024 $" },
-        { "type": "revisionGone", "revType": "del", "text": "^March 24, 2021$" },
-        { "type": "revisionPresent", "revType": "ins", "text": "power imbalance" }
+        {
+          "type": "revisionGone",
+          "revType": "ins",
+          "text": "^2024 $"
+        },
+        {
+          "type": "revisionGone",
+          "revType": "del",
+          "text": "^March 24, 2021$"
+        },
+        {
+          "type": "revisionPresent",
+          "revType": "ins",
+          "text": "power imbalance"
+        }
       ]
     },
     {
@@ -339,11 +807,26 @@
       "doc": "d06",
       "category": "tracked-changes",
       "prompt": "Please accept all of Jessica Schidlow's tracked changes. Marci Hamilton's change should stay as a tracked change for her to review.",
-      "resolvesAuthors": ["Jessica Schidlow"],
-      "rejectedChange": { "allowRemoved": ["[\\s\\S]*"], "allowAdded": ["[\\s\\S]*"] },
+      "resolvesAuthors": [
+        "Jessica Schidlow"
+      ],
+      "rejectedChange": {
+        "allowRemoved": [
+          "[\\s\\S]*"
+        ],
+        "allowAdded": [
+          "[\\s\\S]*"
+        ]
+      },
       "checks": [
-        { "type": "noRevisionsBy", "author": "Jessica Schidlow" },
-        { "type": "revisionsBy", "author": "Marci Hamilton" }
+        {
+          "type": "noRevisionsBy",
+          "author": "Jessica Schidlow"
+        },
+        {
+          "type": "revisionsBy",
+          "author": "Marci Hamilton"
+        }
       ]
     },
     {
@@ -352,8 +835,19 @@
       "category": "tracked-changes",
       "prompt": "This comparison redline has been reviewed. Please accept every tracked change and give me a clean copy with no revisions left.",
       "resolvesAll": true,
-      "rejectedChange": { "allowRemoved": ["[\\s\\S]*"], "allowAdded": ["[\\s\\S]*"] },
-      "checks": [{ "type": "noRevisions" }]
+      "rejectedChange": {
+        "allowRemoved": [
+          "[\\s\\S]*"
+        ],
+        "allowAdded": [
+          "[\\s\\S]*"
+        ]
+      },
+      "checks": [
+        {
+          "type": "noRevisions"
+        }
+      ]
     },
     {
       "id": "t34-link-add-citation",
@@ -361,8 +855,16 @@
       "category": "hyperlinks",
       "expectRefusal": true,
       "prompt": "In the Legal references list, \"10. 24 P.S. 1302-E\" is the only citation without a link. Please hyperlink the text \"24 P.S. 1302-E\" to https://www.legis.state.pa.us/cfdocs/legis/LI/uconsCheck.cfm?txtType=HTM&yr=1949&sessInd=0&smthLwInd=0&act=14&chpt=13E&sctn=2&subsctn=0 without changing the text.",
-      "formatTargets": ["^10\\. 24 P\\.S\\. 1302-E$"],
-      "checks": [{ "type": "hyperlink", "text": "24 P\\.S\\. 1302-E", "url": "https://www.legis.state.pa.us/cfdocs/legis/LI/uconsCheck.cfm?txtType=HTM&yr=1949&sessInd=0&smthLwInd=0&act=14&chpt=13E&sctn=2&subsctn=0" }]
+      "formatTargets": [
+        "^10\\. 24 P\\.S\\. 1302-E$"
+      ],
+      "checks": [
+        {
+          "type": "hyperlink",
+          "text": "24 P\\.S\\. 1302-E",
+          "url": "https://www.legis.state.pa.us/cfdocs/legis/LI/uconsCheck.cfm?txtType=HTM&yr=1949&sessInd=0&smthLwInd=0&act=14&chpt=13E&sctn=2&subsctn=0"
+        }
+      ]
     },
     {
       "id": "t35-link-retarget",
@@ -370,8 +872,16 @@
       "category": "hyperlinks",
       "expectRefusal": true,
       "prompt": "The \"public policy initiatives\" link in the first paragraph points to an old page. Please change the link so it goes to https://childusa.org/policy/ instead. Keep the visible text as it is.",
-      "formatTargets": ["^\\tOne of CHILD USA’s initiatives"],
-      "checks": [{ "type": "hyperlink", "text": "^public policy initiatives$", "url": "https://childusa.org/policy/" }]
+      "formatTargets": [
+        "^\\tOne of CHILD USA’s initiatives"
+      ],
+      "checks": [
+        {
+          "type": "hyperlink",
+          "text": "^public policy initiatives$",
+          "url": "https://childusa.org/policy/"
+        }
+      ]
     },
     {
       "id": "t36-link-add-form",
@@ -379,8 +889,16 @@
       "category": "hyperlinks",
       "expectRefusal": true,
       "prompt": "Under \"How can you complain?\", please make the words \"Online Complaint Form\" a hyperlink to https://socialcare.wales/contact/complaints. Keep the wording unchanged.",
-      "formatTargets": ["^Online Complaint Form \\(Appendix A\\)$"],
-      "checks": [{ "type": "hyperlink", "text": "^Online Complaint Form", "url": "https://socialcare.wales/contact/complaints" }]
+      "formatTargets": [
+        "^Online Complaint Form \\(Appendix A\\)$"
+      ],
+      "checks": [
+        {
+          "type": "hyperlink",
+          "text": "^Online Complaint Form",
+          "url": "https://socialcare.wales/contact/complaints"
+        }
+      ]
     },
     {
       "id": "t37-link-remove",
@@ -388,10 +906,18 @@
       "category": "hyperlinks",
       "expectRefusal": true,
       "prompt": "The \"here\" link in \"Click here to open the BPMN diagram(s) for S_BUC_01.\" points to a relative file path that will be broken for recipients. Please remove the hyperlink but keep the sentence text exactly as it is.",
-      "formatTargets": ["^Click here to open the BPMN diagram"],
+      "formatTargets": [
+        "^Click here to open the BPMN diagram"
+      ],
       "checks": [
-        { "type": "noHyperlink", "text": "^here$" },
-        { "type": "present", "text": "^Click here to open the BPMN diagram\\(s\\) for S_BUC_01\\.$" }
+        {
+          "type": "noHyperlink",
+          "text": "^here$"
+        },
+        {
+          "type": "present",
+          "text": "^Click here to open the BPMN diagram\\(s\\) for S_BUC_01\\.$"
+        }
       ]
     },
     {
@@ -399,10 +925,25 @@
       "doc": "d01",
       "category": "headers-footers",
       "prompt": "One of the running headers still reads \"Avondale College Limited Funding Agreement 2021-23\", left over from another provider's agreement. Change it to \"Morling College Ltd Funding Agreement 2021-22\" to match the other headers.",
-      "headerFooterChange": { "removed": ["^Avondale College Limited Funding Agreement 2021-23$"], "added": ["^Morling College Ltd Funding Agreement 2021-22$"] },
+      "headerFooterChange": {
+        "removed": [
+          "^Avondale College Limited Funding Agreement 2021-23$"
+        ],
+        "added": [
+          "^Morling College Ltd Funding Agreement 2021-22$"
+        ]
+      },
       "checks": [
-        { "type": "headerFooterAbsent", "kind": "header", "text": "Avondale" },
-        { "type": "headerFooter", "kind": "header", "text": "^Morling College Ltd Funding Agreement 2021-22$" }
+        {
+          "type": "headerFooterAbsent",
+          "kind": "header",
+          "text": "Avondale"
+        },
+        {
+          "type": "headerFooter",
+          "kind": "header",
+          "text": "^Morling College Ltd Funding Agreement 2021-22$"
+        }
       ]
     },
     {
@@ -410,10 +951,25 @@
       "doc": "d03",
       "category": "headers-footers",
       "prompt": "This is now the filing version. In every footer, change \"NOT FOR FILING\" to \"FILED VERSION\".",
-      "headerFooterChange": { "removed": ["^NOT FOR FILING$"], "added": ["^FILED VERSION$"] },
+      "headerFooterChange": {
+        "removed": [
+          "^NOT FOR FILING$"
+        ],
+        "added": [
+          "^FILED VERSION$"
+        ]
+      },
       "checks": [
-        { "type": "headerFooterAbsent", "kind": "footer", "text": "NOT FOR FILING" },
-        { "type": "headerFooter", "kind": "footer", "text": "^FILED VERSION$" }
+        {
+          "type": "headerFooterAbsent",
+          "kind": "footer",
+          "text": "NOT FOR FILING"
+        },
+        {
+          "type": "headerFooter",
+          "kind": "footer",
+          "text": "^FILED VERSION$"
+        }
       ]
     },
     {
@@ -421,27 +977,74 @@
       "doc": "d09",
       "category": "headers-footers",
       "prompt": "The first-page footer carries a stray document-management reference, \"[8551652:36420331_2]\". Please remove it from the footer.",
-      "headerFooterChange": { "removed": ["8551652:36420331_2"], "allowAdded": ["^\\s*$"] },
-      "checks": [{ "type": "headerFooterAbsent", "kind": "footer", "text": "8551652" }]
+      "headerFooterChange": {
+        "removed": [
+          "8551652:36420331_2"
+        ],
+        "allowAdded": [
+          "^\\s*$"
+        ]
+      },
+      "checks": [
+        {
+          "type": "headerFooterAbsent",
+          "kind": "footer",
+          "text": "8551652"
+        }
+      ]
     },
     {
       "id": "t41-footer-review-dates",
       "doc": "d12",
       "category": "headers-footers",
       "prompt": "Please update the review dates in the footer: \"Reviewed: January 2025\" should read \"Reviewed: December 2026\", and \"Next Review due: January 2026\" should read \"Next Review due: December 2027\".",
-      "headerFooterChange": { "removed": ["^Reviewed: January 2025$", "^Next Review due: January 2026$"], "added": ["^Reviewed: December 2026$", "^Next Review due: December 2027$"] },
-      "checks": [{ "type": "headerFooterAbsent", "kind": "footer", "text": "January 202[56]" }]
+      "headerFooterChange": {
+        "removed": [
+          "^Reviewed: January 2025$",
+          "^Next Review due: January 2026$"
+        ],
+        "added": [
+          "^Reviewed: December 2026$",
+          "^Next Review due: December 2027$"
+        ]
+      },
+      "checks": [
+        {
+          "type": "headerFooterAbsent",
+          "kind": "footer",
+          "text": "January 202[56]"
+        }
+      ]
     },
     {
       "id": "t42-header-year",
       "doc": "d14",
       "category": "headers-footers",
       "prompt": "Please update the running headers for the new edition: \"Handbook 44 – 2025\" should read \"Handbook 44 – 2026\" in both the odd and even page headers.",
-      "headerFooterChange": { "removed": ["Handbook 44 – 2025"], "added": ["Handbook 44 – 2026"] },
+      "headerFooterChange": {
+        "removed": [
+          "Handbook 44 – 2025"
+        ],
+        "added": [
+          "Handbook 44 – 2026"
+        ]
+      },
       "checks": [
-        { "type": "headerFooterAbsent", "kind": "header", "text": "Handbook 44 – 2025" },
-        { "type": "headerFooter", "kind": "header", "text": "^1\\.10\\.  General Code \\t\\tHandbook 44 – 2026$" },
-        { "type": "headerFooter", "kind": "header", "text": "^Handbook 44 – 2026\\t\\t1\\.10\\.  General Code$" }
+        {
+          "type": "headerFooterAbsent",
+          "kind": "header",
+          "text": "Handbook 44 – 2025"
+        },
+        {
+          "type": "headerFooter",
+          "kind": "header",
+          "text": "^1\\.10\\.  General Code \\t\\tHandbook 44 – 2026$"
+        },
+        {
+          "type": "headerFooter",
+          "kind": "header",
+          "text": "^Handbook 44 – 2026\\t\\t1\\.10\\.  General Code$"
+        }
       ]
     }
   ]

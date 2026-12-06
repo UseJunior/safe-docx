@@ -18,7 +18,6 @@
  */
 import { spawnSync } from 'node:child_process';
 import { realpathSync } from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 
 const argv = process.argv.slice(2);
@@ -26,25 +25,38 @@ const room = realpathSync(path.resolve(argv[argv.indexOf('--room') + 1]));
 const python = argv[argv.indexOf('--python') + 1];
 // The venv root (python is <venv>/bin/python); resolved so /tmp -> /private/tmp matches the profile.
 const venvDir = realpathSync(path.resolve(path.dirname(python), '..'));
+const pythonPrefix = pythonBasePrefix(python);
 const TIMEOUT_MS = 120_000;
 const MAX_OUTPUT = 20_000;
 
 const sbString = (s) => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+
+/** The interpreter's own install (sys.base_prefix), resolved, so the sandbox can let it load its stdlib. */
+function pythonBasePrefix(pythonPath) {
+  const out = spawnSync(pythonPath, ['-I', '-c', 'import sys; print(sys.base_prefix)'], { encoding: 'utf8' });
+  if (out.status !== 0) throw new Error(`cannot run ${pythonPath}: ${out.stderr}`);
+  return realpathSync(out.stdout.trim());
+}
+
+/** System locations an interpreter and its shared libraries are loaded from; none holds user data. */
+export const SYSTEM_READ_ROOTS = ['/usr', '/bin', '/System', '/Library', '/private/etc', '/private/var/db/timezone', '/dev', '/opt/homebrew', '/usr/local'];
+
 /**
- * Seatbelt profile: no network; no writes outside the room; no reads (of
- * file contents or directory listings; metadata stays readable so the
- * interpreter can resolve its own path) of
- * $HOME or the temp trees (where the corpus cache and other runs live),
- * except the room itself and the venv.
+ * Seatbelt profile, as an allowlist: no network; no writes outside the room;
+ * file contents and directory listings readable only in the room, the venv,
+ * the interpreter's own install and the system library roots above. File
+ * metadata stays readable so the interpreter can resolve its own path. So a
+ * script cannot read the repo, the corpus cache, other runs, the user's home
+ * or any other mount, wherever they live.
  */
-export function sandboxProfile(roomDir, homeDir, venvDir) {
-  const keep = `(require-not (subpath ${sbString(roomDir)})) (require-not (subpath ${sbString(venvDir)}))`;
-  const privateTrees = [homeDir, '/private/tmp', '/private/var/folders'].map((dir) => `(subpath ${sbString(dir)})`).join(' ');
+export function sandboxProfile(roomDir, venvDir, pythonPrefix) {
+  const readable = [roomDir, venvDir, pythonPrefix, ...SYSTEM_READ_ROOTS].map((dir) => `(subpath ${sbString(dir)})`).join(' ');
   return [
     '(version 1)',
     '(allow default)',
     '(deny network*)',
-    `(deny file-read-data (require-all (require-any ${privateTrees}) ${keep}))`,
+    '(deny file-read-data)',
+    `(allow file-read-data (literal "/") ${readable})`,
     `(deny file-write* (require-all (require-not (subpath ${sbString(roomDir)})) (require-not (subpath "/dev"))))`,
   ].join('\n');
 }
@@ -69,7 +81,7 @@ function truncate(text) {
 }
 
 function runPython(code) {
-  const result = spawnSync('/usr/bin/sandbox-exec', ['-p', sandboxProfile(room, os.homedir(), venvDir), python, '-I', '-B', '-'], {
+  const result = spawnSync('/usr/bin/sandbox-exec', ['-p', sandboxProfile(room, venvDir, pythonPrefix), python, '-I', '-B', '-'], {
     cwd: room,
     input: code,
     encoding: 'utf8',
