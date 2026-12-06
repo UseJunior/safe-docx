@@ -140,6 +140,6 @@ On a loaded machine, check the 1-minute load and swap before starting a batch: t
 - **The task set reflects our priors.** It was written knowing what safe-docx supports, but `expectRefusal` marks the tasks we expected it not to support (hyperlinks, table rows, paragraph styles), and they are reported separately.
 - **Text-level alignment.** A task that moves text between paragraphs can show up as a removal plus an addition, which the task's patterns must allow.
 - **Formatting scope.** Formatting checks cover direct paragraph and run properties, not style definitions or section properties. For new paragraphs, run formatting is checked only where the task names a reference paragraph (`sameRunFormats`, `spanFormat`).
-- **Refusal detection is a phrase match** on the final message. It decides only between "refused" and "silent wrong output" for runs that failed, and the results file notes where reading the transcript changed a class.
+- **Refusal detection is a phrase match** on the final message. It decides only between "refused" and "silent wrong output" for runs that failed. Classes are not changed by hand; the results file says how they were checked against the transcripts.
 - **Schema validity** is checked on `word/document.xml` only, the part the gate script validates. Header and footer parts are not schema-checked.
 - **Harness asymmetry.** The model harnesses differ as described under Budget and fairness. The eval compares agent-plus-harness combinations, not bare models.

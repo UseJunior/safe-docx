@@ -453,7 +453,8 @@ function runCheck(check, input, output) {
       // the text matching `likeText` in the reference paragraph: the heading
       // number formatted like the reference number, the placeholder like the
       // reference placeholder. Whitespace is ignored.
-      const charFormats = (para) => JSON.parse(para.fmt)[1].flatMap((segment) => [...segment[2]].map((ch) => [ch, segment[0]]));
+      // UTF-16 code units, the unit RegExp match offsets use.
+      const charFormats = (para) => JSON.parse(para.fmt)[1].flatMap((segment) => segment[2].split('').map((ch) => [ch, segment[0]]));
       const spanFormats = (para, pattern) => {
         const chars = charFormats(para);
         const match = rx(pattern).exec(chars.map(([ch]) => ch).join(''));
