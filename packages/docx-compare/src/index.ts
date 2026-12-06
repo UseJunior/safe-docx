@@ -71,6 +71,7 @@ export type {
   UnrepresentedDrawingChange,
   UnrepresentedPictureChange,
   UnrepresentedTableChange,
+  UnrepresentedNumberingChange,
   ReconstructionRebuildSafetyDiagnostics,
   ReconstructionSafetyCheckName,
   ReconstructionSafetyChecks,

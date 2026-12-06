@@ -6,7 +6,7 @@ Every export of the package root and of each subpath, with its full
 signature or members. A change to this file is a change to the public
 surface: review it as one.
 
-Exports: 114
+Exports: 115
 
 ## `AncillaryBindingLocator` (interface)
 
@@ -694,6 +694,7 @@ revisedParagraphId?: string | undefined
 contentControl?: UnrepresentedContentControlChange | undefined
 drawing?: UnrepresentedDrawingChange | undefined
 kind: UnrepresentedChangeKind
+numbering?: UnrepresentedNumberingChange | undefined
 picture?: UnrepresentedPictureChange | undefined
 role?: "default" | "first" | "even" | undefined
 scope: UnrepresentedChangeScope
@@ -710,7 +711,7 @@ table?: UnrepresentedTableChange | undefined
 ## `UnrepresentedChangeScope` (type)
 
 ```ts
-"header" | "footer" | "section" | "contentControl" | "picture" | "drawing" | "table"
+"header" | "footer" | "section" | "contentControl" | "picture" | "drawing" | "table" | "numbering"
 ```
 
 ## `UnrepresentedContentControlChange` (interface)
@@ -736,6 +737,17 @@ index: number
 name?: string | undefined
 partPath: string
 story: "header" | "footer" | "body"
+```
+
+## `UnrepresentedNumberingChange` (interface)
+
+```ts
+abstractNumId?: string | undefined
+definition: "abstractNum" | "num"
+elements: Array<string>
+ilvl?: string | undefined
+numId?: string | undefined
+partPath: string
 ```
 
 ## `UnrepresentedPictureChange` (interface)

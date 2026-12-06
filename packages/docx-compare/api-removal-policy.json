@@ -87,6 +87,7 @@
       "UnrepresentedDrawingChange",
       "UnrepresentedPictureChange",
       "UnrepresentedTableChange",
+      "UnrepresentedNumberingChange",
       "UnsupportedBlockContainerRevisionError",
       "UnsupportedTableTopologyComparisonError",
       "UnsupportedTextBoxRevisionError",
