@@ -353,6 +353,12 @@ publishes. Revisions already present in either input are never counted.
 | `moves` / `movedParagraphs` | Detected moves, one per source/destination pair, and those whose source is a whole paragraph. Moved content is never also counted as inserted or deleted: a pure move reports `moves > 0` with every insertion and deletion field at 0. |
 | `moveFromRanges` / `moveToRanges` | Move-source and move-destination revision ranges; one whole-paragraph move usually yields more than one of each. |
 
+Known limitation: when moved content matches unmoved inserted or deleted
+text in the same paragraph, `insertedAtoms` and `deletedAtoms` can undercount
+that edit (down to zero) while the ranges are still counted
+([#1153](https://github.com/UseJunior/safe-docx/issues/1153)). The redline
+itself is not affected.
+
 ## Runtime support
 
 CI tests Node 20 and 22. `engines` still allows Node 18, which is end of life;

@@ -2,7 +2,7 @@
 
 - [x] 1.1 Error base and families with `code`, `family`, `hint`, `detail`, `cause`; re-parent the existing refusal classes
 - [x] 1.2 Wrap unknown errors once at the `compareDocuments` and `compareDocumentsAtomizer` boundaries as `ComparisonInternalError`
-- [ ] 1.3 Silent XML parse diagnostics for comparison; optional `logger` (silent parsing done; the optional `logger` is not added)
+- [x] 1.3 Silent XML parse diagnostics for comparison; optional `logger` (silent parsing done; `logger` declined 2026-12-06: `result.diagnostics` carries what it would log)
 - [x] 1.4 Single admission check with `limits` on both entry points; CFB/OLE2 and non-zip refusals
 - [x] 1.5 Opt-in `ParseXmlOptions` (DOCTYPE refusal, element-depth limit) set by the comparison boundary
 - [x] 1.6 Malformed-input matrix test: each case yields its documented `code` and writes nothing to stdout/stderr
