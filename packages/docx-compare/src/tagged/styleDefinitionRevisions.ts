@@ -153,10 +153,42 @@ export function originalPropertyRecord(
   const source = originalRecord ? wChild(originalRecord, slot.container) : originalProperties;
   for (const child of children(source)) {
     if (child.namespaceURI === W && child.localName === slot.change) continue;
-    snapshot.appendChild(comparedDocument.importNode(child, true));
+    const copy = comparedDocument.importNode(child, true) as Element;
+    carryCompatibilityBindings(child, copy);
+    snapshot.appendChild(copy);
   }
   record.appendChild(snapshot);
   return record;
+}
+
+/** Markup Compatibility attributes whose values name namespace prefixes. */
+const MC_PREFIX_ATTRIBUTES = new Set(['Ignorable', 'ProcessContent', 'MustUnderstand', 'PreserveElements', 'PreserveAttributes']);
+
+/**
+ * Declare, on each copied element that keeps a Markup Compatibility
+ * attribute, the namespace bindings its value relies on. Such a value names
+ * prefixes (`mc:Ignorable="w14 w15"`, `mc:ProcessContent="w14:glow"`), and a
+ * prefix may be bound only on an ancestor of the source element, which the
+ * copy leaves behind. Each prefix is resolved at the source element, so the
+ * copy binds it to the same namespace it had in the original.
+ */
+function carryCompatibilityBindings(source: Element, copy: Element): void {
+  const sources = [source, ...Array.from(source.getElementsByTagName('*'))];
+  const copies = [copy, ...Array.from(copy.getElementsByTagName('*'))];
+  sources.forEach((original, index) => {
+    const target = copies[index];
+    if (!target) return;
+    for (const attribute of Array.from(original.attributes)) {
+      if (attribute.namespaceURI !== MC_NS || !MC_PREFIX_ATTRIBUTES.has(attribute.localName)) continue;
+      const prefixes = new Set([attribute.prefix ?? '']);
+      for (const token of attribute.value.split(/\s+/u).filter(Boolean)) prefixes.add(token.split(':')[0]!);
+      for (const prefix of prefixes) {
+        if (!prefix || prefix === 'xml' || prefix === 'xmlns' || target.hasAttributeNS(XMLNS_NS, prefix)) continue;
+        const namespace = original.lookupNamespaceURI(prefix);
+        if (namespace) target.setAttributeNS(XMLNS_NS, `xmlns:${prefix}`, namespace);
+      }
+    }
+  });
 }
 
 /** The prefixes an element's own `mc:Ignorable` lists. */

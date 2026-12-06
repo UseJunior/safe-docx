@@ -344,6 +344,11 @@ describe('list definitions that differ between the two documents (#1644)', () =>
       const originals = [
         part(`<w:rPr xmlns:mc="${MC}" mc:Ignorable="w14"><w:i/><w14:glow w14:rad="0"/></w:rPr>`, ` xmlns:w14="${W14}"`),
         part(`<w:rPr><w:i/><w14:glow xmlns:w14="${W14}" xmlns:mc="${MC}" mc:Ignorable="w14" w14:rad="0"/></w:rPr>`),
+        // The local mc:Ignorable names a prefix (w15) bound only on the part root.
+        part(
+          `<w:rPr><w:i/><w14:glow xmlns:w14="${W14}" xmlns:mc="${MC}" mc:Ignorable="w14 w15" w14:rad="0"/></w:rPr>`,
+          ' xmlns:w15="http://schemas.microsoft.com/office/word/2012/wordml"',
+        ),
       ];
       for (const xml of originals) {
         const original = await build(() => xml);
@@ -353,7 +358,7 @@ describe('list definitions that differ between the two documents (#1644)', () =>
         await assertSchema(result.document);
       }
     },
-    // Two comparisons plus four xmllint schema runs.
+    // Three comparisons plus six xmllint schema runs.
     60000,
   );
 
