@@ -209,3 +209,111 @@ describe('formatting fidelity reads paragraph merges with the surviving mark (#1
     },
   );
 });
+
+const HEADING_MARK = '<w:b/><w:i/><w:sz w:val="36"/>';
+const justified = (text: string, mark: string): string =>
+  `<w:p><w:pPr><w:jc w:val="both"/><w:rPr>${mark}</w:rPr></w:pPr><w:r><w:rPr>${mark}</w:rPr><w:t>${text}</w:t></w:r></w:p>`;
+const TABLE = '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tc><w:p><w:r><w:t>Table text</w:t></w:r></w:p></w:tc></w:tr></w:tbl>';
+
+/** Each body paragraph's paragraph-mark revision children (`w:del`, `w:rPrChange`). */
+function markRevisionNames(xml: string): string[][] {
+  const body = parseDocumentXml(xml).getElementsByTagNameNS(W, 'body')[0]!;
+  return Array.from(body.childNodes)
+    .filter((child) => child.nodeType === 1 && (child as Element).localName === 'p')
+    .map((paragraph) => {
+      const mark = (paragraph as Element).getElementsByTagNameNS(W, 'pPr')[0]?.getElementsByTagNameNS(W, 'rPr')[0];
+      return Array.from(mark?.childNodes ?? []).filter((child) => child.nodeType === 1)
+        .map((child) => (child as Element).localName).filter((name) => name === 'del' || name === 'rPrChange');
+    });
+}
+
+/** Compare `original` with `revised` and capture the measured fidelity and the candidate. */
+async function compareMeasured(original: Buffer, revised: Buffer) {
+  let measured: { fidelity: ProjectedFormattingFidelity; candidateXml: string } | undefined;
+  await compareDocumentsAtomizer(original, revised, {
+    author: 'Comparison',
+    date: new Date('2026-12-06T00:00:00Z'),
+    taggedTreeFormattingFidelityEvaluator: (originalXml, revisedXml, candidateXml) => {
+      const fidelity = compareSourceProjectedFormattingFidelity(originalXml, revisedXml, candidateXml);
+      measured = { fidelity, candidateXml };
+      return fidelity;
+    },
+  });
+  return measured!;
+}
+
+describe('formatting fidelity at the story\'s last paragraph mark', () => {
+  test.openspec('[SDX-CMP-FIDMARK-07] A deleted final paragraph after a differently formatted mark leaves the last mark without revisions')(
+    'relocates a final whole-paragraph deletion onto a differently formatted predecessor mark without a revision on the last mark',
+    async ({ given, when, then }: AllureBddContext) => {
+      const original = await given('an original whose heading mark is bold, italic and 18 point, followed by a final italic paragraph', () =>
+        buildDocxFromBodyXml(justified('HEADING', HEADING_MARK) + justified('The final paragraph the revision deletes.', '<w:i/>')));
+      const revised = await given('a revision that deletes the final paragraph whole', () =>
+        buildDocxFromBodyXml(justified('HEADING', HEADING_MARK)));
+      const measured = await when('the pair is compared', () => compareMeasured(original, revised));
+      await then('the comparison publishes with both formatting-fidelity scores exactly 1', () => {
+        expect(measured.fidelity.accept.score).toBe(1);
+        expect(measured.fidelity.reject.score).toBe(1);
+      });
+      await then('the deletion sits on the heading mark and the last mark carries no revision', () => {
+        expect(markRevisionNames(measured.candidateXml)).toEqual([['del'], []]);
+      });
+    },
+  );
+
+  test.openspec('[SDX-CMP-FIDMARK-08] A deleted paragraph before a table moves its mark formatting through a w:rPrChange')(
+    'relocates a whole-paragraph deletion followed by a table and records its own mark formatting in a w:rPrChange',
+    async ({ given, when, then }: AllureBddContext) => {
+      const original = await given('an original whose heading mark is bold, italic and 18 point, then an italic paragraph, then a table', () =>
+        buildDocxFromBodyXml(justified('HEADING', HEADING_MARK) + justified('The paragraph the revision deletes.', '<w:i/>') + TABLE));
+      const revised = await given('a revision that deletes the italic paragraph whole', () =>
+        buildDocxFromBodyXml(justified('HEADING', HEADING_MARK) + TABLE));
+      const measured = await when('the pair is compared', () => compareMeasured(original, revised));
+      await then('the comparison publishes with both formatting-fidelity scores exactly 1', () => {
+        expect(measured.fidelity.accept.score).toBe(1);
+        expect(measured.fidelity.reject.score).toBe(1);
+      });
+      await then('the deletion sits on the heading mark and the deleted paragraph mark records its own formatting', () => {
+        expect(markRevisionNames(measured.candidateXml)).toEqual([['del'], ['rPrChange']]);
+        const change = parseDocumentXml(measured.candidateXml).getElementsByTagNameNS(W, 'rPrChange')[0]!;
+        const snapshot = Array.from(change.getElementsByTagNameNS(W, 'rPr')[0]!.childNodes)
+          .filter((child) => child.nodeType === 1).map((child) => (child as Element).localName);
+        expect(snapshot).toEqual(['i']);
+      });
+    },
+  );
+
+  test.openspec('[SDX-CMP-FIDMARK-09] Only the paragraph merged into the last mark has its mark formatting excused')(
+    'excuses only the paragraph-mark run properties of the paragraph merged into the story\'s last mark',
+    async ({ given, when, then }: AllureBddContext) => {
+      const deletedHeading = `<w:p><w:pPr><w:jc w:val="both"/><w:rPr><w:del w:id="1" ${REVISION}/><w:b/></w:rPr></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t>HEADING</w:t></w:r></w:p>`;
+      const deletedLast = `<w:p><w:pPr><w:jc w:val="both"/><w:rPr><w:i/></w:rPr></w:pPr><w:del w:id="2" ${REVISION}><w:r><w:delText>GONE</w:delText></w:r></w:del></w:p>`;
+      const boldHeading = (alignment: string) =>
+        `<w:p><w:pPr><w:jc w:val="${alignment}"/><w:rPr><w:b/></w:rPr></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t>HEADING</w:t></w:r></w:p>`;
+      const intro = (mark: string, attributes = '') =>
+        `<w:p${attributes}><w:pPr><w:rPr>${mark}</w:rPr></w:pPr><w:r><w:t>INTRO</w:t></w:r></w:p>`;
+      const accept = (expected: string, candidate: string) =>
+        compareSourceProjectedFormattingFidelity(documentXmlFromBodyXml(expected), documentXmlFromBodyXml(expected),
+          documentXmlFromBodyXml(candidate)).accept;
+      const reports = await when('Accept All fidelity is measured for the merge and for three departures from it', () => ({
+        merge: accept(boldHeading('both'), deletedHeading + deletedLast),
+        otherParagraph: accept(intro('<w:b/>') + boldHeading('both'), intro('<w:i/>') + deletedHeading + deletedLast),
+        paragraphProperties: accept(boldHeading('center'), deletedHeading + deletedLast),
+        presetMarker: accept(intro('<w:b/>'), intro('<w:i/>',
+          ` xmlns:sdxResidue="${TERMINAL_RESIDUE_NAMESPACE}" sdxResidue:finalMarkMerge="1"`)),
+      }));
+      await then('the merged paragraph taking the last mark\'s run properties scores exactly 1', () => {
+        expect(reports.merge.score).toBe(1);
+      });
+      await then('the same mark difference on another paragraph still counts', () => {
+        expect(reports.otherParagraph.divergences.map((divergence) => divergence.textSample)).toEqual(['INTRO']);
+      });
+      await then('a paragraph-property difference on the merged paragraph still counts', () => {
+        expect(reports.paragraphProperties.divergences.map((divergence) => divergence.property)).toEqual(['alignment']);
+      });
+      await then('a marker the input already carries exempts nothing', () => {
+        expect(reports.presetMarker.divergences.map((divergence) => divergence.property)).toEqual(['w:rPr']);
+      });
+    },
+  );
+});

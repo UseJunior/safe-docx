@@ -2,7 +2,7 @@
 
 ### Requirement: Formatting fidelity reads paragraph merges with the surviving mark
 
-The publication gate's formatting-fidelity check SHALL read each Accept All and Reject All projection, and each source-side projection it measures against, with the properties of the paragraph mark that survives a merge: where the projection removes a paragraph mark, the merged paragraph SHALL take the following paragraph's `w:pPr` and paragraph-mark run properties, as the paragraph-property check does. Where the projection removes a mark only through a pending `w:rPrChange` snapshot that records it as inserted, the merged paragraph SHALL still take the surviving mark's run properties. The check SHALL leave out one extra empty paragraph at the very end of a projection only when the output's final body-level paragraph carries a paragraph-mark revision that the projection resolves by removing the mark, the same condition under which the paragraph topology check leaves it out, and only when that same paragraph is the one the projection leaves last. A formatting difference on a paragraph whose mark survives SHALL still fail the check. The comparator SHALL NOT encode a whole-paragraph revision on the preceding paragraph's mark when the two marks carry different run properties.
+The publication gate's formatting-fidelity check SHALL read each Accept All and Reject All projection, and each source-side projection it measures against, with the properties of the paragraph mark that survives a merge: where the projection removes a paragraph mark, the merged paragraph SHALL take the following paragraph's `w:pPr` and paragraph-mark run properties, as the paragraph-property check does. Where the projection removes a mark only through a pending `w:rPrChange` snapshot that records it as inserted, the merged paragraph SHALL still take the surviving mark's run properties. The check SHALL leave out one extra empty paragraph at the very end of a projection only when the output's final body-level paragraph carries a paragraph-mark revision that the projection resolves by removing the mark, the same condition under which the paragraph topology check leaves it out, and only when that same paragraph is the one the projection leaves last. A formatting difference on a paragraph whose mark survives SHALL still fail the check. The comparator SHALL NOT encode a whole-paragraph revision on the preceding paragraph's mark when the two marks carry different run properties, except where the paragraph is followed by a table or ends its story. Before a table, the paragraph's mark SHALL take the preceding mark's run properties live and record its own in a `w:rPrChange`. At the end of the story, the last paragraph mark SHALL carry no revision, because Word's Accept All and Reject All resolve no revision on a story's last paragraph mark (Word 16.115: a deletion or a `w:rPrChange` there survives both). There the merged paragraph takes the last mark's run properties, and the formatting-fidelity check SHALL excuse only that paragraph's paragraph-mark run properties, identified by the paragraphs of that merge rather than by position; its paragraph properties and run formatting SHALL still be measured.
 
 #### Scenario: [SDX-CMP-FIDMARK-01] An inserted paragraph before an empty original paragraph publishes
 
@@ -43,3 +43,26 @@ The publication gate's formatting-fidelity check SHALL read each Accept All and 
 - **GIVEN** a candidate whose first paragraph mark is recorded as inserted and bold only in a pending `w:rPrChange` snapshot, followed by a paragraph with an italic mark
 - **WHEN** Reject All fidelity is measured against a merged paragraph with an italic mark and against one with a bold mark
 - **THEN** the italic reference SHALL score exactly 1.0 and the bold reference SHALL score below 1.0
+
+#### Scenario: [SDX-CMP-FIDMARK-07] A deleted final paragraph after a differently formatted mark leaves the last mark without revisions
+
+- **GIVEN** an original whose heading mark is bold, italic and 18 point, followed by a final italic paragraph that the revised document deletes whole
+- **WHEN** the pair is compared end to end
+- **THEN** the comparison SHALL publish with both formatting-fidelity scores exactly 1.0
+- **AND** the heading's mark SHALL carry the deletion and the last paragraph mark SHALL carry no revision
+
+#### Scenario: [SDX-CMP-FIDMARK-08] A deleted paragraph before a table moves its mark formatting through a w:rPrChange
+
+- **GIVEN** an original whose heading mark is bold, italic and 18 point, followed by an italic paragraph and then a table, and a revised document that deletes the italic paragraph whole
+- **WHEN** the pair is compared end to end
+- **THEN** the comparison SHALL publish with both formatting-fidelity scores exactly 1.0
+- **AND** the heading's mark SHALL carry the deletion and the deleted paragraph's mark SHALL record its own italic formatting in a `w:rPrChange`
+
+#### Scenario: [SDX-CMP-FIDMARK-09] Only the paragraph merged into the last mark has its mark formatting excused
+
+- **GIVEN** a candidate whose heading mark is deleted before a last paragraph whose whole content is deleted and whose mark formats differently
+- **WHEN** Accept All formatting fidelity is measured against the heading alone
+- **THEN** the score SHALL be exactly 1.0
+- **AND** the same mark difference on another paragraph SHALL still count
+- **AND** a paragraph-property difference on the merged paragraph SHALL still count
+- **AND** an internal marker the input already carries SHALL exempt nothing

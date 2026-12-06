@@ -333,6 +333,70 @@ export function isMarkedTerminalResidue(paragraph: Element): boolean {
   return paragraph.hasAttributeNS(TERMINAL_RESIDUE_NAMESPACE, 'candidate');
 }
 
+const FINAL_MARK_MERGE_ATTRIBUTE = 'sdxResidue:finalMarkMerge';
+
+/**
+ * Whether `paragraph` was tagged by `projectWithSurvivingMarkProperties`
+ * (`markFinalMarkMerges`) as part of a merge into its story's last paragraph
+ * mark: a paragraph whose mark the projection removes, followed by the
+ * story's last paragraph, whose own mark stays and whose whole content the
+ * projection removes. This is the shape the comparator emits when it moves a
+ * final whole-paragraph deletion onto the preceding mark (#891). Word resolves
+ * no revision on a story's last paragraph mark, so that mark carries none and
+ * the merged paragraph takes its run properties (#1664).
+ */
+export function isMarkedFinalMarkMerge(paragraph: Element): boolean {
+  return paragraph.hasAttributeNS(TERMINAL_RESIDUE_NAMESPACE, 'finalMarkMerge');
+}
+
+/** Removal wrappers of a projection's content, by projection. */
+const CONTENT_REMOVED_BY: Record<'accept' | 'reject', ReadonlySet<string>> = {
+  accept: new Set(['del', 'moveFrom']),
+  reject: new Set(['ins', 'moveTo']),
+};
+const RANGE_MARKERS = new Set([
+  'bookmarkStart', 'bookmarkEnd', 'commentRangeStart', 'commentRangeEnd',
+  'moveFromRangeStart', 'moveFromRangeEnd', 'moveToRangeStart', 'moveToRangeEnd',
+]);
+
+/** Tag both paragraphs of every merge into a story's last paragraph mark. */
+function markFinalMarkMerges(root: Element, projection: 'accept' | 'reject'): boolean {
+  const removedMark = MARK_REMOVED_BY[projection];
+  const removedContent = CONTENT_REMOVED_BY[projection];
+  const isW = (node: ChildNode | null, names: ReadonlySet<string>): boolean =>
+    !!node && node.nodeType === 1 && (node as Element).namespaceURI === W_NS && names.has((node as Element).localName);
+  const markRevisions = (paragraph: Element): Element[] => {
+    const pPr = directChild(paragraph, 'pPr');
+    const mark = pPr && directChild(pPr, 'rPr');
+    return mark ? childElements(mark as never) as unknown as Element[] : [];
+  };
+  const endsStory = (paragraph: Element): boolean => {
+    for (let next = paragraph.nextSibling; next; next = next.nextSibling) {
+      if (next.nodeType !== 1) continue;
+      const local = (next as Element).localName;
+      if (local === 'sectPr' || (RANGE_MARKERS.has(local) && local.endsWith('End'))) continue;
+      return false;
+    }
+    return true;
+  };
+  let marked = false;
+  for (const paragraph of Array.from(root.getElementsByTagNameNS(W_NS, 'p'))) {
+    if (!markRevisions(paragraph).some((child) => isW(child, removedMark))) continue;
+    const last = findFollowingSiblingParagraph(paragraph);
+    if (!last || !endsStory(last)) continue;
+    if (markRevisions(last).some((child) => isW(child, removedMark))) continue;
+    if (projection === 'reject' && paragraphMarkSnapshotHasInsertion(last)) continue;
+    const content = (Array.from(last.childNodes) as ChildNode[]).filter((child) =>
+      child.nodeType === 1 && !isW(child, new Set(['pPr'])) && !isW(child, RANGE_MARKERS));
+    if (content.length === 0 || !content.every((child) => isW(child, removedContent))) continue;
+    for (const tagged of [paragraph, last]) {
+      tagged.setAttributeNS(TERMINAL_RESIDUE_NAMESPACE, FINAL_MARK_MERGE_ATTRIBUTE, '1');
+    }
+    marked = true;
+  }
+  return marked;
+}
+
 /**
  * `project(xml)` read the way Word, Aspose.Words and the spec resolve a merge:
  * where the projection removes a paragraph mark, the merged paragraph takes
@@ -355,19 +419,24 @@ export function projectWithSurvivingMarkProperties(
      * projection leaves last.
      */
     readonly markTerminalResidue?: boolean;
+    /** Tag merges into a story's last paragraph mark (see {@link isMarkedFinalMarkMerge}). */
+    readonly markFinalMarkMerges?: boolean;
   } = {},
 ): string {
   const project = projection === 'accept' ? acceptAllChanges : rejectAllChanges;
   const root = parseDocumentXml(xml);
-  let changed = stampSurvivingMarkProperties(root, projection, {
-    markRunProperties: true,
-    keepSectionBoundaries: true,
-  });
-  // The marker must name only the paragraph tagged here: drop any copy the
-  // input already carries, so an untracked paragraph cannot claim it.
+  let changed = false;
+  // The markers must name only the paragraphs tagged here: drop any copy the
+  // input already carries, so an untracked paragraph cannot claim one.
   for (const paragraph of Array.from(root.getElementsByTagNameNS(W_NS, 'p'))) {
-    if (!isMarkedTerminalResidue(paragraph)) continue;
-    paragraph.removeAttributeNS(TERMINAL_RESIDUE_NAMESPACE, 'candidate');
+    for (const localName of ['candidate', 'finalMarkMerge']) {
+      if (!paragraph.hasAttributeNS(TERMINAL_RESIDUE_NAMESPACE, localName)) continue;
+      paragraph.removeAttributeNS(TERMINAL_RESIDUE_NAMESPACE, localName);
+      changed = true;
+    }
+  }
+  if (options.markFinalMarkMerges && markFinalMarkMerges(root, projection)) changed = true;
+  if (stampSurvivingMarkProperties(root, projection, { markRunProperties: true, keepSectionBoundaries: true })) {
     changed = true;
   }
   if (options.markTerminalResidue) {

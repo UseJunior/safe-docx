@@ -39,6 +39,7 @@ import {
 } from '../fieldComparisonSemantics.js';
 import {
   finalParagraphMarkResolvesAway,
+  isMarkedFinalMarkMerge,
   isMarkedTerminalResidue,
   projectWithSurvivingMarkProperties,
 } from './paragraphPropertyParity.js';
@@ -307,6 +308,8 @@ interface ParagraphUnit {
   /** Enclosing table property chain, outermost table first; empty outside tables. */
   tableChain: TableChainLevel[];
   tableKey: string;
+  /** Tagged as part of a merge into its story's last paragraph mark (see `isMarkedFinalMarkMerge`). */
+  finalMarkMerge: boolean;
 }
 
 function tableLevelKey(level: TableChainLevel): string {
@@ -361,6 +364,7 @@ function buildParagraphUnit(
     pPrKey: containerKey(pPrProps),
     tableChain: chain,
     tableKey: chain.map(tableLevelKey).join('|'),
+    finalMarkMerge: isMarkedFinalMarkMerge(paragraph),
   };
   collectRunText(paragraph, '', null, unit);
   return unit;
@@ -544,14 +548,26 @@ function compareRunFormatting(
 function compareParagraphFormatting(
   pairs: Array<[ParagraphUnit, ParagraphUnit]>,
   divergences: FormattingDivergence[],
+  excuseFinalMarkMerges = false,
 ): FormattingDimensionTally {
   let divergent = 0;
+  // A paragraph merged into its story's last paragraph mark takes that mark's
+  // run properties, which Word gives no way to track (#1664): only its
+  // paragraph-mark w:rPr is excused; w:pPr and run formatting still count.
+  const withoutMarkRunProperties = (properties: Map<string, string>): Map<string, string> => {
+    const kept = new Map(properties);
+    kept.delete('w:rPr');
+    return kept;
+  };
   for (const [expected, actual] of pairs) {
-    if (expected.pPrKey === actual.pPrKey) continue;
+    const excused = excuseFinalMarkMerges && actual.finalMarkMerge;
+    const expectedProperties = excused ? withoutMarkRunProperties(expected.pPrProps) : expected.pPrProps;
+    const actualProperties = excused ? withoutMarkRunProperties(actual.pPrProps) : actual.pPrProps;
+    if (containerKey(expectedProperties) === containerKey(actualProperties)) continue;
     divergent++;
     for (const diff of diffPropertyMaps(
-      expected.pPrProps,
-      actual.pPrProps,
+      expectedProperties,
+      actualProperties,
       PARAGRAPH_PROPERTY_FRIENDLY_NAMES,
     )) {
       divergences.push({
@@ -760,7 +776,7 @@ export function compareFormattingFidelity(
   expectedDocumentXml: string,
   actualDocumentXml: string,
 ): FormattingFidelityReport {
-  return measureFormattingFidelity(expectedDocumentXml, actualDocumentXml, false);
+  return measureFormattingFidelity(expectedDocumentXml, actualDocumentXml, {});
 }
 
 /**
@@ -771,11 +787,13 @@ export function compareFormattingFidelity(
  * leaves is not counted, as the paragraph topology check does not count it
  * (#1027, #1664). The paragraph must carry the residue marker
  * `projectWithSurvivingMarkProperties` stamps with `markTerminalResidue`.
+ * With `excuseFinalMarkMerges`, a paragraph that projection tagged with
+ * `markFinalMarkMerges` is not held to its paragraph-mark run properties.
  */
 function measureFormattingFidelity(
   expectedDocumentXml: string,
   actualDocumentXml: string,
-  skipTerminalResidue: boolean,
+  options: { readonly skipTerminalResidue?: boolean; readonly excuseFinalMarkMerges?: boolean },
 ): FormattingFidelityReport {
   const expectedRoot = parseDocumentXml(
     normalizeVolatilePagerefCachesForComparison(expectedDocumentXml),
@@ -791,7 +809,7 @@ function measureFormattingFidelity(
     actualRoot,
     [],
     actualUnits,
-    skipTerminalResidue
+    options.skipTerminalResidue
       ? terminalResidueParagraph(expectedDocumentXml, actualDocumentXml, actualRoot)
       : undefined,
   );
@@ -800,7 +818,7 @@ function measureFormattingFidelity(
 
   const divergences: FormattingDivergence[] = [];
   const runFormatting = compareRunFormatting(pairs, divergences);
-  const paragraphFormatting = compareParagraphFormatting(pairs, divergences);
+  const paragraphFormatting = compareParagraphFormatting(pairs, divergences, options.excuseFinalMarkMerges);
   const tableFormatting = compareTableFormatting(pairs, divergences);
   const sectionFormatting = compareSectionFormatting(expectedRoot, actualRoot, divergences);
 
@@ -886,8 +904,9 @@ export function compareSourceProjectedFormattingFidelity(
       expectedXml,
       projectWithSurvivingMarkProperties(markWholeTrackedContainers(candidateXml, revision), projection, {
         markTerminalResidue: residue,
+        markFinalMarkMerges: true,
       }),
-      residue,
+      { skipTerminalResidue: residue, excuseFinalMarkMerges: true },
     );
   };
   const accept = measure(revisedXml, 'w:del', 'accept');

@@ -1288,6 +1288,66 @@ function transferMergeProperties(
   containerProperties.appendChild(change);
 }
 
+const MARK_REVISION_LOCALS = new Set(['ins', 'del', 'moveFrom', 'moveTo']);
+
+/**
+ * Whether nothing but the section properties and range end markers follows
+ * `paragraph` in its container, so its mark is the story's last.
+ */
+function endsStory(paragraph: WmlElement): boolean {
+  for (let next = paragraph.nextSibling; next; next = next.nextSibling) {
+    if (next.nodeType !== 1) continue;
+    const local = (next as WmlElement).localName;
+    if (local === 'sectPr' || (RANGE_BOUNDARY_LOCALS.has(local) && local.endsWith('End'))) continue;
+    return false;
+  }
+  return true;
+}
+
+/** Whether a paragraph's mark carries a pending `w:rPrChange`. */
+function carriesMarkFormatChange(paragraph: WmlElement): boolean {
+  const pPr = childElements(paragraph).find((child) => child.localName === 'pPr');
+  const markProperties = pPr && childElements(pPr).find((child) => child.localName === 'rPr');
+  return !!markProperties && childElements(markProperties).some((child) => child.localName === 'rPrChange');
+}
+
+/**
+ * The mark-run-property counterpart of {@link transferMergeProperties}
+ * (#1664). For a deleted container, Accept All shows the predecessor's
+ * content on the container's mark, so the mark's live run properties become
+ * the predecessor's and a w:rPrChange restores its own on Reject All. For an
+ * inserted one, the mark keeps its own and the w:rPrChange records the
+ * predecessor's, which Reject All shows on it. Neither mark carries a pending
+ * w:rPrChange here. Revision markers stay first and the record last, as
+ * `CT_ParaRPr` orders them.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.30
+ */
+function transferMergeMarkRunProperties(
+  containerMark: WmlElement,
+  predecessorMark: WmlElement,
+  kind: 'del' | 'ins',
+  revision: ComparisonRevision,
+): void {
+  const document = containerMark.ownerDocument!;
+  const glyphs = (mark: WmlElement) => childElements(mark)
+    .filter((child) => !MARK_REVISION_LOCALS.has(child.localName) && child.localName !== 'rPrChange');
+  const own = glyphs(containerMark);
+  const predecessor = glyphs(predecessorMark);
+  const snapshot = document.createElementNS(W_NS, 'w:rPr') as WmlElement;
+  for (const child of kind === 'del' ? own : predecessor) snapshot.appendChild(cloneElement(child));
+  if (kind === 'del') {
+    for (const child of own) containerMark.removeChild(child);
+    for (const child of predecessor) containerMark.appendChild(cloneElement(child));
+  }
+  const change = document.createElementNS(W_NS, 'w:rPrChange') as WmlElement;
+  appendChangeMetadata(change, revision);
+  // Part of the same whole-paragraph revision, not a format change of its own.
+  change.removeAttribute(COMPARISON_REVISION_ATTRIBUTE);
+  change.appendChild(snapshot);
+  containerMark.appendChild(change);
+}
+
 function normalizeWholeParagraphRevisionBoundaries(
   root: WmlElement,
   generatedRevisionIds: ReadonlySet<number>,
@@ -1337,11 +1397,18 @@ function normalizeWholeParagraphRevisionBoundaries(
     // LibreOffice cannot resolve its own mark, takes the predecessor's
     // properties live and records its own in a w:pPrChange (see transfer).
     // The surviving mark also decides the merged paragraph mark's own run
-    // properties, which the transfer does not carry, so marks that format
-    // differently never relocate (#1664).
-    if (paragraphMarkSignature(predecessor) !== paragraphMarkSignature(paragraph)) return;
+    // properties (#1664), so marks that format differently relocate only
+    // where the properties can be transferred. Before a table the mark's run
+    // properties transfer through a w:rPrChange. At the end of the story they
+    // do not: Word resolves no revision on a story's last paragraph mark, a
+    // deletion or a w:rPrChange alike, so the relocation leaves that mark
+    // free of revisions and the merged paragraph takes its run properties,
+    // which the formatting-fidelity check excuses for that paragraph alone.
+    const sameMark = paragraphMarkSignature(predecessor) === paragraphMarkSignature(paragraph);
     const sameProperties = sameMergeProperties(predecessor, paragraph);
-    if (!sameProperties && !canTransferMergeProperties(paragraph, predecessor)) return;
+    if ((!sameProperties || !sameMark) && !canTransferMergeProperties(paragraph, predecessor)) return;
+    const transferMark = !sameMark && !endsStory(paragraph);
+    if (transferMark && (carriesMarkFormatChange(predecessor) || carriesMarkFormatChange(paragraph))) return;
     const predecessorPropertiesBefore = paragraphProperties(predecessor);
     const predecessorRevisions = predecessorPropertiesBefore
       ? revisionElements(predecessorPropertiesBefore)
@@ -1389,6 +1456,9 @@ function normalizeWholeParagraphRevisionBoundaries(
     }
     if (!sameProperties) {
       transferMergeProperties(pPr, predecessorProperties, marker.localName as 'del' | 'ins', allocateRevision());
+    }
+    if (transferMark) {
+      transferMergeMarkRunProperties(markProperties, predecessorMarkProperties, marker.localName as 'del' | 'ins', allocateRevision());
     }
     marker.parentNode!.removeChild(marker);
     placeParagraphMarkRevisionMarker(predecessorMarkProperties, marker, marker.localName === 'del' ? 'w:del' : 'w:ins');
