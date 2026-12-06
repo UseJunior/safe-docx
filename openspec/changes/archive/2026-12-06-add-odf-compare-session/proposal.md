@@ -48,3 +48,7 @@ compare the live session against the original it was opened from, in one call (i
   `docs/tool-reference.generated.md`; tests in
   `packages/docx-mcp/src/tools/odf/odf_compare_session.test.ts` (new) and
   `packages/docx-mcp/src/tools/odf/odf_compare.test.ts` (OPCD-04 re-point).
+
+## Reconciled before archive
+
+Session mode shipped in #366 at paragraph granularity; #370 moved both modes to the inline engine, and the tool now reports `granularity: 'inline'`, as OPCS-01's test asserts. The delta and OPCS-01 now say `'inline'` rather than `'paragraph'`.
