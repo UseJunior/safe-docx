@@ -305,6 +305,35 @@ describe('Revision checks across stories', () => {
     }
   });
 
+  test('reports a custom XML range in a text-box table cell, whether accept clears it or leaves it in place', async () => {
+    const inTextBoxCell = (cellContent: string) =>
+      `<w:p><w:r><w:t>Outer</w:t></w:r><w:r><w:pict><w:txbxContent><w:tbl><w:tr><w:tc>${cellContent}</w:tc></w:tr></w:tbl><w:p/></w:txbxContent></w:pict></w:r></w:p>`;
+    // Encloses a custom XML container: accept unwraps it and drops the markers.
+    const clears = `<w:customXmlInsRangeStart ${REV(91)}/><w:customXml w:element="x"><w:p><w:r><w:t>Tagged</w:t></w:r></w:p></w:customXml><w:customXmlInsRangeEnd w:id="91"/>`;
+    // Encloses no container: accept leaves the range in place.
+    const stays = `<w:customXmlInsRangeStart ${REV(92)}/><w:p><w:r><w:t>Plain</w:t></w:r></w:p><w:customXmlInsRangeEnd w:id="92"/>`;
+    for (const [content, remainsAfterAccept] of [[clears, false], [stays, true]] as const) {
+      for (const where of ['body', 'comment'] as const) {
+        const opened = where === 'body'
+          ? await openSession([], { xml: documentXml(inTextBoxCell(content)) })
+          : await openSession([], {
+            xml: documentXml(PLAIN_BODY),
+            extraFiles: {
+              'word/_rels/document.xml.rels': rels([['rIdC', 'comments', 'comments.xml']]),
+              'word/comments.xml': `${XML_DECL}<w:comments xmlns:w="${W_NS}"><w:comment w:id="0" w:author="R">${inTextBoxCell(content)}</w:comment></w:comments>`,
+            },
+          });
+        const before = await check(opened.mgr, opened.filePath);
+        expect(before.has.marker_stats.custom_xml_range_revisions).toBe(1);
+        expect(before.extracted.changes.map((c: Json) => c.scope)).toEqual(['range']);
+        assertSuccess(await acceptChanges(opened.mgr, { file_path: opened.filePath }) as { success: boolean }, 'accept_changes');
+        const after = await check(opened.mgr, opened.filePath);
+        expect(after.has.has_tracked_changes).toBe(remainsAfterAccept);
+        expect(after.extracted.total_changes).toBe(remainsAfterAccept ? 1 : 0);
+      }
+    }
+  });
+
   test('labels a result with the edit revision its snapshot was taken at when an edit lands mid-read', async () => {
     const { mgr, filePath } = await openSession([], {
       xml: documentXml(`<w:p><w:r><w:t>Base</w:t></w:r>${TRACKED_INSERTION}</w:p>`),

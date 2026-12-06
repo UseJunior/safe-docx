@@ -811,6 +811,8 @@ export function extractRevisions(
   // elements in the same order as getElementsByTagNameNS('p') did (including
   // paragraphs nested in text boxes), and additionally sees every w:tbl, w:tr
   // and w:tc, and the revision markers that sit outside any paragraph.
+  // `insideParagraph`: the nearest paragraph / table / row / cell ancestor
+  // is a paragraph, which then reports this element's revisions itself.
   const walk = (el: Element, insideParagraph: boolean): void => {
     const rangeType = el.namespaceURI === W_NS ? CUSTOM_XML_RANGE_START_TYPES.get(el.localName) : undefined;
     if (isW(el, 'tbl')) {
@@ -828,7 +830,12 @@ export function extractRevisions(
     } else if (!insideParagraph && rangeType) {
       pushStructural('range', null, [makeEntry(el, rangeType, '')]);
     }
-    const childInsideParagraph = insideParagraph || isW(el, 'p');
+    // Same ownership rule as ownedRevisionElements: the nearest paragraph,
+    // table, row or cell owns what lies beneath it, so a table inside a text
+    // box takes its markup back from the paragraph holding the text box.
+    const childInsideParagraph = isW(el, 'p')
+      ? true
+      : (isW(el, 'tbl') || isW(el, 'tr') || isW(el, 'tc')) ? false : insideParagraph;
     for (let i = 0; i < el.childNodes.length; i++) {
       const child = el.childNodes[i]!;
       if (child.nodeType === 1) walk(child as Element, childInsideParagraph);
