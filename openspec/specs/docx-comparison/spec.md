@@ -837,3 +837,197 @@ When all boundaries and contents of complete complex fields are deleted together
 - **GIVEN** a deleted fragment contains only part of a complex field
 - **WHEN** the fragment is serialized
 - **THEN** the complete-field exemption SHALL NOT absorb field controls that belong to the surviving field structure
+
+### Requirement: Shared field classification governs comparison cache identity
+
+The comparison system SHALL use the same switch-aware field instruction
+classifier as deterministic field refresh when recognizing PAGEREF fields for
+TOC cache suppression. Replacing the classifier SHALL NOT broaden suppression
+to ordinary PAGEREF fields outside TOC paragraphs or to REF cached results.
+
+#### Scenario: [SDX-FIELD-EVAL-06] TOC PAGEREF identity uses shared classification
+
+- **GIVEN** a PAGEREF instruction with admitted whitespace, case, quoted target,
+  and presentation-switch variations inside a TOC paragraph
+- **WHEN** comparison constructs its cache-insensitive round-trip projection
+- **THEN** it SHALL derive the stable identity through the shared classifier
+- **AND** differing cached page numbers SHALL NOT become authored revisions
+
+#### Scenario: [SDX-FIELD-EVAL-07] Suppression boundary remains narrow
+
+- **GIVEN** an ordinary non-TOC PAGEREF field or any REF field
+- **WHEN** comparison constructs its round-trip projection
+- **THEN** the existing visible cached-result behavior SHALL remain unchanged
+
+### Requirement: Cache suppression never narrows
+
+Comparison cache suppression SHALL recognize every PAGEREF instruction that
+keyword matching recognizes. Where the shared classifier declines an
+instruction, comparison SHALL still derive a stable identity, because an
+unclassifiable instruction still has a volatile page-number cache.
+
+A field instruction SHALL be read from its surviving text; instruction text
+inside a deletion revision SHALL NOT be concatenated with it.
+
+#### Scenario: [SDX-FIELD-EVAL-12] Retargeted TOC PAGEREF keeps its cache suppressed
+
+- **GIVEN** a TOC PAGEREF whose instruction was rewritten under tracked changes
+- **AND** only its cached page number differs between two revisions
+- **WHEN** comparison constructs its round-trip projection
+- **THEN** both projections SHALL be identical
+
+#### Scenario: [SDX-FIELD-EVAL-13] Unclassifiable PAGEREF still suppresses its cache
+
+- **GIVEN** a TOC PAGEREF instruction carrying a switch the classifier rejects
+- **WHEN** comparison constructs its round-trip projection
+- **THEN** it SHALL still derive a stable cache-insensitive identity
+
+### Requirement: Field comparison claims have a local Aspose differential oracle
+
+The repository SHALL provide a local-only Aspose.Words differential oracle for pinned complex-field comparison
+pairs. The oracle SHALL classify whether a comparison replaces the whole field or preserves the field scaffolding
+and redlines only its cached result. Microsoft Word SHALL remain the primary behavioral oracle; Aspose verdicts
+SHALL be treated as corroborating evidence, and divergences SHALL be recorded explicitly rather than hidden.
+
+The local driver SHALL use explicit developer-provided Aspose runtime and license configuration, SHALL skip cleanly
+when that configuration is absent, SHALL fail loudly when an explicitly attempted run is invalid, and SHALL NOT
+copy license data into the repository, logs, snapshots, or CI artifacts. CI SHALL NOT execute or install Aspose;
+it SHALL validate a checked-in deterministic JSON snapshot containing the exact oracle version, fixture hashes,
+result revision text, and structural verdicts. CI SHALL reproduce the fixture hashes and SHALL reject a no-op
+projection as cached-result-only evidence. The repository SHALL document one command for refreshing that snapshot
+locally. Manually inspected full-document observations SHALL be dated separately so refreshing reduced fixtures
+cannot silently restamp evidence that was not rerun.
+
+#### Scenario: [ASPOSE-FIELD-01] Instruction changes replace the complete complex field
+
+- **GIVEN** pinned FORMCHECKBOX-to-FORMTEXT, HYPERLINK-retarget, and PAGEREF-retarget fixture pairs
+- **WHEN** the local oracle snapshot is refreshed with Aspose.Words 25.10
+- **THEN** each verdict records whole-field replacement, including deleted and inserted field-character scaffolding
+
+#### Scenario: [ASPOSE-FIELD-02] A cached-result-only change preserves field scaffolding
+
+- **GIVEN** a pinned NUMPAGES fixture whose instruction is unchanged and whose cached result changes from `3` to `4`
+- **WHEN** the local oracle snapshot is refreshed with Aspose.Words 25.10
+- **THEN** the verdict records preserved field characters and instruction text with only the cached result redlined
+
+#### Scenario: [ASPOSE-FIELD-03] CI validates evidence without Aspose or its license
+
+- **GIVEN** the checked-in deterministic verdict snapshot and its source fixtures
+- **WHEN** the normal test suite runs without an Aspose runtime or license
+- **THEN** it validates the snapshot schema, oracle version, fixture hashes, and pinned verdicts without importing Aspose, reading a license, or attempting oracle execution
+
+#### Scenario: [ASPOSE-FIELD-04] Local oracle configuration has a fail-closed trust boundary
+
+- **GIVEN** no local Aspose configuration, or an explicitly configured but invalid runtime or license path
+- **WHEN** a developer invokes the oracle refresh command
+- **THEN** absent configuration produces a clear non-mutating skip, while invalid attempted configuration fails with sanitized diagnostics and leaves the checked-in snapshot unchanged
+
+#### Scenario: [ASPOSE-FIELD-05] The ILPA trust boundary records agreement and divergence
+
+- **GIVEN** the pinned ILPA original/revised pair and the measured Microsoft Word 16.112 and Aspose.Words 25.10 outputs
+- **WHEN** the checked-in trust-boundary snapshot is validated
+- **THEN** it records agreement on whole-field deletion, the §14.7.1 parenthetical-enumerator boundary, and the §15.5.5 bold-to-not-bold `rPrChange`; records the manual-oracle document-wide `rPrChange` counts as Word 34 and Aspose 31; keeps safe-docx behavior asserted structurally by the reproducible comparison suite rather than pinned as a self-measurement; and records that Aspose is more surgical than Word at `Giveback),` while Word remains authoritative
+
+### Requirement: Accept-All Removes Tracked Paragraph Section-Break Removals
+
+When accepting all revisions, the system SHALL treat a paragraph-owned `w:sectPr` whose only element child is its `w:sectPrChange` snapshot as a tracked removal of that paragraph-level section break when the `w:sectPrChange` snapshot records at least one prior section property, and SHALL remove that section-properties container from the accept-all projection so no ghost section remains. It SHALL NOT remove the body-level final section-properties container or a paragraph-owned section-properties container that has any live section-property child, and SHALL NOT remove an empty paragraph-owned section-properties container whose snapshot is also empty, because that shape also records an added section break with default properties and cannot be distinguished from removal of a default-property break. Reject-all restoration of the prior section properties SHALL be unchanged.
+
+#### Scenario: accepting a tracked section-break removal does not leave a ghost section
+
+- **GIVEN** an invented candidate whose paragraph-owned `w:sectPr` has no live section-property child and a `w:sectPrChange` snapshot containing at least one prior section property
+- **WHEN** accept-all and reject-all projections are compared with their corresponding revised and original source views
+- **THEN** both formatting-fidelity scores are exactly 1.0
+- **AND** accept-all contains no paragraph-owned section-properties container for the removed break
+- **AND** reject-all restores the prior section properties
+
+#### Scenario: live and final section properties are preserved
+
+- **GIVEN** section-properties containers with live formatting children or a body-level final section-properties container
+- **WHEN** revisions are accepted
+- **THEN** those section-properties containers remain present
+
+#### Scenario: an added default section break survives accept-all
+
+- **GIVEN** a paragraph-owned `w:sectPr` whose only child is a `w:sectPrChange` with an empty `w:sectPr` snapshot
+- **WHEN** revisions are accepted
+- **THEN** the paragraph-owned section-properties container remains present
+
+### Requirement: Comparison statistics report detected moves
+
+The comparison result SHALL report detected moves in `CompareStats` with `moves` (balanced source/destination move pairs whose named move ranges are both emitted), `movedParagraphs` (moves whose source is a whole paragraph), and `moveFromRanges`/`moveToRanges` (comparison-generated move revision ranges, counted from final serialized markup by the same rule as `insertedRanges`/`deletedRanges`). Moved content SHALL NOT also be counted in insertion, deletion, inserted-atom, or deleted-atom totals. Existing fields SHALL keep their meanings.
+
+#### Scenario: A pure move is distinguishable from an unchanged document
+
+- **GIVEN** two documents whose only difference is a detected paragraph move
+- **WHEN** the documents are compared with move detection enabled
+- **THEN** `moves` and `movedParagraphs` SHALL each be one and `moveFromRanges`/`moveToRanges` SHALL equal the emitted move wrappers
+- **AND** every insertion, deletion, and modified-paragraph field SHALL be zero
+
+#### Scenario: A move and an edit are reported separately
+
+- **GIVEN** a detected paragraph move plus an insertion in another paragraph, or a paragraph split elsewhere
+- **WHEN** the documents are compared
+- **THEN** the move SHALL be reported in the move fields
+- **AND** the edit or split SHALL be reported in the insertion and deletion fields without counting the moved content
+
+#### Scenario: Move fields are zero without detected moves
+
+- **GIVEN** identical documents, or a reordering compared with move detection disabled
+- **WHEN** the documents are compared
+- **THEN** `moves`, `movedParagraphs`, `moveFromRanges`, and `moveToRanges` SHALL be zero
+
+### Requirement: Readable semantic revision grouping
+
+`compareDocuments` SHALL accept `revisionGrouping: 'token-minimal' | 'readable-semantic'`
+and SHALL default to `'readable-semantic'` (`DEFAULT_COMPARE_REVISION_GROUPING`, #1494). Any other value SHALL throw a `TypeError`
+before comparison.
+
+With `'readable-semantic'`, the system SHALL regroup each paragraph's
+comparison-generated run revisions into change clusters. An unchanged stretch
+between two changes SHALL be absorbed when its character length is no greater
+than the larger side (deleted or inserted characters) of the change on each
+side of it, or when it consists only of whitespace and punctuation; absorption
+SHALL repeat until no stretch qualifies. Each cluster SHALL be emitted as one
+`w:del` holding the original-side runs (absorbed unchanged runs re-emitted with
+`w:delText`) followed by one `w:ins` holding the revised-side runs, and each run
+SHALL keep its own run properties. Moves, fields, bookmarks, comment ranges,
+note references, pre-existing input revisions (including an input's own
+`w:rPrChange`) and every other non-text atom SHALL be barriers that a cluster never crosses. Accept All and Reject All
+projections SHALL be identical to those of the token-minimal output.
+
+#### Scenario: A rewritten paragraph with a highlighted placeholder groups into one deletion and one insertion
+
+- **GIVEN** a one-run original paragraph and a heavily rewritten revision containing a separately highlighted placeholder run
+- **WHEN** the documents are compared with `revisionGrouping: 'readable-semantic'`
+- **THEN** the rewrite SHALL be one `w:del` followed by one `w:ins` between the unchanged leading and trailing text
+- **AND** the placeholder SHALL keep its highlight inside the insertion
+- **AND** Accept All SHALL yield the revised text and Reject All the original text exactly
+
+#### Scenario: Mixed run formatting does not disable grouping
+
+- **GIVEN** a rewritten paragraph whose cluster spans differently formatted runs, such as a bold defined term or a word whose formatting changed
+- **WHEN** the documents are compared with readable semantic grouping
+- **THEN** the cluster SHALL still be one deletion followed by one insertion
+- **AND** each side SHALL keep its own run formatting in its projection
+
+#### Scenario: Short common words between replacements are absorbed while real anchors stay plain
+
+- **GIVEN** replacements separated by short common words such as "a", "an", "the" and "as", followed by a long unchanged clause
+- **WHEN** the documents are compared with readable semantic grouping
+- **THEN** the short words SHALL be absorbed into one cluster
+- **AND** the long unchanged clause SHALL remain plain text outside any revision
+
+#### Scenario: Non-text atoms are barriers that grouping never crosses
+
+- **GIVEN** rewritten phrases on both sides of a bookmark, a complex field, a note reference, a pre-existing tracked insertion or a pre-existing formatting revision
+- **WHEN** the documents are compared with readable semantic grouping
+- **THEN** the atom SHALL stay outside the generated clusters, with a separate cluster on each side of it
+- **AND** both projections SHALL remain exact and schema-valid
+
+#### Scenario: Readable semantic grouping is the library default
+
+- **GIVEN** a comparison request without `revisionGrouping`
+- **WHEN** `compareDocuments` runs
+- **THEN** the output SHALL equal the explicit `'readable-semantic'` output
+- **AND** an unsupported grouping value SHALL be rejected with a `TypeError`
+

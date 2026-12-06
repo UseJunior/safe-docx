@@ -148,6 +148,14 @@ export type SourceBodyEntry = {
 /** `w:jc` values of the `{% paragraph-layout align %}` words, duplicated on purpose from the lowering. */
 const LAYOUT_JC: Readonly<Record<string, string>> = { left: 'left', center: 'center', right: 'right', justify: 'both' };
 
+/**
+ * The OOXML spellings `{% paragraph-layout %}` accepts for its flags (`keepNext=true` is
+ * `keep-with-next=true`), duplicated on purpose from the validator's attribute specs, so the
+ * round trip does not read the source through the code it checks. Validation has already
+ * refused a tag that gives both spellings.
+ */
+const LAYOUT_FLAG_ALIASES = { 'keep-with-next': 'keepNext', 'keep-lines': 'keepLines' } as const;
+
 /** A `{% paragraph-layout %}` attribute's text: a number (`indent-left=0.5`) reads as its decimal text. */
 function layoutWord(value: unknown): string | undefined {
   if (typeof value === 'number' && Number.isFinite(value)) return String(value);
@@ -169,8 +177,9 @@ function sourceParagraphLayout(node: MarkdocNode): string {
   if (left !== undefined) parts.push(`ind.left=${left}`);
   if (firstLine !== undefined) parts.push(`ind.firstLine=${firstLine}`);
   if (hanging !== undefined) parts.push(`ind.hanging=${hanging}`);
-  if (node.attributes['keep-with-next'] === true) parts.push('keepNext');
-  if (node.attributes['keep-lines'] === true) parts.push('keepLines');
+  const flag = (name: keyof typeof LAYOUT_FLAG_ALIASES) => node.attributes[name] === true || node.attributes[LAYOUT_FLAG_ALIASES[name]] === true;
+  if (flag('keep-with-next')) parts.push('keepNext');
+  if (flag('keep-lines')) parts.push('keepLines');
   return parts.join(' ');
 }
 
