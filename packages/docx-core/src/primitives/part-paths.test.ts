@@ -5,6 +5,7 @@ import { DocxDocument } from './document.js';
 import { DocxZip } from './zip.js';
 import { parseXml } from './xml.js';
 import { DocxArchive } from '../shared/docx/DocxArchive.js';
+import { createRevisionContext } from './track-changes-emitter.js';
 import { collectRevisionFidelityParts, assertRevisionFidelity } from './revision_fidelity.js';
 import {
   CONVENTIONAL_DOCX_PART_PATHS,
@@ -398,7 +399,30 @@ describe('DocxDocument on a package whose main document part has another name', 
     expect(rels.match(new RegExp(`Type="${REL}/comments"`, 'g'))).toHaveLength(1);
     const reloaded = await DocxDocument.load(out);
     expect((await reloaded.getComments()).map((c) => c.text)).toEqual(['Connected note']);
+    // The live session follows the created parts too.
+    expect(await doc.getCommentsXmlClone()).not.toBeNull();
+    expect(await doc.getFootnotesXmlClone()).not.toBeNull();
   });
+
+  for (const mode of ['acceptChanges', 'rejectChanges', 'acceptAIEdits', 'rejectAIEdits'] as const) {
+    test(`${mode} resolves a tracked footnote created at a dangling relationship's target in the same session`, async () => {
+      const zip = await JSZip.loadAsync(await buildPackage({ main: 'word/document.xml' }));
+      zip.file('word/_rels/document.xml.rels',
+        `${XML_DECL}<Relationships xmlns="${PKG_REL}">` +
+        `<Relationship Id="rId3" Type="${REL}/footnotes" Target="notes/footnotes-alt.xml"/></Relationships>`);
+      const doc = await DocxDocument.load(await zip.generateAsync({ type: 'nodebuffer' }));
+      const id = firstParagraphId(doc);
+      await doc.addFootnote({ paragraphId: id, afterText: 'Numbered', text: 'Tracked footnote' },
+        createRevisionContext({ author: 'Agent', date: '2026-01-01T00:00:00Z' }));
+      if (mode === 'acceptChanges') await doc.acceptChanges();
+      else if (mode === 'rejectChanges') await doc.rejectChanges();
+      else if (mode === 'acceptAIEdits') await doc.acceptAIEdits({ author: 'Agent' });
+      else await doc.rejectAIEdits({ author: 'Agent' });
+      const out = (await doc.toBuffer({ cleanBookmarks: true })).buffer;
+      expect(count(await partText(out, 'word/notes/footnotes-alt.xml'), 'ins')).toBe(0);
+      expect(await partText(out, 'word/footnotes.xml')).toBeNull();
+    });
+  }
 
   test('reads related comments and footnotes, and adds comments to the related part', async () => {
     const doc = await DocxDocument.load(await buildPackage({

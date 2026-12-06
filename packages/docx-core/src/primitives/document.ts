@@ -459,7 +459,7 @@ export class DocxDocument {
    * main document, styles, numbering, notes, comments and other parts are
    * read and written here, never at assumed fixed paths.
    */
-  private readonly partPaths: DocxPartPaths;
+  private partPaths: DocxPartPaths;
   private documentXml: Document;
   private stylesXml: Document | null;
   private themeXml: Document | null;
@@ -1868,6 +1868,7 @@ export class DocxDocument {
     if (!p) throw new Error(`Paragraph not found: ${params.paragraphId}`);
 
     await bootstrapCommentParts(this.zip);
+    await this.refreshPartPaths();
     const result = await addCommentImpl(this.documentXml, this.zip, {
       paragraphEl: p,
       start: params.start,
@@ -1899,6 +1900,7 @@ export class DocxDocument {
     date?: string | null;
   }, ctx?: RevisionContext): Promise<AddCommentReplyResult> {
     await bootstrapCommentParts(this.zip);
+    await this.refreshPartPaths();
     const result = await addCommentReplyImpl(this.documentXml, this.zip, {
       parentCommentId: params.parentCommentId,
       author: params.author,
@@ -2001,7 +2003,10 @@ export class DocxDocument {
     });
 
     const converted: ConvertedCommentFootnote[] = [];
-    if (prepared.length > 0) await bootstrapFootnoteParts(this.zip);
+    if (prepared.length > 0) {
+      await bootstrapFootnoteParts(this.zip);
+      await this.refreshPartPaths();
+    }
     for (const item of prepared) {
       // Insert first while the preflighted comment markers still identify the
       // source range. deleteComment removes only comment markers/references,
@@ -2029,6 +2034,15 @@ export class DocxDocument {
       after: { comments: (await this.getComments()).length, footnotes: (await this.getFootnotes()).length },
       lossy: converted.some((entry) => entry.flattenedReplies > 0),
     };
+  }
+
+  /**
+   * Re-resolve part names after a bootstrap created a part: a part created
+   * at the name a dangling relationship already targeted is only found by
+   * resolving again (#1645).
+   */
+  private async refreshPartPaths(): Promise<void> {
+    this.partPaths = await resolveDocxPartPaths(this.zip);
   }
 
   // ── Footnote methods ──────────────────────────────────────────────────
@@ -2107,6 +2121,7 @@ export class DocxDocument {
     if (!p) throw new Error(`Paragraph not found: ${params.paragraphId}`);
 
     await bootstrapFootnoteParts(this.zip);
+    await this.refreshPartPaths();
     const result = await addFootnoteImpl(this.documentXml, this.zip, {
       paragraphEl: p,
       afterText: params.afterText,
