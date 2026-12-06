@@ -36,6 +36,7 @@ The publication gate's formatting-fidelity check SHALL read each Accept All and 
 - **GIVEN** a candidate with an untracked empty paragraph before a final paragraph whose mark and content are inserted, and an original with neither
 - **WHEN** Reject All removes the final paragraph and formatting fidelity is measured against the original
 - **THEN** the untracked paragraph SHALL be counted as unaligned and the Reject All score SHALL be below 1.0
+- **AND** it SHALL still be counted when the input itself already carries the internal residue marker on that paragraph
 
 #### Scenario: [SDX-CMP-FIDMARK-06] A merge driven by a pending mark snapshot reads the surviving mark
 

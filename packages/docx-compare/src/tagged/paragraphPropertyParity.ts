@@ -363,6 +363,13 @@ export function projectWithSurvivingMarkProperties(
     markRunProperties: true,
     keepSectionBoundaries: true,
   });
+  // The marker must name only the paragraph tagged here: drop any copy the
+  // input already carries, so an untracked paragraph cannot claim it.
+  for (const paragraph of Array.from(root.getElementsByTagNameNS(W_NS, 'p'))) {
+    if (!isMarkedTerminalResidue(paragraph)) continue;
+    paragraph.removeAttributeNS(TERMINAL_RESIDUE_NAMESPACE, 'candidate');
+    changed = true;
+  }
   if (options.markTerminalResidue) {
     const body = findAllByTagName(root as never, 'w:body')[0] as unknown as Element | undefined;
     const blocks = body

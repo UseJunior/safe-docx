@@ -22,7 +22,7 @@ import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { compareDocumentsAtomizer } from './pipeline.js';
 import { compareSourceProjectedFormattingFidelity, type ProjectedFormattingFidelity } from './formattingFidelity.js';
-import { projectWithSurvivingMarkProperties } from './paragraphPropertyParity.js';
+import { projectWithSurvivingMarkProperties, TERMINAL_RESIDUE_NAMESPACE } from './paragraphPropertyParity.js';
 import { parseDocumentXml } from './xmlToWmlElement.js';
 
 const TEST_FEATURE = 'read-formatting-fidelity-with-surviving-marks';
@@ -178,6 +178,12 @@ describe('formatting fidelity reads paragraph merges with the surviving mark (#1
       await then('the untracked paragraph is counted as unaligned', () => {
         expect(report.unalignedActualParagraphs).toBe(1);
         expect(report.score).toBeLessThan(1);
+      });
+      await then('it is still counted when the input already carries the residue marker on it', () => {
+        const spoofed = candidate.replace('<w:p><w:pPr><w:jc w:val="right"/>',
+          `<w:p xmlns:sdxResidue="${TERMINAL_RESIDUE_NAMESPACE}" sdxResidue:candidate="1"><w:pPr><w:jc w:val="right"/>`);
+        expect(spoofed).not.toBe(candidate);
+        expect(compareSourceProjectedFormattingFidelity(originalXml, originalXml, spoofed).reject.unalignedActualParagraphs).toBe(1);
       });
     },
   );
