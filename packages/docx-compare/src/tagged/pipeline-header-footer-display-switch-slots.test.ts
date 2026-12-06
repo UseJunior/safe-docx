@@ -236,6 +236,33 @@ const evenPagesTurnedOff = (): Promise<[Buffer, Buffer]> => Promise.all([
   packageWith(paragraph('Body, revised'), '', []),
 ]);
 
+/**
+ * Even pages turned off, with distinct default and even header and footer
+ * parts. The original footers read the same; the revision keeps every part
+ * but gives the now-dormant even footer other text. Under the original's
+ * switch the even footer page shows that dormant part (second review of
+ * #1676).
+ */
+const dormantEvenFooterParts = (evenFooter: string): Part[] => [
+  part('rIdHd', 'header', 'header1.xml', 'Default header'),
+  part('rIdHe', 'header', 'header2.xml', 'Original even header'),
+  part('rIdFd', 'footer', 'footer1.xml', 'Shared original footer'),
+  part('rIdFe', 'footer', 'footer2.xml', evenFooter),
+];
+const dormantEvenFooterReferences =
+  ref('header', 'rIdHd') + ref('header', 'rIdHe', 'even') + ref('footer', 'rIdFd') + ref('footer', 'rIdFe', 'even');
+
+/** Adds a text box holding `text` to the default header, so the comparison reaches the ancillary story check. */
+async function withHeaderTextBox(buffer: Buffer, text: string): Promise<Buffer> {
+  const archive = await DocxArchive.load(buffer);
+  archive.setFile('word/header1.xml', (await archive.getFile('word/header1.xml'))!.replace(
+    '</w:hdr>',
+    '<w:p><w:r><w:pict><v:shape xmlns:v="urn:schemas-microsoft-com:vml" id="box1" style="width:200pt;height:40pt">' +
+      `<v:textbox><w:txbxContent>${paragraph(text)}</w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p></w:hdr>`,
+  ));
+  return archive.save();
+}
+
 describe('header/footer slots with a changed display switch (#1665)', { timeout: LOAD_SENSITIVE_TIMEOUT_MS }, () => {
   test.openspec('[SDX-CMP-SLOTLIFE-02] A header or footer dropped from a surviving section is tracked as deleted content')(
     'tracks first-page stories dropped together with w:titlePg',
@@ -345,6 +372,73 @@ describe('header/footer slots with a changed display switch (#1665)', { timeout:
           changes: [...headerChanges, { scope: 'footer', kind: 'removed', sectionIndex: 0, role: 'even' }],
           comparedPartPaths: new Set(),
         })).resolves.toBeUndefined();
+      });
+    },
+  );
+
+  test(
+    'the projection check refuses a dormant even part that only the original switch shows, even when it is listed',
+    async ({ given, when, then }: AllureBddContext) => {
+      // Second review of #1676: the even header page differs under the
+      // redline's switch and is listed. The even footer page matches there
+      // (both show the default footer), but under the original's switch it
+      // shows the dormant even footer, which the redline never displays, so
+      // its listing cannot hold it to the revised story.
+      const [original, revised] = await given('distinct default and even headers and footers; the revision turns even pages off and rewrites the dormant even footer', () =>
+        Promise.all([
+          packageWith(paragraph('Body'), dormantEvenFooterReferences, dormantEvenFooterParts('Shared original footer'), { settingsContents: EVEN_AND_ODD }),
+          packageWith(paragraph('Body'), dormantEvenFooterReferences, dormantEvenFooterParts('Wrong dormant footer')),
+        ]));
+      const changes = [
+        { scope: 'header', kind: 'changed', sectionIndex: 0, role: 'even' },
+        { scope: 'footer', kind: 'changed', sectionIndex: 0, role: 'even' },
+      ] as const;
+      await when('the revised package stands in for the redline', () => undefined);
+      await then('with both even slots listed, the redline is refused', async () => {
+        await expect(assertAncillaryTextBoxStoryProjection(original, revised, revised, {
+          changes: [...changes],
+          comparedPartPaths: new Set(),
+        })).rejects.toThrow(/Reject All section 1 even header/u);
+      });
+      await then('with only the even header listed, the redline is refused', async () => {
+        await expect(assertAncillaryTextBoxStoryProjection(original, revised, revised, {
+          changes: [changes[0]],
+          comparedPartPaths: new Set(),
+        })).rejects.toThrow(/Reject All section 1 even header/u);
+      });
+    },
+  );
+
+  test(
+    'refuses a redline whose dormant even footer would replace the original under the original switch',
+    async ({ given, when }: AllureBddContext) => {
+      // Second review of #1676, end to end: a text-box edit in the default
+      // header reaches the ancillary check, the even header keeps an earlier
+      // tracked insertion, and a first-page footer is added.
+      const [original, revised] = await given('the dormant even footer case with a header text box, an earlier insertion and a new first-page footer', async () => {
+        const raw = await packageWith(
+          paragraph('Body, revised'),
+          dormantEvenFooterReferences + ref('footer', 'rIdFf', 'first'),
+          [...dormantEvenFooterParts('Wrong dormant footer'), part('rIdFf', 'footer', 'footer3.xml', 'New first-page footer')],
+          { titlePage: true },
+        );
+        const archive = await DocxArchive.load(raw);
+        archive.setFile('word/header2.xml', (await archive.getFile('word/header2.xml'))!.replace(
+          '</w:r>',
+          '</w:r><w:ins w:id="7" w:author="Earlier"><w:r><w:t> Added</w:t></w:r></w:ins>',
+        ));
+        return Promise.all([
+          withHeaderTextBox(
+            await packageWith(paragraph('Body'), dormantEvenFooterReferences, dormantEvenFooterParts('Shared original footer'), { settingsContents: EVEN_AND_ODD }),
+            'Old box',
+          ),
+          withHeaderTextBox(await archive.save(), 'New box'),
+        ]);
+      });
+      await when('the pair is compared, the comparison refuses instead of publishing', async () => {
+        await expect(compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS)).rejects.toThrow(
+          /Reject All section 1 even header/u,
+        );
       });
     },
   );

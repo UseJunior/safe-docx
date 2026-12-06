@@ -6080,8 +6080,10 @@ export interface UnrepresentedStoryParts {
  * lists that section's even header or footer in `unrepresentedChanges`, and
  * when, read under the original's switch, Reject All shows the original's own
  * story on that page (a listed part is not held to its revised story there),
- * so the story is still in the package (#1665). Any other difference is
- * refused. `w:titlePg` gets no such allowance: it is a section property,
+ * so the story is still in the package (#1665). Under the original's switch a
+ * listed part is held to its revised story only where the redline shows that
+ * part under its own switch; a part only the original's switch shows must
+ * show the original's story. Any other difference is refused. `w:titlePg` gets no such allowance: it is a section property,
  * which the comparison changes through `w:sectPrChange`, and Reject All
  * restores it (§17.13.5.32).
  *
@@ -6177,13 +6179,15 @@ export async function assertAncillaryTextBoxStoryProjection(
   );
   // Blank pages stay in the inventory until here, so a listed part that
   // shows nothing still replaces the original's expectation for its pages.
+  // `heldPartPaths` narrows the listed parts that may be held to revised.
   const expectedRejectedFor = async (
     rejected: readonly DisplayedStoryPage[],
+    heldPartPaths: ReadonlySet<string> = excludedPartPaths,
   ): Promise<Map<string, string | null>> => {
     const expected = new Map(expectedOriginal.map((page) => [page.key, page.content]));
     const heldToRevisedKeys = new Set<string>();
     for (const page of rejected) {
-      if (page.targetPath === undefined || !excludedPartPaths.has(page.targetPath)) continue;
+      if (page.targetPath === undefined || !heldPartPaths.has(page.targetPath)) continue;
       heldToRevisedKeys.add(page.key);
       const revisedPartXml = await revisedArchive.getFile(page.targetPath);
       expected.set(
@@ -6219,7 +6223,12 @@ export async function assertAncillaryTextBoxStoryProjection(
   // that page, so the original's story is still there. A listed part is not
   // held to its revised story on such a page: the listing discloses the
   // switch, it cannot also stand in for the original (review of #1676). The
-  // other pages keep the ordinary expectation under the original's switch.
+  // other pages keep the ordinary expectation under the original's switch,
+  // except that only a listed part the redline itself shows under its own
+  // switch is held to its revised story: a part only the original's switch
+  // shows is dormant in the redline, so its listing discloses nothing a
+  // reader sees, and its pages must show the original's story too (second
+  // review of #1676).
   const onlySwitchedEvenPagesDiffer = async (): Promise<boolean> => {
     if (!rejectedUnderOriginalSwitch) return false;
     const expected = pageEntriesByKey(expectedRejectedPages);
@@ -6232,7 +6241,11 @@ export async function assertAncillaryTextBoxStoryProjection(
         change.scope === kind && change.role === 'even' && change.sectionIndex === Number(ordinal));
     });
     if (!disclosed) return false;
-    const expectedUnderOriginalSwitch = await expectedRejectedFor(rejectedUnderOriginalSwitch);
+    const shownPartPaths = new Set(rejectedCompared.flatMap((page) => page.targetPath ?? []));
+    const expectedUnderOriginalSwitch = await expectedRejectedFor(
+      rejectedUnderOriginalSwitch,
+      new Set([...excludedPartPaths].filter((path) => shownPartPaths.has(path))),
+    );
     const originalPages = new Map(expectedOriginal.map(pageContent));
     for (const key of switchedKeys) expectedUnderOriginalSwitch.set(key, originalPages.get(key) ?? null);
     return same(
