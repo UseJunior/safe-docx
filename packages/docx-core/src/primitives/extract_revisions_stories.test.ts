@@ -184,6 +184,12 @@ describe('revision extraction across stories (#1643)', () => {
       ['custom XML range in a cell',
         `<w:tbl><w:tr><w:tc><w:customXmlInsRangeStart ${REV(75)}/><w:customXml w:element="x"><w:p><w:r><w:t>Tagged</w:t></w:r></w:p></w:customXml><w:customXmlInsRangeEnd w:id="75"/></w:tc></w:tr></w:tbl><w:p/>`,
         ['range:INSERTION:75']],
+      ['block-level insertion directly in the text box',
+        `<w:ins ${REV(77)}><w:r><w:t>Loose</w:t></w:r></w:ins><w:p><w:r><w:t>Keep</w:t></w:r></w:p>`,
+        ['block:INSERTION:77']],
+      ['custom XML range directly in the text box',
+        `<w:customXmlInsRangeStart ${REV(78)}/><w:customXml w:element="x"><w:p><w:r><w:t>Tagged</w:t></w:r></w:p></w:customXml><w:customXmlInsRangeEnd w:id="78"/>`,
+        ['range:INSERTION:78']],
       ['block-level insertion in a cell',
         `<w:tbl><w:tr><w:tc><w:ins ${REV(76)}><w:r><w:t>Loose</w:t></w:r></w:ins><w:p/></w:tc></w:tr></w:tbl><w:p/>`,
         ['block:INSERTION:76']],
@@ -198,6 +204,26 @@ describe('revision extraction across stories (#1643)', () => {
           : `<w:comments xmlns:w="${W}"><w:comment w:id="0" w:author="R">${textBox(inner)}</w:comment></w:comments>`;
         const changes = extractRevisions(parseXml(xml), []).changes;
         expect(changes.flatMap((c) => c.revisions.map((r) => `${c.scope ?? 'paragraph'}:${r.type}:${r.id}`))).toEqual(expected);
+      }
+    }
+  });
+
+  test('a block wrapper leaves the formatting changes of a paragraph it contains to that paragraph', () => {
+    const bold = `<w:r><w:rPr><w:b/><w:rPrChange ${REV(93)}><w:rPr/></w:rPrChange></w:rPr><w:t>Bold</w:t></w:r>`;
+    const shapes = [
+      // A wrapped run holding a text box whose paragraph carries the change.
+      `<w:ins ${REV(91)}><w:r><w:pict><w:txbxContent><w:p>${bold}</w:p></w:txbxContent></w:pict></w:r></w:ins><w:p><w:r><w:t>Keep</w:t></w:r></w:p>`,
+      // A wrapper directly around a paragraph.
+      `<w:ins ${REV(91)}><w:p>${bold}</w:p></w:ins><w:p><w:r><w:t>Keep</w:t></w:r></w:p>`,
+    ];
+    for (const shape of shapes) {
+      for (const root of ['document', 'comments']) {
+        const xml = root === 'document'
+          ? `<w:document xmlns:w="${W}"><w:body>${shape}</w:body></w:document>`
+          : `<w:comments xmlns:w="${W}"><w:comment w:id="0" w:author="R">${shape}</w:comment></w:comments>`;
+        const changes = extractRevisions(parseXml(xml), []).changes;
+        expect(changes.flatMap((c) => c.revisions.map((r) => `${c.scope ?? 'paragraph'}:${r.type}:${r.id}`)))
+          .toEqual(['block:INSERTION:91', 'paragraph:FORMAT_CHANGE:93']);
       }
     }
   });

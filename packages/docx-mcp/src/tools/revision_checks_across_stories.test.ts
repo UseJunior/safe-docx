@@ -359,6 +359,35 @@ describe('Revision checks across stories', () => {
     }
   });
 
+  test('reports each marker once when block wrappers and text boxes nest, cleared by accept', async () => {
+    const bold = `<w:r><w:rPr><w:b/><w:rPrChange ${REV(96)}><w:rPr/></w:rPrChange></w:rPr><w:t>Bold</w:t></w:r>`;
+    const content =
+      // A block insertion wrapping a run whose text box paragraph carries a formatting change.
+      `<w:ins ${REV(95)}><w:r><w:pict><w:txbxContent><w:p>${bold}</w:p></w:txbxContent></w:pict></w:r></w:ins>` +
+      // A block insertion directly inside a text box, beside the text box paragraph.
+      `<w:p><w:r><w:t>Outer</w:t></w:r><w:r><w:pict><w:txbxContent><w:ins ${REV(97)}><w:r><w:t>Loose</w:t></w:r></w:ins><w:p><w:r><w:t>Keep</w:t></w:r></w:p></w:txbxContent></w:pict></w:r></w:p>`;
+    for (const where of ['body', 'comment'] as const) {
+      const opened = where === 'body'
+        ? await openSession([], { xml: documentXml(content) })
+        : await openSession([], {
+          xml: documentXml(PLAIN_BODY),
+          extraFiles: {
+            'word/_rels/document.xml.rels': rels([['rIdC', 'comments', 'comments.xml']]),
+            'word/comments.xml': `${XML_DECL}<w:comments xmlns:w="${W_NS}"><w:comment w:id="0" w:author="R">${content}</w:comment></w:comments>`,
+          },
+        });
+      const before = await check(opened.mgr, opened.filePath);
+      expect(before.has.marker_stats).toMatchObject({ insertions: 2, rpr_changes: 1, total_markers: 3 });
+      const entries = before.extracted.changes.flatMap((c: Json) => c.revisions.map((r: Json) => `${c.scope ?? 'paragraph'}:${r.type}:${r.id}`));
+      expect(entries).toEqual(['block:INSERTION:95', 'paragraph:FORMAT_CHANGE:96', 'block:INSERTION:97']);
+      expect(entries).toHaveLength(before.has.marker_stats.total_markers);
+      assertSuccess(await acceptChanges(opened.mgr, { file_path: opened.filePath }) as { success: boolean }, 'accept_changes');
+      const after = await check(opened.mgr, opened.filePath);
+      expect(after.has.has_tracked_changes).toBe(false);
+      expect(after.extracted.total_changes).toBe(0);
+    }
+  });
+
   test('labels a result with the edit revision its snapshot was taken at when an edit lands mid-read', async () => {
     const { mgr, filePath } = await openSession([], {
       xml: documentXml(`<w:p><w:r><w:t>Base</w:t></w:r>${TRACKED_INSERTION}</w:p>`),

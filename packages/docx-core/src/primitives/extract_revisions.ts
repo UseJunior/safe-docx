@@ -247,15 +247,26 @@ function paragraphIsEntirelyDeleted(p: Element): boolean {
   return hasContent;
 }
 
-/** Elements that own the revision markup beneath them. */
-const OWNER_LOCALS = new Set(['p', 'tbl', 'tr', 'tc']);
+/**
+ * Elements that own the revision markup beneath them. Text-box content
+ * (`w:txbxContent`) holds block-level content (its schema type
+ * `CT_TxbxContent` is `EG_BlockLevelElts` in the Transitional wml.xsd), so a
+ * wrapper directly inside it sits at block level and no enclosing paragraph
+ * owns it.
+ */
+const OWNER_LOCALS = new Set(['p', 'tbl', 'tr', 'tc', 'txbxContent']);
+
+/** True when `node` is an element that owns the revision markup beneath it. */
+function isOwnerElement(node: Node): boolean {
+  return node.nodeType === 1 && (node as Element).namespaceURI === W_NS && OWNER_LOCALS.has((node as Element).localName);
+}
 
 /**
  * The revision elements of one kind that belong to paragraph `p`: those whose
- * nearest paragraph, table, row or cell ancestor is `p` itself. A paragraph
- * holding a text box (`w:txbxContent`) contains the text box's own
- * paragraphs and tables, whose revisions belong to them and are reported by
- * their own records, never a second time by the enclosing paragraph.
+ * nearest paragraph, table, row, cell or text-box content ancestor is `p`
+ * itself. A paragraph holding a text box (`w:txbxContent`) contains the text
+ * box's own block content, whose revisions are reported by its own records,
+ * never a second time by the enclosing paragraph.
  */
 function ownedRevisionElements(p: Element, localName: string): Element[] {
   const owned: Element[] = [];
@@ -264,7 +275,7 @@ function ownedRevisionElements(p: Element, localName: string): Element[] {
     const el = all[i]!;
     let cur: Node | null = el.parentNode;
     while (cur && cur !== p) {
-      if (cur.nodeType === 1 && (cur as Element).namespaceURI === W_NS && OWNER_LOCALS.has((cur as Element).localName)) break;
+      if (isOwnerElement(cur)) break;
       cur = cur.parentNode;
     }
     if (cur === p) owned.push(el);
@@ -848,10 +859,13 @@ export function extractRevisions(
       // A content wrapper at block level (body, cell, note, comment): no
       // paragraph owns it. Row markers under w:trPr are the row record's.
       // Run property changes of the wrapped runs belong to the nearest
-      // enclosing wrapper, so nested wrappers never report them twice.
+      // enclosing wrapper, so nested wrappers never report them twice. A
+      // paragraph, table, row, cell or text box inside the wrapper owns its
+      // own changes and reports them in its own record.
       const formatChanges = Array.from(self.getElementsByTagNameNS(W_NS, 'rPrChange')).filter((change) => {
         let cur: Node | null = change.parentNode;
         while (cur && cur !== self) {
+          if (isOwnerElement(cur)) return false;
           if (cur.nodeType === 1 && (cur as Element).namespaceURI === W_NS && CONTENT_WRAPPER_TYPES.has((cur as Element).localName)) return false;
           cur = cur.parentNode;
         }
@@ -863,11 +877,10 @@ export function extractRevisions(
       ]);
     }
     // Same ownership rule as ownedRevisionElements: the nearest paragraph,
-    // table, row or cell owns what lies beneath it, so a table inside a text
-    // box takes its markup back from the paragraph holding the text box.
-    const childInsideParagraph = isW(el, 'p')
-      ? true
-      : (isW(el, 'tbl') || isW(el, 'tr') || isW(el, 'tc')) ? false : insideParagraph;
+    // table, row, cell or text-box content owns what lies beneath it, so the
+    // block content of a text box takes its markup back from the paragraph
+    // holding the text box.
+    const childInsideParagraph = isW(el, 'p') ? true : isOwnerElement(el) ? false : insideParagraph;
     for (let i = 0; i < el.childNodes.length; i++) {
       const child = el.childNodes[i]!;
       if (child.nodeType === 1) walk(child as Element, childInsideParagraph);
