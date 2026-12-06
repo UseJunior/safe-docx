@@ -62,3 +62,7 @@ branch as a mappable scenario.
 - Follow-up: the apparent unreachability of the cross-run passes (candidate dead
   code) is tracked separately for engine cleanup; this change does not remove
   them.
+
+## Archived without spec changes
+
+Shipped in #537. Its MODIFIED target, "Inplace Reconstruction Cross-Run Recovery", was removed with the legacy comparison spine (#898, #908). It was archived with `--skip-specs`, so canonical specs are unchanged.

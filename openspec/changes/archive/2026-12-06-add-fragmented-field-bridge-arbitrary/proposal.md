@@ -66,3 +66,7 @@ All changes are inside `packages/docx-core/src/integration/lean-spec-bridge.test
 - **No Lean changes. No production-engine code changes.**
 - **CI:** the new property runs in the standard `@usejunior/docx-core` workspace test job alongside the existing bridge properties; no new CI wiring. `npm run check:spec-coverage` must continue to pass once the new requirement's scenarios are mapped via `.openspec()` tags. The file already declares `const TEST_FEATURE`, so the `allure-labels` gate is satisfied.
 - **Runtime:** adds one `fc.assert` property at `numRuns: 100`, building and comparing real DOCX buffers — comparable to the existing field-bearing properties; the existing `{ timeout: 60_000 }` describe budget covers it.
+
+## Archived without spec changes
+
+Shipped in #296. #826 removed `fragmentedFieldPairArb`, the Lean spec bridge test and the inplace residual axioms it targeted, and #898 removed the inplace and rebuild reconstruction paths. It was archived with `--skip-specs`, so canonical specs are unchanged.

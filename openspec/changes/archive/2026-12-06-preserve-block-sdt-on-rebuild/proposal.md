@@ -36,3 +36,7 @@ even when the control itself is unchanged.
   identity, package relationship closure, rebuild scaffold, focused and ILPA
   corpus tests, ECMA registry, DPT pin and capability projection
 - Ref: #582, #660
+
+## Archived without spec changes
+
+Shipped in #608 and #662. #898 removed forced rebuild. The cross-implementation-conformance MODIFIED block targets "Suite Revision Is SHA-Pinned", but canonical calls that requirement "Pinned Suite Revision". The suite pin it names (`ba9936af`) is still the pinned commit, and the SDT citations it asks for are registry facts, but neither is promoted here. Scenario XIMPL-09 is still live and not canonical: `cross-implementation-suite.test.ts` runs both neutral content-control scenarios at the pinned suite commit and accepts only `pass` or `pass-divergent` for the normative scenario and only `invariant-pass` for the metamorphic one. Canonical cross-implementation-conformance specifies the self-check and the pin but not this per-oracle acceptance rule; promoting it is deferred to a new change. It was archived with `--skip-specs`, so canonical specs are unchanged.

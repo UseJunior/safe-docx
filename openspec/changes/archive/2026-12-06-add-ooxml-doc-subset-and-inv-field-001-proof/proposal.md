@@ -61,3 +61,7 @@ Tracking issue: [#201](https://github.com/UseJunior/safe-docx/issues/201).
 - **Affected code:** `verification/lean/Tier2/` (new — `OoxmlModel.lean`, `FieldStructure.lean`, `WalkLemmas.lean`, `AcceptReject.lean`, `InvFieldOne.lean`, `README.md`), `verification/lean/LeanSpike/Spec.lean` (axiom rewires + sorry closure), `verification/lean/LeanSpike.lean` (import), `verification/lean/README.md` (docs), `verification/ROADMAP.md` (status + framing), `packages/docx-core/src/integration/lean-spec-bridge.test.ts` (one new test case).
 - **No production-engine code changes.** All work is inside `verification/lean/` and the test layer.
 - **CI:** the existing `.github/workflows/lean-build.yml` already runs `lake build` and a sorry audit; this change adds new modules to that surface and keeps the audit zero-sorry outside `Spec.lean:95` (`inv_rt_001`, which remains the only remaining sorry). The new field-bearing bridge case runs in the standard workspace-test job.
+
+## Archived without spec changes
+
+Scaffolded in #202 and shipped in #208. Every scenario concerns the Lean proof of INV-FIELD-001, which #826 and #971 removed with the Lean subsystem. It was archived with `--skip-specs`, so canonical specs are unchanged.
