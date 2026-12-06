@@ -177,6 +177,7 @@ import { choosePlaceholderRevisionDate, finalizePlaceholderRevisionDates } from 
 import { admitComparisonInputs } from '../admission.js';
 import type { ComparisonLimits } from '../compare-types.js';
 import { inDegradationStory, recordDegradation, recordDegradations } from '../degradations.js';
+import { isReservedNoteEntry } from './reservedNoteEntry.js';
 
 const OFFICE_RELATIONSHIP_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const PACKAGE_RELATIONSHIP_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -2746,9 +2747,9 @@ async function mergeAuxiliaryPartDefinitions(
   } else {
     // Create part from scratch: clone root from merge source, drop every
     // non-reserved entry, then append the missing referenced ones.
-    // Reserved entries are footnote/endnote separators identified by
-    // w:type="separator" / w:type="continuationSeparator" — Word expects
-    // them to exist and they don't carry user content. Filtering by w:type
+    // Reserved entries (separator, continuation separator, continuation
+    // notice) are identified by w:type — Word expects them to exist and they
+    // don't carry user content. Filtering by w:type
     // (not by magic w:id values) keeps this robust across authoring tools.
     const newDoc = parseXml(sourcePartXml);
     const rootEl = newDoc.getElementsByTagName(descriptor.rootTag)[0] as Element;
@@ -2757,10 +2758,7 @@ async function mergeAuxiliaryPartDefinitions(
       const toRemove: Element[] = [];
       for (let i = 0; i < existingEntries.length; i++) {
         const el = existingEntries[i] as Element;
-        const type = el.getAttribute('w:type');
-        if (type !== 'separator' && type !== 'continuationSeparator') {
-          toRemove.push(el);
-        }
+        if (!isReservedNoteEntry(el)) toRemove.push(el);
       }
       for (const el of toRemove) {
         rootEl.removeChild(el);

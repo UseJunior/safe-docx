@@ -2,6 +2,7 @@ import { XMLSerializer } from '@xmldom/xmldom';
 import { countOperation, type DocxArchive, OOXML, parseXml } from '@usejunior/docx-core';
 import { canonicalNoteId } from './ancillaryFieldSafety.js';
 import { currentTimeBudget } from '../timeBudget.js';
+import { isReservedNoteEntry } from './reservedNoteEntry.js';
 
 const W = OOXML.W_NS;
 const serializer = new XMLSerializer();
@@ -89,10 +90,6 @@ async function readRelationships(archive: DocxArchive, kind: NoteKind): Promise<
   return relationships;
 }
 
-function isSeparator(entry: Element): boolean {
-  const type = entry.getAttributeNS(W, 'type');
-  return type === 'separator' || type === 'continuationSeparator';
-}
 
 async function readSide(archive: DocxArchive, kind: NoteKind): Promise<NoteSide | undefined> {
   const part = `word/${kind}s.xml`;
@@ -122,7 +119,7 @@ async function readSide(archive: DocxArchive, kind: NoteKind): Promise<NoteSide 
   for (const entry of Array.from(notes.getElementsByTagNameNS(W, kind))) {
     const id = canonicalNoteId(entry.getAttributeNS(W, 'id') ?? '');
     if (id === undefined || entries.has(id)) return;
-    if (!isSeparator(entry)) entries.set(id, entry);
+    if (!isReservedNoteEntry(entry)) entries.set(id, entry);
   }
   if (sequence.some((id) => !entries.has(id))) return;
   return { document, notes, references, sequence, entries };
