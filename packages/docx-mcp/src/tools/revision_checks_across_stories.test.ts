@@ -334,6 +334,31 @@ describe('Revision checks across stories', () => {
     }
   });
 
+  test('reports block-level insertion and move wrappers outside any paragraph, cleared by accept', async () => {
+    const blockContent = `<w:ins ${REV(93)}><w:r><w:t>Loose</w:t></w:r></w:ins><w:moveTo ${REV(94)}><w:r><w:t>Moved</w:t></w:r></w:moveTo><w:p><w:r><w:t>Plain</w:t></w:r></w:p>`;
+    for (const where of ['body', 'comment'] as const) {
+      const opened = where === 'body'
+        ? await openSession([], { xml: documentXml(blockContent) })
+        : await openSession([], {
+          xml: documentXml(PLAIN_BODY),
+          extraFiles: {
+            'word/_rels/document.xml.rels': rels([['rIdC', 'comments', 'comments.xml']]),
+            'word/comments.xml': `${XML_DECL}<w:comments xmlns:w="${W_NS}"><w:comment w:id="0" w:author="R">${blockContent}</w:comment></w:comments>`,
+          },
+        });
+      const before = await check(opened.mgr, opened.filePath);
+      expect(before.has.marker_stats).toMatchObject({ insertions: 1, move_to: 1, total_markers: 2 });
+      expect(before.extracted.changes.map((c: Json) => [c.scope, c.revisions[0].type, c.revisions[0].text])).toEqual([
+        ['block', 'INSERTION', 'Loose'],
+        ['block', 'MOVE_TO', 'Moved'],
+      ]);
+      assertSuccess(await acceptChanges(opened.mgr, { file_path: opened.filePath }) as { success: boolean }, 'accept_changes');
+      const after = await check(opened.mgr, opened.filePath);
+      expect(after.has.has_tracked_changes).toBe(false);
+      expect(after.extracted.total_changes).toBe(0);
+    }
+  });
+
   test('labels a result with the edit revision its snapshot was taken at when an edit lands mid-read', async () => {
     const { mgr, filePath } = await openSession([], {
       xml: documentXml(`<w:p><w:r><w:t>Base</w:t></w:r>${TRACKED_INSERTION}</w:p>`),

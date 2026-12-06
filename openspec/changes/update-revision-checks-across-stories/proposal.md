@@ -19,9 +19,10 @@ rejecting skipped a document that had revisions.
 - Both tools cover every revision kind accept/reject resolve. Revisions that
   sit outside a paragraph (cell insertions, deletions, merges and property
   changes; table property and grid changes; row property exceptions;
-  body-level section property changes; custom XML range revisions) were
+  body-level section property changes; block-level insertion, deletion and
+  move wrappers; custom XML range revisions) were
   invisible to both tools even in the body; `extract_revisions` now reports
-  them as `cell`, `table`, `row`, `section` and `range` records, and
+  them as `cell`, `table`, `row`, `section`, `block` and `range` records, and
   `has_tracked_changes` counts them. A custom XML range that crosses
   structure stays visible even though accept/reject leave it in place.
 - A paragraph holding a text box no longer reports the text box's

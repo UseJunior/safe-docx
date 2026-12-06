@@ -146,6 +146,23 @@ describe('revision extraction across stories (#1643)', () => {
     for (const change of changes) expect(change).toMatchObject({ part: 'word/document.xml', story: 'body' });
   });
 
+  test('reports block-level insertion, deletion and move wrappers once, with their text', () => {
+    const doc = parseXml(`<w:document xmlns:w="${W}"><w:body>` +
+      `<w:ins ${REV(81)}><w:r><w:t>Added</w:t></w:r></w:ins>` +
+      `<w:del ${REV(82)}><w:r><w:delText>Gone</w:delText></w:r></w:del>` +
+      `<w:moveTo ${REV(83)}><w:r><w:rPr><w:b/><w:rPrChange ${REV(85)}><w:rPr/></w:rPrChange></w:rPr><w:t>Moved</w:t></w:r></w:moveTo>` +
+      '<w:p><w:r><w:t>Plain</w:t></w:r></w:p>' +
+      '<w:tbl><w:tr><w:trPr>' + `<w:del ${REV(84)}/>` + '</w:trPr><w:tc><w:p><w:r><w:t>Row</w:t></w:r></w:p></w:tc></w:tr></w:tbl>' +
+      '</w:body></w:document>');
+    const changes = extractRevisions(doc, []).changes;
+    expect(changes.map((c) => [c.scope, c.revisions.map((r) => `${r.type}:${r.id}:${r.text}`)])).toEqual([
+      ['block', ['INSERTION:81:Added']],
+      ['block', ['DELETION:82:Gone']],
+      ['block', ['MOVE_TO:83:Moved', 'FORMAT_CHANGE:85:']],
+      ['row', ['ROW_DELETION:84:Row']],
+    ]);
+  });
+
   test('finds a surviving row through its own stamp when reject merges its first paragraph away', () => {
     const row = '<w:tbl><w:tr><w:trPr>' + `<w:trPrChange ${REV(61)}><w:trPr/></w:trPrChange>` + '</w:trPr><w:tc>' +
       `<w:p><w:pPr><w:rPr><w:ins ${REV(62)}/></w:rPr></w:pPr><w:r><w:t xml:space="preserve">Left </w:t></w:r></w:p>` +
@@ -167,6 +184,9 @@ describe('revision extraction across stories (#1643)', () => {
       ['custom XML range in a cell',
         `<w:tbl><w:tr><w:tc><w:customXmlInsRangeStart ${REV(75)}/><w:customXml w:element="x"><w:p><w:r><w:t>Tagged</w:t></w:r></w:p></w:customXml><w:customXmlInsRangeEnd w:id="75"/></w:tc></w:tr></w:tbl><w:p/>`,
         ['range:INSERTION:75']],
+      ['block-level insertion in a cell',
+        `<w:tbl><w:tr><w:tc><w:ins ${REV(76)}><w:r><w:t>Loose</w:t></w:r></w:ins><w:p/></w:tc></w:tr></w:tbl><w:p/>`,
+        ['block:INSERTION:76']],
       ['table grid change',
         `<w:tbl><w:tblGrid><w:gridCol w:w="10"/><w:tblGridChange ${REV(74)}><w:tblGrid/></w:tblGridChange></w:tblGrid><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl><w:p/>`,
         ['table:FORMAT_CHANGE:74']],

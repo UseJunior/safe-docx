@@ -117,16 +117,18 @@ export type ParagraphRevision = {
    * are the cell's paragraphs joined by newlines. `table` on records for a
    * table property or grid change (`w:tblPrChange`, `w:tblGridChange`),
    * keyed by the table's first paragraph, with empty texts. `section` on a
-   * body-level section property change, and `range` on a custom XML range
-   * revision outside any paragraph; both have `para_id: null` and empty
-   * texts. These revisions live outside a paragraph, so the paragraph walk
+   * body-level section property change, `range` on a custom XML range
+   * revision outside any paragraph, and `block` on an insertion, deletion or
+   * move wrapper that sits at block level rather than inside a paragraph;
+   * these have `para_id: null` and empty texts (a `block` entry carries the
+   * wrapped text). These revisions live outside a paragraph, so the paragraph walk
    * alone would miss them, although accept/reject resolve them.
    *
    * `definition` on records from a definition part (a style or numbering
    * level property change); `definition` then says what was revised and the
    * texts are empty. Paragraph records omit `scope`.
    */
-  scope?: 'row' | 'cell' | 'table' | 'section' | 'range' | 'definition';
+  scope?: 'row' | 'cell' | 'table' | 'section' | 'range' | 'block' | 'definition';
   /** Package part the record comes from, when the caller named it. */
   part?: string;
   /** Story the record comes from, when the caller named the part. */
@@ -172,6 +174,14 @@ const CUSTOM_XML_RANGE_STARTS: ReadonlyArray<[string, RevisionType]> = [
   ['customXmlMoveToRangeStart', 'MOVE_TO'],
 ];
 const CUSTOM_XML_RANGE_START_TYPES = new Map<string, RevisionType>(CUSTOM_XML_RANGE_STARTS);
+
+/** Content revision wrappers and the revision type each records. */
+const CONTENT_WRAPPER_TYPES = new Map<string, RevisionType>([
+  ['ins', 'INSERTION'],
+  ['del', 'DELETION'],
+  ['moveFrom', 'MOVE_FROM'],
+  ['moveTo', 'MOVE_TO'],
+]);
 
 /**
  * Check if a paragraph is entirely inserted (all content is inside w:ins).
@@ -794,7 +804,7 @@ export function extractRevisions(
   // Records whose revision is not tied to one paragraph's text: a table
   // property or grid change, a body-level section property change, or a
   // custom XML range revision outside any paragraph.
-  const pushStructural = (scope: 'table' | 'section' | 'range', paraId: string | null, revisions: RevisionEntry[]): void => {
+  const pushStructural = (scope: 'table' | 'section' | 'range' | 'block', paraId: string | null, revisions: RevisionEntry[]): void => {
     if (revisions.length === 0) return;
     changedParagraphs.push({
       para_id: paraId,
@@ -815,6 +825,11 @@ export function extractRevisions(
   // is a paragraph, which then reports this element's revisions itself.
   const walk = (el: Element, insideParagraph: boolean): void => {
     const rangeType = el.namespaceURI === W_NS ? CUSTOM_XML_RANGE_START_TYPES.get(el.localName) : undefined;
+    const self: Element = el; // not narrowed by the isW() guards below
+    const parent = el.parentNode;
+    const blockType = el.namespaceURI === W_NS && !(parent && isW(parent, 'trPr'))
+      ? CONTENT_WRAPPER_TYPES.get(el.localName)
+      : undefined;
     if (isW(el, 'tbl')) {
       const firstP = el.getElementsByTagNameNS(W_NS, 'p').item(0);
       pushStructural('table', firstP ? getParagraphBookmarkId(firstP) : null,
@@ -829,6 +844,23 @@ export function extractRevisions(
       pushStructural('section', null, directChildren(el, 'sectPrChange').map((m) => makeEntry(m, 'FORMAT_CHANGE', '')));
     } else if (!insideParagraph && rangeType) {
       pushStructural('range', null, [makeEntry(el, rangeType, '')]);
+    } else if (!insideParagraph && blockType) {
+      // A content wrapper at block level (body, cell, note, comment): no
+      // paragraph owns it. Row markers under w:trPr are the row record's.
+      // Run property changes of the wrapped runs belong to the nearest
+      // enclosing wrapper, so nested wrappers never report them twice.
+      const formatChanges = Array.from(self.getElementsByTagNameNS(W_NS, 'rPrChange')).filter((change) => {
+        let cur: Node | null = change.parentNode;
+        while (cur && cur !== self) {
+          if (cur.nodeType === 1 && (cur as Element).namespaceURI === W_NS && CONTENT_WRAPPER_TYPES.has((cur as Element).localName)) return false;
+          cur = cur.parentNode;
+        }
+        return cur === self;
+      });
+      pushStructural('block', null, [
+        makeEntry(self, blockType, getRevisionText(self)),
+        ...formatChanges.map((change) => makeEntry(change, 'FORMAT_CHANGE', '')),
+      ]);
     }
     // Same ownership rule as ownedRevisionElements: the nearest paragraph,
     // table, row or cell owns what lies beneath it, so a table inside a text

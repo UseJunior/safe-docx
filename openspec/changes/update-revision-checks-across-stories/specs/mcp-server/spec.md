@@ -9,7 +9,8 @@ SHALL report the parts they inspected in `parts_checked`, and
 comes from. Both tools SHALL cover the revision kinds accept/reject resolve,
 including ones outside a paragraph: cell insertions, deletions, merges and
 property changes, table property and grid changes, row property exceptions,
-body-level section property changes and custom XML range revisions. A
+body-level section property changes, insertion, deletion and move wrappers
+at block level, and custom XML range revisions. A
 custom XML range that crosses structure, which accept/reject leave in place,
 SHALL still be reported.
 
