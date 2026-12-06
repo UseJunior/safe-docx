@@ -3,21 +3,22 @@
 ### Requirement: Only explicitly external-facing rationales become comments
 
 The system SHALL materialize rationale as a native root Word comment only when
-comment materialization is enabled and the rationale category is exactly
-`external-facing`. It SHALL NOT normalize, infer, or select an absent or other
-category, and SHALL fail before output if more than one selected rationale names
+the rationale's visibility is exactly `external-facing` (see "Rationale
+visibility is explicit and fail-closed") and external comments are not
+suppressed. It SHALL NOT infer shareability from rationale text or surrounding
+edits, and SHALL fail before output if more than one selected rationale names
 the same operation.
 
-#### Scenario: [SDX-MDOC-34] Exact external-facing category selects one rationale
-- **GIVEN** one operation with one rationale categorized exactly `external-facing`
-- **AND** rationale-comment materialization is enabled with valid deterministic identity
+#### Scenario: [SDX-MDOC-34] Exact external-facing visibility selects one rationale
+- **GIVEN** one operation with one rationale whose visibility is exactly `external-facing`
+- **AND** external comments are not suppressed and the comment identity is valid
 - **WHEN** the Markdoc compiles
 - **THEN** the tracked DOCX SHALL contain exactly one native root comment carrying that rationale text
 - **AND** the comment SHALL be associated with that operation's tracked edit range
 
-#### Scenario: [SDX-MDOC-35] Unclassified and other categories remain private metadata
-- **GIVEN** rationales with an absent category, an internal category, or a value resembling but not equal to `external-facing`
-- **WHEN** rationale-comment materialization is enabled
+#### Scenario: [SDX-MDOC-35] Internal rationales remain private metadata
+- **GIVEN** rationales whose visibility is `internal`
+- **WHEN** external comments are enabled
 - **THEN** none of those rationales SHALL produce a comment
 - **AND** the system SHALL NOT infer shareability from rationale text or surrounding edits
 
@@ -29,22 +30,27 @@ the same operation.
 
 ### Requirement: Rationale comment identity is explicit and deterministic
 
-The system SHALL accept rationale-comment author, initials, and date as a
-separate nested compile configuration. Every value SHALL come from caller input,
-SHALL NOT fall back to tracked-revision identity or the process clock, and SHALL
-produce identical comment metadata and identifiers for identical inputs.
+The system SHALL accept rationale-comment author and initials as a separate
+nested compile configuration (or from the compilation profile). They SHALL come
+from caller input and SHALL NOT fall back to tracked-revision identity. A
+comment's date SHALL be the compilation's single build date, shared with its
+tracked revisions: the caller's `date`, the profile's pinned build date, or one
+UTC instant captured for the compilation (see "Canonical Markdoc can declare
+deterministic compilation identity"). Identical inputs, including the build
+date, SHALL produce identical comment metadata and identifiers.
 
 #### Scenario: [SDX-MDOC-37] Caller identity controls deterministic comment metadata
-- **GIVEN** valid non-empty comment author and initials plus a valid caller-supplied date
+- **GIVEN** valid non-empty comment author and initials plus a pinned build date
 - **WHEN** identical source, Markdoc, and compile options are compiled twice
 - **THEN** comment author, initials, date, identifiers, anchors, and serialized comment parts SHALL be identical
-- **AND** tracked-revision author and date MAY differ without changing comment identity
+- **AND** the comment date SHALL equal the build date
+- **AND** the tracked-revision author MAY differ without changing comment identity
 
 #### Scenario: [SDX-MDOC-38] Missing comment identity never falls back
-- **GIVEN** materialization is enabled without a valid author, initials, or date
+- **GIVEN** an external-facing rationale is to be materialized with an invalid comment author or initials
 - **WHEN** compilation begins
 - **THEN** compilation SHALL fail before mutation with a stable identity diagnostic
-- **AND** the compiler SHALL NOT substitute tracked-revision identity, defaults, or current time
+- **AND** the compiler SHALL NOT substitute tracked-revision identity or defaults
 
 ### Requirement: Each rationale anchors to its attributable tracked edit
 

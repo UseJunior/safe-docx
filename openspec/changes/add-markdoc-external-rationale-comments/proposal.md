@@ -20,3 +20,7 @@ Markdoc rationales are currently passive metadata and disappear from compiled DO
 - Affected code after approval: `packages/docx-markdoc` compiler/types/tests and the native-comment primitive in `packages/docx-core`, whose visible-text offset model does not currently address deleted text or cross-paragraph ranges
 - Compatibility: additive and opt-in; existing Markdoc and compile calls continue to emit no rationale comments
 - Tracking: Refs #860
+- Reconciled before archive: the shipped selector is rationale `visibility`
+  (allow-dual-visibility-rationales, #887), not a category, and a comment's
+  date is the compilation's shared build date (add-declarative-markdoc-
+  compilation-profile, #885), not a separate mandatory comment date.
