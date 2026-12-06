@@ -14,6 +14,13 @@
  *    The add-docx-generation change lands across phased PRs, so scenarios are
  *    intentionally unmapped mid-stream; the final phase removes --report-only
  *    from the gate wiring and the validator becomes enforcing.
+ *
+ * A delta's scenarios must be mapped by tests whose TEST_FEATURE is that
+ * change, except scenarios under `## MODIFIED Requirements`: a MODIFIED
+ * requirement restates every scenario of a requirement that an earlier change
+ * introduced, and those tests stay with that change (a test file declares one
+ * TEST_FEATURE). Those scenarios may be mapped by any scanned test, as the
+ * canonical check already requires.
  */
 
 import fs from 'node:fs/promises';
@@ -71,6 +78,22 @@ function parseScenarioEntriesFromSpec(content) {
     }
   }
   return entries;
+}
+
+function parseModifiedScenarioNames(content) {
+  const names = new Set();
+  let inModified = false;
+  for (const line of content.split('\n')) {
+    const section = line.match(/^##\s+(ADDED|MODIFIED|REMOVED|RENAMED) Requirements\s*$/);
+    if (section) {
+      inModified = section[1] === 'MODIFIED';
+      continue;
+    }
+    if (/^##\s+/.test(line)) inModified = false;
+    const scenario = inModified ? line.match(/^\s*####\s+Scenario:\s*(.+?)\s*$/) : null;
+    if (scenario) names.add(normalizeScenarioName(scenario[1]));
+  }
+  return names;
 }
 
 function parseFeatureIdFromTest(content) {
@@ -191,14 +214,17 @@ function parseArgs() {
   return { features, strict, reportOnly };
 }
 
-function evaluateFeature({ scenarios, scenarioEntries, storySet, storyIdsByName }) {
+function evaluateFeature({ scenarios, scenarioEntries, storySet, storyIdsByName, inherited }) {
+  const inheritedNames = inherited?.names ?? new Set();
+  const storySetFor = (s) => (inheritedNames.has(s) ? inherited.storySet : storySet);
+  const storyIdsFor = (s) => (inheritedNames.has(s) ? inherited.storyIdsByName : storyIdsByName);
   const sortedScenarios = [...scenarios].sort();
-  const missing = sortedScenarios.filter((s) => !storySet.has(s));
+  const missing = sortedScenarios.filter((s) => !storySetFor(s).has(s));
   const extra = [...storySet].filter((s) => !scenarios.has(s)).sort();
   const scenarioIdIssues = [];
   for (const scenario of scenarioEntries) {
-    if (!scenario.id || !storySet.has(scenario.name)) continue;
-    const mappedIds = storyIdsByName.get(scenario.name) ?? new Set();
+    if (!scenario.id || !storySetFor(scenario.name).has(scenario.name)) continue;
+    const mappedIds = storyIdsFor(scenario.name).get(scenario.name) ?? new Set();
     if (mappedIds.size === 0) {
       scenarioIdIssues.push(`${scenario.name}: expected ID [${scenario.id}] in test .openspec(...) mapping, but no ID was found`);
     } else if (!mappedIds.has(scenario.id)) {
@@ -225,11 +251,14 @@ async function main() {
   const deltaFeatureSpecFiles = await discoverGenerationDeltas();
   const deltaFeatureScenarios = new Map();
   const deltaFeatureScenarioEntries = new Map();
+  const deltaFeatureModifiedNames = new Map();
   for (const [feature, specFiles] of deltaFeatureSpecFiles) {
     const scenarios = new Set();
     const entriesByName = new Map();
+    const modifiedNames = new Set();
     for (const sf of specFiles) {
       const content = await fs.readFile(sf, 'utf-8');
+      for (const name of parseModifiedScenarioNames(content)) modifiedNames.add(name);
       for (const entry of parseScenarioEntriesFromSpec(content)) {
         scenarios.add(entry.name);
         const existing = entriesByName.get(entry.name);
@@ -239,6 +268,7 @@ async function main() {
     }
     deltaFeatureScenarios.set(feature, scenarios);
     deltaFeatureScenarioEntries.set(feature, [...entriesByName.values()]);
+    deltaFeatureModifiedNames.set(feature, modifiedNames);
   }
 
   // Scan generation/integration test files, grouped by TEST_FEATURE.
@@ -274,6 +304,12 @@ async function main() {
     }
   }
 
+  const inheritedFor = (feature) => ({
+    names: deltaFeatureModifiedNames.get(feature) ?? new Set(),
+    storySet: allStorySet,
+    storyIdsByName: allStoryIdsByName,
+  });
+
   let failures = 0;
   const report = (feature, evaluation) => {
     const { sortedScenarios, missing, extra, scenarioIdIssues } = evaluation;
@@ -305,6 +341,7 @@ async function main() {
           scenarioEntries: deltaFeatureScenarioEntries.get(feature) ?? [],
           storySet: bucket.storySet,
           storyIdsByName: bucket.storyIdsByName,
+          inherited: inheritedFor(feature),
         }),
       );
     }
@@ -332,6 +369,7 @@ async function main() {
       scenarioEntries: deltaFeatureScenarioEntries.get(feature) ?? [],
       storySet: bucket.storySet,
       storyIdsByName: bucket.storyIdsByName,
+      inherited: inheritedFor(feature),
     });
     if (strict || reportOnly) report(feature, evaluation);
     else if (evaluation.missing.length > 0 || evaluation.scenarioIdIssues.length > 0) {
