@@ -279,23 +279,51 @@ describe('header/footer slots with a changed display switch (#1665)', { timeout:
           '0:footer:even=-',
         ]));
       });
+      await then('with the original\'s even pages switch put back, Reject All shows every page of the original', async () => {
+        const archive = await DocxArchive.load(await projectedWithDocxCore(result.document, 'reject'));
+        archive.setFile('word/settings.xml', (await (await DocxArchive.load(original)).getFile('word/settings.xml'))!);
+        expect(await shownPages(await archive.save())).toEqual(await shownPages(original, rejectAllChanges));
+      });
     },
   );
 
   test(
-    'publishes a redline when both switches are turned off and the even and first-page headers are dropped, and lists the even header',
-    async ({ given, when, then }: AllureBddContext) => {
+    'refuses a redline whose Reject All would lose the original even header when both switches are turned off',
+    async ({ given, when }: AllureBddContext) => {
+      // The dropped even header is listed, but its slot holds a blank revised
+      // story, so even under the original's switch Reject All would not show
+      // the original even header: the listing cannot stand in for it.
       const [original, revised] = await given('even, odd and first-page headers; the revision drops them and turns both switches off', evenPagesTurnedOff);
-      const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-      await expectRedline({ then }, original, revised, result, ['0:header:even']);
-      await then('the title page comes back through w:sectPrChange; even pages show the odd header, and the even header is listed', async () => {
-        expect(listedStories(result)).toContain('header:removed:0:even');
-        const rejected = await shownPages(await projectedWithDocxCore(result.document, 'reject'));
-        expect(rejected).toEqual(expect.arrayContaining([
-          '0:header:first=First header',
-          '0:header:odd=Odd header',
-          '0:header:even=Odd header',
+      await when('the pair is compared, the comparison refuses instead of publishing', async () => {
+        await expect(compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS)).rejects.toThrow(
+          /Reject All section 1 even header/u,
+        );
+      });
+    },
+  );
+
+  test(
+    'refuses a redline whose listed dormant even footer would replace the original even footer',
+    async ({ given, when }: AllureBddContext) => {
+      // Review of #1676: the revision turns even pages off, drops the default
+      // footer and keeps a different dormant even footer. The even slot is
+      // listed and its revised part would read as the original's under the
+      // #1391 hold; the original even footer must come back instead.
+      const references = ref('footer', 'rIdFe', 'even') + ref('footer', 'rIdFd');
+      const [original, revised] = await given('default and even footers under even pages; the revision keeps only a different dormant even footer', () =>
+        Promise.all([
+          packageWith(paragraph('Body'), references, [
+            part('rIdFd', 'footer', 'footer1.xml', 'Default'),
+            part('rIdFe', 'footer', 'footer2.xml', 'Original even'),
+          ], { settingsContents: EVEN_AND_ODD }),
+          packageWith(paragraph('Body, revised'), ref('footer', 'rIdFe', 'even'), [
+            part('rIdFe', 'footer', 'footer2.xml', 'Revised dormant even'),
+          ]),
         ]));
+      await when('the pair is compared, the comparison refuses instead of publishing', async () => {
+        await expect(compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS)).rejects.toThrow(
+          /Reject All section 1 even footer/u,
+        );
       });
     },
   );
