@@ -1,0 +1,116 @@
+name: docx-compare nightly oracles
+
+# Production-hardening plan Step 6: the checks too slow or too dependent on
+# an installed reader for every pull request. Each step fails the job; a
+# reader suite that cannot find LibreOffice fails rather than skips, because
+# every *_READER_REQUIRED switch is set.
+
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+    inputs:
+      fuzz_runs:
+        description: Structural fuzzer cases
+        required: false
+        default: "2000"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docx-compare-nightly
+  cancel-in-progress: false
+
+jobs:
+  oracles:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      SAFE_DOCX_SOFFICE_BIN: /usr/bin/soffice
+      SAFE_DOCX_BLOCK_CONTAINER_READER_REQUIRED: "1"
+      SAFE_DOCX_CARRIED_FOOTER_READER_REQUIRED: "1"
+      SAFE_DOCX_HEADER_FOOTER_TABLE_ROWS_READER_REQUIRED: "1"
+      SAFE_DOCX_HEADER_FOOTER_TEXT_BOX_READER_REQUIRED: "1"
+      SAFE_DOCX_LAYERED_FORMATTING_READER_REQUIRED: "1"
+      SAFE_DOCX_LISTED_STORY_SLOT_READER_REQUIRED: "1"
+      SAFE_DOCX_NOTE_READER_REQUIRED: "1"
+      SAFE_DOCX_PICTURE_PAYLOAD_READER_REQUIRED: "1"
+      SAFE_DOCX_PRESERVED_BODY_READER_REQUIRED: "1"
+      SAFE_DOCX_SECTION_BREAK_TEXT_BOX_READER_REQUIRED: "1"
+      SAFE_DOCX_SLOT_LIFECYCLE_READER_REQUIRED: "1"
+      SAFE_DOCX_TABLE_ROW_READER_REQUIRED: "1"
+      SAFE_DOCX_TABLE_TOPOLOGY_READER_REQUIRED: "1"
+      SAFE_DOCX_TEXT_BOX_DRAWING_READER_REQUIRED: "1"
+      SAFE_DOCX_TEXT_BOX_HYPERLINK_READER_REQUIRED: "1"
+      SAFE_DOCX_TEXT_BOX_STORAGE_READER_REQUIRED: "1"
+      SAFE_DOCX_CORPUS_READER_REQUIRED: "1"
+      # The secrets context is not available in a step's `if:`.
+      HAS_PLATFORM_TESTS_TOKEN: ${{ secrets.DOCX_PLATFORM_TESTS_TOKEN != '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install LibreOffice
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libreoffice-writer
+          soffice --version
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build workspaces
+        run: npm run build
+
+      - name: Restore comparison corpus cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/open-agreements-cache
+          key: real-comparison-corpus-${{ hashFiles('packages/docx-compare/src/integration/real-corpus-manifest.json', 'packages/docx-compare/src/integration/real-corpus-pairs-manifest.json') }}
+          restore-keys: real-comparison-corpus-
+
+      - name: Materialize SHA-256-verified comparison corpus
+        run: node scripts/prepare_real_comparison_corpus.mjs "$RUNNER_TEMP/open-agreements-cache"
+
+      # The platform suite is a private repository; without the token the
+      # step is skipped and the cross-implementation suite logs its skip.
+      - name: Check out the pinned docx-platform-tests suite
+        if: env.HAS_PLATFORM_TESTS_TOKEN == 'true'
+        run: |
+          sha=$(node -p "require('./packages/docx-core/src/integration/docx-platform-tests.pin.json').pinnedCommitSha")
+          git clone --filter=blob:none \
+            "https://x-access-token:${DOCX_PLATFORM_TESTS_TOKEN}@github.com/open-agreements/docx-platform-tests.git" \
+            "$RUNNER_TEMP/docx-platform-tests"
+          git -C "$RUNNER_TEMP/docx-platform-tests" checkout --detach "$sha"
+          echo "DOCX_PLATFORM_TESTS_DIR=$RUNNER_TEMP/docx-platform-tests" >> "$GITHUB_ENV"
+        env:
+          DOCX_PLATFORM_TESTS_TOKEN: ${{ secrets.DOCX_PLATFORM_TESTS_TOKEN }}
+
+      - name: Reader suites (LibreOffice required)
+        run: npm run test:run -w @usejunior/docx-compare
+
+      - name: Cross-implementation suite
+        run: npm run test:run -w @usejunior/docx-core
+
+      - name: Real corpus with LibreOffice Accept/Reject
+        env:
+          SAFE_DOCX_REAL_CORPUS_DIR: ${{ runner.temp }}/open-agreements-cache
+          SAFE_DOCX_REAL_CORPUS_REQUIRED: "1"
+          SAFE_DOCX_STRATEGY_DIFFERENTIAL_REQUIRED: "1"
+        run: npm run test:real-corpus -w @usejunior/docx-compare
+
+      # A fresh seed each night; the seed is printed so a failure reproduces
+      # locally with SAFE_DOCX_FUZZ_SEED=<seed> SAFE_DOCX_FUZZ_RUNS=<runs>.
+      - name: Large structural fuzz
+        working-directory: packages/docx-compare
+        env:
+          SAFE_DOCX_FUZZ_RUNS: ${{ github.event.inputs.fuzz_runs || '2000' }}
+          SAFE_DOCX_FUZZ_SEED: ${{ github.run_id }}
+        run: |
+          echo "fuzz seed $SAFE_DOCX_FUZZ_SEED, runs $SAFE_DOCX_FUZZ_RUNS"
+          npx vitest run src/integration/structural-fuzz.test.ts --testTimeout 7200000

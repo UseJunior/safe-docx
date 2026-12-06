@@ -22,6 +22,7 @@ export default defineConfig({
       'src/integration/final-package-proof.corpus.test.ts',
       'src/integration/redline-quality-ratchet.corpus.test.ts',
       'src/integration/authored-pairs.corpus.test.ts',
+      'src/integration/authored-pairs-reader.corpus.test.ts',
     ],
     exclude: [],
   },
