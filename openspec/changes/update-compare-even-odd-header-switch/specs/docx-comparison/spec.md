@@ -11,11 +11,18 @@ even story present on one side only SHALL be tracked as a whole insertion or
 deletion, and even stories on both sides SHALL pair by slot. The comparison
 SHALL report the switch as one `unrepresentedChanges` entry with scope
 `settings`, kind `added` when the revised document turns it on and `removed`
-when it turns it off, `sectionIndex` 0, and a `setting` object naming
-`evenAndOddHeaders`, the settings part, and the projection whose even pages
-differ from its source document: `reject` for a switch turned on, `accept` for
-one turned off. Every surface that writes a redline SHALL emit its `warnings`
-string and the WARNING in the message. The publication checks SHALL excuse
+when it turns it off, `sectionIndex` 0, and a `setting` object with the
+setting's qualified `name` (`w:evenAndOddHeaders`), the `partPath` of the
+settings part the revised package's document relationship selects, and the
+optional `projection` whose even pages differ from its source document:
+`reject` for a switch turned on, `accept` for one turned off. The settings part
+SHALL be found through the document relationship wherever it is, by every
+reader. A switch inside `mc:AlternateContent` SHALL be refused with a
+diagnostic naming it, and an inserted switch SHALL keep the settings sequence
+valid whichever `mc:AlternateContent` branch a reader selects. The library
+result SHALL carry the entry; the `compare_documents` tool SHALL add its
+`warnings` string and a WARNING in its message, and the CLI SHALL print the
+warning and include the entry and warning in its JSON output. The publication checks SHALL excuse
 only the even pages the reported switch moves: each projection SHALL show,
 on every page, what its source document shows when read with even pages on,
 and the first-page slots and each story's text SHALL be verified as for any
@@ -45,3 +52,11 @@ other comparison.
 - **WHEN** the pair is compared
 - **THEN** the even story SHALL be tracked from the original even story to the revised dormant one, so Reject All shows the original even story on even pages
 - **AND** no header or footer entry SHALL remain in `unrepresentedChanges`
+
+#### Scenario: [SDX-CMP-EVENODD-04] The switch is read and written in the settings part the document relationship selects
+
+- **GIVEN** the turn-off case with the settings part of either document moved to another relative or package-absolute target, or with a preceding setting or the switch itself inside `mc:AlternateContent`
+- **WHEN** the pair is compared
+- **THEN** a moved settings part SHALL yield the same projections on every page as the usual one, with both appliers, the report SHALL name the revised package's part, and revision fidelity SHALL accept the redline
+- **AND** an inserted switch SHALL follow a preceding setting given through `mc:AlternateContent`, and the settings part a fallback reader sees SHALL validate against `CT_Settings`
+- **AND** a switch inside `mc:AlternateContent`, on or off, SHALL be refused with a diagnostic naming it

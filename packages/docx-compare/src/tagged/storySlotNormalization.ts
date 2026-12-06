@@ -57,6 +57,7 @@
  */
 
 import { countOperation, posix } from '@usejunior/docx-core';
+import { readSettingsXml } from './settingsPart.js';
 import { XMLSerializer } from '@xmldom/xmldom';
 import {
   DocxArchive,
@@ -83,7 +84,6 @@ const CONTENT_TYPES_NS = 'http://schemas.openxmlformats.org/package/2006/content
 const W14_NS = 'http://schemas.microsoft.com/office/word/2010/wordml';
 const DOCUMENT_RELATIONSHIPS_PATH = 'word/_rels/document.xml.rels';
 const CONTENT_TYPES_PATH = '[Content_Types].xml';
-const SETTINGS_RELATIONSHIP = `${R_NS}/settings`;
 
 const STORY_RELATIONSHIP: Record<StoryKind, string> = {
   header: `${R_NS}/header`,
@@ -158,14 +158,6 @@ function hasTrackedSectionHistory(sectPr: Element): boolean {
   return false;
 }
 
-async function settingsXml(archive: DocxArchive, relationships: Document): Promise<string | null> {
-  const relationship = Array.from(
-    relationships.getElementsByTagNameNS(PACKAGE_RELATIONSHIPS_NS, 'Relationship'),
-  ).find((element) => element.getAttribute('Type') === SETTINGS_RELATIONSHIP);
-  const target = relationship?.getAttribute('Target');
-  const path = target ? posix.normalize(posix.join('word', target)).replace(/^\/+/u, '') : 'word/settings.xml';
-  return archive.getFile(path);
-}
 
 async function sideState(buffer: Buffer): Promise<SideState | undefined> {
   const archive = await DocxArchive.load(buffer);
@@ -178,7 +170,7 @@ async function sideState(buffer: Buffer): Promise<SideState | undefined> {
   const bindings = resolveEffectiveStoryBindings({
     documentXml,
     relationshipsXml,
-    settingsXml: await settingsXml(archive, relationships),
+    settingsXml: await readSettingsXml(archive),
   });
   if (!bindings.ok) return undefined;
   const document = parseXml(documentXml);

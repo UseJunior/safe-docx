@@ -1,4 +1,5 @@
 import { createHash } from '@usejunior/docx-core';
+import { settingsPartLocation } from './settingsPart.js';
 import {
   auditSectPr,
   DocxArchive,
@@ -623,8 +624,7 @@ async function packageProjectionView(
   const rawDocument = parseXml(rawXml);
   const projectedDocument = parseXml(projectedXml);
   const documentRelationships = await documentRelationshipList(source.archive);
-  const settingsPath = documentRelationships.find((relationship) => relationship.type === SETTINGS_RELATIONSHIP)?.path
-    ?? 'word/settings.xml';
+  const settingsPath = settingsPartLocation(await source.archive.getFile('word/_rels/document.xml.rels')).path;
   let bindings: EffectiveStoryBindings | undefined = resolveEffectiveStoryBindings({
     documentXml: projectedXml,
     relationshipsXml: await source.archive.getFile('word/_rels/document.xml.rels'),
@@ -810,7 +810,6 @@ async function readableStoriesIdentity(
 
 const PACKAGE_RELATIONSHIPS_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
 const OFFICE_RELATIONSHIPS_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
-const SETTINGS_RELATIONSHIP = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings';
 
 interface PartRelationship {
   id: string;

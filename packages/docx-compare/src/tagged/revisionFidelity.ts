@@ -1,4 +1,5 @@
 import { assertRevisionFidelity, readRevisionFidelityParts } from '@usejunior/docx-core';
+import { settingsXmlFromParts } from './settingsPart.js';
 import { renameBookmarkTargetsInXml } from './bookmarkProjectionCompatibility.js';
 import { resolveEffectiveStoryBindings } from './effectiveStoryBindings.js';
 import { normalizeVolatilePagerefCachesForComparison } from '../fieldComparisonSemantics.js';
@@ -27,7 +28,7 @@ export async function assertComparisonRevisionFidelity(
     resolveStoryBindings: (documentXml, parts) => resolveEffectiveStoryBindings({
       documentXml,
       relationshipsXml: parts['word/_rels/document.xml.rels'],
-      settingsXml: parts['word/settings.xml'],
+      settingsXml: settingsXmlFromParts(parts),
     }).slots.flatMap(slot => slot.targetPath ? [{ ...slot, targetPath: slot.targetPath }] : []),
   });
 }

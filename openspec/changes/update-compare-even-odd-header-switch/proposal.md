@@ -26,9 +26,16 @@ cannot undo the setting either.
   on one side only is tracked as a whole insertion or deletion (#1455).
 - The switch change is reported as one `unrepresentedChanges` entry with scope
   `settings`, kind `added` (turned on) or `removed` (turned off), and a
-  `setting` object naming the element, the settings part and the projection
-  whose even pages differ from its source document (Reject All for on, Accept
-  All for off). `warnings` and the WARNING in the message follow.
+  generic `setting` object: the setting's qualified `name`
+  (`w:evenAndOddHeaders`), its `partPath`, and an optional `projection` whose
+  display differs from its source document (Reject All for on, Accept All for
+  off). #1697 is expected to reuse the shape for other settings. `warnings`
+  and the WARNING in the message follow.
+- Every reader finds the settings part through the main document's
+  relationship (`settingsPart.ts`), so the switch the comparison writes is the
+  one every page check reads. The inserted switch keeps the `CT_Settings`
+  sequence around `mc:AlternateContent`, and a switch inside
+  `mc:AlternateContent` is refused with a diagnostic naming it.
 - The publication checks are unchanged: they compare each projection against
   its source document read under the published switch, so exactly the even
   pages the switch moves are excused, and every other page, each story's text

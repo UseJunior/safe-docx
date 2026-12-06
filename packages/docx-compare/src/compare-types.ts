@@ -468,29 +468,32 @@ export interface UnrepresentedStyleChange {
 }
 
 /**
- * A document setting whose change no revision can carry (`settings` scope).
- * The entry's `kind` is `added` when the revised document turns the setting
- * on and `removed` when it turns it off; its `sectionIndex` is 0, since the
- * setting applies to the whole document.
+ * A document setting that differs between the documents and that no revision
+ * can carry (`settings` scope): the settings part has no revision markup. The
+ * entry's `kind` is `added` when the revised document turns the setting on,
+ * `removed` when it turns it off, and `changed` otherwise; its `sectionIndex`
+ * is 0, since a setting applies to the whole document.
  *
- * `w:evenAndOddHeaders` (ECMA-376 Part 1 §17.10.1) lives in the settings
- * part, which has no revision markup. As Word's comparison does, the redline
- * keeps it on when either document has it on, and tracks the even headers
- * and footers as inserted or deleted content. The `projection` named here
- * keeps even pages on, so its even pages show the even header and footer
- * where its source document showed the default ones: Reject All when the
- * switch was turned on, Accept All when it was turned off.
+ * `w:evenAndOddHeaders` (ECMA-376 Part 1 §17.10.1) is reported this way. As
+ * Word's comparison does, the redline keeps it on when either document has it
+ * on, so one projection keeps even pages on although its source document did
+ * not: that projection's even pages show the even header and footer slots,
+ * which may be empty, where its source document showed the default ones.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.10.1
  * @see https://github.com/UseJunior/safe-docx/issues/1665
  */
 export interface UnrepresentedSettingChange {
-  /** The settings element that differs. */
-  element: 'evenAndOddHeaders';
+  /** The settings element that differs, by its qualified name, e.g. `w:evenAndOddHeaders`. */
+  name: string;
   /** The output package part holding it, e.g. `word/settings.xml`. */
   partPath: string;
-  /** The projection whose even pages differ from its source document. */
-  projection: 'accept' | 'reject';
+  /**
+   * The projection that, through the published value, displays differently
+   * from its source document, when one does (for `w:evenAndOddHeaders`: on
+   * even pages, `reject` when it was turned on, `accept` when turned off).
+   */
+  projection?: 'accept' | 'reject';
 }
 
 /**

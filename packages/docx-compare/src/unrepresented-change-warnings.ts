@@ -67,21 +67,31 @@ function describeScope(change: UnrepresentedChange): string {
 }
 
 /**
- * The warning for a setting no revision can carry (`settings` scope): the
- * redline keeps `w:evenAndOddHeaders` on, so one projection's even pages
- * differ from its source document (#1665).
+ * The warning for a setting no revision can carry (`settings` scope). For
+ * `w:evenAndOddHeaders` the redline keeps the switch on, so one projection's
+ * even pages differ from its source document (#1665).
  */
 function settingWarning(change: UnrepresentedChange): string {
-  const turnedOn = change.kind === 'added';
+  const name = change.setting?.name ?? 'a setting';
   const partPath = change.setting?.partPath ?? 'word/settings.xml';
-  const projection = (change.setting?.projection ?? (turnedOn ? 'reject' : 'accept')) === 'reject'
-    ? 'Reject All' : 'Accept All';
-  const source = projection === 'Reject All' ? 'original' : 'revised';
-  return `Unrepresented change: different even-page headers and footers (w:evenAndOddHeaders in ${partPath}) ` +
-    `turned ${turnedOn ? 'on' : 'off'} by the revised document: the settings part takes no revision, so the ` +
-    `redline keeps the setting on, as Word's comparison does, and tracks the even headers and footers as ` +
-    `${turnedOn ? 'inserted' : 'deleted'} content. ${projection} keeps even pages on, so its even pages show the ` +
-    `even header and footer where the ${source} document shows the default ones. Review that part manually.`;
+  const projection = change.setting?.projection === undefined
+    ? undefined
+    : change.setting.projection === 'reject' ? 'Reject All' : 'Accept All';
+  if (name === 'w:evenAndOddHeaders') {
+    const source = projection === 'Accept All' ? 'revised' : 'original';
+    return `Unrepresented change: different even-page headers and footers (${name} in ${partPath}) ` +
+      `turned ${change.kind === 'added' ? 'on' : 'off'} by the revised document. The settings part takes no ` +
+      'revision, so the redline keeps the setting on, as Word\'s comparison does' +
+      (projection
+        ? `, and ${projection} keeps it on too: its even pages show the even header and footer, which may be ` +
+          `empty, where the ${source} document shows the default ones.`
+        : '.') +
+      ' Review that part manually.';
+  }
+  return `Unrepresented change: ${change.kind} setting ${name} in ${partPath}: the settings part takes no revision, ` +
+    'so the output carries the revised value without one' +
+    (projection ? `, and ${projection} displays differently from its source document` : '') +
+    '. Review that part manually.';
 }
 
 function isWholeContainer(change: UnrepresentedChange): boolean {
