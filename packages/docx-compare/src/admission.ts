@@ -14,7 +14,7 @@
  */
 
 import JSZip from 'jszip';
-import { countOperation } from '@usejunior/docx-core';
+import { countOperation, parseXml } from '@usejunior/docx-core';
 import type { ComparisonLimits } from './compare-types.js';
 import { ComparisonError, ComparisonInputError } from './errors.js';
 
@@ -44,6 +44,7 @@ const RATIO_CHECK_MIN_BYTES = MIB;
 
 const CFB_SIGNATURE = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
 const EOCD_SIGNATURE = 0x06054b50;
+const PACKAGE_RELATIONSHIPS_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
 const OFFICE_DOCUMENT_TYPE = /\/officeDocument$/u;
 
 export function resolveComparisonLimits(overrides: Partial<ComparisonLimits> | undefined): ComparisonLimits {
@@ -68,6 +69,32 @@ function declaredEntryCount(bytes: Uint8Array): number | undefined {
     if (view.getUint32(offset, true) !== EOCD_SIGNATURE) continue;
     const total = view.getUint16(offset + 10, true);
     return total === 0xffff ? undefined : total;
+  }
+  return undefined;
+}
+
+const CENTRAL_DIRECTORY_SIGNATURE = 0x02014b50;
+
+/**
+ * Count the central-directory records by walking them from the offset the
+ * end record gives, as JSZip does, instead of trusting the end record's
+ * entry count: JSZip reads every record present, so an end record that
+ * declares fewer entries would otherwise hide a duplicate name. Undefined
+ * when the archive is ZIP64 or the walk leaves the buffer.
+ */
+function centralDirectoryRecordCount(bytes: Uint8Array): number | undefined {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const earliest = Math.max(0, bytes.length - 22 - 0xffff);
+  for (let end = bytes.length - 22; end >= earliest; end -= 1) {
+    if (view.getUint32(end, true) !== EOCD_SIGNATURE) continue;
+    let offset = view.getUint32(end + 16, true);
+    if (offset === 0xffffffff) return undefined;
+    let count = 0;
+    while (offset + 46 <= end && view.getUint32(offset, true) === CENTRAL_DIRECTORY_SIGNATURE) {
+      count += 1;
+      offset += 46 + view.getUint16(offset + 28, true) + view.getUint16(offset + 30, true) + view.getUint16(offset + 32, true);
+    }
+    return count;
   }
   return undefined;
 }
@@ -148,11 +175,12 @@ export async function admitComparisonInput(
     throw inputError(side, 'INPUT_TOO_MANY_ENTRIES', `has ${entries.length} entries, over the ${limits.maxEntries}-entry limit.`,
       { entries: entries.length, limit: limits.maxEntries });
   }
-  if (declared !== undefined && declared > unique) {
+  const records = Math.max(declared ?? 0, centralDirectoryRecordCount(input) ?? 0);
+  if (records > unique) {
     // JSZip keeps the last of two entries with one name; which one a reader
     // would use is not defined, so the package is refused.
     throw inputError(side, 'INPUT_DUPLICATE_ENTRY', 'holds two or more zip entries with the same name.',
-      { declaredEntries: declared, uniqueNames: unique });
+      { declaredEntries: records, uniqueNames: unique });
   }
 
   let total = 0;
@@ -194,11 +222,16 @@ export async function admitComparisonInput(
   }
   const relationships = await zip.file('_rels/.rels')?.async('string');
   if (relationships !== undefined) {
-    for (const match of relationships.matchAll(/<Relationship\b[^>]*>/gu)) {
-      const tag = match[0];
-      const type = /\bType="([^"]*)"/u.exec(tag)?.[1] ?? '';
+    // Parsed, not pattern-matched: single-quoted attributes, spaces around
+    // `=`, a `>` inside a value and character references are all legal XML
+    // a regular expression misreads (a decoy word/document.xml would then be
+    // compared while Word opens the real main part). Parse failures surface
+    // as XML_PART_UNPARSEABLE / XML_DOCTYPE_REFUSED through the boundary.
+    const document = parseXml(relationships);
+    for (const relationship of Array.from(document.getElementsByTagNameNS(PACKAGE_RELATIONSHIPS_NS, 'Relationship'))) {
+      const type = relationship.getAttribute('Type') ?? '';
       if (!OFFICE_DOCUMENT_TYPE.test(type)) continue;
-      const target = (/\bTarget="([^"]*)"/u.exec(tag)?.[1] ?? '').replace(/^\//u, '');
+      const target = (relationship.getAttribute('Target') ?? '').replace(/^\//u, '');
       if (target !== 'word/document.xml') {
         throw new ComparisonError(
           `The ${side} document's main part is ${target}; only word/document.xml is supported.`,

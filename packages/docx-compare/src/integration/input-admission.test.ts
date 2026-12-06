@@ -59,6 +59,15 @@ function patchAscii(bytes: Buffer, from: string, to: string): Buffer {
   return copy;
 }
 
+/** Lower the end-of-central-directory entry counts by one (both the on-disk and total fields). */
+function lowerDeclaredEntryCount(zip: Buffer): Buffer {
+  const patched = Buffer.from(zip);
+  const end = patched.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  patched.writeUInt16LE(patched.readUInt16LE(end + 8) - 1, end + 8);
+  patched.writeUInt16LE(patched.readUInt16LE(end + 10) - 1, end + 10);
+  return patched;
+}
+
 describe('input admission', () => {
   test.openspec('a legacy binary document is refused before parsing')(
     'a CFB/OLE2 file is INPUT_IS_CFB',
@@ -88,6 +97,17 @@ describe('input admission', () => {
             'word/documenX.xml',
             'word/document.xml',
           ),
+          'INPUT_DUPLICATE_ENTRY',
+        ],
+        [
+          'two entries named word/document.xml, the end record declaring one entry fewer',
+          lowerDeclaredEntryCount(patchAscii(
+            await rezip(valid, async (zip) => {
+              zip.file('word/documenX.xml', await zip.file('word/document.xml')!.async('string'));
+            }),
+            'word/documenX.xml',
+            'word/document.xml',
+          )),
           'INPUT_DUPLICATE_ENTRY',
         ],
       ];
@@ -134,6 +154,16 @@ describe('input admission', () => {
       zip.file('_rels/.rels', rels.replace('Target="word/document.xml"', 'Target="word/main.xml"'));
     });
     expect((await refusal(relocated)).info).toEqual({ code: 'MAIN_PART_RELOCATED', family: 'UnsupportedContent' });
+    // Single-quoted attributes and spaces around `=` are the same relationship.
+    const quoted = await rezip(await validDocx(), async (zip) => {
+      const rels = await zip.file('_rels/.rels')!.async('string');
+      const spelled = rels.replace(/<Relationship\b[^>]*officeDocument[^>]*\/>/u, (tag) => tag
+        .replace(/Target="word\/document\.xml"/u, "Target = 'word/main.xml'")
+        .replace(/Type="([^"]*)"/u, "Type='$1'"));
+      expect(spelled).toContain("Target = 'word/main.xml'");
+      zip.file('_rels/.rels', spelled);
+    });
+    expect((await refusal(quoted)).info).toEqual({ code: 'MAIN_PART_RELOCATED', family: 'UnsupportedContent' });
   }, 60_000);
 
   test.openspec('a part with a DOCTYPE or excessive nesting is refused')(
