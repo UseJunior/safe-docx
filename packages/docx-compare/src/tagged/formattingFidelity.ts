@@ -314,6 +314,8 @@ function tableLevelKey(level: TableChainLevel): string {
 
 /** Synthetic property naming the font a symbol glyph is drawn from. */
 const SYMBOL_FONT_PROPERTY = 'symbolFont';
+/** Synthetic property holding a symbol run's `w:rFonts` other than the glyph font. */
+const SYMBOL_RESIDUAL_FONTS_PROPERTY = 'symbolResidualFonts';
 
 /**
  * The private-use block a symbol font's glyphs are addressed in: Word writes
@@ -334,11 +336,24 @@ function isSymbolFontCodepoint(char: string): boolean {
  * then `w:hAnsi`), so the two legal spellings of one glyph agree and a
  * changed symbol font is a formatting divergence. The text identity stays
  * the bare codepoint, font-blind, as the round-trip gate needs (#793).
+ *
+ * The rest of `w:rFonts` is kept as a residual: every attribute whose value
+ * is not the glyph font itself (a `w:hAnsi` repeating `w:ascii` drops out, so
+ * the two spellings still agree), so a change to, say, `w:hAnsiTheme` on the
+ * same run is still a divergence.
  */
-function symbolProperties(runProps: Map<string, string>, font: string | null): Map<string, string> {
+function symbolProperties(runProps: Map<string, string>, rPr: Element | null, font: string | null): Map<string, string> {
   const props = new Map(runProps);
   props.delete('w:rFonts');
   props.set(SYMBOL_FONT_PROPERTY, font ?? '');
+  const rFonts = rPr ? findChildByTagName(rPr, 'w:rFonts') : null;
+  const residual = rFonts
+    ? Array.from(rFonts.attributes)
+      .filter((attribute) => attribute.value !== font)
+      .map((attribute) => `${attribute.name}=${attribute.value}`)
+      .sort()
+    : [];
+  if (residual.length > 0) props.set(SYMBOL_RESIDUAL_FONTS_PROPERTY, residual.join(';'));
   return props;
 }
 
@@ -388,7 +403,7 @@ function collectRunText(
       for (const char of text) {
         if (isSymbolFontCodepoint(char)) {
           run.literalSymbol ??= (() => {
-            const props = symbolProperties(run.props, literalSymbolFont(run.rPr));
+            const props = symbolProperties(run.props, run.rPr, literalSymbolFont(run.rPr));
             return { props, key: containerKey(props) };
           })();
           pushCharacters(unit, char, run.literalSymbol.props, run.literalSymbol.key);
@@ -400,7 +415,7 @@ function collectRunText(
     }
     const symbol = projectSymbolRun(child);
     if (symbol !== undefined) {
-      const props = symbolProperties(run.props, child.getAttribute('w:font') || null);
+      const props = symbolProperties(run.props, run.rPr, child.getAttribute('w:font') || null);
       pushCharacters(unit, symbol, props, containerKey(props));
       continue;
     }

@@ -46,6 +46,13 @@ describe('symbol glyph formatting identity', () => {
     expect(bold.divergences.map((divergence) => divergence.property)).toEqual(['bold']);
   });
 
+  test('a change to the rest of a literal glyph run\'s w:rFonts still diverges', () => {
+    const themed = (theme: string) =>
+      document(`<w:r><w:rPr><w:rFonts w:ascii="Wingdings" w:hAnsiTheme="${theme}"/></w:rPr><w:t>\uF0A8</w:t></w:r>`);
+    expect(compareFormattingFidelity(themed('majorHAnsi'), themed('minorHAnsi')).score).toBeLessThan(1);
+    expect(compareFormattingFidelity(themed('majorHAnsi'), themed('majorHAnsi')).score).toBe(1);
+  });
+
   test('ordinary text keeps its w:rFonts identity', () => {
     const plain = (font: string) => document(`<w:r><w:rPr><w:rFonts w:ascii="${font}" w:hAnsi="${font}"/></w:rPr><w:t>x</w:t></w:r>`);
     const result = compareFormattingFidelity(plain('Arial'), plain('Calibri'));
