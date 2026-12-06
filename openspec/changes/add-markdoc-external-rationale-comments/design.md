@@ -1,3 +1,5 @@
+> Historical design. The shipped behaviour replaced the category selector with rationale visibility and the separate comment date with the shared build date; see "Reconciled before archive" in proposal.md.
+
 ## Context
 
 `Rationale.category` is currently an optional free-form string and rationales are passive IR metadata. `compileMarkdoc` accepts only tracked-revision author/date options. The existing comment primitive accepts author, optional initials, and a revision context carrying the date, while the independent release verifier already requires at least one native comment and compares comment-ID multiplicities when `requireNativeComments` is true.

@@ -8,11 +8,13 @@ structured body, source presentation, explicit audience, admitted source
 metadata, semantic role, and an explicit range-or-point anchor. Import SHALL NOT leave the
 annotation body available only as opaque content in the pinned DOCX.
 
-The admitted annotation body vocabulary SHALL initially consist of paragraphs
-and text runs with bold, italic, underline, six-digit RGB color, and Word
-highlight properties. Tables, drawings, fields, tracked changes, embedded
-objects, and other unlisted body constructs are unsupported and SHALL follow
-the strict-import diagnostic behavior below.
+The admitted annotation body vocabulary SHALL consist of paragraphs and text
+runs with bold, italic, underline, six-digit RGB color, and Word highlight
+properties, together with the run styles and sizes admitted by "Annotation run
+style fidelity" and the hyperlinks admitted by "External annotation hyperlink
+fidelity". Tables, drawings, fields, tracked changes, embedded objects, and
+other body constructs outside that combined vocabulary are unsupported and
+SHALL follow the strict-import diagnostic behavior below.
 
 #### Scenario: [SDX-MDOC-70] Ranged comment imports with editable content
 - **GIVEN** a Word comment with an admitted body and balanced range markers

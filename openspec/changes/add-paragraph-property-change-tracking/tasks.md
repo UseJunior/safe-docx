@@ -1,3 +1,5 @@
+> Historical checklist. The inplace and rebuild modes it names were removed in #898; see "Reconciled before archive" in proposal.md.
+
 ## 1. Specification and evidence
 
 - [x] 1.1 Add failing traceability scenarios for `w:pStyle` addition,
