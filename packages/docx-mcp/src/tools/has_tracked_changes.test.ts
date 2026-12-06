@@ -49,7 +49,8 @@ describe('has_tracked_changes tool', () => {
     await then('tracked changes are reported with content marker counts', () => {
       const markerStats = result!.marker_stats as MarkerStats;
       expect(result!.has_tracked_changes).toBe(true);
-      expect(result!.scope).toBe('document_body');
+      expect(result!.scope).toBe('all_stories');
+      expect(result!.parts_checked).toEqual(['word/document.xml']);
       expect(markerStats.insertions).toBe(1);
       expect(markerStats.deletions).toBe(1);
       expect(markerStats.content_markers).toBe(2);

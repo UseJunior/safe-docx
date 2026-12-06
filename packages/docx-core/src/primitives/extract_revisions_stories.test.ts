@@ -1,0 +1,175 @@
+import { describe, expect } from 'vitest';
+import { testAllure } from '../testing/allure-test.js';
+import { parseXml, serializeXml } from './xml.js';
+import { DocxDocument } from './document.js';
+import { DocxZip } from './zip.js';
+import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
+import {
+  classifyRevisionStory,
+  extractDefinitionRevisions,
+  extractRevisions,
+} from './extract_revisions.js';
+import { listStylePropertyChanges } from './style_revisions.js';
+
+// #1643: revision inspection read only the document body. These cover the
+// story-agnostic extraction (headers, footers, notes, comments: paragraphs
+// without a session bookmark), the definition-part records, and the
+// DocxDocument accessors that hand inspection the same parts accept/reject
+// resolve.
+const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+const test = testAllure.epic('Document Comparison').withLabels({ feature: 'Revision Extraction Across Stories' })
+  .conformance(
+    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.10.3' },
+    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.7.4.17' },
+    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.9.6' },
+  );
+
+const REV = (id: number, author = 'Editor') => `w:id="${id}" w:author="${author}" w:date="2026-01-01T00:00:00Z"`;
+
+const FOOTER_XML =
+  `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:ftr xmlns:w="${W}">` +
+  '<w:p><w:r><w:t>Unchanged footer line</w:t></w:r></w:p>' +
+  `<w:p><w:r><w:t>Page </w:t></w:r><w:del ${REV(11)}><w:r><w:delText>one</w:delText></w:r></w:del>` +
+  `<w:ins ${REV(12)}><w:r><w:t>two</w:t></w:r></w:ins></w:p>` +
+  '<w:tbl><w:tr><w:trPr>' + `<w:ins ${REV(13)}/>` + '</w:trPr>' +
+  '<w:tc><w:p><w:r><w:t>Cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl>' +
+  '</w:ftr>';
+
+const STYLES_XML =
+  `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="${W}">` +
+  '<w:docDefaults>' +
+  `<w:rPrDefault><w:rPr><w:sz w:val="22"/><w:rPrChange ${REV(21)}><w:rPr><w:sz w:val="20"/></w:rPr></w:rPrChange></w:rPr></w:rPrDefault>` +
+  '</w:docDefaults>' +
+  '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/>' +
+  `<w:rPr><w:b/><w:rPrChange ${REV(22)}><w:rPr/></w:rPrChange></w:rPr>` +
+  '</w:style>' +
+  '<w:style w:type="table" w:styleId="Grid"><w:name w:val="Grid"/>' +
+  '<w:tblStylePr w:type="firstRow">' +
+  `<w:tcPr><w:noWrap/><w:tcPrChange ${REV(23)}><w:tcPr/></w:tcPrChange></w:tcPr>` +
+  '</w:tblStylePr>' +
+  '</w:style>' +
+  '</w:styles>';
+
+const NUMBERING_XML =
+  `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:numbering xmlns:w="${W}">` +
+  '<w:abstractNum w:abstractNumId="4"><w:lvl w:ilvl="0"><w:start w:val="1"/>' +
+  `<w:pPr><w:ind w:left="720"/><w:pPrChange ${REV(31)}><w:pPr><w:ind w:left="360"/></w:pPr></w:pPrChange></w:pPr>` +
+  '</w:lvl></w:abstractNum>' +
+  '<w:num w:numId="7"><w:abstractNumId w:val="4"/><w:lvlOverride w:ilvl="1"><w:lvl w:ilvl="1">' +
+  `<w:rPr><w:b/><w:rPrChange ${REV(32)}><w:rPr/></w:rPrChange></w:rPr>` +
+  '</w:lvl></w:lvlOverride></w:num>' +
+  '</w:numbering>';
+
+async function buildPackage(): Promise<Buffer> {
+  const zip = await DocxZip.load(await buildDocxFromBodyXml(
+    '<w:p><w:pPr><w:sectPr><w:footerReference w:type="default" r:id="rIdFooter"/></w:sectPr></w:pPr><w:r><w:t>Body</w:t></w:r></w:p>',
+    [],
+    { namespaces: { r: REL } },
+  ));
+  zip.writeText('word/footer1.xml', FOOTER_XML);
+  // An orphan footer no section selects: accept/reject leave it alone, so
+  // inspection must not report it either.
+  zip.writeText('word/footer9.xml', FOOTER_XML);
+  zip.writeText('word/styles.xml', STYLES_XML);
+  zip.writeText('word/numbering.xml', NUMBERING_XML);
+  const rels = (await zip.readText('word/_rels/document.xml.rels')).replace('</Relationships>',
+    `<Relationship Id="rIdFooter" Type="${REL}/footer" Target="footer1.xml"/>` +
+    `<Relationship Id="rIdStyles" Type="${REL}/styles" Target="styles.xml"/>` +
+    `<Relationship Id="rIdNumbering" Type="${REL}/numbering" Target="numbering.xml"/></Relationships>`);
+  zip.writeText('word/_rels/document.xml.rels', rels);
+  return zip.toBuffer();
+}
+
+describe('revision extraction across stories (#1643)', () => {
+  test('extracts a footer story without session bookmarks, with before/after text and part tags', () => {
+    const footer = parseXml(FOOTER_XML);
+    const before = FOOTER_XML;
+    const result = extractRevisions(footer, [], { part: 'word/footer1.xml' });
+
+    expect(result.total_changes).toBe(2);
+    const [paragraph, row] = result.changes;
+    expect(paragraph).toMatchObject({
+      para_id: null,
+      part: 'word/footer1.xml',
+      story: 'footer',
+      before_text: 'Page one',
+      after_text: 'Page two',
+    });
+    expect(paragraph!.revisions.map((r) => r.type)).toEqual(['INSERTION', 'DELETION']);
+    expect(row).toMatchObject({ scope: 'row', para_id: null, story: 'footer', before_text: '', after_text: 'Cell' });
+    expect(row!.revisions[0]).toMatchObject({ type: 'ROW_INSERTION', id: '13' });
+    // The caller's DOM is untouched (paragraph stamps live on an internal copy).
+    expect(serializeXml(footer)).not.toContain('extract-revisions');
+    expect(before).toBe(FOOTER_XML);
+  });
+
+  test('leaves records untagged when no part is named, and honors an explicit story', () => {
+    const untagged = extractRevisions(parseXml(FOOTER_XML), []);
+    expect(untagged.changes[0]).not.toHaveProperty('part');
+    expect(untagged.changes[0]).not.toHaveProperty('story');
+    const explicit = extractRevisions(parseXml(FOOTER_XML), [], { part: 'word/x.xml', story: 'header' });
+    expect(explicit.changes[0]).toMatchObject({ part: 'word/x.xml', story: 'header' });
+  });
+
+  test('classifies story parts by root element', () => {
+    const root = (name: string) => parseXml(`<w:${name} xmlns:w="${W}"/>`);
+    expect(classifyRevisionStory(root('document'))).toBe('body');
+    expect(classifyRevisionStory(root('hdr'))).toBe('header');
+    expect(classifyRevisionStory(root('ftr'))).toBe('footer');
+    expect(classifyRevisionStory(root('footnotes'))).toBe('footnote');
+    expect(classifyRevisionStory(root('endnotes'))).toBe('endnote');
+    expect(classifyRevisionStory(root('comments'))).toBe('comment');
+    expect(classifyRevisionStory(root('glossaryDocument'))).toBe('glossary');
+    expect(classifyRevisionStory(root('styles'))).toBeNull();
+    expect(classifyRevisionStory(parseXml('<other/>'))).toBeNull();
+  });
+
+  test('lists style property changes with their host and style id', () => {
+    const changes = listStylePropertyChanges(parseXml(STYLES_XML));
+    expect(changes.map((c) => [c.containerName, c.hostKind, c.styleId ?? null, c.tableStyleCondition ?? null])).toEqual([
+      ['rPr', 'rPrDefault', null, null],
+      ['rPr', 'style', 'Normal', null],
+      ['tcPr', 'tblStylePr', 'Grid', 'firstRow'],
+    ]);
+    expect(listStylePropertyChanges(parseXml(STYLES_XML), { filter: (el) => el.getAttributeNS(W, 'id') === '22' })).toHaveLength(1);
+    expect(listStylePropertyChanges(parseXml(`<w:numbering xmlns:w="${W}"/>`))).toEqual([]);
+  });
+
+  test('reports style and numbering definition records as scope "definition"', () => {
+    const records = extractDefinitionRevisions({
+      styles: { part: 'word/styles.xml', doc: parseXml(STYLES_XML) },
+      numbering: { part: 'word/numbering.xml', doc: parseXml(NUMBERING_XML) },
+    });
+    expect(records.map((r) => [r.story, r.definition])).toEqual([
+      ['style_definitions', { kind: 'document_defaults', property: 'rPr' }],
+      ['style_definitions', { kind: 'style', property: 'rPr', style_id: 'Normal' }],
+      ['style_definitions', { kind: 'table_style_condition', property: 'tcPr', style_id: 'Grid', condition: 'firstRow' }],
+      ['numbering_definitions', { kind: 'numbering_level', property: 'pPr', ilvl: '0', abstract_num_id: '4' }],
+      ['numbering_definitions', { kind: 'numbering_level', property: 'rPr', ilvl: '1', num_id: '7' }],
+    ]);
+    for (const record of records) {
+      expect(record).toMatchObject({ para_id: null, scope: 'definition', before_text: '', after_text: '', comments: [] });
+      expect(record.revisions).toHaveLength(1);
+      expect(record.revisions[0]).toMatchObject({ type: 'FORMAT_CHANGE', author: 'Editor' });
+    }
+    expect(records[0]!.part).toBe('word/styles.xml');
+    expect(records[3]!.part).toBe('word/numbering.xml');
+    expect(extractDefinitionRevisions({})).toEqual([]);
+  });
+
+  test('DocxDocument hands inspection the stories and definition parts accept/reject resolve', async () => {
+    const doc = await DocxDocument.load(await buildPackage());
+    const stories = await doc.getRevisionStoryClones();
+    expect(stories.map((s) => s.part)).toEqual(['word/document.xml', 'word/footer1.xml']);
+    const defs = doc.getRevisionDefinitionPartClones();
+    expect(defs.styles?.part).toBe('word/styles.xml');
+    expect(defs.numbering?.part).toBe('word/numbering.xml');
+    // Clones: mutating them does not reach the document.
+    defs.styles!.doc.documentElement.removeChild(defs.styles!.doc.documentElement.firstChild!);
+    expect(listStylePropertyChanges(doc.getRevisionDefinitionPartClones().styles!.doc)).toHaveLength(3);
+
+    const bare = await DocxDocument.load(await buildDocxFromBodyXml('<w:p><w:r><w:t>Body</w:t></w:r></w:p>'));
+    expect(bare.getRevisionDefinitionPartClones()).toEqual({ styles: null, numbering: null });
+  });
+});

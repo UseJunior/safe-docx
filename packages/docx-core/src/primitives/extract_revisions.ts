@@ -1,6 +1,9 @@
 /**
- * extract_revisions — walk tracked-change markup in a document body and
- * return structured per-paragraph revision records with before/after text.
+ * extract_revisions — walk tracked-change markup in a story (the document
+ * body, or a header, footer, note, comment or glossary part) and return
+ * structured per-paragraph revision records with before/after text. The
+ * property-change records of the style and numbering definition parts are
+ * reported separately by {@link extractDefinitionRevisions}.
  *
  * Algorithm:
  * 1. Clone DOM twice → acceptChanges() on one, rejectChanges() on the other
@@ -10,7 +13,8 @@
  *    w:trPrChange), emit one `scope: 'row'` record keyed by the row's first
  *    paragraph, with the whole-row text before/after
  * 4. For each paragraph with revision wrappers, look up before_text (rejected clone)
- *    and after_text (accepted clone) by _bk_* bookmark ID
+ *    and after_text (accepted clone) by _bk_* bookmark ID (or, for a paragraph
+ *    without one, by a marker stamped on an internal copy before cloning)
  * 5. Collect individual revision entries with type, text, author, and the
  *    markup's w:id / w:date when present
  * 6. Join comments by anchoredParagraphId
@@ -23,6 +27,8 @@ import { rejectChanges } from './reject_changes.js';
 import { getParagraphText } from './text.js';
 import { getParagraphBookmarkId, findParagraphByBookmarkId } from './bookmarks.js';
 import type { Comment } from './comments.js';
+import { listStylePropertyChanges } from './style_revisions.js';
+import { listNumberingPropertyChanges } from './numbering_revisions.js';
 
 const W_NS = OOXML.W_NS;
 
@@ -47,6 +53,42 @@ export type RevisionEntry = {
   date?: string;
 };
 
+/**
+ * The story a revision record comes from. Content stories are the ones the
+ * accept/reject sweeps visit; `style_definitions` and `numbering_definitions`
+ * are the definition parts whose property-change records accept/reject also
+ * resolve.
+ */
+export type RevisionStory =
+  | 'body'
+  | 'header'
+  | 'footer'
+  | 'footnote'
+  | 'endnote'
+  | 'comment'
+  | 'glossary'
+  | 'style_definitions'
+  | 'numbering_definitions';
+
+/** What a definition-part record (`scope: 'definition'`) revises. */
+export type DefinitionRevisionTarget = {
+  /**
+   * `style`: a style definition; `table_style_condition`: a table style's
+   * conditional override (`w:tblStylePr`); `document_defaults`:
+   * `w:pPrDefault` / `w:rPrDefault`; `numbering_level`: a level (`w:lvl`) of
+   * an abstract numbering definition or of a numbering instance's override.
+   */
+  kind: 'style' | 'table_style_condition' | 'document_defaults' | 'numbering_level';
+  /** The property container the record revises. */
+  property: 'pPr' | 'rPr' | 'trPr' | 'tcPr';
+  style_id?: string;
+  /** `w:type` of the table-style conditional override. */
+  condition?: string;
+  abstract_num_id?: string;
+  num_id?: string;
+  ilvl?: string;
+};
+
 export type RevisionComment = {
   author: string;
   text: string;
@@ -55,15 +97,29 @@ export type RevisionComment = {
 };
 
 export type ParagraphRevision = {
-  para_id: string;
   /**
-   * Present only on table-row records: the record describes the whole `w:tr`
+   * The paragraph's session `_bk_*` id. `null` when the paragraph carries
+   * none (a side story the session has not indexed, or a definition record).
+   */
+  para_id: string | null;
+  /**
+   * `row` on table-row records: the record describes the whole `w:tr`
    * (a row inserted or deleted as a unit, or a row property change) rather
    * than one paragraph. `para_id` is then the row's first paragraph, and
    * `before_text` / `after_text` are the row's cell texts joined by tabs
-   * (paragraphs within a cell joined by newlines). Paragraph records omit it.
+   * (paragraphs within a cell joined by newlines).
+   *
+   * `definition` on records from a definition part (a style or numbering
+   * level property change); `definition` then says what was revised and the
+   * texts are empty. Paragraph records omit `scope`.
    */
-  scope?: 'row';
+  scope?: 'row' | 'definition';
+  /** Package part the record comes from, when the caller named it. */
+  part?: string;
+  /** Story the record comes from, when the caller named the part. */
+  story?: RevisionStory;
+  /** Present on `scope: 'definition'` records. */
+  definition?: DefinitionRevisionTarget;
   before_text: string;
   after_text: string;
   revisions: RevisionEntry[];
@@ -362,13 +418,13 @@ function getRowText(tr: Element): string {
 }
 
 /**
- * Locate the row in a clone (accepted or rejected) by the bookmark of the
- * paragraph `firstRowParagraph` chose, climbing `trDepth` row ancestors so a
- * fallback paragraph inside a nested table still resolves to the outer row.
+ * Locate the row in a clone (accepted or rejected) from the clone's copy of
+ * the paragraph `firstRowParagraph` chose, climbing `trDepth` row ancestors so
+ * a fallback paragraph inside a nested table still resolves to the outer row.
  * Empty when the row no longer exists in that clone.
  */
-function getRowTextByBookmarkId(doc: Document, paraId: string, trDepth: number): string {
-  let cur: Node | null = findParagraphByBookmarkId(doc, paraId);
+function getRowTextFromParagraph(paragraph: Element | null, trDepth: number): string {
+  let cur: Node | null = paragraph;
   let remaining = trDepth;
   while (cur) {
     if (isW(cur, 'tr') && --remaining === 0) break;
@@ -413,30 +469,122 @@ function commentToRevisionComment(c: Comment): RevisionComment {
   return rc;
 }
 
+// ── Paragraph lookup across the accepted / rejected clones ──────────
+
+/**
+ * Namespace of the marker attribute stamped on every paragraph of the
+ * internal working copy, so a paragraph without a session `_bk_*` bookmark
+ * (a header, footer, note or comment the session has not indexed) can still
+ * be found in the accepted and rejected clones. The working copy is never
+ * serialized, so the attribute never reaches the package.
+ */
+const STAMP_NS = 'urn:usejunior:safe-docx:extract-revisions';
+const STAMP_LOCAL = 'p';
+
+function stampParagraphs(doc: Document): void {
+  const paragraphs = doc.getElementsByTagNameNS(W_NS, 'p');
+  for (let i = 0; i < paragraphs.length; i++) {
+    paragraphs[i]!.setAttributeNS(STAMP_NS, `xr:${STAMP_LOCAL}`, String(i));
+  }
+}
+
+function stampOf(p: Element): string {
+  return p.getAttributeNS(STAMP_NS, STAMP_LOCAL) || '';
+}
+
+function indexStamps(doc: Document): Map<string, Element> {
+  const index = new Map<string, Element>();
+  const paragraphs = doc.getElementsByTagNameNS(W_NS, 'p');
+  for (let i = 0; i < paragraphs.length; i++) {
+    const p = paragraphs[i]!;
+    const stamp = stampOf(p);
+    if (stamp && !index.has(stamp)) index.set(stamp, p);
+  }
+  return index;
+}
+
+/** How a paragraph of the working copy is found again in a clone. */
+type ParagraphKey = { bookmarkId: string | null; stamp: string };
+
+/**
+ * Classify a story part by its root element: the main document, a header or
+ * footer, the footnotes, endnotes or comments part, or the glossary
+ * document. Classifying by root rather than by part name keeps the result
+ * right whatever path the package stores the part at. `null` for any other
+ * root.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.10.4
+ * @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+ * @conformance ECMA-376 edition 5, Part 1 § 17.11.15
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.4.6
+ * @see https://github.com/UseJunior/safe-docx/issues/1643
+ */
+export function classifyRevisionStory(doc: Document): RevisionStory | null {
+  const root = doc.documentElement;
+  if (!root || root.namespaceURI !== W_NS) return null;
+  switch (root.localName) {
+    case 'document': return 'body';
+    case 'hdr': return 'header';
+    case 'ftr': return 'footer';
+    case 'footnotes': return 'footnote';
+    case 'endnotes': return 'endnote';
+    case 'comments': return 'comment';
+    case 'glossaryDocument': return 'glossary';
+    default: return null;
+  }
+}
+
 // ── Public API ──────────────────────────────────────────────────────
 
 /**
- * Extract structured revision data from a document with tracked changes.
+ * Extract structured revision data from a story with tracked changes: the
+ * main document (its `w:body`), or a header, footer, footnotes, endnotes,
+ * comments or glossary part (its root element). `doc` is not modified.
  *
- * @param doc - The original document DOM with tracked changes
+ * @param doc - The original story DOM with tracked changes
  * @param comments - Comments from getComments() (with anchoredParagraphId resolved)
- * @param opts - Pagination options: offset (0-based) and limit
+ * @param opts - Pagination options: offset (0-based) and limit. `part` tags
+ *   every record with that part name and its story (`story`, or the story
+ *   {@link classifyRevisionStory} derives from the root element).
  */
 export function extractRevisions(
   doc: Document,
   comments: Comment[],
-  opts?: { offset?: number; limit?: number },
+  opts?: { offset?: number; limit?: number; part?: string; story?: RevisionStory },
 ): ExtractRevisionsResult {
-  const body = doc.getElementsByTagNameNS(W_NS, 'body').item(0);
-  if (!body) {
+  // Work on a copy: paragraphs are stamped so ones without a session
+  // bookmark can be found again in the accepted and rejected clones.
+  const source = doc.cloneNode(true) as Document;
+  const isMainDocument = source.documentElement?.namespaceURI === W_NS
+    && source.documentElement.localName === 'document';
+  const root = isMainDocument
+    ? source.getElementsByTagNameNS(W_NS, 'body').item(0)
+    : source.documentElement;
+  if (!root) {
     return { changes: [], total_changes: 0, has_more: false };
   }
+  stampParagraphs(source);
 
   // Clone DOM twice and apply accept/reject
-  const acceptedDoc = doc.cloneNode(true) as Document;
-  const rejectedDoc = doc.cloneNode(true) as Document;
+  const acceptedDoc = source.cloneNode(true) as Document;
+  const rejectedDoc = source.cloneNode(true) as Document;
   acceptChanges(acceptedDoc);
   rejectChanges(rejectedDoc);
+  const acceptedStamps = indexStamps(acceptedDoc);
+  const rejectedStamps = indexStamps(rejectedDoc);
+  const locate = (which: 'accepted' | 'rejected', key: ParagraphKey): Element | null => {
+    if (key.bookmarkId) {
+      return findParagraphByBookmarkId(which === 'accepted' ? acceptedDoc : rejectedDoc, key.bookmarkId);
+    }
+    return (which === 'accepted' ? acceptedStamps : rejectedStamps).get(key.stamp) ?? null;
+  };
+  const keyOf = (p: Element): ParagraphKey => ({ bookmarkId: getParagraphBookmarkId(p), stamp: stampOf(p) });
+  const origin: Pick<ParagraphRevision, 'part' | 'story'> = {};
+  if (opts?.part) {
+    origin.part = opts.part;
+    const story = opts.story ?? classifyRevisionStory(doc);
+    if (story) origin.story = story;
+  }
 
   // Build comment lookup by anchoredParagraphId
   const commentsByParaId = new Map<string, Comment[]>();
@@ -462,8 +610,8 @@ export function extractRevisions(
     if (markers.length === 0) return;
 
     const first = firstRowParagraph(tr);
-    const paraId = first ? getParagraphBookmarkId(first.p) : null;
-    if (!first || !paraId) return;
+    if (!first) return;
+    const key = keyOf(first.p);
 
     const isInserted = markers.some((m) => m.localName === 'ins');
     const isDeleted = markers.some((m) => m.localName === 'del');
@@ -472,8 +620,8 @@ export function extractRevisions(
     // An inserted row does not exist once rejected; a deleted row does not
     // exist once accepted. Do not look those up: the row's bookmarks leave
     // with it, so a lookup could only hit some other paragraph.
-    const beforeText = isInserted ? '' : getRowTextByBookmarkId(rejectedDoc, paraId, first.trDepth);
-    const afterText = isDeleted ? '' : getRowTextByBookmarkId(acceptedDoc, paraId, first.trDepth);
+    const beforeText = isInserted ? '' : getRowTextFromParagraph(locate('rejected', key), first.trDepth);
+    const afterText = isDeleted ? '' : getRowTextFromParagraph(locate('accepted', key), first.trDepth);
 
     const revisions = markers.map((marker) => {
       if (marker.localName === 'ins') return makeEntry(marker, 'ROW_INSERTION', rowText);
@@ -484,8 +632,9 @@ export function extractRevisions(
     // Comments are anchored to paragraphs, not rows; they stay on the
     // paragraph record so they are never reported twice.
     changedParagraphs.push({
-      para_id: paraId,
+      para_id: key.bookmarkId,
       scope: 'row',
+      ...origin,
       before_text: beforeText,
       after_text: afterText,
       revisions,
@@ -496,8 +645,8 @@ export function extractRevisions(
   const visitParagraph = (p: Element): void => {
     if (!paragraphHasRevisions(p)) return;
 
-    const paraId = getParagraphBookmarkId(p);
-    if (!paraId) return; // All paragraphs should have bookmarks from session resolution
+    const key = keyOf(p);
+    const paraId = key.bookmarkId;
 
     // Detect entirely-inserted/deleted paragraphs to avoid stale bookmark lookups.
     // When rejectChanges() removes an inserted paragraph, it relocates bookmarks
@@ -510,7 +659,7 @@ export function extractRevisions(
     if (isFullyInserted) {
       beforeText = ''; // Didn't exist before
     } else {
-      const rejectedP = findParagraphByBookmarkId(rejectedDoc, paraId);
+      const rejectedP = locate('rejected', key);
       beforeText = rejectedP ? getParagraphText(rejectedP) : '';
     }
 
@@ -519,7 +668,7 @@ export function extractRevisions(
     if (isFullyDeleted) {
       afterText = ''; // Doesn't exist after
     } else {
-      const acceptedP = findParagraphByBookmarkId(acceptedDoc, paraId);
+      const acceptedP = locate('accepted', key);
       afterText = acceptedP ? getParagraphText(acceptedP) : '';
     }
 
@@ -531,11 +680,12 @@ export function extractRevisions(
     if (revisions.length === 0 && beforeText === '' && afterText === '') return;
 
     // Associate comments
-    const paraComments = commentsByParaId.get(paraId) ?? [];
+    const paraComments = paraId ? commentsByParaId.get(paraId) ?? [] : [];
     const revisionComments = paraComments.map(commentToRevisionComment);
 
     changedParagraphs.push({
       para_id: paraId,
+      ...origin,
       before_text: beforeText,
       after_text: afterText,
       revisions,
@@ -554,7 +704,7 @@ export function extractRevisions(
       if (child.nodeType === 1) walk(child as Element);
     }
   };
-  walk(body);
+  walk(root);
 
   // Apply pagination
   const totalChanges = changedParagraphs.length;
@@ -568,4 +718,68 @@ export function extractRevisions(
     total_changes: totalChanges,
     has_more: hasMore,
   };
+}
+
+/** A definition part to report: its part name and a DOM of it. */
+export type DefinitionPartInput = { part: string; doc: Document };
+
+/**
+ * Report the property-change records of the style-definitions and
+ * numbering-definitions parts as `scope: 'definition'` records: one per
+ * record, with the part, the story (`style_definitions` /
+ * `numbering_definitions`) and what the record revises. These are exactly
+ * the records accept/reject resolve in those parts
+ * ({@link listStylePropertyChanges}, {@link listNumberingPropertyChanges});
+ * the parts hold no story text, so `before_text` / `after_text` are empty.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+ * @conformance ECMA-376 edition 5, Part 1 § 17.9.6
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+ * @see https://github.com/UseJunior/safe-docx/issues/1643
+ */
+export function extractDefinitionRevisions(parts: {
+  styles?: DefinitionPartInput | null;
+  numbering?: DefinitionPartInput | null;
+}): ParagraphRevision[] {
+  const records: ParagraphRevision[] = [];
+  const push = (part: string, story: RevisionStory, record: Element, definition: DefinitionRevisionTarget): void => {
+    records.push({
+      para_id: null,
+      scope: 'definition',
+      part,
+      story,
+      definition,
+      before_text: '',
+      after_text: '',
+      revisions: [makeEntry(record, 'FORMAT_CHANGE', '')],
+      comments: [],
+    });
+  };
+  if (parts.styles) {
+    for (const change of listStylePropertyChanges(parts.styles.doc)) {
+      const definition: DefinitionRevisionTarget = {
+        kind: change.hostKind === 'style'
+          ? 'style'
+          : change.hostKind === 'tblStylePr' ? 'table_style_condition' : 'document_defaults',
+        property: change.containerName,
+      };
+      if (change.styleId) definition.style_id = change.styleId;
+      if (change.tableStyleCondition) definition.condition = change.tableStyleCondition;
+      push(parts.styles.part, 'style_definitions', change.record, definition);
+    }
+  }
+  if (parts.numbering) {
+    for (const change of listNumberingPropertyChanges(parts.numbering.doc)) {
+      const definition: DefinitionRevisionTarget = {
+        kind: 'numbering_level',
+        property: change.containerName,
+        ilvl: change.ilvl,
+      };
+      if (change.abstractNumId !== undefined) definition.abstract_num_id = change.abstractNumId;
+      if (change.numId !== undefined) definition.num_id = change.numId;
+      push(parts.numbering.part, 'numbering_definitions', change.record, definition);
+    }
+  }
+  return records;
 }

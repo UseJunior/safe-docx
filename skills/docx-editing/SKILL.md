@@ -311,6 +311,8 @@ DOCX redlines default to `revision_grouping: "readable-semantic"`: each rewritte
 
 Use `extract_revisions` on any document with tracked changes to get structured JSON diffs. Whole-row table revisions come back as records with `scope: "row"` (`ROW_INSERTION`, `ROW_DELETION`, or `FORMAT_CHANGE` for a row property change), each carrying the revision `id`, `author` and `date`; `accept_changes` removes a row marked `ROW_DELETION`.
 
+`has_tracked_changes` and `extract_revisions` check every story `accept_changes` resolves: the body, the headers and footers a section selects, footnotes, endnotes, comments and the glossary. Each extracted record names its `part` (for example `word/footer1.xml`) and `story` (`body`, `header`, `footer`, `footnote`, `endnote`, `comment`, `glossary`); a header, footer or note paragraph the session has not indexed has `para_id: null`. Property changes to style definitions and numbering levels are skipped by default because they are usually formatting noise; the responses still list the skipped parts (`definition_parts_not_checked`) and count the skipped records (`definition_changes_skipped`), so `has_tracked_changes: false` with a non-zero skipped count means only definition changes remain. Pass `include_definition_changes: true` to include them (`extract_revisions` returns them as `scope: "definition"` records naming the style or numbering level).
+
 ## Accepting Tracked Changes
 
 Call `accept_changes(session_id)` to flatten all tracked changes into a clean document. This removes all revision markup.

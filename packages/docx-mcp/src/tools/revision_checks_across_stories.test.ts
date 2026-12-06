@@ -1,0 +1,310 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { describe, expect } from 'vitest';
+
+import { compareDocuments_tool } from './compare_documents.js';
+import { extractRevisions_tool } from './extract_revisions.js';
+import { hasTrackedChanges_tool } from './has_tracked_changes.js';
+import { openDocument } from './open_document.js';
+import { testAllure } from '../testing/allure-test.js';
+import { makeMinimalDocxWithFooter } from '../testing/docx_test_utils.js';
+import {
+  assertSuccess,
+  createTestSessionManager,
+  createTrackedTempDir,
+  openSession,
+  registerCleanup,
+} from '../testing/session-test-utils.js';
+
+// #1643: has_tracked_changes / extract_revisions read only the body, so a
+// redline whose only changes sat in a footer, note, comment or definition
+// part was reported clean.
+const TEST_FEATURE = 'update-revision-checks-across-stories';
+const test = testAllure
+  .epic('Document Reading')
+  .withLabels({ feature: 'Revision Checks Across Stories' })
+  .conformance(
+    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.10.3' },
+    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.11.15' },
+    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.4.6' },
+  );
+
+const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+const REV = (id: number) => `w:id="${id}" w:author="Editor" w:date="2026-01-01T00:00:00Z"`;
+const XML_DECL = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+
+type Json = Record<string, any>;
+type Mgr = ReturnType<typeof createTestSessionManager>;
+
+function documentXml(body: string): string {
+  return `${XML_DECL}<w:document xmlns:w="${W_NS}" xmlns:r="${R_NS}"><w:body>${body}</w:body></w:document>`;
+}
+
+function rels(entries: Array<[id: string, type: string, target: string]>): string {
+  return `${XML_DECL}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+    entries.map(([id, type, target]) => `<Relationship Id="${id}" Type="${R_NS}/${type}" Target="${target}"/>`).join('') +
+    '</Relationships>';
+}
+
+const PLAIN_BODY = '<w:p><w:r><w:t>Body text.</w:t></w:r></w:p>';
+const TRACKED_INSERTION = `<w:ins ${REV(41)}><w:r><w:t> added</w:t></w:r></w:ins>`;
+
+async function check(mgr: Mgr, filePath: string, include?: boolean): Promise<{ has: Json; extracted: Json }> {
+  const params = include === undefined ? { file_path: filePath } : { file_path: filePath, include_definition_changes: include };
+  const has = await hasTrackedChanges_tool(mgr, params) as Json;
+  assertSuccess(has as { success: boolean }, 'has_tracked_changes');
+  const extracted = await extractRevisions_tool(mgr, params) as Json;
+  assertSuccess(extracted as { success: boolean }, 'extract_revisions');
+  return { has, extracted };
+}
+
+describe('Revision checks across stories', () => {
+  registerCleanup();
+
+  test.openspec('A tracked change only in a section-selected footer is detected and located')(
+    'reports a footer-only tracked change with its part and story',
+    async () => {
+      const { mgr, filePath } = await openSession([], {
+        xml: documentXml(`${PLAIN_BODY}<w:sectPr><w:footerReference w:type="default" r:id="rIdF1"/></w:sectPr>`),
+        extraFiles: {
+          'word/_rels/document.xml.rels': rels([['rIdF1', 'footer', 'footer1.xml']]),
+          'word/footer1.xml': `${XML_DECL}<w:ftr xmlns:w="${W_NS}"><w:p><w:r><w:t>Page</w:t></w:r>${TRACKED_INSERTION}</w:p></w:ftr>`,
+        },
+      });
+      const { has, extracted } = await check(mgr, filePath);
+
+      expect(has.has_tracked_changes).toBe(true);
+      expect(has.scope).toBe('all_stories');
+      expect(has.parts_checked).toEqual(['word/document.xml', 'word/footer1.xml']);
+      expect(has.parts_with_changes).toEqual([{ part: 'word/footer1.xml', story: 'footer', total_markers: 1 }]);
+      expect(has.marker_stats.insertions).toBe(1);
+
+      expect(extracted.total_changes).toBe(1);
+      expect(extracted.parts_checked).toEqual(['word/document.xml', 'word/footer1.xml']);
+      expect(extracted.changes[0]).toMatchObject({
+        part: 'word/footer1.xml',
+        story: 'footer',
+        para_id: null,
+        before_text: 'Page',
+        after_text: 'Page added',
+      });
+      expect(extracted.changes[0].revisions[0]).toMatchObject({ type: 'INSERTION', text: ' added', id: '41' });
+    },
+  );
+
+  test.openspec('A tracked change only in a footnote is detected and located')(
+    'reports a footnote-only tracked change with its part and story',
+    async () => {
+      const { mgr, filePath } = await openSession([], {
+        xml: documentXml('<w:p><w:r><w:t>Body text.</w:t></w:r><w:r><w:footnoteReference w:id="1"/></w:r></w:p>'),
+        extraFiles: {
+          'word/_rels/document.xml.rels': rels([['rIdFn', 'footnotes', 'footnotes.xml']]),
+          'word/footnotes.xml': `${XML_DECL}<w:footnotes xmlns:w="${W_NS}">` +
+            '<w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:footnote>' +
+            `<w:footnote w:id="1"><w:p><w:r><w:t>Note</w:t></w:r>${TRACKED_INSERTION}</w:p></w:footnote>` +
+            '</w:footnotes>',
+        },
+      });
+      const { has, extracted } = await check(mgr, filePath);
+
+      expect(has.has_tracked_changes).toBe(true);
+      expect(has.parts_checked).toContain('word/footnotes.xml');
+      expect(has.parts_with_changes).toEqual([{ part: 'word/footnotes.xml', story: 'footnote', total_markers: 1 }]);
+      expect(extracted.changes).toHaveLength(1);
+      expect(extracted.changes[0]).toMatchObject({ part: 'word/footnotes.xml', story: 'footnote', after_text: 'Note added' });
+    },
+  );
+
+  test.openspec('A tracked change only in a comment is detected and located')(
+    'reports a comment-only tracked change with its part and story',
+    async () => {
+      const { mgr, filePath } = await openSession([], {
+        xml: documentXml(
+          '<w:p><w:commentRangeStart w:id="0"/><w:r><w:t>Body text.</w:t></w:r><w:commentRangeEnd w:id="0"/>' +
+          '<w:r><w:commentReference w:id="0"/></w:r></w:p>',
+        ),
+        extraFiles: {
+          'word/_rels/document.xml.rels': rels([['rIdC', 'comments', 'comments.xml']]),
+          'word/comments.xml': `${XML_DECL}<w:comments xmlns:w="${W_NS}">` +
+            `<w:comment w:id="0" w:author="Reviewer" w:date="2026-01-01T00:00:00Z"><w:p><w:r><w:t>Check</w:t></w:r>${TRACKED_INSERTION}</w:p></w:comment>` +
+            '</w:comments>',
+        },
+      });
+      const { has, extracted } = await check(mgr, filePath);
+
+      expect(has.has_tracked_changes).toBe(true);
+      expect(has.parts_with_changes).toEqual([{ part: 'word/comments.xml', story: 'comment', total_markers: 1 }]);
+      expect(extracted.changes).toHaveLength(1);
+      expect(extracted.changes[0]).toMatchObject({ part: 'word/comments.xml', story: 'comment', after_text: 'Check added' });
+    },
+  );
+
+  test.openspec('A body-only document reports the body as before')(
+    'keeps body-only results and reports the body as the only part checked',
+    async () => {
+      const { mgr, filePath } = await openSession([], {
+        xml: documentXml(
+          `<w:p><w:r><w:t>Base</w:t></w:r>${TRACKED_INSERTION}` +
+          `<w:del ${REV(42)}><w:r><w:delText> gone</w:delText></w:r></w:del></w:p>`,
+        ),
+      });
+      const { has, extracted } = await check(mgr, filePath);
+
+      expect(has).toMatchObject({
+        has_tracked_changes: true,
+        scope: 'all_stories',
+        include_definition_changes: false,
+        parts_checked: ['word/document.xml'],
+        definition_parts_not_checked: [],
+        definition_changes_skipped: 0,
+      });
+      expect(has.marker_stats).toMatchObject({ insertions: 1, deletions: 1, total_markers: 2 });
+      expect(extracted.total_changes).toBe(1);
+      expect(extracted.changes[0]).toMatchObject({
+        part: 'word/document.xml',
+        story: 'body',
+        before_text: 'Base gone',
+        after_text: 'Base added',
+      });
+      expect(extracted.changes[0].para_id).toMatch(/^_bk_/);
+    },
+  );
+
+  test.openspec('A comparison that differs only in a footer produces a redline reported as changed')(
+    'compare_documents on a footer-only difference yields a redline has_tracked_changes reports',
+    async () => {
+      const dir = await createTrackedTempDir('revision-checks-footer-compare-');
+      const originalPath = path.join(dir, 'original.docx');
+      const revisedPath = path.join(dir, 'revised.docx');
+      const redlinePath = path.join(dir, 'redline.docx');
+      await fs.writeFile(originalPath, new Uint8Array(await makeMinimalDocxWithFooter(['Same body.'], 'Draft footer')));
+      await fs.writeFile(revisedPath, new Uint8Array(await makeMinimalDocxWithFooter(['Same body.'], 'Final footer')));
+
+      const mgr = createTestSessionManager();
+      const compared = await compareDocuments_tool(mgr, {
+        original_file_path: originalPath,
+        revised_file_path: revisedPath,
+        save_to_local_path: redlinePath,
+      });
+      assertSuccess(compared, 'compare_documents');
+      assertSuccess(await openDocument(mgr, { file_path: redlinePath }), 'open redline');
+
+      const { has, extracted } = await check(mgr, redlinePath);
+      expect(has.has_tracked_changes).toBe(true);
+      expect(has.parts_with_changes.map((p: Json) => p.part)).toEqual(['word/footer1.xml']);
+      expect(extracted.changes.length).toBeGreaterThan(0);
+      for (const change of extracted.changes) expect(change).toMatchObject({ part: 'word/footer1.xml', story: 'footer' });
+      expect(extracted.changes.map((c: Json) => c.before_text)).toContain('Draft footer');
+      expect(extracted.changes.map((c: Json) => c.after_text)).toContain('Final footer');
+    },
+  );
+
+  test.openspec('A style-definition change is skipped by default and reported with the opt-in')(
+    'skips a style rPrChange by default and reports it with include_definition_changes',
+    async () => {
+      const { mgr, filePath } = await openSession([], {
+        xml: documentXml(PLAIN_BODY),
+        extraFiles: {
+          'word/_rels/document.xml.rels': rels([['rIdS', 'styles', 'styles.xml']]),
+          'word/styles.xml': `${XML_DECL}<w:styles xmlns:w="${W_NS}">` +
+            '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/>' +
+            `<w:rPr><w:b/><w:rPrChange ${REV(51)}><w:rPr/></w:rPrChange></w:rPr></w:style></w:styles>`,
+        },
+      });
+
+      const byDefault = await check(mgr, filePath);
+      for (const response of [byDefault.has, byDefault.extracted]) {
+        expect(response).toMatchObject({
+          scope: 'all_stories',
+          include_definition_changes: false,
+          parts_checked: ['word/document.xml'],
+          definition_parts_not_checked: ['word/styles.xml'],
+          definition_changes_skipped: 1,
+        });
+      }
+      expect(byDefault.has.has_tracked_changes).toBe(false);
+      expect(byDefault.extracted.total_changes).toBe(0);
+
+      const optedIn = await check(mgr, filePath, true);
+      for (const response of [optedIn.has, optedIn.extracted]) {
+        expect(response).toMatchObject({
+          scope: 'all_stories_and_definitions',
+          include_definition_changes: true,
+          parts_checked: ['word/document.xml', 'word/styles.xml'],
+          definition_parts_not_checked: [],
+          definition_changes_skipped: 0,
+        });
+      }
+      expect(optedIn.has.has_tracked_changes).toBe(true);
+      expect(optedIn.has.marker_stats).toMatchObject({ rpr_changes: 1, property_markers: 1, total_markers: 1 });
+      expect(optedIn.has.parts_with_changes).toEqual([{ part: 'word/styles.xml', story: 'style_definitions', total_markers: 1 }]);
+      expect(optedIn.extracted.total_changes).toBe(1);
+      expect(optedIn.extracted.changes[0]).toMatchObject({
+        para_id: null,
+        scope: 'definition',
+        part: 'word/styles.xml',
+        story: 'style_definitions',
+        definition: { kind: 'style', property: 'rPr', style_id: 'Normal' },
+      });
+      expect(optedIn.extracted.changes[0].revisions[0]).toMatchObject({ type: 'FORMAT_CHANGE', id: '51', author: 'Editor' });
+    },
+  );
+
+  test('counts table-style row and cell property changes by the container they revise', async () => {
+    const { mgr, filePath } = await openSession([], {
+      xml: documentXml(PLAIN_BODY),
+      extraFiles: {
+        'word/_rels/document.xml.rels': rels([['rIdS', 'styles', 'styles.xml']]),
+        'word/styles.xml': `${XML_DECL}<w:styles xmlns:w="${W_NS}">` +
+          '<w:style w:type="table" w:styleId="Grid"><w:name w:val="Grid"/>' +
+          `<w:trPr><w:cantSplit/><w:trPrChange ${REV(71)}><w:trPr/></w:trPrChange></w:trPr>` +
+          `<w:tcPr><w:noWrap/><w:tcPrChange ${REV(72)}><w:tcPr/></w:tcPrChange></w:tcPr>` +
+          '</w:style></w:styles>',
+      },
+    });
+    const byDefault = await check(mgr, filePath);
+    expect(byDefault.has.definition_changes_skipped).toBe(2);
+    const optedIn = await check(mgr, filePath, true);
+    expect(optedIn.has.marker_stats).toMatchObject({ trpr_changes: 1, tcpr_changes: 1, property_markers: 2, total_markers: 2 });
+    expect(optedIn.extracted.changes.map((c: Json) => c.definition)).toEqual([
+      { kind: 'style', property: 'trPr', style_id: 'Grid' },
+      { kind: 'style', property: 'tcPr', style_id: 'Grid' },
+    ]);
+  });
+
+  test.openspec('A numbering-level change is skipped by default and reported with the opt-in')(
+    'skips a numbering level pPrChange by default and reports it with include_definition_changes',
+    async () => {
+      const { mgr, filePath } = await openSession([], {
+        xml: documentXml(PLAIN_BODY),
+        extraFiles: {
+          'word/_rels/document.xml.rels': rels([['rIdN', 'numbering', 'numbering.xml']]),
+          'word/numbering.xml': `${XML_DECL}<w:numbering xmlns:w="${W_NS}">` +
+            '<w:abstractNum w:abstractNumId="3"><w:lvl w:ilvl="0"><w:start w:val="1"/>' +
+            `<w:pPr><w:ind w:left="720"/><w:pPrChange ${REV(61)}><w:pPr><w:ind w:left="360"/></w:pPr></w:pPrChange></w:pPr>` +
+            '</w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="3"/></w:num></w:numbering>',
+        },
+      });
+
+      const byDefault = await check(mgr, filePath);
+      expect(byDefault.has).toMatchObject({
+        has_tracked_changes: false,
+        definition_parts_not_checked: ['word/numbering.xml'],
+        definition_changes_skipped: 1,
+      });
+      expect(byDefault.extracted.total_changes).toBe(0);
+
+      const optedIn = await check(mgr, filePath, true);
+      expect(optedIn.has.has_tracked_changes).toBe(true);
+      expect(optedIn.has.marker_stats).toMatchObject({ ppr_changes: 1, total_markers: 1 });
+      expect(optedIn.extracted.changes).toHaveLength(1);
+      expect(optedIn.extracted.changes[0]).toMatchObject({
+        scope: 'definition',
+        part: 'word/numbering.xml',
+        story: 'numbering_definitions',
+        definition: { kind: 'numbering_level', property: 'pPr', abstract_num_id: '3', ilvl: '0' },
+      });
+    },
+  );
+});

@@ -60,20 +60,58 @@ function elementChildren(element: Element): Element[] {
   return result;
 }
 
-interface StylePropertyChange {
+/** Which definition of the styles part a property-change record revises. */
+export type StylePropertyChangeHost = 'style' | 'tblStylePr' | 'pPrDefault' | 'rPrDefault';
+
+/** A property-change record found in a styles part. */
+export interface StylePropertyChange {
+  /** The `w:pPrChange`, `w:rPrChange`, `w:trPrChange` or `w:tcPrChange` element. */
   record: Element;
+  /** The property container holding the record. */
   container: Element;
+  /** The style, table-style override or document-defaults element holding the container. */
   host: Element;
-  containerName: string;
+  /** Which property container the record revises. */
+  containerName: 'pPr' | 'rPr' | 'trPr' | 'tcPr';
+  /** Local name of `host`. */
+  hostKind: StylePropertyChangeHost;
+  /** `w:styleId` of the style, for a style or one of its table-style overrides. */
+  styleId?: string;
+  /** `w:type` of the table-style conditional override, when the host is one. */
+  tableStyleCondition?: string;
+}
+
+/** The style a host belongs to: the host itself, or the style owning a table-style override. */
+function owningStyle(host: Element): Element | null {
+  if (host.localName === 'style') return host;
+  const parent = host.parentNode;
+  if (host.localName === 'tblStylePr' && isW(parent, 'style')) return parent;
+  return null;
 }
 
 /**
- * The change records of a styles part, in document order, that sit in a
- * property container of a style host. Records anywhere else are left alone.
+ * The property-change records of a styles part, in document order per record
+ * name, that sit in a property container of a style, a table-style
+ * conditional override or the document defaults. Records anywhere else (or a
+ * part whose root is not `w:styles`) are left alone and not listed. These are
+ * exactly the records {@link acceptStylePropertyChanges} and
+ * {@link rejectStylePropertyChanges} resolve.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+ * @conformance ECMA-376 edition 5, Part 1 § 17.7.5.1
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.36
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.37
+ * @see https://github.com/UseJunior/safe-docx/issues/1643
  */
-function collectStylePropertyChanges(stylesDoc: Document, filter: StyleRevisionFilter): StylePropertyChange[] {
+export function listStylePropertyChanges(
+  stylesDoc: Document,
+  opts?: { filter?: StyleRevisionFilter },
+): StylePropertyChange[] {
   const root = stylesDoc.documentElement;
   if (!root || !isW(root, 'styles')) return [];
+  const filter = opts?.filter ?? ALL;
   const changes: StylePropertyChange[] = [];
   for (const { change, container: containerName } of STYLE_PROPERTY_CHANGES) {
     for (const record of Array.from(root.getElementsByTagNameNS(W_NS, change))) {
@@ -83,7 +121,22 @@ function collectStylePropertyChanges(stylesDoc: Document, filter: StyleRevisionF
       if (host === null || host.nodeType !== 1) continue;
       if ((host as Element).namespaceURI !== W_NS || !STYLE_PROPERTY_HOSTS.has((host as Element).localName)) continue;
       if (!filter(record)) continue;
-      changes.push({ record, container, host: host as Element, containerName });
+      const hostEl = host as Element;
+      const style = owningStyle(hostEl);
+      const entry: StylePropertyChange = {
+        record,
+        container,
+        host: hostEl,
+        containerName: containerName as StylePropertyChange['containerName'],
+        hostKind: hostEl.localName as StylePropertyChangeHost,
+      };
+      const styleId = style?.getAttributeNS(W_NS, 'styleId');
+      if (styleId) entry.styleId = styleId;
+      if (isW(hostEl, 'tblStylePr')) {
+        const condition = hostEl.getAttributeNS(W_NS, 'type');
+        if (condition) entry.tableStyleCondition = condition;
+      }
+      changes.push(entry);
     }
   }
   return changes;
@@ -105,7 +158,7 @@ export function acceptStylePropertyChanges(
   stylesDoc: Document,
   opts?: { filter?: StyleRevisionFilter },
 ): number {
-  const changes = collectStylePropertyChanges(stylesDoc, opts?.filter ?? ALL);
+  const changes = listStylePropertyChanges(stylesDoc, opts);
   for (const { record, container } of changes) container.removeChild(record);
   return changes.length;
 }
@@ -130,7 +183,7 @@ export function rejectStylePropertyChanges(
   stylesDoc: Document,
   opts?: { filter?: StyleRevisionFilter },
 ): number {
-  const changes = collectStylePropertyChanges(stylesDoc, opts?.filter ?? ALL);
+  const changes = listStylePropertyChanges(stylesDoc, opts);
   for (const { record, container, host, containerName } of changes) {
     const snapshot = elementChildren(record).find((child) => isW(child, containerName));
     const restored = snapshot
