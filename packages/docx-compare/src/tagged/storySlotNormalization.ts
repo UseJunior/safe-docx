@@ -40,8 +40,11 @@
  * tracked paragraph mark, or carries a `w:sectPrChange`, are left alone: their
  * references are not the ones a reader shows on both projections. So are
  * slots that show the same part on both sides (a reference allocation) and
- * slots whose display switch (`w:titlePg`, `w:evenAndOddHeaders`) differs,
- * whose pages the section-aligned pairing redlines (#1390).
+ * slots whose display switch (`w:titlePg`, `w:evenAndOddHeaders`) differs
+ * and that the revised document binds, whose pages the section-aligned
+ * pairing redlines (#1390). A slot with a differing switch that the revised
+ * document leaves blank is normalized: the pairing would have no revised part
+ * to splice the original's story into (#1665).
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.10.5
  * @conformance ECMA-376 edition 5, Part 1 § 17.10.2
@@ -49,6 +52,7 @@
  * @see https://github.com/UseJunior/safe-docx/issues/1394
  * @see https://github.com/UseJunior/safe-docx/issues/944
  * @see https://github.com/UseJunior/safe-docx/issues/1475
+ * @see https://github.com/UseJunior/safe-docx/issues/1665
  */
 
 import { posix } from '@usejunior/docx-core';
@@ -418,7 +422,16 @@ async function normalizeReadableStorySlots(
         // Where a display switch (w:titlePg, w:evenAndOddHeaders) differs,
         // the slot's pages show another role's story on one side; the
         // section-aligned pairing redlines what those pages showed (#1390).
-        if (left.displayed !== right.displayed) continue;
+        // That pairing splices into the revised side's part, so a slot the
+        // revised document leaves blank (no reference, nothing inherited)
+        // has nothing to pair: it gets a blank story like any other slot,
+        // and the original's story there is tracked as deleted. The revised
+        // document shows the same pages, since the slot was blank or not
+        // shown there (#1665). Across a changed section count it is left
+        // alone (#1475).
+        if (left.displayed !== right.displayed && (sectionCountChanged || right.targetPath !== undefined)) {
+          continue;
+        }
         if (
           sharedAcrossAlignedSections(originalShowings, left.targetPath) ||
           sharedAcrossAlignedSections(revisedShowings, right.targetPath)

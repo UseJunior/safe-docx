@@ -29,6 +29,7 @@ import {
 import {
   pageStorySlots,
   effectiveStorySlot,
+  evenAndOddHeadersEnabled,
   isBlankStoryPart,
   resolveEffectiveStoryBindings,
   storySlotKey,
@@ -5696,6 +5697,9 @@ async function markLifecycleAncillaryStoryParagraphs(
  * entirely a tracked insertion (rejected) or deletion (accepted) reads the
  * same as a page with no story at all.
  *
+ * `settingsXml` replaces the package's own settings part when given, so a
+ * projection can be read under another document's `w:evenAndOddHeaders`.
+ *
  * @conformance ECMA-376 edition 5, Part 1 § 17.10.5
  * @conformance ECMA-376 edition 5, Part 1 § 17.10.2
  * @conformance ECMA-376 edition 5, Part 1 § 17.10.6
@@ -5706,6 +5710,7 @@ async function displayedStoryProjectionInventory(
   archive: DocxArchive,
   documentXml: string,
   projection: 'accept' | 'reject',
+  settingsXml?: string | null,
 ): Promise<DisplayedStoryPage[]> {
   const relationshipsXml = await archive.getFile('word/_rels/document.xml.rels');
   const preliminary = auditSectPr(documentXml, relationshipsXml);
@@ -5724,7 +5729,7 @@ async function displayedStoryProjectionInventory(
   const bindings = resolveEffectiveStoryBindings({
     documentXml,
     relationshipsXml,
-    settingsXml: await archive.getFile('word/settings.xml'),
+    settingsXml: settingsXml === undefined ? await archive.getFile('word/settings.xml') : settingsXml,
     packageParts: parts,
   });
   if (!bindings.ok) {
@@ -6032,10 +6037,22 @@ export interface UnrepresentedStoryParts {
  * projects with the carry, resolves each section's slots through
  * inheritance, and compares what the first, odd and even pages of each
  * section show (`w:titlePg` and `w:evenAndOddHeaders` decide which story a
- * page uses); a story that projects to blank counts as no story. The
- * compared package carries the revised settings part, so a revision that
- * turns `w:evenAndOddHeaders` on or off is refused when Reject All would
- * leave the original's even pages showing a different story.
+ * page uses); a story that projects to blank counts as no story.
+ *
+ * The compared package carries the revised settings part, and that part has
+ * no revision markup, so Reject All keeps the revised `w:evenAndOddHeaders`
+ * (§17.10.1). Where the switch differs, an even page of Reject All may show
+ * another story than the original's even page only when the comparison
+ * lists that section's even header or footer in `unrepresentedChanges`, and
+ * when, read under the original's switch, Reject All shows the original's own
+ * story on that page (a listed part is not held to its revised story there),
+ * so the story is still in the package (#1665). Under the original's switch a
+ * listed part is held to its revised story only on a page where the redline
+ * shows that same part under its own switch; every page the restored switch
+ * moves onto another part must show the original's story. Any other
+ * difference is refused. `w:titlePg` gets no such allowance: it is a section property,
+ * which the comparison changes through `w:sectPrChange`, and Reject All
+ * restores it (§17.13.5.32).
  *
  * A header or footer the comparison lists in `unrepresentedChanges` and does
  * not compare as a story is carried as the revised part, so a page showing it
@@ -6049,9 +6066,11 @@ export interface UnrepresentedStoryParts {
  * @conformance ECMA-376 edition 5, Part 1 § 17.10.3
  * @conformance ECMA-376 edition 5, Part 1 § 17.10.6
  * @conformance ECMA-376 edition 5, Part 1 § 17.10.1
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
  * @see https://github.com/UseJunior/safe-docx/issues/726
  * @see https://github.com/UseJunior/safe-docx/issues/1204
  * @see https://github.com/UseJunior/safe-docx/issues/1391
+ * @see https://github.com/UseJunior/safe-docx/issues/1665
  */
 export async function assertAncillaryTextBoxStoryProjection(
   original: Buffer,
@@ -6069,6 +6088,7 @@ export async function assertAncillaryTextBoxStoryProjection(
     revisedArchive.getDocumentXml(),
     comparedArchive.getDocumentXml(),
   ]);
+  const rejectedComparedXml = rejectAllChanges(comparedXml);
   const [
     expectedOriginal,
     expectedRevised,
@@ -6087,7 +6107,7 @@ export async function assertAncillaryTextBoxStoryProjection(
     ),
     displayedStoryProjectionInventory(
       comparedArchive,
-      rejectAllChanges(comparedXml),
+      rejectedComparedXml,
       'reject',
     ),
     displayedStoryProjectionInventory(
@@ -6096,6 +6116,15 @@ export async function assertAncillaryTextBoxStoryProjection(
       'accept',
     ),
   ]);
+  // The settings part has no revision markup, so Reject All keeps the
+  // revised `w:evenAndOddHeaders` (#1665). Where the switch differs, Reject
+  // All is also read under the original's switch.
+  const originalSettingsXml = await originalArchive.getFile('word/settings.xml');
+  const rejectedUnderOriginalSwitch =
+    evenAndOddHeadersEnabled(originalSettingsXml) !==
+      evenAndOddHeadersEnabled(await comparedArchive.getFile('word/settings.xml'))
+      ? await displayedStoryProjectionInventory(comparedArchive, rejectedComparedXml, 'reject', originalSettingsXml)
+      : undefined;
   // A page showing a listed part no story comparison wrote shows the revised
   // story after Reject All too (#1391): it is held to the revised part's own
   // Reject All instead of the original. Every other page keeps exact parity,
@@ -6111,28 +6140,35 @@ export async function assertAncillaryTextBoxStoryProjection(
   // compared by what it displays, on both sides (#1454).
   const displacedCopyPaths = unrepresented?.displacedCopyPartPaths ?? new Set<string>();
   const displayKeys = new Set(
-    [...rejectedCompared, ...acceptedCompared]
+    [...rejectedCompared, ...acceptedCompared, ...(rejectedUnderOriginalSwitch ?? [])]
       .filter((page) => page.targetPath !== undefined && displacedCopyPaths.has(page.targetPath))
       .map((page) => page.key),
   );
   // Blank pages stay in the inventory until here, so a listed part that
   // shows nothing still replaces the original's expectation for its pages.
-  const expectedRejected = new Map(expectedOriginal.map((page) => [page.key, page.content]));
-  const heldToRevisedKeys = new Set<string>();
-  for (const page of rejectedCompared) {
-    if (page.targetPath === undefined || !excludedPartPaths.has(page.targetPath)) continue;
-    heldToRevisedKeys.add(page.key);
-    const revisedPartXml = await revisedArchive.getFile(page.targetPath);
-    expectedRejected.set(
-      page.key,
-      revisedPartXml === null ? null : projectedStoryContent(revisedPartXml, 'reject', displayKeys.has(page.key)),
-    );
-  }
-  for (const page of expectedOriginal) {
-    if (displayKeys.has(page.key) && !heldToRevisedKeys.has(page.key)) {
-      expectedRejected.set(page.key, page.displayContent ?? null);
+  // `mayHold` narrows the pages a listed part may be held to revised on.
+  const expectedRejectedFor = async (
+    rejected: readonly DisplayedStoryPage[],
+    mayHold: (page: DisplayedStoryPage) => boolean = () => true,
+  ): Promise<Map<string, string | null>> => {
+    const expected = new Map(expectedOriginal.map((page) => [page.key, page.content]));
+    const heldToRevisedKeys = new Set<string>();
+    for (const page of rejected) {
+      if (page.targetPath === undefined || !excludedPartPaths.has(page.targetPath) || !mayHold(page)) continue;
+      heldToRevisedKeys.add(page.key);
+      const revisedPartXml = await revisedArchive.getFile(page.targetPath);
+      expected.set(
+        page.key,
+        revisedPartXml === null ? null : projectedStoryContent(revisedPartXml, 'reject', displayKeys.has(page.key)),
+      );
     }
-  }
+    for (const page of expectedOriginal) {
+      if (displayKeys.has(page.key) && !heldToRevisedKeys.has(page.key)) {
+        expected.set(page.key, page.displayContent ?? null);
+      }
+    }
+    return expected;
+  };
   const pageContent = (page: DisplayedStoryPage): [string, string | null] =>
     [page.key, displayKeys.has(page.key) ? page.displayContent ?? null : page.content];
   const listed = (pages: Iterable<[string, string | null]>): string[] =>
@@ -6140,13 +6176,53 @@ export async function assertAncillaryTextBoxStoryProjection(
       .filter((entry): entry is [string, string] => entry[1] !== null)
       .map(([key, content]) => `${key}|${content}`)
       .sort();
-  const expectedRejectedPages = listed(expectedRejected);
+  const same = (left: readonly string[], right: readonly string[]): boolean =>
+    JSON.stringify(left) === JSON.stringify(right);
+  const expectedRejectedPages = listed(await expectedRejectedFor(rejectedCompared));
   const rejectedComparedPages = listed(rejectedCompared.map(pageContent));
   const expectedRevisedPages = listed(expectedRevised.map(pageContent));
   const acceptedComparedPages = listed(acceptedCompared.map(pageContent));
+  // Where the switch differs, an even page of Reject All may show another
+  // story than the original's: no redline can turn the switch back. That page
+  // is accepted only when the comparison lists the section's even header or
+  // footer (the slot the switch turned on or off) and, read under the
+  // original's switch, Reject All shows exactly what the original shows on
+  // that page, so the original's story is still there. A listed part is not
+  // held to its revised story on such a page: the listing discloses the
+  // switch, it cannot also stand in for the original (review of #1676).
+  // Under the original's switch a listed part is held to its revised story
+  // only on a page where the redline, under its own switch, shows that same
+  // part: there the ordinary check already judged it. A page the restored
+  // switch moves onto another part (a dormant part, or a part the redline
+  // shows only on other pages) shows something no reader of the redline saw,
+  // so it must show the original's story (second and third reviews of #1676).
+  const onlySwitchedEvenPagesDiffer = async (): Promise<boolean> => {
+    if (!rejectedUnderOriginalSwitch) return false;
+    const expected = pageEntriesByKey(expectedRejectedPages);
+    const actual = pageEntriesByKey(rejectedComparedPages);
+    const switchedKeys = [...new Set([...expected.keys(), ...actual.keys()])]
+      .filter((key) => expected.get(key) !== actual.get(key));
+    const disclosed = switchedKeys.every((key) => {
+      const [ordinal, kind, page] = key.split('|');
+      return page === 'even' && (unrepresented?.changes ?? []).some((change) =>
+        change.scope === kind && change.role === 'even' && change.sectionIndex === Number(ordinal));
+    });
+    if (!disclosed) return false;
+    const redlinePartByKey = new Map(rejectedCompared.map((page) => [page.key, page.targetPath]));
+    const expectedUnderOriginalSwitch = await expectedRejectedFor(
+      rejectedUnderOriginalSwitch,
+      (page) => redlinePartByKey.get(page.key) === page.targetPath,
+    );
+    const originalPages = new Map(expectedOriginal.map(pageContent));
+    for (const key of switchedKeys) expectedUnderOriginalSwitch.set(key, originalPages.get(key) ?? null);
+    return same(
+      listed(expectedUnderOriginalSwitch),
+      listed(rejectedUnderOriginalSwitch.map(pageContent)),
+    );
+  };
   if (
-    JSON.stringify(expectedRejectedPages) !== JSON.stringify(rejectedComparedPages) ||
-    JSON.stringify(expectedRevisedPages) !== JSON.stringify(acceptedComparedPages)
+    (!same(expectedRejectedPages, rejectedComparedPages) && !(await onlySwitchedEvenPagesDiffer())) ||
+    !same(expectedRevisedPages, acceptedComparedPages)
   ) {
     const digest = (items: string[]): string =>
       createHash('sha256').update(JSON.stringify(items)).digest('hex').slice(0, 12);
@@ -6166,6 +6242,20 @@ export async function assertAncillaryTextBoxStoryProjection(
 }
 
 /**
+ * The `key|content` entries of the package projection check by key: the
+ * section ordinal, story kind and kind of page, or `sections`.
+ */
+function pageEntriesByKey(entries: readonly string[]): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const entry of entries) {
+    const parts = entry.split('|');
+    const keyLength = parts[0] === 'sections' ? 1 : 3;
+    map.set(parts.slice(0, keyLength).join('|'), parts.slice(keyLength).join('|'));
+  }
+  return map;
+}
+
+/**
  * Names the header/footer pages whose displayed story differs between the
  * expected and the compared projection, from the `key|content` entries the
  * package projection check compares (`DisplayedStoryPage.key` is the section
@@ -6178,17 +6268,8 @@ function divergentStoryPages(
 ): string {
   const pages: string[] = [];
   for (const [projection, expected, actual] of projections) {
-    const byKey = (entries: readonly string[]): Map<string, string> => {
-      const map = new Map<string, string>();
-      for (const entry of entries) {
-        const parts = entry.split('|');
-        const keyLength = parts[0] === 'sections' ? 1 : 3;
-        map.set(parts.slice(0, keyLength).join('|'), parts.slice(keyLength).join('|'));
-      }
-      return map;
-    };
-    const expectedByKey = byKey(expected);
-    const actualByKey = byKey(actual);
+    const expectedByKey = pageEntriesByKey(expected);
+    const actualByKey = pageEntriesByKey(actual);
     const keys = [...new Set([...expectedByKey.keys(), ...actualByKey.keys()])].sort();
     for (const key of keys) {
       if (expectedByKey.get(key) === actualByKey.get(key)) continue;
