@@ -26,6 +26,10 @@ ingest should be one call.
 - Add a trailing `#FOOTNOTES` toon sidecar block when `include_footnotes=true`
   and `format="toon"`, symmetric with the existing `#COMMENTS` block.
 - Default / `include_footnotes=false` output remains BYTE-IDENTICAL to today.
+- Restate the canonical "Inline footnote bodies in read_file" (MODIFIED): it
+  said `include_footnotes` has no effect on TOON output, but TOON now gains the
+  `#FOOTNOTES` sidecar. The top-level JSON array and the sidecar appear only
+  when the document has a renderable footnote.
 
 ## Impact
 

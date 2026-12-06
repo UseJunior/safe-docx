@@ -12,11 +12,16 @@ parent annotation type").
 ## What Changes
 
 - `CompareOptions.date` accepts `null`: the comparison's own revisions carry no
-  `w:date` in any story part. `undefined` still means now; a Date still works.
+  `w:date` in any story part, except the generated move-range start markers
+  (below). `undefined` still means now; a Date still works.
 - Revisions already present in an input keep their own dates.
 - `docx-comparison` and `safe-docx compare` accept `--no-date`.
 - MCP `compare_documents` accepts `revision_date`: `'now'` (default), `'none'`,
   or an ISO 8601 date-time, and echoes the applied value.
+- Generated `w:moveFromRangeStart`/`w:moveToRangeStart` keep the neutral date
+  `1970-01-01T00:00:00Z`, because CT_MoveBookmark requires `w:date` (#1528).
+- Restate the canonical "OpenXML Format Change Markup Generation" (MODIFIED):
+  `w:rPrChange` carries `w:date` unless the comparison runs with `date: null`.
 
 ## Impact
 

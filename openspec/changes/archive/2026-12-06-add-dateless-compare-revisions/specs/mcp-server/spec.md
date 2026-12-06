@@ -4,14 +4,17 @@
 
 Both compare CLIs SHALL accept `--no-date`, and the MCP `compare_documents`
 tool SHALL accept `revision_date` (`'now'` default, `'none'`, or an ISO 8601
-date-time). `--no-date` and `revision_date: 'none'` SHALL produce the library
-`date: null` output.
+date-time) and echo the applied value. `--no-date` and `revision_date: 'none'`
+SHALL produce the library `date: null` output, whose generated move-range start
+markers keep the neutral date `1970-01-01T00:00:00Z`.
 
 #### Scenario: Every compare surface can omit revision dates
 
 - **GIVEN** a pair with replaced and reordered text
 - **WHEN** it is compared with `--no-date` on both CLIs and `revision_date: 'none'` on the MCP tool
-- **THEN** every output SHALL equal the library `date: null` output and contain no `w:date`
+- **THEN** every output SHALL equal the library `date: null` output
+- **AND** no revision the comparison generated SHALL carry a `w:date`, except the neutral date on generated move-range start markers
+- **AND** revisions retained from an input SHALL keep their own `w:date`
 
 #### Scenario: An invalid revision_date fails cleanly
 
