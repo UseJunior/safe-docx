@@ -23,6 +23,7 @@ export default defineConfig({
       'src/integration/redline-quality-ratchet.corpus.test.ts',
       'src/integration/authored-pairs.corpus.test.ts',
       'src/integration/authored-pairs-reader.corpus.test.ts',
+      'src/integration/redaction.corpus.test.ts',
     ],
     exclude: [],
   },

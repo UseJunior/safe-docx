@@ -11,7 +11,7 @@
 
 - [x] 2.1 Narrow the swallowing catches to their typed causes
 - [x] 2.2 `diagnostics.degradations` with one test per degradation kind (`orphanBookmarkRepaired` is pinned as never reported; `storyPartLeftUncompared` is recorded on one listing path only, #1677)
-- [ ] 2.3 `errorDetail` option; redaction scan over the pinned corpus (`errorDetail` done with tests; no redaction scan over the pinned corpus yet)
+- [x] 2.3 `errorDetail` option; redaction scan over the pinned corpus (`redaction.corpus.test.ts`: the 7 pinned refusals, redacted, quote no document text)
 
 ## 3. Determinism and time budget (plan Steps 3–4)
 
