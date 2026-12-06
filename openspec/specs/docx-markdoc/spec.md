@@ -280,7 +280,7 @@ formatting cannot be preserved under that policy without ambiguity.
 - **WHEN** clean and tracked outputs are produced
 - **THEN** the revised text SHALL inherit the admitted source paragraph and run properties
 
-#### Scenario: [SDX-MDOC-09] Localized edits preserve mixed source formatting
+#### Scenario: [SDX-MDOC-157] Localized edits preserve mixed source formatting
 - **GIVEN** a source paragraph containing multiple coalesced run-formatting classes
 - **AND** every replacement lies wholly within one source formatting class
 - **WHEN** clean and tracked outputs are produced
@@ -294,7 +294,7 @@ formatting cannot be preserved under that policy without ambiguity.
 - **THEN** compilation SHALL fail with a diagnostic identifying the anchor and required selective detail
 - **AND** SHALL NOT silently flatten or choose formatting
 
-#### Scenario: [SDX-MDOC-10] Explicit source span resolves an ambiguous boundary
+#### Scenario: [SDX-MDOC-158] Explicit source span resolves an ambiguous boundary
 - **GIVEN** an insertion or replacement whose implicit formatting source is ambiguous
 - **AND** the operation names a unique source substring occupying one coalesced formatting class
 - **WHEN** compilation runs
@@ -1080,7 +1080,7 @@ A source comment or reply that `compileMarkdoc` re-emits (because its author, in
 A newly authored comment with no `date` attribute SHALL still be stamped with
 the compile time.
 
-#### Scenario: [SDX-MDOC-154] An undated source thread is re-emitted without a date
+#### Scenario: [SDX-MDOC-159] An undated source thread is re-emitted without a date
 - **GIVEN** a source document whose comment thread carries no `w:date`
 - **WHEN** the root's `author` changes and the Markdoc is compiled
 - **THEN** no `w:comment` in the output SHALL carry a `w:date`
@@ -1135,13 +1135,13 @@ loudly on any node or tag no seam handles.
 - **AND** the field SHALL render through the caller's resolver and theme, and an unresolved field without a resolver SHALL throw
 - **AND** list levels deeper than the cap SHALL reuse the deepest level
 
-#### Scenario: [SDX-MDOC-156] domain behaviour plugs in through tags and transformBlock
+#### Scenario: [SDX-MDOC-160] domain behaviour plugs in through tags and transformBlock
 - **GIVEN** a block tag plugin and a transformBlock hook
 - **WHEN** Markdoc using the tag and a paragraph matched by the hook is rendered
 - **THEN** the plugin's blocks and the hook's replacement SHALL appear in document order
 - **AND** an inline tag plugin SHALL render inside text, and a plugin requesting `breakLines` SHALL receive line breaks instead of spaces
 
-#### Scenario: [SDX-MDOC-156] unhandled nodes fail loudly with a typed error
+#### Scenario: [SDX-MDOC-161] unhandled nodes fail loudly with a typed error
 - **GIVEN** an image, a blockquote, an unknown block tag and an unknown inline tag
 - **WHEN** each is rendered without a handling plugin
 - **THEN** rendering SHALL throw `MarkdocxUnhandledNodeError` carrying the node type and tag name
@@ -1166,7 +1166,7 @@ come from named paragraph styles over document defaults.
 - **AND** every bare bracket SHALL be literal text, never highlighted and never an error, balanced or not
 - **AND** `{% fill %}` inside `{% literal %}`, inside a legend, or with no text SHALL fail with `INVALID_FILL_IN`
 
-#### Scenario: [SDX-MDOC-CREATE-02] fill-ins: brackets restores automatic bracket highlighting
+#### Scenario: [SDX-MDOC-CREATE-16] fill-ins: brackets restores automatic bracket highlighting
 - **GIVEN** frontmatter `fill-ins: brackets`
 - **WHEN** a paragraph with nested brackets, brackets inside bold text, a legend and a `literal` tag is created
 - **THEN** every character from an opening bracket to its matching closing bracket SHALL be highlighted, as in v0.24

@@ -120,7 +120,7 @@ describe('Traceability: Markdoc document creation without a template', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-CREATE-02] fill-ins: brackets restores automatic bracket highlighting')(
+  test.openspec('[SDX-MDOC-CREATE-16] fill-ins: brackets restores automatic bracket highlighting')(
     'Scenario: fill-ins: brackets restores automatic bracket highlighting',
     async () => {
       const source = [
