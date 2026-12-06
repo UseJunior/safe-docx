@@ -42,9 +42,10 @@ A modify pair whose spans cannot be mapped cleanly onto the DOM SHALL **degrade*
 whole-paragraph delete+insert for that pair, decided before any of its markup is
 written.
 
-Stats SHALL count changed-regions: each successful modify pair adds 1 to `modifications`, each
+Stats SHALL keep three counters: each successful modify pair adds 1 to `modifications`, each
 of its inserted spans adds 1 to `insertions`, and each of its deleted spans adds 1 to
-`deletions`; whole-paragraph ops keep their counting (1 per paragraph); a degraded pair
+`deletions`; each whole inserted or deleted paragraph adds 1 to `insertions` or `deletions`,
+even where consecutive deleted paragraphs share one `text:deletion` region; a degraded pair
 counts 1 insertion + 1 deletion and no modification.
 
 The `compareOdf` no-leak invariant SHALL hold unchanged: content stored in `text:tracked-changes`

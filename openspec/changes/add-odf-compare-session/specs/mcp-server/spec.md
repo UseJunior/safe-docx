@@ -19,8 +19,9 @@ The redline SHALL be packaged on the original package (valid because ODF session
 currently mutate only `content.xml`) and written to `save_to_local_path` with the same output-path
 safety as two-file mode: the server SHALL reject a `save_to_local_path` resolving to the session's
 original file with no `allow_overwrite` escape, and SHALL enforce the write-path policy before
-writing. The live session SHALL NOT be mutated: a subsequent `save` SHALL produce the edited
-document without tracked-changes markup.
+writing. Comparison SHALL NOT mutate the live session's document or archive (it MAY update
+the session's access time): a subsequent `save` SHALL produce the edited document without
+tracked-changes markup.
 
 The response SHALL carry `mode: 'session'`, `provider: 'odf'`, `original_file_path`, `saved_to`,
 `size_bytes`, `author`, `granularity: 'inline'`, `stats: { insertions, deletions,

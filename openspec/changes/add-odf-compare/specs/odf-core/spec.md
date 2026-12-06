@@ -23,19 +23,22 @@ scanning existing ids; `office:change-info` carrying `dc:creator` from `opts.aut
   (inline at the start of the following kept paragraph), referencing a `text:insertion` region;
   the inserted content SHALL remain inline. An inserted paragraph at **end of document** (no
   following kept paragraph) SHALL instead place `text:change-start` at the **end of the
-  preceding kept paragraph** and `text:change-end` at the **end of the inserted paragraph**.
+  preceding kept paragraph** and `text:change-end` at the **end of the inserted paragraph**,
+  unless that preceding paragraph is inside a table (see the table-boundary rule below).
 - A **run of one or more consecutive deleted** paragraphs SHALL be stored as a single
   `text:deletion` region (the deleted `text:p`s in document order plus one empty merge-artifact
   `text:p`) with a single inline `text:change` marker. The marker SHALL be placed in the nearest
   *surviving* (kept) paragraph — at the start of the following surviving paragraph (forward
   merge) or the end of the preceding surviving paragraph (backward merge for a run reaching
-  end-of-document) — **skipping over other deleted paragraphs**; it SHALL NEVER anchor to a
+  end-of-document, unless that paragraph is inside a table) — **skipping over other deleted
+  paragraphs**; it SHALL NEVER anchor to a
   paragraph that is itself deleted. `text:change` SHALL NOT be emitted as a direct block child
   of `office:text` (it is an inline element). When a deletion run has no surviving paragraph to
   anchor to (every paragraph deleted), the emitter SHALL fail closed rather than emit
   schema-invalid markup.
-- A **modified** paragraph (matched position, changed text) SHALL be emitted as a deletion of
-  the old paragraph plus an insertion of the new one. When the deletion's inline `text:change`
+- A **whole-paragraph replacement** (a changed paragraph that is not a modify pair, see "ODF
+  intra-paragraph comparison") SHALL be emitted as a deletion of the old paragraph plus an
+  insertion of the new one. When the deletion's inline `text:change`
   marker and the insertion's `text:change-start` target the same position (the start of the
   inserted replacement paragraph), the `text:change` (deletion) marker SHALL be emitted BEFORE
   the `text:change-start` (insertion) marker.
@@ -48,6 +51,15 @@ scanning existing ids; `office:change-info` carrying `dc:creator` from `opts.aut
   reject-all would merge the preceding paragraph with the restored one and leave a trailing
   empty paragraph.) When no preceding paragraph exists (`revisedCursor` 0), the forward
   placement stands.
+- **Table boundary at end of document.** When the backward anchor for an end-of-document
+  change would be a paragraph inside a table cell, the emitter SHALL NOT anchor there, and the
+  table-cell paragraph SHALL carry no change markers. An end-of-document insertion, or the
+  insertion half of a replaced last paragraph, SHALL bracket only the inserted run
+  (`text:change-start` at the start of its first paragraph, `text:change-end` at the end of its
+  last). A pure end-of-document deletion SHALL anchor its `text:change` marker at the start of a
+  residual empty body paragraph appended after the table. In both cases the `text:deletion`
+  region SHALL store only the deleted paragraphs, without a merge artifact, because the
+  residual empty paragraph is the merge slot.
 
 `compareOdf` SHALL preserve the unchanged paragraphs' visible text and the rest of the revised
 document (styles, manifest, untouched parts) so the redline round-trips.
@@ -84,17 +96,17 @@ and the visible-text walk SHALL skip the `text:tracked-changes` subtree.
 - **THEN** a single `text:changed-region`/`text:deletion` stores all the deleted `text:p`s in order with one empty merge artifact, and a single inline `text:change` marker sits in the following surviving paragraph (none of the deleted paragraphs is used as an anchor)
 
 #### Scenario: [OCMP-08] Consecutive deletion run at end of document
-- **WHEN** `compareOdf` deletes the final two or more paragraphs (no following surviving paragraph)
+- **WHEN** `compareOdf` deletes the final two or more paragraphs (no following surviving paragraph) and the preceding surviving paragraph is a body paragraph, not one inside a table
 - **THEN** a single `text:deletion` region stores the empty merge artifact first then the deleted `text:p`s, and a single inline `text:change` marker sits at the end of the preceding surviving paragraph
 
 #### Scenario: [OCMP-09] Insertion at end of document brackets backward
-- **WHEN** `compareOdf` inserts a paragraph after the last paragraph of the document
+- **WHEN** `compareOdf` inserts a paragraph after the last paragraph of the document, and that last paragraph is a body paragraph, not one inside a table
 - **THEN** `text:change-start` sits at the end of the preceding kept paragraph and `text:change-end` sits at the end of the inserted paragraph
 
 #### Scenario: [OCMP-10] Modified paragraph orders deletion before insertion markers
-- **WHEN** `compareOdf` emits a modified paragraph whose deletion `text:change` and insertion `text:change-start` target the start of the same replacement paragraph
+- **WHEN** `compareOdf` emits a whole-paragraph replacement whose deletion `text:change` and insertion `text:change-start` target the start of the same replacement paragraph
 - **THEN** the `text:change` (deletion) marker precedes the `text:change-start` (insertion) marker in that paragraph
 
 #### Scenario: [OCMP-11] Replaced last paragraph anchors the deletion backward, outside the insertion bracket
-- **WHEN** `compareOdf` emits a whole-paragraph replacement of the LAST paragraph (a deletion run immediately followed by an inserted run reaching end-of-document)
+- **WHEN** `compareOdf` emits a whole-paragraph replacement of the LAST paragraph (a deletion run immediately followed by an inserted run reaching end-of-document) and the preceding surviving paragraph is a body paragraph, not one inside a table
 - **THEN** the deletion stores the empty merge artifact first and its inline `text:change` marker sits at the end of the preceding surviving paragraph, BEFORE the insertion's end-anchored `text:change-start` (never inside the inserted replacement paragraph), so LibreOffice's reject-all restores the original paragraphs without merging or leaving a trailing empty paragraph

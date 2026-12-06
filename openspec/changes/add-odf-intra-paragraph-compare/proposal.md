@@ -1,7 +1,7 @@
 # Change: ODF `compare_documents` — intra-paragraph (run-level) tracked changes (Slice 2)
 
 ## Why
-Slice 1 (`add-odf-compare`, issue #348) made two-file `.odt` `compare_documents` work at
+Slice 1 (`add-odf-compare`, PR #348) made two-file `.odt` `compare_documents` work at
 **whole-paragraph** granularity: any paragraph whose text changed at all is emitted as a delete
 of the entire old paragraph plus an insert of the entire new one. For real review work —
 especially legal prose, where paragraphs are long — that is coarse and noisy: a one-word edit

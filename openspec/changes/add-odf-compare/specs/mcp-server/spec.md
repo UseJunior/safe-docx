@@ -10,8 +10,8 @@ and every still-unsupported tool SHALL continue to return `UNSUPPORTED_FOR_ODF`.
 Because two-file `compare_documents` carries no `file_path`, it SHALL dispatch to a stateless
 ODF compare handler directly (NOT through the session-resolution chokepoint, which requires
 `file_path`). The handler SHALL load both `.odt`s, produce a tracked-changes redline
-`.odt` with `compareOdf`, write it to `save_to_local_path`, and return a response of the
-same shape as the DOCX tool with ODF-appropriate fields: `mode: 'two_file'`,
+`.odt` with `compareOdf`, write it to `save_to_local_path`, and return `mode: 'two_file'`,
+`provider: 'odf'`,
 `original_file_path`, `revised_file_path`, `saved_to`, `size_bytes`, `author`,
 `granularity: 'inline'`, `stats: { insertions, deletions, modifications }`, and a `message`.
 The response SHALL NOT carry `engine` or `reconstruction_mode`.
@@ -33,12 +33,12 @@ return `UNSUPPORTED_FOR_ODF`.
 - **THEN** the ODF handler writes a tracked-changes `.odt` to `save_to_local_path` and returns `mode: 'two_file'`, `granularity: 'inline'`, and non-zero `stats`, and the DOCX/gdocs handlers are not invoked
 
 #### Scenario: [OPCD-02] Inserted and deleted paragraphs are counted
-- **WHEN** the revised `.odt` adds one paragraph and removes another relative to the original
+- **WHEN** the revised `.odt` adds one paragraph and removes a dissimilar one, so no modify pair forms
 - **THEN** `stats.insertions` and `stats.deletions` are each at least 1 and `stats.modifications` is 0
 
 #### Scenario: [OPCD-03] DOCX two-file compare is unchanged
 - **WHEN** `compare_documents` is invoked with two `.docx` paths
-- **THEN** the existing DOCX comparison runs and returns its DOCX response shape (including `engine`), and no ODF logic runs
+- **THEN** the existing DOCX comparison runs and returns its DOCX response shape (including `package_base`), and no ODF logic runs
 
 #### Scenario: [OPCD-04] Still-unsupported tools remain guarded for ODF sessions
 - **WHEN** a tool outside the ODF supported set (e.g. `accept_changes`) is invoked against an open `.odt` session
