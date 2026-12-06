@@ -4,6 +4,10 @@ import { formatDate, revisionStoryPartPaths } from './revisionMarkup.js';
 const W = OOXML.W_NS;
 const PACKAGE_RELATIONSHIPS_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
 const STYLES_RELATIONSHIP_TYPE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles';
+const NUMBERING_RELATIONSHIP_TYPE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering';
+const MC_NS = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
+const XMLNS_NS = 'http://www.w3.org/2000/xmlns/';
+const XML_NS = 'http://www.w3.org/XML/1998/namespace';
 const XML_DECLARATION = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
 
 export interface StyleDefinitionRevisionOptions {
@@ -155,6 +159,100 @@ export function originalPropertyRecord(
   return record;
 }
 
+/** The prefixes a root's `mc:Ignorable` lists. */
+function ignorablePrefixes(root: Element): string[] {
+  return (root.getAttributeNS(MC_NS, 'Ignorable') ?? '').split(/\s+/u).filter(Boolean);
+}
+
+/** The prefix `root` declares for `namespace`, if any. */
+function declaredPrefix(root: Element, namespace: string): string | undefined {
+  for (const attribute of Array.from(root.attributes)) {
+    if (attribute.prefix === 'xmlns' && attribute.value === namespace) return attribute.localName;
+  }
+  return undefined;
+}
+
+/**
+ * Give the compared part the markup-compatibility context that content copied
+ * from the original part relies on. A snapshot taken from the original can
+ * hold an extension element or attribute (for example `w14:glow`) that the
+ * original root declares ignorable through `mc:Ignorable`; copied into a part
+ * whose root neither declares the namespace nor lists it as ignorable, it
+ * would make the part invalid (under the Markup Compatibility rules a
+ * consumer rejects a non-ignorable namespace it does not understand). For each such namespace
+ * the compared root gets the original's prefix declaration and, when the
+ * original lists that prefix as ignorable, an `mc:Ignorable` entry. When the
+ * compared root already binds that prefix to another namespace, the
+ * extension content is dropped from the copies instead: it is ignorable by
+ * definition, and the schema-defined properties are what Reject restores.
+ *
+ * @see https://github.com/UseJunior/safe-docx/issues/1644
+ */
+export function adoptMarkupCompatibility(originalRoot: Element, comparedRoot: Element, copies: readonly Element[]): void {
+  const originalIgnorable = new Set(ignorablePrefixes(originalRoot));
+  const foreign = (namespace: string | null): namespace is string =>
+    namespace !== null && namespace !== '' && namespace !== W && namespace !== XML_NS && namespace !== XMLNS_NS && namespace !== MC_NS;
+  const namespaces = new Set<string>();
+  for (const copy of copies) {
+    for (const element of [copy, ...Array.from(copy.getElementsByTagName('*'))]) {
+      if (foreign(element.namespaceURI)) namespaces.add(element.namespaceURI);
+      for (const attribute of Array.from(element.attributes)) {
+        if (foreign(attribute.namespaceURI)) namespaces.add(attribute.namespaceURI);
+      }
+    }
+  }
+  const dropped = new Set<string>();
+  for (const namespace of namespaces) {
+    const originalPrefix = declaredPrefix(originalRoot, namespace);
+    let prefix = declaredPrefix(comparedRoot, namespace);
+    if (!prefix) {
+      if (!originalPrefix || comparedRoot.hasAttributeNS(XMLNS_NS, originalPrefix)) {
+        dropped.add(namespace);
+        continue;
+      }
+      comparedRoot.setAttributeNS(XMLNS_NS, `xmlns:${originalPrefix}`, namespace);
+      prefix = originalPrefix;
+    }
+    if (!originalPrefix || !originalIgnorable.has(originalPrefix)) continue;
+    const ignorable = ignorablePrefixes(comparedRoot);
+    if (ignorable.includes(prefix)) continue;
+    const mcPrefix = declaredPrefix(comparedRoot, MC_NS) ?? (comparedRoot.hasAttributeNS(XMLNS_NS, 'mc') ? undefined : 'mc');
+    if (!mcPrefix) {
+      dropped.add(namespace);
+      continue;
+    }
+    if (!declaredPrefix(comparedRoot, MC_NS)) comparedRoot.setAttributeNS(XMLNS_NS, `xmlns:${mcPrefix}`, MC_NS);
+    comparedRoot.setAttributeNS(MC_NS, `${mcPrefix}:Ignorable`, [...ignorable, prefix].join(' '));
+  }
+  if (dropped.size === 0) return;
+  for (const copy of copies) {
+    for (const element of [copy, ...Array.from(copy.getElementsByTagName('*'))]) {
+      if (element !== copy && dropped.has(element.namespaceURI ?? '') && element.parentNode) {
+        element.parentNode.removeChild(element);
+        continue;
+      }
+      for (const attribute of Array.from(element.attributes)) {
+        if (dropped.has(attribute.namespaceURI ?? '')) element.removeAttributeNode(attribute);
+      }
+    }
+  }
+}
+
+/**
+ * The revision-bearing definition parts the main story's relationships name
+ * (styles and numbering). Revision identifiers are unique across the whole
+ * package, so a pass that adds records to one definition part counts the
+ * identifiers in the other as well as in the stories.
+ */
+export async function definitionPartPaths(archive: DocxArchive): Promise<string[]> {
+  const paths: string[] = [];
+  for (const type of [STYLES_RELATIONSHIP_TYPE, NUMBERING_RELATIONSHIP_TYPE]) {
+    const path = await mainStoryRelatedPartPath(archive, type);
+    if (path) paths.push(path);
+  }
+  return paths;
+}
+
 /**
  * The highest numeric `w:id` among the named parts, so a new record's
  * identifier stays unique across the package's revisions. A part in `live`
@@ -248,9 +346,13 @@ export async function trackStyleDefinitionChanges(
     }
   }
   if (pending.length === 0) return compared;
+  adoptMarkupCompatibility(originalRoot, comparedRoot, pending.map(({ record }) => record));
 
-  let maximum = await highestRevisionId(comparedArchive, [...await revisionStoryPartPaths(comparedArchive), comparedPath],
-    new Map([[comparedPath, comparedRoot]]));
+  let maximum = await highestRevisionId(
+    comparedArchive,
+    [...await revisionStoryPartPaths(comparedArchive), ...await definitionPartPaths(comparedArchive), comparedPath],
+    new Map([[comparedPath, comparedRoot]]),
+  );
   for (const { host, slot, record } of pending) {
     const container = ensureContainer(host, slot);
     const stale = wChild(container, slot.change);

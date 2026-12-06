@@ -183,6 +183,28 @@ describe('style references that resolve to different definitions on each side (#
     });
   }
 
+  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.31' })(
+    'declares an ignorable extension the original style snapshot carries into a styles part without it',
+    async () => {
+      const withGlow = async (docx: Buffer): Promise<Buffer> => {
+        const zip = await JSZip.loadAsync(docx);
+        const xml = await zip.file('word/styles.xml')!.async('string');
+        zip.file('word/styles.xml', xml
+          .replace(`<w:styles xmlns:w="${W}">`, `<w:styles xmlns:w="${W}" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="w14">`)
+          .replace('<w:i/></w:rPr>', '<w:i/><w14:glow w14:rad="0"/></w:rPr>'));
+        return zip.generateAsync({ type: 'nodebuffer' });
+      };
+      const original = await withGlow(await build(ORIGINAL, 'footnote', 'old'));
+      const revised = await build(REVISED, 'footnote', 'new');
+      const result = await compareDocumentsAtomizer(original, revised, { moveDetection: { detectMoves: false } });
+      const styles = await expectProjections(result.document, original, revised);
+      expect(styles).toContain('<w14:glow');
+      expect(parseXml(styles).documentElement.getAttributeNS('http://schemas.openxmlformats.org/markup-compatibility/2006', 'Ignorable')).toContain('w14');
+    },
+    // One comparison plus two xmllint schema runs.
+    60000,
+  );
+
   test('records nothing when format detection is off', async () => {
     const original = await build(ORIGINAL, 'footnote', 'old');
     const revised = await build(REVISED, 'footnote', 'new');

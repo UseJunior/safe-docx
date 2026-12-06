@@ -48,8 +48,13 @@ async function numberingOf(docx: Buffer): Promise<string> {
  * lists) with its first paragraph numbered by `numId` and its numbering part
  * rewritten by `edit`.
  */
-async function build(edit: (numbering: string) => string = (xml) => xml, numId = '9'): Promise<Buffer> {
+async function build(
+  edit: (numbering: string) => string = (xml) => xml,
+  numId = '9',
+  editStyles: (styles: string) => string = (xml) => xml,
+): Promise<Buffer> {
   const zip = await JSZip.loadAsync(await readFile(fixture));
+  zip.file('word/styles.xml', editStyles(await zip.file('word/styles.xml')!.async('string')));
   const document = await zip.file('word/document.xml')!.async('string');
   zip.file('word/document.xml', document.replace('<w:body><w:p>',
     `<w:body><w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="${numId}"/></w:numPr></w:pPr>`));
@@ -295,6 +300,63 @@ describe('list definitions that differ between the two documents (#1644)', () =>
       expect(record.getAttributeNS(W, 'author')).toBe('Prior Editor');
       expect(props(wChild(record, 'pPr'))).toContain('ind[hanging=360,left=720]');
       expect(levelProperties(await project(result.document, 'reject'))).toEqual(levelProperties(await project(original, 'reject')));
+    },
+  );
+
+  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.31' })(
+    'carries the markup-compatibility context of an extension the original snapshot holds',
+    async () => {
+      // The original level's number-text run properties hold an ignorable
+      // w14 extension; the revised numbering part declares no w14 at all.
+      const part = (rPr: string, extra: string) =>
+        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:numbering xmlns:w="${W}"${extra}>` +
+        '<w:abstractNum w:abstractNumId="0"><w:nsid w:val="1A2B3C4D"/><w:lvl w:ilvl="0"><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/>' +
+        `<w:rPr>${rPr}</w:rPr></w:lvl></w:abstractNum><w:num w:numId="9"><w:abstractNumId w:val="0"/></w:num></w:numbering>`;
+      const w14 = ' xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="w14"';
+      const original = await build(() => part('<w:i/><w14:glow w14:rad="0"/>', w14));
+      const revised = await build(() => part('<w:b/>', ''));
+      const result = await compareDocumentsAtomizer(original, revised, OPTIONS);
+      const numbering = await numberingOf(result.document);
+      const root = parseXml(numbering).documentElement;
+      expect(root.getAttribute('xmlns:w14')).toBe('http://schemas.microsoft.com/office/word/2010/wordml');
+      expect(root.getAttributeNS('http://schemas.openxmlformats.org/markup-compatibility/2006', 'Ignorable')!.split(' ')).toContain('w14');
+      expect(numbering).toContain('<w14:glow');
+      await assertSchema(result.document);
+      // Reject restores the original properties, extension included.
+      const rejected = await project(result.document, 'reject');
+      expect(props(wChild(level0(rejected, '0'), 'rPr'))).toBe(props(wChild(level0(await numberingOf(original), '0'), 'rPr')));
+    },
+    // One comparison plus two xmllint schema runs.
+    60000,
+  );
+
+  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.29' })(
+    'gives a new style record an identifier no numbering record holds',
+    async () => {
+      // An unchanged numbering record (id 1) on both sides; only Normal's
+      // paragraph properties change, so only the style pass adds a record.
+      const prior = (xml: string) => xml.replace(
+        '<w:ind w:left="1800" w:hanging="360"/></w:pPr>',
+        '<w:ind w:left="1800" w:hanging="360"/><w:pPrChange w:id="1" w:author="ListAuthor"><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:pPrChange></w:pPr>');
+      const centered = (xml: string) => xml.replace(
+        '<w:qFormat/><w:rsid w:val="00FC693F"/></w:style>',
+        '<w:qFormat/><w:rsid w:val="00FC693F"/><w:pPr><w:jc w:val="center"/></w:pPr></w:style>');
+      const original = await build(prior);
+      const revised = await build(prior, '9', centered);
+      const result = await compareDocumentsAtomizer(original, revised, OPTIONS);
+      const zip = await JSZip.loadAsync(result.document);
+      const ids = (xml: string) => ['pPrChange', 'rPrChange'].flatMap((name) =>
+        Array.from(parseXml(xml).getElementsByTagNameNS(W, name)).map((record) => record.getAttributeNS(W, 'id')!));
+      const styleIds = ids(await zip.file('word/styles.xml')!.async('string'));
+      const numberingIds = ids(await numberingOf(result.document));
+      expect(styleIds).toHaveLength(1);
+      expect(numberingIds).toEqual(['1']);
+      expect(styleIds).not.toContain('1');
+
+      // Selective reject by the numbering record's id resolves that record only.
+      const doc = await DocxDocument.load(result.document);
+      const rejected = await doc.rejectAIEdits({ revisionIds: ['1'] });
+      expect(rejected.result.propertyChangesReverted).toBe(1);
     },
   );
 

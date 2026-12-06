@@ -4,7 +4,9 @@ import { revisionStoryPartPaths } from './revisionMarkup.js';
 import { sectionIndexOf } from './picturePayload.js';
 import {
   SLOTS,
+  adoptMarkupCompatibility,
   canonical,
+  definitionPartPaths,
   children,
   highestRevisionId,
   mainStoryRelatedPartPath,
@@ -17,7 +19,6 @@ import {
 
 const W = OOXML.W_NS;
 const NUMBERING_RELATIONSHIP_TYPE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering';
-const STYLES_RELATIONSHIP_TYPE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles';
 const XML_DECLARATION = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
 
 /** CT_Lvl children before `w:pPr`, in schema order; none of them takes a revision record. */
@@ -354,10 +355,10 @@ export async function trackNumberingDefinitionChanges(
 
   let document = compared;
   if (pending.length > 0) {
-    const stylesPath = await mainStoryRelatedPartPath(comparedArchive, STYLES_RELATIONSHIP_TYPE);
+    adoptMarkupCompatibility(originalRoot, comparedRoot, pending.map(({ record }) => record));
     let maximum = await highestRevisionId(
       comparedArchive,
-      [...await revisionStoryPartPaths(comparedArchive), ...(stylesPath ? [stylesPath] : []), comparedPath],
+      [...await revisionStoryPartPaths(comparedArchive), ...await definitionPartPaths(comparedArchive), comparedPath],
       new Map([[comparedPath, comparedRoot]]),
     );
     for (const { level, slot, record } of pending) {
