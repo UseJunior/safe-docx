@@ -259,7 +259,8 @@ export type UnrepresentedChangeScope =
   | 'drawing'
   | 'table'
   | 'numbering'
-  | 'style';
+  | 'style'
+  | 'settings';
 export type UnrepresentedChangeKind = 'added' | 'removed' | 'changed';
 
 /**
@@ -467,6 +468,32 @@ export interface UnrepresentedStyleChange {
 }
 
 /**
+ * A document setting whose change no revision can carry (`settings` scope).
+ * The entry's `kind` is `added` when the revised document turns the setting
+ * on and `removed` when it turns it off; its `sectionIndex` is 0, since the
+ * setting applies to the whole document.
+ *
+ * `w:evenAndOddHeaders` (ECMA-376 Part 1 §17.10.1) lives in the settings
+ * part, which has no revision markup. As Word's comparison does, the redline
+ * keeps it on when either document has it on, and tracks the even headers
+ * and footers as inserted or deleted content. The `projection` named here
+ * keeps even pages on, so its even pages show the even header and footer
+ * where its source document showed the default ones: Reject All when the
+ * switch was turned on, Accept All when it was turned off.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.10.1
+ * @see https://github.com/UseJunior/safe-docx/issues/1665
+ */
+export interface UnrepresentedSettingChange {
+  /** The settings element that differs. */
+  element: 'evenAndOddHeaders';
+  /** The output package part holding it, e.g. `word/settings.xml`. */
+  partPath: string;
+  /** The projection whose even pages differ from its source document. */
+  projection: 'accept' | 'reject';
+}
+
+/**
  * A package-level input difference not expressed by emitted tracked-change
  * markup. Revision counts intentionally remain text-oriented.
  */
@@ -489,6 +516,8 @@ export interface UnrepresentedChange {
   numbering?: UnrepresentedNumberingChange;
   /** The style definition when scope is `style`. */
   style?: UnrepresentedStyleChange;
+  /** The setting the redline cannot track when scope is `settings`. */
+  setting?: UnrepresentedSettingChange;
 }
 
 /** @deprecated Tagged publication throws instead of falling back to reconstruction. */

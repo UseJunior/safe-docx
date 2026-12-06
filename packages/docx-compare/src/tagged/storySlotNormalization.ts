@@ -40,11 +40,12 @@
  * tracked paragraph mark, or carries a `w:sectPrChange`, are left alone: their
  * references are not the ones a reader shows on both projections. So are
  * slots that show the same part on both sides (a reference allocation) and
- * slots whose display switch (`w:titlePg`, `w:evenAndOddHeaders`) differs
- * and that the revised document binds, whose pages the section-aligned
- * pairing redlines (#1390). A slot with a differing switch that the revised
- * document leaves blank is normalized: the pairing would have no revised part
- * to splice the original's story into (#1665).
+ * slots whose `w:titlePg` differs and that the revised document binds, whose
+ * pages the section-aligned pairing redlines (#1390). A slot with a differing
+ * `w:titlePg` that the revised document leaves blank is normalized: the
+ * pairing would have no revised part to splice the original's story into
+ * (#1665). `w:evenAndOddHeaders` never differs here: the comparison turns it
+ * on in both inputs first when either has it on (`alignEvenAndOddHeaders`).
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.10.5
  * @conformance ECMA-376 edition 5, Part 1 § 17.10.2
@@ -432,9 +433,10 @@ async function normalizeReadableStorySlots(
         // The same part on both sides is a reference allocation, not a
         // change in what the slot shows; it is left to the story pairing.
         if (left.targetPath === right.targetPath) continue;
-        // Where a display switch (w:titlePg, w:evenAndOddHeaders) differs,
-        // the slot's pages show another role's story on one side; the
-        // section-aligned pairing redlines what those pages showed (#1390).
+        // Where w:titlePg differs, the slot's pages show another role's story
+        // on one side; the section-aligned pairing redlines what those pages
+        // showed (#1390). (w:evenAndOddHeaders is the same on both sides by
+        // now, #1665.)
         // That pairing splices into the revised side's part, so a slot the
         // revised document leaves blank (no reference, nothing inherited)
         // has nothing to pair: it gets a blank story like any other slot,
