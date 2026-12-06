@@ -24,7 +24,7 @@ import {
 } from './styles.js';
 import { emitFormattingTags, mergeAdjacentTags, type AnnotatedRun } from './formatting_tags.js';
 import { ensureExternalHyperlinkRelationships } from './relationships.js';
-import { relationshipTargetFrom, resolveDocxPartPaths, type DocxPartPaths } from './part-paths.js';
+import { partCreationPath, relationshipTargetFrom, resolveDocxPartPaths, type DocxPartPaths } from './part-paths.js';
 import {
   buildFootnoteMarkSpaceRun,
   buildFootnoteRefMarkRun,
@@ -176,8 +176,12 @@ export async function bootstrapFootnoteParts(zip: DocxZip): Promise<BootstrapFoo
   const created: string[] = [];
 
   if (!zip.hasFile(partPaths.footnotes)) {
-    zip.writeText(partPaths.footnotes, FOOTNOTES_XML_TEMPLATE);
-    created.push(partPaths.footnotes);
+    // A relationship that already names the missing part decides its name.
+    const path = await partCreationPath(zip, partPaths.document, [REL_TYPE_FOOTNOTES], partPaths.footnotes);
+    if (!zip.hasFile(path)) {
+      zip.writeText(path, FOOTNOTES_XML_TEMPLATE);
+      created.push(path);
+    }
   }
 
   if (created.length === 0) return { partsCreated: [] };

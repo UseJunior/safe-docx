@@ -236,6 +236,42 @@ describe('resolveDocxPartPaths', () => {
   });
 });
 
+describe('DocxDocument on a package whose main document part is at the package root', () => {
+  test('resolves relative targets against the package root and resolves records there', async () => {
+    const buffer = await buildPackage({
+      main: 'document.xml',
+      related: [stylesAt('styles-alt.xml'), numberingAt('defs/lists.xml')],
+    });
+    const zip = await DocxZip.load(buffer);
+    const paths = await resolveDocxPartPaths(zip);
+    expect(paths.styles).toBe('styles-alt.xml');
+    expect(paths.numbering).toBe('defs/lists.xml');
+    expect(paths.footnotes).toBe('footnotes.xml');
+    const texts = new Map<string, string>();
+    for (const path of zip.listFiles()) texts.set(path, (await zip.readTextOrNull(path))!);
+    expect(resolveDocxPartPathsSync((path) => texts.get(path))).toEqual(paths);
+
+    const doc = await DocxDocument.load(buffer);
+    expect((await doc.acceptChanges()).propertyChangesResolved).toBe(2);
+    const out = (await doc.toBuffer({ cleanBookmarks: false })).buffer;
+    expect(count(await partText(out, 'styles-alt.xml'), 'rPrChange')).toBe(0);
+    expect(count(await partText(out, 'defs/lists.xml'), 'pPrChange')).toBe(0);
+  });
+
+  test('selects a header created beside a root-level main document, so accept/reject reach it', async () => {
+    const doc = await DocxDocument.load(await buildPackage({ main: 'document.xml' }));
+    const result = await doc.setHeaderFooter({
+      kind: 'header', type: 'default', sectionIndex: 0,
+      source: { kind: 'content', paragraphs: [{ runs: [{ text: 'Root header' }] }] },
+    });
+    expect(result.partsCreated).toEqual(['header1.xml']);
+    expect(result.partName).toBe('header1.xml');
+    expect(await doc.getSelectedHeaderFooterPartPaths()).toEqual(['header1.xml']);
+    const reloaded = await DocxDocument.load((await doc.toBuffer({ cleanBookmarks: true })).buffer);
+    expect(await reloaded.getSelectedHeaderFooterPartPaths()).toEqual(['header1.xml']);
+  });
+});
+
 describe('DocxDocument on a package with relocated definition parts', () => {
   test('reads styles and list definitions from the related parts', async () => {
     const doc = await DocxDocument.load(await relocatedDefinitions());
@@ -323,6 +359,45 @@ describe('DocxDocument on a package whose main document part has another name', 
       getFileBuffer: () => Promise.resolve(null),
     });
     expect(Object.keys(collected)).toContain('word/main.xml');
+  });
+
+  test('checks revision fidelity on a related XML main part whose name does not end in .xml', async () => {
+    const doc = await DocxDocument.load(await buildPackage({ main: 'custom/main.data' }));
+    const id = firstParagraphId(doc);
+    const source = await doc.getRevisionFidelityParts();
+    expect(Object.keys(source)).toContain('custom/main.data');
+    const edited = doc.fork();
+    edited.replaceText({ targetParagraphId: id, findText: 'Numbered item', replaceText: 'Changed item' });
+    const output = await edited.getRevisionFidelityParts();
+    expect(() => assertRevisionFidelity({ source, intended: source, output })).toThrow(/Revision fidelity failed/);
+  });
+
+  test('refuses fidelity when the main document part is missing', () => {
+    const noMain = { '_rels/.rels': `<Relationships xmlns="${PKG_REL}"/>` };
+    expect(() => assertRevisionFidelity({ source: noMain, intended: noMain, output: noMain }))
+      .toThrow(/projection/);
+  });
+
+  test('creates a missing comments or footnotes part at the name its existing relationship targets', async () => {
+    const zip = await JSZip.loadAsync(await buildPackage({ main: 'word/document.xml' }));
+    zip.file('word/_rels/document.xml.rels',
+      `${XML_DECL}<Relationships xmlns="${PKG_REL}">` +
+      `<Relationship Id="rId2" Type="${REL}/comments" Target="notes/comments-alt.xml"/>` +
+      `<Relationship Id="rId3" Type="${REL}/footnotes" Target="notes/footnotes-alt.xml"/>` +
+      '</Relationships>');
+    const doc = await DocxDocument.load(await zip.generateAsync({ type: 'nodebuffer' }));
+    const id = firstParagraphId(doc);
+    await doc.addComment({ paragraphId: id, author: 'Agent', text: 'Connected note' });
+    await doc.addFootnote({ paragraphId: id, afterText: 'Numbered', text: 'Connected footnote' });
+    const out = (await doc.toBuffer({ cleanBookmarks: true })).buffer;
+    expect(await partText(out, 'word/comments.xml')).toBeNull();
+    expect(await partText(out, 'word/footnotes.xml')).toBeNull();
+    expect(await partText(out, 'word/notes/comments-alt.xml')).toContain('Connected note');
+    expect(await partText(out, 'word/notes/footnotes-alt.xml')).toContain('Connected footnote');
+    const rels = (await partText(out, 'word/_rels/document.xml.rels'))!;
+    expect(rels.match(new RegExp(`Type="${REL}/comments"`, 'g'))).toHaveLength(1);
+    const reloaded = await DocxDocument.load(out);
+    expect((await reloaded.getComments()).map((c) => c.text)).toEqual(['Connected note']);
   });
 
   test('reads related comments and footnotes, and adds comments to the related part', async () => {

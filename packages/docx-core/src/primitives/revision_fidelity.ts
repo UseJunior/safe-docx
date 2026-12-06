@@ -6,7 +6,7 @@ import { hash } from '../runtime/hash.js';
 import { posix } from '../runtime/posix.js';
 import { normalizeOpcRelationshipTarget } from './opc-target.js';
 import { DocxArchive } from '../shared/docx/DocxArchive.js';
-import { resolveDocxPartPathsSync } from './part-paths.js';
+import { resolveDocxPartPaths, resolveDocxPartPathsSync } from './part-paths.js';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const M = 'http://schemas.openxmlformats.org/officeDocument/2006/math';
@@ -266,7 +266,8 @@ function snapshot(parts: RevisionFidelityParts, side: RevisionFidelitySide, opti
     return blocks(el, owner);
   });
   const main = read(partPaths.document);
-  if (!main) return { 'word/document.xml': ['missing-document'] };
+  // Two missing main documents would otherwise compare equal and pass.
+  if (!main) throw new ProjectionError(partPaths.document, 'missing main document');
   const body = main.getElementsByTagNameNS(W,'body').item(0) ?? main.documentElement;
   const result: Record<string, unknown> = { 'word/document.xml': emptyStory(blocks(body)) };
   const finish = (): Record<string, unknown> => {
@@ -355,8 +356,16 @@ export async function collectRevisionFidelityParts(archive: {
   getFile(path: string): Promise<string | null>;
   getFileBuffer(path: string): Promise<Uint8Array | null>;
 }): Promise<RevisionFidelityParts> {
-  const entries = await Promise.all(archive.listFiles().filter(p => !p.endsWith('/')).map(async p => {
-    if (/\.(?:xml|rels)$/iu.test(p)) return [p, (await archive.getFile(p))!] as const;
+  const files = archive.listFiles().filter(p => !p.endsWith('/'));
+  const present = new Set(files);
+  // Relationship-selected XML parts are text whatever their names end in (#1645).
+  const partPaths = await resolveDocxPartPaths({
+    readTextOrNull: path => present.has(path) ? archive.getFile(path) : Promise.resolve(null),
+    hasFile: path => present.has(path),
+  });
+  const xmlParts = new Set<string>(Object.values(partPaths));
+  const entries = await Promise.all(files.map(async p => {
+    if (/\.(?:xml|rels)$/iu.test(p) || xmlParts.has(p)) return [p, (await archive.getFile(p))!] as const;
     const bytes = await archive.getFileBuffer(p);
     return ['@binary:' + p, bytes ? hash(bytes) : 'missing'] as const;
   }));

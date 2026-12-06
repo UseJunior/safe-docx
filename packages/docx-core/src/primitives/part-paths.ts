@@ -150,6 +150,21 @@ export function findRelatedPartPathInRelationships(
 }
 
 /**
+ * Where a part of `types` that the package lacks should be created: the
+ * target of an existing relationship of that type whose part is missing (so
+ * the new part is connected to it), else `fallback`.
+ */
+export async function partCreationPath(
+  source: PackagePartSource,
+  ownerPart: string,
+  types: readonly string[],
+  fallback: string,
+): Promise<string> {
+  const relationshipsXml = await source.readTextOrNull(relationshipPartPath(ownerPart));
+  return findRelatedPartPathInRelationships(relationshipsXml, ownerPart, types, () => true) ?? fallback;
+}
+
+/**
  * The existing part that one of `ownerPart`'s relationships of `types`
  * targets, or undefined. No fallback: callers that need one use
  * {@link resolveDocxPartPaths}.

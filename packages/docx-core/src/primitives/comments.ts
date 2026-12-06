@@ -19,7 +19,7 @@ import { getFirstChild } from './xml-helpers.js';
 import { extractAnnotationRunFormatting, parseStylesXml, parseThemeXml, type StylesModel, type ThemeModel } from './styles.js';
 import { emitFormattingTags, mergeAdjacentTags, type AnnotatedRun } from './formatting_tags.js';
 import { ensureExternalHyperlinkRelationships } from './relationships.js';
-import { relationshipTargetFrom, resolveDocxPartPaths, type DocxPartPaths } from './part-paths.js';
+import { partCreationPath, relationshipTargetFrom, resolveDocxPartPaths, type DocxPartPaths } from './part-paths.js';
 import { SafeDocxError } from './errors.js';
 import {
   createRevisionContainer,
@@ -90,8 +90,12 @@ export async function bootstrapCommentParts(zip: DocxZip): Promise<BootstrapResu
   // 1. Ensure comment parts exist
   for (const spec of commentPartSpecs(partPaths)) {
     if (zip.hasFile(spec.path)) continue;
-    zip.writeText(spec.path, spec.template);
-    created.push(spec);
+    // A relationship that already names the missing part decides its name,
+    // so the created part is the one that relationship targets.
+    const path = await partCreationPath(zip, partPaths.document, [spec.relationshipType], spec.path);
+    if (zip.hasFile(path)) continue;
+    zip.writeText(path, spec.template);
+    created.push({ ...spec, path });
   }
 
   if (created.length === 0) return { partsCreated: [] };
