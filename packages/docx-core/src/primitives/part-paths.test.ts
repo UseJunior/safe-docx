@@ -418,7 +418,7 @@ describe('DocxDocument on a package whose main document part has another name', 
     expect(await partText(out, 'word/notes/comments-alt.xml')).toContain('Connected note');
     expect(await partText(out, 'word/notes/footnotes-alt.xml')).toContain('Connected footnote');
     const rels = (await partText(out, 'word/_rels/document.xml.rels'))!;
-    expect(rels.match(new RegExp(`Type="${REL}/comments"`, 'g'))).toHaveLength(1);
+    expect(rels.split(`Type="${REL}/comments"`).length - 1).toBe(1);
     const reloaded = await DocxDocument.load(out);
     expect((await reloaded.getComments()).map((c) => c.text)).toEqual(['Connected note']);
     // The live session follows the created parts too.
