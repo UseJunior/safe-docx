@@ -9,6 +9,11 @@ markers after nested fields because these consumers retain a single field phase.
 - Reuse it for generation checks and tolerant read comment coordinates.
 - Retain state across paragraphs within a story and isolate unrelated stories.
 - Preserve the pinned differential validator and optional separators.
+- Restate `SDX-GEN-032` (MODIFIED "Field codes with cached results"): the
+  canonical text required a `separate` for every `begin` within one part,
+  but the checker accepts nested fields, fields that span paragraphs in a
+  story, and fields with no `separate` (ECMA-376 Part 1 §17.16.18 makes it
+  optional; the TC entries of add-created-run-in-numbering-and-toc have none).
 - Give differential package characterization an explicit legacy diagnostic policy;
   generation's corrected nesting must not change source/schema evidence or the
   committed strategy-differential manifest.

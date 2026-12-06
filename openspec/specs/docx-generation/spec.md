@@ -82,9 +82,9 @@ cover page can carry different furniture than the body.
 - **THEN** the section's `w:sectPr` SHALL carry matching `w:pgSz` and `w:pgMar` values
 
 #### Scenario: [SDX-GEN-021] non-final sections end with a dedicated break paragraph
-- **GIVEN** a spec with two sections
+- **GIVEN** a spec with two sections and the default break placement
 - **WHEN** the document is generated
-- **THEN** the first section SHALL end with a paragraph whose `w:pPr` contains only that section's `w:sectPr`
+- **THEN** the first section SHALL end with a paragraph that has no runs and whose `w:pPr` holds, in order, `w:spacing` with zero before and after spacing and an exact one-twip line, a paragraph-mark `w:rPr` with `w:sz` and `w:szCs` 2, and that section's `w:sectPr`
 - **AND** the final section's `w:sectPr` SHALL remain the body's last child
 
 #### Scenario: [SDX-GEN-022] a distinct cover-page header uses the title-page switch
@@ -122,7 +122,9 @@ spec type, so reading applications display correct values without recomputation 
 #### Scenario: [SDX-GEN-032] field pairing holds in every story part
 - **GIVEN** any generated package containing fields in body, headers, or footers
 - **WHEN** each story part is scanned
-- **THEN** every `fldChar begin` SHALL have matching `separate` and `end` markers in the same part with instruction text only between begin and separate
+- **THEN** every `fldChar begin` SHALL be closed by a matching `end` in the same story, and fields MAY nest and span paragraphs within it
+- **AND** a field SHALL have at most one `separate`, which is optional, so a field with no result (such as a TC entry) is begin, instruction text and end
+- **AND** `w:instrText` SHALL appear only while at least one open field in the same story is still in its code region, that is, after its begin and before its `separate`, or before its end when it has no `separate`
 
 ### Requirement: Named styles and run formatting
 
@@ -638,4 +640,70 @@ compilation.
 - **AND** the third package SHALL have `dcterms:modified` equal to `dcterms:created` and `Application` `safe-docx`
 - **AND** every package SHALL pass the structural checks and compile byte-identically across two runs
 - **AND** a spec whose `modifiedIso` is not a W3CDTF date, or whose `application` is empty or holds a control character, SHALL be refused with a `GenerationSpecError`
+
+### Requirement: Section break placement
+
+`generateDocx` SHALL let a non-final section bind its `w:sectPr` to the
+section's final paragraph instead of a dedicated empty break paragraph, and
+SHALL keep the dedicated paragraph as the default.
+
+#### Scenario: [SDX-GEN-111] a section break can bind to the section's last paragraph
+- **GIVEN** three sections where the first sets `breakPlacement: 'lastParagraph'` and ends with a centred paragraph, and the second uses the default placement
+- **WHEN** the document spec is compiled
+- **THEN** the body SHALL contain exactly one empty paragraph, the second section's dedicated break paragraph
+- **AND** the first section's `w:sectPr` SHALL be the last child of the centred paragraph's `w:pPr`, after its alignment, and SHALL carry its footer reference
+- **AND** a paragraph with no properties of its own SHALL gain a `w:pPr` holding only the `w:sectPr`
+- **AND** the section audit SHALL report two paragraph-level and one body-level `w:sectPr` with intact footer bindings, and `document.xml` SHALL validate against the transitional WML schema
+- **AND** `'lastParagraph'` on a non-final section that is empty or ends with a table, or an unknown placement value, SHALL be rejected before emission
+
+### Requirement: Nested field structural checks
+The structural package checker SHALL support nested fields, optional separators,
+and fields spanning paragraphs within a story part. It SHALL reject stray or
+duplicate markers and unclosed fields independently in each story part, note,
+comment, or text box.
+
+#### Scenario: [SDX-FIELD-001] nested and spanning fields use strict story-local traversal
+- **WHEN** generated package field structure is checked
+- **THEN** valid nested fields and optional separators SHALL pass
+
+#### Scenario: [SDX-FIELD-002] malformed field markers fail strictly
+- **WHEN** a story contains stray or duplicate markers, an unknown marker, or an unclosed field
+- **THEN** the structural checker SHALL report field pairing issues
+
+#### Scenario: [SDX-FIELD-003] field stacks do not pair body markers with footer markers
+- **WHEN** a field begins in the body and ends in a footer
+- **THEN** the checker SHALL report field pairing issues for both parts
+
+#### Scenario: [SDX-FIELD-004] notes and text boxes cannot close fields in another story
+- **WHEN** unmatched field markers in notes, comments, or text boxes balance across independent stories
+- **THEN** the checker SHALL report field pairing issues for each malformed story
+
+### Requirement: Table of contents and TC entries
+
+`generateDocx` SHALL accept an inline `{ kind: 'tableOfContentsEntry', text, level }`
+and write it as a TC field (ECMA-376 5th edition Part 1 §17.16.5.63): fldChar
+begin, the instruction `TC "<text>" \l <level>`, fldChar end, with no result.
+TC entries SHALL follow every other inline of their paragraph and SHALL be
+written after the paragraph's bookmark, so a text cross-reference to the
+paragraph does not copy them. An entry's text SHALL be non-blank, on one
+line, without a double quote or backslash, and its level an integer from 1
+to 9; an entry SHALL sit only in a body paragraph.
+
+`generateDocx` SHALL accept `ParagraphSpec.tableOfContents`, marking the
+paragraphs that hold a TOC field's cached result (§17.16.5.68): the paragraph
+that `opens` it carries fldChar begin, the instruction
+`TOC \f \l "<from>-<to>" \n` and fldChar separate before its runs, and the
+paragraph that `closes` it carries fldChar end after its runs (one paragraph
+may do both). The paragraphs SHALL be consecutive top-level body paragraphs
+of one section holding only text and tabs, with no bookmark, list or
+drafting note, and tables of contents SHALL NOT nest. Any other shape SHALL
+be refused before compilation with a `GenerationSpecError`.
+
+#### Scenario: [SDX-GEN-137] a table of contents and its TC entries are written as complex fields
+- **GIVEN** a spec with a bookmarked heading paragraph carrying a trailing TC entry, a second TC entry in a body paragraph, and two paragraphs marked as a table of contents with levels 1 to 3
+- **WHEN** it is compiled
+- **THEN** each TC entry SHALL be a begin/instruction/end field with `TC "<text>" \l <level>`, written after the paragraph's bookmark end
+- **AND** the first table-of-contents paragraph SHALL open with begin, `TOC \f \l "1-3" \n` and separate before its text, and the last SHALL end with fldChar end after its text
+- **AND** the package SHALL pass the structural checks and compile byte-identically across two runs
+- **AND** a TC entry that is not last in its paragraph, a TC entry in a footer, text holding a double quote, a table of contents that never closes, nested tables of contents, and a table-of-contents paragraph holding a cross-reference SHALL each be refused with a `GenerationSpecError`
 
