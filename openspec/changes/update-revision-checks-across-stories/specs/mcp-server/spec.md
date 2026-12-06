@@ -6,7 +6,10 @@ and every side story the accept/reject sweep visits (the header and footer
 parts a section selects, footnotes, endnotes, comments and the glossary),
 SHALL report the parts they inspected in `parts_checked`, and
 `extract_revisions` SHALL tag every record with the `part` and `story` it
-comes from.
+comes from. Both tools SHALL cover the revision kinds accept/reject resolve,
+including ones outside a paragraph: cell insertions, deletions, merges and
+property changes, table property and grid changes, row property exceptions,
+body-level section property changes and custom XML range revisions.
 
 #### Scenario: A tracked change only in a section-selected footer is detected and located
 - **GIVEN** a DOCX whose only tracked change is in a footer part a section selects
@@ -25,6 +28,12 @@ comes from.
 - **WHEN** `has_tracked_changes` and `extract_revisions` are called
 - **THEN** `has_tracked_changes` SHALL be true
 - **AND** the extracted revision SHALL carry `part: "word/comments.xml"` and `story: "comment"`
+
+#### Scenario: A table-grid change in a comment or the glossary is detected and cleared by accept
+- **GIVEN** a DOCX whose only tracked change is a `w:tblGridChange` in a table inside a comment, or inside the glossary
+- **WHEN** `has_tracked_changes` and `extract_revisions` are called
+- **THEN** `has_tracked_changes` SHALL be true and `extract_revisions` SHALL return a `scope: "table"` record naming the part and story
+- **AND** after `accept_changes` both tools SHALL report no changes
 
 #### Scenario: A body-only document reports the body as before
 - **GIVEN** a DOCX whose only tracked changes are in the body and which has no side stories

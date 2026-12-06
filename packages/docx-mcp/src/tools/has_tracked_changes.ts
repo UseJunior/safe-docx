@@ -8,44 +8,48 @@ import { err, ok, type ToolResponse } from './types.js';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
-const TRACKED_CHANGE_LOCALS = ['ins', 'del', 'moveFrom', 'moveTo'] as const;
-const PROPERTY_CHANGE_LOCALS = [
-  'rPrChange', 'pPrChange', 'sectPrChange',
-  'tblPrChange', 'trPrChange', 'tcPrChange',
+/**
+ * Revision markers counted in a content story, keyed by the stat each one
+ * feeds: the element kinds the accept/reject sweeps resolve (#1643), so a
+ * story is never reported clean while accept_changes would still change it.
+ * `w:numberingChange` is left out because accept/reject do not resolve it.
+ */
+const CONTENT_MARKERS = [
+  ['ins', 'insertions'],
+  ['del', 'deletions'],
+  ['moveFrom', 'move_from'],
+  ['moveTo', 'move_to'],
+  ['cellIns', 'cell_insertions'],
+  ['cellDel', 'cell_deletions'],
+  ['customXmlInsRangeStart', 'custom_xml_range_revisions'],
+  ['customXmlDelRangeStart', 'custom_xml_range_revisions'],
+  ['customXmlMoveFromRangeStart', 'custom_xml_range_revisions'],
+  ['customXmlMoveToRangeStart', 'custom_xml_range_revisions'],
+] as const;
+const PROPERTY_MARKERS = [
+  ['rPrChange', 'rpr_changes'],
+  ['pPrChange', 'ppr_changes'],
+  ['sectPrChange', 'sectpr_changes'],
+  ['tblPrChange', 'tblpr_changes'],
+  ['trPrChange', 'trpr_changes'],
+  ['tcPrChange', 'tcpr_changes'],
+  ['tblGridChange', 'tblgrid_changes'],
+  ['tblPrExChange', 'tblprex_changes'],
+  ['cellMerge', 'cell_merges'],
 ] as const;
 
+type ContentStat = typeof CONTENT_MARKERS[number][1];
+type PropertyStat = typeof PROPERTY_MARKERS[number][1];
 type TrackedChangeMarkerStats = {
   total_markers: number;
   content_markers: number;
   property_markers: number;
-  insertions: number;
-  deletions: number;
-  move_from: number;
-  move_to: number;
-  rpr_changes: number;
-  ppr_changes: number;
-  sectpr_changes: number;
-  tblpr_changes: number;
-  trpr_changes: number;
-  tcpr_changes: number;
-};
+} & Record<ContentStat | PropertyStat, number>;
 
 function emptyStats(): TrackedChangeMarkerStats {
-  return {
-    total_markers: 0,
-    content_markers: 0,
-    property_markers: 0,
-    insertions: 0,
-    deletions: 0,
-    move_from: 0,
-    move_to: 0,
-    rpr_changes: 0,
-    ppr_changes: 0,
-    sectpr_changes: 0,
-    tblpr_changes: 0,
-    trpr_changes: 0,
-    tcpr_changes: 0,
-  };
+  const stats = { total_markers: 0, content_markers: 0, property_markers: 0 } as TrackedChangeMarkerStats;
+  for (const [, key] of [...CONTENT_MARKERS, ...PROPERTY_MARKERS]) stats[key] = 0;
+  return stats;
 }
 
 /**
@@ -54,40 +58,26 @@ function emptyStats(): TrackedChangeMarkerStats {
  * glossary part.
  */
 function countMarkers(doc: Document): TrackedChangeMarkerStats {
+  const stats = emptyStats();
   const isMainDocument = doc.documentElement?.namespaceURI === W_NS && doc.documentElement.localName === 'document';
   const root = isMainDocument
     ? doc.getElementsByTagNameNS(W_NS, 'body').item(0) as Element | null
     : doc.documentElement;
-  if (!root) return emptyStats();
+  if (!root) return stats;
 
   const countByLocal = (localName: string): number => root.getElementsByTagNameNS(W_NS, localName).length;
-
-  const contentCounts = {
-    insertions: countByLocal(TRACKED_CHANGE_LOCALS[0]),
-    deletions: countByLocal(TRACKED_CHANGE_LOCALS[1]),
-    move_from: countByLocal(TRACKED_CHANGE_LOCALS[2]),
-    move_to: countByLocal(TRACKED_CHANGE_LOCALS[3]),
-  };
-
-  const propertyCounts = {
-    rpr_changes: countByLocal(PROPERTY_CHANGE_LOCALS[0]),
-    ppr_changes: countByLocal(PROPERTY_CHANGE_LOCALS[1]),
-    sectpr_changes: countByLocal(PROPERTY_CHANGE_LOCALS[2]),
-    tblpr_changes: countByLocal(PROPERTY_CHANGE_LOCALS[3]),
-    trpr_changes: countByLocal(PROPERTY_CHANGE_LOCALS[4]),
-    tcpr_changes: countByLocal(PROPERTY_CHANGE_LOCALS[5]),
-  };
-
-  const content_markers = Object.values(contentCounts).reduce((sum, value) => sum + value, 0);
-  const property_markers = Object.values(propertyCounts).reduce((sum, value) => sum + value, 0);
-
-  return {
-    total_markers: content_markers + property_markers,
-    content_markers,
-    property_markers,
-    ...contentCounts,
-    ...propertyCounts,
-  };
+  for (const [local, key] of CONTENT_MARKERS) {
+    const n = countByLocal(local);
+    stats[key] += n;
+    stats.content_markers += n;
+  }
+  for (const [local, key] of PROPERTY_MARKERS) {
+    const n = countByLocal(local);
+    stats[key] += n;
+    stats.property_markers += n;
+  }
+  stats.total_markers = stats.content_markers + stats.property_markers;
+  return stats;
 }
 
 /**
@@ -123,7 +113,15 @@ export async function hasTrackedChanges_tool(
     const { session, metadata } = resolved;
 
     const includeDefinitions = params.include_definition_changes === true;
-    const revisionScope = await collectRevisionScope(session.doc);
+    // The snapshot spans awaits: retake it until the edit revision holds
+    // still across it, and report the revision it was taken at.
+    let revision: number;
+    let revisionScope: Awaited<ReturnType<typeof collectRevisionScope>>;
+    let attempts = 0;
+    do {
+      revision = session.editRevision;
+      revisionScope = await collectRevisionScope(session.doc);
+    } while (session.editRevision !== revision && ++attempts < 3);
     const marker_stats = emptyStats();
     const parts_with_changes: Array<{ part: string; story: string | null; total_markers: number }> = [];
     const record = (part: string, story: string | null, stats: TrackedChangeMarkerStats): void => {
@@ -145,7 +143,7 @@ export async function hasTrackedChanges_tool(
 
     return ok(mergeSessionResolutionMetadata({
       file_path: manager.normalizePath(session.originalPath),
-      edit_revision: session.editRevision,
+      edit_revision: revision,
       has_tracked_changes: marker_stats.total_markers > 0,
       ...reportRevisionScope(revisionScope, includeDefinitions),
       parts_with_changes,

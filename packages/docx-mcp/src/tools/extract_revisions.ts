@@ -43,15 +43,28 @@ export async function extractRevisions_tool(
     let storyChanges: ParagraphRevision[];
     let definitionChanges: ParagraphRevision[];
     let scope: RevisionScopeSummary;
+    let revision: number;
 
     if (cached?.scope && cached.definitionChanges) {
       storyChanges = cached.changes;
       definitionChanges = cached.definitionChanges;
       scope = cached.scope;
+      revision = cached.revision;
     } else {
-      // Compute extraction from DOM clones of every story accept/reject sweep
-      const revisionScope = await collectRevisionScope(session.doc);
-      const comments = await session.doc.getComments();
+      // Snapshot every story accept/reject sweep. The snapshot spans awaits,
+      // so an edit landing meanwhile could mix states: retake it until the
+      // edit revision holds still across it, and label (and cache) the result
+      // with the revision it was taken at, never a later one.
+      let snapshot: { revisionScope: Awaited<ReturnType<typeof collectRevisionScope>>; comments: Awaited<ReturnType<typeof session.doc.getComments>> };
+      let attempts = 0;
+      do {
+        revision = session.editRevision;
+        snapshot = {
+          revisionScope: await collectRevisionScope(session.doc),
+          comments: await session.doc.getComments(),
+        };
+      } while (session.editRevision !== revision && ++attempts < 3);
+      const { revisionScope, comments } = snapshot;
       storyChanges = revisionScope.stories.flatMap((story) =>
         extractRevisions(story.doc, comments, { part: story.part, story: story.story ?? undefined }).changes,
       );
@@ -59,8 +72,11 @@ export async function extractRevisions_tool(
       const numbering = revisionScope.definitions.find((d) => d.story === 'numbering_definitions');
       definitionChanges = extractDefinitionRevisions({ styles, numbering });
       scope = summarizeRevisionScope(revisionScope);
-      // Cache the full result (definitions included) for pagination
-      manager.setExtractionCache(session, storyChanges, { definitionChanges, scope });
+      // Cache the full result (definitions included) for pagination, only
+      // when it still describes the current revision.
+      if (session.editRevision === revision) {
+        manager.setExtractionCache(session, storyChanges, { definitionChanges, scope, revision });
+      }
     }
     const allChanges = includeDefinitions ? [...storyChanges, ...definitionChanges] : storyChanges;
 
@@ -74,7 +90,7 @@ export async function extractRevisions_tool(
       total_changes: totalChanges,
       has_more: hasMore,
       ...reportRevisionScope(scope, includeDefinitions),
-      edit_revision: session.editRevision,
+      edit_revision: revision,
       file_path: manager.normalizePath(session.originalPath),
     }, metadata));
   } catch (e: unknown) {

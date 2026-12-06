@@ -16,6 +16,13 @@ rejecting skipped a document that had revisions.
   checked (`parts_checked`). `scope` becomes `all_stories` (was
   `document_body`). Existing counts (`marker_stats`, `total_changes`) now
   cover all checked stories.
+- Both tools cover every revision kind accept/reject resolve. Revisions that
+  sit outside a paragraph (cell insertions, deletions, merges and property
+  changes; table property and grid changes; row property exceptions;
+  body-level section property changes; custom XML range revisions) were
+  invisible to both tools even in the body; `extract_revisions` now reports
+  them as `cell`, `table`, `row`, `section` and `range` records, and
+  `has_tracked_changes` counts them.
 - Every `extract_revisions` record names its `part` and `story` (`body`,
   `header`, `footer`, `footnote`, `endnote`, `comment`, `glossary`). A
   side-story paragraph the session has not indexed reports `para_id: null`.

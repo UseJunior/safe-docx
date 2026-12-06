@@ -878,9 +878,10 @@ export class SessionManager {
   setExtractionCache(
     session: DocxSession,
     changes: ParagraphRevision[],
-    extra?: { definitionChanges?: ParagraphRevision[]; scope?: RevisionScopeSummary },
+    extra?: { definitionChanges?: ParagraphRevision[]; scope?: RevisionScopeSummary; revision?: number },
   ): void {
-    session.extractionCache = { revision: session.editRevision, changes, ...extra };
+    const { revision = session.editRevision, ...rest } = extra ?? {};
+    session.extractionCache = { revision, changes, ...rest };
   }
 
   /**

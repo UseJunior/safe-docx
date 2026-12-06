@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect } from 'vitest';
 
+import { acceptChanges } from './accept_changes.js';
 import { compareDocuments_tool } from './compare_documents.js';
 import { extractRevisions_tool } from './extract_revisions.js';
 import { hasTrackedChanges_tool } from './has_tracked_changes.js';
@@ -15,6 +16,7 @@ import {
   openSession,
   registerCleanup,
 } from '../testing/session-test-utils.js';
+import type { DocxSession } from '../session/manager.js';
 
 // #1643: has_tracked_changes / extract_revisions read only the body, so a
 // redline whose only changes sat in a footer, note, comment or definition
@@ -271,6 +273,87 @@ describe('Revision checks across stories', () => {
       { kind: 'style', property: 'trPr', style_id: 'Grid' },
       { kind: 'style', property: 'tcPr', style_id: 'Grid' },
     ]);
+  });
+
+  test.openspec('A table-grid change in a comment or the glossary is detected and cleared by accept')('reports a table-grid change in a comment or the glossary, which accept_changes resolves', async () => {
+    const gridTable = '<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr>' +
+      `<w:tblGrid><w:gridCol w:w="4000"/><w:tblGridChange ${REV(81)}><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid></w:tblGridChange></w:tblGrid>` +
+      '<w:tr><w:tc><w:p><w:r><w:t>Cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl>';
+    const stories: Array<[part: string, relType: string, target: string, xml: string, story: string]> = [
+      ['word/comments.xml', 'comments', 'comments.xml',
+        `${XML_DECL}<w:comments xmlns:w="${W_NS}"><w:comment w:id="0" w:author="Reviewer">${gridTable}<w:p/></w:comment></w:comments>`, 'comment'],
+      ['word/glossary/document.xml', 'glossaryDocument', 'glossary/document.xml',
+        `${XML_DECL}<w:glossaryDocument xmlns:w="${W_NS}"><w:docParts><w:docPart><w:docPartBody>${gridTable}<w:p/></w:docPartBody></w:docPart></w:docParts></w:glossaryDocument>`, 'glossary'],
+    ];
+    for (const [part, relType, target, xml, story] of stories) {
+      const { mgr, filePath } = await openSession([], {
+        xml: documentXml(PLAIN_BODY),
+        extraFiles: { 'word/_rels/document.xml.rels': rels([['rIdX', relType, target]]), [part]: xml },
+      });
+      const { has, extracted } = await check(mgr, filePath);
+      expect(has.has_tracked_changes).toBe(true);
+      expect(has.marker_stats).toMatchObject({ tblgrid_changes: 1, property_markers: 1, total_markers: 1 });
+      expect(has.parts_with_changes).toEqual([{ part, story, total_markers: 1 }]);
+      expect(extracted.changes).toHaveLength(1);
+      expect(extracted.changes[0]).toMatchObject({ scope: 'table', part, story });
+
+      const accepted = await acceptChanges(mgr, { file_path: filePath }) as Json;
+      assertSuccess(accepted as { success: boolean }, 'accept_changes');
+      const after = await check(mgr, filePath);
+      expect(after.has.has_tracked_changes).toBe(false);
+      expect(after.extracted.total_changes).toBe(0);
+    }
+  });
+
+  test('labels a result with the edit revision its snapshot was taken at when an edit lands mid-read', async () => {
+    const { mgr, filePath } = await openSession([], {
+      xml: documentXml(`<w:p><w:r><w:t>Base</w:t></w:r>${TRACKED_INSERTION}</w:p>`),
+    });
+    const session = (await mgr.getSessionByFilePath(filePath)) as DocxSession;
+    const startRevision = session.editRevision;
+    const original = session.doc.getComments.bind(session.doc);
+    let interleaved = false;
+    session.doc.getComments = async () => {
+      const comments = await original();
+      if (!interleaved) {
+        // An accept that lands after the stories were snapshotted.
+        interleaved = true;
+        await session.doc.acceptChanges();
+        session.editRevision += 1;
+      }
+      return comments;
+    };
+
+    const extracted = await extractRevisions_tool(mgr, { file_path: filePath }) as Json;
+    assertSuccess(extracted as { success: boolean }, 'extract_revisions');
+    expect(interleaved).toBe(true);
+    // The snapshot was retaken after the edit, so the result and its label agree.
+    expect(extracted.edit_revision).toBe(startRevision + 1);
+    expect(extracted.total_changes).toBe(0);
+    expect(mgr.getExtractionCache(session)).toMatchObject({ revision: startRevision + 1, changes: [] });
+  });
+
+  test('has_tracked_changes retakes its snapshot when an edit lands mid-read', async () => {
+    const { mgr, filePath } = await openSession([], {
+      xml: documentXml(`<w:p><w:r><w:t>Base</w:t></w:r>${TRACKED_INSERTION}</w:p>`),
+    });
+    const session = (await mgr.getSessionByFilePath(filePath)) as DocxSession;
+    const startRevision = session.editRevision;
+    const original = session.doc.getRevisionStoryClones.bind(session.doc);
+    let interleaved = false;
+    session.doc.getRevisionStoryClones = async () => {
+      const stories = await original();
+      if (!interleaved) {
+        interleaved = true;
+        await session.doc.acceptChanges();
+        session.editRevision += 1;
+      }
+      return stories;
+    };
+    const has = await hasTrackedChanges_tool(mgr, { file_path: filePath }) as Json;
+    assertSuccess(has as { success: boolean }, 'has_tracked_changes');
+    expect(interleaved).toBe(true);
+    expect(has).toMatchObject({ edit_revision: startRevision + 1, has_tracked_changes: false });
   });
 
   test.openspec('A numbering-level change is skipped by default and reported with the opt-in')(

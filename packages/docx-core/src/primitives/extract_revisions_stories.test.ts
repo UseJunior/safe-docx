@@ -112,6 +112,49 @@ describe('revision extraction across stories (#1643)', () => {
     expect(explicit.changes[0]).toMatchObject({ part: 'word/x.xml', story: 'header' });
   });
 
+  test('reports table, cell, row-exception, section and range revisions that sit outside any paragraph', () => {
+    const body = (inner: string) => parseXml(`<w:document xmlns:w="${W}"><w:body>${inner}</w:body></w:document>`);
+    const cell = (text: string, tcPr = '') => `<w:tc>${tcPr ? `<w:tcPr>${tcPr}</w:tcPr>` : ''}<w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:tc>`;
+    const doc = body(
+      '<w:tbl>' +
+      `<w:tblPr><w:tblW w:w="0" w:type="auto"/><w:tblPrChange ${REV(41)}><w:tblPr/></w:tblPrChange></w:tblPr>` +
+      `<w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/><w:tblGridChange ${REV(42)}><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid></w:tblGridChange></w:tblGrid>` +
+      `<w:tr><w:tblPrEx><w:tblW w:w="0" w:type="auto"/><w:tblPrExChange ${REV(43)}><w:tblPrEx/></w:tblPrExChange></w:tblPrEx>` +
+      cell('Kept', `<w:tcPrChange ${REV(44)}><w:tcPr/></w:tcPrChange>`) +
+      cell('New cell', `<w:cellIns ${REV(45)}/>`) +
+      '</w:tr><w:tr>' +
+      cell('Old cell', `<w:cellDel ${REV(46)}/>`) +
+      cell('Merged', `<w:cellMerge ${REV(47)} w:vMerge="cont"/>`) +
+      '</w:tr></w:tbl>' +
+      `<w:customXmlInsRangeStart ${REV(48)}/><w:p><w:r><w:t>In range</w:t></w:r></w:p><w:customXmlInsRangeEnd w:id="48"/>` +
+      `<w:p><w:customXmlDelRangeStart ${REV(49)}/><w:r><w:t>Inline</w:t></w:r><w:customXmlDelRangeEnd w:id="49"/></w:p>` +
+      `<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:sectPrChange ${REV(50)}><w:sectPr/></w:sectPrChange></w:sectPr>`,
+    );
+    const changes = extractRevisions(doc, [], { part: 'word/document.xml' }).changes;
+    const summary = changes.map((c) => [c.scope ?? 'paragraph', c.revisions.map((r) => `${r.type}:${r.id}`).join(','), c.before_text, c.after_text]);
+    expect(summary).toEqual([
+      ['table', 'FORMAT_CHANGE:41,FORMAT_CHANGE:42', '', ''],
+      ['row', 'FORMAT_CHANGE:43', 'Kept', 'Kept\tNew cell'],
+      ['cell', 'FORMAT_CHANGE:44', 'Kept', 'Kept'],
+      ['cell', 'CELL_INSERTION:45', '', 'New cell'],
+      ['cell', 'CELL_DELETION:46', 'Old cell', ''],
+      ['cell', 'FORMAT_CHANGE:47', 'Merged', 'Merged'],
+      ['range', 'INSERTION:48', '', ''],
+      ['paragraph', 'DELETION:49', 'Inline', 'Inline'],
+      ['section', 'FORMAT_CHANGE:50', '', ''],
+    ]);
+    for (const change of changes) expect(change).toMatchObject({ part: 'word/document.xml', story: 'body' });
+  });
+
+  test('finds a surviving row through its own stamp when reject merges its first paragraph away', () => {
+    const row = '<w:tbl><w:tr><w:trPr>' + `<w:trPrChange ${REV(61)}><w:trPr/></w:trPrChange>` + '</w:trPr><w:tc>' +
+      `<w:p><w:pPr><w:rPr><w:ins ${REV(62)}/></w:rPr></w:pPr><w:r><w:t xml:space="preserve">Left </w:t></w:r></w:p>` +
+      '<w:p><w:r><w:t>Right</w:t></w:r></w:p></w:tc></w:tr></w:tbl>';
+    const header = parseXml(`<w:hdr xmlns:w="${W}">${row}</w:hdr>`);
+    const record = extractRevisions(header, [], { part: 'word/header1.xml' }).changes.find((c) => c.scope === 'row');
+    expect(record).toMatchObject({ para_id: null, story: 'header', before_text: 'Left Right', after_text: 'Left \nRight' });
+  });
+
   test('classifies story parts by root element', () => {
     const root = (name: string) => parseXml(`<w:${name} xmlns:w="${W}"/>`);
     expect(classifyRevisionStory(root('document'))).toBe('body');
