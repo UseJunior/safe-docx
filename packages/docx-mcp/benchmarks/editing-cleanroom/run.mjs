@@ -607,6 +607,18 @@ function selfTest() {
   // Paired replacements must balance: replacing one of three labels and deleting two fails.
   const unbalanced = checkStoryChange([p('DRAFT'), p('x'), p('DRAFT'), p('DRAFT')], [p('FINAL'), p('x')], { removed: ['^DRAFT$'], added: ['^FINAL$'] });
   assert.equal(unbalanced.missing.length, 1);
+  // Rejecting a tracked edit must restore the target paragraph's formatting too.
+  const targetReformatted = snap(tracked.accepted.body, tracked.revisions, [p('The fee is $50.', 'bold'), p('Keep me.')]);
+  assert.deepEqual(gradeTask(task, input, targetReformatted).results.filter((x) => !x.pass).map((x) => x.name), ['formatting_preserved']);
+  // spanFormat: the named span must carry the reference span's format.
+  const seg = (parts) => JSON.stringify(['', parts]);
+  const ref = { ...p('2. TITLE'), fmt: seg([['plain', null, '2. '], ['u', null, 'TITLE']]) };
+  const good = { ...p('6A. NEW'), fmt: seg([['plain', null, '6A. '], ['u', null, 'NEW']]) };
+  const swapped = { ...p('6A. NEW'), fmt: seg([['u', null, '6A. '], ['plain', null, 'NEW']]) };
+  const spanTask = { change: {}, checks: [{ type: 'spanFormat', target: '^6A', text: '^6A\\.', like: '^2\\.', likeText: '^2\\.' }] };
+  const base = snap([ref]);
+  assert.equal(gradeTask(spanTask, base, snap([ref, good])).results.find((x) => x.name === 'target_changed').pass, true);
+  assert.equal(gradeTask(spanTask, base, snap([ref, swapped])).results.find((x) => x.name === 'target_changed').pass, false);
   // A tracked edit whose reject-all view reformats an untouched paragraph fails formatting_preserved.
   const rejectReformatted = snap(tracked.accepted.body, tracked.revisions, [p('The fee is $50.'), p('Keep me.', 'bold')]);
   assert.deepEqual(gradeTask(task, input, rejectReformatted).results.filter((x) => !x.pass).map((x) => x.name), ['formatting_preserved']);

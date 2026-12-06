@@ -448,6 +448,27 @@ function runCheck(check, input, output) {
       const ok = a.size === b.size && [...a].every((f) => b.has(f));
       return { ok, detail: ok ? '' : `target uses ${a.size} run format(s), reference ${b.size}; they differ` };
     }
+    case 'spanFormat': {
+      // The text matching `text` in the target carries the same run format as
+      // the text matching `likeText` in the reference paragraph: the heading
+      // number formatted like the reference number, the placeholder like the
+      // reference placeholder. Whitespace is ignored.
+      const charFormats = (para) => JSON.parse(para.fmt)[1].flatMap((segment) => [...segment[2]].map((ch) => [ch, segment[0]]));
+      const spanFormats = (para, pattern) => {
+        const chars = charFormats(para);
+        const match = rx(pattern).exec(chars.map(([ch]) => ch).join(''));
+        if (!match) return null;
+        return new Set(chars.slice(match.index, match.index + match[0].length).filter(([ch]) => ch.trim()).map(([, f]) => f));
+      };
+      const target = find(out, check.target);
+      const like = find(out, check.like);
+      if (!target || !like) return { ok: false, detail: !target ? 'no target' : 'no reference paragraph' };
+      const got = spanFormats(target, check.text);
+      const want = spanFormats(like, check.likeText);
+      if (!got || !want) return { ok: false, detail: !got ? `no /${check.text}/ in target` : `no /${check.likeText}/ in reference` };
+      const ok = want.size === 1 && got.size === 1 && [...got][0] === [...want][0];
+      return { ok, detail: ok ? '' : `/${check.text}/ is not formatted like /${check.likeText}/ in the reference` };
+    }
     case 'follows': {
       // The first non-empty paragraph before the target matches `prev`.
       const idx = out.findIndex((p) => rx(check.target).test(p.text));
@@ -584,7 +605,8 @@ export function gradeTask(task, input, output) {
   // formatting too, outside the targets. Skipped when the task resolves
   // revisions wholesale (accepting a pPrChange legitimately changes it).
   if (!task.resolvesAll && !(task.resolvesAuthors ?? []).length) {
-    const rejTouched = [...touched, ...(rejectedSpec.removed ?? []), ...(rejectedSpec.allowRemoved ?? []), ...(task.resolves ?? [])];
+    // A tracked edit's own paragraph is not exempt: rejecting it must restore that paragraph's formatting too.
+    const rejTouched = [...(task.tracked ? task.formatTargets ?? [] : touched), ...(rejectedSpec.removed ?? []), ...(rejectedSpec.allowRemoved ?? []), ...(task.resolves ?? [])];
     for (const [i, j] of rejBody.diff.pairs) {
       const a = input.rejected.body[i];
       const b = output.rejected.body[j];

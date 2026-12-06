@@ -630,6 +630,20 @@
           "type": "sameRunFormats",
           "target": "^Social media$",
           "like": "^Use of resources$"
+        },
+        {
+          "type": "spanFormat",
+          "target": "^Staff must not post confidential",
+          "text": "insert employer short name",
+          "like": "^Staff must only use \\[insert employer short name\\] equipment",
+          "likeText": "insert employer short name"
+        },
+        {
+          "type": "spanFormat",
+          "target": "^Staff must not post confidential",
+          "text": "^Staff must not post confidential information about",
+          "like": "^Staff must only use \\[insert employer short name\\] equipment",
+          "likeText": "^Staff must only use"
         }
       ]
     },
@@ -659,6 +673,20 @@
           "type": "sameRunFormats",
           "target": "^6A\\. NATIONAL DATA OPT-OUT",
           "like": "^2\\. THE DATA PROTECTION OFFICER"
+        },
+        {
+          "type": "spanFormat",
+          "target": "^6A\\. NATIONAL DATA OPT-OUT",
+          "text": "^6A\\.",
+          "like": "^2\\. THE DATA PROTECTION OFFICER",
+          "likeText": "^2\\."
+        },
+        {
+          "type": "spanFormat",
+          "target": "^6A\\. NATIONAL DATA OPT-OUT",
+          "text": "NATIONAL DATA OPT-OUT",
+          "like": "^2\\. THE DATA PROTECTION OFFICER",
+          "likeText": "THE DATA PROTECTION OFFICER"
         }
       ]
     },

@@ -87,10 +87,10 @@ The input's and the output's paragraph lists are aligned by longest common subse
 
 | Assertion | Meaning |
 |---|---|
-| `target_changed` | The paragraphs the task names left the input, the paragraphs it asks for appear in the output, and every task-specific check passes. When old and new text are named in pairs, as many paragraphs must gain the new text as lost the old. Checks cover several things: same style, numbering or set of run formats as a named paragraph; position; table row contents and row count; hyperlink target; header/footer text; and revisions gone or still present. |
+| `target_changed` | The paragraphs the task names left the input, the paragraphs it asks for appear in the output, and every task-specific check passes. When old and new text are named in pairs, as many paragraphs must gain the new text as lost the old. Checks cover several things: same style, numbering or set of run formats as a named paragraph; a named span formatted like a span in that paragraph; position; table row contents and row count; hyperlink target; header/footer text; and revisions gone or still present. |
 | `tracked` | For tasks that ask for tracking: rejecting every revision in the output gives back the input's rejected text, and the output holds new revisions. |
-| `outside_unchanged` | No other paragraph's accepted text changed, in the body or in headers and footers. For untracked tasks, the rejected view, headers and footers included, may also change only where the task allows. For tracked tasks, the rejected view is checked under `tracked`. |
-| `formatting_preserved` | Every aligned paragraph the task does not target keeps its formatting signature. This applies to the accepted view, and also to the rejected view unless the task accepts or rejects revisions wholesale. |
+| `outside_unchanged` | No other paragraph's accepted text changed, in the body or in headers and footers. For untracked tasks, the rejected view, headers and footers included, may also change only where the task allows. For tracked tasks, the rejected view's text is checked under `tracked`. |
+| `formatting_preserved` | Every aligned paragraph the task does not target keeps its formatting signature. This applies to the accepted view, and also to the rejected view unless the task accepts or rejects revisions wholesale. In the rejected view, a tracked task's own target paragraph is checked too, because rejecting the edit must restore it. |
 | `prior_revisions_kept` | Tracked changes already in the input survive unless the task resolves them or they sit in a paragraph the task targets. They are compared per part, author, type and paragraph (its text and its occurrence among same-text paragraphs), so splitting or merging adjacent revisions of one author does not count as a change. |
 | `schema_valid` | The output's `word/document.xml` raises no schema error that the input did not already have, per `scripts/check_emitted_document_schema.mjs`. That script preprocesses Markup Compatibility (w14 and mc attributes) before validating against the ECMA-376 Transitional schema. The input's baseline is taken after removing a leading byte-order mark, which every tool removes anyway. |
 
@@ -109,7 +109,7 @@ Failure classes are assigned from the outcome:
 - **tool-usage mistake:** no output and no refusal, for example a run that never saved or ran out of budget.
 - **harness error:** the CLI failed before any tool call.
 
-The committed results file may override a class after reading the transcript, and says so where it does.
+Classes are assigned automatically. The committed results file explains any case where reading the transcript suggests a different reading.
 
 ### Keeping the grader honest
 
@@ -139,7 +139,7 @@ On a loaded machine, check the 1-minute load and swap before starting a batch: t
 - **One attempt per task, one run per combination.** Rates carry sampling noise, and a single task flipping moves a category by many points. The committed tables report counts, not just percentages.
 - **The task set reflects our priors.** It was written knowing what safe-docx supports, but `expectRefusal` marks the tasks we expected it not to support (hyperlinks, table rows, paragraph styles), and they are reported separately.
 - **Text-level alignment.** A task that moves text between paragraphs can show up as a removal plus an addition, which the task's patterns must allow.
-- **Formatting scope.** Formatting checks cover direct paragraph and run properties, not style definitions or section properties. For new paragraphs, run formatting is checked only where the task names a reference paragraph (`sameRunFormats`).
+- **Formatting scope.** Formatting checks cover direct paragraph and run properties, not style definitions or section properties. For new paragraphs, run formatting is checked only where the task names a reference paragraph (`sameRunFormats`, `spanFormat`).
 - **Refusal detection is a phrase match** on the final message. It decides only between "refused" and "silent wrong output" for runs that failed, and the results file notes where reading the transcript changed a class.
 - **Schema validity** is checked on `word/document.xml` only, the part the gate script validates. Header and footer parts are not schema-checked.
 - **Harness asymmetry.** The model harnesses differ as described under Budget and fairness. The eval compares agent-plus-harness combinations, not bare models.
