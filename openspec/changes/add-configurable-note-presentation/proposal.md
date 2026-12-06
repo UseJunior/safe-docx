@@ -48,3 +48,13 @@ important negotiation context disappears during import.
 - Conformance: comment ranges, footnote references/definitions, and run
   properties require ECMA-376 citations and structural tests.
 - Privacy: conversion is local and this change commits no customer documents.
+
+## Reconciled before archive
+
+The implementation (#905, #948) tagged its tests SDX-MDOC-82..91, which
+collided with this delta's SDX-MDOC-82 and -83. The tests now carry the
+delta's IDs for the scenarios they verify, and the behaviours they verify
+that no scenario named (point comments, profile switching, reply topology,
+the CLI audience flags, omission and anchor remapping) are scenarios
+SDX-MDOC-84, -85, -86, -88, -89 and -91, the IDs those tests already used.
+SDX-MDOC-74, -75, -76, -82 and -83 have no tagged test.

@@ -49,6 +49,12 @@ the strict-import diagnostic behavior below.
 - **THEN** the canonical import SHALL fail as a whole with structured diagnostics
 - **AND** SHALL NOT publish a partial canonical document
 
+#### Scenario: [SDX-MDOC-84] Point comment imports and re-emits without an invented range
+- **GIVEN** a Word comment whose start and end markers sit at the same position
+- **WHEN** the DOCX is imported and the annotation is projected as a comment
+- **THEN** its `sourceAnchor` SHALL be a point at that position
+- **AND** the emitted comment SHALL start and end at that point with a non-lossy `comment` disposition
+
 ### Requirement: Source annotation provenance is immutable
 
 Each canonical annotation SHALL retain immutable `sourcePresentation` of
@@ -117,6 +123,30 @@ presentation, anchor geometry, or admitted reply topology.
 - **THEN** the annotation SHALL be emitted as a comment
 - **AND** its current point or range anchor SHALL be preserved without guessed expansion
 
+#### Scenario: [SDX-MDOC-85] Audience profiles switch presentation without rewriting the annotation
+- **GIVEN** an internal drafting-note annotation imported from a comment
+- **WHEN** it is compiled once with an internal comment rule and once with an internal footnote rule carrying a styled prefix, separator and body style
+- **THEN** the first output SHALL contain the comment and the second a footnote whose text starts with the prefix and separator
+- **AND** both compilations SHALL keep the same canonical annotation body, with different profile digests and a lossy `footnote` disposition for the range
+
+#### Scenario: [SDX-MDOC-86] Reply topology survives comment projection and is reported lossy otherwise
+- **GIVEN** an imported comment with a reply
+- **WHEN** both are projected as comments, and separately as footnotes
+- **THEN** the comment output SHALL keep the reply under its parent
+- **AND** the footnote projection of the reply SHALL be reported lossy
+
+#### Scenario: [SDX-MDOC-89] CLI audience note profiles are parsed and conflicting sources refused
+- **GIVEN** the CLI flags `--external-notes`, `--internal-notes` and `--unspecified-notes`
+- **WHEN** they are parsed
+- **THEN** each audience SHALL map to its `preserve`, `comment`, `footnote` or `omit` choice
+- **AND** combining them with `--note-profile`, or passing another value, SHALL fail with an actionable message
+
+#### Scenario: [SDX-MDOC-91] Omission is recorded as an intentional lossy projection
+- **GIVEN** an imported comment whose presentation is `omit`
+- **WHEN** the Markdoc compiles
+- **THEN** its disposition SHALL be `omit` and lossy
+- **AND** the rendering certificate SHALL warn that the annotation is intentionally absent
+
 ### Requirement: Annotation bodies remain editable independently of presentation
 
 Editing a canonical annotation body or its admitted structured formatting SHALL
@@ -136,3 +166,9 @@ the anchor.
 - **WHEN** an operative-text edit makes that anchor ambiguous or unresolvable
 - **THEN** compilation SHALL fail with a diagnostic identifying the annotation
 - **AND** SHALL NOT silently move, expand, collapse, or discard the anchor
+
+#### Scenario: [SDX-MDOC-88] An unambiguous operative-text edit remaps the anchor
+- **GIVEN** a ranged comment on text that an operative edit shifts without touching it
+- **WHEN** the Markdoc compiles
+- **THEN** the emitted comment SHALL cover the same text at its new offsets
+- **AND** the annotation's `sourceAnchor` SHALL remain the imported range
