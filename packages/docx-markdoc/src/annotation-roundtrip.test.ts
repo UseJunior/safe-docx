@@ -128,7 +128,7 @@ function relationshipEntries(xml: string): ReturnType<typeof parseRelationshipEn
 }
 
 describe('canonical annotation round trips', { timeout: LOAD_SENSITIVE_TIMEOUT_MS }, () => {
-  commentsConformance('[SDX-MDOC-82] imports and re-emits exact ranged comments with editable structured bodies', async () => {
+  commentsConformance('[SDX-MDOC-70][SDX-MDOC-73] imports and re-emits exact ranged comments with editable structured bodies', async () => {
     const imported = await importDocxToMarkdoc(await sourceWithComment(6, 10));
     const annotation = imported.annotations[0]!;
     expect(annotation).toMatchObject({
@@ -149,7 +149,7 @@ describe('canonical annotation round trips', { timeout: LOAD_SENSITIVE_TIMEOUT_M
     expect(comments[0]?.paragraphs[0]?.text).toBe('Edited note');
   });
 
-  commentsConformance('[SDX-MDOC-83] preserves point comments without guessing a selected range', async () => {
+  commentsConformance('[SDX-MDOC-84] preserves point comments without guessing a selected range', async () => {
     const imported = await importDocxToMarkdoc(await sourceWithComment(5, 5));
     expect(imported.annotations[0]?.sourceAnchor).toMatchObject({ kind: 'point', point: { offset: 5 } });
     const markdoc = imported.markdoc.replace('source-presentation="comment"', 'source-presentation="comment" presentation="comment"');
@@ -160,7 +160,7 @@ describe('canonical annotation round trips', { timeout: LOAD_SENSITIVE_TIMEOUT_M
     expect(result.certificate.annotationRendering.dispositions[0]).toMatchObject({ as: 'comment', lossy: false });
   });
 
-  footnoteConformance('[SDX-MDOC-84] imports footnotes as substantive exact points and requires explicit conversion choices', async () => {
+  footnoteConformance('[SDX-MDOC-71][SDX-MDOC-79] imports footnotes as substantive exact points and requires explicit conversion choices', async () => {
     const imported = await importDocxToMarkdoc(await sourceWithFootnote(7));
     expect(imported.annotations[0]).toMatchObject({
       semanticRole: 'substantive-footnote', audience: 'unspecified', sourcePresentation: 'footnote',
@@ -494,7 +494,7 @@ describe('canonical annotation round trips', { timeout: LOAD_SENSITIVE_TIMEOUT_M
     expect(footnotes.certificate.annotationRendering.dispositions[1]).toMatchObject({ lossy: true });
   });
 
-  test('[SDX-MDOC-87] fails closed for unrouted unspecified annotations and ambiguous edited anchors', async () => {
+  test('[SDX-MDOC-77][SDX-MDOC-80] fails closed for unrouted unspecified annotations and ambiguous edited anchors', async () => {
     const imported = await importDocxToMarkdoc(await sourceWithComment(7, 8));
     await expect(compileMarkdoc(imported.anchoredSource, imported.markdoc)).rejects.toMatchObject({ code: 'UNROUTED_ANNOTATION' });
     const paragraph = requireMarkdoc(imported.markdoc).scaffold[0]!;
@@ -519,7 +519,7 @@ describe('canonical annotation round trips', { timeout: LOAD_SENSITIVE_TIMEOUT_M
     expect(result.ir.annotations[0]?.sourceAnchor).toMatchObject({ kind: 'range', start: { offset: 11 }, end: { offset: 16 } });
   });
 
-  commentsConformance('[SDX-MDOC-90] rejects unsupported bodies and orphan reply topology atomically', async () => {
+  commentsConformance('[SDX-MDOC-72][SDX-MDOC-81] rejects unsupported bodies and orphan reply topology atomically', async () => {
     const source = await sourceWithComment(0, 5, true);
     const unsupportedZip = await JSZip.loadAsync(source);
     const commentsXml = await unsupportedZip.file('word/comments.xml')!.async('string');
@@ -556,7 +556,7 @@ describe('canonical annotation round trips', { timeout: LOAD_SENSITIVE_TIMEOUT_M
     }
   }, LOAD_SENSITIVE_TIMEOUT_MS);
 
-  commentsConformance('[SDX-MDOC-82][SDX-MDOC-90] imports and round-trips Google Docs export comments with paragraph layout properties while rejecting content-bearing pPr children', async () => {
+  commentsConformance('[SDX-MDOC-72] imports and round-trips Google Docs export comments with paragraph layout properties while rejecting content-bearing pPr children', async () => {
     const source = await sourceWithComment(6, 10);
     const googleExportZip = await JSZip.loadAsync(source);
     const commentsXml = await googleExportZip.file('word/comments.xml')!.async('string');

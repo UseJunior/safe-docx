@@ -143,7 +143,7 @@ describe('OpenSpec traceability: add-footnote-support', () => {
     },
   );
 
-  humanReadableTest.openspec('error when note not found')('Scenario: error when note not found', async () => {
+  humanReadableTest.openspec('update_footnote errors when the note is not found')('Scenario: update_footnote errors when the note is not found', async () => {
     const opened = await openSession(['Missing-note validation paragraph.']);
 
     const result = await updateFootnote(opened.mgr, {
@@ -178,8 +178,8 @@ describe('OpenSpec traceability: add-footnote-support', () => {
     },
   );
 
-  humanReadableTest.openspec('error when note not found')(
-    'Scenario: error when note not found',
+  humanReadableTest.openspec('delete_footnote errors when the note is not found')(
+    'Scenario: delete_footnote errors when the note is not found',
     async () => {
       const opened = await openSession(['Delete-missing validation paragraph.']);
 
