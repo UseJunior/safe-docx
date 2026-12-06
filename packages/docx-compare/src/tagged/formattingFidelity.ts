@@ -37,7 +37,11 @@ import {
   extractRoundTripParagraphTopology,
   normalizeVolatilePagerefCachesForComparison,
 } from '../fieldComparisonSemantics.js';
-import { finalParagraphMarkResolvesAway, projectWithSurvivingMarkProperties } from './paragraphPropertyParity.js';
+import {
+  finalParagraphMarkResolvesAway,
+  isMarkedTerminalResidue,
+  projectWithSurvivingMarkProperties,
+} from './paragraphPropertyParity.js';
 import {
   inheritStoryReferences,
   STORY_ROLES,
@@ -739,7 +743,9 @@ function terminalResidueParagraph(
   const expected = extractRoundTripParagraphTopology(expectedDocumentXml);
   const actual = extractRoundTripParagraphTopology(actualDocumentXml);
   if (actual.length !== Math.max(expected.length, 1) + 1 || !isEmpty(actual[actual.length - 1]!)) return undefined;
-  return last;
+  // Only the paragraph that carried the removed final mark is its residue;
+  // another paragraph the projection happens to leave last still counts.
+  return isMarkedTerminalResidue(last) ? last : undefined;
 }
 
 /**
@@ -753,16 +759,23 @@ function terminalResidueParagraph(
 export function compareFormattingFidelity(
   expectedDocumentXml: string,
   actualDocumentXml: string,
-  options: {
-    /**
-     * The actual view is a projection whose final paragraph mark resolved
-     * away (see `finalParagraphMarkResolvesAway`). A story's last paragraph
-     * mark cannot be removed, so that projection keeps one empty final
-     * paragraph the expected view lacks; it is left out, as the paragraph
-     * topology check leaves it out (#1027, #1664).
-     */
-    readonly terminalParagraphMarkResidue?: boolean;
-  } = {},
+): FormattingFidelityReport {
+  return measureFormattingFidelity(expectedDocumentXml, actualDocumentXml, false);
+}
+
+/**
+ * {@link compareFormattingFidelity}, optionally leaving out terminal
+ * paragraph-mark residue: when `skipTerminalResidue` is set and the actual
+ * view is a projection whose final paragraph mark resolved away (see
+ * `finalParagraphMarkResolvesAway`), the one empty final paragraph that mark
+ * leaves is not counted, as the paragraph topology check does not count it
+ * (#1027, #1664). The paragraph must carry the residue marker
+ * `projectWithSurvivingMarkProperties` stamps with `markTerminalResidue`.
+ */
+function measureFormattingFidelity(
+  expectedDocumentXml: string,
+  actualDocumentXml: string,
+  skipTerminalResidue: boolean,
 ): FormattingFidelityReport {
   const expectedRoot = parseDocumentXml(
     normalizeVolatilePagerefCachesForComparison(expectedDocumentXml),
@@ -778,7 +791,7 @@ export function compareFormattingFidelity(
     actualRoot,
     [],
     actualUnits,
-    options.terminalParagraphMarkResidue
+    skipTerminalResidue
       ? terminalResidueParagraph(expectedDocumentXml, actualDocumentXml, actualRoot)
       : undefined,
   );
@@ -867,15 +880,17 @@ export function compareSourceProjectedFormattingFidelity(
   revisedXml: string,
   candidateXml: string,
 ): ProjectedFormattingFidelity {
-  const accept = compareFormattingFidelity(
-    revisedXml,
-    projectWithSurvivingMarkProperties(markWholeTrackedContainers(candidateXml, 'w:del'), 'accept'),
-    { terminalParagraphMarkResidue: finalParagraphMarkResolvesAway(candidateXml, 'accept') },
-  );
-  const reject = compareFormattingFidelity(
-    originalXml,
-    projectWithSurvivingMarkProperties(markWholeTrackedContainers(candidateXml, 'w:ins'), 'reject'),
-    { terminalParagraphMarkResidue: finalParagraphMarkResolvesAway(candidateXml, 'reject') },
-  );
+  const measure = (expectedXml: string, revision: 'w:ins' | 'w:del', projection: 'accept' | 'reject') => {
+    const residue = finalParagraphMarkResolvesAway(candidateXml, projection);
+    return measureFormattingFidelity(
+      expectedXml,
+      projectWithSurvivingMarkProperties(markWholeTrackedContainers(candidateXml, revision), projection, {
+        markTerminalResidue: residue,
+      }),
+      residue,
+    );
+  };
+  const accept = measure(revisedXml, 'w:del', 'accept');
+  const reject = measure(originalXml, 'w:ins', 'reject');
   return { accept, reject, score: Math.min(accept.score, reject.score) };
 }

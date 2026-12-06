@@ -185,10 +185,30 @@ function stampSurvivingMarkRunProperties(
     : [];
   const glyphs = survivor.filter((child) =>
     !(child.namespaceURI === W_NS && (MARK_REVISION_MARKERS.has(child.localName) || child.localName === 'rPrChange')));
-  const change = drivingChange ?? survivor.find((child) => isW(child, 'rPrChange'));
+  const survivorChange = survivor.find((child) => isW(child, 'rPrChange'));
+  const change = drivingChange ?? survivorChange;
   while (markProperties.firstChild) markProperties.removeChild(markProperties.firstChild);
   for (const child of markers) markProperties.appendChild(child);
   for (const child of glyphs) markProperties.appendChild(child.cloneNode(true));
+  if (drivingChange) {
+    // Reject All restores this snapshot before it merges the paragraph, so
+    // the snapshot must already show the survivor as Reject All shows it:
+    // the survivor's own pending snapshot, or else its live properties.
+    const snapshot = directChild(drivingChange, 'rPr');
+    const survivorSnapshot = survivorChange && directChild(survivorChange, 'rPr');
+    const rejectedGlyphs = survivorChange
+      ? (survivorSnapshot ? childElements(survivorSnapshot as never) as unknown as Element[] : [])
+        .filter((child) => !(child.namespaceURI === W_NS && MARK_REVISION_MARKERS.has(child.localName)))
+      : glyphs;
+    if (snapshot) {
+      for (const child of Array.from(snapshot.childNodes)) {
+        const keep = child.nodeType === 1 && (child as Element).namespaceURI === W_NS &&
+          MARK_REVISION_MARKERS.has((child as Element).localName);
+        if (!keep) snapshot.removeChild(child);
+      }
+      for (const child of rejectedGlyphs) snapshot.appendChild(child.cloneNode(true));
+    }
+  }
   if (change) markProperties.appendChild(change === drivingChange ? change : change.cloneNode(true));
 }
 
@@ -299,6 +319,20 @@ export function finalParagraphMarkResolvesAway(
   return !!snapshot && childElements(snapshot).some((child) => kinds.snapshot.includes(child.tagName));
 }
 
+/** Namespace of the marker that tags a projection's terminal-residue candidate. */
+export const TERMINAL_RESIDUE_NAMESPACE = 'urn:usejunior:safe-docx:terminal-residue';
+const TERMINAL_RESIDUE_ATTRIBUTE = 'sdxResidue:candidate';
+
+/**
+ * Whether `paragraph` is the paragraph that carried the final paragraph mark
+ * `projectWithSurvivingMarkProperties` was asked to track
+ * (`markTerminalResidue`), so it is that mark's residue and not some other
+ * paragraph the projection left last.
+ */
+export function isMarkedTerminalResidue(paragraph: Element): boolean {
+  return paragraph.hasAttributeNS(TERMINAL_RESIDUE_NAMESPACE, 'candidate');
+}
+
 /**
  * `project(xml)` read the way Word, Aspose.Words and the spec resolve a merge:
  * where the projection removes a paragraph mark, the merged paragraph takes
@@ -314,12 +348,31 @@ export function finalParagraphMarkResolvesAway(
 export function projectWithSurvivingMarkProperties(
   xml: string,
   projection: 'accept' | 'reject',
+  options: {
+    /**
+     * Tag the final body-level paragraph (see {@link isMarkedTerminalResidue})
+     * so a caller can tell whether that same paragraph is the one the
+     * projection leaves last.
+     */
+    readonly markTerminalResidue?: boolean;
+  } = {},
 ): string {
   const project = projection === 'accept' ? acceptAllChanges : rejectAllChanges;
   const root = parseDocumentXml(xml);
-  const stamped = stampSurvivingMarkProperties(root, projection, {
+  let changed = stampSurvivingMarkProperties(root, projection, {
     markRunProperties: true,
     keepSectionBoundaries: true,
   });
-  return project(stamped ? serializeToXml(root) : xml);
+  if (options.markTerminalResidue) {
+    const body = findAllByTagName(root as never, 'w:body')[0] as unknown as Element | undefined;
+    const blocks = body
+      ? (childElements(body as never) as unknown as Element[]).filter((child) => child.tagName !== 'w:sectPr')
+      : [];
+    const last = blocks[blocks.length - 1];
+    if (last?.tagName === 'w:p') {
+      last.setAttributeNS(TERMINAL_RESIDUE_NAMESPACE, TERMINAL_RESIDUE_ATTRIBUTE, '1');
+      changed = true;
+    }
+  }
+  return project(changed ? serializeToXml(root) : xml);
 }

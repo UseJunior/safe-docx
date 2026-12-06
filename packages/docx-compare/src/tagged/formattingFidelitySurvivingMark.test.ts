@@ -165,4 +165,41 @@ describe('formatting fidelity reads paragraph merges with the surviving mark (#1
       });
     },
   );
+  test.openspec('[SDX-CMP-FIDMARK-05] Only the removed final mark own paragraph is excused as residue')(
+    'still counts an untracked extra paragraph that a removed final paragraph leaves last',
+    async ({ given, when, then }: AllureBddContext) => {
+      const originalXml = documentXmlFromBodyXml(paragraph('One'));
+      const inserted = `<w:p><w:pPr><w:rPr><w:ins w:id="1" ${REVISION}/></w:rPr></w:pPr>` +
+        `<w:ins w:id="2" ${REVISION}><w:r><w:t>Inserted last</w:t></w:r></w:ins></w:p>`;
+      const candidate = await given('a candidate with an untracked empty paragraph before a tracked final paragraph', () =>
+        documentXmlFromBodyXml(paragraph('One') + paragraph('', '<w:jc w:val="right"/>') + inserted));
+      const report = await when('Reject All fidelity is measured against the original', () =>
+        compareSourceProjectedFormattingFidelity(originalXml, originalXml, candidate).reject);
+      await then('the untracked paragraph is counted as unaligned', () => {
+        expect(report.unalignedActualParagraphs).toBe(1);
+        expect(report.score).toBeLessThan(1);
+      });
+    },
+  );
+
+  test.openspec('[SDX-CMP-FIDMARK-06] A merge driven by a pending mark snapshot reads the surviving mark')(
+    'reads a Reject All merge driven by an inserted mark recorded in a w:rPrChange snapshot with the surviving mark',
+    async ({ given, when, then }: AllureBddContext) => {
+      const markParagraph = (text: string, markProperties: string): string =>
+        `<w:p><w:pPr><w:rPr>${markProperties}</w:rPr></w:pPr><w:r><w:t>${text}</w:t></w:r></w:p>`;
+      const snapshot = `<w:rPrChange w:id="2" ${REVISION}><w:rPr><w:ins w:id="1" ${REVISION}/><w:b/></w:rPr></w:rPrChange>`;
+      const candidate = await given('a bold inserted mark recorded in a pending snapshot before an italic surviving mark', () =>
+        documentXmlFromBodyXml(markParagraph('A', snapshot) + markParagraph('B', '<w:i/>')));
+      const scores = await when('Reject All fidelity is measured against an italic and a bold merged paragraph', () => ({
+        italic: compareSourceProjectedFormattingFidelity(
+          documentXmlFromBodyXml(markParagraph('AB', '<w:i/>')), candidate, candidate).reject.score,
+        bold: compareSourceProjectedFormattingFidelity(
+          documentXmlFromBodyXml(markParagraph('AB', '<w:b/>')), candidate, candidate).reject.score,
+      }));
+      await then('the merged paragraph carries the surviving italic mark', () => {
+        expect(scores.italic).toBe(1);
+        expect(scores.bold).toBeLessThan(1);
+      });
+    },
+  );
 });
