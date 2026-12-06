@@ -1226,10 +1226,10 @@ const MERGE_BASE_EXCLUDED = new Set(['rPr', 'sectPr', 'pPrChange']);
 /**
  * Whether a whole-paragraph revision whose properties differ from its
  * predecessor's can still move its mark there by transferring properties:
- * only when nothing but a table or the end of the story follows it (the
- * LibreOffice case #891 repairs), neither paragraph is numbered (a synthetic
- * w:pPrChange loses numbering on LibreOffice Reject) and the container has
- * no pending w:pPrChange of its own.
+ * only when a table, another non-paragraph block or the end of the story
+ * follows it (the LibreOffice case #891 repairs), neither paragraph is
+ * numbered (a synthetic w:pPrChange loses numbering on LibreOffice Reject)
+ * and the container has no pending w:pPrChange of its own.
  */
 function canTransferMergeProperties(paragraph: WmlElement, predecessor: WmlElement): boolean {
   // Range markers between the paragraphs do not count: the merge target is
@@ -1388,13 +1388,15 @@ function normalizeWholeParagraphRevisionBoundaries(
     // predecessor's, ECMA-376 § 17.13.5.15 and Aspose.Words the surviving
     // mark's (#1493). With equal properties the choice cannot matter. With
     // different ones, a container followed by another paragraph keeps its own
-    // mark; one followed by a table or the end of its story, where
+    // mark; one followed by a table, another non-paragraph block or the end
+    // of its story, where
     // LibreOffice cannot resolve its own mark, takes the predecessor's
     // properties live and records its own in a w:pPrChange (see transfer).
     // The surviving mark also decides the merged paragraph mark's own run
     // properties (#1664), so marks that format differently relocate only
-    // where the properties can be transferred. Before a table the mark's run
-    // properties transfer through a w:rPrChange. At the end of the story they
+    // where the properties can be transferred. Before a table or another
+    // non-paragraph block (w:sdt, w:customXml) the mark's run properties
+    // transfer through a w:rPrChange. At the end of the story they
     // do not: Word resolves no revision on a story's last paragraph mark, a
     // deletion or a w:rPrChange alike, so the relocation leaves that mark
     // free of revisions and the merged paragraph takes its run properties,
