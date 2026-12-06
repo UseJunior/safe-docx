@@ -2242,3 +2242,150 @@ null SHALL remove its element, and an omitted key SHALL leave it unchanged.
 - **THEN** the server SHALL return a structured unsupported-provider error
 - **AND** SHALL NOT mutate the source
 
+### Requirement: Provider-Aware Local Resolution for `.odt`
+
+The MCP server SHALL treat `.odt` as a first-class local provider via a parallel
+resolver lane, leaving the DOCX and Google Docs resolution paths unchanged. An
+`OdfSession` SHALL be a member of the session union. A `.odt` `file_path` SHALL
+auto-open an ODF session on first use (parity with `.docx`), and a `.odt` `file_path`
+that resolves to an existing `OdfSession` SHALL reuse it. (Provider dispatch keys on
+the `.odt` file extension for race-free, synchronous routing; reusing an open ODF
+session via an aliased path whose spelling does not end in `.odt` is a Phase-2
+refinement.) The `read_file`,
+`replace_text`, `save`, `get_file_status`, and `close_file` tools SHALL service ODF
+sessions, and later requirements MAY give other tools an ODF handler; every tool without
+an ODF handler that is invoked against an ODF session (or a `.odt` `file_path`)
+SHALL return an `UNSUPPORTED_FOR_ODF` error rather than running DOCX logic — enforced
+by a provider-check chokepoint in the shared session resolver so unsupported tools
+never reach DOCX-only fields. Genuinely unsupported extensions SHALL still return
+`INVALID_FILE_TYPE`.
+
+#### Scenario: [OPLR-01] Open a local `.odt`
+- **WHEN** `open_document` (or any auto-opening tool) is called with a `.odt` path
+- **THEN** an ODF session is created and a paragraph count / read result is returned
+
+#### Scenario: [OPLR-02] Unsupported extensions still rejected
+- **WHEN** a local-file tool is called with an unsupported extension (e.g. `.rtf`)
+- **THEN** `INVALID_FILE_TYPE` is returned
+
+#### Scenario: [OPLR-03] Supported tools route to the ODF handler
+- **WHEN** `read_file` / `replace_text` / `save` / `get_file_status` / `close_file` is invoked against a path bound to an ODF session
+- **THEN** the ODF handler services it and the DOCX/gdocs handlers are not invoked
+
+#### Scenario: [OPLR-04] Unsupported tools are guarded for ODF
+- **WHEN** a tool outside the ODF supported set (e.g. `format_layout`) is invoked against an ODF session
+- **THEN** an `UNSUPPORTED_FOR_ODF` error is returned and no DOCX logic runs
+
+#### Scenario: [OPLR-05] File-first `.odt` auto-opens
+- **WHEN** `read_file` is called with a `.odt` path and no prior `open_document`
+- **THEN** the ODF session is auto-opened and the read succeeds (DOCX resolver untouched)
+
+### Requirement: Extended ODF Tool Support (`grep`, `insert_paragraph`)
+
+The MCP server SHALL service `grep` and `insert_paragraph` for ODF sessions via the
+provider-aware `.odt` lane, in addition to the Phase-1 tools (`read_file`, `replace_text`,
+`save`, `get_file_status`, `close_file`). Both SHALL route to the ODF handler when the
+`file_path` ends in `.odt` (or resolves to an existing `OdfSession`); the DOCX and Google
+Docs paths SHALL remain unchanged, and every still-unsupported tool SHALL continue to return
+`UNSUPPORTED_FOR_ODF`.
+
+ODF `grep` SHALL operate in single-file session mode (a `.odt` `file_path`); multi-file
+`file_paths` search remains a DOCX-lane capability. ODF paragraphs carry no list-label /
+header context, so those fields SHALL be empty strings.
+
+ODF `insert_paragraph` SHALL insert one or more `text:p` blocks before or after the anchor
+paragraph (blank lines splitting `new_string` into separate paragraphs; single newlines
+mapping to `text:line-break`), inheriting the anchor's paragraph style only when the anchor
+is a body paragraph (never propagating a heading style). ODF paragraph IDs SHALL remain
+stable within the session; inserted blocks SHALL receive monotonically allocated IDs.
+The response SHALL retain `invalidates_paragraph_ids_after` and
+`requires_reread_before_next_edit` with values `null` and `false`, respectively, as
+specified in `preserve-odf-session-paragraph-ids`. Actual reopen renumbers stored order.
+
+#### Scenario: [OPLR-06] `grep` searches an ODF session
+- **WHEN** `grep` is invoked with a `.odt` `file_path` and a pattern
+- **THEN** the ODF handler returns matches with paragraph IDs, 1-based indices, and context, and the DOCX/gdocs handlers are not invoked
+
+#### Scenario: [OPLR-07] `insert_paragraph` inserts into an ODF session
+- **WHEN** `insert_paragraph` is invoked with a `.odt` `file_path`, an anchor paragraph ID, and `new_string`
+- **THEN** a new paragraph is inserted before/after the anchor, the response returns new session paragraph ID(s) with no existing IDs invalidated, and re-reading reflects the inserted text under the same retained IDs
+
+#### Scenario: [OPLR-08] Still-unsupported tools remain guarded
+- **WHEN** a tool outside the ODF supported set (e.g. `extract_revisions`) is invoked against a `.odt` path or ODF session
+- **THEN** an `UNSUPPORTED_FOR_ODF` error is returned and no DOCX logic runs
+
+### Requirement: ODF Comment Support (`add_comment`, `get_comments`)
+
+The MCP server SHALL service `add_comment` and `get_comments` for ODF sessions via the
+provider-aware `.odt` lane, in addition to the existing ODF tools. Both SHALL route to the ODF
+handler when the `file_path` ends in `.odt` (or resolves to an existing `OdfSession`); the DOCX and
+Google Docs paths SHALL remain unchanged, and every still-unsupported tool SHALL continue to return
+`UNSUPPORTED_FOR_ODF`.
+
+ODF `add_comment` SHALL insert an `office:annotation` carrying `dc:creator` (the required `author`),
+`dc:date`, and a `text:p` comment body. When `anchor_text` is omitted the annotation SHALL bracket
+the whole anchor paragraph; when `anchor_text` is provided the annotation SHALL bracket the matched
+substring, returning `TEXT_NOT_FOUND` / `MULTIPLE_MATCHES` when the substring is absent or ambiguous
+and `MATCH_SPANS_MULTIPLE_NODES` when the match crosses inline node boundaries. Inserting an
+annotation SHALL NOT alter the document's session paragraph IDs.
+
+ODF `get_comments` SHALL return every annotation in document order in the same shape as the DOCX
+tool (`id`, `author`, `date`, `initials`, `text`, `anchored_paragraph_id`, `replies`), with
+`replies` always empty for ODF. Comment **replies** are not supported for ODF: an `add_comment`
+invocation carrying `parent_comment_id` against a `.odt` SHALL return `UNSUPPORTED_FOR_ODF`.
+
+#### Scenario: [OPCM-01] `add_comment` annotates a whole ODF paragraph
+- **WHEN** `add_comment` is invoked with a `.odt` `file_path`, a `target_paragraph_id`, an `author`, and `text` (no `anchor_text`)
+- **THEN** the ODF handler inserts an `office:annotation` bracketing that paragraph and returns `mode: 'root'` with the anchor paragraph id, and the DOCX/gdocs handlers are not invoked
+
+#### Scenario: [OPCM-02] `add_comment` annotates a substring via `anchor_text`
+- **WHEN** `add_comment` is invoked with a `.odt` `file_path`, `target_paragraph_id`, `anchor_text`, `author`, and `text`
+- **THEN** the annotation brackets the matched substring (`office:annotation` … `office:annotation-end`) and the response echoes the `anchor_text`
+
+#### Scenario: [OPCM-03] `get_comments` returns ODF annotations
+- **WHEN** `get_comments` is invoked with a `.odt` `file_path` after a comment has been added
+- **THEN** the response lists the comment with its author, date, body text, and anchored paragraph id, and `replies` is empty
+
+#### Scenario: [OPCM-04] Replies are unsupported for ODF
+- **WHEN** `add_comment` is invoked with a `.odt` `file_path` and a `parent_comment_id`
+- **THEN** an `UNSUPPORTED_FOR_ODF` error is returned and no DOCX logic runs
+
+#### Scenario: [OPCM-05] Missing or ambiguous `anchor_text` is rejected
+- **WHEN** `add_comment` is invoked with an `anchor_text` that is absent from (or matches multiple times in) the target paragraph
+- **THEN** a `TEXT_NOT_FOUND` or `MULTIPLE_MATCHES` error is returned and no annotation is inserted
+
+### Requirement: DOCX to ODT conversion tool (`convert_to_odt`)
+
+The MCP server SHALL provide a `convert_to_odt` tool that converts a DOCX document to an
+OpenDocument Text file using odf-core's native converter. The tool SHALL accept `file_path`
+(resolving or auto-opening the DOCX session by canonical path), an optional `output_path`
+(defaulting to the source path with an `.odt` extension), and `allow_overwrite`. The tool's
+description SHALL state that conversion is semantic and intentionally lossy.
+
+The tool SHALL refuse to write over the source document, SHALL refuse to overwrite an existing
+output file unless `allow_overwrite` is set, SHALL validate the converted package with
+`validateOdfArchiveSafety` before writing (refusing to write on failure), and SHALL reach odf-core
+only through the lazy `loadOdfCore()` provider loader, returning a structured `ODF_UNAVAILABLE`
+error when the provider cannot be loaded. On success it SHALL return the written path, bytes
+written, and the converter's lossiness summary.
+
+#### Scenario: [OCNV-01] convert_to_odt writes a valid .odt and reports lossiness
+- **WHEN** `convert_to_odt` is invoked with the `file_path` of a `.docx` and an `output_path`
+- **THEN** a valid `.odt` passing `validateOdfArchiveSafety` is written there and the response carries `output_path`, `bytes_written`, and the `lossiness` summary
+
+#### Scenario: [OCNV-02] convert_to_odt defaults the output path to the source with .odt
+- **WHEN** `convert_to_odt` is invoked without `output_path`
+- **THEN** the output is written next to the source with the `.docx` extension replaced by `.odt` and the response echoes that path
+
+#### Scenario: [OCNV-03] convert_to_odt refuses to overwrite without allow_overwrite
+- **WHEN** `convert_to_odt` targets an existing output file without `allow_overwrite`
+- **THEN** a structured error is returned, the file is untouched, and retrying with `allow_overwrite: true` succeeds
+
+#### Scenario: [OCNV-04] convert_to_odt refuses to clobber the source document
+- **WHEN** `convert_to_odt` is invoked with an `output_path` that resolves to the source document itself
+- **THEN** a structured error is returned and the source file is untouched
+
+#### Scenario: [OCNV-05] convert_to_odt returns ODF_UNAVAILABLE when the provider is missing
+- **WHEN** `convert_to_odt` is invoked while `loadOdfCore()` resolves to null
+- **THEN** the tool returns a structured `ODF_UNAVAILABLE` error instead of throwing
+
