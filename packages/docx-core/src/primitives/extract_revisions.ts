@@ -1,6 +1,9 @@
 /**
- * extract_revisions — walk tracked-change markup in a document body and
- * return structured per-paragraph revision records with before/after text.
+ * extract_revisions — walk tracked-change markup in a story (the document
+ * body, or a header, footer, note, comment or glossary part) and return
+ * structured per-paragraph revision records with before/after text. The
+ * property-change records of the style and numbering definition parts are
+ * reported separately by {@link extractDefinitionRevisions}.
  *
  * Algorithm:
  * 1. Clone DOM twice → acceptChanges() on one, rejectChanges() on the other
@@ -10,7 +13,8 @@
  *    w:trPrChange), emit one `scope: 'row'` record keyed by the row's first
  *    paragraph, with the whole-row text before/after
  * 4. For each paragraph with revision wrappers, look up before_text (rejected clone)
- *    and after_text (accepted clone) by _bk_* bookmark ID
+ *    and after_text (accepted clone) by _bk_* bookmark ID (or, for a paragraph
+ *    without one, by a marker stamped on an internal copy before cloning)
  * 5. Collect individual revision entries with type, text, author, and the
  *    markup's w:id / w:date when present
  * 6. Join comments by anchoredParagraphId
@@ -23,6 +27,8 @@ import { rejectChanges } from './reject_changes.js';
 import { getParagraphText } from './text.js';
 import { getParagraphBookmarkId, findParagraphByBookmarkId } from './bookmarks.js';
 import type { Comment } from './comments.js';
+import { listStylePropertyChanges } from './style_revisions.js';
+import { listNumberingPropertyChanges } from './numbering_revisions.js';
 
 const W_NS = OOXML.W_NS;
 
@@ -35,7 +41,9 @@ export type RevisionType =
   | 'MOVE_TO'
   | 'FORMAT_CHANGE'
   | 'ROW_INSERTION'
-  | 'ROW_DELETION';
+  | 'ROW_DELETION'
+  | 'CELL_INSERTION'
+  | 'CELL_DELETION';
 
 export type RevisionEntry = {
   type: RevisionType;
@@ -47,6 +55,42 @@ export type RevisionEntry = {
   date?: string;
 };
 
+/**
+ * The story a revision record comes from. Content stories are the ones the
+ * accept/reject sweeps visit; `style_definitions` and `numbering_definitions`
+ * are the definition parts whose property-change records accept/reject also
+ * resolve.
+ */
+export type RevisionStory =
+  | 'body'
+  | 'header'
+  | 'footer'
+  | 'footnote'
+  | 'endnote'
+  | 'comment'
+  | 'glossary'
+  | 'style_definitions'
+  | 'numbering_definitions';
+
+/** What a definition-part record (`scope: 'definition'`) revises. */
+export type DefinitionRevisionTarget = {
+  /**
+   * `style`: a style definition; `table_style_condition`: a table style's
+   * conditional override (`w:tblStylePr`); `document_defaults`:
+   * `w:pPrDefault` / `w:rPrDefault`; `numbering_level`: a level (`w:lvl`) of
+   * an abstract numbering definition or of a numbering instance's override.
+   */
+  kind: 'style' | 'table_style_condition' | 'document_defaults' | 'numbering_level';
+  /** The property container the record revises. */
+  property: 'pPr' | 'rPr' | 'trPr' | 'tcPr';
+  style_id?: string;
+  /** `w:type` of the table-style conditional override. */
+  condition?: string;
+  abstract_num_id?: string;
+  num_id?: string;
+  ilvl?: string;
+};
+
 export type RevisionComment = {
   author: string;
   text: string;
@@ -55,15 +99,42 @@ export type RevisionComment = {
 };
 
 export type ParagraphRevision = {
-  para_id: string;
   /**
-   * Present only on table-row records: the record describes the whole `w:tr`
+   * The paragraph's session `_bk_*` id. `null` when the paragraph carries
+   * none (a side story the session has not indexed, or a definition record).
+   */
+  para_id: string | null;
+  /**
+   * `row` on table-row records: the record describes the whole `w:tr`
    * (a row inserted or deleted as a unit, or a row property change) rather
    * than one paragraph. `para_id` is then the row's first paragraph, and
    * `before_text` / `after_text` are the row's cell texts joined by tabs
-   * (paragraphs within a cell joined by newlines). Paragraph records omit it.
+   * (paragraphs within a cell joined by newlines).
+   *
+   * `cell` on table-cell records: a cell inserted or deleted (`w:cellIns`,
+   * `w:cellDel`), a merge revision (`w:cellMerge`) or a cell property change
+   * (`w:tcPrChange`); `para_id` is the cell's first paragraph and the texts
+   * are the cell's paragraphs joined by newlines. `table` on records for a
+   * table property or grid change (`w:tblPrChange`, `w:tblGridChange`),
+   * keyed by the table's first paragraph, with empty texts. `section` on a
+   * body-level section property change, `range` on a custom XML range
+   * revision outside any paragraph, and `block` on an insertion, deletion or
+   * move wrapper that sits at block level rather than inside a paragraph;
+   * these have `para_id: null` and empty texts (a `block` entry carries the
+   * wrapped text). These revisions live outside a paragraph, so the paragraph walk
+   * alone would miss them, although accept/reject resolve them.
+   *
+   * `definition` on records from a definition part (a style or numbering
+   * level property change); `definition` then says what was revised and the
+   * texts are empty. Paragraph records omit `scope`.
    */
-  scope?: 'row';
+  scope?: 'row' | 'cell' | 'table' | 'section' | 'range' | 'block' | 'definition';
+  /** Package part the record comes from, when the caller named it. */
+  part?: string;
+  /** Story the record comes from, when the caller named the part. */
+  story?: RevisionStory;
+  /** Present on `scope: 'definition'` records. */
+  definition?: DefinitionRevisionTarget;
   before_text: string;
   after_text: string;
   revisions: RevisionEntry[];
@@ -93,6 +164,23 @@ const REVISION_WRAPPER_LOCALS = new Set(['ins', 'del', 'moveFrom', 'moveTo']);
 const PR_CHANGE_LOCALS = new Set([
   'rPrChange', 'pPrChange', 'sectPrChange',
   'tblPrChange', 'trPrChange', 'tcPrChange',
+]);
+
+/** Custom XML range revision starts and the revision type each records. */
+const CUSTOM_XML_RANGE_STARTS: ReadonlyArray<[string, RevisionType]> = [
+  ['customXmlInsRangeStart', 'INSERTION'],
+  ['customXmlDelRangeStart', 'DELETION'],
+  ['customXmlMoveFromRangeStart', 'MOVE_FROM'],
+  ['customXmlMoveToRangeStart', 'MOVE_TO'],
+];
+const CUSTOM_XML_RANGE_START_TYPES = new Map<string, RevisionType>(CUSTOM_XML_RANGE_STARTS);
+
+/** Content revision wrappers and the revision type each records. */
+const CONTENT_WRAPPER_TYPES = new Map<string, RevisionType>([
+  ['ins', 'INSERTION'],
+  ['del', 'DELETION'],
+  ['moveFrom', 'MOVE_FROM'],
+  ['moveTo', 'MOVE_TO'],
 ]);
 
 /**
@@ -160,16 +248,56 @@ function paragraphIsEntirelyDeleted(p: Element): boolean {
 }
 
 /**
+ * Elements that own the revision markup beneath them. Text-box content
+ * (`w:txbxContent`) holds block-level content (its schema type
+ * `CT_TxbxContent` is `EG_BlockLevelElts` in the Transitional wml.xsd), so a
+ * wrapper directly inside it sits at block level and no enclosing paragraph
+ * owns it.
+ */
+const OWNER_LOCALS = new Set(['p', 'tbl', 'tr', 'tc', 'txbxContent']);
+
+/** True when `node` is an element that owns the revision markup beneath it. */
+function isOwnerElement(node: Node): boolean {
+  return node.nodeType === 1 && (node as Element).namespaceURI === W_NS && OWNER_LOCALS.has((node as Element).localName);
+}
+
+/**
+ * The revision elements of one kind that belong to paragraph `p`: those whose
+ * nearest paragraph, table, row, cell or text-box content ancestor is `p`
+ * itself. A paragraph holding a text box (`w:txbxContent`) contains the text
+ * box's own block content, whose revisions are reported by its own records,
+ * never a second time by the enclosing paragraph.
+ */
+function ownedRevisionElements(p: Element, localName: string): Element[] {
+  const owned: Element[] = [];
+  const all = p.getElementsByTagNameNS(W_NS, localName);
+  for (let i = 0; i < all.length; i++) {
+    const el = all[i]!;
+    let cur: Node | null = el.parentNode;
+    while (cur && cur !== p) {
+      if (isOwnerElement(cur)) break;
+      cur = cur.parentNode;
+    }
+    if (cur === p) owned.push(el);
+  }
+  return owned;
+}
+
+/**
  * Check if a paragraph contains any revision wrappers or property change records.
  */
 function paragraphHasRevisions(p: Element): boolean {
   // Check for revision wrappers (w:ins, w:del, w:moveFrom, w:moveTo)
   for (const local of REVISION_WRAPPER_LOCALS) {
-    if (p.getElementsByTagNameNS(W_NS, local).length > 0) return true;
+    if (ownedRevisionElements(p, local).length > 0) return true;
   }
   // Check for property change records
   for (const local of PR_CHANGE_LOCALS) {
-    if (p.getElementsByTagNameNS(W_NS, local).length > 0) return true;
+    if (ownedRevisionElements(p, local).length > 0) return true;
+  }
+  // Check for custom XML range revisions
+  for (const [local] of CUSTOM_XML_RANGE_STARTS) {
+    if (ownedRevisionElements(p, local).length > 0) return true;
   }
   return false;
 }
@@ -214,42 +342,33 @@ function makeEntry(el: Element, type: RevisionType, text: string): RevisionEntry
 function collectRevisionEntries(p: Element): RevisionEntry[] {
   const entries: RevisionEntry[] = [];
 
-  // Collect from w:ins wrappers
-  const insEls = p.getElementsByTagNameNS(W_NS, 'ins');
-  for (let i = 0; i < insEls.length; i++) {
-    const ins = insEls[i]!;
-    // Skip paragraph-level markers (inside pPr/rPr)
-    if (isInsidePPrOrRPr(ins, p)) continue;
-    entries.push(makeEntry(ins, 'INSERTION', getRevisionText(ins)));
-  }
-
-  // Collect from w:del wrappers
-  const delEls = p.getElementsByTagNameNS(W_NS, 'del');
-  for (let i = 0; i < delEls.length; i++) {
-    const del = delEls[i]!;
-    if (isInsidePPrOrRPr(del, p)) continue;
-    entries.push(makeEntry(del, 'DELETION', getRevisionText(del)));
-  }
-
-  // Collect from w:moveFrom wrappers
-  const moveFromEls = p.getElementsByTagNameNS(W_NS, 'moveFrom');
-  for (let i = 0; i < moveFromEls.length; i++) {
-    const mf = moveFromEls[i]!;
-    entries.push(makeEntry(mf, 'MOVE_FROM', getRevisionText(mf)));
-  }
-
-  // Collect from w:moveTo wrappers
-  const moveToEls = p.getElementsByTagNameNS(W_NS, 'moveTo');
-  for (let i = 0; i < moveToEls.length; i++) {
-    const mt = moveToEls[i]!;
-    entries.push(makeEntry(mt, 'MOVE_TO', getRevisionText(mt)));
+  // Content wrappers. Paragraph-level markers of w:ins / w:del (inside
+  // pPr/rPr) mark the paragraph mark itself, not content, and are skipped.
+  const wrappers: ReadonlyArray<[string, RevisionType, boolean]> = [
+    ['ins', 'INSERTION', true],
+    ['del', 'DELETION', true],
+    ['moveFrom', 'MOVE_FROM', false],
+    ['moveTo', 'MOVE_TO', false],
+  ];
+  for (const [localName, type, skipParagraphMark] of wrappers) {
+    for (const el of ownedRevisionElements(p, localName)) {
+      if (skipParagraphMark && isInsidePPrOrRPr(el, p)) continue;
+      entries.push(makeEntry(el, type, getRevisionText(el)));
+    }
   }
 
   // Collect FORMAT_CHANGE from *PrChange records
   for (const localName of PR_CHANGE_LOCALS) {
-    const changes = p.getElementsByTagNameNS(W_NS, localName);
-    for (let i = 0; i < changes.length; i++) {
-      entries.push(makeEntry(changes[i]!, 'FORMAT_CHANGE', ''));
+    for (const el of ownedRevisionElements(p, localName)) {
+      entries.push(makeEntry(el, 'FORMAT_CHANGE', ''));
+    }
+  }
+
+  // Custom XML range revisions (the range's own start marker; its content is
+  // reported by the wrappers above when it carries any)
+  for (const [localName, type] of CUSTOM_XML_RANGE_STARTS) {
+    for (const el of ownedRevisionElements(p, localName)) {
+      entries.push(makeEntry(el, type, ''));
     }
   }
 
@@ -277,6 +396,9 @@ function directChildren(el: Element, localName: string): Element[] {
  * imply a revision state for the row's cell content, which is revision-marked
  * independently and reported by the per-paragraph walk.
  *
+ * A `w:tblPrExChange` under the row's `w:tblPrEx` records a revision to the
+ * row's table-property exceptions and is reported with the row too.
+ *
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.37
@@ -292,7 +414,37 @@ function rowRevisionMarkers(tr: Element): Element[] {
       }
     }
   }
+  for (const tblPrEx of directChildren(tr, 'tblPrEx')) {
+    markers.push(...directChildren(tblPrEx, 'tblPrExChange'));
+  }
   return markers;
+}
+
+/** The cell-level revision markers of a `w:tc`, all children of its `w:tcPr`. */
+function cellRevisionMarkers(tc: Element): Element[] {
+  const markers: Element[] = [];
+  for (const tcPr of directChildren(tc, 'tcPr')) {
+    for (let i = 0; i < tcPr.childNodes.length; i++) {
+      const child = tcPr.childNodes[i]!;
+      if (isW(child, 'cellIns') || isW(child, 'cellDel') || isW(child, 'cellMerge') || isW(child, 'tcPrChange')) {
+        markers.push(child);
+      }
+    }
+  }
+  return markers;
+}
+
+/** The table-level revision markers of a `w:tbl`: its property and grid changes. */
+function tableRevisionMarkers(tbl: Element): Element[] {
+  return [
+    ...directChildren(tbl, 'tblPr').flatMap((tblPr) => directChildren(tblPr, 'tblPrChange')),
+    ...directChildren(tbl, 'tblGrid').flatMap((grid) => directChildren(grid, 'tblGridChange')),
+  ];
+}
+
+/** The cell's own paragraphs' text, joined by newlines. */
+function getCellText(tc: Element): string {
+  return cellParagraphs(tc).map(getParagraphText).join('\n');
 }
 
 /**
@@ -331,23 +483,15 @@ function cellParagraphs(tc: Element): Element[] {
 /**
  * The first paragraph in the row's own cells (not one inside a nested table),
  * falling back to the first descendant paragraph when the row has none of its
- * own. `trDepth` is how many `w:tr` ancestors (counting `tr` itself) sit
- * between that paragraph and the row, so the row can be recovered from the
- * paragraph in a clone even when the fallback landed inside a nested table.
+ * own. It keys the row record (`para_id`); the row itself is found in the
+ * accepted/rejected clones through its own stamp.
  */
-function firstRowParagraph(tr: Element): { p: Element; trDepth: number } | null {
+function firstRowParagraph(tr: Element): Element | null {
   for (const tc of rowCells(tr)) {
     const p = cellParagraphs(tc)[0];
-    if (p) return { p, trDepth: 1 };
+    if (p) return p;
   }
-  const p = tr.getElementsByTagNameNS(W_NS, 'p').item(0);
-  if (!p) return null;
-  let trDepth = 0;
-  for (let cur: Node | null = p; cur; cur = cur.parentNode) {
-    if (isW(cur, 'tr')) trDepth++;
-    if (cur === tr) break;
-  }
-  return { p, trDepth };
+  return tr.getElementsByTagNameNS(W_NS, 'p').item(0);
 }
 
 /**
@@ -359,22 +503,6 @@ function getRowText(tr: Element): string {
   return rowCells(tr)
     .map((tc) => cellParagraphs(tc).map(getParagraphText).join('\n'))
     .join('\t');
-}
-
-/**
- * Locate the row in a clone (accepted or rejected) by the bookmark of the
- * paragraph `firstRowParagraph` chose, climbing `trDepth` row ancestors so a
- * fallback paragraph inside a nested table still resolves to the outer row.
- * Empty when the row no longer exists in that clone.
- */
-function getRowTextByBookmarkId(doc: Document, paraId: string, trDepth: number): string {
-  let cur: Node | null = findParagraphByBookmarkId(doc, paraId);
-  let remaining = trDepth;
-  while (cur) {
-    if (isW(cur, 'tr') && --remaining === 0) break;
-    cur = cur.parentNode;
-  }
-  return cur ? getRowText(cur as Element) : '';
 }
 
 /**
@@ -413,30 +541,136 @@ function commentToRevisionComment(c: Comment): RevisionComment {
   return rc;
 }
 
+// ── Paragraph lookup across the accepted / rejected clones ──────────
+
+/**
+ * Namespace of the marker attribute stamped on every paragraph of the
+ * internal working copy, so a paragraph without a session `_bk_*` bookmark
+ * (a header, footer, note or comment the session has not indexed) can still
+ * be found in the accepted and rejected clones. The working copy is never
+ * serialized, so the attribute never reaches the package.
+ */
+const STAMP_NS = 'urn:usejunior:safe-docx:extract-revisions';
+const STAMP_LOCAL = 'k';
+/**
+ * Elements stamped. Rows and cells are stamped as well as paragraphs: a row
+ * or cell survives accept/reject as a whole or not at all, while its first
+ * paragraph can be merged away (rejecting an inserted paragraph mark), so a
+ * row or cell is found through its own stamp, never through a paragraph.
+ */
+const STAMPED_LOCALS = ['p', 'tr', 'tc'] as const;
+
+function stampElements(doc: Document): void {
+  for (const local of STAMPED_LOCALS) {
+    const elements = doc.getElementsByTagNameNS(W_NS, local);
+    for (let i = 0; i < elements.length; i++) {
+      elements[i]!.setAttributeNS(STAMP_NS, `xr:${STAMP_LOCAL}`, `${local}${i}`);
+    }
+  }
+}
+
+function stampOf(el: Element): string {
+  return el.getAttributeNS(STAMP_NS, STAMP_LOCAL) || '';
+}
+
+function indexStamps(doc: Document): Map<string, Element> {
+  const index = new Map<string, Element>();
+  for (const local of STAMPED_LOCALS) {
+    const elements = doc.getElementsByTagNameNS(W_NS, local);
+    for (let i = 0; i < elements.length; i++) {
+      const el = elements[i]!;
+      const stamp = stampOf(el);
+      if (stamp && !index.has(stamp)) index.set(stamp, el);
+    }
+  }
+  return index;
+}
+
+/** How a paragraph of the working copy is found again in a clone. */
+type ParagraphKey = { bookmarkId: string | null; stamp: string };
+
+/**
+ * Classify a story part by its root element: the main document, a header or
+ * footer, the footnotes, endnotes or comments part, or the glossary
+ * document. Classifying by root rather than by part name keeps the result
+ * right whatever path the package stores the part at. `null` for any other
+ * root.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.10.4
+ * @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+ * @conformance ECMA-376 edition 5, Part 1 § 17.11.15
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.4.6
+ * @see https://github.com/UseJunior/safe-docx/issues/1643
+ */
+export function classifyRevisionStory(doc: Document): RevisionStory | null {
+  const root = doc.documentElement;
+  if (!root || root.namespaceURI !== W_NS) return null;
+  switch (root.localName) {
+    case 'document': return 'body';
+    case 'hdr': return 'header';
+    case 'ftr': return 'footer';
+    case 'footnotes': return 'footnote';
+    case 'endnotes': return 'endnote';
+    case 'comments': return 'comment';
+    case 'glossaryDocument': return 'glossary';
+    default: return null;
+  }
+}
+
 // ── Public API ──────────────────────────────────────────────────────
 
 /**
- * Extract structured revision data from a document with tracked changes.
+ * Extract structured revision data from a story with tracked changes: the
+ * main document (its `w:body`), or a header, footer, footnotes, endnotes,
+ * comments or glossary part (its root element). `doc` is not modified.
  *
- * @param doc - The original document DOM with tracked changes
+ * @param doc - The original story DOM with tracked changes
  * @param comments - Comments from getComments() (with anchoredParagraphId resolved)
- * @param opts - Pagination options: offset (0-based) and limit
+ * @param opts - Pagination options: offset (0-based) and limit. `part` tags
+ *   every record with that part name and its story (`story`, or the story
+ *   {@link classifyRevisionStory} derives from the root element).
  */
 export function extractRevisions(
   doc: Document,
   comments: Comment[],
-  opts?: { offset?: number; limit?: number },
+  opts?: { offset?: number; limit?: number; part?: string; story?: RevisionStory },
 ): ExtractRevisionsResult {
-  const body = doc.getElementsByTagNameNS(W_NS, 'body').item(0);
-  if (!body) {
+  // Work on a copy: paragraphs are stamped so ones without a session
+  // bookmark can be found again in the accepted and rejected clones.
+  const source = doc.cloneNode(true) as Document;
+  const isMainDocument = source.documentElement?.namespaceURI === W_NS
+    && source.documentElement.localName === 'document';
+  const root = isMainDocument
+    ? source.getElementsByTagNameNS(W_NS, 'body').item(0)
+    : source.documentElement;
+  if (!root) {
     return { changes: [], total_changes: 0, has_more: false };
   }
+  stampElements(source);
 
   // Clone DOM twice and apply accept/reject
-  const acceptedDoc = doc.cloneNode(true) as Document;
-  const rejectedDoc = doc.cloneNode(true) as Document;
+  const acceptedDoc = source.cloneNode(true) as Document;
+  const rejectedDoc = source.cloneNode(true) as Document;
   acceptChanges(acceptedDoc);
   rejectChanges(rejectedDoc);
+  const acceptedStamps = indexStamps(acceptedDoc);
+  const rejectedStamps = indexStamps(rejectedDoc);
+  const locate = (which: 'accepted' | 'rejected', key: ParagraphKey): Element | null => {
+    if (key.bookmarkId) {
+      return findParagraphByBookmarkId(which === 'accepted' ? acceptedDoc : rejectedDoc, key.bookmarkId);
+    }
+    return (which === 'accepted' ? acceptedStamps : rejectedStamps).get(key.stamp) ?? null;
+  };
+  const keyOf = (p: Element): ParagraphKey => ({ bookmarkId: getParagraphBookmarkId(p), stamp: stampOf(p) });
+  /** A row or cell's copy in a clone, by its own stamp. */
+  const locateStamped = (which: 'accepted' | 'rejected', el: Element): Element | null =>
+    (which === 'accepted' ? acceptedStamps : rejectedStamps).get(stampOf(el)) ?? null;
+  const origin: Pick<ParagraphRevision, 'part' | 'story'> = {};
+  if (opts?.part) {
+    origin.part = opts.part;
+    const story = opts.story ?? classifyRevisionStory(doc);
+    if (story) origin.story = story;
+  }
 
   // Build comment lookup by anchoredParagraphId
   const commentsByParaId = new Map<string, Comment[]>();
@@ -461,9 +695,14 @@ export function extractRevisions(
     const markers = rowRevisionMarkers(tr);
     if (markers.length === 0) return;
 
+    // A row with no paragraph (no cells) still reports its markers, with a
+    // null paragraph id.
     const first = firstRowParagraph(tr);
-    const paraId = first ? getParagraphBookmarkId(first.p) : null;
-    if (!first || !paraId) return;
+    const paraId = first ? getParagraphBookmarkId(first) : null;
+    const rowIn = (which: 'accepted' | 'rejected'): string => {
+      const row = locateStamped(which, tr);
+      return row ? getRowText(row) : '';
+    };
 
     const isInserted = markers.some((m) => m.localName === 'ins');
     const isDeleted = markers.some((m) => m.localName === 'del');
@@ -472,8 +711,8 @@ export function extractRevisions(
     // An inserted row does not exist once rejected; a deleted row does not
     // exist once accepted. Do not look those up: the row's bookmarks leave
     // with it, so a lookup could only hit some other paragraph.
-    const beforeText = isInserted ? '' : getRowTextByBookmarkId(rejectedDoc, paraId, first.trDepth);
-    const afterText = isDeleted ? '' : getRowTextByBookmarkId(acceptedDoc, paraId, first.trDepth);
+    const beforeText = isInserted ? '' : rowIn('rejected');
+    const afterText = isDeleted ? '' : rowIn('accepted');
 
     const revisions = markers.map((marker) => {
       if (marker.localName === 'ins') return makeEntry(marker, 'ROW_INSERTION', rowText);
@@ -486,6 +725,7 @@ export function extractRevisions(
     changedParagraphs.push({
       para_id: paraId,
       scope: 'row',
+      ...origin,
       before_text: beforeText,
       after_text: afterText,
       revisions,
@@ -496,8 +736,8 @@ export function extractRevisions(
   const visitParagraph = (p: Element): void => {
     if (!paragraphHasRevisions(p)) return;
 
-    const paraId = getParagraphBookmarkId(p);
-    if (!paraId) return; // All paragraphs should have bookmarks from session resolution
+    const key = keyOf(p);
+    const paraId = key.bookmarkId;
 
     // Detect entirely-inserted/deleted paragraphs to avoid stale bookmark lookups.
     // When rejectChanges() removes an inserted paragraph, it relocates bookmarks
@@ -510,7 +750,7 @@ export function extractRevisions(
     if (isFullyInserted) {
       beforeText = ''; // Didn't exist before
     } else {
-      const rejectedP = findParagraphByBookmarkId(rejectedDoc, paraId);
+      const rejectedP = locate('rejected', key);
       beforeText = rejectedP ? getParagraphText(rejectedP) : '';
     }
 
@@ -519,7 +759,7 @@ export function extractRevisions(
     if (isFullyDeleted) {
       afterText = ''; // Doesn't exist after
     } else {
-      const acceptedP = findParagraphByBookmarkId(acceptedDoc, paraId);
+      const acceptedP = locate('accepted', key);
       afterText = acceptedP ? getParagraphText(acceptedP) : '';
     }
 
@@ -531,11 +771,12 @@ export function extractRevisions(
     if (revisions.length === 0 && beforeText === '' && afterText === '') return;
 
     // Associate comments
-    const paraComments = commentsByParaId.get(paraId) ?? [];
+    const paraComments = paraId ? commentsByParaId.get(paraId) ?? [] : [];
     const revisionComments = paraComments.map(commentToRevisionComment);
 
     changedParagraphs.push({
       para_id: paraId,
+      ...origin,
       before_text: beforeText,
       after_text: afterText,
       revisions,
@@ -543,18 +784,124 @@ export function extractRevisions(
     });
   };
 
+  // A cell inserted, deleted, merge-revised or with a property change lives
+  // in w:tc > w:tcPr, outside every paragraph: one record per cell, keyed by
+  // the cell's first paragraph, with the cell's texts.
+  const visitCell = (tc: Element): void => {
+    const markers = cellRevisionMarkers(tc);
+    if (markers.length === 0) return;
+    const firstP = cellParagraphs(tc)[0] ?? tc.getElementsByTagNameNS(W_NS, 'p').item(0);
+    const cellText = getCellText(tc);
+    const isInserted = markers.some((m) => m.localName === 'cellIns');
+    const isDeleted = markers.some((m) => m.localName === 'cellDel');
+    const cellIn = (which: 'accepted' | 'rejected'): string => {
+      const cell = locateStamped(which, tc);
+      return cell ? getCellText(cell) : '';
+    };
+    changedParagraphs.push({
+      para_id: firstP ? getParagraphBookmarkId(firstP) : null,
+      scope: 'cell',
+      ...origin,
+      before_text: isInserted ? '' : cellIn('rejected'),
+      after_text: isDeleted ? '' : cellIn('accepted'),
+      revisions: markers.map((marker) => {
+        if (marker.localName === 'cellIns') return makeEntry(marker, 'CELL_INSERTION', cellText);
+        if (marker.localName === 'cellDel') return makeEntry(marker, 'CELL_DELETION', cellText);
+        return makeEntry(marker, 'FORMAT_CHANGE', '');
+      }),
+      comments: [],
+    });
+  };
+
+  // Records whose revision is not tied to one paragraph's text: a table
+  // property or grid change, a body-level section property change, or a
+  // custom XML range revision outside any paragraph.
+  const pushStructural = (scope: 'table' | 'section' | 'range' | 'block', paraId: string | null, revisions: RevisionEntry[]): void => {
+    if (revisions.length === 0) return;
+    changedParagraphs.push({
+      para_id: paraId,
+      scope,
+      ...origin,
+      before_text: '',
+      after_text: '',
+      revisions,
+      comments: [],
+    });
+  };
+
   // Pre-order walk of the original tracked DOM. This visits the same w:p
   // elements in the same order as getElementsByTagNameNS('p') did (including
-  // paragraphs nested in text boxes), and additionally sees every w:tr.
-  const walk = (el: Element): void => {
-    if (isW(el, 'tr')) visitRow(el);
-    else if (isW(el, 'p')) visitParagraph(el);
+  // paragraphs nested in text boxes), and additionally sees every w:tbl, w:tr
+  // and w:tc, and the revision markers that sit outside any paragraph.
+  // `insideParagraph`: the nearest paragraph / table / row / cell ancestor
+  // is a paragraph, which then reports this element's revisions itself.
+  // True when a content wrapper lies between `el` and its nearest owner; that
+  // wrapper's block record reports `el`'s formatting change.
+  const wrappedBeforeOwner = (el: Element): boolean => {
+    for (let cur: Node | null = el.parentNode; cur && cur !== root; cur = cur.parentNode) {
+      if (isOwnerElement(cur)) return false;
+      if (cur.nodeType === 1 && (cur as Element).namespaceURI === W_NS && CONTENT_WRAPPER_TYPES.has((cur as Element).localName)) return true;
+    }
+    return false;
+  };
+  const walk = (el: Element, insideParagraph: boolean): void => {
+    const rangeType = el.namespaceURI === W_NS ? CUSTOM_XML_RANGE_START_TYPES.get(el.localName) : undefined;
+    const self: Element = el; // not narrowed by the isW() guards below
+    const parent = el.parentNode;
+    const blockType = el.namespaceURI === W_NS && !(parent && isW(parent, 'trPr'))
+      ? CONTENT_WRAPPER_TYPES.get(el.localName)
+      : undefined;
+    if (isW(el, 'tbl')) {
+      const firstP = el.getElementsByTagNameNS(W_NS, 'p').item(0);
+      pushStructural('table', firstP ? getParagraphBookmarkId(firstP) : null,
+        tableRevisionMarkers(el).map((m) => makeEntry(m, 'FORMAT_CHANGE', '')));
+    } else if (isW(el, 'tr')) {
+      visitRow(el);
+    } else if (isW(el, 'tc')) {
+      visitCell(el);
+    } else if (isW(el, 'p')) {
+      visitParagraph(el);
+    } else if (!insideParagraph && isW(el, 'sectPr')) {
+      pushStructural('section', null, directChildren(el, 'sectPrChange').map((m) => makeEntry(m, 'FORMAT_CHANGE', '')));
+    } else if (!insideParagraph && rangeType) {
+      pushStructural('range', null, [makeEntry(el, rangeType, '')]);
+    } else if (!insideParagraph && isW(el, 'rPrChange') && !wrappedBeforeOwner(el)) {
+      // A run property change that neither a paragraph nor a block wrapper
+      // owns: in block-level math (m:r > w:rPr) or a block content control's
+      // end properties (w:sdtEndPr > w:rPr).
+      pushStructural('block', null, [makeEntry(el, 'FORMAT_CHANGE', '')]);
+    } else if (!insideParagraph && blockType) {
+      // A content wrapper at block level (body, cell, note, comment): no
+      // paragraph owns it. Row markers under w:trPr are the row record's.
+      // Run property changes of the wrapped runs belong to the nearest
+      // enclosing wrapper, so nested wrappers never report them twice. A
+      // paragraph, table, row, cell or text box inside the wrapper owns its
+      // own changes and reports them in its own record.
+      const formatChanges = Array.from(self.getElementsByTagNameNS(W_NS, 'rPrChange')).filter((change) => {
+        let cur: Node | null = change.parentNode;
+        while (cur && cur !== self) {
+          if (isOwnerElement(cur)) return false;
+          if (cur.nodeType === 1 && (cur as Element).namespaceURI === W_NS && CONTENT_WRAPPER_TYPES.has((cur as Element).localName)) return false;
+          cur = cur.parentNode;
+        }
+        return cur === self;
+      });
+      pushStructural('block', null, [
+        makeEntry(self, blockType, getRevisionText(self)),
+        ...formatChanges.map((change) => makeEntry(change, 'FORMAT_CHANGE', '')),
+      ]);
+    }
+    // Same ownership rule as ownedRevisionElements: the nearest paragraph,
+    // table, row, cell or text-box content owns what lies beneath it, so the
+    // block content of a text box takes its markup back from the paragraph
+    // holding the text box.
+    const childInsideParagraph = isW(el, 'p') ? true : isOwnerElement(el) ? false : insideParagraph;
     for (let i = 0; i < el.childNodes.length; i++) {
       const child = el.childNodes[i]!;
-      if (child.nodeType === 1) walk(child as Element);
+      if (child.nodeType === 1) walk(child as Element, childInsideParagraph);
     }
   };
-  walk(body);
+  walk(root, false);
 
   // Apply pagination
   const totalChanges = changedParagraphs.length;
@@ -568,4 +915,68 @@ export function extractRevisions(
     total_changes: totalChanges,
     has_more: hasMore,
   };
+}
+
+/** A definition part to report: its part name and a DOM of it. */
+export type DefinitionPartInput = { part: string; doc: Document };
+
+/**
+ * Report the property-change records of the style-definitions and
+ * numbering-definitions parts as `scope: 'definition'` records: one per
+ * record, with the part, the story (`style_definitions` /
+ * `numbering_definitions`) and what the record revises. These are exactly
+ * the records accept/reject resolve in those parts
+ * ({@link listStylePropertyChanges}, {@link listNumberingPropertyChanges});
+ * the parts hold no story text, so `before_text` / `after_text` are empty.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+ * @conformance ECMA-376 edition 5, Part 1 § 17.9.6
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+ * @see https://github.com/UseJunior/safe-docx/issues/1643
+ */
+export function extractDefinitionRevisions(parts: {
+  styles?: DefinitionPartInput | null;
+  numbering?: DefinitionPartInput | null;
+}): ParagraphRevision[] {
+  const records: ParagraphRevision[] = [];
+  const push = (part: string, story: RevisionStory, record: Element, definition: DefinitionRevisionTarget): void => {
+    records.push({
+      para_id: null,
+      scope: 'definition',
+      part,
+      story,
+      definition,
+      before_text: '',
+      after_text: '',
+      revisions: [makeEntry(record, 'FORMAT_CHANGE', '')],
+      comments: [],
+    });
+  };
+  if (parts.styles) {
+    for (const change of listStylePropertyChanges(parts.styles.doc)) {
+      const definition: DefinitionRevisionTarget = {
+        kind: change.hostKind === 'style'
+          ? 'style'
+          : change.hostKind === 'tblStylePr' ? 'table_style_condition' : 'document_defaults',
+        property: change.containerName,
+      };
+      if (change.styleId) definition.style_id = change.styleId;
+      if (change.tableStyleCondition) definition.condition = change.tableStyleCondition;
+      push(parts.styles.part, 'style_definitions', change.record, definition);
+    }
+  }
+  if (parts.numbering) {
+    for (const change of listNumberingPropertyChanges(parts.numbering.doc)) {
+      const definition: DefinitionRevisionTarget = {
+        kind: 'numbering_level',
+        property: change.containerName,
+        ilvl: change.ilvl,
+      };
+      if (change.abstractNumId !== undefined) definition.abstract_num_id = change.abstractNumId;
+      if (change.numId !== undefined) definition.num_id = change.numId;
+      push(parts.numbering.part, 'numbering_definitions', change.record, definition);
+    }
+  }
+  return records;
 }

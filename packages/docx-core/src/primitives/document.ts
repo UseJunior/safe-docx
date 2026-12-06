@@ -2136,6 +2136,42 @@ export class DocxDocument {
     return this.documentXml.cloneNode(true) as Document;
   }
 
+  /**
+   * Clones of the content stories the accept/reject sweeps visit, in their
+   * order: document.xml first, then each supported side story present
+   * (footnotes, endnotes, comments, glossary, and the header/footer parts a
+   * section selects). Read-only revision inspection walks this list so it
+   * checks exactly the stories accept/reject resolve.
+   *
+   * @see https://github.com/UseJunior/safe-docx/issues/1643
+   */
+  async getRevisionStoryClones(): Promise<Array<{ part: string; doc: Document }>> {
+    const stories = [{ part: 'word/document.xml', doc: this.getDocumentXmlClone() }];
+    for (const partPath of await this.getSelectedRevisionStoryPartPaths()) {
+      const xml = await this.zip.readTextOrNull(partPath);
+      if (xml) stories.push({ part: partPath, doc: parseXml(xml) });
+    }
+    return stories;
+  }
+
+  /**
+   * Clones of the definition parts whose property-change records
+   * accept/reject resolve in a records-only pass (see
+   * `resolveStyleRevisions` / `resolveNumberingRevisions`), or null for a
+   * part the package lacks.
+   *
+   * @see https://github.com/UseJunior/safe-docx/issues/1643
+   */
+  getRevisionDefinitionPartClones(): {
+    styles: { part: string; doc: Document } | null;
+    numbering: { part: string; doc: Document } | null;
+  } {
+    return {
+      styles: this.stylesXml ? { part: 'word/styles.xml', doc: this.stylesXml.cloneNode(true) as Document } : null,
+      numbering: this.numberingXml ? { part: 'word/numbering.xml', doc: this.numberingXml.cloneNode(true) as Document } : null,
+    };
+  }
+
   /** Snapshot supported current stories for managed revision ID seeding. */
   async getRevisionSeedDocuments(): Promise<Document[]> {
     const main = this.getDocumentXmlClone();
