@@ -765,7 +765,8 @@ The payload SHALL be windowed to the returned paragraph slice and SHALL count to
 existing read token budget. Bootstrap scaffolding (display number 0 or empty body) and
 orphaned footnotes (no anchored paragraph) SHALL be excluded from inline output;
 `get_footnotes` remains the authoritative whole-document enumeration. The flag SHALL have
-no effect on TOON or simple output in v1.
+no effect on simple content. TOON content SHALL be unchanged except for the trailing
+`#FOOTNOTES` sidecar defined by "Single-Call Body and Footnotes Retrieval in read_file".
 
 #### Scenario: include_footnotes attaches anchored footnote bodies to json paragraph nodes
 - **GIVEN** a document whose paragraphs carry footnotes
@@ -800,10 +801,11 @@ no effect on TOON or simple output in v1.
 - **THEN** neither footnote SHALL appear in any node's `footnotes` array
 - **AND** `get_footnotes` SHALL still return both
 
-#### Scenario: include_footnotes has no effect on toon and simple output
-- **GIVEN** a document whose paragraphs carry footnotes
+#### Scenario: include_footnotes leaves simple output unchanged and adds only a toon sidecar
+- **GIVEN** a document whose paragraphs carry at least one renderable footnote
 - **WHEN** `read_file` is called with `include_footnotes` true and `format` `toon` or `simple`
-- **THEN** the rendered content SHALL be identical to the same read without the flag
+- **THEN** the simple content SHALL be identical to the same read without the flag
+- **AND** the toon content SHALL be the same read without the flag followed only by a trailing `#FOOTNOTES` block
 
 #### Scenario: footnote markers stay single-rendered when bodies are inlined
 - **GIVEN** a real-document paragraph containing inline footnote references
@@ -2241,4 +2243,494 @@ null SHALL remove its element, and an omitted key SHALL leave it unchanged.
 - **WHEN** `get_document_properties` or `set_document_properties` targets ODT or Google Docs
 - **THEN** the server SHALL return a structured unsupported-provider error
 - **AND** SHALL NOT mutate the source
+
+### Requirement: Provider-Aware Local Resolution for `.odt`
+
+The MCP server SHALL treat `.odt` as a first-class local provider via a parallel
+resolver lane, leaving the DOCX and Google Docs resolution paths unchanged. An
+`OdfSession` SHALL be a member of the session union. A `.odt` `file_path` SHALL
+auto-open an ODF session on first use (parity with `.docx`), and a `.odt` `file_path`
+that resolves to an existing `OdfSession` SHALL reuse it. (Provider dispatch keys on
+the `.odt` file extension for race-free, synchronous routing; reusing an open ODF
+session via an aliased path whose spelling does not end in `.odt` is a Phase-2
+refinement.) The `read_file`,
+`replace_text`, `save`, `get_file_status`, and `close_file` tools SHALL service ODF
+sessions, and later requirements MAY give other tools an ODF handler; every tool without
+an ODF handler that is invoked against an ODF session (or a `.odt` `file_path`)
+SHALL return an `UNSUPPORTED_FOR_ODF` error rather than running DOCX logic — enforced
+by a provider-check chokepoint in the shared session resolver so unsupported tools
+never reach DOCX-only fields. Genuinely unsupported extensions SHALL still return
+`INVALID_FILE_TYPE`.
+
+#### Scenario: [OPLR-01] Open a local `.odt`
+- **WHEN** `open_document` (or any auto-opening tool) is called with a `.odt` path
+- **THEN** an ODF session is created and a paragraph count / read result is returned
+
+#### Scenario: [OPLR-02] Unsupported extensions still rejected
+- **WHEN** a local-file tool is called with an unsupported extension (e.g. `.rtf`)
+- **THEN** `INVALID_FILE_TYPE` is returned
+
+#### Scenario: [OPLR-03] Supported tools route to the ODF handler
+- **WHEN** `read_file` / `replace_text` / `save` / `get_file_status` / `close_file` is invoked against a path bound to an ODF session
+- **THEN** the ODF handler services it and the DOCX/gdocs handlers are not invoked
+
+#### Scenario: [OPLR-04] Unsupported tools are guarded for ODF
+- **WHEN** a tool outside the ODF supported set (e.g. `format_layout`) is invoked against an ODF session
+- **THEN** an `UNSUPPORTED_FOR_ODF` error is returned and no DOCX logic runs
+
+#### Scenario: [OPLR-05] File-first `.odt` auto-opens
+- **WHEN** `read_file` is called with a `.odt` path and no prior `open_document`
+- **THEN** the ODF session is auto-opened and the read succeeds (DOCX resolver untouched)
+
+### Requirement: Extended ODF Tool Support (`grep`, `insert_paragraph`)
+
+The MCP server SHALL service `grep` and `insert_paragraph` for ODF sessions via the
+provider-aware `.odt` lane, in addition to the Phase-1 tools (`read_file`, `replace_text`,
+`save`, `get_file_status`, `close_file`). Both SHALL route to the ODF handler when the
+`file_path` ends in `.odt` (or resolves to an existing `OdfSession`); the DOCX and Google
+Docs paths SHALL remain unchanged, and every still-unsupported tool SHALL continue to return
+`UNSUPPORTED_FOR_ODF`.
+
+ODF `grep` SHALL operate in single-file session mode (a `.odt` `file_path`); multi-file
+`file_paths` search remains a DOCX-lane capability. ODF paragraphs carry no list-label /
+header context, so those fields SHALL be empty strings.
+
+ODF `insert_paragraph` SHALL insert one or more `text:p` blocks before or after the anchor
+paragraph (blank lines splitting `new_string` into separate paragraphs; single newlines
+mapping to `text:line-break`), inheriting the anchor's paragraph style only when the anchor
+is a body paragraph (never propagating a heading style). ODF paragraph IDs SHALL remain
+stable within the session; inserted blocks SHALL receive monotonically allocated IDs.
+The response SHALL retain `invalidates_paragraph_ids_after` and
+`requires_reread_before_next_edit` with values `null` and `false`, respectively, as
+specified in `preserve-odf-session-paragraph-ids`. Actual reopen renumbers stored order.
+
+#### Scenario: [OPLR-06] `grep` searches an ODF session
+- **WHEN** `grep` is invoked with a `.odt` `file_path` and a pattern
+- **THEN** the ODF handler returns matches with paragraph IDs, 1-based indices, and context, and the DOCX/gdocs handlers are not invoked
+
+#### Scenario: [OPLR-07] `insert_paragraph` inserts into an ODF session
+- **WHEN** `insert_paragraph` is invoked with a `.odt` `file_path`, an anchor paragraph ID, and `new_string`
+- **THEN** a new paragraph is inserted before/after the anchor, the response returns new session paragraph ID(s) with no existing IDs invalidated, and re-reading reflects the inserted text under the same retained IDs
+
+#### Scenario: [OPLR-08] Still-unsupported tools remain guarded
+- **WHEN** a tool outside the ODF supported set (e.g. `extract_revisions`) is invoked against a `.odt` path or ODF session
+- **THEN** an `UNSUPPORTED_FOR_ODF` error is returned and no DOCX logic runs
+
+### Requirement: ODF Comment Support (`add_comment`, `get_comments`)
+
+The MCP server SHALL service `add_comment` and `get_comments` for ODF sessions via the
+provider-aware `.odt` lane, in addition to the existing ODF tools. Both SHALL route to the ODF
+handler when the `file_path` ends in `.odt` (or resolves to an existing `OdfSession`); the DOCX and
+Google Docs paths SHALL remain unchanged, and every still-unsupported tool SHALL continue to return
+`UNSUPPORTED_FOR_ODF`.
+
+ODF `add_comment` SHALL insert an `office:annotation` carrying `dc:creator` (the required `author`),
+`dc:date`, and a `text:p` comment body. When `anchor_text` is omitted the annotation SHALL bracket
+the whole anchor paragraph; when `anchor_text` is provided the annotation SHALL bracket the matched
+substring, returning `TEXT_NOT_FOUND` / `MULTIPLE_MATCHES` when the substring is absent or ambiguous
+and `MATCH_SPANS_MULTIPLE_NODES` when the match crosses inline node boundaries. Inserting an
+annotation SHALL NOT alter the document's session paragraph IDs.
+
+ODF `get_comments` SHALL return every annotation in document order in the same shape as the DOCX
+tool (`id`, `author`, `date`, `initials`, `text`, `anchored_paragraph_id`, `replies`), with
+`replies` always empty for ODF. Comment **replies** are not supported for ODF: an `add_comment`
+invocation carrying `parent_comment_id` against a `.odt` SHALL return `UNSUPPORTED_FOR_ODF`.
+
+#### Scenario: [OPCM-01] `add_comment` annotates a whole ODF paragraph
+- **WHEN** `add_comment` is invoked with a `.odt` `file_path`, a `target_paragraph_id`, an `author`, and `text` (no `anchor_text`)
+- **THEN** the ODF handler inserts an `office:annotation` bracketing that paragraph and returns `mode: 'root'` with the anchor paragraph id, and the DOCX/gdocs handlers are not invoked
+
+#### Scenario: [OPCM-02] `add_comment` annotates a substring via `anchor_text`
+- **WHEN** `add_comment` is invoked with a `.odt` `file_path`, `target_paragraph_id`, `anchor_text`, `author`, and `text`
+- **THEN** the annotation brackets the matched substring (`office:annotation` … `office:annotation-end`) and the response echoes the `anchor_text`
+
+#### Scenario: [OPCM-03] `get_comments` returns ODF annotations
+- **WHEN** `get_comments` is invoked with a `.odt` `file_path` after a comment has been added
+- **THEN** the response lists the comment with its author, date, body text, and anchored paragraph id, and `replies` is empty
+
+#### Scenario: [OPCM-04] Replies are unsupported for ODF
+- **WHEN** `add_comment` is invoked with a `.odt` `file_path` and a `parent_comment_id`
+- **THEN** an `UNSUPPORTED_FOR_ODF` error is returned and no DOCX logic runs
+
+#### Scenario: [OPCM-05] Missing or ambiguous `anchor_text` is rejected
+- **WHEN** `add_comment` is invoked with an `anchor_text` that is absent from (or matches multiple times in) the target paragraph
+- **THEN** a `TEXT_NOT_FOUND` or `MULTIPLE_MATCHES` error is returned and no annotation is inserted
+
+### Requirement: DOCX to ODT conversion tool (`convert_to_odt`)
+
+The MCP server SHALL provide a `convert_to_odt` tool that converts a DOCX document to an
+OpenDocument Text file using odf-core's native converter. The tool SHALL accept `file_path`
+(resolving or auto-opening the DOCX session by canonical path), an optional `output_path`
+(defaulting to the source path with an `.odt` extension), and `allow_overwrite`. The tool's
+description SHALL state that conversion is semantic and intentionally lossy.
+
+The tool SHALL refuse to write over the source document, SHALL refuse to overwrite an existing
+output file unless `allow_overwrite` is set, SHALL validate the converted package with
+`validateOdfArchiveSafety` before writing (refusing to write on failure), and SHALL reach odf-core
+only through the lazy `loadOdfCore()` provider loader, returning a structured `ODF_UNAVAILABLE`
+error when the provider cannot be loaded. On success it SHALL return the written path, bytes
+written, and the converter's lossiness summary.
+
+#### Scenario: [OCNV-01] convert_to_odt writes a valid .odt and reports lossiness
+- **WHEN** `convert_to_odt` is invoked with the `file_path` of a `.docx` and an `output_path`
+- **THEN** a valid `.odt` passing `validateOdfArchiveSafety` is written there and the response carries `output_path`, `bytes_written`, and the `lossiness` summary
+
+#### Scenario: [OCNV-02] convert_to_odt defaults the output path to the source with .odt
+- **WHEN** `convert_to_odt` is invoked without `output_path`
+- **THEN** the output is written next to the source with the `.docx` extension replaced by `.odt` and the response echoes that path
+
+#### Scenario: [OCNV-03] convert_to_odt refuses to overwrite without allow_overwrite
+- **WHEN** `convert_to_odt` targets an existing output file without `allow_overwrite`
+- **THEN** a structured error is returned, the file is untouched, and retrying with `allow_overwrite: true` succeeds
+
+#### Scenario: [OCNV-04] convert_to_odt refuses to clobber the source document
+- **WHEN** `convert_to_odt` is invoked with an `output_path` that resolves to the source document itself
+- **THEN** a structured error is returned and the source file is untouched
+
+#### Scenario: [OCNV-05] convert_to_odt returns ODF_UNAVAILABLE when the provider is missing
+- **WHEN** `convert_to_odt` is invoked while `loadOdfCore()` resolves to null
+- **THEN** the tool returns a structured `ODF_UNAVAILABLE` error instead of throwing
+
+### Requirement: Nested field comment coordinates
+The reader SHALL calculate inline comment coordinates with tolerant nested field
+traversal across paragraphs in each story, ignoring text in any open field code
+region. It SHALL isolate text boxes from the containing document story.
+
+#### Scenario: nested field results do not shift inline comment markers
+- **WHEN** read_file renders inline comments after a nested field
+- **THEN** the markers SHALL wrap the intended visible text
+
+#### Scenario: comment coordinate traversal spans paragraphs without crossing stories
+- **WHEN** comment coordinates are indexed over multiple paragraphs and text boxes
+- **THEN** field state SHALL persist within each story and remain isolated from other stories
+
+### Requirement: Single-Call Body and Footnotes Retrieval in read_file
+
+The server SHALL, when `read_file` is called with `include_footnotes=true` and
+`format="json"`, return the full-fidelity footnote bodies alongside the body
+content in the same call, without requiring a separate `get_footnotes` call and manual stitching.
+For `format="json"`, the response SHALL include a document-wide TOP-LEVEL
+`footnotes` array when the document has at least one renderable footnote, and
+SHALL omit the field when it has none; each entry SHALL contain `id`, `display_number`,
+`ref_paragraph_ids` (an ARRAY of the paragraph ids that reference the footnote),
+and `paragraphs` (each with `text`, a run-formatting-preserving `tagged_text`,
+and `style`). This top-level array SHALL NOT be inlined into `content[]`, so the
+1:1 `content[]` index invariant is preserved. For backward compatibility the
+server MAY also attach a lightweight per-node `footnotes` array
+(`{id, display_number, text}`) to each anchoring paragraph node. For
+`format="toon"`, the server SHALL append a trailing plain-text `#FOOTNOTES`
+sidecar block, symmetric with the `#COMMENTS` block, when the document has at
+least one renderable footnote, leaving the lines above it unchanged; with no
+renderable footnote the TOON content SHALL be unchanged. `format="simple"`
+content SHALL be unchanged by the parameter. Footnotes with an empty body or
+`display_number` 0 SHALL be excluded. When `include_footnotes` is absent or
+false, output SHALL be byte-identical to output produced without the parameter.
+A footnote part that fails to load SHALL degrade to a `footnote_load_error`
+metadata field and SHALL NOT fail the read. The parameter SHALL be a no-op for
+Google Docs and ODT sessions.
+
+#### Scenario: JSON top-level footnotes array
+
+- **GIVEN** a document with at least one renderable footnote
+- **WHEN** `read_file` is called with `format="json"` and `include_footnotes=true`
+- **THEN** the response SHALL contain a top-level `footnotes` array
+- **AND** each entry SHALL carry `id`, `display_number`, `ref_paragraph_ids` (array), and `paragraphs`
+- **AND** the top-level `footnotes` SHALL NOT appear inside any `content[]` node
+
+#### Scenario: multi-paragraph footnote body reported with node-level fidelity
+
+- **GIVEN** a footnote whose body spans multiple paragraphs with bold/italic runs
+- **WHEN** `read_file` is called with `format="json"` and `include_footnotes=true`
+- **THEN** the footnote's `paragraphs` SHALL contain one entry per paragraph
+- **AND** each entry's `tagged_text` SHALL preserve the run-level formatting tags
+
+#### Scenario: toon FOOTNOTES sidecar
+
+- **GIVEN** a document with at least one renderable footnote
+- **WHEN** `read_file` is called with `format="toon"` and `include_footnotes=true`
+- **THEN** the output SHALL end with a `#FOOTNOTES` block listing each renderable footnote
+
+#### Scenario: default output is byte-identical
+
+- **WHEN** `read_file` is called without `include_footnotes` and again with `include_footnotes=false`
+- **THEN** both outputs SHALL be byte-identical to the output produced before the parameter existed
+- **AND** no top-level `footnotes` field SHALL be present
+
+#### Scenario: scale document enumerates every footnote
+
+- **GIVEN** a document with over 100 footnotes
+- **WHEN** `read_file` is called with `format="json"` and `include_footnotes=true`
+- **THEN** the read SHALL exit cleanly with every renderable footnote represented in the top-level `footnotes` array
+
+### Requirement: Compare surfaces can omit revision dates
+
+Both compare CLIs SHALL accept `--no-date`, and the MCP `compare_documents`
+tool SHALL accept `revision_date` (`'now'` default, `'none'`, or an ISO 8601
+date-time) and echo the applied value. `--no-date` and `revision_date: 'none'`
+SHALL produce the library `date: null` output, whose generated move-range start
+markers keep the neutral date `1970-01-01T00:00:00Z`.
+
+#### Scenario: Every compare surface can omit revision dates
+
+- **GIVEN** a pair with replaced and reordered text
+- **WHEN** it is compared with `--no-date` on both CLIs and `revision_date: 'none'` on the MCP tool
+- **THEN** every output SHALL equal the library `date: null` output
+- **AND** no revision the comparison generated SHALL carry a `w:date`, except the neutral date on generated move-range start markers
+- **AND** revisions retained from an input SHALL keep their own `w:date`
+
+#### Scenario: An invalid revision_date fails cleanly
+
+- **GIVEN** the MCP `compare_documents` tool
+- **WHEN** `revision_date` is neither `'now'`, `'none'` nor an ISO 8601 date-time
+- **THEN** it SHALL fail with `INVALID_PARAMS` and write no output
+
+### Requirement: ODF two-file `compare_documents` (tracked-changes redline)
+
+The MCP server SHALL service `compare_documents` for ODF inputs in **two-file mode**
+(`original_file_path` + `revised_file_path` both ending in `.odt`) via the provider-aware lane,
+in addition to the existing ODF tools. The DOCX and Google Docs paths SHALL remain unchanged,
+and every still-unsupported tool SHALL continue to return `UNSUPPORTED_FOR_ODF`.
+
+Because two-file `compare_documents` carries no `file_path`, it SHALL dispatch to a stateless
+ODF compare handler directly (NOT through the session-resolution chokepoint, which requires
+`file_path`). The handler SHALL load both `.odt`s, produce a tracked-changes redline
+`.odt` with `compareOdf`, write it to `save_to_local_path`, and return `mode: 'two_file'`,
+`provider: 'odf'`,
+`original_file_path`, `revised_file_path`, `saved_to`, `size_bytes`, `author`,
+`granularity: 'inline'`, `stats: { insertions, deletions, modifications }`, and a `message`.
+The response SHALL NOT carry `engine` or `reconstruction_mode`.
+
+The stats and `message` SHALL follow "ODF two-file `compare_documents` reports inline
+granularity": a whole-paragraph insertion or deletion counts one each, and each successfully emitted
+modify pair counts once in `modifications`.
+
+The ODF handler SHALL apply the same output-path safety as the DOCX tool: it SHALL reject when
+`save_to_local_path` resolves to either source file, and SHALL enforce the write-path policy
+before writing the redline.
+
+ODF **session-mode** `compare_documents` (a `.odt` on `file_path`) is specified by "ODF
+session-mode `compare_documents`"; tools still outside the ODF supported set SHALL continue to
+return `UNSUPPORTED_FOR_ODF`.
+
+#### Scenario: [OPCD-01] Two-file `.odt` compare produces a redline
+- **WHEN** `compare_documents` is invoked with `.odt` `original_file_path` and `revised_file_path` that differ by whole paragraphs, plus `save_to_local_path`
+- **THEN** the ODF handler writes a tracked-changes `.odt` to `save_to_local_path` and returns `mode: 'two_file'`, `granularity: 'inline'`, and non-zero `stats`, and the DOCX/gdocs handlers are not invoked
+
+#### Scenario: [OPCD-02] Inserted and deleted paragraphs are counted
+- **WHEN** the revised `.odt` adds one paragraph and removes a dissimilar one, so no modify pair forms
+- **THEN** `stats.insertions` and `stats.deletions` are each at least 1 and `stats.modifications` is 0
+
+#### Scenario: [OPCD-03] DOCX two-file compare is unchanged
+- **WHEN** `compare_documents` is invoked with two `.docx` paths
+- **THEN** the existing DOCX comparison runs and returns its DOCX response shape (including `package_base`), and no ODF logic runs
+
+#### Scenario: [OPCD-04] Still-unsupported tools remain guarded for ODF sessions
+- **WHEN** a tool outside the ODF supported set (e.g. `accept_changes`) is invoked against an open `.odt` session
+- **THEN** an `UNSUPPORTED_FOR_ODF` error is returned and no DOCX logic runs
+
+#### Scenario: [OPCD-05] The redline reopens with the changes preserved
+- **WHEN** the redline `.odt` produced by a two-file compare is reloaded
+- **THEN** its `text:tracked-changes` regions and in-body change markers are present, the unchanged paragraphs' visible text is preserved, and the package is mimetype-first STORED
+
+#### Scenario: [OPCD-06] Output path may not overwrite a source
+- **WHEN** `compare_documents` is invoked with `.odt` sources and a `save_to_local_path` that resolves to one of the source files
+- **THEN** an error is returned and neither source file is overwritten
+
+### Requirement: ODF session-mode `compare_documents` (redline a `.odt` session against its original)
+
+The MCP server SHALL service `compare_documents` for a `.odt` `file_path` (session mode) by
+dispatching through the standard ODF session-resolution lane (`dispatchOdf`), opening or reusing
+the `.odt` session, and comparing the session's current edited state against the original document
+the session was opened from. The original SHALL be the `content.xml` extracted from the session's
+immutable open-time `originalBuffer` (via a freshly loaded archive — the live session archive is
+stamped with edited content on save and SHALL NOT be used as the baseline source or mutated by
+comparison), and the revised SHALL be the live session document's serialization. The comparison
+SHALL use the same `compareOdf` engine as two-file mode and SHALL report the same granularity.
+
+Mode precedence SHALL be two-file first for ALL providers: when both `original_file_path` and
+`revised_file_path` are present, the request SHALL be handled in two-file mode (the stateless ODF
+handler when an input is `.odt`, the DOCX tool otherwise) even if a `file_path` is also supplied.
+
+The redline SHALL be packaged on the original package (valid because ODF session edit tools
+currently mutate only `content.xml`) and written to `save_to_local_path` with the same output-path
+safety as two-file mode: the server SHALL reject a `save_to_local_path` resolving to the session's
+original file with no `allow_overwrite` escape, and SHALL enforce the write-path policy before
+writing. Comparison SHALL NOT mutate the live session's document or archive (it MAY update
+the session's access time): a subsequent `save` SHALL produce the edited document without
+tracked-changes markup.
+
+The response SHALL carry `mode: 'session'`, `provider: 'odf'`, `original_file_path`, `saved_to`,
+`size_bytes`, `author`, `granularity: 'inline'`, `stats: { insertions, deletions,
+modifications }`, a `message`, and the standard session-resolution metadata
+(`session_resolution`, `resolved_file_path`, and `reused_session_context` when reused). The
+response SHALL NOT carry `engine` or `reconstruction_mode`. A session with no edits SHALL succeed
+with zero stats (an empty change set), not an error.
+
+#### Scenario: [OPCS-01] Session edits produce a tracked-changes redline
+- **WHEN** a `.odt` session has accumulated edits and `compare_documents` is invoked with that `file_path` plus `save_to_local_path`
+- **THEN** a tracked-changes `.odt` is written to `save_to_local_path` and the response reports `mode: 'session'`, `provider: 'odf'`, `granularity: 'inline'`, and non-zero `stats`
+
+#### Scenario: [OPCS-02] An unedited session produces an empty redline
+- **WHEN** `compare_documents` is invoked on a freshly opened, unedited `.odt` session — including one whose content uses serialization-sensitive constructs (`text:s`, `text:tab`, `text:line-break`, `text:h`, entity-escaped text, `office:annotation`)
+- **THEN** the call succeeds with `stats` of zero insertions, zero deletions, zero modifications, and no phantom changes appear in the output
+
+#### Scenario: [OPCS-03] The session redline reopens with deleted content out-of-line
+- **WHEN** the redline produced by a session-mode compare is reloaded
+- **THEN** the revised (edited) text is present in the body and the deleted original text does not leak into the visible content
+
+#### Scenario: [OPCS-04] Output path may not overwrite the session's original
+- **WHEN** session-mode `compare_documents` is invoked with a `save_to_local_path` that resolves to the session's original file
+- **THEN** an `OVERWRITE_BLOCKED` error is returned and the original file is untouched
+
+#### Scenario: [OPCS-05] Session-resolution metadata is attached
+- **WHEN** session-mode `compare_documents` opens a fresh `.odt` session, or reuses one created by a prior edit
+- **THEN** the response carries `session_resolution: 'opened'` for the fresh path, or `session_resolution: 'reused'` plus `reused_session_context` for the reused path
+
+#### Scenario: [OPCS-06] Comparison does not mutate the live session
+- **WHEN** a session-mode compare runs and the session is subsequently saved
+- **THEN** the saved document contains the session's edits and no tracked-changes markup
+
+#### Scenario: [OPCS-07] Two-file mode keeps precedence over a stray `file_path`
+- **WHEN** `compare_documents` is invoked with two `.docx` input paths and a stray `.odt` `file_path`
+- **THEN** the DOCX two-file comparison runs and no ODF session is opened
+
+### Requirement: ODF two-file `compare_documents` reports inline granularity
+
+The ODF two-file `compare_documents` handler SHALL report `granularity: 'inline'` and the
+`compareOdf` stats, whose three counters are defined in "ODF intra-paragraph comparison": each
+successfully modified paragraph pair counts once in `modifications`, each inline span inside
+it counts once in `insertions` or `deletions`, and each whole inserted or deleted paragraph
+counts once, even where consecutive deleted paragraphs share one tracked-change region. The
+`message` SHALL state that per-paragraph rule; it SHALL NOT claim that a modified paragraph
+counts as one deletion plus one insertion, or that counts run higher than the DOCX path. (The
+shipped message calls these counts "changed-regions"; the per-paragraph rule it then states is
+the contract.)
+
+All other two-file surface behavior (dispatch, output-path safety, DOCX path untouched) SHALL be
+unchanged.
+
+#### Scenario: [OPDI-01] Two-file `.odt` compare reports inline granularity and meaningful modifications
+- **WHEN** `compare_documents` runs on two `.odt`s where one paragraph has a one-word edit, and that paragraph forms a modify pair whose spans map cleanly onto the document
+- **THEN** the response carries `granularity: 'inline'` and `stats.modifications` of at least 1
+
+#### Scenario: [OPDI-02] Whole-paragraph-only diffs still report zero modifications
+- **WHEN** `compare_documents` runs on two `.odt`s that differ only by added and removed paragraphs (no similar pair)
+- **THEN** `stats.modifications` is 0 while `stats.insertions`/`stats.deletions` count the changed paragraphs
+
+### Requirement: get_footnotes Tool
+The `get_footnotes` MCP tool SHALL return all footnotes with their IDs, display numbers, text, and anchored paragraph IDs.
+
+#### Scenario: read all footnotes
+- **GIVEN** a document with 2 footnotes
+- **WHEN** `get_footnotes` is called
+- **THEN** the response SHALL include 2 footnote entries with id, display_number, text, and anchored_paragraph_id
+
+#### Scenario: empty document returns empty array
+- **GIVEN** a document with no footnotes
+- **WHEN** `get_footnotes` is called
+- **THEN** the response SHALL include an empty footnotes array
+
+### Requirement: add_footnote Tool
+The `add_footnote` MCP tool SHALL create a footnote anchored to a target paragraph with optional text positioning.
+
+#### Scenario: add footnote successfully
+- **GIVEN** a document and the ID of one of its paragraphs
+- **WHEN** `add_footnote` is called with target_paragraph_id and text
+- **THEN** the response SHALL include the allocated `note_id` and the document's `file_path`
+
+#### Scenario: error when anchor paragraph not found
+- **WHEN** `add_footnote` is called with a non-existent target_paragraph_id
+- **THEN** the response SHALL have error code `ANCHOR_NOT_FOUND`
+
+#### Scenario: error when after_text not found
+- **WHEN** `add_footnote` is called with after_text that does not exist in the paragraph
+- **THEN** the response SHALL have error code `TEXT_NOT_FOUND`
+
+### Requirement: update_footnote Tool
+The `update_footnote` MCP tool SHALL update the text content of an existing footnote.
+
+#### Scenario: update footnote successfully
+- **GIVEN** a document with a footnote
+- **WHEN** `update_footnote` is called with note_id and new_text
+- **THEN** the response SHALL confirm success
+- **AND** a subsequent `get_footnotes` SHALL return the new text
+
+#### Scenario: update_footnote errors when the note is not found
+- **WHEN** `update_footnote` is called with a non-existent note_id
+- **THEN** the response SHALL have error code `NOTE_NOT_FOUND`
+
+### Requirement: delete_footnote Tool
+The `delete_footnote` MCP tool SHALL remove a footnote and its reference from the document.
+
+#### Scenario: delete footnote successfully
+- **GIVEN** a document with a footnote
+- **WHEN** `delete_footnote` is called with note_id
+- **THEN** the response SHALL confirm success
+
+#### Scenario: delete_footnote errors when the note is not found
+- **WHEN** `delete_footnote` is called with a non-existent note_id
+- **THEN** the response SHALL have error code `NOTE_NOT_FOUND`
+
+#### Scenario: error when deleting reserved type
+- **WHEN** `delete_footnote` is called for a reserved footnote (separator/continuationSeparator)
+- **THEN** the response SHALL have error code `RESERVED_TYPE`
+
+### Requirement: Inline Footnote Markers in read_file
+The `read_file` output SHALL show `[^N]` markers where footnote references appear in paragraph text.
+
+#### Scenario: markers present in document view
+- **GIVEN** a document with footnote references in paragraphs
+- **WHEN** `read_file` is called
+- **THEN** the output SHALL include `[^N]` tokens at the reference positions
+
+#### Scenario: markers absent from edit matching
+- **GIVEN** a paragraph containing a footnote reference
+- **WHEN** `replace_text` is called on that paragraph
+- **THEN** the matching SHALL NOT include `[^N]` markers in the searchable text
+
+### Requirement: Comment Deletion Tool
+The Safe-Docx MCP server SHALL provide a `delete_comment` tool that removes a comment
+(and all its descendants, if any) from the document.
+
+#### Scenario: delete comment successfully
+- **GIVEN** a document with a comment (ID N) and no replies
+- **WHEN** `delete_comment` is called with `comment_id` N
+- **THEN** the response SHALL include `comment_id` and `resolved_file_path`
+- **AND** `success` SHALL be true
+- **AND** subsequent `get_comments` SHALL NOT include the deleted comment
+
+#### Scenario: delete comment with replies cascades
+- **GIVEN** a root comment with threaded replies (possibly multi-level)
+- **WHEN** `delete_comment` is called with the root comment's ID
+- **THEN** the root comment AND all descendant replies SHALL be removed
+- **AND** subsequent `get_comments` SHALL return neither parent nor any descendants
+
+#### Scenario: delete a single leaf reply
+- **GIVEN** a root comment with a reply
+- **WHEN** `delete_comment` is called with the reply's ID
+- **THEN** only the reply SHALL be removed
+- **AND** the parent comment SHALL remain with an empty replies array
+
+#### Scenario: delete a non-leaf reply cascades to descendants
+- **GIVEN** a root comment with a reply that itself has a nested reply
+- **WHEN** `delete_comment` is called with the middle reply's ID
+- **THEN** the middle reply AND its nested reply SHALL be removed
+- **AND** the root comment SHALL remain intact
+
+#### Scenario: missing comment_id returns error
+- **WHEN** `delete_comment` is called without `comment_id`
+- **THEN** the response SHALL be a `MISSING_PARAMETER` error
+
+#### Scenario: comment not found returns error
+- **WHEN** `delete_comment` is called with a `comment_id` that does not exist
+- **THEN** the response SHALL be a `COMMENT_NOT_FOUND` error
+
+#### Scenario: delete_comment resolves its session from file_path
+- **WHEN** `delete_comment` is called with `file_path`
+- **THEN** the server SHALL resolve the session for that file per the file-first resolution rules
+- **AND** the response SHALL include `resolved_file_path`
+
+#### Scenario: missing file_path returns error
+- **WHEN** `delete_comment` is called without `file_path`
+- **THEN** the response SHALL be a `MISSING_FILE_PATH` error
 

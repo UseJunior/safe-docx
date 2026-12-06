@@ -352,7 +352,7 @@ describe('annotation-only projection preserves existing revisions', () => {
     expect(rejected.comments.map((comment) => comment.text)).toEqual(['Original note', 'Fresh note']);
   });
 
-  test('[SDX-MDOC-154] re-emits an undated source comment and its replies with no w:date', async () => {
+  test('[SDX-MDOC-159] re-emits an undated source comment and its replies with no w:date', async () => {
     // Issue #1103 reproduction: a source comment that never carried w:date was
     // stamped with the compile time once an author change forced re-emission.
     const source = await stripCommentDates(await revisedSource('ins', 'comment', 'nested'));
@@ -376,7 +376,7 @@ describe('annotation-only projection preserves existing revisions', () => {
     expect(projected[0]?.replies[0]?.replies[0]).toMatchObject({ author: 'Leaf', text: 'Original leaf', date: '' });
   });
 
-  test('[SDX-MDOC-154] keeps a dated source comment\'s date on re-emission and still dates a new undated authored comment', async () => {
+  test('[SDX-MDOC-159] keeps a dated source comment\'s date on re-emission and still dates a new undated authored comment', async () => {
     // Control for #1103: the omission is limited to source comments that had
     // no date. A dated source comment keeps its own date through the same
     // author-change path, and a newly authored comment with no date= attribute

@@ -4941,6 +4941,16 @@ function markLifecycleParagraph(
     dateString,
     state,
   );
+  // A simple field is paragraph content, which a run revision cannot hold,
+  // and a reader shows its result whether or not the field caches one (a
+  // footer's bare `<w:fldSimple w:instr="PAGE"/>` shows the page number).
+  // Wrapping only the runs inside it would leave the field live on the side
+  // without the story, so it is tracked in its complex form instead (#1663).
+  // Innermost first, so an outer field's result already holds complex fields.
+  for (const field of Array.from(paragraph.getElementsByTagNameNS(OOXML.W_NS, 'fldSimple')).reverse()) {
+    if (hasAncestorBelow(field, paragraph, 'txbxContent') || hasRevisionWrapperAncestor(field, paragraph)) continue;
+    replaceSimpleFieldWithComplexForm(field);
+  }
   for (const run of Array.from(
     paragraph.getElementsByTagNameNS(OOXML.W_NS, 'r'),
   ).filter(
@@ -5530,10 +5540,14 @@ function joinReplacementFinalParagraph(
  * Shared marker for lifecycle stories. Every paragraph in the story, including
  * paragraphs inside tables and nested text boxes, receives a paragraph-mark
  * revision; every run that is not a drawing/VML carrier and is not already
- * inside a revision wrapper is wrapped. Runs inside `w:hyperlink`,
- * `w:fldSimple` and run-level `w:sdt` are included, since those containers
- * admit run-level revision elements. Every table row is tracked the same way
- * (`markLifecycleRow`), so a table's borders go with its content. A
+ * inside a revision wrapper is wrapped. Runs inside `w:hyperlink` and
+ * run-level `w:sdt` are included, since those containers admit run-level
+ * revision elements. A simple field (`w:fldSimple`) is first rewritten as the
+ * equivalent complex field, whose runs are then wrapped like any other: a
+ * reader evaluates a simple field's instruction whether or not it caches a
+ * result, so wrapping only the runs inside it would leave the field showing
+ * on the side without the story (#1663). Every table row is tracked the same
+ * way (`markLifecycleRow`), so a table's borders go with its content. A
  * displaced story (`LifecycleMarkingOptions.displacedStoryXml`) is copied in
  * and marked the opposite way.
  *
@@ -5541,7 +5555,9 @@ function joinReplacementFinalParagraph(
  * @conformance ECMA-376 edition 5, Part 1 § 17.16.22
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+ * @conformance ECMA-376 edition 5, Part 1 § 17.16.18
  * @see https://github.com/UseJunior/safe-docx/issues/1454
+ * @see https://github.com/UseJunior/safe-docx/issues/1663
  */
 async function markLifecycleAncillaryStoryParagraphs(
   storyDocument: Buffer,
@@ -5824,6 +5840,62 @@ function projectedStoryContent(
 }
 
 /**
+ * Replace a simple field (`w:fldSimple`) with the equivalent complex field in
+ * place: begin, instruction, separate, the cached result and end, the
+ * field-character runs taking the result's run properties. This is the form
+ * the comparison gives a simple field it inserts or deletes, since a run
+ * revision admits only run content (see `expandRevisionWrappedSimpleFields`
+ * in `taggedTreeSerializer.ts`). Callers expand innermost first.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+ */
+function replaceSimpleFieldWithComplexForm(field: Element): void {
+  const document = field.ownerDocument!;
+  const isW = (element: Element, localName: string): boolean =>
+    element.namespaceURI === OOXML.W_NS && element.localName === localName;
+  const content = directChildElements(field);
+  const fieldData = content.find((child) => isW(child, 'fldData'));
+  const result = content.filter((child) => child !== fieldData);
+  const firstResultRun = result.flatMap((child) =>
+    isW(child, 'r') ? [child] : Array.from(child.getElementsByTagNameNS(OOXML.W_NS, 'r')))[0];
+  const resultProperties = firstResultRun
+    ? directChildElements(firstResultRun).find((child) => isW(child, 'rPr'))
+    : undefined;
+  const controlRun = (control: Element): Element => {
+    const run = document.createElementNS(OOXML.W_NS, 'w:r');
+    if (resultProperties) {
+      const properties = resultProperties.cloneNode(true) as Element;
+      for (const change of directChildElements(properties).filter((child) => isW(child, 'rPrChange'))) {
+        properties.removeChild(change);
+      }
+      run.appendChild(properties);
+    }
+    run.appendChild(control);
+    return run;
+  };
+  const fieldCharacter = (type: 'begin' | 'separate' | 'end'): Element => {
+    const control = document.createElementNS(OOXML.W_NS, 'w:fldChar');
+    control.setAttributeNS(OOXML.W_NS, 'w:fldCharType', type);
+    if (type === 'begin') {
+      for (const flag of ['fldLock', 'dirty']) {
+        const value = field.getAttributeNS(OOXML.W_NS, flag);
+        if (value !== null && value !== '') control.setAttributeNS(OOXML.W_NS, `w:${flag}`, value);
+      }
+      if (fieldData) control.appendChild(fieldData.cloneNode(true));
+    }
+    return controlRun(control);
+  };
+  const instruction = document.createElementNS(OOXML.W_NS, 'w:instrText');
+  instruction.setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:space', 'preserve');
+  instruction.appendChild(document.createTextNode(field.getAttributeNS(OOXML.W_NS, 'instr') ?? ''));
+  const parent = field.parentNode!;
+  for (const item of [fieldCharacter('begin'), controlRun(instruction), fieldCharacter('separate'), ...result, fieldCharacter('end')]) {
+    parent.insertBefore(item, field);
+  }
+  parent.removeChild(field);
+}
+
+/**
  * Write a projected story in one form where two forms display the same:
  *
  * - a simple field (`w:fldSimple`) as the equivalent complex field, the form
@@ -5842,50 +5914,9 @@ function projectedStoryContent(
  */
 function withEquivalentFieldAndBookmarkForms(xml: string): string {
   const document = parseXml(xml);
-  const isW = (element: Element, localName: string): boolean =>
-    element.namespaceURI === OOXML.W_NS && element.localName === localName;
   // Innermost first, so an outer field's result already holds complex fields.
   for (const field of Array.from(document.getElementsByTagNameNS(OOXML.W_NS, 'fldSimple')).reverse()) {
-    const content = directChildElements(field);
-    const fieldData = content.find((child) => isW(child, 'fldData'));
-    const result = content.filter((child) => child !== fieldData);
-    const firstResultRun = result.flatMap((child) =>
-      isW(child, 'r') ? [child] : Array.from(child.getElementsByTagNameNS(OOXML.W_NS, 'r')))[0];
-    const resultProperties = firstResultRun
-      ? directChildElements(firstResultRun).find((child) => isW(child, 'rPr'))
-      : undefined;
-    const controlRun = (control: Element): Element => {
-      const run = document.createElementNS(OOXML.W_NS, 'w:r');
-      if (resultProperties) {
-        const properties = resultProperties.cloneNode(true) as Element;
-        for (const change of directChildElements(properties).filter((child) => isW(child, 'rPrChange'))) {
-          properties.removeChild(change);
-        }
-        run.appendChild(properties);
-      }
-      run.appendChild(control);
-      return run;
-    };
-    const fieldCharacter = (type: 'begin' | 'separate' | 'end'): Element => {
-      const control = document.createElementNS(OOXML.W_NS, 'w:fldChar');
-      control.setAttributeNS(OOXML.W_NS, 'w:fldCharType', type);
-      if (type === 'begin') {
-        for (const flag of ['fldLock', 'dirty']) {
-          const value = field.getAttributeNS(OOXML.W_NS, flag);
-          if (value !== null && value !== '') control.setAttributeNS(OOXML.W_NS, `w:${flag}`, value);
-        }
-        if (fieldData) control.appendChild(fieldData.cloneNode(true));
-      }
-      return controlRun(control);
-    };
-    const instruction = document.createElementNS(OOXML.W_NS, 'w:instrText');
-    instruction.setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:space', 'preserve');
-    instruction.appendChild(document.createTextNode(field.getAttributeNS(OOXML.W_NS, 'instr') ?? ''));
-    const parent = field.parentNode!;
-    for (const item of [fieldCharacter('begin'), controlRun(instruction), fieldCharacter('separate'), ...result, fieldCharacter('end')]) {
-      parent.insertBefore(item, field);
-    }
-    parent.removeChild(field);
+    replaceSimpleFieldWithComplexForm(field);
   }
   const ordinals = new Map<string, string>();
   for (const element of Array.from(document.getElementsByTagNameNS(OOXML.W_NS, '*'))) {

@@ -48,7 +48,7 @@ describe('Traceability: upstreamed generic Markdoc engine', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-156] domain behaviour plugs in through tags and transformBlock')(
+  test.openspec('[SDX-MDOC-160] domain behaviour plugs in through tags and transformBlock')(
     'Scenario: domain behaviour plugs in through tags and transformBlock',
     () => {
       const callout: BlockTagPlugin = {
@@ -77,7 +77,7 @@ describe('Traceability: upstreamed generic Markdoc engine', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-156] unhandled nodes fail loudly with a typed error')(
+  test.openspec('[SDX-MDOC-161] unhandled nodes fail loudly with a typed error')(
     'Scenario: unhandled nodes fail loudly with a typed error',
     () => {
       for (const [source, nodeType, tag] of [

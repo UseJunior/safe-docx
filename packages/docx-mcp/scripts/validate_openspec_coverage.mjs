@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -71,21 +72,64 @@ async function listFilesRecursively(rootDir, predicate) {
   return out.sort();
 }
 
-function parseFeatureIdFromTest(content, testFile) {
-  const direct = content.match(/const\s+TEST_FEATURE\s*=\s*['"]([^'"]+)['"]/);
-  if (direct) return direct[1];
-
-  if (!content.includes('OpenSpec traceability')) {
-    return null;
-  }
-
-  const described = content.match(/OpenSpec traceability:\s*([A-Za-z0-9_-]+)/);
-  if (described) return described[1];
-
-  throw new Error(`Cannot infer TEST_FEATURE from ${testFile}`);
+/**
+ * Parse a test file as TypeScript so that comments and the contents of string,
+ * template and regex literals can never act as a feature declaration or a
+ * scenario tag; only real declarations and call expressions count.
+ */
+function parseTestSource(content, testFile = 'test.ts') {
+  return ts.createSourceFile(testFile, content, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
 }
 
-function parseStoriesFromTest(content) {
+function literalText(node) {
+  return node && (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) ? node.text : null;
+}
+
+function walk(node, visit) {
+  visit(node);
+  ts.forEachChild(node, (child) => walk(child, visit));
+}
+
+function isDescribeCall(node) {
+  if (!ts.isCallExpression(node)) return false;
+  let callee = node.expression;
+  while (ts.isPropertyAccessExpression(callee)) callee = callee.expression;
+  return ts.isIdentifier(callee) && callee.text === 'describe';
+}
+
+/**
+ * A file's feature is its `const TEST_FEATURE = '...'` declaration or, for
+ * legacy suites, a `describe('OpenSpec traceability: <feature>', ...)` title.
+ * Comments and other string literals do not count.
+ */
+function parseFeatureIdFromTest(content, testFile) {
+  const source = parseTestSource(content, testFile);
+  let declared = null;
+  let described = null;
+  let markedWithoutFeature = false;
+  walk(source, (node) => {
+    if (declared === null && ts.isVariableDeclaration(node) && ts.isIdentifier(node.name)
+      && node.name.text === 'TEST_FEATURE') {
+      declared = literalText(node.initializer);
+    }
+    if (described === null && isDescribeCall(node)) {
+      const title = literalText(node.arguments[0]);
+      if (title !== null && title.includes('OpenSpec traceability')) {
+        const m = title.match(/OpenSpec traceability:\s*([A-Za-z0-9_-]+)/);
+        if (m) described = m[1];
+        else markedWithoutFeature = true;
+      }
+    }
+  });
+  if (declared) return declared;
+  if (described) return described;
+  if (markedWithoutFeature) {
+    throw new Error(`Cannot infer TEST_FEATURE from ${testFile}`);
+  }
+  return null;
+}
+
+function parseStoriesFromTest(content, testFile) {
   const stories = new Set();
   const storyIdsByName = new Map();
 
@@ -103,28 +147,67 @@ function parseStoriesFromTest(content) {
     storyIdsByName.set(normalized, ids);
   }
 
-  const viaHelper = /tagScenario\(\s*(['"`])([\s\S]*?)\1\s*,/g;
-  let m = viaHelper.exec(content);
-  while (m) {
-    addStory(m[2]);
-    m = viaHelper.exec(content);
-  }
-
-  const direct = /allure\.story\(\s*(['"`])([\s\S]*?)\1\s*\)/g;
-  m = direct.exec(content);
-  while (m) {
-    addStory(m[2]);
-    m = direct.exec(content);
-  }
-
-  const viaOpenspec = /\.openspec\(\s*(['"`])([\s\S]*?)\1\s*\)/g;
-  m = viaOpenspec.exec(content);
-  while (m) {
-    addStory(m[2]);
-    m = viaOpenspec.exec(content);
-  }
+  // Tag forms: tagScenario('story', ...), allure.story('story'), x.openspec('story').
+  walk(parseTestSource(content, testFile), (node) => {
+    if (!ts.isCallExpression(node) || node.arguments.length === 0) return;
+    const callee = node.expression;
+    const value = literalText(node.arguments[0]);
+    if (value === null) return;
+    if (ts.isIdentifier(callee) && callee.text === 'tagScenario' && node.arguments.length >= 2) {
+      addStory(value);
+    } else if (ts.isPropertyAccessExpression(callee) && node.arguments.length === 1) {
+      const name = callee.name.text;
+      if (name === 'openspec'
+        || (name === 'story' && ts.isIdentifier(callee.expression) && callee.expression.text === 'allure')) {
+        addStory(value);
+      }
+    }
+  });
 
   return { stories, storyIdsByName };
+}
+
+/**
+ * Scenario names under `## MODIFIED Requirements`. A MODIFIED requirement
+ * restates every scenario of a requirement that an earlier change introduced;
+ * those tests stay with that change (a test file declares one TEST_FEATURE),
+ * so these scenarios may be mapped by any traceability test.
+ */
+function parseModifiedScenarioNames(content) {
+  const names = new Set();
+  let inModified = false;
+  for (const line of content.split('\n')) {
+    const section = line.match(/^##\s+(ADDED|MODIFIED|REMOVED|RENAMED) Requirements\s*$/);
+    if (section) {
+      inModified = section[1] === 'MODIFIED';
+      continue;
+    }
+    if (/^##\s+/.test(line)) inModified = false;
+    const scenario = inModified ? line.match(/^\s*####\s+Scenario:\s*(.+?)\s*$/) : null;
+    if (scenario) names.add(normalizeScenarioName(scenario[1]));
+  }
+  return names;
+}
+
+async function collectStoriesAcrossFiles(testFiles) {
+  const storyToFiles = new Map();
+  const storyIdsByName = new Map();
+  for (const tf of testFiles) {
+    const content = await fs.readFile(tf, 'utf-8');
+    const relTestFile = path.relative(PACKAGE_ROOT, tf).split(path.sep).join('/');
+    const parsed = parseStoriesFromTest(content, tf);
+    for (const story of parsed.stories) {
+      const files = storyToFiles.get(story) ?? new Set();
+      files.add(relTestFile);
+      storyToFiles.set(story, files);
+    }
+    for (const [story, ids] of parsed.storyIdsByName) {
+      const existing = storyIdsByName.get(story) ?? new Set();
+      for (const id of ids) existing.add(id);
+      storyIdsByName.set(story, existing);
+    }
+  }
+  return { storyToFiles, storyIdsByName };
 }
 
 function parseSkippedStoriesFromTest(content) {
@@ -252,7 +335,7 @@ function printSet(title, values) {
   }
 }
 
-async function validateFeatureCoverage({ feature, testFiles, featureSpecFiles }) {
+async function validateFeatureCoverage({ feature, testFiles, featureSpecFiles, inherited }) {
   const storySet = new Set();
   const skippedStorySet = new Set();
   const pendingMarkerSet = new Set();
@@ -261,7 +344,7 @@ async function validateFeatureCoverage({ feature, testFiles, featureSpecFiles })
   for (const tf of testFiles) {
     const content = await fs.readFile(tf, 'utf-8');
     const relTestFile = path.relative(PACKAGE_ROOT, tf).split(path.sep).join('/');
-    const parsedStories = parseStoriesFromTest(content);
+    const parsedStories = parseStoriesFromTest(content, tf);
     for (const story of parsedStories.stories) {
       storySet.add(story);
       const files = storyToFiles.get(story) ?? new Set();
@@ -301,9 +384,11 @@ async function validateFeatureCoverage({ feature, testFiles, featureSpecFiles })
   const scenarioEntries = [];
   const seenScenarios = new Set();
   const serialIdMap = new Map();
+  const modifiedScenarioNames = new Set();
   for (const sf of specFiles) {
     const content = await fs.readFile(sf, 'utf-8');
     for (const [id, name] of parseSerialIdMap(content)) serialIdMap.set(id, name);
+    for (const name of parseModifiedScenarioNames(content)) modifiedScenarioNames.add(name);
     for (const scenario of parseScenariosFromSpec(content)) {
       if (seenScenarios.has(scenario.name)) {
         continue;
@@ -356,6 +441,34 @@ async function validateFeatureCoverage({ feature, testFiles, featureSpecFiles })
     const existing = resolvedStoryIdsByName.get(resolvedName) ?? new Set();
     for (const id of ids) existing.add(id);
     resolvedStoryIdsByName.set(resolvedName, existing);
+  }
+
+  // MODIFIED scenarios not mapped by this feature's tests may be mapped by any
+  // feature-declaring traceability test (see parseModifiedScenarioNames),
+  // resolving serial-ID-only stories through this feature's spec.
+  if (modifiedScenarioNames.size > 0 && inherited) {
+    const resolveName = (story) => (SERIAL_ID_RE.test(story) && serialIdMap.has(story) ? serialIdMap.get(story) : story);
+    const inheritedFiles = new Map();
+    const inheritedIds = new Map();
+    for (const [story, files] of inherited.storyToFiles) {
+      const name = resolveName(story);
+      const merged = inheritedFiles.get(name) ?? new Set();
+      for (const f of files) merged.add(f);
+      inheritedFiles.set(name, merged);
+    }
+    for (const [story, ids] of inherited.storyIdsByName) {
+      const name = resolveName(story);
+      const merged = inheritedIds.get(name) ?? new Set();
+      for (const id of ids) merged.add(id);
+      inheritedIds.set(name, merged);
+    }
+    for (const name of modifiedScenarioNames) {
+      if (resolvedStorySet.has(name) || !inheritedFiles.has(name)) continue;
+      resolvedStorySet.add(name);
+      resolvedStoryToFiles.set(name, inheritedFiles.get(name));
+      const ids = inheritedIds.get(name);
+      if (ids) resolvedStoryIdsByName.set(name, ids);
+    }
   }
 
   const scenarios = scenarioEntries.map((entry) => entry.name).sort();
@@ -563,6 +676,8 @@ async function main() {
     byFeature.set(feature, list);
   }
 
+  const inherited = await collectStoriesAcrossFiles([...byFeature.values()].flat());
+
   const mappedTraceabilityFeatures = [...byFeature.keys()]
     .filter((feature) => knownFeatures.includes(feature))
     .sort();
@@ -620,7 +735,7 @@ async function main() {
       continue;
     }
 
-    const report = await validateFeatureCoverage({ feature, testFiles: files, featureSpecFiles });
+    const report = await validateFeatureCoverage({ feature, testFiles: files, featureSpecFiles, inherited });
     reports.push(report);
     if (report.ok) {
       const extraSuffix = report.extra.length > 0

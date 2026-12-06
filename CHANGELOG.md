@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- `compareDocuments` tracks a header or footer that holds a simple field
+  (`w:fldSimple`, such as Word's `Page <PAGE>` footer) when the header or
+  footer is attached, dropped, or comes or goes with a section break. Before,
+  only the runs inside the field were tracked, so the field stayed live:
+  Reject All of an added page-number footer would still have shown the page
+  number, and the comparison refused with `UnsupportedTextBoxRevisionError`
+  instead of publishing that. The field is
+  now tracked in its equivalent complex form, so Accept All and Reject All
+  show the revised and the original footer. A simple field that already sits
+  in a tracked insertion or deletion inside the story (through a content
+  control or custom XML element) is left as it is, and such a comparison
+  still refuses. (#1663)
 - `docx-markdoc create` can set text in small capitals. Wrap inline text in
   `{% smallcaps %}…{% /smallcaps %}` to give its runs `w:smallCaps`; text
   outside the tag, such as an article label or the period after a title,

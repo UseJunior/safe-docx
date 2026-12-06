@@ -280,7 +280,7 @@ formatting cannot be preserved under that policy without ambiguity.
 - **WHEN** clean and tracked outputs are produced
 - **THEN** the revised text SHALL inherit the admitted source paragraph and run properties
 
-#### Scenario: [SDX-MDOC-09] Localized edits preserve mixed source formatting
+#### Scenario: [SDX-MDOC-157] Localized edits preserve mixed source formatting
 - **GIVEN** a source paragraph containing multiple coalesced run-formatting classes
 - **AND** every replacement lies wholly within one source formatting class
 - **WHEN** clean and tracked outputs are produced
@@ -294,7 +294,7 @@ formatting cannot be preserved under that policy without ambiguity.
 - **THEN** compilation SHALL fail with a diagnostic identifying the anchor and required selective detail
 - **AND** SHALL NOT silently flatten or choose formatting
 
-#### Scenario: [SDX-MDOC-10] Explicit source span resolves an ambiguous boundary
+#### Scenario: [SDX-MDOC-158] Explicit source span resolves an ambiguous boundary
 - **GIVEN** an insertion or replacement whose implicit formatting source is ambiguous
 - **AND** the operation names a unique source substring occupying one coalesced formatting class
 - **WHEN** compilation runs
@@ -1080,7 +1080,7 @@ A source comment or reply that `compileMarkdoc` re-emits (because its author, in
 A newly authored comment with no `date` attribute SHALL still be stamped with
 the compile time.
 
-#### Scenario: [SDX-MDOC-154] An undated source thread is re-emitted without a date
+#### Scenario: [SDX-MDOC-159] An undated source thread is re-emitted without a date
 - **GIVEN** a source document whose comment thread carries no `w:date`
 - **WHEN** the root's `author` changes and the Markdoc is compiled
 - **THEN** no `w:comment` in the output SHALL carry a `w:date`
@@ -1135,13 +1135,13 @@ loudly on any node or tag no seam handles.
 - **AND** the field SHALL render through the caller's resolver and theme, and an unresolved field without a resolver SHALL throw
 - **AND** list levels deeper than the cap SHALL reuse the deepest level
 
-#### Scenario: [SDX-MDOC-156] domain behaviour plugs in through tags and transformBlock
+#### Scenario: [SDX-MDOC-160] domain behaviour plugs in through tags and transformBlock
 - **GIVEN** a block tag plugin and a transformBlock hook
 - **WHEN** Markdoc using the tag and a paragraph matched by the hook is rendered
 - **THEN** the plugin's blocks and the hook's replacement SHALL appear in document order
 - **AND** an inline tag plugin SHALL render inside text, and a plugin requesting `breakLines` SHALL receive line breaks instead of spaces
 
-#### Scenario: [SDX-MDOC-156] unhandled nodes fail loudly with a typed error
+#### Scenario: [SDX-MDOC-161] unhandled nodes fail loudly with a typed error
 - **GIVEN** an image, a blockquote, an unknown block tag and an unknown inline tag
 - **WHEN** each is rendered without a handling plugin
 - **THEN** rendering SHALL throw `MarkdocxUnhandledNodeError` carrying the node type and tag name
@@ -1166,7 +1166,7 @@ come from named paragraph styles over document defaults.
 - **AND** every bare bracket SHALL be literal text, never highlighted and never an error, balanced or not
 - **AND** `{% fill %}` inside `{% literal %}`, inside a legend, or with no text SHALL fail with `INVALID_FILL_IN`
 
-#### Scenario: [SDX-MDOC-CREATE-02] fill-ins: brackets restores automatic bracket highlighting
+#### Scenario: [SDX-MDOC-CREATE-16] fill-ins: brackets restores automatic bracket highlighting
 - **GIVEN** frontmatter `fill-ins: brackets`
 - **WHEN** a paragraph with nested brackets, brackets inside bold text, a legend and a `literal` tag is created
 - **THEN** every character from an opening bracket to its matching closing bracket SHALL be highlighted, as in v0.24
@@ -2026,4 +2026,440 @@ the fixed default 2006-01-01T00:00:00Z.
 #### Scenario: [SDX-MDOC-DOCPROPS-03] invalid property keys are refused
 - **WHEN** the frontmatter has a `modified` that is not a date or is earlier than `date`, or an empty `application` or `last-modified-by`
 - **THEN** creation SHALL fail with `UNSUPPORTED_CREATION_FRONTMATTER` before anything is written
+
+### Requirement: Run-in legal numbering in created documents
+
+The creation grammar SHALL admit a top-level block tag
+`{% run-in-paragraph level="…" heading="…" %}…{% /run-in-paragraph %}`, in its
+self-closing, one-line or block form, holding at most one paragraph of body
+text. `level` SHALL be `article`, `section`, `clause` or `subclause`;
+`heading` SHALL be one line of text, required for an article and a section.
+Each tag SHALL become one `BodyText` paragraph numbered through its own
+`w:numPr` at that level of one multilevel definition: `%1.` (decimal),
+`%1.%2` (the section zero-padded), `(%3)` (lower letter) and `(%4)` (lower
+Roman), each followed by a space, so Word restarts each level under the
+level above it. The paragraph's text SHALL be its heading (bold for an
+article, underlined below it), a period unless the heading ends in
+`.`, `:`, `;`, `?` or `!`, a space, and the body text. A run-in article SHALL
+keep with the next paragraph.
+
+A level SHALL need the level above it since the last paragraph of that level:
+a section an article, a clause a section of the current article, a subclause
+a clause of the current section; otherwise the source SHALL fail with
+`RUN_IN_SKIPS_LEVEL`. Run-in paragraphs SHALL NOT be combined with
+frontmatter `heading-numbers` (`RUN_IN_WITH_HEADING_NUMBERS`).
+
+A `{% #id %}` on the tag SHALL make it a cross-reference target. A full
+`{% xref %}` SHALL show "2" for an article, "2.01" for a section, "2.01(a)"
+for a clause and "2.01(a)(i)" for a subclause, and `number="paragraph"` the
+level's own number ("2", "2.01", "(a)", "(i)"), each as a REF field whose
+cached result is that number; `format="section"` SHALL put "Section " before
+it. A text or relative reference to a run-in paragraph SHALL fail with
+`XREF_RUN_IN_FORM_UNSUPPORTED`. The source oracle SHALL derive every label
+and reference number from the source alone, and the read-back, round-trip,
+cross-reference and PDF checks SHALL compare them with the DOCX.
+
+#### Scenario: [SDX-MDOC-RUNIN-01] run-in paragraphs are numbered by a real multilevel list with their heading inline
+- **GIVEN** a source with two run-in articles, sections under each, a clause and a subclause, each with a heading or body text
+- **WHEN** it is created
+- **THEN** each paragraph SHALL carry `w:numPr` at its level of one abstract definition whose levels are `%1.`, `%1.%2` (decimalZero), `(%3)` and `(%4)`, and docx-core's label computation SHALL label them "1.", "1.01", "(a)", "(i)", "2.", "2.01"
+- **AND** each paragraph's text SHALL be its formatted heading, its period, and its body text, the article's heading bold and the others underlined
+- **AND** every check SHALL pass, the emitted document SHALL validate against the transitional schema, and a source without the tag SHALL build as before
+
+#### Scenario: [SDX-MDOC-RUNIN-02] cross-references to run-in paragraphs show the full number Word shows
+- **GIVEN** xrefs to a run-in article, section, clause and subclause in full, with `format="section"`, and as paragraph numbers
+- **WHEN** the source is created
+- **THEN** the REF fields SHALL carry `\w` or `\n` and the cached results "1", "Section 1.01", "1.01(a)", "Section 1.01(a)(i)", "(a)" and "1.01" as the source oracle expects
+- **AND** a lowering whose numbering starts the sections at 2 SHALL fail the build, and a DOCX whose cached REF result is edited to a stale number SHALL fail the cross-reference check
+
+#### Scenario: [SDX-MDOC-RUNIN-03] run-in sources that readers would number differently fail closed
+- **GIVEN** a section before any article, a clause directly under an article, a subclause directly under a section, run-in paragraphs with `heading-numbers: legal`, a section without a heading, an unknown level, two paragraphs in one tag, and text and relative xrefs to a run-in paragraph
+- **WHEN** each is created
+- **THEN** each SHALL fail with `RUN_IN_SKIPS_LEVEL`, `RUN_IN_WITH_HEADING_NUMBERS`, `INVALID_RUN_IN_PARAGRAPH` or `XREF_RUN_IN_FORM_UNSUPPORTED` and a source line
+
+### Requirement: Table of contents in created documents
+
+The creation grammar SHALL admit one top-level `{% toc /%}` and an inline
+`{% tc level=N %}…{% /tc %}` (N 1, 2 or 3) whose plain, bold, italic or
+underlined content shows where it sits and is also a table-of-contents
+entry. With a `{% toc /%}`, every `##` and `###` heading SHALL carry a TC
+entry at level 1 or 2 whose text is its label and text with
+`heading-numbers: legal` ("ARTICLE II Remedies") and its text otherwise, and
+every run-in article and section a TC entry at level 1 or 2 whose text is its
+number and heading ("2.01 Engagement"). `{% tc %}` entries SHALL be written
+whether or not the document has a table of contents.
+
+The `{% toc /%}` SHALL become a TOC field `TOC \f \l "1-3" \n` whose cached
+result is written: one paragraph per TC entry in document order, in the
+`toc 1` to `toc 3` style of its level, holding the entry's text, which is
+what Word and LibreOffice list when they update the field. A table of
+contents with no entry SHALL fail with `TOC_WITHOUT_ENTRIES`, a second one
+with `DUPLICATE_TOC`, and an entry text holding a cross-reference, double
+quote or backslash with `TOC_ENTRY_TEXT_UNSUPPORTED` or `INVALID_TOC_ENTRY`.
+
+The read-back SHALL read the TOC field's cached result as its paragraphs'
+text and a TC field as nothing. The source oracle SHALL derive the entries
+from the source alone. A `tableOfContents` check SHALL hold the TOC
+instruction and each cached paragraph's text and style to the document's TC
+entries, with a negative control, so a stale cached result fails the build.
+
+#### Scenario: [SDX-MDOC-TOC-01] a toc tag writes a table of contents with its entries before fields are updated
+- **GIVEN** a source with a `{% toc /%}`, run-in articles and sections, and a `{% tc level=1 %}` entry in a body paragraph
+- **WHEN** it is created
+- **THEN** the TOC field SHALL span one paragraph per entry, "1. Services", "1.01 Engagement", …, each in its `toc n` style, and each heading paragraph SHALL carry its TC entry after its bookmark
+- **AND** the `{% tc %}` content SHALL show in its paragraph and list in the table of contents
+- **AND** the read-back, round trip, PDF and `tableOfContents` checks SHALL pass
+
+#### Scenario: [SDX-MDOC-TOC-02] numbered and unnumbered headings list in the table of contents
+- **GIVEN** a source with `heading-numbers: legal` headings and a `{% toc /%}`, and a source with unnumbered `##` and `###` headings and a `{% toc /%}`
+- **WHEN** each is created
+- **THEN** the first SHALL list "ARTICLE I …" and "Section 1.01 …" and the second the heading texts at levels 1 and 2
+- **AND** a text cross-reference to a heading SHALL still show only the heading's text
+
+#### Scenario: [SDX-MDOC-TOC-03] a stale or malformed table of contents fails closed
+- **GIVEN** a created DOCX whose cached table-of-contents entry is edited, a toc without entries, two toc tags, a tc without a level, and a heading listed in a table of contents that holds a double quote
+- **WHEN** each is checked or created
+- **THEN** the edited DOCX SHALL fail the `tableOfContents` check naming the entry, and each source SHALL fail with its code and line
+
+### Requirement: Roman page numbers and page-number restarts in created documents
+
+`page-number-format` SHALL admit `lower-roman` and `upper-roman`, which show
+the page number alone in that numeral, and `{% section %}` SHALL admit
+`page-number-start`, a whole number from 1 to 9999. Each section SHALL carry
+`w:pgNumType` with `w:fmt` `lowerRoman` or `upperRoman` when the footer it
+shows (declared or inherited) is roman, and `w:start` when it declares a
+start; a decimal section that numbers on SHALL carry none. A `pageNumbering`
+check SHALL hold each section's `w:pgNumType` to the source, with a negative
+control, and the PDF check SHALL expect each page's number in its section's
+numerals.
+
+#### Scenario: [SDX-MDOC-TOC-04] a roman front-matter section and a body restarting at 1
+- **GIVEN** a source whose frontmatter footer is `page-number-format: lower-roman` and whose `{% section page-numbers=true page-number-start=1 /%}` starts the body
+- **WHEN** it is created
+- **THEN** the first section SHALL carry `w:pgNumType w:fmt="lowerRoman"` and the second `w:start="1"`, the footers SHALL read back as page fields, and the `pageNumbering` check SHALL pass with its negative control detected
+- **AND** an invalid `page-number-start` SHALL fail with `INVALID_SECTION`
+
+### Requirement: Only explicitly external-facing rationales become comments
+
+Without the dangerous internal-comment capability, the system SHALL
+materialize rationale as a native root Word comment only when the rationale's
+visibility is exactly `external-facing` (see "Rationale visibility is explicit
+and fail-closed") and external comments are not suppressed. It SHALL NOT infer
+shareability from rationale text or surrounding edits, and SHALL fail before
+output if more than one rationale of the same visibility names the same
+operation. Rendering internal rationales as comments is governed by "One
+operation can carry separate private and public explanations".
+
+#### Scenario: [SDX-MDOC-34] Exact external-facing visibility selects one rationale
+- **GIVEN** one operation with one rationale whose visibility is exactly `external-facing`
+- **AND** external comments are not suppressed and the comment identity is valid
+- **WHEN** the Markdoc compiles
+- **THEN** the tracked DOCX SHALL contain exactly one native root comment carrying that rationale text
+- **AND** the comment SHALL be associated with that operation's tracked edit range
+
+#### Scenario: [SDX-MDOC-35] Internal rationales remain private metadata
+- **GIVEN** rationales whose visibility is `internal`
+- **WHEN** external comments are enabled without the dangerous internal-comment capability
+- **THEN** none of those rationales SHALL produce a comment
+- **AND** the system SHALL NOT infer shareability from rationale text or surrounding edits
+
+#### Scenario: [SDX-MDOC-36] Duplicate selected rationales fail closed
+- **GIVEN** two rationales of the same visibility naming the same operation
+- **WHEN** compilation begins
+- **THEN** compilation SHALL fail before document mutation with a stable diagnostic
+- **AND** no partial DOCX output SHALL be returned
+
+### Requirement: Rationale comment identity is explicit and deterministic
+
+The system SHALL accept rationale-comment author and initials as a separate
+nested compile configuration (or from the compilation profile). They SHALL come
+from caller input and SHALL NOT fall back to tracked-revision identity. A
+comment's date SHALL be the compilation's single build date, shared with its
+tracked revisions: the caller's `date`, the profile's pinned build date, or one
+UTC instant captured for the compilation (see "Canonical Markdoc can declare
+deterministic compilation identity"). Identical inputs, including the build
+date, SHALL produce identical comment metadata and identifiers.
+
+#### Scenario: [SDX-MDOC-37] Caller identity controls deterministic comment metadata
+- **GIVEN** valid non-empty comment author and initials plus a pinned build date
+- **WHEN** identical source, Markdoc, and compile options are compiled twice
+- **THEN** comment author, initials, date, identifiers, anchors, and serialized comment parts SHALL be identical
+- **AND** the comment date SHALL equal the build date
+- **AND** the tracked-revision author MAY differ without changing comment identity
+
+#### Scenario: [SDX-MDOC-38] Missing comment identity never falls back
+- **GIVEN** an external-facing rationale is to be materialized with an invalid comment author or initials
+- **WHEN** compilation begins
+- **THEN** compilation SHALL fail before mutation with a stable identity diagnostic
+- **AND** the compiler SHALL NOT substitute tracked-revision identity or defaults
+
+### Requirement: Each rationale anchors to its attributable tracked edit
+
+The system SHALL create one contiguous native comment range per selected
+rationale using compiler-retained operation attribution. The range SHALL exclude
+unrelated leading and trailing text and adjacent operations, and compilation
+SHALL fail before output when one exact attributable range cannot be produced.
+
+#### Scenario: [SDX-MDOC-39] Insertions anchor only inserted text
+- **GIVEN** a selected rationale for an insertion operation
+- **WHEN** the tracked DOCX is materialized
+- **THEN** the comment range SHALL cover exactly the inserted text attributable to that operation
+- **AND** SHALL exclude the anchor paragraph's unchanged neighboring text
+
+#### Scenario: [SDX-MDOC-40] Deletions remain commentable in tracked output
+- **GIVEN** a selected rationale for a deletion operation
+- **WHEN** the tracked DOCX is materialized
+- **THEN** the comment range SHALL cover exactly the deleted text retained in tracked markup
+- **AND** SHALL exclude unchanged neighboring text and adjacent revisions
+
+#### Scenario: [SDX-MDOC-41] Replacements prefer generated replacement text
+- **GIVEN** a selected rationale for a replacement or inline edit that emits inserted text
+- **WHEN** the tracked DOCX is materialized
+- **THEN** the comment range SHALL cover the inserted replacement text attributable to that operation
+- **AND** SHALL exclude deleted predecessor text, unchanged context, and adjacent operations
+
+#### Scenario: [SDX-MDOC-42] Multi-paragraph operation has one bounded comment
+- **GIVEN** one selected rationale whose attributable edit spans multiple paragraphs
+- **WHEN** the tracked DOCX is materialized
+- **THEN** exactly one comment range SHALL begin at the first attributable changed character and end at the last
+- **AND** unrelated leading and trailing clause text and adjacent operations SHALL remain outside the range
+- **AND** unchanged text between the endpoints MAY be included only where required by the single contiguous range
+
+#### Scenario: [SDX-MDOC-43] Ambiguous attribution emits no output
+- **GIVEN** selected rationale whose operation has no anchorable tracked content or overlaps another operation ambiguously
+- **WHEN** compilation attempts comment materialization
+- **THEN** compilation SHALL fail before returning output with a stable anchoring diagnostic
+- **AND** the compiler SHALL NOT anchor by rationale-text search or proximity
+
+### Requirement: Native comments preserve certified projections
+
+Comment materialization SHALL NOT change accept-all text, reject-all text,
+accept-all semantic formatting, or reject-all semantic formatting. Rationale
+text SHALL remain outside every operative-text projection and comment-only
+package changes SHALL NOT weaken existing delivery certification.
+
+#### Scenario: [SDX-MDOC-44] Commented and uncommented projections are equivalent
+- **GIVEN** the same source and Markdoc compiled with and without rationale-comment materialization
+- **WHEN** both tracked outputs are accepted and rejected and their formatting projections are verified
+- **THEN** both accept-all projections SHALL equal the generated clean document in text and semantic formatting
+- **AND** both reject-all projections SHALL equal the pinned source in text and semantic formatting
+- **AND** rationale text SHALL appear in neither operative-text projection
+
+#### Scenario: [SDX-MDOC-48] Projection processing preserves comment integrity
+- **GIVEN** a rationale comment anchored to inserted, deleted, replacement, or multi-paragraph tracked content
+- **WHEN** accept-all and reject-all projections are materialized
+- **THEN** each projection SHALL retain matching comment records, range starts, range ends, and references for every surviving annotation
+- **AND** when tracked anchor text does not survive, its comment range SHALL collapse to one deterministic zero-width boundary at the edit location
+- **AND** neither projection SHALL contain mismatched or partially retained native comment components
+
+### Requirement: Release verification fails closed on absent native comments
+
+When native comments are required, independent release verification SHALL report
+a positive valid native-comment count for materialized rationales and SHALL fail
+when no selected rationale produced a comment. Existing comment-record,
+range-start, range-end, reference, multiplicity, and identifier-uniqueness checks
+SHALL continue to apply.
+
+#### Scenario: [SDX-MDOC-45] Required native comments report a positive count
+- **GIVEN** compilation materialized at least one selected rationale comment
+- **WHEN** independent verification runs with `requireNativeComments: true`
+- **THEN** native-comment verification SHALL pass with a positive count
+- **AND** every comment record, range start, range end, and reference SHALL satisfy the existing integrity checks
+
+#### Scenario: [SDX-MDOC-46] Required native comments reject zero selected output
+- **GIVEN** comment materialization produced no native comment because no rationale was selected
+- **WHEN** independent verification runs with `requireNativeComments: true`
+- **THEN** native-comment verification SHALL fail its minimum-count requirement
+- **AND** the release verdict SHALL NOT treat an empty comment set as success
+
+### Requirement: Rationale comment fixtures remain synthetic and public-safe
+
+Tests and committed artifacts for rationale comments SHALL use only synthetic
+documents, identities, and rationale text. Private matter documents, private
+rationales, and extracts from a private corpus SHALL NOT enter repository
+fixtures, snapshots, logs, or diagnostics.
+
+#### Scenario: [SDX-MDOC-47] Public tests contain no matter artifacts
+- **GIVEN** rationale-comment tests in the public repository
+- **WHEN** their fixtures, snapshots, logs, and diagnostics are reviewed
+- **THEN** every document, identity, and rationale SHALL be synthetic
+- **AND** no private corpus path, text, or matter artifact SHALL be committed
+
+### Requirement: Brownfield annotations are first-class canonical Markdoc
+
+The system SHALL import admitted Word comments and footnotes as readable,
+editable canonical annotations. Each annotation SHALL retain a stable identity,
+structured body, source presentation, explicit audience, admitted source
+metadata, semantic role, and an explicit range-or-point anchor. Import SHALL NOT leave the
+annotation body available only as opaque content in the pinned DOCX.
+
+The admitted annotation body vocabulary SHALL include paragraphs and text runs
+with bold, italic, underline, six-digit RGB color, and Word highlight
+properties, together with every construct that another requirement admits in
+annotation bodies (such as "Annotation run style fidelity", "External annotation
+hyperlink fidelity", "Small caps in annotation bodies" and the supported REF
+fields of "Cross-references in imported documents"). Tables, drawings, fields
+outside the supported subset, tracked changes, embedded objects, and other body
+constructs that no requirement admits are unsupported and SHALL follow the
+strict-import diagnostic behavior below.
+
+#### Scenario: [SDX-MDOC-70] Ranged comment imports with editable content
+- **GIVEN** a Word comment with an admitted body and balanced range markers
+- **WHEN** the DOCX is imported to canonical Markdoc
+- **THEN** the comment body SHALL be readable and editable in the Markdoc
+- **AND** its exact start and end positions SHALL be represented as a range
+- **AND** its source presentation SHALL be `comment`
+
+#### Scenario: [SDX-MDOC-71] Footnote imports without invented selection
+- **GIVEN** a Word footnote with an admitted body and one body reference
+- **WHEN** the DOCX is imported to canonical Markdoc
+- **THEN** the footnote body SHALL be readable and editable in the Markdoc
+- **AND** its reference position SHALL be represented as a point anchor
+- **AND** its source presentation SHALL be `footnote`
+- **AND** no range start SHALL be inferred from nearby text
+
+#### Scenario: [SDX-MDOC-79] Imported footnote remains substantive by default
+- **GIVEN** a brownfield Word footnote with no explicit drafting-note mapping
+- **WHEN** the DOCX is imported to canonical Markdoc
+- **THEN** its semantic role SHALL default to `substantive-footnote`
+- **AND** an audience-wide presentation rule SHALL NOT convert or omit it
+- **AND** conversion or omission SHALL require an explicit per-annotation choice
+
+#### Scenario: [SDX-MDOC-72] Unsupported annotation content fails visibly
+- **GIVEN** a comment or footnote whose body or topology cannot be represented by
+  the admitted canonical annotation vocabulary without loss
+- **WHEN** strict import is requested
+- **THEN** import SHALL fail with a structured diagnostic identifying the annotation
+- **AND** SHALL NOT silently omit, flatten, or hide its negotiation content
+
+#### Scenario: [SDX-MDOC-81] Strict annotation import is atomic
+- **GIVEN** a document containing admitted annotations and one unsupported annotation
+- **WHEN** strict import is requested
+- **THEN** the canonical import SHALL fail as a whole with structured diagnostics
+- **AND** SHALL NOT publish a partial canonical document
+
+#### Scenario: [SDX-MDOC-84] Point comment imports and re-emits without an invented range
+- **GIVEN** a Word comment whose start and end markers sit at the same position
+- **WHEN** the DOCX is imported and the annotation is projected as a comment
+- **THEN** its `sourceAnchor` SHALL be a point at that position
+- **AND** the emitted comment SHALL start and end at that point with a non-lossy `comment` disposition
+
+### Requirement: Source annotation provenance is immutable
+
+Each canonical annotation SHALL retain immutable `sourcePresentation` of
+`comment`, `footnote`, or `authored` and an immutable `sourceAnchor` containing
+the imported or authored range-or-point geometry. Its current editable `anchor`
+and presentation preference SHALL be stored separately. Editing either SHALL
+NOT rewrite source provenance.
+
+#### Scenario: [SDX-MDOC-82] Explicit range preserves imported point provenance
+- **GIVEN** an annotation imported from a footnote with a point `sourceAnchor`
+- **WHEN** an editor replaces its current anchor with an explicit range
+- **THEN** later comment output SHALL use the current range
+- **AND** `sourcePresentation` SHALL remain `footnote`
+- **AND** `sourceAnchor` SHALL remain the imported point
+
+### Requirement: Annotation audience is explicit and never inferred from origin
+
+Canonical annotations SHALL declare `internal`, `external-facing`, or
+`unspecified` audience. Brownfield import SHALL default to `unspecified` unless
+the caller supplies an explicit mapping and SHALL NOT infer audience from
+author, comment presence, file origin, or prose.
+
+#### Scenario: [SDX-MDOC-73] Incoming Word comment has unspecified audience
+- **GIVEN** an imported Word comment with author and date metadata
+- **WHEN** no audience mapping is supplied
+- **THEN** its canonical audience SHALL be `unspecified`
+- **AND** its author and date SHALL NOT cause internal or external-facing classification
+
+### Requirement: Presentation is a reversible projection of canonical annotation
+
+The system SHALL project each canonical annotation as `preserve`, `comment`,
+`footnote`, or `omit` according to an explicit per-annotation choice or audience
+profile. Projection SHALL NOT destructively rewrite the canonical body, source
+presentation, anchor geometry, or admitted reply topology.
+
+#### Scenario: [SDX-MDOC-74] Comment range exports as styled footnote and later comment
+- **GIVEN** a canonical ranged annotation imported from a comment
+- **WHEN** one output projects it as a footnote with configured label and body styling
+- **THEN** the footnote reference SHALL be placed at the range end
+- **AND** the configured styling SHALL affect only the output presentation
+- **WHEN** a later output projects the unchanged annotation as a comment
+- **THEN** the original start and end range SHALL be restored
+
+#### Scenario: [SDX-MDOC-75] Imported footnote exports transparently as point comment
+- **GIVEN** a canonical point annotation imported from a footnote
+- **AND** the annotation explicitly selects `presentation="comment"` (an imported footnote stays substantive and refuses a profile-only comment choice, see SDX-MDOC-79)
+- **WHEN** the Markdoc compiles
+- **THEN** the system SHALL emit a point comment at the preserved point
+- **AND** SHALL report that no selected range was available
+- **AND** SHALL NOT guess or expand the anchor to a word, sentence, or paragraph
+
+#### Scenario: [SDX-MDOC-76] Explicit later range replaces point-comment fallback
+- **GIVEN** a canonical point annotation whose editor explicitly supplies a valid range
+- **WHEN** a later output projects it as a comment
+- **THEN** the comment SHALL use the supplied start and end positions
+- **AND** later footnote projection SHALL still use the range end deterministically
+
+#### Scenario: [SDX-MDOC-77] Unspecified audience fails closed without routing policy
+- **GIVEN** a canonical annotation whose audience is `unspecified`
+- **WHEN** export uses a profile with no `unspecified` rule and no per-annotation choice
+- **THEN** export SHALL fail before publishing output
+- **AND** SHALL identify the unrouted annotation
+
+#### Scenario: [SDX-MDOC-83] Authored annotation preserve fallback is a comment
+- **GIVEN** an authored canonical annotation with no explicit presentation preference
+- **WHEN** an output profile selects `preserve`
+- **THEN** the annotation SHALL be emitted as a comment
+- **AND** its current point or range anchor SHALL be preserved without guessed expansion
+
+#### Scenario: [SDX-MDOC-85] Audience profiles switch presentation without rewriting the annotation
+- **GIVEN** an internal drafting-note annotation imported from a comment
+- **WHEN** it is compiled once with an internal comment rule and once with an internal footnote rule carrying a styled prefix, separator and body style
+- **THEN** the first output SHALL contain the comment and the second a footnote whose text starts with the prefix and separator
+- **AND** both compilations SHALL keep the same canonical annotation body, with different profile digests and a lossy `footnote` disposition for the range
+
+#### Scenario: [SDX-MDOC-86] Reply topology survives comment projection and is reported lossy otherwise
+- **GIVEN** an imported comment with a reply
+- **WHEN** both are projected as comments, and separately as footnotes
+- **THEN** the comment output SHALL keep the reply under its parent
+- **AND** the footnote projection of the reply SHALL be reported lossy
+
+#### Scenario: [SDX-MDOC-89] CLI audience note profiles are parsed and conflicting sources refused
+- **GIVEN** the CLI flags `--external-notes`, `--internal-notes` and `--unspecified-notes`
+- **WHEN** they are parsed
+- **THEN** each audience SHALL map to its `preserve`, `comment`, `footnote` or `omit` choice
+- **AND** combining them with `--note-profile`, or passing another value, SHALL fail with an actionable message
+
+#### Scenario: [SDX-MDOC-91] Omission is recorded as an intentional lossy projection
+- **GIVEN** an imported root comment, with no reply parent, whose presentation is `omit`
+- **WHEN** the Markdoc compiles
+- **THEN** its disposition SHALL be `omit` and lossy
+- **AND** the rendering certificate SHALL warn that the annotation is intentionally absent
+
+### Requirement: Annotation bodies remain editable independently of presentation
+
+Editing a canonical annotation body or its admitted structured formatting SHALL
+change subsequent comment and footnote projections while leaving operative
+document text and anchor geometry unchanged unless the editor explicitly edits
+the anchor.
+
+#### Scenario: [SDX-MDOC-78] One body edit feeds both presentations
+- **GIVEN** a canonical annotation whose body is edited in Markdoc
+- **WHEN** comment and styled-footnote outputs are compiled from that revision
+- **THEN** both outputs SHALL contain the edited semantic body
+- **AND** neither output SHALL require an intermediate destructive conversion
+- **AND** operative document text SHALL remain unchanged
+
+#### Scenario: [SDX-MDOC-80] Text edit cannot silently relocate an anchor
+- **GIVEN** a canonical annotation anchored to document text
+- **WHEN** an operative-text edit makes that anchor ambiguous or unresolvable
+- **THEN** compilation SHALL fail with a diagnostic identifying the annotation
+- **AND** SHALL NOT silently move, expand, collapse, or discard the anchor
+
+#### Scenario: [SDX-MDOC-88] An unambiguous operative-text edit remaps the anchor
+- **GIVEN** a ranged comment on text that an operative edit shifts without touching it
+- **WHEN** the Markdoc compiles
+- **THEN** the emitted comment SHALL cover the same text at its new offsets
+- **AND** the annotation's `sourceAnchor` SHALL remain the imported range
 
