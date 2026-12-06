@@ -37,7 +37,7 @@ import {
   pageStorySlots,
   resolveEffectiveStoryBindings,
 } from './effectiveStoryBindings.js';
-import { assertAncillaryTextBoxStoryProjection } from './textBoxRevisionSafety.js';
+import { assertAncillaryTextBoxStoryProjection, type UnrepresentedStoryParts } from './textBoxRevisionSafety.js';
 
 const TEST_FEATURE = 'track-header-footer-slot-lifecycle';
 
@@ -263,6 +263,32 @@ async function withHeaderTextBox(buffer: Buffer, text: string): Promise<Buffer> 
   return archive.save();
 }
 
+/**
+ * A title-page section with even pages on, whose default and even footers
+ * are separate parts with the same text and whose first-page footer differs.
+ * The revision turns even pages off and points the even footer reference at
+ * the first-page footer part. Under the original's switch the even footer
+ * page shows that part, which the redline shows only on the first page
+ * (third review of #1676).
+ */
+const sharedFirstFooterInputs = (): Promise<[Buffer, Buffer]> => {
+  const references =
+    ref('header', 'rIdHd') + ref('header', 'rIdHe', 'even') + ref('footer', 'rIdFd') + ref('footer', 'rIdFf', 'first');
+  const common = [
+    part('rIdHd', 'header', 'header1.xml', 'Default header'),
+    part('rIdHe', 'header', 'header2.xml', 'Original even header'),
+    part('rIdFd', 'footer', 'footer1.xml', 'Default and original even'),
+    part('rIdFf', 'footer', 'footer3.xml', 'First only in original'),
+  ];
+  return Promise.all([
+    packageWith(paragraph('Body'), references + ref('footer', 'rIdFe', 'even'), [
+      ...common,
+      part('rIdFe', 'footer', 'footer2.xml', 'Default and original even'),
+    ], { titlePage: true, settingsContents: EVEN_AND_ODD }),
+    packageWith(paragraph('Body, revised'), references + ref('footer', 'rIdFf', 'even'), common, { titlePage: true }),
+  ]);
+};
+
 describe('header/footer slots with a changed display switch (#1665)', { timeout: LOAD_SENSITIVE_TIMEOUT_MS }, () => {
   test.openspec('[SDX-CMP-SLOTLIFE-02] A header or footer dropped from a surviving section is tracked as deleted content')(
     'tracks first-page stories dropped together with w:titlePg',
@@ -439,6 +465,93 @@ describe('header/footer slots with a changed display switch (#1665)', { timeout:
         await expect(compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS)).rejects.toThrow(
           /Reject All section 1 even header/u,
         );
+      });
+    },
+  );
+
+  test(
+    'the projection check refuses an even page the original switch moves onto a part the redline shows only on the first page',
+    async ({ given, when, then }: AllureBddContext) => {
+      // Third review of #1676: the even footer page matches under the
+      // redline's switch, and the redline shows the listed first-page footer
+      // part on the first page. Under the original's switch the even page
+      // moves onto that part, so it is not held to its revised story there.
+      const [original, revised] = await given('the even footer reference pointed at the first-page footer part while even pages are turned off', sharedFirstFooterInputs);
+      await when('the revised package stands in for the redline', () => undefined);
+      await then('with both even slots listed, the redline is refused', async () => {
+        await expect(assertAncillaryTextBoxStoryProjection(original, revised, revised, {
+          changes: [
+            { scope: 'header', kind: 'changed', sectionIndex: 0, role: 'even' },
+            { scope: 'footer', kind: 'changed', sectionIndex: 0, role: 'even' },
+          ],
+          comparedPartPaths: new Set(),
+        })).rejects.toThrow(/Reject All section 1 even header/u);
+      });
+    },
+  );
+
+  test(
+    'refuses a redline whose even footer would show the first-page footer under the original switch',
+    async ({ given, when }: AllureBddContext) => {
+      // Third review of #1676, end to end: a text-box edit in the default
+      // header reaches the ancillary check and the even header keeps an
+      // earlier tracked insertion.
+      const [original, revised] = await given('the shared first-page footer case with a header text box and an earlier insertion', async () => {
+        const [left, right] = await sharedFirstFooterInputs();
+        const archive = await DocxArchive.load(right);
+        archive.setFile('word/header2.xml', (await archive.getFile('word/header2.xml'))!.replace(
+          '</w:r>',
+          '</w:r><w:ins w:id="7" w:author="Earlier"><w:r><w:t> Added</w:t></w:r></w:ins>',
+        ));
+        return Promise.all([withHeaderTextBox(left, 'Old box'), withHeaderTextBox(await archive.save(), 'New box')]);
+      });
+      await when('the pair is compared, the comparison refuses instead of publishing', async () => {
+        await expect(compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS)).rejects.toThrow(
+          /Reject All section 1 even header/u,
+        );
+      });
+    },
+  );
+
+  test(
+    'the projection check still holds a listed part to its revised story on pages whose part the original switch keeps',
+    async ({ given, when, then }: AllureBddContext) => {
+      // Control for the third review of #1676: the listed default header
+      // shows on the first and odd pages under both switches, so it stays
+      // held to its revised story there. The even footer page differs under
+      // the redline's switch and is listed; under the original's switch it
+      // and the even header page move onto the unchanged dormant even parts,
+      // which show the original's stories.
+      const references =
+        ref('header', 'rIdHd') + ref('header', 'rIdHe', 'even') + ref('footer', 'rIdFd') + ref('footer', 'rIdFe', 'even');
+      const stories = (defaultHeader: string): Part[] => [
+        part('rIdHd', 'header', 'header1.xml', defaultHeader),
+        part('rIdHe', 'header', 'header2.xml', 'Original even header'),
+        part('rIdFd', 'footer', 'footer1.xml', 'Default footer'),
+        part('rIdFe', 'footer', 'footer2.xml', 'Original even footer'),
+      ];
+      const [original, revised] = await given('distinct default and even stories; the revision turns even pages off and edits the default header', () =>
+        Promise.all([
+          packageWith(paragraph('Body'), references, stories('Default header'), { settingsContents: EVEN_AND_ODD }),
+          packageWith(paragraph('Body'), references, stories('Revised default header')),
+        ]));
+      const listing = {
+        changes: [
+          { scope: 'header', kind: 'changed', sectionIndex: 0, role: 'default' },
+          { scope: 'header', kind: 'changed', sectionIndex: 0, role: 'even' },
+          { scope: 'footer', kind: 'changed', sectionIndex: 0, role: 'even' },
+        ] as UnrepresentedStoryParts['changes'],
+        comparedPartPaths: new Set<string>(),
+      };
+      await when('the revised package stands in for the redline', () => undefined);
+      await then('the redline passes', async () => {
+        await expect(assertAncillaryTextBoxStoryProjection(original, revised, revised, listing)).resolves.toBeUndefined();
+      });
+      await then('without the default header listed, it is refused', async () => {
+        await expect(assertAncillaryTextBoxStoryProjection(original, revised, revised, {
+          ...listing,
+          changes: listing.changes.filter((change) => change.role !== 'default'),
+        })).rejects.toThrow(/Reject All section 1 (first|odd) header/u);
       });
     },
   );
