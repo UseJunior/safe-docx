@@ -16,9 +16,10 @@
   deleted after a paragraph whose mark is formatted differently (for example
   a bold heading mark before an italic body paragraph), the redline now
   deletes the paragraph's own mark rather than the heading's, so Accept All
-  in Word keeps the heading's mark formatting. Before a table, the deletion
-  still moves to the heading's mark and the deleted paragraph's mark records
-  its own formatting in a formatting revision. At the end of the document it
+  in Word keeps the heading's mark formatting. Before a table or another
+  non-paragraph block (a content control or custom XML element), the
+  deletion still moves to the heading's mark and the deleted paragraph's
+  mark records its own formatting in a formatting revision. At the end of the document it
   also still moves there, without that revision: Word cannot accept or
   reject any revision on a document's last paragraph mark, so the heading's
   paragraph mark takes the last paragraph's mark formatting on Accept All.

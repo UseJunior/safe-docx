@@ -351,4 +351,45 @@ describe('formatting fidelity at the story\'s last paragraph mark', () => {
       });
     },
   );
+  test.openspec('[SDX-CMP-FIDMARK-11] A deleted paragraph before a content control or custom XML block moves its mark formatting through a w:rPrChange')(
+    'relocates a whole-paragraph deletion followed by a w:sdt or w:customXml block and records its own mark formatting in a w:rPrChange',
+    async ({ given, when, then }: AllureBddContext) => {
+      const followers = {
+        contentControl: '<w:sdt><w:sdtPr><w:id w:val="5"/></w:sdtPr><w:sdtContent><w:p><w:r><w:t>Control text</w:t></w:r></w:p></w:sdtContent></w:sdt>',
+        customXml: '<w:customXml w:uri="urn:example" w:element="clause"><w:p><w:r><w:t>Custom XML text</w:t></w:r></w:p></w:customXml>',
+      };
+      const pairs = await given('for each follower, an original with a bold heading mark, an italic paragraph and the block, and a revision deleting the italic paragraph', async () =>
+        Object.fromEntries(await Promise.all(Object.entries(followers).map(async ([kind, block]) => [kind, [
+          await buildDocxFromBodyXml(justified('HEADING', HEADING_MARK) + justified('BODYGONE', '<w:i/>') + block),
+          await buildDocxFromBodyXml(justified('HEADING', HEADING_MARK) + block),
+        ]] as [string, [Buffer, Buffer]]))));
+      const results = await when('each pair is compared', async () => Object.fromEntries(await Promise.all(
+        Object.entries(pairs).map(async ([kind, [original, revised]]) => [kind, await compareMeasured(original, revised)]))));
+      /** Text and paragraph-mark glyph names of each body-level paragraph in `xml`. */
+      const bodyMarks = (xml: string): Array<[string, string[]]> => {
+        const body = parseDocumentXml(xml).getElementsByTagNameNS(W, 'body')[0]!;
+        return Array.from(body.childNodes)
+          .filter((child) => child.nodeType === 1 && (child as Element).localName === 'p')
+          .map((paragraph) => {
+            const mark = (paragraph as Element).getElementsByTagNameNS(W, 'pPr')[0]?.getElementsByTagNameNS(W, 'rPr')[0];
+            const glyphs = Array.from(mark?.childNodes ?? []).filter((child) => child.nodeType === 1)
+              .map((child) => (child as Element).localName);
+            return [(paragraph as Element).textContent ?? '', glyphs];
+          });
+      };
+      for (const kind of Object.keys(followers)) {
+        await then(`${kind}: the deletion sits on the heading mark and the deleted paragraph mark records its own formatting`, () => {
+          expect(markRevisionNames(results[kind]!.candidateXml)).toEqual([['del'], ['rPrChange']]);
+          expect(results[kind]!.fidelity.accept.score).toBe(1);
+          expect(results[kind]!.fidelity.reject.score).toBe(1);
+        });
+        await then(`${kind}: Accept All keeps the heading mark and Reject All restores the deleted paragraph mark`, () => {
+          expect(bodyMarks(projectWithSurvivingMarkProperties(results[kind]!.candidateXml, 'accept')))
+            .toEqual([['HEADING', ['b', 'i', 'sz']]]);
+          expect(bodyMarks(projectWithSurvivingMarkProperties(results[kind]!.candidateXml, 'reject')))
+            .toEqual([['HEADING', ['b', 'i', 'sz']], ['BODYGONE', ['i']]]);
+        });
+      }
+    },
+  );
 });
