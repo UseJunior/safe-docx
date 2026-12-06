@@ -10,7 +10,10 @@
   number, and the comparison refused with `UnsupportedTextBoxRevisionError`
   instead of publishing that. The field is
   now tracked in its equivalent complex form, so Accept All and Reject All
-  show the revised and the original footer. (#1663)
+  show the revised and the original footer. A simple field that already sits
+  in a tracked insertion or deletion inside the story (through a content
+  control or custom XML element) is left as it is, and such a comparison
+  still refuses. (#1663)
 - `docx-markdoc create` can set text in small capitals. Wrap inline text in
   `{% smallcaps %}…{% /smallcaps %}` to give its runs `w:smallCaps`; text
   outside the tag, such as an article label or the period after a title,
