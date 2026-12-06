@@ -38,3 +38,7 @@ outer drawing object.
 - Fixes: #713
 - Related: #647, #688, #718
 - Follow-up slice: #726
+
+## Archived without spec changes
+
+Shipped in #727, #730, #1403 and #1450. VML text-box comparison is current, but the delta still describes in-place comparison, a Lean certificate (TXBX-05) and fail-closed clauses that later work relaxed. Applying the delta would make the removed parts canonical, so it was archived with `--skip-specs` and canonical specs are unchanged. Canonical specs cover some of the current behaviour only in general terms (for example, tagged publication's ownership of text-box and ancillary stories and its formatting and field gates); the detailed clauses here were not incorporated, and restating them belongs in a new change.

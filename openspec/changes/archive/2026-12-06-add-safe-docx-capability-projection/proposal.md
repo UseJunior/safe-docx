@@ -24,3 +24,7 @@ rewriting the neutral capability definitions.
 - Affected code: `spec-compliance/capabilities/`, `spec-compliance/generated/`,
   `scripts/`, root package scripts and CI preflight
 - Runtime API compatibility: no runtime or published-package changes
+
+## Archived without spec changes
+
+Shipped in #603. The capability-projection generator is current, but its Lean scope scenario and Lean report clause were stripped in #826. Applying the delta would make the removed parts canonical, so it was archived with `--skip-specs` and canonical specs are unchanged. Canonical specs cover some of the current behaviour only in general terms (for example, tagged publication's ownership of text-box and ancillary stories and its formatting and field gates); the detailed clauses here were not incorporated, and restating them belongs in a new change.

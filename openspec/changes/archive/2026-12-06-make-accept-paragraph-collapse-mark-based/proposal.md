@@ -48,3 +48,7 @@ round-trip safe, and closes G5 by fixing the engine — exactly symmetric to the
   round-trip is unchanged (validated: full docx-core suite 1347 passed / 3 skipped, no regression).
 - With G5 closed, every characterized G-case (G1–G5) of the Lean↔TS helper differential agrees; no KNOWN gap
   remains in that harness.
+
+## Archived without spec changes
+
+Shipped in #342. Keeping untracked-mark paragraphs is current, but accepting a paragraph-mark deletion now merges into the next paragraph (#464), and the atomizer and Lean wording no longer applies. Applying the delta would make the removed parts canonical, so it was archived with `--skip-specs` and canonical specs are unchanged. Canonical specs cover some of the current behaviour only in general terms (for example, tagged publication's ownership of text-box and ancillary stories and its formatting and field gates); the detailed clauses here were not incorporated, and restating them belongs in a new change.
