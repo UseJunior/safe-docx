@@ -6,7 +6,7 @@
 
 import { DocxArchive } from '@usejunior/docx-core';
 import { describe, expect } from 'vitest';
-import { finalizePlaceholderRevisionDates, MOVE_RANGE_NEUTRAL_DATE } from './revisionDateOmission.js';
+import { choosePlaceholderRevisionDate, finalizePlaceholderRevisionDates, MOVE_RANGE_NEUTRAL_DATE } from './revisionDateOmission.js';
 import { testAllure } from './testing/allure-test.js';
 import { buildDocxFromBodyXml } from './testing/ooxml-fixtures.js';
 
@@ -21,6 +21,21 @@ async function documentXmlAfter(body: string, replacement: Date | null): Promise
   const finalized = await finalizePlaceholderRevisionDates(await buildDocxFromBodyXml(body), PLACEHOLDER, replacement);
   return (await (await DocxArchive.load(finalized)).getDocumentXml())!;
 }
+
+describe('choosePlaceholderRevisionDate', () => {
+  test('skips every stamp already in an input, in linear time', async () => {
+    // 20,000 consecutive stamps from the first candidate on, one of them
+    // encoded as character references, then a gap.
+    const stamps = Array.from({ length: 20_000 }, (_, offset) => new Date(PLACEHOLDER.getTime() + offset * 1000).toISOString().replace('.000Z', 'Z'));
+    stamps[7] = stamps[7]!.replace('T', '&#84;');
+    const body = `<w:p><w:r><w:t>${stamps.join(' ')}</w:t></w:r></w:p>`;
+    const started = Date.now();
+    const chosen = await choosePlaceholderRevisionDate([await buildDocxFromBodyXml(body)]);
+    expect(chosen.toISOString()).toBe(new Date(PLACEHOLDER.getTime() + 20_000 * 1000).toISOString());
+    // The old per-step rescan took about 1 s for 20,000 stamps on a quiet host.
+    expect(Date.now() - started).toBeLessThan(10_000);
+  });
+});
 
 describe('finalizePlaceholderRevisionDates', () => {
   test('replaces the placeholder with the real date, and leaves preserved dates alone', async () => {

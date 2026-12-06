@@ -66,10 +66,18 @@ export async function choosePlaceholderRevisionDate(inputs: readonly Buffer[]): 
     // literal character, so the encoded form would otherwise hide a collision.
     for (const { xml } of await packageXmlParts(archive)) texts.push(xml, decodeXmlReferences(xml));
   }
+  // Collect every stamp-shaped string once. Two stamps cannot overlap (their
+  // separators sit at fixed offsets), so this set holds every stamp a
+  // substring search would find, and the search below takes at most one step
+  // per collected stamp instead of rescanning every part per step (branch
+  // review: 16,000 consecutive stamps took 0.6 s and grew quadratically).
+  const present = new Set<string>();
+  for (const text of texts) {
+    for (const match of text.matchAll(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z/gu)) present.add(match[0]);
+  }
   for (let offset = 0; ; offset += 1) {
     const candidate = new Date(FIRST_PLACEHOLDER_MS + offset * 1000);
-    const stamp = formatDate(candidate);
-    if (!texts.some((xml) => xml.includes(stamp))) return candidate;
+    if (!present.has(formatDate(candidate))) return candidate;
   }
 }
 
