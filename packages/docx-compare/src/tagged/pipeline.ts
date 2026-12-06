@@ -2427,7 +2427,12 @@ async function storyHoldsTextBox(storyPackage: Buffer): Promise<boolean> {
   return parseXml(documentXml).getElementsByTagNameNS(OOXML.W_NS, 'txbxContent').length > 0;
 }
 
-/** Publish through the sole revised-base tagged assembler. */
+/**
+ * Publish through the sole revised-base tagged assembler.
+ * @deprecated Use `compareDocuments`, which runs the same engine. docx-markdoc's
+ * attribution comparison moved to `@usejunior/docx-compare/markdoc`
+ * (`compareWithRevisionAttribution`). Removed from the package root in 1.0.
+ */
 export async function compareDocumentsAtomizer(
   original: Buffer,
   revised: Buffer,

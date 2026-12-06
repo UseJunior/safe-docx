@@ -8,8 +8,17 @@ export function normalizedWordSet(text: string, caseInsensitive: boolean): Set<s
 }
 
 /** Count whitespace-delimited words without relying on a platform diff library. */
-export function countWords(text: string): number {
+export function countWhitespaceWords(text: string): number {
   return text.split(/\s+/u).filter(Boolean).length;
+}
+
+/**
+ * Count whitespace-delimited words.
+ * @deprecated Not part of comparison; removed in 1.0. Use
+ * `text.split(/\s+/u).filter(Boolean).length`.
+ */
+export function countWords(text: string): number {
+  return countWhitespaceWords(text);
 }
 
 /** Return word-set intersection divided by union, from zero to one. */

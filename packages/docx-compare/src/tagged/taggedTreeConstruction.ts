@@ -11,7 +11,7 @@ import type { RevisionAttributionRange } from '../compare-types.js';
 import { getChangedPropertyNames } from '../propertyNaming.js';
 import { alignKeyedSequences, tokenizeComparisonText } from '../textAlignment.js';
 import {
-  countWords,
+  countWhitespaceWords,
   normalizedWordSequence,
   wordSequenceSimilarity,
 } from '../textSimilarity.js';
@@ -1724,10 +1724,10 @@ function classifyMoves(
   // relocated between paired paragraphs still moves through the exact pass.
   const residualOriginals = originalCandidates.filter((candidate) =>
     !candidate.paragraphOwner &&
-    !bound.has(candidate.node) && countWords(candidate.text) >= settings.moveMinimumWordCount);
+    !bound.has(candidate.node) && countWhitespaceWords(candidate.text) >= settings.moveMinimumWordCount);
   const residualRevised = revisedCandidates.filter((candidate) =>
     !candidate.paragraphOwner &&
-    !bound.has(candidate.node) && countWords(candidate.text) >= settings.moveMinimumWordCount);
+    !bound.has(candidate.node) && countWhitespaceWords(candidate.text) >= settings.moveMinimumWordCount);
   // The score matrix and the assignment grow with the product of the
   // candidate counts (the assignment cubically); past the cap only the exact
   // moves found above are kept (plan Step 4.5).

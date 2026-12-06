@@ -5,8 +5,8 @@
 This inventory adjudicates every package-root export before the tagged-spine breaking release.
 “Deprecated” means retained for one release; “breaking removal” means intentionally absent now.
 
-- Stable compatibility surface: 92
-- Deprecated for one release: 22
+- Stable compatibility surface: 91
+- Deprecated for one release: 23
 - Documented breaking removals: 58
 
 | Symbol | Kind | Source | Present | Disposition |
@@ -112,7 +112,7 @@ This inventory adjudicates every package-root export before the tagged-spine bre
 | `getStatusFromRevisionTracking` | function | `src/atomizer.ts` | no | breaking removal |
 | `groupElementsByTagNameNS` | function | `src/markupCompatibility.ts` | yes | stable compatibility |
 | `groupIntoBlocks` | function | `src/move-detection.ts` | no | breaking removal |
-| `hasFldCharInsideDel` | function | `@usejunior/docx-core` | yes | stable compatibility |
+| `hasFldCharInsideDel` | function | `@usejunior/docx-core` | yes | deprecate one release |
 | `hashElement` | function | `src/atomizer.ts` | no | breaking removal |
 | `IdentityInterner` | class | `src/atomizer.ts` | no | breaking removal |
 | `isLeafNode` | function | `src/atomizer.ts` | no | breaking removal |
