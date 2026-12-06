@@ -6,6 +6,7 @@ import { hash } from '../runtime/hash.js';
 import { posix } from '../runtime/posix.js';
 import { normalizeOpcRelationshipTarget } from './opc-target.js';
 import { DocxArchive } from '../shared/docx/DocxArchive.js';
+import { resolveDocxPartPathsSync } from './part-paths.js';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const M = 'http://schemas.openxmlformats.org/officeDocument/2006/math';
@@ -79,6 +80,11 @@ function noteId(value: string | null): string | undefined {
 }
 
 function snapshot(parts: RevisionFidelityParts, side: RevisionFidelitySide, options: RevisionFidelityOptions): Record<string, unknown> {
+  // Stories are read from the parts the package relationships name (#1645),
+  // but keyed by their conventional names: a key identifies the story, so
+  // packages that lay their parts out differently still compare story to story.
+  const partPaths = resolveDocxPartPathsSync(path => parts[path]);
+  const notePart = (kind: string): string => kind === 'footnote' ? partPaths.footnotes : partPaths.endnotes;
   const projected = new Map<string, Document>();
   const read = (part: string): Document | undefined => {
     if (!parts[part]) return undefined;
@@ -169,7 +175,7 @@ function snapshot(parts: RevisionFidelityParts, side: RevisionFidelitySide, opti
       }));
     return [...new Set(values.map(v => JSON.stringify(v)))].sort();
   };
-  const blocks = (root: Node, owner = 'word/document.xml'): unknown[] => children(root).flatMap(el => {
+  const blocks = (root: Node, owner = partPaths.document): unknown[] => children(root).flatMap(el => {
     if (el.namespaceURI !== W) return blocks(el, owner);
     if (el.localName === 'p') {
       const tokens: unknown[] = [];
@@ -216,11 +222,11 @@ function snapshot(parts: RevisionFidelityParts, side: RevisionFidelitySide, opti
             usedNoteKinds.add(kind);
             const id = noteId(child.getAttributeNS(W,'id'));
             const key = `${kind}:${id}`;
-            const note = read(`word/${kind}s.xml`);
+            const note = read(notePart(kind));
             const definition = note && Array.from(note.getElementsByTagNameNS(W, kind)).find(n => id !== undefined && noteId(n.getAttributeNS(W,'id')) === id);
             if (!definition || noteStack.has(key)) tokens.push([kind, 'missing-or-cyclic']);
             else {
-              if (!noteCache.has(key)) { noteStack.add(key); noteCache.set(key, hash(JSON.stringify(blocks(definition, `word/${kind}s.xml`)))); noteStack.delete(key); }
+              if (!noteCache.has(key)) { noteStack.add(key); noteCache.set(key, hash(JSON.stringify(blocks(definition, notePart(kind))))); noteStack.delete(key); }
               tokens.push([kind, noteCache.get(key)]);
             }
           } else if (child.namespaceURI === W && ['drawing','pict','object'].includes(child.localName)) {
@@ -259,17 +265,17 @@ function snapshot(parts: RevisionFidelityParts, side: RevisionFidelitySide, opti
     if (el.localName.endsWith('Pr') || el.localName === 'tblGrid') return [];
     return blocks(el, owner);
   });
-  const main = read('word/document.xml');
+  const main = read(partPaths.document);
   if (!main) return { 'word/document.xml': ['missing-document'] };
   const body = main.getElementsByTagNameNS(W,'body').item(0) ?? main.documentElement;
   const result: Record<string, unknown> = { 'word/document.xml': emptyStory(blocks(body)) };
   const finish = (): Record<string, unknown> => {
     for (const kind of usedNoteKinds) {
-      const path = `word/${kind}s.xml`, notes = read(path);
+      const path = notePart(kind), notes = read(path);
       if (!notes) continue;
       for (const note of Array.from(notes.getElementsByTagNameNS(W,kind))) {
         const type = note.getAttributeNS(W,'type');
-        if (['separator','continuationSeparator','continuationNotice'].includes(type ?? '')) result[`${path}#${type}`] = blocks(note,path);
+        if (['separator','continuationSeparator','continuationNotice'].includes(type ?? '')) result[`word/${kind}s.xml#${type}`] = blocks(note,path);
       }
     }
     return result;
@@ -281,7 +287,7 @@ function snapshot(parts: RevisionFidelityParts, side: RevisionFidelitySide, opti
   }
   const mainXml = serializeXml(main);
   const bindings = options.resolveStoryBindings?.(mainXml, parts)
-    ?? auditSectPr(mainXml, parts['word/_rels/document.xml.rels']).bindings;
+    ?? auditSectPr(mainXml, parts[partPaths.documentRels], undefined, partPaths.document).bindings;
   const stories = new Map<string, unknown[]>();
   for (const binding of bindings) {
     const path = binding.targetPath;

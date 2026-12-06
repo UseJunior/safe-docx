@@ -147,7 +147,9 @@ function getRid(ref: Element): string | undefined {
 /**
  * Audit section placement and header/footer bindings. When package parts are
  * supplied, every typed reference is followed through document.xml.rels to a
- * target part whose root must match the reference kind.
+ * target part whose root must match the reference kind. `ownerPart` names
+ * the main document part the relationships belong to (default
+ * `word/document.xml`), so targets resolve against its directory.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.10.5
  * @conformance ECMA-376 edition 5, Part 1 § 17.10.2
@@ -159,6 +161,7 @@ export function auditSectPr(
   documentXml: string,
   documentRelsXml?: string | null,
   packageParts?: ReadonlyMap<string, string>,
+  ownerPart = 'word/document.xml',
 ): SectPrAuditSummary {
   const issues: SectPrAuditIssue[] = [];
   const bindings: SectPrBinding[] = [];
@@ -373,7 +376,7 @@ export function auditSectPr(
       let targetName: string;
       try {
         targetName = normalizeOpcRelationshipTarget({
-          ownerPart: 'word/document.xml',
+          ownerPart,
           target: relationship.target,
           targetMode: relationship.targetMode,
         }).target;

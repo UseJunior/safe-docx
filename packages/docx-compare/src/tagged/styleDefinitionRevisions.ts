@@ -1,8 +1,7 @@
-import { DocxArchive, OOXML, normalizeOpcRelationshipTarget, parseXml, serializeXml } from '@usejunior/docx-core';
+import { DocxArchive, OOXML, findRelatedPartPath, parseXml, serializeXml } from '@usejunior/docx-core';
 import { formatDate, revisionStoryPartPaths } from './revisionMarkup.js';
 
 const W = OOXML.W_NS;
-const PACKAGE_RELATIONSHIPS_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
 const STYLES_RELATIONSHIP_TYPE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles';
 const NUMBERING_RELATIONSHIP_TYPE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering';
 const MC_NS = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
@@ -20,17 +19,13 @@ export interface StyleDefinitionRevisionOptions {
  * undefined. Shared with the numbering-definitions pass.
  */
 export async function mainStoryRelatedPartPath(archive: DocxArchive, relationshipType: string): Promise<string | undefined> {
-  const relationshipsXml = await archive.getFile('word/_rels/document.xml.rels');
-  if (relationshipsXml === null) return undefined;
-  for (const relationship of Array.from(parseXml(relationshipsXml).getElementsByTagNameNS(PACKAGE_RELATIONSHIPS_NS, 'Relationship'))) {
-    if (relationship.getAttribute('TargetMode') === 'External') continue;
-    if (relationship.getAttribute('Type') !== relationshipType) continue;
-    const target = relationship.getAttribute('Target');
-    if (!target) continue;
-    const path = normalizeOpcRelationshipTarget({ ownerPart: 'word/document.xml', target }).target;
-    if (path && archive.hasFile(path)) return path;
-  }
-  return undefined;
+  // One resolver for docx-core's accept/reject and comparison, so both find
+  // the same definitions part (#1645).
+  return findRelatedPartPath(
+    { readTextOrNull: (path) => archive.getFile(path), hasFile: (path) => archive.hasFile(path) },
+    'word/document.xml',
+    [relationshipType],
+  );
 }
 
 /** The styles part the main story's relationships name, or undefined. */

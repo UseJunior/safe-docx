@@ -17,6 +17,86 @@
   },
   "sections": [
     {
+      "id": "ECMA-PART1-11-3-10",
+      "title": "Main Document part located through the package relationship",
+      "classification": "targeted",
+      "citation": {
+        "standard": "ECMA-376",
+        "edition": 5,
+        "part": 1,
+        "section": "11.3.10"
+      },
+      "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
+      "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:document",
+      "claimRationale": "Part 1 §11.3.10 requires a package to contain a Main Document part that is\nthe target of a relationship in the package-relationship item; the part name\nin the example (`word/document.xml`) is illustrative, not required. safe-docx\nlocates the main document through the officeDocument relationship of\n`_rels/.rels` (Transitional or Strict relationship type) and reads, edits and\nsaves it at that name, falling back to `word/document.xml` only when no\nrelationship names an existing part.",
+      "evidence": [
+        {
+          "kind": "source",
+          "path": "packages/docx-core/src/primitives/part-paths.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-core/src/primitives/part-paths.test.ts"
+        }
+      ]
+    },
+    {
+      "id": "ECMA-PART1-11-3-11",
+      "title": "Numbering Definitions part located through the main document",
+      "classification": "targeted",
+      "citation": {
+        "standard": "ECMA-376",
+        "edition": 5,
+        "part": 1,
+        "section": "11.3.11"
+      },
+      "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
+      "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:numbering",
+      "claimRationale": "Part 1 §11.3.11 makes the document's Numbering Definitions part the target of\nan implicit relationship from the Main Document part. safe-docx reads list\ndefinitions from, and writes resolved level property-change records back to,\nthe part that relationship targets, so comparison and accept/reject act on\nthe same part whatever its name.",
+      "evidence": [
+        {
+          "kind": "source",
+          "path": "packages/docx-core/src/primitives/part-paths.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-core/src/primitives/part-paths.test.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-compare/src/tagged/relocatedDefinitionParts.test.ts"
+        }
+      ]
+    },
+    {
+      "id": "ECMA-PART1-11-3-12",
+      "title": "Style Definitions part located through the main document",
+      "classification": "targeted",
+      "citation": {
+        "standard": "ECMA-376",
+        "edition": 5,
+        "part": 1,
+        "section": "11.3.12"
+      },
+      "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
+      "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:styles",
+      "claimRationale": "Part 1 §11.3.12 makes the document's Style Definitions part the target of an\nimplicit relationship from the Main Document part. safe-docx reads styles\nfrom, and writes resolved style property-change records back to, the part\nthat relationship targets, so comparison and accept/reject act on the same\npart whatever its name.",
+      "evidence": [
+        {
+          "kind": "source",
+          "path": "packages/docx-core/src/primitives/part-paths.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-core/src/primitives/part-paths.test.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-compare/src/tagged/relocatedDefinitionParts.test.ts"
+        }
+      ]
+    },
+    {
       "id": "ECMA-PART1-11-3-3",
       "title": "Document Settings part",
       "classification": "targeted",
@@ -5485,6 +5565,20 @@
           "contextPath": "schema/type:CT_Styles/sequence/element:docDefaults",
           "declaredType": "CT_DocDefaults",
           "minOccurs": "0"
+        }
+      ]
+    },
+    {
+      "id": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:document",
+      "schemaPath": "spec-compliance/ecma-376/schemas/transitional/wml.xsd",
+      "conformanceClass": "transitional",
+      "targetNamespace": "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+      "kind": "element",
+      "name": "document",
+      "occurrences": [
+        {
+          "contextPath": "schema/element:document",
+          "declaredType": "CT_Document"
         }
       ]
     },

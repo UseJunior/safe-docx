@@ -2,6 +2,7 @@ import { childElements, createWmlElement, getDirectChildrenByName, isW } from '.
 import { OOXML, W } from './namespaces.js';
 import { normalizeOpcRelationshipTarget } from './opc-target.js';
 import { parseRelationshipEntries } from './relationships.js';
+import { CONVENTIONAL_MAIN_DOCUMENT_PART_PATH, relationshipTargetFrom, resolveDocxPartPaths, siblingPartPath } from './part-paths.js';
 import { buildSectPrChangeElement, type RevisionContext } from './track-changes-emitter.js';
 import { parseXml, serializeXml } from './xml.js';
 import type { DocxZip } from './zip.js';
@@ -11,10 +12,7 @@ export type HeaderFooterType = 'default' | 'first' | 'even';
 
 export const HEADER_FOOTER_TYPES: readonly HeaderFooterType[] = ['default', 'first', 'even'];
 
-const DOCUMENT_PART = 'word/document.xml';
-const DOCUMENT_RELS_PART = 'word/_rels/document.xml.rels';
 const CONTENT_TYPES_PART = '[Content_Types].xml';
-const SETTINGS_PART = 'word/settings.xml';
 
 const REL_TYPE: Record<HeaderFooterKind, string> = {
   header: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/header',
@@ -149,13 +147,13 @@ function ownReferences(sectPr: Element, kind: HeaderFooterKind, type: HeaderFoot
 
 type RelationshipTargets = Map<string, { type: string | null; partName: string | null }>;
 
-function relationshipTargets(relsDoc: Document | null): RelationshipTargets {
+function relationshipTargets(relsDoc: Document | null, ownerPart: string): RelationshipTargets {
   const out: RelationshipTargets = new Map();
   for (const entry of parseRelationshipEntries(relsDoc).values()) {
     let partName: string | null = null;
     if (entry.target && entry.targetMode !== 'External') {
       try {
-        partName = normalizeOpcRelationshipTarget({ ownerPart: DOCUMENT_PART, target: entry.target, targetMode: entry.targetMode }).target;
+        partName = normalizeOpcRelationshipTarget({ ownerPart, target: entry.target, targetMode: entry.targetMode }).target;
       } catch {
         partName = null;
       }
@@ -195,9 +193,14 @@ function effectiveReferences(sectPrs: Element[], kind: HeaderFooterKind, type: H
  * @conformance ECMA-376 edition 5, Part 1 § 17.10.2
  * @see https://github.com/UseJunior/safe-docx/issues/1050
  */
-export function resolveSectionHeaderFooters(doc: Document, relsDoc: Document | null): SectionHeaderFooters[] {
+export function resolveSectionHeaderFooters(
+  doc: Document,
+  relsDoc: Document | null,
+  /** Main document part owning `relsDoc`; its directory anchors relative targets. */
+  ownerPart: string = CONVENTIONAL_MAIN_DOCUMENT_PART_PATH,
+): SectionHeaderFooters[] {
   const sectPrs = liveSectPrs(doc);
-  const targets = relationshipTargets(relsDoc);
+  const targets = relationshipTargets(relsDoc, ownerPart);
   const resolved = new Map<string, ReturnType<typeof effectiveReferences>>();
   for (const kind of ['header', 'footer'] as const) {
     for (const type of HEADER_FOOTER_TYPES) resolved.set(`${kind}:${type}`, effectiveReferences(sectPrs, kind, type));
@@ -311,11 +314,12 @@ function validateContent(paragraphs: unknown): asserts paragraphs is HeaderFoote
   }
 }
 
-function freeHeaderFooterPartPath(zip: DocxZip, kind: HeaderFooterKind, reserved: Set<string>): string {
+function freeHeaderFooterPartPath(zip: DocxZip, kind: HeaderFooterKind, reserved: Set<string>, ownerPart: string): string {
   const taken = new Set(zip.listFiles().map((f) => f.toLowerCase()));
   for (let n = 1; ; n++) {
-    const candidate = `word/${kind}${n}.xml`;
-    if (!taken.has(candidate) && !reserved.has(candidate)) return candidate;
+    // Beside the main document part, so its relationship target is a bare name.
+    const candidate = siblingPartPath(ownerPart, `${kind}${n}.xml`);
+    if (!taken.has(candidate.toLowerCase()) && !reserved.has(candidate)) return candidate;
   }
 }
 
@@ -435,16 +439,17 @@ export async function setHeaderFooter(
     throw new HeaderFooterError('INVALID_HEADER_FOOTER_REQUEST', 'Section 0 has no previous section to link to.');
   }
 
-  const relsText = await zip.readTextOrNull(DOCUMENT_RELS_PART);
-  if (!relsText) throw new HeaderFooterError('INVALID_HEADER_FOOTER_REQUEST', `The package has no ${DOCUMENT_RELS_PART}.`);
+  const partPaths = await resolveDocxPartPaths(zip);
+  const relsText = await zip.readTextOrNull(partPaths.documentRels);
+  if (!relsText) throw new HeaderFooterError('INVALID_HEADER_FOOTER_REQUEST', `The package has no ${partPaths.documentRels}.`);
   const relsDoc = parseXml(relsText);
-  const targets = relationshipTargets(relsDoc);
+  const targets = relationshipTargets(relsDoc, partPaths.document);
   if (source.kind === 'existing') {
     const rel = targets.get(source.relationshipId);
     if (!rel || rel.type !== REL_TYPE[kind] || !rel.partName || !zip.hasFile(rel.partName)) {
       throw new HeaderFooterError(
         'RELATIONSHIP_NOT_FOUND',
-        `Relationship ${source.relationshipId} is not a ${kind} relationship of word/document.xml with an existing part.`,
+        `Relationship ${source.relationshipId} is not a ${kind} relationship of ${partPaths.document} with an existing part.`,
       );
     }
   }
@@ -452,8 +457,8 @@ export async function setHeaderFooter(
   const ctText = await zip.readTextOrNull(CONTENT_TYPES_PART);
   if (!ctText) throw new HeaderFooterError('INVALID_HEADER_FOOTER_REQUEST', 'The package has no [Content_Types].xml.');
   const ctDoc = parseXml(ctText);
-  const styleId = stylesHaveStyle(await zip.readTextOrNull('word/styles.xml'), STYLE_ID[kind]) ? STYLE_ID[kind] : null;
-  const evenAndOddHeaders = readEvenAndOddHeaders(await zip.readTextOrNull(SETTINGS_PART));
+  const styleId = stylesHaveStyle(await zip.readTextOrNull(partPaths.styles), STYLE_ID[kind]) ? STYLE_ID[kind] : null;
+  const evenAndOddHeaders = readEvenAndOddHeaders(await zip.readTextOrNull(partPaths.settings));
 
   const before = effectiveReferences(sectPrs, kind, type);
   const snapshots = new Map<Element, Element>();
@@ -465,11 +470,11 @@ export async function setHeaderFooter(
   const reserved = new Set<string>();
   const createdIds: string[] = [];
   const createPart = (paragraphs: HeaderFooterParagraphContent[]): { id: string; path: string } => {
-    const path = freeHeaderFooterPartPath(zip, kind, reserved);
+    const path = freeHeaderFooterPartPath(zip, kind, reserved, partPaths.document);
     reserved.add(path);
     newParts.push({ path, xml: buildHeaderFooterPartXml(kind, paragraphs, styleId) });
     ensureOverride(ctDoc, path, CONTENT_TYPE[kind]);
-    const id = addRelationship(relsDoc, REL_TYPE[kind], path.slice('word/'.length));
+    const id = addRelationship(relsDoc, REL_TYPE[kind], relationshipTargetFrom(partPaths.document, path));
     createdIds.push(id);
     return { id, path };
   };
@@ -587,13 +592,13 @@ export async function setHeaderFooter(
       zip.writeText(part.path, part.xml);
       packagePartsChanged.push(part.path);
     }
-    zip.writeText(DOCUMENT_RELS_PART, serializeXml(relsDoc));
+    zip.writeText(partPaths.documentRels, serializeXml(relsDoc));
     zip.writeText(CONTENT_TYPES_PART, serializeXml(ctDoc));
-    packagePartsChanged.push(DOCUMENT_RELS_PART, CONTENT_TYPES_PART);
+    packagePartsChanged.push(partPaths.documentRels, CONTENT_TYPES_PART);
   }
 
   const resultRefs = effectiveReferences(sectPrs, kind, type)[sectionIndex]!;
-  const resultTargets = newParts.length > 0 ? relationshipTargets(relsDoc) : targets;
+  const resultTargets = newParts.length > 0 ? relationshipTargets(relsDoc, partPaths.document) : targets;
   targetId = resultRefs.id;
   return {
     changed,

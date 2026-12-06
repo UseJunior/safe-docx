@@ -88,6 +88,9 @@ Allure labels via `testAllure.conformance({…})`; source code carries
 | `ECMA-PART1-17-10-4` | w:hdr header part emission | 5 | 1 | 17.10.4 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:hdr` | packages/docx-compare/src/tagged/ancillaryFieldSafety.ts; packages/docx-compare/src/tagged/ancillaryFieldSafety.test.ts; packages/docx-core/src/integration/nvca-coi-regression.test.ts |
 | `ECMA-PART1-17-10-3` | w:ftr footer part emission | 5 | 1 | 17.10.3 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:ftr` | packages/docx-compare/src/tagged/ancillaryFieldSafety.ts; packages/docx-compare/src/tagged/ancillaryFieldSafety.test.ts; packages/docx-core/src/integration/nvca-coi-regression.test.ts |
 | `ECMA-PART1-11-3-3` | Document Settings part | 5 | 1 | 11.3.3 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:settings` | packages/docx-core/src/generation/emit/settings-part.ts; packages/docx-core/src/generation/generation-baseline-settings.test.ts; packages/docx-core/src/integration/cross-implementation-suite.test.ts |
+| `ECMA-PART1-11-3-10` | Main Document part located through the package relationship | 5 | 1 | 11.3.10 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:document` | packages/docx-core/src/primitives/part-paths.ts; packages/docx-core/src/primitives/part-paths.test.ts |
+| `ECMA-PART1-11-3-11` | Numbering Definitions part located through the main document | 5 | 1 | 11.3.11 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:numbering` | packages/docx-core/src/primitives/part-paths.ts; packages/docx-core/src/primitives/part-paths.test.ts; packages/docx-compare/src/tagged/relocatedDefinitionParts.test.ts |
+| `ECMA-PART1-11-3-12` | Style Definitions part located through the main document | 5 | 1 | 11.3.12 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:styles` | packages/docx-core/src/primitives/part-paths.ts; packages/docx-core/src/primitives/part-paths.test.ts; packages/docx-compare/src/tagged/relocatedDefinitionParts.test.ts |
 | `ECMA-PART1-17-15-3-4` | w:compatSetting custom compatibility setting | 5 | 1 | 17.15.3.4 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:compatSetting` | packages/docx-core/src/generation/emit/settings-part.ts; packages/docx-core/src/generation/generation-baseline-settings.test.ts; packages/docx-core/src/integration/cross-implementation-suite.test.ts |
 | `ECMA-PART1-17-15-3-5` | w:doNotExpandShiftReturn compatibility setting | 5 | 1 | 17.15.3.5 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:doNotExpandShiftReturn` | packages/docx-core/src/generation/emit/settings-part.ts; packages/docx-core/src/generation/generation-compatibility-settings.test.ts; packages/docx-markdoc/src/create/paragraph-layout.test.ts |
 | `ECMA-PART1-17-10-1` | w:evenAndOddHeaders setting | 5 | 1 | 17.10.1 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:evenAndOddHeaders` | packages/docx-core/src/generation/emit/settings-part.ts |
@@ -1466,6 +1469,50 @@ main document relationship and package content types. The part contains the
 baseline compatibility structure plus conditional even/odd-header and color
 scheme settings. This entry covers part presence and package wiring, not the
 Microsoft-specific meaning of compatibility mode value 15.
+
+### ECMA-PART1-11-3-10 — Main Document part located through the package relationship
+
+- **Edition:** ECMA-376 5
+- **Part / Section:** Part 1 § 11.3.10
+- **Canonical URL:** https://ecma-international.org/publications-and-standards/standards/ecma-376/
+- **Schema reference:** `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:document`
+- **Verified by:** packages/docx-core/src/primitives/part-paths.ts; packages/docx-core/src/primitives/part-paths.test.ts
+
+Part 1 §11.3.10 requires a package to contain a Main Document part that is
+the target of a relationship in the package-relationship item; the part name
+in the example (`word/document.xml`) is illustrative, not required. safe-docx
+locates the main document through the officeDocument relationship of
+`_rels/.rels` (Transitional or Strict relationship type) and reads, edits and
+saves it at that name, falling back to `word/document.xml` only when no
+relationship names an existing part.
+
+### ECMA-PART1-11-3-11 — Numbering Definitions part located through the main document
+
+- **Edition:** ECMA-376 5
+- **Part / Section:** Part 1 § 11.3.11
+- **Canonical URL:** https://ecma-international.org/publications-and-standards/standards/ecma-376/
+- **Schema reference:** `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:numbering`
+- **Verified by:** packages/docx-core/src/primitives/part-paths.ts; packages/docx-core/src/primitives/part-paths.test.ts; packages/docx-compare/src/tagged/relocatedDefinitionParts.test.ts
+
+Part 1 §11.3.11 makes the document's Numbering Definitions part the target of
+an implicit relationship from the Main Document part. safe-docx reads list
+definitions from, and writes resolved level property-change records back to,
+the part that relationship targets, so comparison and accept/reject act on
+the same part whatever its name.
+
+### ECMA-PART1-11-3-12 — Style Definitions part located through the main document
+
+- **Edition:** ECMA-376 5
+- **Part / Section:** Part 1 § 11.3.12
+- **Canonical URL:** https://ecma-international.org/publications-and-standards/standards/ecma-376/
+- **Schema reference:** `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:styles`
+- **Verified by:** packages/docx-core/src/primitives/part-paths.ts; packages/docx-core/src/primitives/part-paths.test.ts; packages/docx-compare/src/tagged/relocatedDefinitionParts.test.ts
+
+Part 1 §11.3.12 makes the document's Style Definitions part the target of an
+implicit relationship from the Main Document part. safe-docx reads styles
+from, and writes resolved style property-change records back to, the part
+that relationship targets, so comparison and accept/reject act on the same
+part whatever its name.
 
 ### ECMA-PART1-17-15-3-4 — w:compatSetting custom compatibility setting
 
