@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect } from 'vitest';
 import type { CompareResult } from '../compare-types.js';
-import { ComparisonError, ComparisonInputError, ComparisonTimeoutError } from '../errors.js';
+import { ComparisonError, ComparisonInputError, ComparisonTimeoutError, comparisonOptionError } from '../errors.js';
 import { testAllure } from '../testing/allure-test.js';
 import {
   COMPARE_CLI_EXIT_CODES,
@@ -44,7 +44,9 @@ describe('docx-comparison CLI error report', () => {
   test('maps each comparison error family to its own exit status and JSON', () => {
     const cases: Array<[unknown, number, string, string | undefined]> = [
       [new CompareCliUsageError('bad flag'), 2, 'CLI_USAGE', undefined],
-      [new TypeError('author must be a string'), 2, 'CLI_USAGE', undefined],
+      [comparisonOptionError('Unsupported revisionGrouping: x.'), 2, 'CLI_USAGE', undefined],
+      // A TypeError from a defect is not the caller's misuse.
+      [new TypeError("Cannot read properties of undefined (reading 'x')"), 1, 'CLI_INTERNAL_ERROR', 'ComparisonInternalError'],
       [new ComparisonInputError('INPUT_TOO_LARGE', 'too big', { hint: 'raise limits' }), 3, 'INPUT_TOO_LARGE', 'ComparisonInputError'],
       [new ComparisonError('strict', { code: 'STRICT_CONFORMANCE', family: 'UnsupportedContent' }), 4, 'STRICT_CONFORMANCE', 'UnsupportedContent'],
       [new ComparisonError('proof', { code: 'TAGGED_PUBLICATION_SAFETY', family: 'ComparisonProofFailure' }), 5, 'TAGGED_PUBLICATION_SAFETY', 'ComparisonProofFailure'],
@@ -85,6 +87,17 @@ describe('docx-comparison CLI options and output', () => {
 
     await runCompareCli([originalPath, revisedPath, output, '--force'], { compare: fakeCompare('new') as never });
     expect(await readFile(output, 'utf8')).toBe('new');
+  });
+
+  test('an output path that cannot be written is CLI_OUTPUT_UNWRITABLE, not an unreadable input', async () => {
+    const { dir, originalPath, revisedPath } = await pair();
+    // A parent component that is a file: ENOTDIR on the write.
+    const blocker = join(dir, 'not-a-directory');
+    await writeFile(blocker, 'file');
+    const error = await runCompareCli([originalPath, revisedPath, join(blocker, 'out.docx')], { compare: fakeCompare('x') as never })
+      .then(() => undefined, (caught: unknown) => caught);
+    expect(error).toMatchObject({ code: 'CLI_OUTPUT_UNWRITABLE' });
+    expect(compareCliErrorReport(error).exitCode).toBe(COMPARE_CLI_EXIT_CODES.usage);
   });
 
   test('leaves no temporary file behind after either outcome', async () => {

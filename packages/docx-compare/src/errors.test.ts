@@ -15,7 +15,7 @@ import {
   TaggedPublicationSafetyError,
   UnsupportedTextBoxRevisionError,
 } from './index.js';
-import { toComparisonError } from './errors.js';
+import { comparisonOptionError, toComparisonError } from './errors.js';
 import { testAllure } from './testing/allure-test.js';
 import { buildDocxFromBodyXml } from './testing/ooxml-fixtures.js';
 import { FUZZ_AUTHOR, FUZZ_DATE, renderFuzzDocx } from './testing/structuralFuzz.js';
@@ -136,6 +136,15 @@ describe('toComparisonError at the public boundary', () => {
     const fidelity = Object.assign(new Error('fidelity'), { code: 'REVISION_FIDELITY_VIOLATION', failures: [] });
     expect(toComparisonError(fidelity)).toBe(fidelity);
     expect(comparisonErrorInfo(fidelity)).toEqual({ code: 'REVISION_FIDELITY_VIOLATION', family: 'ComparisonProofFailure' });
+  });
+
+  test('a TypeError from a defect is wrapped as internal; only option misuse passes through', () => {
+    const defect = new TypeError("Cannot read properties of undefined (reading 'length')");
+    const wrapped = toComparisonError(defect);
+    expect(wrapped).toBeInstanceOf(ComparisonInternalError);
+    expect((wrapped as Error).cause).toBe(defect);
+    const misuse = comparisonOptionError('Unsupported revisionGrouping: x.');
+    expect(toComparisonError(misuse)).toBe(misuse);
   });
 
   test('an error with an unrelated code is still wrapped', () => {

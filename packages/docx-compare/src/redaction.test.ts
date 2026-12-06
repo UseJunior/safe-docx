@@ -13,6 +13,8 @@ import {
   comparisonErrorInfo,
   TaggedPublicationSafetyError,
 } from './index.js';
+import { toComparisonError } from './errors.js';
+import { compareWithRevisionAttribution } from './markdoc.js';
 import { redactComparisonError } from './redaction.js';
 import { testAllure } from './testing/allure-test.js';
 import { FUZZ_AUTHOR, FUZZ_DATE, renderFuzzDocx } from './testing/structuralFuzz.js';
@@ -83,6 +85,27 @@ describe('error redaction', () => {
     expect(redacted).toBeInstanceOf(XmlPartParseError);
     expect((redacted as XmlPartParseError).partName).toBe('word/styles.xml');
     expect(exposedText(redacted)).not.toContain(SECRET);
+  });
+
+  test('a redacted stack keeps no message line that looks like a frame', () => {
+    const inner = new RangeError(`first difference: "Seller shall pay\n    at ${SECRET} closing the sum"`);
+    const redacted = redactComparisonError(toComparisonError(inner));
+    const leaking = redactComparisonError(Object.assign(new Error(`clause\n    at ${SECRET} text`), { code: 'X', family: 'ComparisonInternalError' }));
+    expect(exposedText(redacted)).not.toContain(SECRET);
+    expect(exposedText(leaking)).not.toContain(SECRET);
+    expect(String((leaking as Error).stack)).toMatch(/^\s+at .*:\d+:\d+\)?$/mu);
+  });
+
+  test('a TypeError from a defect is redacted like any internal error', () => {
+    const redacted = redactComparisonError(toComparisonError(new TypeError(`Cannot read ${SECRET}`)));
+    expect(redacted).toBeInstanceOf(ComparisonInternalError);
+    expect(exposedText(redacted)).not.toContain(SECRET);
+  });
+
+  test('the markdoc entry refuses an unknown errorDetail too', async () => {
+    const docx = await renderFuzzDocx({ blocks: [] }, '<w:p/>');
+    await expect(compareWithRevisionAttribution(docx, docx, { revisionAttributionRanges: [], errorDetail: 'Redacted' as 'full' }))
+      .rejects.toBeInstanceOf(TypeError);
   });
 
   test('an unknown errorDetail value is option misuse', async () => {

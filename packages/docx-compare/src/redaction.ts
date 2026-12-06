@@ -15,6 +15,8 @@
  * someone decides it is safe.
  */
 
+import { isComparisonOptionError } from './errors.js';
+
 export type ComparisonErrorDetail = 'redacted' | 'full';
 
 export const COMPARISON_ERROR_DETAILS: readonly ComparisonErrorDetail[] = ['redacted', 'full'];
@@ -78,6 +80,21 @@ const PROJECTORS: Readonly<Record<string, Projector>> = {
   XmlParseLimitError: (error) => pick(error, ['reason', 'limit', 'partName']),
 };
 
+/**
+ * The call-site lines of an error's stack, without its message. A V8 stack
+ * starts with `<name>: <message>`, and a multi-line message can hold a line
+ * that looks like a frame (`    at SECRET clause text`), so the header is cut
+ * off by its known text first; each remaining line must also end like a V8
+ * frame (`file:line:column`, `(native)` or `<anonymous>`).
+ */
+function stackFrames(error: Error): string[] {
+  let stack = error.stack ?? '';
+  const header = `${error.name}: ${error.message}`;
+  if (stack.startsWith(header)) stack = stack.slice(header.length);
+  else if (error.message && stack.includes(error.message)) stack = stack.slice(stack.indexOf(error.message) + error.message.length);
+  return stack.split('\n').filter((line) => /^\s+at .*(?::\d+:\d+\)?|\(native\)|<anonymous>\)?)$/u.test(line));
+}
+
 /** Copy `key` from `source` to `target` with its own enumerability, if present. */
 function copyOwn(target: object, source: object, key: string): void {
   const descriptor = Object.getOwnPropertyDescriptor(source, key);
@@ -85,12 +102,12 @@ function copyOwn(target: object, source: object, key: string): void {
 }
 
 /**
- * The redacted form of an error leaving the public boundary. A `TypeError`
- * (option misuse; its message names only options) and a non-Error pass
- * through.
+ * The redacted form of an error leaving the public boundary. An
+ * option-misuse `TypeError` (its message names only options) and a non-Error
+ * pass through.
  */
 export function redactComparisonError(error: unknown): unknown {
-  if (!(error instanceof Error) || error instanceof TypeError) return error;
+  if (!(error instanceof Error) || isComparisonOptionError(error)) return error;
   const fields = error as unknown as Fields;
   const name = error.name;
   const code = typeof fields.code === 'string' ? fields.code : 'COMPARISON_ERROR';
@@ -103,7 +120,7 @@ export function redactComparisonError(error: unknown): unknown {
 
   const checks = Array.isArray(projected.failedChecks) ? ` (failed checks: ${(projected.failedChecks as string[]).join(', ')})` : '';
   const message = `${name} ${code}${checks}; detail redacted`;
-  const frames = (error.stack ?? '').split('\n').filter((line) => /^\s+at /u.test(line));
+  const frames = stackFrames(error);
   Object.defineProperty(redacted, 'message', { value: message, writable: true, configurable: true, enumerable: false });
   Object.defineProperty(redacted, 'stack', {
     value: [`${name}: ${message}`, ...frames].join('\n'),

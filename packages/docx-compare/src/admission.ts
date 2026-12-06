@@ -16,7 +16,7 @@
 import JSZip from 'jszip';
 import { countOperation, parseXml } from '@usejunior/docx-core';
 import type { ComparisonLimits } from './compare-types.js';
-import { ComparisonError, ComparisonInputError } from './errors.js';
+import { ComparisonError, ComparisonInputError, comparisonOptionError } from './errors.js';
 
 export type { ComparisonLimits };
 
@@ -51,7 +51,7 @@ export function resolveComparisonLimits(overrides: Partial<ComparisonLimits> | u
   const limits = { ...DEFAULT_COMPARISON_LIMITS, ...overrides };
   for (const [name, value] of Object.entries(limits)) {
     if (typeof value !== 'number' || !(value > 0)) {
-      throw new TypeError(`Unsupported limits.${name}: expected a positive number.`);
+      throw comparisonOptionError(`Unsupported limits.${name}: expected a positive number.`);
     }
   }
   return limits;

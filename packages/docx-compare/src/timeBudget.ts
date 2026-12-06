@@ -15,7 +15,7 @@
  * context (a browser) the budget is not enforced.
  */
 
-import { ComparisonTimeoutError } from './errors.js';
+import { ComparisonTimeoutError, comparisonOptionError } from './errors.js';
 
 interface AsyncScope<S> {
   run<T>(store: S, fn: () => T): T;
@@ -49,7 +49,7 @@ const now = (): number => globalThis.performance?.now() ?? Date.now();
 export function validateTimeBudget(budgetMs: unknown): void {
   if (budgetMs === undefined) return;
   if (typeof budgetMs !== 'number' || !Number.isFinite(budgetMs) || !(budgetMs > 0)) {
-    throw new TypeError(`Unsupported timeBudgetMs: ${String(budgetMs)}. Expected a positive finite number of milliseconds.`);
+    throw comparisonOptionError(`Unsupported timeBudgetMs: ${String(budgetMs)}. Expected a positive finite number of milliseconds.`);
   }
 }
 

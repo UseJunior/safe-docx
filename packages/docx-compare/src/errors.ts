@@ -122,9 +122,29 @@ function annotate(error: Error, code: string | undefined, family: ComparisonErro
   return error;
 }
 
+const OPTION_ERROR = Symbol.for('@usejunior/docx-compare.optionError');
+
+/**
+ * A `TypeError` for option misuse (an unknown value, a non-positive limit).
+ * It is branded so the boundary can tell it from a `TypeError` an internal
+ * defect raises (`Cannot read properties of undefined`), which is wrapped as
+ * a `ComparisonInternalError` instead of passing through uncoded. The brand
+ * is a registered symbol, so it is recognized across installed copies.
+ */
+export function comparisonOptionError(message: string): TypeError {
+  const error = new TypeError(message);
+  Object.defineProperty(error, OPTION_ERROR, { value: true, enumerable: false });
+  return error;
+}
+
+/** True for a `TypeError` raised by option validation (see comparisonOptionError). */
+export function isComparisonOptionError(error: unknown): boolean {
+  return error instanceof TypeError && (error as unknown as Record<symbol, unknown>)[OPTION_ERROR] === true;
+}
+
 /**
  * Normalize an error leaving a public entry point:
- * - a `TypeError` (option misuse) and a comparison error pass through;
+ * - an option-misuse `TypeError` and a comparison error pass through;
  * - a known docx-core error passes through as the same object, given a
  *   non-enumerable `family` (and `code`, if it had none), so identity,
  *   `instanceof` and its own fields, such as a fidelity violation's
@@ -132,7 +152,7 @@ function annotate(error: Error, code: string | undefined, family: ComparisonErro
  * - anything else is wrapped once as a `ComparisonInternalError`.
  */
 export function toComparisonError(error: unknown): unknown {
-  if (error instanceof TypeError) return error;
+  if (isComparisonOptionError(error)) return error;
   if (comparisonErrorInfo(error)) return error;
   if (error instanceof Error) {
     const code = (error as { code?: unknown }).code;

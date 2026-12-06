@@ -135,7 +135,7 @@ appears only when the error has one. The exit status names the error family:
 |---|---|
 | 0 | Success |
 | 1 | `ComparisonInternalError`, or `CLI_INTERNAL_ERROR` for an error raised outside the comparison |
-| 2 | Usage: an unknown flag or missing value (`CLI_USAGE`), or the output exists (`CLI_OUTPUT_EXISTS`) |
+| 2 | Usage: an unknown flag or missing value (`CLI_USAGE`), the output exists (`CLI_OUTPUT_EXISTS`), or the output cannot be written (`CLI_OUTPUT_UNWRITABLE`) |
 | 3 | `ComparisonInputError`, including an unreadable input file (`CLI_INPUT_FILE_UNREADABLE`) |
 | 4 | `UnsupportedContent` |
 | 5 | `ComparisonProofFailure` |

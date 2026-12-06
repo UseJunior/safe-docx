@@ -14,8 +14,8 @@ import { withProjectionCache } from './projectionCache.js';
 import { IGNORE_XML_DIAGNOSTICS, withXmlDiagnosticSink, withXmlParseHardening } from '@usejunior/docx-core';
 import { resolveComparisonLimits } from './admission.js';
 import type { ComparisonLimits } from './compare-types.js';
-import { toComparisonError } from './errors.js';
-import { redactComparisonError, type ComparisonErrorDetail } from './redaction.js';
+import { comparisonOptionError, toComparisonError } from './errors.js';
+import { COMPARISON_ERROR_DETAILS, redactComparisonError, type ComparisonErrorDetail } from './redaction.js';
 import { validateTimeBudget, withTimeBudget } from './timeBudget.js';
 
 /** What the boundary needs from the caller's options. */
@@ -30,6 +30,14 @@ export async function atComparisonBoundary<T>(
   { errorDetail = 'full', limits, timeBudgetMs }: ComparisonBoundaryOptions = {},
 ): Promise<T> {
   try {
+    // Validated here, not only in compareDocuments, so every public entry
+    // (the ./markdoc subpath included) refuses a misspelled value instead of
+    // silently returning full-detail errors.
+    if (!COMPARISON_ERROR_DETAILS.includes(errorDetail)) {
+      throw comparisonOptionError(
+        `Unsupported errorDetail: ${String(errorDetail)}. Expected one of: ${COMPARISON_ERROR_DETAILS.join(', ')}.`,
+      );
+    }
     validateTimeBudget(timeBudgetMs);
     const { maxXmlDepth } = resolveComparisonLimits(limits);
     return await withTimeBudget(timeBudgetMs, () =>

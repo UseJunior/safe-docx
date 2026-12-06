@@ -9,7 +9,7 @@ import {
   type CompareRevisionGrouping,
   type UnrepresentedChange,
 } from '../compare-types.js';
-import { comparisonErrorInfo, type ComparisonErrorFamily } from '../errors.js';
+import { comparisonErrorInfo, isComparisonOptionError, type ComparisonErrorFamily } from '../errors.js';
 import { formatUnrepresentedChangeWarnings } from '../unrepresented-change-warnings.js';
 
 const USAGE =
@@ -88,7 +88,9 @@ export function compareCliErrorReport(error: unknown): CompareCliErrorReport {
   const hint = typeof (error as { hint?: unknown } | null)?.hint === 'string'
     ? (error as { hint: string }).hint
     : undefined;
-  if (error instanceof CompareCliUsageError || error instanceof TypeError) {
+  // Only option-validation TypeErrors are usage errors; a TypeError from a
+  // defect reaches the internal-error branch below.
+  if (error instanceof CompareCliUsageError || isComparisonOptionError(error)) {
     return {
       exitCode: COMPARE_CLI_EXIT_CODES.usage,
       payload: { error: { code: error instanceof CompareCliUsageError ? error.code : 'CLI_USAGE', message } },
@@ -292,7 +294,17 @@ export async function runCompareCli(
     ...(parsed.options.revisionFidelity ? { revisionFidelity: true } : {}),
   });
 
-  await writeOutput(outputAbs, result.document, parsed.options.force);
+  try {
+    await writeOutput(outputAbs, result.document, parsed.options.force);
+  } catch (error) {
+    if (error instanceof CompareCliUsageError) throw error;
+    // A failed write is about the output path, not an input file: without
+    // this, EACCES/EISDIR/ENOTDIR matched the unreadable-input codes.
+    throw new CompareCliUsageError(
+      `Cannot write the redline to ${outputAbs}: ${error instanceof Error ? error.message : String(error)}`,
+      'CLI_OUTPUT_UNWRITABLE',
+    );
+  }
 
   const unrepresented = result.unrepresentedChanges ?? [];
   return {

@@ -6,6 +6,7 @@
  */
 
 import { atComparisonBoundary } from './boundary.js';
+import { comparisonOptionError } from './errors.js';
 import { compareAdmittedDocuments } from './tagged/pipeline.js';
 import { admitComparisonInputs } from './admission.js';
 import { COMPARISON_ERROR_DETAILS } from './redaction.js';
@@ -105,7 +106,7 @@ async function runCompareDocuments(
 ): Promise<CompareResult> {
   for (const option of REMOVED_COMPARISON_OPTIONS) {
     if (Object.hasOwn(options, option)) {
-      throw new TypeError(
+      throw comparisonOptionError(
         `Unsupported comparison option: ${option}. ` +
         'Comparison now always publishes the revised-based tagged result.',
       );
@@ -121,19 +122,19 @@ async function runCompareDocuments(
     revisionGrouping = DEFAULT_COMPARE_REVISION_GROUPING,
   } = options;
   if (options.errorDetail !== undefined && !COMPARISON_ERROR_DETAILS.includes(options.errorDetail)) {
-    throw new TypeError(
+    throw comparisonOptionError(
       `Unsupported errorDetail: ${String(options.errorDetail)}. Expected one of: ${COMPARISON_ERROR_DETAILS.join(', ')}.`,
     );
   }
   if (!COMPARE_REVISION_GROUPINGS.includes(revisionGrouping)) {
-    throw new TypeError(
+    throw comparisonOptionError(
       `Unsupported revisionGrouping: ${String(revisionGrouping)}. ` +
       `Expected one of: ${COMPARE_REVISION_GROUPINGS.join(', ')}.`,
     );
   }
 
   if (date !== undefined && date !== null && !(date instanceof Date && !Number.isNaN(date.getTime()))) {
-    throw new TypeError('Unsupported date: expected a valid Date, null (omit w:date) or undefined (now).');
+    throw comparisonOptionError('Unsupported date: expected a valid Date, null (omit w:date) or undefined (now).');
   }
   await admitComparisonInputs(original, revised, limits);
   const originalBookmarkNames = revisionFidelity === true ? new Map<string, string>() : undefined;
