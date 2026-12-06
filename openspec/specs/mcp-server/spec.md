@@ -2617,3 +2617,120 @@ unchanged.
 - **WHEN** `compare_documents` runs on two `.odt`s that differ only by added and removed paragraphs (no similar pair)
 - **THEN** `stats.modifications` is 0 while `stats.insertions`/`stats.deletions` count the changed paragraphs
 
+### Requirement: get_footnotes Tool
+The `get_footnotes` MCP tool SHALL return all footnotes with their IDs, display numbers, text, and anchored paragraph IDs.
+
+#### Scenario: read all footnotes
+- **GIVEN** a document with 2 footnotes
+- **WHEN** `get_footnotes` is called
+- **THEN** the response SHALL include 2 footnote entries with id, display_number, text, and anchored_paragraph_id
+
+#### Scenario: empty document returns empty array
+- **GIVEN** a document with no footnotes
+- **WHEN** `get_footnotes` is called
+- **THEN** the response SHALL include an empty footnotes array
+
+### Requirement: add_footnote Tool
+The `add_footnote` MCP tool SHALL create a footnote anchored to a target paragraph with optional text positioning.
+
+#### Scenario: add footnote successfully
+- **GIVEN** a document and the ID of one of its paragraphs
+- **WHEN** `add_footnote` is called with target_paragraph_id and text
+- **THEN** the response SHALL include the allocated `note_id` and the document's `file_path`
+
+#### Scenario: error when anchor paragraph not found
+- **WHEN** `add_footnote` is called with a non-existent target_paragraph_id
+- **THEN** the response SHALL have error code `ANCHOR_NOT_FOUND`
+
+#### Scenario: error when after_text not found
+- **WHEN** `add_footnote` is called with after_text that does not exist in the paragraph
+- **THEN** the response SHALL have error code `TEXT_NOT_FOUND`
+
+### Requirement: update_footnote Tool
+The `update_footnote` MCP tool SHALL update the text content of an existing footnote.
+
+#### Scenario: update footnote successfully
+- **GIVEN** a document with a footnote
+- **WHEN** `update_footnote` is called with note_id and new_text
+- **THEN** the response SHALL confirm success
+- **AND** a subsequent `get_footnotes` SHALL return the new text
+
+#### Scenario: update_footnote errors when the note is not found
+- **WHEN** `update_footnote` is called with a non-existent note_id
+- **THEN** the response SHALL have error code `NOTE_NOT_FOUND`
+
+### Requirement: delete_footnote Tool
+The `delete_footnote` MCP tool SHALL remove a footnote and its reference from the document.
+
+#### Scenario: delete footnote successfully
+- **GIVEN** a document with a footnote
+- **WHEN** `delete_footnote` is called with note_id
+- **THEN** the response SHALL confirm success
+
+#### Scenario: delete_footnote errors when the note is not found
+- **WHEN** `delete_footnote` is called with a non-existent note_id
+- **THEN** the response SHALL have error code `NOTE_NOT_FOUND`
+
+#### Scenario: error when deleting reserved type
+- **WHEN** `delete_footnote` is called for a reserved footnote (separator/continuationSeparator)
+- **THEN** the response SHALL have error code `RESERVED_TYPE`
+
+### Requirement: Inline Footnote Markers in read_file
+The `read_file` output SHALL show `[^N]` markers where footnote references appear in paragraph text.
+
+#### Scenario: markers present in document view
+- **GIVEN** a document with footnote references in paragraphs
+- **WHEN** `read_file` is called
+- **THEN** the output SHALL include `[^N]` tokens at the reference positions
+
+#### Scenario: markers absent from edit matching
+- **GIVEN** a paragraph containing a footnote reference
+- **WHEN** `replace_text` is called on that paragraph
+- **THEN** the matching SHALL NOT include `[^N]` markers in the searchable text
+
+### Requirement: Comment Deletion Tool
+The Safe-Docx MCP server SHALL provide a `delete_comment` tool that removes a comment
+(and all its descendants, if any) from the document.
+
+#### Scenario: delete comment successfully
+- **GIVEN** a document with a comment (ID N) and no replies
+- **WHEN** `delete_comment` is called with `comment_id` N
+- **THEN** the response SHALL include `comment_id` and `resolved_file_path`
+- **AND** `success` SHALL be true
+- **AND** subsequent `get_comments` SHALL NOT include the deleted comment
+
+#### Scenario: delete comment with replies cascades
+- **GIVEN** a root comment with threaded replies (possibly multi-level)
+- **WHEN** `delete_comment` is called with the root comment's ID
+- **THEN** the root comment AND all descendant replies SHALL be removed
+- **AND** subsequent `get_comments` SHALL return neither parent nor any descendants
+
+#### Scenario: delete a single leaf reply
+- **GIVEN** a root comment with a reply
+- **WHEN** `delete_comment` is called with the reply's ID
+- **THEN** only the reply SHALL be removed
+- **AND** the parent comment SHALL remain with an empty replies array
+
+#### Scenario: delete a non-leaf reply cascades to descendants
+- **GIVEN** a root comment with a reply that itself has a nested reply
+- **WHEN** `delete_comment` is called with the middle reply's ID
+- **THEN** the middle reply AND its nested reply SHALL be removed
+- **AND** the root comment SHALL remain intact
+
+#### Scenario: missing comment_id returns error
+- **WHEN** `delete_comment` is called without `comment_id`
+- **THEN** the response SHALL be a `MISSING_PARAMETER` error
+
+#### Scenario: comment not found returns error
+- **WHEN** `delete_comment` is called with a `comment_id` that does not exist
+- **THEN** the response SHALL be a `COMMENT_NOT_FOUND` error
+
+#### Scenario: delete_comment resolves its session from file_path
+- **WHEN** `delete_comment` is called with `file_path`
+- **THEN** the server SHALL resolve the session for that file per the file-first resolution rules
+- **AND** the response SHALL include `resolved_file_path`
+
+#### Scenario: missing file_path returns error
+- **WHEN** `delete_comment` is called without `file_path`
+- **THEN** the response SHALL be a `MISSING_FILE_PATH` error
+
