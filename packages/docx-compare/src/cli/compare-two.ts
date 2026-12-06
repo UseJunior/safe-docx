@@ -292,6 +292,8 @@ export async function runCompareCli(
     ...(parsed.options.omitDate ? { date: null } : {}),
     ...(parsed.options.ignoreFormatting ? { ignoreFormatting: true } : {}),
     ...(parsed.options.revisionFidelity ? { revisionFidelity: true } : {}),
+    // The caller compares their own files: show them the full error.
+    errorDetail: 'full',
   });
 
   try {

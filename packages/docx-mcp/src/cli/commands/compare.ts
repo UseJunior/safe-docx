@@ -85,6 +85,8 @@ export async function runCompareCommand(
     ...(args.omitDate ? { date: null } : {}),
     ...(args.ignoreFormatting ? { ignoreFormatting: true } : {}),
     ...(args.revisionFidelity ? { revisionFidelity: true } : {}),
+    // The caller compares their own files: show them the full error.
+    errorDetail: 'full',
   });
   await writeFileAtomically(outputAbs, result.document);
 

@@ -38,7 +38,7 @@
     "vitest": "^4.1.11"
   },
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=20.16.0"
   },
   "repository": {
     "type": "git",
@@ -87,7 +87,6 @@
       "types": "./dist/markdoc.d.ts",
       "default": "./dist/markdoc.js"
     },
-    "./dist/*": "./dist/*",
     "./package.json": "./package.json"
   }
 }

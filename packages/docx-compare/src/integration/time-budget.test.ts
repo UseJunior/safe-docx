@@ -10,7 +10,8 @@
 
 import { afterEach, describe, expect, vi } from 'vitest';
 import { buildSyntheticDocx } from '@usejunior/docx-core';
-import { compareDocuments, compareDocumentsAtomizer, comparisonErrorInfo } from '../index.js';
+import { compareDocuments, comparisonErrorInfo } from '../index.js';
+import { compareDocumentsAtomizer } from '../tagged/pipeline.js';
 import { testAllure } from '../testing/allure-test.js';
 import { defaultSuitePairs, directions } from '../testing/comparisonPairs.js';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
