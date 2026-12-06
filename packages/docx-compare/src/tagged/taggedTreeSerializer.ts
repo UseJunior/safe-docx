@@ -14,7 +14,7 @@ import { getChangedPropertyNames } from '../propertyNaming.js';
 import { collectMoveContentIssues, placeParagraphMarkRevisionMarker } from './revisionMarkup.js';
 import { groupReadableSemanticRevisions } from './readableSemanticGrouping.js';
 import { isBlockContainer } from './blockContainer.js';
-import { paragraphPropertySignature } from './paragraphPropertyParity.js';
+import { paragraphMarkSignature, paragraphPropertySignature } from './paragraphPropertyParity.js';
 import { placeSinglePropertyRevision, splitLayeredRunFormatting } from './layeredFormattingRevision.js';
 import {
   addRowExceptionRevisionCompanions,
@@ -1336,6 +1336,10 @@ function normalizeWholeParagraphRevisionBoundaries(
     // mark; one followed by a table or the end of its story, where
     // LibreOffice cannot resolve its own mark, takes the predecessor's
     // properties live and records its own in a w:pPrChange (see transfer).
+    // The surviving mark also decides the merged paragraph mark's own run
+    // properties, which the transfer does not carry, so marks that format
+    // differently never relocate (#1664).
+    if (paragraphMarkSignature(predecessor) !== paragraphMarkSignature(paragraph)) return;
     const sameProperties = sameMergeProperties(predecessor, paragraph);
     if (!sameProperties && !canTransferMergeProperties(paragraph, predecessor)) return;
     const predecessorPropertiesBefore = paragraphProperties(predecessor);
@@ -1882,10 +1886,18 @@ function buildSectionBoundaryParagraph(
   }
   const mark = document.createElementNS(W_NS, 'w:rPr') as WmlElement;
   const originalMark = originalChildren.find((child) => child.localName === 'rPr');
-  if (originalMark) {
-    for (const child of childElements(originalMark)) {
-      if (child.localName !== 'rPrChange') mark.appendChild(cloneElement(child));
-    }
+  // The paragraph mark's run properties follow the same rule: the surviving
+  // mark shows them after Reject All, so a pending w:rPrChange contributes its
+  // snapshot here while the record itself stays on the leading paragraph
+  // (#1664).
+  const pendingMarkRecord = originalMark && childElements(originalMark).find((child) => child.localName === 'rPrChange');
+  const rejectedMark = pendingMarkRecord && childElements(pendingMarkRecord).find((child) => child.localName === 'rPr');
+  const markChildren = pendingMarkRecord
+    ? (rejectedMark ? childElements(rejectedMark) : []).filter((child) =>
+      !['ins', 'del', 'moveFrom', 'moveTo'].includes(child.localName))
+    : originalMark ? childElements(originalMark) : [];
+  for (const child of markChildren) {
+    if (child.localName !== 'rPrChange') mark.appendChild(cloneElement(child));
   }
   const marker = document.createElementNS(W_NS, 'w:del') as WmlElement;
   appendChangeMetadata(marker, revision);

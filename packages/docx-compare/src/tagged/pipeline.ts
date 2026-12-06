@@ -94,7 +94,14 @@ import {
   extractRoundTripParagraphProperties,
 } from '../fieldComparisonSemantics.js';
 import { markWholeTrackedContainers } from './emptiedBlockContainers.js';
-import { compareParagraphProperties, stampSurvivingMarkProperties } from './paragraphPropertyParity.js';
+import {
+  compareParagraphProperties,
+  finalParagraphMarkResolvesAway,
+  projectWithSurvivingMarkProperties,
+  stampSurvivingMarkProperties,
+} from './paragraphPropertyParity.js';
+
+export { finalParagraphMarkResolvesAway };
 
 /** `project(xml)` after {@link stampSurvivingMarkProperties}; `projected` when nothing needed stamping. */
 function survivingMarkProjection(
@@ -794,8 +801,11 @@ export async function buildStandaloneTaggedPackage(
         survivingMarkProjection(revisedXml, 'accept', acceptAllChanges, revisedProjectionXml)).properties,
     },
   );
-  const rejectedOriginalXml = rejectAllChanges(taggedOriginalXml);
-  const acceptedRevisedXml = acceptAllChanges(taggedRevisedXml);
+  // The sources are read the way the candidate is (#1664): a source that
+  // already holds pending paragraph-mark revisions merges under the surviving
+  // mark's properties too.
+  const rejectedOriginalXml = projectWithSurvivingMarkProperties(taggedOriginalXml, 'reject');
+  const acceptedRevisedXml = projectWithSurvivingMarkProperties(taggedRevisedXml, 'accept');
   const formattingFidelity = (
     options.formattingFidelityEvaluator ?? compareSourceProjectedFormattingFidelity
   )(
@@ -1257,48 +1267,6 @@ function isEmptyTopologyParagraph(text: string): boolean {
  */
 function canonicalTopology(topology: readonly string[]): readonly string[] {
   return topology.length === 0 ? [''] : topology;
-}
-
-/**
- * Paragraph-mark revisions whose resolution removes the mark in each projection.
- * Accept All removes a deleted or moved-from mark; Reject All removes an
- * inserted or moved-to mark, including one a `w:rPrChange` snapshot records.
- */
-const TERMINAL_MARK_REVISIONS: Record<'accept' | 'reject', { live: readonly string[]; snapshot: readonly string[] }> = {
-  accept: { live: ['w:del', 'w:moveFrom'], snapshot: [] },
-  reject: { live: ['w:ins', 'w:moveTo'], snapshot: ['w:ins', 'w:moveTo'] },
-};
-
-/**
- * True when the main story's final paragraph is a body-level paragraph whose
- * own mark carries a revision that `projection` resolves by removing the mark.
- *
- * A story's last paragraph mark cannot be removed, so resolving such a mark
- * leaves the final paragraph in place, empty once its tracked content is gone.
- * The serializer leaves the revision there instead of relocating it to the
- * preceding mark (#891) when the paragraph's content sits in a hyperlink or
- * its mark carries pre-existing revisions; LibreOffice also keeps the empty
- * final paragraph.
- *
- * @see https://github.com/UseJunior/safe-docx/issues/891
- */
-export function finalParagraphMarkResolvesAway(
-  candidateXml: string,
-  projection: 'accept' | 'reject',
-): boolean {
-  const body = findAllByTagName(parseDocumentXml(candidateXml), 'w:body')[0];
-  if (!body) return false;
-  const blocks = childElements(body).filter((child) => child.tagName !== 'w:sectPr');
-  const last = blocks[blocks.length - 1];
-  if (!last || last.tagName !== 'w:p') return false;
-  const pPr = childElements(last).find((child) => child.tagName === 'w:pPr');
-  const markProperties = pPr && childElements(pPr).find((child) => child.tagName === 'w:rPr');
-  if (!markProperties) return false;
-  const kinds = TERMINAL_MARK_REVISIONS[projection];
-  if (childElements(markProperties).some((child) => kinds.live.includes(child.tagName))) return true;
-  const change = childElements(markProperties).find((child) => child.tagName === 'w:rPrChange');
-  const snapshot = change && childElements(change).find((child) => child.tagName === 'w:rPr');
-  return !!snapshot && childElements(snapshot).some((child) => kinds.snapshot.includes(child.tagName));
 }
 
 /**

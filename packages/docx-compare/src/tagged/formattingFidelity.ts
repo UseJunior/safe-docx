@@ -33,7 +33,11 @@ import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js
 import { childElements, findChildByTagName } from '@usejunior/docx-core';
 import { RUN_PROPERTY_FRIENDLY_NAMES } from '@usejunior/docx-core';
 import { PARAGRAPH_PROPERTY_FRIENDLY_NAMES } from '../propertyNaming.js';
-import { normalizeVolatilePagerefCachesForComparison } from '../fieldComparisonSemantics.js';
+import {
+  extractRoundTripParagraphTopology,
+  normalizeVolatilePagerefCachesForComparison,
+} from '../fieldComparisonSemantics.js';
+import { finalParagraphMarkResolvesAway, projectWithSurvivingMarkProperties } from './paragraphPropertyParity.js';
 import {
   inheritStoryReferences,
   STORY_ROLES,
@@ -362,8 +366,10 @@ function collectParagraphUnits(
   container: Element,
   chain: TableChainLevel[],
   out: ParagraphUnit[],
+  skip?: Element,
 ): void {
   for (const child of childElements(container)) {
+    if (child === skip) continue;
     if (child.tagName === 'w:p') {
       const unit = buildParagraphUnit(child, chain, out.length);
       // A serializer may materialize a placeholder paragraph for an otherwise
@@ -391,13 +397,13 @@ function collectParagraphUnits(
         for (const cell of childElements(row)) {
           if (cell.tagName !== 'w:tc') continue;
           const tcPr = findChildByTagName(cell, 'w:tcPr');
-          collectParagraphUnits(cell, [...chain, { tblPr, trPr, tcPr }], out);
+          collectParagraphUnits(cell, [...chain, { tblPr, trPr, tcPr }], out, skip);
         }
       }
       continue;
     }
     // Recurse through sdt/customXml/revision wrappers that can hold blocks.
-    collectParagraphUnits(child, chain, out);
+    collectParagraphUnits(child, chain, out, skip);
   }
 }
 
@@ -712,6 +718,31 @@ function compareSectionFormatting(
 }
 
 /**
+ * The actual view's final body paragraph when it is terminal paragraph-mark
+ * residue: an empty last block that is the one paragraph the actual view
+ * has beyond the expected view's paragraph topology.
+ */
+function terminalResidueParagraph(
+  expectedDocumentXml: string,
+  actualDocumentXml: string,
+  actualRoot: Element,
+): Element | undefined {
+  const body = childElements(actualRoot).find((child) => child.tagName === 'w:body') ??
+    (actualRoot.tagName === 'w:body' ? actualRoot : undefined);
+  if (!body) return undefined;
+  const blocks = childElements(body).filter((child) => child.tagName !== 'w:sectPr');
+  const last = blocks[blocks.length - 1];
+  if (!last || last.tagName !== 'w:p') return undefined;
+  const pPr = findChildByTagName(last, 'w:pPr');
+  if (pPr && findChildByTagName(pPr, 'w:sectPr')) return undefined;
+  const isEmpty = (text: string): boolean => text.replace(/ +/gu, '') === '';
+  const expected = extractRoundTripParagraphTopology(expectedDocumentXml);
+  const actual = extractRoundTripParagraphTopology(actualDocumentXml);
+  if (actual.length !== Math.max(expected.length, 1) + 1 || !isEmpty(actual[actual.length - 1]!)) return undefined;
+  return last;
+}
+
+/**
  * Compare the formatting carried by two word/document.xml views.
  *
  * The views are expected to hold comparable content (e.g. two reconstruction
@@ -722,6 +753,16 @@ function compareSectionFormatting(
 export function compareFormattingFidelity(
   expectedDocumentXml: string,
   actualDocumentXml: string,
+  options: {
+    /**
+     * The actual view is a projection whose final paragraph mark resolved
+     * away (see `finalParagraphMarkResolvesAway`). A story's last paragraph
+     * mark cannot be removed, so that projection keeps one empty final
+     * paragraph the expected view lacks; it is left out, as the paragraph
+     * topology check leaves it out (#1027, #1664).
+     */
+    readonly terminalParagraphMarkResidue?: boolean;
+  } = {},
 ): FormattingFidelityReport {
   const expectedRoot = parseDocumentXml(
     normalizeVolatilePagerefCachesForComparison(expectedDocumentXml),
@@ -733,7 +774,14 @@ export function compareFormattingFidelity(
   const expectedUnits: ParagraphUnit[] = [];
   const actualUnits: ParagraphUnit[] = [];
   collectParagraphUnits(expectedRoot, [], expectedUnits);
-  collectParagraphUnits(actualRoot, [], actualUnits);
+  collectParagraphUnits(
+    actualRoot,
+    [],
+    actualUnits,
+    options.terminalParagraphMarkResidue
+      ? terminalResidueParagraph(expectedDocumentXml, actualDocumentXml, actualRoot)
+      : undefined,
+  );
 
   const pairs = alignParagraphsByText(expectedUnits, actualUnits);
 
@@ -800,7 +848,20 @@ export function compareProjectedFormattingFidelity(
   return { accept, reject, score: Math.min(accept.score, reject.score) };
 }
 
-/** Measure one tracked candidate against the authoritative source sides. */
+/**
+ * Measure one tracked candidate against the authoritative source sides.
+ *
+ * Each projection is read with the surviving mark's properties
+ * (`projectWithSurvivingMarkProperties`), the same reading the paragraph
+ * property check uses (#1493), and a final empty paragraph left by a final
+ * paragraph mark the projection removes is not counted against the candidate,
+ * as the paragraph topology check does not count it (#1027). Before #1664 the
+ * Reject side was read with the acceptor's LibreOffice merge rule, which
+ * refused redlines whose only difference was on an empty paragraph that a
+ * rejected inserted paragraph runs into.
+ *
+ * @see https://github.com/UseJunior/safe-docx/issues/1664
+ */
 export function compareSourceProjectedFormattingFidelity(
   originalXml: string,
   revisedXml: string,
@@ -808,11 +869,13 @@ export function compareSourceProjectedFormattingFidelity(
 ): ProjectedFormattingFidelity {
   const accept = compareFormattingFidelity(
     revisedXml,
-    acceptAllChanges(markWholeTrackedContainers(candidateXml, 'w:del')),
+    projectWithSurvivingMarkProperties(markWholeTrackedContainers(candidateXml, 'w:del'), 'accept'),
+    { terminalParagraphMarkResidue: finalParagraphMarkResolvesAway(candidateXml, 'accept') },
   );
   const reject = compareFormattingFidelity(
     originalXml,
-    rejectAllChanges(markWholeTrackedContainers(candidateXml, 'w:ins')),
+    projectWithSurvivingMarkProperties(markWholeTrackedContainers(candidateXml, 'w:ins'), 'reject'),
+    { terminalParagraphMarkResidue: finalParagraphMarkResolvesAway(candidateXml, 'reject') },
   );
   return { accept, reject, score: Math.min(accept.score, reject.score) };
 }
