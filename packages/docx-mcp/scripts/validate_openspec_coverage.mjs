@@ -90,24 +90,40 @@ function walk(node, visit) {
   ts.forEachChild(node, (child) => walk(child, visit));
 }
 
+function isDescribeCall(node) {
+  if (!ts.isCallExpression(node)) return false;
+  let callee = node.expression;
+  while (ts.isPropertyAccessExpression(callee)) callee = callee.expression;
+  return ts.isIdentifier(callee) && callee.text === 'describe';
+}
+
+/**
+ * A file's feature is its `const TEST_FEATURE = '...'` declaration or, for
+ * legacy suites, a `describe('OpenSpec traceability: <feature>', ...)` title.
+ * Comments and other string literals do not count.
+ */
 function parseFeatureIdFromTest(content, testFile) {
   const source = parseTestSource(content, testFile);
   let declared = null;
   let described = null;
+  let markedWithoutFeature = false;
   walk(source, (node) => {
     if (declared === null && ts.isVariableDeclaration(node) && ts.isIdentifier(node.name)
       && node.name.text === 'TEST_FEATURE') {
       declared = literalText(node.initializer);
     }
-    const text = literalText(node);
-    if (described === null && text !== null) {
-      const m = text.match(/OpenSpec traceability:\s*([A-Za-z0-9_-]+)/);
-      if (m) described = m[1];
+    if (described === null && isDescribeCall(node)) {
+      const title = literalText(node.arguments[0]);
+      if (title !== null && title.includes('OpenSpec traceability')) {
+        const m = title.match(/OpenSpec traceability:\s*([A-Za-z0-9_-]+)/);
+        if (m) described = m[1];
+        else markedWithoutFeature = true;
+      }
     }
   });
   if (declared) return declared;
   if (described) return described;
-  if (content.includes('OpenSpec traceability')) {
+  if (markedWithoutFeature) {
     throw new Error(`Cannot infer TEST_FEATURE from ${testFile}`);
   }
   return null;
