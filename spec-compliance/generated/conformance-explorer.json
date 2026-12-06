@@ -2833,6 +2833,38 @@
       ]
     },
     {
+      "id": "ECMA-PART1-17-3-2-33",
+      "title": "w:smallCaps small caps in annotation bodies",
+      "classification": "targeted",
+      "citation": {
+        "standard": "ECMA-376",
+        "edition": 5,
+        "part": 1,
+        "section": "17.3.2.33"
+      },
+      "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
+      "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:smallCaps",
+      "claimRationale": "Part 1 §17.3.2.33 defines `w:smallCaps` as a toggle property (§17.7.3) that\ndisplays the run's lowercase letters as smaller capitals without changing the\ncharacters. `docx-markdoc import` admits `w:smallCaps` in an annotation body\nand keeps the run's effective value on the annotation run: on, or an explicit\noff where the run turns it off directly or where its character style alone\nwould turn it on (a toggle a small-caps paragraph style cancels). Comment and\nfootnote projection write it back as `w:smallCaps`, with `w:val=\"0\"` for off.",
+      "evidence": [
+        {
+          "kind": "source",
+          "path": "packages/docx-core/src/primitives/comments.ts"
+        },
+        {
+          "kind": "source",
+          "path": "packages/docx-core/src/primitives/footnotes.ts"
+        },
+        {
+          "kind": "source",
+          "path": "packages/docx-markdoc/src/import.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-markdoc/src/annotation-smallcaps.test.ts"
+        }
+      ]
+    },
+    {
       "id": "ECMA-PART1-17-3-2-38",
       "title": "Run font size",
       "classification": "targeted",
@@ -6614,6 +6646,20 @@
           "contextPath": "schema/type:CT_TcPrBase/sequence/element:shd",
           "declaredType": "CT_Shd",
           "minOccurs": "0"
+        }
+      ]
+    },
+    {
+      "id": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:smallCaps",
+      "schemaPath": "spec-compliance/ecma-376/schemas/transitional/wml.xsd",
+      "conformanceClass": "transitional",
+      "targetNamespace": "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+      "kind": "element",
+      "name": "smallCaps",
+      "occurrences": [
+        {
+          "contextPath": "schema/group:EG_RPrBase/choice/element:smallCaps",
+          "declaredType": "CT_OnOff"
         }
       ]
     },

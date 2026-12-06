@@ -44,6 +44,7 @@ Allure labels via `testAllure.conformance({…})`; source code carries
 | `ECMA-PART1-17-3-2-2` | w:bCs complex script bold in imported annotation bodies | 5 | 1 | 17.3.2.2 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:bCs` | packages/docx-markdoc/src/import.ts; packages/docx-markdoc/src/create/footnotes.test.ts |
 | `ECMA-PART1-17-3-2-17` | w:iCs complex script italics in imported annotation bodies | 5 | 1 | 17.3.2.17 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:iCs` | packages/docx-markdoc/src/import.ts; packages/docx-markdoc/src/create/footnotes.test.ts |
 | `ECMA-PART1-17-3-2-39` | w:szCs complex script font size in imported annotation bodies | 5 | 1 | 17.3.2.39 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:szCs` | packages/docx-markdoc/src/import.ts; packages/docx-markdoc/src/annotation-roundtrip.test.ts |
+| `ECMA-PART1-17-3-2-33` | w:smallCaps small caps in annotation bodies | 5 | 1 | 17.3.2.33 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:smallCaps` | packages/docx-core/src/primitives/comments.ts; packages/docx-core/src/primitives/footnotes.ts; packages/docx-markdoc/src/import.ts; packages/docx-markdoc/src/annotation-smallcaps.test.ts |
 | `ECMA-PART1-17-16-22` | w:hyperlink container preservation under tracked changes | 5 | 1 | 17.16.22 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:hyperlink` | packages/docx-compare/src/tagged/taggedTreeSerializer.ts; packages/docx-compare/src/tagged/trackChangesAcceptorAst.ts; packages/docx-compare/src/tagged/pipeline-text-box-hyperlink.test.ts; packages/docx-core/src/primitives/relationships.ts; packages/docx-core/src/primitives/comments.ts; packages/docx-core/src/primitives/footnotes.ts; packages/docx-core/src/primitives/text.ts; packages/docx-markdoc/src/import.ts |
 | `ECMA-PART2-6-5-2-3` | part Relationships part ownership and naming | 5 | 2 | 6.5.2.3 | `spec-compliance/ecma-376/schemas/opc/opc-relationships.xsd#element:Relationships` | packages/docx-core/src/primitives/relationships.ts; packages/docx-markdoc/src/import.ts |
 | `ECMA-PART2-6-5-3-4` | relationship identity, type, target, and target mode | 5 | 2 | 6.5.3.4 | `spec-compliance/ecma-376/schemas/opc/opc-relationships.xsd#type:CT_Relationship` | packages/docx-core/src/primitives/relationships.ts; packages/docx-core/src/primitives/comments.ts; packages/docx-core/src/primitives/footnotes.ts; packages/docx-markdoc/src/import.ts |
@@ -768,6 +769,22 @@ Part 1 §17.3.2.39 defines `w:szCs` as the font size for complex-script
 characters only. `docx-markdoc import` admits it in an annotation body when
 the run or paragraph holds no complex-script text, where it changes
 nothing.
+
+### ECMA-PART1-17-3-2-33 — w:smallCaps small caps in annotation bodies
+
+- **Edition:** ECMA-376 5
+- **Part / Section:** Part 1 § 17.3.2.33
+- **Canonical URL:** https://ecma-international.org/publications-and-standards/standards/ecma-376/
+- **Schema reference:** `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:smallCaps`
+- **Verified by:** packages/docx-core/src/primitives/comments.ts; packages/docx-core/src/primitives/footnotes.ts; packages/docx-markdoc/src/import.ts; packages/docx-markdoc/src/annotation-smallcaps.test.ts
+
+Part 1 §17.3.2.33 defines `w:smallCaps` as a toggle property (§17.7.3) that
+displays the run's lowercase letters as smaller capitals without changing the
+characters. `docx-markdoc import` admits `w:smallCaps` in an annotation body
+and keeps the run's effective value on the annotation run: on, or an explicit
+off where the run turns it off directly or where its character style alone
+would turn it on (a toggle a small-caps paragraph style cancels). Comment and
+footnote projection write it back as `w:smallCaps`, with `w:val="0"` for off.
 
 ### ECMA-PART1-17-16-22 — w:hyperlink container preservation under tracked changes
 

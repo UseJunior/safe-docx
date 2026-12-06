@@ -1,0 +1,53 @@
+## ADDED Requirements
+
+### Requirement: ODF two-file `compare_documents` (tracked-changes redline)
+
+The MCP server SHALL service `compare_documents` for ODF inputs in **two-file mode**
+(`original_file_path` + `revised_file_path` both ending in `.odt`) via the provider-aware lane,
+in addition to the existing ODF tools. The DOCX and Google Docs paths SHALL remain unchanged,
+and every still-unsupported tool SHALL continue to return `UNSUPPORTED_FOR_ODF`.
+
+Because two-file `compare_documents` carries no `file_path`, it SHALL dispatch to a stateless
+ODF compare handler directly (NOT through the session-resolution chokepoint, which requires
+`file_path`). The handler SHALL load both `.odt`s, produce a tracked-changes redline
+`.odt` with `compareOdf`, write it to `save_to_local_path`, and return `mode: 'two_file'`,
+`provider: 'odf'`,
+`original_file_path`, `revised_file_path`, `saved_to`, `size_bytes`, `author`,
+`granularity: 'inline'`, `stats: { insertions, deletions, modifications }`, and a `message`.
+The response SHALL NOT carry `engine` or `reconstruction_mode`.
+
+The stats and `message` SHALL follow "ODF two-file `compare_documents` reports inline
+granularity": a whole-paragraph insertion or deletion counts one each, and each successfully emitted
+modify pair counts once in `modifications`.
+
+The ODF handler SHALL apply the same output-path safety as the DOCX tool: it SHALL reject when
+`save_to_local_path` resolves to either source file, and SHALL enforce the write-path policy
+before writing the redline.
+
+ODF **session-mode** `compare_documents` (a `.odt` on `file_path`) is specified by "ODF
+session-mode `compare_documents`"; tools still outside the ODF supported set SHALL continue to
+return `UNSUPPORTED_FOR_ODF`.
+
+#### Scenario: [OPCD-01] Two-file `.odt` compare produces a redline
+- **WHEN** `compare_documents` is invoked with `.odt` `original_file_path` and `revised_file_path` that differ by whole paragraphs, plus `save_to_local_path`
+- **THEN** the ODF handler writes a tracked-changes `.odt` to `save_to_local_path` and returns `mode: 'two_file'`, `granularity: 'inline'`, and non-zero `stats`, and the DOCX/gdocs handlers are not invoked
+
+#### Scenario: [OPCD-02] Inserted and deleted paragraphs are counted
+- **WHEN** the revised `.odt` adds one paragraph and removes a dissimilar one, so no modify pair forms
+- **THEN** `stats.insertions` and `stats.deletions` are each at least 1 and `stats.modifications` is 0
+
+#### Scenario: [OPCD-03] DOCX two-file compare is unchanged
+- **WHEN** `compare_documents` is invoked with two `.docx` paths
+- **THEN** the existing DOCX comparison runs and returns its DOCX response shape (including `package_base`), and no ODF logic runs
+
+#### Scenario: [OPCD-04] Still-unsupported tools remain guarded for ODF sessions
+- **WHEN** a tool outside the ODF supported set (e.g. `accept_changes`) is invoked against an open `.odt` session
+- **THEN** an `UNSUPPORTED_FOR_ODF` error is returned and no DOCX logic runs
+
+#### Scenario: [OPCD-05] The redline reopens with the changes preserved
+- **WHEN** the redline `.odt` produced by a two-file compare is reloaded
+- **THEN** its `text:tracked-changes` regions and in-body change markers are present, the unchanged paragraphs' visible text is preserved, and the package is mimetype-first STORED
+
+#### Scenario: [OPCD-06] Output path may not overwrite a source
+- **WHEN** `compare_documents` is invoked with `.odt` sources and a `save_to_local_path` that resolves to one of the source files
+- **THEN** an error is returned and neither source file is overwritten

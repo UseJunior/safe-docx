@@ -865,10 +865,9 @@ such as an unclosed tag, and headings below `###`.
   the period in ordinary letters. Like `{% u %}`, it nests with bold, italic,
   `{% u %}`, fill-ins and `{% literal %}`, may stand alone as a paragraph,
   and takes no attributes. An empty `{% smallcaps %}` fails with
-  `INVALID_SMALL_CAPS`. Footnote text cannot be set in small caps yet: the
-  tag in a footnote fails with `INVALID_FOOTNOTE`, and a
-  `{% xref show="text" /%}` in a footnote cannot point at a target that
-  holds small caps (`XREF_TEXT_TARGET_UNSUPPORTED`); see #1622.
+  `INVALID_SMALL_CAPS`. It works in footnote text too, and a
+  `{% xref show="text" /%}` in a footnote may point at a target that holds
+  small caps.
 - `{% fnref id="price" /%}` places a footnote reference, and a top-level
   `{% footnote id="price" %}See Schedule A.{% /footnote %}` block holds its
   text. Put each block anywhere at the top level, such as after the paragraph
@@ -1040,9 +1039,26 @@ such as an unclosed tag, and headings below `###`.
   {% paragraph-layout align="left" indent-left="0.5" keep-with-next=true %}If to the Buyer:{% /paragraph-layout %}
   ```
 
+  The flags also take their WordprocessingML names, `keepNext=true` and
+  `keepLines=true`, since they mean exactly what `w:keepNext` and
+  `w:keepLines` mean. `create` reads them as `keep-with-next` and
+  `keep-lines` (the document is the same either way). Every tag `pull`
+  writes anew, for an added or retyped paragraph, uses the canonical names; a
+  tag `pull` keeps around a wording edit keeps the spelling the source wrote. The other attributes have no OOXML aliases, because
+  their values differ from OOXML's: indents are in inches, never twips (`w:ind
+  w:left="720"` is `indent-left="0.5"`), and `align="justify"` is `w:jc`
+  `both`.
+
   A tag without an attribute or text, a value outside its list, a flag set to
-  anything but `true`, or a hanging indent larger than the left indent fails
-  with `INVALID_PARAGRAPH_LAYOUT`.
+  anything but `true`, a hanging indent larger than the left indent, or both
+  spellings of one flag (`keepNext=true keep-with-next=true`) fails with
+  `INVALID_PARAGRAPH_LAYOUT`. A value outside its list is reported with what
+  the attribute means and its unit, and with its inch value when it reads as
+  twips (`indent-left="720"`). An unknown attribute fails with
+  `UNSUPPORTED_CREATION_ATTRIBUTE`; when it is an OOXML name (`left`,
+  `firstLine`, `hanging`, `jc`) or a near miss of an attribute's name
+  (`keepnext`, `keep_with_next`, `indent_left`), the error names the attribute
+  meant and repeats its hint.
 - `{% run-in-paragraph level="…" heading="…" %}…{% /run-in-paragraph %}` writes a
   paragraph in the run-in house style, its live number and heading running into
   the body text: `level` is `article` ("2."), `section` ("2.01", zero-padded,
@@ -1206,7 +1222,13 @@ How it works:
   unchanged text stays as written. Edits inside a fill-in, bold, italic,
   underlined or small-caps text, or a signer's name or date, are made in place. A deletion
   across a markup boundary deletes from each side, and new text whose
-  formatting changes at the boundary goes to each side; deleting or typing
+  formatting changes at the boundary goes to each side. Text typed or
+  deleted at a span's edge goes inside or outside it by its own formatting:
+  words typed at the end of underlined text, which Word underlines, go
+  inside `{% u %}`, and words typed plain after it stay outside. Words typed
+  at the end of one span and at the start of the next, one plain space
+  apart, go inside each span, and deleting them is written the same way;
+  deleting or typing
   over a whole fill-in, span or cross-reference (with its field) removes its
   markup; markup around text the edit keeps always stays. Deleting the first
   item of a numbered list gives its number to the next item. New text is escaped so Markdown reads it as text. Added

@@ -182,6 +182,120 @@ function trimHunk(before: PullParagraph, after: PullParagraph, hunk: Hunk): Hunk
   return { oStart, oEnd, eStart, eEnd };
 }
 
+/**
+ * Word hunks with each pure insertion or deletion slid to where the text
+ * around it keeps its formatting, and the equal ranges between them. Where the
+ * inserted (or deleted) text repeats the characters beside it, the diff could
+ * cut it on either side of them: " New" typed at the end of underlined
+ * "Middle" before " after." is cut as "New " after the plain space, which
+ * would place underlined text in the plain text after the span. Of the cuts
+ * the text allows, the one whose kept characters change formatting least is
+ * the edit Word made (the underlined space is new, the plain one kept), so the
+ * text is placed by its own formatting; a tie keeps the diff's cut. A hunk
+ * that no slide can place, because it joins two edits around one kept
+ * character, is split there instead (splitAroundKept).
+ */
+function slideCuts(before: PullParagraph, after: PullParagraph, hunks: readonly Hunk[]): { hunks: Hunk[]; equal: Array<{ o: number; e: number; length: number }> } {
+  const differs = (o: number, e: number) => ((before.formats[o] ?? '') === (after.formats[e] ?? '') ? 0 : 1);
+  const slid: Hunk[] = [];
+  for (const [index, hunk] of hunks.entries()) {
+    const { oStart, oEnd, eStart, eEnd } = hunk;
+    const insertion = oStart === oEnd && eStart < eEnd;
+    const deletion = eStart === eEnd && oStart < oEnd;
+    if (!insertion && !deletion) {
+      slid.push(hunk);
+      continue;
+    }
+    // Moved by k, the cut keeps aligning equal characters; one kept character pairs with another partner per step.
+    // An insertion moves within the edited text, a deletion within the build; neither crosses its neighbouring hunks.
+    const text = insertion ? after.text : before.text;
+    const [from, to] = insertion ? [eStart, eEnd] : [oStart, oEnd];
+    const room = { left: oStart - (slid.at(-1)?.oEnd ?? 0), right: (hunks[index + 1]?.oStart ?? before.text.length) - oEnd };
+    // The kept character a step passes over, as [build, edited] index pairs before and after the step.
+    const step = (k: number): [number, number, number, number] => {
+      if (k < 0) return insertion ? [oStart + k, eStart + k, oStart + k, eEnd + k] : [oStart + k, eStart + k, oEnd + k, eStart + k];
+      return insertion ? [oStart + k - 1, eEnd + k - 1, oStart + k - 1, eStart + k - 1] : [oEnd + k - 1, eStart + k - 1, oStart + k - 1, eStart + k - 1];
+    };
+    let best = 0;
+    let bestCost = 0;
+    for (let k = 1, cost = 0; k <= room.left && text[to - k] === text[from - k]; k += 1) {
+      const [o0, e0, o1, e1] = step(-k);
+      cost += differs(o1, e1) - differs(o0, e0);
+      if (cost < bestCost) [best, bestCost] = [-k, cost];
+    }
+    for (let k = 1, cost = 0; k <= room.right && text[from + k - 1] === text[to + k - 1]; k += 1) {
+      const [o0, e0, o1, e1] = step(k);
+      cost += differs(o1, e1) - differs(o0, e0);
+      if (cost < bestCost || (cost === bestCost && cost < 0 && k < -best)) [best, bestCost] = [k, cost];
+    }
+    const split = splitAroundKept(insertion, text, from, to, insertion ? oStart : eStart, room, differs, bestCost);
+    if (split) slid.push(...split);
+    else slid.push({ oStart: oStart + best, oEnd: oEnd + best, eStart: eStart + best, eEnd: eEnd + best });
+  }
+  // The equal ranges are what lies between the hunks.
+  const equal: Array<{ o: number; e: number; length: number }> = [];
+  let o = 0;
+  let e = 0;
+  for (const hunk of [...slid, { oStart: before.text.length, oEnd: before.text.length, eStart: after.text.length, eEnd: after.text.length }]) {
+    if (hunk.oStart > o) equal.push({ o, e, length: hunk.oStart - o });
+    o = hunk.oEnd;
+    e = hunk.eEnd;
+  }
+  return { hunks: slid, equal };
+}
+
+/**
+ * A pure insertion or deletion re-expressed as two edits around the kept
+ * character beside it, when that kept character's formatting matches better
+ * than `threshold` (the best a slide reached). Words typed at the end of
+ * "**Left**" and at the start of "**Right**", one plain space apart, diff as a
+ * single insertion "New New " after the kept space, which pairs that plain
+ * space with the bold one typed after "Left". Pairing it with the plain space
+ * between the two new words instead gives two edits, " New" and "New ", each
+ * at its own span's edge, where the formatting of the text places it. A slide
+ * cannot find that cut: it moves the whole hunk, so both words stay together.
+ *
+ * `text` holds the hunk, as `[from, to)`; `at` is the hunk's position in the
+ * other text; `room` is the equal text on either side of it.
+ */
+function splitAroundKept(
+  insertion: boolean,
+  text: string,
+  from: number,
+  to: number,
+  at: number,
+  room: { left: number; right: number },
+  differs: (o: number, e: number) => number,
+  threshold: number,
+): [Hunk, Hunk] | undefined {
+  // Indices of `text` are edited indices for an insertion and build indices for a deletion; `at` counts in the other one.
+  const cost = (index: number, other: number) => (insertion ? differs(other, index) : differs(index, other));
+  const piece = (start: number, end: number, other: number): Hunk =>
+    insertion ? { oStart: other, oEnd: other, eStart: start, eEnd: end } : { oStart: start, oEnd: end, eStart: other, eEnd: other };
+  let best: [Hunk, Hunk] | undefined;
+  let bestCost = threshold;
+  // The kept character before the hunk, text[from - 1], pairs instead with an equal character inside it, text[p].
+  // p = to - 1 would be a slide by one, which slideCuts already weighed.
+  if (room.left >= 1) {
+    const kept = cost(from - 1, at - 1);
+    for (let p = from; p <= to - 2; p += 1) {
+      if (text[p] !== text[from - 1]) continue;
+      const change = cost(p, at - 1) - kept;
+      if (change < bestCost) [best, bestCost] = [[piece(from - 1, p, at - 1), piece(p + 1, to, at)], change];
+    }
+  }
+  // Likewise the kept character after it, text[to]; p = from would be a slide by one.
+  if (room.right >= 1) {
+    const kept = cost(to, at);
+    for (let p = from + 1; p <= to - 1; p += 1) {
+      if (text[p] !== text[to]) continue;
+      const change = cost(p, at) - kept;
+      if (change < bestCost) [best, bestCost] = [[piece(from, p, at), piece(p + 1, to + 1, at + 1)], change];
+    }
+  }
+  return best;
+}
+
 /** Dice similarity of two paragraphs' words. */
 function similarity(a: string, b: string): number {
   const words = (text: string) => (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
@@ -999,7 +1113,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
       const changed = [...new Set([...was, ...now])].filter((part) => !(was.has(part) && now.has(part))).map((part) => part.split(/[=(]/u)[0]);
       diagnostics.push({ code: 'PULL_PARAGRAPH_FORMATTING', message: `${where}: its paragraph formatting changed (${[...new Set(changed)].join(', ')}), which create does not express`, line: sp.line, paragraph: pair.o + 1 });
     }
-    const { hunks, equal } = wordDiff(before.text, after.text);
+    const { hunks, equal } = slideCuts(before, after, wordDiff(before.text, after.text).hunks);
     for (const change of formattingChanges(before, after, equal).slice(0, 5)) {
       diagnostics.push({ code: 'PULL_DIRECT_FORMATTING', message: `${where}: "${change.text.trim()}" changed from ${describeFormat(change.from)} to ${describeFormat(change.to)}, which pull does not write`, line: sp.line, paragraph: pair.o + 1 });
     }
@@ -1732,4 +1846,4 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
   return { changes, diagnostics, pulledSource: current, complete: allApplied && diagnostics.length === 0 && differs === undefined };
 }
 
-export { pairParagraphs, wordDiff };
+export { pairParagraphs, slideCuts, wordDiff };

@@ -2,16 +2,53 @@
 
 ## Unreleased
 
+- `compareDocuments` tracks a header or footer that holds a simple field
+  (`w:fldSimple`, such as Word's `Page <PAGE>` footer) when the header or
+  footer is attached, dropped, or comes or goes with a section break. Before,
+  only the runs inside the field were tracked, so the field stayed live:
+  Reject All of an added page-number footer would still have shown the page
+  number, and the comparison refused with `UnsupportedTextBoxRevisionError`
+  instead of publishing that. The field is
+  now tracked in its equivalent complex form, so Accept All and Reject All
+  show the revised and the original footer. A simple field that already sits
+  in a tracked insertion or deletion inside the story (through a content
+  control or custom XML element) is left as it is, and such a comparison
+  still refuses. (#1663)
 - `docx-markdoc create` can set text in small capitals. Wrap inline text in
   `{% smallcaps %}…{% /smallcaps %}` to give its runs `w:smallCaps`; text
   outside the tag, such as an article label or the period after a title,
   stays in ordinary letters. It nests with bold, italic, `{% u %}` and
   fill-ins, and `pull` writes it back, both around edited text and for a
   paragraph added in Word. Agreements commonly set article titles in small
-  caps; until now a created document had to use plain capitals. Footnote
-  text cannot be set in small caps yet (#1622). Formatting tags inside a
-  `{% tc %}` entry are now checked for attributes and text like any other.
-  (#1606)
+  caps; until now a created document had to use plain capitals. Formatting
+  tags inside a `{% tc %}` entry are now checked for attributes and text like
+  any other. (#1606)
+- Footnote and comment text keeps small caps. `docx-markdoc create` builds
+  `{% smallcaps %}` inside a `{% footnote %}`, and a footnote
+  `{% xref show="text" /%}` whose target holds small caps, instead of
+  refusing them. Annotation import keeps a run's small caps as
+  `{% annotation-run smallcaps=true %}` (or `smallcaps=false` for a direct
+  off over a small-caps style), and comment and footnote projection write it
+  back as `w:smallCaps`. `read_file` output is unchanged. (#1622)
+- `docx-markdoc pull` writes words typed at the end of a `{% u %}`,
+  `{% smallcaps %}`, bold or italic span inside the span's markup, and words
+  deleted there from inside it; before, they went after the closing tag and
+  the pull was left incomplete. Text typed in plain formatting right after a
+  span still stays outside it. (#1623)
+- `docx-markdoc pull` writes words typed at the end of one formatted span and
+  at the start of the next, with one plain space between them
+  (`**Left New** **New Right**`), inside each span's markup, and deleting them
+  again from inside each span. Before, the two edits were pulled as one
+  insertion into the second span and the pull was left incomplete with
+  `PULL_REBUILD_DIFFERS`, or `PULL_EDIT_NOT_VERIFIED` for the deletion. (#1638)
+- `docx-markdoc import` keeps comment and footnote text that looks like a
+  formatting tag as text. A comment reading `Use <b>bold</b> here.` imported
+  as bold "bold" with the `<b>` and `</b>` gone, and a compile that
+  re-projected the comment wrote that back; the same happened with `<i>`,
+  `<u>`, `<highlight …>` and `<font …>`. Import now reads each run's text and
+  formatting from the run itself instead of re-parsing `read_file`'s tagged
+  text, which does not escape tag characters. `read_file` output is
+  unchanged. (#1637)
 
 ## 0.26.1
 

@@ -99,6 +99,18 @@ export const COMPLETE_PAGEREF_FIELD = completeField(FIELD_INSTRUCTIONS.PAGEREF, 
 export const COMPLETE_REF_FIELD = completeField(FIELD_INSTRUCTIONS.REF, 'Section 1');
 
 /**
+ * A simple field (`w:fldSimple`), optionally holding a cached result run. A
+ * reader evaluates the instruction whether or not a result is cached, so a
+ * bare `simpleField(FIELD_INSTRUCTIONS.PAGE)` still shows a page number.
+ */
+export function simpleField(instruction: string, result?: string): string {
+  const escaped = instruction.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  return result === undefined
+    ? `<w:fldSimple w:instr="${escaped}"/>`
+    : `<w:fldSimple w:instr="${escaped}">${resultText(result)}</w:fldSimple>`;
+}
+
+/**
  * Build a topology-sensitive complex field used by forced-rebuild tests.
  *
  * Every field component has distinct run properties, the instruction is

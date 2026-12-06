@@ -223,12 +223,14 @@ export type AddCommentParams = {
  * A structured comment-body run and its admitted character formatting.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.2.29
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.2.33
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.2.38
  * @see #951
+ * @see https://github.com/UseJunior/safe-docx/issues/1622
  */
 export type CommentBodyRun = {
   text: string;
-  style?: { styleId?: string; fontSizeHalfPoints?: number; bold?: boolean; italic?: boolean; underline?: boolean; color?: string; highlight?: string };
+  style?: { styleId?: string; fontSizeHalfPoints?: number; bold?: boolean; italic?: boolean; smallCaps?: boolean; underline?: boolean; color?: string; highlight?: string };
   hyperlink?: { destination: string };
   /** The run is (part of) the cached result of a complex field; consecutive runs with the same field form one. */
   field?: BodyRunField;
@@ -762,7 +764,7 @@ function appendCommentBodyRuns(
 function buildCommentBodyRun(doc: Document, bodyRun: CommentBodyRun): Element {
   const run = doc.createElementNS(OOXML.W_NS, 'w:r');
   const style = bodyRun.style;
-  if (style && Object.values(style).some((value) => value !== undefined && value !== false)) {
+  if (style && (Object.values(style).some((value) => value !== undefined && value !== false) || style.smallCaps === false)) {
     const rPr = doc.createElementNS(OOXML.W_NS, 'w:rPr');
     if (style.styleId) {
       const rStyle = doc.createElementNS(OOXML.W_NS, 'w:rStyle');
@@ -776,6 +778,12 @@ function buildCommentBodyRun(doc: Document, bodyRun: CommentBodyRun): Element {
     }
     if (style.bold) rPr.appendChild(doc.createElementNS(OOXML.W_NS, 'w:b'));
     if (style.italic) rPr.appendChild(doc.createElementNS(OOXML.W_NS, 'w:i'));
+    if (style.smallCaps !== undefined) {
+      // `false` is an explicit off over a character style that turns small caps on.
+      const smallCaps = doc.createElementNS(OOXML.W_NS, 'w:smallCaps');
+      if (!style.smallCaps) smallCaps.setAttributeNS(OOXML.W_NS, 'w:val', '0');
+      rPr.appendChild(smallCaps);
+    }
     if (style.underline) {
       const underline = doc.createElementNS(OOXML.W_NS, 'w:u');
       underline.setAttributeNS(OOXML.W_NS, 'w:val', 'single');

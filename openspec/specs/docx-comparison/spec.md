@@ -303,7 +303,9 @@ The system SHALL generate native Word format change tracking markup (`w:rPrChang
 For format-changed content:
 - The current `w:rPr` contains the NEW properties
 - `w:rPrChange` is added as a child of `w:rPr` containing the OLD properties
-- `w:rPrChange` includes `w:id`, `w:author`, and `w:date` attributes
+- `w:rPrChange` includes `w:id` and `w:author` attributes, and a `w:date` attribute unless
+  the comparison runs with `date: null` (see "Comparison revisions may omit w:date"); the
+  examples below show a dated comparison
 
 #### Scenario: Format change markup structure
 
@@ -311,7 +313,8 @@ For format-changed content:
 - **THEN** output contains `w:rPr` with new properties
 - **AND** `w:rPr` contains `w:rPrChange` child
 - **AND** `w:rPrChange` contains the old `w:rPr` properties
-- **AND** `w:rPrChange` has `w:id`, `w:author`, `w:date` attributes
+- **AND** `w:rPrChange` has `w:id` and `w:author` attributes
+- **AND** `w:rPrChange` has a `w:date` attribute unless the comparison runs with `date: null`
 
 #### Scenario: Bold added markup
 
@@ -837,3 +840,334 @@ When all boundaries and contents of complete complex fields are deleted together
 - **GIVEN** a deleted fragment contains only part of a complex field
 - **WHEN** the fragment is serialized
 - **THEN** the complete-field exemption SHALL NOT absorb field controls that belong to the surviving field structure
+
+### Requirement: Shared field classification governs comparison cache identity
+
+The comparison system SHALL use the same switch-aware field instruction
+classifier as deterministic field refresh when recognizing PAGEREF fields for
+TOC cache suppression. Replacing the classifier SHALL NOT broaden suppression
+to ordinary PAGEREF fields outside TOC paragraphs or to REF cached results.
+
+#### Scenario: [SDX-FIELD-EVAL-06] TOC PAGEREF identity uses shared classification
+
+- **GIVEN** a PAGEREF instruction with admitted whitespace, case, quoted target,
+  and presentation-switch variations inside a TOC paragraph
+- **WHEN** comparison constructs its cache-insensitive round-trip projection
+- **THEN** it SHALL derive the stable identity through the shared classifier
+- **AND** differing cached page numbers SHALL NOT become authored revisions
+
+#### Scenario: [SDX-FIELD-EVAL-07] Suppression boundary remains narrow
+
+- **GIVEN** an ordinary non-TOC PAGEREF field or any REF field
+- **WHEN** comparison constructs its round-trip projection
+- **THEN** the existing visible cached-result behavior SHALL remain unchanged
+
+### Requirement: Cache suppression never narrows
+
+Comparison cache suppression SHALL recognize every PAGEREF instruction that
+keyword matching recognizes. Where the shared classifier declines an
+instruction, comparison SHALL still derive a stable identity, because an
+unclassifiable instruction still has a volatile page-number cache.
+
+A field instruction SHALL be read from its surviving text; instruction text
+inside a deletion revision SHALL NOT be concatenated with it.
+
+#### Scenario: [SDX-FIELD-EVAL-12] Retargeted TOC PAGEREF keeps its cache suppressed
+
+- **GIVEN** a TOC PAGEREF whose instruction was rewritten under tracked changes
+- **AND** only its cached page number differs between two revisions
+- **WHEN** comparison constructs its round-trip projection
+- **THEN** both projections SHALL be identical
+
+#### Scenario: [SDX-FIELD-EVAL-13] Unclassifiable PAGEREF still suppresses its cache
+
+- **GIVEN** a TOC PAGEREF instruction carrying a switch the classifier rejects
+- **WHEN** comparison constructs its round-trip projection
+- **THEN** it SHALL still derive a stable cache-insensitive identity
+
+### Requirement: Field comparison claims have a local Aspose differential oracle
+
+The repository SHALL provide a local-only Aspose.Words differential oracle for pinned complex-field comparison
+pairs. The oracle SHALL classify whether a comparison replaces the whole field or preserves the field scaffolding
+and redlines only its cached result. Microsoft Word SHALL remain the primary behavioral oracle; Aspose verdicts
+SHALL be treated as corroborating evidence, and divergences SHALL be recorded explicitly rather than hidden.
+
+The local driver SHALL use explicit developer-provided Aspose runtime and license configuration, SHALL skip cleanly
+when that configuration is absent, SHALL fail loudly when an explicitly attempted run is invalid, and SHALL NOT
+copy license data into the repository, logs, snapshots, or CI artifacts. CI SHALL NOT execute or install Aspose;
+it SHALL validate a checked-in deterministic JSON snapshot containing the exact oracle version, fixture hashes,
+result revision text, and structural verdicts. CI SHALL reproduce the fixture hashes and SHALL reject a no-op
+projection as cached-result-only evidence. The repository SHALL document one command for refreshing that snapshot
+locally. Manually inspected full-document observations SHALL be dated separately so refreshing reduced fixtures
+cannot silently restamp evidence that was not rerun.
+
+#### Scenario: [ASPOSE-FIELD-01] Instruction changes replace the complete complex field
+
+- **GIVEN** pinned FORMCHECKBOX-to-FORMTEXT, HYPERLINK-retarget, and PAGEREF-retarget fixture pairs
+- **WHEN** the local oracle snapshot is refreshed with Aspose.Words 25.10
+- **THEN** each verdict records whole-field replacement, including deleted and inserted field-character scaffolding
+
+#### Scenario: [ASPOSE-FIELD-02] A cached-result-only change preserves field scaffolding
+
+- **GIVEN** a pinned NUMPAGES fixture whose instruction is unchanged and whose cached result changes from `3` to `4`
+- **WHEN** the local oracle snapshot is refreshed with Aspose.Words 25.10
+- **THEN** the verdict records preserved field characters and instruction text with only the cached result redlined
+
+#### Scenario: [ASPOSE-FIELD-03] CI validates evidence without Aspose or its license
+
+- **GIVEN** the checked-in deterministic verdict snapshot and its source fixtures
+- **WHEN** the normal test suite runs without an Aspose runtime or license
+- **THEN** it validates the snapshot schema, oracle version, fixture hashes, and pinned verdicts without importing Aspose, reading a license, or attempting oracle execution
+
+#### Scenario: [ASPOSE-FIELD-04] Local oracle configuration has a fail-closed trust boundary
+
+- **GIVEN** no local Aspose configuration, or an explicitly configured but invalid runtime or license path
+- **WHEN** a developer invokes the oracle refresh command
+- **THEN** absent configuration produces a clear non-mutating skip, while invalid attempted configuration fails with sanitized diagnostics and leaves the checked-in snapshot unchanged
+
+#### Scenario: [ASPOSE-FIELD-05] The ILPA trust boundary records agreement and divergence
+
+- **GIVEN** the pinned ILPA original/revised pair and the measured Microsoft Word 16.112 and Aspose.Words 25.10 outputs
+- **WHEN** the checked-in trust-boundary snapshot is validated
+- **THEN** it records agreement on whole-field deletion, the §14.7.1 parenthetical-enumerator boundary, and the §15.5.5 bold-to-not-bold `rPrChange`; records the manual-oracle document-wide `rPrChange` counts as Word 34 and Aspose 31; keeps safe-docx behavior asserted structurally by the reproducible comparison suite rather than pinned as a self-measurement; and records that Aspose is more surgical than Word at `Giveback),` while Word remains authoritative
+
+### Requirement: Accept-All Removes Tracked Paragraph Section-Break Removals
+
+When accepting all revisions, the system SHALL treat a paragraph-owned `w:sectPr` whose only element child is its `w:sectPrChange` snapshot as a tracked removal of that paragraph-level section break when the `w:sectPrChange` snapshot records at least one prior section property, and SHALL remove that section-properties container from the accept-all projection so no ghost section remains. It SHALL NOT remove the body-level final section-properties container or a paragraph-owned section-properties container that has any live section-property child, and SHALL NOT remove an empty paragraph-owned section-properties container whose snapshot is also empty, because that shape also records an added section break with default properties and cannot be distinguished from removal of a default-property break. Reject-all restoration of the prior section properties SHALL be unchanged.
+
+#### Scenario: accepting a tracked section-break removal does not leave a ghost section
+
+- **GIVEN** an invented candidate whose paragraph-owned `w:sectPr` has no live section-property child and a `w:sectPrChange` snapshot containing at least one prior section property
+- **WHEN** accept-all and reject-all projections are compared with their corresponding revised and original source views
+- **THEN** both formatting-fidelity scores are exactly 1.0
+- **AND** accept-all contains no paragraph-owned section-properties container for the removed break
+- **AND** reject-all restores the prior section properties
+
+#### Scenario: live and final section properties are preserved
+
+- **GIVEN** section-properties containers with live formatting children or a body-level final section-properties container
+- **WHEN** revisions are accepted
+- **THEN** those section-properties containers remain present
+
+#### Scenario: an added default section break survives accept-all
+
+- **GIVEN** a paragraph-owned `w:sectPr` whose only child is a `w:sectPrChange` with an empty `w:sectPr` snapshot
+- **WHEN** revisions are accepted
+- **THEN** the paragraph-owned section-properties container remains present
+
+### Requirement: Comparison statistics report detected moves
+
+The comparison result SHALL report detected moves in `CompareStats` with `moves` (balanced source/destination move pairs whose named move ranges are both emitted), `movedParagraphs` (moves whose source is a whole paragraph), and `moveFromRanges`/`moveToRanges` (comparison-generated move revision ranges, counted from final serialized markup by the same rule as `insertedRanges`/`deletedRanges`). Moved content SHALL NOT also be counted in insertion, deletion, inserted-atom, or deleted-atom totals. Existing fields SHALL keep their meanings.
+
+#### Scenario: A pure move is distinguishable from an unchanged document
+
+- **GIVEN** two documents whose only difference is a detected paragraph move
+- **WHEN** the documents are compared with move detection enabled
+- **THEN** `moves` and `movedParagraphs` SHALL each be one and `moveFromRanges`/`moveToRanges` SHALL equal the emitted move wrappers
+- **AND** every insertion, deletion, and modified-paragraph field SHALL be zero
+
+#### Scenario: A move and an edit are reported separately
+
+- **GIVEN** a detected paragraph move plus an insertion in another paragraph, or a paragraph split elsewhere
+- **WHEN** the documents are compared
+- **THEN** the move SHALL be reported in the move fields
+- **AND** the edit or split SHALL be reported in the insertion and deletion fields without counting the moved content
+
+#### Scenario: Move fields are zero without detected moves
+
+- **GIVEN** identical documents, or a reordering compared with move detection disabled
+- **WHEN** the documents are compared
+- **THEN** `moves`, `movedParagraphs`, `moveFromRanges`, and `moveToRanges` SHALL be zero
+
+### Requirement: Readable semantic revision grouping
+
+`compareDocuments` SHALL accept `revisionGrouping: 'token-minimal' | 'readable-semantic'`
+and SHALL default to `'readable-semantic'` (`DEFAULT_COMPARE_REVISION_GROUPING`, #1494). Any other value SHALL throw a `TypeError`
+before comparison.
+
+With `'readable-semantic'`, the system SHALL regroup each paragraph's
+comparison-generated run revisions into change clusters. An unchanged stretch
+between two changes SHALL be absorbed when its character length is no greater
+than the larger side (deleted or inserted characters) of the change on each
+side of it, or when it consists only of whitespace and punctuation; absorption
+SHALL repeat until no stretch qualifies. Each cluster SHALL be emitted as one
+`w:del` holding the original-side runs (absorbed unchanged runs re-emitted with
+`w:delText`) followed by one `w:ins` holding the revised-side runs, and each run
+SHALL keep its own run properties. Moves, fields, bookmarks, comment ranges,
+note references, pre-existing input revisions (including an input's own
+`w:rPrChange`) and every other non-text atom SHALL be barriers that a cluster never crosses. Accept All and Reject All
+projections SHALL be identical to those of the token-minimal output.
+
+#### Scenario: A rewritten paragraph with a highlighted placeholder groups into one deletion and one insertion
+
+- **GIVEN** a one-run original paragraph and a heavily rewritten revision containing a separately highlighted placeholder run
+- **WHEN** the documents are compared with `revisionGrouping: 'readable-semantic'`
+- **THEN** the rewrite SHALL be one `w:del` followed by one `w:ins` between the unchanged leading and trailing text
+- **AND** the placeholder SHALL keep its highlight inside the insertion
+- **AND** Accept All SHALL yield the revised text and Reject All the original text exactly
+
+#### Scenario: Mixed run formatting does not disable grouping
+
+- **GIVEN** a rewritten paragraph whose cluster spans differently formatted runs, such as a bold defined term or a word whose formatting changed
+- **WHEN** the documents are compared with readable semantic grouping
+- **THEN** the cluster SHALL still be one deletion followed by one insertion
+- **AND** each side SHALL keep its own run formatting in its projection
+
+#### Scenario: Short common words between replacements are absorbed while real anchors stay plain
+
+- **GIVEN** replacements separated by short common words such as "a", "an", "the" and "as", followed by a long unchanged clause
+- **WHEN** the documents are compared with readable semantic grouping
+- **THEN** the short words SHALL be absorbed into one cluster
+- **AND** the long unchanged clause SHALL remain plain text outside any revision
+
+#### Scenario: Non-text atoms are barriers that grouping never crosses
+
+- **GIVEN** rewritten phrases on both sides of a bookmark, a complex field, a note reference, a pre-existing tracked insertion or a pre-existing formatting revision
+- **WHEN** the documents are compared with readable semantic grouping
+- **THEN** the atom SHALL stay outside the generated clusters, with a separate cluster on each side of it
+- **AND** both projections SHALL remain exact and schema-valid
+
+#### Scenario: Readable semantic grouping is the library default
+
+- **GIVEN** a comparison request without `revisionGrouping`
+- **WHEN** `compareDocuments` runs
+- **THEN** the output SHALL equal the explicit `'readable-semantic'` output
+- **AND** an unsupported grouping value SHALL be rejected with a `TypeError`
+
+### Requirement: Comparison revisions may omit w:date
+
+`compareDocuments` SHALL accept `date: null` and SHALL then write no `w:date`
+attribute on any revision it creates where ECMA-376 makes `w:date` optional, in
+every story part. The move-range start markers `w:moveFromRangeStart` and
+`w:moveToRangeStart` (CT_MoveBookmark, where `w:date` is required) SHALL instead
+carry the fixed neutral date `1970-01-01T00:00:00Z`. Revisions present in
+an input SHALL keep their own `w:date`. An omitted `date` SHALL stamp revisions
+with the current time, and a `Date` SHALL stamp them with that time.
+
+#### Scenario: Dateless comparison omits w:date from every revision it creates
+
+- **GIVEN** a pair with body, footnote, endnote, footer and move changes
+- **WHEN** it is compared with `date: null`
+- **THEN** no story part SHALL contain a generated `w:date` outside the move-range start markers
+- **AND** the output SHALL equal the dated output with `w:date` removed, except that generated move-range start markers keep the neutral date, with the same revision count
+
+#### Scenario: Dateless move-range markers keep a neutral date
+
+- **GIVEN** a pair whose comparison detects moves
+- **WHEN** it is compared with `date: null`
+- **THEN** every generated `w:moveFromRangeStart` and `w:moveToRangeStart` SHALL carry `w:date="1970-01-01T00:00:00Z"`
+- **AND** the output SHALL pass the emitted-document schema check
+
+#### Scenario: Dateless comparison keeps the dates of pre-existing revisions
+
+- **GIVEN** a revised input holding an insertion with its own `w:date`
+- **WHEN** it is compared with `date: null`
+- **THEN** that insertion SHALL keep its `w:date`
+
+#### Scenario: Dateless comparison projects exactly like a dated comparison
+
+- **GIVEN** the same pair compared dated and with `date: null`
+- **WHEN** Accept All and Reject All are applied
+- **THEN** the projections SHALL be identical
+
+#### Scenario: An omitted or explicit date still stamps comparison revisions
+
+- **GIVEN** a pair
+- **WHEN** it is compared without `date` or with an explicit `Date`
+- **THEN** revisions SHALL carry the current time or that `Date` respectively
+
+### Requirement: Explicit paragraph style changes are tracked once per aligned paragraph
+
+The comparison engine SHALL detect an addition, removal, or
+replacement of the direct `w:pStyle/@w:val` reference on an otherwise aligned
+paragraph. It SHALL represent the difference as one paragraph-level format
+change regardless of the paragraph's run fragmentation or whether the
+paragraph is empty.
+
+The engine SHALL NOT classify inserted, deleted, moved, or text-divergent
+paragraphs as paragraph-style-only changes. Direct paragraph formatting,
+numbering properties, style-definition changes, and effective-style resolution
+are outside this requirement.
+
+#### Scenario: [SDX-CMP-PSTYLE-01] Non-empty paragraph style replacement is detected once
+
+- **GIVEN** aligned original and revised paragraphs with identical text and run properties
+- **AND** the original paragraph directly references `Heading1`
+- **AND** the revised paragraph directly references `Normal`
+- **WHEN** comparison runs with formatting detection enabled
+- **THEN** exactly one paragraph-level format change SHALL be reported
+- **AND** insertion and deletion counts SHALL remain zero
+
+#### Scenario: [SDX-CMP-PSTYLE-02] Empty paragraph style replacement uses the same classification
+
+- **GIVEN** aligned empty original and revised paragraphs
+- **AND** their only substantive difference is direct `w:pStyle`
+- **WHEN** comparison runs with formatting detection enabled
+- **THEN** exactly one paragraph-level format change SHALL be reported
+- **AND** the paragraph SHALL NOT be represented as a delete-and-insert pair
+
+#### Scenario: [SDX-CMP-PSTYLE-03] Run fragmentation does not multiply paragraph changes
+
+- **GIVEN** an aligned paragraph whose unchanged text is split across multiple runs
+- **AND** its direct `w:pStyle` reference changes
+- **WHEN** comparison runs with formatting detection enabled
+- **THEN** exactly one paragraph-level format change SHALL be reported
+
+### Requirement: Paragraph style changes use native paragraph-property revision markup
+
+For each detected paragraph-style change, the comparison output SHALL keep the
+revised direct paragraph properties active and SHALL append one
+`w:pPrChange` containing the original paragraph properties as a bounded
+`w:pPr` snapshot. The change record SHALL carry the comparison author, an
+allocated revision identifier and, unless the comparison runs with
+`date: null`, the comparison date, and SHALL occupy the schema-defined
+position in `w:pPr`.
+
+Accepting the output SHALL expose the revised style and rejecting it SHALL
+restore the original style.
+
+#### Scenario: [SDX-CMP-PSTYLE-04] Style replacement emits a reversible pPrChange
+
+- **GIVEN** an aligned paragraph whose direct style changes from `Heading1` to `Normal`
+- **WHEN** comparison runs
+- **THEN** the live `w:pPr` SHALL contain `w:pStyle w:val="Normal"`
+- **AND** one `w:pPrChange` SHALL contain an original `w:pPr` snapshot with `w:pStyle w:val="Heading1"`
+- **AND** the change record SHALL carry `w:id`, `w:author`, and `w:date`
+- **AND** accept SHALL retain `Normal` while reject SHALL restore `Heading1`
+
+#### Scenario: [SDX-CMP-PSTYLE-05] Style addition and removal remain reversible
+
+- **GIVEN** aligned paragraph pairs that respectively add and remove a direct style reference
+- **WHEN** comparison runs
+- **THEN** each output SHALL contain one schema-valid `w:pPrChange`
+- **AND** accept and reject SHALL recover the corresponding revised and original direct style states
+
+### Requirement: Ignored paragraph style changes use the revised style consistently
+
+When `ignoreFormatting` is `true`, the comparison engine SHALL suppress
+paragraph-style format-change reporting and `w:pPrChange` emission. The
+output SHALL retain the revised direct style reference as the untracked
+formatting baseline.
+
+#### Scenario: [SDX-CMP-PSTYLE-06] ignoreFormatting suppresses paragraph style markup
+
+- **GIVEN** aligned paragraphs whose only difference is direct `w:pStyle`
+- **WHEN** comparison runs with `ignoreFormatting: true`
+- **THEN** no paragraph-level format change SHALL be reported
+- **AND** no `w:pPrChange` SHALL be emitted for that difference
+- **AND** the output SHALL retain the revised direct style
+
+### Requirement: Real-corpus comparison does not invent paragraph style changes
+
+The required SHA-256-pinned real-corpus comparison evidence SHALL verify that
+aligned paragraphs with unchanged direct `w:pStyle` references do not enter
+the paragraph-style change inventory or acquire a `w:pPrChange` attributable
+to paragraph-style detection.
+
+#### Scenario: [SDX-CMP-PSTYLE-07] Unchanged real paragraph styles produce no phantom markup
+
+- **GIVEN** the required SHA-256-verified real DOCX corpus
+- **WHEN** each corpus source is compared with itself
+- **THEN** the comparison SHALL report zero format changes
+- **AND** the output SHALL contain no `w:pPrChange` carrying the comparison author
+

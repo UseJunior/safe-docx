@@ -110,14 +110,18 @@ export type AddFootnoteParams = {
  * Admitted character formatting for a generated footnote run.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.2.29
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.2.33
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.2.38
  * @see #951
+ * @see https://github.com/UseJunior/safe-docx/issues/1622
  */
 export type FootnoteRunStyle = {
   styleId?: string;
   fontSizeHalfPoints?: number;
   bold?: boolean;
   italic?: boolean;
+  /** Small capitals: `true` writes `w:smallCaps`, `false` writes `w:smallCaps w:val="0"` (off over a style that sets it). */
+  smallCaps?: boolean;
   underline?: boolean;
   color?: string;
   highlight?: 'black' | 'blue' | 'cyan' | 'green' | 'magenta' | 'red' | 'yellow' | 'white' | 'darkBlue' | 'darkCyan' | 'darkGreen' | 'darkMagenta' | 'darkRed' | 'darkYellow' | 'darkGray' | 'lightGray' | 'none';
@@ -760,7 +764,7 @@ function appendFootnoteRuns(
 
 function buildStyledTextRun(doc: Document, text: string, style?: FootnoteRunStyle): Element {
   const run = doc.createElementNS(OOXML.W_NS, 'w:r');
-  if (style && Object.values(style).some((value) => value !== undefined && value !== false)) {
+  if (style && (Object.values(style).some((value) => value !== undefined && value !== false) || style.smallCaps === false)) {
     const rPr = doc.createElementNS(OOXML.W_NS, 'w:rPr');
     const onOff = (name: string): void => {
       const el = doc.createElementNS(OOXML.W_NS, `w:${name}`);
@@ -778,6 +782,11 @@ function buildStyledTextRun(doc: Document, text: string, style?: FootnoteRunStyl
     }
     if (style.bold) onOff('b');
     if (style.italic) onOff('i');
+    if (style.smallCaps !== undefined) {
+      const smallCaps = doc.createElementNS(OOXML.W_NS, 'w:smallCaps');
+      if (!style.smallCaps) smallCaps.setAttributeNS(OOXML.W_NS, 'w:val', '0');
+      rPr.appendChild(smallCaps);
+    }
     if (style.underline) {
       const u = doc.createElementNS(OOXML.W_NS, 'w:u');
       u.setAttributeNS(OOXML.W_NS, 'w:val', 'single');

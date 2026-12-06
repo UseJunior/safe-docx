@@ -15,6 +15,11 @@ import {
   parseXml,
 } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
+import {
+  buildThreeSectionsFooterOnFirst,
+  PAGE_NUMBER_FOOTER_XML,
+  shownFooterSlots,
+} from '../testing/footer-story-fixture.js';
 import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { extractRoundTripComparisonText } from '../fieldComparisonSemantics.js';
 import { compareDocumentsAtomizer } from './pipeline.js';
@@ -164,6 +169,32 @@ describe('relationship-selected footer story comparison (#648)', () => {
         extractRoundTripComparisonText(rejectAllChanges(outputFooter!)).trim(),
       ).toBe('');
     });
+    },
+  );
+
+  test.openspec('[SDX-CMP-UNREP-03] Footer selected by a tracked inserted section is represented')(
+    'tracks a simple-field page-number footer owned by inserted sections so Reject All leaves no live field',
+    async ({ given, when, then }: AllureBddContext) => {
+      // A reader evaluates a simple field whether or not it caches a result,
+      // so the field itself must be tracked, not only the runs inside it (#1663).
+      const original = await given('one section with no footer', () => buildThreeSectionsFooterOnFirst(null));
+      const revised = await given('two inserted section breaks, the first selecting a page-number footer the others inherit', () =>
+        buildThreeSectionsFooterOnFirst(PAGE_NUMBER_FOOTER_XML));
+      const result = await when('the pair is compared', () =>
+        compareDocumentsAtomizer(original, revised, {
+          author: 'Comparison',
+          date: new Date('2026-12-05T00:00:00.000Z'),
+        }));
+      await then('Reject All shows the original blank footer, with no field left live', async () => {
+        expect(await shownFooterSlots(result.document, rejectAllChanges)).toEqual(
+          await shownFooterSlots(original, rejectAllChanges));
+        expect((await shownFooterSlots(result.document, rejectAllChanges)).join('')).not.toContain('PAGE');
+      });
+      await then('Accept All shows the revised footer, both fields included, on every section', async () => {
+        const accepted = await shownFooterSlots(result.document, acceptAllChanges);
+        expect(accepted).toEqual(await shownFooterSlots(revised, acceptAllChanges));
+        expect(accepted.every((slot) => slot.includes('fields=[PAGE,NUMPAGES]'))).toBe(true);
+      });
     },
   );
 });

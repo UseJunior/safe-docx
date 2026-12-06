@@ -117,9 +117,11 @@ table-grid/exception, and numbering revisions (`w:cellIns`/`w:cellDel`/`w:cellMe
 `w:tblGridChange`/`w:tblPrExChange`/`w:numberingChange`) are **not** resolved by the engine; custom XML
 revision ranges are preserved but not interpreted. The package sweep reads `document.xml`,
 selected header/footer parts resolved through section relationships, `footnotes.xml`,
-`endnotes.xml`, `comments.xml`, and `glossary/document.xml`. Unselected orphan header/footer
-parts remain preservation-only, as do `styles.xml`, `numbering.xml`, relationships, and content
-types. Markdoc authors bounded ordinary paragraph edits in existing selected stories but does
+`endnotes.xml`, `comments.xml`, and `glossary/document.xml`. In `styles.xml` it resolves only the
+property changes (`w:pPrChange`/`w:rPrChange`/`w:trPrChange`/`w:tcPrChange`) under a style
+definition, a table-style conditional override, or the document defaults, which is how comparison
+records a changed style definition. Unselected orphan header/footer parts remain
+preservation-only, as do `numbering.xml`, relationships, and content types. Markdoc authors bounded ordinary paragraph edits in existing selected stories but does
 not create or rebind their package parts.
 Comparison authors ordinary insertion/deletion and detected move wrappers in both in-place and rebuild
 modes. Equal pre-existing advanced records have a separate reconstruction posture: sampled wrappers and

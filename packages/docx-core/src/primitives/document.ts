@@ -104,6 +104,7 @@ import {
 } from './revision-parts.js';
 import { acceptChanges as acceptChangesImpl, type AcceptChangesResult } from './accept_changes.js';
 import { rejectChanges as rejectChangesImpl, type RejectChangesResult } from './reject_changes.js';
+import { acceptStylePropertyChanges, rejectStylePropertyChanges } from './style_revisions.js';
 import {
   collectRevisionElements,
   resolveSelectedIds,
@@ -965,6 +966,7 @@ export class DocxDocument {
       }
     }
 
+    total.propertyChangesResolved += this.resolveStyleRevisions('accept');
     return total;
   }
 
@@ -1007,7 +1009,30 @@ export class DocxDocument {
       }
     }
 
+    total.propertyChangesReverted += this.resolveStyleRevisions('reject');
     return total;
+  }
+
+  /**
+   * Resolve the property-change records of the style-definitions part
+   * (`w:pPrChange` / `w:rPrChange` / `w:trPrChange` / `w:tcPrChange` under a
+   * style, a table-style override or the document defaults). The part holds
+   * no story content, so it gets this records-only pass rather than a body
+   * sweep, and it stays out of the story lists other revision consumers walk.
+   * Revision ids are package-wide, so a selective `filter` applies here too.
+   *
+   * @see https://github.com/UseJunior/safe-docx/issues/1586
+   */
+  private resolveStyleRevisions(mode: 'accept' | 'reject', filter?: (el: Element) => boolean): number {
+    if (!this.stylesXml) return 0;
+    const resolved = mode === 'accept'
+      ? acceptStylePropertyChanges(this.stylesXml, { filter })
+      : rejectStylePropertyChanges(this.stylesXml, { filter });
+    if (resolved > 0) {
+      this.zip.writeText('word/styles.xml', serializeXml(this.stylesXml));
+      this.markMutated();
+    }
+    return resolved;
   }
 
   /**
@@ -1015,12 +1040,19 @@ export class DocxDocument {
    * Documents, resolve the selector's target revision-id set across every story
    * (a revision id is package-wide), and hard-error on any ambiguous overlap
    * unless the selector opts into `normalizeFirst`.
+   *
+   * Style-definition records are selected in their own scope (`styleSelectedIds`):
+   * an author selector picks only that author's style records, and a style
+   * record's id never widens the story selection. An imported package may
+   * reuse a style record's id in the body, and selecting one author's style
+   * change must not resolve another author's body revision (#1586).
    */
   private async prepareSelectiveStories(
     selector: AiEditSelector,
   ): Promise<{
     stories: Array<{ path: string | null; doc: Document }>;
     selectedIds: Set<string>;
+    styleSelectedIds: Set<string>;
     matchedIds: string[];
   }> {
     const stories: Array<{ path: string | null; doc: Document }> = [
@@ -1033,6 +1065,8 @@ export class DocxDocument {
 
     const allRevisionElements = stories.flatMap((s) => collectRevisionElements(s.doc));
     const selectedIds = resolveSelectedIds(allRevisionElements, selector);
+    const styleRevisionElements = this.stylesXml ? collectRevisionElements(this.stylesXml) : [];
+    const styleSelectedIds = resolveSelectedIds(styleRevisionElements, selector);
 
     if (!selector.normalizeFirst) {
       const overlaps: AiRevisionOverlap[] = stories.flatMap((s) =>
@@ -1041,7 +1075,13 @@ export class DocxDocument {
       if (overlaps.length > 0) throw new AmbiguousRevisionOverlapError(overlaps);
     }
     // Computed before the sweep removes the selected revisions.
-    return { stories, selectedIds, matchedIds: matchedSelectedIds(allRevisionElements, selectedIds) };
+    const matched = new Set([
+      ...matchedSelectedIds(allRevisionElements, selectedIds),
+      ...matchedSelectedIds(styleRevisionElements, styleSelectedIds),
+    ]);
+    // Keep the selector's order (revision_ids) or document order (author).
+    const ordered = [...new Set([...selectedIds, ...styleSelectedIds])].filter((id) => matched.has(id));
+    return { stories, selectedIds, styleSelectedIds, matchedIds: ordered };
   }
 
   /**
@@ -1051,7 +1091,7 @@ export class DocxDocument {
    * `normalizeFirst` is set.
    */
   async acceptAIEdits(selector: AiEditSelector): Promise<{ result: AcceptChangesResult; selectedIds: string[] }> {
-    const { stories, selectedIds, matchedIds } = await this.prepareSelectiveStories(selector);
+    const { stories, selectedIds, styleSelectedIds, matchedIds } = await this.prepareSelectiveStories(selector);
     const filter = selectedIdFilter(selectedIds);
     const total = emptyAcceptChangesResult();
 
@@ -1078,6 +1118,7 @@ export class DocxDocument {
       }
     }
 
+    total.propertyChangesResolved += this.resolveStyleRevisions('accept', selectedIdFilter(styleSelectedIds));
     return { result: total, selectedIds: matchedIds };
   }
 
@@ -1087,7 +1128,7 @@ export class DocxDocument {
    * Symmetric to {@link DocxDocument.acceptAIEdits}.
    */
   async rejectAIEdits(selector: AiEditSelector): Promise<{ result: RejectChangesResult; selectedIds: string[] }> {
-    const { stories, selectedIds, matchedIds } = await this.prepareSelectiveStories(selector);
+    const { stories, selectedIds, styleSelectedIds, matchedIds } = await this.prepareSelectiveStories(selector);
     const filter = selectedIdFilter(selectedIds);
     const total = emptyRejectChangesResult();
 
@@ -1114,6 +1155,7 @@ export class DocxDocument {
       }
     }
 
+    total.propertyChangesReverted += this.resolveStyleRevisions('reject', selectedIdFilter(styleSelectedIds));
     return { result: total, selectedIds: matchedIds };
   }
 
@@ -2067,7 +2109,9 @@ export class DocxDocument {
     // last flushed document.xml. Never flush seed-only reads into the live ZIP.
     const stories = this.zip.fork();
     stories.writeText('word/document.xml', serializeXml(main));
-    return [main, ...await getSidePartRevisionSeedDocs(stories)];
+    // Style-definition records (#1586) share the package-wide id space.
+    const styles = this.stylesXml ? [this.stylesXml.cloneNode(true) as Document] : [];
+    return [main, ...await getSidePartRevisionSeedDocs(stories), ...styles];
   }
 
   /**
