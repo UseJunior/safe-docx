@@ -34,7 +34,7 @@ const reader = process.env.SAFE_DOCX_CORPUS_READER_REQUIRED === '1' ? describe :
 const TIMEOUT_MS = 1_200_000;
 const ODF_TEXT = 'urn:oasis:names:tc:opendocument:xmlns:text:1.0';
 
-/** Observed on LibreOffice 26.2.5.2 (macOS), 2026-12-05; CI installs the Ubuntu package, which may differ. */
+/** Observed on LibreOffice 26.2.5.2 (macOS), 2026-12-05 (#1669); CI installs the Ubuntu package, which may differ. */
 const KNOWN_READER_DIVERGENCES: Readonly<Record<string, string>> = {
   'nvca-rofra-2024-to-2026':
     'Accept All keeps a "[" deleted at the start of two headings, though the redline holds it in its own w:del',
