@@ -6078,11 +6078,12 @@ export interface UnrepresentedStoryParts {
  * (§17.10.1). Where the switch differs, an even page of Reject All may show
  * another story than the original's even page only when the comparison
  * lists that section's even header or footer in `unrepresentedChanges`, and
- * when, read under the original's switch, Reject All shows what every page of
- * the original shows, so each of the original's stories comes back (#1665).
- * Any other difference is refused. `w:titlePg` needs no
- * such allowance: it is a section property, and `w:sectPrChange` restores it
- * (§17.13.5.32).
+ * when, read under the original's switch, Reject All shows the original's own
+ * story on that page (a listed part is not held to its revised story there),
+ * so the story is still in the package (#1665). Any other difference is
+ * refused. `w:titlePg` gets no such allowance: it is a section property,
+ * which the comparison changes through `w:sectPrChange`, and Reject All
+ * restores it (§17.13.5.32).
  *
  * A header or footer the comparison lists in `unrepresentedChanges` and does
  * not compare as a story is carried as the revised part, so a page showing it
@@ -6213,25 +6214,31 @@ export async function assertAncillaryTextBoxStoryProjection(
   // Where the switch differs, an even page of Reject All may show another
   // story than the original's: no redline can turn the switch back. That page
   // is accepted only when the comparison lists the section's even header or
-  // footer (the slot the switch turned on or off) and, under the original's
-  // switch, Reject All shows every story the original's pages show, so each
-  // one comes back.
+  // footer (the slot the switch turned on or off) and, read under the
+  // original's switch, Reject All shows exactly what the original shows on
+  // that page, so the original's story is still there. A listed part is not
+  // held to its revised story on such a page: the listing discloses the
+  // switch, it cannot also stand in for the original (review of #1676). The
+  // other pages keep the ordinary expectation under the original's switch.
   const onlySwitchedEvenPagesDiffer = async (): Promise<boolean> => {
     if (!rejectedUnderOriginalSwitch) return false;
-    if (!same(
-      listed(await expectedRejectedFor(rejectedUnderOriginalSwitch)),
-      listed(rejectedUnderOriginalSwitch.map(pageContent)),
-    )) {
-      return false;
-    }
     const expected = pageEntriesByKey(expectedRejectedPages);
     const actual = pageEntriesByKey(rejectedComparedPages);
-    return [...new Set([...expected.keys(), ...actual.keys()])].every((key) => {
-      if (expected.get(key) === actual.get(key)) return true;
+    const switchedKeys = [...new Set([...expected.keys(), ...actual.keys()])]
+      .filter((key) => expected.get(key) !== actual.get(key));
+    const disclosed = switchedKeys.every((key) => {
       const [ordinal, kind, page] = key.split('|');
       return page === 'even' && (unrepresented?.changes ?? []).some((change) =>
         change.scope === kind && change.role === 'even' && change.sectionIndex === Number(ordinal));
     });
+    if (!disclosed) return false;
+    const expectedUnderOriginalSwitch = await expectedRejectedFor(rejectedUnderOriginalSwitch);
+    const originalPages = new Map(expectedOriginal.map(pageContent));
+    for (const key of switchedKeys) expectedUnderOriginalSwitch.set(key, originalPages.get(key) ?? null);
+    return same(
+      listed(expectedUnderOriginalSwitch),
+      listed(rejectedUnderOriginalSwitch.map(pageContent)),
+    );
   };
   if (
     (!same(expectedRejectedPages, rejectedComparedPages) && !(await onlySwitchedEvenPagesDiffer())) ||
