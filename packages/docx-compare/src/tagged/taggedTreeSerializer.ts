@@ -40,6 +40,20 @@ import {
 import { ComparisonError } from '../errors.js';
 import { appendAll, maxOf } from '@usejunior/docx-core';
 
+/**
+ * A requested attribution range the comparison cannot express as one
+ * distinct interval of tracked revisions: its edit emitted no revision, or
+ * its revisions overlap another range's. A refusal of the requested ranges,
+ * not an engine fault (docx-markdoc reports it as an ambiguous rationale).
+ */
+function revisionAttributionUnavailable(message: string, operationId: string): ComparisonError {
+  return new ComparisonError(message, {
+    code: 'REVISION_ATTRIBUTION_UNAVAILABLE',
+    family: 'UnsupportedContent',
+    detail: { operationId },
+  });
+}
+
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
 /**
@@ -3546,15 +3560,16 @@ export function resolveTaggedRevisionAttributions(
   const intervals = expected.map((operationId) => {
     const entries = attributed.get(operationId) ?? [];
     if (entries.length === 0) {
-      throw new Error(`operation ${operationId} has no emitted attributed revision`);
+      throw revisionAttributionUnavailable(`operation ${operationId} has no emitted attributed revision`, operationId);
     }
     return { operationId, entries, start: entries[0]!.index, end: entries.at(-1)!.index };
   });
   const ordered = [...intervals].sort((left, right) => left.start - right.start);
   for (let index = 1; index < ordered.length; index++) {
     if (ordered[index]!.start <= ordered[index - 1]!.end) {
-      throw new Error(
+      throw revisionAttributionUnavailable(
         `operation attribution ranges overlap: ${ordered[index - 1]!.operationId} and ${ordered[index]!.operationId}`,
+        ordered[index]!.operationId,
       );
     }
   }

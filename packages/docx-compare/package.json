@@ -82,6 +82,10 @@
       "types": "./dist/node.d.ts",
       "default": "./dist/node.js"
     },
+    "./markdoc": {
+      "types": "./dist/markdoc.d.ts",
+      "default": "./dist/markdoc.js"
+    },
     "./dist/*": "./dist/*",
     "./package.json": "./package.json"
   }
