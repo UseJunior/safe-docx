@@ -24,7 +24,7 @@
 ## 4. API surface (plan Step 7)
 
 - [x] 4.1 Checked-in API report (`API_REPORT.md`) enforced by `npm run lint`
-- [ ] 4.2 Markdoc integration subpath export; docx-markdoc imports from it
-- [ ] 4.3 Non-breaking cleanups: `@deprecated` tags, `publicOptions` check, dead module removal, package LICENSE (publicOptions check, LICENSE done; `@deprecated` tags, `hasFldCharInsideDel`, dead `comparison-defaults.ts` pending)
+- [x] 4.2 Markdoc integration subpath export; docx-markdoc imports from it
+- [ ] 4.3 Non-breaking cleanups: `@deprecated` tags, `publicOptions` check, dead module removal, package LICENSE (done except deleting `comparison-defaults.ts`: `./dist/*` makes it a deep-importable path, so it moves to 4.4)
 - [ ] 4.4 Prepared breaking commit (not applied without approval): internals subpath, `./dist/*` removal, deprecated exports removed, proof seams closed, redacted default, `engines.node >=20`
 - [ ] 4.5 Consumer builds against the packed tarball (docx-mcp, docx-markdoc, browser without `@types/node`, Node `Buffer` caller)
