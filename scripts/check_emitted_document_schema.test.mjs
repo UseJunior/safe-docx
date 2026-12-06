@@ -316,3 +316,18 @@ test('package integrity reports a w14:paraId repeated anywhere in the package', 
   assert.deepEqual(await build('0000000B'), []);
   assert.deepEqual(await build('0000000a'), ['package: w14:paraId 0000000a in word/footnotes.xml repeats one in word/document.xml']);
 });
+
+test('package integrity reports a footnote cited twice', async () => {
+  const { checkPackageIntegrity } = await import('./check_emitted_document_schema.mjs');
+  const { default: JSZip } = await import('jszip');
+  const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+  const cite = '<w:r><w:footnoteReference w:id="2"/></w:r>';
+  const build = async (body) => {
+    const zip = new JSZip();
+    zip.file('[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>');
+    zip.file('word/document.xml', `<w:document ${W}><w:body><w:p>${body}</w:p></w:body></w:document>`);
+    return checkPackageIntegrity(await JSZip.loadAsync(await zip.generateAsync({ type: 'uint8array' })));
+  };
+  assert.deepEqual(await build(cite), []);
+  assert.deepEqual(await build(`<w:del w:id="1" w:author="a">${cite}</w:del><w:ins w:id="3" w:author="a">${cite}</w:ins>`), ['package: footnote 2 is cited 2 times']);
+});

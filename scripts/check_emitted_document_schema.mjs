@@ -508,6 +508,26 @@ export async function checkPackageIntegrity(zip) {
       errors.push(`package: ${name} references ${reference}, which ${relationshipsPartOf(name)} does not define`);
     }
   }
+  // A footnote or endnote cited more than once is refused by Word as
+  // unreadable ("Show Repairs: Footnotes"), including a deleted and an
+  // inserted citation of one note (nvca-coi-2024-to-2025).
+  const W_MAIN_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  for (const kind of ['footnote', 'endnote']) {
+    const citations = new Map();
+    for (const name of names.filter((n) => /^word\/[^/]+\.xml$/.test(n)).sort()) {
+      const xml = await zip.file(name).async('string');
+      if (!xml.includes(`${kind}Reference`)) continue;
+      const doc = parseForPackage(xml.replace(/^\uFEFF/, ''));
+      if (!doc) continue;
+      for (const reference of Array.from(doc.getElementsByTagNameNS(W_MAIN_NS, `${kind}Reference`))) {
+        const id = reference.getAttributeNS(W_MAIN_NS, 'id') ?? '';
+        citations.set(id, (citations.get(id) ?? 0) + 1);
+      }
+    }
+    for (const [id, count] of citations) {
+      if (count > 1) errors.push(`package: ${kind} ${id} is cited ${count} times`);
+    }
+  }
   return errors;
 }
 
