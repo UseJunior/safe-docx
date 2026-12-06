@@ -29,6 +29,7 @@ import { parseDocumentXml, serializeToXml } from './xmlToWmlElement.js';
 import {
   acceptAllChanges,
   findFollowingSiblingParagraph,
+  followingBlockKind,
   paragraphMarkSnapshotHasInsertion,
   rejectAllChanges,
 } from './trackChangesAcceptorAst.js';
@@ -354,9 +355,13 @@ const CONTENT_REMOVED_BY: Record<'accept' | 'reject', ReadonlySet<string>> = {
   accept: new Set(['del', 'moveFrom']),
   reject: new Set(['ins', 'moveTo']),
 };
+const MARK_REVISIONS_AND_CHANGES = new Set(['ins', 'del', 'moveFrom', 'moveTo', 'rPrChange']);
 const RANGE_MARKERS = new Set([
   'bookmarkStart', 'bookmarkEnd', 'commentRangeStart', 'commentRangeEnd',
   'moveFromRangeStart', 'moveFromRangeEnd', 'moveToRangeStart', 'moveToRangeEnd',
+  'customXmlInsRangeStart', 'customXmlInsRangeEnd', 'customXmlDelRangeStart', 'customXmlDelRangeEnd',
+  'customXmlMoveFromRangeStart', 'customXmlMoveFromRangeEnd', 'customXmlMoveToRangeStart', 'customXmlMoveToRangeEnd',
+  'permStart', 'permEnd', 'proofErr',
 ]);
 
 /** Tag both paragraphs of every merge into a story's last paragraph mark. */
@@ -370,22 +375,15 @@ function markFinalMarkMerges(root: Element, projection: 'accept' | 'reject'): bo
     const mark = pPr && directChild(pPr, 'rPr');
     return mark ? childElements(mark as never) as unknown as Element[] : [];
   };
-  const endsStory = (paragraph: Element): boolean => {
-    for (let next = paragraph.nextSibling; next; next = next.nextSibling) {
-      if (next.nodeType !== 1) continue;
-      const local = (next as Element).localName;
-      if (local === 'sectPr' || (RANGE_MARKERS.has(local) && local.endsWith('End'))) continue;
-      return false;
-    }
-    return true;
-  };
+  const endsStory = (paragraph: Element): boolean => followingBlockKind(paragraph) === 'end';
   let marked = false;
   for (const paragraph of Array.from(root.getElementsByTagNameNS(W_NS, 'p'))) {
     if (!markRevisions(paragraph).some((child) => isW(child, removedMark))) continue;
     const last = findFollowingSiblingParagraph(paragraph);
     if (!last || !endsStory(last)) continue;
-    if (markRevisions(last).some((child) => isW(child, removedMark))) continue;
-    if (projection === 'reject' && paragraphMarkSnapshotHasInsertion(last)) continue;
+    // The last mark must carry no revision of its own: the comparator leaves
+    // it revision-free, and any other change there stays measured.
+    if (markRevisions(last).some((child) => isW(child, MARK_REVISIONS_AND_CHANGES))) continue;
     const content = (Array.from(last.childNodes) as ChildNode[]).filter((child) =>
       child.nodeType === 1 && !isW(child, new Set(['pPr'])) && !isW(child, RANGE_MARKERS));
     if (content.length === 0 || !content.every((child) => isW(child, removedContent))) continue;

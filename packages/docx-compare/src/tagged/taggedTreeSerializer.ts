@@ -15,6 +15,7 @@ import { collectMoveContentIssues, placeParagraphMarkRevisionMarker } from './re
 import { groupReadableSemanticRevisions } from './readableSemanticGrouping.js';
 import { isBlockContainer } from './blockContainer.js';
 import { paragraphMarkSignature, paragraphPropertySignature } from './paragraphPropertyParity.js';
+import { followingBlockKind } from './trackChangesAcceptorAst.js';
 import { placeSinglePropertyRevision, splitLayeredRunFormatting } from './layeredFormattingRevision.js';
 import {
   addRowExceptionRevisionCompanions,
@@ -1231,9 +1232,9 @@ const MERGE_BASE_EXCLUDED = new Set(['rPr', 'sectPr', 'pPrChange']);
  * no pending w:pPrChange of its own.
  */
 function canTransferMergeProperties(paragraph: WmlElement, predecessor: WmlElement): boolean {
-  let next = paragraph.nextSibling;
-  while (next && next.nodeType !== 1) next = next.nextSibling;
-  if (next && (next as WmlElement).namespaceURI === W_NS && (next as WmlElement).localName === 'p') return false;
+  // Range markers between the paragraphs do not count: the merge target is
+  // the next paragraph past them, as the projection finds it.
+  if (followingBlockKind(paragraph as unknown as Element) === 'paragraph') return false;
   const pPr = (element: WmlElement) => childElements(element).find((child) => child.localName === 'pPr');
   for (const element of [paragraph, predecessor]) {
     const properties = pPr(element);
@@ -1291,17 +1292,11 @@ function transferMergeProperties(
 const MARK_REVISION_LOCALS = new Set(['ins', 'del', 'moveFrom', 'moveTo']);
 
 /**
- * Whether nothing but the section properties and range end markers follows
+ * Whether nothing but range markers and the section properties follows
  * `paragraph` in its container, so its mark is the story's last.
  */
 function endsStory(paragraph: WmlElement): boolean {
-  for (let next = paragraph.nextSibling; next; next = next.nextSibling) {
-    if (next.nodeType !== 1) continue;
-    const local = (next as WmlElement).localName;
-    if (local === 'sectPr' || (RANGE_BOUNDARY_LOCALS.has(local) && local.endsWith('End'))) continue;
-    return false;
-  }
-  return true;
+  return followingBlockKind(paragraph as unknown as Element) === 'end';
 }
 
 /** Whether a paragraph's mark carries a pending `w:rPrChange`. */

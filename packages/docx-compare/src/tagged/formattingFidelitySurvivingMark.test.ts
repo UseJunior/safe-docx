@@ -301,6 +301,8 @@ describe('formatting fidelity at the story\'s last paragraph mark', () => {
         paragraphProperties: accept(boldHeading('center'), deletedHeading + deletedLast),
         presetMarker: accept(intro('<w:b/>'), intro('<w:i/>',
           ` xmlns:sdxResidue="${TERMINAL_RESIDUE_NAMESPACE}" sdxResidue:finalMarkMerge="1"`)),
+        pendingLastMark: accept(boldHeading('both'), deletedHeading + deletedLast.replace('<w:rPr><w:i/></w:rPr>',
+          `<w:rPr><w:sz w:val="48"/><w:rPrChange w:id="3" ${REVISION}><w:rPr><w:i/></w:rPr></w:rPrChange></w:rPr>`)),
       }));
       await then('the merged paragraph taking the last mark\'s run properties scores exactly 1', () => {
         expect(reports.merge.score).toBe(1);
@@ -313,6 +315,39 @@ describe('formatting fidelity at the story\'s last paragraph mark', () => {
       });
       await then('a marker the input already carries exempts nothing', () => {
         expect(reports.presetMarker.divergences.map((divergence) => divergence.property)).toEqual(['w:rPr']);
+      });
+      await then('a last mark with a format change of its own is not excused', () => {
+        expect(reports.pendingLastMark.divergences.map((divergence) => divergence.property)).toEqual(['w:rPr']);
+      });
+    },
+  );
+  test.openspec('[SDX-CMP-FIDMARK-10] Range markers do not change what follows a deleted paragraph')(
+    'skips range markers when deciding whether a deleted paragraph is followed by a paragraph or ends its story',
+    async ({ given, when, then }: AllureBddContext) => {
+      const bookmarkedHeading = justified('HEADING', HEADING_MARK).replace('<w:r>', '<w:bookmarkStart w:id="90" w:name="mark"/><w:r>');
+      const pairs = await given('a deletion followed by a bookmark end and a paragraph, and a final deletion followed by a permission end', async () => ({
+        bookmarkEndThenParagraph: [
+          await buildDocxFromBodyXml(bookmarkedHeading + justified('The paragraph the revision deletes.', '<w:i/>') +
+            '<w:bookmarkEnd w:id="90"/>' + justified('The paragraph that stays.', '<w:i/>')),
+          await buildDocxFromBodyXml(bookmarkedHeading + '<w:bookmarkEnd w:id="90"/>' + justified('The paragraph that stays.', '<w:i/>')),
+        ] as const,
+        permEndAtStoryEnd: [
+          await buildDocxFromBodyXml(justified('HEADING', HEADING_MARK) + justified('The final paragraph the revision deletes.', '<w:i/>') +
+            '<w:permEnd w:id="7"/>'),
+          await buildDocxFromBodyXml(justified('HEADING', HEADING_MARK) + '<w:permEnd w:id="7"/>'),
+        ] as const,
+      }));
+      const results = await when('each pair is compared', async () => ({
+        bookmarkEndThenParagraph: await compareMeasured(...pairs.bookmarkEndThenParagraph),
+        permEndAtStoryEnd: await compareMeasured(...pairs.permEndAtStoryEnd),
+      }));
+      await then('a paragraph past the bookmark end keeps the deletion on the deleted paragraph mark, with no format change', () => {
+        expect(markRevisionNames(results.bookmarkEndThenParagraph.candidateXml)).toEqual([[], ['del'], []]);
+      });
+      await then('a final paragraph before a permission end leaves its mark without revisions', () => {
+        expect(markRevisionNames(results.permEndAtStoryEnd.candidateXml)).toEqual([['del'], []]);
+        expect(results.permEndAtStoryEnd.fidelity.accept.score).toBe(1);
+        expect(results.permEndAtStoryEnd.fidelity.reject.score).toBe(1);
       });
     },
   );
