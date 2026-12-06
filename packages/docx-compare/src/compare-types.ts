@@ -751,7 +751,11 @@ export type ComparisonDegradationKind =
   | 'noteLifecycleRerun'
   /** A numbering or styles part did not parse; list paragraphs compared without numbering identity. */
   | 'numberingPartUnreadable'
-  /** An orphaned bookmark start or end was given a synthetic partner. */
+  /**
+   * An orphaned bookmark start or end was given a synthetic partner. Not
+   * reported by the current engine, which keeps both inputs' bookmark
+   * inventory exactly; kept in the union until 1.0.
+   */
   | 'orphanBookmarkRepaired'
   /** An alignment passed its cell cap; only elements unique to both sides were paired. */
   | 'alignmentCellCapExceeded'

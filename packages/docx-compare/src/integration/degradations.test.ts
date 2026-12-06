@@ -9,6 +9,8 @@
 import JSZip from 'jszip';
 import { afterEach, describe, expect, vi } from 'vitest';
 import { compareDocuments } from '../index.js';
+import { recordDegradations } from '../degradations.js';
+import { alignKeyedSequences } from '../textAlignment.js';
 import { testAllure } from '../testing/allure-test.js';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 
@@ -88,6 +90,69 @@ describe('comparison degradations', () => {
       { kind: 'numberingPartUnreadable', story: 'word/numbering.xml', count: 2 },
     ]);
   }, 60_000);
+
+  test('a paragraph split past the join alignment budget reports paragraphJoinBudgetExhausted', async () => {
+    // One 2,000-word paragraph split in two: aligning it against both halves
+    // costs 2,000 x 2,000 x 3 cells, past the 10,000,000-cell gap budget.
+    const words = Array.from({ length: 2000 }, (_, index) => `term${index}`);
+    const result = await compareDocuments(
+      await buildDocxFromBodyXml(paragraph(words.join(' '))),
+      await buildDocxFromBodyXml(paragraph(words.slice(0, 1000).join(' ')) + paragraph(words.slice(1000).join(' '))),
+      OPTIONS,
+    );
+    expect(result.diagnostics?.degradations).toContainEqual(
+      expect.objectContaining({ kind: 'paragraphJoinBudgetExhausted', story: 'word/document.xml' }),
+    );
+  }, 120_000);
+
+  test('an unmatched gap past the join pair cap reports paragraphJoinGapCapped', async () => {
+    // 450 x 450 unmatched paragraphs is 202,500 candidate pairs, past 200,000.
+    const original = Array.from({ length: 450 }, (_, index) => paragraph(`original clause ${index} alpha beta`));
+    const revised = Array.from({ length: 450 }, (_, index) => paragraph(`revised provision ${index} gamma delta`));
+    const result = await compareDocuments(
+      await buildDocxFromBodyXml(original.join('')),
+      await buildDocxFromBodyXml(revised.join('')),
+      OPTIONS,
+    );
+    expect(result.diagnostics?.degradations).toContainEqual(
+      expect.objectContaining({ kind: 'paragraphJoinGapCapped', story: 'word/document.xml' }),
+    );
+  }, 300_000);
+
+  test('a preference alignment past the weighted cell cap reports alignmentPreferenceCapped', async () => {
+    // 32,000 x 31,700 cells is past the 1,000,000,000-cell weighted cap; the
+    // cap is checked before the table is allocated, so this stays cheap. The
+    // preference holds for some equal pairs and not others, so the weighted
+    // path is taken.
+    const original = Array.from({ length: 32_000 }, (_, index) => `w${index % 7}`);
+    const revised = Array.from({ length: 31_700 }, (_, index) => `w${index % 7}`);
+    const preference = {
+      original: original.map((_, index) => (index % 2 === 0 ? undefined : 'p')),
+      revised: revised.map(() => 'p'),
+    };
+    const { result, diagnostics } = await recordDegradations('word/document.xml', async () =>
+      alignKeyedSequences(original, revised, preference));
+    expect(result.matches).toHaveLength(31_700);
+    expect(diagnostics?.degradations).toEqual([
+      { kind: 'alignmentPreferenceCapped', story: 'word/document.xml', count: 1 },
+    ]);
+  }, 120_000);
+
+  test('a source bookmark start without its end is carried through, not repaired (orphanBookmarkRepaired is never reported)', async () => {
+    // The tagged pipeline keeps both inputs' bookmark inventory exactly
+    // (repairBookmarkInventory: false), so the repair that records
+    // orphanBookmarkRepaired does not run in a comparison.
+    const body = (text: string) => `<w:p><w:bookmarkStart w:id="7" w:name="Orphan"/><w:r><w:t>${text}</w:t></w:r></w:p>`;
+    const result = await compareDocuments(
+      await buildDocxFromBodyXml(body('The quick brown fox.')),
+      await buildDocxFromBodyXml(body('The quick red fox.')),
+      OPTIONS,
+    );
+    expect(result.diagnostics).toEqual({ degradations: [] });
+    const documentXml = await (await JSZip.loadAsync(result.document)).file('word/document.xml')!.async('string');
+    expect(documentXml.match(/<w:bookmarkStart\b[^>]*w:name="Orphan"/gu)).toHaveLength(1);
+    expect(documentXml).not.toContain('<w:bookmarkEnd');
+  });
 
   test('concurrent comparisons record their own degradations', async () => {
     const words = Array.from({ length: 1200 }, (_, index) => `word${index}`);

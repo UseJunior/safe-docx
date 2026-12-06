@@ -238,7 +238,7 @@ deliberately took a coarser path than its best one, as
 | `tableGuardRetried` | The table-topology guard refused a nested story, which was compared again with the guard off; the final proofs still apply. |
 | `noteLifecycleRerun` | Marking inserted or deleted notes failed a safety check and was undone and redone. |
 | `numberingPartUnreadable` | A numbering part could not be parsed; list labels were compared without it. |
-| `orphanBookmarkRepaired` | A bookmark start without its end, or the reverse, was given its partner. |
+| `orphanBookmarkRepaired` | Not reported by the current engine, which keeps both inputs' bookmarks exactly as authored; kept in the type until 1.0. |
 | `alignmentCellCapExceeded` | An alignment passed its size cap (about 2 billion cells); only content found exactly once on each side was paired, so more shows as deleted and inserted. |
 | `alignmentPreferenceCapped` | An alignment passed its size cap (1 billion cells) for choosing among equally long alignments by formatting or list label; the longest one was kept without that choice. |
 | `fuzzyMoveCandidatesCapped` | With move detection on, too many paragraphs were left unpaired (more than 250,000 candidate pairs) to search for moved text that was also edited; only moves of unchanged text were detected. |

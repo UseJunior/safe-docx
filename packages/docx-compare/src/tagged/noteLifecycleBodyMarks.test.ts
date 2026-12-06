@@ -528,6 +528,9 @@ describe('note lifecycle ordering never turns a comparison into an abort', () =>
       expect(byText('Unchanged note B.').getElementsByTagNameNS(W, 'ins')).toHaveLength(0);
       expect(byText('Unchanged note B.').getElementsByTagNameNS(W, 'del')).toHaveLength(0);
       await expectProjectionsBind('footnote', original, revised, result.document);
+      expect(result.diagnostics?.degradations).toContainEqual(
+        expect.objectContaining({ kind: 'noteLifecycleRerun', story: 'word/footnotes.xml' }),
+      );
     },
   );
 });

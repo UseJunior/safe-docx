@@ -10,7 +10,7 @@
 ## 2. Degradations and redaction (plan Step 2)
 
 - [x] 2.1 Narrow the swallowing catches to their typed causes
-- [ ] 2.2 `diagnostics.degradations` with one test per degradation kind (`diagnostics.degradations` done; 7 of 13 kinds still have no test of their own)
+- [x] 2.2 `diagnostics.degradations` with one test per degradation kind (`orphanBookmarkRepaired` is pinned as never reported; `storyPartLeftUncompared` is recorded on one listing path only, #1677)
 - [ ] 2.3 `errorDetail` option; redaction scan over the pinned corpus (`errorDetail` done with tests; no redaction scan over the pinned corpus yet)
 
 ## 3. Determinism and time budget (plan Steps 3–4)

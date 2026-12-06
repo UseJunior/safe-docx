@@ -100,6 +100,9 @@ describe('a header story whose tables the topology guard refuses (#1393)', () =>
         expect(result.unrepresentedChanges).toEqual([
           expect.objectContaining({ scope: 'header', kind: 'changed', role: 'default' }),
         ]);
+        expect(result.diagnostics?.degradations).toContainEqual(
+          expect.objectContaining({ kind: 'storyPartLeftUncompared', story: expect.stringMatching(/^word\/header\d*\.xml$/u) }),
+        );
         expect(await headerXml(result.document)).toBe(await headerXml(revised));
       });
       await then('the body edit is tracked', async () => {
@@ -142,6 +145,9 @@ describe('a header story whose tables the topology guard refuses (#1393)', () =>
       const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
       await then('the text-box edit is tracked and nothing is listed', async () => {
         expect(result.unrepresentedChanges).toBeUndefined();
+        expect(result.diagnostics?.degradations).toContainEqual(
+          expect.objectContaining({ kind: 'tableGuardRetried', story: expect.stringMatching(/^word\/header\d*\.xml$/u) }),
+        );
         const xml = await headerXml(result.document);
         expect(revisionCount(xml)).toBeGreaterThan(0);
         expect(extractRoundTripComparisonText(acceptAllChanges(xml))).toContain(`${REFUSE_MARKER} final`);
