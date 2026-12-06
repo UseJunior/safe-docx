@@ -59,3 +59,7 @@ those clauses.
   tool_catalog.ts` + regenerated tool reference.
 - Out of scope (unchanged from Slice 1's deferrals): session-mode ODF compare, `.ods`/`.odp`,
   accept/reject of ODF tracked changes, DOCX↔ODF conversion.
+
+## Reconciled before archive
+
+Its mcp-server requirement no longer says it supersedes a `'paragraph'` value, and no longer says session mode returns `UNSUPPORTED_FOR_ODF`; add-odf-compare and add-odf-compare-session were restated to report `'inline'`, so the three deltas agree when archived together. "Slice-1" wording was replaced by the behaviour it named.

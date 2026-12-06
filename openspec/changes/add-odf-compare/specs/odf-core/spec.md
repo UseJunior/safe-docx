@@ -5,14 +5,14 @@
 `@usejunior/odf-core` SHALL provide `compareOdf(originalContentXml, revisedContentXml, opts)`
 returning `{ contentXml, stats: { insertions, deletions, modifications } }`, where `contentXml`
 is a redline `content.xml` carrying ODF tracked-changes markup and `stats` counts the
-whole-paragraph edits. `compareOdf` SHALL take `content.xml` **strings** and parse each exactly
+changes. `compareOdf` SHALL take `content.xml` **strings** and parse each exactly
 once internally; it SHALL NOT require any DOM Element to cross the package boundary and SHALL
 NOT add a public DOM accessor to `OdfDocument`.
 
 The diff SHALL be a pure paragraph-level LCS over the two documents' block text (the same block
 set `getParagraphs()` enumerates), kept in a separate module from emission and unit-tested in
-isolation. A modified paragraph SHALL be emitted as a deletion plus an insertion, so
-`modifications` SHALL be `0` at this granularity.
+isolation. A changed paragraph that is not paired as a modify pair by "ODF intra-paragraph
+comparison" SHALL be emitted as a deletion plus an insertion.
 
 The emitter SHALL write a `text:tracked-changes` container as the first child of `office:text`,
 with one `text:changed-region` per change (unique `xml:id` + `text:id` allocated `ctN` by

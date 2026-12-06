@@ -1,6 +1,6 @@
 ## ADDED Requirements
 
-### Requirement: ODF two-file `compare_documents` (paragraph-granularity redline)
+### Requirement: ODF two-file `compare_documents` (tracked-changes redline)
 
 The MCP server SHALL service `compare_documents` for ODF inputs in **two-file mode**
 (`original_file_path` + `revised_file_path` both ending in `.odt`) via the provider-aware lane,
@@ -9,29 +9,28 @@ and every still-unsupported tool SHALL continue to return `UNSUPPORTED_FOR_ODF`.
 
 Because two-file `compare_documents` carries no `file_path`, it SHALL dispatch to a stateless
 ODF compare handler directly (NOT through the session-resolution chokepoint, which requires
-`file_path`). The handler SHALL load both `.odt`s, produce a paragraph-granularity
-tracked-changes redline `.odt`, write it to `save_to_local_path`, and return a response of the
+`file_path`). The handler SHALL load both `.odt`s, produce a tracked-changes redline
+`.odt` with `compareOdf`, write it to `save_to_local_path`, and return a response of the
 same shape as the DOCX tool with ODF-appropriate fields: `mode: 'two_file'`,
 `original_file_path`, `revised_file_path`, `saved_to`, `size_bytes`, `author`,
-`granularity: 'paragraph'`, `stats: { insertions, deletions, modifications }`, and a `message`.
-DOCX-only fields (`engine`, `reconstruction_mode`) SHALL be omitted.
+`granularity: 'inline'`, `stats: { insertions, deletions, modifications }`, and a `message`.
+The response SHALL NOT carry `engine` or `reconstruction_mode`.
 
-At paragraph granularity a modified paragraph SHALL be represented as a deletion of the old
-paragraph plus an insertion of the new one, so `modifications` SHALL be `0` and the `message`
-SHALL note that changes are tracked at the whole-paragraph level (so insertion/deletion counts
-run higher than the DOCX atom-level path).
+The stats and `message` SHALL follow "ODF two-file `compare_documents` reports inline
+granularity": a whole-paragraph insertion or deletion counts one each, and a paragraph that
+differs only in part counts once in `modifications`.
 
 The ODF handler SHALL apply the same output-path safety as the DOCX tool: it SHALL reject when
 `save_to_local_path` resolves to either source file, and SHALL enforce the write-path policy
 before writing the redline.
 
-ODF **session-mode** `compare_documents` (a `.odt` on `file_path`) is specified by the
-`add-odf-compare-session` change; tools still outside the ODF supported set SHALL continue to
+ODF **session-mode** `compare_documents` (a `.odt` on `file_path`) is specified by "ODF
+session-mode `compare_documents`"; tools still outside the ODF supported set SHALL continue to
 return `UNSUPPORTED_FOR_ODF`.
 
 #### Scenario: [OPCD-01] Two-file `.odt` compare produces a redline
 - **WHEN** `compare_documents` is invoked with `.odt` `original_file_path` and `revised_file_path` that differ by whole paragraphs, plus `save_to_local_path`
-- **THEN** the ODF handler writes a tracked-changes `.odt` to `save_to_local_path` and returns `mode: 'two_file'`, `granularity: 'paragraph'`, and non-zero `stats`, and the DOCX/gdocs handlers are not invoked
+- **THEN** the ODF handler writes a tracked-changes `.odt` to `save_to_local_path` and returns `mode: 'two_file'`, `granularity: 'inline'`, and non-zero `stats`, and the DOCX/gdocs handlers are not invoked
 
 #### Scenario: [OPCD-02] Inserted and deleted paragraphs are counted
 - **WHEN** the revised `.odt` adds one paragraph and removes another relative to the original

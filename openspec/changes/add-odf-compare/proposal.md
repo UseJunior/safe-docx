@@ -59,3 +59,7 @@ deferred to follow-up changes so each PR stays reviewable.
 - Out of scope (separate changes): intra-paragraph (run-level) diffs; session-mode compare;
   `.ods`/`.odp`; accepting/rejecting ODF tracked changes; docx→odf conversion; durable injected
   `xml:id` paragraph anchors.
+
+## Reconciled before archive
+
+This change shipped in #348 with paragraph granularity; #374 later fixed its end-of-document replacement anchoring. add-odf-intra-paragraph-compare (#370, #379) then made `compareOdf` pair similar paragraphs and report `granularity: 'inline'`, and the shipped tools report `'inline'` in both modes. The delta was restated before archiving so that its two-file requirement and OPCD-01 report `'inline'`, `compareOdf` emits a deletion plus an insertion only for changed paragraphs that are not modify pairs, and the response no longer calls `engine` and `reconstruction_mode` DOCX-only (the DOCX tool no longer returns them). Tasks were never ticked; the code and tests are on main.

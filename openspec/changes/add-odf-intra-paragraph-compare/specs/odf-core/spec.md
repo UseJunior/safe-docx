@@ -8,7 +8,7 @@ pair whose Jaccard word-overlap (lowercased, punctuation-stripped word sets) is 
 paragraph-level LCS, inside each gap (a run of deletes followed by a run of inserts between two
 anchors), using an order-constrained, deterministic DP that maximizes the pair count and then
 the total similarity; at ties, pairing beats skipping and skipping a delete beats skipping an
-insert. Empty paragraphs SHALL never pair. Below-threshold pairs SHALL keep the Slice-1
+insert. Empty paragraphs SHALL never pair. Below-threshold pairs SHALL keep the
 whole-paragraph delete+insert representation.
 
 For a modify pair, the engine SHALL diff **within** the paragraph using a pure token-level LCS
@@ -39,15 +39,15 @@ The emitter SHALL keep the modify pair's revised paragraph in place and emit inl
   whole-paragraph `text:change` SHALL precede the intra-paragraph markers.
 
 A modify pair whose spans cannot be mapped cleanly onto the DOM SHALL **degrade** to the
-Slice-1 whole-paragraph delete+insert for that pair, decided before any of its markup is
+whole-paragraph delete+insert for that pair, decided before any of its markup is
 written.
 
 Stats SHALL count changed-regions: each successful modify pair adds 1 to `modifications`, each
 of its inserted spans adds 1 to `insertions`, and each of its deleted spans adds 1 to
-`deletions`; whole-paragraph ops keep their Slice-1 counting (1 per paragraph); a degraded pair
+`deletions`; whole-paragraph ops keep their counting (1 per paragraph); a degraded pair
 counts 1 insertion + 1 deletion and no modification.
 
-The Slice-1 no-leak invariant SHALL hold unchanged: content stored in `text:tracked-changes`
+The `compareOdf` no-leak invariant SHALL hold unchanged: content stored in `text:tracked-changes`
 SHALL NOT appear in `getParagraphs()` or any visible-text walk.
 
 #### Scenario: [OCMPI-01] Inner token diff yields word-boundary spans that reconstruct both strings
@@ -80,7 +80,7 @@ SHALL NOT appear in `getParagraphs()` or any visible-text walk.
 
 #### Scenario: [OCMPI-08] Unmappable modify pairs degrade to whole-paragraph delete+insert
 - **WHEN** a modify pair's span mapping fails
-- **THEN** that pair is emitted as a Slice-1 whole-paragraph deletion plus insertion with no partial inline markup, and stats count it as one insertion plus one deletion
+- **THEN** that pair is emitted as a whole-paragraph deletion plus insertion with no partial inline markup, and stats count it as one insertion plus one deletion
 
 #### Scenario: [OCMPI-09] Stats count changed-regions
 - **WHEN** a compare produces one modify pair containing two deleted spans and one inserted span plus one whole-paragraph insertion
