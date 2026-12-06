@@ -583,6 +583,17 @@ describe('DocxDocument on a package whose main document part has another name', 
     expect((await resolveDocxPartPaths(await DocxZip.load(out))).document).toBe('word/document.xml');
   });
 
+  test('labels revision story and definition clones with the related part names', async () => {
+    const doc = await DocxDocument.load(await buildPackage({
+      main: 'custom/main.xml',
+      related: [stylesAt('custom/defs/styles-alt.xml'), numberingAt('word/lists.xml'), footnotesAt('custom/notes/fn.xml')],
+    }));
+    expect((await doc.getRevisionStoryClones()).map((story) => story.part)).toEqual(['custom/main.xml', 'custom/notes/fn.xml']);
+    const definitions = doc.getRevisionDefinitionPartClones();
+    expect(definitions.styles?.part).toBe('custom/defs/styles-alt.xml');
+    expect(definitions.numbering?.part).toBe('word/lists.xml');
+  });
+
   test('adds a header part beside the main document part', async () => {
     const doc = await DocxDocument.load(await buildPackage({ main: 'custom/main.xml' }));
     const result = await doc.setHeaderFooter({

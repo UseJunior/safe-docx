@@ -2182,7 +2182,7 @@ export class DocxDocument {
    * @see https://github.com/UseJunior/safe-docx/issues/1643
    */
   async getRevisionStoryClones(): Promise<Array<{ part: string; doc: Document }>> {
-    const stories = [{ part: 'word/document.xml', doc: this.getDocumentXmlClone() }];
+    const stories = [{ part: this.partPaths.document, doc: this.getDocumentXmlClone() }];
     for (const partPath of await this.getSelectedRevisionStoryPartPaths()) {
       const xml = await this.zip.readTextOrNull(partPath);
       if (xml) stories.push({ part: partPath, doc: parseXml(xml) });
@@ -2203,8 +2203,10 @@ export class DocxDocument {
     numbering: { part: string; doc: Document } | null;
   } {
     return {
-      styles: this.stylesXml ? { part: 'word/styles.xml', doc: this.stylesXml.cloneNode(true) as Document } : null,
-      numbering: this.numberingXml ? { part: 'word/numbering.xml', doc: this.numberingXml.cloneNode(true) as Document } : null,
+      styles: this.stylesXml ? { part: this.partPaths.styles, doc: this.stylesXml.cloneNode(true) as Document } : null,
+      numbering: this.numberingXml
+        ? { part: this.partPaths.numbering, doc: this.numberingXml.cloneNode(true) as Document }
+        : null,
     };
   }
 
