@@ -105,6 +105,7 @@ import {
 import { acceptChanges as acceptChangesImpl, type AcceptChangesResult } from './accept_changes.js';
 import { rejectChanges as rejectChangesImpl, type RejectChangesResult } from './reject_changes.js';
 import { acceptStylePropertyChanges, rejectStylePropertyChanges } from './style_revisions.js';
+import { acceptNumberingPropertyChanges, rejectNumberingPropertyChanges } from './numbering_revisions.js';
 import {
   collectRevisionElements,
   resolveSelectedIds,
@@ -967,6 +968,7 @@ export class DocxDocument {
     }
 
     total.propertyChangesResolved += this.resolveStyleRevisions('accept');
+    total.propertyChangesResolved += this.resolveNumberingRevisions('accept');
     return total;
   }
 
@@ -1010,6 +1012,7 @@ export class DocxDocument {
     }
 
     total.propertyChangesReverted += this.resolveStyleRevisions('reject');
+    total.propertyChangesReverted += this.resolveNumberingRevisions('reject');
     return total;
   }
 
@@ -1036,6 +1039,28 @@ export class DocxDocument {
   }
 
   /**
+   * Resolve the level property-change records of the numbering-definitions
+   * part (`w:pPrChange` / `w:rPrChange` under a `w:lvl` of an abstract
+   * numbering definition or a level override). Like the styles part, it
+   * holds no story content, so it gets a records-only pass and stays out of
+   * the story lists. Revision ids are package-wide, so a selective `filter`
+   * applies here too.
+   *
+   * @see https://github.com/UseJunior/safe-docx/issues/1644
+   */
+  private resolveNumberingRevisions(mode: 'accept' | 'reject', filter?: (el: Element) => boolean): number {
+    if (!this.numberingXml) return 0;
+    const resolved = mode === 'accept'
+      ? acceptNumberingPropertyChanges(this.numberingXml, { filter })
+      : rejectNumberingPropertyChanges(this.numberingXml, { filter });
+    if (resolved > 0) {
+      this.zip.writeText('word/numbering.xml', serializeXml(this.numberingXml));
+      this.markMutated();
+    }
+    return resolved;
+  }
+
+  /**
    * Read all revisionable stories (document.xml + supported side parts) as parsed
    * Documents, resolve the selector's target revision-id set across every story
    * (a revision id is package-wide), and hard-error on any ambiguous overlap
@@ -1046,6 +1071,8 @@ export class DocxDocument {
    * record's id never widens the story selection. An imported package may
    * reuse a style record's id in the body, and selecting one author's style
    * change must not resolve another author's body revision (#1586).
+   * Numbering-level records get a scope of their own the same way
+   * (`numberingSelectedIds`, #1644).
    */
   private async prepareSelectiveStories(
     selector: AiEditSelector,
@@ -1053,6 +1080,7 @@ export class DocxDocument {
     stories: Array<{ path: string | null; doc: Document }>;
     selectedIds: Set<string>;
     styleSelectedIds: Set<string>;
+    numberingSelectedIds: Set<string>;
     matchedIds: string[];
   }> {
     const stories: Array<{ path: string | null; doc: Document }> = [
@@ -1067,6 +1095,8 @@ export class DocxDocument {
     const selectedIds = resolveSelectedIds(allRevisionElements, selector);
     const styleRevisionElements = this.stylesXml ? collectRevisionElements(this.stylesXml) : [];
     const styleSelectedIds = resolveSelectedIds(styleRevisionElements, selector);
+    const numberingRevisionElements = this.numberingXml ? collectRevisionElements(this.numberingXml) : [];
+    const numberingSelectedIds = resolveSelectedIds(numberingRevisionElements, selector);
 
     if (!selector.normalizeFirst) {
       const overlaps: AiRevisionOverlap[] = stories.flatMap((s) =>
@@ -1078,10 +1108,12 @@ export class DocxDocument {
     const matched = new Set([
       ...matchedSelectedIds(allRevisionElements, selectedIds),
       ...matchedSelectedIds(styleRevisionElements, styleSelectedIds),
+      ...matchedSelectedIds(numberingRevisionElements, numberingSelectedIds),
     ]);
     // Keep the selector's order (revision_ids) or document order (author).
-    const ordered = [...new Set([...selectedIds, ...styleSelectedIds])].filter((id) => matched.has(id));
-    return { stories, selectedIds, styleSelectedIds, matchedIds: ordered };
+    const ordered = [...new Set([...selectedIds, ...styleSelectedIds, ...numberingSelectedIds])]
+      .filter((id) => matched.has(id));
+    return { stories, selectedIds, styleSelectedIds, numberingSelectedIds, matchedIds: ordered };
   }
 
   /**
@@ -1091,7 +1123,7 @@ export class DocxDocument {
    * `normalizeFirst` is set.
    */
   async acceptAIEdits(selector: AiEditSelector): Promise<{ result: AcceptChangesResult; selectedIds: string[] }> {
-    const { stories, selectedIds, styleSelectedIds, matchedIds } = await this.prepareSelectiveStories(selector);
+    const { stories, selectedIds, styleSelectedIds, numberingSelectedIds, matchedIds } = await this.prepareSelectiveStories(selector);
     const filter = selectedIdFilter(selectedIds);
     const total = emptyAcceptChangesResult();
 
@@ -1119,6 +1151,7 @@ export class DocxDocument {
     }
 
     total.propertyChangesResolved += this.resolveStyleRevisions('accept', selectedIdFilter(styleSelectedIds));
+    total.propertyChangesResolved += this.resolveNumberingRevisions('accept', selectedIdFilter(numberingSelectedIds));
     return { result: total, selectedIds: matchedIds };
   }
 
@@ -1128,7 +1161,7 @@ export class DocxDocument {
    * Symmetric to {@link DocxDocument.acceptAIEdits}.
    */
   async rejectAIEdits(selector: AiEditSelector): Promise<{ result: RejectChangesResult; selectedIds: string[] }> {
-    const { stories, selectedIds, styleSelectedIds, matchedIds } = await this.prepareSelectiveStories(selector);
+    const { stories, selectedIds, styleSelectedIds, numberingSelectedIds, matchedIds } = await this.prepareSelectiveStories(selector);
     const filter = selectedIdFilter(selectedIds);
     const total = emptyRejectChangesResult();
 
@@ -1156,6 +1189,7 @@ export class DocxDocument {
     }
 
     total.propertyChangesReverted += this.resolveStyleRevisions('reject', selectedIdFilter(styleSelectedIds));
+    total.propertyChangesReverted += this.resolveNumberingRevisions('reject', selectedIdFilter(numberingSelectedIds));
     return { result: total, selectedIds: matchedIds };
   }
 
@@ -2111,7 +2145,9 @@ export class DocxDocument {
     stories.writeText('word/document.xml', serializeXml(main));
     // Style-definition records (#1586) share the package-wide id space.
     const styles = this.stylesXml ? [this.stylesXml.cloneNode(true) as Document] : [];
-    return [main, ...await getSidePartRevisionSeedDocs(stories), ...styles];
+    // So do numbering-level records (#1644).
+    const numbering = this.numberingXml ? [this.numberingXml.cloneNode(true) as Document] : [];
+    return [main, ...await getSidePartRevisionSeedDocs(stories), ...styles, ...numbering];
   }
 
   /**

@@ -728,6 +728,128 @@ describe('ECMA-376 advanced revision records', () => {
       },
     );
 
+  test
+    .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.9.22' })(
+      '[ADV-NUMBERING-LEVEL-01] records, accepts and rejects numbering-level property changes',
+      async ({ given, when, then }: AllureBddContext) => {
+        type LevelFixture = {
+          /** Where the accept/reject input places the record: in its container, nowhere, or loose under w:lvl. */
+          placement: 'container' | 'none' | 'loose';
+          /** The comparison's revised indent and number-text run properties, and its w:nsid. */
+          revisedIndent: string;
+          revisedBold: boolean;
+          revisedNsid: string;
+        };
+        const level = (body: string) =>
+          `<w:numbering xmlns:w="${W_NS}"><w:abstractNum w:abstractNumId="0"><w:nsid w:val="NSID"/>` +
+          `<w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/>${body}</w:lvl>` +
+          '</w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>';
+        const RECORD = 'w:id="41" w:author="Reviewer" w:date="2026-07-20T12:00:00Z"';
+        const recordedLevel = (element: string, placement: LevelFixture['placement']) => {
+          const pRecord = `<w:pPrChange ${RECORD}><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:pPrChange>`;
+          const rRecord = `<w:rPrChange ${RECORD}><w:rPr><w:i/></w:rPr></w:rPrChange>`;
+          const isP = element.includes('pPr');
+          const inP = isP && placement === 'container' ? pRecord : '';
+          const inR = !isP && placement === 'container' ? rRecord : '';
+          const loose = placement === 'loose' ? (isP ? pRecord : rRecord) : '';
+          return level(`${loose}<w:pPr><w:ind w:left="1440" w:hanging="360"/>${inP}</w:pPr><w:rPr><w:b/>${inR}</w:rPr>`)
+            .replace('NSID', '1A2B3C4D');
+        };
+        const packageWith = (numberingXml: string) => buildDocxWithAncillaryParts({
+          bodyXml: '<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>item</w:t></w:r></w:p>',
+          sectPrXml: '<w:sectPr/>',
+          relationships: [{ id: 'rIdNumbering', type: `${REL_BASE}/numbering`, target: 'numbering.xml' }],
+          parts: [{
+            path: 'word/numbering.xml',
+            contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml',
+            xml: numberingXml,
+          }],
+        });
+        const resolve = async (numberingXml: string, operation: string) => {
+          const loaded = await DocxDocument.load(await packageWith(numberingXml));
+          if (operation === 'accept') await loaded.acceptChanges();
+          else await loaded.rejectChanges();
+          return (await readZipText((await loaded.toBuffer({ cleanBookmarks: false })).buffer, 'word/numbering.xml')) ?? '';
+        };
+        const compareLevels = async (fixture: LevelFixture) => {
+          const side = (indent: string, bold: boolean, nsid: string) => packageWith(level(
+            `<w:pPr><w:ind w:left="${indent}" w:hanging="360"/></w:pPr><w:rPr>${bold ? '<w:b/>' : '<w:i/>'}</w:rPr>`,
+          ).replace('NSID', nsid));
+          const result = await compareDocuments(
+            await side('720', false, '1A2B3C4D'),
+            await side(fixture.revisedIndent, fixture.revisedBold, fixture.revisedNsid),
+          );
+          return (await readZipText(result.document, 'word/numbering.xml')) ?? '';
+        };
+        const lvlOf = (xml: string) => parseXml(xml).getElementsByTagNameNS(W_NS, 'lvl').item(0)!;
+        const childOf = (parent: Element | null | undefined, local: string) => parent
+          ? Array.from(parent.childNodes).find((node): node is Element =>
+            node.nodeType === 1 && (node as Element).namespaceURI === W_NS && (node as Element).localName === local)
+          : undefined;
+        const BASE: LevelFixture = { placement: 'container', revisedIndent: '1440', revisedBold: true, revisedNsid: '1A2B3C4D' };
+
+        await given('a numbering level whose pPr and rPr carry change records, and two documents whose list level differs', () => {});
+        const [accepted, rejected, compared] = await when('package-wide accept, reject and comparison run', () => Promise.all([
+          resolve(recordedLevel('numbering level pPrChange', 'container'), 'accept'),
+          resolve(recordedLevel('numbering level pPrChange', 'container'), 'reject'),
+          compareLevels(BASE),
+        ]));
+        await then('accept keeps the revised level, reject restores the snapshot, comparison records the original', () => {
+          expect(accepted).not.toContain('PrChange');
+          expect(accepted).toContain('w:left="1440"');
+          expect(rejected).not.toContain('PrChange');
+          expect(rejected).toContain('w:left="720"');
+          expect(compared).toContain('<w:pPrChange');
+          expect(compared).toContain('<w:rPrChange');
+        });
+        await revisionEvidence('ADV-NUMBERING-LEVEL-01', revisionEvidenceCases<LevelFixture, { input: string; output: string }>({
+          elements: ['numbering level pPrChange', 'numbering level rPrChange'],
+          operations: ['accept', 'reject', 'comparison.inplace'],
+          story: 'numbering',
+          buildFixture: () => ({ ...BASE }),
+          run: async (fixture, element, context) => {
+            if (context.operation === 'comparison.inplace') return { input: '', output: await compareLevels(fixture) };
+            const input = recordedLevel(element, fixture.placement);
+            return { input, output: await resolve(input, context.operation) };
+          },
+          observe: (run, element, context) => {
+            const container = element.includes('pPr') ? 'pPr' : 'rPr';
+            const change = `${container}Change`;
+            const live = childOf(lvlOf(run.output), container);
+            if (context.operation === 'comparison.inplace') {
+              const record = childOf(live, change);
+              const snapshotElement = childOf(record, container);
+              if (!record || !snapshotElement) return false;
+              const snapshot = serializeXml(snapshotElement as unknown as Document);
+              return record.getAttributeNS(W_NS, 'author') === 'Comparison' &&
+                (container === 'pPr' ? snapshot.includes('w:left="720"') : snapshot.includes('<w:i'));
+            }
+            const inContainer = childOf(childOf(lvlOf(run.input), container), change);
+            if (!inContainer) return false;
+            if (run.output.includes(`<w:${change}`)) return false;
+            const shown = live ? serializeXml(live as unknown as Document) : '';
+            if (context.operation === 'accept') return container === 'pPr' ? shown.includes('w:left="1440"') : shown.includes('<w:b');
+            return container === 'pPr' ? shown.includes('w:left="720"') : shown.includes('<w:i');
+          },
+          mutations: () => [
+            {
+              name: 'remove-target',
+              apply: (fixture, context) => ({
+                fixture: { ...fixture, placement: 'none', revisedIndent: '720', revisedBold: false },
+                context,
+              }),
+            },
+            {
+              name: 'corrupt-target',
+              apply: (fixture, context) => ({ fixture: { ...fixture, placement: 'loose', revisedNsid: '0F0F0F0F' }, context }),
+            },
+          ],
+        }));
+      },
+      // Each comparison case runs three full comparisons.
+      60000,
+    );
+
   test(
       '[ADV-COMPARE-MOVE-EMISSION-01] emits move wrappers and all range markers through the tagged spine',
       async ({ given, when, then }: AllureBddContext) => {

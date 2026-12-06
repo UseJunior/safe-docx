@@ -1174,10 +1174,11 @@ function restoreSectionPropertiesFromChanges(root: Element): void {
 }
 
 /**
- * Elements whose `w:pPr` may carry a `w:pPrChange`: a paragraph, and (in a
- * styles part) a style definition or the paragraph defaults (#1578).
+ * Elements whose `w:pPr` may carry a `w:pPrChange`: a paragraph, (in a
+ * styles part) a style definition or the paragraph defaults (#1578), and (in
+ * a numbering part) a numbering level (#1644).
  */
-const PARAGRAPH_PROPERTY_HOSTS = new Set(['w:p', 'w:style', 'w:pPrDefault']);
+const PARAGRAPH_PROPERTY_HOSTS = new Set(['w:p', 'w:style', 'w:pPrDefault', 'w:lvl']);
 
 /**
  * Restore the original paragraph-property snapshot carried by `w:pPrChange`.

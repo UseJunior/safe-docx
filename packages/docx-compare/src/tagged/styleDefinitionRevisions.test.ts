@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { acceptChanges, parseXml, rejectChanges, serializeXml } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
+import { adoptMarkupCompatibility } from './styleDefinitionRevisions.js';
 import { compareDocumentsAtomizer } from './pipeline.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 import { testAllure } from '../testing/allure-test.js';
@@ -183,6 +184,28 @@ describe('style references that resolve to different definitions on each side (#
     });
   }
 
+  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.31' })(
+    'declares an ignorable extension the original style snapshot carries into a styles part without it',
+    async () => {
+      const withGlow = async (docx: Buffer): Promise<Buffer> => {
+        const zip = await JSZip.loadAsync(docx);
+        const xml = await zip.file('word/styles.xml')!.async('string');
+        zip.file('word/styles.xml', xml
+          .replace(`<w:styles xmlns:w="${W}">`, `<w:styles xmlns:w="${W}" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="w14">`)
+          .replace('<w:i/></w:rPr>', '<w:i/><w14:glow w14:rad="0"/></w:rPr>'));
+        return zip.generateAsync({ type: 'nodebuffer' });
+      };
+      const original = await withGlow(await build(ORIGINAL, 'footnote', 'old'));
+      const revised = await build(REVISED, 'footnote', 'new');
+      const result = await compareDocumentsAtomizer(original, revised, { moveDetection: { detectMoves: false } });
+      const styles = await expectProjections(result.document, original, revised);
+      expect(styles).toContain('<w14:glow');
+      expect(parseXml(styles).documentElement.getAttributeNS('http://schemas.openxmlformats.org/markup-compatibility/2006', 'Ignorable')).toContain('w14');
+    },
+    // One comparison plus two xmllint schema runs.
+    60000,
+  );
+
   test('records nothing when format detection is off', async () => {
     const original = await build(ORIGINAL, 'footnote', 'old');
     const revised = await build(REVISED, 'footnote', 'new');
@@ -191,5 +214,54 @@ describe('style references that resolve to different definitions on each side (#
       formatDetection: { detectFormatChanges: false },
     });
     expect(await stylesOf(result.document)).toBe(await stylesOf(revised));
+  });
+
+  describe('adoptMarkupCompatibility', () => {
+    const W14 = 'http://schemas.microsoft.com/office/word/2010/wordml';
+    const MC = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
+    const OTHER = 'urn:example:other';
+    const ORIGINAL = `<w:styles xmlns:w="${W}" xmlns:w14="${W14}" xmlns:mc="${MC}" mc:Ignorable="w14"/>`;
+    const copyWithGlow = (owner: Document) => {
+      const copy = parseXml(`<w:rPr xmlns:w="${W}" xmlns:w14="${W14}"><w:b/><w14:glow w14:rad="0"/><w:i w14:extra="1"/></w:rPr>`).documentElement;
+      return owner.importNode(copy, true) as Element;
+    };
+    const adopt = (comparedXml: string, originalXml = ORIGINAL) => {
+      const compared = parseXml(comparedXml);
+      const copy = copyWithGlow(compared);
+      adoptMarkupCompatibility(parseXml(originalXml).documentElement, compared.documentElement, [copy]);
+      return { root: compared.documentElement, copy: new XMLSerializer().serializeToString(copy) };
+    };
+
+    test('drops the extension when the compared root binds its prefix to another namespace', () => {
+      const { root, copy } = adopt(`<w:styles xmlns:w="${W}" xmlns:w14="${OTHER}"/>`);
+      expect(root.getAttribute('xmlns:w14')).toBe(OTHER);
+      expect(copy).not.toContain('glow');
+      expect(copy).not.toContain('extra');
+      expect(copy).toContain('<w:b/>');
+    });
+
+    test('drops the extension when the compared root binds the mc prefix to another namespace', () => {
+      const { copy } = adopt(`<w:styles xmlns:w="${W}" xmlns:mc="${OTHER}"/>`);
+      expect(copy).not.toContain('glow');
+    });
+
+    test('drops the extension when the original never binds its namespace', () => {
+      const { copy } = adopt(`<w:styles xmlns:w="${W}"/>`, `<w:styles xmlns:w="${W}"/>`);
+      expect(copy).not.toContain('glow');
+    });
+
+    test('declares a namespace the original does not make ignorable without listing it', () => {
+      const { root, copy } = adopt(`<w:styles xmlns:w="${W}"/>`, `<w:styles xmlns:w="${W}" xmlns:w14="${W14}"/>`);
+      expect(root.getAttribute('xmlns:w14')).toBe(W14);
+      expect(root.hasAttributeNS(MC, 'Ignorable')).toBe(false);
+      expect(copy).toContain('glow');
+    });
+
+    test('reuses the compared root prefix and its existing mc:Ignorable list', () => {
+      const { root, copy } = adopt(`<w:styles xmlns:w="${W}" xmlns:wx="${W14}" xmlns:m="${MC}" m:Ignorable="w15"/>`);
+      expect(root.getAttributeNS(MC, 'Ignorable')).toBe('w15 wx');
+      expect(root.hasAttribute('xmlns:w14')).toBe(false);
+      expect(copy).toContain('glow');
+    });
   });
 });
