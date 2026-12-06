@@ -34,3 +34,11 @@ capability gap consistently for empty and non-empty paragraphs.
   comparison evidence
 - Conformance target: ECMA-376 5th edition, Part 1 § 17.13.5.29
 - Related issues: #679, #678
+
+## Reconciled before archive
+
+The atomizer engine and its inplace and rebuild reconstruction modes were
+removed in #898; the tagged-tree comparator now carries this behaviour. The
+delta was restated without engine or mode names before archiving, and the
+change record's date follows `date: null` (add-dateless-compare-revisions).
+The history above describes the change as it was proposed.

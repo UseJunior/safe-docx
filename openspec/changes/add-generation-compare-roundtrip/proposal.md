@@ -27,3 +27,10 @@ tests and documents it in the generation capability spec (issue #483).
 - Affected specs: `docx-generation` (one ADDED requirement).
 - Affected code: one new test file under `packages/docx-core/src/generation/`. No
   production-source changes — this change only asserts and documents existing behavior.
+
+## Reconciled before archive
+
+The atomizer engine and its inplace and rebuild modes were removed in #898.
+SDX-GEN-102 now names the tagged-tree engine, and SDX-GEN-104 states that the
+tagged publication safety checks refuse the malformed field, which is what
+`generation-compare-roundtrip.test.ts` asserts.

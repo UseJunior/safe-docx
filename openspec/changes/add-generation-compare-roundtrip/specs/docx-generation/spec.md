@@ -9,8 +9,8 @@ document SHALL report no changes; a known authored edit SHALL produce exactly th
 redline; accepting all changes SHALL reproduce the revised authored document and rejecting
 all changes SHALL reproduce the original; and authored fields and tables SHALL survive the
 round-trip. The guarantee SHALL be enforced against the real `generateDocx` and
-`compareDocuments` (no mocks), and a deliberately malformed authored field SHALL be caught
-by the reconstruction safety checks rather than passing silently.
+`compareDocuments` (no mocks), and a deliberately malformed authored field SHALL be refused
+by the tagged publication safety checks rather than published silently.
 
 #### Scenario: [SDX-GEN-100] self-compare of an authored document is empty
 - **GIVEN** a `DocumentSpec` compiled twice with `generateDocx` (deterministic, byte-identical output)
@@ -24,8 +24,8 @@ by the reconstruction safety checks rather than passing silently.
 - **AND** accepting all changes SHALL yield the revised text and rejecting all changes SHALL yield the original text
 
 #### Scenario: [SDX-GEN-102] accept-all equals revised and reject-all equals original
-- **GIVEN** an authored original and a revised authored document compared with the atomizer engine
-- **WHEN** all tracked changes are accepted, and separately all are rejected, under both `rebuild` and `inplace` reconstruction modes
+- **GIVEN** an authored original and a revised authored document compared with the tagged-tree engine
+- **WHEN** all tracked changes are accepted, and separately all are rejected
 - **THEN** the accepted text SHALL match the revised authored document and the rejected text SHALL match the original authored document
 
 #### Scenario: [SDX-GEN-103] authored fields and tables survive the compare round-trip
@@ -36,4 +36,5 @@ by the reconstruction safety checks rather than passing silently.
 #### Scenario: [SDX-GEN-104] a malformed authored field is caught by the round-trip guard
 - **GIVEN** an authored document whose field is deliberately malformed (a dropped `fldChar` end marker)
 - **WHEN** it is compared and reconstructed
-- **THEN** the reconstruction safety checks SHALL report a `fieldStructure` failure rather than passing silently
+- **THEN** the tagged publication safety checks SHALL refuse the comparison with a `fieldStructure` failure rather than publish it
+- **AND** a well-formed revision of the same document SHALL compare without a safety failure

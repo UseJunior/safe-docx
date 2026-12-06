@@ -50,12 +50,14 @@ async function documentXml(docx: Buffer): Promise<string> {
 async function compareBodies(
   originalBody: string,
   revisedBody: string,
-  ignoreFormatting = false,
+  options: { ignoreFormatting?: boolean } = {},
 ) {
   const original = await buildDocxFromBodyXml(originalBody);
   const revised = await buildDocxFromBodyXml(revisedBody);
   const result = await compareDocuments(original, revised, {
-    formatDetection: { detectFormatChanges: !ignoreFormatting },
+    ...(options.ignoreFormatting
+      ? { ignoreFormatting: true }
+      : { formatDetection: { detectFormatChanges: true } }),
     author: AUTHOR,
     date: DATE,
   });
@@ -266,7 +268,7 @@ describe('direct paragraph style comparison', () => {
           await then('accept and reject recover the corresponding style states', () => {
             expect(liveStyle(acceptAllChanges(compared.xml))).toBe(pair.revised);
             expect(liveStyle(rejectAllChanges(compared.xml))).toBe(pair.original);
-            expect(paragraphPropertyChanges(compared.xml)).toHaveLength(1);
+            expect(parseDocumentXml(compared.xml).getElementsByTagName('w:pPrChange')).toHaveLength(1);
           });
       }
     },
@@ -283,7 +285,7 @@ describe('direct paragraph style comparison', () => {
       );
 
       const compared = await when('comparison ignores formatting', () =>
-        compareBodies(original, revised, true),
+        compareBodies(original, revised, { ignoreFormatting: true }),
       );
         await then('no format change or paragraph property markup is emitted', () => {
           expect(compared.result.stats.formatChanges).toBe(0);
