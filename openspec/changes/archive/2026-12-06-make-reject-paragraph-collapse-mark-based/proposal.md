@@ -53,3 +53,7 @@ faithful — and closes G4 by fixing the engine, with the Lean model (keep-empty
   Word/LibreOffice. safe-docx's own inserted paragraphs always carry `PPR-INS` now, so their insert→reject
   round-trip is unchanged (validated: full docx-core suite + round-trip-inplace 11/11 green).
 - The Lean accept-side gap **G3** is unaffected and remains the next increment (broaden Lean `accept`).
+
+## Archived without spec changes
+
+Shipped in #337. Keeping untracked-mark paragraphs is current, but rejecting a paragraph-mark insertion now merges (#464), and wrapParagraphAsInserted and the in-place modifier were deleted (#898). Applying the delta would make the removed parts canonical, so it was archived with `--skip-specs` and canonical specs are unchanged. Canonical specs cover some of the current behaviour only in general terms (for example, tagged publication's ownership of text-box and ancillary stories and its formatting and field gates); the detailed clauses here were not incorporated, and restating them belongs in a new change.

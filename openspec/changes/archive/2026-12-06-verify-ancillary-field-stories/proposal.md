@@ -52,3 +52,7 @@ evidence for unchanged fields in those ancillary stories.
   merge provenance, source/final field inventory, synthetic and NVCA tests,
   ECMA-376 registry evidence
 - Ref: #582
+
+## Archived without spec changes
+
+Shipped in #623. Ancillary field evidence and strict checks are current on the tagged comparator, but the rebuild fallback, mode reporting and Lean boundary clauses are not. Applying the delta would make the removed parts canonical, so it was archived with `--skip-specs` and canonical specs are unchanged. Canonical specs cover some of the current behaviour only in general terms (for example, tagged publication's ownership of text-box and ancillary stories and its formatting and field gates); the detailed clauses here were not incorporated, and restating them belongs in a new change.

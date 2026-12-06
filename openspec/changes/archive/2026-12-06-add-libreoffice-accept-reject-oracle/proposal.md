@@ -68,3 +68,7 @@ Vetted on LibreOffice 25.8.7.3 (2026-06, `.tmp/lo-oracle-vet/`, promoted to
   voter skips cleanly there (exactly like `odf-core`'s LibreOffice round-trip test); it runs for any developer
   who has LibreOffice installed. The mechanism (Basic-macro injection, `macro:///` invocation after a
   profile-init convert) follows the `reference_libreoffice_macos_oracle` recipe.
+
+## Archived without spec changes
+
+Shipped in #345 and #364. The oracle trust-boundary requirement is current, but the Lean helper differential requirement (LEAN-HELP-09..11) was removed in #826. Applying the delta would make the removed parts canonical, so it was archived with `--skip-specs` and canonical specs are unchanged. Canonical specs cover some of the current behaviour only in general terms (for example, tagged publication's ownership of text-box and ancillary stories and its formatting and field gates); the detailed clauses here were not incorporated, and restating them belongs in a new change.

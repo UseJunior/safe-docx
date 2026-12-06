@@ -16,3 +16,7 @@ The rebuild-elimination campaign (#347 → #358/#359) needs to *measure* formatt
 - Affected specs: `docx-comparison`
 - Affected code: `packages/docx-core/src/baselines/atomizer/formattingFidelity.ts` (new), `packages/docx-core/src/index.ts` (export)
 - Ref: #363 (enabler for the rebuild-elimination campaign behind the preserve semantics adopted in #347)
+
+## Archived without spec changes
+
+Shipped in #365 and #371. The formatting-fidelity check itself is current, but the last scenario compares the inplace and rebuild modes that #898 removed. Applying the delta would make the removed parts canonical, so it was archived with `--skip-specs` and canonical specs are unchanged. Canonical specs cover some of the current behaviour only in general terms (for example, tagged publication's ownership of text-box and ancillary stories and its formatting and field gates); the detailed clauses here were not incorporated, and restating them belongs in a new change.
