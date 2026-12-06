@@ -122,6 +122,18 @@ function annotate(error: Error, code: string | undefined, family: ComparisonErro
   return error;
 }
 
+/**
+ * Rethrow an error that must end the comparison even inside a best-effort
+ * `catch`: a time-budget expiry, and an XML refusal (DOCTYPE, nesting depth)
+ * from the hardened parser. Without this, a catch-all that reads "part
+ * unreadable" turns a refusal into a fallback and keeps working past the
+ * deadline.
+ */
+export function rethrowIfAborting(error: unknown): void {
+  if (error instanceof ComparisonTimeoutError) throw error;
+  if (error instanceof Error && error.name === 'XmlParseLimitError') throw error;
+}
+
 const OPTION_ERROR = Symbol.for('@usejunior/docx-compare.optionError');
 
 /**

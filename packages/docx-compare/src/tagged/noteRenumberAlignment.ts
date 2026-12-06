@@ -3,6 +3,7 @@ import { countOperation, type DocxArchive, OOXML, parseXml } from '@usejunior/do
 import { canonicalNoteId } from './ancillaryFieldSafety.js';
 import { currentTimeBudget } from '../timeBudget.js';
 import { isReservedNoteEntry } from './reservedNoteEntry.js';
+import { rethrowIfAborting } from '../errors.js';
 
 const W = OOXML.W_NS;
 const serializer = new XMLSerializer();
@@ -82,7 +83,7 @@ async function readRelationships(archive: DocxArchive, kind: NoteKind): Promise<
   const relationships = new Map<string, { key: string; external: boolean }>();
   if (!xml) return relationships;
   let document: Document;
-  try { document = parseXml(xml); } catch { return; }
+  try { document = parseXml(xml); } catch (error) { rethrowIfAborting(error); return; }
   for (const relationship of Array.from(document.getElementsByTagNameNS(PACKAGE_RELATIONSHIPS, 'Relationship'))) {
     relationships.set(relationship.getAttribute('Id') ?? '', {
       key: JSON.stringify([relationship.getAttribute('Type'), relationship.getAttribute('Target')]),
@@ -107,7 +108,8 @@ async function readSide(archive: DocxArchive, kind: NoteKind): Promise<NoteSide 
   try {
     document = parseXml(await archive.getDocumentXml());
     notes = parseXml(notesXml);
-  } catch {
+  } catch (error) {
+    rethrowIfAborting(error);
     return; // Publication diagnoses malformed parts.
   }
   const references = Array.from(document.getElementsByTagNameNS(W, `${kind}Reference`));

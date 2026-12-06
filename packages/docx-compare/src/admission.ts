@@ -7,7 +7,8 @@
  * an encrypted package), that it is a zip archive without duplicate entry
  * names, its entry count, each entry's and the total inflated size (counted
  * on the inflate stream, so a size header that lies is caught), the
- * compression ratio, that the required parts exist, and that the main part
+ * compression ratio, that no XML part declares a DOCTYPE, that the required
+ * parts exist, and that the main part
  * is `word/document.xml`. A failed check is a `ComparisonInputError` (or an
  * `UnsupportedContent` refusal for a relocated main part) before any
  * comparison work starts.
@@ -74,6 +75,8 @@ function declaredEntryCount(bytes: Uint8Array): number | undefined {
 }
 
 const CENTRAL_DIRECTORY_SIGNATURE = 0x02014b50;
+/** A DOCTYPE in an XML prolog: after an optional BOM, declaration, comments and processing instructions. */
+const XML_PROLOG_DOCTYPE = /^\uFEFF?\s*(?:<\?[\s\S]*?\?>\s*|<!--[\s\S]*?-->\s*)*<!DOCTYPE/iu;
 
 /**
  * Count the central-directory records by walking them from the offset the
@@ -212,6 +215,19 @@ export async function admitComparisonInput(
       throw inputError(side, 'INPUT_COMPRESSION_RATIO_EXCEEDED',
         `has an entry ${entry.name} compressed ${Math.round(size / compressed)}:1, over the ${limits.maxCompressionRatio}:1 limit.`,
         { entry: entry.name, ratio: size / compressed, limit: limits.maxCompressionRatio });
+    }
+  }
+
+  // A DOCTYPE is refused in every XML part, not only in parts a comparison
+  // happens to parse: [Content_Types].xml and parts copied through from the
+  // revised package are never parsed with the hardened parser, and a
+  // best-effort reader must not be the only line of defence.
+  for (const entry of entries) {
+    if (!/\.(?:xml|rels)$/iu.test(entry.name)) continue;
+    if (XML_PROLOG_DOCTYPE.test(await entry.async('string'))) {
+      throw new ComparisonInputError('XML_DOCTYPE_REFUSED',
+        `The ${side} document's ${entry.name} part declares a DOCTYPE, which is refused.`,
+        { detail: { side, part: entry.name } });
     }
   }
 

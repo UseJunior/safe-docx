@@ -25,6 +25,7 @@ import {
 } from './effectiveStoryBindings.js';
 import { createResolvedStoryReader, type ResolvedStoryReader } from './storyRelationshipIdentity.js';
 import { canonicalNode } from './opaquePassthrough.js';
+import { rethrowIfAborting } from '../errors.js';
 
 const REVISION_TAGS = new Set(['sectPrChange']);
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -786,7 +787,8 @@ async function readableStoriesIdentity(
   const lines: string[] = [];
   try {
     lines.push(`document\n${fieldReadableStory(projectedDocumentXml)}`);
-  } catch {
+  } catch (error) {
+    rethrowIfAborting(error);
     return unique('word/document.xml');
   }
   const notes = documentRelationships
@@ -798,7 +800,8 @@ async function readableStoriesIdentity(
     if (xml === null) return unique(path);
     try {
       lines.push(`${type}\n${reachableNotesIdentity(projectedDocumentXml, project(xml), type === 'endnotes' ? 'endnote' : 'footnote')}`);
-    } catch {
+    } catch (error) {
+      rethrowIfAborting(error);
       return unique(path);
     }
   }
@@ -842,7 +845,8 @@ async function relationshipList(archive: DocxArchive, relsPath: string, ownerFol
         external,
       };
     });
-  } catch {
+  } catch (error) {
+    rethrowIfAborting(error);
     return undefined;
   }
 }
@@ -967,7 +971,8 @@ async function storyFieldsReadOtherStories(archive: DocxArchive, storyParts: Ite
     let document: Document;
     try {
       document = parseXml(xml);
-    } catch {
+    } catch (error) {
+      rethrowIfAborting(error);
       return true;
     }
     const open: { instruction: string; collecting: boolean }[] = [];
@@ -1014,7 +1019,8 @@ async function storyFieldsShowVolatileProperties(archive: DocxArchive, storyPart
     let document: Document;
     try {
       document = parseXml(xml);
-    } catch {
+    } catch (error) {
+      rethrowIfAborting(error);
       return true;
     }
     const instructions = [
@@ -1171,7 +1177,8 @@ async function storyFormattingEnvironment(
   let contentTypes: Document | undefined;
   try {
     contentTypes = contentTypesXml === null ? undefined : parseXml(contentTypesXml);
-  } catch {
+  } catch (error) {
+    rethrowIfAborting(error);
     return `unparseable:[Content_Types].xml:${neverEqualSerial()}`;
   }
   const overrides = new Map<string, string>();
@@ -1218,7 +1225,8 @@ async function storyFormattingEnvironment(
       if (revisionParts.has(path)) {
         try {
           text = project(xml);
-        } catch {
+        } catch (error) {
+          rethrowIfAborting(error);
           text = xml;
         }
       }
@@ -1247,7 +1255,8 @@ async function storyFormattingEnvironment(
           }
         }
         entry = environmentCanonicalXml(root, sessionIdParts.has(path));
-      } catch {
+      } catch (error) {
+        rethrowIfAborting(error);
         entry = `bytes:${createHash('sha256').update(bytes).digest('hex')}`;
       }
     } else {

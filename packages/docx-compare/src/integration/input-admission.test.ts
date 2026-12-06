@@ -175,7 +175,9 @@ describe('input admission', () => {
         const xml = await zip.file(part)!.async('string');
         zip.file(part, xml.replace(/^(<\?xml[^>]*\?>)?/u, '$1<!DOCTYPE root [<!ENTITY term "expanded">]>'));
       });
-      for (const part of ['word/document.xml', 'word/footnotes.xml']) {
+      // [Content_Types].xml and _rels/.rels are read by best-effort helpers that
+      // must not turn the refusal into a fallback.
+      for (const part of ['word/document.xml', 'word/footnotes.xml', '[Content_Types].xml', '_rels/.rels']) {
         const input = await withDoctype(part);
         for (const [entry, run] of [
           ['compareDocuments', () => compareDocuments(valid, input)],

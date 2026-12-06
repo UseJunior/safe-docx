@@ -15,7 +15,7 @@ import {
   TaggedPublicationSafetyError,
   UnsupportedTextBoxRevisionError,
 } from './index.js';
-import { comparisonOptionError, toComparisonError } from './errors.js';
+import { comparisonOptionError, ComparisonTimeoutError, rethrowIfAborting, toComparisonError } from './errors.js';
 import { testAllure } from './testing/allure-test.js';
 import { buildDocxFromBodyXml } from './testing/ooxml-fixtures.js';
 import { FUZZ_AUTHOR, FUZZ_DATE, renderFuzzDocx } from './testing/structuralFuzz.js';
@@ -145,6 +145,13 @@ describe('toComparisonError at the public boundary', () => {
     expect((wrapped as Error).cause).toBe(defect);
     const misuse = comparisonOptionError('Unsupported revisionGrouping: x.');
     expect(toComparisonError(misuse)).toBe(misuse);
+  });
+
+  test('rethrowIfAborting rethrows a timeout and an XML refusal, nothing else', () => {
+    expect(() => rethrowIfAborting(new ComparisonTimeoutError('late'))).toThrow(ComparisonTimeoutError);
+    const refusal = Object.assign(new Error('DOCTYPE refused'), { name: 'XmlParseLimitError' });
+    expect(() => rethrowIfAborting(refusal)).toThrow(refusal);
+    expect(() => rethrowIfAborting(new Error('unclosed tag'))).not.toThrow();
   });
 
   test('an error with an unrelated code is still wrapped', () => {

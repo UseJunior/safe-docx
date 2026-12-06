@@ -1,7 +1,7 @@
 import { childElements, inventoryTableOccupancy, parseXml, TableOccupancyError } from '@usejunior/docx-core';
 import type { TaggedNode } from './taggedTree.js';
 import { isBlockContainer } from './blockContainer.js';
-import { ComparisonError } from '../errors.js';
+import { ComparisonError, rethrowIfAborting } from '../errors.js';
 import { appendAll } from '@usejunior/docx-core';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -151,6 +151,7 @@ function rejectChangedRow(original: Element, revised: Element, originalTable: El
       }
     }
   } catch (error) {
+    rethrowIfAborting(error);
     if (error instanceof UnsupportedTableTopologyComparisonError) throw error;
     if (error instanceof TableOccupancyError) {
       const feature = ['vMerge', 'hMerge', 'topologyRevision'].includes(error.feature)

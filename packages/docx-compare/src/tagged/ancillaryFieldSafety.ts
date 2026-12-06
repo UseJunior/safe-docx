@@ -25,7 +25,7 @@ import {
   type SupportedComplexField,
 } from './opaquePassthrough.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
-import { ComparisonError } from '../errors.js';
+import { ComparisonError, rethrowIfAborting } from '../errors.js';
 import { compareCodeUnits } from '@usejunior/docx-core';
 import { appendAll, isUnattributedXmlParseError, XmlPartParseError } from '@usejunior/docx-core';
 
@@ -232,6 +232,7 @@ function strictIssues(
         locator,
       }));
   } catch (error) {
+    rethrowIfAborting(error);
     return [{
       category: 'strict_field_structure',
       code: 'STORY_XML_INVALID',
