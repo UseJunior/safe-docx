@@ -9,8 +9,7 @@ the session was opened from. The original SHALL be the `content.xml` extracted f
 immutable open-time `originalBuffer` (via a freshly loaded archive — the live session archive is
 stamped with edited content on save and SHALL NOT be used as the baseline source or mutated by
 comparison), and the revised SHALL be the live session document's serialization. The comparison
-SHALL use the same paragraph-granularity engine as two-file mode and SHALL inherit whatever
-granularity that engine supports.
+SHALL use the same `compareOdf` engine as two-file mode and SHALL report the same granularity.
 
 Mode precedence SHALL be two-file first for ALL providers: when both `original_file_path` and
 `revised_file_path` are present, the request SHALL be handled in two-file mode (the stateless ODF
@@ -20,19 +19,20 @@ The redline SHALL be packaged on the original package (valid because ODF session
 currently mutate only `content.xml`) and written to `save_to_local_path` with the same output-path
 safety as two-file mode: the server SHALL reject a `save_to_local_path` resolving to the session's
 original file with no `allow_overwrite` escape, and SHALL enforce the write-path policy before
-writing. The live session SHALL NOT be mutated: a subsequent `save` SHALL produce the edited
-document without tracked-changes markup.
+writing. Comparison SHALL NOT mutate the live session's document or archive (it MAY update
+the session's access time): a subsequent `save` SHALL produce the edited document without
+tracked-changes markup.
 
 The response SHALL carry `mode: 'session'`, `provider: 'odf'`, `original_file_path`, `saved_to`,
-`size_bytes`, `author`, `granularity: 'paragraph'`, `stats: { insertions, deletions,
+`size_bytes`, `author`, `granularity: 'inline'`, `stats: { insertions, deletions,
 modifications }`, a `message`, and the standard session-resolution metadata
-(`session_resolution`, `resolved_file_path`, and `reused_session_context` when reused). DOCX-only
-fields (`engine`, `reconstruction_mode`) SHALL be omitted. A session with no edits SHALL succeed
+(`session_resolution`, `resolved_file_path`, and `reused_session_context` when reused). The
+response SHALL NOT carry `engine` or `reconstruction_mode`. A session with no edits SHALL succeed
 with zero stats (an empty change set), not an error.
 
 #### Scenario: [OPCS-01] Session edits produce a tracked-changes redline
 - **WHEN** a `.odt` session has accumulated edits and `compare_documents` is invoked with that `file_path` plus `save_to_local_path`
-- **THEN** a tracked-changes `.odt` is written to `save_to_local_path` and the response reports `mode: 'session'`, `provider: 'odf'`, `granularity: 'paragraph'`, and non-zero `stats`
+- **THEN** a tracked-changes `.odt` is written to `save_to_local_path` and the response reports `mode: 'session'`, `provider: 'odf'`, `granularity: 'inline'`, and non-zero `stats`
 
 #### Scenario: [OPCS-02] An unedited session produces an empty redline
 - **WHEN** `compare_documents` is invoked on a freshly opened, unedited `.odt` session — including one whose content uses serialization-sensitive constructs (`text:s`, `text:tab`, `text:line-break`, `text:h`, entity-escaped text, `office:annotation`)

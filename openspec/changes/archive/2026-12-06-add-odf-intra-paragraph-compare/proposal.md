@@ -1,7 +1,7 @@
 # Change: ODF `compare_documents` — intra-paragraph (run-level) tracked changes (Slice 2)
 
 ## Why
-Slice 1 (`add-odf-compare`, issue #348) made two-file `.odt` `compare_documents` work at
+Slice 1 (`add-odf-compare`, PR #348) made two-file `.odt` `compare_documents` work at
 **whole-paragraph** granularity: any paragraph whose text changed at all is emitted as a delete
 of the entire old paragraph plus an insert of the entire new one. For real review work —
 especially legal prose, where paragraphs are long — that is coarse and noisy: a one-word edit
@@ -59,3 +59,7 @@ those clauses.
   tool_catalog.ts` + regenerated tool reference.
 - Out of scope (unchanged from Slice 1's deferrals): session-mode ODF compare, `.ods`/`.odp`,
   accept/reject of ODF tracked changes, DOCX↔ODF conversion.
+
+## Reconciled before archive
+
+Its mcp-server requirement no longer says it supersedes a `'paragraph'` value, and no longer says session mode returns `UNSUPPORTED_FOR_ODF`; add-odf-compare and add-odf-compare-session were restated to report `'inline'`, so the three deltas agree when archived together. "Slice-1" wording was replaced by the behaviour it named.
