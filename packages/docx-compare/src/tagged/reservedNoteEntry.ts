@@ -5,6 +5,8 @@ const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
  * the separator, the continuation separator and the continuation notice. No
  * citation points at them and settings.xml names them by id, so they are
  * never compared, renumbered or dropped as user notes.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.18.33
  */
 export const RESERVED_NOTE_TYPES: ReadonlySet<string> = new Set([
   'separator',
