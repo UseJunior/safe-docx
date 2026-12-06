@@ -18,5 +18,5 @@
 
 ## 4. Verify
 
-- [ ] 4.1 Package build/test, spec coverage, conformance citations, workspace
+- [x] 4.1 Package build/test, spec coverage, conformance citations, workspace
       lint, and strict OpenSpec validation.

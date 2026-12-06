@@ -25,10 +25,14 @@ change makes no pagination claim.
   section's properties always bind at body level, so the field has no effect
   there.
 - Add scenario `SDX-GEN-111`.
+- Restate `SDX-GEN-021` (MODIFIED "Sections, page setup, and headers/footers")
+  to describe the default break paragraph as written since #1545: no runs,
+  and a `w:pPr` holding collapsed spacing, a 1-point paragraph mark and the
+  `w:sectPr`. The canonical text said the `w:pPr` holds only the `w:sectPr`.
 
 ## Impact
 
-- Affected specs: `docx-generation` (one ADDED requirement).
+- Affected specs: `docx-generation` (one ADDED and one MODIFIED requirement).
 - Affected code: `packages/docx-core/src/generation/types.ts`,
   `emit/document-part.ts`, `validate-spec.ts`, and
   `generation-section-break-placement.test.ts`.
