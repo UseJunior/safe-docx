@@ -63,6 +63,7 @@ import {
   DEFAULT_NUMBERING_OPTIONS,
 } from './numberingIntegration.js';
 import { trackStyleDefinitionChanges } from './styleDefinitionRevisions.js';
+import { trackNumberingDefinitionChanges } from './numberingDefinitionRevisions.js';
 export {
   validateFieldStructure,
   type FieldStory,
@@ -2431,15 +2432,22 @@ export async function compareDocumentsAtomizer(
     // A style reference both sides share resolves through the revised
     // styles part; record the original definitions so Reject restores them
     // in every story (#1578).
+    // The same holds for a list reference: record the original list-level
+    // formatting and list what no revision record can carry (#1644).
+    let numberingChanges: UnrepresentedChange[] = [];
     if (options.formatDetection?.detectFormatChanges !== false) {
-      result.document = await trackStyleDefinitionChanges(normalized.original, result.document, {
-        author: options.author ?? 'Comparison',
-        date: options.date ?? new Date(),
-      });
+      const recordOptions = { author: options.author ?? 'Comparison', date: options.date ?? new Date() };
+      result.document = await trackStyleDefinitionChanges(normalized.original, result.document, recordOptions);
+      const numbering = await trackNumberingDefinitionChanges(normalized.original, result.document, recordOptions);
+      result.document = numbering.document;
+      numberingChanges = numbering.unrepresentedChanges;
     }
-    return result.unrepresentedChanges && normalized.slots.length > 0
+    const reported = result.unrepresentedChanges && normalized.slots.length > 0
       ? { ...result, unrepresentedChanges: reportSlotChangesAgainstInputs(result.unrepresentedChanges, normalized.slots) }
       : result;
+    return numberingChanges.length > 0
+      ? { ...reported, unrepresentedChanges: [...(reported.unrepresentedChanges ?? []), ...numberingChanges] }
+      : reported;
   } catch (error) {
     // A raw xmldom ParseError names no part; find and name it (#1024).
     if (!isUnattributedXmlParseError(error)) throw error;

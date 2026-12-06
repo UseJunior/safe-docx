@@ -164,7 +164,8 @@ export type UnrepresentedChangeScope =
   | 'contentControl'
   | 'picture'
   | 'drawing'
-  | 'table';
+  | 'table'
+  | 'numbering';
 export type UnrepresentedChangeKind = 'added' | 'removed' | 'changed';
 
 /**
@@ -293,6 +294,57 @@ export interface UnrepresentedTableChange {
 }
 
 /**
+ * A list definition in the numbering part that changed in a way no revision
+ * record can carry (`numbering` scope). A numbering level's paragraph and
+ * number-text run properties (`w:lvl/w:pPr`, `w:lvl/w:rPr`) take a
+ * `w:pPrChange` / `w:rPrChange` and are tracked, but the rest of a level
+ * (`w:start`, `w:numFmt`, `w:lvlRestart`, `w:pStyle`, `w:isLgl`, `w:suff`,
+ * `w:lvlText`, `w:lvlPicBulletId`, `w:legacy`, `w:lvlJc`), an abstract
+ * definition's `w:styleLink` / `w:numStyleLink`, a numbering instance's
+ * binding to its abstract definition (`w:num/w:abstractNumId`) and its level
+ * overrides (`w:lvlOverride`, `w:startOverride`) have no revision record in
+ * CT_Lvl, CT_AbstractNum or CT_Num. The redline carries the revised
+ * definition for them: Accept All shows the revised list, and Reject All
+ * shows the revised number format, level text and start values as well.
+ *
+ * An abstract definition is matched across the two documents by its
+ * `w:nsid` (the list identity Word keeps while it renumbers
+ * `w:abstractNumId`), or by `w:abstractNumId` when neither side has one; a
+ * numbering instance by `w:numId`. A definition that cannot be matched gets
+ * no record, and an instance bound to it is listed as a changed
+ * `w:abstractNumId`. Definitions present in one document only, and abstract
+ * definitions no instance or numbering style uses, are not listed: a
+ * paragraph that starts or stops using a list is tracked through its own
+ * numbering properties. `abstractNumId` names the definition as the redline
+ * holds it. The entry's `sectionIndex` is the section of the
+ * first main-story paragraph in the redline whose own `w:numPr` names an
+ * affected instance, or 0 when no paragraph names one directly (a list
+ * applied only through a paragraph style, or an unused definition).
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.9.6
+ * @see https://github.com/UseJunior/safe-docx/issues/1644
+ */
+export interface UnrepresentedNumberingChange {
+  /** The output package part holding the definitions, e.g. `word/numbering.xml`. */
+  partPath: string;
+  /** Whether the change is in an abstract definition (`w:abstractNum`) or a numbering instance (`w:num`). */
+  definition: 'abstractNum' | 'num';
+  /** `w:abstractNumId` of the abstract definition, when `definition` is `abstractNum`. */
+  abstractNumId?: string;
+  /** `w:numId` of the numbering instance, when `definition` is `num`. */
+  numId?: string;
+  /** `w:ilvl` of the level (or level override) that differs, when the change is level-specific. */
+  ilvl?: string;
+  /**
+   * The qualified names of the differing elements, in schema order, for
+   * example `['w:lvlText']`. A level or level override present in one
+   * document only is listed as `['w:lvl']` / `['w:lvlOverride']` with kind
+   * `added` or `removed`.
+   */
+  elements: string[];
+}
+
+/**
  * A package-level input difference not expressed by emitted tracked-change
  * markup. Revision counts intentionally remain text-oriented.
  */
@@ -311,6 +363,8 @@ export interface UnrepresentedChange {
   drawing?: UnrepresentedDrawingChange;
   /** The table left out of the redline when scope is `table`. */
   table?: UnrepresentedTableChange;
+  /** The list definition when scope is `numbering`. */
+  numbering?: UnrepresentedNumberingChange;
 }
 
 /** @deprecated Tagged publication throws instead of falling back to reconstruction. */
