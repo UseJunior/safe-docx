@@ -303,7 +303,9 @@ The system SHALL generate native Word format change tracking markup (`w:rPrChang
 For format-changed content:
 - The current `w:rPr` contains the NEW properties
 - `w:rPrChange` is added as a child of `w:rPr` containing the OLD properties
-- `w:rPrChange` includes `w:id`, `w:author`, and `w:date` attributes
+- `w:rPrChange` includes `w:id` and `w:author` attributes, and a `w:date` attribute unless
+  the comparison runs with `date: null` (see "Comparison revisions may omit w:date"); the
+  examples below show a dated comparison
 
 #### Scenario: Format change markup structure
 
@@ -311,7 +313,8 @@ For format-changed content:
 - **THEN** output contains `w:rPr` with new properties
 - **AND** `w:rPr` contains `w:rPrChange` child
 - **AND** `w:rPrChange` contains the old `w:rPr` properties
-- **AND** `w:rPrChange` has `w:id`, `w:author`, `w:date` attributes
+- **AND** `w:rPrChange` has `w:id` and `w:author` attributes
+- **AND** `w:rPrChange` has a `w:date` attribute unless the comparison runs with `date: null`
 
 #### Scenario: Bold added markup
 
@@ -1030,4 +1033,141 @@ projections SHALL be identical to those of the token-minimal output.
 - **WHEN** `compareDocuments` runs
 - **THEN** the output SHALL equal the explicit `'readable-semantic'` output
 - **AND** an unsupported grouping value SHALL be rejected with a `TypeError`
+
+### Requirement: Comparison revisions may omit w:date
+
+`compareDocuments` SHALL accept `date: null` and SHALL then write no `w:date`
+attribute on any revision it creates where ECMA-376 makes `w:date` optional, in
+every story part. The move-range start markers `w:moveFromRangeStart` and
+`w:moveToRangeStart` (CT_MoveBookmark, where `w:date` is required) SHALL instead
+carry the fixed neutral date `1970-01-01T00:00:00Z`. Revisions present in
+an input SHALL keep their own `w:date`. An omitted `date` SHALL stamp revisions
+with the current time, and a `Date` SHALL stamp them with that time.
+
+#### Scenario: Dateless comparison omits w:date from every revision it creates
+
+- **GIVEN** a pair with body, footnote, endnote, footer and move changes
+- **WHEN** it is compared with `date: null`
+- **THEN** no story part SHALL contain a generated `w:date` outside the move-range start markers
+- **AND** the output SHALL equal the dated output with `w:date` removed, except that generated move-range start markers keep the neutral date, with the same revision count
+
+#### Scenario: Dateless move-range markers keep a neutral date
+
+- **GIVEN** a pair whose comparison detects moves
+- **WHEN** it is compared with `date: null`
+- **THEN** every generated `w:moveFromRangeStart` and `w:moveToRangeStart` SHALL carry `w:date="1970-01-01T00:00:00Z"`
+- **AND** the output SHALL pass the emitted-document schema check
+
+#### Scenario: Dateless comparison keeps the dates of pre-existing revisions
+
+- **GIVEN** a revised input holding an insertion with its own `w:date`
+- **WHEN** it is compared with `date: null`
+- **THEN** that insertion SHALL keep its `w:date`
+
+#### Scenario: Dateless comparison projects exactly like a dated comparison
+
+- **GIVEN** the same pair compared dated and with `date: null`
+- **WHEN** Accept All and Reject All are applied
+- **THEN** the projections SHALL be identical
+
+#### Scenario: An omitted or explicit date still stamps comparison revisions
+
+- **GIVEN** a pair
+- **WHEN** it is compared without `date` or with an explicit `Date`
+- **THEN** revisions SHALL carry the current time or that `Date` respectively
+
+### Requirement: Explicit paragraph style changes are tracked once per aligned paragraph
+
+The comparison engine SHALL detect an addition, removal, or
+replacement of the direct `w:pStyle/@w:val` reference on an otherwise aligned
+paragraph. It SHALL represent the difference as one paragraph-level format
+change regardless of the paragraph's run fragmentation or whether the
+paragraph is empty.
+
+The engine SHALL NOT classify inserted, deleted, moved, or text-divergent
+paragraphs as paragraph-style-only changes. Direct paragraph formatting,
+numbering properties, style-definition changes, and effective-style resolution
+are outside this requirement.
+
+#### Scenario: [SDX-CMP-PSTYLE-01] Non-empty paragraph style replacement is detected once
+
+- **GIVEN** aligned original and revised paragraphs with identical text and run properties
+- **AND** the original paragraph directly references `Heading1`
+- **AND** the revised paragraph directly references `Normal`
+- **WHEN** comparison runs with formatting detection enabled
+- **THEN** exactly one paragraph-level format change SHALL be reported
+- **AND** insertion and deletion counts SHALL remain zero
+
+#### Scenario: [SDX-CMP-PSTYLE-02] Empty paragraph style replacement uses the same classification
+
+- **GIVEN** aligned empty original and revised paragraphs
+- **AND** their only substantive difference is direct `w:pStyle`
+- **WHEN** comparison runs with formatting detection enabled
+- **THEN** exactly one paragraph-level format change SHALL be reported
+- **AND** the paragraph SHALL NOT be represented as a delete-and-insert pair
+
+#### Scenario: [SDX-CMP-PSTYLE-03] Run fragmentation does not multiply paragraph changes
+
+- **GIVEN** an aligned paragraph whose unchanged text is split across multiple runs
+- **AND** its direct `w:pStyle` reference changes
+- **WHEN** comparison runs with formatting detection enabled
+- **THEN** exactly one paragraph-level format change SHALL be reported
+
+### Requirement: Paragraph style changes use native paragraph-property revision markup
+
+For each detected paragraph-style change, the comparison output SHALL keep the
+revised direct paragraph properties active and SHALL append one
+`w:pPrChange` containing the original paragraph properties as a bounded
+`w:pPr` snapshot. The change record SHALL carry the comparison author, an
+allocated revision identifier and, unless the comparison runs with
+`date: null`, the comparison date, and SHALL occupy the schema-defined
+position in `w:pPr`.
+
+Accepting the output SHALL expose the revised style and rejecting it SHALL
+restore the original style.
+
+#### Scenario: [SDX-CMP-PSTYLE-04] Style replacement emits a reversible pPrChange
+
+- **GIVEN** an aligned paragraph whose direct style changes from `Heading1` to `Normal`
+- **WHEN** comparison runs
+- **THEN** the live `w:pPr` SHALL contain `w:pStyle w:val="Normal"`
+- **AND** one `w:pPrChange` SHALL contain an original `w:pPr` snapshot with `w:pStyle w:val="Heading1"`
+- **AND** the change record SHALL carry `w:id`, `w:author`, and `w:date`
+- **AND** accept SHALL retain `Normal` while reject SHALL restore `Heading1`
+
+#### Scenario: [SDX-CMP-PSTYLE-05] Style addition and removal remain reversible
+
+- **GIVEN** aligned paragraph pairs that respectively add and remove a direct style reference
+- **WHEN** comparison runs
+- **THEN** each output SHALL contain one schema-valid `w:pPrChange`
+- **AND** accept and reject SHALL recover the corresponding revised and original direct style states
+
+### Requirement: Ignored paragraph style changes use the revised style consistently
+
+When `ignoreFormatting` is `true`, the comparison engine SHALL suppress
+paragraph-style format-change reporting and `w:pPrChange` emission. The
+output SHALL retain the revised direct style reference as the untracked
+formatting baseline.
+
+#### Scenario: [SDX-CMP-PSTYLE-06] ignoreFormatting suppresses paragraph style markup
+
+- **GIVEN** aligned paragraphs whose only difference is direct `w:pStyle`
+- **WHEN** comparison runs with `ignoreFormatting: true`
+- **THEN** no paragraph-level format change SHALL be reported
+- **AND** no `w:pPrChange` SHALL be emitted for that difference
+- **AND** the output SHALL retain the revised direct style
+
+### Requirement: Real-corpus comparison does not invent paragraph style changes
+
+The required SHA-256-pinned real-corpus comparison evidence SHALL verify that
+aligned paragraphs with unchanged direct `w:pStyle` references do not enter
+the paragraph-style change inventory or acquire a `w:pPrChange` attributable
+to paragraph-style detection.
+
+#### Scenario: [SDX-CMP-PSTYLE-07] Unchanged real paragraph styles produce no phantom markup
+
+- **GIVEN** the required SHA-256-verified real DOCX corpus
+- **WHEN** each corpus source is compared with itself
+- **THEN** the comparison SHALL report zero format changes
+- **AND** the output SHALL contain no `w:pPrChange` carrying the comparison author
 

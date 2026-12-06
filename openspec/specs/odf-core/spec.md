@@ -328,3 +328,227 @@ Rejected URLs SHALL retain `unsafe-hyperlink-href` reporting.
 - **WHEN** a rejected outer URL encloses a safe inner URL at any depth
 - **THEN** neither URL becomes active and following sibling links work normally
 
+### Requirement: ODF paragraph comparison + tracked-changes emission (`compareOdf`)
+
+`@usejunior/odf-core` SHALL provide `compareOdf(originalContentXml, revisedContentXml, opts)`
+returning `{ contentXml, stats: { insertions, deletions, modifications } }`, where `contentXml`
+is a redline `content.xml` carrying ODF tracked-changes markup and `stats` counts the
+changes. `compareOdf` SHALL take `content.xml` **strings** and parse each exactly
+once internally; it SHALL NOT require any DOM Element to cross the package boundary and SHALL
+NOT add a public DOM accessor to `OdfDocument`.
+
+The diff SHALL be a pure paragraph-level LCS over the two documents' block text (the same block
+set `getParagraphs()` enumerates), kept in a separate module from emission and unit-tested in
+isolation. A changed paragraph that is not paired as a modify pair by "ODF intra-paragraph
+comparison" SHALL be emitted as a deletion plus an insertion.
+
+The emitter SHALL write a `text:tracked-changes` container as the first child of `office:text`,
+with one `text:changed-region` per change (unique `xml:id` + `text:id` allocated `ctN` by
+scanning existing ids; `office:change-info` carrying `dc:creator` from `opts.author` and a
+`dc:date`):
+- An **inserted** paragraph with a following kept paragraph SHALL be bracketed by
+  `text:change-start` (inline at the start of the inserted `text:p`) and `text:change-end`
+  (inline at the start of the following kept paragraph), referencing a `text:insertion` region;
+  the inserted content SHALL remain inline. An inserted paragraph at **end of document** (no
+  following kept paragraph) SHALL instead place `text:change-start` at the **end of the
+  preceding kept paragraph** and `text:change-end` at the **end of the inserted paragraph**,
+  unless that preceding paragraph is inside a table (see the table-boundary rule below).
+- A **run of one or more consecutive deleted** paragraphs SHALL be stored as a single
+  `text:deletion` region (the deleted `text:p`s in document order plus one empty merge-artifact
+  `text:p`, except in the table-boundary cases below) with a single inline `text:change` marker.
+  Outside the table-boundary cases, the marker SHALL be placed in the nearest *surviving* (kept)
+  paragraph — at the start of the following surviving paragraph (forward merge) or the end of
+  the preceding surviving paragraph (backward merge for a run reaching end-of-document) —
+  **skipping over other deleted paragraphs**; it SHALL NEVER anchor to a
+  paragraph that is itself deleted. `text:change` SHALL NOT be emitted as a direct block child
+  of `office:text` (it is an inline element). When a deletion run has no surviving paragraph to
+  anchor to (every paragraph deleted), the emitter SHALL fail closed rather than emit
+  schema-invalid markup.
+- A **whole-paragraph replacement** (a changed paragraph that is not a modify pair, see "ODF
+  intra-paragraph comparison") SHALL be emitted as a deletion of the old paragraph plus an
+  insertion of the new one. When the deletion's inline `text:change`
+  marker and the insertion's `text:change-start` target the same position (the start of the
+  inserted replacement paragraph), the `text:change` (deletion) marker SHALL be emitted BEFORE
+  the `text:change-start` (insertion) marker.
+- A deletion run whose following paragraph belongs to an inserted run that itself reaches
+  **end of document** (a whole-paragraph replacement of the LAST paragraph) SHALL anchor
+  **backward** — empty merge artifact first, inline `text:change` marker at the end of the
+  preceding surviving paragraph, BEFORE the insertion's end-anchored `text:change-start` — so
+  the marker stays outside the insertion span and rejecting the insertion cannot remove the
+  deletion's restore point. (A forward marker would sit inside the inserted paragraph, and
+  reject-all would merge the preceding paragraph with the restored one and leave a trailing
+  empty paragraph.) When no preceding paragraph exists (`revisedCursor` 0), the forward
+  placement stands. When the preceding surviving paragraph is inside a table, the
+  table-boundary rule applies instead.
+- **Table boundary at end of document.** When the backward anchor for an end-of-document
+  change would be a paragraph inside a table cell, the emitter SHALL NOT anchor there, and the
+  table-cell paragraph SHALL carry no change markers:
+  - An end-of-document insertion SHALL bracket only the inserted run (`text:change-start` at
+    the start of its first paragraph, `text:change-end` at the end of its last).
+  - A replacement of the last paragraphs (a deletion run followed by an inserted run reaching
+    end-of-document) SHALL bracket only the inserted run, and SHALL place the deletion's
+    `text:change` marker at the start of the first inserted paragraph, immediately before the
+    insertion's `text:change-start`.
+  - A pure end-of-document deletion SHALL anchor its `text:change` marker at the start of a
+    residual empty body paragraph appended after the table.
+  In the replacement and pure-deletion cases the `text:deletion` region SHALL store only the
+  deleted paragraphs, without a merge artifact, because the residual empty paragraph left on
+  reject is the merge slot.
+
+`compareOdf` SHALL preserve the unchanged paragraphs' visible text and the rest of the revised
+document (styles, manifest, untouched parts) so the redline round-trips.
+
+An emitted redline's deleted content SHALL NOT appear in `getParagraphs()`: both `collectBlocks`
+and the visible-text walk SHALL skip the `text:tracked-changes` subtree.
+
+#### Scenario: [OCMP-01] Paragraph LCS yields an insert/delete/equal edit script
+- **WHEN** the diff runs over an original and a revised paragraph-text array that differ by one added and one removed paragraph
+- **THEN** the edit script marks the added paragraph `insert`, the removed paragraph `delete`, and the common paragraphs `equal`
+
+#### Scenario: [OCMP-02] Inserted paragraph is bracketed by change-start/-end
+- **WHEN** `compareOdf` emits an inserted paragraph
+- **THEN** a `text:change-start` sits at the start of the inserted `text:p`, a `text:change-end` with the same `text:change-id` sits at the start of the following kept paragraph, and a matching `text:changed-region`/`text:insertion` exists
+
+#### Scenario: [OCMP-03] Deleted middle paragraph uses a forward-merge anchor
+- **WHEN** `compareOdf` deletes a paragraph that has a following kept paragraph
+- **THEN** an inline `text:change` marker sits at the start of the following kept paragraph and the deleted content is stored in a `text:deletion` region (no `text:change` is a block child of `office:text`)
+
+#### Scenario: [OCMP-04] Deleted last paragraph uses a backward-merge anchor
+- **WHEN** `compareOdf` deletes the last paragraph (no following kept paragraph) and the preceding kept paragraph is a body paragraph, not one inside a table
+- **THEN** an inline `text:change` marker sits at the end of the preceding kept paragraph and the deleted content is stored in a `text:deletion` region
+
+#### Scenario: [OCMP-05] Change ids are unique and reserve the reader's id space
+- **WHEN** `compareOdf` emits multiple changes
+- **THEN** each `text:changed-region` carries a unique `xml:id`/`text:id` allocated by scanning existing ids, with no collisions
+
+#### Scenario: [OCMP-06] Deleted content does not leak into the paragraph stream
+- **WHEN** `getParagraphs()` is called on a redline document containing a `text:tracked-changes` container
+- **THEN** it returns only the body paragraphs (with their visible text) and creates no phantom block for the deleted `text:p`s stored in `text:deletion`
+
+#### Scenario: [OCMP-07] Consecutive deletions coalesce into one region
+- **WHEN** `compareOdf` deletes two or more consecutive paragraphs that have a following surviving paragraph
+- **THEN** a single `text:changed-region`/`text:deletion` stores all the deleted `text:p`s in order with one empty merge artifact, and a single inline `text:change` marker sits in the following surviving paragraph (none of the deleted paragraphs is used as an anchor)
+
+#### Scenario: [OCMP-08] Consecutive deletion run at end of document
+- **WHEN** `compareOdf` deletes the final two or more paragraphs (no following surviving paragraph) and the preceding surviving paragraph is a body paragraph, not one inside a table
+- **THEN** a single `text:deletion` region stores the empty merge artifact first then the deleted `text:p`s, and a single inline `text:change` marker sits at the end of the preceding surviving paragraph
+
+#### Scenario: [OCMP-09] Insertion at end of document brackets backward
+- **WHEN** `compareOdf` inserts a paragraph after the last paragraph of the document, and that last paragraph is a body paragraph, not one inside a table
+- **THEN** `text:change-start` sits at the end of the preceding kept paragraph and `text:change-end` sits at the end of the inserted paragraph
+
+#### Scenario: [OCMP-10] Modified paragraph orders deletion before insertion markers
+- **WHEN** `compareOdf` emits a whole-paragraph replacement whose deletion `text:change` and insertion `text:change-start` target the start of the same replacement paragraph
+- **THEN** the `text:change` (deletion) marker precedes the `text:change-start` (insertion) marker in that paragraph
+
+#### Scenario: [OCMP-11] Replaced last paragraph anchors the deletion backward, outside the insertion bracket
+- **WHEN** `compareOdf` emits a whole-paragraph replacement of the LAST paragraph (a deletion run immediately followed by an inserted run reaching end-of-document) and the preceding surviving paragraph is a body paragraph, not one inside a table
+- **THEN** the deletion stores the empty merge artifact first and its inline `text:change` marker sits at the end of the preceding surviving paragraph, BEFORE the insertion's end-anchored `text:change-start` (never inside the inserted replacement paragraph), so LibreOffice's reject-all restores the original paragraphs without merging or leaving a trailing empty paragraph
+
+### Requirement: ODF intra-paragraph comparison (modify pairs + inline tracked changes)
+
+`compareOdf` SHALL detect **modify pairs**: an aligned-but-differing original/revised paragraph
+pair whose Jaccard word-overlap (lowercased, punctuation-stripped word sets) is at least
+`opts.similarityThreshold` (default `0.25`). Pairing SHALL run as a post-pass over the
+paragraph-level LCS, inside each gap (a run of deletes followed by a run of inserts between two
+anchors), using an order-constrained, deterministic DP that maximizes the pair count and then
+the total similarity; at ties, pairing beats skipping and skipping a delete beats skipping an
+insert. Empty paragraphs SHALL never pair. Below-threshold pairs SHALL keep the
+whole-paragraph delete+insert representation.
+
+For a modify pair, the engine SHALL diff **within** the paragraph using a pure token-level LCS
+over the two visible-text strings (tokens are maximal whitespace or non-whitespace runs — a
+partition, so spans land on word boundaries and map losslessly to char offsets), with the
+common token prefix/suffix trimmed before the DP. A replaced word SHALL surface as a `delete`
+span immediately followed by an `insert` span sharing the same revised offset.
+
+The emitter SHALL keep the modify pair's revised paragraph in place and emit inline markup:
+- An **inserted span** SHALL remain inline, bracketed by `text:change-start` and
+  `text:change-end` markers referencing a `text:insertion` changed-region.
+- A **deleted span** SHALL leave a single inline `text:change` point marker at the deletion
+  offset; its content SHALL move out-of-line into a `text:deletion` changed-region holding one
+  block element **mirroring the host block** (`text:p` or `text:h`, carrying its
+  `text:style-name` and, for headings, `text:outline-level`) with the deleted inline content —
+  and NO empty merge-artifact paragraph, since no paragraph break was deleted. Inline
+  formatting (`text:span`, hyperlinks) of the deleted content SHALL be preserved in the stored
+  copy.
+- Span boundaries SHALL be mapped onto the revised paragraph's DOM by splitting `#text` nodes
+  and `text:s` runs (rebalancing `text:c`) at the visible offsets; `text:tab` and
+  `text:line-break` are length-1 and SHALL only ever be covered whole. Markers SHALL sit at the
+  split point's natural nesting depth.
+- When a deleted span and an inserted span share an offset (a replacement), the insertion
+  bracket SHALL come first and the `text:change` point marker SHALL follow the
+  `text:change-end` — the LibreOffice-authored order. At a single offset the document order
+  SHALL be `text:change-end`, then `text:change`, then `text:change-start`. When
+  intra-paragraph markers and a whole-paragraph deletion marker share a paragraph start, the
+  whole-paragraph `text:change` SHALL precede the intra-paragraph markers.
+
+A modify pair whose spans cannot be mapped cleanly onto the DOM SHALL **degrade** to the
+whole-paragraph delete+insert for that pair, decided before any of its markup is
+written.
+
+Stats SHALL keep three counters: each successful modify pair adds 1 to `modifications`, each
+of its inserted spans adds 1 to `insertions`, and each of its deleted spans adds 1 to
+`deletions`; each whole inserted or deleted paragraph adds 1 to `insertions` or `deletions`,
+even where consecutive deleted paragraphs share one `text:deletion` region; a degraded pair
+counts 1 insertion + 1 deletion and no modification.
+
+The `compareOdf` no-leak invariant SHALL hold unchanged: content stored in `text:tracked-changes`
+SHALL NOT appear in `getParagraphs()` or any visible-text walk.
+
+#### Scenario: [OCMPI-01] Inner token diff yields word-boundary spans that reconstruct both strings
+- **WHEN** the intra-paragraph diff runs over two visible-text strings differing by one word
+- **THEN** it returns equal/delete/insert spans on word boundaries whose equal+delete spans concatenate to the original and equal+insert spans to the revised, with the delete ordered before the insert at the shared offset
+
+#### Scenario: [OCMPI-02] Similar aligned paragraphs pair as modify; dissimilar fall back
+- **WHEN** the post-pass examines a gap whose delete/insert pair shares at least the similarity threshold of words (and another whose pair shares almost none)
+- **THEN** the similar pair becomes a single `modify` op and the dissimilar pair stays a whole-paragraph delete plus insert
+
+#### Scenario: [OCMPI-03] Inline insertion is bracketed in the kept paragraph
+- **WHEN** `compareOdf` processes a modify pair whose revised text adds a word mid-paragraph
+- **THEN** the kept paragraph contains `text:change-start` and `text:change-end` around exactly the inserted word, referencing a `text:insertion` region, and the rest of the paragraph is untouched
+
+#### Scenario: [OCMPI-04] Inline deletion leaves a point marker and stores content without a merge artifact
+- **WHEN** `compareOdf` processes a modify pair whose revised text removes a word
+- **THEN** the kept paragraph contains a single `text:change` point marker at the deletion offset, the `text:deletion` region stores one `text:p` containing exactly the deleted content, and no empty merge-artifact paragraph is added
+
+#### Scenario: [OCMPI-05] A replaced word orders the insertion bracket before the deletion marker
+- **WHEN** a modify pair replaces one word (delete span and insert span share an offset)
+- **THEN** the `text:change` point marker appears immediately after the insertion's `text:change-end`, matching the LibreOffice-authored replace shape
+
+#### Scenario: [OCMPI-06] Stored inline deletion content does not leak into the paragraph stream
+- **WHEN** `getParagraphs()` runs over a redline containing inline modify markup
+- **THEN** each modified paragraph's visible text is exactly the revised text and the deleted spans appear nowhere in the paragraph stream
+
+#### Scenario: [OCMPI-07] Intra-paragraph markers compose with whole-paragraph changes at a shared anchor
+- **WHEN** a document deletes paragraph N−1 entirely and also has a modify pair at paragraph N with an edit at offset 0
+- **THEN** the whole-paragraph deletion's `text:change` marker precedes the intra-paragraph markers at the start of paragraph N and both changes accept/reject independently
+
+#### Scenario: [OCMPI-08] Unmappable modify pairs degrade to whole-paragraph delete+insert
+- **WHEN** a modify pair's span mapping fails
+- **THEN** that pair is emitted as a whole-paragraph deletion plus insertion with no partial inline markup, and stats count it as one insertion plus one deletion
+
+#### Scenario: [OCMPI-09] Stats count modify pairs, inline spans and whole paragraphs
+- **WHEN** a compare produces one modify pair containing two deleted spans and one inserted span plus one whole-paragraph insertion
+- **THEN** stats report `modifications: 1`, `deletions: 2`, `insertions: 2`
+
+#### Scenario: [OCMPI-10] Edits touching virtual segments map onto the DOM correctly
+- **WHEN** a deleted span covers part of a `text:s` run (or a whole `text:tab`/`text:line-break`)
+- **THEN** the `text:s` count is rebalanced at the boundary (tab/line-break copied whole into the stored content) and the redline's visible text equals the revised text
+
+#### Scenario: [OCMPI-11] Formatting spans are preserved in stored deletion content
+- **WHEN** a deleted span covers text inside a `text:span` (or crosses its boundary)
+- **THEN** the stored deletion content keeps the `text:span` structure for the covered portion and the kept paragraph's remaining formatting is unchanged
+
+#### Scenario: [OCMPI-12] Heading modify pairs store a mirrored `text:h`
+- **WHEN** a modify pair's host block is a `text:h` with a deleted span
+- **THEN** the `text:deletion` region stores a `text:h` carrying the host's `text:style-name` and `text:outline-level`, and the kept heading carries the point marker inline
+
+#### Scenario: [OCMPI-13] LibreOffice accept/reject round-trips the inline redline
+- **WHEN** LibreOffice (when available) runs accept-all and reject-all over a generated redline containing a modify pair plus whole-paragraph changes
+- **THEN** accept-all reproduces the revised document's visible paragraph texts and reject-all reproduces the original's
+
+#### Scenario: [OCMPI-14] Adjacent word replacements group into one deletion and one insertion
+- **WHEN** the intra-paragraph diff processes adjacent replaced words separated only by whitespace that the token LCS matches as equal (e.g. "Zephyr BioSystems" → "Acme Manufacturing")
+- **THEN** the span script contains a single delete+insert pair covering the whole replacement (bridge whitespace absorbed into both sides) rather than interleaved per-word pairs, while delete-only and insert-only runs keep their bridging whitespace as equal
+
