@@ -628,7 +628,7 @@ describe('brownfield Markdoc authoring', () => {
     ]);
   });
 
-  itAllure('[SDX-MDOC-09][SDX-MDOC-10] preserves mixed emphasis across localized founding-member edits', async () => {
+  itAllure('[SDX-MDOC-157] preserves mixed emphasis across localized founding-member edits', async () => {
     const original = await buildSyntheticDocx({ paragraphs: ['Founding Members: Alice and Bob.', 'Context.'] });
     const styled = await DocxDocument.load(original);
     setParagraphRuns(styled.getParagraphs()[0]!, [
@@ -651,7 +651,7 @@ describe('brownfield Markdoc authoring', () => {
     ]);
   });
 
-  itAllure('[SDX-MDOC-09] deletes a mixed-format witness line without flattening adjacent content', async () => {
+  itAllure('[SDX-MDOC-157] deletes a mixed-format witness line without flattening adjacent content', async () => {
     const original = await buildSyntheticDocx({ paragraphs: ['Operative text.', 'Witness: ____________________', 'Following text.'] });
     const styled = await DocxDocument.load(original);
     setParagraphRuns(styled.getParagraphs()[1]!, [
@@ -751,7 +751,7 @@ Use the current name.
     ]);
   });
 
-  itAllure('[SDX-MDOC-10] requires and applies an exact run source for insertion from a mixed numbered paragraph', async () => {
+  itAllure('[SDX-MDOC-158] requires and applies an exact run source for insertion from a mixed numbered paragraph', async () => {
     const original = await buildSyntheticDocx({ paragraphs: ['Defined item — source details.', 'Following text.'] });
     const styled = await DocxDocument.load(original);
     const sourceParagraph = styled.getParagraphs()[0]!;
