@@ -228,6 +228,37 @@ describe('revision extraction across stories (#1643)', () => {
     }
   });
 
+  test('reports run property changes and rows that no paragraph owns, at block level and in a text box', () => {
+    const M = 'http://schemas.openxmlformats.org/officeDocument/2006/math';
+    const change = (id: number) => `<w:rPr><w:b/><w:rPrChange ${REV(id)}><w:rPr/></w:rPrChange></w:rPr>`;
+    const math = `<m:oMathPara xmlns:m="${M}"><m:oMath><m:r>${change(101)}<m:t>x</m:t></m:r></m:oMath></m:oMathPara>`;
+    const sdt = `<w:sdt><w:sdtEndPr>${change(102)}</w:sdtEndPr><w:sdtContent><w:p><w:r><w:t>Keep</w:t></w:r></w:p></w:sdtContent></w:sdt>`;
+    const textBox = (inner: string) =>
+      `<w:p><w:r><w:t>Outer</w:t></w:r><w:r><w:pict><w:txbxContent>${inner}</w:txbxContent></w:pict></w:r></w:p>`;
+    const emptyRow = `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="100"/></w:tblGrid><w:tr><w:trPr><w:ins ${REV(103)}/></w:trPr></w:tr></w:tbl>`;
+    const cases: Array<[string, string[]]> = [
+      [math, ['block:FORMAT_CHANGE:101']],
+      [textBox(math), ['block:FORMAT_CHANGE:101']],
+      [sdt, ['block:FORMAT_CHANGE:102']],
+      [textBox(sdt), ['block:FORMAT_CHANGE:102']],
+      [emptyRow, ['row:ROW_INSERTION:103']],
+      // Inside a block wrapper, the wrapper's record keeps the change.
+      [`<w:ins ${REV(104)}>${math}</w:ins>`, ['block:INSERTION:104', 'block:FORMAT_CHANGE:101']],
+    ];
+    for (const [content, expected] of cases) {
+      for (const root of ['document', 'comments']) {
+        const body = `${content}<w:p><w:r><w:t>Tail</w:t></w:r></w:p>`;
+        const xml = root === 'document'
+          ? `<w:document xmlns:w="${W}"><w:body>${body}</w:body></w:document>`
+          : `<w:comments xmlns:w="${W}"><w:comment w:id="0" w:author="R">${body}</w:comment></w:comments>`;
+        const changes = extractRevisions(parseXml(xml), []).changes;
+        expect(changes.flatMap((c) => c.revisions.map((r) => `${c.scope ?? 'paragraph'}:${r.type}:${r.id}`))).toEqual(expected);
+      }
+    }
+    const row = extractRevisions(parseXml(`<w:document xmlns:w="${W}"><w:body>${emptyRow}<w:p/></w:body></w:document>`), []).changes[0];
+    expect(row).toMatchObject({ para_id: null, scope: 'row', before_text: '', after_text: '' });
+  });
+
   test('classifies story parts by root element', () => {
     const root = (name: string) => parseXml(`<w:${name} xmlns:w="${W}"/>`);
     expect(classifyRevisionStory(root('document'))).toBe('body');

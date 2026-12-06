@@ -695,9 +695,10 @@ export function extractRevisions(
     const markers = rowRevisionMarkers(tr);
     if (markers.length === 0) return;
 
+    // A row with no paragraph (no cells) still reports its markers, with a
+    // null paragraph id.
     const first = firstRowParagraph(tr);
-    if (!first) return;
-    const key = keyOf(first);
+    const paraId = first ? getParagraphBookmarkId(first) : null;
     const rowIn = (which: 'accepted' | 'rejected'): string => {
       const row = locateStamped(which, tr);
       return row ? getRowText(row) : '';
@@ -722,7 +723,7 @@ export function extractRevisions(
     // Comments are anchored to paragraphs, not rows; they stay on the
     // paragraph record so they are never reported twice.
     changedParagraphs.push({
-      para_id: key.bookmarkId,
+      para_id: paraId,
       scope: 'row',
       ...origin,
       before_text: beforeText,
@@ -834,6 +835,15 @@ export function extractRevisions(
   // and w:tc, and the revision markers that sit outside any paragraph.
   // `insideParagraph`: the nearest paragraph / table / row / cell ancestor
   // is a paragraph, which then reports this element's revisions itself.
+  // True when a content wrapper lies between `el` and its nearest owner; that
+  // wrapper's block record reports `el`'s formatting change.
+  const wrappedBeforeOwner = (el: Element): boolean => {
+    for (let cur: Node | null = el.parentNode; cur && cur !== root; cur = cur.parentNode) {
+      if (isOwnerElement(cur)) return false;
+      if (cur.nodeType === 1 && (cur as Element).namespaceURI === W_NS && CONTENT_WRAPPER_TYPES.has((cur as Element).localName)) return true;
+    }
+    return false;
+  };
   const walk = (el: Element, insideParagraph: boolean): void => {
     const rangeType = el.namespaceURI === W_NS ? CUSTOM_XML_RANGE_START_TYPES.get(el.localName) : undefined;
     const self: Element = el; // not narrowed by the isW() guards below
@@ -855,6 +865,11 @@ export function extractRevisions(
       pushStructural('section', null, directChildren(el, 'sectPrChange').map((m) => makeEntry(m, 'FORMAT_CHANGE', '')));
     } else if (!insideParagraph && rangeType) {
       pushStructural('range', null, [makeEntry(el, rangeType, '')]);
+    } else if (!insideParagraph && isW(el, 'rPrChange') && !wrappedBeforeOwner(el)) {
+      // A run property change that neither a paragraph nor a block wrapper
+      // owns: in block-level math (m:r > w:rPr) or a block content control's
+      // end properties (w:sdtEndPr > w:rPr).
+      pushStructural('block', null, [makeEntry(el, 'FORMAT_CHANGE', '')]);
     } else if (!insideParagraph && blockType) {
       // A content wrapper at block level (body, cell, note, comment): no
       // paragraph owns it. Row markers under w:trPr are the row record's.

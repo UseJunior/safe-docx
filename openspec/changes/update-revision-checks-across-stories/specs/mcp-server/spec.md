@@ -10,7 +10,8 @@ comes from. Both tools SHALL cover the revision kinds accept/reject resolve,
 including ones outside a paragraph: cell insertions, deletions, merges and
 property changes, table property and grid changes, row property exceptions,
 body-level section property changes, insertion, deletion and move wrappers
-at block level, and custom XML range revisions. A
+and run property changes that no paragraph owns (including inside a text
+box), and custom XML range revisions. A
 custom XML range that crosses structure, which accept/reject leave in place,
 SHALL still be reported.
 
