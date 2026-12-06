@@ -12,7 +12,8 @@ parent annotation type").
 ## What Changes
 
 - `CompareOptions.date` accepts `null`: the comparison's own revisions carry no
-  `w:date` in any story part. `undefined` still means now; a Date still works.
+  `w:date` in any story part, except the generated move-range start markers
+  (below). `undefined` still means now; a Date still works.
 - Revisions already present in an input keep their own dates.
 - `docx-comparison` and `safe-docx compare` accept `--no-date`.
 - MCP `compare_documents` accepts `revision_date`: `'now'` (default), `'none'`,

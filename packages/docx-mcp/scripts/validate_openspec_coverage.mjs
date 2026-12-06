@@ -85,7 +85,20 @@ function parseFeatureIdFromTest(content, testFile) {
   throw new Error(`Cannot infer TEST_FEATURE from ${testFile}`);
 }
 
-function parseStoriesFromTest(content) {
+/**
+ * Drop block comments and whole-line `//` comments so a commented-out tag maps
+ * nothing. Trailing `//` comments after code are kept, so string literals
+ * holding `//` (URLs) survive. A `/*` inside a string literal can hide later
+ * tags, which fails closed as a missing mapping.
+ */
+function stripComments(content) {
+  return content
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/^\s*\/\/.*$/gm, '');
+}
+
+function parseStoriesFromTest(rawContent) {
+  const content = stripComments(rawContent);
   const stories = new Set();
   const storyIdsByName = new Map();
 
@@ -404,13 +417,31 @@ async function validateFeatureCoverage({ feature, testFiles, featureSpecFiles, i
   }
 
   // MODIFIED scenarios not mapped by this feature's tests may be mapped by any
-  // traceability test (see parseModifiedScenarioNames).
-  for (const name of modifiedScenarioNames) {
-    if (resolvedStorySet.has(name) || !inherited?.storyToFiles.has(name)) continue;
-    resolvedStorySet.add(name);
-    resolvedStoryToFiles.set(name, new Set(inherited.storyToFiles.get(name)));
-    const ids = inherited.storyIdsByName.get(name);
-    if (ids) resolvedStoryIdsByName.set(name, new Set(ids));
+  // feature-declaring traceability test (see parseModifiedScenarioNames),
+  // resolving serial-ID-only stories through this feature's spec.
+  if (modifiedScenarioNames.size > 0 && inherited) {
+    const resolveName = (story) => (SERIAL_ID_RE.test(story) && serialIdMap.has(story) ? serialIdMap.get(story) : story);
+    const inheritedFiles = new Map();
+    const inheritedIds = new Map();
+    for (const [story, files] of inherited.storyToFiles) {
+      const name = resolveName(story);
+      const merged = inheritedFiles.get(name) ?? new Set();
+      for (const f of files) merged.add(f);
+      inheritedFiles.set(name, merged);
+    }
+    for (const [story, ids] of inherited.storyIdsByName) {
+      const name = resolveName(story);
+      const merged = inheritedIds.get(name) ?? new Set();
+      for (const id of ids) merged.add(id);
+      inheritedIds.set(name, merged);
+    }
+    for (const name of modifiedScenarioNames) {
+      if (resolvedStorySet.has(name) || !inheritedFiles.has(name)) continue;
+      resolvedStorySet.add(name);
+      resolvedStoryToFiles.set(name, inheritedFiles.get(name));
+      const ids = inheritedIds.get(name);
+      if (ids) resolvedStoryIdsByName.set(name, ids);
+    }
   }
 
   const scenarios = scenarioEntries.map((entry) => entry.name).sort();
@@ -618,7 +649,7 @@ async function main() {
     byFeature.set(feature, list);
   }
 
-  const inherited = await collectStoriesAcrossFiles(traceabilityTestFiles);
+  const inherited = await collectStoriesAcrossFiles([...byFeature.values()].flat());
 
   const mappedTraceabilityFeatures = [...byFeature.keys()]
     .filter((feature) => knownFeatures.includes(feature))

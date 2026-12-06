@@ -13,7 +13,8 @@ markers keep the neutral date `1970-01-01T00:00:00Z`.
 - **GIVEN** a pair with replaced and reordered text
 - **WHEN** it is compared with `--no-date` on both CLIs and `revision_date: 'none'` on the MCP tool
 - **THEN** every output SHALL equal the library `date: null` output
-- **AND** no output SHALL contain a `w:date` other than the neutral date that generated move-range start markers keep
+- **AND** no revision the comparison generated SHALL carry a `w:date`, except the neutral date on generated move-range start markers
+- **AND** revisions retained from an input SHALL keep their own `w:date`
 
 #### Scenario: An invalid revision_date fails cleanly
 
