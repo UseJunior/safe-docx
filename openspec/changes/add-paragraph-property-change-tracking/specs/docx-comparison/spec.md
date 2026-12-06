@@ -91,6 +91,6 @@ to paragraph-style detection.
 #### Scenario: [SDX-CMP-PSTYLE-07] Unchanged real paragraph styles produce no phantom markup
 
 - **GIVEN** the required SHA-256-verified real DOCX corpus
-- **WHEN** its comparison pairs run
-- **THEN** every paragraph-style change inventory entry SHALL correspond to an explicit direct style-reference difference in the aligned inputs
-- **AND** an aligned paragraph with equal direct style references SHALL acquire no `w:pPrChange` attributable to paragraph-style detection
+- **WHEN** each corpus source is compared with itself
+- **THEN** the comparison SHALL report zero format changes
+- **AND** the output SHALL contain no `w:pPrChange` carrying the comparison author

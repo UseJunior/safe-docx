@@ -7,6 +7,7 @@ import {
   parseXml,
 } from '@usejunior/docx-core';
 import { describe, expect } from 'vitest';
+import { compareDocuments as compareDocumentsPublic } from '../index.js';
 import { compareDocumentsAtomizer as compareDocuments } from '../tagged/pipeline.js';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
@@ -54,13 +55,15 @@ async function compareBodies(
 ) {
   const original = await buildDocxFromBodyXml(originalBody);
   const revised = await buildDocxFromBodyXml(revisedBody);
-  const result = await compareDocuments(original, revised, {
-    ...(options.ignoreFormatting
-      ? { ignoreFormatting: true }
-      : { formatDetection: { detectFormatChanges: true } }),
-    author: AUTHOR,
-    date: DATE,
-  });
+  // ignoreFormatting is an option of the public entry point, which maps it
+  // onto the pipeline's formatDetection.
+  const result = options.ignoreFormatting
+    ? await compareDocumentsPublic(original, revised, { ignoreFormatting: true, author: AUTHOR, date: DATE })
+    : await compareDocuments(original, revised, {
+      formatDetection: { detectFormatChanges: true },
+      author: AUTHOR,
+      date: DATE,
+    });
   return {
     result,
     xml: await documentXml(result.document),

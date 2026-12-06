@@ -100,7 +100,8 @@ presentation, anchor geometry, or admitted reply topology.
 
 #### Scenario: [SDX-MDOC-75] Imported footnote exports transparently as point comment
 - **GIVEN** a canonical point annotation imported from a footnote
-- **WHEN** an output profile projects it as a comment
+- **AND** the annotation explicitly selects `presentation="comment"` (an imported footnote stays substantive and refuses a profile-only comment choice, see SDX-MDOC-79)
+- **WHEN** the Markdoc compiles
 - **THEN** the system SHALL emit a point comment at the preserved point
 - **AND** SHALL report that no selected range was available
 - **AND** SHALL NOT guess or expand the anchor to a word, sentence, or paragraph
@@ -142,7 +143,7 @@ presentation, anchor geometry, or admitted reply topology.
 - **AND** combining them with `--note-profile`, or passing another value, SHALL fail with an actionable message
 
 #### Scenario: [SDX-MDOC-91] Omission is recorded as an intentional lossy projection
-- **GIVEN** an imported comment whose presentation is `omit`
+- **GIVEN** an imported root comment, with no reply parent, whose presentation is `omit`
 - **WHEN** the Markdoc compiles
 - **THEN** its disposition SHALL be `omit` and lossy
 - **AND** the rendering certificate SHALL warn that the annotation is intentionally absent

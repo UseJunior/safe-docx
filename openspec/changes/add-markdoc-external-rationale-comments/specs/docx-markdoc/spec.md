@@ -2,12 +2,14 @@
 
 ### Requirement: Only explicitly external-facing rationales become comments
 
-The system SHALL materialize rationale as a native root Word comment only when
-the rationale's visibility is exactly `external-facing` (see "Rationale
-visibility is explicit and fail-closed") and external comments are not
-suppressed. It SHALL NOT infer shareability from rationale text or surrounding
-edits, and SHALL fail before output if more than one selected rationale names
-the same operation.
+Without the dangerous internal-comment capability, the system SHALL
+materialize rationale as a native root Word comment only when the rationale's
+visibility is exactly `external-facing` (see "Rationale visibility is explicit
+and fail-closed") and external comments are not suppressed. It SHALL NOT infer
+shareability from rationale text or surrounding edits, and SHALL fail before
+output if more than one rationale of the same visibility names the same
+operation. Rendering internal rationales as comments is governed by "One
+operation can carry separate private and public explanations".
 
 #### Scenario: [SDX-MDOC-34] Exact external-facing visibility selects one rationale
 - **GIVEN** one operation with one rationale whose visibility is exactly `external-facing`
@@ -18,12 +20,12 @@ the same operation.
 
 #### Scenario: [SDX-MDOC-35] Internal rationales remain private metadata
 - **GIVEN** rationales whose visibility is `internal`
-- **WHEN** external comments are enabled
+- **WHEN** external comments are enabled without the dangerous internal-comment capability
 - **THEN** none of those rationales SHALL produce a comment
 - **AND** the system SHALL NOT infer shareability from rationale text or surrounding edits
 
 #### Scenario: [SDX-MDOC-36] Duplicate selected rationales fail closed
-- **GIVEN** two `external-facing` rationales naming the same operation
+- **GIVEN** two rationales of the same visibility naming the same operation
 - **WHEN** compilation begins
 - **THEN** compilation SHALL fail before document mutation with a stable diagnostic
 - **AND** no partial DOCX output SHALL be returned

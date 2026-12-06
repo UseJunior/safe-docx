@@ -556,7 +556,7 @@ describe('canonical annotation round trips', { timeout: LOAD_SENSITIVE_TIMEOUT_M
     }
   }, LOAD_SENSITIVE_TIMEOUT_MS);
 
-  commentsConformance('[SDX-MDOC-70][SDX-MDOC-72] imports and round-trips Google Docs export comments with paragraph layout properties while rejecting content-bearing pPr children', async () => {
+  commentsConformance('[SDX-MDOC-72] imports and round-trips Google Docs export comments with paragraph layout properties while rejecting content-bearing pPr children', async () => {
     const source = await sourceWithComment(6, 10);
     const googleExportZip = await JSZip.loadAsync(source);
     const commentsXml = await googleExportZip.file('word/comments.xml')!.async('string');
