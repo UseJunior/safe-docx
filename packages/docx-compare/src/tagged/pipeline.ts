@@ -143,6 +143,7 @@ import {
   renumberDuplicateRevisionIds,
   renumberDuplicateRevisionIdsAcrossParts,
 } from './revisionMarkup.js';
+import { removeDuplicateParagraphIds } from './paragraphIdUniqueness.js';
 import {
   assembleTextBoxStoryComparison,
   assertAncillaryTextBoxStoryProjection,
@@ -2502,10 +2503,12 @@ async function runTaggedComparison(
     // Revision identifiers are unique across the document, not per part (#1466).
     const result = {
       ...audited,
-      document: await renumberDuplicateRevisionIdsAcrossParts(
+      // Paragraph ids too: a replaced note's deleted and inserted copies can
+      // share one, and Word refuses the package as corrupt.
+      document: await removeDuplicateParagraphIds(await renumberDuplicateRevisionIdsAcrossParts(
         audited.document,
         comparisonRevisionPredicate(options.author ?? 'Comparison', options.date!),
-      ),
+      )),
     };
     // A style reference both sides share resolves through the revised
     // styles part; record the original definitions so Reject restores them

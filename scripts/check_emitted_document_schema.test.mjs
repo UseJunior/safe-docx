@@ -301,3 +301,18 @@ test('--all-parts rejects a part with no content type', async () => {
   assert.equal(gate.status, 1, gate.output);
   assert.match(gate.output, /part word\/header1\.xml has no content type/);
 });
+
+test('package integrity reports a w14:paraId repeated anywhere in the package', async () => {
+  const { checkPackageIntegrity } = await import('./check_emitted_document_schema.mjs');
+  const { default: JSZip } = await import('jszip');
+  const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"';
+  const build = async (footnoteParaId) => {
+    const zip = new JSZip();
+    zip.file('[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>');
+    zip.file('word/document.xml', `<w:document ${W}><w:body><w:p w14:paraId="0000000A"/></w:body></w:document>`);
+    zip.file('word/footnotes.xml', `<w:footnotes ${W}><w:footnote w:id="2"><w:p w14:paraId="${footnoteParaId}"/></w:footnote></w:footnotes>`);
+    return checkPackageIntegrity(await JSZip.loadAsync(await zip.generateAsync({ type: 'uint8array' })));
+  };
+  assert.deepEqual(await build('0000000B'), []);
+  assert.deepEqual(await build('0000000a'), ['package: w14:paraId 0000000a in word/footnotes.xml repeats one in word/document.xml']);
+});

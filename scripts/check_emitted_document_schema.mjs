@@ -416,8 +416,11 @@ function resolveTarget(ownerPart, target) {
 
 /**
  * Package-integrity findings for one .docx: content types, relationship
- * targets and ids, and r:* attribute resolution. Returns error lines.
+ * targets and ids, r:* attribute resolution, and unique w14:paraId values.
+ * Returns error lines.
  */
+const W14_NS = 'http://schemas.microsoft.com/office/word/2010/wordml';
+
 export async function checkPackageIntegrity(zip) {
   const errors = [];
   const names = Object.keys(zip.files).filter((name) => !zip.files[name].dir);
@@ -472,6 +475,10 @@ export async function checkPackageIntegrity(zip) {
     }
     idsByOwner.set(owner, ids);
   }
+  // w14:paraId must be unique across the package: Word refuses a package
+  // with a repeated one as unreadable (found on a footnote replaced by the
+  // comparison, nvca-coi-2024-to-2025).
+  const paraIdOwners = new Map();
   for (const name of names.filter((n) => n.endsWith('.xml') && n !== '[Content_Types].xml').sort()) {
     const doc = parseForPackage((await zip.file(name).async('string')).replace(/^﻿/, ''));
     if (!doc) continue; // well-formedness is the schema pass's job
@@ -481,6 +488,12 @@ export async function checkPackageIntegrity(zip) {
       for (const attribute of Array.from(element.attributes ?? [])) {
         if (attribute.namespaceURI === OFFICE_RELATIONSHIPS_NS && !ids.has(attribute.value)) {
           unresolved.add(`${attribute.name}="${attribute.value}"`);
+        }
+        if (attribute.namespaceURI === W14_NS && attribute.localName === 'paraId') {
+          const key = attribute.value.toUpperCase();
+          const owner = paraIdOwners.get(key);
+          if (owner !== undefined) errors.push(`package: w14:paraId ${attribute.value} in ${name} repeats one in ${owner}`);
+          else paraIdOwners.set(key, name);
         }
       }
       for (let child = element.firstChild; child; child = child.nextSibling) {
