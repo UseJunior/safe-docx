@@ -19,7 +19,7 @@ import { getFirstChild } from './xml-helpers.js';
 import { extractAnnotationRunFormatting, parseStylesXml, parseThemeXml, type StylesModel, type ThemeModel } from './styles.js';
 import { emitFormattingTags, mergeAdjacentTags, type AnnotatedRun } from './formatting_tags.js';
 import { ensureExternalHyperlinkRelationships } from './relationships.js';
-import { partCreationPath, relationshipTargetFrom, resolveDocxPartPaths, type DocxPartPaths } from './part-paths.js';
+import { findRelatedPartPathInRelationships, partCreationPath, relationshipTargetFrom, resolveDocxPartPaths, type DocxPartPaths } from './part-paths.js';
 import { SafeDocxError } from './errors.js';
 import {
   createRevisionContainer,
@@ -167,7 +167,6 @@ async function ensureRelationships(zip: DocxZip, partPaths: DocxPartPaths, newPa
 
   // Check existing relationships
   const existingRels = Array.from(relsEl.getElementsByTagNameNS(relNs, 'Relationship')) as Element[];
-  const existingTypes = new Set(existingRels.map((r) => r.getAttribute('Type')));
 
   // Allocate next rId
   let maxId = 0;
@@ -178,7 +177,9 @@ async function ensureRelationships(zip: DocxZip, partPaths: DocxPartPaths, newPa
   }
 
   for (const part of newParts) {
-    if (existingTypes.has(part.relationshipType)) continue;
+    // Skip only when a relationship of the type already targets this part;
+    // one that dangles at another name leaves the new part unconnected.
+    if (findRelatedPartPathInRelationships(relsXml, partPaths.document, [part.relationshipType], (path) => path === part.path)) continue;
 
     maxId++;
     const rel = relsDoc.createElementNS(relNs, 'Relationship');

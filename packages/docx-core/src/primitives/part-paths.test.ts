@@ -461,6 +461,66 @@ describe('DocxDocument on a package whose main document part has another name', 
     expect((await reloaded.getFootnotes()).map((f) => f.text.trim())).toEqual(['New footnote']);
   });
 
+  const withDanglingOfficeDocument = async (target: string) => {
+    const zip = await JSZip.loadAsync(await buildPackage({ main: 'word/document.xml' }));
+    zip.file('_rels/.rels',
+      `${XML_DECL}<Relationships xmlns="${PKG_REL}">` +
+      `<Relationship Id="rId1" Type="${REL}/officeDocument" Target="${target}"/></Relationships>`);
+    return DocxDocument.load(await zip.generateAsync({ type: 'nodebuffer' }));
+  };
+
+  test('never creates a comments or footnotes part where a dangling officeDocument relationship points, so the main document stays put', async () => {
+    const doc = await withDanglingOfficeDocument('word/comments.xml');
+    const id = firstParagraphId(doc);
+    await doc.addComment({ paragraphId: id, author: 'Agent', text: 'Kept apart' });
+    await doc.addFootnote({ paragraphId: id, afterText: 'Numbered', text: 'Also apart' });
+    doc.replaceText({ targetParagraphId: id, findText: 'Numbered', replaceText: 'Edited' });
+    const out = (await doc.toBuffer({ cleanBookmarks: true })).buffer;
+    const main = (await partText(out, 'word/document.xml'))!;
+    expect(main).toContain('<w:document');
+    expect(main).toContain('Edited');
+    expect(await partText(out, 'word/comments.xml')).toBeNull();
+    expect(await partText(out, 'word/comments-1.xml')).toContain('Kept apart');
+    expect(await partText(out, 'word/footnotes.xml')).toContain('Also apart');
+    expect(await partText(out, 'word/_rels/document.xml.rels')).toContain('Target="comments-1.xml"');
+    const reloaded = await DocxDocument.load(out);
+    expect((await reloaded.getComments()).map((c) => c.text)).toEqual(['Kept apart']);
+  });
+
+  test('never creates a header part where a dangling officeDocument relationship points', async () => {
+    const doc = await withDanglingOfficeDocument('word/header1.xml');
+    const result = await doc.setHeaderFooter({
+      kind: 'header', type: 'default', sectionIndex: 0,
+      source: { kind: 'content', paragraphs: [{ runs: [{ text: 'Header text' }] }] },
+    });
+    expect(result.partsCreated).toEqual(['word/header2.xml']);
+    const out = (await doc.toBuffer({ cleanBookmarks: true })).buffer;
+    expect(await partText(out, 'word/header1.xml')).toBeNull();
+    expect(await partText(out, 'word/document.xml')).toContain('<w:document');
+  });
+
+  test('connects a new part with its own relationship when the dangling one points at a name another relationship holds', async () => {
+    const zip = await JSZip.loadAsync(await buildPackage({ main: 'word/document.xml' }));
+    zip.file('word/_rels/document.xml.rels',
+      `${XML_DECL}<Relationships xmlns="${PKG_REL}">` +
+      `<Relationship Id="rId2" Type="${REL}/comments" Target="notes/shared.xml"/>` +
+      `<Relationship Id="rId3" Type="${REL}/footnotes" Target="notes/shared.xml"/>` +
+      '</Relationships>');
+    const doc = await DocxDocument.load(await zip.generateAsync({ type: 'nodebuffer' }));
+    const id = firstParagraphId(doc);
+    await doc.addComment({ paragraphId: id, author: 'Agent', text: 'Own comments part' });
+    await doc.addFootnote({ paragraphId: id, afterText: 'Numbered', text: 'Own footnotes part' });
+    const out = (await doc.toBuffer({ cleanBookmarks: true })).buffer;
+    expect(await partText(out, 'word/notes/shared.xml')).toBeNull();
+    const rels = (await partText(out, 'word/_rels/document.xml.rels'))!;
+    expect(rels).toContain('Target="comments.xml"');
+    expect(rels).toContain('Target="footnotes.xml"');
+    const reloaded = await DocxDocument.load(out);
+    expect((await reloaded.getComments()).map((c) => c.text)).toEqual(['Own comments part']);
+    expect((await partText(out, 'word/footnotes.xml'))).toContain('Own footnotes part');
+    expect(await reloaded.getFootnotesXmlClone()).not.toBeNull();
+  });
+
   test('adds a header part beside the main document part', async () => {
     const doc = await DocxDocument.load(await buildPackage({ main: 'custom/main.xml' }));
     const result = await doc.setHeaderFooter({

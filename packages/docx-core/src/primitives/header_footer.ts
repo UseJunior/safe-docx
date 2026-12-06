@@ -2,7 +2,7 @@ import { childElements, createWmlElement, getDirectChildrenByName, isW } from '.
 import { OOXML, W } from './namespaces.js';
 import { normalizeOpcRelationshipTarget } from './opc-target.js';
 import { parseRelationshipEntries } from './relationships.js';
-import { CONVENTIONAL_MAIN_DOCUMENT_PART_PATH, relationshipTargetFrom, resolveDocxPartPaths, siblingPartPath } from './part-paths.js';
+import { claimedRelationshipTargets, CONVENTIONAL_MAIN_DOCUMENT_PART_PATH, relationshipTargetFrom, resolveDocxPartPaths, siblingPartPath } from './part-paths.js';
 import { buildSectPrChangeElement, type RevisionContext } from './track-changes-emitter.js';
 import { parseXml, serializeXml } from './xml.js';
 import type { DocxZip } from './zip.js';
@@ -314,8 +314,16 @@ function validateContent(paragraphs: unknown): asserts paragraphs is HeaderFoote
   }
 }
 
-function freeHeaderFooterPartPath(zip: DocxZip, kind: HeaderFooterKind, reserved: Set<string>, ownerPart: string): string {
-  const taken = new Set(zip.listFiles().map((f) => f.toLowerCase()));
+function freeHeaderFooterPartPath(
+  zip: DocxZip,
+  kind: HeaderFooterKind,
+  reserved: Set<string>,
+  ownerPart: string,
+  claimed: Set<string>,
+): string {
+  // Names an existing relationship targets are skipped too: connecting a
+  // dangling relationship could move the main document or another part.
+  const taken = new Set([...zip.listFiles().map((f) => f.toLowerCase()), ...claimed]);
   for (let n = 1; ; n++) {
     // Beside the main document part, so its relationship target is a bare name.
     const candidate = siblingPartPath(ownerPart, `${kind}${n}.xml`);
@@ -468,9 +476,10 @@ export async function setHeaderFooter(
   const newParts: Array<{ path: string; xml: string }> = [];
   const rewrittenParts: Array<{ path: string; xml: string }> = [];
   const reserved = new Set<string>();
+  const claimed = await claimedRelationshipTargets(zip, partPaths.document);
   const createdIds: string[] = [];
   const createPart = (paragraphs: HeaderFooterParagraphContent[]): { id: string; path: string } => {
-    const path = freeHeaderFooterPartPath(zip, kind, reserved, partPaths.document);
+    const path = freeHeaderFooterPartPath(zip, kind, reserved, partPaths.document, claimed);
     reserved.add(path);
     newParts.push({ path, xml: buildHeaderFooterPartXml(kind, paragraphs, styleId) });
     ensureOverride(ctDoc, path, CONTENT_TYPE[kind]);

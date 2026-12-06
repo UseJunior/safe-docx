@@ -149,10 +149,77 @@ export function findRelatedPartPathInRelationships(
   return undefined;
 }
 
+function internalRelationshipTargets(
+  relationshipsXml: string | null | undefined,
+  ownerPart: string,
+  includeType: (type: string) => boolean,
+): string[] {
+  if (!relationshipsXml) return [];
+  let relationships: Element[];
+  try {
+    relationships = Array.from(
+      parseXml(relationshipsXml).getElementsByTagNameNS(OPC_RELATIONSHIPS_NS, 'Relationship'),
+    );
+  } catch {
+    return [];
+  }
+  const targets: string[] = [];
+  for (const relationship of relationships) {
+    if (relationship.getAttribute('TargetMode') === 'External') continue;
+    if (!includeType(relationship.getAttribute('Type') ?? '')) continue;
+    const target = relationship.getAttribute('Target');
+    if (!target) continue;
+    try {
+      targets.push(normalizeOpcRelationshipTarget({ ownerPart, target }).target);
+    } catch {
+      // An unsafe target names no part, so it claims none.
+    }
+  }
+  return targets;
+}
+
+/**
+ * Part names, lower-cased, that relationships already target, whether or
+ * not the part exists: every package relationship's target, and the targets
+ * of `ownerPart`'s relationships except those of `exceptTypes`. A part
+ * created at one of these names would connect a dangling relationship of
+ * another type, so creating it could change which part resolution selects;
+ * a dangling `officeDocument` relationship would even move the main
+ * document. New parts avoid them.
+ */
+export async function claimedRelationshipTargets(
+  source: PackagePartSource,
+  ownerPart: string,
+  exceptTypes: readonly string[] = [],
+): Promise<Set<string>> {
+  const packageTargets = internalRelationshipTargets(
+    await source.readTextOrNull(PACKAGE_RELATIONSHIPS_PART_PATH), '/', () => true,
+  );
+  const ownerTargets = internalRelationshipTargets(
+    await source.readTextOrNull(relationshipPartPath(ownerPart)), ownerPart, (type) => !exceptTypes.includes(type),
+  );
+  return new Set([...packageTargets, ...ownerTargets].map((path) => path.toLowerCase()));
+}
+
+/** `path`, or the first `name-N.ext` beside it, that `isFree` accepts. */
+function firstFreePartName(path: string, isFree: (candidate: string) => boolean): string {
+  if (isFree(path)) return path;
+  const extension = posix.extname(path);
+  const stem = extension ? path.slice(0, -extension.length) : path;
+  for (let n = 1; ; n++) {
+    const candidate = `${stem}-${n}${extension}`;
+    if (isFree(candidate)) return candidate;
+  }
+}
+
 /**
  * Where a part of `types` that the package lacks should be created: the
  * target of an existing relationship of that type whose part is missing (so
- * the new part is connected to it), else `fallback`.
+ * the new part is connected to it), else `fallback`. A name that exists or
+ * that a relationship of another type (or any package relationship)
+ * targets is skipped, and the fallback then takes the first free
+ * `name-N` variant, so creating the part never changes how the package's
+ * other parts resolve.
  */
 export async function partCreationPath(
   source: PackagePartSource,
@@ -160,8 +227,11 @@ export async function partCreationPath(
   types: readonly string[],
   fallback: string,
 ): Promise<string> {
+  const claimed = await claimedRelationshipTargets(source, ownerPart, types);
+  const isFree = (path: string) => !source.hasFile(path) && !claimed.has(path.toLowerCase());
   const relationshipsXml = await source.readTextOrNull(relationshipPartPath(ownerPart));
-  return findRelatedPartPathInRelationships(relationshipsXml, ownerPart, types, () => true) ?? fallback;
+  return findRelatedPartPathInRelationships(relationshipsXml, ownerPart, types, isFree)
+    ?? firstFreePartName(fallback, isFree);
 }
 
 /**
