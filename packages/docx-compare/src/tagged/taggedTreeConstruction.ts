@@ -104,6 +104,31 @@ function semanticAttributeSignature(element: WmlElement): string {
     .sort(([leftNamespace, leftName], [rightNamespace, rightName]) =>
       compareCodeUnits(`${leftNamespace}:${leftName}`, `${rightNamespace}:${rightName}`)));
 }
+/**
+ * The identity of a subtree for alignment: subtreeSignature's structure and
+ * text, but with each element's attributes read through
+ * semanticAttributeSignature, so revision-session stamps (w:rsid*,
+ * w14:paraId/textId) do not decide identity. subtreeSignature itself stays
+ * exact: the projection proof needs it. Without this, two copies of a
+ * textless run that differ only in w:rsidRPr (a footnote citation in a
+ * re-saved document) failed to align, were emitted as deleted plus inserted,
+ * and cited one note twice, which Word refuses as corrupt
+ * (nvca-coi-2024-to-2025).
+ */
+function alignmentSubtreeSignature(element: WmlElement): string {
+  let ownText = '';
+  for (let child = element.firstChild; child; child = child.nextSibling) {
+    if (child.nodeType === 3 || child.nodeType === 4) ownText += child.nodeValue ?? '';
+  }
+  return JSON.stringify([
+    element.namespaceURI ?? '',
+    element.localName ?? element.tagName,
+    semanticAttributeSignature(element),
+    ownText,
+    childElements(element).map((child) => alignmentSubtreeSignature(child)),
+  ]);
+}
+
 function alignmentKey(
   element: WmlElement,
   numberingIdentities: ReadonlyMap<WmlElement, string>,
@@ -169,7 +194,7 @@ function alignmentKey(
     element.localName ?? element.tagName,
     text,
     text.length === 0 && element.localName !== 'sectPr' && !formattingOnlyEmptyParagraph
-      ? subtreeSignature(element)
+      ? alignmentSubtreeSignature(element)
       : '',
     provenanceSensitive
       ? revisionProvenance(element).map(({ kind, id, author, date }) => [kind, id, author, date])

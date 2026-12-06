@@ -420,6 +420,7 @@ function resolveTarget(ownerPart, target) {
  * Returns error lines.
  */
 const W14_NS = 'http://schemas.microsoft.com/office/word/2010/wordml';
+const MC_NS_FOR_PARAIDS = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
 
 export async function checkPackageIntegrity(zip) {
   const errors = [];
@@ -484,12 +485,14 @@ export async function checkPackageIntegrity(zip) {
     if (!doc) continue; // well-formedness is the schema pass's job
     const ids = idsByOwner.get(name) ?? new Set();
     const unresolved = new Set();
-    const visit = (element) => {
+    const visit = (element, inFallback = false) => {
+      // Word repeats a text box's paragraph ids in mc:Fallback and reads one branch.
+      const fallback = inFallback || (element.namespaceURI === MC_NS_FOR_PARAIDS && element.localName === 'Fallback');
       for (const attribute of Array.from(element.attributes ?? [])) {
         if (attribute.namespaceURI === OFFICE_RELATIONSHIPS_NS && !ids.has(attribute.value)) {
           unresolved.add(`${attribute.name}="${attribute.value}"`);
         }
-        if (attribute.namespaceURI === W14_NS && attribute.localName === 'paraId') {
+        if (!fallback && attribute.namespaceURI === W14_NS && attribute.localName === 'paraId') {
           const key = attribute.value.toUpperCase();
           const owner = paraIdOwners.get(key);
           if (owner !== undefined) errors.push(`package: w14:paraId ${attribute.value} in ${name} repeats one in ${owner}`);
@@ -497,7 +500,7 @@ export async function checkPackageIntegrity(zip) {
         }
       }
       for (let child = element.firstChild; child; child = child.nextSibling) {
-        if (child.nodeType === 1) visit(child);
+        if (child.nodeType === 1) visit(child, fallback);
       }
     };
     visit(doc.documentElement);

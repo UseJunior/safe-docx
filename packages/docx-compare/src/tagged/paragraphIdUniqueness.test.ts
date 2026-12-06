@@ -37,6 +37,16 @@ describe('removeDuplicateParagraphIds', () => {
     expect(await paraIds(fixed, 'word/footnotes.xml')).toEqual(['0000000B']);
   });
 
+  test('leaves the repeated ids Word writes in a text box\'s mc:Fallback', async () => {
+    const archive = await DocxArchive.load(await buildSyntheticDocx({ paragraphs: ['Body'] }));
+    const mc = 'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"';
+    archive.setDocumentXml(`<w:document ${NS} ${mc}><w:body><w:p><w:r><mc:AlternateContent>`
+      + `<mc:Choice Requires="wps">${p('0000000D', 'Box')}</mc:Choice><mc:Fallback>${p('0000000D', 'Box')}</mc:Fallback>`
+      + '</mc:AlternateContent></w:r></w:p><w:sectPr/></w:body></w:document>');
+    const document = await archive.save();
+    expect(await removeDuplicateParagraphIds(document)).toBe(document);
+  });
+
   test('returns the same buffer when every paragraph id is unique', async () => {
     const document = await buildSyntheticDocx({ paragraphs: ['One', 'Two'] });
     expect(await removeDuplicateParagraphIds(document)).toBe(document);

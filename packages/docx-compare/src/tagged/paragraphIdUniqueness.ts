@@ -23,13 +23,23 @@ const W14_NS = 'http://schemas.microsoft.com/office/word/2010/wordml';
 const XML_DECLARATION = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
 const COMMENT_PART = /^word\/comments[^/]*\.xml$/u;
 
+const MC_NS = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
+
+/**
+ * Elements carrying a w14:paraId, outside mc:Fallback. Word writes a text box
+ * twice (mc:Choice and mc:Fallback) with the same paragraph ids and reads
+ * only one branch, so a repeat inside a fallback is legitimate.
+ */
 function elementsWithParagraphId(root: Element): Element[] {
   const found: Element[] = [];
-  const all = root.getElementsByTagName('*');
-  for (let index = 0; index < all.length; index += 1) {
-    const element = all[index]!;
+  const visit = (element: Element): void => {
+    if (element.namespaceURI === MC_NS && element.localName === 'Fallback') return;
     if (element.hasAttributeNS(W14_NS, 'paraId')) found.push(element);
-  }
+    for (let child = element.firstChild; child; child = child.nextSibling) {
+      if (child.nodeType === 1) visit(child as Element);
+    }
+  };
+  visit(root);
   return found;
 }
 
