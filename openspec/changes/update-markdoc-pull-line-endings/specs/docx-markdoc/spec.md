@@ -11,8 +11,9 @@ SHALL NOT add a second frontmatter block; one pull cannot express SHALL be
 reported as a diagnostic and not written. The pulled source SHALL keep the
 source's line endings: a source with one kind of ending SHALL get it on every
 line, and in a mixed source each line the pulled edits leave alone SHALL
-keep its own ending, however far apart the edits are, and a line written in
-place of another SHALL take the ending of the line it replaces. Where a kept lone CR would come right
+keep its own ending, however far apart the edits are, a line written in
+place of another SHALL take the ending of the line it replaces, and a
+running-text key written again SHALL keep the ending of its own line. Where a kept lone CR would come right
 before an empty line ending in LF, which would read as one CRLF break, that
 empty line SHALL be written with CRLF. The written source SHALL always read
 back, line endings aside, as exactly the pulled text; when it cannot, pull
@@ -36,6 +37,7 @@ An LF source SHALL pull exactly as before.
 - **WHEN** the header and footer edit is pulled
 - **THEN** each pull SHALL be complete and the pulled source SHALL have the source's endings line for line, the rewritten `header:` and `footer:` lines keeping the endings of the lines they replace
 - **AND** a source mixing CRLF, a lone CR and LF whose footer is removed in Word SHALL keep the blank line after the lone CR, written with CRLF, and SHALL pull complete
+- **AND** a mixed source with `x-` metadata lines between its running-text keys, whose header is removed and footer text changed in Word, SHALL pull complete with the rewritten `footer:` line keeping its own ending and every metadata line keeping its own
 
 #### Scenario: [SDX-MDOC-PULLEOL-04] a CRLF source with no frontmatter gains one CRLF frontmatter block
 - **GIVEN** a CRLF creation source with no frontmatter, whose build gains a header in Word
@@ -54,7 +56,7 @@ An LF source SHALL pull exactly as before.
 - **AND** the second pull SHALL exit 0 with no changes
 
 #### Scenario: [SDX-MDOC-PULLEOL-07] untouched lines keep their endings however far apart the edits are
-- **GIVEN** 2,001 and 50,000 lines alternating CRLF and LF, each pulled with lines added at the top (1 and 1,999) and the last line replaced, a CRLF/LF source whose first word is changed in Word into a copy of the next line, and 500 random sources in CRLF, lone CR and LF under random splices
+- **GIVEN** 2,001 and 50,000 lines alternating CRLF and LF, each pulled with lines added at the top (1 and 1,999) and the last line replaced, a CRLF/LF source whose first word is changed in Word into a copy of the next line, and 500 random sources in CRLF, lone CR and LF under random splices, insertions sharing a start with another splice included, checked against an oracle that tracks each original newline
 - **WHEN** the pulled source is written in the source's endings
 - **THEN** every line outside the edits SHALL keep its own ending, an added line SHALL take the ending of the line before it and a replacing line the ending of the line it replaces, the changed line SHALL keep its own ending rather than its twin's, and every written text SHALL read back as exactly the pulled text
 - **AND** an unchanged text SHALL be written back byte for byte

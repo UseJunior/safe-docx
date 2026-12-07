@@ -67,8 +67,12 @@ export type PullInput = {
   edited: Buffer;
 };
 
-/** A source edit; `block` is the Markdown of whole paragraphs it inserts, when it inserts only that. */
-type Splice = { start: number; end: number; text: string; block?: string };
+/**
+ * A source edit; `block` is the Markdown of whole paragraphs it inserts, when it inserts only that. `lineSources`, when
+ * given, names for each line `text` ends with a break the line of the replaced text it rewrites (by index), or
+ * undefined for a new line, so the rewritten line keeps that line's ending (see {@link spliceLineEndings}).
+ */
+type Splice = { start: number; end: number; text: string; block?: string; lineSources?: ReadonlyArray<number | undefined> };
 
 /** The paragraphs a pulled source must read back as: each build paragraph (or null once deleted) with what was added after it. */
 /** Paragraphs added after a slot, each with its index in the edited document: they read back in that order. */
@@ -746,19 +750,31 @@ function frontmatterSplice(source: string, keys: RunningKeys): Splice {
     return { start: 0, end: 0, text: added.length ? `---\n${added.join('\n')}\n---\n\n` : '' };
   }
   const lines = source.slice(range.bodyStart, range.bodyEnd).split('\n').slice(0, -1);
+  const keyOf = (line: string) => /^([a-z-]+):/u.exec(line.trim())?.[1];
+  // A running-text key written again rewrites its own line, wherever the keys are gathered.
+  const own = new Map(lines.map((line, index) => [keyOf(line), index] as const).filter(([key]) => key !== undefined && running.has(key)).reverse());
+  const addedSources = Object.keys(keys).map((key) => own.get(key));
   const out: string[] = [];
+  const sources: Array<number | undefined> = [];
   let placed = false;
-  for (const line of lines) {
-    const key = /^([a-z-]+):/u.exec(line.trim())?.[1];
+  for (const [index, line] of lines.entries()) {
+    const key = keyOf(line);
     if (key && running.has(key)) {
-      if (!placed) out.push(...added);
+      if (!placed) {
+        out.push(...added);
+        sources.push(...addedSources);
+      }
       placed = true;
       continue;
     }
     out.push(line);
+    sources.push(index);
   }
-  if (!placed) out.push(...added);
-  return { start: range.bodyStart, end: range.bodyEnd, text: out.length ? `${out.join('\n')}\n` : '' };
+  if (!placed) {
+    out.push(...added);
+    sources.push(...addedSources);
+  }
+  return { start: range.bodyStart, end: range.bodyEnd, text: out.length ? `${out.join('\n')}\n` : '', lineSources: sources };
 }
 
 // ---------------------------------------------------------------------------
@@ -1169,7 +1185,9 @@ function readLineEndings(source: string): LineEndings {
  * the written lines are aligned: a line written unchanged keeps its ending, a
  * line written in place of another takes the ending of the line it replaces,
  * and any other new line takes the ending of the newline before it (the
- * file's first ending, at the top).
+ * file's first ending, at the top). A splice that names its `lineSources`
+ * (the frontmatter rewrite, which gathers the running-text keys) says
+ * instead which removed line each written line rewrites.
  */
 function spliceLineEndings(source: string, endings: readonly string[], splices: readonly Splice[]): string[] {
   let text = source;
@@ -1193,16 +1211,20 @@ function spliceLineEndings(source: string, endings: readonly string[], splices: 
       deleted = [];
       inserted = [];
     };
-    for (const op of align(before, after, (x, y) => x === y)) {
-      for (let k = 0; k < op.count; k += 1) {
-        if (op.kind === 'equal') {
-          flush();
-          assign(op.b + k, removed[op.a + k]);
-        } else if (op.kind === 'delete') deleted.push(removed[op.a + k]);
-        else inserted.push(op.b + k);
+    if (splice.lineSources) {
+      splice.lineSources.forEach((source, line) => assign(line, source === undefined ? undefined : removed[source]));
+    } else {
+      for (const op of align(before, after, (x, y) => x === y)) {
+        for (let k = 0; k < op.count; k += 1) {
+          if (op.kind === 'equal') {
+            flush();
+            assign(op.b + k, removed[op.a + k]);
+          } else if (op.kind === 'delete') deleted.push(removed[op.a + k]);
+          else inserted.push(op.b + k);
+        }
       }
+      flush();
     }
-    flush();
     out = [...out.slice(0, first), ...written, ...out.slice(first + removed.length)];
     text = text.slice(0, splice.start) + splice.text + text.slice(splice.end);
   }

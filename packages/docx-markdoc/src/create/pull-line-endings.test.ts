@@ -172,6 +172,21 @@ describe('Traceability: pull keeps header and footer edits and the source line e
       expect(dropped).toBe('---\r\nheader: Old\r\r\n---\r\n\r\nBody.');
       expect(readLineEndings(dropped).text).toBe('---\nheader: Old\n\n---\n\nBody.');
       await expectSettled(dropped);
+
+      // A running-text key rewritten while another is removed keeps its own line's ending, and so does every other
+      // frontmatter line (x- metadata included), whatever the keys around it do.
+      const keyed = '---\r\nheader: Old\r\nx-version: 3\nfooter: Drop\nx-owner: Legal\r\n---\r\n\r\nBody.';
+      const keyedBase = await createDocumentFromMarkdoc(keyed);
+      const keyedZip = await JSZip.loadAsync(keyedBase.docx);
+      const keyedXml = await keyedZip.file('word/document.xml')!.async('string');
+      expect(keyedXml).toMatch(/<w:headerReference [^>]*\/>/u);
+      keyedZip.file('word/document.xml', keyedXml.replace(/<w:headerReference [^>]*\/>/gu, ''));
+      for (const name of Object.keys(keyedZip.files).filter((part) => /^word\/footer\d*\.xml$/u.test(part))) {
+        keyedZip.file(name, (await keyedZip.file(name)!.async('string')).replace('Drop', 'New'));
+      }
+      const rekeyed = expectComplete(await pullCreationEdits({ source: keyed, base: keyedBase, edited: await keyedZip.generateAsync({ type: 'nodebuffer' }) }));
+      expect(rekeyed).toBe('---\r\nfooter: New\nx-version: 3\nx-owner: Legal\r\n---\r\n\r\nBody.');
+      await expectSettled(rekeyed);
     },
     180_000,
   );
@@ -180,7 +195,7 @@ describe('Traceability: pull keeps header and footer edits and the source line e
     'Scenario: untouched lines keep their endings however far apart the edits are',
     async () => {
       type Edit = { start: number; end: number; text: string };
-      const applied = (text: string, edits: readonly Edit[]) => [...edits].sort((x, y) => y.start - x.start).reduce((out, edit) => out.slice(0, edit.start) + edit.text + out.slice(edit.end), text);
+      const applied = (text: string, edits: readonly Edit[]) => [...edits].sort((x, y) => y.start - x.start || y.end - x.end).reduce((out, edit) => out.slice(0, edit.start) + edit.text + out.slice(edit.end), text);
       const alternating = (count: number) => {
         const lines = Array.from({ length: count }, (_, k) => `line ${k}`);
         return readLineEndings(joined(lines, (k) => (k % 2 ? '\n' : '\r\n')));
@@ -215,39 +230,62 @@ describe('Traceability: pull keeps header and footer edits and the source line e
       const pulledRepeat = expectComplete(await pullCreationEdits({ source: repeated, base, edited: await edited.generateAsync({ type: 'nodebuffer' }) }));
       expect(pulledRepeat).toBe('Bravo\r\nBravo\nCharlie\r\n');
 
-      // Random sources in CRLF, CR and LF under random splices: the written text reads back as the pulled text, and
-      // every newline outside the splices keeps its ending.
-      let seed = 1742;
+      // Random sources in CRLF, CR and LF under random splices, insertions sharing a start included: the written text
+      // reads back as the pulled text, and every newline outside the splices keeps its ending. The oracle marks each
+      // original newline with its own character, applies the splices to the marked text in applySplices' order, and
+      // reads which original newline each surviving break is.
+      let state = 1742;
       const random = (bound: number) => {
-        seed = (seed * 1103515245 + 12345) % 2147483648;
-        return seed % bound;
+        state = (state + 0x6d2b79f5) | 0;
+        let t = Math.imul(state ^ (state >>> 15), 1 | state);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return (((t ^ (t >>> 14)) >>> 0) % bound);
       };
       const pool = ['', 'a', 'b', '---', 'text', '\n', 'x\ny', '\n\n'];
+      const seen = { spliced: 0, equalStart: 0, insertions: 0, texts: new Set<string>() };
       for (let round = 0; round < 500; round += 1) {
         const count = 1 + random(12);
         const raw = Array.from({ length: count }, (_, k) => ['', 'a', 'b', '---'][random(4)]! + (k < count - 1 || random(2) ? ['\r\n', '\r', '\n'][random(3)]! : '')).join('');
         const original = readLineEndings(raw);
-        const cuts = Array.from({ length: 2 * random(4) }, () => random(original.text.length + 1)).sort((x, y) => x - y);
+        const length = original.text.length;
+        const candidates = Array.from({ length: random(5) }, (): Edit => {
+          const start = random(length + 1);
+          return { start, end: random(3) === 0 ? start : Math.min(length, start + random(4)), text: pool[random(pool.length)]! };
+        }).sort((x, y) => x.start - y.start || x.end - y.end);
         const edits: Edit[] = [];
-        for (let k = 0; k < cuts.length; k += 2) edits.push({ start: cuts[k]!, end: cuts[k + 1]!, text: pool[random(pool.length)]! });
-        const disjoint = edits.filter((edit, k) => k === 0 || edit.start >= edits[k - 1]!.end);
-        const pulled = applied(original.text, disjoint);
-        const endings = spliceLineEndings(original.text, original.endings, disjoint);
-        const written = writeLineEndings(pulled, endings);
-        const where = JSON.stringify({ raw, disjoint });
-        expect(readLineEndings(written).text, where).toBe(pulled);
-        // The segments between splices map one to one: newline n of a segment keeps its original ending.
-        let from = 0;
-        let at = 0;
-        let to = 0;
-        for (const edit of [...disjoint, { start: original.text.length, end: original.text.length, text: '' }]) {
-          const segment = original.text.slice(from, edit.start).split('\n').length - 1;
-          expect(endings.slice(to, to + segment), where).toEqual(original.endings.slice(at, at + segment));
-          at += segment + original.text.slice(edit.start, edit.end).split('\n').length - 1;
-          to += segment + edit.text.split('\n').length - 1;
-          from = edit.end;
+        for (const edit of candidates) {
+          const last = edits.at(-1);
+          const sharesStart = last !== undefined && edit.start === last.start && (edit.start === edit.end || last.start === last.end);
+          if (last === undefined || edit.start >= Math.max(...edits.map((kept) => kept.end)) || sharesStart) {
+            if (sharesStart) seen.equalStart += 1;
+            edits.push(edit);
+          }
         }
+        if (edits.length > 0) seen.spliced += 1;
+        seen.insertions += edits.filter((edit) => edit.start === edit.end).length;
+        for (const edit of edits) seen.texts.add(edit.text);
+        const pulled = applied(original.text, edits);
+        const endings = spliceLineEndings(original.text, original.endings, edits);
+        const written = writeLineEndings(pulled, endings);
+        const where = JSON.stringify({ raw, edits });
+        expect(readLineEndings(written).text, where).toBe(pulled);
+        let marker = 0;
+        const marked = applied(original.text.replace(/\n/gu, () => String.fromCharCode(0xe000 + marker++)), edits);
+        let line = 0;
+        for (const character of marked) {
+          if (character === '\n') line += 1;
+          else if (character.charCodeAt(0) >= 0xe000) {
+            expect(endings[line], where).toBe(original.endings[character.charCodeAt(0) - 0xe000]);
+            line += 1;
+          }
+        }
+        expect(line, where).toBe(endings.length);
       }
+      // The generator reaches what it is meant to.
+      expect(seen.spliced).toBeGreaterThan(300);
+      expect(seen.equalStart).toBeGreaterThan(20);
+      expect(seen.insertions).toBeGreaterThan(100);
+      expect(seen.texts.size).toBe(pool.length);
       // Unchanged text comes back byte for byte.
       const original = alternating(7);
       expect(writeLineEndings(original.text, spliceLineEndings(original.text, original.endings, []))).toBe(joined(Array.from({ length: 7 }, (_, k) => `line ${k}`), (k) => (k % 2 ? '\n' : '\r\n')));

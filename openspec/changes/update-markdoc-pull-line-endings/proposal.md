@@ -26,7 +26,10 @@ lines into it, and a rewritten frontmatter line in a mixed file lost its CR.
   splice touches keeps its ending however far apart the edits are; within a
   splice, a line written unchanged keeps its ending, a line written in place
   of another takes the ending of the line it replaces, and any other new line
-  takes the ending of the newline before it. (Diffing the pulled text against
+  takes the ending of the newline before it. The frontmatter rewrite, which
+  gathers the running-text keys, names the line each written line rewrites,
+  so a rewritten key keeps its own ending when another key is removed or
+  added. (Diffing the pulled text against
   the original after the fact cannot tell repeated lines apart, and an exact
   diff is too costly for long files with far-apart edits.) A kept lone CR
   before an empty LF line would read as one CRLF break, so that empty line is
