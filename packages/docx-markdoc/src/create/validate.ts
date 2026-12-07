@@ -390,12 +390,17 @@ export function parseCreationFrontmatter(raw: string | undefined): CreationFront
   for (const [index, line] of raw.split('\n').entries()) {
     if (!line.trim()) continue;
     if (CREATION_METADATA_KEY_RE.test(line.trim())) continue;
-    const match = /^([a-z-]+):\s*(.*)$/.exec(line.trim());
-    if (!match || !CREATION_FRONTMATTER_KEYS.has(match[1]!)) {
+    // One quantifier per side of the colon keeps this linear: the former
+    // `:\s*(.*)$` backtracked quadratically over a long whitespace run. The
+    // value may not hold a line terminator after its leading whitespace, as
+    // before, because `.` never matched one.
+    const match = /^([a-z-]+):([^]*)$/.exec(line.trim());
+    const rawValue = match?.[2]!.trimStart() ?? '';
+    if (!match || !CREATION_FRONTMATTER_KEYS.has(match[1]!) || /[\n\r\u2028\u2029]/u.test(rawValue)) {
       throw new DocxMarkdocError('UNSUPPORTED_CREATION_FRONTMATTER', unsupportedFrontmatterMessage(line.trim(), index + 2));
     }
     const key = match[1]!;
-    let value = match[2]!.trim();
+    let value = rawValue.trim();
     if (/^(["']).*\1$/.test(value)) value = value.slice(1, -1);
     if (key === 'fill-ins') {
       if (!(FILL_IN_MODES as readonly string[]).includes(value)) {

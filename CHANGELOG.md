@@ -15,6 +15,14 @@
   takes the ending of the line it replaces. Body edits and added paragraphs in a CRLF source no longer
   introduce LF lines either. (#1742)
 
+- The `docx-markdoc` README gains signature-page recipes built from existing
+  primitives (#1709): a page break after a legend, one `paragraph-layout`
+  paragraph per party with `\` line breaks and `keep-lines=true`, a signature
+  rule drawn by an underlined TAB, an optional `By:` line for an entity that
+  signs through another, and two blocks side by side on three tab stops with
+  no table. No tag is added; `{% signer %}` is unchanged. A test builds both
+  recipes from the README and renders them.
+
 - `docx-markdoc create` gives `{% paragraph-layout %}` a `tabs` attribute: tab
   stops written as `w:tabs`, separated by commas, each a position in inches
   from the margin (`0.25` to `7.5` in steps of `0.25`), an alignment (`left`,
@@ -113,6 +121,17 @@
   (`titel` → `title`) or, otherwise, explains the `x-` namespace and, when
   one exists, gives the line rewritten as metadata (`x-version: 3`).
   Before, an author had to strip such lines before every build. (#1707)
+- Security: `DocxArchive.load` refuses a package whose entry names could
+  resolve outside an extraction folder (`..` segments, absolute or drive
+  paths, backslashes) or that it stores twice, naming the entry, checking
+  the names as the ZIP central directory records them rather than after JSZip
+  quietly rewrites `../word/document.xml` over the real part. The safe-docx
+  `grep` tool still takes regular expressions, for DOCX, ODF and Google Docs
+  alike, but refuses backreferences and nested repetition such as `(a+)+` and
+  stops the regex matching itself after 5 seconds with `SEARCH_TIMEOUT`
+  (loading the document and serializing XML are outside that bound). Two
+  linear-time rewrites remove polynomial backtracking from creation
+  frontmatter parsing and plain-text export.
 
 ## 0.27.0
 
