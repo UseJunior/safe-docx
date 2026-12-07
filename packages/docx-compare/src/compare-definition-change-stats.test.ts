@@ -10,6 +10,8 @@ const TEST_FEATURE = 'report-definition-change-statistics';
 const test = testAllure.epic('Document Comparison').withLabels({ feature: TEST_FEATURE });
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const DATE = new Date('2026-12-06T12:00:00Z');
+// Each comparison takes about a second on an idle machine; a shared CI runner can be far slower.
+const COMPARISON_TIMEOUT_MS = 30000;
 // A Word-saved package with a styles part and nine single-level lists.
 const FIXTURE = fileURLToPath(new URL('./testing/fixtures/simple-price-change/original.docx', import.meta.url));
 
@@ -87,6 +89,7 @@ describe('public comparison statistics report definition formatting changes (#17
       });
       expect(result.stats.formatChanges).toBe(0);
     },
+    COMPARISON_TIMEOUT_MS,
   );
 
   test.openspec('A style-only redline reports its style definition changes')(
@@ -106,6 +109,7 @@ describe('public comparison statistics report definition formatting changes (#17
       expect(records).toBe(3);
       expect(result.stats).toMatchObject({ ...ZERO_STORY_STATS, styleDefinitionChanges: records, numberingLevelChanges: 0 });
     },
+    COMPARISON_TIMEOUT_MS,
   );
 
   test.openspec('A list-level indent change reports its numbering level changes')(
@@ -122,10 +126,11 @@ describe('public comparison statistics report definition formatting changes (#17
       expect(result.stats).toMatchObject({ ...ZERO_STORY_STATS, numberingLevelChanges: records });
       expect(result.stats.styleDefinitionChanges).toBe(0);
     },
+    COMPARISON_TIMEOUT_MS,
   );
 
   test.openspec('Definition fields are zero without definition changes')(
-    'reports zero definition fields for a text edit, an identical pair and with format detection off',
+    'reports zero definition fields for a text edit and an identical pair',
     async () => {
       const original = await build();
       const edited = await build({ body: (xml) => xml.replace('</w:t>', ' amended</w:t>') });
@@ -135,12 +140,20 @@ describe('public comparison statistics report definition formatting changes (#17
 
       const identical = await compareDocuments(original, await build(), { date: DATE });
       expect(identical.stats).toMatchObject({ ...ZERO_STORY_STATS, styleDefinitionChanges: 0, numberingLevelChanges: 0 });
+    },
+    COMPARISON_TIMEOUT_MS,
+  );
 
+  test.openspec('Definition fields are zero without definition changes')(
+    'reports zero definition fields and writes no records with format detection off',
+    async () => {
+      const original = await build();
       const both = await build({ styles: NORMAL_FONT_SIZE, numbering: LEVEL_INDENT });
       const disabled = await compareDocuments(original, both, { date: DATE, ignoreFormatting: true });
       expect(await propertyChangeRecords(disabled.document, 'word/styles.xml')).toBe(0);
       expect(await propertyChangeRecords(disabled.document, 'word/numbering.xml')).toBe(0);
       expect(disabled.stats).toMatchObject({ styleDefinitionChanges: 0, numberingLevelChanges: 0 });
     },
+    COMPARISON_TIMEOUT_MS,
   );
 });
