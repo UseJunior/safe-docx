@@ -4,11 +4,7 @@ import { resolveSessionForTool, mergeSessionResolutionMetadata } from './session
 import { ok, err, type ToolResponse } from './types.js';
 import { DocxDocument, type RevisionContext } from '@usejunior/docx-core';
 import { preflightAiRevisionMutation } from './ai_revision_guard.js';
-
-const FOOTNOTE_TOUCHED_CONTEXT = {
-  relationshipParts: ['word/_rels/document.xml.rels'],
-  sideParts: ['word/footnotes.xml'],
-};
+import { footnoteTouchedContext } from './touched_parts.js';
 
 export async function updateFootnote(
   manager: SessionManager,
@@ -45,7 +41,7 @@ export async function updateFootnote(
         newText,
       }, activeCtx);
 
-      const revisionPreflight = await preflightAiRevisionMutation(session, ctx, mutate, FOOTNOTE_TOUCHED_CONTEXT);
+      const revisionPreflight = await preflightAiRevisionMutation(session, ctx, mutate, footnoteTouchedContext);
       if (revisionPreflight.blocked) return revisionPreflight.blocked;
 
       await mutate(session.doc, ctx);

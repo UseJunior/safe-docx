@@ -178,6 +178,16 @@ export type AiRevisionPreflightAdvisories = {
 };
 
 /**
+ * The parts and ids a mutation touched, or a function that derives them
+ * from the mutated preview document. Use the function form when the part
+ * names come from the document (#1704): a part the mutation creates has its
+ * name only after the preview mutation ran.
+ */
+export type AiRevisionPreflightTouched =
+  | AiRevisionValidationTouchedContext
+  | ((previewDoc: DocxDocument) => AiRevisionValidationTouchedContext);
+
+/**
  * Preview callbacks may run with and without revision attribution. They must
  * confine their changes to the supplied document and revision context.
  */
@@ -185,7 +195,7 @@ export async function preflightAiRevisionMutation(
   session: DocxSession,
   ctx: RevisionContext | undefined,
   mutatePreview: (doc: DocxDocument, ctx: RevisionContext | undefined) => Promise<void> | void,
-  touched?: AiRevisionValidationTouchedContext,
+  touchedInput?: AiRevisionPreflightTouched,
   advisories?: AiRevisionPreflightAdvisories,
 ): Promise<AiRevisionPreflightResult> {
   const aiAuthor = session.aiAuthor;
@@ -235,6 +245,9 @@ export async function preflightAiRevisionMutation(
     }
   };
 
+  // The same touched parts scope the pre-mutation check below, so a
+  // pre-existing finding in a touched part is recognized as pre-existing.
+  const touched = typeof touchedInput === 'function' ? touchedInput(previewDoc) : touchedInput;
   const validation = await previewDoc.validateAiRevisions(aiAuthor, touched);
 
   // Advisory only, and never on the blocked path: a blocked mutation is not

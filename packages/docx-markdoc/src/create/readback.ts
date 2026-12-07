@@ -52,6 +52,28 @@ export type CreationReadback = {
   pageNumbering: Array<{ format?: string; start?: number } | null>;
   /** The body's table of contents and TC entries, when it has either. */
   tableOfContents?: TableOfContentsReadback;
+  /**
+   * Every comment of word/comments.xml, in the order of its range start in
+   * the body: the text its range covers (paragraph and offsets in the
+   * read-back, joined across paragraphs with a newline), and its body's
+   * paragraph texts. A range that does not start or end in the body reads as
+   * null there. Empty without comments.
+   */
+  comments: CommentReadback[];
+};
+
+/** One comment: where its range starts and ends in the body, the text it covers and its body. */
+export type CommentReadback = {
+  id: string;
+  start: { paragraph: number; offset: number } | null;
+  end: { paragraph: number; offset: number } | null;
+  /** The read-back text between the range's start and end, or null when either is missing. */
+  text: string | null;
+  /** Whether the body holds a `w:commentReference` to it. */
+  referenced: boolean;
+  /** Where its `w:commentReference` sits in the body, or null. */
+  reference: { paragraph: number; offset: number } | null;
+  body: string[];
 };
 
 /**
@@ -157,6 +179,7 @@ export function paragraphReadbackText(
   onBookmarkEnd?: (id: string, offset: number) => void,
   onRunText?: (start: number, end: number, run: Element | null, fieldRuns?: readonly Element[]) => void,
   onField?: (offset: number, instruction: string) => void,
+  onComment?: (kind: 'start' | 'end' | 'reference', id: string, offset: number) => void,
 ): string {
   let text = '';
   let field: { instruction: string; inResult: boolean; result: string; runs: Element[] } | null = null;
@@ -234,6 +257,11 @@ export function paragraphReadbackText(
           break;
         case 'footnoteReference':
           onFootnoteReference?.(text.length, child.getAttributeNS(W, 'id') || child.getAttribute('w:id') || '');
+          break;
+        case 'commentRangeStart':
+        case 'commentRangeEnd':
+        case 'commentReference':
+          onComment?.(child.localName === 'commentRangeStart' ? 'start' : child.localName === 'commentRangeEnd' ? 'end' : 'reference', child.getAttributeNS(W, 'id') || child.getAttribute('w:id') || '', text.length);
           break;
         case 'r': {
           const outer = run;
@@ -420,6 +448,7 @@ function blockParagraphs(
   crossReferences: CrossReferenceSite[] = [],
   bookmarks: BookmarkSite[] = [],
   layouts: Array<string | null> = [],
+  comments: CommentSite[] = [],
 ): void {
   for (const child of elementChildren(container)) {
     if (isW(child, 'p')) {
@@ -440,6 +469,9 @@ function blockParagraphs(
           if (start) closed.push({ ...start, end: offset });
           opened.delete(id);
         },
+        undefined,
+        undefined,
+        (kind, id, offset) => comments.push({ kind, id, paragraph, offset }),
       );
       for (const { site, start, end } of closed) site.text = text.slice(start, end);
       out.push(text);
@@ -447,10 +479,46 @@ function blockParagraphs(
       layouts.push(paragraphLayoutReadback(child));
     } else if (isW(child, 'tbl')) {
       for (const row of elementChildren(child).filter((node) => isW(node, 'tr'))) {
-        for (const cell of elementChildren(row).filter((node) => isW(node, 'tc'))) blockParagraphs(cell, out, cells, true, references, crossReferences, bookmarks, layouts);
+        for (const cell of elementChildren(row).filter((node) => isW(node, 'tc'))) blockParagraphs(cell, out, cells, true, references, crossReferences, bookmarks, layouts, comments);
       }
     }
   }
+}
+
+/** A comment range marker or reference met in the body: which, whose, and where. */
+type CommentSite = { kind: 'start' | 'end' | 'reference'; id: string; paragraph: number; offset: number };
+
+/** The comments of word/comments.xml, ordered by where their ranges start in the body, with the text each range covers. */
+async function readComments(read: (path: string) => Promise<string>, hasPart: boolean, sites: readonly CommentSite[], paragraphs: readonly string[]): Promise<CommentReadback[]> {
+  if (!hasPart) {
+    if (sites.length > 0) throw new DocxMarkdocError('CREATION_READBACK_FAILED', 'The document marks comment ranges but has no word/comments.xml.');
+    return [];
+  }
+  const bodies = new Map<string, string[]>();
+  for (const comment of Array.from(parseXml(await read('word/comments.xml')).getElementsByTagNameNS(W, 'comment'))) {
+    const lines: string[] = [];
+    blockParagraphs(comment, lines);
+    bodies.set(comment.getAttributeNS(W, 'id') || comment.getAttribute('w:id') || '', lines);
+  }
+  const place = (kind: CommentSite['kind'], id: string) => {
+    const site = sites.find((candidate) => candidate.kind === kind && candidate.id === id);
+    return site ? { paragraph: site.paragraph, offset: site.offset } : null;
+  };
+  const order = (id: string) => {
+    const start = place('start', id);
+    return start ? start.paragraph * 1e9 + start.offset : Number.MAX_SAFE_INTEGER;
+  };
+  return [...bodies.keys()].sort((a, b) => order(a) - order(b) || Number(a) - Number(b)).map((id) => {
+    const start = place('start', id);
+    const end = place('end', id);
+    const text = start && end && (end.paragraph > start.paragraph || (end.paragraph === start.paragraph && end.offset >= start.offset))
+      ? (start.paragraph === end.paragraph
+        ? paragraphs[start.paragraph]!.slice(start.offset, end.offset)
+        : [paragraphs[start.paragraph]!.slice(start.offset), ...paragraphs.slice(start.paragraph + 1, end.paragraph), paragraphs[end.paragraph]!.slice(0, end.offset)].join('\n'))
+      : null;
+    const reference = place('reference', id);
+    return { id, start, end, text, referenced: reference !== null, reference, body: bodies.get(id)! };
+  });
 }
 
 /** The note each reference names, read from word/footnotes.xml. */
@@ -494,7 +562,9 @@ export async function readCreatedDocx(buffer: Buffer): Promise<CreationReadback>
   const crossReferences: CrossReferenceSite[] = [];
   const bookmarks: BookmarkSite[] = [];
   const layouts: Array<string | null> = [];
-  blockParagraphs(body, paragraphs, inTableCell, false, references, crossReferences, bookmarks, layouts);
+  const commentSites: CommentSite[] = [];
+  blockParagraphs(body, paragraphs, inTableCell, false, references, crossReferences, bookmarks, layouts, commentSites);
+  const comments = await readComments(read, zip.file('word/comments.xml') !== null, commentSites, paragraphs);
   const tableOfContents = readTableOfContents(body);
   const stylesPart = zip.file('word/styles.xml') ? parseXml(await read('word/styles.xml')) : undefined;
   const styles = stylesPart ? readStyleDefinitions(stylesPart) : {};
@@ -554,6 +624,7 @@ export async function readCreatedDocx(buffer: Buffer): Promise<CreationReadback>
     ...(bookmarks.length ? { bookmarks } : {}),
     pageNumbering,
     ...(tableOfContents ? { tableOfContents } : {}),
+    comments,
     styles,
     documentDefaults,
     storyParagraphStyles: [...storyParagraphStyles].sort(),

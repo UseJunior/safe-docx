@@ -424,6 +424,25 @@ describe('DocxDocument on a package whose main document part has another name', 
     // The live session follows the created parts too.
     expect(await doc.getCommentsXmlClone()).not.toBeNull();
     expect(await doc.getFootnotesXmlClone()).not.toBeNull();
+    expect(doc.getPartPaths()).toMatchObject({
+      document: 'word/document.xml',
+      documentRels: 'word/_rels/document.xml.rels',
+      comments: 'word/notes/comments-alt.xml',
+      footnotes: 'word/notes/footnotes-alt.xml',
+    });
+  });
+
+  test('getPartPaths reports the conventional names for a conventional package and the related names otherwise', async () => {
+    const conventional = await DocxDocument.load(await buildPackage({ main: 'word/document.xml' }));
+    expect(conventional.getPartPaths()).toEqual(CONVENTIONAL_DOCX_PART_PATHS);
+    const relocated = await DocxDocument.load(await buildPackage({ main: 'custom/main.xml' }));
+    expect(relocated.getPartPaths()).toMatchObject({
+      document: 'custom/main.xml',
+      documentRels: 'custom/_rels/main.xml.rels',
+      comments: 'custom/comments.xml',
+      footnotes: 'custom/footnotes.xml',
+    });
+    expect(relocated.fork().getPartPaths()).toEqual(relocated.getPartPaths());
   });
 
   for (const mode of ['acceptChanges', 'rejectChanges', 'acceptAIEdits', 'rejectAIEdits'] as const) {
