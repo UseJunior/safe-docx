@@ -114,6 +114,10 @@ const PAGE_EDGES = [
   '',
 ].join('\n');
 
+// Many consecutive tabbed paragraphs over several pages: each one's words and leader differ from the source words
+// as read, with no unchanged word between them.
+const MANY_LEADERS = Array.from({ length: 67 }, (_, index) => `{% paragraph-layout tabs="3 left dot" %}Alpha${index}${TAB}Beta${index}{% /paragraph-layout %}\n`).join('\n');
+
 type BodyParagraph = { text: string; style?: string; jc?: string; ind?: Record<string, string>; tabs: Array<Record<string, string>>; runs: string[] };
 
 const attributesOf = (element: Element) => Object.fromEntries(Array.from(element.attributes).map((attribute) => [attribute.localName, attribute.value]));
@@ -375,6 +379,15 @@ describe('Traceability: tab stops on created paragraph layout', () => {
       const leading = projectSourceText(`Alpha\n\n{% paragraph-layout tabs="3 left dot" %}&#9;Beta{% /paragraph-layout %}\n`, { reader: 'libreoffice' });
       expect(comparePdfWords(leading, ['Alpha\n.....Beta\n']).passed).toBe(true);
       for (const drawn of ['Alpha.....Beta', 'Alpha..... Beta']) expect(comparePdfWords(leading, [`${drawn}\n`]).passed, drawn).toBe(false);
+      // One TAB draws one leader: a second run beside it, glued or apart, is extra.
+      for (const drawn of ['Alpha..... .....Beta', 'Alpha..... ..... Beta', 'Alpha ..... .....Beta']) {
+        expect(comparePdfWords(broken, [`${drawn}\nSee Alpha Beta here.\n`]).passed, drawn).toBe(false);
+      }
+      // A long stretch of tabbed paragraphs with no unchanged word between them is read paragraph by paragraph.
+      const manyProjected = projectSourceText(MANY_LEADERS, { reader: 'libreoffice' });
+      const manyLines = Array.from({ length: 67 }, (_, index) => `Alpha${index}.....Beta${index}`);
+      expect(comparePdfWords(manyProjected, [manyLines.slice(0, 30).join('\n'), manyLines.slice(30).join('\n')]).passed).toBe(true);
+      expect(comparePdfWords(manyProjected, [manyLines.slice(0, 30).join('\n'), manyLines.slice(30).join('\n').replace('Beta66', 'Beta67')]).passed).toBe(false);
       // Two paragraph-edge TABs side by side: each leader keeps its own paragraph's character, order and page.
       const adjacent = projectSourceText(`{% paragraph-layout tabs="3 left dot" %}Alpha&#9;{% /paragraph-layout %}\n\n{% paragraph-layout tabs="3 left underscore" %}&#9;Beta{% /paragraph-layout %}\n`, { reader: 'libreoffice' });
       expect(comparePdfWords(adjacent, ['Alpha .....\n_____ Beta\n']).passed).toBe(true);
@@ -446,6 +459,10 @@ describe('Traceability: tab stops on created paragraph layout', () => {
         await writeFile(pages, PAGE_EDGES);
         const pageResult = await runCreateCommand([pages, path.join(dir, 'pages-out'), '--require-pdf']);
         expect(pageResult.pdf).toMatchObject({ status: 'passed' });
+        const many = path.join(dir, 'many.mdoc');
+        await writeFile(many, MANY_LEADERS);
+        const manyResult = await runCreateCommand([many, path.join(dir, 'many-out'), '--require-pdf']);
+        expect(manyResult.pdf).toMatchObject({ status: 'passed' });
       } finally {
         await rm(dir, { recursive: true, force: true });
       }
