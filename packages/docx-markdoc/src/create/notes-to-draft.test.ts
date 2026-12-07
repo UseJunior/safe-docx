@@ -55,11 +55,19 @@ async function parts(docx: Buffer): Promise<Map<string, string>> {
   return out;
 }
 
-/** Parts whose markup-stripped text or raw XML holds `needle`. */
+/** Parts whose text content (read through the DOM) or raw bytes hold `needle`. */
 async function partsHolding(docx: Buffer, needle: string): Promise<string[]> {
   const found: string[] = [];
   for (const [name, xml] of await parts(docx)) {
-    if (xml.includes(needle) || xml.replace(/<[^>]*>/gu, '').includes(needle)) found.push(name);
+    let text = '';
+    if (xml.trimStart().startsWith('<')) {
+      try {
+        text = parseXml(xml).documentElement?.textContent ?? '';
+      } catch {
+        text = '';
+      }
+    }
+    if (xml.includes(needle) || text.includes(needle)) found.push(name);
   }
   return found.sort();
 }

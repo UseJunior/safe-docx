@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import Markdoc from '@markdoc/markdoc';
 import JSZip from 'jszip';
-import { DocxZip, bookmarkNameForSlug, checkGeneratedPackage, generateDocx, readDocumentProperties, tableOfContentsInstruction, type DocumentProperties } from '@usejunior/docx-core';
+import { DocxZip, bookmarkNameForSlug, checkGeneratedPackage, generateDocx, parseXml, readDocumentProperties, tableOfContentsInstruction, type DocumentProperties } from '@usejunior/docx-core';
 import { DocxMarkdocError } from '../errors.js';
 import { importDocxToMarkdoc } from '../import.js';
 import { requireMarkdoc } from '../markdoc.js';
@@ -478,24 +478,26 @@ export function crossReferenceCheck(expected: SourceProjection, readback: Creati
 /** Whitespace runs collapsed and NFC: how note texts are compared and searched. */
 const collapse = (value: string): string => value.normalize('NFC').replace(/[\s\u00a0]+/gu, ' ').trim();
 
-const XML_ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
-
-/** XML character and entity references decoded. */
-function decodeXml(value: string): string {
-  return value.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/giu, (whole, name: string) => {
-    if (name[0] === '#') return String.fromCodePoint(name[1] === 'x' || name[1] === 'X' ? Number.parseInt(name.slice(2), 16) : Number(name.slice(1)));
-    return XML_ENTITIES[name] ?? whole;
-  });
-}
-
-/** A part's text: its markup removed, entities decoded, whitespace collapsed. */
-function partText(xml: string): string {
-  return collapse(decodeXml(xml.replace(/<[^>]*>/gu, '')));
-}
-
-/** A part's attribute values, each decoded and collapsed, kept apart from each other. */
-function partAttributes(xml: string): string {
-  return [...xml.matchAll(/\s[\w:.-]+\s*=\s*(?:"([^"]*)"|'([^']*)')/gu)].map((match) => collapse(decodeXml(match[1] ?? match[2] ?? ''))).join('\u0000');
+/**
+ * A part's text content and its attribute values, read through the DOM:
+ * entities and character references decoded, whitespace collapsed, each
+ * attribute value kept apart from the others. A part that does not parse as
+ * XML (media, or a malformed part, which the package check refuses) has
+ * neither; the raw search still covers it.
+ */
+function partViews(xml: string): { text: string; attributes: string } {
+  if (!xml.trimStart().startsWith('<')) return { text: '', attributes: '' };
+  try {
+    const root = parseXml(xml).documentElement;
+    if (!root) return { text: '', attributes: '' };
+    const values: string[] = [];
+    for (const element of [root, ...Array.from(root.getElementsByTagName('*'))]) {
+      for (const attribute of Array.from(element.attributes)) values.push(collapse(attribute.value));
+    }
+    return { text: collapse(root.textContent ?? ''), attributes: values.join('\u0000') };
+  } catch {
+    return { text: '', attributes: '' };
+  }
 }
 
 /**
@@ -516,8 +518,7 @@ const escapeXml = (value: string): string => value.replace(/&/gu, '&amp;').repla
 function leakingParts(parts: ReadonlyMap<string, string>, texts: readonly string[]): string[] {
   const leaked: string[] = [];
   for (const [name, xml] of parts) {
-    const text = partText(xml);
-    const attributes = partAttributes(xml);
+    const { text, attributes } = partViews(xml);
     const raw = collapse(xml);
     if (texts.some((secret) => text.includes(secret) || attributes.includes(secret) || raw.includes(collapse(escapeXml(secret))) || raw.includes(secret))) leaked.push(name);
   }
