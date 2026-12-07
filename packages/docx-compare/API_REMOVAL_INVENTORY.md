@@ -5,7 +5,7 @@
 This inventory adjudicates every package-root export before the tagged-spine breaking release.
 “Deprecated” means retained for one release; “breaking removal” means intentionally absent now.
 
-- Stable compatibility surface: 92
+- Stable compatibility surface: 94
 - Deprecated for one release: 0
 - Documented breaking removals: 81
 
@@ -68,6 +68,7 @@ This inventory adjudicates every package-root export before the tagged-spine bre
 | `ComparisonInputError` | class | `src/errors.ts` | yes | stable compatibility |
 | `ComparisonInternalError` | class | `src/errors.ts` | yes | stable compatibility |
 | `ComparisonLimits` | interface | `src/compare-types.ts` | yes | stable compatibility |
+| `ComparisonParagraphCounts` | interface | `src/errors.ts` | yes | stable compatibility |
 | `ComparisonStrategy` | type | `src/compare-types.ts` | no | breaking removal |
 | `ComparisonStrategyFallbackReason` | type | `src/compare-types.ts` | no | breaking removal |
 | `ComparisonTimeoutError` | class | `src/errors.ts` | yes | stable compatibility |
@@ -84,6 +85,7 @@ This inventory adjudicates every package-root export before the tagged-spine bre
 | `detectFormatChangesInAtomList` | function | `src/format-detection.ts` | no | breaking removal |
 | `detectMovesInAtomList` | function | `src/move-detection.ts` | no | breaking removal |
 | `detectParagraphStyleChanges` | function | `src/paragraph-style-detection.ts` | no | breaking removal |
+| `DocumentTooLargeError` | class | `src/errors.ts` | yes | stable compatibility |
 | `elementIdentityString` | function | `src/atomizer.ts` | no | breaking removal |
 | `EMPTY_PARAGRAPH_TAG` | value | `src/atomizer.ts` | no | breaking removal |
 | `extractAncestorUnids` | function | `src/atomizer.ts` | no | breaking removal |

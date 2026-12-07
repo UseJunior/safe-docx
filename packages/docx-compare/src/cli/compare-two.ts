@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { link, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { compareDocuments } from '../index.js';
+import { DEFAULT_COMPARISON_LIMITS } from '../admission.js';
 import {
   COMPARE_REVISION_GROUPINGS,
   DEFAULT_COMPARE_REVISION_GROUPING,
@@ -15,7 +16,7 @@ import { formatUnrepresentedChangeWarnings } from '../unrepresented-change-warni
 const USAGE =
   'Usage: docx-comparison <original.docx> <revised.docx> [output.docx] ' +
   '[--author "Name"] [--grouping <' + COMPARE_REVISION_GROUPINGS.join('|') + '>] [--no-moves] [--no-date] ' +
-  '[--ignore-formatting] [--revision-fidelity] [--force]\n' +
+  '[--ignore-formatting] [--revision-fidelity] [--max-paragraphs <n>] [--force]\n' +
   '  --author <name>    Track-changes author (default: Comparison)\n' +
   '  --grouping <mode>  Revision grouping (default: ' + DEFAULT_COMPARE_REVISION_GROUPING + '). ' +
   'readable-semantic shows each rewritten passage as one deletion and one insertion; ' +
@@ -26,6 +27,9 @@ const USAGE =
   'revisions already in the inputs keep their dates\n' +
   '  --ignore-formatting  Do not track formatting-only differences\n' +
   '  --revision-fidelity  Also verify every story of the final package against both inputs before writing it\n' +
+  '  --max-paragraphs <n>  Refuse either document past n paragraphs (DOCUMENT_TOO_LARGE; default ' +
+  DEFAULT_COMPARISON_LIMITS.maxParagraphs + '). Raise it together with the heap: ' +
+  'NODE_OPTIONS=--max-old-space-size=<MB>\n' +
   '  --force            Overwrite the output file if it exists (refused by default)\n' +
   'Output: one JSON line on stdout. On failure, one JSON line {"error":{code,family,message,hint}} on stderr ' +
   'and exit status 2 (usage, or output exists), 3 (ComparisonInputError), 4 (UnsupportedContent), ' +
@@ -47,6 +51,7 @@ export interface ParsedCompareCliArgs {
     omitDate: boolean;
     ignoreFormatting: boolean;
     revisionFidelity: boolean;
+    maxParagraphs?: number;
     force: boolean;
   };
 }
@@ -201,6 +206,15 @@ export function parseCompareCliArgs(argv: string[]): ParsedCompareCliArgs {
       case '--revision-fidelity':
         options.revisionFidelity = true;
         break;
+      case '--max-paragraphs': {
+        const value = consumeValue(token);
+        const parsed = Number(value);
+        if (!/^\d+$/u.test(value) || !Number.isSafeInteger(parsed) || parsed < 1) {
+          throw new CompareCliUsageError(`${token} expects a positive whole number, got ${value}.\n${USAGE}`);
+        }
+        options.maxParagraphs = parsed;
+        break;
+      }
       case '--force':
         options.force = true;
         break;
@@ -292,6 +306,7 @@ export async function runCompareCli(
     ...(parsed.options.omitDate ? { date: null } : {}),
     ...(parsed.options.ignoreFormatting ? { ignoreFormatting: true } : {}),
     ...(parsed.options.revisionFidelity ? { revisionFidelity: true } : {}),
+    ...(parsed.options.maxParagraphs === undefined ? {} : { limits: { maxParagraphs: parsed.options.maxParagraphs } }),
     // The caller compares their own files: show them the full error.
     errorDetail: 'full',
   });

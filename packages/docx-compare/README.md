@@ -174,7 +174,7 @@ try {
 
 | Family | Meaning | Codes |
 |---|---|---|
-| `ComparisonInputError` | The input is not a readable DOCX within limits. | `INPUT_TYPE_INVALID`, `INPUT_TOO_LARGE`, `INPUT_IS_CFB` (a legacy `.doc` or an encrypted package), `INPUT_NOT_ZIP`, `INPUT_ZIP_CORRUPT`, `INPUT_TOO_MANY_ENTRIES`, `INPUT_DUPLICATE_ENTRY`, `INPUT_ENTRY_TOO_LARGE`, `INPUT_TOTAL_TOO_LARGE`, `INPUT_COMPRESSION_RATIO_EXCEEDED`, `INPUT_MISSING_PART`, `DOCUMENT_BODY_MISSING`, `XML_PART_UNPARSEABLE`, `XML_NAMESPACE_REDECLARED`, `XML_DOCTYPE_REFUSED`, `XML_DEPTH_EXCEEDED` |
+| `ComparisonInputError` | The input is not a readable DOCX within limits. | `INPUT_TYPE_INVALID`, `INPUT_TOO_LARGE`, `INPUT_IS_CFB` (a legacy `.doc` or an encrypted package), `INPUT_NOT_ZIP`, `INPUT_ZIP_CORRUPT`, `INPUT_TOO_MANY_ENTRIES`, `INPUT_DUPLICATE_ENTRY`, `INPUT_ENTRY_TOO_LARGE`, `INPUT_TOTAL_TOO_LARGE`, `INPUT_COMPRESSION_RATIO_EXCEEDED`, `DOCUMENT_TOO_LARGE` (see Document size and memory), `INPUT_MISSING_PART`, `DOCUMENT_BODY_MISSING`, `XML_PART_UNPARSEABLE`, `XML_NAMESPACE_REDECLARED`, `XML_DOCTYPE_REFUSED`, `XML_DEPTH_EXCEEDED` |
 | `UnsupportedContent` | The documents hold a change the engine cannot yet represent; it refuses rather than publish a wrong redline. | `UNSUPPORTED_TEXT_BOX_REVISION`, `UNSUPPORTED_BLOCK_CONTAINER_REVISION`, `UNSUPPORTED_TABLE_TOPOLOGY`, `UNSUPPORTED_CONFORMANCE_CLASS`, `MAIN_PART_RELOCATED`, `REVISION_ATTRIBUTION_UNAVAILABLE` (only from the `./markdoc` subpath, docx-markdoc's attribution comparison) |
 | `ComparisonProofFailure` | The redline was built but failed a check it must pass before it is returned (Accept All must give the revised document, Reject All the original). No redline is returned. It is a library defect: fail the request and report the `code` and the redacted `detail` at https://github.com/UseJunior/safe-docx/issues. | `PUBLICATION_PROOF_FAILED`, `PROJECTION_CONTRACT_VIOLATION`, `ANCILLARY_STORY_UNSAFE`, `TABLE_PROJECTION_MISMATCH`, `TABLE_OCCUPANCY_UNRESOLVED`, `REVISION_FIDELITY_VIOLATION` |
 | `ComparisonTimeout` | The comparison ran past `timeBudgetMs`. | `COMPARISON_TIME_BUDGET_EXCEEDED` |
@@ -205,10 +205,12 @@ Each input is checked once, before it is parsed, against `limits`:
 | `maxTotalBytes` (inflated) | 1 GiB |
 | `maxCompressionRatio` (entries over 1 MiB) | 500 |
 | `maxXmlDepth` (element nesting in any part) | 256 |
+| `maxParagraphs` (paragraphs in either main document part) | 5,000 |
 
-The defaults sit far above real contracts (the largest pinned corpus
+The archive defaults sit far above real contracts (the largest pinned corpus
 document has 44 entries, 1.4 MB inflated, compression ratio 53 and nesting
-depth 24). Tighten them for untrusted input; the values below are a
+depth 24). `maxParagraphs` is different: it is set from measured memory use,
+not from the corpus (see Document size and memory). Tighten them for untrusted input; the values below are a
 reasonable starting point:
 
 ```ts
@@ -230,6 +232,58 @@ parse inside the comparison. On older Node, and in a browser, there is no
 async context to carry them: the DOCTYPE and depth refusals do not apply,
 and parse diagnostics go to the console. A caller can detect this:
 `result.diagnostics` is absent exactly when there is no async context.
+
+## Document size and memory
+
+Comparison memory grows with document size, about 0.32 MB of JavaScript heap
+per paragraph. Before comparing, each input's paragraphs (`w:p` elements in
+`word/document.xml`, table cells and text boxes included) are counted. When
+either input has more than `limits.maxParagraphs` (default 5,000), the call
+throws a `DocumentTooLargeError` (code `DOCUMENT_TOO_LARGE`, family
+`ComparisonInputError`) before any comparison work starts, instead of
+letting Node run out of heap and kill the process. The error carries both
+counts and the limit applied, also under the default `errorDetail:
+'redacted'`:
+
+```ts
+import { compareDocuments, comparisonErrorInfo, type DocumentTooLargeError } from '@usejunior/docx-compare';
+
+try {
+  await compareDocuments(original, revised);
+} catch (error) {
+  if (comparisonErrorInfo(error)?.code === 'DOCUMENT_TOO_LARGE') {
+    const { paragraphs, limit } = error as DocumentTooLargeError;
+    // paragraphs: { original: 12640, revised: 12634 }, limit: 5000
+  }
+}
+```
+
+Measured on cuts of a 12,640-paragraph contract set (the GOV.UK Model
+Services Contract schedules), `compareDocuments` alone:
+
+| Paragraphs | Live heap at peak | Outcome under `--max-old-space-size` |
+|---|---|---|
+| 5,000 | 1.68 GB | finishes under 2048 |
+| 6,000 | 1.99 GB | finishes under 2048, with no headroom |
+| 8,000 | over 2 GB | out of heap under 2048 |
+| 10,000 | 2.96 GB | finishes under 4096 |
+| 12,640 | 3.87 GB | finishes under 4096, barely; out of heap at Node 20's default (about 4 GB) |
+
+The default of 5,000 leaves headroom under a 2 GB heap, which is Node's
+default on a machine with 8 GB of memory. To compare a larger document,
+raise both the limit and Node's heap limit, keeping roughly 0.4 MB of heap
+per paragraph:
+
+```ts
+// node --max-old-space-size=6144 compare.mjs
+import { compareDocuments } from '@usejunior/docx-compare';
+
+await compareDocuments(original, revised, { limits: { maxParagraphs: 15_000 } });
+```
+
+In a worker, set `resourceLimits.maxOldGenerationSizeMb` instead (see Time
+budget). The `docx-comparison` CLI takes `--max-paragraphs <n>`, with
+`NODE_OPTIONS=--max-old-space-size=<MB>` for the heap.
 
 ## Time budget
 

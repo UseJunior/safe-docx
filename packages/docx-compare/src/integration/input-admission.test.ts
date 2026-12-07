@@ -8,7 +8,8 @@
 import JSZip from 'jszip';
 import { afterEach, beforeEach, describe, expect, vi, type MockInstance } from 'vitest';
 import { buildSyntheticDocx, startOperationCounting, stopOperationCounting } from '@usejunior/docx-core';
-import { compareDocuments, comparisonErrorInfo, type ComparisonLimits } from '../index.js';
+import { compareDocuments, comparisonErrorInfo, DEFAULT_COMPARISON_LIMITS, DocumentTooLargeError, type ComparisonLimits } from '../index.js';
+import { countWordprocessingParagraphs } from '../admission.js';
 import { compareDocumentsAtomizer } from '../tagged/pipeline.js';
 import { testAllure } from '../testing/allure-test.js';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
@@ -215,6 +216,67 @@ describe('input admission', () => {
     },
     120_000,
   );
+
+  test.openspec('a document over the paragraph limit is refused with its counts')(
+    'more paragraphs than limits.maxParagraphs is DOCUMENT_TOO_LARGE with both counts, and a higher limit admits it',
+    async () => {
+      const body = (count: number, word: string) =>
+        Array.from({ length: count }, (_, index) => `<w:p><w:r><w:t>${word} paragraph ${index}.</w:t></w:r></w:p>`).join('');
+      const [original, revised] = await Promise.all([
+        buildDocxFromBodyXml(body(12, 'Original')),
+        buildDocxFromBodyXml(body(15, 'Revised')),
+      ]);
+      for (const [entry, run] of [
+        ['compareDocuments', (limits: Partial<ComparisonLimits>) => compareDocuments(original, revised, { limits })],
+        ['compareDocumentsAtomizer', (limits: Partial<ComparisonLimits>) => compareDocumentsAtomizer(original, revised, { limits })],
+      ] as const) {
+        startOperationCounting();
+        const failure = await run({ maxParagraphs: 14 }).then(() => undefined, (error: unknown) => error);
+        const operations = stopOperationCounting();
+        expect(comparisonErrorInfo(failure), entry).toEqual({ code: 'DOCUMENT_TOO_LARGE', family: 'ComparisonInputError' });
+        expect(failure, entry).toBeInstanceOf(DocumentTooLargeError);
+        // Refused at admission: both inputs admitted once, nothing compared.
+        expect(operations['admission.input'], entry).toBe(2);
+        expect(Object.keys(operations).filter((name) => !name.startsWith('admission.')), entry).toEqual([]);
+        // The default errorDetail is 'redacted': the counts and the limit survive it.
+        expect(failure, entry).toMatchObject({
+          paragraphs: { original: 12, revised: 15 },
+          limit: 14,
+          detail: { side: 'revised', paragraphs: { original: 12, revised: 15 }, limit: 14 },
+        });
+        expect(JSON.stringify(failure), entry).not.toContain('paragraph 3');
+      }
+      const full = await compareDocuments(original, revised, { limits: { maxParagraphs: 11 }, errorDetail: 'full' })
+        .then(() => undefined, (error: unknown) => error as Error);
+      expect(full?.message).toBe('The original document has 12 paragraphs, over the 11-paragraph limit (original 12, revised 15).');
+      expect((full as DocumentTooLargeError).hint).toContain('--max-old-space-size');
+      const admitted = await compareDocuments(original, revised, { date: null, limits: { maxParagraphs: 15 } });
+      expect(admitted.stats.insertions).toBeGreaterThan(0);
+    },
+    60_000,
+  );
+
+  test('the paragraph limit has a positive default and is option-checked like every limit', async () => {
+    expect(DEFAULT_COMPARISON_LIMITS.maxParagraphs).toBeGreaterThan(1_579);
+    const valid = await validDocx();
+    await expect(compareDocuments(valid, valid, { limits: { maxParagraphs: 0 } })).rejects.toBeInstanceOf(TypeError);
+  });
+
+  test('paragraphs are counted under every prefix bound to the WordprocessingML namespace', () => {
+    const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+    // Not counted: w:pPr, w:pStyle, w:proofErr, w:permStart, a p in another namespace.
+    expect(countWordprocessingParagraphs(
+      `<w:document xmlns:w="${W}" xmlns:o="urn:other"><w:body>` +
+      '<w:p><w:pPr><w:pStyle w:val="A"/></w:pPr><w:proofErr w:type="x"/></w:p>' +
+      '<w:p/><w:p w:rsidR="1">x</w:p><w:p\n/><w:p\tw:a="b"/><w:permStart w:id="1"/><o:p/>' +
+      '<w:tbl><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl></w:body></w:document>',
+    )).toBe(6);
+    expect(countWordprocessingParagraphs(`<x:document xmlns:x='${W}'><x:body><x:p/><x:p></x:p></x:body></x:document>`)).toBe(2);
+    expect(countWordprocessingParagraphs(`<document xmlns="${W}"><body><p/><pPr/><p>a</p></body></document>`)).toBe(2);
+    // Two prefixes bound to the namespace both count; an unbound prefix does not.
+    expect(countWordprocessingParagraphs(`<w:document xmlns:w="${W}"><w:body xmlns:v="${W}"><v:p/><w:p/><z:p/></w:body></w:document>`)).toBe(2);
+    expect(countWordprocessingParagraphs('<w:document xmlns:w="urn:not-word"><w:p/></w:document>')).toBe(0);
+  });
 
   test('a non-positive limit is option misuse (TypeError)', async () => {
     const valid = await validDocx();

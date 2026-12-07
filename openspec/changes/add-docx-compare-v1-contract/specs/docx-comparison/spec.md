@@ -21,7 +21,7 @@ Every error `compareDocuments` or `compareDocumentsAtomizer` raises, other than 
 
 ### Requirement: Comparison Admits Input Once Within Limits
 
-Before opening either input archive, the comparison SHALL check each input once: its type, that it is not a CFB/OLE2 file (a legacy `.doc` or an encrypted package), that it is a zip archive, its entry count, each entry's and the total inflated size, and the compression ratio. Defaults SHALL lie above the largest document in the pinned corpus, and a `limits` option SHALL override them. A failed check SHALL raise a `ComparisonInputError` with a code per check and SHALL write nothing to stdout or stderr. Every XML part the comparison parses SHALL be refused as a `ComparisonInputError` when it carries a document type declaration (`XML_DOCTYPE_REFUSED`) or nests elements deeper than `limits.maxXmlDepth` (`XML_DEPTH_EXCEEDED`), wherever in the package the part is.
+Before opening either input archive, the comparison SHALL check each input once: its type, that it is not a CFB/OLE2 file (a legacy `.doc` or an encrypted package), that it is a zip archive, its entry count, each entry's and the total inflated size, the compression ratio, and the number of paragraphs in its main document part. Defaults SHALL lie above the largest document in the pinned corpus, except that the paragraph limit SHALL be set from measured heap use, so a document too large for a default Node heap is refused rather than exhausting it; a `limits` option SHALL override every default. An input over the paragraph limit SHALL raise a `ComparisonInputError` with code `DOCUMENT_TOO_LARGE` that carries both inputs' paragraph counts and the limit applied, also under redacted error detail. A failed check SHALL raise a `ComparisonInputError` with a code per check and SHALL write nothing to stdout or stderr. Every XML part the comparison parses SHALL be refused as a `ComparisonInputError` when it carries a document type declaration (`XML_DOCTYPE_REFUSED`) or nests elements deeper than `limits.maxXmlDepth` (`XML_DEPTH_EXCEEDED`), wherever in the package the part is.
 
 #### Scenario: a legacy binary document is refused before parsing
 
@@ -32,6 +32,11 @@ Before opening either input archive, the comparison SHALL check each input once:
 
 - **WHEN** an input's inflated size exceeds the configured limit
 - **THEN** the comparison raises a `ComparisonInputError` whose code identifies the exceeded limit
+
+#### Scenario: a document over the paragraph limit is refused with its counts
+
+- **WHEN** either input's main document part holds more paragraphs than `limits.maxParagraphs`
+- **THEN** the comparison raises a `ComparisonInputError` with code `DOCUMENT_TOO_LARGE`, carrying both inputs' paragraph counts and the limit, before any comparison work starts, and a higher `maxParagraphs` admits the same pair
 
 #### Scenario: malformed input produces no console output
 

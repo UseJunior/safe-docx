@@ -17,7 +17,7 @@
 import JSZip from 'jszip';
 import { countOperation, parseXml } from '@usejunior/docx-core';
 import type { ComparisonLimits } from './compare-types.js';
-import { ComparisonError, ComparisonInputError, comparisonOptionError } from './errors.js';
+import { ComparisonError, ComparisonInputError, DocumentTooLargeError, comparisonOptionError } from './errors.js';
 
 export type { ComparisonLimits };
 
@@ -30,6 +30,16 @@ const MIB = 1024 * 1024;
  * of the depth where the engine's recursion first overflowed (between 1,600
  * and 2,000 nested content controls; 120 nested tables, depth 363, still
  * compare). Callers tighten them with the `limits` option.
+ *
+ * `maxParagraphs` is set from measured heap, not from the corpus: comparison
+ * heap grows by about 0.32 MB per paragraph. Cuts of the GOV.UK MSC schedules
+ * pair compared under `--max-old-space-size=2048`: 6,000 paragraphs finished
+ * with 1,986 MB live and 8,000 ran out of heap; the whole pair (12,640
+ * paragraphs) needs about 3.9 GB. 5,000 leaves headroom under a 2 GB heap,
+ * Node's default on an 8 GB machine, and admits every other corpus pair
+ * (the largest has 1,579 paragraphs). Callers raise it together with
+ * `--max-old-space-size`; the README gives the heap each size needs.
+ * @see https://github.com/UseJunior/safe-docx/issues/1725
  */
 export const DEFAULT_COMPARISON_LIMITS: Readonly<ComparisonLimits> = Object.freeze({
   maxInputBytes: 256 * MIB,
@@ -38,10 +48,40 @@ export const DEFAULT_COMPARISON_LIMITS: Readonly<ComparisonLimits> = Object.free
   maxTotalBytes: 1024 * MIB,
   maxCompressionRatio: 500,
   maxXmlDepth: 256,
+  maxParagraphs: 5_000,
 });
 
 /** Entries smaller than this are not ratio-checked: small XML compresses very well legitimately. */
 const RATIO_CHECK_MIN_BYTES = MIB;
+
+const WORDPROCESSINGML_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+
+/**
+ * The number of WordprocessingML paragraph start tags (`<w:p>`, `<w:p/>`, or
+ * with attributes) in a part, under every prefix the part binds to the
+ * WordprocessingML namespace, the default namespace included. A linear scan
+ * of the string admission already holds, not a parse: the point is to size
+ * the document before anything allocates a DOM for it. An element named
+ * `p` in another namespace under a prefix rebound locally would be counted;
+ * the count bounds memory, so an overcount by such markup only refuses
+ * sooner.
+ */
+export function countWordprocessingParagraphs(xml: string): number {
+  const prefixes = new Set<string>();
+  for (const match of xml.matchAll(/\sxmlns(?::([A-Za-z_][\w.-]*))?\s*=\s*(?:"([^"]*)"|'([^']*)')/gu)) {
+    if ((match[2] ?? match[3]) === WORDPROCESSINGML_NS) prefixes.add(match[1] ?? '');
+  }
+  let count = 0;
+  for (const prefix of prefixes) {
+    const tag = prefix === '' ? '<p' : `<${prefix}:p`;
+    for (let at = xml.indexOf(tag); at !== -1; at = xml.indexOf(tag, at + tag.length)) {
+      const next = xml.charCodeAt(at + tag.length);
+      // `>`, `/`, or XML whitespace: not `<w:pPr`, `<w:proofErr`, ...
+      if (next === 0x3e || next === 0x2f || next === 0x20 || next === 0x09 || next === 0x0a || next === 0x0d) count += 1;
+    }
+  }
+  return count;
+}
 
 const CFB_SIGNATURE = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
 const EOCD_SIGNATURE = 0x06054b50;
@@ -158,12 +198,16 @@ function inflatedSize(entry: JSZip.JSZipObject, limit: number): Promise<number> 
   });
 }
 
-/** Check one input. Throws on the first failed check; returns quietly when the input is admitted. */
+/**
+ * Check one input. Throws on the first failed check; when the input is
+ * admitted, returns the paragraph count of its main document part (checked
+ * against `maxParagraphs` by admitComparisonInputs, once both are counted).
+ */
 export async function admitComparisonInput(
   input: unknown,
   side: 'original' | 'revised',
   limits: ComparisonLimits,
-): Promise<void> {
+): Promise<number> {
   if (!(input instanceof Uint8Array)) {
     throw new ComparisonInputError('INPUT_TYPE_INVALID',
       `The ${side} document must be a Uint8Array or Buffer, got ${input === null ? 'null' : typeof input}.`,
@@ -244,9 +288,12 @@ export async function admitComparisonInput(
   // happens to parse: [Content_Types].xml and parts copied through from the
   // revised package are never parsed with the hardened parser, and a
   // best-effort reader must not be the only line of defence.
+  let paragraphs = 0;
   for (const entry of entries) {
     if (!/\.(?:xml|rels)$/iu.test(entry.name)) continue;
-    if (prologDeclaresDoctype(await entry.async('string'))) {
+    const xml = await entry.async('string');
+    if (entry.name === 'word/document.xml') paragraphs = countWordprocessingParagraphs(xml);
+    if (prologDeclaresDoctype(xml)) {
       throw new ComparisonInputError('XML_DOCTYPE_REFUSED',
         `The ${side} document's ${entry.name} part declares a DOCTYPE, which is refused.`,
         { detail: { side, part: entry.name } });
@@ -278,15 +325,26 @@ export async function admitComparisonInput(
       }
     }
   }
+  return paragraphs;
 }
 
-/** Admit both inputs, original first. */
+/**
+ * Admit both inputs, original first, then refuse the pair as
+ * `DOCUMENT_TOO_LARGE` when either main document part holds more than
+ * `maxParagraphs` paragraphs. The size check runs after both inputs pass
+ * the archive checks, so the error carries both counts.
+ */
 export async function admitComparisonInputs(
   original: unknown,
   revised: unknown,
   overrides: Partial<ComparisonLimits> | undefined,
 ): Promise<void> {
   const limits = resolveComparisonLimits(overrides);
-  await admitComparisonInput(original, 'original', limits);
-  await admitComparisonInput(revised, 'revised', limits);
+  const paragraphs = {
+    original: await admitComparisonInput(original, 'original', limits),
+    revised: await admitComparisonInput(revised, 'revised', limits),
+  };
+  if (Math.max(paragraphs.original, paragraphs.revised) > limits.maxParagraphs) {
+    throw new DocumentTooLargeError(paragraphs, limits.maxParagraphs);
+  }
 }

@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- docx-compare refuses a document too large for the heap instead of letting
+  Node run out of memory. Each input's paragraphs are counted at admission;
+  past the new `limits.maxParagraphs` (default 5,000) the comparison throws a
+  `DocumentTooLargeError` (code `DOCUMENT_TOO_LARGE`, family
+  `ComparisonInputError`) carrying both counts and the limit, also when
+  errors are redacted. The default comes from measurement: heap grows by
+  about 0.32 MB per paragraph, 6,000 paragraphs just fit a 2 GB heap, and a
+  12,640-paragraph contract set needs about 3.9 GB. Raise the limit together
+  with `--max-old-space-size`; the README's "Document size and memory" table
+  gives the heap each size needs. The `docx-comparison` CLI takes
+  `--max-paragraphs <n>`. (#1725)
 - `docx-markdoc create` writes notes to draft. An inline
   `{% ntd id="…" %}…{% /ntd %}` marks the anchor text and top-level
   `{% rationale for="…" visibility="internal|external-facing" %}` blocks

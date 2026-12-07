@@ -143,6 +143,18 @@ describe('docx-comparison CLI argument parsing', () => {
     });
   });
 
+  test('--max-paragraphs takes a positive whole number', async ({ when }: AllureBddContext) => {
+    await when('--max-paragraphs is given a good value, a bad value or none', () => {
+      expect(parseCompareCliArgs(['a.docx', 'b.docx', '--max-paragraphs', '30000']).options.maxParagraphs).toBe(30_000);
+      expect(parseCompareCliArgs(['a.docx', 'b.docx']).options.maxParagraphs).toBeUndefined();
+      for (const bad of ['0', '-5', '1.5', '1e4', 'many']) {
+        expect(() => parseCompareCliArgs(['a.docx', 'b.docx', '--max-paragraphs', bad]), bad)
+          .toThrow(`--max-paragraphs expects a positive whole number, got ${bad}.`);
+      }
+      expect(() => parseCompareCliArgs(['a.docx', 'b.docx', '--max-paragraphs'])).toThrow('Missing value for --max-paragraphs.');
+    });
+  });
+
   test('rejects unsupported option names', async ({ when }: AllureBddContext) => {
     await when('an unsupported or retired option is passed', () => {
       for (const option of [
@@ -199,6 +211,22 @@ describe('docx-comparison CLI fixed tagged publication', () => {
     await and('a fully represented comparison carries no unrepresented-change fields', () => {
       expect(result).not.toHaveProperty('unrepresented_changes');
       expect(result).not.toHaveProperty('warnings');
+    });
+  });
+
+  test('forwards --max-paragraphs as limits.maxParagraphs', async ({ when, then }: AllureBddContext) => {
+    const { originalPath, revisedPath } = await createTempPair('docx-comparison-max-paragraphs-');
+    let receivedOptions: unknown;
+    await when('the CLI runs with --max-paragraphs', () =>
+      runCompareCli([originalPath, revisedPath, '--max-paragraphs', '25000'], {
+        compare: async (_original, _revised, options) => {
+          receivedOptions = options;
+          return comparisonResult({});
+        },
+      }),
+    );
+    await then('the limit reaches the public comparison API', () => {
+      expect(receivedOptions).toMatchObject({ limits: { maxParagraphs: 25_000 } });
     });
   });
 });

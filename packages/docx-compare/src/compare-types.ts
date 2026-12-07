@@ -16,6 +16,15 @@ export interface ComparisonLimits {
    * the call stack.
    */
   maxXmlDepth: number;
+  /**
+   * Most paragraphs (`w:p` elements, table cells and text boxes included) in
+   * either input's main document part. Comparison memory grows with
+   * document size, so a larger input is refused as `DOCUMENT_TOO_LARGE`
+   * (a {@link DocumentTooLargeError}) before any comparison work, instead of
+   * running Node out of heap. Raise it together with Node's heap limit
+   * (`--max-old-space-size`) to compare larger documents.
+   */
+  maxParagraphs: number;
 }
 
 export interface CompareOptions {
