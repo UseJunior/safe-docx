@@ -53,12 +53,13 @@ export type CreationReadback = {
    * ({@link CrossReferenceRunStyle}).
    */
   crossReferenceRunStyles: CrossReferenceRunStyle[];
-  /** For each character style (`w:rStyle`) of a text run in a body or note paragraph, how many characters carry it; a field's result counts with the style of its runs. */
+  /** For each character style (`w:rStyle`) of a text run in a body or note paragraph, how many characters carry it; a REF field's result counts with the style of its runs (`mixed(...)` when they differ), and no other field's token counts. */
   characterStyleCharacters: Record<string, number>;
   /**
    * For each character style (`w:rStyle`), how many runs of body or note
-   * paragraphs carry it without showing read-back text and outside every
-   * read field: an empty run, or one holding only a footnote reference mark.
+   * paragraphs carry it outside every REF field without showing read-back
+   * text: an empty run, a footnote reference mark, or any run of another
+   * field (PAGE, TOC, TC).
    */
   textlessRunStyles: Record<string, number>;
   /** Every character style a header, footer or endnote part applies (`w:rStyle`), sorted and unique. */
@@ -221,7 +222,7 @@ function elementChildren(node: Node): Element[] {
 export function paragraphReadbackText(
   paragraph: Element,
   onFootnoteReference?: (offset: number, id: string) => void,
-  onCrossReference?: (offset: number, text: string, instruction: string) => void,
+  onCrossReference?: (offset: number, text: string, instruction: string, runs: readonly Element[]) => void,
   onBookmark?: (name: string, id: string, offset: number) => void,
   onBookmarkEnd?: (id: string, offset: number) => void,
   onRunText?: (start: number, end: number, run: Element | null, fieldRuns?: readonly Element[]) => void,
@@ -262,7 +263,7 @@ export function paragraphReadbackText(
               field = null;
               break;
             }
-            if (name === 'REF') onCrossReference?.(text.length, field.result, field.instruction);
+            if (name === 'REF') onCrossReference?.(text.length, field.result, field.instruction, field.runs);
             const runs = field.runs;
             append(name === 'PAGE' ? PAGE_FIELD_TOKEN : name === 'REF' ? field.result : `<${name}>`, run, runs);
             field = null;
@@ -279,7 +280,7 @@ export function paragraphReadbackText(
           const result = Array.from(child.getElementsByTagNameNS(W, 't')).map((t) => t.textContent ?? '').join('');
           const runs = Array.from(child.getElementsByTagNameNS(W, 'r'));
           onField?.(text.length, instruction);
-          if (name === 'REF') onCrossReference?.(text.length, result, instruction);
+          if (name === 'REF') onCrossReference?.(text.length, result, instruction, runs);
           append(name === 'PAGE' ? PAGE_FIELD_TOKEN : name === 'REF' ? result : `<${name}>`, runs[0] ?? null, runs);
           break;
         }
@@ -508,15 +509,17 @@ function blockParagraphs(
       const closed: Array<{ site: BookmarkSite; start: number; end: number }> = [];
       // The character style of each read-back character, and where each REF field's result sits.
       const characterStyles: Array<string | null> = [];
-      const fields: Array<{ offset: number; length: number }> = [];
-      // The runs that showed read-back text, alone or as one of a field's runs.
+      const fields: Array<{ offset: number; runs: readonly Element[] }> = [];
+      // The runs of every REF field, and the runs outside any field that showed read-back text.
+      const referenceRuns = new Set<Element>();
       const shown = new Set<Element>();
       const text = paragraphReadbackText(
         child,
         (offset, id) => references.push({ paragraph, offset, id }),
-        (offset, result, instruction) => {
+        (offset, result, instruction, runs) => {
           crossReferences.push({ paragraph, offset, text: result, instruction });
-          fields.push({ offset, length: result.length });
+          fields.push({ offset, runs });
+          for (const run of runs) referenceRuns.add(run);
         },
         (name, id, offset) => {
           const site: BookmarkSite = { name, paragraph };
@@ -529,7 +532,10 @@ function blockParagraphs(
           opened.delete(id);
         },
         (start, end, run, fieldRuns) => {
-          for (const shownRun of fieldRuns ?? (run ? [run] : [])) shown.add(shownRun);
+          // A REF result reads as one piece in the style of all the field's runs. Any
+          // other field's token (`<PAGE>`) is no text of the document: its runs count below.
+          if (fieldRuns && !referenceRuns.has(fieldRuns[0]!)) return;
+          if (!fieldRuns && run) shown.add(run);
           const style = fieldRuns ? uniformStyle(fieldRuns.map(runStyleOf)) : runStyleOf(run);
           for (let at = start; at < end; at += 1) characterStyles[at] = style;
         },
@@ -538,19 +544,20 @@ function blockParagraphs(
       );
       for (const { site, start, end } of closed) site.text = text.slice(start, end);
       if (runStyles) {
-        for (const { offset, length } of fields) {
+        for (const { offset, runs } of fields) {
           runStyles.sites.push({
-            // A REF result is one read-back piece, so its characters share the style of the field's runs.
-            field: uniformStyle(characterStyles.slice(offset, offset + length).map((style) => style ?? null)),
+            // Read from the field's runs themselves, so a field with an empty result still has a style.
+            field: uniformStyle(runs.map(runStyleOf)),
             prefix: offset < 8 ? null : uniformStyle(characterStyles.slice(offset - 8, offset).map((style) => style ?? null)),
           });
         }
         for (const style of characterStyles) {
           if (style !== null && style !== undefined) runStyles.characters[style] = (runStyles.characters[style] ?? 0) + 1;
         }
-        // A styled run that shows no text has no character to count, so it is counted as a run.
+        // A styled run outside every REF field that shows no text (an empty run, a footnote
+        // mark, a run of another field) has no character to count, so it is counted as a run.
         for (const run of Array.from(child.getElementsByTagNameNS(W, 'r'))) {
-          const style = shown.has(run) ? null : runStyleOf(run);
+          const style = shown.has(run) || referenceRuns.has(run) ? null : runStyleOf(run);
           if (style !== null) runStyles.textless[style] = (runStyles.textless[style] ?? 0) + 1;
         }
       }

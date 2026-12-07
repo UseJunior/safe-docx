@@ -769,8 +769,8 @@ package, determinism, read-back and brownfield-import checks:
   without `style="none"` in the profile's style (with the `Section ` of
   `format="section"`), every other field in none. The characters of body
   and note text in the style must be exactly those, no body or note run
-  that shows no text (an empty run, a footnote reference mark) may carry it
-  outside a REF field, and no header, footer or endnote may apply it. A field whose runs disagree reads as `mixed`.
+  outside a REF field that shows no text (an empty run, a footnote
+  reference mark, a run of another field) may carry it, and no header, footer or endnote may apply it. A field whose runs disagree reads as `mixed`.
   The negative controls expect one styled reference unstyled and one
   unstyled reference styled.
 - **PDF words.** When a PDF is rendered, its text layer (`pdftotext -raw`)

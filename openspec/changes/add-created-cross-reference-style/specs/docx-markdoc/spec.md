@@ -35,8 +35,9 @@ style. A `crossReferenceStyles` check SHALL compare them with the source and
 the profile, never the lowering: each styled reference's field (and its
 "Section ") in the style, every other REF field in none, the styled
 characters exactly those of the styled references, no body or note run
-showing no text (such as a footnote reference mark) in the style outside a
-REF field, and the style applied in no header, footer or endnote; with negative controls that expect a styled
+outside a REF field that shows no text (such as a footnote reference mark or
+a run of another field) in the style, each REF field's style read from its
+runs even when its result is empty, and the style applied in no header, footer or endnote; with negative controls that expect a styled
 reference unstyled and an unstyled one styled. The named-style check SHALL
 compare the character style's run properties property by property. The check
 SHALL be present when the profile defines `crossReference` or a REF field
@@ -68,7 +69,7 @@ cross-reference style's type, name or underline as `PULL_STYLE_CHANGED`.
 - **THEN** each profile SHALL fail with `INVALID_CREATION_PROFILE` and each source with `INVALID_CROSS_REFERENCE`, with no output written
 
 #### Scenario: [SDX-MDOC-XREFSTYLE-04] verification fails when the cross-reference style is lost, leaks or changes
-- **GIVEN** a lowering that drops the style from a reference, one that styles the `style="none"` reference, one that styles plain text, one that styles a header run, a DOCX whose field begin run lost its `w:rStyle`, a DOCX whose footnote reference mark or an empty run takes the style, and a lowering that underlines the style twice
+- **GIVEN** a lowering that drops the style from a reference, one that styles the `style="none"` reference, one that styles plain text, one that styles a header run, a DOCX whose field begin run lost its `w:rStyle`, a DOCX whose footnote reference mark, an empty run or a PAGE field's run takes the style, and a lowering that underlines the style twice
 - **WHEN** each is created or read back
 - **THEN** the build SHALL fail with `CREATION_VERIFICATION_FAILED`: the style changes in the `crossReferenceStyles` check (the partly styled field read as `mixed`), the double underline in the named-style check, each naming what it expected
 

@@ -315,7 +315,7 @@ describe('Traceability: cross-reference character style in created documents', (
       const check = crossReferenceStyleCheck(resolveCreationProfile(PROFILE), projectSourceText(AGREEMENT), edited);
       expect(check?.passed).toBe(false);
       expect(check?.mismatches[0]).toEqual({ reference: 1, expected: 'field style CrossReference', actual: 'field style mixed(-,CrossReference)' });
-      // A styled run that shows no text is no reference either: a footnote mark, or an empty run.
+      // A styled run outside the references is no reference either: a footnote mark, an empty run, a run of another field.
       const textless = async (change: (xml: string) => string) => {
         const tampered = await JSZip.loadAsync(created.docx);
         const xml = await tampered.file('word/document.xml')!.async('string');
@@ -324,15 +324,28 @@ describe('Traceability: cross-reference character style in created documents', (
         tampered.file('word/document.xml', changed);
         return readCreatedDocx(await tampered.generateAsync({ type: 'nodebuffer' }));
       };
-      for (const readback of [
-        await textless((xml) => xml.replace('<w:rStyle w:val="FootnoteReference"/>', '<w:rStyle w:val="CrossReference"/>')),
-        await textless((xml) => xml.replace('</w:p>', '<w:r><w:rPr><w:rStyle w:val="CrossReference"/></w:rPr></w:r></w:p>')),
-      ]) {
-        expect(readback.textlessRunStyles.CrossReference).toBe(1);
+      const styled = '<w:rPr><w:rStyle w:val="CrossReference"/></w:rPr>';
+      const pageField = (beginStyle: string) => `<w:r>${beginStyle}<w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>1</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>`;
+      for (const [label, readback] of [
+        ['footnote mark', await textless((xml) => xml.replace('<w:rStyle w:val="FootnoteReference"/>', '<w:rStyle w:val="CrossReference"/>'))],
+        ['empty run', await textless((xml) => xml.replace('</w:p>', `<w:r>${styled}</w:r></w:p>`))],
+        ['PAGE field, begin run only', await textless((xml) => xml.replace('</w:p>', `${pageField(styled)}</w:p>`))],
+      ] as const) {
+        expect(readback.textlessRunStyles.CrossReference, label).toBe(1);
+        expect(readback.characterStyleCharacters.CrossReference, label).toBe(33);
         const textlessCheck = crossReferenceStyleCheck(resolveCreationProfile(PROFILE), projectSourceText(AGREEMENT), readback);
-        expect(textlessCheck?.passed).toBe(false);
-        expect(textlessCheck?.mismatches).toEqual([{ reference: null, expected: 'no run outside a reference in CrossReference', actual: '1 run(s) showing no text in CrossReference' }]);
+        expect(textlessCheck?.passed, label).toBe(false);
+        expect(textlessCheck?.mismatches, label).toEqual([{ reference: null, expected: 'no run outside a reference in CrossReference', actual: '1 run(s) showing no text in CrossReference' }]);
       }
+      // A field that is no REF is never read as a reference, nor its token as styled text.
+      const unstyledPage = await textless((xml) => xml.replace('</w:p>', `${pageField('')}</w:p>`));
+      expect(unstyledPage.textlessRunStyles.CrossReference).toBeUndefined();
+      expect(crossReferenceStyleCheck(resolveCreationProfile(PROFILE), projectSourceText(AGREEMENT), unstyledPage)?.passed).toBe(true);
+      // A REF whose cached result is empty still reads with the style of its runs.
+      const emptied = await textless((xml) => xml.replace(/(<w:fldChar w:fldCharType="separate"\/><\/w:r><w:r><w:rPr><w:rStyle w:val="CrossReference"\/><\/w:rPr><w:t xml:space="preserve">)[^<]*(<\/w:t>)/u, '$1$2'));
+      expect(emptied.crossReferenceRunStyles[0]).toEqual({ field: 'CrossReference', prefix: 'CrossReference' });
+      expect(emptied.textlessRunStyles.CrossReference).toBeUndefined();
+      expect(crossReferenceStyleCheck(resolveCreationProfile(undefined), projectSourceText(AGREEMENT), emptied)?.mismatches[0]).toEqual({ reference: 1, expected: 'field style none', actual: 'field style CrossReference' });
       expect(created.readback.textlessRunStyles.CrossReference).toBeUndefined();
       // The same document under no profile still finds the styled fields.
       expect(crossReferenceStyleCheck(resolveCreationProfile(undefined), projectSourceText(AGREEMENT), created.readback)?.passed).toBe(false);
