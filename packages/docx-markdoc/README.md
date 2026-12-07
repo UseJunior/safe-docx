@@ -1277,6 +1277,46 @@ such as an unclosed tag, and headings below `###`.
   Title: Chief Executive Officer{% /paragraph-layout %}
   ```
 
+  A signature page. `{% page-break /%}` starts the page, and each party's
+  block is one paragraph: `\` line breaks separate the party name, the By
+  line, the name and the title, `keep-lines=true` keeps the block on one page,
+  and `keep-with-next=true` keeps it on the page of the block after it. A TAB
+  inside `{% u %}` draws the signature rule, underlined up to the stop at 3.5
+  inches. An entity that signs through another adds a `By:` line for it:
+
+  ```markdoc
+  {% legend %}[Signature page follows.]{% /legend %}
+
+  {% page-break /%}
+
+  {% paragraph-layout tabs="3.5 left" keep-lines=true keep-with-next=true %}**SAMPLE PROVIDER LLC**\
+  By: {% u %}<TAB>{% /u %}\
+  Name: {% fill %}Name{% /fill %}\
+  Title: {% fill %}Title{% /fill %}{% /paragraph-layout %}
+
+  {% paragraph-layout tabs="3.5 left" keep-lines=true %}**SAMPLE CUSTOMER INC.**\
+  By: Sample Parent LP, its Manager\
+  By: {% u %}<TAB>{% /u %}\
+  Name: {% fill %}Name{% /fill %}\
+  Title: {% fill %}Title{% /fill %}{% /paragraph-layout %}
+  ```
+
+  Two blocks side by side are one paragraph with three stops. The first
+  party's rule ends at 3 inches, and the second party's lines start at 3.5
+  inches, with its rule ending at 6.5. A line with a rule reaches the second
+  column with one TAB, and a line without one needs two. Nothing is drawn but
+  the rules, so there are no borders. Each first-column line must end before
+  3 inches; a longer one pushes its TAB to the next stop:
+
+  ```markdoc
+  {% paragraph-layout tabs="3 left, 3.5 left, 6.5 left" keep-lines=true %}**SAMPLE PROVIDER LLC**<TAB><TAB>**SAMPLE CUSTOMER INC.**\
+  By: {% u %}<TAB>{% /u %}<TAB>By: {% u %}<TAB>{% /u %}\
+  Name: {% fill %}Name{% /fill %}<TAB><TAB>Name: {% fill %}Name{% /fill %}\
+  Title: {% fill %}Title{% /fill %}<TAB><TAB>Title: {% fill %}Title{% /fill %}{% /paragraph-layout %}
+  ```
+
+  `{% signer %}` stays the one-line form, a name and a date.
+
   To use one layout many times, define a named style with `tabs` in the
   style profile, such as `"Exhibit Index": {"align": "left", "indentLeftIn":
   1.5, "indentHangingIn": 1.5, "tabs": "1.5 left"}`. Each entry is then

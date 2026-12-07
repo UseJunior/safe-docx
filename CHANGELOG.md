@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- The `docx-markdoc` README gains signature-page recipes built from existing
+  primitives (#1709): a page break after a legend, one `paragraph-layout`
+  paragraph per party with `\` line breaks and `keep-lines=true`, a signature
+  rule drawn by an underlined TAB, an optional `By:` line for an entity that
+  signs through another, and two blocks side by side on three tab stops with
+  no table. No tag is added; `{% signer %}` is unchanged. A test builds both
+  recipes from the README and renders them.
+
 - `docx-markdoc create` gives `{% paragraph-layout %}` a `tabs` attribute: tab
   stops written as `w:tabs`, separated by commas, each a position in inches
   from the margin (`0.25` to `7.5` in steps of `0.25`), an alignment (`left`,
