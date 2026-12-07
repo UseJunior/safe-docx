@@ -336,6 +336,42 @@ describe('input admission', () => {
     expect(countWordprocessingParagraphs(cases[0]![1])).toBe(6);
   });
 
+  test('on markup the parser recovers instead of refusing, the count is never below the parser\'s', async () => {
+    const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+    const lenientDomCount = (xml: string) => {
+      // The comparison's parser reports recoverable errors and carries on;
+      // this test wants its count, not its diagnostics.
+      const silenced = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        return parseXml(xml).getElementsByTagNameNS(W, 'p').length;
+      } catch {
+        return 0;
+      } finally {
+        silenced.mockClear();
+        warn.mockClear();
+      }
+    };
+    const cases: Array<[string, string]> = [
+      ['an unquoted namespace URI', `<root xmlns:x=${W}><x:p/><x:p/></root>`],
+      ['an attribute without a value', `<w:document xmlns:w="${W}"><w:p w:flag/><w:p/></w:document>`],
+      ['an unterminated attribute value', `<w:document xmlns:w="${W}"><w:p w:a="1/><w:p/></w:document>`],
+      ['a mismatched end tag', `<w:document xmlns:w="${W}"><w:body><w:p></w:r><w:p/></w:body></w:document>`],
+      ['an element left open', `<w:document xmlns:w="${W}"><w:body><w:p/><w:p>`],
+      ['an unterminated comment', `<w:document xmlns:w="${W}"><w:p/><!-- <w:p/>`],
+    ];
+    for (const [label, xml] of cases) {
+      expect(countWordprocessingParagraphs(xml), label).toBeGreaterThanOrEqual(lenientDomCount(xml));
+      expect(countWordprocessingParagraphs(xml), label).toBeGreaterThanOrEqual(2);
+    }
+    // End to end: the recovered paragraphs are not admitted past the limit.
+    const unquoted = await rezip(await validDocx(), async (zip) => {
+      zip.file('word/document.xml', `<w:document xmlns:w="${W}"><w:body xmlns:x=${W}>` +
+        '<x:p><x:r><x:t>One.</x:t></x:r></x:p><x:p><x:r><x:t>Two.</x:t></x:r></x:p></w:body></w:document>');
+    });
+    expect((await refusal(unquoted, { maxParagraphs: 1 })).info?.code).toBe('DOCUMENT_TOO_LARGE');
+  });
+
   test('the paragraph count is linear in the part, however many prefixes it declares', () => {
     const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
     const part = (aliases: number) => '<root ' +

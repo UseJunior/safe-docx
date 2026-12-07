@@ -199,6 +199,13 @@ export function assertDistinctInternalPath(internalPath: string, paths: string[]
  * taken from the entry only when it has the expected type and otherwise falls
  * back to the error's own code and message.
  */
+/** docx-compare's DocumentTooLargeError, read structurally (two installed copies have different classes). */
+function isDocumentTooLarge(error: unknown): error is Error & { paragraphs: { original: number; revised: number }; limit: number } {
+  if (!(error instanceof Error) || (error as { code?: unknown }).code !== 'DOCUMENT_TOO_LARGE') return false;
+  const { paragraphs, limit } = error as { paragraphs?: { original?: unknown; revised?: unknown }; limit?: unknown };
+  return typeof limit === 'number' && typeof paragraphs?.original === 'number' && typeof paragraphs.revised === 'number';
+}
+
 export function formatCliError(error: unknown, debug: boolean): string {
   if (error instanceof CliUsageError) {
     const help = error.command ? `docx-markdoc ${error.command} --help` : 'docx-markdoc --help';
@@ -208,6 +215,13 @@ export function formatCliError(error: unknown, debug: boolean): string {
   if (isFileSystemError(error)) {
     // A path the caller named that cannot be read or written: one line, like a usage error.
     const line = `ERROR ${error.code}: ${error.message}`;
+    return debug && error.stack ? `${line}\n${error.stack}` : line;
+  }
+  if (isDocumentTooLarge(error)) {
+    // docx-compare's size refusal: an input the author can act on, not a defect.
+    const line = `ERROR DOCUMENT_TOO_LARGE: ${error.message} ` +
+      'Pass --max-paragraphs <n> above the larger count and raise the heap with NODE_OPTIONS=--max-old-space-size=<MB> ' +
+      '(about 0.4 MB per paragraph).';
     return debug && error.stack ? `${line}\n${error.stack}` : line;
   }
   if (!(error instanceof DocxMarkdocError)) {

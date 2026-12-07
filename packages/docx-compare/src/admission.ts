@@ -75,6 +75,27 @@ function isXmlWhitespace(code: number): boolean {
 }
 
 /**
+ * Start tags whose local name is `p`, under any prefix or none, wherever they
+ * are: no namespace, comment or quoting is honoured. Every element a lenient
+ * parser could recover as `w:p` has such a start tag, so this never counts
+ * fewer WordprocessingML paragraphs than the parser sees.
+ */
+function countLocalNameParagraphTags(xml: string): number {
+  let count = 0;
+  for (let open = xml.indexOf('<'); open !== -1; open = xml.indexOf('<', open + 1)) {
+    let end = open + 1;
+    while (end < xml.length) {
+      const code = xml.charCodeAt(end);
+      if (isXmlWhitespace(code) || code === 0x2f || code === 0x3e || code === 0x3c) break;
+      end += 1;
+    }
+    const name = xml.slice(open + 1, end);
+    if (name === 'p' || name.endsWith(':p')) count += 1;
+  }
+  return count;
+}
+
+/**
  * The number of WordprocessingML paragraph elements (`w:p`, under whatever
  * prefix, or the default namespace, binds the WordprocessingML namespace at
  * that element) in a part.
@@ -91,51 +112,69 @@ function isXmlWhitespace(code: number): boolean {
  * element records which it pushed, so a lookup is constant time and the scan
  * is linear in the part whatever the number of prefixes. Both branches of an
  * `mc:AlternateContent` are counted, which errs toward refusing sooner.
- * Malformed markup is skipped, not diagnosed: the comparison's own parser
- * refuses it later.
+ *
+ * The comparison's parser recovers some malformed markup (an unquoted
+ * attribute value, say) instead of refusing it, and how it reads such markup
+ * is not something to mirror. So when the part is not well formed in any way
+ * this scan can see (an attribute without `=` or a quoted value, an
+ * unterminated tag, comment, CDATA section or processing instruction, an end
+ * tag that does not close the open element, an element left open), the
+ * count falls back to {@link countLocalNameParagraphTags}, which can only
+ * count more: malformed input is refused sooner, never admitted larger.
  */
 export function countWordprocessingParagraphs(xml: string): number {
   const bindings = new Map<string, string[]>();
-  const frames: string[][] = [];
+  const frames: Array<{ name: string; prefixes: string[] }> = [];
   const resolve = (prefix: string): string | undefined => {
     const stack = bindings.get(prefix);
-    return stack && stack.length > 0 ? stack[stack.length - 1] : undefined;
+    return stack ? stack[stack.length - 1] : undefined;
   };
-  const unwind = (frame: readonly string[]) => {
-    for (const prefix of frame) bindings.get(prefix)!.pop();
+  const unwind = (prefixes: readonly string[]) => {
+    for (const prefix of prefixes) {
+      const stack = bindings.get(prefix)!;
+      stack.pop();
+      if (stack.length === 0) bindings.delete(prefix);
+    }
   };
+  let malformed = false;
   let count = 0;
   let at = 0;
-  for (;;) {
+  const skipTo = (terminator: string, from: number): number => {
+    const end = xml.indexOf(terminator, from);
+    if (end === -1) {
+      malformed = true;
+      return xml.length;
+    }
+    return end + terminator.length;
+  };
+  while (!malformed) {
     const open = xml.indexOf('<', at);
     if (open === -1) break;
-    const skipTo = (terminator: string, from: number): number => {
-      const end = xml.indexOf(terminator, from);
-      return end === -1 ? xml.length : end + terminator.length;
-    };
     if (xml.startsWith('<!--', open)) { at = skipTo('-->', open + 4); continue; }
     if (xml.startsWith('<![CDATA[', open)) { at = skipTo(']]>', open + 9); continue; }
     if (xml.startsWith('<?', open)) { at = skipTo('?>', open + 2); continue; }
     // A DOCTYPE is refused before counting; any other `<!` is not markup a part can hold.
     if (xml.startsWith('<!', open)) { at = skipTo('>', open + 2); continue; }
     if (xml.charCodeAt(open + 1) === 0x2f) {
+      const end = skipTo('>', open + 2);
       const frame = frames.pop();
-      if (frame) unwind(frame);
-      at = skipTo('>', open + 2);
+      if (!frame || xml.slice(open + 2, end - 1).trimEnd() !== frame.name) malformed = true;
+      else unwind(frame.prefixes);
+      at = end;
       continue;
     }
     // Start tag: the name runs to whitespace, `/` or `>`.
     let index = open + 1;
     while (index < xml.length) {
       const code = xml.charCodeAt(index);
-      if (isXmlWhitespace(code) || code === 0x2f || code === 0x3e) break;
+      if (isXmlWhitespace(code) || code === 0x2f || code === 0x3e || code === 0x3c) break;
       index += 1;
     }
     const name = xml.slice(open + 1, index);
     const declared: Array<[string, string]> = [];
     let selfClosing = false;
     let closed = false;
-    while (index < xml.length) {
+    while (index < xml.length && !malformed) {
       const code = xml.charCodeAt(index);
       if (isXmlWhitespace(code)) { index += 1; continue; }
       if (code === 0x3e) { index += 1; closed = true; break; }
@@ -143,39 +182,41 @@ export function countWordprocessingParagraphs(xml: string): number {
       const attributeStart = index;
       while (index < xml.length) {
         const c = xml.charCodeAt(index);
-        if (isXmlWhitespace(c) || c === 0x3d || c === 0x2f || c === 0x3e) break;
+        if (isXmlWhitespace(c) || c === 0x3d || c === 0x2f || c === 0x3e || c === 0x3c) break;
         index += 1;
       }
       const attribute = xml.slice(attributeStart, index);
       while (index < xml.length && isXmlWhitespace(xml.charCodeAt(index))) index += 1;
-      if (attribute === '' || xml.charCodeAt(index) !== 0x3d) { index += 1; continue; }
+      if (attribute === '' || xml.charCodeAt(index) !== 0x3d) { malformed = true; break; }
       index += 1;
       while (index < xml.length && isXmlWhitespace(xml.charCodeAt(index))) index += 1;
       const quote = xml[index];
-      if (quote !== '"' && quote !== "'") continue;
+      if (quote !== '"' && quote !== "'") { malformed = true; break; }
       const valueEnd = xml.indexOf(quote, index + 1);
-      if (valueEnd === -1) { index = xml.length; break; }
+      if (valueEnd === -1) { malformed = true; break; }
       if (attribute === 'xmlns') declared.push(['', xml.slice(index + 1, valueEnd)]);
       else if (attribute.startsWith('xmlns:')) declared.push([attribute.slice(6), xml.slice(index + 1, valueEnd)]);
       index = valueEnd + 1;
     }
+    if (name === '' || !closed) malformed = true;
+    if (malformed) break;
     at = index;
-    if (!closed) continue;
-    const frame: string[] = [];
+    const prefixes: string[] = [];
     for (const [prefix, raw] of declared) {
       let stack = bindings.get(prefix);
       if (!stack) bindings.set(prefix, stack = []);
       stack.push(attributeValue(raw));
-      frame.push(prefix);
+      prefixes.push(prefix);
     }
     const colon = name.indexOf(':');
     const prefix = colon === -1 ? '' : name.slice(0, colon);
     const local = colon === -1 ? name : name.slice(colon + 1);
     if (local === 'p' && resolve(prefix) === WORDPROCESSINGML_NS) count += 1;
-    if (selfClosing) unwind(frame);
-    else frames.push(frame);
+    if (selfClosing) unwind(prefixes);
+    else frames.push({ name, prefixes });
   }
-  return count;
+  if (frames.length > 0) malformed = true;
+  return malformed ? Math.max(count, countLocalNameParagraphTags(xml)) : count;
 }
 
 const CFB_SIGNATURE = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];

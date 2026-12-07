@@ -82,17 +82,27 @@ export const COMPARE_CLI_EXIT_CODES: Readonly<Record<ComparisonErrorFamily | 'us
 export interface CompareCliErrorReport {
   exitCode: number;
   /** Serialized as one JSON line on stderr. */
-  payload: { error: { code: string; family?: ComparisonErrorFamily; message: string; hint?: string } };
+  payload: {
+    error: {
+      code: string;
+      family?: ComparisonErrorFamily;
+      message: string;
+      hint?: string;
+      /** `DOCUMENT_TOO_LARGE` only: both inputs' paragraph counts and the limit applied. */
+      paragraphs?: { original: number; revised: number };
+      limit?: number;
+    };
+  };
 }
 
 const INPUT_FILE_ERROR_CODES = new Set(['ENOENT', 'EACCES', 'EISDIR', 'ENOTDIR', 'EPERM']);
 
-/** Map any error the CLI raises to its exit status and stderr JSON. */
 const DOCUMENT_TOO_LARGE_CLI_HINT =
   'Pass --max-paragraphs <n> above the larger count and raise the heap with ' +
   'NODE_OPTIONS=--max-old-space-size=<MB> (about 0.4 MB per paragraph; see the docx-compare README, ' +
   '"Document size and memory").';
 
+/** Map any error the CLI raises to its exit status and stderr JSON. */
 export function compareCliErrorReport(error: unknown): CompareCliErrorReport {
   const message = error instanceof Error ? error.message : String(error);
   const hint = typeof (error as { hint?: unknown } | null)?.hint === 'string'
@@ -109,10 +119,17 @@ export function compareCliErrorReport(error: unknown): CompareCliErrorReport {
   const info = comparisonErrorInfo(error);
   if (info) {
     // The library's hint names its option; on the command line the remedy is a flag.
-    const cliHint = info.code === 'DOCUMENT_TOO_LARGE' ? DOCUMENT_TOO_LARGE_CLI_HINT : hint;
+    const tooLarge = info.code === 'DOCUMENT_TOO_LARGE';
+    const cliHint = tooLarge ? DOCUMENT_TOO_LARGE_CLI_HINT : hint;
+    const sizes = tooLarge
+      ? {
+          paragraphs: (error as { paragraphs: { original: number; revised: number } }).paragraphs,
+          limit: (error as { limit: number }).limit,
+        }
+      : {};
     return {
       exitCode: COMPARE_CLI_EXIT_CODES[info.family],
-      payload: { error: { code: info.code, family: info.family, message, ...(cliHint ? { hint: cliHint } : {}) } },
+      payload: { error: { code: info.code, family: info.family, message, ...(cliHint ? { hint: cliHint } : {}), ...sizes } },
     };
   }
   const systemCode = (error as { code?: unknown } | null)?.code;

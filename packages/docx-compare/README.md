@@ -279,8 +279,8 @@ The paragraph count is a heuristic calibrated on that workload, not a bound.
 Memory also grows with what a paragraph holds (thousands of runs in one
 paragraph, very large tables) and with headers, footers, notes and comments,
 which are not counted, so an unusual document can exhaust a small heap below
-the limit. For a hard memory bound, run the comparison in a worker with
-`resourceLimits` (see Time budget); its out-of-memory error then ends the
+the limit. To enforce a V8 heap limit, run the comparison in a worker with
+`resourceLimits` (see Time budget); running out of heap then ends the
 worker, not your process.
 
 To compare a larger document, raise both the limit and Node's heap limit,

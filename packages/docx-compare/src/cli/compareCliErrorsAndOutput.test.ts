@@ -79,7 +79,9 @@ describe('docx-comparison CLI options and output', () => {
       .then(() => undefined, (error: unknown) => error);
     const report = compareCliErrorReport(refusal);
     expect(report.exitCode).toBe(3);
-    expect(report.payload.error).toMatchObject({ code: 'DOCUMENT_TOO_LARGE', family: 'ComparisonInputError' });
+    expect(report.payload.error).toMatchObject({
+      code: 'DOCUMENT_TOO_LARGE', family: 'ComparisonInputError', paragraphs: { original: 2, revised: 1 }, limit: 1,
+    });
     expect(report.payload.error.hint).toContain('--max-paragraphs <n>');
     const result = await runCompareCli([originalPath, revisedPath, join(dir, 'out.docx'), '--max-paragraphs', '2']);
     expect('help' in result && result.help).toBeFalsy();
