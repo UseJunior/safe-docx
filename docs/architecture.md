@@ -175,3 +175,4 @@ The MCP or CLI process reads and writes only paths permitted by its filesystem p
 Safe Docx does not send document bytes to a Safe Docx service. An MCP client may send text returned by a read operation to its configured model provider; that boundary belongs to the client and provider configuration.
 
 See [Trust and conformance](trust-and-conformance.md) for safety and standards boundaries. See [Testing and evidence](testing-and-evidence.md) for the repository's behavioral and verification model.
+<!-- throwaway docs-only smoke for #1735; never merged -->
