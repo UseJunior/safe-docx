@@ -19,8 +19,9 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Decides whether the heavy jobs (build, lint, tests, real-corpus, CodeQL,
-  # MCPB bundle) need to run. Required checks gate on this in-job, step by
+  # Decides whether the heavy jobs (build, lint, tests, real-corpus, MCPB
+  # bundle) need to run. CodeQL is not one of them: it runs on every PR (see
+  # the codeql job). Required checks gate on this in-job, step by
   # step, so they still report success on docs-only PRs; a workflow-level
   # `paths:` filter would leave them pending forever and block merge.
   #
@@ -70,7 +71,7 @@ jobs:
           fi
           echo "heavy=${heavy}" >> "$GITHUB_OUTPUT"
           if [ "$heavy" = "false" ]; then
-            echo "::notice::Docs-only change: build, lint, test, real-corpus, CodeQL and MCPB jobs report success without running."
+            echo "::notice::Docs-only change: build, lint, test, real-corpus and MCPB jobs report success without running."
           fi
 
   dependency-review:
@@ -316,9 +317,10 @@ jobs:
 
   codeql:
     runs-on: ubuntu-latest
-    needs: changes
-    # Not a required check, so a plain job-level skip is safe here.
-    if: needs.changes.outputs.heavy == 'true'
+    # Runs on every PR, docs-only ones included. The default branch has a
+    # repository ruleset (Require code scanning results, tool CodeQL) that
+    # blocks merge until CodeQL has results for the PR. A skipped job leaves
+    # no results, so a docs-only PR would stay blocked for good.
     permissions:
       actions: read
       contents: read
