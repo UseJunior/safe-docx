@@ -1537,6 +1537,59 @@ baseline compatibility structure plus conditional even/odd-header and color
 scheme settings. This entry covers part presence and package wiring, not the
 Microsoft-specific meaning of compatibility mode value 15.
 
+## [ECMA-PART1-11-3-10] Main Document part located through the package relationship
+
+```yaml
+edition: 5
+part: 1
+section: "11.3.10"
+url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
+schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:document
+verifiedBy: packages/docx-core/src/primitives/part-paths.ts; packages/docx-core/src/primitives/part-paths.test.ts
+```
+
+Part 1 §11.3.10 requires a package to contain a Main Document part that is
+the target of a relationship in the package-relationship item; the part name
+in the example (`word/document.xml`) is illustrative, not required. safe-docx
+locates the main document through the officeDocument relationship of
+`_rels/.rels` (Transitional or Strict relationship type) and reads, edits and
+saves it at that name, falling back to `word/document.xml` only when no
+relationship names an existing part.
+
+## [ECMA-PART1-11-3-11] Numbering Definitions part located through the main document
+
+```yaml
+edition: 5
+part: 1
+section: "11.3.11"
+url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
+schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:numbering
+verifiedBy: packages/docx-core/src/primitives/part-paths.ts; packages/docx-core/src/primitives/part-paths.test.ts; packages/docx-compare/src/tagged/relocatedDefinitionParts.test.ts
+```
+
+Part 1 §11.3.11 makes the document's Numbering Definitions part the target of
+an implicit relationship from the Main Document part. safe-docx reads list
+definitions from, and writes resolved level property-change records back to,
+the part that relationship targets, so comparison and accept/reject act on
+the same part whatever its name.
+
+## [ECMA-PART1-11-3-12] Style Definitions part located through the main document
+
+```yaml
+edition: 5
+part: 1
+section: "11.3.12"
+url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
+schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:styles
+verifiedBy: packages/docx-core/src/primitives/part-paths.ts; packages/docx-core/src/primitives/part-paths.test.ts; packages/docx-compare/src/tagged/relocatedDefinitionParts.test.ts
+```
+
+Part 1 §11.3.12 makes the document's Style Definitions part the target of an
+implicit relationship from the Main Document part. safe-docx reads styles
+from, and writes resolved style property-change records back to, the part
+that relationship targets, so comparison and accept/reject act on the same
+part whatever its name.
+
 ## [ECMA-PART1-17-15-3-4] w:compatSetting custom compatibility setting
 
 ```yaml

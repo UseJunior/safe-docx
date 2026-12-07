@@ -18,6 +18,7 @@ import { countOperation } from '../diagnostics/operationCounters.js';
  * still wins.
  */
 const ZIP_ENTRY_DATE = new Date(Date.UTC(1980, 0, 1, 0, 0, 0));
+import { findRelatedPartPath, relatedPartRelationshipTypes, type MainDocumentRelatedPart } from '../../primitives/part-paths.js';
 
 /** Standard paths within a DOCX archive */
 export const DOCX_PATHS = {
@@ -189,17 +190,34 @@ export class DocxArchive {
   }
 
   /**
-   * Get the styles.xml content if present.
+   * The part one of the main document's relationships of `part`'s type names,
+   * or undefined. The archive's main document is always `word/document.xml`
+   * (comparison reads it there), so its relationships are the ones followed.
+   *
+   * @see https://github.com/UseJunior/safe-docx/issues/1645
    */
-  async getStylesXml(): Promise<string | null> {
-    return this.getFile(DOCX_PATHS.STYLES);
+  async mainDocumentRelatedPartPath(part: MainDocumentRelatedPart): Promise<string | undefined> {
+    return findRelatedPartPath(
+      { readTextOrNull: (path) => this.getFile(path), hasFile: (path) => this.hasFile(path) },
+      DOCX_PATHS.DOCUMENT,
+      relatedPartRelationshipTypes(part),
+    );
   }
 
   /**
-   * Get the numbering.xml content if present.
+   * Get the style definitions part content if present: the part the main
+   * document's styles relationship names, else `word/styles.xml`.
+   */
+  async getStylesXml(): Promise<string | null> {
+    return this.getFile(await this.mainDocumentRelatedPartPath('styles') ?? DOCX_PATHS.STYLES);
+  }
+
+  /**
+   * Get the numbering definitions part content if present: the part the
+   * main document's numbering relationship names, else `word/numbering.xml`.
    */
   async getNumberingXml(): Promise<string | null> {
-    return this.getFile(DOCX_PATHS.NUMBERING);
+    return this.getFile(await this.mainDocumentRelatedPartPath('numbering') ?? DOCX_PATHS.NUMBERING);
   }
 
   /**
