@@ -1104,7 +1104,7 @@ part: 1
 section: "17.3.1.12"
 url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
 schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:ind
-verifiedBy: packages/docx-core/src/generation/emit/properties.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/paragraph-layout.test.ts; packages/docx-markdoc/src/create/paragraph-first-line-indent.test.ts; packages/docx-markdoc/src/create/front-list.test.ts
+verifiedBy: packages/docx-core/src/generation/emit/properties.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/paragraph-layout.test.ts; packages/docx-markdoc/src/create/paragraph-first-line-indent.test.ts; packages/docx-markdoc/src/create/paragraph-tab-stops.test.ts
 ```
 
 `w:ind` sets a paragraph's indentation. A `docx-markdoc create`
@@ -1118,8 +1118,9 @@ read-back reads every attribute of a body paragraph's direct `w:ind`, and the
 build compares it with the source. A named paragraph style of the style
 profile carries its `w:left`, `w:firstLine` or `w:hanging` in its own
 `w:pPr`, under the same rules, and a tag's direct indents over the style's
-are held to them as a whole. A `{% front-list %}` entry carries
-`w:left` and `w:hanging` of one size, the title column. `w:start`/`w:end` and the character-unit
+are held to them as a whole. An exhibit index built from a tag carries
+`w:left` and `w:hanging` of one size with a tab stop at the same position
+(see §17.3.1.38). `w:start`/`w:end` and the character-unit
 attributes are not written by `create`.
 
 ## [ECMA-PART1-17-3-1-13] w:jc paragraph alignment
@@ -1179,17 +1180,21 @@ part: 1
 section: "17.3.1.37"
 url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
 schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:CT_TabStop
-verifiedBy: packages/docx-core/src/generation/emit/properties.ts; packages/docx-markdoc/src/create/theme.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/front-list.test.ts
+verifiedBy: packages/docx-core/src/generation/emit/properties.ts; packages/docx-core/src/generation/validate-spec.ts; packages/docx-markdoc/src/create/theme.ts; packages/docx-markdoc/src/create/profile.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/paragraph-tab-stops.test.ts
 ```
 
 A `w:tab` inside `w:pPr/w:tabs` defines one custom tab stop: its alignment
 (`w:val`), its position (`w:pos`, in twips measured from the page margin) and
-an optional leader. Each `docx-markdoc create` `{% front-list %}` entry
-carries one left tab stop at the title column, `w:pos` equal to the entry's
-left indent. The read-back reads every direct tab stop of a body paragraph as
-`tab.<w:val>=<w:pos>` in its layout token, and the build compares it with the
-source. Tab stops in styles, `clear` stops and leaders are not written by
-`create`.
+an optional leader (`w:leader`). docx-core generation writes the `left`,
+`center`, `right` and `decimal` alignments of ST_TabJc and the `dot`, `hyphen`
+and `underscore` leaders of ST_TabTlc (`none` is left unwritten).
+`docx-markdoc create` writes each stop of a `{% paragraph-layout tabs="…" %}`,
+or of a named profile style's `tabs`, as one such `w:tab`, its position given
+in inches and written in twips. The read-back reads every direct tab stop of a
+body paragraph, and every stop of a named style, as
+`tab.<w:val>=<w:pos>[/<w:leader>]`, and the build compares it with the
+source and the profile. `bar`, `clear` and `num` stops and the `heavy` and
+`middleDot` leaders are not written by `create`.
 
 ## [ECMA-PART1-17-3-1-38] w:tabs set of custom tab stops
 
@@ -1199,18 +1204,21 @@ part: 1
 section: "17.3.1.38"
 url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
 schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tabs
-verifiedBy: packages/docx-core/src/generation/emit/properties.ts; packages/docx-markdoc/src/create/theme.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/front-list.test.ts
+verifiedBy: packages/docx-core/src/generation/emit/properties.ts; packages/docx-core/src/generation/validate-spec.ts; packages/docx-markdoc/src/create/theme.ts; packages/docx-markdoc/src/create/profile.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/paragraph-tab-stops.test.ts
 ```
 
 `w:tabs` holds the custom tab stops a paragraph's tab characters use; stops
 from the style hierarchy add to it, and a hanging indent (`w:ind w:hanging`)
-implicitly creates a stop at its position. A `docx-markdoc create`
-`{% front-list %}` entry is a label, a tab character and a title in one
-paragraph whose `w:ind` `w:left` and `w:hanging` and whose one explicit left
-stop are all at the title column, so the title starts at the stop and a
-wrapped title continues under it. The explicit stop repeats the implicit
+implicitly creates a stop at its position. `docx-markdoc create` writes a
+paragraph's `tabs` as its own `w:tabs`, in the order written. A paragraph in
+a named profile style with its own `tabs` writes only its own stops
+directly, adding them to the style's, as this merge rule says. The README's
+exhibit-index recipe puts `w:ind` `w:left` and `w:hanging` and one explicit
+left stop at the same position, so the title starts at the stop and a
+wrapped title continues under it; the explicit stop repeats the implicit
 one for readers that do not apply the hanging-indent rule. `pull` writes a
-paragraph added in Word with that layout back as a front-list entry.
+body paragraph added in Word with direct stops in the tag's vocabulary as a
+`{% paragraph-layout tabs="…" %}`.
 
 ## [ECMA-PART1-17-3-1-23] w:pageBreakBefore start paragraph on next page
 
@@ -3164,7 +3172,7 @@ part: 1
 section: "17.3.3.32"
 url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
 schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tab
-verifiedBy: packages/docx-compare/src/fieldComparisonSemantics.ts; packages/docx-compare/src/tagged/trackChangesAcceptorAst.ts; packages/docx-compare/src/tagged/pipeline.ts; packages/docx-compare/src/tagged/taggedTreeSerializer.ts; packages/docx-compare/src/tagged/publicationGateLayoutTopology.test.ts; packages/docx-markdoc/src/create/theme.ts; packages/docx-markdoc/src/create/front-list.test.ts
+verifiedBy: packages/docx-compare/src/fieldComparisonSemantics.ts; packages/docx-compare/src/tagged/trackChangesAcceptorAst.ts; packages/docx-compare/src/tagged/pipeline.ts; packages/docx-compare/src/tagged/taggedTreeSerializer.ts; packages/docx-compare/src/tagged/publicationGateLayoutTopology.test.ts; packages/docx-markdoc/src/create/theme.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/paragraph-tab-stops.test.ts
 ```
 
 Part 1 §17.3.3.32 defines run-content `w:tab` as a tab character. The tagged
@@ -3179,9 +3187,11 @@ both projections.
 The claim is bounded to the comparison publication gate's text projection: it says a dropped or
 added element changes the projection, not how the character is laid out or rendered.
 
-`docx-markdoc create` writes the TAB between a `{% front-list %}` entry's
-label and title as a `w:tab` run, and its read-back reads it back as U+0009,
-compared exactly with the source.
+`docx-markdoc create` writes each TAB character of a `{% paragraph-layout %}`
+paragraph as a `w:tab` run, and its read-back reads it back as U+0009,
+compared exactly with the source. Because a literal tab inside `w:t` reads
+back as the same character, the layout comparison also counts the
+paragraph's `w:tab` runs against the source's TABs.
 
 ## [ECMA-PART1-17-3-3-1] Break run content (w:br)
 

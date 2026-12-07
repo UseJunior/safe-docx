@@ -6,6 +6,8 @@ import {
   PARAGRAPH_LAYOUT_HANGING_INDENTS,
   PARAGRAPH_LAYOUT_LEFT_INDENTS,
   type ParagraphLayoutAlignment,
+  parseParagraphLayoutTabs,
+  type ParagraphLayoutTabStop,
 } from './layout-vocabulary.js';
 
 /**
@@ -45,7 +47,8 @@ export type CreationProfile = {
  * closed lists of inches (`indentLeftIn` is `indent-left`, `indentFirstIn`
  * `indent-first`, `indentHangingIn` `indent-hanging`), under the same rules
  * (a hanging indent at most the left indent, never with a first-line
- * indent). `keepWithNext` and `keepLines` are its flags. Spacing before and
+ * indent). `tabs` takes the tag's list of tab stops (`"6.5 right dot"`), and a
+ * paragraph's own `tabs` add to it. `keepWithNext` and `keepLines` are its flags. Spacing before and
  * after is in points, as `spacingAfterPt` is for the whole document.
  * `basedOn` is `"Body Text"` (the default: the house body style, so the
  * style keeps the body's alignment and spacing unless it sets its own) or
@@ -57,6 +60,8 @@ export type CreationParagraphStyle = {
   indentLeftIn?: number;
   indentFirstIn?: number;
   indentHangingIn?: number;
+  /** Its tab stops, parsed from the profile's `tabs` string. */
+  tabs?: readonly ParagraphLayoutTabStop[];
   spacingBeforePt?: number;
   spacingAfterPt?: number;
   keepWithNext?: boolean;
@@ -254,7 +259,7 @@ export const PARAGRAPH_STYLE_PARENTS = { 'Body Text': CREATION_STYLE.body, Norma
 export type ParagraphStyleParent = keyof typeof PARAGRAPH_STYLE_PARENTS;
 
 /** The keys a named paragraph style admits, in the order diagnostics list them. */
-const PARAGRAPH_STYLE_KEYS = ['basedOn', 'align', 'indentLeftIn', 'indentFirstIn', 'indentHangingIn', 'spacingBeforePt', 'spacingAfterPt', 'keepWithNext', 'keepLines'] as const;
+const PARAGRAPH_STYLE_KEYS = ['basedOn', 'align', 'indentLeftIn', 'indentFirstIn', 'indentHangingIn', 'tabs', 'spacingBeforePt', 'spacingAfterPt', 'keepWithNext', 'keepLines'] as const;
 
 /** The largest `spacingBeforePt` or `spacingAfterPt` of a named style, in points. */
 export const PARAGRAPH_STYLE_SPACING_MAX_PT = 72;
@@ -354,6 +359,13 @@ function resolveParagraphStyles(input: unknown): Record<string, CreationParagrap
     if (definition.indentLeftIn !== undefined) style.indentLeftIn = profileInches(definition.indentLeftIn, `${where}.indentLeftIn`, PARAGRAPH_LAYOUT_LEFT_INDENTS);
     if (definition.indentFirstIn !== undefined) style.indentFirstIn = profileInches(definition.indentFirstIn, `${where}.indentFirstIn`, PARAGRAPH_LAYOUT_FIRST_LINE_INDENTS);
     if (definition.indentHangingIn !== undefined) style.indentHangingIn = profileInches(definition.indentHangingIn, `${where}.indentHangingIn`, PARAGRAPH_LAYOUT_HANGING_INDENTS);
+    if (definition.tabs !== undefined) {
+      const stops = typeof definition.tabs === 'string' ? parseParagraphLayoutTabs(definition.tabs) : 'it is not a string';
+      if (typeof stops === 'string') {
+        throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `${where}.tabs ${JSON.stringify(definition.tabs)} is not a list of tab stops: ${stops}; write it as {% paragraph-layout tabs="…" %} takes it, such as "3 center, 6.5 right dot".`);
+      }
+      style.tabs = stops;
+    }
     for (const key of ['spacingBeforePt', 'spacingAfterPt'] as const) {
       const value = definition[key];
       if (value === undefined) continue;
@@ -401,6 +413,7 @@ function paragraphStyleSpec(name: string, style: CreationParagraphStyle): StyleS
   const paragraph: NonNullable<StyleSpec['paragraph']> = {
     ...(style.align ? { alignment: style.align } : {}),
     ...(Object.keys(indent).length > 0 ? { indent } : {}),
+    ...(style.tabs ? { tabs: tabStopSpecs(style.tabs) } : {}),
     ...(Object.keys(spacing).length > 0 ? { spacing } : {}),
     ...(style.keepWithNext ? { keepNext: true } : {}),
     ...(style.keepLines ? { keepLines: true } : {}),
@@ -412,6 +425,16 @@ function paragraphStyleSpec(name: string, style: CreationParagraphStyle): StyleS
     basedOn: PARAGRAPH_STYLE_PARENTS[style.basedOn ?? 'Body Text'],
     ...(Object.keys(paragraph).length > 0 ? { paragraph } : {}),
   };
+}
+
+/**
+ * Tab stops in docx-core's terms: each position in twips (`w:pos`, from the
+ * margin), its alignment as `w:val` and its leader as `w:leader`.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.37
+ */
+export function tabStopSpecs(stops: readonly ParagraphLayoutTabStop[]): NonNullable<ParagraphSpec['tabs']> {
+  return stops.map((stop) => ({ posTwips: twipsFromIn(Number(stop.position)), align: stop.align, ...(stop.leader === 'none' ? {} : { leader: stop.leader }) }));
 }
 
 /**

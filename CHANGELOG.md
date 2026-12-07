@@ -2,18 +2,24 @@
 
 ## Unreleased
 
-- `docx-markdoc create` can write an index of exhibits or schedules with the
-  titles aligned in a second column. Each line of
-  `{% front-list tab=1.5 %}…{% /front-list %}` is a label, one TAB character
-  and a title ("Exhibit A", TAB, "Form of Note"); it becomes a left-aligned
-  paragraph with a left tab stop at `tab` inches (default 1.5) and a hanging
-  indent of the same size, so a long title wraps under the title column. A
-  line without exactly one TAB, outside any markup, fails with
-  `INVALID_FRONT_LIST`. The build verifies each entry's TAB, tab stop and
-  indents against the source, and `pull` writes Word edits back: reworded
-  titles in place, deleted entries, and entries added by pressing Enter at
-  the end of an entry. Front matter could not be recreated before, since a
-  table always draws borders and a paragraph had no tab stop. (#1710)
+- `docx-markdoc create` gives `{% paragraph-layout %}` a `tabs` attribute: tab
+  stops written as `w:tabs`, separated by commas, each a position in inches
+  from the margin (`0.25` to `7.5` in steps of `0.25`), an alignment (`left`,
+  `center`, `right`, `decimal`) and an optional leader (`none`, `dot`,
+  `hyphen`, `underscore`), as in `tabs="0.5 left, 6.5 right dot"`. In a
+  paragraph-layout paragraph a typed TAB becomes a `w:tab` run. A TAB at the
+  start or end of a source line, which Markdown would drop, fails with
+  `INVALID_PARAGRAPH_LAYOUT`. A style profile's named paragraph style takes
+  `tabs` too, and a paragraph's own stops are added to its style's. The
+  read-back, the source round trip and the named-style check compare tab
+  stops and the count of tab runs, each with negative controls. `pull` writes
+  TABs in paragraph-layout paragraphs, and writes an added paragraph with tab
+  stops as a `{% paragraph-layout tabs="…" %}`. The PDF word check reads a
+  leader drawn into the words around a TAB. The README has recipes built only
+  from these attributes: an exhibit index, a table-of-contents line with dot
+  leaders and a right-aligned page number, and a signature line. docx-core's
+  tab stops gain the `decimal` alignment and the `hyphen` leader. (#1710)
+
 - `docx-markdoc create` writes notes to draft. An inline
   `{% ntd id="…" %}…{% /ntd %}` marks the anchor text and top-level
   `{% rationale for="…" visibility="internal|external-facing" %}` blocks
@@ -43,6 +49,17 @@
   `validate --create`. The build reads each named style back from styles.xml
   against the profile, and `pull` writes a paragraph added in a named style
   as a styled tag. (#1712)
+- `docx-markdoc create` admits bookkeeping keys in the frontmatter. A key
+  that starts `x-` (`x-version: 3`, `x-description: …`) takes any one-line
+  value and is never rendered, checked against the fixed keys or written to
+  the document properties, so the DOCX is byte-identical to the build
+  without it; only the source-wide control-character check still applies.
+  `validate --create` admits it the same way and `pull` keeps the line.
+  Every other unknown key still fails with `UNSUPPORTED_CREATION_FRONTMATTER`,
+  and the message now names the key a near miss most likely means
+  (`titel` → `title`) or, otherwise, explains the `x-` namespace and, when
+  one exists, gives the line rewritten as metadata (`x-version: 3`).
+  Before, an author had to strip such lines before every build. (#1707)
 
 ## 0.27.0
 

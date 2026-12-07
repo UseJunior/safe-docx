@@ -166,7 +166,7 @@ function literalPieces(line: string): string[] {
 }
 
 /**
- * Text a rendered PDF must contain: the first and last paragraphs and the
+ * Text a rendered PDF must contain: the first and last paragraphs (each side of a TAB on its own) and the
  * header and footer text each section is sure to show. A section without
  * `w:titlePg` shows its own header and footer on every page; a section with
  * it shows its first-page slots on its first page, and its other header and
@@ -184,7 +184,10 @@ export function requiredPdfText(created: CreatedDocument): string[] {
     return first ? [first.header, first.footer] : [headers[section] ?? null, footer];
   });
   const running = stories.flatMap((story) => story ?? []).flatMap(literalPieces);
-  return [...new Set([title, lastNeedle, ...running].filter((value): value is string => Boolean(value?.trim())))];
+  // A TAB renders as space or as a leader (dots, hyphens, underscores up to a tab stop), never as text: each side of
+  // one is required on its own.
+  const pieces = [title, lastNeedle].flatMap((paragraph) => (paragraph?.includes('\t') ? paragraph.split('\t').map((piece) => piece.trim()).filter((piece) => /[\p{L}\p{N}]/u.test(piece)) : [paragraph]));
+  return [...new Set([...pieces, ...running].filter((value): value is string => Boolean(value?.trim())))];
 }
 
 const sha256File = async (target: string): Promise<string> => createHash('sha256').update(await readFile(target)).digest('hex');

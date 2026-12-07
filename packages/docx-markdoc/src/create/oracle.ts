@@ -68,13 +68,11 @@ import { resolveCreationProfile } from './profile.js';
  *   `w:pPr`, the tag's `style` as `w:pStyle` (the style name without its spaces),
  *   the tag's alignment as `w:jc` (`justify` is `both`) and its
  *   indents as `w:ind` in twips (1440 to the inch): `indent-left` as
- *   `w:left`, `indent-first` as `w:firstLine`, `indent-hanging` as `w:hanging`
+ *   `w:left`, `indent-first` as `w:firstLine`, `indent-hanging` as `w:hanging`,
+ *   and its `tabs` as `w:tabs`, one `w:tab` per stop in the order written, its
+ *   position in twips, its alignment as `w:val` and a leader other than `none`
+ *   as `w:leader`; each TAB character of its text is a `w:tab` run
  *   (see {@link SourceBodyEntry.layout});
- * - each source line of a `{% front-list %}` is one body paragraph: its text
- *   as written, the TAB between label and title read back as a tab, and in its
- *   own `w:pPr` `w:jc` `left`, `w:ind` `w:left` and `w:hanging` both at the
- *   tag's `tab` (1.5 inches when the tag gives none) in twips, and one left tab
- *   stop there (`jc=left ind.left=2160 ind.hanging=2160 tab.left=2160`);
  *   no other body paragraph sets alignment, indents or tab stops directly.
  */
 
@@ -140,10 +138,10 @@ export type SourceBodyEntry = {
   /**
    * For a paragraph of a `{% paragraph-layout %}`: its profile style (`w:pStyle`), direct `w:jc`, `w:ind`, `w:keepNext`
    * and `w:keepLines` as one token, `pStyle=<id>` then `jc=<val>` then `ind.left=<twips>`, `ind.firstLine=<twips>` and `ind.hanging=<twips>`, then
-   * `keepNext` and `keepLines` for `keep-with-next` and `keep-lines`
-   * (`jc=left ind.left=720 ind.hanging=720 keepNext`), in the form the read-back
-   * writes. For a `{% front-list %}` entry, its alignment, indents and tab stop
-   * (`jc=left ind.left=2160 ind.hanging=2160 tab.left=2160`). Absent on every other paragraph.
+   * `tab.<align>=<twips>` (`/<leader>` after it for a leader) for each stop of `tabs`, then
+   * `keepNext` and `keepLines` for `keep-with-next` and `keep-lines`, and last `tabRuns=<count>` when its text holds
+   * TAB characters (`jc=left ind.left=720 ind.hanging=720 tab.right=9360/dot keepNext tabRuns=1`), in the form the
+   * read-back writes. Absent on every other paragraph.
    */
   layout?: string;
   /**
@@ -156,6 +154,9 @@ export type SourceBodyEntry = {
   signer?: true;
 };
 
+/** The character each tab leader draws, as LibreOffice exports it to a PDF text layer. */
+const LEADER_CHARACTERS: Readonly<Record<string, string>> = { dot: '.', hyphen: '-', underscore: '_' };
+
 /** `w:jc` values of the `{% paragraph-layout align %}` words, duplicated on purpose from the lowering. */
 const LAYOUT_JC: Readonly<Record<string, string>> = { left: 'left', center: 'center', right: 'right', justify: 'both' };
 
@@ -167,42 +168,30 @@ const LAYOUT_JC: Readonly<Record<string, string>> = { left: 'left', center: 'cen
  */
 const LAYOUT_FLAG_ALIASES = { 'keep-with-next': 'keepNext', 'keep-lines': 'keepLines' } as const;
 
-/** The title column of a `{% front-list %}` without `tab`, in inches: a contract constant, duplicated on purpose from the grammar. */
-const FRONT_LIST_TAB_INCHES = '1.5';
-
-/** The layout token of every entry of a `{% front-list %}`, read straight from the source. */
-function sourceFrontListLayout(node: MarkdocNode): string {
-  const twips = Math.round(Number(layoutWord(node.attributes.tab) ?? FRONT_LIST_TAB_INCHES) * 1440);
-  // One entry, one TAB, written as a `w:tab` run.
-  return `jc=left ind.left=${twips} ind.hanging=${twips} tab.left=${twips} tabRuns=1`;
-}
-
-/** Each source line of a `{% front-list %}` as its own inline node: a soft break ends an entry. */
-function frontListEntries(node: MarkdocNode): MarkdocNode[] {
-  const paragraphs = node.children.filter((child) => child.type === 'paragraph');
-  if (paragraphs.length === 0) return [node];
-  return paragraphs.flatMap((paragraph) => {
-    const lines: MarkdocNode[][] = [[]];
-    for (const child of paragraph.children.flatMap((inner) => (inner.type === 'inline' ? inner.children : [inner]))) {
-      if (child.type === 'softbreak') lines.push([]);
-      else lines.at(-1)!.push(child);
-    }
-    return lines.map((children, index) => {
-      const line = new Markdoc.Ast.Node('inline', {}, children);
-      line.lines = paragraph.lines.length > 0 ? [paragraph.lines[0]! + index, paragraph.lines[0]! + index + 1] : [];
-      return line;
-    });
-  });
-}
-
 /** A `{% paragraph-layout %}` attribute's text: a number (`indent-left=0.5`) reads as its decimal text. */
 function layoutWord(value: unknown): string | undefined {
   if (typeof value === 'number' && Number.isFinite(value)) return String(value);
   return typeof value === 'string' ? value : undefined;
 }
 
-/** The layout token a `{% paragraph-layout %}` tag's attributes call for, read straight from the source. */
-function sourceParagraphLayout(node: MarkdocNode): string {
+/**
+ * The `tab.<align>=<twips>[/<leader>]` parts of a `tabs` value (`"3 center, 6.5 right dot"`): comma-separated stops,
+ * each a position in inches, an alignment and an optional leader. Duplicated on purpose from the grammar's parser;
+ * validation has already refused a malformed value.
+ */
+function sourceTabStops(value: unknown): string[] {
+  if (typeof value !== 'string') return [];
+  return value.split(',').map((stop) => {
+    const [position = '', align = '', leader = 'none'] = stop.trim().split(/\s+/u);
+    return `tab.${align}=${Math.round(Number(position) * 1440)}${leader === 'none' ? '' : `/${leader}`}`;
+  });
+}
+
+/**
+ * The layout token a `{% paragraph-layout %}` tag's attributes call for, read straight from the source, for a
+ * paragraph of it with `text`: its TAB characters are counted as tab runs.
+ */
+function sourceParagraphLayout(node: MarkdocNode, text: string): string {
   const parts: string[] = [];
   // A named profile style is the paragraph's w:pStyle, its ID the name without spaces (contract, duplicated on
   // purpose from the profile): the tag's other attributes are written directly, over the style.
@@ -219,9 +208,12 @@ function sourceParagraphLayout(node: MarkdocNode): string {
   if (left !== undefined) parts.push(`ind.left=${left}`);
   if (firstLine !== undefined) parts.push(`ind.firstLine=${firstLine}`);
   if (hanging !== undefined) parts.push(`ind.hanging=${hanging}`);
+  parts.push(...sourceTabStops(node.attributes.tabs));
   const flag = (name: keyof typeof LAYOUT_FLAG_ALIASES) => node.attributes[name] === true || node.attributes[LAYOUT_FLAG_ALIASES[name]] === true;
   if (flag('keep-with-next')) parts.push('keepNext');
   if (flag('keep-lines')) parts.push('keepLines');
+  const tabs = text.split('\t').length - 1;
+  if (tabs > 0) parts.push(`tabRuns=${tabs}`);
   return parts.join(' ');
 }
 
@@ -243,6 +235,11 @@ export type SourceProjection = {
   firstPage?: Array<{ header: string[] | null; footer: string[] | null } | null>;
   /** Present when the source has a `{% toc /%}`, which declares the table of contents styles (an empty one included). */
   tableOfContents?: true;
+  /**
+   * The characters a tab leader of the source draws (`.` for `dot`, `-` for `hyphen`, `_` for `underscore`), from the
+   * `tabs` of each `{% paragraph-layout %}` and of the profile style it names. Absent when no paragraph has a leader.
+   */
+  tabLeaders?: string[];
   /** Footnotes in the order of their references in `body`; the note numbered n is entry n - 1. */
   footnotes?: SourceFootnote[];
   /**
@@ -668,7 +665,7 @@ function inlineText(node: MarkdocNode, references: CrossReferenceTexts = new Map
  * `{% smallcaps %}Certain Definitions{% /smallcaps %}` is still a body
  * paragraph with that text.
  */
-const BLOCK_TAGS: ReadonlySet<string> = new Set(['center', 'legend', 'paragraph-layout', 'front-list', 'signer', 'table', 'section', 'page-break', 'footnote', 'run-in-paragraph', 'toc']);
+const BLOCK_TAGS: ReadonlySet<string> = new Set(['center', 'legend', 'paragraph-layout', 'signer', 'table', 'section', 'page-break', 'footnote', 'run-in-paragraph', 'toc']);
 
 /** The one block tag a paragraph stands for when that tag is its only content. */
 function soleTag(paragraph: MarkdocNode): MarkdocNode | undefined {
@@ -729,8 +726,11 @@ function tableOfContentsEntries(ast: MarkdocNode, headings: ReadonlyMap<MarkdocN
  */
 export function projectSourceText(source: string, options: { reader?: ProjectionReader; notes?: CreationNotesOptions; profile?: unknown } = {}): SourceProjection {
   const ast = Markdoc.parse(source);
-  applyCreationNotes(ast, options.notes ?? {}, resolveCreationProfile(options.profile));
+  const profile = resolveCreationProfile(options.profile);
+  applyCreationNotes(ast, options.notes ?? {}, profile);
   const reader = options.reader ?? 'word';
+  // The characters of the tab leaders the source's paragraphs use, their own or their profile style's.
+  const tabLeaders = new Set<string>();
   const { texts: crossReferences, places } = crossReferenceTexts(ast, reader);
   const position: WalkPosition = { lists: new Map(), footnote: false };
   const textOf = (node: MarkdocNode) => inlineText(node, crossReferences, position, reader);
@@ -814,13 +814,14 @@ export function projectSourceText(source: string, options: { reader?: Projection
         for (const paragraph of paragraphsOfTag(node)) push(paragraph === node ? node.children.map(textOf).join('') : textOf(paragraph), paragraph);
         return;
       case 'paragraph-layout': {
-        const layout = sourceParagraphLayout(node);
-        for (const paragraph of paragraphsOfTag(node)) push(paragraph === node ? node.children.map(textOf).join('') : textOf(paragraph), paragraph, { layout });
-        return;
-      }
-      case 'front-list': {
-        const layout = sourceFrontListLayout(node);
-        for (const entry of frontListEntries(node)) push(entry === node ? node.children.map(textOf).join('') : textOf(entry), entry, { layout });
+        const styled = typeof node.attributes.style === 'string' && Object.hasOwn(profile.paragraphStyles ?? {}, node.attributes.style) ? profile.paragraphStyles![node.attributes.style]!.tabs ?? [] : [];
+        for (const leader of [...sourceTabStops(node.attributes.tabs).map((stop) => stop.split('/')[1]), ...styled.map((stop) => stop.leader)]) {
+          if (leader !== undefined && LEADER_CHARACTERS[leader]) tabLeaders.add(LEADER_CHARACTERS[leader]);
+        }
+        for (const paragraph of paragraphsOfTag(node)) {
+          const text = paragraph === node ? node.children.map(textOf).join('') : textOf(paragraph);
+          push(text, paragraph, { layout: sourceParagraphLayout(node, text) });
+        }
         return;
       }
       case 'signer': {
@@ -924,6 +925,7 @@ export function projectSourceText(source: string, options: { reader?: Projection
     ...(headers.some((header) => header !== null) ? { headers } : {}),
     ...(firstPage.some((entry) => entry !== null) ? { firstPage } : {}),
     ...(hasTableOfContents ? { tableOfContents: true as const } : {}),
+    ...(tabLeaders.size > 0 ? { tabLeaders: [...tabLeaders].sort() } : {}),
     ...(footnotes.length ? { footnotes } : {}),
     ...(footnoteInventory.length ? { footnoteReferenceInventory: footnoteInventory } : {}),
     ...(xrefs.length || inventory.length ? { crossReferences: xrefs, crossReferenceTargets: targets, crossReferenceInventory: inventory } : {}),
@@ -1196,6 +1198,10 @@ export const PDF_WORD_LIMITATIONS =
   'Two observed LibreOffice behaviours are assumed: a header row is never left alone at a page bottom (it stays with the first body row), and a table\'s last row can spill its empty remainder onto the next page, repeating the header there. ' +
   'The check passes only when every start that fits explains the same source words; if none fits, or starts that fit disagree (for example, a table with empty trailing rows followed by a table with the same header, or two such tables back to back at a page start), it fails. The text alone cannot always show layout, so such cases fail even when the PDF is right (a false failure); an ambiguity is never settled by a guess.';
 
+/** Added to the normalization when the source has a tab leader. */
+export const PDF_LEADER_NORMALIZATION =
+  'With a tab leader in the source, a run of three or more of its character (. for dot, - for hyphen, _ for underscore) inside a word splits the word there and is dropped, on both sides: LibreOffice draws a leader as such a run joined to the words around the TAB. A word that is only such a run is kept whole.';
+
 /** Added to the limitations when the source has a header or a first-page variant. */
 export const PDF_HEADER_LIMITATIONS =
   'With a header, LibreOffice writes each page\'s header before its footer, and both before the body; the region at the head of each page is the header\'s words, then the footer\'s, with the page number and the page count as the PDF numbers them. With w:titlePg, the first page of each section must show its first-page header and footer, and its other pages the others. A page whose region matches no section\'s header and footer fails.';
@@ -1215,7 +1221,11 @@ type PdfPiece = PdfToken & { token: number; piece?: { at: number; of: number } }
  * page's footer region, and repeated table header rows.
  */
 export function comparePdfWords(source: SourceProjection, pageTexts: readonly string[], layoutTexts?: readonly string[]): PdfWordComparison {
-  const words = (text: string) => text.normalize('NFKC').split(/[\s\u00a0]+/u).filter(Boolean);
+  // A tab leader is drawn as a run of its character joined to the words either side ("Definitions.....17"): with a
+  // leader in the source, a run of three or more of its character inside a token splits it there, on both sides.
+  const leaderRun = source.tabLeaders?.length ? new RegExp(`(?:${source.tabLeaders.map((char) => `${char === '.' ? '\\.' : char}{3,}`).join('|')})`, 'gu') : undefined;
+  const splitLeaders = (token: string) => (leaderRun && !new RegExp(`^${leaderRun.source}$`, 'u').test(token) ? token.split(leaderRun).filter(Boolean) : [token]);
+  const words = (text: string) => text.normalize('NFKC').split(/[\s\u00a0]+/u).filter(Boolean).flatMap(splitLeaders);
   const expected: ExpectedToken[] = [];
   let listMarkers = 0;
   // A footnote reference shows its number where it sits, joined to the text around it ("Company1").
@@ -1476,7 +1486,7 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
     const unexplainedExtra = groupSpans(extraIdx, pdf.map((token) => token.word), pdf.map((token) => (token.piece?.at ?? 0) > 0));
     const result: PdfWordComparison = {
       passed: ops !== null && missingSpans.length === 0 && unexplainedExtra.length === 0 && footerMismatches.length === 0 && unverifiedTableHeaders.length === 0 && footnoteMismatches.length === 0,
-      normalization: PDF_WORD_NORMALIZATION,
+      normalization: leaderRun ? `${PDF_WORD_NORMALIZATION} ${PDF_LEADER_NORMALIZATION}` : PDF_WORD_NORMALIZATION,
       alignment: ops ? 'complete' : 'over-budget',
       expectedWords: sourceWords,
       pdfWords: read.length,

@@ -1,4 +1,4 @@
-import Markdoc, { type Node as MarkdocNode } from '@markdoc/markdoc';
+import type { Node as MarkdocNode } from '@markdoc/markdoc';
 import { BookmarkNameError, bookmarkNamesForSlugs } from '@usejunior/docx-core';
 import { DocxMarkdocError } from '../errors.js';
 import { HEADING_NUMBER_SCHEMES, RUN_IN_LEVELS, type HeadingNumberScheme, type RunInLevel } from './list-numbering.js';
@@ -7,6 +7,9 @@ import {
   PARAGRAPH_LAYOUT_FIRST_LINE_INDENTS,
   PARAGRAPH_LAYOUT_HANGING_INDENTS,
   PARAGRAPH_LAYOUT_LEFT_INDENTS,
+  PARAGRAPH_LAYOUT_TAB_ALIGNMENTS,
+  PARAGRAPH_LAYOUT_TAB_LEADERS,
+  parseParagraphLayoutTabs,
   type ParagraphLayoutAlignment,
 } from './layout-vocabulary.js';
 import type { CreationParagraphStyle } from './profile.js';
@@ -38,6 +41,22 @@ export const RUNNING_TEXT_KEYS = [
 
 /** Every frontmatter key the creation grammar admits, in the order diagnostics list them. */
 export const CREATION_FRONTMATTER_KEYS: ReadonlySet<string> = new Set(['title', 'author', 'date', 'modified', 'last-modified-by', 'application', ...RUNNING_TEXT_KEYS, 'fill-ins', 'heading-numbers', 'notes']);
+
+/**
+ * A frontmatter line in the reserved metadata namespace: a key that starts
+ * `x-` (either case) followed by an ASCII letter or digit, then ASCII letters,
+ * digits, `-` or `_` (`x-version: 3`, `x-description: …`). Such a line is the
+ * author's own bookkeeping: any one-line value is accepted, and it is never
+ * rendered, validated as a key or carried into the parsed frontmatter, so a
+ * source builds the same bytes with or without it. Like every line of the
+ * source, it is still subject to the source-wide character check
+ * ({@link checkCreationSourceCharacters}), which runs before parsing. The
+ * prefix keeps typo protection for the real keys: `titel:` is still an error,
+ * because it does not start `x-`.
+ *
+ * @see https://github.com/UseJunior/safe-docx/issues/1707
+ */
+export const CREATION_METADATA_KEY_RE = /^[xX]-[A-Za-z0-9][A-Za-z0-9_-]*:/u;
 
 /** `header-align`, `footer-align` and `page-number-align` values. */
 export const RUNNING_TEXT_ALIGNMENTS = ['left', 'center', 'right'] as const;
@@ -85,7 +104,13 @@ export {
   PARAGRAPH_LAYOUT_FIRST_LINE_INDENTS,
   PARAGRAPH_LAYOUT_HANGING_INDENTS,
   PARAGRAPH_LAYOUT_LEFT_INDENTS,
+  PARAGRAPH_LAYOUT_TAB_ALIGNMENTS,
+  PARAGRAPH_LAYOUT_TAB_LEADERS,
+  PARAGRAPH_LAYOUT_TAB_POSITIONS,
+  formatParagraphLayoutTabs,
+  parseParagraphLayoutTabs,
   type ParagraphLayoutAlignment,
+  type ParagraphLayoutTabStop,
 } from './layout-vocabulary.js';
 
 /**
@@ -100,10 +125,12 @@ export type CreationAttributeSpec = {
   readonly name: string;
   /**
    * Its closed list of values, `'true-only'` for a flag written only as
-   * `name=true`, or `'profile-style'` for the name of a style the style
-   * profile defines (`style`), which only the profile closes.
+   * `name=true`, `'profile-style'` for the name of a style the style
+   * profile defines (`style`), which only the profile closes, or
+   * `'tab-stops'` for a list of tab stops (`tabs`, see
+   * {@link parseParagraphLayoutTabs}).
    */
-  readonly values: readonly string[] | 'true-only' | 'profile-style';
+  readonly values: readonly string[] | 'true-only' | 'profile-style' | 'tab-stops';
   /**
    * OOXML local names (without the `w:` prefix, which Markdoc's tag grammar
    * cannot hold) accepted as a second spelling and renamed to `name` before
@@ -178,6 +205,12 @@ export const PARAGRAPH_LAYOUT_ATTRIBUTE_SPECS: readonly CreationAttributeSpec[] 
     ooxmlValue: inchesFromTwips('indent-hanging', PARAGRAPH_LAYOUT_HANGING_INDENTS),
   },
   {
+    name: 'tabs',
+    values: 'tab-stops',
+    ooxmlNames: ['tab', 'tabStops'],
+    hint: `tabs is the paragraph's tab stops (w:tabs), separated by commas, each a position in inches from the left margin (0.25 to 7.5 in steps of 0.25, left to right; not twips like w:tab/@w:pos), an alignment (${PARAGRAPH_LAYOUT_TAB_ALIGNMENTS.join(', ')}) and an optional leader (${PARAGRAPH_LAYOUT_TAB_LEADERS.join(', ')}), such as tabs="3 center, 6.5 right dot"; a TAB character in the text moves to the next stop`,
+  },
+  {
     name: 'keep-with-next',
     values: 'true-only',
     aliases: ['keepNext'],
@@ -198,31 +231,6 @@ export const PARAGRAPH_LAYOUT_ATTRIBUTE_SPECS: readonly CreationAttributeSpec[] 
 ];
 
 /**
- * `{% front-list tab=… %}` values, in inches from the left margin: where the
- * title column of every entry starts. The entry's paragraph gets a left tab
- * stop there and a hanging indent of the same size, so a title that wraps
- * continues under the title column, not under the label (#1710).
- */
-export const FRONT_LIST_TABS = ['0.5', '0.75', '1', '1.25', '1.5', '1.75', '2', '2.25', '2.5', '2.75', '3'] as const;
-/** The `{% front-list %}` tab position when the tag gives none: wide enough for "Exhibit A" or "Schedule 1.01". */
-export const FRONT_LIST_DEFAULT_TAB = '1.5';
-
-/**
- * The attributes of `{% front-list %}`: `tab`, the title column's position in
- * inches. Not an alias of `w:tab/@w:pos`, which is in twips; that name gets a
- * hint and a twips reading instead.
- */
-export const FRONT_LIST_ATTRIBUTE_SPECS: readonly CreationAttributeSpec[] = [
-  {
-    name: 'tab',
-    values: FRONT_LIST_TABS,
-    ooxmlNames: ['pos', 'tabs'],
-    hint: `tab is where the title column starts, in inches from the left margin, one of 0.5–3 in steps of 0.25 (default ${FRONT_LIST_DEFAULT_TAB}); not twips like w:tab/@w:pos`,
-    ooxmlValue: inchesFromTwips('tab', FRONT_LIST_TABS),
-  },
-];
-
-/**
  * Creation tags whose attributes are described one by one, with the code a
  * malformed one fails with. The shared checks accept each alias, rename it to
  * its canonical name, and give near misses and out-of-list values the
@@ -230,7 +238,6 @@ export const FRONT_LIST_ATTRIBUTE_SPECS: readonly CreationAttributeSpec[] = [
  */
 export const CREATION_ATTRIBUTE_SPECS: Readonly<Record<string, { readonly invalidCode: string; readonly attributes: readonly CreationAttributeSpec[] }>> = {
   'paragraph-layout': { invalidCode: 'INVALID_PARAGRAPH_LAYOUT', attributes: PARAGRAPH_LAYOUT_ATTRIBUTE_SPECS },
-  'front-list': { invalidCode: 'INVALID_FRONT_LIST', attributes: FRONT_LIST_ATTRIBUTE_SPECS },
 };
 
 /** A `{% paragraph-layout %}` attribute value as written: a number (`indent-left=0.5`) reads as its decimal text. */
@@ -244,7 +251,6 @@ export const CREATION_BLOCK_TAGS: Record<string, ReadonlySet<string>> = {
   center: new Set(),
   legend: new Set(),
   'paragraph-layout': new Set(PARAGRAPH_LAYOUT_ATTRIBUTE_SPECS.map((spec) => spec.name)),
-  'front-list': new Set(FRONT_LIST_ATTRIBUTE_SPECS.map((spec) => spec.name)),
   signer: new Set(['name', 'date']),
   'page-break': new Set(),
   section: new Set([...RUNNING_TEXT_KEYS, 'page-number-start']),
@@ -377,9 +383,10 @@ export function parseCreationFrontmatter(raw: string | undefined): CreationFront
   if (!raw) return result;
   for (const [index, line] of raw.split('\n').entries()) {
     if (!line.trim()) continue;
+    if (CREATION_METADATA_KEY_RE.test(line.trim())) continue;
     const match = /^([a-z-]+):\s*(.*)$/.exec(line.trim());
     if (!match || !CREATION_FRONTMATTER_KEYS.has(match[1]!)) {
-      throw new DocxMarkdocError('UNSUPPORTED_CREATION_FRONTMATTER', `Unsupported frontmatter line ${index + 2}: '${line.trim()}'. Allowed keys: ${[...CREATION_FRONTMATTER_KEYS].join(', ')}.`);
+      throw new DocxMarkdocError('UNSUPPORTED_CREATION_FRONTMATTER', unsupportedFrontmatterMessage(line.trim(), index + 2));
     }
     const key = match[1]!;
     let value = match[2]!.trim();
@@ -596,17 +603,68 @@ function attributeKey(name: string): string {
   return name.toLowerCase().replace(/[-_]/gu, '');
 }
 
-/** Levenshtein distance between two short attribute keys. */
-function editDistance(a: string, b: string): number {
+/**
+ * Levenshtein distance between two short keys. With `transpositions`, two
+ * swapped neighbouring letters count as one edit (optimal string alignment),
+ * so `titel` is one edit from `title`.
+ */
+function editDistance(a: string, b: string, transpositions = false): number {
+  let before: number[] = [];
   let previous = Array.from({ length: b.length + 1 }, (_, index) => index);
   for (let i = 1; i <= a.length; i++) {
     const current = [i];
     for (let j = 1; j <= b.length; j++) {
       current[j] = Math.min(previous[j]! + 1, current[j - 1]! + 1, previous[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (transpositions && i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+        current[j] = Math.min(current[j]!, before[j - 2]! + 1);
+      }
     }
+    before = previous;
     previous = current;
   }
   return previous[b.length]!;
+}
+
+/**
+ * The frontmatter key an unknown one most likely means: one it equals once
+ * case, `-` and `_` are set aside (`Title`, `last_modified_by`), or misses by
+ * one edit (keys of 4 to 7 characters) or two (8 or more), a swap of two
+ * neighbouring letters counting as one (`titel`). Keys under 4 characters
+ * must match exactly. The first closest key in list order wins.
+ */
+function nearestFrontmatterKey(key: string): string | undefined {
+  const typed = attributeKey(key);
+  let best: { key: string; distance: number } | undefined;
+  for (const candidate of CREATION_FRONTMATTER_KEYS) {
+    const name = attributeKey(candidate);
+    const tolerance = name.length >= 8 ? 2 : name.length >= 4 ? 1 : 0;
+    const distance = editDistance(typed, name, true);
+    if (distance <= tolerance && (best === undefined || distance < best.distance)) best = { key: candidate, distance };
+  }
+  return best?.key;
+}
+
+/**
+ * The message for a frontmatter line that is neither an admitted key nor an
+ * `x-` metadata key: the line, the key it most likely means when there is
+ * one, the admitted keys, and how to keep the line as unrendered metadata.
+ * A near miss is not offered the `x-` spelling, since it is most likely a
+ * misspelled real key whose value would then be dropped silently, and the
+ * `x-` spelling is offered only when it is itself a metadata key (`_owner`
+ * gets the general rule, not `x-_owner`), as the whole rewritten line
+ * (`version : 3` is told `x-version: 3`), so it can be pasted as is.
+ */
+function unsupportedFrontmatterMessage(line: string, lineNumber: number): string {
+  // The key through the first colon; the value is sliced, not matched, since `.` would stop at U+2028 / U+2029.
+  const parsed = /^([A-Za-z0-9_-]+)\s*:/u.exec(line);
+  const key = parsed?.[1];
+  const meant = key === undefined ? undefined : nearestFrontmatterKey(key);
+  const head = `Unsupported frontmatter line ${lineNumber}: '${line}'.${meant ? ` Did you mean '${meant}'?` : ''}`;
+  const allowed = `Allowed keys: ${[...CREATION_FRONTMATTER_KEYS].join(', ')}.`;
+  const metadata = !meant && key !== undefined && !/^x-/iu.test(key) && CREATION_METADATA_KEY_RE.test(`x-${key}:`)
+    ? `To keep it as metadata that is never rendered, write it as 'x-${key}: ${line.slice(parsed![0].length).trim()}'.`
+    : 'Keys starting x- and an ASCII letter or digit (x-version: 3) are metadata that is never rendered.';
+  return `${head} ${allowed} ${metadata}`;
 }
 
 /**
@@ -669,38 +727,8 @@ let bracketFillIns = false;
 let profileParagraphStyles: Readonly<Record<string, CreationParagraphStyle>> = {};
 /** True while validating the paragraphs of a `{% footnote %}` body. */
 let inFootnoteBody = false;
-/** The source while it is validated, when the caller passes it: checks that need the raw text read it. */
-let sourceText: string | undefined;
-/** Memo of {@link frontListReferenceTabLines} for the source being validated. */
-let referenceTabLines: Set<number> | undefined;
-
-/**
- * The source lines of `{% front-list %}` entries whose text holds no typed TAB, so that a TAB the entry has was
- * decoded from a character reference such as `&#9;` or `&Tab;`. The source is parsed once more by a tokenizer with
- * markdown-it's `entity` rule off: references stay text and nothing else changes (the rule is inline only, so the
- * blocks, tags and escapes, and so each entry's line, are as in the real parse).
- */
-function frontListReferenceTabLines(): Set<number> {
-  if (referenceTabLines) return referenceTabLines;
-  const lines = new Set<number>();
-  const tokenizer = new Markdoc.Tokenizer();
-  // markdown-it behind Markdoc's Tokenizer: its rule list is not part of Markdoc's typed surface.
-  const parser = (tokenizer as unknown as { parser?: { disable?: (rule: string) => unknown } }).parser;
-  if (sourceText !== undefined && typeof parser?.disable === 'function') {
-    parser.disable('entity');
-    const walk = (node: MarkdocNode): void => {
-      if (node.type === 'tag' && node.tag === 'front-list') {
-        for (const entry of frontListLines(node)) {
-          if (entry.line !== undefined && !entry.children.map((child) => inlineText(child)).join('').includes('\t')) lines.add(entry.line);
-        }
-      }
-      node.children.forEach(walk);
-    };
-    walk(Markdoc.parse(tokenizer.tokenize(sourceText)));
-  }
-  referenceTabLines = lines;
-  return lines;
-}
+/** The source's lines while a source is validated, when the caller passes the source. */
+let sourceLines: readonly string[] = [];
 
 /** The id of a `{% fnref %}` or `{% footnote %}`: a non-empty string, else INVALID_FOOTNOTE. */
 function footnoteId(node: MarkdocNode, line: number | undefined): string {
@@ -955,13 +983,11 @@ function checkBlockTag(node: MarkdocNode, topLevel: boolean, line: number | unde
       checkParagraphLayoutAttributes(node, line);
       if (node.children.length === 0) creationError('INVALID_PARAGRAPH_LAYOUT', '{% paragraph-layout %} needs text, such as {% paragraph-layout align="left" %}Notice address{% /paragraph-layout %}.', node, line);
       checkTextBlockContent(node, line);
+      checkLineEdgeTabs(node);
       return;
     case 'center':
     case 'legend':
       checkTextBlockContent(node, line);
-      return;
-    case 'front-list':
-      checkFrontList(node, line);
       return;
     case 'signer': {
       // The name is either name="…" (plain text) or the tag's inline content, which may hold {% fill %}.
@@ -1088,112 +1114,30 @@ function checkTextBlockContent(node: MarkdocNode, line: number | undefined): voi
   for (const paragraph of paragraphs) checkInline(paragraph.children, lineOf(paragraph), highlight);
 }
 
-/** One entry of a `{% front-list %}`: the inline nodes of one source line, and that line (1-based) when known. */
-export type FrontListLine = { children: MarkdocNode[]; line?: number };
-
 /**
- * The entries of a `{% front-list %}`, one per source line of its content, in
- * order. In block form each content paragraph's lines are entries (its soft
- * breaks separate them, and a blank line between paragraphs adds none); in
- * one-line form (`{% front-list %}A<TAB>B{% /front-list %}`, an inline tag)
- * the content is one entry. Nodes other than paragraphs are left to validation.
+ * The source lines of a `{% paragraph-layout %}`, opening and closing tags
+ * included: no TAB may start a line (after other indentation) or end one
+ * (before trailing whitespace). Markdown strips a paragraph line's leading
+ * and trailing whitespace, so such a TAB would vanish without a trace, and
+ * the round trip, which reads the same parsed text, could not see it go. A
+ * TAB before a hard break (`By:<TAB>\`) or before the closing tag on the
+ * same line (`By:<TAB>{% /paragraph-layout %}`) is kept.
  */
-export function frontListLines(node: MarkdocNode): FrontListLine[] {
-  if (node.inline) {
-    const at = lineOf(node);
-    return node.children.length === 0 ? [] : [{ children: node.children, ...(at === undefined ? {} : { line: at }) }];
-  }
-  return node.children.filter((child) => child.type === 'paragraph').flatMap((paragraph) => {
-    const inline = paragraph.children.flatMap((child) => (child.type === 'inline' ? child.children : [child]));
-    const lines: MarkdocNode[][] = [[]];
-    for (const child of inline) {
-      if (child.type === 'softbreak') lines.push([]);
-      else lines.at(-1)!.push(child);
-    }
-    const first = lineOf(paragraph);
-    return lines.map((children, index) => ({ children, ...(first === undefined ? {} : { line: first + index }) }));
-  });
-}
-
-/**
- * A `{% front-list %}` entry split at its TAB into the label before it and the
- * title after it, or undefined when no text node directly in the line holds a
- * TAB (none at all, or only inside bold, italics or a tag). Only the first TAB
- * splits; validation requires exactly one.
- */
-export function splitFrontListLine(children: readonly MarkdocNode[]): { label: MarkdocNode[]; title: MarkdocNode[] } | undefined {
-  const at = children.findIndex((child) => child.type === 'text' && String(child.attributes.content ?? '').includes('\t'));
-  if (at === -1) return undefined;
-  const holder = children[at]!;
-  const content = String(holder.attributes.content);
-  const cut = content.indexOf('\t');
-  const text = (value: string) => ({ type: 'text', attributes: { content: value }, children: [], lines: holder.lines } as unknown as MarkdocNode);
-  const before = content.slice(0, cut);
-  const after = content.slice(cut + 1);
-  return {
-    label: [...children.slice(0, at), ...(before ? [text(before)] : [])],
-    title: [...(after ? [text(after)] : []), ...children.slice(at + 1)],
-  };
-}
-
-/**
- * A `{% front-list %}` (#1710): an optional `tab` from its closed list, and
- * one or more entries, each one source line of a label, one TAB character and
- * a title. The TAB sits directly in the line, outside bold, italics and
- * tags, so it is never formatted; the label and the title each hold text and
- * may hold the inline markup a paragraph may. An entry is one line: a line
- * break in it fails, since a long title wraps under the title column by
- * itself. The content is lines of text and nothing else (a line that starts
- * with a list marker such as `1.` reads as a list and fails).
- */
-function checkFrontList(node: MarkdocNode, line: number | undefined): void {
-  const raw = node.attributes.tab;
-  if (raw !== undefined) {
-    const value = paragraphLayoutValue(raw);
-    const spec = FRONT_LIST_ATTRIBUTE_SPECS[0]!;
-    if (value === undefined || !(FRONT_LIST_TABS as readonly string[]).includes(value)) {
-      const reading = value === undefined ? undefined : spec.ooxmlValue?.(value);
-      creationError('INVALID_FRONT_LIST', `front-list tab must be ${orList(FRONT_LIST_TABS.map((word) => `"${word}"`))}, got ${JSON.stringify(raw)}; ${spec.hint}${reading ? `; ${reading}` : ''}.`, node, line);
-    }
-  }
-  const example = 'such as {% front-list %} then one line per entry, "Exhibit A", a TAB and "Form of Note", then {% /front-list %}';
-  if (node.children.length === 0) creationError('INVALID_FRONT_LIST', `{% front-list %} needs entries, ${example}.`, node, line);
-  // Block form holds paragraphs of entries only; a line that Markdown reads as a list or a heading is not an entry.
-  const other = node.inline ? undefined : node.children.find((child) => child.type !== 'paragraph');
-  if (other) {
-    const what = other.type === 'tag' ? `{% ${other.tag} %}` : `'${other.type}'`;
-    creationError('INVALID_FRONT_LIST', `{% front-list %} may contain only lines of a label, a TAB and a title, not ${what}; a line that starts with a list marker such as "1." or "-" reads as a list, so escape it ("1\\.").`, other, lineOf(other) ?? line);
-  }
-  for (const entry of frontListLines(node)) {
-    const at = entry.line ?? line;
-    const text = entry.children.map((child) => inlineText(child)).join('');
-    const quoted = JSON.stringify(text.length > 60 ? `${text.slice(0, 59)}…` : text);
-    const hardbreak = (child: MarkdocNode): boolean => child.type === 'hardbreak' || child.children.some(hardbreak);
-    if (entry.children.some(hardbreak)) {
-      creationError('INVALID_FRONT_LIST', `front-list entry ${quoted} holds a line break; an entry is one line, and a long title wraps under the title column by itself.`, undefined, at);
-    }
-    // A soft break left in an entry (inside bold or a tag, or in the one-line form) would put the entries after it
-    // one source line further down than their position says, which is where pull writes edits back.
-    const softbreak = (child: MarkdocNode): boolean => child.type === 'softbreak' || child.children.some(softbreak);
-    if (entry.children.some(softbreak)) {
-      creationError('INVALID_FRONT_LIST', `front-list entry ${quoted} runs onto a second source line; keep each entry on one line (bold, italics and tags included), and a long title wraps under the title column by itself.`, undefined, at);
-    }
-    const tabs = [...text].filter((char) => char === '\t').length;
-    if (tabs === 0) {
-      creationError('INVALID_FRONT_LIST', `front-list entry ${quoted} has no TAB between its label and its title; separate them with one TAB character, not spaces (an editor that turns tabs into spaces drops it).`, undefined, at);
-    }
-    // The TAB is typed: a character reference such as &#9; decodes to one, but pull finds no TAB in the source to write
-    // back to.
-    if (tabs === 1 && at !== undefined && frontListReferenceTabLines().has(at)) {
-      creationError('INVALID_FRONT_LIST', `front-list entry ${quoted} writes its TAB as a character reference such as &#9;; type a TAB character instead.`, undefined, at);
-    }
-    if (tabs > 1) creationError('INVALID_FRONT_LIST', `front-list entry ${quoted} has ${tabs} TABs; an entry takes exactly one, between its label and its title.`, undefined, at);
-    const split = splitFrontListLine(entry.children);
-    if (!split) creationError('INVALID_FRONT_LIST', `front-list entry ${quoted} has its TAB inside bold, italics or a tag; put the TAB between them, as plain text.`, undefined, at);
-    const side = (nodes: MarkdocNode[]) => nodes.map((child) => inlineText(child)).join('').trim();
-    if (!side(split.label)) creationError('INVALID_FRONT_LIST', `front-list entry ${quoted} has no label before its TAB.`, undefined, at);
-    if (!side(split.title)) creationError('INVALID_FRONT_LIST', `front-list entry ${quoted} has no title after its TAB.`, undefined, at);
-    checkInline(entry.children, at, true);
+function checkLineEdgeTabs(node: MarkdocNode): void {
+  const lines = node.lines ?? [];
+  if (lines.length === 0 || sourceLines.length === 0) return;
+  for (let index = Math.min(...lines); index <= Math.max(...lines) && index < sourceLines.length; index += 1) {
+    const text = sourceLines[index]!;
+    const leading = /^[ \t]*/u.exec(text)![0];
+    const trailing = /[ \t]*$/u.exec(text)![0];
+    if (!leading.includes('\t') && !trailing.includes('\t')) continue;
+    if (text.trim() === '') continue;
+    creationError(
+      'INVALID_PARAGRAPH_LAYOUT',
+      `a TAB at the ${leading.includes('\t') ? 'start' : 'end'} of a line in {% paragraph-layout %} would be dropped, since Markdown strips the whitespace around a line; indent with spaces, and put a TAB that ends a paragraph before the closing tag on the same line ({% paragraph-layout tabs="3.5 left underscore" %}By:<TAB>{% /paragraph-layout %}) or before a line break (By:<TAB>\\).`,
+      node,
+      index + 1,
+    );
   }
 }
 
@@ -1225,6 +1169,11 @@ function checkParagraphLayoutAttributes(node: MarkdocNode, line: number | undefi
     }
     if (spec.values === 'profile-style') {
       style = profileParagraphStyle(raw, spec, node, line);
+      continue;
+    }
+    if (spec.values === 'tab-stops') {
+      const stops = typeof raw === 'string' ? parseParagraphLayoutTabs(raw) : 'it is not a quoted list';
+      if (typeof stops === 'string') creationError('INVALID_PARAGRAPH_LAYOUT', `paragraph-layout ${name}=${JSON.stringify(raw)} is not a list of tab stops: ${stops}; ${spec.hint}.`, node, line);
       continue;
     }
     const value = paragraphLayoutValue(raw);
@@ -1374,12 +1323,11 @@ export function checkCreationSourceCharacters(source: string): void {
 
 export function validateCreationAst(
   children: MarkdocNode[],
-  options: { fillIns?: 'markup' | 'brackets'; headingNumbers?: HeadingNumberScheme; paragraphStyles?: Readonly<Record<string, CreationParagraphStyle>>; source?: string } = {},
+  options: { source?: string; fillIns?: 'markup' | 'brackets'; headingNumbers?: HeadingNumberScheme; paragraphStyles?: Readonly<Record<string, CreationParagraphStyle>> } = {},
 ): void {
   bracketFillIns = options.fillIns === 'brackets';
+  sourceLines = options.source?.split(/\r?\n/u) ?? [];
   profileParagraphStyles = options.paragraphStyles ?? {};
-  sourceText = options.source;
-  referenceTabLines = undefined;
   try {
     validateBlocks(children);
     if (options.headingNumbers) checkHeadingNumbering(children);
@@ -1390,9 +1338,8 @@ export function validateCreationAst(
   } finally {
     bracketFillIns = false;
     inFootnoteBody = false;
-    sourceText = undefined;
-    referenceTabLines = undefined;
     profileParagraphStyles = {};
+    sourceLines = [];
   }
 }
 

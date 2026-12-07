@@ -8,14 +8,14 @@ import { readPullDocx, type PullDocx, type PullParagraph, type PullStory } from 
 import { sourceHasNotes } from './notes.js';
 import { buildSourceMap, lineStartsOf, type SourceHolder, type SourceMap, type SourceParagraph, type SourcePiece } from './pull-source.js';
 import {
-  FRONT_LIST_DEFAULT_TAB,
-  FRONT_LIST_TABS,
   PARAGRAPH_LAYOUT_FIRST_LINE_INDENTS,
   PARAGRAPH_LAYOUT_HANGING_INDENTS,
   PARAGRAPH_LAYOUT_LEFT_INDENTS,
+  PARAGRAPH_LAYOUT_TAB_LEADERS,
+  PARAGRAPH_LAYOUT_TAB_POSITIONS,
   RUNNING_TEXT_KEYS,
-  paragraphLayoutValue,
-  soleInlineTag,
+  formatParagraphLayoutTabs,
+  type ParagraphLayoutTabStop,
 } from './validate.js';
 
 /**
@@ -759,12 +759,8 @@ function planHunk(
   const inserted = edited.text.slice(hunk.eStart, hunk.eEnd);
   const insertedFormats = edited.formats.slice(hunk.eStart, hunk.eEnd);
   const wanted = inserted ? leadingFormat(insertedFormats, inserted) : undefined;
-  if (paragraph.kind === 'front-list-entry') {
-    // A front-list entry is a label, one TAB and a title: an edit may move the TAB but must leave exactly one.
-    const tabs = [...edited.text].filter((char) => char === '\t').length;
-    if (tabs === 0) return new PlanProblem('PULL_UNEXPRESSIBLE_TEXT', 'the edit removes the TAB between the front-list entry\'s label and title, which an entry needs');
-    if (tabs > 1) return new PlanProblem('PULL_UNEXPRESSIBLE_TEXT', `the edit leaves the front-list entry with ${tabs} TABs; an entry takes exactly one`);
-  } else if (inserted.includes('\t')) return new PlanProblem('PULL_UNEXPRESSIBLE_TEXT', 'the new text holds a tab, which creation Markdoc cannot write');
+  // A `{% paragraph-layout %}` paragraph writes a TAB as typed (it lowers to a tab run); no other paragraph can.
+  if (inserted.includes('\t') && paragraph.kind !== 'laid-out') return new PlanProblem('PULL_UNEXPRESSIBLE_TEXT', 'the new text holds a tab, which creation Markdoc writes only in a {% paragraph-layout %} paragraph');
   const mixed = () => {
     if (new Set(insertedFormats.filter((_, index) => inserted[index]!.trim())).size > 1) {
       notes.push({ code: 'PULL_DIRECT_FORMATTING', message: `the new text "${inserted}" mixes formatting (${[...new Set(insertedFormats)].map(describeFormat).join('; ')}); it is written with the formatting of the text around it` });
@@ -937,9 +933,36 @@ function addedInline(paragraph: PullParagraph, notes: PullDiagnostic[], where: s
  */
 const LAYOUT_ALIGN: Record<string, string> = { left: 'left', start: 'left', center: 'center', right: 'right', end: 'right', both: 'justify' };
 
+/** `w:tab w:val` values as a `tabs` alignment: start and end are left and right. */
+const LAYOUT_TAB_ALIGN: Record<string, ParagraphLayoutTabStop['align']> = { left: 'left', start: 'left', center: 'center', right: 'right', end: 'right', decimal: 'decimal' };
+
+/**
+ * A paragraph's own tab stops as a `tabs` value, from the properties
+ * signature's `tabs(tab(leader=… pos=… val=…) …)`; undefined when it has none
+ * or has one the tag cannot write (a bar or clear stop, another leader, a
+ * position off the tag's list, or stops out of order).
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.37
+ */
+function paragraphLayoutTabs(tabs: string): string | undefined {
+  const stops: ParagraphLayoutTabStop[] = [];
+  for (const [, inner = ''] of tabs.matchAll(/tab\(([^()]*)\)/gu)) {
+    const attributes = new Map(inner.split(' ').filter(Boolean).map((pair) => pair.split('=') as [string, string]));
+    const position = String(Number(attributes.get('pos') ?? '') / 1440);
+    const align = LAYOUT_TAB_ALIGN[attributes.get('val') ?? ''];
+    const leader = attributes.get('leader') ?? 'none';
+    if (!/^\d+$/u.test(attributes.get('pos') ?? '') || !PARAGRAPH_LAYOUT_TAB_POSITIONS.includes(position) || !align) return undefined;
+    if (!(PARAGRAPH_LAYOUT_TAB_LEADERS as readonly string[]).includes(leader)) return undefined;
+    if ([...attributes.keys()].some((name) => !['pos', 'val', 'leader'].includes(name))) return undefined;
+    if (stops.length > 0 && Number(stops.at(-1)!.position) >= Number(position)) return undefined;
+    stops.push({ position, align, leader: leader as ParagraphLayoutTabStop['leader'] });
+  }
+  return stops.length > 0 ? formatParagraphLayoutTabs(stops) : undefined;
+}
+
 /**
  * The `{% paragraph-layout %}` attributes that write a body paragraph's own
- * alignment, left/first-line/hanging indent and keep-with-next/keep-lines, or undefined when it sets none or sets a
+ * alignment, left/first-line/hanging indent, tab stops and keep-with-next/keep-lines, or undefined when it sets none or sets a
  * value the tag's closed vocabulary cannot write (left to the formatting check).
  */
 function paragraphLayoutAttributes(paragraph: PullParagraph, generatedKeep = false): string | undefined {
@@ -947,10 +970,13 @@ function paragraphLayoutAttributes(paragraph: PullParagraph, generatedKeep = fal
   // The raw value: the signature reads `distribute` as `both`, which the tag would rebuild as plain justification.
   const jc = paragraph.alignmentValue;
   const ind = parts.find((part) => part.startsWith('ind(') && part.endsWith(')'))?.slice(4, -1);
+  const tabsPart = parts.find((part) => part.startsWith('tabs(') && part.endsWith(')'))?.slice(5, -1);
+  const tabs = tabsPart === undefined ? undefined : paragraphLayoutTabs(tabsPart);
+  if (tabsPart !== undefined && tabs === undefined) return undefined;
   // Before a legend or a signature block create sets keep-with-next itself; the tag would only repeat it.
   const keepNext = parts.includes('keepNext=true') && !generatedKeep;
   const keepLines = parts.includes('keepLines=true');
-  if (jc === undefined && ind === undefined && !keepNext && !keepLines) return undefined;
+  if (jc === undefined && ind === undefined && tabs === undefined && !keepNext && !keepLines) return undefined;
   const attributes: string[] = [];
   if (jc !== undefined) {
     if (!LAYOUT_ALIGN[jc]) return undefined;
@@ -975,42 +1001,13 @@ function paragraphLayoutAttributes(paragraph: PullParagraph, generatedKeep = fal
     if (firstLine !== undefined) attributes.push(`indent-first="${firstLine}"`);
     if (hanging !== undefined) attributes.push(`indent-hanging="${hanging}"`);
   }
+  if (tabs !== undefined) attributes.push(`tabs="${tabs}"`);
   if (keepNext) attributes.push('keep-with-next=true');
   if (keepLines) attributes.push('keep-lines=true');
   return attributes.length > 0 ? attributes.join(' ') : undefined;
 }
 
-/**
- * The `{% front-list %}` tab (in inches, as the tag writes it) of a paragraph
- * laid out as a front-list entry: a body paragraph (or one without a style),
- * unnumbered, with direct `w:jc` left, a `w:ind` of a left and a hanging
- * indent of one size and no other attribute, and one left tab stop at that
- * position, the size in `FRONT_LIST_TABS`; and text of a label, exactly one
- * TAB and a title, neither blank. Undefined for any other paragraph. Other
- * paragraph properties are left to the final formatting check.
- */
-function frontListTabOf(paragraph: PullParagraph): string | undefined {
-  if (paragraph.numbered || (paragraph.style !== undefined && paragraph.style !== CREATION_STYLE.body)) return undefined;
-  const tabs = [...paragraph.text].filter((char) => char === '\t').length;
-  const [label = '', title = ''] = paragraph.text.split('\t');
-  if (tabs !== 1 || !label.trim() || !title.trim()) return undefined;
-  if (paragraph.alignmentValue !== 'left' && paragraph.alignmentValue !== 'start') return undefined;
-  const parts = paragraph.properties.split(';');
-  const ind = /^ind\(hanging=(\d+) left=(\d+)\)$/u.exec(parts.find((part) => part.startsWith('ind(')) ?? '');
-  const stop = /^tabs\(tab\(pos=(\d+) val=(?:left|start)\)\)$/u.exec(parts.find((part) => part.startsWith('tabs(')) ?? '');
-  if (!ind || !stop || ind[1] !== ind[2] || ind[1] !== stop[1]) return undefined;
-  const inches = String(Number(ind[1]) / 1440);
-  return (FRONT_LIST_TABS as readonly string[]).includes(inches) ? inches : undefined;
-}
-
-/** The `tab` of the `{% front-list %}` a source paragraph is an entry of, as the tag sets it (or the default). */
-function frontListTabOfEntry(map: SourceMap, paragraph: SourceParagraph): string {
-  const node = map.ast.children[paragraph.entry];
-  const tag = node?.type === 'tag' ? node : node ? soleInlineTag(node) : undefined;
-  return paragraphLayoutValue(tag?.attributes.tab) ?? FRONT_LIST_DEFAULT_TAB;
-}
-
-type AddedBlock = { kind: 'plain' | 'list' | 'quote'; markdown: string } | { kind: 'front-list'; markdown: string; tab: string };
+type AddedBlock = { kind: 'plain' | 'list' | 'quote'; markdown: string };
 
 /**
  * The creation markup for one added paragraph, by its paragraph style.
@@ -1020,20 +1017,15 @@ type AddedBlock = { kind: 'plain' | 'list' | 'quote'; markdown: string } | { kin
  */
 function addedBlock(paragraph: PullParagraph, notes: PullDiagnostic[], where: string, next: PullParagraph | undefined, profileStyles: ReadonlyMap<string, string>): AddedBlock | PlanProblem {
   if (!paragraph.text.trim()) return new PlanProblem('PULL_UNMAPPED_INSERTION', 'an empty paragraph cannot be written in creation Markdoc');
-  // A paragraph laid out as a front-list entry (an entry Word copied with Enter) becomes one; any other tab cannot be written.
-  const frontListTab = frontListTabOf(paragraph);
-  if (paragraph.text.includes('\t') && frontListTab === undefined) return new PlanProblem('PULL_UNEXPRESSIBLE_TEXT', 'the paragraph holds a tab, which creation Markdoc cannot write outside a front-list entry laid out as one');
-  if (paragraph.text !== paragraph.text.trim()) return new PlanProblem('PULL_UNEXPRESSIBLE_TEXT', 'the paragraph starts or ends with spaces, which creation Markdoc cannot write');
+  // A TAB may start or end it: the one-line `{% paragraph-layout %}` it is written in keeps it (checked below).
+  const core = paragraph.text.replace(/^\t+|\t+$/gu, '');
+  if (core !== core.trim()) return new PlanProblem('PULL_UNEXPRESSIBLE_TEXT', 'the paragraph starts or ends with spaces, which creation Markdoc cannot write');
   if (paragraph.fields.length > 0 || paragraph.crossReferences.length > 0) return new PlanProblem('PULL_FIELD_CHANGED', `the paragraph holds fields (${[...paragraph.fields, ...paragraph.crossReferences.map(() => 'REF')].join(', ')}), which pull does not write`);
   if (paragraph.footnoteReferences.length > 0) return new PlanProblem('PULL_FOOTNOTES_CHANGED', 'the paragraph holds a footnote reference, which pull does not write');
-  if (frontListTab !== undefined) {
-    // The label and the title are written apart, so no markup spans the TAB between them.
-    const cut = paragraph.text.indexOf('\t');
-    const side = (start: number, end: number) => addedInline({ ...paragraph, text: paragraph.text.slice(start, end), formats: paragraph.formats.slice(start, end) }, notes, where);
-    return { kind: 'front-list', markdown: `${side(0, cut)}\t${side(cut + 1, paragraph.text.length)}`, tab: frontListTab };
-  }
   const inline = addedInline(paragraph, notes, where);
   const style = paragraph.style;
+  const tabOutsideLayout = () => new PlanProblem('PULL_UNEXPRESSIBLE_TEXT', 'the paragraph holds a tab, which creation Markdoc writes only in a {% paragraph-layout %} paragraph (a body paragraph with its own layout or tab stops, or one in a profile style)');
+  if (paragraph.text.includes('\t') && (paragraph.numbered || (style !== undefined && style !== CREATION_STYLE.body && !profileStyles.has(style)))) return tabOutsideLayout();
   if (paragraph.numbered || style === CREATION_STYLE.list) return { kind: 'list', markdown: inline };
   switch (style) {
     case CREATION_STYLE.title:
@@ -1052,6 +1044,8 @@ function addedBlock(paragraph: PullParagraph, notes: PullDiagnostic[], where: st
     case CREATION_STYLE.body: {
       // A body paragraph with its own alignment or indent, as a retyped `{% paragraph-layout %}` paragraph keeps.
       const layout = paragraphLayoutAttributes(paragraph, keptWithNextBeforeStyle(next?.style));
+      // A TAB is written as typed only inside a `{% paragraph-layout %}`, where it lowers to a tab run.
+      if (!layout && paragraph.text.includes('\t')) return tabOutsideLayout();
       return { kind: 'plain', markdown: layout ? `{% paragraph-layout ${layout} %}${inline}{% /paragraph-layout %}` : inline };
     }
     default: {
@@ -1061,6 +1055,7 @@ function addedBlock(paragraph: PullParagraph, notes: PullDiagnostic[], where: st
         const layout = paragraphLayoutAttributes(paragraph, keptWithNextBeforeStyle(next?.style));
         return { kind: 'plain', markdown: `{% paragraph-layout style=${JSON.stringify(name)}${layout ? ` ${layout}` : ''} %}${inline}{% /paragraph-layout %}` };
       }
+      if (paragraph.text.includes('\t')) return tabOutsideLayout();
       notes.push({ code: 'PULL_ADDED_PARAGRAPH_STYLE', message: `${where} has paragraph style '${style}', which create does not express; it is written as a body paragraph` });
       return { kind: 'plain', markdown: inline };
     }
@@ -1327,7 +1322,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
         unmapped('a table cell cannot be deleted on its own; create a table without it', [report]);
         continue;
       }
-      if (!sp.ownLines || !['list-item', 'quote', 'centered', 'legend', 'laid-out', 'front-list-entry'].includes(sp.kind)) {
+      if (!sp.ownLines || !['list-item', 'quote', 'centered', 'legend', 'laid-out'].includes(sp.kind)) {
         unmapped('it cannot be deleted without the rest of its block', [report]);
         continue;
       }
@@ -1519,18 +1514,6 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
     }
     const kind = blocks[0]!.kind;
     const sameBlock = (x: SourceParagraph | undefined, y: SourceParagraph | undefined) => x !== undefined && y !== undefined && x.entry === y.entry && x.entry !== -1;
-    // A block-form front-list entry with `tab` that added entries can join: its list keeps an entry the edit does not
-    // delete (a list whose every entry goes is deleted whole, and a line added inside it would be left bare).
-    const joinsFrontList = (neighbour: SourceParagraph | undefined, tab: string) => neighbour?.kind === 'front-list-entry' && neighbour.ownLines !== undefined
-      && frontListTabOfEntry(map, neighbour) === tab
-      && map.paragraphs.some((other) => other.entry === neighbour.entry && other.kind === 'front-list-entry' && !deletedSet.has(other.index));
-    // The opening tag line of a block-form front-list entry's list, end of line included, when it stands alone on its line.
-    const openingLineOf = (entry: SourceParagraph): string | undefined => {
-      const first = map.entryLines[entry.entry]?.[0];
-      if (first === undefined) return undefined;
-      const text = source.slice(starts[first]!, starts[first + 1] ?? source.length);
-      return /^[ \t]*\{%-?\s*front-list\b[^%]*%\}[ \t]*\r?\n$/u.test(text) ? text : undefined;
-    };
     let splice: Splice | undefined;
     // The list item behind a deleted bridge, when the added items carry its numbering.
     const behindIndex = kind === 'list' ? listItemBehind(run.after, run.paragraphs[0]!) : undefined;
@@ -1564,30 +1547,6 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
       const ending = replacing && !survivors && (starts[line] ?? source.length) < source.length ? '\n' : '';
 
       splice = { start: starts[line] ?? source.length, end: starts[line] ?? source.length, text: (starts[line] ?? source.length) === source.length && !source.endsWith('\n') ? `\n${text}` : `${text}${ending}` };
-    } else if (kind === 'front-list' && new Set(blocks.map((block) => (block.kind === 'front-list' ? block.tab : ''))).size > 1) {
-      fail('PULL_UNMAPPED_INSERTION', 'the added front-list entries have different tab stops');
-      continue;
-    } else if (kind === 'front-list' && [prev, nextParagraph].some((neighbour) => joinsFrontList(neighbour, (blocks[0] as { tab: string }).tab))) {
-      // Entries added next to an entry of a block-form front-list with the same tab join it as lines of their own:
-      // after the entry before them, or before the entry after them.
-      const joinsPrevious = joinsFrontList(prev, (blocks[0] as { tab: string }).tab);
-      const line = joinsPrevious ? prev!.ownLines![1] : nextParagraph!.ownLines![0];
-      const at = starts[line] ?? source.length;
-      const text = blocks.map((block) => `${block.markdown}\n`).join('');
-      splice = { start: at, end: at, text: at === source.length && !source.endsWith('\n') ? `\n${text}` : text };
-    } else if (kind === 'front-list' && sameBlock(prev, nextParagraph) && prev!.kind === 'front-list-entry' && nextParagraph!.kind === 'front-list-entry' && prev!.ownLines && openingLineOf(prev!) !== undefined) {
-      // Entries with another tab added between two entries of one front-list split it: the list closes after the
-      // entry before them, they form a front-list of their own, and the list reopens with its own opening tag. When
-      // the edit deletes every entry on one side, they go before or after the list instead, so no half is left empty.
-      const tab = (blocks[0] as { tab: string }).tab;
-      const own = `{% front-list${tab === FRONT_LIST_DEFAULT_TAB ? '' : ` tab="${tab}"`} %}\n${blocks.map((block) => `${block.markdown}\n`).join('')}{% /front-list %}\n`;
-      const keeps = (side: (index: number) => boolean) => map.paragraphs.some((other) => other.entry === prev!.entry && other.kind === 'front-list-entry' && side(other.index) && !deletedSet.has(other.index));
-      const keptBefore = keeps((index) => index <= run.after);
-      const keptAfter = keeps((index) => index > run.after);
-      const [first, end] = map.entryLines[prev!.entry]!;
-      const at = keptBefore && keptAfter ? starts[prev!.ownLines[1]] ?? source.length : keptAfter ? starts[first]! : starts[end] ?? source.length;
-      const text = keptBefore && keptAfter ? `{% /front-list %}\n${own}${openingLineOf(prev!)}` : own;
-      splice = { start: at, end: at, text: at === source.length && !source.endsWith('\n') ? `\n${text}` : text };
     } else if (kind === 'quote' && prev?.quote && prev.ownLines) {
       const line = prev.ownLines[1];
       const text = blocks.map((block) => `>\n> ${block.markdown.replaceAll('\\\n', '\\\n> ')}\n`).join('');
@@ -1598,11 +1557,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
         fail('PULL_UNMAPPED_INSERTION', `it sits inside a ${prev!.kind === 'table-cell' ? 'table' : prev!.kind === 'list-item' ? 'list' : 'block'} that it would split`);
         continue;
       }
-      // Front-list entries with no front-list of the same tab beside them form a new front-list.
-      const front = blocks[0]!.kind === 'front-list' ? blocks[0] as { tab: string } : undefined;
-      const markdown = front
-        ? `{% front-list${front.tab === FRONT_LIST_DEFAULT_TAB ? '' : ` tab="${front.tab}"`} %}\n${blocks.map((block) => block.markdown).join('\n')}\n{% /front-list %}`
-        : blocks.map((block) => (block.kind === 'quote' ? `> ${block.markdown.replaceAll('\\\n', '\\\n> ')}` : block.markdown)).join('\n\n');
+      const markdown = blocks.map((block) => (block.kind === 'quote' ? `> ${block.markdown.replaceAll('\\\n', '\\\n> ')}` : block.markdown)).join('\n\n');
       // After the block holding the previous paragraph (a generated paragraph belongs to the table before it).
       let anchor = run.after;
       while (anchor >= 0 && map.paragraphs[anchor]!.entry === -1) anchor -= 1;

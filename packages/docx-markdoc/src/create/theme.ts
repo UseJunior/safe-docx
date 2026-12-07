@@ -5,6 +5,7 @@ import {
   CREATION_STYLE,
   SIGNATURE_LINE,
   paragraphStyleId,
+  tabStopSpecs,
   textWidthTwips,
   twipsFromIn,
   twipsFromPt,
@@ -12,7 +13,7 @@ import {
 } from './profile.js';
 import { runInKeepsWithNext } from './keep-next-rules.js';
 import { CreationListNumbering, type HeadingNumberScheme, type RunInLevel } from './list-numbering.js';
-import { FRONT_LIST_DEFAULT_TAB, RUN_IN_TOC_LEVEL, frontListLines, paragraphLayoutValue, splitFrontListLine, type ParagraphLayoutAlignment } from './validate.js';
+import { RUN_IN_TOC_LEVEL, paragraphLayoutValue, parseParagraphLayoutTabs, type ParagraphLayoutAlignment } from './validate.js';
 
 type TextRun = Extract<InlineSpec, { kind: 'text' }>;
 type TableOfContentsEntryRun = Extract<InlineSpec, { kind: 'tableOfContentsEntry' }>;
@@ -301,10 +302,12 @@ function contentParagraphs(node: MarkdocNode): MarkdocNode[] {
 
 /**
  * The direct paragraph properties of a `{% paragraph-layout %}`: its alignment, its
- * left, first-line and hanging indents in twips, and its keep-with-next and keep-lines flags. Validation has already held each value
- * to its closed list.
+ * left, first-line and hanging indents in twips, its tab stops (`w:tabs`, added to any its style sets) and its keep-with-next
+ * and keep-lines flags. Validation has already held each value to its closed list.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.38
  */
-export function paragraphLayoutOf(attributes: Record<string, unknown>): Pick<ParagraphSpec, 'alignment' | 'indent' | 'keepNext' | 'keepLines'> {
+export function paragraphLayoutOf(attributes: Record<string, unknown>): Pick<ParagraphSpec, 'alignment' | 'indent' | 'tabs' | 'keepNext' | 'keepLines'> {
   const align = paragraphLayoutValue(attributes.align) as ParagraphLayoutAlignment | undefined;
   const left = paragraphLayoutValue(attributes['indent-left']);
   const firstLine = paragraphLayoutValue(attributes['indent-first']);
@@ -314,45 +317,14 @@ export function paragraphLayoutOf(attributes: Record<string, unknown>): Pick<Par
     ...(firstLine === undefined ? {} : { firstLineTwips: twipsFromIn(Number(firstLine)) }),
     ...(hanging === undefined ? {} : { hangingTwips: twipsFromIn(Number(hanging)) }),
   };
+  const tabs = typeof attributes.tabs === 'string' ? parseParagraphLayoutTabs(attributes.tabs) : undefined;
   return {
     ...(align ? { alignment: align } : {}),
     ...(Object.keys(indent).length > 0 ? { indent } : {}),
+    ...(Array.isArray(tabs) ? { tabs: tabStopSpecs(tabs) } : {}),
     ...(attributes['keep-with-next'] === true ? { keepNext: true } : {}),
     ...(attributes['keep-lines'] === true ? { keepLines: true } : {}),
   };
-}
-
-/**
- * The paragraph properties of a `{% front-list %}` entry (#1710) whose title
- * column starts `tab` inches from the left margin (1.5 when the tag gives
- * none): left-aligned, a left tab stop at the title column (`w:tabs`, its
- * `w:pos` measured from the margin), and a left indent with a hanging indent
- * of the same size (`w:ind`). The label starts at the margin, the TAB after it
- * moves to the title column, and a title that wraps continues under the title
- * column. A hanging indent implies a tab stop at its position on its own; the
- * explicit stop states it for readers that do not apply that rule.
- *
- * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.38
- * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.37
- * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.12
- */
-export function frontListLayout(attributes: Record<string, unknown>): Pick<ParagraphSpec, 'alignment' | 'indent' | 'tabs'> {
-  const twips = twipsFromIn(Number(paragraphLayoutValue(attributes.tab) ?? FRONT_LIST_DEFAULT_TAB));
-  return { alignment: 'left', indent: { leftTwips: twips, hangingTwips: twips }, tabs: [{ posTwips: twips, align: 'left' }] };
-}
-
-/**
- * The runs of one `{% front-list %}` entry: its label, a tab character
- * (`w:tab` run content) and its title. Validation has already split every
- * entry at exactly one TAB outside any markup.
- *
- * @conformance ECMA-376 edition 5, Part 1 § 17.3.3.32
- */
-export function frontListRuns(children: readonly MarkdocNode[], render: (inline: MarkdocNode) => InlineSpec[]): InlineSpec[] {
-  const split = splitFrontListLine(children);
-  if (!split) throw new Error('a front-list entry reached rendering without its TAB');
-  const inline = (nodes: MarkdocNode[]) => ({ type: 'inline', attributes: {}, children: nodes } as unknown as MarkdocNode);
-  return [...render(inline(split.label)), { kind: 'tab' }, ...render(inline(split.title))];
 }
 
 function columnWidths(raw: unknown, columns: number, total: number): number[] {
@@ -361,6 +333,24 @@ function columnWidths(raw: unknown, columns: number, total: number): number[] {
   const widths = parts.map((part) => Math.floor((part / sum) * total));
   widths[widths.length - 1]! += total - widths.reduce((a, b) => a + b, 0);
   return widths;
+}
+
+/**
+ * A `{% paragraph-layout %}` paragraph's runs with each TAB character of its
+ * text as a tab run (`w:tab`, which moves to the paragraph's next tab stop)
+ * instead of a character inside `w:t`. The text either side keeps its run's
+ * formatting.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.3.32
+ */
+export function withTabRuns(runs: readonly InlineSpec[]): InlineSpec[] {
+  return runs.flatMap((run): InlineSpec[] => {
+    if (run.kind !== 'text' || !run.text.includes('\t')) return [run];
+    return run.text.split('\t').flatMap((text, index): InlineSpec[] => [
+      ...(index > 0 ? [{ kind: 'tab' } as InlineSpec] : []),
+      ...(text === '' ? [] : [{ ...run, text }]),
+    ]);
+  });
 }
 
 /**
@@ -387,20 +377,14 @@ export function creationPlugins(
       // the same layout.
       tag: 'paragraph-layout',
       renderBlock: (node, api) => contentParagraphs(node).map((paragraph) => {
-        const runs = api.renderInlineChildren(paragraph, {});
+        // A TAB the source types moves to the next tab stop, the paragraph's own (`tabs`), its style's or the default ones.
+        const runs = withTabRuns(api.renderInlineChildren(paragraph, {}));
         const layout = paragraphLayoutOf(node.attributes);
         // A profile style (#1712) replaces Body Text; the tag's other attributes stay direct, as overrides.
         return typeof node.attributes.style === 'string'
           ? theme.styledParagraph(paragraphStyleId(node.attributes.style), runs, layout)
           : theme.bodyParagraph(runs, layout);
       }),
-    },
-    {
-      // An index of exhibits or schedules (#1710): one paragraph per source line, its label, a tab and its title,
-      // with the title column at the tag's tab stop.
-      tag: 'front-list',
-      renderBlock: (node, api) => frontListLines(node).map((entry) =>
-        theme.bodyParagraph(frontListRuns(entry.children, (inline) => api.renderInlineChildren(inline, {})), frontListLayout(node.attributes))),
     },
     {
       tag: 'legend',

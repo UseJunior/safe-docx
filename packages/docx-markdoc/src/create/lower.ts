@@ -75,9 +75,10 @@ export type CreationProjection = {
   paragraphs: string[];
   /**
    * Parallel to `paragraphs`: each body paragraph's profile style, direct
-   * alignment, indents and tab stops as written in its `w:pPr` (see
+   * alignment and indents as written in its `w:pPr` (see
    * {@link paragraphLayoutToken}), or null when it has none. Only a
-   * `{% paragraph-layout %}` paragraph and a `{% front-list %}` entry have one.
+   * `{% paragraph-layout %}` paragraph has one. It names its tab stops and
+   * counts its tab runs.
    */
   layouts: Array<string | null>;
   footers: FooterProjection[];
@@ -91,15 +92,16 @@ export type CreationProjection = {
 const JC_VALUES: Readonly<Record<NonNullable<ParagraphSpec['alignment']>, string>> = { left: 'left', center: 'center', right: 'right', justify: 'both' };
 
 /**
- * A paragraph's direct alignment, indents and tab stops as one token, in the form the
- * read-back writes from `w:pPr`: `pStyle=<id>` when the paragraph is in a
- * profile style (not one of {@link HOUSE_PARAGRAPH_STYLE_IDS}), then
- * `jc=<val>`, `ind.<attribute>=<twips>` for each indent, then `tab.<alignment>=<twips>` for each tab stop, then
- * `keepNext` and `keepLines` when set, such as `pStyle=Definition jc=left ind.left=720
- * ind.hanging=720 keepNext` or `jc=left ind.left=2160 ind.hanging=2160 tab.left=2160 tabRuns=1`; null when the
- * paragraph sets none. A paragraph with tab stops also gets `tabRuns=<count>`, the number of its `tab` runs: a TAB
- * that reaches the document as a character inside `w:t` reads back as the same text, so the count is what tells it
- * from a `w:tab` run (#1710).
+ * A paragraph's direct alignment, indents and tab stops as one token, in the
+ * form the read-back writes from `w:pPr`: `pStyle=<id>` when the paragraph is
+ * in a profile style (not one of {@link HOUSE_PARAGRAPH_STYLE_IDS}), then
+ * `jc=<val>`, `ind.<attribute>=<twips>` for each indent,
+ * `tab.<align>=<twips>` for each tab stop (`/<leader>` after it when it has
+ * one), then `keepNext` and `keepLines` when set, such as `pStyle=Definition
+ * jc=left ind.left=720 ind.hanging=720 keepNext`; null when the paragraph sets
+ * none. A paragraph that sets any of them and has tab runs ends with
+ * `tabRuns=<count>`: a TAB character inside `w:t` reads back as the same text
+ * as a `w:tab` run, so the count is what tells them apart.
  */
 export function paragraphLayoutToken(paragraph: Pick<ParagraphSpec, 'styleId' | 'alignment' | 'indent' | 'tabs' | 'keepNext' | 'keepLines'> & { runs?: readonly InlineSpec[] }): string | null {
   const parts: string[] = [];
@@ -111,10 +113,11 @@ export function paragraphLayoutToken(paragraph: Pick<ParagraphSpec, 'styleId' | 
   if (indent.firstLineTwips !== undefined) parts.push(`ind.firstLine=${indent.firstLineTwips}`);
   if (indent.hangingTwips !== undefined) parts.push(`ind.hanging=${indent.hangingTwips}`);
   for (const stop of paragraph.tabs ?? []) parts.push(`tab.${stop.align}=${stop.posTwips}${stop.leader && stop.leader !== 'none' ? `/${stop.leader}` : ''}`);
-  if (paragraph.tabs?.length) parts.push(`tabRuns=${(paragraph.runs ?? []).filter((run) => run.kind === 'tab').length}`);
   // An explicit false is written as w:val="0", which cancels a keep flag the paragraph's style sets.
   if (paragraph.keepNext !== undefined) parts.push(paragraph.keepNext ? 'keepNext' : 'keepNext=off');
   if (paragraph.keepLines !== undefined) parts.push(paragraph.keepLines ? 'keepLines' : 'keepLines=off');
+  const tabRuns = (paragraph.runs ?? []).filter((run) => run.kind === 'tab').length;
+  if (parts.length > 0 && tabRuns > 0) parts.push(`tabRuns=${tabRuns}`);
   return parts.length > 0 ? parts.join(' ') : null;
 }
 
@@ -170,8 +173,6 @@ type SectionState = { entries: Entry[]; footer?: FooterDeclaration; header?: Hea
  * lenient handling of soft breaks is left untouched for other consumers.
  */
 function normalizeSoftBreaks(node: MarkdocNode): void {
-  // In a front-list a soft break ends an entry: each source line is its own paragraph.
-  if (node.type === 'tag' && node.tag === 'front-list') return;
   node.children = node.children.map((child) => (child.type === 'softbreak' ? new Markdoc.Ast.Node('text', { content: ' ' }) : child));
   node.children.forEach(normalizeSoftBreaks);
 }

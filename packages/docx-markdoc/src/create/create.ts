@@ -1108,6 +1108,7 @@ function expectedNamedStyles(profile: CreationProfile): Record<string, string> {
     if (style.indentLeftIn !== undefined) parts.push(`ind.left=${Math.round(style.indentLeftIn * 1440)}`);
     if (style.indentFirstIn !== undefined) parts.push(`ind.firstLine=${Math.round(style.indentFirstIn * 1440)}`);
     if (style.indentHangingIn !== undefined) parts.push(`ind.hanging=${Math.round(style.indentHangingIn * 1440)}`);
+    for (const stop of style.tabs ?? []) parts.push(`tab.${stop.align}=${Math.round(Number(stop.position) * 1440)}${stop.leader === 'none' ? '' : `/${stop.leader}`}`);
     if (style.keepWithNext) parts.push('keepNext');
     if (style.keepLines) parts.push('keepLines');
     // The read-back lists w:spacing's attributes alphabetically: after, then before.
