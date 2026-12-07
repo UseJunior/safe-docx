@@ -7,6 +7,9 @@ import {
   registerCleanup,
 } from '../testing/session-test-utils.js';
 import { grep } from './grep.js';
+import { odfGrep } from './odf/grep.js';
+import { gdocsGrep } from './gdocs/grep.js';
+import type { GDocsSession, OdfSession, SessionManager } from '../session/manager.js';
 import { sanitizeRegExp, SearchTimeoutError, searchParagraphsCore, searchRawXmlCore, UnsafeSearchPatternError } from './grep_core.js';
 
 const FEATURE = 'grep tool';
@@ -232,6 +235,42 @@ describe(FEATURE, () => {
       });
     });
 
+    // The ODF and Google Docs tools share the compile step and the bounded core; stub sessions
+    // hold one paragraph so each provider's own response mapping is what is under test.
+    const hostile = `${'a'.repeat(40)}!`;
+    const odfSession = { originalPath: 'fixture.odt', doc: { getParagraphs: () => [{ id: 'p1', text: hostile }], toXml: () => hostile } } as unknown as OdfSession;
+    const gdocsSession = { docId: 'fixture', doc: { ensureCurrentStructure: async () => {}, getParagraphs: () => [{ anchorId: 'p1', anchorName: null, text: hostile }] } } as unknown as GDocsSession;
+    const providers = [
+      { name: 'ODF', run: (params: Record<string, unknown>) => odfGrep(null as unknown as SessionManager, odfSession, params, {}) },
+      { name: 'Google Docs', run: (params: Record<string, unknown>) => gdocsGrep(null as unknown as SessionManager, gdocsSession, params, {}) },
+    ];
+
+    for (const provider of providers) {
+      test(`${provider.name} grep refuses, caps and bounds patterns like DOCX grep`, async ({ given, when, then }: AllureBddContext) => {
+        let refused: Awaited<ReturnType<typeof grep>>;
+        let capped: Awaited<ReturnType<typeof grep>>;
+        let timedOut: Awaited<ReturnType<typeof grep>>;
+        let found: Awaited<ReturnType<typeof grep>>;
+
+        await given(`a ${provider.name} session whose paragraph makes (a|a)+$ backtrack exponentially`, () => {});
+
+        await when('it is searched with a nested quantifier, too many patterns, (a|a)+$ and a plain pattern', async () => {
+          refused = await provider.run({ patterns: ['(a+)+$'] });
+          capped = await provider.run({ patterns: Array.from({ length: 65 }, (_, i) => `p${i}`) });
+          timedOut = await provider.run({ patterns: ['(a|a)+$'] });
+          found = await provider.run({ patterns: ['a!'] });
+        });
+
+        await then('it reports INVALID_PATTERN, PATTERN_LIMIT_EXCEEDED and SEARCH_TIMEOUT, and still finds plain text', () => {
+          assertFailure(refused, 'INVALID_PATTERN');
+          assertFailure(capped, 'PATTERN_LIMIT_EXCEEDED');
+          assertFailure(timedOut, 'SEARCH_TIMEOUT');
+          assertSuccess(found);
+          expect(found.total_matches).toBe(1);
+        });
+      }, 30_000);
+    }
+
     test('sanitizeRegExp refuses exponential constructs and passes the rest unchanged', async ({ given, when, then }: AllureBddContext) => {
       await given('safe and unsafe pattern sources', () => {});
       await when('each is checked', () => {});
@@ -239,9 +278,20 @@ describe(FEATURE, () => {
         for (const safe of ['foo', '\\bfoo\\b', '(Section|Article)\\s+\\d+', 'a+b+c*', '(ab)+', '(a|b)*', '(a+)?', '(a+){0,1}', '[(+*)]+', '\\(a+\\)+', '(?<name>x)+', '(?:x){2}', 'a{2,3}', '\\0']) {
           expect(sanitizeRegExp(safe), safe).toBe(safe);
         }
-        for (const unsafe of ['(a+)+', '(a*)*', '(a+)*$', '(\\w*\\s?)*', '((a+))+', '(?:a+){2,}', '(a{2,})+', '(a+?)+', '(?=a+)+', '(x)\\1', '(?<n>x)\\k<n>']) {
+        for (const unsafe of ['(a+)+', '(a*)*', '(a+)*$', '(\\w*\\s?)*', '((a+))+', '(?:a+){2,}', '(a{2,})+', '(a+?)+', '(?=a+)+', '(x)\\1', '(?<n>x)\\k<n>', `(a+){1,${'9'.repeat(40)}}`]) {
           expect(() => sanitizeRegExp(unsafe), unsafe).toThrow(UnsafeSearchPatternError);
         }
+      });
+    });
+
+    test('raw XML matches carry the line they start on', async ({ given, when, then }: AllureBddContext) => {
+      let lines: number[] = [];
+      await given('XML with matches on lines 1, 3 and 3 again', () => {});
+      await when('the XML core searches it', () => {
+        lines = searchRawXmlCore('<a>x</a>\n<b/>\n<c>x</c><d>x</d>\n', /x/g, { maxResults: 10, contextChars: 2 }).matches.map((m) => m.line);
+      });
+      await then('each match reports its own line, counted forward once', () => {
+        expect(lines).toEqual([1, 3, 3]);
       });
     });
 

@@ -288,6 +288,141 @@ describe('DocxArchive', () => {
       });
     }
 
+    // JSZip cannot write these shapes (duplicates, a shadowing entry ahead of the real part, a
+    // traversal directory record, a Unicode Path extra field), so they are built byte by byte.
+    type RawEntry = { name: string; data?: string; unicodePath?: string };
+
+    function crc32(bytes: Uint8Array): number {
+      let crc = 0xffffffff;
+      for (const byte of bytes) {
+        crc ^= byte;
+        for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
+      }
+      return (crc ^ 0xffffffff) >>> 0;
+    }
+
+    /** A stored (uncompressed) ZIP holding `entries` exactly as given, in order. */
+    function rawZip(entries: RawEntry[]): Buffer {
+      const locals: Buffer[] = [];
+      const centrals: Buffer[] = [];
+      let offset = 0;
+      for (const entry of entries) {
+        const name = Buffer.from(entry.name, 'utf8');
+        const data = Buffer.from(entry.data ?? '', 'utf8');
+        let extra = Buffer.alloc(0);
+        if (entry.unicodePath !== undefined) {
+          const path = Buffer.from(entry.unicodePath, 'utf8');
+          extra = Buffer.alloc(9 + path.length);
+          extra.writeUInt16LE(0x7075, 0);
+          extra.writeUInt16LE(5 + path.length, 2);
+          extra.writeUInt8(1, 4);
+          extra.writeUInt32LE(crc32(name), 5);
+          path.copy(extra, 9);
+        }
+        const crc = crc32(data);
+        const local = Buffer.alloc(30);
+        local.writeUInt32LE(0x04034b50, 0);
+        local.writeUInt16LE(20, 4);
+        local.writeUInt16LE(0x0800, 6);
+        local.writeUInt16LE(0x21, 12);
+        local.writeUInt32LE(crc, 14);
+        local.writeUInt32LE(data.length, 18);
+        local.writeUInt32LE(data.length, 22);
+        local.writeUInt16LE(name.length, 26);
+        local.writeUInt16LE(extra.length, 28);
+        const central = Buffer.alloc(46);
+        central.writeUInt32LE(0x02014b50, 0);
+        central.writeUInt16LE(20, 4);
+        central.writeUInt16LE(20, 6);
+        central.writeUInt16LE(0x0800, 8);
+        central.writeUInt16LE(0x21, 14);
+        central.writeUInt32LE(crc, 16);
+        central.writeUInt32LE(data.length, 20);
+        central.writeUInt32LE(data.length, 24);
+        central.writeUInt16LE(name.length, 28);
+        central.writeUInt16LE(extra.length, 30);
+        central.writeUInt32LE(entry.name.endsWith('/') ? 0x10 : 0, 38);
+        central.writeUInt32LE(offset, 42);
+        const localRecord = Buffer.concat([local, name, extra, data]);
+        locals.push(localRecord);
+        centrals.push(Buffer.concat([central, name, extra]));
+        offset += localRecord.length;
+      }
+      const directory = Buffer.concat(centrals);
+      const end = Buffer.alloc(22);
+      end.writeUInt32LE(0x06054b50, 0);
+      end.writeUInt16LE(entries.length, 8);
+      end.writeUInt16LE(entries.length, 10);
+      end.writeUInt32LE(directory.length, 12);
+      end.writeUInt32LE(offset, 16);
+      return Buffer.concat([...locals, directory, end]);
+    }
+
+    const REQUIRED: RawEntry[] = [
+      { name: DOCX_PATHS.CONTENT_TYPES, data: '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>' },
+      { name: DOCX_PATHS.DOCUMENT, data: '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body/></w:document>' },
+    ];
+
+    const rawCases: Array<{ title: string; entries: RawEntry[]; message: string }> = [
+      {
+        title: 'a traversal entry stored ahead of the part it would shadow',
+        entries: [{ name: '../word/document.xml', data: 'shadow' }, ...REQUIRED],
+        message: 'Invalid DOCX: unsafe entry path "../word/document.xml"',
+      },
+      {
+        title: 'a traversal directory record',
+        entries: [...REQUIRED, { name: '../' }],
+        message: 'Invalid DOCX: unsafe entry path "../"',
+      },
+      {
+        title: 'a benign stored name whose Unicode Path field traverses',
+        entries: [...REQUIRED, { name: 'word/evil.xml', data: 'x', unicodePath: '../evil.xml' }],
+        message: 'Invalid DOCX: unsafe entry path "../evil.xml"',
+      },
+      {
+        title: 'two entries with the same name',
+        entries: [...REQUIRED, { name: DOCX_PATHS.DOCUMENT, data: 'second copy' }],
+        message: 'Invalid DOCX: duplicate entry path "word/document.xml"',
+      },
+    ];
+
+    for (const { title, entries, message } of rawCases) {
+      test(`load refuses ${title}`, async ({ given, when, then }: AllureBddContext) => {
+        let buffer: Buffer;
+        let load: Promise<DocxArchive>;
+
+        await given(`a ZIP built byte by byte with ${title}`, () => {
+          buffer = rawZip(entries);
+        });
+
+        await when('DocxArchive.load reads it', () => {
+          load = DocxArchive.load(buffer);
+        });
+
+        await then('it refuses the package from the central directory record', async () => {
+          await expect(load).rejects.toThrow(message);
+        });
+      });
+    }
+
+    test('load accepts the same byte-built package without the crafted entry', async ({ given, when, then }: AllureBddContext) => {
+      let archive: DocxArchive;
+
+      await given('a byte-built package with a directory record and a Unicode Path field that agree', async () => {
+        archive = await DocxArchive.load(rawZip([
+          ...REQUIRED,
+          { name: 'word/' },
+          { name: 'word/media/image1.png', data: 'png', unicodePath: 'word/media/image1.png' },
+        ]));
+      });
+
+      await when('its files are listed', () => {});
+
+      await then('every part is there', () => {
+        expect(archive.listFiles()).toEqual(expect.arrayContaining([DOCX_PATHS.DOCUMENT, 'word/media/image1.png']));
+      });
+    });
+
     test('every listed name stays inside an extraction folder', async ({ given, when, then }: AllureBddContext) => {
       let archive: DocxArchive;
       const root = path.resolve('/extract-root');

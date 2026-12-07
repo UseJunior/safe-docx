@@ -1,7 +1,13 @@
 import { type OdfSession, SessionManager } from '../../session/manager.js';
 import { errorMessage } from '../../error_utils.js';
 import { err, ok, type ToolResponse } from '../types.js';
-import { sanitizeRegExp, searchParagraphsCore, searchRawXmlCore } from '../grep_core.js';
+import {
+  compileSearchPattern,
+  SEARCH_TIMEOUT_HINT,
+  SearchTimeoutError,
+  searchParagraphsCore,
+  searchRawXmlCore,
+} from '../grep_core.js';
 
 /**
  * ODF (.odt) `grep`. Session-mode only — the dispatcher resolves the ODF session by
@@ -44,17 +50,9 @@ export async function odfGrep(
     const dedupeByParagraph = params.dedupe_by_paragraph ?? true;
     const searchXml = params.search_xml ?? false;
 
-    const patternStr = wholeWord ? `\\b(${patterns.join('|')})\\b` : `(${patterns.join('|')})`;
-    let re: RegExp;
-    try {
-      re = new RegExp(sanitizeRegExp(patternStr), caseSensitive ? 'g' : 'gi');
-    } catch (e: unknown) {
-      return err(
-        'INVALID_PATTERN',
-        `Invalid regex pattern: ${errorMessage(e)}`,
-        'Patterns are regular expressions; escape metacharacters such as ( [ . * to match them literally.',
-      );
-    }
+    const compiled = compileSearchPattern(patterns, { caseSensitive, wholeWord });
+    if (!compiled.ok) return err(compiled.code, compiled.message, compiled.hint);
+    const re = compiled.re;
 
     if (searchXml) {
       const xmlResult = searchRawXmlCore(session.doc.toXml(), re, { maxResults, contextChars });
@@ -99,6 +97,7 @@ export async function odfGrep(
     }
     return ok(response);
   } catch (e: unknown) {
+    if (e instanceof SearchTimeoutError) return err('SEARCH_TIMEOUT', e.message, SEARCH_TIMEOUT_HINT);
     return err('SEARCH_ERROR', `Failed to search ODF document: ${errorMessage(e)}`, 'Check patterns are valid regex and try again.');
   }
 }

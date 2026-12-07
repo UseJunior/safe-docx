@@ -33,14 +33,18 @@ export class SearchTimeoutError extends Error {
 /**
  * Check a user-supplied regular expression source before it is compiled, and
  * return it unchanged. Searching with a regex is the grep tools' purpose, so
- * the source is not escaped; instead the two constructs that make a JavaScript
- * regex take exponential time are refused: a backreference (`\1`, `\k<name>`)
- * and a repeated group that itself contains repetition (`(a+)+`, `(\w*\s?)*`).
- * Every other pattern still runs under {@link SEARCH_TIMEOUT_MS}, which catches
- * the slow shapes this check lets through, such as `(a|a)+`.
+ * the source is not escaped. This is a conservative filter, not a parser: it
+ * refuses every escaped digit 1 to 9 and `\k<` as a backreference (a legacy
+ * octal escape such as `\1` is refused with them), and any repeating
+ * quantifier applied to a group that already repeats inside (`(a+)+`,
+ * `(\w*\s?)*`). Those are the shapes that make a JavaScript regex take
+ * exponential time. Slow shapes it lets through, such as `(a|a)+`, are stopped
+ * by {@link SEARCH_TIMEOUT_MS}.
  *
  * @throws UnsafeSearchPatternError
  */
+const QUANTIFIER = /(?:[*+?]|\{(\d+)(?:(,)(\d*))?\})\??/uy;
+
 export function sanitizeRegExp(source: string): string {
   // One frame per open group: whether anything inside it repeats.
   const groups: Array<{ repeats: boolean }> = [{ repeats: false }];
@@ -84,7 +88,8 @@ export function sanitizeRegExp(source: string): string {
       i += 1;
       atom = null;
     } else {
-      const quantifier = /^(?:[*+?]|\{(\d+)(?:(,)(\d*))?\})\??/u.exec(source.slice(i, i + 32));
+      QUANTIFIER.lastIndex = i;
+      const quantifier = QUANTIFIER.exec(source);
       if (!quantifier) {
         i += 1;
         atom = { repeats: false };
@@ -102,6 +107,70 @@ export function sanitizeRegExp(source: string): string {
     }
   }
   return source;
+}
+
+/** Most patterns one search accepts. */
+export const MAX_PATTERNS = 64;
+/** Most characters one search's patterns may hold together. */
+export const MAX_COMBINED_PATTERN_LENGTH = 2000;
+
+/** The hint every grep tool gives with SEARCH_TIMEOUT. */
+export const SEARCH_TIMEOUT_HINT =
+  'Simplify the pattern: avoid alternatives that can match the same text inside a repeated group, such as (a|a)+.';
+
+/** A compiled search, or the refusal to report instead. */
+export type CompiledSearchPattern =
+  | { ok: true; re: RegExp }
+  | { ok: false; code: 'PATTERN_LIMIT_EXCEEDED' | 'INVALID_PATTERN'; message: string; hint: string };
+
+/**
+ * Compile the grep tools' patterns into one global regex: the patterns as
+ * alternatives, optionally whole-word, case-insensitive unless asked. Each
+ * tool accepts user regex by design, so nothing is escaped. Instead the count
+ * and combined length are capped, the exponential constructs are refused
+ * ({@link sanitizeRegExp}), and the search cores stop any search that runs
+ * past {@link SEARCH_TIMEOUT_MS}.
+ */
+export function compileSearchPattern(
+  patterns: string[],
+  opts: { caseSensitive: boolean; wholeWord: boolean },
+): CompiledSearchPattern {
+  if (patterns.length > MAX_PATTERNS) {
+    return {
+      ok: false,
+      code: 'PATTERN_LIMIT_EXCEEDED',
+      message: `Too many patterns: ${patterns.length} (max ${MAX_PATTERNS}).`,
+      hint: `Split the search into batches of at most ${MAX_PATTERNS} patterns.`,
+    };
+  }
+  const combinedPatternLength = patterns.reduce((sum, p) => sum + p.length, 0);
+  if (combinedPatternLength > MAX_COMBINED_PATTERN_LENGTH) {
+    return {
+      ok: false,
+      code: 'PATTERN_LIMIT_EXCEEDED',
+      message: `Combined pattern length ${combinedPatternLength} exceeds ${MAX_COMBINED_PATTERN_LENGTH} characters.`,
+      hint: 'Use shorter or fewer patterns.',
+    };
+  }
+  const patternStr = opts.wholeWord ? `\\b(${patterns.join('|')})\\b` : `(${patterns.join('|')})`;
+  try {
+    return { ok: true, re: new RegExp(sanitizeRegExp(patternStr), opts.caseSensitive ? 'g' : 'gi') };
+  } catch (e: unknown) {
+    if (e instanceof UnsafeSearchPatternError) {
+      return {
+        ok: false,
+        code: 'INVALID_PATTERN',
+        message: e.message,
+        hint: 'Rewrite the pattern without backreferences or a repeated group that repeats inside, e.g. (\\d+\\.)+ as \\d+(\\.\\d+)*.',
+      };
+    }
+    return {
+      ok: false,
+      code: 'INVALID_PATTERN',
+      message: `Invalid regex pattern: ${e instanceof Error ? e.message : String(e)}`,
+      hint: 'Patterns are regular expressions; escape metacharacters such as ( [ . * to match them literally.',
+    };
+  }
 }
 
 const boundedScript = new Script('work()');
@@ -269,16 +338,17 @@ function searchRawXmlUnbounded(
 
   re.lastIndex = 0;
   let m: RegExpExecArray | null;
+  // Line numbers are counted once, forward from the previous returned match.
+  let line = 1;
+  let countedTo = 0;
   // eslint-disable-next-line no-cond-assign
   while ((m = re.exec(xml)) !== null) {
     totalMatches += 1;
     if (matches.length < opts.maxResults) {
       const charStart = m.index;
       const charEnd = m.index + m[0].length;
-      // Count newlines up to match start for approximate line number
-      let line = 1;
-      for (let i = 0; i < charStart; i++) {
-        if (xml[i] === '\n') line++;
+      for (; countedTo < charStart; countedTo++) {
+        if (xml.charCodeAt(countedTo) === 10) line++;
       }
       const ctxStart = Math.max(0, charStart - opts.contextChars);
       const ctxEnd = Math.min(xml.length, charEnd + opts.contextChars);

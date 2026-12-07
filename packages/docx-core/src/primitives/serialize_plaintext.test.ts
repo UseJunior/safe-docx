@@ -229,8 +229,9 @@ describe('OpenSpec traceability: add-text-export (plain text serializer)', () =>
   );
   test('boundary newline trimming stays linear on long newline runs', async ({ given, when, then }: AllureBddContext) => {
     // CodeQL js/polynomial-redos (alert #40): `/\n+$/` restarts at every newline of a run that
-    // does not reach the end. The boundary trim is now a scan; this pins its output and its cost
-    // on a document with tens of thousands of blank blocks on both sides of the text.
+    // does not reach the end. The boundary trim is now a scan. The collapse step before it already
+    // capped newline runs at two, so the old code also passed this: it is an output and throughput
+    // guard for the whole pipeline, not a reproduction of a reachable slowdown.
     let nodes: DocumentViewNode[] = [];
     let out = '';
     let elapsedMs = 0;
