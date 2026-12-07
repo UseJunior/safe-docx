@@ -39,6 +39,22 @@ export const RUNNING_TEXT_KEYS = [
 /** Every frontmatter key the creation grammar admits, in the order diagnostics list them. */
 export const CREATION_FRONTMATTER_KEYS: ReadonlySet<string> = new Set(['title', 'author', 'date', 'modified', 'last-modified-by', 'application', ...RUNNING_TEXT_KEYS, 'fill-ins', 'heading-numbers', 'notes']);
 
+/**
+ * A frontmatter line in the reserved metadata namespace: a key that starts
+ * `x-` (either case) followed by an ASCII letter or digit, then ASCII letters,
+ * digits, `-` or `_` (`x-version: 3`, `x-description: …`). Such a line is the
+ * author's own bookkeeping: any one-line value is accepted, and it is never
+ * rendered, validated as a key or carried into the parsed frontmatter, so a
+ * source builds the same bytes with or without it. Like every line of the
+ * source, it is still subject to the source-wide character check
+ * ({@link checkCreationSourceCharacters}), which runs before parsing. The
+ * prefix keeps typo protection for the real keys: `titel:` is still an error,
+ * because it does not start `x-`.
+ *
+ * @see https://github.com/UseJunior/safe-docx/issues/1707
+ */
+export const CREATION_METADATA_KEY_RE = /^[xX]-[A-Za-z0-9][A-Za-z0-9_-]*:/u;
+
 /** `header-align`, `footer-align` and `page-number-align` values. */
 export const RUNNING_TEXT_ALIGNMENTS = ['left', 'center', 'right'] as const;
 export type RunningTextAlignment = (typeof RUNNING_TEXT_ALIGNMENTS)[number];
@@ -350,9 +366,10 @@ export function parseCreationFrontmatter(raw: string | undefined): CreationFront
   if (!raw) return result;
   for (const [index, line] of raw.split('\n').entries()) {
     if (!line.trim()) continue;
+    if (CREATION_METADATA_KEY_RE.test(line.trim())) continue;
     const match = /^([a-z-]+):\s*(.*)$/.exec(line.trim());
     if (!match || !CREATION_FRONTMATTER_KEYS.has(match[1]!)) {
-      throw new DocxMarkdocError('UNSUPPORTED_CREATION_FRONTMATTER', `Unsupported frontmatter line ${index + 2}: '${line.trim()}'. Allowed keys: ${[...CREATION_FRONTMATTER_KEYS].join(', ')}.`);
+      throw new DocxMarkdocError('UNSUPPORTED_CREATION_FRONTMATTER', unsupportedFrontmatterMessage(line.trim(), index + 2));
     }
     const key = match[1]!;
     let value = match[2]!.trim();
@@ -569,17 +586,68 @@ function attributeKey(name: string): string {
   return name.toLowerCase().replace(/[-_]/gu, '');
 }
 
-/** Levenshtein distance between two short attribute keys. */
-function editDistance(a: string, b: string): number {
+/**
+ * Levenshtein distance between two short keys. With `transpositions`, two
+ * swapped neighbouring letters count as one edit (optimal string alignment),
+ * so `titel` is one edit from `title`.
+ */
+function editDistance(a: string, b: string, transpositions = false): number {
+  let before: number[] = [];
   let previous = Array.from({ length: b.length + 1 }, (_, index) => index);
   for (let i = 1; i <= a.length; i++) {
     const current = [i];
     for (let j = 1; j <= b.length; j++) {
       current[j] = Math.min(previous[j]! + 1, current[j - 1]! + 1, previous[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (transpositions && i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+        current[j] = Math.min(current[j]!, before[j - 2]! + 1);
+      }
     }
+    before = previous;
     previous = current;
   }
   return previous[b.length]!;
+}
+
+/**
+ * The frontmatter key an unknown one most likely means: one it equals once
+ * case, `-` and `_` are set aside (`Title`, `last_modified_by`), or misses by
+ * one edit (keys of 4 to 7 characters) or two (8 or more), a swap of two
+ * neighbouring letters counting as one (`titel`). Keys under 4 characters
+ * must match exactly. The first closest key in list order wins.
+ */
+function nearestFrontmatterKey(key: string): string | undefined {
+  const typed = attributeKey(key);
+  let best: { key: string; distance: number } | undefined;
+  for (const candidate of CREATION_FRONTMATTER_KEYS) {
+    const name = attributeKey(candidate);
+    const tolerance = name.length >= 8 ? 2 : name.length >= 4 ? 1 : 0;
+    const distance = editDistance(typed, name, true);
+    if (distance <= tolerance && (best === undefined || distance < best.distance)) best = { key: candidate, distance };
+  }
+  return best?.key;
+}
+
+/**
+ * The message for a frontmatter line that is neither an admitted key nor an
+ * `x-` metadata key: the line, the key it most likely means when there is
+ * one, the admitted keys, and how to keep the line as unrendered metadata.
+ * A near miss is not offered the `x-` spelling, since it is most likely a
+ * misspelled real key whose value would then be dropped silently, and the
+ * `x-` spelling is offered only when it is itself a metadata key (`_owner`
+ * gets the general rule, not `x-_owner`), as the whole rewritten line
+ * (`version : 3` is told `x-version: 3`), so it can be pasted as is.
+ */
+function unsupportedFrontmatterMessage(line: string, lineNumber: number): string {
+  // The key through the first colon; the value is sliced, not matched, since `.` would stop at U+2028 / U+2029.
+  const parsed = /^([A-Za-z0-9_-]+)\s*:/u.exec(line);
+  const key = parsed?.[1];
+  const meant = key === undefined ? undefined : nearestFrontmatterKey(key);
+  const head = `Unsupported frontmatter line ${lineNumber}: '${line}'.${meant ? ` Did you mean '${meant}'?` : ''}`;
+  const allowed = `Allowed keys: ${[...CREATION_FRONTMATTER_KEYS].join(', ')}.`;
+  const metadata = !meant && key !== undefined && !/^x-/iu.test(key) && CREATION_METADATA_KEY_RE.test(`x-${key}:`)
+    ? `To keep it as metadata that is never rendered, write it as 'x-${key}: ${line.slice(parsed![0].length).trim()}'.`
+    : 'Keys starting x- and an ASCII letter or digit (x-version: 3) are metadata that is never rendered.';
+  return `${head} ${allowed} ${metadata}`;
 }
 
 /**
