@@ -570,6 +570,15 @@ jobs:
       # slow and intermittently unavailable. Every cached file is re-verified
       # against its SHA-256 by the prepare step, so a stale cache only costs a
       # download, never a wrong input.
+      # The authored-pair and final-package proofs run the all-parts schema
+      # gate on every published redline, which shells out to xmllint.
+      - name: Install XML schema validator
+        if: env.CI_RUN_HEAVY == 'true'
+        run: |
+          if ! command -v xmllint >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends libxml2-utils
+          fi
       - name: Restore comparison corpus cache
         if: env.CI_RUN_HEAVY == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

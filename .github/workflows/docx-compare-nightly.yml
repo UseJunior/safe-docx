@@ -55,10 +55,11 @@ jobs:
           node-version: 22
           cache: npm
 
-      - name: Install LibreOffice
+      - name: Install LibreOffice and xmllint
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libreoffice-writer
+          # libxml2-utils: xmllint, for the schema gate the corpus proofs run.
+          sudo apt-get install -y --no-install-recommends libreoffice-writer libxml2-utils
           soffice --version
 
       - name: Install dependencies
