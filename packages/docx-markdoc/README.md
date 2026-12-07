@@ -687,9 +687,10 @@ An output that would overwrite an input, including through a
 symlinked directory or a hard link, is refused. Use `--no-pdf` to skip the PDF, or
 `--require-pdf` to treat missing tools as a failure. `--style-profile
 house.json` overrides any of `font`, `sizePt`, `spacingAfterPt`,
-`lineSpacing`, `marginsIn`, `titleSizePt`, `signatureTabIn` and `justify`.
-The default is Times New Roman 11pt on all four font channels, 8pt after,
-1.15 lines and 1" margins.
+`lineSpacing`, `marginsIn`, `titleSizePt`, `signatureTabIn` and `justify`,
+and may define [named paragraph styles](#named-paragraph-styles) under
+`paragraphStyles`. The default is Times New Roman 11pt on all four font
+channels, 8pt after, 1.15 lines and 1" margins.
 
 The frontmatter also sets the document properties a reader sees in Word's
 File > Properties. Building never reads the clock, so the same source always
@@ -741,7 +742,22 @@ package, determinism, read-back and brownfield-import checks:
   directly, position by position over the non-empty body paragraphs. A layout
   lost, changed, moved to another paragraph (even one with the same text) or
   added where the source has none fails; each comparison has its own negative
-  controls.
+  controls. A paragraph in a named profile style carries its `w:pStyle` in
+  the same comparison.
+- **Named styles.** When the style profile defines `paragraphStyles` (or
+  styles.xml holds a style `create` does not declare for itself; the header
+  style counts as its own only when the source declares a header, the
+  table of contents styles only with a `{% toc /%}`, and the footnote
+  styles only with a footnote), every
+  named style is read back from styles.xml and compared with the profile:
+  its name, the style it is based on, and exactly the alignment, indents,
+  spacing and keep flags the profile gives it, nothing more. The styles a
+  named style inherits from (Normal always, Body Text when one is based on
+  it) must carry only what `create` gives them, and so must the document
+  defaults (the font, size and spacing from the profile). A missing,
+  changed or extra style fails, and so does a named style applied in a
+  header, footer or footnote, where the source cannot apply one; the
+  negative control adds a property to one expected style.
 - **PDF words.** When a PDF is rendered, its text layer (`pdftotext -raw`)
   must match the source word for word. Generated text is worked out from the
   source, not guessed from its shape: list labels (`1.`, `(a)`, `(i)`,
@@ -1049,6 +1065,10 @@ such as an unclosed tag, and headings below `###`.
   w:left="720"` is `indent-left="0.5"`), and `align="justify"` is `w:jc`
   `both`.
 
+  `style="Definition"` applies a [named paragraph style](#named-paragraph-styles)
+  that the style profile defines, in place of direct formatting; the other
+  attributes then override it.
+
   A tag without an attribute or text, a value outside its list, a flag set to
   anything but `true`, a hanging indent larger than the left indent, or both
   spellings of one flag (`keepNext=true keep-with-next=true`) fails with
@@ -1098,6 +1118,63 @@ such as an unclosed tag, and headings below `###`.
   `page-numbers=false` alone gives the section its own empty footer. The
   same holds for the header (below): with no `header` or `header-first`
   attribute, the section keeps the previous section's header.
+
+#### Named paragraph styles
+
+A `{% paragraph-layout %}` writes its layout on each paragraph as direct
+formatting. To give a kind of paragraph a style a reader can apply in Word,
+and that a later house-style change edits in one place, define it in the
+style profile under `paragraphStyles` and name it with `style`:
+
+```json
+{
+  "paragraphStyles": {
+    "Definition": { "basedOn": "Normal", "indentLeftIn": 0.5, "indentHangingIn": 0.5 }
+  }
+}
+```
+
+```markdoc
+{% paragraph-layout style="Definition" %}
+"Services" means the services described in a statement of work.
+
+"Term" has the meaning given in Section 9.
+{% /paragraph-layout %}
+```
+
+Every named style is written to styles.xml as a paragraph style, whether the
+source uses it or not, and each paragraph of the tag carries `w:pStyle`
+with no direct `w:ind`: the indents come from the style. A style takes the
+paragraph-layout vocabulary in the profile's units: `align` (`left`,
+`center`, `right`, `justify`), `indentLeftIn`, `indentFirstIn` and
+`indentHangingIn` (the same `0.25` to `2` inch values, under the same rules:
+a hanging indent at most the left indent, never with a first-line indent),
+`spacingBeforePt` and `spacingAfterPt` (0 to 72 points; a style's space
+before also stands above a paragraph that follows a table, in place of the
+house spacing there), and `keepWithNext`
+and `keepLines` (`true` or `false`). `basedOn` is `"Body Text"`, the
+default, so the style keeps the body's justification and spacing unless it
+sets its own, or `"Normal"`. A style name is letters and digits, starting
+with a letter, with single spaces between words and at most 40 characters
+("Recital Text"); its style ID is the name without
+spaces (`RecitalText`). It may not be a style `create` declares itself
+(`Body Text`, `Quote`, `Title`, ...), `Normal`, a footnote style or Word's
+`heading 1`-`9` and `toc 1`-`9`, and two names may not differ only in case
+or spaces. The style names no next style, so a paragraph a reader adds after
+one in Word takes the same style.
+
+The tag's other attributes still apply, directly, over the style:
+`{% paragraph-layout style="Definition" keep-with-next=true %}` keeps one
+definition with the next. The rules on indents hold for the paragraph's
+indents as a whole, its own over its style's. A `style` the profile does not
+define fails with `UNKNOWN_PARAGRAPH_STYLE` before anything is written, in
+`create` and in `validate --create` alike (pass the same `--style-profile`
+to both). `pull` writes a paragraph a reader adds in a named style as a
+`{% paragraph-layout style="..." %}` tag, and a wording edit inside a styled
+paragraph keeps its tag. A change to a named style itself in Word (its
+properties, type, name, next or linked style, or making it the default
+style) is reported as `PULL_STYLE_CHANGED`,
+since the next build takes the style from the profile again.
 
 ### Running headers, footers and first pages
 
@@ -1233,7 +1310,10 @@ How it works:
   markup; markup around text the edit keeps always stays. Deleting the first
   item of a numbered list gives its number to the next item. New text is escaped so Markdown reads it as text. Added
   paragraphs take their markup from their Word style (`#`, `##`, `###`,
-  `>`, `{% center %}`, `{% legend %}`, list items, body text) and their bold,
+  `>`, `{% center %}`, `{% legend %}`, list items, body text, a named
+  profile style as `{% paragraph-layout style="..." %}`; a paragraph added
+  between two paragraphs of one block tag is not written, and is reported
+  as `PULL_UNMAPPED_INSERTION`) and their bold,
   italic, underline and small caps. A one-line header or footer text and page numbers
   map to the [running-text keys](#running-headers-footers-and-first-pages).
 - Every change is applied on its own and kept only when the source still
