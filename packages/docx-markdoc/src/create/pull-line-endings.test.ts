@@ -309,6 +309,29 @@ describe('Traceability: pull keeps header and footer edits and the source line e
         expect(expectComplete(await pullCreationEdits({ source, base: retypeBase, edited: await retypeZip.generateAsync({ type: 'nodebuffer' }) }))).toBe(expected);
       }
 
+      // A paragraph retyped right before a section tag, which pull writes with a blank separator line, keeps its ending:
+      // the separator takes the blank line's, alone and with the section's header rewritten too.
+      const tagged = 'Intro.\r\n\r\nOld wording here.\n{% section header="Second" /%}\r\n\nLater.\r\n';
+      for (const header of [undefined, 'Changed']) {
+        const taggedBase = await createDocumentFromMarkdoc(tagged);
+        const taggedZip = await JSZip.loadAsync(taggedBase.docx);
+        taggedZip.file('word/document.xml', (await taggedZip.file('word/document.xml')!.async('string')).replace('Old wording here.', 'Entirely fresh sentence.'));
+        if (header) {
+          const parts = Object.keys(taggedZip.files).filter((part) => /^word\/header\d*\.xml$/u.test(part));
+          let edited = 0;
+          for (const part of parts) {
+            const partXml = await taggedZip.file(part)!.async('string');
+            if (partXml.includes('Second')) {
+              taggedZip.file(part, partXml.replace('Second', header));
+              edited += 1;
+            }
+          }
+          expect(edited).toBe(1);
+        }
+        const retagged = expectComplete(await pullCreationEdits({ source: tagged, base: taggedBase, edited: await taggedZip.generateAsync({ type: 'nodebuffer' }) }));
+        expect(retagged).toBe(`Intro.\r\n\r\n\r\nEntirely fresh sentence.\n\n{% section header="${header ?? 'Second'}" /%}\r\n\nLater.\r\n`);
+      }
+
       // Unchanged text comes back byte for byte.
       const original = alternating(7);
       expect(writeLineEndings(original.text, spliceLineEndings(original.text, original.endings, []))).toBe(joined(Array.from({ length: 7 }, (_, k) => `line ${k}`), (k) => (k % 2 ? '\n' : '\r\n')));

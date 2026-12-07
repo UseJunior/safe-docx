@@ -29,8 +29,9 @@ lines into it, and a rewritten frontmatter line in a mixed file lost its CR.
   splices wrote there, so a deletion and the insertion written in its place
   later count as one replacement) is aligned by lines: a line written
   unchanged keeps its ending, a line written in place of another takes the
-  ending of the line it replaces, and any other new line takes the ending of
-  the newline before it. The frontmatter rewrite, which gathers the
+  ending of the line it replaces (lines of text pairing with lines of text,
+  and blank separators with blank lines, in order), and any other new line
+  takes the ending of the newline before it. The frontmatter rewrite, which gathers the
   running-text keys, names the line each written line rewrites (a key's last
   declaration, the one that sets it), so a rewritten key keeps its own ending
   when another key is removed or added. (Diffing the pulled text against the
