@@ -112,6 +112,12 @@ const PAGE_EDGES = [
   '',
   `{% paragraph-layout tabs="3 left underscore" %}&#9;Theta{% /paragraph-layout %}`,
   '',
+  `{% paragraph-layout tabs="3 left dot" %}Iota&#9;{% /paragraph-layout %}`,
+  '',
+  '{% page-break /%}',
+  '',
+  `{% paragraph-layout tabs="3 left underscore" %}&#9; Kappa{% /paragraph-layout %}`,
+  '',
 ].join('\n');
 
 // Many consecutive tabbed paragraphs over several pages: each one's words and leader differ from the source words
@@ -393,6 +399,9 @@ describe('Traceability: tab stops on created paragraph layout', () => {
       expect(comparePdfWords(adjacent, ['Alpha .....\n_____ Beta\n']).passed).toBe(true);
       expect(comparePdfWords(adjacent, ['Alpha .....\n', '_____ Beta\n']).passed).toBe(true);
       expect(comparePdfWords(adjacent, ['Alpha .....\n', 'Beta\n']).passed).toBe(true);
+      expect(comparePdfWords(adjacent, ['Alpha.....\n', '_____ Beta\n']).passed).toBe(true);
+      expect(comparePdfWords(adjacent, ['Alpha.....\n', '__ ___ Beta\n']).passed).toBe(true);
+      expect(comparePdfWords(adjacent, ['Alpha.....\n', '..... Beta\n']).passed).toBe(false);
       for (const drawn of [['Alpha ....._____ Beta\n'], ['Alpha _____ ..... Beta\n'], ['Alpha\n', '..... Beta\n'], ['Alpha _____\n', 'Beta\n']]) {
         expect(comparePdfWords(adjacent, drawn).passed, drawn.join('|')).toBe(false);
       }

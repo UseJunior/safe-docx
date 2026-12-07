@@ -1532,6 +1532,7 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
     // Work bound: segment regexes tried per run (a run past it keeps its missing and extra words), and the most words
     // or tokens in one segment.
     const MAX_TRIES = 20000;
+    const MAX_VISITS = 2_000_000;
     const MAX_SEGMENT = 16;
     // Spaces and every source leader character, which a segment's PDF text may add to its words, and nothing else.
     const allLeaders = new Set([...leaderAfterToken.values(), ...leaderBeforeToken.values()].join(''));
@@ -1572,6 +1573,12 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
       const bareWords = missing.map((index) => bare(expected[index]!.word));
       const bareTokens = extra.map((index) => bare(pdf[index]!.word));
       let tries = 0;
+      let visits = 0;
+      // The whole run, stripped the same way, must agree before any segment is tried.
+      if (bareWords.join('') !== bareTokens.join('')) {
+        out.push(...group);
+        continue;
+      }
       // A word segment: missing words j0..j1 spelled by extra tokens k0..k1, on one page, where `used` holds the sides
       // of the boundary before word j0 whose leader is already read (1 the left paragraph's, 2 the right's). Returns
       // each word's partner and the sides of the boundary after word j1 - 1 its trailing leader reads.
@@ -1624,9 +1631,11 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
       };
       // A leader segment: extra tokens k0..k1 at the boundary before missing word j, each only leader characters,
       // the left paragraph's first and on its page, then the right paragraph's on its page.
-      const leaderSegment = (j: number, k0: number, k1: number): number => {
+      // `used` holds the sides already read: inside a paragraph none may be; across paragraphs the left paragraph's
+      // leader comes first, so once the right's is read nothing more is, and once the left's is only the right's is.
+      const leaderSegment = (j: number, k0: number, k1: number, used: number): number => {
         const boundary = leaderBetween(before(j));
-        if (!boundary) return 0;
+        if (!boundary || (used & 2) !== 0 || (!boundary.cross && used !== 0)) return 0;
         const leftPage = j === 0 ? pageOfSource(previous) : page(k0 - 1);
         const rightPage = j === missing.length ? pageOfSource(next) : k1 < extra.length ? page(k1) : undefined;
         const word = (k: number) => pdf[extra[k]!]!.word;
@@ -1635,7 +1644,7 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
           return Array.from({ length: k1 - k0 }, (_, offset) => k0 + offset).every((k) => leaders.test(word(k)) && (page(k) === leftPage || page(k) === rightPage)) ? 3 : 0;
         }
         const fits = (k: number, leaders: string | undefined, owner: number | undefined) => leaders !== undefined && only(leaders).test(word(k)) && (owner === undefined || page(k) === owner);
-        for (let split = k0; split <= k1; split += 1) {
+        for (let split = k0; split <= ((used & 1) !== 0 ? k0 : k1); split += 1) {
           let ok = true;
           for (let k = k0; k < k1 && ok; k += 1) ok = k < split ? fits(k, boundary.left, leftPage) : fits(k, boundary.right, rightPage);
           if (ok) return (split > k0 ? 1 : 0) | (split < k1 ? 2 : 0);
@@ -1644,18 +1653,19 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
       };
       // reach.get(`${j},${k},${used}`): how missing words 0..j and extra tokens 0..k were reached, `used` holding the
       // sides of the boundary before word j whose leader is already read. A leader segment needs a boundary none of
-      // whose leader is read, so there is at most one per boundary and its two paragraphs' leaders keep their order.
+      // whose left and right are read in that order, so its two paragraphs' leaders keep their order.
       type Step = { key: string; partners: number[] };
       const reach = new Map<string, Step | null>([['0,0,0', null]]);
-      for (let j0 = 0; j0 <= missing.length && tries <= MAX_TRIES; j0 += 1) {
+      for (let j0 = 0; j0 <= missing.length && tries <= MAX_TRIES && visits <= MAX_VISITS; j0 += 1) {
         for (let k0 = 0; k0 <= extra.length; k0 += 1) {
           for (const used of [0, 1, 2, 3]) {
             const from = `${j0},${k0},${used}`;
             if (!reach.has(from)) continue;
             for (let k1 = k0 + 1; k1 <= Math.min(extra.length, k0 + MAX_SEGMENT); k1 += 1) {
-              const reads = used === 0 ? leaderSegment(j0, k0, k1) : 0;
-              if (reads && !reach.has(`${j0},${k1},${reads}`)) reach.set(`${j0},${k1},${reads}`, { key: from, partners: [] });
+              const reads = leaderSegment(j0, k0, k1, used);
+              if (reads && !reach.has(`${j0},${k1},${used | reads}`)) reach.set(`${j0},${k1},${used | reads}`, { key: from, partners: [] });
               for (let j1 = j0 + 1; j1 <= Math.min(missing.length, j0 + MAX_SEGMENT); j1 += 1) {
+                visits += 1;
                 if (!canCut(j1)) continue;
                 const segment = wordSegment(j0, j1, k0, k1, used);
                 if (segment && !reach.has(`${j1},${k1},${segment.reads}`)) reach.set(`${j1},${k1},${segment.reads}`, { key: from, partners: segment.partners });
@@ -1665,7 +1675,7 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
         }
       }
       const done = [0, 1, 2, 3].map((used) => `${missing.length},${extra.length},${used}`).find((key) => reach.has(key));
-      if (done === undefined || tries > MAX_TRIES) {
+      if (done === undefined || tries > MAX_TRIES || visits > MAX_VISITS) {
         out.push(...group);
         continue;
       }
