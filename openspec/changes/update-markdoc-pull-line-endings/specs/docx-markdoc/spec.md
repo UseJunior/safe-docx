@@ -19,10 +19,11 @@ text SHALL take the endings of the removed lines of text in order (so a
 paragraph or list item retyped from scratch takes its old line's ending),
 and the written blank lines those of the removed blank lines in order; any
 other written line SHALL take the ending of the line before it. The
-alignment is bounded: in a changed region whose line table would pass
-4,000,000 cells (more than about 2,000 lines removed and 2,000 written in one
-region), only the region's unchanged leading and trailing lines anchor it,
-and the lines between are paired by class in order. A
+alignment is bounded: after the unchanged lines of text at the region's
+start and end are set aside, if the count of removed lines left times the
+count of written lines left passes 4,000,000 (about 2,000 on each side), only
+those start and end lines anchor the region, and the lines between are
+paired by class in order. A
 running-text key written again SHALL keep the ending of the declaration that
 sets it, its last. Where a kept lone CR would come right
 before an empty line ending in LF, which would read as one CRLF break, that

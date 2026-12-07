@@ -1252,9 +1252,10 @@ function newlinesBefore(newlines: readonly number[], offset: number): number {
  * of text take the endings of the removed lines of text in order, and blank
  * lines those of the removed blank lines in order; any other written line
  * takes the ending of the newline before it (the file's first ending, at the
- * top). The alignment is {@link align}'s, so in a region past its
- * 4,000,000-cell table only the unchanged lines at the region's two ends
- * anchor it, and the lines between pair by class in order. A written piece that names its
+ * top). The alignment is {@link align}'s, so in a region where the removed
+ * and written lines left after trimming the unchanged lines at both ends
+ * multiply past 4,000,000, only those end lines anchor it, and the lines
+ * between pair by class in order. A written piece that names its
  * sources (the frontmatter rewrite, which gathers the running-text keys) says
  * instead which original line each written line rewrites.
  */
@@ -1295,7 +1296,9 @@ function pieceLineEndings(pieces: readonly Piece[], original: LineEndings, newli
         deleted = [];
         inserted = [];
       };
-      for (const op of align(before, after, (x, y) => x === y && x.trim() !== '')) {
+      // Only lines that end inside the region carry an ending; the fragment after its last newline (empty when the
+      // region ends at one) is left out, so it cannot stop the common-suffix scan short of an unchanged trailing line.
+      for (const op of align(before.slice(0, -1), after.slice(0, -1), (x, y) => x === y && x.trim() !== '')) {
         for (let k = 0; k < op.count; k += 1) {
           if (op.kind === 'equal') {
             flush();

@@ -32,9 +32,9 @@ lines into it, and a rewritten frontmatter line in a mixed file lost its CR.
   lines of text take the endings of the removed lines of text in order, and
   blank separators those of the removed blank lines in order (blank lines
   never anchor the alignment, so a separator kept between two retyped
-  paragraphs does not split the run; a region past `align()`'s
-  4,000,000-cell table, more than about 2,000 lines on each side, is anchored
-  only by its unchanged first and last lines); any other new line
+  paragraphs does not split the run; a region whose removed and written
+  lines, after its unchanged first and last lines are set aside, multiply past
+  4,000,000 (about 2,000 on each side) is anchored only by those end lines); any other new line
   takes the ending of the newline before it. The frontmatter rewrite, which gathers the
   running-text keys, names the line each written line rewrites (a key's last
   declaration, the one that sets it), so a rewritten key keeps its own ending

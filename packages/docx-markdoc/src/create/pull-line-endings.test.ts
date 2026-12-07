@@ -296,6 +296,21 @@ describe('Traceability: pull keeps header and footer edits and the source line e
       const crossed = readLineEndings('a\r\nb\nc\r\n');
       expect(writeLineEndings('a\nB\nc\n', spliceLineEndings(crossed.text, crossed.endings, [[{ start: 2, end: 4, text: '' }], [{ start: 2, end: 2, text: 'B\n' }]]))).toBe('a\r\nB\nc\r\n');
 
+      // A region past the alignment bound still anchors on the unchanged line of text that ends it.
+      for (const count of [20, 2002]) {
+        const old = Array.from({ length: count }, (_, k) => `old ${k}\r\n`).join('');
+        const raw = `Kept first\r\n${old}Trailing anchor\nKept last\r\n`;
+        const bounded = readLineEndings(raw);
+        const written = Array.from({ length: count - 2 }, (_, k) => `new ${k}\n`).join('') + 'Trailing anchor\n';
+        const start = 'Kept first\n'.length;
+        const end = bounded.text.indexOf('Kept last');
+        const pulled = bounded.text.slice(0, start) + written + bounded.text.slice(end);
+        const out = writeLineEndings(pulled, spliceLineEndings(bounded.text, bounded.endings, [[{ start, end, text: written }]]));
+        expect(out.startsWith('Kept first\r\nnew 0\r\n')).toBe(true);
+        expect(out.endsWith('Trailing anchor\nKept last\r\n')).toBe(true);
+        expect(readLineEndings(out).text).toBe(pulled);
+      }
+
       // A paragraph or list item retyped from scratch (written as a deletion and an insertion) keeps its line's ending.
       for (const [source, before, after, expected] of [
         ['First paragraph.\r\n\r\nOld wording here.\n\r\nLast paragraph.\r\n', 'Old wording here.', 'Entirely fresh sentence.', 'First paragraph.\r\n\r\nEntirely fresh sentence.\n\r\nLast paragraph.\r\n'],
