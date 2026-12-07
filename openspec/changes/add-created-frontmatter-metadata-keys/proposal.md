@@ -10,10 +10,11 @@ protection: a misspelled `titel:` would otherwise be dropped silently and the
 document would ship with the wrong title.
 
 ## What Changes
-- A frontmatter key that starts `x-` (either case) followed by a letter or
-  digit, then letters, digits, `-` or `_`, is metadata: any one-line value is
-  accepted, and the line is never rendered, never checked and never carried
-  into the parsed frontmatter, so the DOCX is byte-identical to the build
+- A frontmatter key that starts `x-` (either case) followed by an ASCII
+  letter or digit, then ASCII letters, digits, `-` or `_`, is metadata: any
+  one-line value is accepted, and the line is never rendered, never validated
+  as a key and never carried into the parsed frontmatter (the source-wide
+  control-character check still applies to it, as to every line), so the DOCX is byte-identical to the build
   without it. `validate --create` admits it the same way, because both run the
   one frontmatter parser; `pull` already keeps every frontmatter line that is
   not a running-text key.

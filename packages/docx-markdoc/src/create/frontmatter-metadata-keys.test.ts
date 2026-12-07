@@ -126,8 +126,21 @@ describe('Traceability: unrendered x- metadata keys in creation frontmatter', ()
       for (const line of ['x-: X', 'x-_a: X', 'x- version: 3']) {
         const caught = await failure(`---\n${line}\n---\n${body}`);
         expect(caught?.code, line).toBe('UNSUPPORTED_CREATION_FRONTMATTER');
-        expect(caught?.message, line).toContain('Keys starting x- and a letter or digit (x-version: 3) are metadata that is never rendered.');
+        expect(caught?.message, line).toContain('Keys starting x- and an ASCII letter or digit (x-version: 3) are metadata that is never rendered.');
       }
+      // A key whose x- spelling would itself be refused is not offered it.
+      for (const line of ['_owner: Alice', '-owner: Alice']) {
+        const caught = await failure(`---\n${line}\n---\n${body}`);
+        expect(caught?.code, line).toBe('UNSUPPORTED_CREATION_FRONTMATTER');
+        expect(caught?.message, line).not.toContain('name it x-');
+        expect(caught?.message, line).toContain('Keys starting x- and an ASCII letter or digit (x-version: 3) are metadata that is never rendered.');
+      }
+      // The prefix and name are ASCII: a non-ASCII letter after x- is not metadata.
+      expect((await failure(`---\nx-\u00e9quipe: A\n---\n${body}`))?.code).toBe('UNSUPPORTED_CREATION_FRONTMATTER');
+      // An x- value is still source text: the source-wide control-character check refuses it, before parsing, with its line.
+      expect(await failure(`---\ntitle: X\nx-note: before\u0001after\n---\n${body}`)).toMatchObject({ code: 'INVALID_CHARACTER', message: expect.stringContaining('(line 3)') });
+      // Non-ASCII text in an x- value is fine.
+      expect(parseCreationFrontmatter('x-note: caf\u00e9 \u65e5\u672c --- {% broken %} # "quoted"')).toEqual({});
       // A line that is not key: value at all keeps the plain message.
       expect((await failure(`---\njust words\n---\n${body}`))?.message).toMatch(/^Unsupported frontmatter line 2: 'just words'\. Allowed keys: .*\. Keys starting x- /u);
       // The issue's repro as written still fails, on its first unknown key.

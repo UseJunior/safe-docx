@@ -737,10 +737,13 @@ x-description: Placeholder agreement for testing
 ---
 ```
 
-An `x-` key is `x-` followed by a letter or digit, then letters, digits, `-`
-or `_`. Its value is any text on the same line. It is never rendered, never
-checked and never written to the document properties, so the DOCX is
-byte-identical to the build without it; `validate --create` admits it the same
+An `x-` key is `x-` (or `X-`) followed by an ASCII letter or digit, then
+ASCII letters, digits, `-` or `_`. Its value is any text on the same line,
+or none. It is never rendered, never validated and never written to the
+document properties, so the DOCX is byte-identical to the build without it.
+Like the rest of the source, it may not hold a control character Word cannot
+store (`INVALID_CHARACTER`). Each line is read on its own and indentation is
+ignored, so a value cannot continue on the next line; `validate --create` admits it the same
 way, and `pull` keeps the line when it rewrites the frontmatter. There is no
 nested `meta:` map: the frontmatter is flat `key: value` lines, one per key.
 

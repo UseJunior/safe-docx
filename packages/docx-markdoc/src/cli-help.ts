@@ -340,7 +340,7 @@ export function creationGrammarHelp(): string[] {
   return [
     'Frontmatter keys (key: value lines between --- fences; they set the first section):',
     ...keys.map((key) => `  ${key.padEnd(keyWidth)}  ${CREATION_KEY_VALUES[key] ?? UNDOCUMENTED}`),
-    `  ${'x-<name>'.padEnd(keyWidth)}  <one-line text>: metadata for your own bookkeeping (x-version: 3, x-description: ...); never rendered or checked, so the document is the same bytes without it`,
+    `  ${'x-<name>'.padEnd(keyWidth)}  <one-line text>: metadata for your own bookkeeping (x-version: 3, x-description: ...); x- or X- then an ASCII letter or digit, then ASCII letters, digits, - or _; never rendered or validated, so the document is the same bytes without it`,
     '',
     `{% section %} attributes: ${[...CREATION_BLOCK_TAGS.section!].join(', ')}`,
     '',

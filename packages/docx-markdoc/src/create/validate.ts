@@ -33,11 +33,13 @@ export const CREATION_FRONTMATTER_KEYS: ReadonlySet<string> = new Set(['title', 
 
 /**
  * A frontmatter line in the reserved metadata namespace: a key that starts
- * `x-` (either case) followed by a letter or digit, then letters, digits, `-`
- * or `_` (`x-version: 3`, `x-description: …`). Such a line is the author's
- * own bookkeeping: any one-line value is accepted, and it is never rendered,
- * checked or carried into the parsed frontmatter, so a source builds the same
- * bytes with or without it. The prefix keeps typo protection for the real
+ * `x-` (either case) followed by an ASCII letter or digit, then ASCII letters,
+ * digits, `-` or `_` (`x-version: 3`, `x-description: …`). Such a line is the
+ * author's own bookkeeping: any one-line value is accepted, and it is never
+ * rendered, validated as a key or carried into the parsed frontmatter, so a
+ * source builds the same bytes with or without it. Like every line of the
+ * source, it is still subject to the source-wide character check
+ * ({@link checkCreationSourceCharacters}), which runs before parsing. The prefix keeps typo protection for the real
  * keys: `titel:` is still an error, because it does not start `x-`.
  *
  * @see https://github.com/UseJunior/safe-docx/issues/1707
@@ -609,16 +611,18 @@ function nearestFrontmatterKey(key: string): string | undefined {
  * `x-` metadata key: the line, the key it most likely means when there is
  * one, the admitted keys, and how to keep the line as unrendered metadata.
  * A near miss is not offered the `x-` spelling, since it is most likely a
- * misspelled real key whose value would then be dropped silently.
+ * misspelled real key whose value would then be dropped silently, and the
+ * `x-` spelling is offered only when it is itself a metadata key (`_owner`
+ * gets the general rule, not `x-_owner`).
  */
 function unsupportedFrontmatterMessage(line: string, lineNumber: number): string {
   const key = /^([A-Za-z0-9_-]+)\s*:/u.exec(line)?.[1];
   const meant = key === undefined ? undefined : nearestFrontmatterKey(key);
   const head = `Unsupported frontmatter line ${lineNumber}: '${line}'.${meant ? ` Did you mean '${meant}'?` : ''}`;
   const allowed = `Allowed keys: ${[...CREATION_FRONTMATTER_KEYS].join(', ')}.`;
-  const metadata = !meant && key !== undefined && !/^x-/iu.test(key)
+  const metadata = !meant && key !== undefined && !/^x-/iu.test(key) && CREATION_METADATA_KEY_RE.test(`x-${key}:`)
     ? `To keep it as metadata that is never rendered, name it x-${key}.`
-    : 'Keys starting x- and a letter or digit (x-version: 3) are metadata that is never rendered.';
+    : 'Keys starting x- and an ASCII letter or digit (x-version: 3) are metadata that is never rendered.';
   return `${head} ${allowed} ${metadata}`;
 }
 
