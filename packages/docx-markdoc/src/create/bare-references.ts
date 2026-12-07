@@ -172,6 +172,8 @@ function scanInline(inline: MarkdocNode, found: BareReferenceText[], place: Xref
   };
   inline.children.forEach(read);
   const first = lineOf(inline);
+  // Matches come in order, so one cursor through the (sorted) break offsets counts the breaks before each.
+  let passed = 0;
   for (const match of text.matchAll(REFERENCE_RE)) {
     const [whole, word, decimal, roman] = match;
     const kind = /^section$/iu.test(word!) ? 'section' : 'article';
@@ -179,7 +181,8 @@ function scanInline(inline: MarkdocNode, found: BareReferenceText[], place: Xref
     const always = kind === 'section' ? decimal !== undefined && number.includes('.') : roman !== undefined;
     // Roman numerals name Articles only.
     if (kind === 'section' && roman !== undefined) continue;
-    const line = first === undefined ? undefined : first + breaks.filter((offset) => offset < match.index).length;
+    while (passed < breaks.length && breaks[passed]! < match.index) passed += 1;
+    const line = first === undefined ? undefined : first + passed;
     const end = match.index + whole.length;
     const at = anchors.some(([start, stop]) => match.index < stop && end > start) ? 'ntd-anchor' : place;
     found.push({ text: whole.replace(/\u00A0/gu, ' '), word: word!, kind, number, always, ...(line === undefined ? {} : { line }), ...(at ? { place: at } : {}) });

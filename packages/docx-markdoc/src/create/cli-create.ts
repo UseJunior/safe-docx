@@ -746,10 +746,10 @@ async function createLocked(
     ...(profileSource === undefined ? {} : { profileSource }),
     mirrorLabel: path.basename(outputs.docx),
     notes: notesOptionsOf(options),
+    // Checked again on the source this build read, which may differ from the one linted before the output
+    // directory was made, and before any verification, so a source changed in between writes nothing.
+    ...(options.failOnBareXref ? { failOnBareXref: true } : {}),
   });
-  // Checked again on the source this build read, which may differ from the one linted before the output directory
-  // was made, so a source changed in between still writes nothing.
-  if (options.failOnBareXref && created.lowering.bareReferences.length > 0) throw bareCrossReferenceError(created.lowering.bareReferences);
 
   // The staging directory is created exclusively, so everything inside it is ours to remove.
   const staging = await mkdtemp(path.join(outputDir, `.${stem}.create-`));

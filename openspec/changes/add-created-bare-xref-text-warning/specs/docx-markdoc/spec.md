@@ -61,7 +61,7 @@ instead be an `ERROR XREF_BARE_TEXT` line, the command SHALL exit 1, and
 - **WHEN** `validate --create --fail-on-bare-xref` and `create --fail-on-bare-xref` run on it
 - **THEN** each SHALL exit 1 with one `ERROR XREF_BARE_TEXT` line per reference and nothing on stdout
 - **AND** `create` SHALL NOT make its output directory
-- **AND** a source that gains a bare reference after the early check, before the build reads it, SHALL still fail with nothing published
+- **AND** a source that gains a bare reference after the early check, before the build reads it, SHALL still fail with `XREF_BARE_TEXT` before verification, leaving no output directory and no failure report
 - **AND** a source without bare references SHALL build the same bytes with the flag as without it
 - **AND** `validate --fail-on-bare-xref` without `--create` SHALL be a usage error
 

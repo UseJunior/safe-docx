@@ -6,6 +6,7 @@ import { DocxMarkdocError } from '../errors.js';
 import { importDocxToMarkdoc } from '../import.js';
 import { requireMarkdoc } from '../markdoc.js';
 import { ORACLE_NORMALIZATION, compareParagraphs, normalizeOracleText, projectSourceText, sourceCrossReferenceForm, type PageNumeral, type SequenceComparison, type SourceCrossReference, type SourceProjection } from './oracle.js';
+import { bareCrossReferenceError } from './bare-references.js';
 import { CREATION_EPOCH_ISO, FOOTNOTE_MARK_SPACE, lowerCreationMarkdoc, type CreationLowering, type CreationProjection, type FirstPageProjection, type FooterProjection } from './lower.js';
 import { readCreatedDocx, type CreationReadback } from './readback.js';
 import { CREATION_STYLE, HOUSE_PARAGRAPH_STYLE_IDS, TOC_STYLES, resolveCreationProfile, type CreationProfile } from './profile.js';
@@ -716,6 +717,11 @@ export type CreateDocumentOptions = {
    */
   transformLowering?: (lowering: CreationLowering) => CreationLowering;
   /**
+   * Throw `XREF_BARE_TEXT` (#1711) when the source holds a section reference
+   * typed as plain text, before anything is generated or verified.
+   */
+  failOnBareXref?: boolean;
+  /**
    * Notes to draft (#1708): the mode, overriding the frontmatter's `notes:`
    * (default comments), and the opt-in that also renders internal notes as
    * comments.
@@ -1263,6 +1269,7 @@ export async function createDocumentFromMarkdoc(source: string, options: CreateD
   const transform = options.transformLowering ?? ((value: CreationLowering) => value);
   const notesOptions = options.notes ?? {};
   const lowering = transform(lowerCreationMarkdoc(source, options.profile, notesOptions));
+  if (options.failOnBareXref && lowering.bareReferences.length > 0) throw bareCrossReferenceError(lowering.bareReferences);
   const docx = await generateDocx(lowering.spec);
   const again = await generateDocx(transform(lowerCreationMarkdoc(source, options.profile, notesOptions)).spec);
   const structural = await checkGeneratedPackage(docx);

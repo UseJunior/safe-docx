@@ -152,13 +152,22 @@ describe('Traceability: warning on section references typed as plain text', () =
 
       // A source changed to hold a bare reference after the early check (here, as the build takes its lock) still
       // fails, and nothing is published: the build checks the source it read.
-      const racing = await sourceFile(FIXED);
-      const racingOut = path.join(path.dirname(racing), 'out');
-      const raced = await runCreateCommand([racing, racingOut, '--no-pdf', '--fail-on-bare-xref'], {
-        fileOps: { open: (async (...args: Parameters<typeof open>) => { await writeFile(racing, REPRO); return open(...args); }) as typeof open },
-      }).then(() => undefined, (error: { code?: string }) => error.code);
-      expect(raced).toBe('XREF_BARE_TEXT');
-      expect(await readdir(path.dirname(racing))).toEqual(['agreement.mdoc']);
+      // The second source would also fail verification (an internal note's text is in the body); the bare reference
+      // is reported first, so no failure report is written either.
+      const failsVerification = [
+        'Prices are firm. The {% ntd id="p" %}price{% /ntd %} holds. See Section 1.01.',
+        '',
+        '{% rationale for="p" visibility="internal" %}Prices are firm.{% /rationale %}',
+        '',
+      ].join('\n');
+      for (const changed of [REPRO, failsVerification]) {
+        const racing = await sourceFile(FIXED);
+        const raced = await runCreateCommand([racing, path.join(path.dirname(racing), 'nested', 'out'), '--no-pdf', '--fail-on-bare-xref'], {
+          fileOps: { open: (async (...args: Parameters<typeof open>) => { await writeFile(racing, changed); return open(...args); }) as typeof open },
+        }).then(() => undefined, (error: { code?: string }) => error.code);
+        expect(raced).toBe('XREF_BARE_TEXT');
+        expect(await readdir(path.dirname(racing))).toEqual(['agreement.mdoc']);
+      }
 
       // A clean source builds the same bytes with the flag as without it.
       const clean = await sourceFile(FIXED);
