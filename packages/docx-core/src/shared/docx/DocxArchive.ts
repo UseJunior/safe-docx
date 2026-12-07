@@ -8,7 +8,9 @@
 import JSZip from 'jszip';
 import { isXmlPartPath, stripXmlLeadingNoise } from '../../primitives/xml.js';
 import { countOperation } from '../diagnostics/operationCounters.js';
-import { readZipEntryNames } from './zipEntryNames.js';
+import { assertSafeZipEntryNames, isSafeArchiveEntryName } from './zipEntryNames.js';
+
+export { isSafeArchiveEntryName };
 
 /**
  * The timestamp a part written without an explicit date gets: the DOS epoch
@@ -35,21 +37,6 @@ export const DOCX_PATHS = {
 } as const;
 
 /**
- * Whether `name` is safe to use as an archive entry name: relative, `/`
- * separated, and unable to resolve outside the folder it is extracted into.
- * Refuses an empty name, a leading `/`, a drive letter, a backslash, a NUL,
- * and any `.`, `..` or empty segment. Open Packaging Conventions part names
- * allow none of these, so a well-formed package never trips it. A
- * directory entry's single trailing `/` is allowed.
- */
-export function isSafeArchiveEntryName(name: string): boolean {
-  const path = name.endsWith('/') ? name.slice(0, -1) : name;
-  if (path === '' || path.startsWith('/') || path.includes('\\') || path.includes('\0')) return false;
-  if (/^[A-Za-z]:/u.test(path)) return false;
-  return path.split('/').every((segment) => segment !== '' && segment !== '.' && segment !== '..');
-}
-
-/**
  * Represents a DOCX file as a ZIP archive.
  *
  * Provides methods to read and modify the XML parts of a DOCX file.
@@ -73,31 +60,7 @@ export class DocxArchive {
     countOperation('archive.loadBytes', buffer.byteLength);
     const zip = await JSZip.loadAsync(buffer);
 
-    // Zip Slip: an entry name that could resolve outside an extraction folder
-    // is refused, not rewritten. JSZip quietly drops `..` segments
-    // (`../word/document.xml` loads as `word/document.xml`, shadowing the real
-    // part), keeps absolute and backslash names as they are, and lets a later
-    // entry replace an earlier one of the same name. So every spelling the
-    // archive stores for each entry (central directory, local header, Unicode
-    // Path field) is checked before normalisation, the name JSZip uses must be
-    // unique, and the names JSZip kept are checked again.
-    const recorded = readZipEntryNames(buffer);
-    if (!recorded) throw new Error('Invalid DOCX: unreadable ZIP entry records');
-    const seen = new Set<string>();
-    for (const { central, local, unicodePath, effective } of recorded) {
-      for (const name of [central, local, unicodePath]) {
-        if (name !== undefined && !isSafeArchiveEntryName(name)) {
-          throw new Error(`Invalid DOCX: unsafe entry path ${JSON.stringify(name)}`);
-        }
-      }
-      if (seen.has(effective)) throw new Error(`Invalid DOCX: duplicate entry path ${JSON.stringify(effective)}`);
-      seen.add(effective);
-    }
-    for (const entry of Object.values(zip.files)) {
-      if (!isSafeArchiveEntryName(entry.name)) {
-        throw new Error(`Invalid DOCX: unsafe entry path ${JSON.stringify(entry.name)}`);
-      }
-    }
+    assertSafeZipEntryNames(buffer, Object.keys(zip.files));
 
     // Verify this is a valid DOCX
     if (!zip.file(DOCX_PATHS.DOCUMENT)) {

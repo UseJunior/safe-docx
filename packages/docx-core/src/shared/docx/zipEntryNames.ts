@@ -25,6 +25,53 @@ export interface ZipEntryNames {
   effective: string;
 }
 
+/**
+ * Whether `name` is safe to use as an archive entry name: relative, `/`
+ * separated, and unable to resolve outside the folder it is extracted into.
+ * Refuses an empty name, a leading `/`, a drive letter, a backslash, a NUL,
+ * and any `.`, `..` or empty segment. Open Packaging Conventions part names
+ * allow none of these, so a well-formed package never trips it. A
+ * directory entry's single trailing `/` is allowed.
+ */
+export function isSafeArchiveEntryName(name: string): boolean {
+  const path = name.endsWith('/') ? name.slice(0, -1) : name;
+  if (path === '' || path.startsWith('/') || path.includes('\\') || path.includes('\0')) return false;
+  if (/^[A-Za-z]:/u.test(path)) return false;
+  return path.split('/').every((segment) => segment !== '' && segment !== '.' && segment !== '..');
+}
+
+/**
+ * Throw unless every entry of the ZIP in `bytes` has safe, unique names.
+ * Zip Slip: an entry name that could resolve outside an extraction folder is
+ * refused, not rewritten. JSZip quietly drops `..` segments
+ * (`../word/document.xml` loads as `word/document.xml`, shadowing the real
+ * part), keeps absolute and backslash names as they are, and lets a later
+ * entry replace an earlier one of the same name. So every spelling the archive
+ * stores for each entry (central directory, local header, Unicode Path field)
+ * is checked before normalisation, the key JSZip files it under must be
+ * unique, and `loadedNames` (the keys JSZip kept) are checked again.
+ *
+ * Call it after JSZip has loaded `bytes`, so a malformed archive still fails
+ * with JSZip's own error.
+ */
+export function assertSafeZipEntryNames(bytes: Uint8Array, loadedNames: Iterable<string>): void {
+  const recorded = readZipEntryNames(bytes);
+  if (!recorded) throw new Error('Invalid DOCX: unreadable ZIP entry records');
+  const seen = new Set<string>();
+  for (const { central, local, unicodePath, effective } of recorded) {
+    for (const name of [central, local, unicodePath]) {
+      if (name !== undefined && !isSafeArchiveEntryName(name)) {
+        throw new Error(`Invalid DOCX: unsafe entry path ${JSON.stringify(name)}`);
+      }
+    }
+    if (seen.has(effective)) throw new Error(`Invalid DOCX: duplicate entry path ${JSON.stringify(effective)}`);
+    seen.add(effective);
+  }
+  for (const name of loadedNames) {
+    if (!isSafeArchiveEntryName(name)) throw new Error(`Invalid DOCX: unsafe entry path ${JSON.stringify(name)}`);
+  }
+}
+
 const END_OF_CENTRAL_DIRECTORY = 0x06054b50;
 const ZIP64_END_LOCATOR = 0x07064b50;
 const ZIP64_END_RECORD = 0x06064b50;

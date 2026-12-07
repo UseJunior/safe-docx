@@ -36,21 +36,34 @@ const QUANTIFIER = /(?:[*+?]|\{(\d+)(?:(,)(\d*))?\})\??/uy;
 /**
  * Check a user-supplied regular expression source before it is compiled, and
  * return it unchanged. Searching with a regex is the grep tools' purpose, so
- * the source is not escaped. This is a conservative filter, not a parser: it
+ * the source is not escaped. This is a conservative filter, not a parser. It
  * refuses every escaped digit 1 to 9 and `\k<` as a backreference (a legacy
- * octal escape such as `\1` is refused with them), and any repeating
- * quantifier applied to a group that already repeats inside (`(a+)+`,
- * `(\w*\s?)*`). Those are the commonest shapes that make a JavaScript regex
- * take exponential time. Slow shapes it lets through, such as `(a|a)+`, are stopped
- * by {@link SEARCH_TIMEOUT_MS}.
+ * octal escape such as `\1` is refused with them). It also refuses a
+ * repeating quantifier on a group that repeats inside and holds nothing that
+ * must match exactly once (`(a+)+`, `(\w*\s?)*`, `(\w+\s?)+`): with no fixed
+ * separator, the engine can split the text between iterations in
+ * exponentially many ways. A group with one, such as the `\.` in
+ * `Section \d+(\.\d+)*`, is allowed. Slow shapes the filter lets through,
+ * such as `(a|a)+`, are stopped by {@link SEARCH_TIMEOUT_MS}.
  *
  * @throws UnsafeSearchPatternError
  */
 export function sanitizeRegExp(source: string): string {
-  // One frame per open group: whether anything inside it repeats.
-  const groups: Array<{ repeats: boolean }> = [{ repeats: false }];
-  // The atom a following quantifier applies to, and whether it repeats inside.
-  let atom: { repeats: boolean } | null = null;
+  // One frame per open group: whether anything inside it repeats, whether it
+  // holds an atom that must match exactly once, and whether it can match more
+  // than one way regardless (alternatives, or a zero-width lookaround).
+  type Frame = { repeats: boolean; mandatory: boolean; alternation: boolean; lookaround: boolean };
+  type Atom = { repeats: boolean; mandatory: boolean };
+  const groups: Frame[] = [{ repeats: false, mandatory: false, alternation: false, lookaround: false }];
+  // The atom a following quantifier applies to.
+  let atom: Atom | null = null;
+  // Fold the finished atom into its enclosing group.
+  const settle = () => {
+    const group = groups[groups.length - 1]!;
+    if (atom?.repeats) group.repeats = true;
+    if (atom?.mandatory) group.mandatory = true;
+    atom = null;
+  };
   let i = 0;
   while (i < source.length) {
     const ch = source[i]!;
@@ -59,54 +72,72 @@ export function sanitizeRegExp(source: string): string {
       if (/[1-9]/u.test(next) || (next === 'k' && source[i + 2] === '<')) {
         throw new UnsafeSearchPatternError('a backreference');
       }
+      settle();
       i += 2;
-      atom = { repeats: false };
+      // \b and \B match no character.
+      atom = { repeats: false, mandatory: next !== 'b' && next !== 'B' };
     } else if (ch === '[') {
+      settle();
       i += 1;
       while (i < source.length && source[i] !== ']') i += source[i] === '\\' ? 2 : 1;
       i += 1;
-      atom = { repeats: false };
+      atom = { repeats: false, mandatory: true };
     } else if (ch === '(') {
-      groups.push({ repeats: false });
+      settle();
+      const frame: Frame = { repeats: false, mandatory: false, alternation: false, lookaround: false };
+      groups.push(frame);
       i += 1;
       if (source[i] === '?') {
         // Skip the group's kind: (?: (?= (?! (?<= (?<! (?<name> or a modifier group.
         i += 1;
-        if (source[i] === '<' && (source[i + 1] === '=' || source[i + 1] === '!')) i += 2;
-        else if (source[i] === '<') i = source.indexOf('>', i) + 1 || source.length;
+        if (source[i] === '=' || source[i] === '!') {
+          frame.lookaround = true;
+          i += 1;
+        } else if (source[i] === '<' && (source[i + 1] === '=' || source[i + 1] === '!')) {
+          frame.lookaround = true;
+          i += 2;
+        } else if (source[i] === '<') i = source.indexOf('>', i) + 1 || source.length;
         else {
           while (i < source.length && !':=!'.includes(source[i]!)) i += 1;
           i += 1;
         }
       }
-      atom = null;
     } else if (ch === ')' && groups.length > 1) {
+      settle();
       const closed = groups.pop()!;
-      if (closed.repeats) groups[groups.length - 1]!.repeats = true;
       i += 1;
-      atom = closed;
+      atom = { repeats: closed.repeats, mandatory: closed.mandatory && !closed.alternation && !closed.lookaround };
     } else if (ch === '|') {
+      settle();
+      groups[groups.length - 1]!.alternation = true;
       i += 1;
-      atom = null;
+    } else if (ch === '^' || ch === '$') {
+      settle();
+      i += 1;
+      atom = { repeats: false, mandatory: false };
     } else {
       QUANTIFIER.lastIndex = i;
       const quantifier = QUANTIFIER.exec(source);
       if (!quantifier) {
+        settle();
         i += 1;
-        atom = { repeats: false };
+        atom = { repeats: false, mandatory: true };
         continue;
       }
       const [text, min, comma, max] = quantifier;
       const repeats = text[0] === '*' || text[0] === '+'
         || (min !== undefined && (comma === undefined ? Number(min) > 1 : max === '' || Number(max) > 1));
-      if (repeats && atom?.repeats) {
-        throw new UnsafeSearchPatternError('a repeated group that itself repeats, such as (a+)+');
+      const atLeastOnce = text[0] === '+' || (min !== undefined && Number(min) >= 1);
+      if (atom) {
+        if (repeats && atom.repeats && !atom.mandatory) {
+          throw new UnsafeSearchPatternError('a repeated group that itself repeats with no fixed separator, such as (a+)+');
+        }
+        atom = { repeats: atom.repeats || repeats, mandatory: atom.mandatory && !repeats && atLeastOnce };
       }
-      if (repeats) groups[groups.length - 1]!.repeats = true;
       i += text.length;
-      atom = null;
     }
   }
+  settle();
   return source;
 }
 
@@ -162,7 +193,7 @@ export function compileSearchPattern(
         ok: false,
         code: 'INVALID_PATTERN',
         message: e.message,
-        hint: 'Rewrite the pattern without backreferences or a repeated group that repeats inside, e.g. (\\d+\\.)+ as \\d+(\\.\\d+)*.',
+        hint: 'Rewrite the pattern without backreferences, and give each repeated group a fixed separator, e.g. (\\w+\\s?)+ as \\w+(\\s\\w+)*.',
       };
     }
     return {

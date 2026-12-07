@@ -168,3 +168,30 @@ describe('readZipText byte-order mark', () => {
   });
 });
 
+
+describe('DocxZip zip slip', () => {
+  // DocxDocument and every MCP tool open packages through DocxZip.load, so it applies the same
+  // entry-name refusal as DocxArchive.load (code-scanning alert #47).
+  for (const crafted of ['../word/document.xml', '../../tmp/evil.xml', '/etc/evil.xml', 'C:/evil.xml', '..\\..\\evil.xml']) {
+    test(`load refuses the crafted entry ${JSON.stringify(crafted)}`, async ({ given, when, then }: AllureBddContext) => {
+      let buffer: Buffer;
+      let load: Promise<DocxZip>;
+
+      await given(`a package holding an entry stored as ${JSON.stringify(crafted)}`, async () => {
+        const zip = new JSZip();
+        zip.file('[Content_Types].xml', '<Types/>');
+        zip.file('word/document.xml', COMPRESSIBLE_XML);
+        zip.file(crafted, 'payload', { createFolders: false });
+        buffer = await zip.generateAsync({ type: 'nodebuffer' });
+      });
+
+      await when('DocxZip.load reads it', () => {
+        load = DocxZip.load(buffer);
+      });
+
+      await then('it refuses the package and names the stored path', async () => {
+        await expect(load).rejects.toThrow(`Invalid DOCX: unsafe entry path ${JSON.stringify(crafted)}`);
+      });
+    });
+  }
+});

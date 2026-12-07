@@ -176,7 +176,7 @@ describe(FEATURE, () => {
 
       await then('it fails with INVALID_PATTERN naming the construct, well inside the time bound', () => {
         assertFailure(result, 'INVALID_PATTERN');
-        expect(JSON.stringify(result)).toContain('repeated group that itself repeats');
+        expect(JSON.stringify(result)).toContain('repeated group that itself repeats with no fixed separator');
         expect(elapsedMs).toBeLessThan(2000);
       });
     });
@@ -281,10 +281,10 @@ describe(FEATURE, () => {
       await given('safe and unsafe pattern sources', () => {});
       await when('each is checked', () => {});
       await then('safe sources come back unchanged and unsafe ones throw', () => {
-        for (const safe of ['foo', '\\bfoo\\b', '(Section|Article)\\s+\\d+', 'a+b+c*', '(ab)+', '(a|b)*', '(a+)?', '(a+){0,1}', '[(+*)]+', '\\(a+\\)+', '(?<name>x)+', '(?:x){2}', 'a{2,3}', '\\0']) {
+        for (const safe of ['foo', '\\bfoo\\b', '(Section|Article)\\s+\\d+', 'a+b+c*', '(ab)+', '(a|b)*', '(a+)?', '(a+){0,1}', '[(+*)]+', '\\(a+\\)+', '(?<name>x)+', '(?:x){2}', 'a{2,3}', '\\0', 'Section \\d+(\\.\\d+)*', '(\\d+\\.)+\\d+', '\\w+(\\s\\w+)*', '(\\w+,\\s)+and']) {
           expect(sanitizeRegExp(safe), safe).toBe(safe);
         }
-        for (const unsafe of ['(a+)+', '(a*)*', '(a+)*$', '(\\w*\\s?)*', '((a+))+', '(?:a+){2,}', '(a{2,})+', '(a+?)+', '(?=a+)+', '(x)\\1', '(?<n>x)\\k<n>', `(a+){1,${'9'.repeat(40)}}`]) {
+        for (const unsafe of ['(a+)+', '(a*)*', '(a+)*$', '(\\w*\\s?)*', '((a+))+', '(?:a+){2,}', '(a{2,})+', '(a+?)+', '(?=a+)+', '(\\w+\\s?)+', '(\\s*\\w+\\s*)+', '(\\b\\w+)+', '(x)\\1', '(?<n>x)\\k<n>', `(a+){1,${'9'.repeat(40)}}`]) {
           expect(() => sanitizeRegExp(unsafe), unsafe).toThrow(UnsafeSearchPatternError);
         }
       });
