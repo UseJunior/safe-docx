@@ -279,7 +279,8 @@ describe('Traceability: warning on section references typed as plain text', () =
       // A non-breaking or Unicode hyphen, a minus sign or a dash before a digit continues a citation or range;
       // an em dash as punctuation does not.
       expect(bare(legal('Regulations Section 1.704\u20111(b)(2), Section 1.01\u20101.02, Section 1.01\u22121.02, Section 1.01\u20141.02, Section 1.01\u20152.'))).toEqual([]);
-      expect(bare(legal('See Section 1.01\u2014the delivery clause.')).map(([text]) => text)).toEqual(['Section 1.01']);
+      expect(bare(legal('See Section 1.01 \u2013 1.03, Section 1.01 - 1.03, Article IV\u2014VI and Article I \u2013 III.'))).toEqual([]);
+      expect(bare(legal('See Section 1.01\u2014the delivery clause, and Article I \u2014 In general.')).map(([text]) => text)).toEqual(['Section 1.01', 'Article I']);
       // The word may not end another word, in any script.
       expect(bare(legal('See pr\u00e9Section 1.01 and xSection 1.01.'))).toEqual([]);
 

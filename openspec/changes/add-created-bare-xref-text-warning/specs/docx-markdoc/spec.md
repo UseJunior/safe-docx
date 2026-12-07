@@ -7,7 +7,8 @@ reference typed as plain text in a creation source as an `XREF_BARE_TEXT`
 warning with its source line. A reference is the word `Section` or `Article`
 (capitalised, lower case or all capitals), not ending another word, one space or no-break space, and a
 number that does not run on into a letter, a digit, `(`, a hyphen (ASCII,
-Unicode or non-breaking), an en dash, a minus sign or an em dash followed by a digit
+Unicode or non-breaking), an en dash or a minus sign, nor through a dash of any kind,
+spaced or not, into another number or Roman numeral
 (so a Treasury Regulations citation such as `Section 1.704-1(b)(2)` or a range
 `Section 1.01–1.02` is not a reference, and no match stops short inside a
 longer citation). `Section` with a dotted

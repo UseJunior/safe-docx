@@ -688,8 +688,9 @@ command exits 1; `create` then stops before it makes the output directory.
 - Not matched: plural and range forms (`Sections 1.01 and 1.02`,
   `Section 1.01–1.02`), `§ 1.01`, `subsection 1.01`, and numbers that run on
   into a letter, a digit, `(`, a hyphen (ASCII, Unicode or non-breaking), an
-  en dash, a minus sign or an em dash followed by a digit (`Section 409A`,
-  the Treasury Regulations citation `Section 1.704-1(b)(2)`).
+  en dash or a minus sign (`Section 409A`, the Treasury Regulations citation
+  `Section 1.704-1(b)(2)`), and the first end of a range through a dash of
+  any kind, spaced or not (`Section 1.01 – 1.03`, `Article IV—VI`).
 
 `create` writes four files:
 

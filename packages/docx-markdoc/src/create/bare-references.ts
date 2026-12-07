@@ -115,9 +115,11 @@ const STOP = '\uFFFC';
  * never backtracks out of a clause suffix it could not finish
  * ("Section 1.01(a)word" is no reference, not "Section 1.01"), and refuses a
  * hyphen (ASCII, Unicode or non-breaking), an en dash or a minus sign,
- * which continue a citation or a range, and an em dash followed by a digit.
+ * which continue a citation or a range; nor may a dash of any kind, spaced or
+ * not, lead to another number or Roman numeral ("Section 1.01 – 1.03",
+ * "Article IV—VI"), while a dash leading to prose ends the reference.
  */
-const REFERENCE_RE = /(?<![\p{L}\p{M}\p{N}_])(Section|section|SECTION|Article|article|ARTICLE)[ \u00A0](?:(\d+(?:\.\d+)*(?:\([A-Za-z0-9]+\))*)(?![\p{L}\p{N}(\-\u2010-\u2013\u2212]|[\u2014\u2015]\d|\.\d)|([IVXLC]+)(?![\p{L}\p{N}(\-\u2010-\u2013\u2212]|[\u2014\u2015]\d|\.\d))/gu;
+const REFERENCE_RE = /(?<![\p{L}\p{M}\p{N}_])(Section|section|SECTION|Article|article|ARTICLE)[ \u00A0](?:(\d+(?:\.\d+)*(?:\([A-Za-z0-9]+\))*)(?![\p{L}\p{N}(\-\u2010-\u2013\u2212]|\.\d|[ \t\u00A0]*[\u2010-\u2015\u2212-][ \t\u00A0]*(?:\d|[IVXLC]+(?![\p{L}\p{N}])))|([IVXLC]+)(?![\p{L}\p{N}(\-\u2010-\u2013\u2212]|\.\d|[ \t\u00A0]*[\u2010-\u2015\u2212-][ \t\u00A0]*(?:\d|[IVXLC]+(?![\p{L}\p{N}]))))/gu;
 
 /** A character Markdown lets a backslash escape. */
 const ASCII_PUNCTUATION = /^[!-/:-@[-`{-~]$/u;
@@ -149,7 +151,9 @@ function lineAt(index: SourceIndex, offset: number): number {
  * its text node sits in the source, so a tag split over lines (which leaves no
  * break in the tree) does not shift it; without the source, or when a text
  * node cannot be found verbatim (an escaped character), the line is the
- * block's first line plus the breaks before the match.
+ * block's first line plus the breaks before the match. Lines are a
+ * diagnostic aid: a text node holding an HTML entity is not found verbatim,
+ * and after a tag split over lines it may then report an earlier line.
  */
 export function findBareReferenceText(document: MarkdocNode, source = ''): BareReferenceText[] {
   const found: BareReferenceText[] = [];
