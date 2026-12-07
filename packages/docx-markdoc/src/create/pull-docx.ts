@@ -657,6 +657,17 @@ function equivalentStyleParts(style: Element, inheritedAlignment: string | undef
   return parts;
 }
 
+/**
+ * The `w:style` children {@link profileStyleIdentity} reads (or the
+ * signature does), and Word's style-list metadata, which a save may add or
+ * change: priority, gallery membership, unhide-when-used, revision IDs and
+ * the personal e-mail flags.
+ */
+const PROFILE_STYLE_READ: ReadonlySet<string> = new Set([
+  'name', 'basedOn', 'next', 'link', 'hidden', 'semiHidden', 'locked', 'pPr', 'rPr',
+  'uiPriority', 'unhideWhenUsed', 'qFormat', 'rsid', 'personal', 'personalCompose', 'personalReply',
+]);
+
 /** The footnote styles docx-core declares; like the house styles, their identity is Word's own. */
 const FOOTNOTE_STYLE_IDS: ReadonlySet<string> = new Set(['FootnoteText', 'FootnoteReference']);
 
@@ -683,7 +694,10 @@ function profileStyleIdentity(style: Element, id: string): string {
     const element = child(style, localName);
     return element !== undefined && !['false', '0', 'off'].includes(attr(element, 'val') ?? '');
   };
-  return `type=${attr(style, 'type') ?? ''};name=${name ? attr(name, 'val') ?? '' : ''};next=${nextId === null || nextId === id ? '' : nextId};link=${link ? attr(link, 'val') ?? '' : ''};default=${isDefault};hidden=${flag('hidden')};semiHidden=${flag('semiHidden')};locked=${flag('locked')}`;
+  // Any other child but Word's style-list metadata (aliases, autoRedefine and the like) is listed with its attributes.
+  const other = elementChildren(style).filter((node) => !PROFILE_STYLE_READ.has(node.localName))
+    .map((node) => `${node.localName}(${Array.from(node.attributes).map((attribute) => `${attribute.localName}=${attribute.value}`).sort().join(' ')})`).join(',');
+  return `type=${attr(style, 'type') ?? ''};name=${name ? attr(name, 'val') ?? '' : ''};next=${nextId === null || nextId === id ? '' : nextId};link=${link ? attr(link, 'val') ?? '' : ''};default=${isDefault};hidden=${flag('hidden')};semiHidden=${flag('semiHidden')};locked=${flag('locked')};other=${other}`;
 }
 
 /** A detached run holding `rPr`, so a style's run properties read like a run's. */

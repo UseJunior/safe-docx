@@ -62,12 +62,15 @@ part SHALL fail the named-style check, since the source applies one only
 to body paragraphs.
 `pull` SHALL report `PULL_STYLE_CHANGED` when a reader changes a named
 style's type, name, next style, linked style, default flag, hidden,
-semi-hidden or locked flag or alignment, as for its other properties. Alignment is compared as `create` would
+semi-hidden or locked flag, any other style-level setting but Word's
+style-list metadata (priority, gallery membership, unhide-when-used,
+revision IDs) or alignment, as for its other properties. Alignment is compared as `create` would
 rebuild it: an explicit alignment equal to the inherited one is no change,
 but a style's own `distribute` is not `both`, for any compared style,
 Body Text included. The
 named-style check SHALL read each style's default flag, next style,
-linked style and hidden, semi-hidden and locked flags too. `pull` SHALL write an added paragraph in a
+linked style, hidden, semi-hidden and locked flags and any other
+style-level child but Word's style-list metadata too. `pull` SHALL write an added paragraph in a
 named profile style as `{% paragraph-layout style="<name>" %}`, with its
 direct layout as further attributes; a paragraph pull matches to its source
 by its words SHALL keep its source tag. A paragraph added between two

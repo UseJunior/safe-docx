@@ -301,6 +301,14 @@ export function paragraphLayoutReadback(paragraph: Element): string | null {
   return parts.length > 0 ? parts.join(' ') : null;
 }
 
+/**
+ * The `w:style` children {@link namedStyleReadback} reads by name, and Word's
+ * style-list metadata (priority, gallery membership, revision IDs), which it
+ * ignores; any other child (`w:aliases`, `w:autoRedefine`, `w:tblPr` and the
+ * like) is listed as `style.other=`.
+ */
+const NAMED_STYLE_CHILDREN = new Set(['name', 'basedOn', 'next', 'link', 'hidden', 'semiHidden', 'locked', 'pPr', 'rPr', 'uiPriority', 'unhideWhenUsed', 'qFormat', 'rsid']);
+
 /** The `w:pPr` children {@link namedStyleReadback} reads by name; any other is listed as `other=`. */
 const NAMED_STYLE_PPR = new Set(['jc', 'ind', 'keepNext', 'keepLines', 'spacing']);
 
@@ -311,7 +319,8 @@ const NAMED_STYLE_PPR = new Set(['jc', 'ind', 'keepNext', 'keepLines', 'spacing'
  * then `spacing.<attribute>=<value>` for each attribute of its `w:spacing`,
  * then `next=<id>`, `link=<id>`, `hidden`, `semiHidden` and `locked` when
  * set (a hidden or semi-hidden style leaves Word's style lists, a locked one
- * cannot be applied), `other=<names>` for
+ * cannot be applied), `style.other=<names>` for any other `w:style` child
+ * but Word's style-list metadata, `other=<names>` for
  * every other `w:pPr` child and `rPr` when it has run properties, so
  * anything the build did not mean to write shows.
  *
@@ -345,6 +354,8 @@ export function namedStyleReadback(style: Element): string {
   }
   const other = pPr ? elementChildren(pPr).filter((child) => !NAMED_STYLE_PPR.has(child.localName)).map((child) => child.localName) : [];
   if (other.length > 0) parts.push(`other=${other.join(',')}`);
+  const styleOther = elementChildren(style).filter((child) => !NAMED_STYLE_CHILDREN.has(child.localName)).map((child) => child.localName);
+  if (styleOther.length > 0) parts.push(`style.other=${styleOther.join(',')}`);
   if (own('rPr')) parts.push('rPr');
   return parts.join(' ');
 }

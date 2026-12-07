@@ -375,6 +375,8 @@ describe('Traceability: named paragraph styles in created documents', () => {
       expect(namedStyleReadback(styleElement('<w:style w:type="paragraph" w:default="0" w:styleId="Definition"><w:name w:val="Definition"/></w:style>'))).toBe('type=paragraph name="Definition"');
       // A hidden or locked style reads as such, so the comparison with the profile fails on it.
       expect(namedStyleReadback(styleElement('<w:style w:type="paragraph" w:styleId="Definition"><w:name w:val="Definition"/><w:hidden/><w:semiHidden w:val="on"/><w:locked w:val="1"/></w:style>'))).toBe('type=paragraph name="Definition" hidden semiHidden locked');
+      // Any other style-level child but Word's style-list metadata shows too.
+      expect(namedStyleReadback(styleElement('<w:style w:type="paragraph" w:styleId="Definition"><w:name w:val="Definition"/><w:aliases w:val="Def"/><w:autoRedefine/><w:uiPriority w:val="1"/><w:qFormat/></w:style>'))).toBe('type=paragraph name="Definition" style.other=aliases,autoRedefine');
       expect(namedStyleReadback(styleElement('<w:style w:type="paragraph" w:styleId="Definition"><w:name w:val="Definition"/><w:hidden w:val="0"/><w:locked w:val="false"/></w:style>'))).toBe('type=paragraph name="Definition"');
 
       // A style the profile does not define, added to styles.xml, fails too.
@@ -484,6 +486,9 @@ describe('Traceability: named paragraph styles in created documents', () => {
         // Hidden from Word's style lists, or locked against use.
         (xml: string) => xml.replace(definition, `${definition}<w:hidden/>`),
         (xml: string) => xml.replace(definition, `${definition}<w:semiHidden/>`),
+        // Any other style-level setting: Word updating the style from direct formatting, or another name for it.
+        (xml: string) => xml.replace(definition, `${definition}<w:autoRedefine/>`),
+        (xml: string) => xml.replace(definition, `${definition}<w:aliases w:val="Def"/>`),
         (xml: string) => xml.replace(definition, `${definition}<w:locked/>`),
         // A second, different definition with the same ID, before or after the first.
         (xml: string) => xml.replace(/<w:style w:type="paragraph" w:styleId="Definition">[^]*?<\/w:style>/u, (style) => `${style.replace('w:hanging="720"', 'w:hanging="360"')}${style}`),
