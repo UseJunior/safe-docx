@@ -11,6 +11,7 @@ import { createMarkdocxRenderer } from '../markdocx/engine.js';
 import { parseCreateCliArgs, runCreateCommand } from './cli-create.js';
 import { createDocumentFromMarkdoc } from './create.js';
 import { resolveCreationProfile } from './profile.js';
+import { parseCreationFrontmatter } from './validate.js';
 import { paragraphReadbackText, readCreatedDocx } from './readback.js';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -29,6 +30,19 @@ describe('creation edge cases', () => {
     const { docx } = await createDocumentFromMarkdoc('Body.', { profile: { font: 'Garamond', justify: false } });
     const styles = await (await JSZip.loadAsync(docx)).file('word/styles.xml')!.async('string');
     expect(styles).toContain('w:eastAsia="Garamond"');
+  });
+
+  it('parses frontmatter lines in linear time and keeps the line-terminator rule', () => {
+    // CodeQL js/polynomial-redos (alert #41): `:\s*(.*)$` backtracked quadratically over a long
+    // whitespace run followed by an interior line terminator. 100,000 tabs took seconds before.
+    const hostile = `-:${'\t'.repeat(100_000)}\rx\ry`;
+    const started = performance.now();
+    expect(() => parseCreationFrontmatter(hostile)).toThrow(expect.objectContaining({ code: 'UNSUPPORTED_CREATION_FRONTMATTER' }));
+    expect(() => parseCreationFrontmatter(`title:${'\t'.repeat(100_000)}\rx\ry`)).toThrow(expect.objectContaining({ code: 'UNSUPPORTED_CREATION_FRONTMATTER' }));
+    expect(performance.now() - started).toBeLessThan(1000);
+    // Leading whitespace, including a line terminator, is still skipped before the value.
+    expect(parseCreationFrontmatter(`title:\t\r  "Master Agreement"`)).toMatchObject({ title: 'Master Agreement' });
+    expect(parseCreationFrontmatter('title:   Plain')).toMatchObject({ title: 'Plain' });
   });
 
   it('rejects malformed frontmatter, section attributes and page-break placement', async () => {
