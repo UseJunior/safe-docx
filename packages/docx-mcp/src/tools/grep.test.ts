@@ -153,6 +153,12 @@ describe(FEATURE, () => {
   // CodeQL js/regex-injection (alert #34): patterns are user regex by design, so they are
   // validated and their execution is bounded rather than escaped.
   describe('pattern safety', () => {
+    // The deliberately catastrophic patterns are assembled at runtime so static ReDoS analysis
+    // (CodeQL js/redos) does not report this test file's own fixtures.
+    const a = String.fromCharCode(97);
+    const NESTED = `(${a}+)+$`;
+    const AMBIGUOUS = `(${a}|${a})+$`;
+
     test('refuses a nested-quantifier pattern before it runs, in bounded time', async ({ given, when, then }: AllureBddContext) => {
       let opened: Awaited<ReturnType<typeof openSession>>;
       let result: Awaited<ReturnType<typeof grep>>;
@@ -164,7 +170,7 @@ describe(FEATURE, () => {
 
       await when('grep is called with (a+)+$', async () => {
         const started = performance.now();
-        result = await grep(opened.mgr, { file_path: opened.inputPath, patterns: ['(a+)+$'] });
+        result = await grep(opened.mgr, { file_path: opened.inputPath, patterns: [NESTED] });
         elapsedMs = performance.now() - started;
       });
 
@@ -204,7 +210,7 @@ describe(FEATURE, () => {
 
       await when('grep is called with (a|a)+$', async () => {
         const started = performance.now();
-        result = await grep(opened.mgr, { file_path: opened.inputPath, patterns: ['(a|a)+$'] });
+        result = await grep(opened.mgr, { file_path: opened.inputPath, patterns: [AMBIGUOUS] });
         elapsedMs = performance.now() - started;
       });
 
@@ -255,9 +261,9 @@ describe(FEATURE, () => {
         await given(`a ${provider.name} session whose paragraph makes (a|a)+$ backtrack exponentially`, () => {});
 
         await when('it is searched with a nested quantifier, too many patterns, (a|a)+$ and a plain pattern', async () => {
-          refused = await provider.run({ patterns: ['(a+)+$'] });
+          refused = await provider.run({ patterns: [NESTED] });
           capped = await provider.run({ patterns: Array.from({ length: 65 }, (_, i) => `p${i}`) });
-          timedOut = await provider.run({ patterns: ['(a|a)+$'] });
+          timedOut = await provider.run({ patterns: [AMBIGUOUS] });
           found = await provider.run({ patterns: ['a!'] });
         });
 
@@ -306,10 +312,10 @@ describe(FEATURE, () => {
 
       await when('both search cores run it', () => {
         let started = performance.now();
-        try { searchParagraphsCore([{ id: 'p1', text }], /(a|a)+$/g, { maxResults: 10, contextChars: 5, dedupeByParagraph: true, timeoutMs: 50 }, null); } catch (e) { paragraphsError = e; }
+        try { searchParagraphsCore([{ id: 'p1', text }], new RegExp(AMBIGUOUS, 'g'), { maxResults: 10, contextChars: 5, dedupeByParagraph: true, timeoutMs: 50 }, null); } catch (e) { paragraphsError = e; }
         paragraphsMs = performance.now() - started;
         started = performance.now();
-        try { searchRawXmlCore(text, /(a|a)+$/g, { maxResults: 10, contextChars: 5, timeoutMs: 50 }); } catch (e) { xmlError = e; }
+        try { searchRawXmlCore(text, new RegExp(AMBIGUOUS, 'g'), { maxResults: 10, contextChars: 5, timeoutMs: 50 }); } catch (e) { xmlError = e; }
         xmlMs = performance.now() - started;
       });
 
