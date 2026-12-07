@@ -27,6 +27,14 @@ import type { AiRevisionValidationTouchedContext, DocxDocument } from '@usejunio
 /** The package content-types part, which has a fixed name at the package root. */
 export const CONTENT_TYPES_PART_PATH = '[Content_Types].xml';
 
+/**
+ * Short names of `parts` for a manifest description: the last path segment,
+ * which for a conventional package is the familiar `comments.xml` and so on.
+ */
+export function partFileNames(...parts: string[]): string {
+  return parts.map((part) => part.slice(part.lastIndexOf('/') + 1)).join(', ');
+}
+
 /** Preflight context for an edit to the comment side parts. */
 export function commentTouchedContext(doc: DocxDocument): AiRevisionValidationTouchedContext {
   const paths = doc.getPartPaths();

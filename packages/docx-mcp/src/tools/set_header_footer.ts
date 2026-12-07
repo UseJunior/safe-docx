@@ -140,7 +140,7 @@ export async function setHeaderFooterTool(
       manager.touch(session);
       const warnings: string[] = [...preflight.warnings];
       if (type === 'even' && !result.evenAndOddHeaders) {
-        warnings.push('The even-page header/footer is shown only when w:evenAndOddHeaders is on in word/settings.xml, and it is off in this document; Word and LibreOffice show the default one on every page.');
+        warnings.push(`The even-page header/footer is shown only when w:evenAndOddHeaders is on in ${session.doc.getPartPaths().settings}, and it is off in this document; Word and LibreOffice show the default one on every page.`);
       }
       if (source.kind !== 'content' && result.pinnedSections.some((p) => p.partCreated)) {
         warnings.push('A following section had no header/footer of this type; it was given an empty part so it stays blank.');

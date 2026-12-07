@@ -4,7 +4,7 @@ import { resolveSessionForTool, mergeSessionResolutionMetadata } from './session
 import { ok, err, type ToolResponse } from './types.js';
 import { DocxDocument, findUniqueSubstringMatch, type RevisionContext } from '@usejunior/docx-core';
 import { preflightAiRevisionMutation } from './ai_revision_guard.js';
-import { commentTouchedContext, replyCommentNonRevisionParts, rootCommentNonRevisionParts } from './touched_parts.js';
+import { commentTouchedContext, partFileNames, replyCommentNonRevisionParts, rootCommentNonRevisionParts } from './touched_parts.js';
 
 // Part lists come from the document's resolved part names (#1704), read
 // after the edit so a comments part the edit created is named as created.
@@ -66,7 +66,7 @@ export async function addComment(
         manager.recordNonRevisionChange(session, {
           tool: 'add_comment',
           parts: replyCommentNonRevisionParts(session.doc),
-          description: `Threaded reply to comment ${parentCommentId} written to comment side-story parts (comments.xml, commentsExtended.xml, people.xml). Reply mode is package-mutation only: it has no body anchor, so no tracked-change marker is emitted and ${session.doc.getPartPaths().document} is untouched.`,
+          description: `Threaded reply to comment ${parentCommentId} written to comment side-story parts (${partFileNames(session.doc.getPartPaths().comments, session.doc.getPartPaths().commentsExtended, session.doc.getPartPaths().people)}). Reply mode is package-mutation only: it has no body anchor, so no tracked-change marker is emitted and ${session.doc.getPartPaths().document} is untouched.`,
         });
         return ok(mergeSessionResolutionMetadata({
           comment_id: result.commentId,
@@ -154,7 +154,7 @@ export async function addComment(
       manager.recordNonRevisionChange(session, {
         tool: 'add_comment',
         parts: rootCommentNonRevisionParts(session.doc),
-        description: `Comment ${result.commentId}: body text and author metadata written to comment side parts (comments.xml, people.xml), and w:commentRangeStart/End milestones written to ${session.doc.getPartPaths().document} as structural markers (not revision-wrapped). Comment infrastructure and its content-type/relationship registration are created when the package lacked them. The body-story w:commentReference run is tracked separately as a w:ins revision.`,
+        description: `Comment ${result.commentId}: body text and author metadata written to comment side parts (${partFileNames(session.doc.getPartPaths().comments, session.doc.getPartPaths().people)}), and w:commentRangeStart/End milestones written to ${session.doc.getPartPaths().document} as structural markers (not revision-wrapped). Comment infrastructure and its content-type/relationship registration are created when the package lacked them. The body-story w:commentReference run is tracked separately as a w:ins revision.`,
       });
       return ok(mergeSessionResolutionMetadata({
         comment_id: result.commentId,

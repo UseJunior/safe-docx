@@ -7,6 +7,7 @@ import {
   DocxZip,
   TRACKED_CHANGE_ELEMENT_NAME_SET,
   parseXml,
+  enumerateSelectedRevisionStoryPartPaths,
   posix,
   resolveDocxPartPaths,
 } from '@usejunior/docx-core';
@@ -56,23 +57,32 @@ function getWordAttr(element: Element, localName: string): string | null {
 }
 
 /**
- * The XML parts whose revision markup the save report counts: every XML part
- * in the main document part's directory (`word/` in a conventional package),
- * plus the comments, notes and other parts the main document relates to
- * wherever they are. The main document is located through the package
- * relationship rather than assumed at `word/document.xml` (#1704), so a
- * package with another layout is counted too.
+ * The parts whose revision markup the save report counts (the revisions
+ * summary, the tracked stats and the selective-revision discard guard).
+ *
+ * Always: the main document, the revision stories accept/reject resolve
+ * (notes, comments, glossary and the header/footer parts a section
+ * selects) and the style and numbering definitions, at the names the
+ * package's relationships give them (#1704) rather than at fixed `word/`
+ * names. In addition, every XML part in the main document's directory, which
+ * for a conventional package is the `word/*.xml` sweep this report always
+ * made. A main document at the package root gets no directory sweep, which
+ * would otherwise reach customXml and docProps parts.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 11.3.10
  */
 async function revisionSummaryPartPaths(zip: DocxZip): Promise<string[]> {
   const paths = await resolveDocxPartPaths(zip);
+  const resolved = new Set([
+    paths.document,
+    paths.styles,
+    paths.numbering,
+    ...await enumerateSelectedRevisionStoryPartPaths(zip),
+  ]);
   const directory = posix.dirname(paths.document);
-  const prefix = directory === '.' || directory === '/' ? '' : `${directory}/`;
-  // Every resolved part except the Relationships part, which holds no markup.
-  const relatedPaths = new Set(Object.values(paths).filter((path) => path !== paths.documentRels));
+  const prefix = directory === '.' || directory === '/' ? null : `${directory}/`;
   return zip.listFiles().filter((fileName) =>
-    relatedPaths.has(fileName) || (fileName.startsWith(prefix) && fileName.endsWith('.xml')));
+    resolved.has(fileName) || (prefix !== null && fileName.startsWith(prefix) && fileName.endsWith('.xml')));
 }
 
 async function collectAiRevisionSummary(

@@ -4,7 +4,7 @@ import { resolveSessionForTool, mergeSessionResolutionMetadata } from './session
 import { ok, err, type ToolResponse } from './types.js';
 import { DocxDocument, OOXML, type RevisionContext } from '@usejunior/docx-core';
 import { preflightAiRevisionMutation } from './ai_revision_guard.js';
-import { commentTouchedContext, deleteCommentNonRevisionParts } from './touched_parts.js';
+import { commentTouchedContext, deleteCommentNonRevisionParts, partFileNames } from './touched_parts.js';
 
 // Non-revision parts a comment deletion mutates without a tracked-change
 // wrapper, named from the document's resolved part names (#1704). Every
@@ -56,7 +56,7 @@ export async function deleteComment(
 
       manager.markEdited(session);
       // The removed body-story w:commentReference run is wrapped in w:del (Table
-      // A). Removing the comment/reply body text from comments.xml and the reply
+      // A). Removing the comment/reply body text from the comments part and the reply
       // graph from commentsExtended.xml — and, for a root comment, the structural
       // w:commentRangeStart/End milestones from document.xml — is package-mutation
       // cleanup with no revision wrapper (#122): record it.
@@ -64,8 +64,8 @@ export async function deleteComment(
         tool: 'delete_comment',
         parts: deleteCommentNonRevisionParts(session.doc, anchored),
         description: anchored
-          ? `Comment ${params.comment_id} and its threaded replies removed from comment side parts (comments.xml, commentsExtended.xml); their w:commentRangeStart/End milestones were removed from ${session.doc.getPartPaths().document} as structural markers (the body-story reference removal is tracked separately as a w:del revision).`
-          : `Comment ${params.comment_id} and its threaded replies removed from comment side parts (comments.xml, commentsExtended.xml). The deleted comments had no body range markers, so this package-mutation leaves ${session.doc.getPartPaths().document} untouched.`,
+          ? `Comment ${params.comment_id} and its threaded replies removed from comment side parts (${partFileNames(session.doc.getPartPaths().comments, session.doc.getPartPaths().commentsExtended)}); their w:commentRangeStart/End milestones were removed from ${session.doc.getPartPaths().document} as structural markers (the body-story reference removal is tracked separately as a w:del revision).`
+          : `Comment ${params.comment_id} and its threaded replies removed from comment side parts (${partFileNames(session.doc.getPartPaths().comments, session.doc.getPartPaths().commentsExtended)}). The deleted comments had no body range markers, so this package-mutation leaves ${session.doc.getPartPaths().document} untouched.`,
       });
       return ok(mergeSessionResolutionMetadata({
         comment_id: params.comment_id,

@@ -169,6 +169,13 @@ function lastManifestParts(s: DocxSession, tool: string): string[] {
   return [...entries[entries.length - 1]!.parts];
 }
 
+function lastManifestDescription(s: DocxSession, tool: string): string {
+  const entries = s.nonRevisionManifest.filter((entry) => entry.tool === tool);
+  return entries[entries.length - 1]!.description;
+}
+
+const base = (part: string) => part.slice(part.lastIndexOf('/') + 1);
+
 const commentTouched = (l: Layout) => ({ relationshipParts: [l.documentRels], sideParts: [l.comments, l.commentsExtended, l.people] });
 const footnoteTouched = (l: Layout) => ({ relationshipParts: [l.documentRels], sideParts: [l.footnotes] });
 
@@ -209,6 +216,8 @@ describe('comment and footnote tools report the parts the package names', () => 
       for (const touched of root.touched) expect(touched).toEqual(commentTouched(l));
       expect(lastManifestParts(await session(mgr, filePath), 'add_comment'))
         .toEqual([l.document, l.comments, l.commentsExtended, l.people, '[Content_Types].xml', l.documentRels]);
+      expect(lastManifestDescription(await session(mgr, filePath), 'add_comment'))
+        .toContain(`comment side parts (${base(l.comments)}, ${base(l.people)}), and w:commentRangeStart/End milestones written to ${l.document} as`);
 
       const reply = await captureTouched(() => call(mgr, 'add_comment', {
         file_path: filePath, parent_comment_id: root.result.comment_id, author: 'Reviewer', text: 'A reply',
@@ -217,12 +226,16 @@ describe('comment and footnote tools report the parts the package names', () => 
       expect(reply.touched.length).toBeGreaterThan(0);
       for (const touched of reply.touched) expect(touched).toEqual(commentTouched(l));
       expect(lastManifestParts(await session(mgr, filePath), 'add_comment')).toEqual([l.comments, l.commentsExtended, l.people]);
+      expect(lastManifestDescription(await session(mgr, filePath), 'add_comment'))
+        .toContain(`side-story parts (${base(l.comments)}, ${base(l.commentsExtended)}, ${base(l.people)}).`);
 
       const removed = await captureTouched(() => call(mgr, 'delete_comment', { file_path: filePath, comment_id: root.result.comment_id }));
       assertSuccess(removed.result as { success: boolean }, 'delete_comment');
       expect(removed.touched.length).toBeGreaterThan(0);
       for (const touched of removed.touched) expect(touched).toEqual(commentTouched(l));
       expect(lastManifestParts(await session(mgr, filePath), 'delete_comment')).toEqual([l.document, l.comments, l.commentsExtended]);
+      expect(lastManifestDescription(await session(mgr, filePath), 'delete_comment'))
+        .toContain(`comment side parts (${base(l.comments)}, ${base(l.commentsExtended)}); their w:commentRangeStart/End milestones were removed from ${l.document} as`);
 
       // The saved package keeps the layout it was opened with.
       const outPath = path.join(path.dirname(filePath), 'out.docx');
@@ -313,5 +326,59 @@ describe('comment and footnote tools report the parts the package names', () => 
     expect(entries[0]!.parts).toEqual([RELOCATED.document, first.part_name, RELOCATED.documentRels, '[Content_Types].xml']);
     expect(entries[1]!.parts).toEqual([RELOCATED.document, first.part_name]);
     expect(entries[1]!.description).toContain(`rewrote ${first.part_name};`);
+    const even = await call(mgr, 'set_header_footer', {
+      file_path: filePath, kind: 'header', section_index: 0, type: 'even', paragraphs: [{ alignment: 'center', text: 'Even' }],
+    });
+    assertSuccess(even as { success: boolean }, 'set_header_footer even');
+    expect(even.warnings).toEqual(expect.arrayContaining([expect.stringContaining('w:evenAndOddHeaders is on in word2/settings.xml,')]));
+  });
+
+  /** A package with `files` as given, the main document related from `_rels/.rels` and declared by override. */
+  async function buildStoryPackage(main: string, body: string, files: Record<string, { xml: string; contentType?: string }>, relationships = ''): Promise<Buffer> {
+    const zip = new JSZip();
+    zip.file('[Content_Types].xml',
+      `${XML_DECL}<Types xmlns="${CT_NS}">`
+      + '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+      + '<Default Extension="xml" ContentType="application/xml"/>'
+      + `<Override PartName="/${main}" ContentType="${WML_CT}document.main+xml"/>`
+      + Object.entries(files).filter(([, f]) => f.contentType).map(([name, f]) => `<Override PartName="/${name}" ContentType="${f.contentType}"/>`).join('')
+      + '</Types>');
+    zip.file('_rels/.rels', `${XML_DECL}<Relationships xmlns="${PKG_REL}"><Relationship Id="rId1" Type="${REL}/officeDocument" Target="${main}"/></Relationships>`);
+    zip.file(main, `${XML_DECL}<w:document xmlns:w="${W_NS}" xmlns:r="${REL}"><w:body>${body}</w:body></w:document>`);
+    const dir = path.posix.dirname(main);
+    zip.file(`${dir === '.' ? '' : `${dir}/`}_rels/${path.posix.basename(main)}.rels`, `${XML_DECL}<Relationships xmlns="${PKG_REL}">${relationships}</Relationships>`);
+    for (const [name, f] of Object.entries(files)) zip.file(name, f.xml);
+    return zip.generateAsync({ type: 'nodebuffer' });
+  }
+
+  const aiIns = (id: number, text: string) => `<w:ins w:id="${id}" w:author="${AI}" w:date="2026-01-01T00:00:00Z"><w:r><w:t>${text}</w:t></w:r></w:ins>`;
+
+  async function savedRevisions(buffer: Buffer): Promise<Json> {
+    const { mgr, filePath } = await open(buffer);
+    const outPath = path.join(path.dirname(filePath), 'out.docx');
+    const saved = await call(mgr, 'save', { file_path: filePath, save_to_local_path: outPath, save_format: 'tracked' });
+    assertSuccess(saved as { success: boolean }, 'save');
+    return saved;
+  }
+
+  test('save counts AI revisions in a selected header outside the main document directory', async () => {
+    const saved = await savedRevisions(await buildStoryPackage(
+      'stories/main.xml',
+      `<w:p>${aiIns(902, 'Body insertion')}</w:p><w:sectPr><w:headerReference w:type="default" r:id="rIdH"/></w:sectPr>`,
+      { 'outside/header.dat': { xml: `${XML_DECL}<w:hdr xmlns:w="${W_NS}"><w:p>${aiIns(903, 'Header insertion')}</w:p></w:hdr>`, contentType: `${WML_CT}header+xml` } },
+      `<Relationship Id="rIdH" Type="${REL}/header" Target="../outside/header.dat"/>`,
+    ));
+    expect(saved.revisions).toEqual({ count: 2, author: AI, ids: [902, 903] });
+    expect(saved.tracked_changes_stats).toEqual({ insertions: 2, deletions: 0, modifications: 0 });
+  });
+
+  test('save does not count markup in unrelated parts when the main document is at the package root', async () => {
+    const saved = await savedRevisions(await buildStoryPackage(
+      'main.xml',
+      `<w:p>${aiIns(902, 'Body insertion')}</w:p><w:sectPr/>`,
+      { 'customXml/item1.xml': { xml: `${XML_DECL}<root xmlns:w="${W_NS}"><w:p>${aiIns(901, 'Not a story')}</w:p></root>` } },
+    ));
+    expect(saved.revisions).toEqual({ count: 1, author: AI, ids: [902] });
+    expect(saved.tracked_changes_stats).toEqual({ insertions: 1, deletions: 0, modifications: 0 });
   });
 });
