@@ -68,26 +68,43 @@ recipe in the README.
 
 ## Real document pairs
 
-Twenty publicly available before/after pairs (NVCA model documents, Common
-Paper, Bonterms, UK government, YC SAFE; `real-corpus-pairs-manifest.json`),
+Thirty publicly available before/after pairs (NVCA model documents, Common
+Paper, Bonterms, UK government (GOV.UK, OGL v3), NHS England (OGL v3),
+SeriesSeed.fi (CC BY 3.0), YC SAFE; `real-corpus-pairs-manifest.json`),
 each compared original to revised with its outcome pinned:
 
 | Outcome | Pairs |
 |---|---|
-| Redline published, both proofs pass | 13 |
-| Refused: publication proof failed (fail closed, no bytes) | 4 (`formattingFidelity` on 3; the UK MSC pair also fails paragraph topology and properties) |
+| Redline published, both proofs pass | 16 |
+| Refused: publication proof failed (fail closed, no bytes) | 9 (`formattingFidelity` on 8, one of which, a SeriesSeed pair, also fails `acceptText`; the UK MSC core-terms pair fails paragraph topology and properties) |
+| Refused: `ANCILLARY_STORY_UNSAFE` | 3 |
 | Refused: `UNSUPPORTED_TEXT_BOX_REVISION` | 2 |
-| Refused: `ANCILLARY_STORY_UNSAFE` | 1 |
 
 Every refusal is a typed error; none publishes a redline whose Accept All or
-Reject All differs from the inputs. The seven refusals are the main body of
-remaining correctness work.
+Reject All differs from the inputs. The fourteen refusals are the main body
+of remaining correctness work. All six NHS England pairs refuse: four on
+`formattingFidelity`, two with `ANCILLARY_STORY_UNSAFE`.
+
+The ten pairs added on 2026-12-07 (three SeriesSeed.fi, six NHS England, one
+GOV.UK) came from a Parallel search for licensed, versioned public templates.
+Seven other GOV.UK candidates were left out. One duplicates the existing MSC
+core-terms pair. For the other six, GOV.UK redirects a superseded attachment
+to its replacement and the earlier editions were never archived, so they
+cannot be fetched. The GOV.UK MSC schedules pair found a schema defect
+in math runs, fixed before the pair was added (#1706).
 
 ### Microsoft Word reading of the 13 published redlines
 
 Measured 2026-12-06 with Word 16 for Mac: `word-fidelity-check` opens each
 redline, and `scripts/oracle/word/accept-reject` runs Word's Accept All and
-Reject All on it.
+Reject All on it. The three published redlines added on 2026-12-07 (two
+SeriesSeed.fi pairs and the GOV.UK MSC schedules) also open without a repair
+dialog. On all three, Word's Accept All gives the revised document. Word's
+Reject All matches ours, apart from the untracked header and footer edits
+(#763), except on five MSC schedules paragraphs where Word drops one of two
+leading tabs that the original and ours keep. LibreOffice reads all three
+differently (comment-anchored text; recomputed cross-reference numbers), so
+they are pinned as LibreOffice divergences.
 
 | Check | Result |
 |---|---|

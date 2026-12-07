@@ -34,7 +34,7 @@ const reader = process.env.SAFE_DOCX_CORPUS_READER_REQUIRED === '1' ? describe :
 const TIMEOUT_MS = 1_200_000;
 const ODF_TEXT = 'urn:oasis:names:tc:opendocument:xmlns:text:1.0';
 
-/** Observed on LibreOffice 26.2.5.2 (macOS), 2026-12-05 (#1669); CI installs the Ubuntu package, which may differ. */
+/** Observed on LibreOffice 26.2.5.2 (macOS), 2026-12-05 and 2026-12-07 (#1669); CI installs the Ubuntu package, which may differ. */
 const KNOWN_READER_DIVERGENCES: Readonly<Record<string, string>> = {
   'nvca-rofra-2024-to-2026':
     'Accept All keeps a "[" deleted at the start of two headings, though the redline holds it in its own w:del',
@@ -45,6 +45,14 @@ const KNOWN_READER_DIVERGENCES: Readonly<Record<string, string>> = {
   'bonterms-nda-playbook-2025-02-to-2025-10':
     'Accept All keeps one extra empty paragraph where a cell paragraph with a deleted mark precedes the cell\'s last empty paragraph',
   'yc-safe-cap-us-to-cayman': 'LibreOffice saves no output for the Accept All job',
+  // Added 2026-12-07; Word's Accept All matches the revised document on all three, and its Reject All
+  // matches ours except where noted.
+  'seriesseedfi-sha-small-investors-2020-to-2021':
+    'Accept All reads a defined term anchored by a comment into the comment body',
+  'seriesseedfi-sha-vc-lead-2020-to-2021':
+    'Accept All reads a defined term anchored by a comment into the comment body',
+  'ukgov-msc-schedules-ew-v2.2-to-v2.2A':
+    'Reject All recomputes REF cross-reference numbers that Word keeps as the original shows; Word also drops one of two leading tabs on five paragraphs that ours keeps',
 };
 
 /** Body paragraph and heading text, in document order, from an ODT content.xml. */
