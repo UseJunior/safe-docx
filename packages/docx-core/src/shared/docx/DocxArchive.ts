@@ -8,7 +8,7 @@
 import JSZip from 'jszip';
 import { isXmlPartPath, stripXmlLeadingNoise } from '../../primitives/xml.js';
 import { countOperation } from '../diagnostics/operationCounters.js';
-import { readZipCentralDirectoryNames } from './zipCentralDirectory.js';
+import { readZipEntryNames } from './zipEntryNames.js';
 
 /**
  * The timestamp a part written without an explicit date gets: the DOS epoch
@@ -77,19 +77,19 @@ export class DocxArchive {
     // is refused, not rewritten. JSZip quietly drops `..` segments
     // (`../word/document.xml` loads as `word/document.xml`, shadowing the real
     // part), keeps absolute and backslash names as they are, and lets a later
-    // entry replace an earlier one of the same name, so the names are checked
-    // as the central directory stores them, every spelling an extractor might
-    // use, and then as JSZip kept them.
-    const recorded = readZipCentralDirectoryNames(buffer);
-    if (!recorded) throw new Error('Invalid DOCX: unreadable ZIP central directory');
+    // entry replace an earlier one of the same name. So every spelling the
+    // archive stores for each entry (central directory, local header, Unicode
+    // Path field) is checked before normalisation, the name JSZip uses must be
+    // unique, and the names JSZip kept are checked again.
+    const recorded = readZipEntryNames(buffer);
+    if (!recorded) throw new Error('Invalid DOCX: unreadable ZIP entry records');
     const seen = new Set<string>();
-    for (const { stored, unicodePath } of recorded) {
-      for (const name of [stored, unicodePath]) {
+    for (const { central, local, unicodePath, effective } of recorded) {
+      for (const name of [central, local, unicodePath]) {
         if (name !== undefined && !isSafeArchiveEntryName(name)) {
           throw new Error(`Invalid DOCX: unsafe entry path ${JSON.stringify(name)}`);
         }
       }
-      const effective = unicodePath ?? stored;
       if (seen.has(effective)) throw new Error(`Invalid DOCX: duplicate entry path ${JSON.stringify(effective)}`);
       seen.add(effective);
     }

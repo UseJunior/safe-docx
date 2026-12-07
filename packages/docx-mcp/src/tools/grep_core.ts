@@ -30,6 +30,9 @@ export class SearchTimeoutError extends Error {
   }
 }
 
+/** A quantifier at a given index (sticky), with an optional lazy `?`. */
+const QUANTIFIER = /(?:[*+?]|\{(\d+)(?:(,)(\d*))?\})\??/uy;
+
 /**
  * Check a user-supplied regular expression source before it is compiled, and
  * return it unchanged. Searching with a regex is the grep tools' purpose, so
@@ -37,14 +40,12 @@ export class SearchTimeoutError extends Error {
  * refuses every escaped digit 1 to 9 and `\k<` as a backreference (a legacy
  * octal escape such as `\1` is refused with them), and any repeating
  * quantifier applied to a group that already repeats inside (`(a+)+`,
- * `(\w*\s?)*`). Those are the shapes that make a JavaScript regex take
- * exponential time. Slow shapes it lets through, such as `(a|a)+`, are stopped
+ * `(\w*\s?)*`). Those are the commonest shapes that make a JavaScript regex
+ * take exponential time. Slow shapes it lets through, such as `(a|a)+`, are stopped
  * by {@link SEARCH_TIMEOUT_MS}.
  *
  * @throws UnsafeSearchPatternError
  */
-const QUANTIFIER = /(?:[*+?]|\{(\d+)(?:(,)(\d*))?\})\??/uy;
-
 export function sanitizeRegExp(source: string): string {
   // One frame per open group: whether anything inside it repeats.
   const groups: Array<{ repeats: boolean }> = [{ repeats: false }];

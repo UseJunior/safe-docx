@@ -290,7 +290,7 @@ describe('DocxArchive', () => {
 
     // JSZip cannot write these shapes (duplicates, a shadowing entry ahead of the real part, a
     // traversal directory record, a Unicode Path extra field), so they are built byte by byte.
-    type RawEntry = { name: string; data?: string; unicodePath?: string };
+    type RawEntry = { name: string; data?: string; unicodePath?: string; localName?: string; utf8Flag?: boolean };
 
     function crc32(bytes: Uint8Array): number {
       let crc = 0xffffffff;
@@ -308,6 +308,8 @@ describe('DocxArchive', () => {
       let offset = 0;
       for (const entry of entries) {
         const name = Buffer.from(entry.name, 'utf8');
+        const localName = Buffer.from(entry.localName ?? entry.name, 'utf8');
+        const flags = entry.utf8Flag === false ? 0 : 0x0800;
         const data = Buffer.from(entry.data ?? '', 'utf8');
         let extra = Buffer.alloc(0);
         if (entry.unicodePath !== undefined) {
@@ -316,25 +318,25 @@ describe('DocxArchive', () => {
           extra.writeUInt16LE(0x7075, 0);
           extra.writeUInt16LE(5 + path.length, 2);
           extra.writeUInt8(1, 4);
-          extra.writeUInt32LE(crc32(name), 5);
+          extra.writeUInt32LE(crc32(localName), 5);
           path.copy(extra, 9);
         }
         const crc = crc32(data);
         const local = Buffer.alloc(30);
         local.writeUInt32LE(0x04034b50, 0);
         local.writeUInt16LE(20, 4);
-        local.writeUInt16LE(0x0800, 6);
+        local.writeUInt16LE(flags, 6);
         local.writeUInt16LE(0x21, 12);
         local.writeUInt32LE(crc, 14);
         local.writeUInt32LE(data.length, 18);
         local.writeUInt32LE(data.length, 22);
-        local.writeUInt16LE(name.length, 26);
-        local.writeUInt16LE(extra.length, 28);
+        local.writeUInt16LE(localName.length, 26);
+        local.writeUInt16LE(0, 28);
         const central = Buffer.alloc(46);
         central.writeUInt32LE(0x02014b50, 0);
         central.writeUInt16LE(20, 4);
         central.writeUInt16LE(20, 6);
-        central.writeUInt16LE(0x0800, 8);
+        central.writeUInt16LE(flags, 8);
         central.writeUInt16LE(0x21, 14);
         central.writeUInt32LE(crc, 16);
         central.writeUInt32LE(data.length, 20);
@@ -343,7 +345,7 @@ describe('DocxArchive', () => {
         central.writeUInt16LE(extra.length, 30);
         central.writeUInt32LE(entry.name.endsWith('/') ? 0x10 : 0, 38);
         central.writeUInt32LE(offset, 42);
-        const localRecord = Buffer.concat([local, name, extra, data]);
+        const localRecord = Buffer.concat([local, localName, data]);
         locals.push(localRecord);
         centrals.push(Buffer.concat([central, name, extra]));
         offset += localRecord.length;
@@ -380,6 +382,20 @@ describe('DocxArchive', () => {
         message: 'Invalid DOCX: unsafe entry path "../evil.xml"',
       },
       {
+        title: 'a benign central name whose local header name traverses',
+        entries: [...REQUIRED, { name: 'word/evil.xml', localName: '../evil.xml', data: 'x' }],
+        message: 'Invalid DOCX: unsafe entry path "../evil.xml"',
+      },
+      {
+        title: 'two stored names that JSZip reads as one through their Unicode Path fields',
+        entries: [
+          ...REQUIRED,
+          { name: 'word/a.xml', data: 'first', unicodePath: 'word/same.xml', utf8Flag: false },
+          { name: 'word/b.xml', data: 'second', unicodePath: 'word/same.xml', utf8Flag: false },
+        ],
+        message: 'Invalid DOCX: duplicate entry path "word/same.xml"',
+      },
+      {
         title: 'two entries with the same name',
         entries: [...REQUIRED, { name: DOCX_PATHS.DOCUMENT, data: 'second copy' }],
         message: 'Invalid DOCX: duplicate entry path "word/document.xml"',
@@ -404,6 +420,21 @@ describe('DocxArchive', () => {
         });
       });
     }
+
+    test('load keeps a leading U+FEFF in a name distinct and tolerates prepended bytes', async ({ given, when, then }: AllureBddContext) => {
+      let archive: DocxArchive;
+
+      await given('a byte-built package behind 64 prepended bytes, holding word/notes.xml and \\uFEFFword/notes.xml', async () => {
+        const zip = rawZip([...REQUIRED, { name: 'word/notes.xml', data: 'a' }, { name: '\uFEFFword/notes.xml', data: 'b' }]);
+        archive = await DocxArchive.load(Buffer.concat([Buffer.alloc(64, 0x41), zip]));
+      });
+
+      await when('its files are listed', () => {});
+
+      await then('both names load as distinct parts', () => {
+        expect(archive.listFiles()).toEqual(expect.arrayContaining(['word/notes.xml', '\uFEFFword/notes.xml']));
+      });
+    });
 
     test('load accepts the same byte-built package without the crafted entry', async ({ given, when, then }: AllureBddContext) => {
       let archive: DocxArchive;
