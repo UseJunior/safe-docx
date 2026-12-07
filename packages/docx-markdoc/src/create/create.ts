@@ -1268,8 +1268,10 @@ function propertiesCheck(frontmatter: CreationFrontmatter, actual: DocumentPrope
 export async function createDocumentFromMarkdoc(source: string, options: CreateDocumentOptions = {}): Promise<CreatedDocument> {
   const transform = options.transformLowering ?? ((value: CreationLowering) => value);
   const notesOptions = options.notes ?? {};
-  const lowering = transform(lowerCreationMarkdoc(source, options.profile, notesOptions));
-  if (options.failOnBareXref && lowering.bareReferences.length > 0) throw bareCrossReferenceError(lowering.bareReferences);
+  const lowered = lowerCreationMarkdoc(source, options.profile, notesOptions);
+  // Before the diagnostic transform, which could otherwise drop the warnings.
+  if (options.failOnBareXref && lowered.bareReferences.length > 0) throw bareCrossReferenceError(lowered.bareReferences);
+  const lowering = transform(lowered);
   const docx = await generateDocx(lowering.spec);
   const again = await generateDocx(transform(lowerCreationMarkdoc(source, options.profile, notesOptions)).spec);
   const structural = await checkGeneratedPackage(docx);

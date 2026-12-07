@@ -114,13 +114,20 @@ const STOP = '￼';
  * "Section 1.01"), and refuses a hyphen or en dash, which continue a
  * citation or a range.
  */
-const REFERENCE_RE = /\b(Section|section|SECTION|Article|article|ARTICLE)[ \u00A0](?:(\d+(?:\.\d+)*(?:\([A-Za-z0-9]+\))*)(?![\p{L}\p{N}(\-\u2013]|\.\d)|([IVXLC]+)(?![\p{L}\p{N}(\-\u2013]))/gu;
+const REFERENCE_RE = /\b(Section|section|SECTION|Article|article|ARTICLE)[ \u00A0](?:(\d+(?:\.\d+)*(?:\([A-Za-z0-9]+\))*)(?![\p{L}\p{N}(\-\u2013]|\.\d)|([IVXLC]+)(?![\p{L}\p{N}(\-\u2013]|\.\d))/gu;
+
+/** How many source lines past its lower bound a match's line is looked for (a tag split over lines adds some). */
+const LINE_SEARCH_WINDOW = 20;
 
 /**
  * The plain-text section and article references in a parsed creation source,
- * in document order.
+ * in document order. With the source's lines, each match's line is the first
+ * line at or after the one its preceding breaks give that holds its number
+ * (the word may sit in other markup, as in `**Section** 1.01`), so
+ * a tag split over lines (which leaves no break in the tree) does not pull
+ * later lines back.
  */
-export function findBareReferenceText(document: MarkdocNode): BareReferenceText[] {
+export function findBareReferenceText(document: MarkdocNode, sourceLines: readonly string[] = []): BareReferenceText[] {
   const found: BareReferenceText[] = [];
   const all = (node: MarkdocNode): MarkdocNode[] => [node, ...node.children.flatMap(all)];
   const nodes = all(document);
@@ -129,7 +136,7 @@ export function findBareReferenceText(document: MarkdocNode): BareReferenceText[
   const walk = (node: MarkdocNode, place: XrefHostilePlace | undefined): void => {
     if (node.type === 'tag' && OPAQUE_TAGS.has(node.tag ?? '')) return;
     if (node.type === 'inline') {
-      scanInline(node, found, place);
+      scanInline(node, found, place, sourceLines);
       return;
     }
     let own = place;
@@ -143,7 +150,7 @@ export function findBareReferenceText(document: MarkdocNode): BareReferenceText[
 }
 
 /** Scan one run of inline content, counting soft and hard breaks for the line of each match. */
-function scanInline(inline: MarkdocNode, found: BareReferenceText[], place: XrefHostilePlace | undefined): void {
+function scanInline(inline: MarkdocNode, found: BareReferenceText[], place: XrefHostilePlace | undefined, sourceLines: readonly string[]): void {
   let text = '';
   const breaks: number[] = [];
   // Spans of text inside a {% ntd %} anchor, [start, end).
@@ -172,8 +179,10 @@ function scanInline(inline: MarkdocNode, found: BareReferenceText[], place: Xref
   };
   inline.children.forEach(read);
   const first = lineOf(inline);
-  // Matches come in order, so one cursor through the (sorted) break offsets counts the breaks before each.
+  // Matches come in order, so one cursor through the (sorted) break offsets counts the breaks before each,
+  // and the source line found for one match is where the search for the next begins.
   let passed = 0;
+  let searchFrom = 0;
   for (const match of text.matchAll(REFERENCE_RE)) {
     const [whole, word, decimal, roman] = match;
     const kind = /^section$/iu.test(word!) ? 'section' : 'article';
@@ -182,7 +191,17 @@ function scanInline(inline: MarkdocNode, found: BareReferenceText[], place: Xref
     // Roman numerals name Articles only.
     if (kind === 'section' && roman !== undefined) continue;
     while (passed < breaks.length && breaks[passed]! < match.index) passed += 1;
-    const line = first === undefined ? undefined : first + passed;
+    let line = first === undefined ? undefined : first + passed;
+    if (line !== undefined) {
+      const from = Math.max(line, searchFrom);
+      for (let candidate = from; candidate < Math.min(sourceLines.length + 1, from + LINE_SEARCH_WINDOW); candidate += 1) {
+        if (sourceLines[candidate - 1]?.includes(number)) {
+          line = candidate;
+          searchFrom = candidate;
+          break;
+        }
+      }
+    }
     const end = match.index + whole.length;
     const at = anchors.some(([start, stop]) => match.index < stop && end > start) ? 'ntd-anchor' : place;
     found.push({ text: whole.replace(/\u00A0/gu, ' '), word: word!, kind, number, always, ...(line === undefined ? {} : { line }), ...(at ? { place: at } : {}) });

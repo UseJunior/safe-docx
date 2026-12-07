@@ -169,6 +169,11 @@ describe('Traceability: warning on section references typed as plain text', () =
         expect(await readdir(path.dirname(racing))).toEqual(['agreement.mdoc']);
       }
 
+      // The library option checks the source's own lowering, before the diagnostic transform could drop the warnings.
+      const library = await createDocumentFromMarkdoc(REPRO, { failOnBareXref: true, transformLowering: (lowering) => ({ ...lowering, bareReferences: [] }) })
+        .then(() => undefined, (error: { code?: string }) => error.code);
+      expect(library).toBe('XREF_BARE_TEXT');
+
       // A clean source builds the same bytes with the flag as without it.
       const clean = await sourceFile(FIXED);
       const plain = await run(['create', clean, path.join(path.dirname(clean), 'plain'), '--no-pdf']);
@@ -251,11 +256,16 @@ describe('Traceability: warning on section references typed as plain text', () =
 
       // Plural, range, statute and word forms are not references; none of them throws. A match never stops short
       // inside a longer citation it cannot finish.
-      expect(bare(legal('Sections 1.01 and 1.02, Sections 1.01-1.03, Section 1.01\u20131.02, Section 409A, Regulations Section 1.704-1(b)(2), subsection 1.01, Article Ice, Article IV\u00e9, Section 1.01a, Section 1.01(a)word.'))).toEqual([]);
+      expect(bare(legal('Sections 1.01 and 1.02, Sections 1.01-1.03, Section 1.01\u20131.02, Section 409A, Regulations Section 1.704-1(b)(2), subsection 1.01, Article Ice, Article IV\u00e9, Article I.1, Section 1.01a, Section 1.01(a)word.'))).toEqual([]);
       // Clause parts in capitals or digits belong to the reference.
       expect(bare(legal('See Section 1.01(a)(A) and Section 3.03(1).')).map(([text]) => text)).toEqual(['Section 1.01(a)(A)', 'Section 3.03(1)']);
       // Skipped content that spans lines still counts toward the line of what follows it.
       expect(bare(legal('{% literal %}External\ntext{% /literal %} and Section 1.01.'))).toEqual([['Section 1.01', 15, '{% xref to="sec-delivery" /%}']]);
+      // So does a tag split over lines, which leaves no break in the syntax tree; a sentence-final Article is one.
+      expect(bare(legal('See {% xref\n to="sec-delivery" /%} and Section 1.01, then Article I.'))).toEqual([
+        ['Section 1.01', 15, '{% xref to="sec-delivery" /%}'],
+        ['Article I', 15, '{% xref to="art-services" /%}'],
+      ]);
 
       // Where an xref cannot stand, the warning names the target and says why, with no markup to paste.
       const anchored = legal('See {% ntd id="term" %}Section 1.01{% /ntd %}.\n\n{% rationale for="term" visibility="internal" %}Check.{% /rationale %}');
