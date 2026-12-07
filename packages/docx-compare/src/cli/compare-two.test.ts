@@ -190,7 +190,7 @@ describe('docx-comparison CLI fixed tagged publication', () => {
     );
 
     await then('the author and the default grouping and move options reach the public comparison API', () => {
-      expect(receivedOptions).toEqual({ author: 'Junior', revisionGrouping: 'readable-semantic', detectMoves: true });
+      expect(receivedOptions).toEqual({ author: 'Junior', revisionGrouping: 'readable-semantic', detectMoves: true, errorDetail: 'full' });
     });
     await and('the output names and reports the fixed revised package base', async () => {
       if ('help' in result && result.help) throw new Error('expected a run result');

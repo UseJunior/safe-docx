@@ -7,7 +7,13 @@ import {
   buildSyntheticDocx,
 } from '@usejunior/docx-core';
 import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
-import { compareDocuments } from '../index.js';
+import { compareDocuments as compareDocumentsRedacted } from '../index.js';
+
+// These tests read refusal details, which the default errorDetail
+// ('redacted') removes; ask for them explicitly.
+const compareDocuments: typeof compareDocumentsRedacted = (original, revised, options = {}) =>
+  compareDocumentsRedacted(original, revised, { errorDetail: 'full', ...options });
+
 
 const TEST_FEATURE = 'refuse-wml-strict-documents';
 

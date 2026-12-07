@@ -47,7 +47,7 @@ compares.
 | `revisionFidelity` | `boolean` | `false` | Revision-fidelity check |
 | `limits` | `Partial<ComparisonLimits>` | see Input limits | Input limits and input safety |
 | `timeBudgetMs` | `number` | none: the call is unbounded unless set | Time budget |
-| `errorDetail` | `'full' \| 'redacted'` | `'full'` | Keeping document text out of errors |
+| `errorDetail` | `'full' \| 'redacted'` | `'redacted'` | Keeping document text out of errors |
 
 An unknown option value or a non-positive limit throws a `TypeError`.
 
@@ -56,8 +56,8 @@ An unknown option value or a non-positive limit throws a `TypeError`.
 1. Run on Node 20.16+ or 22.3+ (see Runtime support): on older Node the
    DOCTYPE and depth refusals and the time budget are off.
 2. Tighten `limits` (Input limits) and set `timeBudgetMs`.
-3. Pass `errorDetail: 'redacted'` if errors are logged or shown to anyone
-   but the uploader.
+3. Keep the default `errorDetail: 'redacted'` if errors are logged or shown
+   to anyone but the uploader.
 4. Run the comparison in a worker with a heap limit (the recipe under Time
    budget): the time budget bounds time, not memory.
 5. Consider `revisionFidelity: true` for a second check of the final bytes.
@@ -185,11 +185,13 @@ Errors may also carry `hint` and `detail`.
 ### Keeping document text out of errors
 
 A proof failure's details quote the paragraphs that failed, and a wrapped
-cause can quote anything. Pass `errorDetail: 'redacted'` when errors are
-logged or leave your trust boundary: the error keeps its class, `code`,
+cause can quote anything. With `errorDetail: 'redacted'`, the default, the
+error keeps its class, `code`,
 `family`, `hint` and structural fields (failed checks, part names, indexes)
 and drops every string that can hold document text, its `cause` included.
-`'full'` is the default.
+`'redacted'` is the default; pass `'full'` to keep the message, details and
+cause (the `docx-comparison` and `safe-docx` CLIs and the MCP tool do, since
+their callers compare their own files).
 
 ## Input limits and input safety
 
@@ -321,7 +323,6 @@ deliberately took a coarser path than its best one, as
 | `tableGuardRetried` | The table-topology guard refused a nested story, which was compared again with the guard off; the final proofs still apply. |
 | `noteLifecycleRerun` | Marking inserted or deleted notes failed a safety check and was undone and redone. |
 | `numberingPartUnreadable` | A numbering part could not be parsed; list labels were compared without it. |
-| `orphanBookmarkRepaired` | Not reported by the current engine, which keeps both inputs' bookmarks exactly as authored; kept in the type until 1.0. |
 | `alignmentCellCapExceeded` | An alignment passed its size cap (about 2 billion cells); only content found exactly once on each side was paired, so more shows as deleted and inserted. |
 | `alignmentPreferenceCapped` | An alignment passed its size cap (1 billion cells) for choosing among equally long alignments by formatting or list label; the longest one was kept without that choice. |
 | `fuzzyMoveCandidatesCapped` | With move detection on, too many paragraphs were left unpaired (an assignment table over 1,000,000 cells, one row per unpaired source paragraph) to search for moved text that was also edited; only moves of unchanged text were detected. |
@@ -363,8 +364,8 @@ itself is not affected.
 
 ## Runtime support
 
-CI tests Node 20 and 22. `engines` still allows Node 18, which is end of life;
-the 1.0 release is expected to require Node 20.
+CI tests Node 20 and 22. `engines` requires Node 20.16.0 or later, the first
+Node 20 with `process.getBuiltinModule`; on Node 22 use 22.3.0 or later.
 
 The input safety checks (DOCTYPE and nesting refusals), the time budget, the
 quiet parsing and `diagnostics.degradations` are carried in an async context
@@ -381,7 +382,7 @@ inputs created in the same realm as the package: admission checks
 `instanceof Uint8Array`, so bytes from another frame or VM context are
 refused. The declarations still name Node's `Buffer` (`CompareResult.document`
 and the inputs), so a TypeScript project without `@types/node` needs
-`skipLibCheck: true`; narrowing them to `Uint8Array` is a 1.0 change.
+`skipLibCheck: true`; narrowing them to `Uint8Array` is a later breaking change.
 
 ## Security notes
 
@@ -389,8 +390,8 @@ and the inputs), so a TypeScript project without `@types/node` needs
   nothing is fetched or executed (external relationship targets are compared
   as text, never resolved). On Node 20.16+ or 22.3+ a DOCTYPE is also
   refused and nesting is bounded (see Runtime support).
-- Error messages can quote document text. Pass `errorDetail: 'redacted'`
-  when errors reach logs or other users (see Errors).
+- With `errorDetail: 'full'` error messages can quote document text; the
+  default, `'redacted'`, keeps it out (see Errors).
 - For hostile input, also bound memory and wall time with the worker recipe
   under Time budget.
 - Concurrent comparisons in one process each keep their own time budget,
@@ -412,6 +413,24 @@ The output package always starts from the revised DOCX archive. Safe DOCX adds t
 Publication fails closed with `TaggedPublicationSafetyError` (code `PUBLICATION_PROOF_FAILED`) when the tagged result cannot satisfy its safety gates. The public API does not silently switch to a legacy reconstruction result.
 
 ## Breaking migration
+
+### 0.27.0
+
+- `errorDetail` defaults to `'redacted'`; pass `'full'` for the previous
+  messages, details and causes.
+- `engines.node` is `>=20.16.0`.
+- The `./dist/*` deep-import path is gone: import from the package root,
+  `./node` or `./markdoc`.
+- Removed exports (listed in `API_REMOVAL_INVENTORY.md`):
+  `compareDocumentsAtomizer` (use `compareDocuments`, or `./markdoc` for
+  docx-markdoc's attribution comparison), `countWords`,
+  `hasFldCharInsideDel`, and the reconstruction-era types
+  (`ComparisonStrategy`, `ReconstructionMode`, `Reconstruction*`,
+  `AncillaryFallbackDiagnostics`, `TaggedTreeFallbackDiagnostics`).
+- `ComparisonDegradationKind` no longer has `orphanBookmarkRepaired`, which
+  was never reported.
+
+### Before 0.27.0
 
 The public `CompareOptions` surface no longer accepts `engine`, `comparisonStrategy`, `reconstructionMode`, `premergeRuns`, or `maxWordRefinementChangeRanges`. JavaScript callers that pass one of those retired keys receive a `TypeError`; TypeScript callers receive a type error.
 
@@ -437,8 +456,9 @@ tagged publisher does not make reconstruction-mode attempts.
 
 Apache-2.0 (see `LICENSE`; third-party notices and provenance in
 `docs/PROVENANCE.md`). Runtime dependencies: `@usejunior/docx-core`,
-`@xmldom/xmldom` and `jszip`. The package is pre-1.0: the API report
-(`API_REPORT.md`) records the public surface, and `API_REMOVAL_INVENTORY.md`
-lists what 1.0 removes. Issues: https://github.com/UseJunior/safe-docx/issues.
+`@xmldom/xmldom` and `jszip`. The package is pre-1.0, so a breaking change
+ships in a minor release and is listed under Breaking migration: the API
+report (`API_REPORT.md`) records the public surface, and
+`API_REMOVAL_INVENTORY.md` lists what has been removed. Issues: https://github.com/UseJunior/safe-docx/issues.
 Performance figures are in `docs/BENCHMARK.md`; the design is in
 `docs/ARCHITECTURE.md`.

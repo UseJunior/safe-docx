@@ -28,7 +28,7 @@ import { DocxArchive, DocxDocument, OOXML, parseXml } from '@usejunior/docx-core
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { extractRoundTripComparisonText } from '../fieldComparisonSemantics.js';
-import { compareDocumentsAtomizer } from './pipeline.js';
+import { compareDocumentsAtomizer as compareDocumentsAtomizerRedacted } from './pipeline.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 import {
   displayedStorySlots,
@@ -41,6 +41,12 @@ import {
   rejectedSelectedAncillaryStoryPaths,
   type TextBoxStoryInput,
 } from './textBoxRevisionSafety.js';
+
+// These tests read refusal details, which the default errorDetail
+// ('redacted') removes; ask for them explicitly.
+const compareDocumentsAtomizer: typeof compareDocumentsAtomizerRedacted = (original, revised, options = {}) =>
+  compareDocumentsAtomizerRedacted(original, revised, { errorDetail: 'full', ...options });
+
 
 const TEST_FEATURE = 'Effective Header/Footer Story Checks';
 

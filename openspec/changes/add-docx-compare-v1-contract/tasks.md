@@ -26,5 +26,5 @@
 - [x] 4.1 Checked-in API report (`API_REPORT.md`) enforced by `npm run lint`
 - [x] 4.2 Markdoc integration subpath export; docx-markdoc imports from it
 - [ ] 4.3 Non-breaking cleanups: `@deprecated` tags, `publicOptions` check, dead module removal, package LICENSE (done except deleting `comparison-defaults.ts`: `./dist/*` makes it a deep-importable path, so it moves to 4.4)
-- [ ] 4.4 Prepared breaking commit (not applied without approval): internals subpath, `./dist/*` removal, deprecated exports removed, proof seams closed, redacted default, `engines.node >=20` (prepared as df3b5835 on branch `tweak-docx-compare-1.0-breaking`, unapplied; without the internals subpath, which needs a decision on which exports move)
+- [x] 4.4 Breaking API narrowing: `./dist/*` removal, deprecated exports removed, redacted default, `engines.node >=20.16` (approved 2026-12-06 to ship as the 0.27.0 minor release, not 1.0; the internals subpath and `Uint8Array` declarations are not included and need a decision on which exports move)
 - [x] 4.5 Consumer builds against the packed tarball (docx-mcp, docx-markdoc, browser without `@types/node`, Node `Buffer` caller) (`check:packed-consumers`; docx-mcp checked once by hand, since its optional `google-docs-core` peer keeps it out of the script)

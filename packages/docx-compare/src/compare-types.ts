@@ -28,8 +28,8 @@ export interface CompareOptions {
   limits?: Partial<ComparisonLimits>;
   /**
    * `'redacted'`: an error this call raises carries no document text (its
-   * class, code, family, hint and structural fields only). Default `'full'`
-   * until the 1.0 release, then `'redacted'`.
+   * class, code, family, hint and structural fields only). Default
+   * `'redacted'`; `'full'` keeps the message, details and cause.
    */
   errorDetail?: 'redacted' | 'full';
   /**
@@ -824,12 +824,6 @@ export type ComparisonDegradationKind =
   | 'noteLifecycleRerun'
   /** A numbering or styles part did not parse; list paragraphs compared without numbering identity. */
   | 'numberingPartUnreadable'
-  /**
-   * An orphaned bookmark start or end was given a synthetic partner. Not
-   * reported by the current engine, which keeps both inputs' bookmark
-   * inventory exactly; kept in the union until 1.0.
-   */
-  | 'orphanBookmarkRepaired'
   /** An alignment passed its cell cap; only elements unique to both sides were paired. */
   | 'alignmentCellCapExceeded'
   /** A preference-weighted alignment passed its cell cap; the longest alignment was kept without the preference. */

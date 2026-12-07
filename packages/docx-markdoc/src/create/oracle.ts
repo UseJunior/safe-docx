@@ -63,7 +63,8 @@ import { parseCreationFrontmatter } from './validate.js';
  *   Section it is in (`Section 2.04(b)(i)`), or after the Article when no
  *   Section of that Article precedes it (`ARTICLE II(a)`);
  * - each paragraph of a `{% paragraph-layout %}` is a body paragraph carrying, in its own
- *   `w:pPr`, the tag's alignment as `w:jc` (`justify` is `both`) and its
+ *   `w:pPr`, the tag's `style` as `w:pStyle` (the style name without its spaces),
+ *   the tag's alignment as `w:jc` (`justify` is `both`) and its
  *   indents as `w:ind` in twips (1440 to the inch): `indent-left` as
  *   `w:left`, `indent-first` as `w:firstLine`, `indent-hanging` as `w:hanging`
  *   (see {@link SourceBodyEntry.layout});
@@ -128,8 +129,8 @@ export type SourceBodyEntry = {
   /** A paragraph of the table of contents' cached result: one generated entry, not source text. */
   tableOfContents?: true;
   /**
-   * For a paragraph of a `{% paragraph-layout %}`: its direct `w:jc`, `w:ind`, `w:keepNext` and `w:keepLines` as one
-   * token, `jc=<val>` then `ind.left=<twips>`, `ind.firstLine=<twips>` and `ind.hanging=<twips>`, then
+   * For a paragraph of a `{% paragraph-layout %}`: its profile style (`w:pStyle`), direct `w:jc`, `w:ind`, `w:keepNext`
+   * and `w:keepLines` as one token, `pStyle=<id>` then `jc=<val>` then `ind.left=<twips>`, `ind.firstLine=<twips>` and `ind.hanging=<twips>`, then
    * `keepNext` and `keepLines` for `keep-with-next` and `keep-lines`
    * (`jc=left ind.left=720 ind.hanging=720 keepNext`), in the form the read-back
    * writes. Absent on every other paragraph.
@@ -165,6 +166,9 @@ function layoutWord(value: unknown): string | undefined {
 /** The layout token a `{% paragraph-layout %}` tag's attributes call for, read straight from the source. */
 function sourceParagraphLayout(node: MarkdocNode): string {
   const parts: string[] = [];
+  // A named profile style is the paragraph's w:pStyle, its ID the name without spaces (contract, duplicated on
+  // purpose from the profile): the tag's other attributes are written directly, over the style.
+  if (typeof node.attributes.style === 'string') parts.push(`pStyle=${node.attributes.style.replace(/ /gu, '')}`);
   const align = layoutWord(node.attributes.align);
   if (align !== undefined) parts.push(`jc=${LAYOUT_JC[align] ?? align}`);
   const twips = (key: string) => {
@@ -199,6 +203,8 @@ export type SourceProjection = {
    * footer (null when the section has none). Absent when no section has one.
    */
   firstPage?: Array<{ header: string[] | null; footer: string[] | null } | null>;
+  /** Present when the source has a `{% toc /%}`, which declares the table of contents styles (an empty one included). */
+  tableOfContents?: true;
   /** Footnotes in the order of their references in `body`; the note numbered n is entry n - 1. */
   footnotes?: SourceFootnote[];
   /**
@@ -692,6 +698,7 @@ export function projectSourceText(source: string, options: { reader?: Projection
   const footerFirsts: Array<string[] | undefined> = [variant(frontmatter.footerFirst, (text) => footerOf(text, frontmatter.pageNumbers, frontmatter.pageNumberFormat, frontmatter.footerLayout))];
   let section = 0;
   let tables = 0;
+  let hasTableOfContents = false;
   const references: string[] = [];
   const notes = new Map<string, ScannedText[]>();
   const bodyXrefs: SourceCrossReference[] = [];
@@ -779,6 +786,7 @@ export function projectSourceText(source: string, options: { reader?: Projection
         return;
       }
       case 'toc':
+        hasTableOfContents = true;
         for (const entry of tableOfContentsEntries(ast, headings, runIn)) push(entry, node, { tableOfContents: true });
         return;
       case 'section': {
@@ -843,6 +851,7 @@ export function projectSourceText(source: string, options: { reader?: Projection
     ...(numberings.some((entry) => entry.numeral !== 'decimal' || entry.start !== undefined) ? { pageNumbering: numberings } : {}),
     ...(headers.some((header) => header !== null) ? { headers } : {}),
     ...(firstPage.some((entry) => entry !== null) ? { firstPage } : {}),
+    ...(hasTableOfContents ? { tableOfContents: true as const } : {}),
     ...(footnotes.length ? { footnotes } : {}),
     ...(footnoteInventory.length ? { footnoteReferenceInventory: footnoteInventory } : {}),
     ...(xrefs.length || inventory.length ? { crossReferences: xrefs, crossReferenceTargets: targets, crossReferenceInventory: inventory } : {}),

@@ -1,5 +1,4 @@
 import { childElements, findChildByTagName } from '@usejunior/docx-core';
-import { recordDegradation } from '../degradations.js';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -500,7 +499,6 @@ export function enforceConsumerCompatibility(
       // Missing an end tag. Insert a fake one immediately after.
       const doc = root.ownerDocument;
       if (doc) {
-        recordDegradation('orphanBookmarkRepaired');
         const newEnd = doc.createElementNS(W_NS, 'w:bookmarkEnd');
         newEnd.setAttribute('w:id', newId);
         if (start.nextSibling) {
@@ -523,7 +521,6 @@ export function enforceConsumerCompatibility(
       }
       seenIds.add(newId);
 
-      recordDegradation('orphanBookmarkRepaired');
       const newStart = doc.createElementNS(W_NS, 'w:bookmarkStart');
       newStart.setAttribute('w:id', newId);
       newStart.setAttribute('w:name', `_Recovered_${newId}`);

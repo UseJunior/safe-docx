@@ -32,12 +32,18 @@ import { DocxArchive, DocxDocument, OOXML, parseXml, rejectChanges, serializeXml
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { extractRoundTripComparisonText } from '../fieldComparisonSemantics.js';
-import { compareDocumentsAtomizer, type TaggedCompareResult } from './pipeline.js';
+import { compareDocumentsAtomizer as compareDocumentsAtomizerRedacted, type TaggedCompareResult } from './pipeline.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 import {
   assertAssembledBodyRoundTrip,
   UnsupportedTextBoxRevisionError,
 } from './textBoxRevisionSafety.js';
+
+// These tests read refusal details, which the default errorDetail
+// ('redacted') removes; ask for them explicitly.
+const compareDocumentsAtomizer: typeof compareDocumentsAtomizerRedacted = (original, revised, options = {}) =>
+  compareDocumentsAtomizerRedacted(original, revised, { errorDetail: 'full', ...options });
+
 
 const TEST_FEATURE = 'add-markdoc-header-footer-authoring';
 

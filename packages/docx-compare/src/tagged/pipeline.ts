@@ -1091,7 +1091,7 @@ async function canonicalizeRelationshipReferences(
 export interface AtomizerOptions {
   /** Input admission limits, checked once per input before parsing. */
   limits?: Partial<ComparisonLimits>;
-  /** `'redacted'` strips document text from any error this call raises. Default `'full'`. */
+  /** `'redacted'` strips document text from any error this call raises. Default `'redacted'`. */
   errorDetail?: 'redacted' | 'full';
   /** Milliseconds the comparison may take; past it a ComparisonTimeoutError. No budget by default. */
   timeBudgetMs?: number;
@@ -2439,7 +2439,7 @@ async function storyHoldsTextBox(storyPackage: Buffer): Promise<boolean> {
  * Publish through the sole revised-base tagged assembler.
  * @deprecated Use `compareDocuments`, which runs the same engine. docx-markdoc's
  * attribution comparison moved to `@usejunior/docx-compare/markdoc`
- * (`compareWithRevisionAttribution`). Removed from the package root in 1.0.
+ * (`compareWithRevisionAttribution`). Removed from the package root in 0.27.0.
  */
 export async function compareDocumentsAtomizer(
   original: Buffer,

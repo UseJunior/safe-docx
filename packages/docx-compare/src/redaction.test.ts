@@ -56,7 +56,7 @@ describe('error redaction', () => {
   test.openspec('redacted errors contain no document text')(
     'a redacted proof failure keeps its class, code and failed checks and no paragraph text',
     async () => {
-      const full = await proofFailure();
+      const full = await proofFailure('full');
       expect(full).toBeInstanceOf(TaggedPublicationSafetyError);
       // The probe can see the text when it is there.
       expect(exposedText(full)).toContain(SECRET);

@@ -12,6 +12,91 @@
   reading the stats concluded that nothing changed. `formatChanges` still
   counts direct formatting in the stories only, and every other field keeps
   its meaning. The fields are additive. (#1703)
+- `docx-markdoc create` can declare named paragraph styles. A style profile's
+  `paragraphStyles` (for example `{"Definition": {"basedOn": "Normal",
+  "indentLeftIn": 0.5, "indentHangingIn": 0.5}}`) are written to styles.xml,
+  and `{% paragraph-layout style="Definition" %}` applies one through
+  `w:pStyle` instead of direct indents, so a reader who adds a definition in
+  Word can apply the same style and a house-style change edits one place. A
+  style takes the paragraph-layout vocabulary (alignment, indents, spacing
+  before and after, keep flags); the tag's other attributes still apply as
+  direct overrides. A style name the profile does not define fails with
+  `UNKNOWN_PARAGRAPH_STYLE` before any output, in `create` and
+  `validate --create`. The build reads each named style back from styles.xml
+  against the profile, and `pull` writes a paragraph added in a named style
+  as a styled tag. (#1712)
+
+## 0.27.0
+
+**Breaking for `@usejunior/docx-compare` callers.** The package is pre-1.0,
+so these ship in a minor release; the README's "Breaking migration" section
+gives the replacement for each. (#1702)
+
+- `compareDocuments` errors are redacted by default (`errorDetail:
+  'redacted'`): an error carries no document text unless the caller passes
+  `errorDetail: 'full'`. The `docx-comparison` and `safe-docx compare` CLIs,
+  the MCP `compare_documents` tool and docx-markdoc pass `'full'`, so their
+  messages are unchanged.
+- `engines.node` is `>=20.16.0` (the first Node 20 with
+  `process.getBuiltinModule`).
+- The `./dist/*` deep-import path is removed from the export map.
+- The 23 exports deprecated in 0.26 are removed from the package root,
+  including `compareDocumentsAtomizer` (use `compareDocuments`), `countWords`
+  and `hasFldCharInsideDel`.
+- `orphanBookmarkRepaired` is no longer a `ComparisonDegradationKind`; it was
+  never reported.
+
+Comparison:
+
+- Production hardening of `@usejunior/docx-compare` (#1701): typed errors in
+  families with stable codes; input-safety limits on archive size, part count
+  and XML depth; a `timeBudgetMs` deadline; `result.diagnostics` reporting
+  degradations; a `/markdoc` subpath for revision attribution; and fixes for
+  move-range and bookmark ids, VML shape ids across parts, footnote
+  continuation notices, footnote citations that differed only in revision
+  stamps, and repeated paragraph ids that Microsoft Word refused as corrupt.
+  The `docx-comparison` CLI refuses to overwrite an existing output without
+  `--force`, prints errors as JSON and exits with a code per error family.
+  (#1533, #1056, #1023, #1594, #209, #1595, #1149, #937)
+- A redline of a document with an equation is schema-valid again: an Office
+  Math run kept its `m:rPr` after its `w:rPr`, so every such redline failed
+  validation, even when the equation was unchanged. (#1706)
+- Comparison tracks list-definition changes in `numbering.xml`, so Reject All
+  restores the original numbering and indents. (#1644)
+- Package parts are found through their relationships rather than Word's
+  conventional paths, in docx-core and comparison, so a document whose styles,
+  numbering or notes parts have other names is read and written correctly.
+  (#1645)
+
+Accept, reject and MCP tools:
+
+- `accept_changes` and `reject_changes` resolve style-definition revisions in
+  `styles.xml`, so rejecting a comparison of a style-only change shows the
+  original style. (#1586)
+- A selective reject keeps a surviving table-row insertion or deletion marker
+  after the restored row properties, where the schema puts it. (#1647)
+- `has_tracked_changes` and `extract_revisions` check every story that accept
+  and reject resolve (headers and footers a section selects, notes, comments,
+  the glossary), not only the main body, and say what they checked in a new
+  `scope` field. Style and numbering definition changes are included with
+  `include_definition_changes`. (#1643)
+- Paragraph bookmarks are derived faster on Word-authored documents;
+  bookmark names and ids are unchanged. (#1617)
+
+docx-markdoc:
+
+- `{% paragraph-layout %}` accepts `indent-first` for a first-line indent.
+  (#1605)
+- `{% paragraph-layout %}` accepts the OOXML spellings `keepNext` and
+  `keepLines`, and an unknown attribute or value gets a "did you mean" hint.
+  (#1640)
+- `{% esign-anchor %}` places a searchable e-signature marker in white text
+  for PDF signing tools. (#1607)
+- A failed `docx-markdoc create` removes the output directories it made.
+  (#1627)
+
+Also in this release:
+
 - `compareDocuments` tracks a header or footer that holds a simple field
   (`w:fldSimple`, such as Word's `Page <PAGE>` footer) when the header or
   footer is attached, dropped, or comes or goes with a section break. Before,
