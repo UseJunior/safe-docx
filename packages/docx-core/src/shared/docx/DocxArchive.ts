@@ -34,6 +34,21 @@ export const DOCX_PATHS = {
 } as const;
 
 /**
+ * Whether `name` is safe to use as an archive entry name: relative, `/`
+ * separated, and unable to resolve outside the folder it is extracted into.
+ * Refuses an empty name, a leading `/`, a drive letter, a backslash, a NUL,
+ * and any `.`, `..` or empty segment. OPC part names allow none of these
+ * (ECMA-376 Part 2, Part Names), so a well-formed package never trips it. A
+ * directory entry's single trailing `/` is allowed.
+ */
+export function isSafeArchiveEntryName(name: string): boolean {
+  const path = name.endsWith('/') ? name.slice(0, -1) : name;
+  if (path === '' || path.startsWith('/') || path.includes('\\') || path.includes('\0')) return false;
+  if (/^[A-Za-z]:/u.test(path)) return false;
+  return path.split('/').every((segment) => segment !== '' && segment !== '.' && segment !== '..');
+}
+
+/**
  * Represents a DOCX file as a ZIP archive.
  *
  * Provides methods to read and modify the XML parts of a DOCX file.
@@ -56,6 +71,18 @@ export class DocxArchive {
     countOperation('archive.load');
     countOperation('archive.loadBytes', buffer.byteLength);
     const zip = await JSZip.loadAsync(buffer);
+
+    // Zip Slip: an entry name that could resolve outside an extraction folder
+    // is refused, not rewritten. JSZip quietly drops `..` segments
+    // (`../word/document.xml` loads as `word/document.xml`, shadowing the real
+    // part) and keeps absolute and backslash names as they are, so both the
+    // name JSZip kept and the name the archive stored are checked.
+    for (const entry of Object.values(zip.files)) {
+      const stored = entry.unsafeOriginalName ?? entry.name;
+      if (!isSafeArchiveEntryName(entry.name) || !isSafeArchiveEntryName(stored)) {
+        throw new Error(`Invalid DOCX: unsafe entry path ${JSON.stringify(stored)}`);
+      }
+    }
 
     // Verify this is a valid DOCX
     if (!zip.file(DOCX_PATHS.DOCUMENT)) {
@@ -184,7 +211,9 @@ export class DocxArchive {
   listFiles(): string[] {
     const files: string[] = [];
     this.zip.forEach((relativePath) => {
-      files.push(relativePath);
+      // load() refuses unsafe names; this keeps every caller of listFiles safe
+      // to join a name onto a folder even for an archive built in memory.
+      if (isSafeArchiveEntryName(relativePath)) files.push(relativePath);
     });
     return files;
   }

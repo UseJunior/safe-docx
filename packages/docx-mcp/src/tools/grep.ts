@@ -5,6 +5,8 @@ import { err, ok, type ToolResponse } from './types.js';
 import { mergeSessionResolutionMetadata, resolveSessionForTool, validateAndLoadDocxFromPath } from './session_resolution.js';
 import { conformanceRefusalResponse } from './conformance_refusal.js';
 import {
+  sanitizeRegExp,
+  SearchTimeoutError,
   searchParagraphsCore,
   searchRawXmlCore,
   type Locator,
@@ -92,9 +94,9 @@ export async function grep(
     const includeContext = params.include_context ?? true;
 
     // This tool accepts user-supplied regex by design, so the pattern cannot be
-    // escaped. Bound the count and combined length instead: catastrophic
-    // backtracking (ReDoS) scales with pattern size, so capping it limits the
-    // worst-case cost a single malformed pattern can impose.
+    // escaped. Instead: cap the count and combined length here, refuse the
+    // exponential constructs (sanitizeRegExp), and stop any search that runs
+    // past SEARCH_TIMEOUT_MS (grep_core).
     const MAX_PATTERNS = 64;
     const MAX_COMBINED_PATTERN_LENGTH = 2000;
     if (patterns.length > MAX_PATTERNS) {
@@ -116,7 +118,7 @@ export async function grep(
     const patternStr = wholeWord ? `\\b(${patterns.join('|')})\\b` : `(${patterns.join('|')})`;
     let re: RegExp;
     try {
-      re = new RegExp(patternStr, caseSensitive ? 'g' : 'gi');
+      re = new RegExp(sanitizeRegExp(patternStr), caseSensitive ? 'g' : 'gi');
     } catch (e: unknown) {
       return err(
         'INVALID_PATTERN',
@@ -173,6 +175,9 @@ export async function grep(
     }
     return ok(response);
   } catch (e: unknown) {
+    if (e instanceof SearchTimeoutError) {
+      return err('SEARCH_TIMEOUT', e.message, 'Simplify the pattern: avoid alternatives that can match the same text inside a repeated group, such as (a|a)+.');
+    }
     const msg = errorMessage(e);
     return err('SEARCH_ERROR', `Failed to search document: ${msg}`, 'Check patterns are valid regex and try again.');
   }

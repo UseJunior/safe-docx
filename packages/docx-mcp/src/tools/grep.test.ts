@@ -7,6 +7,7 @@ import {
   registerCleanup,
 } from '../testing/session-test-utils.js';
 import { grep } from './grep.js';
+import { sanitizeRegExp, SearchTimeoutError, searchParagraphsCore, searchRawXmlCore, UnsafeSearchPatternError } from './grep_core.js';
 
 const FEATURE = 'grep tool';
 
@@ -144,6 +145,130 @@ describe(FEATURE, () => {
       assertSuccess(result);
       expect(result.total_matches).toBe(1);
       expect((result.matches as any[])[0].match_text).toBe('Beta');
+    });
+  });
+  // CodeQL js/regex-injection (alert #34): patterns are user regex by design, so they are
+  // validated and their execution is bounded rather than escaped.
+  describe('pattern safety', () => {
+    test('refuses a nested-quantifier pattern before it runs, in bounded time', async ({ given, when, then }: AllureBddContext) => {
+      let opened: Awaited<ReturnType<typeof openSession>>;
+      let result: Awaited<ReturnType<typeof grep>>;
+      let elapsedMs = 0;
+
+      await given('a paragraph that makes (a+)+$ backtrack exponentially', async () => {
+        opened = await openSession([`${'a'.repeat(40)}!`]);
+      });
+
+      await when('grep is called with (a+)+$', async () => {
+        const started = performance.now();
+        result = await grep(opened.mgr, { file_path: opened.inputPath, patterns: ['(a+)+$'] });
+        elapsedMs = performance.now() - started;
+      });
+
+      await then('it fails with INVALID_PATTERN naming the construct, well inside the time bound', () => {
+        assertFailure(result, 'INVALID_PATTERN');
+        expect(JSON.stringify(result)).toContain('repeated group that itself repeats');
+        expect(elapsedMs).toBeLessThan(2000);
+      });
+    });
+
+    test('refuses a backreference', async ({ given, when, then }: AllureBddContext) => {
+      let opened: Awaited<ReturnType<typeof openSession>>;
+      let result: Awaited<ReturnType<typeof grep>>;
+
+      await given('a simple document', async () => {
+        opened = await openSession(['Hello hello']);
+      });
+
+      await when('grep is called with (\\w+) \\1', async () => {
+        result = await grep(opened.mgr, { file_path: opened.inputPath, patterns: ['(\\w+) \\1'] });
+      });
+
+      await then('it fails with INVALID_PATTERN', () => {
+        assertFailure(result, 'INVALID_PATTERN');
+        expect(JSON.stringify(result)).toContain('backreference');
+      });
+    });
+
+    test('stops a pattern that passes validation but backtracks, with SEARCH_TIMEOUT', async ({ given, when, then }: AllureBddContext) => {
+      let opened: Awaited<ReturnType<typeof openSession>>;
+      let result: Awaited<ReturnType<typeof grep>>;
+      let elapsedMs = 0;
+
+      await given('a paragraph that makes (a|a)+$ backtrack exponentially', async () => {
+        opened = await openSession([`${'a'.repeat(40)}!`]);
+      });
+
+      await when('grep is called with (a|a)+$', async () => {
+        const started = performance.now();
+        result = await grep(opened.mgr, { file_path: opened.inputPath, patterns: ['(a|a)+$'] });
+        elapsedMs = performance.now() - started;
+      });
+
+      await then('the search is stopped near the time bound and reported as SEARCH_TIMEOUT', () => {
+        assertFailure(result, 'SEARCH_TIMEOUT');
+        expect(elapsedMs).toBeLessThan(15_000);
+      });
+    }, 30_000);
+
+    test('keeps ordinary regex searches working', async ({ given, when, then }: AllureBddContext) => {
+      let opened: Awaited<ReturnType<typeof openSession>>;
+      let result: Awaited<ReturnType<typeof grep>>;
+
+      await given('a document with numbered sections and an amount', async () => {
+        opened = await openSession(['Section 2.1 applies.', 'Article IV governs.', 'Pay $500 now.']);
+      });
+
+      await when('grep is called with alternation, an optional group and a lookbehind', async () => {
+        result = await grep(opened.mgr, {
+          file_path: opened.inputPath,
+          patterns: ['(?:Section|Article) [\\dIVX]+(\\.\\d+)?', '(?<=\\$)\\d+'],
+        });
+      });
+
+      await then('every paragraph matches', () => {
+        assertSuccess(result);
+        expect(result.total_matches).toBe(3);
+      });
+    });
+
+    test('sanitizeRegExp refuses exponential constructs and passes the rest unchanged', async ({ given, when, then }: AllureBddContext) => {
+      await given('safe and unsafe pattern sources', () => {});
+      await when('each is checked', () => {});
+      await then('safe sources come back unchanged and unsafe ones throw', () => {
+        for (const safe of ['foo', '\\bfoo\\b', '(Section|Article)\\s+\\d+', 'a+b+c*', '(ab)+', '(a|b)*', '(a+)?', '(a+){0,1}', '[(+*)]+', '\\(a+\\)+', '(?<name>x)+', '(?:x){2}', 'a{2,3}', '\\0']) {
+          expect(sanitizeRegExp(safe), safe).toBe(safe);
+        }
+        for (const unsafe of ['(a+)+', '(a*)*', '(a+)*$', '(\\w*\\s?)*', '((a+))+', '(?:a+){2,}', '(a{2,})+', '(a+?)+', '(?=a+)+', '(x)\\1', '(?<n>x)\\k<n>']) {
+          expect(() => sanitizeRegExp(unsafe), unsafe).toThrow(UnsafeSearchPatternError);
+        }
+      });
+    });
+
+    test('the search core stops a catastrophic match at its time bound', async ({ given, when, then }: AllureBddContext) => {
+      const text = `${'a'.repeat(40)}!`;
+      let paragraphsMs = 0;
+      let xmlMs = 0;
+      let paragraphsError: unknown;
+      let xmlError: unknown;
+
+      await given('a 50 ms bound and a pattern that backtracks exponentially', () => {});
+
+      await when('both search cores run it', () => {
+        let started = performance.now();
+        try { searchParagraphsCore([{ id: 'p1', text }], /(a|a)+$/g, { maxResults: 10, contextChars: 5, dedupeByParagraph: true, timeoutMs: 50 }, null); } catch (e) { paragraphsError = e; }
+        paragraphsMs = performance.now() - started;
+        started = performance.now();
+        try { searchRawXmlCore(text, /(a|a)+$/g, { maxResults: 10, contextChars: 5, timeoutMs: 50 }); } catch (e) { xmlError = e; }
+        xmlMs = performance.now() - started;
+      });
+
+      await then('each throws SearchTimeoutError shortly after the bound', () => {
+        expect(paragraphsError).toBeInstanceOf(SearchTimeoutError);
+        expect(xmlError).toBeInstanceOf(SearchTimeoutError);
+        expect(paragraphsMs).toBeLessThan(2000);
+        expect(xmlMs).toBeLessThan(2000);
+      });
     });
   });
 });

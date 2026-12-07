@@ -5,6 +5,125 @@
 // Extracted from grep.ts with no behavior change (covered by grep.test.ts).
 // ---------------------------------------------------------------------------
 
+import { createContext, Script } from 'node:vm';
+
+/**
+ * How long one search may run before it is stopped. A user-supplied pattern
+ * can backtrack for far longer than any real search takes; the bound keeps
+ * one bad pattern from holding the server.
+ */
+export const SEARCH_TIMEOUT_MS = 5000;
+
+/** A user-supplied search pattern refused before it is compiled. */
+export class UnsafeSearchPatternError extends Error {
+  constructor(reason: string) {
+    super(`Pattern refused: it uses ${reason}, which can take exponential time to match.`);
+    this.name = 'UnsafeSearchPatternError';
+  }
+}
+
+/** A search stopped because it ran past its time bound. */
+export class SearchTimeoutError extends Error {
+  constructor(readonly timeoutMs: number) {
+    super(`The search ran past ${timeoutMs} ms and was stopped.`);
+    this.name = 'SearchTimeoutError';
+  }
+}
+
+/**
+ * Check a user-supplied regular expression source before it is compiled, and
+ * return it unchanged. Searching with a regex is the grep tools' purpose, so
+ * the source is not escaped; instead the two constructs that make a JavaScript
+ * regex take exponential time are refused: a backreference (`\1`, `\k<name>`)
+ * and a repeated group that itself contains repetition (`(a+)+`, `(\w*\s?)*`).
+ * Every other pattern still runs under {@link SEARCH_TIMEOUT_MS}, which catches
+ * the slow shapes this check lets through, such as `(a|a)+`.
+ *
+ * @throws UnsafeSearchPatternError
+ */
+export function sanitizeRegExp(source: string): string {
+  // One frame per open group: whether anything inside it repeats.
+  const groups: Array<{ repeats: boolean }> = [{ repeats: false }];
+  // The atom a following quantifier applies to, and whether it repeats inside.
+  let atom: { repeats: boolean } | null = null;
+  let i = 0;
+  while (i < source.length) {
+    const ch = source[i]!;
+    if (ch === '\\') {
+      const next = source[i + 1] ?? '';
+      if (/[1-9]/u.test(next) || (next === 'k' && source[i + 2] === '<')) {
+        throw new UnsafeSearchPatternError('a backreference');
+      }
+      i += 2;
+      atom = { repeats: false };
+    } else if (ch === '[') {
+      i += 1;
+      while (i < source.length && source[i] !== ']') i += source[i] === '\\' ? 2 : 1;
+      i += 1;
+      atom = { repeats: false };
+    } else if (ch === '(') {
+      groups.push({ repeats: false });
+      i += 1;
+      if (source[i] === '?') {
+        // Skip the group's kind: (?: (?= (?! (?<= (?<! (?<name> or a modifier group.
+        i += 1;
+        if (source[i] === '<' && (source[i + 1] === '=' || source[i + 1] === '!')) i += 2;
+        else if (source[i] === '<') i = source.indexOf('>', i) + 1 || source.length;
+        else {
+          while (i < source.length && !':=!'.includes(source[i]!)) i += 1;
+          i += 1;
+        }
+      }
+      atom = null;
+    } else if (ch === ')' && groups.length > 1) {
+      const closed = groups.pop()!;
+      if (closed.repeats) groups[groups.length - 1]!.repeats = true;
+      i += 1;
+      atom = closed;
+    } else if (ch === '|') {
+      i += 1;
+      atom = null;
+    } else {
+      const quantifier = /^(?:[*+?]|\{(\d+)(?:(,)(\d*))?\})\??/u.exec(source.slice(i, i + 32));
+      if (!quantifier) {
+        i += 1;
+        atom = { repeats: false };
+        continue;
+      }
+      const [text, min, comma, max] = quantifier;
+      const repeats = text[0] === '*' || text[0] === '+'
+        || (min !== undefined && (comma === undefined ? Number(min) > 1 : max === '' || Number(max) > 1));
+      if (repeats && atom?.repeats) {
+        throw new UnsafeSearchPatternError('a repeated group that itself repeats, such as (a+)+');
+      }
+      if (repeats) groups[groups.length - 1]!.repeats = true;
+      i += text.length;
+      atom = null;
+    }
+  }
+  return source;
+}
+
+const boundedScript = new Script('work()');
+const boundedContext = createContext({ work: undefined as unknown });
+
+/**
+ * Run `work` and stop it after `timeoutMs`. The vm timeout interrupts running
+ * code, regex matching included, so a catastrophic pattern ends in a
+ * {@link SearchTimeoutError} rather than an unresponsive server.
+ */
+function runBounded<T>(work: () => T, timeoutMs: number): T {
+  boundedContext.work = work;
+  try {
+    return boundedScript.runInContext(boundedContext, { timeout: timeoutMs }) as T;
+  } catch (e: unknown) {
+    if ((e as { code?: unknown })?.code === 'ERR_SCRIPT_EXECUTION_TIMEOUT') throw new SearchTimeoutError(timeoutMs);
+    throw e;
+  } finally {
+    boundedContext.work = undefined;
+  }
+}
+
 export type ParagraphMatch = {
   para_id: string;
   para_index_1based: number;
@@ -38,6 +157,15 @@ export type Locator = { list_label: string; header: string };
  * header context per paragraph id (DOCX); pass `null` when unavailable (ODF).
  */
 export function searchParagraphsCore(
+  paragraphs: Array<{ id: string; text: string }>,
+  re: RegExp,
+  opts: { maxResults: number; contextChars: number; dedupeByParagraph: boolean; timeoutMs?: number },
+  locatorById: Map<string, Locator> | null,
+): SearchParagraphsResult {
+  return runBounded(() => searchParagraphsUnbounded(paragraphs, re, opts, locatorById), opts.timeoutMs ?? SEARCH_TIMEOUT_MS);
+}
+
+function searchParagraphsUnbounded(
   paragraphs: Array<{ id: string; text: string }>,
   re: RegExp,
   opts: { maxResults: number; contextChars: number; dedupeByParagraph: boolean },
@@ -123,6 +251,14 @@ export function searchParagraphsCore(
 
 /** Search a raw XML string with `re`, returning matches with approximate line numbers. */
 export function searchRawXmlCore(
+  xml: string,
+  re: RegExp,
+  opts: { maxResults: number; contextChars: number; timeoutMs?: number },
+): { matches: XmlMatch[]; totalMatches: number; matchesTruncated: boolean } {
+  return runBounded(() => searchRawXmlUnbounded(xml, re, opts), opts.timeoutMs ?? SEARCH_TIMEOUT_MS);
+}
+
+function searchRawXmlUnbounded(
   xml: string,
   re: RegExp,
   opts: { maxResults: number; contextChars: number },

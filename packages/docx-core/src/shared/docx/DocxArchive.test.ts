@@ -1,6 +1,7 @@
 import { describe, expect } from 'vitest';
 import { testAllure, type AllureBddContext } from '../../testing/allure-test.js';
-import { DocxArchive, DOCX_PATHS } from './DocxArchive.js';
+import JSZip from 'jszip';
+import { DocxArchive, DOCX_PATHS, isSafeArchiveEntryName } from './DocxArchive.js';
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
@@ -242,6 +243,85 @@ describe('DocxArchive', () => {
         expect(files).toContain(DOCX_PATHS.DOCUMENT);
         expect(files).toContain(DOCX_PATHS.CONTENT_TYPES);
         expect(files).toContain('_rels/.rels');
+      });
+    });
+  });
+  describe('zip slip', () => {
+    /** A minimal package plus one extra entry stored under exactly `name`. */
+    async function packageWithEntry(name: string): Promise<Buffer> {
+      const zip = new JSZip();
+      zip.file(DOCX_PATHS.CONTENT_TYPES, '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>');
+      zip.file(DOCX_PATHS.DOCUMENT, '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body/></w:document>');
+      zip.file(name, 'payload', { createFolders: false });
+      return zip.generateAsync({ type: 'nodebuffer' });
+    }
+
+    const crafted = [
+      '../evil.xml',
+      '../../../../tmp/evil.xml',
+      'word/../../evil.xml',
+      '../word/document.xml',
+      '/etc/evil.xml',
+      'C:/Windows/evil.xml',
+      '..\\..\\evil.xml',
+      'word\\..\\..\\evil.xml',
+      './word/evil.xml',
+      'word//evil.xml',
+    ];
+
+    for (const name of crafted) {
+      test(`load refuses the crafted entry ${JSON.stringify(name)}`, async ({ given, when, then }: AllureBddContext) => {
+        let buffer: Buffer;
+        let load: Promise<DocxArchive>;
+
+        await given(`a package holding an entry stored as ${JSON.stringify(name)}`, async () => {
+          buffer = await packageWithEntry(name);
+        });
+
+        await when('DocxArchive.load reads it', () => {
+          load = DocxArchive.load(buffer);
+        });
+
+        await then('it refuses the package and names the stored path', async () => {
+          await expect(load).rejects.toThrow(`Invalid DOCX: unsafe entry path ${JSON.stringify(name)}`);
+        });
+      });
+    }
+
+    test('every listed name stays inside an extraction folder', async ({ given, when, then }: AllureBddContext) => {
+      let archive: DocxArchive;
+      const root = path.resolve('/extract-root');
+
+      await given('an archive built in memory with traversal and absolute names', async () => {
+        archive = await DocxArchive.create();
+        archive.setFile('word/media/image1.png', new Uint8Array([1]));
+        archive.setFile('../escape.xml', 'x');
+        archive.setFile('/abs.xml', 'x');
+      });
+
+      await when('each listed name is resolved against the folder', () => {});
+
+      await then('none resolves outside it and the unsafe names are not listed', () => {
+        const files = archive.listFiles();
+        expect(files).toContain('word/media/image1.png');
+        expect(files).not.toContain('../escape.xml');
+        expect(files).not.toContain('/abs.xml');
+        for (const name of files) {
+          expect(path.resolve(root, name).startsWith(root + path.sep)).toBe(true);
+        }
+      });
+    });
+
+    test('isSafeArchiveEntryName accepts OPC part names and refuses traversal', async ({ given, when, then }: AllureBddContext) => {
+      await given('well-formed part names and crafted ones', () => {});
+      await when('each is checked', () => {});
+      await then('only the well-formed names pass', () => {
+        for (const ok of ['word/document.xml', '[Content_Types].xml', '_rels/.rels', 'word/', 'customXml/item1.xml', 'word/media/a..b.png']) {
+          expect(isSafeArchiveEntryName(ok), ok).toBe(true);
+        }
+        for (const bad of [...crafted, '', '/', '..', 'word/..', 'a\0b.xml']) {
+          expect(isSafeArchiveEntryName(bad), JSON.stringify(bad)).toBe(false);
+        }
       });
     });
   });

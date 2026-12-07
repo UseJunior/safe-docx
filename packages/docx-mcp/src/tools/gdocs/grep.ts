@@ -1,6 +1,7 @@
 import { type GDocsSession, SessionManager } from '../../session/manager.js';
 import { errorMessage } from '../../error_utils.js';
 import { err, ok, type ToolResponse } from '../types.js';
+import { sanitizeRegExp } from '../grep_core.js';
 
 type ParagraphMatch = {
   para_id: string;
@@ -49,7 +50,7 @@ export async function gdocsGrep(
     const patternStr = wholeWord ? `\\b(${patterns.join('|')})\\b` : `(${patterns.join('|')})`;
     let re: RegExp;
     try {
-      re = new RegExp(patternStr, caseSensitive ? 'g' : 'gi');
+      re = new RegExp(sanitizeRegExp(patternStr), caseSensitive ? 'g' : 'gi');
     } catch (e: unknown) {
       return err(
         'INVALID_PATTERN',

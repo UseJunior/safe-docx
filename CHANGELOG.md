@@ -31,6 +31,14 @@
   `validate --create`. The build reads each named style back from styles.xml
   against the profile, and `pull` writes a paragraph added in a named style
   as a styled tag. (#1712)
+- Security: `DocxArchive.load` refuses a package whose entry names could
+  resolve outside an extraction folder (`..` segments, absolute or drive
+  paths, backslashes), naming the entry, instead of letting JSZip quietly
+  rewrite `../word/document.xml` over the real part. The safe-docx `grep`
+  tool still takes regular expressions but refuses backreferences and nested
+  repetition such as `(a+)+`, and stops any search after 5 seconds with
+  `SEARCH_TIMEOUT`. Two linear-time rewrites remove polynomial backtracking
+  from creation frontmatter parsing and plain-text export.
 
 ## 0.27.0
 

@@ -1,7 +1,7 @@
 import { type OdfSession, SessionManager } from '../../session/manager.js';
 import { errorMessage } from '../../error_utils.js';
 import { err, ok, type ToolResponse } from '../types.js';
-import { searchParagraphsCore, searchRawXmlCore } from '../grep_core.js';
+import { sanitizeRegExp, searchParagraphsCore, searchRawXmlCore } from '../grep_core.js';
 
 /**
  * ODF (.odt) `grep`. Session-mode only — the dispatcher resolves the ODF session by
@@ -47,7 +47,7 @@ export async function odfGrep(
     const patternStr = wholeWord ? `\\b(${patterns.join('|')})\\b` : `(${patterns.join('|')})`;
     let re: RegExp;
     try {
-      re = new RegExp(patternStr, caseSensitive ? 'g' : 'gi');
+      re = new RegExp(sanitizeRegExp(patternStr), caseSensitive ? 'g' : 'gi');
     } catch (e: unknown) {
       return err(
         'INVALID_PATTERN',
