@@ -58,7 +58,12 @@ words only when the source words spell the PDF text with a run of leader
 characters allowed at the TABs their paragraph writes itself: beside either
 word, on its own, across a line break, or not at all. The paragraph SHALL
 be a paragraph-layout paragraph with a stop with a leader, and the run SHALL
-be of that paragraph's leader characters. Every other word SHALL be
+be of that paragraph's leader characters. A leader at a TAB that starts or
+ends a paragraph SHALL stay on that paragraph's side, apart from the
+neighbouring paragraph's words, and on that paragraph's page; a word
+without a footnote number SHALL still be printed whole, and a footnote
+number SHALL be placed on the page of the PDF word that holds it. Every
+other word SHALL be
 compared as it is: a changed word beside a leader, a leader of another
 character, a leader where a cross-reference copied a TAB, and punctuation
 added to, dropped from or lengthened in any other paragraph SHALL fail. The

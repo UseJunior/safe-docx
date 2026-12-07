@@ -348,6 +348,24 @@ describe('Traceability: tab stops on created paragraph layout', () => {
       // A leader's character added to an ordinary paragraph that holds the same words still fails.
       expect(comparePdfWords(broken, ['Alpha.....Beta\nSee Alpha...Beta here.\n']).passed).toBe(false);
       expect(comparePdfWords(broken, ['Alpha.....Beta\nSee Alpha ... Beta here.\n']).passed).toBe(false);
+      // A TAB that ends or starts a paragraph draws its leader on its own paragraph's side, apart from the next or
+      // previous paragraph's words, and on that paragraph's page.
+      const trailing = projectSourceText(`{% paragraph-layout tabs="3 left dot" %}Alpha&#9;{% /paragraph-layout %}\n\nBeta\n`, { reader: 'libreoffice' });
+      expect(comparePdfWords(trailing, ['Alpha.....\nBeta\n']).passed).toBe(true);
+      expect(comparePdfWords(trailing, ['Alpha .....\nBeta\n']).passed).toBe(true);
+      for (const drawn of ['Alpha.....Beta', 'Alpha .....Beta']) expect(comparePdfWords(trailing, [`${drawn}\n`]).passed, drawn).toBe(false);
+      expect(comparePdfWords(trailing, ['Alpha\n', '..... Beta\n']).passed).toBe(false);
+      const leading = projectSourceText(`Alpha\n\n{% paragraph-layout tabs="3 left dot" %}&#9;Beta{% /paragraph-layout %}\n`, { reader: 'libreoffice' });
+      expect(comparePdfWords(leading, ['Alpha\n.....Beta\n']).passed).toBe(true);
+      for (const drawn of ['Alpha.....Beta', 'Alpha..... Beta']) expect(comparePdfWords(leading, [`${drawn}\n`]).passed, drawn).toBe(false);
+      // A footnote number beside a leader is placed on the page of the PDF word that holds it.
+      const noted = projectSourceText(`{% paragraph-layout tabs="3 left dot" %}Alpha${TAB}{% fnref id="one" /%}Beta{% /paragraph-layout %}\n\n{% footnote id="one" %}Note body.{% /footnote %}\n`, { reader: 'libreoffice' });
+      expect(comparePdfWords(noted, ['Alpha.....1\nBeta\n1 Note body.\n']).passed).toBe(true);
+      expect(comparePdfWords(noted, ['Alpha.....1\n', 'Beta\n1 Note body.\n']).passed).toBe(false);
+      // A word with no footnote number is still printed whole beside a leader's run.
+      const whole = projectSourceText(`{% paragraph-layout tabs="3 left dot" %}Alpha${TAB}Beta{% /paragraph-layout %}\n\n1Gamma {% fnref id="one" /%}Gamma\n\n{% footnote id="one" %}Note body.{% /footnote %}\n`, { reader: 'libreoffice' });
+      expect(comparePdfWords(whole, ['Alpha.....Beta 1Gamma 1Gamma\n1 Note body.\n']).passed).toBe(true);
+      expect(comparePdfWords(whole, ['Alpha.....Beta 1 Gamma 1Gamma\n1 Note body.\n']).passed).toBe(false);
       // A source with a leader no TAB of its own reaches, or with no leader, expects no leader.
       const unreached = projectSourceText(`{% paragraph-layout tabs="6.5 right dot" %}No tab here.{% /paragraph-layout %}\n`, { reader: 'libreoffice' });
       expect(unreached.tabLeaders).toBeUndefined();

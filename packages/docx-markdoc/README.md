@@ -818,7 +818,9 @@ package, determinism, read-back and brownfield-import checks:
   line beside it. After the words are aligned, a stretch where the PDF
   differs is accepted only when the source words there spell the PDF text
   with a leader run allowed at the TABs their paragraph writes itself (not
-  a TAB a cross-reference copies), from that paragraph's leaders. Which stop
+  a TAB a cross-reference copies), from that paragraph's leaders; a leader
+  at a paragraph's start or end stays on its own paragraph's side and page,
+  apart from the neighbouring paragraph's words. Which stop
   the TAB reaches is left to the layout checks. Every other word is compared
   as it is, so a changed word beside a leader, a leader of another
   character, and punctuation changed in any other paragraph still fail. The

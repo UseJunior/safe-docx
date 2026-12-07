@@ -1378,7 +1378,18 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
       if (leader !== undefined) leaderAfterToken.set(expected.length - 1, leader);
     });
   });
-  const leaderBetween = (index: number) => leaderAfterToken.get(index) ?? leaderBeforeToken.get(index + 1);
+  /**
+   * The source TABs with a leader between expected tokens `index` and `index + 1`: `left` for one that follows token
+   * `index` in its paragraph, `right` for one that starts the paragraph of token `index + 1`, and whether the two
+   * tokens are in different entries (a paragraph break between them).
+   */
+  const leaderBetween = (index: number): { left?: string; right?: string; cross: boolean } | undefined => {
+    const left = leaderAfterToken.get(index);
+    const right = leaderBeforeToken.get(index + 1);
+    if (left === undefined && right === undefined) return undefined;
+    const cross = index < 0 || index + 1 >= expected.length || expected[index]!.entry !== expected[index + 1]!.entry;
+    return { ...(left === undefined ? {} : { left }), ...(right === undefined ? {} : { right }), cross };
+  };
   const expectedGlued = expected.map((token) => (token.piece?.at ?? 0) > 0);
   const plainWords = entryWords.map((tokens) => tokens.map((word) => word.replace(/[\uE000\uE001]/gu, '')));
 
@@ -1506,16 +1517,21 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
   /**
    * The alignment with each run of missing and extra words that a tab leader explains turned into aligned words.
    * The run lies between two aligned source tokens. Its missing source words, in order, must spell its extra PDF
-   * text: words apart by a space, the pieces of one word together or broken after a footnote number, and at each
-   * TAB of the paragraph's own with a leader (at the run's edges too) a run of that paragraph's leader characters
-   * allowed beside either word, on its own, or not at all. Any other run, and every word outside such a run, keeps
-   * its exact comparison.
+   * text: words apart by a space, a word's pieces together (broken after a footnote number only where the word
+   * holds one), and a run of leader characters allowed only at a TAB of the paragraph's own with a leader, from
+   * that paragraph's leaders. Inside a paragraph the run may sit beside either word, on its own, or be absent; at a
+   * paragraph's edge it stays on its own paragraph's side, apart from the other paragraph's word. All the extra
+   * words lie on one page, the page of the paragraph whose TAB draws a leader at the run's edge. Each missing word
+   * is aligned with the PDF token that holds its first character, so a footnote number is placed on its page.
+   * Any other run, and every word outside such a run, keeps its exact comparison.
    */
   const explainLeaders = (ops: Array<Op<ExpectedToken, PdfPiece>>, pdf: readonly PdfPiece[]): Array<Op<ExpectedToken, PdfPiece>> => {
     if (leaderAfterToken.size === 0 && leaderBeforeToken.size === 0) return ops;
     const out: Array<Op<ExpectedToken, PdfPiece>> = [];
     const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
     const run = (leaders: string) => `[${escape(leaders).replace(/-/gu, '\\-')}]+`;
+    const partnerOfSource = new Map<number, number>();
+    for (const op of ops) if (op.kind === 'equal') partnerOfSource.set(op.ai!, op.bi!);
     let previous = -1;
     for (let at = 0; at < ops.length;) {
       if (ops[at]!.kind === 'equal') {
@@ -1533,32 +1549,67 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
       at = end;
       const contiguous = missing.every((index, offset) => index === previous + 1 + offset) && previous + 1 + missing.length === next;
       const boundaries = Array.from({ length: next - previous }, (_, offset) => leaderBetween(previous + offset));
-      if (!extra.length || !contiguous || boundaries.every((leader) => leader === undefined)) {
+      if (!extra.length || !contiguous || boundaries.every((boundary) => boundary === undefined)) {
         out.push(...group);
         continue;
       }
-      let pattern = '^';
-      if (!missing.length) pattern += `${run(boundaries[0]!)}(?: ${run(boundaries[0]!)})*`;
-      missing.forEach((index, offset) => {
-        const leader = boundaries[offset];
-        if (offset === 0) pattern += leader === undefined ? '' : `(?:${run(leader)} ?)?`;
-        else if ((expected[index]!.piece?.at ?? 0) > 0) pattern += ' ?';
-        else pattern += leader === undefined ? ' ' : `(?: ?${run(leader)} ?| )`;
-        pattern += escape(expected[index]!.word);
-      });
+      // The page the extra words must lie on: one page for all, and at an edge whose leader belongs to the aligned
+      // neighbour's paragraph, that neighbour's page.
+      const pages = new Set(extra.map((index) => pdf[index]!.physicalPage));
+      const first = boundaries[0];
       const last = boundaries[missing.length];
-      if (missing.length && last !== undefined) pattern += `(?: ?${run(last)})?`;
-      pattern += '$';
-      const text = extra.map((index, offset) => (offset > 0 && pdf[index]!.token === pdf[extra[offset - 1]!]!.token ? '' : ' ') + pdf[index]!.word).join('').slice(1);
-      if (!(boundaries[0] === undefined && !missing.length) && new RegExp(pattern, 'u').test(text)) {
-        // Each missing word is aligned with an extra token in order, the last taking any that remain.
-        missing.forEach((index, offset) => {
-          const partner = extra[Math.min(offset, extra.length - 1)]!;
-          out.push({ kind: 'equal', a: expected[index], b: pdf[partner], ai: index, bi: partner });
-        });
-      } else {
-        out.push(...group);
+      const ownerPages = [
+        ...(first?.left !== undefined && (first.cross || !missing.length) && partnerOfSource.has(previous) ? [pdf[partnerOfSource.get(previous)!]!.physicalPage] : []),
+        ...(last?.right !== undefined && (last.cross || !missing.length) && partnerOfSource.has(next) ? [pdf[partnerOfSource.get(next)!]!.physicalPage] : []),
+      ];
+      const onePage = pages.size === 1 && ownerPages.every((page) => pages.has(page));
+      let pattern = '^';
+      if (!missing.length) {
+        const leaders = run(`${first!.left ?? ''}${first!.right ?? ''}`);
+        pattern += `${leaders}(?: ${leaders})*`;
       }
+      missing.forEach((index, offset) => {
+        const boundary = boundaries[offset];
+        const piece = expected[index]!.piece;
+        if (offset === 0) {
+          if (boundary?.left !== undefined) pattern += boundary.cross ? `(?:${run(boundary.left)} )?` : `(?:${run(boundary.left)} ?)?`;
+          if (boundary?.right !== undefined) pattern += `(?:${run(boundary.right)} ?)?`;
+        } else if ((piece?.at ?? 0) > 0) {
+          pattern += piece!.mark ? ' ?' : '';
+        } else if (boundary === undefined) {
+          pattern += ' ';
+        } else if (boundary.cross) {
+          pattern += `${boundary.left === undefined ? '' : `(?: ?${run(boundary.left)})?`} ${boundary.right === undefined ? '' : `(?:${run(boundary.right)} ?)?`}`;
+        } else {
+          pattern += `(?: ?${run(`${boundary.left ?? ''}${boundary.right ?? ''}`)} ?| )`;
+        }
+        pattern += `(${escape(expected[index]!.word)})`;
+      });
+      if (missing.length && last !== undefined) {
+        if (last.left !== undefined) pattern += `(?: ?${run(last.left)})?`;
+        if (last.right !== undefined) pattern += last.cross ? `(?: ${run(last.right)})?` : `(?: ?${run(last.right)})?`;
+      }
+      pattern += '$';
+      // The extra text, and where each extra token starts in it.
+      let text = '';
+      const starts: number[] = [];
+      extra.forEach((index, offset) => {
+        if (offset > 0 && pdf[index]!.token !== pdf[extra[offset - 1]!]!.token) text += ' ';
+        starts.push(text.length);
+        text += pdf[index]!.word;
+      });
+      const match = onePage ? new RegExp(pattern, 'du').exec(text) : null;
+      if (!match) {
+        out.push(...group);
+        continue;
+      }
+      missing.forEach((index, offset) => {
+        const from = match.indices![offset + 1]![0];
+        let holder = 0;
+        while (holder + 1 < starts.length && starts[holder + 1]! <= from) holder += 1;
+        const partner = extra[holder]!;
+        out.push({ kind: 'equal', a: expected[index], b: pdf[partner], ai: index, bi: partner });
+      });
     }
     return out;
   };
