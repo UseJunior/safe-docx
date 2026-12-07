@@ -21,7 +21,7 @@ Every error `compareDocuments` or `compareDocumentsAtomizer` raises, other than 
 
 ### Requirement: Comparison Admits Input Once Within Limits
 
-Before starting comparison, the comparison SHALL check each input once: its type, that it is not a CFB/OLE2 file (a legacy `.doc` or an encrypted package), that it is a zip archive, its entry count, each entry's and the total inflated size, the compression ratio, and the number of paragraphs in its main document part. Defaults SHALL lie above the largest document in the pinned corpus, except that the paragraph limit SHALL be set from measured heap use as a heuristic, so a document far too large for a default Node heap is refused rather than exhausting it (it is not a memory bound); a `limits` option SHALL override every default. An input over the paragraph limit SHALL raise a `ComparisonInputError` with code `DOCUMENT_TOO_LARGE` that carries both inputs' paragraph counts and the limit applied, also under redacted error detail. A failed check SHALL raise a `ComparisonInputError` with a code per check and SHALL write nothing to stdout or stderr. Every XML part the comparison parses SHALL be refused as a `ComparisonInputError` when it carries a document type declaration (`XML_DOCTYPE_REFUSED`) or nests elements deeper than `limits.maxXmlDepth` (`XML_DEPTH_EXCEEDED`), wherever in the package the part is.
+Before starting comparison, the comparison SHALL check each input once: its type, that it is not a CFB/OLE2 file (a legacy `.doc` or an encrypted package), that it is a zip archive, its entry count, each entry's and the total inflated size, the compression ratio, and the number of paragraphs in its main document part. Defaults SHALL lie above the largest document in the pinned corpus, except that the paragraph limit SHALL be set from measured heap use as a heuristic, so a document far too large for a default Node heap is refused rather than exhausting it (it is not a memory bound); a `limits` option SHALL override every default. The paragraph limit SHALL apply to the paragraphs each side would compare once long runs of unchanged paragraphs are set aside (see Comparison Sets Aside Unchanged Runs). An input that would compare more paragraphs than the limit SHALL raise a `ComparisonInputError` with code `DOCUMENT_TOO_LARGE` before any comparison work starts. The error SHALL carry both inputs' compared paragraph counts, both documents' own paragraph counts and the limit applied, also under redacted error detail. A failed check SHALL raise a `ComparisonInputError` with a code per check and SHALL write nothing to stdout or stderr. Every XML part the comparison parses SHALL be refused as a `ComparisonInputError` when it carries a document type declaration (`XML_DOCTYPE_REFUSED`) or nests elements deeper than `limits.maxXmlDepth` (`XML_DEPTH_EXCEEDED`), wherever in the package the part is.
 
 #### Scenario: a legacy binary document is refused before parsing
 
@@ -35,8 +35,13 @@ Before starting comparison, the comparison SHALL check each input once: its type
 
 #### Scenario: a document over the paragraph limit is refused with its counts
 
-- **WHEN** either input's main document part holds more paragraphs than `limits.maxParagraphs`
-- **THEN** the comparison raises a `ComparisonInputError` with code `DOCUMENT_TOO_LARGE`, carrying both inputs' paragraph counts and the limit, before any comparison work starts, and a higher `maxParagraphs` admits the same pair
+- **WHEN** either input would compare more paragraphs than `limits.maxParagraphs`
+- **THEN** the comparison raises a `ComparisonInputError` with code `DOCUMENT_TOO_LARGE`, carrying both inputs' compared and document paragraph counts and the limit, before any comparison work starts, and a higher `maxParagraphs` admits the same pair
+
+#### Scenario: a long document with local edits is admitted past the paragraph limit
+
+- **WHEN** both documents hold more paragraphs than `limits.maxParagraphs`, but the paragraphs left after setting aside unchanged runs fit within it
+- **THEN** the comparison admits the pair and returns the same redline as with a limit above the documents' own counts
 
 #### Scenario: malformed input produces no console output
 
@@ -47,6 +52,25 @@ Before starting comparison, the comparison SHALL check each input once: its type
 
 - **WHEN** the main document or a secondary story part carries a document type declaration, or an input nests elements deeper than `limits.maxXmlDepth`
 - **THEN** the comparison raises a `ComparisonInputError` with code `XML_DOCTYPE_REFUSED` or `XML_DEPTH_EXCEEDED`, and a higher `maxXmlDepth` admits the deeply nested input
+
+### Requirement: Comparison Sets Aside Unchanged Runs
+
+Before comparing, the comparison SHALL pair the top-level body blocks (paragraphs and tables) of the two documents whose XML is equal apart from revision-session stamps. In each long run of consecutive paired blocks, it SHALL keep context blocks at both ends and replace the rest, on both sides, with one placeholder. It SHALL compare the reduced pair as one document, so that a move between changed windows is still detected, and then restore the revised blocks in place of each placeholder. Only a self-contained block SHALL be set aside: one holding no section properties, note or comment reference, relationship reference, drawing, text box or embedded object, no revision already in the input, and no field, bookmark or comment range that opens or closes outside it. The redline SHALL equal the full comparison's, apart from the numbering of revision identifiers, which stay unique, and the statistics SHALL be equal. When a placeholder does not come back exactly once and unchanged, the comparison SHALL compare the full documents instead. Comparisons that address positions in the inputs (revision attribution ranges) SHALL compare the full documents.
+
+#### Scenario: a redline with unchanged runs set aside matches the full comparison
+
+- **WHEN** a long document is compared with a revision that changes a few paragraphs
+- **THEN** the redline, renumbering revision identifiers in order of appearance, and the statistics equal those of the full comparison, and Accept All and Reject All reproduce the revised and original text
+
+#### Scenario: a move across a set-aside run is still detected
+
+- **WHEN** a paragraph moves from before a long unchanged run to after it
+- **THEN** the comparison reports the same move as the full comparison
+
+#### Scenario: content that depends on the rest of the document is never set aside
+
+- **WHEN** an unchanged block holds section properties, a note reference, a relationship reference, or a field or bookmark that opens in one block and closes in another
+- **THEN** that block is compared, not set aside
 
 ### Requirement: Comparison Reports Degradations
 

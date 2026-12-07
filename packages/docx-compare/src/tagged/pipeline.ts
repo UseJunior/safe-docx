@@ -12,7 +12,7 @@ import {
   parseXml,
   OOXML,
 } from '@usejunior/docx-core';
-import { DocxArchive, XmlPartParseError } from '@usejunior/docx-core';
+import { DocxArchive, XmlPartParseError, countOperation } from '@usejunior/docx-core';
 import type {
   CompareResult,
   CompareStats,
@@ -176,7 +176,8 @@ import {
 } from '../errors.js';
 import { atComparisonBoundary } from '../boundary.js';
 import { choosePlaceholderRevisionDate, finalizePlaceholderRevisionDates } from '../revisionDateOmission.js';
-import { admitComparisonInputs } from '../admission.js';
+import { admitComparisonInputs, enforceParagraphLimit, type AdmittedComparisonInputs } from '../admission.js';
+import { planUnchangedRunElision, restoreElidedRuns } from './unchangedRunElision.js';
 import type { ComparisonLimits } from '../compare-types.js';
 import { inDegradationStory, recordDegradation, recordDegradations } from '../degradations.js';
 import { isReservedNoteEntry } from './reservedNoteEntry.js';
@@ -1091,6 +1092,12 @@ async function canonicalizeRelationshipReferences(
 export interface AtomizerOptions {
   /** Input admission limits, checked once per input before parsing. */
   limits?: Partial<ComparisonLimits>;
+  /**
+   * Set aside long runs of unchanged paragraphs before comparing and put them
+   * back after (#1740). Default true; false compares the full documents.
+   * @internal
+   */
+  elideUnchangedRuns?: boolean;
   /** `'redacted'` strips document text from any error this call raises. Default `'redacted'`. */
   errorDetail?: 'redacted' | 'full';
   /** Milliseconds the comparison may take; past it a ComparisonTimeoutError. No budget by default. */
@@ -2441,32 +2448,88 @@ export async function compareDocumentsAtomizer(
   options: AtomizerOptions = {},
 ): Promise<TaggedCompareResult> {
   return atComparisonBoundary(async () => {
-    await admitComparisonInputs(original, revised, options.limits);
-    return compareAdmittedDocuments(original, revised, options);
+    const admitted = await admitComparisonInputs(original, revised, options.limits);
+    return compareAdmittedDocuments(original, revised, options, false, admitted);
   }, options);
+}
+
+/**
+ * Whether unchanged runs may be set aside for this call. Not when the caller
+ * addresses positions in the inputs (revision attribution ranges), or
+ * replaces the engine's own evaluators, which then see a reduced document.
+ */
+function mayElideUnchangedRuns(options: AtomizerOptions): boolean {
+  return options.elideUnchangedRuns !== false &&
+    (options.revisionAttributionRanges?.length ?? 0) === 0 &&
+    !options.taggedTreePublicationSafetyEvaluator &&
+    !options.taggedTreeFormattingFidelityEvaluator;
+}
+
+/** Paragraph ids (`w14:paraId`) in some XML, upper-cased as Word compares them. */
+function paragraphIdsIn(xml: string): string[] {
+  return [...xml.matchAll(/\sw14:paraId="([^"]*)"/gu)].map((match) => match[1]!.toUpperCase());
+}
+
+/**
+ * Put the set-aside runs back into the reduced redline. A restored block
+ * whose paragraph id the comparison has since given to another paragraph
+ * (a deleted copy, say) goes through the same de-duplication the
+ * comparison applies, since Word refuses duplicate ids.
+ */
+async function restoreUnchangedRuns(
+  redline: Buffer,
+  plan: NonNullable<Awaited<ReturnType<typeof planUnchangedRunElision>>>,
+): Promise<Buffer | undefined> {
+  const restored = await restoreElidedRuns(redline, plan);
+  if (!restored) return undefined;
+  const restoredIds = new Set(plan.restore.flatMap(paragraphIdsIn));
+  if (restoredIds.size === 0) return restored;
+  const elsewhere = paragraphIdsIn(await (await DocxArchive.load(redline)).getDocumentXml());
+  return elsewhere.some((id) => restoredIds.has(id)) ? removeDuplicateParagraphIds(restored) : restored;
 }
 
 /**
  * The comparison for inputs that have already passed admission, recording
  * degradations. compareDocuments calls it after admitting its inputs itself,
  * so each input is checked once; it passes `dateless` for `date: null`.
+ *
+ * Long runs of unchanged paragraphs are set aside first and put back after,
+ * so memory and time follow the size of the changes rather than of the
+ * documents (#1740); the paragraph limit then applies to what is compared.
+ * When the runs cannot be put back exactly, the full documents are compared.
  * @internal
  */
 export async function compareAdmittedDocuments(
   original: Buffer,
   revised: Buffer,
-  options: AtomizerOptions = {},
-  dateless = false,
+  options: AtomizerOptions,
+  dateless: boolean,
+  admitted: AdmittedComparisonInputs,
 ): Promise<TaggedCompareResult> {
   // One clock reading for the whole comparison, written by every story.
   const finalDate = dateless ? null : options.date ?? new Date();
   // Every story stamps the placeholder, which marks this comparison's own
   // revisions until it becomes finalDate at the end.
   const placeholder = await choosePlaceholderRevisionDate([original, revised]);
-  const { result, diagnostics } = await recordDegradations(
+  const compare = (left: Buffer, right: Buffer) => recordDegradations(
     'word/document.xml',
-    () => runTaggedComparison(original, revised, { ...options, date: placeholder }),
+    () => runTaggedComparison(left, right, { ...options, date: placeholder }),
   );
+  const plan = mayElideUnchangedRuns(options) ? await planUnchangedRunElision(original, revised) : undefined;
+  let compared: Awaited<ReturnType<typeof compare>> | undefined;
+  if (plan) {
+    countOperation('elision.elidedBlocks', plan.elidedBlocks);
+    enforceParagraphLimit(admitted, plan.paragraphs);
+    const reduced = await compare(plan.original, plan.revised);
+    const document = await restoreUnchangedRuns(reduced.result.document, plan);
+    if (document) compared = { ...reduced, result: { ...reduced.result, document } };
+    else countOperation('elision.restoreFallback');
+  }
+  if (!compared) {
+    enforceParagraphLimit(admitted);
+    compared = await compare(original, revised);
+  }
+  const { result, diagnostics } = compared;
   const finalized = {
     ...result,
     document: await finalizePlaceholderRevisionDates(result.document, placeholder, finalDate),

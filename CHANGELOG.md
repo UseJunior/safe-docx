@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- docx-compare sets aside long runs of unchanged paragraphs before comparing,
+  so memory and time follow the size of the changes rather than of the
+  documents. Unchanged top-level paragraphs and tables are paired by their XML
+  (ignoring `w:rsid*` and `w14:paraId`/`textId`), each long run is replaced on
+  both sides by a placeholder, the reduced pair is compared once (moves between
+  changed passages are still found), and the revised blocks are put back. Only
+  self-contained blocks are set aside: no section properties, note or comment
+  references, relationship references, drawings, text boxes, input revisions,
+  or fields, bookmarks or comment ranges crossing the block. Redlines and
+  statistics equal the full comparison's apart from revision-identifier
+  numbering; on every pair of the real-document corpus they do. The GOV.UK
+  schedules with three words changed compare 4,031 of 12,634 paragraphs: 0.68
+  GB of live heap instead of 1.76 GB, 51 s instead of 126 s.
+  `limits.maxParagraphs` now counts the paragraphs each side would compare, so
+  a long document with local edits is admitted; `DocumentTooLargeError` adds
+  `documentParagraphs` (each document's own count), which the docx-comparison
+  CLI, the safe-docx `compare_documents` tool and `safe-docx compare` report
+  too. (#1740)
+
 - docx-compare refuses a document far too large for the heap instead of
   letting Node run out of memory. Each input's paragraphs are counted at admission;
   past the new `limits.maxParagraphs` (default 5,000) the comparison throws a

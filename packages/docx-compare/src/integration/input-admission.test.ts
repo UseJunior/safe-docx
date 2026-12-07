@@ -9,7 +9,7 @@ import JSZip from 'jszip';
 import { afterEach, beforeEach, describe, expect, vi, type MockInstance } from 'vitest';
 import { buildSyntheticDocx, parseXml, startOperationCounting, stopOperationCounting } from '@usejunior/docx-core';
 import { compareDocuments, comparisonErrorInfo, DEFAULT_COMPARISON_LIMITS, DocumentTooLargeError, type ComparisonLimits } from '../index.js';
-import { admitComparisonInputs, countWordprocessingParagraphs } from '../admission.js';
+import { admitComparisonInputs, countWordprocessingParagraphs, enforceParagraphLimit } from '../admission.js';
 import { compareDocumentsAtomizer } from '../tagged/pipeline.js';
 import { testAllure } from '../testing/allure-test.js';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
@@ -235,14 +235,20 @@ describe('input admission', () => {
         const operations = stopOperationCounting();
         expect(comparisonErrorInfo(failure), entry).toEqual({ code: 'DOCUMENT_TOO_LARGE', family: 'ComparisonInputError' });
         expect(failure, entry).toBeInstanceOf(DocumentTooLargeError);
-        // Refused at admission: both inputs admitted once, nothing compared.
+        // Refused before comparing: both inputs admitted once, and the
+        // unchanged-run plan loaded both archives; nothing was compared.
         expect(operations['admission.input'], entry).toBe(2);
-        expect(Object.keys(operations).filter((name) => !name.startsWith('admission.')), entry).toEqual([]);
+        expect(Object.keys(operations).filter((name) => !/^(admission|archive)\./u.test(name)), entry).toEqual([]);
         // The default errorDetail is 'redacted': the counts and the limit survive it.
         expect(failure, entry).toMatchObject({
           paragraphs: { original: 12, revised: 15 },
           limit: 14,
-          detail: { side: 'revised', paragraphs: { original: 12, revised: 15 }, limit: 14 },
+          detail: {
+            side: 'revised',
+            paragraphs: { original: 12, revised: 15 },
+            documentParagraphs: { original: 12, revised: 15 },
+            limit: 14,
+          },
         });
         expect(JSON.stringify(failure), entry).not.toContain('paragraph 3');
       }
@@ -267,9 +273,15 @@ describe('input admission', () => {
     expect(comparisonErrorInfo(refused)?.code).toBe('DOCUMENT_TOO_LARGE');
     // Admission alone, the paragraph check included: comparing 5,000
     // paragraphs end to end is too slow for this suite.
-    await expect(admitComparisonInputs(atLimit, small, undefined)).resolves.toBeUndefined();
-    await expect(admitComparisonInputs(small, atLimit, undefined)).resolves.toBeUndefined();
-    await expect(admitComparisonInputs(small, over, undefined)).rejects.toMatchObject({ code: 'DOCUMENT_TOO_LARGE', limit: 5_000 });
+    const atLimitFirst = await admitComparisonInputs(atLimit, small, undefined);
+    expect(atLimitFirst).toMatchObject({ paragraphs: { original: 5_000 }, maxParagraphs: 5_000 });
+    expect(() => enforceParagraphLimit(atLimitFirst)).not.toThrow();
+    const atLimitSecond = await admitComparisonInputs(small, atLimit, undefined);
+    expect(() => enforceParagraphLimit(atLimitSecond)).not.toThrow();
+    const overSecond = await admitComparisonInputs(small, over, undefined);
+    expect(() => enforceParagraphLimit(overSecond)).toThrow(DocumentTooLargeError);
+    // What is compared decides: a reduced count under the limit admits the pair.
+    expect(() => enforceParagraphLimit(overSecond, { original: 1, revised: 40 })).not.toThrow();
     const valid = await validDocx();
     await expect(compareDocuments(valid, valid, { limits: { maxParagraphs: 0 } })).rejects.toBeInstanceOf(TypeError);
   }, 60_000);
@@ -281,9 +293,13 @@ describe('input admission', () => {
       compareDocuments(original, revised, { limits: { maxParagraphs: 2 }, ...(errorDetail ? { errorDetail } : {}) })
         .then(() => undefined, (error: unknown) => error as DocumentTooLargeError);
     const originalOnly = await failure(five, await body(2));
-    expect(originalOnly?.detail).toEqual({ side: 'original', paragraphs: { original: 5, revised: 2 }, limit: 2 });
+    expect(originalOnly?.detail).toEqual({
+      side: 'original', paragraphs: { original: 5, revised: 2 }, documentParagraphs: { original: 5, revised: 2 }, limit: 2,
+    });
     const revisedOnly = await failure(await body(1), three);
-    expect(revisedOnly?.detail).toEqual({ side: 'revised', paragraphs: { original: 1, revised: 3 }, limit: 2 });
+    expect(revisedOnly?.detail).toEqual({
+      side: 'revised', paragraphs: { original: 1, revised: 3 }, documentParagraphs: { original: 1, revised: 3 }, limit: 2,
+    });
     const both = await failure(three, five, 'full');
     expect(both?.message).toBe('The original document has 3 paragraphs, over the 2-paragraph limit (original 3, revised 5).');
     const redacted = await failure(three, five);
@@ -294,8 +310,11 @@ describe('input admission', () => {
       code: 'DOCUMENT_TOO_LARGE',
       family: 'ComparisonInputError',
       hint: expect.stringContaining('--max-old-space-size'),
-      detail: { side: 'original', paragraphs: { original: 3, revised: 5 }, limit: 2 },
+      detail: {
+        side: 'original', paragraphs: { original: 3, revised: 5 }, documentParagraphs: { original: 3, revised: 5 }, limit: 2,
+      },
       paragraphs: { original: 3, revised: 5 },
+      documentParagraphs: { original: 3, revised: 5 },
       limit: 2,
     });
     expect(JSON.stringify(redacted)).not.toContain('Confidential');
