@@ -413,16 +413,22 @@ export function escapeInline(text: string, atLineStart: boolean): string {
  * would start or end a source line written as `&#9;`, which Markdoc reads as
  * a TAB: Markdown strips a raw TAB there, and create refuses one. The text
  * goes between `at` and `end` in `source`; a TAB after one of its own line
- * breaks starts a line too.
+ * breaks starts a line too. A TAB right inside an emphasis delimiter
+ * (`**Beta<TAB>**`) is written as `&#9;` as well: whitespace there would stop
+ * the delimiter closing, and an entity does not.
  */
 function tabsAtLineEdges(escaped: string, source: string, at: number, end: number): string {
   const lineStart = source.lastIndexOf('\n', at - 1) + 1;
   const lineEnd = source.indexOf('\n', end);
-  const startsLine = /^[ \t]*$/u.test(source.slice(lineStart, at));
-  const endsLine = /^[ \t]*\r?$/u.test(source.slice(end, lineEnd === -1 ? source.length : lineEnd));
+  const startsLine = /^[ \t]*$/u.test(source.slice(lineStart, at)) || /[*_]$/u.test(source.slice(lineStart, at));
+  const endsLine = /^[ \t]*\r?$/u.test(source.slice(end, lineEnd === -1 ? source.length : lineEnd)) || /^[*_]/u.test(source.slice(end));
   let out = escaped.replace(/(\\\n)(\t+)/gu, (_, br: string, tabs: string) => br + '&#9;'.repeat(tabs.length));
   if (startsLine) out = out.replace(/^\t+/u, (tabs) => '&#9;'.repeat(tabs.length));
-  if (endsLine) out = out.replace(/\t+$/u, (tabs) => '&#9;'.repeat(tabs.length));
+  if (endsLine) {
+    let trail = out.length;
+    while (trail > 0 && out[trail - 1] === '\t') trail -= 1;
+    out = out.slice(0, trail) + '&#9;'.repeat(out.length - trail);
+  }
   return out;
 }
 

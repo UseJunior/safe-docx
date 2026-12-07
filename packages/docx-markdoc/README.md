@@ -814,14 +814,15 @@ package, determinism, read-back and brownfield-import checks:
   from the foot of the page (a long note may continue at the foot of the
   next); a note must start on the page that holds its reference. A tab
   leader is drawn as a run of its character joined to the words around the
-  TAB (`Definitions.....17`). A PDF word is read as the words either side of
-  a TAB only when it is exactly those words, from a paragraph that writes
-  the TAB itself and has a stop with a leader, joined by a run of a leader
-  character of that paragraph. Which stop the TAB reaches is left to the
-  layout checks. Every other word, and all source text, is compared as it
-  is, so a changed word beside a leader, a leader of another character, and
-  punctuation changed in any other paragraph still fail. The certificate's
-  normalization says when this applied. LibreOffice
+  TAB (`Definitions.....17`) or on its own, and the text layer may break the
+  line beside it. After the words are aligned, a stretch where the PDF
+  differs is accepted only when the source words there spell the PDF text
+  with a leader run allowed at the TABs their paragraph writes itself (not
+  a TAB a cross-reference copies), from that paragraph's leaders. Which stop
+  the TAB reaches is left to the layout checks. Every other word is compared
+  as it is, so a changed word beside a leader, a leader of another
+  character, and punctuation changed in any other paragraph still fail. The
+  certificate's normalization says when this applied. LibreOffice
   sometimes exports a justified line without spaces, so the raw text layer
   reads it as one long token. Such a token is split back into words only when
   it spells a run of consecutive source words exactly and the page's
@@ -1171,8 +1172,10 @@ such as an unclosed tag, and headings below `###`.
     character that fills the space the TAB spans.
 
   Inside a `{% paragraph-layout %}`, a TAB character typed in the text
-  becomes a tab (`w:tab`) that moves to the next stop. There is no escape
-  for it, and `&#9;` means the same. Outside the tag a TAB stays text, as
+  becomes a tab (`w:tab`) that moves to the next stop, with the formatting
+  of the text it sits in: inside `{% u %}` its gap is underlined, as in
+  `By: {% u %}<TAB>{% /u %}`. There is no escape for it, and `&#9;` means
+  the same. Outside the tag a TAB stays text, as
   before. Markdown drops the whitespace at the start and end of a line, so
   a TAB there fails with `INVALID_PARAGRAPH_LAYOUT` and its line rather than
   vanishing (lines end at LF, CRLF or a lone CR). A TAB that ends a
@@ -1515,7 +1518,7 @@ How it works:
   profile style as `{% paragraph-layout style="..." %}`, a body paragraph with
   its own alignment, indents or tab stops as a `{% paragraph-layout %}` with
   those attributes, its TABs typed as TABs, and a TAB that would start or
-  end a source line as `&#9;`; a stop aligned `start` or `end` is reported
+  end a source line, or sits just inside a `**` or `*` delimiter, as `&#9;`; a stop aligned `start` or `end` is reported
   as formatting; a paragraph added
   between two paragraphs of one block tag is not written, and is reported
   as `PULL_UNMAPPED_INSERTION`) and their bold,

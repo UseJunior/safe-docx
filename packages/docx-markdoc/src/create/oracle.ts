@@ -1263,7 +1263,7 @@ export const PDF_WORD_LIMITATIONS =
 
 /** Added to the normalization when the source has a tab leader. */
 export const PDF_LEADER_NORMALIZATION =
-  'With a tab leader in the source, a PDF word that is exactly the words either side of a TAB the paragraph writes itself, joined by a run of one of its stops\' leader characters (. for dot, - for hyphen, _ for underscore), is read as those words apart: LibreOffice draws a leader joined to the words around the TAB. Any other word, and all source text, is compared as it is.';
+  'With a tab leader in the source, LibreOffice draws the leader as a run of its character (. for dot, - for hyphen, _ for underscore) joined to the words around the TAB or on its own, and pdftotext may break the line beside it. After the words are aligned, a stretch of missing source words and extra PDF words is accepted when the missing words spell the extra text with such a run allowed only at the TABs their paragraph writes itself, from that paragraph\'s leaders. Every other word is compared as it is.';
 
 /** Added to the limitations when the source has a header or a first-page variant. */
 export const PDF_HEADER_LIMITATIONS =
@@ -1285,56 +1285,35 @@ type PdfPiece = PdfToken & { token: number; piece?: { at: number; of: number } }
  */
 export function comparePdfWords(source: SourceProjection, pageTexts: readonly string[], layoutTexts?: readonly string[]): PdfWordComparison {
   const words = (text: string) => text.normalize('NFKC').split(/[\s\u00a0]+/u).filter(Boolean);
-  // A tab leader is drawn as a run of its character, of any length, joined to the words either side of the TAB
-  // ("Definitions.....17"). Each source word that holds a paragraph's own TAB, in a paragraph whose stops have a
-  // leader, gives a join: its pieces either side of each TAB and the leader characters. A PDF token is split back
-  // into pieces only when it is exactly a run of consecutive pieces of a join with one or more leader characters
-  // between each two; every other token, and all source text, is read as it is.
-  const leaderJoins = new Map<string, { pattern: RegExp; pieces: string[] }[]>();
-  const joinsOf = (pieces: readonly string[], leaders: string) => {
-    const run = `[${leaders.replace(/[-\\\]^]/gu, '\\$&')}]+`;
-    const escaped = pieces.map((piece) => piece.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'));
-    for (let first = 0; first < pieces.length; first += 1) {
-      for (let last = first + 1; last < pieces.length; last += 1) {
-        const span = pieces.slice(first, last + 1);
-        const key = span.join('');
-        const joins = leaderJoins.get(key) ?? [];
-        joins.push({ pattern: new RegExp(`^${escaped.slice(first, last + 1).join(run)}$`, 'u'), pieces: span.filter(Boolean) });
-        leaderJoins.set(key, joins);
-      }
-    }
-  };
-  const leaderSplit = (token: string): string[] => {
-    if (leaderJoins.size === 0) return [token];
-    const key = token.replace(/[._-]+/gu, '');
-    for (const [joined, joins] of leaderJoins) {
-      if (joined.replace(/[._-]+/gu, '') !== key) continue;
-      const join = joins.find((candidate) => candidate.pattern.test(token));
-      if (join) return join.pieces;
-    }
-    return [token];
-  };
-  /** A PDF text's words, with each leader join split back into the words either side of its TABs. */
-  const pageWords = (text: string) => words(text).flatMap(leaderSplit);
-  // The words of a body entry: a TAB of its own with a leader stands in while the words are split, and the words
-  // either side of it are expected apart.
-  const entryText = (entry: SourceBodyEntry, first: number): string[] => {
+  // A tab leader is drawn as a run of its character joined to the words around the TAB ("Definitions.....17"),
+  // or on its own, and pdftotext may break the line on either side of it. Both sides are read as plain words; each
+  // body entry also records, for each of its words, the leader characters of a TAB of its own that follows the
+  // word (`after`), or precedes its first word (`before`). After the alignment, `explainLeaders` accepts a run of
+  // missing and extra words only when the missing words, with a leader allowed at exactly those TABs, spell the
+  // extra PDF text.
+  const entryText = (entry: SourceBodyEntry, first: number): { words: string[]; after: Array<string | undefined>; before?: string } => {
     const { leaderTabs } = entry;
-    if (!leaderTabs) return words(withFootnoteMarks(entry.text, entry.footnoteMarks, first));
-    const chars = [...entry.text];
+    if (!leaderTabs) return { words: words(withFootnoteMarks(entry.text, entry.footnoteMarks, first)), after: [] };
     let text = '';
     let at = 0;
     const offsets = new Set(leaderTabs.offsets);
-    for (const char of chars) {
+    for (const char of entry.text) {
       text += offsets.has(at) ? AUTHORED_TAB : char;
       at += char.length;
     }
-    return words(withFootnoteMarks(text, entry.footnoteMarks, first)).flatMap((word) => {
-      if (!word.includes(AUTHORED_TAB)) return [word];
-      const pieces = word.split(AUTHORED_TAB);
-      joinsOf(pieces.map((piece) => piece.replace(/\uE000(\d+)\uE001/gu, '$1')), leaderTabs.leaders);
-      return pieces.filter(Boolean);
-    });
+    const out: string[] = [];
+    const after: Array<string | undefined> = [];
+    let before: string | undefined;
+    for (const word of words(withFootnoteMarks(text, entry.footnoteMarks, first))) {
+      word.split(AUTHORED_TAB).forEach((piece, index) => {
+        if (index > 0) {
+          if (out.length) after[out.length - 1] = leaderTabs.leaders;
+          else before = leaderTabs.leaders;
+        }
+        if (piece) out.push(piece);
+      });
+    }
+    return { words: out, after, ...(before === undefined ? {} : { before }) };
   };
   const expected: ExpectedToken[] = [];
   let listMarkers = 0;
@@ -1343,11 +1322,17 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
   // Each entry's words as the PDF shows them, footnote numbers included; split rows use the same words, so a
   // mark in a split cell is expected there too.
   let nextNote = 1;
+  const entryLeaders: Array<{ after: Array<string | undefined>; before?: string }> = [];
   const entryWords = source.body.map((entry) => {
-    const marked = entryText(entry, nextNote);
+    const { words: marked, ...leaders } = entryText(entry, nextNote);
+    entryLeaders.push(leaders);
     nextNote += entry.footnoteMarks?.length ?? 0;
     return marked;
   });
+  // The leader characters of a source TAB between expected tokens `index` and `index + 1`, by the token before it
+  // (its last piece) or after it (its first piece).
+  const leaderAfterToken = new Map<number, string>();
+  const leaderBeforeToken = new Map<number, string>();
   // pdftotext can break a word holding a footnote number right after the number when text follows it on the
   // baseline ("Closing1 ." for "Closing1."). Such a word, and any word on either side spelled like it or like a
   // run of two or more of its pieces, is compared as pieces broken after its numbers; `piecesFit` then requires
@@ -1380,16 +1365,20 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
       for (const marker of words(entry.marker)) pushWord(spellings.get(marker) ?? [marker], index, false);
       listMarkers += 1;
     }
-    for (const word of entryWords[index]!) {
+    entryWords[index]!.forEach((word, wordIndex) => {
       const { plain, cuts, numbers } = markCuts(word);
+      if (wordIndex === 0 && entryLeaders[index]!.before !== undefined) leaderBeforeToken.set(expected.length, entryLeaders[index]!.before!);
       const pieces = cuts.length ? cutAt(plain, cuts) : spellings.get(plain) ?? [plain];
       const notesHere = [...word.matchAll(/\uE000(\d+)\uE001/gu)].map((match) => Number(match[1]) - 1);
       // Each footnote number belongs to the piece that holds its last digit.
       const ends = pieces.map((_, at) => pieces.slice(0, at + 1).join('').length);
       numbers.forEach((end, k) => markTokens.set(notesHere[k]!, expected.length + ends.findIndex((pieceEnd) => end <= pieceEnd)));
       pushWord(pieces, index, cuts.length > 0);
-    }
+      const leader = entryLeaders[index]!.after[wordIndex];
+      if (leader !== undefined) leaderAfterToken.set(expected.length - 1, leader);
+    });
   });
+  const leaderBetween = (index: number) => leaderAfterToken.get(index) ?? leaderBeforeToken.get(index + 1);
   const expectedGlued = expected.map((token) => (token.piece?.at ?? 0) > 0);
   const plainWords = entryWords.map((tokens) => tokens.map((word) => word.replace(/[\uE000\uE001]/gu, '')));
 
@@ -1439,7 +1428,7 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
    */
   const pageNumberSequenceMismatches = (pageSections: ReadonlyArray<number | undefined>): PdfWordComparison['footerMismatches'] => {
     if (!numbering || pageTexts.length === 0) return [];
-    const tokens = pageTexts.map((text) => pageWords(text));
+    const tokens = pageTexts.map((text) => words(text));
     const printed = (section: number, page: number, opens: boolean): string | null | undefined => {
       const slot = regionWords(section, page, opens).findIndex((word) => word.startsWith(NUMERAL_SLOT));
       return slot === -1 ? null : tokens[page]![slot];
@@ -1469,7 +1458,7 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
     if ([...reachable].some((state) => state.startsWith(`${effective.length - 1}:`))) return [];
     return [{ page: 0, section: null, expected: 'page numbers in each section\'s numerals, restarting where page-number-start says', found: tokens.map((page, index) => `${index + 1}:${page.slice(0, 3).join(' ')}`).join(' | '), reason: 'no assignment of pages to sections explains the printed page numbers' }];
   };
-  const regionFor = (section: number, page: number, opens = false): string[] => resolveRegion(regionWords(section, page, opens), pageTexts[page] === undefined ? [] : pageWords(pageTexts[page]!));
+  const regionFor = (section: number, page: number, opens = false): string[] => resolveRegion(regionWords(section, page, opens), pageTexts[page] === undefined ? [] : words(pageTexts[page]!));
   const headers = new Map<number, string[]>();
   // A repeated header row is a copy LibreOffice draws without footnote numbers (observed: "Holder1" on the
   // first page, "Holder" on the pages after), so its words carry none.
@@ -1478,7 +1467,7 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
   });
 
   const notes = source.footnotes ?? [];
-  const footnoteAreas = stripFootnoteAreas(pageTexts.map(pageWords), notes, words);
+  const footnoteAreas = stripFootnoteAreas(pageTexts.map(words), notes, words);
   const pages = footnoteAreas.bodies;
   // Footer region at each page head: the longest candidate region that matches; checked by the break model.
   const candidates = (page: number) => [...new Set(effective.flatMap((_, section) => [regionFor(section, page).join('\u0001'), regionFor(section, page, true).join('\u0001')]))].map((key) => (key ? key.split('\u0001') : []))
@@ -1514,6 +1503,65 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
 
   // Align the PDF words with the source, then explain page breaks and footnote placement.
   type Recovered = Pick<PdfWordComparison['knownGenerated'], 'joinedLines' | 'wrappedHyphens'>;
+  /**
+   * The alignment with each run of missing and extra words that a tab leader explains turned into aligned words.
+   * The run lies between two aligned source tokens. Its missing source words, in order, must spell its extra PDF
+   * text: words apart by a space, the pieces of one word together or broken after a footnote number, and at each
+   * TAB of the paragraph's own with a leader (at the run's edges too) a run of that paragraph's leader characters
+   * allowed beside either word, on its own, or not at all. Any other run, and every word outside such a run, keeps
+   * its exact comparison.
+   */
+  const explainLeaders = (ops: Array<Op<ExpectedToken, PdfPiece>>, pdf: readonly PdfPiece[]): Array<Op<ExpectedToken, PdfPiece>> => {
+    if (leaderAfterToken.size === 0 && leaderBeforeToken.size === 0) return ops;
+    const out: Array<Op<ExpectedToken, PdfPiece>> = [];
+    const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+    const run = (leaders: string) => `[${escape(leaders).replace(/-/gu, '\\-')}]+`;
+    let previous = -1;
+    for (let at = 0; at < ops.length;) {
+      if (ops[at]!.kind === 'equal') {
+        previous = ops[at]!.ai!;
+        out.push(ops[at]!);
+        at += 1;
+        continue;
+      }
+      let end = at;
+      while (end < ops.length && ops[end]!.kind !== 'equal') end += 1;
+      const group = ops.slice(at, end);
+      const next = end < ops.length ? ops[end]!.ai! : expected.length;
+      const missing = group.filter((op) => op.kind === 'delete').map((op) => op.ai!).sort((a, b) => a - b);
+      const extra = group.filter((op) => op.kind === 'insert').map((op) => op.bi!).sort((a, b) => a - b);
+      at = end;
+      const contiguous = missing.every((index, offset) => index === previous + 1 + offset) && previous + 1 + missing.length === next;
+      const boundaries = Array.from({ length: next - previous }, (_, offset) => leaderBetween(previous + offset));
+      if (!extra.length || !contiguous || boundaries.every((leader) => leader === undefined)) {
+        out.push(...group);
+        continue;
+      }
+      let pattern = '^';
+      if (!missing.length) pattern += `${run(boundaries[0]!)}(?: ${run(boundaries[0]!)})*`;
+      missing.forEach((index, offset) => {
+        const leader = boundaries[offset];
+        if (offset === 0) pattern += leader === undefined ? '' : `(?:${run(leader)} ?)?`;
+        else if ((expected[index]!.piece?.at ?? 0) > 0) pattern += ' ?';
+        else pattern += leader === undefined ? ' ' : `(?: ?${run(leader)} ?| )`;
+        pattern += escape(expected[index]!.word);
+      });
+      const last = boundaries[missing.length];
+      if (missing.length && last !== undefined) pattern += `(?: ?${run(last)})?`;
+      pattern += '$';
+      const text = extra.map((index, offset) => (offset > 0 && pdf[index]!.token === pdf[extra[offset - 1]!]!.token ? '' : ' ') + pdf[index]!.word).join('').slice(1);
+      if (!(boundaries[0] === undefined && !missing.length) && new RegExp(pattern, 'u').test(text)) {
+        // Each missing word is aligned with an extra token in order, the last taking any that remain.
+        missing.forEach((index, offset) => {
+          const partner = extra[Math.min(offset, extra.length - 1)]!;
+          out.push({ kind: 'equal', a: expected[index], b: pdf[partner], ai: index, bi: partner });
+        });
+      } else {
+        out.push(...group);
+      }
+    }
+    return out;
+  };
   type Evaluation = { result: PdfWordComparison; extraIdx: number[]; pdf: PdfPiece[]; ops: Array<Op<ExpectedToken, PdfPiece>> | null };
   const evaluate = (read: readonly PdfToken[], split: ReturnType<typeof joinSplitRows>, recovered: Recovered): Evaluation => {
     const pdf: PdfPiece[] = read.flatMap((token, index) => {
@@ -1524,7 +1572,7 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
       const raw = myersDiff(expected, pdf, (x, y) => x.word === y.word);
       return raw ? piecesFit(raw, expected, pdf) : undefined;
     })();
-    const ops = fit?.ops ?? null;
+    const ops = fit ? explainLeaders(fit.ops, pdf) : null;
     const markSplits = fit?.markSplits ?? [];
 
     const missing = new Set<number>();
@@ -1596,7 +1644,7 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
     const unexplainedExtra = groupSpans(extraIdx, pdf.map((token) => token.word), pdf.map((token) => (token.piece?.at ?? 0) > 0));
     const result: PdfWordComparison = {
       passed: ops !== null && missingSpans.length === 0 && unexplainedExtra.length === 0 && footerMismatches.length === 0 && unverifiedTableHeaders.length === 0 && footnoteMismatches.length === 0,
-      normalization: leaderJoins.size ? `${PDF_WORD_NORMALIZATION} ${PDF_LEADER_NORMALIZATION}` : PDF_WORD_NORMALIZATION,
+      normalization: leaderAfterToken.size || leaderBeforeToken.size ? `${PDF_WORD_NORMALIZATION} ${PDF_LEADER_NORMALIZATION}` : PDF_WORD_NORMALIZATION,
       alignment: ops ? 'complete' : 'over-budget',
       expectedWords: sourceWords,
       pdfWords: read.length,
@@ -1624,8 +1672,8 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
   // glyph baselines, so a line end there is where the PDF breaks the line. If a page's lines do not tokenize to its
   // words, no word on it counts as ending a line.
   const bodyLineEnds = pageTexts.map((text, page) => {
-    const ends = text.normalize('NFKC').split('\n').flatMap((line) => pageWords(line).map((_, at, all) => at === all.length - 1));
-    if (ends.length !== pageWords(text).length) return bodies[page]!.map(() => false);
+    const ends = text.normalize('NFKC').split('\n').flatMap((line) => words(line).map((_, at, all) => at === all.length - 1));
+    if (ends.length !== words(text).length) return bodies[page]!.map(() => false);
     const offset = regions[page]!.length + headRuns[page]!.length;
     return ends.slice(offset, offset + bodies[page]!.length);
   });
@@ -1650,7 +1698,7 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
     const unsplit = reading.evaluation;
     const joinable = (unsplit.ops ? unsplit.extraIdx.map((index) => unsplit.pdf[index]!) : unsplit.pdf)
       .filter((token) => token.origin >= 0 && !token.piece);
-    const splits = splitJoinedTokens(joinable, expected.map((token) => token.word), reading.bodies, pageTexts.map((text) => asPieces(pageWords(text))), layout.map((text) => asPieces(pageWords(text))));
+    const splits = splitJoinedTokens(joinable, expected.map((token) => token.word), reading.bodies, pageTexts.map((text) => asPieces(words(text))), layout.map((text) => asPieces(words(text))));
     if (splits.size > 0) {
       // Split the page bodies as read; only the last word of a split token can end its line.
       const resplit = reading.bodies.map((tokens, page) => tokens.flatMap((word, index) => splits.get(`${page}:${index}`) ?? [word]));

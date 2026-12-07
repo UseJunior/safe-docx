@@ -18,7 +18,9 @@
   leader drawn into the words around a TAB. The README has recipes built only
   from these attributes: an exhibit index, a table-of-contents line with dot
   leaders and a right-aligned page number, and a signature line. docx-core's
-  tab stops gain the `decimal` alignment and the `hyphen` leader. (#1710)
+  tab stops gain the `decimal` alignment and the `hyphen` leader, and a tab
+  run may carry run formatting and a character style, so a TAB inside bold or
+  underlined text keeps that formatting. (#1710)
 
 - `docx-markdoc create` writes notes to draft. An inline
   `{% ntd id="…" %}…{% /ntd %}` marks the anchor text and top-level

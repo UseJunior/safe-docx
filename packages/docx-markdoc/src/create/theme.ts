@@ -340,16 +340,17 @@ function columnWidths(raw: unknown, columns: number, total: number): number[] {
 /**
  * A `{% paragraph-layout %}` paragraph's runs with each TAB character of its
  * text as a tab run (`w:tab`, which moves to the paragraph's next tab stop)
- * instead of a character inside `w:t`. The text either side keeps its run's
- * formatting.
+ * instead of a character inside `w:t`. The tab run and the text either side keep
+ * the run's formatting.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.3.32
  */
 export function withTabRuns(runs: readonly InlineSpec[]): InlineSpec[] {
   return runs.flatMap((run): InlineSpec[] => {
     if (run.kind !== 'text' || !run.text.includes('\t')) return [run];
+    const { kind: _kind, text: _text, ...formatting } = run;
     return run.text.split('\t').flatMap((text, index): InlineSpec[] => [
-      ...(index > 0 ? [{ kind: 'tab' } as InlineSpec] : []),
+      ...(index > 0 ? [{ kind: 'tab', ...formatting } as InlineSpec] : []),
       ...(text === '' ? [] : [{ ...run, text }]),
     ]);
   });

@@ -399,7 +399,14 @@ export const CROSS_REFERENCE_NUMBERS = ['fullContext', 'paragraph', 'relative'] 
 
 export type CrossReferenceNumber = (typeof CROSS_REFERENCE_NUMBERS)[number];
 
-export type TabSpec = { kind: 'tab' };
+/**
+ * A tab run (`w:r/w:tab`), with the run formatting and character style of the
+ * text it sits in, as Word writes a TAB typed in bold or underlined text: an
+ * underline then runs across the tab's gap.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.3.32
+ */
+export type TabSpec = { kind: 'tab'; characterStyleId?: string } & RunProps;
 
 export type BreakSpec = { kind: 'break'; breakType?: 'line' | 'page' };
 

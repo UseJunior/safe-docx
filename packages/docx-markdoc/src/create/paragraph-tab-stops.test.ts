@@ -73,6 +73,30 @@ const WRAPPING = [
   '',
 ].join('\n');
 
+// What LibreOffice's text layer does around a leader, rendered for real: a word that runs past the first stop
+// reaches the dotted one, a cross-reference copies a tabbed heading, a footnote number sits beside a leader, and an
+// ordinary paragraph holds the leader's own character.
+const LEADER_EDGES = [
+  `## A${TAB}B {% #ab %}`,
+  '',
+  `{% paragraph-layout tabs="6.5 right dot" %}See {% xref to="ab" show="text" /%}${TAB}17{% /paragraph-layout %}`,
+  '',
+  `{% paragraph-layout tabs="0.5 left, 6.5 right dot" %}Definitions${TAB}17{% /paragraph-layout %}`,
+  '',
+  `{% paragraph-layout tabs="3 left dot" %}Alpha${TAB}Beta{% /paragraph-layout %}`,
+  '',
+  'See Alpha...Beta here.',
+  '',
+  `{% paragraph-layout tabs="3 left dot" %}Gamma{% fnref id="one" /%}${TAB}Delta{% /paragraph-layout %}`,
+  '',
+  `{% paragraph-layout tabs="3 left dot" %}Kappa${TAB}{% fnref id="two" /%}Lambda{% /paragraph-layout %}`,
+  '',
+  '{% footnote id="one" %}First note.{% /footnote %}',
+  '',
+  '{% footnote id="two" %}Second note.{% /footnote %}',
+  '',
+].join('\n');
+
 type BodyParagraph = { text: string; style?: string; jc?: string; ind?: Record<string, string>; tabs: Array<Record<string, string>>; runs: string[] };
 
 const attributesOf = (element: Element) => Object.fromEntries(Array.from(element.attributes).map((attribute) => [attribute.localName, attribute.value]));
@@ -226,6 +250,18 @@ describe('Traceability: tab stops on created paragraph layout', () => {
         tabs: [{ val: 'left', pos: '1440' }, { val: 'center', pos: '2880', leader: 'hyphen' }, { val: 'right', pos: '4680', leader: 'underscore' }, { val: 'decimal', pos: '7200', leader: 'dot' }],
       });
       expect(every.readback.layouts[0]).toBe('tab.left=1440 tab.center=2880/hyphen tab.right=4680/underscore tab.decimal=7200/dot tabRuns=4');
+      // A tab run keeps the formatting of the text it sits in, as Word writes a TAB typed there: bold inside bold, and
+      // underlined inside {% u %}, so the underline runs across the tab's gap.
+      const tabRunProperties = async (docx: Buffer) => {
+        const xml = parseXml(await (await JSZip.loadAsync(docx)).file('word/document.xml')!.async('string'));
+        return Array.from(xml.getElementsByTagName('w:tab'))
+          .filter((tab) => tab.parentNode?.nodeName === 'w:r')
+          .map((tab) => Array.from((tab.parentNode as Element).getElementsByTagName('w:rPr')[0]?.childNodes ?? []).map((node) => node.nodeName).filter((name) => name.startsWith('w:')).join(' '));
+      };
+      expect(await tabRunProperties(every.docx)).toEqual(['w:b w:bCs', '', '', '']);
+      const underlined = await createDocumentFromMarkdoc(`{% paragraph-layout tabs="3.5 left" %}By: {% u %}${TAB}{% /u %}{% /paragraph-layout %}\n`);
+      expect(underlined.certificate.passed).toBe(true);
+      expect(await tabRunProperties(underlined.docx)).toEqual(['w:u']);
 
       // A text cross-reference copies a tabbed heading's text into the reference's result: only the paragraph's own
       // TAB is a tab run, and the source oracle counts only that one.
@@ -300,6 +336,18 @@ describe('Traceability: tab stops on created paragraph layout', () => {
       expect(followed.body[1]!.leaderTabs).toEqual({ offsets: [7], leaders: '.' });
       expect(comparePdfWords(followed, ['A B\nSee A B.......9\n']).passed).toBe(true);
       expect(comparePdfWords(followed, ['A B\nSee A.....B 9\n']).passed).toBe(false);
+      // pdftotext may break the line on either side of a leader, or print it on its own; a footnote number may sit
+      // beside it. Each still reads as the words around the TAB, and a word changed there still fails.
+      const broken = projectSourceText(`{% paragraph-layout tabs="3 left dot" %}Alpha${TAB}Beta{% /paragraph-layout %}\n\nSee Alpha Beta here.\n`, { reader: 'libreoffice' });
+      for (const drawn of ['Alpha.....Beta', 'Alpha..... Beta', 'Alpha .....Beta', 'Alpha ..... Beta', 'Alpha\n.....Beta', 'Alpha Beta']) {
+        expect(comparePdfWords(broken, [`${drawn}\nSee Alpha Beta here.\n`]).passed, drawn).toBe(true);
+      }
+      for (const drawn of ['Alpha.....Bet', 'Alpha_____Beta', 'Alpha.....Beta.....']) {
+        expect(comparePdfWords(broken, [`${drawn}\nSee Alpha Beta here.\n`]).passed, drawn).toBe(false);
+      }
+      // A leader's character added to an ordinary paragraph that holds the same words still fails.
+      expect(comparePdfWords(broken, ['Alpha.....Beta\nSee Alpha...Beta here.\n']).passed).toBe(false);
+      expect(comparePdfWords(broken, ['Alpha.....Beta\nSee Alpha ... Beta here.\n']).passed).toBe(false);
       // A source with a leader no TAB of its own reaches, or with no leader, expects no leader.
       const unreached = projectSourceText(`{% paragraph-layout tabs="6.5 right dot" %}No tab here.{% /paragraph-layout %}\n`, { reader: 'libreoffice' });
       expect(unreached.tabLeaders).toBeUndefined();
@@ -341,6 +389,11 @@ describe('Traceability: tab stops on created paragraph layout', () => {
         const role = words.find((word) => word.text === 'Title:')!;
         expect(name.yMin).toBeGreaterThan(by.yMin + 1);
         expect(role.yMin).toBeGreaterThan(name.yMin + 1);
+        // The leader edges, rendered: every one passes the PDF check.
+        const edges = path.join(dir, 'edges.mdoc');
+        await writeFile(edges, LEADER_EDGES);
+        const edgeResult = await runCreateCommand([edges, path.join(dir, 'edges-out'), '--require-pdf']);
+        expect(edgeResult.pdf).toMatchObject({ status: 'passed' });
       } finally {
         await rm(dir, { recursive: true, force: true });
       }
@@ -541,6 +594,7 @@ describe('Traceability: tab stops on created paragraph layout', () => {
         ['leading', (xml) => once(xml, '<w:t xml:space="preserve">Alpha</w:t>', '<w:tab/><w:t xml:space="preserve">Alpha</w:t>'), block.replace('\nAlpha', '\n&#9;Alpha')],
         ['trailing', (xml) => once(xml, '>One</w:t>', '>One</w:t><w:tab/>'), block.replace(`One\n`, 'One&#9;\n')],
         ['after bold', (xml) => once(xml, '> two</w:t>', '> two</w:t><w:tab/>'), block.replace('two\n', 'two&#9;\n')],
+        ['inside bold, at its end', (xml) => once(xml, '>Beta</w:t>', '>Beta</w:t><w:tab/>'), block.replace('**Beta**', '**Beta&#9;**')],
       ];
       for (const [name, change, expected] of edges) {
         const edited = await editDocument(blockBase.docx, change);

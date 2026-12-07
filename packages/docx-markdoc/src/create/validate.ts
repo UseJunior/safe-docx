@@ -1168,8 +1168,13 @@ function checkLineEdgeTabs(node: MarkdocNode): void {
       }
     }
     if (text.trim() === '') continue;
-    const atStart = !keepsStart && /^[ \t]*\t/u.test(text);
-    const atEnd = !keepsEnd && /\t[ \t]*$/u.test(text);
+    // The spaces and TABs at each end of the line, found by a linear scan.
+    let lead = 0;
+    while (lead < text.length && (text[lead] === ' ' || text[lead] === '\t')) lead += 1;
+    let trail = text.length;
+    while (trail > lead && (text[trail - 1] === ' ' || text[trail - 1] === '\t')) trail -= 1;
+    const atStart = !keepsStart && text.slice(0, lead).includes('\t');
+    const atEnd = !keepsEnd && text.slice(trail).includes('\t');
     if (!atStart && !atEnd) continue;
     creationError(
       'INVALID_PARAGRAPH_LAYOUT',
