@@ -881,6 +881,10 @@ function namedStylesCheck(profile: CreationProfile, readback: CreationReadback, 
   const mismatches = [
     ...(defaults !== undefined && readback.documentDefaults !== defaults ? [{ style: DOCUMENT_DEFAULTS, expected: defaults, actual: readback.documentDefaults }] : []),
     ...namedStyleMismatches(expected, actual),
+    // The source applies a profile style only to body paragraphs; one applied in a header, footer or note is a lowering bug.
+    ...Object.keys(profile.paragraphStyles ?? {}).map((name) => name.replace(/ /gu, ''))
+      .filter((styleId) => readback.storyParagraphStyles.includes(styleId))
+      .map((styleId) => ({ style: styleId, expected: 'body paragraphs only', actual: 'applied in a header, footer or note' })),
   ];
   const first = Object.keys(profile.paragraphStyles ?? {}).map((name) => name.replace(/ /gu, ''))[0];
   const negativeControlDetected = namedStyleMismatches(first === undefined ? { '': '' } : { ...expected, [first]: `${expected[first]} keepLines` }, actual).length > 0;

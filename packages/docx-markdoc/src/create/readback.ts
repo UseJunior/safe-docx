@@ -24,6 +24,12 @@ export type CreationReadback = {
   styles: Record<string, string>;
   /** The document defaults of word/styles.xml as a token ({@link documentDefaultsReadback}), or null without any. */
   documentDefaults: string | null;
+  /**
+   * Every paragraph style a header, footer, footnote or endnote part
+   * applies (`w:pStyle`), sorted and unique: the source applies a profile
+   * style only to body paragraphs, so the named-style check rejects one here.
+   */
+  storyParagraphStyles: string[];
   /** Per section: the default footer's paragraph texts, or null without a footer reference. */
   footers: FooterProjection[];
   /** Per section: the default header's paragraph texts, or null without a header reference. */
@@ -459,6 +465,12 @@ export async function readCreatedDocx(buffer: Buffer): Promise<CreationReadback>
   const stylesPart = zip.file('word/styles.xml') ? parseXml(await read('word/styles.xml')) : undefined;
   const styles = stylesPart ? readStyleDefinitions(stylesPart) : {};
   const documentDefaults = stylesPart ? documentDefaultsReadback(stylesPart) : null;
+  const storyParagraphStyles = new Set<string>();
+  for (const path of Object.keys(zip.files).filter((name) => /^word\/(?:header\d*|footer\d*|footnotes|endnotes)\.xml$/u.test(name)).sort()) {
+    for (const pStyle of Array.from(parseXml(await read(path)).getElementsByTagNameNS(W, 'pStyle'))) {
+      storyParagraphStyles.add(pStyle.getAttributeNS(W, 'val') || pStyle.getAttribute('w:val') || '');
+    }
+  }
   const footnoteCrossReferences: Array<CrossReferenceSite & { note: number }> = [];
   const footnotes = await readFootnotes(read, zip.file('word/footnotes.xml') !== null, references, footnoteCrossReferences);
 
@@ -510,5 +522,6 @@ export async function readCreatedDocx(buffer: Buffer): Promise<CreationReadback>
     ...(tableOfContents ? { tableOfContents } : {}),
     styles,
     documentDefaults,
+    storyParagraphStyles: [...storyParagraphStyles].sort(),
   };
 }

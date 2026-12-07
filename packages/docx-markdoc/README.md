@@ -751,11 +751,13 @@ package, determinism, read-back and brownfield-import checks:
   styles only with a footnote), every
   named style is read back from styles.xml and compared with the profile:
   its name, the style it is based on, and exactly the alignment, indents,
-  spacing and keep flags the profile gives it, nothing more. Body Text and
-  Normal, which named styles inherit from, must carry only what `create`
-  gives them, and so must the document defaults (the font, size and
-  spacing from the profile). A missing, changed or extra style fails; the negative control
-  adds a property to one expected style.
+  spacing and keep flags the profile gives it, nothing more. The styles a
+  named style inherits from (Normal always, Body Text when one is based on
+  it) must carry only what `create` gives them, and so must the document
+  defaults (the font, size and spacing from the profile). A missing,
+  changed or extra style fails, and so does a named style applied in a
+  header, footer or footnote, where the source cannot apply one; the
+  negative control adds a property to one expected style.
 - **PDF words.** When a PDF is rendered, its text layer (`pdftotext -raw`)
   must match the source word for word. Generated text is worked out from the
   source, not guessed from its shape: list labels (`1.`, `(a)`, `(i)`,

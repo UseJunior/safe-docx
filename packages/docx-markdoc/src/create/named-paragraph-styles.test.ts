@@ -386,6 +386,21 @@ describe('Traceability: named paragraph styles in created documents', () => {
       // With a header, a table of contents and a footnote in the source, their styles are create's own.
       const featured = await createDocumentFromMarkdoc(['---', 'header: Sample Services Agreement', '---', '', AGREEMENT, '{% toc /%}', '', '## Performance', '', 'The Supplier shall act diligently.{% fnref id="n" /%}', '', '{% footnote id="n" %}Diligence is measured monthly.{% /footnote %}', ''].join('\n'), { profile: PROFILE });
       expect(featured.certificate.checks.styles).toMatchObject({ passed: true, mismatches: [] });
+      // The source applies a profile style to body paragraphs only: one in the header fails, though the header's text and
+      // the style's definition are right.
+      const headed = ['---', 'header: Sample Services Agreement', '---', '', AGREEMENT].join('\n');
+      const inHeader = await createDocumentFromMarkdoc(headed, {
+        profile: PROFILE,
+        transformLowering: (lowering) => {
+          const spec = structuredClone(lowering.spec);
+          const header = spec.sections[0]!.headers!.default!.blocks[0]!;
+          if (header.kind !== 'paragraph') throw new Error('no header paragraph');
+          header.styleId = 'Definition';
+          return { ...lowering, spec };
+        },
+      }).then(() => undefined, (caught: { code?: string; details?: unknown }) => caught);
+      expect(inHeader?.code).toBe('CREATION_VERIFICATION_FAILED');
+      expect((inHeader!.details as CreationCertificate).checks.styles?.mismatches).toEqual([{ style: 'Definition', expected: 'body paragraphs only', actual: 'applied in a header, footer or note' }]);
     },
   );
 
