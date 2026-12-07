@@ -15,7 +15,7 @@
 
 import { describe, expect } from 'vitest';
 import { DOMParser } from '@xmldom/xmldom';
-import { compareDocumentsAtomizer as compareDocuments } from '@usejunior/docx-compare';
+import { compareDocuments } from '@usejunior/docx-compare';
 import { DocxArchive } from '../shared/docx/DocxArchive.js';
 import { validateFieldStructure } from '@usejunior/docx-compare';
 import {

@@ -7,7 +7,7 @@ import { OOXML } from '../primitives/namespaces.js';
 import { DocxDocument } from '../primitives/document.js';
 import { createZipBuffer, readZipText } from '../primitives/zip.js';
 import { validateAiRevisions } from '../primitives/validate_ai_revisions.js';
-import { compareDocumentsAtomizer as compareDocuments } from '@usejunior/docx-compare';
+import { compareDocuments } from '@usejunior/docx-compare';
 import { buildSyntheticDocx, getResultParts } from './synthetic-docx-fixture.js';
 import { buildDocxFromBodyXml, buildDocxWithAncillaryParts, paragraphWithText } from '../testing/ooxml-fixtures.js';
 import { revisionEvidence, revisionEvidenceCases } from '../testing/revision-evidence.js';

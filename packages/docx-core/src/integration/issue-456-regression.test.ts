@@ -1,7 +1,7 @@
 import JSZip from 'jszip';
 import { describe, expect } from 'vitest';
 import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
-import { acceptAllChanges, compareDocumentsAtomizer as compareDocuments, rejectAllChanges } from '@usejunior/docx-compare';
+import { acceptAllChanges, compareDocuments, rejectAllChanges } from '@usejunior/docx-compare';
 import { parseXml } from '../primitives/xml.js';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 
