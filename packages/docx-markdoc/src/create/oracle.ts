@@ -1539,7 +1539,8 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
     const bare = (text: string) => [...text].filter((char) => char !== ' ' && !allLeaders.has(char)).join('');
     const out: Array<Op<ExpectedToken, PdfPiece>> = [];
     const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
-    const run = (leaders: string) => `[${escape(leaders).replace(/-/gu, '\\-')}]+`;
+    // A character class of leader characters, each character special inside a class (backslash, ], ^, -) escaped in one pass.
+    const run = (leaders: string) => `[${leaders.replace(/[\\\]^-]/gu, '\\$&')}]+`;
     const only = (leaders: string) => new RegExp(`^${run(leaders)}$`, 'u');
     const partnerOfSource = new Map<number, number>();
     for (const op of ops) if (op.kind === 'equal') partnerOfSource.set(op.ai!, op.bi!);
