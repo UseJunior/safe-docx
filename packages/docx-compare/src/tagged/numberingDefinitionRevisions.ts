@@ -1,4 +1,4 @@
-import { DocxArchive, OOXML, parseXml, serializeXml } from '@usejunior/docx-core';
+import { appendAll, compareCodeUnits, DocxArchive, OOXML, parseXml, serializeXml } from '@usejunior/docx-core';
 import type { UnrepresentedChange, UnrepresentedChangeKind, UnrepresentedNumberingChange } from '../compare-types.js';
 import { revisionStoryPartPaths } from './revisionMarkup.js';
 import { sectionIndexOf } from './picturePayload.js';
@@ -186,7 +186,7 @@ function compareLevelSets(
   const originalLevels = keyed(originalHolder, 'lvl', 'ilvl');
   const comparedLevels = keyed(comparedHolder, 'lvl', 'ilvl');
   const ilvls = [...new Set([...originalLevels.keys(), ...comparedLevels.keys()])]
-    .sort((a, b) => Number(a) - Number(b) || a.localeCompare(b));
+    .sort((a, b) => Number(a) - Number(b) || compareCodeUnits(a, b));
   for (const ilvl of ilvls) {
     const originalLevel = originalLevels.get(ilvl);
     const comparedLevel = comparedLevels.get(ilvl);
@@ -316,7 +316,7 @@ export async function trackNumberingDefinitionChanges(
     const originalOverrides = keyed(originalNum, 'lvlOverride', 'ilvl');
     const comparedOverrides = keyed(comparedNum, 'lvlOverride', 'ilvl');
     const ilvls = [...new Set([...originalOverrides.keys(), ...comparedOverrides.keys()])]
-      .sort((a, b) => Number(a) - Number(b) || a.localeCompare(b));
+      .sort((a, b) => Number(a) - Number(b) || compareCodeUnits(a, b));
     for (const ilvl of ilvls) {
       const originalOverride = originalOverrides.get(ilvl);
       const comparedOverride = comparedOverrides.get(ilvl);
@@ -345,7 +345,7 @@ export async function trackNumberingDefinitionChanges(
         continue;
       }
       if (originalLevel && comparedLevel) {
-        elements.push(...compareLevels(originalLevel, comparedLevel, comparedDocument, options, pending));
+        appendAll(elements, compareLevels(originalLevel, comparedLevel, comparedDocument, options, pending));
       }
       if (elements.length > 0) report('changed', ilvl, elements);
     }

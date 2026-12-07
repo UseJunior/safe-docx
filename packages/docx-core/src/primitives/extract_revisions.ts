@@ -416,7 +416,7 @@ function rowRevisionMarkers(tr: Element): Element[] {
     }
   }
   for (const tblPrEx of directChildren(tr, 'tblPrEx')) {
-    markers.push(...directChildren(tblPrEx, 'tblPrExChange'));
+    appendAll(markers, directChildren(tblPrEx, 'tblPrExChange'));
   }
   return markers;
 }
