@@ -10,7 +10,8 @@
  *
  * Body only: LibreOffice saves headers and footers to styles.xml, which the
  * oracle does not return. Runs only with SAFE_DOCX_CORPUS_READER_REQUIRED=1
- * (nightly), and then fails, not skips, if LibreOffice is missing.
+ * (the on-demand oracles workflow), and then fails, not skips, if LibreOffice
+ * is missing.
  *
  * Pairs in KNOWN_READER_DIVERGENCES are pinned the other way: the test
  * asserts LibreOffice still disagrees, so a fix fails it on purpose and the
