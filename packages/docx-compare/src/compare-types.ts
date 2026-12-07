@@ -219,7 +219,10 @@ export interface CompareStats {
    * document that the comparison leaves alone does not. These changes sit
    * outside the stories, so a style-only redline reports them here with every
    * story count at zero; formatChanges counts direct formatting in the
-   * stories only. Zero when format detection is off.
+   * stories only. Style differences no record can carry (a style in one
+   * document only, or a changed `w:basedOn`, `w:next` or table-style
+   * property) are reported in `unrepresentedChanges` (scope `style`)
+   * instead. Zero when format detection is off.
    */
   styleDefinitionChanges: number;
   /**
@@ -255,7 +258,8 @@ export type UnrepresentedChangeScope =
   | 'picture'
   | 'drawing'
   | 'table'
-  | 'numbering';
+  | 'numbering'
+  | 'style';
 export type UnrepresentedChangeKind = 'added' | 'removed' | 'changed';
 
 /**
@@ -435,6 +439,34 @@ export interface UnrepresentedNumberingChange {
 }
 
 /**
+ * A style definition that differs in a way no revision record can carry
+ * (`style` scope). A style's paragraph and run properties take a
+ * `w:pPrChange` / `w:rPrChange` and are tracked, but a style defined in one
+ * document only (kind `added` or `removed`, `elements` `['w:style']`) and,
+ * for a style on both sides, a changed `w:basedOn`, `w:next` or table-style
+ * properties (`w:tblPr`, `w:trPr`, `w:tcPr`, `w:tblStylePr`; kind `changed`)
+ * have no revision record in CT_Style. The redline carries the revised
+ * styles part: Accept All shows the revised definitions, and Reject All
+ * keeps them as well. A paragraph whose style reference Reject All restores
+ * to a style the revised document removed resolves to the default paragraph
+ * style. A style is matched across the documents by its type and
+ * `w:styleId`; the entry's `sectionIndex` is 0.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+ * @see https://github.com/UseJunior/safe-docx/issues/1593
+ */
+export interface UnrepresentedStyleChange {
+  /** The output package part holding the styles, e.g. `word/styles.xml`. */
+  partPath: string;
+  /** The style's `w:type`. */
+  type: 'paragraph' | 'character' | 'table' | 'numbering';
+  /** The style's `w:styleId`. */
+  styleId: string;
+  /** The qualified names of the differing elements, in schema order, for example `['w:basedOn']`. */
+  elements: string[];
+}
+
+/**
  * A package-level input difference not expressed by emitted tracked-change
  * markup. Revision counts intentionally remain text-oriented.
  */
@@ -455,6 +487,8 @@ export interface UnrepresentedChange {
   table?: UnrepresentedTableChange;
   /** The list definition when scope is `numbering`. */
   numbering?: UnrepresentedNumberingChange;
+  /** The style definition when scope is `style`. */
+  style?: UnrepresentedStyleChange;
 }
 
 /** @deprecated Tagged publication throws instead of falling back to reconstruction. */

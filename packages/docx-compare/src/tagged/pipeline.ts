@@ -62,7 +62,7 @@ import {
   type NumberingIntegrationOptions,
   DEFAULT_NUMBERING_OPTIONS,
 } from './numberingIntegration.js';
-import { trackStyleDefinitionChanges } from './styleDefinitionRevisions.js';
+import { styleDefinitionPass } from './styleDefinitionRevisions.js';
 import { checkTimeBudget } from '../timeBudget.js';
 import { trackNumberingDefinitionChanges } from './numberingDefinitionRevisions.js';
 export {
@@ -2525,15 +2525,17 @@ async function runTaggedComparison(
     let numberingChanges: UnrepresentedChange[] = [];
     if (options.formatDetection?.detectFormatChanges !== false) {
       const recordOptions = { author: options.author ?? 'Comparison', date: options.date ?? new Date() };
-      const styles = await trackStyleDefinitionChanges(normalized.original, result.document, recordOptions);
-      const numbering = await trackNumberingDefinitionChanges(normalized.original, styles.document, recordOptions);
+      // What no style revision record can carry is listed instead (#1593).
+      const styles = await styleDefinitionPass(normalized.original, result.document, recordOptions);
+      result.document = styles.document;
+      const numbering = await trackNumberingDefinitionChanges(normalized.original, result.document, recordOptions);
       result.document = numbering.document;
       result.stats = {
         ...result.stats,
         styleDefinitionChanges: styles.recordCount,
         numberingLevelChanges: numbering.recordCount,
       };
-      numberingChanges = numbering.unrepresentedChanges;
+      numberingChanges = [...numbering.unrepresentedChanges, ...styles.unrepresentedChanges];
     }
     const reported = result.unrepresentedChanges && normalized.slots.length > 0
       ? { ...result, unrepresentedChanges: reportSlotChangesAgainstInputs(result.unrepresentedChanges, normalized.slots) }

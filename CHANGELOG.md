@@ -12,6 +12,10 @@
   reading the stats concluded that nothing changed. `formatChanges` still
   counts direct formatting in the stories only, and every other field keeps
   its meaning. The fields are additive. (#1703)
+- `compareDocuments` lists style-definition differences it cannot track in
+  `unrepresentedChanges` with scope `style`: a style defined in one document
+  only, and a changed `w:basedOn`, `w:next` or table-style property. These
+  were previously neither tracked nor listed (#1593).
 - The `docx-markdoc` README gains signature-page recipes built from existing
   primitives (#1709): a page break after a legend, one `paragraph-layout`
   paragraph per party with `\` line breaks and `keep-lines=true`, a signature
@@ -19,7 +23,6 @@
   signs through another, and two blocks side by side on three tab stops with
   no table. No tag is added; `{% signer %}` is unchanged. A test builds both
   recipes from the README and renders them.
-
 - `docx-markdoc create` gives `{% paragraph-layout %}` a `tabs` attribute: tab
   stops written as `w:tabs`, separated by commas, each a position in inches
   from the margin (`0.25` to `7.5` in steps of `0.25`), an alignment (`left`,

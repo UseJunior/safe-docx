@@ -1,4 +1,5 @@
 import { DocxArchive, OOXML, findRelatedPartPath, parseXml, serializeXml } from '@usejunior/docx-core';
+import type { UnrepresentedChange, UnrepresentedStyleChange } from '../compare-types.js';
 import { formatDate, revisionStoryPartPaths } from './revisionMarkup.js';
 
 const W = OOXML.W_NS;
@@ -44,19 +45,21 @@ export const children = (element: Element | null | undefined): Element[] => {
 export const wChild = (element: Element | null | undefined, name: string): Element | undefined =>
   children(element).find((child) => child.namespaceURI === W && child.localName === name);
 
+/** Order- and prefix-insensitive form of one element, its attributes and descendants. */
+function canonicalElement(node: Element): string {
+  const attributes = Array.from(node.attributes)
+    .filter((attribute) => attribute.name !== 'xmlns' && !attribute.name.startsWith('xmlns:'))
+    .map((attribute) => `${attribute.namespaceURI ?? ''}|${attribute.localName}=${attribute.value}`)
+    .sort();
+  return `<${node.namespaceURI ?? ''}|${node.localName} ${attributes.join(' ')}>${children(node).map(canonicalElement).join('')}</>`;
+}
+
 /** Order- and prefix-insensitive form of a property element's content. */
 export function canonical(element: Element | undefined, skip: string): string {
   if (!element) return '';
-  const visit = (node: Element): string => {
-    const attributes = Array.from(node.attributes)
-      .filter((attribute) => attribute.name !== 'xmlns' && !attribute.name.startsWith('xmlns:'))
-      .map((attribute) => `${attribute.namespaceURI ?? ''}|${attribute.localName}=${attribute.value}`)
-      .sort();
-    return `<${node.namespaceURI ?? ''}|${node.localName} ${attributes.join(' ')}>${children(node).map(visit).join('')}</>`;
-  };
   return children(element)
     .filter((child) => !(child.namespaceURI === W && child.localName === skip))
-    .map(visit).join('');
+    .map(canonicalElement).join('');
 }
 
 export interface PropertySlot {
@@ -338,6 +341,8 @@ export async function highestRevisionId(
 
 export interface StyleDefinitionRevisionResult {
   document: Buffer;
+  /** What no style revision record can carry (#1593). */
+  unrepresentedChanges: UnrepresentedChange[];
   /** Property-change records written into the styles part. */
   recordCount: number;
 }
@@ -360,7 +365,7 @@ export interface StyleDefinitionRevisionResult {
  *
  * Left out: definitions only one side holds, and changes outside `w:pPr` /
  * `w:rPr` (`w:basedOn`, table-style properties), for which WordprocessingML
- * has no revision record.
+ * has no revision record; {@link unrepresentedStyleChanges} lists them.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
  * @conformance ECMA-376 edition 5, Part 1 § 17.7.5.1
@@ -372,20 +377,35 @@ export async function trackStyleDefinitionChanges(
   original: Buffer,
   compared: Buffer,
   options: StyleDefinitionRevisionOptions,
+): Promise<Buffer> {
+  return (await styleDefinitionPass(original, compared, options)).document;
+}
+
+/**
+ * {@link trackStyleDefinitionChanges}, which also lists what no style
+ * revision record can carry ({@link unrepresentedStyleChanges}), from the
+ * same loaded packages, and counts the records it writes.
+ */
+export async function styleDefinitionPass(
+  original: Buffer,
+  compared: Buffer,
+  options: StyleDefinitionRevisionOptions,
 ): Promise<StyleDefinitionRevisionResult> {
-  const unchanged = { document: compared, recordCount: 0 };
+  const untouched = { document: compared, unrepresentedChanges: [], recordCount: 0 };
   const originalArchive = await DocxArchive.load(original);
   const comparedArchive = await DocxArchive.load(compared);
   const originalPath = await stylesPartPath(originalArchive);
   const comparedPath = await stylesPartPath(comparedArchive);
-  if (!originalPath || !comparedPath) return unchanged;
+  if (!originalPath || !comparedPath) return untouched;
   const originalXml = await originalArchive.getFile(originalPath);
   const comparedXml = await comparedArchive.getFile(comparedPath);
-  if (originalXml === null || comparedXml === null) return unchanged;
+  if (originalXml === null || comparedXml === null) return untouched;
   const originalRoot = parseXml(originalXml).documentElement;
   const comparedDocument = parseXml(comparedXml);
   const comparedRoot = comparedDocument.documentElement;
-  if (originalRoot.namespaceURI !== W || comparedRoot.namespaceURI !== W) return unchanged;
+  if (originalRoot.namespaceURI !== W || comparedRoot.namespaceURI !== W) return untouched;
+  // Listed before records are added: the records change no listed element.
+  const unrepresentedChanges = unrepresentedStyleChanges(originalRoot, comparedRoot, comparedPath);
 
   const originalHosts = definitionHosts(originalRoot);
   const comparedHosts = definitionHosts(comparedRoot);
@@ -403,7 +423,7 @@ export async function trackStyleDefinitionChanges(
       pending.push({ host: comparedHost, slot, record });
     }
   }
-  if (pending.length === 0) return unchanged;
+  if (pending.length === 0) return { document: compared, unrepresentedChanges, recordCount: 0 };
   adoptMarkupCompatibility(originalRoot, comparedRoot, pending.map(({ record }) => record));
 
   let maximum = await highestRevisionId(
@@ -421,5 +441,61 @@ export async function trackStyleDefinitionChanges(
   }
   const serialized = serializeXml(comparedDocument);
   comparedArchive.setFile(comparedPath, serialized.startsWith('<?xml') ? serialized : XML_DECLARATION + serialized);
-  return { document: await comparedArchive.save(), recordCount: pending.length };
+  return { document: await comparedArchive.save(), unrepresentedChanges, recordCount: pending.length };
+}
+
+/**
+ * Style-definition content no revision record can carry: CT_Style admits
+ * `w:pPrChange` / `w:rPrChange` only inside its `w:pPr` / `w:rPr`, so a
+ * changed parent style, next-paragraph style or table-style formatting is
+ * published as the revised definition.
+ */
+const UNTRACKED_STYLE_ELEMENTS = ['basedOn', 'next', 'tblPr', 'trPr', 'tcPr', 'tblStylePr'] as const;
+
+/** The canonical form of a definition's children with one local name. */
+function childrenForm(host: Element, name: string): string {
+  return children(host)
+    .filter((child) => child.namespaceURI === W && child.localName === name)
+    .map(canonicalElement).join('');
+}
+
+/**
+ * List the style-definition differences {@link trackStyleDefinitionChanges}
+ * cannot record (#1593): a style defined in one document only, and a style
+ * on both sides whose `w:basedOn`, `w:next` or table-style properties
+ * differ. The redline keeps the revised styles part, so Accept All shows the
+ * revised definitions and Reject All keeps them as well (a paragraph whose
+ * style reference Reject restores to a style the revised document removed
+ * resolves to the default paragraph style). A style is matched across the
+ * two documents by its type and `w:styleId`; a duplicated identifier is not
+ * listed. `sectionIndex` is 0: a style applies wherever it is referenced.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+ * @see https://github.com/UseJunior/safe-docx/issues/1593
+ */
+function unrepresentedStyleChanges(originalRoot: Element, comparedRoot: Element, comparedPath: string): UnrepresentedChange[] {
+  const styles = (hosts: Map<string, Element>) => new Map([...hosts].filter(([key]) => key.startsWith('style|')));
+  const originalStyles = styles(definitionHosts(originalRoot));
+  const comparedStyles = styles(definitionHosts(comparedRoot));
+  const changes: UnrepresentedChange[] = [];
+  const entry = (key: string, kind: UnrepresentedChange['kind'], elements: string[]): UnrepresentedChange => {
+    const [, type, styleId] = key.split('|') as [string, UnrepresentedStyleChange['type'], string];
+    return { scope: 'style', kind, sectionIndex: 0, style: { partPath: comparedPath, type, styleId, elements } };
+  };
+  for (const [key, comparedHost] of comparedStyles) {
+    const originalHost = originalStyles.get(key);
+    if (!comparedHost || (originalStyles.has(key) && !originalHost)) continue;
+    if (!originalStyles.has(key)) {
+      changes.push(entry(key, 'added', ['w:style']));
+      continue;
+    }
+    const differing = UNTRACKED_STYLE_ELEMENTS
+      .filter((name) => childrenForm(originalHost!, name) !== childrenForm(comparedHost, name))
+      .map((name) => `w:${name}`);
+    if (differing.length > 0) changes.push(entry(key, 'changed', differing));
+  }
+  for (const [key, originalHost] of originalStyles) {
+    if (originalHost && !comparedStyles.has(key)) changes.push(entry(key, 'removed', ['w:style']));
+  }
+  return changes;
 }
