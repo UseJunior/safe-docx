@@ -202,6 +202,14 @@ describe('Traceability: named paragraph styles in created documents', () => {
       expect(lowered.spec.sections[0]!.breakPlacement).toBe('ownParagraph');
       expect(lowerCreationMarkdoc(sections, { ...profile, justify: false }).spec.sections[0]!.breakPlacement).toBe('lastParagraph');
       expect((await createDocumentFromMarkdoc(sections, { profile })).certificate.passed).toBe(true);
+
+      // After a table, a style's own space before stands; a style without one takes the house spacing there.
+      const table = '{% table %}\n| A | B |\n|---|---|\n| 1 | 2 |\n{% /table %}\n\n';
+      const afterTable = (style: string) => lowerCreationMarkdoc(`${table}{% paragraph-layout style="${style}" %}After the table.{% /paragraph-layout %}\n`, profile)
+        .spec.sections[0]!.blocks.find((block) => block.kind === 'paragraph');
+      expect(afterTable('Definition')).not.toHaveProperty('spacing');
+      expect(afterTable('Clause')).toMatchObject({ spacing: { beforeTwips: 160 } });
+      expect((await createDocumentFromMarkdoc(`${table}{% paragraph-layout style="Definition" %}After the table.{% /paragraph-layout %}\n`, { profile })).certificate.passed).toBe(true);
     },
   );
 
@@ -415,6 +423,7 @@ describe('Traceability: named paragraph styles in created documents', () => {
         (xml: string) => xml.replace(definition, '<w:style w:type="paragraph" w:styleId="Definition"><w:name w:val="Defined Term"/>'),
         (xml: string) => xml.replace(definition, `${definition}<w:next w:val="BodyText"/>`),
         (xml: string) => xml.replace(definition, `${definition}<w:link w:val="DefinitionChar"/>`),
+        (xml: string) => xml.replace(definition, '<w:style w:type="paragraph" w:styleId="Definition" w:default="1"><w:name w:val="Definition"/>'),
       ]) {
         const result = await restyled(change);
         expect(result.complete).toBe(false);

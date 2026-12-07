@@ -30,7 +30,9 @@ the tag SHALL then carry `w:pStyle` with that style's ID in place of Body
 Text, and SHALL carry a direct `w:jc`, `w:ind`, `w:keepNext` or `w:keepLines`
 only for an attribute the tag itself gives, which overrides the style, or
 for a `w:keepNext` that `create` sets by its own rule (before a legend or a
-first signer), as on any body paragraph. The
+first signer), as on any body paragraph. The space `create` puts above the
+first paragraph after a table SHALL not be written on a paragraph whose style
+sets `spacingBeforePt`, so the style's space before stands there too. The
 indent rules SHALL apply to the paragraph's indents as a whole, each of the
 tag's own over the style's: a first-line and a hanging indent SHALL not
 combine, and a hanging indent SHALL not exceed the left indent, else the tag
@@ -48,7 +50,8 @@ font, size and spacing) and every style `create` does not declare for
 itself, and compare them with the profile, failing on a missing,
 changed or extra style, with a negative control that must be detected.
 `pull` SHALL report `PULL_STYLE_CHANGED` when a reader changes a named
-style's type, name, next style or linked style, as for its properties. `pull` SHALL write an added paragraph in a
+style's type, name, next style, linked style or default flag, as for its
+properties. `pull` SHALL write an added paragraph in a
 named profile style as `{% paragraph-layout style="<name>" %}`, with its
 direct layout as further attributes; a paragraph pull matches to its source
 by its words SHALL keep its source tag.
@@ -66,6 +69,7 @@ by its words SHALL keep its source tag.
 - **WHEN** the source is created
 - **THEN** the style's `w:pPr` SHALL hold exactly those properties in twips, and the overriding paragraph SHALL carry `w:pStyle` with a direct `w:ind w:left="1440"` and `w:keepNext`
 - **AND** a section that ends on a paragraph in a style that inherits Body Text's justification SHALL put its section break in its own paragraph, as for a justified body paragraph
+- **AND** after a table, a paragraph in a style with `spacingBeforePt` SHALL carry no direct spacing, while one in a style without it SHALL take the house space above it
 
 #### Scenario: [SDX-MDOC-PARASTYLE-03] an unknown style name or an indent conflict with the style fails before any output
 - **GIVEN** a `style` the profile does not define, a style written in another case, a profile with no `paragraphStyles`, a tag whose `indent-first` meets its style's hanging indent, and a tag whose `indent-left` is smaller than its style's hanging indent
@@ -88,4 +92,4 @@ by its words SHALL keep its source tag.
 - **WHEN** the edits are pulled with the build's profile
 - **THEN** the pulled source SHALL keep the tag around the edited definition, write the retyped and the added paragraph as `{% paragraph-layout style="Definition" %}`, and the pull SHALL be complete
 - **AND** the pulled source SHALL build under the same profile with every check passing
-- **AND** a change to the Definition style's type, name, next style or linked style SHALL be reported as `PULL_STYLE_CHANGED`, while Word's style metadata (`w:customStyle`, `w:uiPriority`, `w:rsid`) and a next style naming the style itself SHALL not
+- **AND** a change to the Definition style's type, name, next style, linked style or default flag SHALL be reported as `PULL_STYLE_CHANGED`, while Word's style metadata (`w:customStyle`, `w:uiPriority`, `w:rsid`) and a next style naming the style itself SHALL not

@@ -10,6 +10,7 @@ import {
   TOC_STYLES,
   creationDefaults,
   creationStyles,
+  paragraphStyleId,
   resolveCreationProfile,
   styleAlignment,
   textWidthTwips,
@@ -656,6 +657,8 @@ function keepNextKind(kind: CreationBlockKind): KeepNextBlockKind {
 
 /** Signer, legend, table and page-break rules that relate a block to its neighbours. */
 function applyNeighbourRules(section: SectionState, profile: CreationProfile): void {
+  // Profile styles that set their own space before: the space above a paragraph after a table is theirs.
+  const spacedStyles = new Set(Object.entries(profile.paragraphStyles ?? {}).filter(([, style]) => style.spacingBeforePt !== undefined).map(([name]) => paragraphStyleId(name)));
   section.entries.forEach((entry, index) => {
     const previous = section.entries[index - 1];
     const previousLast = previous ? paragraphsOf(previous.blocks).at(-1) : undefined;
@@ -668,8 +671,10 @@ function applyNeighbourRules(section: SectionState, profile: CreationProfile): v
       first.spacing = { ...first.spacing, beforeTwips: twipsFromPt(FIRST_SIGNER_BEFORE_PT) };
     }
     if (keepsPreviousWithNext(keepNextKind(entry.kind), previous && keepNextKind(previous.kind)) && previousLast && previous?.blocks.at(-1) === previousLast) previousLast.keepNext = true;
-    // A table ends without paragraph spacing; the next paragraph takes the house after-spacing above it.
-    if (previous?.blocks.at(-1)?.kind === 'table' && first?.kind === 'paragraph' && first.spacing?.beforeTwips === undefined) {
+    // A table ends without paragraph spacing; the next paragraph takes the house after-spacing above it, unless
+    // its named style sets its own space before (zero included).
+    if (previous?.blocks.at(-1)?.kind === 'table' && first?.kind === 'paragraph' && first.spacing?.beforeTwips === undefined
+      && !(first.styleId !== undefined && spacedStyles.has(first.styleId))) {
       first.spacing = { ...first.spacing, beforeTwips: twipsFromPt(profile.spacingAfterPt) };
     }
   });

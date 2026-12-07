@@ -1144,7 +1144,9 @@ paragraph-layout vocabulary in the profile's units: `align` (`left`,
 `center`, `right`, `justify`), `indentLeftIn`, `indentFirstIn` and
 `indentHangingIn` (the same `0.25` to `2` inch values, under the same rules:
 a hanging indent at most the left indent, never with a first-line indent),
-`spacingBeforePt` and `spacingAfterPt` (0 to 72 points), and `keepWithNext`
+`spacingBeforePt` and `spacingAfterPt` (0 to 72 points; a style's space
+before also stands above a paragraph that follows a table, in place of the
+house spacing there), and `keepWithNext`
 and `keepLines` (`true` or `false`). `basedOn` is `"Body Text"`, the
 default, so the style keeps the body's justification and spacing unless it
 sets its own, or `"Normal"`. A style name is letters and digits, starting
@@ -1165,7 +1167,8 @@ define fails with `UNKNOWN_PARAGRAPH_STYLE` before anything is written, in
 to both). `pull` writes a paragraph a reader adds in a named style as a
 `{% paragraph-layout style="..." %}` tag, and a wording edit inside a styled
 paragraph keeps its tag. A change to a named style itself in Word (its
-properties, type, name or next style) is reported as `PULL_STYLE_CHANGED`,
+properties, type, name, next or linked style, or making it the default
+style) is reported as `PULL_STYLE_CHANGED`,
 since the next build takes the style from the profile again.
 
 ### Running headers, footers and first pages
