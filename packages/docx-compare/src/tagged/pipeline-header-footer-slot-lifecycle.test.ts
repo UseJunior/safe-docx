@@ -536,6 +536,27 @@ describe('header/footer attached to or dropped from a surviving section (#1394)'
     );
   }
 
+  test('tracks a footer dropped from a document that declares W as the default namespace', async ({ given, when, then }: AllureBddContext) => {
+    // Unprefixed W elements; W attributes keep the `w:` prefix, which attributes need to be namespaced.
+    // `xmlns` goes first: xmldom 0.9 `lookupPrefix` returns '' only when the default declaration precedes `xmlns:w`.
+    const withDefaultNamespace = async (buffer: Buffer): Promise<Buffer> => {
+      const archive = await DocxArchive.load(buffer);
+      archive.setDocumentXml((await archive.getDocumentXml())
+        .replace(/<(\/?)w:/gu, '<$1')
+        .replace('<document ', `<document xmlns="${W_NS}" `));
+      return archive.save();
+    };
+    const [original, revised] = await given('a default footer the revision drops, in documents with W as the default namespace', async () =>
+      Promise.all([
+        withDefaultNamespace(await packageWith(paragraph('Body'), ref('footer', 'rIdF'), [
+          story('rIdF', 'footer', 'footer1.xml', paragraph('Confidential')),
+        ])),
+        withDefaultNamespace(await packageWith(paragraph('Body, revised'), '', [])),
+      ]));
+    const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+    await expectSlotRedline({ then }, original, revised, result);
+  });
+
   test('reports, rather than tracks, a header dropped that holds a data-bound content control', async ({ given, when, then }: AllureBddContext) => {
     const header = story('rIdH', 'header', 'header1.xml',
       '<w:sdt><w:sdtPr><w:dataBinding w:xpath="/root/title" w:storeItemID="{00000000-0000-0000-0000-000000000001}"/></w:sdtPr>' +
