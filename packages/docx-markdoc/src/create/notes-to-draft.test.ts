@@ -6,7 +6,7 @@ import { describe, expect } from 'vitest';
 import { parseXml } from '@usejunior/docx-core';
 import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
 import { runCli } from '../cli-run.js';
-import { runCreateCommand } from './cli-create.js';
+import { notesSummary, runCreateCommand } from './cli-create.js';
 import { createDocumentFromMarkdoc, notesCheck, type CreationCertificate } from './create.js';
 import type { CreationLowering } from './lower.js';
 import { projectSourceText } from './oracle.js';
@@ -662,6 +662,7 @@ describe('Traceability: notes to draft in created documents', () => {
       const onlyQuote = await createDocumentFromMarkdoc(quoting(CLAUSE));
       expect(onlyQuote.certificate.passed).toBe(true);
       expect(onlyQuote.certificate.checks.notes).toMatchObject({ passed: true, notes: { dropped: 1 }, leak: { checkedTexts: 0, shownTexts: 1, fullyShownNotes: 1, leakedParts: [], negativeControlDetected: 'not applicable' } });
+      expect(notesSummary(onlyQuote.certificate.checks.notes!)).toBe('notes ok (comments: 1 anchor, 0 rendered as comments, 1 dropped (1 only quoting text the document shows, nothing to check); negative controls ok, except internal text absent: not applicable)');
 
       // A sentence that wraps the quote in internal words is not itself shown, so it is searched (and found when leaked).
       const WRAPPED = `Client said ${CLAUSE.slice(0, -1)} is too short and wants 45.`;

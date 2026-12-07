@@ -1045,7 +1045,8 @@ such as an unclosed tag, and headings below `###`.
   still searched. The check's `leak.checkedTexts` counts the texts searched,
   `leak.shownTexts` those left out as rendered text, and
   `leak.fullyShownNotes` the dropped notes with nothing left to search, whose
-  leak negative control is then `not applicable`. `pull` refuses a source with
+  leak negative control is then `not applicable` (the summary line counts
+  them as `only quoting text the document shows`). `pull` refuses a source with
   notes (`PULL_NOTES_UNSUPPORTED`) before reading the certificate or the
   edited DOCX, and writes nothing. In comments mode an anchor cannot sit in a
   heading or list item that a text cross-reference (`show="text"`) shows.
