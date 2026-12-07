@@ -39,6 +39,7 @@ import {
 } from '@usejunior/docx-core';
 import { XMLSerializer } from '@xmldom/xmldom';
 import { countWordprocessingParagraphs } from '../admission.js';
+import { checkTimeBudget, currentTimeBudget } from '../timeBudget.js';
 import { MAX_WEIGHTED_CELLS } from '../weightedAlignment.js';
 import { numberingListMembership } from './numberingIntegration.js';
 import { revisionStoryPartPaths } from './revisionMarkup.js';
@@ -644,7 +645,7 @@ interface ScannedBlock {
   text: string;
   /** Whether every element child is named `pPr`. */
   onlyParagraphProperties: boolean;
-  /** `w:instrText` contents and `w:fldChar` types, each in document order. */
+  /** `w:instrText` contents, decoded as `decodedText` reads them, and `w:fldChar` types, each in document order. */
   instructions: string[];
   fieldCharacters: string[];
 }
@@ -680,8 +681,10 @@ function scanStory(xml: string, blocks: readonly Block[]): { blocks: ScannedBloc
       depth -= 1;
       if (name === 'w:instrText' && instructionStart >= 0) {
         const instruction = xml.slice(instructionStart, tagOpen);
-        if (instruction.includes('<')) return undefined;
-        if (current >= 0) scanned[current]!.instructions.push(instruction);
+        // Read as the comparison reads it; an instruction that cannot be read exactly leaves no plan.
+        const decoded = instruction.includes('<') ? undefined : decodedText(instruction);
+        if (decoded === undefined) return undefined;
+        if (current >= 0) scanned[current]!.instructions.push(decoded);
         instructionStart = -1;
       }
       if (propertiesOwner) {
@@ -745,9 +748,18 @@ function scanStory(xml: string, blocks: readonly Block[]): { blocks: ScannedBloc
   return { blocks: scanned, paragraphs };
 }
 
-/** Character data as a parser reads it, or undefined when it holds a reference or line ending this does not model. */
-function decodedText(raw: string): string | undefined {
-  if (raw.includes('\r')) return undefined;
+/** xmldom's line endings: each becomes a line feed when it parses text. */
+const LINE_ENDINGS = /\r[\n\u0085]|[\r\u0085\u2028\u2029]/gu;
+
+/**
+ * Character data as the comparison reads it, or undefined when it holds a
+ * reference this does not model. The comparison parses each document,
+ * serializes it and parses it again before it aligns, so line endings are
+ * normalized, references decoded, and the line endings that references
+ * produced (`&#13;`, `&#x85;`, `&#x2028;`) normalized in turn.
+ */
+function decodedText(written: string): string | undefined {
+  const raw = written.replace(LINE_ENDINGS, '\n');
   if (!raw.includes('&')) return raw;
   let unread = false;
   const text = raw.replace(/&(?:#x([0-9a-fA-F]+)|#(\d+)|(\w+));?/gu, (reference, hex: string | undefined, decimal: string | undefined, name: string | undefined) => {
@@ -761,7 +773,7 @@ function decodedText(raw: string): string | undefined {
     if (!(code > 0 && code <= 0x10ffff) || (code >= 0xd800 && code <= 0xdfff)) { unread = true; return reference; }
     return String.fromCodePoint(code);
   });
-  return unread || /&(?![#\w]+;)/u.test(raw) ? undefined : text;
+  return unread || /&(?![#\w]+;)/u.test(raw) ? undefined : text.replace(LINE_ENDINGS, '\n');
 }
 
 function parsedPart(xml: string | null): Document | null {
@@ -969,7 +981,7 @@ function fieldContexts(scanned: readonly ScannedBlock[]): Map<number, string> {
   scanned.forEach((block, index) => {
     for (const instruction of block.instructions) {
       const active = stack[stack.length - 1];
-      if (active && !active.separated) active.instruction.push(decodedText(instruction) ?? instruction);
+      if (active && !active.separated) active.instruction.push(instruction);
     }
     for (const type of block.fieldCharacters) {
       if (type === 'begin') stack.push({ start: index, instruction: [], separated: false });
@@ -1020,6 +1032,7 @@ export function longestAlignments(original: readonly string[], revised: readonly
     if (offsets[i + 1]! > MAX_EXAMINED_ANCHORS) return undefined;
   }
   const total = offsets[original.length]!;
+  const budget = currentTimeBudget();
   const ending = new Int32Array(total);
   const starting = new Int32Array(total);
   /** `tails[k]`: the smallest last column of a chain of length k + 1 seen so far. */
@@ -1029,6 +1042,7 @@ export function longestAlignments(original: readonly string[], revised: readonly
       const i = forward ? step : original.length - 1 - step;
       const columns = candidates[i];
       if (!columns) continue;
+      budget.check('elision.plan');
       // Largest column first, so two anchors of one row never chain.
       for (let n = 0; n < columns.length; n++) {
         const slot = forward ? columns.length - 1 - n : n;
@@ -1311,6 +1325,7 @@ export async function planUnchangedRunElision(
   let alignment: ElisionPlan['alignment'];
   for (;;) {
     if (runs.length === 0) return undefined;
+    checkTimeBudget('elision.plan');
     const originalReduced = originalView.keys(runs.map((run) => run.original));
     const revisedReduced = revisedView.keys(runs.map((run) => run.revised));
     if (!originalReduced || !revisedReduced) return undefined;

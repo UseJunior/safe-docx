@@ -172,6 +172,7 @@ import {
 import {
   ComparisonError,
   ComparisonInputError,
+  ComparisonTimeoutError,
   comparisonErrorInfo,
 } from '../errors.js';
 import { atComparisonBoundary } from '../boundary.js';
@@ -2526,7 +2527,9 @@ async function planElision(
     return await planUnchangedRunElision(original, revised, {
       numberingEnabled: options.numbering?.enabled ?? DEFAULT_NUMBERING_OPTIONS.enabled,
     });
-  } catch {
+  } catch (error) {
+    // Running out of time is the comparison's outcome, not a reason to start the full comparison.
+    if (error instanceof ComparisonTimeoutError) throw error;
     countOperation('elision.planFailed');
     return undefined;
   }

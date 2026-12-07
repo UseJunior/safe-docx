@@ -18,6 +18,8 @@ import {
   stopOperationCounting,
 } from '@usejunior/docx-core';
 import { compareDocuments, DocumentTooLargeError } from '../index.js';
+import { ComparisonTimeoutError } from '../errors.js';
+import { withTimeBudget } from '../timeBudget.js';
 import { compareDocumentsAtomizer } from './pipeline.js';
 import {
   alignsAsPlanned,
@@ -30,6 +32,7 @@ import {
 } from './unchangedRunElision.js';
 import { siblingAlignmentKeys } from './taggedTreeConstruction.js';
 import { computeNumberingIdentities } from './numberingIntegration.js';
+import { XMLSerializer } from '@xmldom/xmldom';
 import { testAllure } from '../testing/allure-test.js';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 
@@ -606,13 +609,15 @@ describe('set-aside blocks are ones every longest alignment pairs', () => {
     expect(withCanonicalRevisionIds(await documentXml(elided.document)))
       .toBe(withCanonicalRevisionIds(await documentXml(full.document)));
     expect(elided.stats).toEqual(full.stats);
+    // The inputs are read as the comparison reads them: parsed, serialized and parsed again.
+    const asCompared = async (document: Buffer) => parseXml(new XMLSerializer().serializeToString(parseXml(await documentXml(document))));
     const redline = await documentXml(elided.document);
     const accepted = parseXml(redline);
     acceptChanges(accepted);
-    expect(paragraphTexts(accepted)).toEqual(paragraphTexts(parseXml(await documentXml(revised))));
+    expect(paragraphTexts(accepted)).toEqual(paragraphTexts(await asCompared(revised)));
     const rejected = parseXml(redline);
     rejectChanges(rejected);
-    expect(paragraphTexts(rejected)).toEqual(paragraphTexts(parseXml(await documentXml(original))));
+    expect(paragraphTexts(rejected)).toEqual(paragraphTexts(await asCompared(original)));
     return { elidedBlocks: operations['elision.elidedBlocks'] ?? 0, full };
   }
 
@@ -642,6 +647,28 @@ describe('set-aside blocks are ones every longest alignment pairs', () => {
       },
       120_000,
     );
+  }
+
+  // Line endings the comparison reads as a line feed, after it parses,
+  // serializes and parses each document again.
+  const lineEndings: Array<[string, string]> = [
+    ['next line', String.fromCharCode(0x85)],
+    ['line separator', String.fromCharCode(0x2028)],
+    ['paragraph separator', String.fromCharCode(0x2029)],
+    ['carriage return reference', '&#13;'],
+    ['carriage return and line feed', '\r\n'],
+  ];
+  for (const [label, ending] of lineEndings) {
+    test(`text with a ${label} is keyed as the comparison reads it, so look-alike copies written with a line feed are seen`, async () => {
+      const twoLines = (index: number, separator: string, pPr = '') => said(`Distinct clause ${index}${separator}continuation.`, pPr);
+      const common = [...distinct('Prefix', 2), ...Array.from({ length: 20 }, (_, index) => twoLines(index, ending)), ...distinct('Suffix', 2)];
+      const extra = distinct('Extra', 4);
+      const copies = Array.from({ length: 20 }, (_, index) => twoLines(index, '\n', spaced(240)));
+      const { full } = await expectSameAsFull(
+        await buildDocxFromBodyXml([...common, ...extra].join('')),
+        await buildDocxFromBodyXml([...copies, ...extra, ...common].join('')));
+      expect(full.stats.formatChanges).toBeGreaterThan(1);
+    }, 120_000);
   }
 
   test('a group of look-alike blocks at the edge of a run keeps the run, less the blocks whose pairing is contested', async () => {
@@ -698,12 +725,16 @@ describe('set-aside blocks are ones every longest alignment pairs', () => {
       field,
       table,
       '<w:p w:rsidR="00AB12CD"><w:r w:rsidR="00AB12CD"><w:t>Stamped</w:t></w:r></w:p>',
+      ...lineEndings.map(([, ending]) => said(`Two${ending}lines`)),
+      said('A reference to a line feed&#10;and a tab&#9;.'),
+      field.replace(' PAGE ', ` PAGE${String.fromCharCode(0x85)}\\* MERGEFORMAT `),
     ];
     const document = await numbered(blocks.join(''));
     const planned = await planAlignmentKeys(document, document);
     expect(planned).toBeDefined();
     const archive = await DocxArchive.load(document);
-    const root = parseXml(await archive.getDocumentXml()).documentElement!;
+    // The comparison parses, serializes and parses each document again before it aligns.
+    const root = parseXml(new XMLSerializer().serializeToString(parseXml(await archive.getDocumentXml()))).documentElement!;
     const bodyElement = Array.from(root.childNodes).find((node) => node.nodeType === 1 && (node as Element).localName === 'body') as Element;
     const identities = computeNumberingIdentities(root, {
       numberingXml: (await archive.getNumberingXml()) ?? undefined,
@@ -726,6 +757,18 @@ describe('set-aside blocks are ones every longest alignment pairs', () => {
     expect(alignsAsPlanned(plan!, left.slice(1), right)).toBe(false);
     // Two blocks the plan keyed apart that the comparison keys alike.
     expect(alignsAsPlanned(plan!, [left[1]!, ...left.slice(1)], right)).toBe(false);
+  }, 120_000);
+
+  test('the planner checks the time budget, and running out of it ends the comparison instead of starting the full one', async () => {
+    const original = await buildDocxFromBodyXml(body(40));
+    const revised = await buildDocxFromBodyXml(body(40, (index) => index === 39 ? clause(39, 'Clause 39 is new.') : undefined));
+    startOperationCounting();
+    const outcome = await withTimeBudget(60_000, () => compareDocumentsAtomizer(original, revised, { date: DATE }), () => true)
+      .then(() => undefined, (error: unknown) => error);
+    const operations = stopOperationCounting();
+    expect(outcome).toBeInstanceOf(ComparisonTimeoutError);
+    expect((outcome as ComparisonTimeoutError).detail).toMatchObject({ stage: 'elision.plan' });
+    expect(operations['elision.planFailed']).toBeUndefined();
   }, 120_000);
 
   test('longest alignments: a pair is forced only when every longest alignment holds it', () => {
