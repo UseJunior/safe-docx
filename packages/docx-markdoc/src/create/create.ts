@@ -784,6 +784,23 @@ const STYLE_JC: Readonly<Record<string, string>> = { left: 'left', center: 'cent
 /** The style ID each profile `basedOn` name stands for, duplicated on purpose from the profile. */
 const STYLE_PARENT_IDS: Readonly<Record<string, string>> = { 'Body Text': 'BodyText', Normal: 'Normal' };
 
+/** The key the document defaults take among the compared styles. */
+const DOCUMENT_DEFAULTS = '(document defaults)';
+
+/**
+ * The document defaults the profile calls for, as the read-back's token
+ * ({@link documentDefaultsReadback}) should read them: the house font on all
+ * four channels and its size in half-points, then the spacing after and the
+ * line spacing (240 is single). Duplicated on purpose from the profile's
+ * defaults.
+ */
+function expectedDocumentDefaults(profile: CreationProfile): string {
+  const font = profile.font;
+  const halfPoints = Math.round(profile.sizePt * 2);
+  return `rPr(rFonts(ascii=${font} cs=${font} eastAsia=${font} hAnsi=${font}) sz(val=${halfPoints}) szCs(val=${halfPoints})) `
+    + `pPr(spacing(after=${Math.round(profile.spacingAfterPt * 20)} line=${Math.round(240 * profile.lineSpacing)} lineRule=auto))`;
+}
+
 /** Style IDs docx-core declares beyond create's own: the footnote styles. */
 const GENERATED_STYLE_IDS: ReadonlySet<string> = new Set(['FootnoteText', 'FootnoteReference']);
 
@@ -791,9 +808,10 @@ const GENERATED_STYLE_IDS: ReadonlySet<string> = new Set(['FootnoteText', 'Footn
  * Each named style the style profile defines, as the read-back's token
  * ({@link namedStyleReadback}) should read it, by style ID (the name without
  * its spaces), and each style one is based on: Normal, which carries no
- * properties, and Body Text, which carries only the profile's body alignment.
- * A named style shows what it inherits, so a parent that changes changes it.
- * Computed from the profile, never from the lowering's style definitions.
+ * properties, and Body Text, which carries only the profile's body alignment,
+ * and the document defaults under them all. A named style shows what it
+ * inherits, so a parent that changes changes it. Computed from the profile,
+ * never from the lowering's style definitions.
  */
 function expectedNamedStyles(profile: CreationProfile): Record<string, string> {
   const out: Record<string, string> = {};
@@ -804,6 +822,7 @@ function expectedNamedStyles(profile: CreationProfile): Record<string, string> {
   for (const [name, style] of Object.entries(profile.paragraphStyles ?? {})) {
     // Body Text is itself based on Normal, so both are compared for a style based on it.
     for (const parent of style.basedOn === 'Normal' ? ['Normal'] : ['BodyText', 'Normal']) out[parent] = parents[parent]!;
+    out[DOCUMENT_DEFAULTS] = expectedDocumentDefaults(profile);
     const parts = ['type=paragraph', `name=${JSON.stringify(name)}`, `basedOn=${STYLE_PARENT_IDS[style.basedOn ?? 'Body Text']}`];
     if (style.align) parts.push(`jc=${STYLE_JC[style.align]}`);
     if (style.indentLeftIn !== undefined) parts.push(`ind.left=${Math.round(style.indentLeftIn * 1440)}`);
@@ -828,15 +847,18 @@ function namedStyleMismatches(expected: Readonly<Record<string, string>>, actual
 /**
  * Every named style the style profile defines, read back from styles.xml:
  * each must be there with its name, its parent and exactly the paragraph
- * properties the profile gives it, its parents must carry only what create
- * gives them, and styles.xml must hold no other style beyond create's own.
+ * properties the profile gives it, its parents and the document defaults
+ * must carry only what create gives them, and styles.xml must hold no other
+ * style beyond create's own.
  * Undefined when neither side has one. The negative control gives the first
  * expected style one more property and must be detected.
  */
 function namedStylesCheck(profile: CreationProfile, readback: CreationReadback): NamedStylesCheck | undefined {
   const expected = expectedNamedStyles(profile);
-  const actual = Object.fromEntries(Object.entries(readback.styles)
-    .filter(([id]) => id in expected || !(HOUSE_PARAGRAPH_STYLE_IDS.has(id) || GENERATED_STYLE_IDS.has(id))));
+  const actual = Object.fromEntries([
+    ...Object.entries(readback.styles).filter(([id]) => id in expected || !(HOUSE_PARAGRAPH_STYLE_IDS.has(id) || GENERATED_STYLE_IDS.has(id))),
+    ...(DOCUMENT_DEFAULTS in expected && readback.documentDefaults !== null ? [[DOCUMENT_DEFAULTS, readback.documentDefaults] as const] : []),
+  ]);
   if (Object.keys(expected).length === 0 && Object.keys(actual).length === 0) return undefined;
   const mismatches = namedStyleMismatches(expected, actual);
   const first = Object.keys(profile.paragraphStyles ?? {}).map((name) => name.replace(/ /gu, ''))[0];

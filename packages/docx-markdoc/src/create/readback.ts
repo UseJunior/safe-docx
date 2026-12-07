@@ -22,6 +22,8 @@ export type CreationReadback = {
    * does not declare for itself.
    */
   styles: Record<string, string>;
+  /** The document defaults of word/styles.xml as a token ({@link documentDefaultsReadback}), or null without any. */
+  documentDefaults: string | null;
   /** Per section: the default footer's paragraph texts, or null without a footer reference. */
   footers: FooterProjection[];
   /** Per section: the default header's paragraph texts, or null without a header reference. */
@@ -250,7 +252,8 @@ const IND_ATTRIBUTE_ORDER = ['left', 'start', 'right', 'end', 'firstLine', 'hang
  * (style formatting is not included): `pStyle=<id>` when its `w:pStyle` names
  * a style `create` does not declare for itself (a profile style), then
  * `jc=<val>`, then `ind.<attribute>=<value>` for every attribute of `w:ind`,
- * then `keepNext` and `keepLines` when on, such as
+ * then `keepNext` and `keepLines` when on (`keepNext=off` and `keepLines=off`
+ * when written switched off, which cancels a style's flag), such as
  * `pStyle=Definition jc=left ind.left=720 ind.hanging=720 keepNext`. Null when the paragraph has none.
  * The same reading applies to a `w:style`, whose `w:pPr` holds no `w:pStyle`.
  *
@@ -284,7 +287,8 @@ export function paragraphLayoutReadback(paragraph: Element): string | null {
   for (const name of ['keepNext', 'keepLines']) {
     const element = elementChildren(pPr).find((child) => isW(child, name));
     const value = element ? element.getAttributeNS(W, 'val') || element.getAttribute('w:val') || '' : undefined;
-    if (value !== undefined && !['false', '0', 'off'].includes(value)) parts.push(name);
+    // An explicit off is written as such: it cancels a keep flag the paragraph's style sets.
+    if (value !== undefined) parts.push(['false', '0', 'off'].includes(value) ? `${name}=off` : name);
   }
   return parts.length > 0 ? parts.join(' ') : null;
 }
@@ -325,10 +329,35 @@ export function namedStyleReadback(style: Element): string {
   return parts.join(' ');
 }
 
+/** An element's `w:` attributes, sorted by name, as `name=value` pairs. */
+function wAttributes(element: Element): string {
+  return Array.from(element.attributes).filter((attribute) => attribute.namespaceURI === W)
+    .map((attribute) => `${attribute.localName}=${attribute.value}`).sort().join(' ');
+}
+
+/**
+ * The document defaults as one token: `rPr(...)` with each child of
+ * `w:rPrDefault/w:rPr` as `name(attributes)`, then `pPr(...)` likewise for
+ * `w:pPrDefault/w:pPr`, every attribute read, so any default the build did
+ * not mean to write shows. Null without `w:docDefaults`.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.7.5.1
+ */
+export function documentDefaultsReadback(styles: Document): string | null {
+  const defaults = styles.getElementsByTagNameNS(W, 'docDefaults').item(0);
+  if (!defaults) return null;
+  const listed = (holder: string, properties: string) => {
+    const outer = elementChildren(defaults).find((child) => isW(child, holder));
+    const inner = outer ? elementChildren(outer).find((child) => isW(child, properties)) : undefined;
+    return `${properties}(${inner ? elementChildren(inner).map((child) => `${child.localName}(${wAttributes(child)})`).join(' ') : ''})`;
+  };
+  return `${listed('rPrDefault', 'rPr')} ${listed('pPrDefault', 'pPr')}`;
+}
+
 /** Every style of word/styles.xml, by ID ({@link CreationReadback.styles}). */
-function readStyleDefinitions(xml: string): Record<string, string> {
+function readStyleDefinitions(document: Document): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const style of Array.from(parseXml(xml).getElementsByTagNameNS(W, 'style'))) {
+  for (const style of Array.from(document.getElementsByTagNameNS(W, 'style'))) {
     out[style.getAttributeNS(W, 'styleId') || style.getAttribute('w:styleId') || ''] = namedStyleReadback(style);
   }
   return out;
@@ -421,7 +450,9 @@ export async function readCreatedDocx(buffer: Buffer): Promise<CreationReadback>
   const layouts: Array<string | null> = [];
   blockParagraphs(body, paragraphs, inTableCell, false, references, crossReferences, bookmarks, layouts);
   const tableOfContents = readTableOfContents(body);
-  const styles = zip.file('word/styles.xml') ? readStyleDefinitions(await read('word/styles.xml')) : {};
+  const stylesPart = zip.file('word/styles.xml') ? parseXml(await read('word/styles.xml')) : undefined;
+  const styles = stylesPart ? readStyleDefinitions(stylesPart) : {};
+  const documentDefaults = stylesPart ? documentDefaultsReadback(stylesPart) : null;
   const footnoteCrossReferences: Array<CrossReferenceSite & { note: number }> = [];
   const footnotes = await readFootnotes(read, zip.file('word/footnotes.xml') !== null, references, footnoteCrossReferences);
 
@@ -472,5 +503,6 @@ export async function readCreatedDocx(buffer: Buffer): Promise<CreationReadback>
     pageNumbering,
     ...(tableOfContents ? { tableOfContents } : {}),
     styles,
+    documentDefaults,
   };
 }

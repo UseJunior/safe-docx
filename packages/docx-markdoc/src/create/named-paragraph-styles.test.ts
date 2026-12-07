@@ -143,8 +143,8 @@ describe('Traceability: named paragraph styles in created documents', () => {
         mismatches: [],
         negativeControls: { changedLayout: true, droppedParagraph: true, movedLayout: true },
       });
-      // Both named styles, and Normal and Body Text, which they are based on.
-      expect(created.certificate.checks.styles).toEqual({ passed: true, styles: 4, mismatches: [], negativeControlDetected: true });
+      // Both named styles, Normal and Body Text, which they are based on, and the document defaults under them.
+      expect(created.certificate.checks.styles).toEqual({ passed: true, styles: 5, mismatches: [], negativeControlDetected: true });
       // The source oracle reads the style name straight from the tag.
       expect(projectSourceText(AGREEMENT).body.map((entry) => entry.layout ?? null)).toEqual([null, 'pStyle=Definition', 'pStyle=Definition', null]);
       expect(created.certificate.profile.paragraphStyles).toEqual(PROFILE.paragraphStyles);
@@ -332,6 +332,31 @@ describe('Traceability: named paragraph styles in created documents', () => {
       });
       expect(parent.checks.styles?.mismatches).toEqual([{ style: 'BodyText', expected: 'type=paragraph name="Body Text" basedOn=Normal jc=both', actual: 'type=paragraph name="Body Text" basedOn=Normal jc=both ind.left=360' }]);
 
+      // So are the document defaults under them all: a larger default size fails.
+      const defaults = await certificateOf((lowering) => ({ ...lowering, spec: { ...lowering.spec, defaults: { ...lowering.spec.defaults, run: { ...lowering.spec.defaults!.run, sizePt: 24 } } } }));
+      expect(defaults.checks.styles?.mismatches).toEqual([expect.objectContaining({ style: '(document defaults)', actual: expect.stringContaining('sz(val=48)') })]);
+
+      // A direct keep-with-next switched off cancels a style's flag, so it is not the same as none.
+      const keepProfile = { paragraphStyles: { Caption: { keepWithNext: true } } };
+      const keepSource = '{% paragraph-layout style="Caption" %}If to the Buyer:{% /paragraph-layout %}\n\nAcme Corporation\n';
+      expect((await createDocumentFromMarkdoc(keepSource, { profile: keepProfile })).certificate.passed).toBe(true);
+      const keepOff = await createDocumentFromMarkdoc(keepSource, {
+        profile: keepProfile,
+        transformLowering: (lowering) => {
+          const spec = structuredClone(lowering.spec);
+          const paragraph = spec.sections[0]!.blocks[0]!;
+          if (paragraph.kind !== 'paragraph') throw new Error('expected a paragraph');
+          paragraph.keepNext = false;
+          // The projection follows the spec, so only the source oracle can tell.
+          return { ...lowering, spec, projection: { ...lowering.projection, layouts: ['pStyle=Caption keepNext=off', null] } };
+        },
+      }).then(() => undefined, (caught: { code?: string; details?: unknown }) => caught);
+      expect(keepOff?.code).toBe('CREATION_VERIFICATION_FAILED');
+      expect((keepOff!.details as CreationCertificate).checks.roundTrip.paragraphLayout?.mismatches[0]).toMatchObject({
+        expected: expect.stringMatching(/^pStyle=Caption \| If to the Buyer:/u),
+        actual: expect.stringMatching(/^pStyle=Caption keepNext=off \| If to the Buyer:/u),
+      });
+
       // A style the profile does not define, added to styles.xml, fails too.
       const extra = await certificateOf((lowering) => ({ ...lowering, spec: { ...lowering.spec, styles: [...lowering.spec.styles!, { styleId: 'Stray', name: 'Stray', type: 'paragraph' }] } }));
       expect(extra.checks.styles?.mismatches).toEqual([{ style: 'Stray', expected: null, actual: 'type=paragraph name="Stray"' }]);
@@ -375,7 +400,7 @@ describe('Traceability: named paragraph styles in created documents', () => {
       expect(rebuilt.certificate.passed).toBe(true);
       expect((await bodyParagraphs(rebuilt.docx)).map((paragraph) => paragraph.style)).toEqual((await bodyParagraphs(edited)).map((paragraph) => paragraph.style));
 
-      // A reader's change to the style itself: its type, name or next style is reported; Word's metadata is not.
+      // A reader's change to the style itself: its type, name, next or linked style is reported; Word's metadata is not.
       const restyled = async (change: (xml: string) => string) => {
         const zip = await JSZip.loadAsync(base.docx);
         const xml = await zip.file('word/styles.xml')!.async('string');
@@ -389,6 +414,7 @@ describe('Traceability: named paragraph styles in created documents', () => {
         (xml: string) => xml.replace(definition, '<w:style w:type="character" w:styleId="Definition"><w:name w:val="Definition"/>'),
         (xml: string) => xml.replace(definition, '<w:style w:type="paragraph" w:styleId="Definition"><w:name w:val="Defined Term"/>'),
         (xml: string) => xml.replace(definition, `${definition}<w:next w:val="BodyText"/>`),
+        (xml: string) => xml.replace(definition, `${definition}<w:link w:val="DefinitionChar"/>`),
       ]) {
         const result = await restyled(change);
         expect(result.complete).toBe(false);

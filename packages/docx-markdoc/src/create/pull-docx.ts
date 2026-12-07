@@ -655,8 +655,8 @@ const FOOTNOTE_STYLE_IDS: ReadonlySet<string> = new Set(['FootnoteText', 'Footno
 
 /**
  * What a reader can change about a style the style profile names, beyond its
- * properties: its type, its name, and its next style (none and itself are the
- * same, since a style without `w:next` continues itself). Compared only for
+ * properties: its type, its name, its next style (none and itself are the
+ * same, since a style without `w:next` continues itself) and its linked style. Compared only for
  * styles create does not declare for itself, whose names are the profile's.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
@@ -665,7 +665,8 @@ function profileStyleIdentity(style: Element, id: string): string {
   const name = child(style, 'name');
   const next = child(style, 'next');
   const nextId = next ? attr(next, 'val') : null;
-  return `type=${attr(style, 'type') ?? ''};name=${name ? attr(name, 'val') ?? '' : ''};next=${nextId === null || nextId === id ? '' : nextId}`;
+  const link = child(style, 'link');
+  return `type=${attr(style, 'type') ?? ''};name=${name ? attr(name, 'val') ?? '' : ''};next=${nextId === null || nextId === id ? '' : nextId};link=${link ? attr(link, 'val') ?? '' : ''}`;
 }
 
 /** A detached run holding `rPr`, so a style's run properties read like a run's. */

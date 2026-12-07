@@ -750,7 +750,8 @@ package, determinism, read-back and brownfield-import checks:
   its name, the style it is based on, and exactly the alignment, indents,
   spacing and keep flags the profile gives it, nothing more. Body Text and
   Normal, which named styles inherit from, must carry only what `create`
-  gives them. A missing, changed or extra style fails; the negative control
+  gives them, and so must the document defaults (the font, size and
+  spacing from the profile). A missing, changed or extra style fails; the negative control
   adds a property to one expected style.
 - **PDF words.** When a PDF is rendered, its text layer (`pdftotext -raw`)
   must match the source word for word. Generated text is worked out from the
@@ -1146,8 +1147,9 @@ a hanging indent at most the left indent, never with a first-line indent),
 `spacingBeforePt` and `spacingAfterPt` (0 to 72 points), and `keepWithNext`
 and `keepLines` (`true` or `false`). `basedOn` is `"Body Text"`, the
 default, so the style keeps the body's justification and spacing unless it
-sets its own, or `"Normal"`. A style name is letters and digits with single
-spaces between words ("Recital Text"); its style ID is the name without
+sets its own, or `"Normal"`. A style name is letters and digits, starting
+with a letter, with single spaces between words and at most 40 characters
+("Recital Text"); its style ID is the name without
 spaces (`RecitalText`). It may not be a style `create` declares itself
 (`Body Text`, `Quote`, `Title`, ...), `Normal`, a footnote style or Word's
 `heading 1`-`9` and `toc 1`-`9`, and two names may not differ only in case

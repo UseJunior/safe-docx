@@ -105,8 +105,9 @@ export function paragraphLayoutToken(paragraph: Pick<ParagraphSpec, 'styleId' | 
   if (indent.rightTwips !== undefined) parts.push(`ind.right=${indent.rightTwips}`);
   if (indent.firstLineTwips !== undefined) parts.push(`ind.firstLine=${indent.firstLineTwips}`);
   if (indent.hangingTwips !== undefined) parts.push(`ind.hanging=${indent.hangingTwips}`);
-  if (paragraph.keepNext) parts.push('keepNext');
-  if (paragraph.keepLines) parts.push('keepLines');
+  // An explicit false is written as w:val="0", which cancels a keep flag the paragraph's style sets.
+  if (paragraph.keepNext !== undefined) parts.push(paragraph.keepNext ? 'keepNext' : 'keepNext=off');
+  if (paragraph.keepLines !== undefined) parts.push(paragraph.keepLines ? 'keepLines' : 'keepLines=off');
   return parts.length > 0 ? parts.join(' ') : null;
 }
 
