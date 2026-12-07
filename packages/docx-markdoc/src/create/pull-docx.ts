@@ -1,6 +1,7 @@
 import JSZip from 'jszip';
 import { OOXML, parseXml } from '@usejunior/docx-core';
 import { DocxMarkdocError } from '../errors.js';
+import { HOUSE_PARAGRAPH_STYLE_IDS } from './profile.js';
 import { paragraphReadbackText } from './readback.js';
 
 const W = OOXML.W_NS;
@@ -74,8 +75,10 @@ export type PullDocx = {
   footnotes: string[][];
   /** The bookmark names every cross-reference targets, in the body, the notes and the running text, sorted. */
   referenceTargets: string[];
-  /** The style definitions creation uses and the document defaults, as signatures by style id. */
+  /** Every style definition, as a signature by style id. */
   styles: Record<string, string>;
+  /** The document defaults, as a signature; kept apart from the styles so no style id can stand in for them. */
+  documentDefaults: string | null;
   /** Each paragraph style's alignment, through its basedOn chain, when it sets one. */
   styleAlignments: Record<string, string | undefined>;
   /** Each body table's structure (rows, cells, grid, spans and merges), as a signature, in reading order. */
@@ -632,21 +635,69 @@ function styleSignature(rPr: Element | undefined, pPr: Element | undefined, base
   // runFormatSignature reads a run's rPr; wrap the style's rPr the same way.
   const runParts = rPr ? runFormatSignature(wrapRunProperties(rPr)) : '';
   const paragraph = paragraphPropertySignature(pPr).split(';').filter((part) => part && !equivalent.includes(part)).join(';');
-  return [`basedOn=${basedOn ?? ''}`, `run(${runParts})`, `paragraph(${paragraph})`].join(';');
+  // The property signature reads a distributed w:jc as both; a style create rebuilds would lose the distribution, and
+  // every paragraph in or based on the style with it, so a style's distribution is compared on its own.
+  const jc = child(pPr, 'jc');
+  const distributed = jc !== undefined && attr(jc, 'val') === 'distribute';
+  return [`basedOn=${basedOn ?? ''}`, `run(${runParts})`, `paragraph(${paragraph})`, ...(distributed ? ['distribute'] : [])].join(';');
 }
 
 /**
  * Paragraph properties a style may gain or lose on a Word save without
- * changing anything: `w:jc="left"` where nothing it inherits aligns
- * otherwise, and the outline level a built-in `heading N` style has anyway.
+ * changing anything: an alignment equal to the one it inherits (`left`
+ * where it inherits none), and the outline level a built-in `heading N`
+ * style has anyway. A distributed alignment stays apart from `both` (see
+ * {@link styleSignature}).
  */
 function equivalentStyleParts(style: Element, inheritedAlignment: string | undefined): string[] {
-  const parts: string[] = [];
-  if (inheritedAlignment === undefined || inheritedAlignment === 'left') parts.push('jc=left');
+  const parts: string[] = [`jc=${inheritedAlignment ?? 'left'}`];
   const name = child(style, 'name');
   const heading = /^heading ([1-9])$/iu.exec(name ? attr(name, 'val') ?? '' : '');
   if (heading) parts.push(`outlineLvl(val=${Number(heading[1]) - 1})`);
   return parts;
+}
+
+/**
+ * The `w:style` children {@link profileStyleIdentity} reads (or the
+ * signature does), and Word's style-list metadata, which a save may add or
+ * change: priority, gallery membership, unhide-when-used, revision IDs and
+ * the personal e-mail flags.
+ */
+const PROFILE_STYLE_READ: ReadonlySet<string> = new Set([
+  'name', 'basedOn', 'next', 'link', 'hidden', 'semiHidden', 'locked', 'pPr', 'rPr',
+  'uiPriority', 'unhideWhenUsed', 'qFormat', 'rsid', 'personal', 'personalCompose', 'personalReply',
+]);
+
+/** The footnote styles docx-core declares; like the house styles, their identity is Word's own. */
+const FOOTNOTE_STYLE_IDS: ReadonlySet<string> = new Set(['FootnoteText', 'FootnoteReference']);
+
+/**
+ * What a reader can change about a style the style profile names, beyond its
+ * properties: its type, its name, its next style (none and itself are the
+ * same, since a style without `w:next` continues itself), its linked style,
+ * whether it is the default style of its type, and whether it is hidden,
+ * semi-hidden or locked. Compared only for
+ * styles create does not declare for itself, whose names are the profile's.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+ */
+function profileStyleIdentity(style: Element, id: string): string {
+  const name = child(style, 'name');
+  const next = child(style, 'next');
+  const nextId = next ? attr(next, 'val') : null;
+  const link = child(style, 'link');
+  // w:default (ST_OnOff): whether paragraphs with no w:pStyle take this style.
+  const isDefault = ['1', 'true', 'on'].includes(attr(style, 'default') ?? '');
+  // w:hidden, w:semiHidden and w:locked (ST_OnOff, on when present without w:val): a hidden or semi-hidden style leaves
+  // Word's style lists, a locked one cannot be applied, and a rebuild from the profile would clear any of them.
+  const flag = (localName: string) => {
+    const element = child(style, localName);
+    return element !== undefined && !['false', '0', 'off'].includes(attr(element, 'val') ?? '');
+  };
+  // Any other child but Word's style-list metadata (aliases, autoRedefine and the like) is listed with its attributes.
+  const other = elementChildren(style).filter((node) => !PROFILE_STYLE_READ.has(node.localName))
+    .map((node) => `${node.localName}(${Array.from(node.attributes).map((attribute) => `${attribute.localName}=${attribute.value}`).sort().join(' ')})`).join(',');
+  return `type=${attr(style, 'type') ?? ''};name=${name ? attr(name, 'val') ?? '' : ''};next=${nextId === null || nextId === id ? '' : nextId};link=${link ? attr(link, 'val') ?? '' : ''};default=${isDefault};hidden=${flag('hidden')};semiHidden=${flag('semiHidden')};locked=${flag('locked')};other=${other}`;
 }
 
 /** A detached run holding `rPr`, so a style's run properties read like a run's. */
@@ -657,10 +708,11 @@ function wrapRunProperties(rPr: Element): Element {
 }
 
 /** The creation styles and the document defaults, as signatures, and every paragraph style's alignment. */
-function readStyles(xml: string | null): { styles: Record<string, string>; styleAlignments: Record<string, string | undefined> } {
-  if (!xml) return { styles: {}, styleAlignments: {} };
+function readStyles(xml: string | null): Pick<PullDocx, 'styles' | 'documentDefaults' | 'styleAlignments'> {
+  if (!xml) return { styles: {}, documentDefaults: null, styleAlignments: {} };
   const document = parseXml(xml);
-  const out: Record<string, string> = {};
+  // Keyed by XML style IDs, so no inherited key (`__proto__`) may swallow one.
+  const out: Record<string, string> = Object.create(null) as Record<string, string>;
   const own = new Map<string, { alignment?: string; basedOn?: string }>();
   for (const style of Array.from(document.getElementsByTagNameNS(W, 'style'))) {
     if (attr(style, 'type') !== 'paragraph') continue;
@@ -683,21 +735,21 @@ function readStyles(xml: string | null): { styles: Record<string, string>; style
     }
   }
   const defaults = document.getElementsByTagNameNS(W, 'docDefaults').item(0) ?? undefined;
-  if (defaults) {
-    out['(document defaults)'] = styleSignature(
-      child(child(defaults, 'rPrDefault'), 'rPr'),
-      child(child(defaults, 'pPrDefault'), 'pPr'),
-    );
-  }
+  const documentDefaults = defaults
+    ? styleSignature(child(child(defaults, 'rPrDefault'), 'rPr'), child(child(defaults, 'pPrDefault'), 'pPr'))
+    : null;
   // Every style, of every type: pull compares those the build defines, so a change to any of them (Normal, which the
   // creation styles inherit, a character or table style) is seen. Styles Word adds on save are not in the build.
   for (const style of Array.from(document.getElementsByTagNameNS(W, 'style'))) {
     const id = attr(style, 'styleId') ?? '';
     const basedOn = child(style, 'basedOn');
     const parent = basedOn ? attr(basedOn, 'val') : null;
-    out[id] = styleSignature(child(style, 'rPr'), child(style, 'pPr'), parent, equivalentStyleParts(style, parent ? styleAlignments[parent] : undefined));
+    const signature = styleSignature(child(style, 'rPr'), child(style, 'pPr'), parent, equivalentStyleParts(style, parent ? styleAlignments[parent] : undefined));
+    const read = HOUSE_PARAGRAPH_STYLE_IDS.has(id) || FOOTNOTE_STYLE_IDS.has(id) ? signature : `${signature};${profileStyleIdentity(style, id)}`;
+    // A second definition with the same ID (create writes one per ID) is kept in the signature, so it reads as a change.
+    out[id] = Object.hasOwn(out, id) ? `${out[id]} | ${read}` : read;
   }
-  return { styles: out, styleAlignments };
+  return { styles: out, documentDefaults, styleAlignments };
 }
 
 /**

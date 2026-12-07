@@ -4,12 +4,15 @@ import { createMarkdocxRenderer, type RenderApi } from '../markdocx/engine.js';
 import {
   CREATION_STYLE,
   FIRST_SIGNER_BEFORE_PT,
+  HOUSE_PARAGRAPH_STYLE_IDS,
   PAGE_HEIGHT_TWIPS,
   PAGE_WIDTH_TWIPS,
   TOC_STYLES,
   creationDefaults,
   creationStyles,
+  paragraphStyleId,
   resolveCreationProfile,
+  styleAlignment,
   textWidthTwips,
   twipsFromIn,
   twipsFromPt,
@@ -70,9 +73,10 @@ export type FootnoteReferencePosition = { paragraph: number; offset: number };
 export type CreationProjection = {
   paragraphs: string[];
   /**
-   * Parallel to `paragraphs`: each body paragraph's direct alignment and
-   * indents as written in its `w:pPr` (see {@link paragraphLayoutToken}), or
-   * null when it has neither. Only a `{% paragraph-layout %}` paragraph has one.
+   * Parallel to `paragraphs`: each body paragraph's profile style, direct
+   * alignment and indents as written in its `w:pPr` (see
+   * {@link paragraphLayoutToken}), or null when it has none. Only a
+   * `{% paragraph-layout %}` paragraph has one.
    */
   layouts: Array<string | null>;
   footers: FooterProjection[];
@@ -87,20 +91,24 @@ const JC_VALUES: Readonly<Record<NonNullable<ParagraphSpec['alignment']>, string
 
 /**
  * A paragraph's direct alignment and indents as one token, in the form the
- * read-back writes from `w:pPr`: `jc=<val>` then `ind.<attribute>=<twips>`
- * for each indent, then `keepNext` and `keepLines` when set, such as
- * `jc=left ind.left=720 ind.hanging=720 keepNext`; null when the paragraph sets none.
+ * read-back writes from `w:pPr`: `pStyle=<id>` when the paragraph is in a
+ * profile style (not one of {@link HOUSE_PARAGRAPH_STYLE_IDS}), then
+ * `jc=<val>`, `ind.<attribute>=<twips>` for each indent, then `keepNext` and
+ * `keepLines` when set, such as `pStyle=Definition jc=left ind.left=720
+ * ind.hanging=720 keepNext`; null when the paragraph sets none.
  */
-export function paragraphLayoutToken(paragraph: Pick<ParagraphSpec, 'alignment' | 'indent' | 'keepNext' | 'keepLines'>): string | null {
+export function paragraphLayoutToken(paragraph: Pick<ParagraphSpec, 'styleId' | 'alignment' | 'indent' | 'keepNext' | 'keepLines'>): string | null {
   const parts: string[] = [];
+  if (paragraph.styleId !== undefined && !HOUSE_PARAGRAPH_STYLE_IDS.has(paragraph.styleId)) parts.push(`pStyle=${paragraph.styleId}`);
   if (paragraph.alignment) parts.push(`jc=${JC_VALUES[paragraph.alignment]}`);
   const indent = paragraph.indent ?? {};
   if (indent.leftTwips !== undefined) parts.push(`ind.left=${indent.leftTwips}`);
   if (indent.rightTwips !== undefined) parts.push(`ind.right=${indent.rightTwips}`);
   if (indent.firstLineTwips !== undefined) parts.push(`ind.firstLine=${indent.firstLineTwips}`);
   if (indent.hangingTwips !== undefined) parts.push(`ind.hanging=${indent.hangingTwips}`);
-  if (paragraph.keepNext) parts.push('keepNext');
-  if (paragraph.keepLines) parts.push('keepLines');
+  // An explicit false is written as w:val="0", which cancels a keep flag the paragraph's style sets.
+  if (paragraph.keepNext !== undefined) parts.push(paragraph.keepNext ? 'keepNext' : 'keepNext=off');
+  if (paragraph.keepLines !== undefined) parts.push(paragraph.keepLines ? 'keepLines' : 'keepLines=off');
   return parts.length > 0 ? parts.join(' ') : null;
 }
 
@@ -649,6 +657,8 @@ function keepNextKind(kind: CreationBlockKind): KeepNextBlockKind {
 
 /** Signer, legend, table and page-break rules that relate a block to its neighbours. */
 function applyNeighbourRules(section: SectionState, profile: CreationProfile): void {
+  // Profile styles that set their own space before: the space above a paragraph after a table is theirs.
+  const spacedStyles = new Set(Object.entries(profile.paragraphStyles ?? {}).filter(([, style]) => style.spacingBeforePt !== undefined).map(([name]) => paragraphStyleId(name)));
   section.entries.forEach((entry, index) => {
     const previous = section.entries[index - 1];
     const previousLast = previous ? paragraphsOf(previous.blocks).at(-1) : undefined;
@@ -661,8 +671,10 @@ function applyNeighbourRules(section: SectionState, profile: CreationProfile): v
       first.spacing = { ...first.spacing, beforeTwips: twipsFromPt(FIRST_SIGNER_BEFORE_PT) };
     }
     if (keepsPreviousWithNext(keepNextKind(entry.kind), previous && keepNextKind(previous.kind)) && previousLast && previous?.blocks.at(-1) === previousLast) previousLast.keepNext = true;
-    // A table ends without paragraph spacing; the next paragraph takes the house after-spacing above it.
-    if (previous?.blocks.at(-1)?.kind === 'table' && first?.kind === 'paragraph' && first.spacing?.beforeTwips === undefined) {
+    // A table ends without paragraph spacing; the next paragraph takes the house after-spacing above it, unless
+    // its named style sets its own space before (zero included).
+    if (previous?.blocks.at(-1)?.kind === 'table' && first?.kind === 'paragraph' && first.spacing?.beforeTwips === undefined
+      && !(first.styleId !== undefined && spacedStyles.has(first.styleId))) {
       first.spacing = { ...first.spacing, beforeTwips: twipsFromPt(profile.spacingAfterPt) };
     }
   });
@@ -681,7 +693,11 @@ export function lowerCreationMarkdoc(source: string, profileInput?: unknown): Cr
   checkCreationSourceCharacters(source);
   const ast = Markdoc.parse(source);
   const frontmatter = parseCreationFrontmatter(ast.attributes.frontmatter as string | undefined);
-  validateCreationAst(ast.children, { fillIns: frontmatter.fillIns ?? 'markup', ...(frontmatter.headingNumbers ? { headingNumbers: frontmatter.headingNumbers } : {}) });
+  validateCreationAst(ast.children, {
+    fillIns: frontmatter.fillIns ?? 'markup',
+    ...(frontmatter.headingNumbers ? { headingNumbers: frontmatter.headingNumbers } : {}),
+    ...(profile.paragraphStyles ? { paragraphStyles: profile.paragraphStyles } : {}),
+  });
   normalizeSoftBreaks(ast);
   trimAnnotationSpace(ast);
 
@@ -805,9 +821,8 @@ export function lowerCreationMarkdoc(source: string, profileInput?: unknown): Cr
   for (const [index, section] of specSections.entries()) {
     if (index === specSections.length - 1) continue;
     const last = section.blocks.at(-1);
-    const alignment = last?.kind === 'paragraph'
-      ? last.alignment ?? styles.find(style => style.styleId === last.styleId)?.paragraph?.alignment
-      : undefined;
+    // Through the style's basedOn chain: a profile style based on Body Text is justified when the body is.
+    const alignment = last?.kind === 'paragraph' ? last.alignment ?? styleAlignment(styles, last.styleId) : undefined;
     section.breakPlacement = last?.kind === 'table' || alignment === 'justify' ? 'ownParagraph' : 'lastParagraph';
   }
   const generatedTrailingParagraph = (section: SectionSpec, index: number): boolean =>
