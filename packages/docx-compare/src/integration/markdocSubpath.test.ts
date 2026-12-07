@@ -9,7 +9,7 @@
 import { readFileSync } from 'node:fs';
 import { DocxDocument, buildSyntheticDocx } from '@usejunior/docx-core';
 import { describe, expect } from 'vitest';
-import { compareDocumentsAtomizer } from '../index.js';
+import { compareDocumentsAtomizer } from '../tagged/pipeline.js';
 import { compareWithRevisionAttribution, type RevisionAttributionRange } from '../markdoc.js';
 import { testAllure } from '../testing/allure-test.js';
 
@@ -50,6 +50,7 @@ describe('markdoc comparison subpath', () => {
     await expect(compareWithRevisionAttribution(original, revised, {
       date: new Date('2026-08-17T12:00:00.000Z'),
       revisionAttributionRanges: [unchanged],
+      errorDetail: 'full',
     })).rejects.toMatchObject({
       code: 'REVISION_ATTRIBUTION_UNAVAILABLE',
       family: 'UnsupportedContent',

@@ -30,7 +30,7 @@
 
 import { describe, expect } from 'vitest';
 import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
-import { compareDocumentsAtomizer as compareDocuments } from '@usejunior/docx-compare';
+import { compareDocuments } from '@usejunior/docx-compare';
 import {
   acceptAllChanges,
   rejectAllChanges,

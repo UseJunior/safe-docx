@@ -17,13 +17,19 @@ import { DocxArchive } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import {
-  compareDocumentsAtomizer,
+  compareDocumentsAtomizer as compareDocumentsAtomizerRedacted,
   evaluateSafetyChecks,
   TaggedPublicationSafetyError,
 } from './pipeline.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 import { compareParagraphProperties, paragraphPropertySignature, stampSurvivingMarkProperties } from './paragraphPropertyParity.js';
 import { parseDocumentXml, serializeToXml } from './xmlToWmlElement.js';
+
+// These tests read refusal details, which the default errorDetail
+// ('redacted') removes; ask for them explicitly.
+const compareDocumentsAtomizer: typeof compareDocumentsAtomizerRedacted = (original, revised, options = {}) =>
+  compareDocumentsAtomizerRedacted(original, revised, { errorDetail: 'full', ...options });
+
 
 const TEST_FEATURE = 'publication-gate-paragraph-property-parity';
 const OPTIONS = { author: 'Gate Fault Injection', date: new Date('2026-11-16T00:00:00Z') };

@@ -6,7 +6,7 @@ Every export of the package root and of each subpath, with its full
 signature or members. A change to this file is a change to the public
 surface: review it as one.
 
-Exports: 115
+Exports: 92
 
 ## `AncillaryBindingLocator` (interface)
 
@@ -16,12 +16,6 @@ locatorType: "section_binding"
 normalizedPartPath?: string | undefined
 role: "default" | "first" | "even"
 sectionOrdinal: number
-```
-
-## `AncillaryFallbackDiagnostics` (interface)
-
-```ts
-issues: Array<AncillaryStorySafetyIssue>
 ```
 
 ## `AncillaryFieldEvidence` (interface)
@@ -225,7 +219,7 @@ story: string
 ## `ComparisonDegradationKind` (type)
 
 ```ts
-"runAnchorAlignmentCapped" | "paragraphJoinGapCapped" | "paragraphJoinBudgetExhausted" | "noteDefinitionFallback" | "storyPartLeftUncompared" | "tableGuardRetried" | "noteLifecycleRerun" | "numberingPartUnreadable" | "orphanBookmarkRepaired" | "alignmentCellCapExceeded" | "alignmentPreferenceCapped" | "statisticsAlignmentCapped" | "fuzzyMoveCandidatesCapped"
+"runAnchorAlignmentCapped" | "paragraphJoinGapCapped" | "paragraphJoinBudgetExhausted" | "noteDefinitionFallback" | "storyPartLeftUncompared" | "tableGuardRetried" | "noteLifecycleRerun" | "numberingPartUnreadable" | "alignmentCellCapExceeded" | "alignmentPreferenceCapped" | "statisticsAlignmentCapped" | "fuzzyMoveCandidatesCapped"
 ```
 
 ## `ComparisonDiagnostics` (interface)
@@ -310,18 +304,6 @@ maxEntryBytes: number
 maxInputBytes: number
 maxTotalBytes: number
 maxXmlDepth: number
-```
-
-## `ComparisonStrategy` (type)
-
-```ts
-"tagged-tree" | "legacy"
-```
-
-## `ComparisonStrategyFallbackReason` (type)
-
-```ts
-"tagged_tree_publication_safety_check_failed"
 ```
 
 ## `ComparisonTimeoutError` (class)
@@ -463,162 +445,6 @@ reject: FormattingFidelityReport
 score: number
 ```
 
-## `ReconstructionAttemptDiagnostics` (interface)
-
-```ts
-checks: ReconstructionSafetyChecks
-failedChecks: Array<ReconstructionSafetyCheckName>
-failureDetails?: ReconstructionSafetyFailureDetails | undefined
-firstDiffSummary?: ReconstructionSafetyFailureSummary | undefined
-pass: "inplace_word_split" | "inplace_run_level" | "inplace_word_split_cross_run" | "inplace_run_level_cross_run"
-```
-
-## `ReconstructionBookmarkMismatchDetails` (interface)
-
-```ts
-actualDuplicateEndIds: Array<string>
-actualDuplicateStartIds: Array<string>
-actualDuplicateStartNames: Array<string>
-actualUnmatchedEndIds: Array<string>
-actualUnmatchedStartIds: Array<string>
-endIds: ReconstructionIdDelta
-expectedDuplicateEndIds: Array<string>
-expectedDuplicateStartIds: Array<string>
-expectedDuplicateStartNames: Array<string>
-expectedUnmatchedEndIds: Array<string>
-expectedUnmatchedStartIds: Array<string>
-referencedBookmarkNames: ReconstructionIdDelta
-startIds: ReconstructionIdDelta
-startNames: ReconstructionIdDelta
-unresolvedReferenceNames: ReconstructionIdDelta
-```
-
-## `ReconstructionBookmarkMismatchSummary` (interface)
-
-```ts
-endIds: ReconstructionIdDeltaSummary
-firstUnmatchedEndId?: string | undefined
-firstUnmatchedStartId?: string | undefined
-referencedBookmarkNames: ReconstructionIdDeltaSummary
-startIds: ReconstructionIdDeltaSummary
-startNames: ReconstructionIdDeltaSummary
-unmatchedEndCount: number
-unmatchedStartCount: number
-unresolvedReferenceNames: ReconstructionIdDeltaSummary
-```
-
-## `ReconstructionFallbackDiagnostics` (interface)
-
-```ts
-attempts: Array<ReconstructionAttemptDiagnostics>
-```
-
-## `ReconstructionFallbackReason` (type)
-
-```ts
-"round_trip_safety_check_failed" | "ancillary_story_safety_check_failed"
-```
-
-## `ReconstructionIdDelta` (interface)
-
-```ts
-missing: Array<string>
-unexpected: Array<string>
-```
-
-## `ReconstructionIdDeltaSummary` (interface)
-
-```ts
-firstMissing?: string | undefined
-firstUnexpected?: string | undefined
-missingCount: number
-unexpectedCount: number
-```
-
-## `ReconstructionInplaceSuccessDiagnostics` (interface)
-
-```ts
-passUsed: "inplace_word_split" | "inplace_run_level" | "inplace_word_split_cross_run" | "inplace_run_level_cross_run"
-precedingFailedAttempts: Array<ReconstructionAttemptDiagnostics>
-```
-
-## `ReconstructionMode` (type)
-
-```ts
-"rebuild" | "inplace"
-```
-
-## `ReconstructionRebuildSafetyDiagnostics` (interface)
-
-```ts
-checks: ReconstructionSafetyChecks
-failedChecks: Array<ReconstructionSafetyCheckName>
-failureDetails?: ReconstructionSafetyFailureDetails | undefined
-firstDiffSummary?: ReconstructionSafetyFailureSummary | undefined
-```
-
-## `ReconstructionSafetyCheckName` (type)
-
-```ts
-"acceptText" | "rejectText" | "acceptBookmarks" | "rejectBookmarks" | "fieldStructure"
-```
-
-## `ReconstructionSafetyChecks` (interface)
-
-```ts
-acceptBookmarks: boolean
-acceptText: boolean
-fieldStructure: boolean
-rejectBookmarks: boolean
-rejectText: boolean
-```
-
-## `ReconstructionSafetyFailureDetails` (interface)
-
-```ts
-acceptBookmarks?: ReconstructionBookmarkMismatchDetails | undefined
-acceptParagraphProperties?: ParagraphPropertyMismatchDetails | undefined
-acceptParagraphTopology?: ParagraphTopologyMismatchDetails | undefined
-acceptText?: ReconstructionTextMismatchDetails | undefined
-rejectBookmarks?: ReconstructionBookmarkMismatchDetails | undefined
-rejectParagraphProperties?: ParagraphPropertyMismatchDetails | undefined
-rejectParagraphTopology?: ParagraphTopologyMismatchDetails | undefined
-rejectText?: ReconstructionTextMismatchDetails | undefined
-```
-
-## `ReconstructionSafetyFailureSummary` (interface)
-
-```ts
-acceptBookmarks?: ReconstructionBookmarkMismatchSummary | undefined
-acceptParagraphProperties?: ParagraphPropertyMismatchDetails | undefined
-acceptParagraphTopology?: ParagraphTopologyMismatchDetails | undefined
-acceptText?: ReconstructionTextMismatchSummary | undefined
-rejectBookmarks?: ReconstructionBookmarkMismatchSummary | undefined
-rejectParagraphProperties?: ParagraphPropertyMismatchDetails | undefined
-rejectParagraphTopology?: ParagraphTopologyMismatchDetails | undefined
-rejectText?: ReconstructionTextMismatchSummary | undefined
-```
-
-## `ReconstructionTextMismatchDetails` (interface)
-
-```ts
-actualLength: number
-actualParagraph: string
-differenceSample: Array<string>
-expectedLength: number
-expectedParagraph: string
-firstDifferingParagraphIndex: number
-```
-
-## `ReconstructionTextMismatchSummary` (interface)
-
-```ts
-actualParagraph: string
-expectedParagraph: string
-firstDifference: string
-firstDifferingParagraphIndex: number
-```
-
 ## `RequiredNamespace` (interface)
 
 ```ts
@@ -665,16 +491,6 @@ readonly firstDiffSummary?: ReconstructionSafetyFailureSummary | undefined
 readonly formattingFidelity: ProjectedFormattingFidelity
 readonly hint?: string | undefined
 stack?: string | undefined
-```
-
-## `TaggedTreeFallbackDiagnostics` (interface)
-
-```ts
-checks: TaggedPublicationSafetyChecks
-failedChecks: Array<TaggedPublicationSafetyCheckName>
-failureDetails?: ReconstructionSafetyFailureDetails | undefined
-firstDiffSummary?: ReconstructionSafetyFailureSummary | undefined
-formattingFidelity?: import("./src/tagged/formattingFidelity").ProjectedFormattingFidelity | undefined
 ```
 
 ## `TextBoxRevisionChange` (interface)
@@ -874,12 +690,6 @@ stack?: string | undefined
 (original: Uint8Array<ArrayBufferLike>, revised: Uint8Array<ArrayBufferLike>, options?: CompareOptions): Promise<CompareResult>
 ```
 
-## `compareDocumentsAtomizer` (function)
-
-```ts
-(original: Buffer<ArrayBufferLike>, revised: Buffer<ArrayBufferLike>, options?: AtomizerOptions): Promise<TaggedCompareResult>
-```
-
 ## `compareFormattingFidelity` (function)
 
 ```ts
@@ -910,12 +720,6 @@ stack?: string | undefined
 (error: unknown): { code: string; family: ComparisonErrorFamily; } | undefined
 ```
 
-## `countWords` (function)
-
-```ts
-(text: string): number
-```
-
 ## `extractRoundTripComparisonText` (function)
 
 ```ts
@@ -944,12 +748,6 @@ stack?: string | undefined
 
 ```ts
 (root: Node, namespaceURI: string, localName: string, options?: MarkupCompatibilityOptions): Array<MarkupCompatibilityGroup>
-```
-
-## `hasFldCharInsideDel` (function)
-
-```ts
-(documentXml: string): boolean
 ```
 
 ## `jaccardWordSimilarity` (function)

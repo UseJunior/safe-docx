@@ -2443,6 +2443,8 @@ export async function compileMarkdoc(
     item.range = range;
   }
   const comparisonOptions: RevisionAttributionOptions = {
+    // The message is reported back to the author compiling their own document.
+    errorDetail: 'full',
     author: resolvedCompilation.author,
     date: resolvedCompilation.date,
     revisionAttributionRanges: materializations.map(({ range }) => ({

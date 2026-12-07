@@ -21,12 +21,18 @@ import { describe, expect } from 'vitest';
 import { DocxArchive, DocxDocument, OOXML, parseXml } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
-import { compareDocuments, UnsupportedTextBoxRevisionError } from '../index.js';
+import { compareDocuments as compareDocumentsRedacted, UnsupportedTextBoxRevisionError } from '../index.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 import {
   assembleTextBoxStoryComparison,
   markTrackedTextBoxLifecycles,
 } from './textBoxRevisionSafety.js';
+
+// These tests read refusal details, which the default errorDetail
+// ('redacted') removes; ask for them explicitly.
+const compareDocuments: typeof compareDocumentsRedacted = (original, revised, options = {}) =>
+  compareDocumentsRedacted(original, revised, { errorDetail: 'full', ...options });
+
 
 const TEST_FEATURE = 'Text-Box Insertion and Deletion';
 

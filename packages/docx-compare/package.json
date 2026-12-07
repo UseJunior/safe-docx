@@ -1,6 +1,6 @@
 {
   "name": "@usejunior/docx-compare",
-  "version": "0.26.1",
+  "version": "0.27.0",
   "description": "DOCX comparison and redline generation for Safe DOCX.",
   "type": "module",
   "main": "dist/index.js",
@@ -23,7 +23,7 @@
     "cli": "node dist/cli/index.js"
   },
   "dependencies": {
-    "@usejunior/docx-core": "^0.26.1",
+    "@usejunior/docx-core": "^0.27.0",
     "@xmldom/xmldom": "^0.9.12",
     "jszip": "^3.10.1"
   },
@@ -38,7 +38,7 @@
     "vitest": "^4.1.11"
   },
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=20.16.0"
   },
   "repository": {
     "type": "git",
@@ -87,7 +87,6 @@
       "types": "./dist/markdoc.d.ts",
       "default": "./dist/markdoc.js"
     },
-    "./dist/*": "./dist/*",
     "./package.json": "./package.json"
   }
 }

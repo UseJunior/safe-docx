@@ -27,7 +27,7 @@ export interface RevisionAttributionOptions {
   limits?: Partial<ComparisonLimits>;
   /** Milliseconds the comparison may take; past it a ComparisonTimeoutError. */
   timeBudgetMs?: number;
-  /** `'redacted'` strips document text from any error this call raises. Default `'full'`. */
+  /** `'redacted'` strips document text from any error this call raises. Default `'redacted'`. */
   errorDetail?: 'redacted' | 'full';
 }
 

@@ -3050,7 +3050,10 @@ function emitNode(
   const nodeRevision = allocateRevision();
   const base = cloneElement(representative(node, node.tag === 'original' ? 'original' : node.tag === 'revised' ? 'revised' : bothSide)!);
   if (!node.opaque && node.children.length > 0) {
-    const directPropertyTag = DIRECT_PROPERTY_BY_CONTAINER[base.localName];
+    // Only WordprocessingML containers: an Office Math run (m:r) shares the
+    // local name `r` but keeps its own m:rPr before w:rPr (shared-math.xsd
+    // CT_R), so it is emitted as it stands.
+    const directPropertyTag = base.namespaceURI === W_NS ? DIRECT_PROPERTY_BY_CONTAINER[base.localName] : undefined;
     const retainedProperty = directPropertyTag
       ? childElements(base).find((child) => child.tagName === directPropertyTag)
       : undefined;

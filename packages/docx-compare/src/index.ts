@@ -38,7 +38,6 @@ export type {
   CompareResult,
   CompareStats,
   AncillaryBindingLocator,
-  AncillaryFallbackDiagnostics,
   AncillaryFieldEvidence,
   AncillaryFieldInstructionKind,
   AncillaryFieldLocator,
@@ -51,17 +50,6 @@ export type {
   AncillaryStorySafetyCategory,
   AncillaryStorySafetyIssue,
   AncillaryStorySummary,
-  ComparisonStrategy,
-  ComparisonStrategyFallbackReason,
-  ReconstructionAttemptDiagnostics,
-  ReconstructionBookmarkMismatchDetails,
-  ReconstructionBookmarkMismatchSummary,
-  ReconstructionFallbackDiagnostics,
-  ReconstructionFallbackReason,
-  ReconstructionIdDelta,
-  ReconstructionIdDeltaSummary,
-  ReconstructionInplaceSuccessDiagnostics,
-  ReconstructionMode,
   ParagraphTopologyMismatchDetails,
   ParagraphPropertyMismatchDetails,
   UnrepresentedChange,
@@ -72,14 +60,6 @@ export type {
   UnrepresentedPictureChange,
   UnrepresentedTableChange,
   UnrepresentedNumberingChange,
-  ReconstructionRebuildSafetyDiagnostics,
-  ReconstructionSafetyCheckName,
-  ReconstructionSafetyChecks,
-  ReconstructionSafetyFailureDetails,
-  ReconstructionSafetyFailureSummary,
-  ReconstructionTextMismatchDetails,
-  ReconstructionTextMismatchSummary,
-  TaggedTreeFallbackDiagnostics,
   TaggedPublicationSafetyCheckName,
   TaggedPublicationSafetyChecks,
 } from './compare-types.js';
@@ -210,11 +190,8 @@ export {
 } from './tagged/trackChangesAcceptorAst.js';
 export {
   validateFieldStructure,
-  compareDocumentsAtomizer,
   TaggedPublicationSafetyError,
 } from './tagged/pipeline.js';
-/** @deprecated fldChar inside w:del is valid; see the docx-core definition. */
-export { hasFldCharInsideDel } from '@usejunior/docx-core';
 export { parseDocumentXml } from './tagged/xmlToWmlElement.js';
 export { UnsupportedBlockContainerRevisionError } from './tagged/taggedTreeSerializer.js';
 export {

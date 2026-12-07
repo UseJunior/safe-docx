@@ -10,7 +10,7 @@ import path from 'path';
 import fs from 'fs';
 import { describe, expect } from 'vitest';
 import {
-  compareDocumentsAtomizer as compareDocuments,
+  compareDocuments,
 } from '@usejunior/docx-compare';
 import { DocxDocument } from '../primitives/document.js';
 import {

@@ -8,12 +8,8 @@
 import JSZip from 'jszip';
 import { afterEach, beforeEach, describe, expect, vi, type MockInstance } from 'vitest';
 import { buildSyntheticDocx, startOperationCounting, stopOperationCounting } from '@usejunior/docx-core';
-import {
-  compareDocuments,
-  compareDocumentsAtomizer,
-  comparisonErrorInfo,
-  type ComparisonLimits,
-} from '../index.js';
+import { compareDocuments, comparisonErrorInfo, type ComparisonLimits } from '../index.js';
+import { compareDocumentsAtomizer } from '../tagged/pipeline.js';
 import { testAllure } from '../testing/allure-test.js';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 
