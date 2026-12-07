@@ -143,7 +143,9 @@ function render() {
   return `${out.join('\n').trimEnd()}\n`;
 }
 
-const report = render();
+// A type the package does not export prints as import("<absolute path>");
+// write package-relative paths so the report is the same on every machine.
+const report = render().split(packageRoot).join('.');
 if (mode === '--write') {
   await writeFile(reportPath, report);
   process.stdout.write(`api-report: wrote ${reportPath}\n`);

@@ -674,7 +674,7 @@ checks: TaggedPublicationSafetyChecks
 failedChecks: Array<TaggedPublicationSafetyCheckName>
 failureDetails?: ReconstructionSafetyFailureDetails | undefined
 firstDiffSummary?: ReconstructionSafetyFailureSummary | undefined
-formattingFidelity?: import("/Users/stevenobiajulu/Projects/safe-docx/.worktrees/compare-hardening/packages/docx-compare/src/tagged/formattingFidelity").ProjectedFormattingFidelity | undefined
+formattingFidelity?: import("./src/tagged/formattingFidelity").ProjectedFormattingFidelity | undefined
 ```
 
 ## `TextBoxRevisionChange` (interface)
