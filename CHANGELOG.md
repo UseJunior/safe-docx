@@ -11,8 +11,8 @@
   finds the frontmatter as Markdoc does, a byte-order mark or whitespace
   around a fence included. It writes the pulled source in the source's own
   line endings: a CRLF file stays CRLF, and in a mixed file each kept line
-  keeps its ending and a rewritten line takes the ending of the line it
-  replaces. Body edits and added paragraphs in a CRLF source no longer
+  keeps its ending, however far apart the edits are, and a rewritten line
+  takes the ending of the line it replaces. Body edits and added paragraphs in a CRLF source no longer
   introduce LF lines either. (#1742)
 
 - `docx-markdoc create` gives `{% paragraph-layout %}` a `tabs` attribute: tab

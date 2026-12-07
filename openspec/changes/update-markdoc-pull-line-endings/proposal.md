@@ -24,7 +24,12 @@ lines into it, and a rewritten frontmatter line in a mixed file lost its CR.
   with one kind of ending gets it on every line; in a mixed source each kept
   line keeps its own ending, a line written in place of another takes the
   ending of the line it replaces, and any other new line takes the ending of
-  the line before it. The pulled source is rebuilt, and the pull record
+  the line before it. Lines are matched with a shortest edit script (Myers),
+  so untouched lines keep their endings however far apart the edits are. A
+  kept lone CR before an empty LF line would read as one CRLF break, so that
+  empty line is written with CRLF; the written text is checked to read back
+  as exactly the pulled text, and pull fails with `PULL_LINE_ENDINGS`, writing
+  nothing, if it ever does not. The pulled source is rebuilt, and the pull record
   hashed, in those endings, so `create --replace` builds exactly what was
   checked.
 - An LF source pulls exactly as before.

@@ -1581,7 +1581,9 @@ How it works:
 - The pulled source keeps the source's line endings: a file saved with
   Windows (CRLF) endings is written in CRLF, and in a file with mixed
   endings each kept line keeps its own and a rewritten line (a changed
-  `header:` key, say) takes the ending of the line it replaces. The
+  `header:` key, say) takes the ending of the line it replaces (a blank line
+  that would follow a lone CR is written with CRLF, so the two do not read
+  as one break). The
   frontmatter is found as Markdoc finds it (the first line `---`, whitespace
   and a byte-order mark aside, closed by the next `---` line), so a header or
   footer edit rewrites that block and never adds a second one.

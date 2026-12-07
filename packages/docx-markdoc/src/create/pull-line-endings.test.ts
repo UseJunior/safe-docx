@@ -9,7 +9,7 @@ import { runCli } from '../cli-run.js';
 import type { PdfRenderTools } from '../pdf/tools.js';
 import { runCreateCommand } from './cli-create.js';
 import { createDocumentFromMarkdoc } from './create.js';
-import { pullCreationEdits, type PullResult } from './pull.js';
+import { pullCreationEdits, readLineEndings, writeLineEndings, type PullResult } from './pull.js';
 
 const TEST_FEATURE = 'update-markdoc-pull-line-endings';
 const test = testAllure.epic('DOCX Markdoc').withLabels({
@@ -160,8 +160,65 @@ describe('Traceability: pull keeps header and footer edits and the source line e
       // Lone CR endings, which Markdoc reads as line breaks too, are kept.
       const cr = joined(LINES, () => '\r');
       expect(expectComplete(await pullEdits(cr, HEADER_FOOTER))).toBe(pulledText(cr));
+
+      // A lone CR left before an empty LF line would read as one CRLF break: the empty line is written with CRLF.
+      const merging = '---\r\nheader: Old\rfooter: Drop\n\n---\r\n\r\nBody.';
+      const base = await createDocumentFromMarkdoc(merging);
+      const zip = await JSZip.loadAsync(base.docx);
+      const document = await zip.file('word/document.xml')!.async('string');
+      expect(document).toMatch(/<w:footerReference [^>]*\/>/u);
+      zip.file('word/document.xml', document.replace(/<w:footerReference [^>]*\/>/gu, ''));
+      const dropped = expectComplete(await pullCreationEdits({ source: merging, base, edited: await zip.generateAsync({ type: 'nodebuffer' }) }));
+      expect(dropped).toBe('---\r\nheader: Old\r\r\n---\r\n\r\nBody.');
+      expect(readLineEndings(dropped).text).toBe('---\nheader: Old\n\n---\n\nBody.');
+      await expectSettled(dropped);
     },
     180_000,
+  );
+
+  test.openspec('[SDX-MDOC-PULLEOL-07] untouched lines keep their endings however far apart the edits are')(
+    'Scenario: untouched lines keep their endings however far apart the edits are',
+    () => {
+      // 2,001 alternating CRLF and LF lines, a line added at the top and the last line replaced.
+      const lines = Array.from({ length: 2001 }, (_, k) => `line ${k}`);
+      const source = joined(lines, (k) => (k % 2 ? '\n' : '\r\n'));
+      const original = readLineEndings(source);
+      const pulled = ['added', ...lines.slice(0, -1), 'replaced', ''].join('\n');
+      const written = writeLineEndings(original, pulled);
+      expect(readLineEndings(written).text).toBe(pulled);
+      const kept = written.split(/(?<=\r\n|\n)/u);
+      expect(kept[0]).toBe('added\r\n');
+      for (let k = 0; k < 2000; k += 1) expect(kept[k + 1], `line ${k}`).toBe(`line ${k}${k % 2 ? '\n' : '\r\n'}`);
+      expect(kept[2001]).toBe('replaced\r\n');
+
+      // Random sources in CRLF, CR and LF, with random lines deleted, replaced and added, read back as the pulled text,
+      // and every line kept in place keeps its ending.
+      let seed = 1742;
+      const random = (bound: number) => {
+        seed = (seed * 1103515245 + 12345) % 2147483648;
+        return seed % bound;
+      };
+      const pool = ['', 'a', 'b', '---', 'text'];
+      for (let round = 0; round < 300; round += 1) {
+        const count = 1 + random(12);
+        const words = Array.from({ length: count }, () => pool[random(pool.length)]!);
+        const endings = Array.from({ length: count }, () => ['\r\n', '\r', '\n'][random(3)]!);
+        const text = words.map((word, k) => word + (k < count - 1 || random(2) ? endings[k] : '')).join('');
+        const read = readLineEndings(text);
+        const edited: string[] = [];
+        for (const word of read.text.split('\n')) {
+          const roll = random(6);
+          if (roll === 0) continue;
+          if (roll === 1) edited.push(pool[random(pool.length)]!);
+          else if (roll === 2) edited.push(word, pool[random(pool.length)]!);
+          else edited.push(word);
+        }
+        const target = edited.join('\n');
+        expect(readLineEndings(writeLineEndings(read, target)).text, JSON.stringify({ text, target })).toBe(target);
+      }
+      // Unchanged text comes back byte for byte.
+      expect(writeLineEndings(original, original.text)).toBe(source);
+    },
   );
 
   test.openspec('[SDX-MDOC-PULLEOL-04] a CRLF source with no frontmatter gains one CRLF frontmatter block')(

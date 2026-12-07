@@ -10,9 +10,14 @@ A header or footer edit SHALL rewrite that block's running-text keys and
 SHALL NOT add a second frontmatter block; one pull cannot express SHALL be
 reported as a diagnostic and not written. The pulled source SHALL keep the
 source's line endings: a source with one kind of ending SHALL get it on every
-line, and in a mixed source each kept line SHALL keep its own ending and a
-line written in place of another SHALL take the ending of the line it
-replaces. The pulled source SHALL be rebuilt and recorded in those endings.
+line, and in a mixed source each kept line SHALL keep its own ending, however
+far apart the edits are, and a line written in place of another SHALL take
+the ending of the line it replaces. Where a kept lone CR would come right
+before an empty line ending in LF, which would read as one CRLF break, that
+empty line SHALL be written with CRLF. The written source SHALL always read
+back, line endings aside, as exactly the pulled text; when it cannot, pull
+SHALL fail with `PULL_LINE_ENDINGS` and write nothing. The pulled source
+SHALL be rebuilt and recorded in those endings.
 An LF source SHALL pull exactly as before.
 
 #### Scenario: [SDX-MDOC-PULLEOL-01] a CRLF source takes its header and footer edits and stays CRLF
@@ -30,6 +35,7 @@ An LF source SHALL pull exactly as before.
 - **GIVEN** the source with CRLF and LF endings alternating (the opening fence in CRLF, and then in LF), and the source with lone CR endings
 - **WHEN** the header and footer edit is pulled
 - **THEN** each pull SHALL be complete and the pulled source SHALL have the source's endings line for line, the rewritten `header:` and `footer:` lines keeping the endings of the lines they replace
+- **AND** a source mixing CRLF, a lone CR and LF whose footer is removed in Word SHALL keep the blank line after the lone CR, written with CRLF, and SHALL pull complete
 
 #### Scenario: [SDX-MDOC-PULLEOL-04] a CRLF source with no frontmatter gains one CRLF frontmatter block
 - **GIVEN** a CRLF creation source with no frontmatter, whose build gains a header in Word
@@ -46,3 +52,9 @@ An LF source SHALL pull exactly as before.
 - **WHEN** `pull --apply` runs, and the pulled source is created and pulled against its own build
 - **THEN** the written `.pulled.mdoc` SHALL be the CRLF source with the edited keys, the source SHALL be unchanged, and the pull record SHALL hash exactly the written bytes
 - **AND** the second pull SHALL exit 0 with no changes
+
+#### Scenario: [SDX-MDOC-PULLEOL-07] untouched lines keep their endings however far apart the edits are
+- **GIVEN** 2,001 lines alternating CRLF and LF, pulled with a line added at the top and the last line replaced, and 300 random sources in CRLF, lone CR and LF with random lines deleted, replaced and added
+- **WHEN** the pulled text is written in the source's endings
+- **THEN** each of the 2,000 untouched lines SHALL keep its own ending, the added and replacing lines SHALL take the endings of their neighbour and of the line replaced, and every written text SHALL read back as exactly the pulled text
+- **AND** an unchanged text SHALL be written back byte for byte
