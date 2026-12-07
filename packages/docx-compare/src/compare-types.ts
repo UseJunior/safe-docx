@@ -220,8 +220,9 @@ export interface CompareStats {
    * revision record. Those in a list instance (`w:num`), or in an abstract
    * definition that an instance binds or a numbering style links to
    * (`w:styleLink`), are reported in `unrepresentedChanges` (scope
-   * `numbering`) instead; those in an abstract definition nothing binds are
-   * not. Zero when format detection is off.
+   * `numbering`) instead. For abstract definitions, reporting requires a
+   * `w:num` binding or a `w:styleLink` in the revised numbering part. Zero
+   * when format detection is off.
    */
   numberingLevelChanges: number;
 }
