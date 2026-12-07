@@ -330,6 +330,8 @@ describe('Traceability: cross-reference character style in created documents', (
         ['footnote mark', await textless((xml) => xml.replace('<w:rStyle w:val="FootnoteReference"/>', '<w:rStyle w:val="CrossReference"/>'))],
         ['empty run', await textless((xml) => xml.replace('</w:p>', `<w:r>${styled}</w:r></w:p>`))],
         ['PAGE field, begin run only', await textless((xml) => xml.replace('</w:p>', `${pageField(styled)}</w:p>`))],
+        // The run that ends the first REF field also begins a PAGE field.
+        ['PAGE field begun in a REF run', await textless((xml) => xml.replace('<w:fldChar w:fldCharType="end"/></w:r>', `<w:fldChar w:fldCharType="end"/><w:fldChar w:fldCharType="begin"/></w:r>${pageField('').replace(/^<w:r><w:fldChar w:fldCharType="begin"\/><\/w:r>/u, '')}`))],
       ] as const) {
         expect(readback.textlessRunStyles.CrossReference, label).toBe(1);
         expect(readback.characterStyleCharacters.CrossReference, label).toBe(33);

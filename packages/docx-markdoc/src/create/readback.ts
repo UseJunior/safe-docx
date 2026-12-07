@@ -226,7 +226,7 @@ export function paragraphReadbackText(
   onBookmark?: (name: string, id: string, offset: number) => void,
   onBookmarkEnd?: (id: string, offset: number) => void,
   onRunText?: (start: number, end: number, run: Element | null, fieldRuns?: readonly Element[]) => void,
-  onField?: (offset: number, instruction: string) => void,
+  onField?: (offset: number, instruction: string, runs: readonly Element[]) => void,
   onComment?: (kind: 'start' | 'end' | 'reference', id: string, offset: number) => void,
 ): string {
   let text = '';
@@ -252,12 +252,12 @@ export function paragraphReadbackText(
             // A table of contents spans paragraphs: its cached result is the
             // entries' own paragraphs, which read as their text. Its end, in
             // the last of them, finds no open field and reads as nothing.
-            onField?.(text.length, field.instruction);
+            onField?.(text.length, field.instruction, field.runs);
             field = null;
           } else if (type === 'separate' && field) field.inResult = true;
           else if (type === 'end' && field) {
             const name = fieldName(field.instruction);
-            onField?.(text.length, field.instruction);
+            onField?.(text.length, field.instruction, field.runs);
             // A TC entry shows nothing: it only feeds a table of contents.
             if (name === 'TC') {
               field = null;
@@ -279,7 +279,7 @@ export function paragraphReadbackText(
           const name = instruction.trim().split(/\s+/)[0] ?? '';
           const result = Array.from(child.getElementsByTagNameNS(W, 't')).map((t) => t.textContent ?? '').join('');
           const runs = Array.from(child.getElementsByTagNameNS(W, 'r'));
-          onField?.(text.length, instruction);
+          onField?.(text.length, instruction, runs);
           if (name === 'REF') onCrossReference?.(text.length, result, instruction, runs);
           append(name === 'PAGE' ? PAGE_FIELD_TOKEN : name === 'REF' ? result : `<${name}>`, runs[0] ?? null, runs);
           break;
@@ -510,8 +510,12 @@ function blockParagraphs(
       // The character style of each read-back character, and where each REF field's result sits.
       const characterStyles: Array<string | null> = [];
       const fields: Array<{ offset: number; runs: readonly Element[] }> = [];
-      // The runs of every REF field, and the runs outside any field that showed read-back text.
+      // The runs of every REF field, the runs of every other field (and each such field's
+      // run list), and the runs outside any field that showed read-back text. A run can
+      // hold the end of one field and the begin of the next, so the sets may overlap.
       const referenceRuns = new Set<Element>();
+      const otherFieldRuns = new Set<Element>();
+      const otherFields = new Set<readonly Element[]>();
       const shown = new Set<Element>();
       const text = paragraphReadbackText(
         child,
@@ -534,12 +538,16 @@ function blockParagraphs(
         (start, end, run, fieldRuns) => {
           // A REF result reads as one piece in the style of all the field's runs. Any
           // other field's token (`<PAGE>`) is no text of the document: its runs count below.
-          if (fieldRuns && !referenceRuns.has(fieldRuns[0]!)) return;
+          if (fieldRuns && otherFields.has(fieldRuns)) return;
           if (!fieldRuns && run) shown.add(run);
           const style = fieldRuns ? uniformStyle(fieldRuns.map(runStyleOf)) : runStyleOf(run);
           for (let at = start; at < end; at += 1) characterStyles[at] = style;
         },
-        undefined,
+        (_offset, instruction, runs) => {
+          if (fieldName(instruction) === 'REF') return;
+          otherFields.add(runs);
+          for (const run of runs) otherFieldRuns.add(run);
+        },
         (kind, id, offset) => comments.push({ kind, id, paragraph, offset }),
       );
       for (const { site, start, end } of closed) site.text = text.slice(start, end);
@@ -557,7 +565,7 @@ function blockParagraphs(
         // A styled run outside every REF field that shows no text (an empty run, a footnote
         // mark, a run of another field) has no character to count, so it is counted as a run.
         for (const run of Array.from(child.getElementsByTagNameNS(W, 'r'))) {
-          const style = shown.has(run) || referenceRuns.has(run) ? null : runStyleOf(run);
+          const style = otherFieldRuns.has(run) || !(shown.has(run) || referenceRuns.has(run)) ? runStyleOf(run) : null;
           if (style !== null) runStyles.textless[style] = (runStyles.textless[style] ?? 0) + 1;
         }
       }
