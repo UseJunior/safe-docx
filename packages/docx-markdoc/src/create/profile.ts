@@ -39,7 +39,36 @@ export type CreationProfile = {
    * defines none. See {@link CreationParagraphStyle}.
    */
   paragraphStyles?: Readonly<Record<string, CreationParagraphStyle>>;
+  /**
+   * The character style of every number cross-reference: its name (default
+   * "Cross Reference") and its underline. Absent when the profile defines
+   * none, and the cross-references then carry no style. See
+   * {@link CreationCrossReferenceStyle}.
+   */
+  crossReference?: CreationCrossReferenceStyle;
 };
+
+/**
+ * The character style a profile's `crossReference` defines: written to
+ * styles.xml under `styleName` (style ID: the name without its spaces), with
+ * a single underline (`underline: "single"`, the default) or none
+ * (`"none"`: the style carries no run properties, so a reader can still
+ * restyle every cross-reference at once in Word). Applied through
+ * `w:rStyle` to every run of each number `{% xref %}`'s REF field and to the
+ * "Section " a `format="section"` reference writes before it, in the body
+ * and in footnotes, unless the tag says `style="none"`.
+ */
+export type CreationCrossReferenceStyle = {
+  styleName: string;
+  underline: CrossReferenceUnderline;
+};
+
+/** The underline a profile's cross-reference style takes. */
+export const CROSS_REFERENCE_UNDERLINES = ['single', 'none'] as const;
+export type CrossReferenceUnderline = (typeof CROSS_REFERENCE_UNDERLINES)[number];
+
+/** The name of a profile's cross-reference style when `crossReference` gives no `styleName`. */
+export const DEFAULT_CROSS_REFERENCE_STYLE_NAME = 'Cross Reference';
 
 /**
  * One named paragraph style of a style profile, in the vocabulary of
@@ -93,7 +122,7 @@ export const QUOTE_INDENT_TWIPS = 720;
 
 const POSITIVE_KEYS = ['sizePt', 'lineSpacing', 'titleSizePt'] as const;
 /** Profile keys that are not scalars of the house style, so they have no default. */
-const OPTIONAL_KEYS = ['paragraphStyles'] as const;
+const OPTIONAL_KEYS = ['paragraphStyles', 'crossReference'] as const;
 const NON_NEGATIVE_KEYS = ['spacingAfterPt', 'marginsIn', 'signatureTabIn'] as const;
 
 export const twipsFromPt = (pt: number): number => Math.round(pt * 20);
@@ -133,11 +162,14 @@ export function resolveCreationProfile(input?: unknown): CreationProfile {
   if (2 * twipsFromIn(profile.marginsIn) >= PAGE_WIDTH_TWIPS) {
     throw new DocxMarkdocError('INVALID_CREATION_PROFILE', 'marginsIn leaves no text width on a Letter page.');
   }
+  // Style names and IDs share one namespace across paragraph and character styles.
+  const taken = new Set<string>();
   if ('paragraphStyles' in profile) {
-    const paragraphStyles = resolveParagraphStyles(profile.paragraphStyles);
+    const paragraphStyles = resolveParagraphStyles(profile.paragraphStyles, taken);
     if (paragraphStyles === undefined) delete profile.paragraphStyles;
     else profile.paragraphStyles = paragraphStyles;
   }
+  if ('crossReference' in profile) profile.crossReference = resolveCrossReferenceStyle(profile.crossReference, taken);
   return profile;
 }
 
@@ -243,15 +275,74 @@ export function creationStyles(profile: CreationProfile, options: { header?: boo
 }
 
 /**
- * Every style the profile itself names, as style definitions: today its
- * `paragraphStyles`. A profile key that names a character style would add
- * its definitions here, after the paragraph styles, with its names checked
- * against the same reserved set (see {@link checkProfileStyleName}).
+ * Every style the profile itself names, as style definitions: its
+ * `paragraphStyles`, then the character style of its `crossReference`, each
+ * name checked against the same reserved set (see {@link checkProfileStyleName}).
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
  */
 export function profileStyles(profile: CreationProfile): StyleSpec[] {
-  return Object.entries(profile.paragraphStyles ?? {}).map(([name, style]) => paragraphStyleSpec(name, style));
+  return [
+    ...Object.entries(profile.paragraphStyles ?? {}).map(([name, style]) => paragraphStyleSpec(name, style)),
+    ...(profile.crossReference ? [crossReferenceStyleSpec(profile.crossReference)] : []),
+  ];
+}
+
+/** The style ID of the profile's cross-reference style, or undefined when it defines none. */
+export function crossReferenceStyleId(profile: Pick<CreationProfile, 'crossReference'>): string | undefined {
+  return profile.crossReference ? paragraphStyleId(profile.crossReference.styleName) : undefined;
+}
+
+/** Every style ID the profile defines: its paragraph styles, then its cross-reference style. */
+export function profileStyleIds(profile: Pick<CreationProfile, 'paragraphStyles' | 'crossReference'>): string[] {
+  const crossReference = crossReferenceStyleId(profile);
+  return [...Object.keys(profile.paragraphStyles ?? {}).map(paragraphStyleId), ...(crossReference ? [crossReference] : [])];
+}
+
+/** The keys a profile's `crossReference` admits. */
+const CROSS_REFERENCE_KEYS = ['styleName', 'underline'] as const;
+
+/**
+ * Validate a profile's `crossReference`: an object with an optional
+ * `styleName` (default "Cross Reference"), under the rules of every profile
+ * style name and distinct from the paragraph styles' names and IDs (`taken`),
+ * and an optional `underline`, `"single"` (the default) or `"none"`.
+ */
+function resolveCrossReferenceStyle(input: unknown, taken: Set<string>): CreationCrossReferenceStyle {
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) {
+    throw new DocxMarkdocError('INVALID_CREATION_PROFILE', 'crossReference must be an object, such as {"styleName": "Cross Reference", "underline": "single"}.');
+  }
+  const definition = input as Record<string, unknown>;
+  for (const key of Object.keys(definition)) {
+    if (!(CROSS_REFERENCE_KEYS as readonly string[]).includes(key)) {
+      throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `crossReference has unknown key '${key}'; it admits ${CROSS_REFERENCE_KEYS.join(', ')}.`);
+    }
+  }
+  // An omitted key takes its default; an explicit null is a value, and is refused below.
+  const styleName = 'styleName' in definition ? definition.styleName : DEFAULT_CROSS_REFERENCE_STYLE_NAME;
+  if (typeof styleName !== 'string') throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `crossReference.styleName must be a style name, got ${JSON.stringify(styleName)}.`);
+  checkProfileStyleName(styleName, 'crossReference.styleName', taken);
+  const underline = 'underline' in definition ? definition.underline : 'single';
+  if (typeof underline !== 'string' || !(CROSS_REFERENCE_UNDERLINES as readonly string[]).includes(underline)) {
+    throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `crossReference.underline must be ${CROSS_REFERENCE_UNDERLINES.map((value) => JSON.stringify(value)).join(' or ')}, got ${JSON.stringify(underline)}.`);
+  }
+  return { styleName, underline: underline as CrossReferenceUnderline };
+}
+
+/**
+ * A profile's cross-reference style as a character style definition: its
+ * name and, for `underline: "single"`, a single underline in its own
+ * `w:rPr`; for `"none"`, no run properties.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+ */
+function crossReferenceStyleSpec(style: CreationCrossReferenceStyle): StyleSpec {
+  return {
+    styleId: paragraphStyleId(style.styleName),
+    name: style.styleName,
+    type: 'character',
+    ...(style.underline === 'single' ? { run: { underline: 'single' } } : {}),
+  };
 }
 
 /** The style `basedOn` names, by the name a profile writes; `"Body Text"` is the default. */
@@ -327,11 +418,10 @@ function profileInches(value: unknown, where: string, list: readonly string[]): 
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.12
  */
-function resolveParagraphStyles(input: unknown): Record<string, CreationParagraphStyle> | undefined {
+function resolveParagraphStyles(input: unknown, taken: Set<string>): Record<string, CreationParagraphStyle> | undefined {
   if (typeof input !== 'object' || input === null || Array.isArray(input)) {
     throw new DocxMarkdocError('INVALID_CREATION_PROFILE', 'paragraphStyles must be an object of named paragraph styles, such as {"Definition": {"indentLeftIn": 0.5, "indentHangingIn": 0.5}}.');
   }
-  const taken = new Set<string>();
   const out: Record<string, CreationParagraphStyle> = {};
   for (const [name, raw] of Object.entries(input)) {
     const where = `paragraphStyles.${name}`;

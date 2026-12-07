@@ -46,6 +46,24 @@ export type CreationReadback = {
   crossReferences?: CrossReferenceSite[];
   /** Every REF field in the notes, note by note in reference order; `paragraph` counts within its note. Absent when there are none. */
   footnoteCrossReferences?: Array<CrossReferenceSite & { note: number }>;
+  /**
+   * Parallel to the body REF fields then the note REF fields
+   * (`crossReferences`, then `footnoteCrossReferences`): the character
+   * style of each field's runs and of the eight characters before it
+   * ({@link CrossReferenceRunStyle}).
+   */
+  crossReferenceRunStyles: CrossReferenceRunStyle[];
+  /** For each character style (`w:rStyle`) of a text run in a body or note paragraph, how many characters carry it; a REF field's result counts with the style of its runs (`mixed(...)` when they differ), and no other field's token counts. */
+  characterStyleCharacters: Record<string, number>;
+  /**
+   * For each character style (`w:rStyle`), how many runs of body or note
+   * paragraphs carry it outside every REF field without showing read-back
+   * text: an empty run, a footnote reference mark, or any run of another
+   * field (PAGE, TOC, TC).
+   */
+  textlessRunStyles: Record<string, number>;
+  /** Every character style a header, footer or endnote part applies (`w:rStyle`), sorted and unique. */
+  storyRunStyles: string[];
   /** Every body bookmark start, in document order, with the paragraph (index into `paragraphs`) it opens in. Absent when there are none. */
   bookmarks?: BookmarkSite[];
   /** Per section: its `w:pgNumType` format and start, or null without one. */
@@ -144,6 +162,36 @@ function readTableOfContents(body: Element): TableOfContentsReadback | undefined
  */
 export type BookmarkSite = { name: string; paragraph: number; text?: string };
 
+/**
+ * The character style of a REF field: `field` is the `w:rStyle` every run
+ * of the field carries (begin, instruction, separator, result and end), null
+ * when none carries one and `mixed(<ids>)` when they differ; `prefix` reads
+ * the eight characters before the field the same way (where a
+ * `format="section"` reference writes "Section "), null when there are fewer.
+ */
+export type CrossReferenceRunStyle = { field: string | null; prefix: string | null };
+
+/** Where the character styles of body and note paragraphs are collected. */
+type RunStyleSink = { sites: CrossReferenceRunStyle[]; characters: Record<string, number>; textless: Record<string, number> };
+
+/**
+ * A run's character style: its `w:rPr/w:rStyle`, or null.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.2.29
+ */
+function runStyleOf(run: Element | null): string | null {
+  const rPr = run ? elementChildren(run).find((child) => isW(child, 'rPr')) : undefined;
+  const rStyle = rPr ? elementChildren(rPr).find((child) => isW(child, 'rStyle')) : undefined;
+  return rStyle ? rStyle.getAttributeNS(W, 'val') || rStyle.getAttribute('w:val') || '' : null;
+}
+
+/** One style for a set of read styles: the style all share (null for none), else `mixed(<ids>)`. */
+function uniformStyle(styles: ReadonlyArray<string | null>): string | null {
+  const distinct = [...new Set(styles)];
+  if (distinct.length <= 1) return distinct[0] ?? null;
+  return `mixed(${distinct.map((style) => style ?? '-').sort().join(',')})`;
+}
+
 /** Where a cross-reference's cached result sits in the read-back text, and the field's instruction. */
 export type CrossReferenceSite = { paragraph: number; offset: number; text: string; instruction: string };
 
@@ -174,11 +222,11 @@ function elementChildren(node: Node): Element[] {
 export function paragraphReadbackText(
   paragraph: Element,
   onFootnoteReference?: (offset: number, id: string) => void,
-  onCrossReference?: (offset: number, text: string, instruction: string) => void,
+  onCrossReference?: (offset: number, text: string, instruction: string, runs: readonly Element[]) => void,
   onBookmark?: (name: string, id: string, offset: number) => void,
   onBookmarkEnd?: (id: string, offset: number) => void,
   onRunText?: (start: number, end: number, run: Element | null, fieldRuns?: readonly Element[]) => void,
-  onField?: (offset: number, instruction: string) => void,
+  onField?: (offset: number, instruction: string, runs: readonly Element[]) => void,
   onComment?: (kind: 'start' | 'end' | 'reference', id: string, offset: number) => void,
 ): string {
   let text = '';
@@ -204,18 +252,18 @@ export function paragraphReadbackText(
             // A table of contents spans paragraphs: its cached result is the
             // entries' own paragraphs, which read as their text. Its end, in
             // the last of them, finds no open field and reads as nothing.
-            onField?.(text.length, field.instruction);
+            onField?.(text.length, field.instruction, field.runs);
             field = null;
           } else if (type === 'separate' && field) field.inResult = true;
           else if (type === 'end' && field) {
             const name = fieldName(field.instruction);
-            onField?.(text.length, field.instruction);
+            onField?.(text.length, field.instruction, field.runs);
             // A TC entry shows nothing: it only feeds a table of contents.
             if (name === 'TC') {
               field = null;
               break;
             }
-            if (name === 'REF') onCrossReference?.(text.length, field.result, field.instruction);
+            if (name === 'REF') onCrossReference?.(text.length, field.result, field.instruction, field.runs);
             const runs = field.runs;
             append(name === 'PAGE' ? PAGE_FIELD_TOKEN : name === 'REF' ? field.result : `<${name}>`, run, runs);
             field = null;
@@ -231,8 +279,8 @@ export function paragraphReadbackText(
           const name = instruction.trim().split(/\s+/)[0] ?? '';
           const result = Array.from(child.getElementsByTagNameNS(W, 't')).map((t) => t.textContent ?? '').join('');
           const runs = Array.from(child.getElementsByTagNameNS(W, 'r'));
-          onField?.(text.length, instruction);
-          if (name === 'REF') onCrossReference?.(text.length, result, instruction);
+          onField?.(text.length, instruction, runs);
+          if (name === 'REF') onCrossReference?.(text.length, result, instruction, runs);
           append(name === 'PAGE' ? PAGE_FIELD_TOKEN : name === 'REF' ? result : `<${name}>`, runs[0] ?? null, runs);
           break;
         }
@@ -367,8 +415,9 @@ const NAMED_STYLE_PPR = new Set(['jc', 'ind', 'tabs', 'keepNext', 'keepLines', '
  * set (a hidden or semi-hidden style leaves Word's style lists, a locked one
  * cannot be applied), `style.other=<names>` for any other `w:style` child
  * but Word's style-list metadata, `other=<names>` for
- * every other `w:pPr` child and `rPr` when it has run properties, so
- * anything the build did not mean to write shows.
+ * every other `w:pPr` child and `rPr(...)` with each run property and its
+ * attributes when it has run properties, so anything the build did not mean
+ * to write shows.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
  */
@@ -402,7 +451,9 @@ export function namedStyleReadback(style: Element): string {
   if (other.length > 0) parts.push(`other=${other.join(',')}`);
   const styleOther = elementChildren(style).filter((child) => !NAMED_STYLE_CHILDREN.has(child.localName)).map((child) => child.localName);
   if (styleOther.length > 0) parts.push(`style.other=${styleOther.join(',')}`);
-  if (own('rPr')) parts.push('rPr');
+  // Run properties at property level, every attribute read: `rPr(u(val=single))`.
+  const rPr = own('rPr');
+  if (rPr) parts.push(`rPr(${elementChildren(rPr).map((child) => `${child.localName}(${wAttributes(child)})`).join(' ')})`);
   return parts.join(' ');
 }
 
@@ -467,16 +518,31 @@ function blockParagraphs(
   bookmarks: BookmarkSite[] = [],
   layouts: Array<string | null> = [],
   comments: CommentSite[] = [],
+  runStyles?: RunStyleSink,
 ): void {
   for (const child of elementChildren(container)) {
     if (isW(child, 'p')) {
       const paragraph = out.length;
       const opened = new Map<string, { site: BookmarkSite; start: number }>();
       const closed: Array<{ site: BookmarkSite; start: number; end: number }> = [];
+      // The character style of each read-back character, and where each REF field's result sits.
+      const characterStyles: Array<string | null> = [];
+      const fields: Array<{ offset: number; runs: readonly Element[] }> = [];
+      // The runs of every REF field, the runs of every other field (and each such field's
+      // run list), and the runs outside any field that showed read-back text. A run can
+      // hold the end of one field and the begin of the next, so the sets may overlap.
+      const referenceRuns = new Set<Element>();
+      const otherFieldRuns = new Set<Element>();
+      const otherFields = new Set<readonly Element[]>();
+      const shown = new Set<Element>();
       const text = paragraphReadbackText(
         child,
         (offset, id) => references.push({ paragraph, offset, id }),
-        (offset, result, instruction) => crossReferences.push({ paragraph, offset, text: result, instruction }),
+        (offset, result, instruction, runs) => {
+          crossReferences.push({ paragraph, offset, text: result, instruction });
+          fields.push({ offset, runs });
+          for (const run of runs) referenceRuns.add(run);
+        },
         (name, id, offset) => {
           const site: BookmarkSite = { name, paragraph };
           bookmarks.push(site);
@@ -487,17 +553,46 @@ function blockParagraphs(
           if (start) closed.push({ ...start, end: offset });
           opened.delete(id);
         },
-        undefined,
-        undefined,
+        (start, end, run, fieldRuns) => {
+          // A REF result reads as one piece in the style of all the field's runs. Any
+          // other field's token (`<PAGE>`) is no text of the document: its runs count below.
+          if (fieldRuns && otherFields.has(fieldRuns)) return;
+          if (!fieldRuns && run) shown.add(run);
+          const style = fieldRuns ? uniformStyle(fieldRuns.map(runStyleOf)) : runStyleOf(run);
+          for (let at = start; at < end; at += 1) characterStyles[at] = style;
+        },
+        (_offset, instruction, runs) => {
+          if (fieldName(instruction) === 'REF') return;
+          otherFields.add(runs);
+          for (const run of runs) otherFieldRuns.add(run);
+        },
         (kind, id, offset) => comments.push({ kind, id, paragraph, offset }),
       );
       for (const { site, start, end } of closed) site.text = text.slice(start, end);
+      if (runStyles) {
+        for (const { offset, runs } of fields) {
+          runStyles.sites.push({
+            // Read from the field's runs themselves, so a field with an empty result still has a style.
+            field: uniformStyle(runs.map(runStyleOf)),
+            prefix: offset < 8 ? null : uniformStyle(characterStyles.slice(offset - 8, offset).map((style) => style ?? null)),
+          });
+        }
+        for (const style of characterStyles) {
+          if (style !== null && style !== undefined) runStyles.characters[style] = (runStyles.characters[style] ?? 0) + 1;
+        }
+        // A styled run outside every REF field that shows no text (an empty run, a footnote
+        // mark, a run of another field) has no character to count, so it is counted as a run.
+        for (const run of Array.from(child.getElementsByTagNameNS(W, 'r'))) {
+          const style = otherFieldRuns.has(run) || !(shown.has(run) || referenceRuns.has(run)) ? runStyleOf(run) : null;
+          if (style !== null) runStyles.textless[style] = (runStyles.textless[style] ?? 0) + 1;
+        }
+      }
       out.push(text);
       cells.push(inCell);
       layouts.push(paragraphLayoutReadback(child));
     } else if (isW(child, 'tbl')) {
       for (const row of elementChildren(child).filter((node) => isW(node, 'tr'))) {
-        for (const cell of elementChildren(row).filter((node) => isW(node, 'tc'))) blockParagraphs(cell, out, cells, true, references, crossReferences, bookmarks, layouts, comments);
+        for (const cell of elementChildren(row).filter((node) => isW(node, 'tc'))) blockParagraphs(cell, out, cells, true, references, crossReferences, bookmarks, layouts, comments, runStyles);
       }
     }
   }
@@ -545,6 +640,7 @@ async function readFootnotes(
   hasPart: boolean,
   references: readonly FootnoteReferenceSite[],
   crossReferences: Array<CrossReferenceSite & { note: number }> = [],
+  runStyles?: RunStyleSink,
 ): Promise<string[][]> {
   if (references.length === 0) return [];
   if (!hasPart) throw new DocxMarkdocError('CREATION_READBACK_FAILED', 'The document references footnotes but has no word/footnotes.xml.');
@@ -557,7 +653,7 @@ async function readFootnotes(
     if (!note) throw new DocxMarkdocError('CREATION_READBACK_FAILED', `Footnote reference ${id} does not resolve.`);
     const lines: string[] = [];
     const sites: CrossReferenceSite[] = [];
-    blockParagraphs(note, lines, [], false, [], sites);
+    blockParagraphs(note, lines, [], false, [], sites, [], [], [], runStyles);
     crossReferences.push(...sites.map((site) => ({ ...site, note: index + 1 })));
     return lines;
   });
@@ -580,21 +676,30 @@ export async function readCreatedDocx(buffer: Buffer): Promise<CreationReadback>
   const crossReferences: CrossReferenceSite[] = [];
   const bookmarks: BookmarkSite[] = [];
   const layouts: Array<string | null> = [];
+  // Null-prototype: keyed by style IDs, so no inherited key (`__proto__`) may swallow one.
+  const runStyles: RunStyleSink = { sites: [], characters: Object.create(null) as Record<string, number>, textless: Object.create(null) as Record<string, number> };
   const commentSites: CommentSite[] = [];
-  blockParagraphs(body, paragraphs, inTableCell, false, references, crossReferences, bookmarks, layouts, commentSites);
+  blockParagraphs(body, paragraphs, inTableCell, false, references, crossReferences, bookmarks, layouts, commentSites, runStyles);
   const comments = await readComments(read, zip.file('word/comments.xml') !== null, commentSites, paragraphs);
   const tableOfContents = readTableOfContents(body);
   const stylesPart = zip.file('word/styles.xml') ? parseXml(await read('word/styles.xml')) : undefined;
   const styles = stylesPart ? readStyleDefinitions(stylesPart) : {};
   const documentDefaults = stylesPart ? documentDefaultsReadback(stylesPart) : null;
   const storyParagraphStyles = new Set<string>();
+  const storyRunStyles = new Set<string>();
   for (const path of Object.keys(zip.files).filter((name) => /^word\/(?:header\d*|footer\d*|footnotes|endnotes)\.xml$/u.test(name)).sort()) {
-    for (const pStyle of Array.from(parseXml(await read(path)).getElementsByTagNameNS(W, 'pStyle'))) {
+    const part = parseXml(await read(path));
+    for (const pStyle of Array.from(part.getElementsByTagNameNS(W, 'pStyle'))) {
       storyParagraphStyles.add(pStyle.getAttributeNS(W, 'val') || pStyle.getAttribute('w:val') || '');
+    }
+    // Note runs are read paragraph by paragraph with the body; headers, footers and endnotes are listed whole.
+    if (path === 'word/footnotes.xml') continue;
+    for (const rStyle of Array.from(part.getElementsByTagNameNS(W, 'rStyle'))) {
+      storyRunStyles.add(rStyle.getAttributeNS(W, 'val') || rStyle.getAttribute('w:val') || '');
     }
   }
   const footnoteCrossReferences: Array<CrossReferenceSite & { note: number }> = [];
-  const footnotes = await readFootnotes(read, zip.file('word/footnotes.xml') !== null, references, footnoteCrossReferences);
+  const footnotes = await readFootnotes(read, zip.file('word/footnotes.xml') !== null, references, footnoteCrossReferences, runStyles);
 
   const rels = parseXml(await read('word/_rels/document.xml.rels'));
   const targets = new Map(Array.from(rels.getElementsByTagName('Relationship'))
@@ -646,6 +751,10 @@ export async function readCreatedDocx(buffer: Buffer): Promise<CreationReadback>
     styles,
     documentDefaults,
     storyParagraphStyles: [...storyParagraphStyles].sort(),
+    crossReferenceRunStyles: runStyles.sites,
+    characterStyleCharacters: runStyles.characters,
+    textlessRunStyles: runStyles.textless,
+    storyRunStyles: [...storyRunStyles].sort(),
     duplicateStyleIds: stylesPart ? duplicateStyleIds(stylesPart) : [],
   };
 }

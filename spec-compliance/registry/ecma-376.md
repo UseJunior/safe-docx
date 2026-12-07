@@ -76,7 +76,7 @@ part: 1
 section: "17.3.2.29"
 url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
 schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:rStyle
-verifiedBy: packages/docx-markdoc/src/import.ts; packages/docx-core/src/primitives/comments.ts; packages/docx-core/src/primitives/footnotes.ts; packages/docx-markdoc/src/annotation-roundtrip.test.ts
+verifiedBy: packages/docx-markdoc/src/import.ts; packages/docx-core/src/primitives/comments.ts; packages/docx-core/src/primitives/footnotes.ts; packages/docx-markdoc/src/annotation-roundtrip.test.ts; packages/docx-core/src/generation/emit/properties.ts; packages/docx-core/src/generation/validate-spec.ts; packages/docx-core/src/generation/generation-cross-references.test.ts; packages/docx-markdoc/src/create/cross-reference-style.test.ts
 ```
 
 Part 1 §17.3.2.29 defines `w:rStyle` as the character style applied to a run.
@@ -84,7 +84,12 @@ safe-docx admits resolvable named styles in imported annotation bodies, retains
 their style identifiers in the canonical representation, and re-emits those
 identifiers when projecting the annotation as a comment or footnote. Missing
 non-character, and cyclic style chains remain outside the admitted subset and
-fail closed.
+fail closed. Generation writes a text run's or a number cross-reference's
+`characterStyleId` as `w:rStyle`, first in its `w:rPr`, and refuses one that
+names no declared character style; on a cross-reference it sits on every run
+of the field. `docx-markdoc create` applies a style profile's
+`crossReference` character style this way and reads each field's run styles
+back.
 
 ## [ECMA-PART1-17-3-2-38] Run font size
 
@@ -1391,7 +1396,7 @@ part: 1
 section: "17.7.4.17"
 url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
 schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:style
-verifiedBy: packages/docx-core/src/generation/schema-enum-domains.ts; packages/docx-core/src/generation/emit/styles-part.ts; packages/docx-core/src/generation/validate-spec.ts; packages/docx-markdoc/src/create/named-paragraph-styles.test.ts
+verifiedBy: packages/docx-core/src/generation/schema-enum-domains.ts; packages/docx-core/src/generation/emit/styles-part.ts; packages/docx-core/src/generation/validate-spec.ts; packages/docx-markdoc/src/create/named-paragraph-styles.test.ts; packages/docx-markdoc/src/create/cross-reference-style.test.ts
 ```
 
 Each declared `StyleSpec` becomes a `w:style` carrying `w:type`,
@@ -1402,7 +1407,10 @@ differently. Dangling `basedOn`/`next`/paragraph references are rejected
 at spec validation, before any XML is built. `docx-markdoc create` declares
 each named paragraph style of its style profile this way, based on Body Text
 or Normal and naming no next style, and reads every style it does not
-declare for itself back from styles.xml against the profile.
+declare for itself back from styles.xml against the profile. Its
+`crossReference` key declares a character style with no `w:basedOn` and, in
+its `w:rPr`, a single underline or nothing; the read-back compares its run
+properties property by property.
 
 ## [ECMA-PART1-17-7-5-1] w:docDefaults document-default properties
 
@@ -1820,7 +1828,7 @@ part: 1
 section: "17.16.5.51"
 url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
 schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:instrText
-verifiedBy: packages/docx-core/src/shared/field-semantics.ts; packages/docx-core/src/shared/field-semantics.test.ts; packages/docx-core/src/primitives/field_evaluation.ts; packages/docx-core/test-primitives/field_evaluation.test.ts; packages/docx-compare/src/fieldComparisonSemantics.ts; packages/docx-compare/src/fieldComparisonSemantics.test.ts; packages/docx-compare/src/tagged/opaquePassthrough.ts; packages/docx-compare/src/tagged/ancillaryFieldSafety.ts; packages/docx-compare/src/tagged/ancillaryFieldSafety.test.ts; packages/docx-compare/src/tagged/taggedTreeSerializer.test.ts; packages/docx-core/src/integration/nvca-coi-regression.test.ts; packages/docx-core/src/generation/emit/run.ts; packages/docx-core/src/primitives/numbering.ts; packages/docx-core/src/generation/generation-cross-references.test.ts; packages/docx-core/src/generation/generation-relative-cross-references.test.ts; packages/docx-markdoc/src/import.ts; packages/docx-markdoc/src/create/cross-references.test.ts; packages/docx-markdoc/src/create/relative-cross-references.test.ts
+verifiedBy: packages/docx-core/src/shared/field-semantics.ts; packages/docx-core/src/shared/field-semantics.test.ts; packages/docx-core/src/primitives/field_evaluation.ts; packages/docx-core/test-primitives/field_evaluation.test.ts; packages/docx-compare/src/fieldComparisonSemantics.ts; packages/docx-compare/src/fieldComparisonSemantics.test.ts; packages/docx-compare/src/tagged/opaquePassthrough.ts; packages/docx-compare/src/tagged/ancillaryFieldSafety.ts; packages/docx-compare/src/tagged/ancillaryFieldSafety.test.ts; packages/docx-compare/src/tagged/taggedTreeSerializer.test.ts; packages/docx-core/src/integration/nvca-coi-regression.test.ts; packages/docx-core/src/generation/emit/run.ts; packages/docx-core/src/primitives/numbering.ts; packages/docx-core/src/generation/generation-cross-references.test.ts; packages/docx-core/src/generation/generation-relative-cross-references.test.ts; packages/docx-markdoc/src/import.ts; packages/docx-markdoc/src/create/cross-references.test.ts; packages/docx-markdoc/src/create/relative-cross-references.test.ts; packages/docx-markdoc/src/create/cross-reference-style.test.ts
 ```
 
 Tagged main-document publication classifies a self-contained REF instruction with
