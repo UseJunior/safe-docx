@@ -1,4 +1,4 @@
-import type { Node as MarkdocNode } from '@markdoc/markdoc';
+import Markdoc, { type Node as MarkdocNode } from '@markdoc/markdoc';
 import { BookmarkNameError, bookmarkNamesForSlugs } from '@usejunior/docx-core';
 import { DocxMarkdocError } from '../errors.js';
 import { HEADING_NUMBER_SCHEMES, RUN_IN_LEVELS, type HeadingNumberScheme, type RunInLevel } from './list-numbering.js';
@@ -651,8 +651,21 @@ let bracketFillIns = false;
 let profileParagraphStyles: Readonly<Record<string, CreationParagraphStyle>> = {};
 /** True while validating the paragraphs of a `{% footnote %}` body. */
 let inFootnoteBody = false;
-/** A character reference Markdown decodes to a TAB (`&#9;`, `&#x9;`, `&Tab;`), not escaped with a backslash. */
-const TAB_CHARACTER_REFERENCE = /(?<!\\)&(?:#0*9;|#[xX]0*9;|Tab;)/u;
+/**
+ * Whether a source line's text holds a TAB that no literal TAB on the line accounts for (one Markdown decoded from a
+ * character reference such as `&#9;` or `&Tab;`): the line is parsed again with its literal TABs swapped for a
+ * private-use character, so the parser itself decides what is a reference, what is escaped and what sits in an
+ * attribute or a tag.
+ */
+function decodesTabFromReference(line: string): boolean {
+  const texts: string[] = [];
+  const walk = (node: MarkdocNode): void => {
+    if (node.type === 'text') texts.push(String(node.attributes.content ?? ''));
+    node.children.forEach(walk);
+  };
+  walk(Markdoc.parse(line.trimStart().replaceAll('\t', '\uE000')));
+  return texts.some((text) => text.includes('\t'));
+}
 /** The source's lines while it is validated, when the caller passes the source: checks that need the raw text read them. */
 let sourceLines: string[] | undefined;
 
@@ -1131,9 +1144,9 @@ function checkFrontList(node: MarkdocNode, line: number | undefined): void {
       creationError('INVALID_FRONT_LIST', `front-list entry ${quoted} has no TAB between its label and its title; separate them with one TAB character, not spaces (an editor that turns tabs into spaces drops it).`, undefined, at);
     }
     // The TAB is typed: a character reference such as &#9; decodes to one, but pull finds no TAB in the source to write
-    // back to. With one TAB in the entry, an unescaped TAB reference on its source line is that TAB.
+    // back to.
     const raw = at === undefined ? undefined : sourceLines?.[at - 1];
-    if (tabs === 1 && raw !== undefined && TAB_CHARACTER_REFERENCE.test(raw)) {
+    if (tabs === 1 && raw !== undefined && decodesTabFromReference(raw)) {
       creationError('INVALID_FRONT_LIST', `front-list entry ${quoted} writes its TAB as a character reference such as &#9;; type a TAB character instead.`, undefined, at);
     }
     if (tabs > 1) creationError('INVALID_FRONT_LIST', `front-list entry ${quoted} has ${tabs} TABs; an entry takes exactly one, between its label and its title.`, undefined, at);
@@ -1322,7 +1335,8 @@ export function validateCreationAst(
 ): void {
   bracketFillIns = options.fillIns === 'brackets';
   profileParagraphStyles = options.paragraphStyles ?? {};
-  sourceLines = options.source?.split('\n');
+  // Lines as Markdown counts them: CRLF, CR and LF each end one.
+  sourceLines = options.source?.split(/\r\n?|\n/u);
   try {
     validateBlocks(children);
     if (options.headingNumbers) checkHeadingNumbering(children);
