@@ -1277,8 +1277,11 @@ function pieceLineEndings(pieces: readonly Piece[], original: LineEndings, newli
     if (only) {
       for (const source of only) push(source === undefined ? undefined : original.endings[source]);
     } else if (texts.some((text) => text.includes('\n'))) {
-      const before = original.text.slice(removedFrom, removedTo).split('\n');
-      const after = texts.join('').split('\n');
+      // Lines are compared whole: a region starting mid-line gets the copied start of that line on both sides.
+      const lineStart = original.text.lastIndexOf('\n', removedFrom - 1) + 1;
+      const lead = original.text.slice(lineStart, removedFrom);
+      const before = (lead + original.text.slice(removedFrom, removedTo)).split('\n');
+      const after = (lead + texts.join('')).split('\n');
       const assigned: Array<string | undefined> = new Array(after.length - 1);
       let deleted: number[] = [];
       let inserted: number[] = [];
