@@ -486,6 +486,19 @@ describe('Traceability: named paragraph styles in created documents', () => {
       expect(await restyled(labelled)).toMatchObject({ complete: true, diagnostics: [] });
       const resized = await restyled((xml) => labelled(xml).replace(/(<w:rPrDefault>[^]*?<w:sz w:val=")\d+/u, '$148'));
       expect(resized.diagnostics).toEqual([expect.objectContaining({ code: 'PULL_STYLE_CHANGED', message: expect.stringContaining('the document defaults changed') })]);
+      // A paragraph added after a table in a style with its own spacing before keeps the spacing Word gave it directly as
+      // the reader's: create leaves the style's spacing in place there, so a rebuild would lose it.
+      const spaced = { paragraphStyles: { Definition: { basedOn: 'Normal', spacingBeforePt: 72 } } } as unknown as typeof PROFILE;
+      const tableSource = '{% table %}\n| Label | Value |\n| --- | --- |\n| Item | One |\n{% /table %}\n\nAfter table.\n\nClosing prose.\n';
+      const tableBase = await createDocumentFromMarkdoc(tableSource, { profile: spaced });
+      const tableZip = await JSZip.loadAsync(tableBase.docx);
+      const documentXml = await tableZip.file('word/document.xml')!.async('string');
+      const afterTable = /<w:p>(?:(?!<w:p>).)*After table\.(?:(?!<w:p>).)*?<\/w:p>/su.exec(documentXml)![0];
+      expect(afterTable).toContain('<w:spacing w:before=');
+      tableZip.file('word/document.xml', documentXml.replace(afterTable, afterTable + afterTable.replace('After table.', 'New definition.').replace('w:val="BodyText"', 'w:val="Definition"')));
+      const spacedPull = await pullCreationEdits({ source: tableSource, profile: spaced, base: tableBase, edited: await tableZip.generateAsync({ type: 'nodebuffer' }) });
+      expect(spacedPull.complete).toBe(false);
+      expect(spacedPull.diagnostics).toEqual([expect.objectContaining({ code: 'PULL_PARAGRAPH_FORMATTING' })]);
     },
   );
 });

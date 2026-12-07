@@ -44,8 +44,9 @@ The read-back and the round trip SHALL compare a styled paragraph's
 `w:pStyle` as part of its layout, the round trip reading the style name
 straight from the source; a keep flag written switched off, which cancels
 the style's, SHALL read as such, not as absent. The build SHALL read back from styles.xml every
-named style, the styles it is based on (Body Text and Normal, which SHALL
-carry only what `create` gives them), the document defaults (the profile's
+named style, the styles it inherits from (Normal always, and Body Text
+when a named style is based on it, each of which SHALL carry only what
+`create` gives it), the document defaults (the profile's
 font, size and spacing) and every style `create` does not declare for
 itself, and compare them with the profile, failing on a missing,
 changed or extra style, with a negative control that must be detected.
@@ -107,3 +108,4 @@ by its words SHALL keep its source tag.
 - **THEN** the pulled source SHALL keep the tag around the edited definition, write the retyped and the added paragraph as `{% paragraph-layout style="Definition" %}`, and the pull SHALL be complete
 - **AND** the pulled source SHALL build under the same profile with every check passing
 - **AND** a change to the Definition style's type, name, next style, linked style or default flag, and Body Text's justification changed to `distribute`, SHALL be reported as `PULL_STYLE_CHANGED`, while Word's style metadata (`w:customStyle`, `w:uiPriority`, `w:rsid`), a next style naming the style itself, an explicit alignment equal to the inherited one (left from Normal, justified from Body Text) and a style whose ID is `(document defaults)` SHALL not, the document defaults being compared apart from the style IDs
+- **AND** a paragraph added after a table in a profile style with its own spacing before, carrying Word's direct post-table spacing, SHALL be reported as `PULL_PARAGRAPH_FORMATTING`, since a rebuild leaves that spacing to the style

@@ -1090,6 +1090,9 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
   const { source, profile } = input;
   // The named paragraph styles of the profile the build used, by style ID.
   const profileStyles = new Map(Object.keys(input.base.lowering.profile.paragraphStyles ?? {}).map((name) => [paragraphStyleId(name), name]));
+  // Profile styles with their own spacing before, which create leaves to the style after a table too.
+  const spacedProfileStyles = new Set(Object.entries(input.base.lowering.profile.paragraphStyles ?? {})
+    .filter(([, style]) => style.spacingBeforePt !== undefined).map(([name]) => paragraphStyleId(name)));
   const built = await readPullDocx(input.base.docx);
   const edited = await readPullDocx(input.edited);
   const tracked = Object.entries(edited.trackedChanges);
@@ -1845,7 +1848,10 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
       if (editedPart === undefined || without(editedListed[k]!, editedPart) !== rebuiltListed[k]) return false;
       const built = builtOf.get(k);
       if (built !== undefined) return afterTable(O, built) && O[built]!.properties.split(';').includes(editedPart);
-      // An added paragraph Word split from one that has it (Enter at its end) carries it too.
+      // An added paragraph Word split from one that has it (Enter at its end) carries it too, unless its style sets its
+      // own spacing before: create then writes none after a table, so the direct spacing is the reader's and a rebuild
+      // would lose it.
+      if (E[k]!.style !== undefined && spacedProfileStyles.has(E[k]!.style)) return false;
       const neighbourHas = [E[k - 1], E[k + 1]].some((neighbour) => neighbour?.properties.split(';').includes(editedPart));
       return neighbourHas && generatedSpacing.has(editedPart);
     };
