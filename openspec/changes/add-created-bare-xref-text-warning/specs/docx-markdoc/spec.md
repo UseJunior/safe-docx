@@ -75,7 +75,7 @@ instead be an `ERROR XREF_BARE_TEXT` line, the command SHALL exit 1, and
 - **AND** footnotes, quotes and table cells SHALL be scanned, and literal, fill-in, rationale and frontmatter text SHALL NOT be
 - **AND** each match SHALL carry the line of its own text, past skipped content, tags spanning lines, repeated numbers and numbers split by formatting, and `Section 1.01(a)(A)` and `Section 3.03(1)` SHALL match whole
 - **AND** in a note-to-draft anchor, a heading listed by `{% toc /%}` and a heading shown by a text xref, the warning SHALL name the target with no suggestion
-- **AND** plural, range (`Section 1.01–1.02`), statute (`Section 409A`), Treasury Regulations (`Section 1.704-1(b)(2)`), `subsection`, `Article IVé`, `Article I.1`, `préSection 1.01`, `Section 1.01(a)word` and unmatched undotted forms SHALL NOT be reported, and none SHALL fail
+- **AND** plural, range (`Section 1.01–1.02`, `Section 1.01(a) – (c)`), statute (`Section 409A`), Treasury Regulations (`Section 1.704-1(b)(2)`), `subsection`, `Article IVé`, `Article I.1`, `préSection 1.01`, `Section 1.01(a)word` and unmatched undotted forms SHALL NOT be reported, and none SHALL fail
 
 #### Scenario: [SDX-MDOC-BAREXREF-05] list and run-in numbers resolve and the suggestion builds
 - **GIVEN** a list whose item `2(b)` has an id, and run-in paragraphs whose article and section have ids

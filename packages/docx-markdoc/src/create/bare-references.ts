@@ -117,9 +117,11 @@ const STOP = '\uFFFC';
  * hyphen (ASCII, Unicode or non-breaking), an en dash or a minus sign,
  * which continue a citation or a range; nor may a dash of any kind, spaced or
  * not, lead to another number or Roman numeral ("Section 1.01 – 1.03",
- * "Article IV—VI"), while a dash leading to prose ends the reference.
+ * "Article IV—VI") or, after a clause suffix, to another clause
+ * ("Section 1.01(a) – (c)"), while a dash leading to prose ends the
+ * reference ("Section 1.01 — (a) the Buyer …" still warns).
  */
-const REFERENCE_RE = /(?<![\p{L}\p{M}\p{N}_])(Section|section|SECTION|Article|article|ARTICLE)[ \u00A0](?:(\d+(?:\.\d+)*(?:\([A-Za-z0-9]+\))*)(?![\p{L}\p{N}(\-\u2010-\u2013\u2212]|\.\d|[ \t\u00A0]*[\u2010-\u2015\u2212-][ \t\u00A0]*(?:\d|[IVXLC]+(?![\p{L}\p{N}])))|([IVXLC]+)(?![\p{L}\p{N}(\-\u2010-\u2013\u2212]|\.\d|[ \t\u00A0]*[\u2010-\u2015\u2212-][ \t\u00A0]*(?:\d|[IVXLC]+(?![\p{L}\p{N}]))))/gu;
+const REFERENCE_RE = /(?<![\p{L}\p{M}\p{N}_])(Section|section|SECTION|Article|article|ARTICLE)[ \u00A0](?:(\d+(?:\.\d+)*(?:(?:\([A-Za-z0-9]+\))+(?![\p{L}\p{N}(\-\u2010-\u2013\u2212]|\.\d|[ \t\u00A0]*[\u2010-\u2015\u2212-][ \t\u00A0]*(?:[\d(]|[IVXLC]+(?![\p{L}\p{N}])))|(?![\p{L}\p{N}(\-\u2010-\u2013\u2212]|\.\d|[ \t\u00A0]*[\u2010-\u2015\u2212-][ \t\u00A0]*(?:\d|[IVXLC]+(?![\p{L}\p{N}])))))|([IVXLC]+)(?![\p{L}\p{N}(\-\u2010-\u2013\u2212]|\.\d|[ \t\u00A0]*[\u2010-\u2015\u2212-][ \t\u00A0]*(?:\d|[IVXLC]+(?![\p{L}\p{N}]))))/gu;
 
 /** A character Markdown lets a backslash escape. */
 const ASCII_PUNCTUATION = /^[!-/:-@[-`{-~]$/u;

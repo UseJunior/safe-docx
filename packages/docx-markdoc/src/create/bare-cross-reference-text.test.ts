@@ -183,6 +183,10 @@ describe('Traceability: warning on section references typed as plain text', () =
       const bytes = async (directory: string) => readFile(path.join(path.dirname(clean), directory, 'agreement.docx'));
       expect((await bytes('plain')).equals(await bytes('strict'))).toBe(true);
 
+      // A clause range is one reference to a range, not a bare first endpoint, even when strict.
+      const range = await sourceFile(legal('See Section 1.01(a) \u2013 (c).'));
+      expect(await run(['validate', '--create', range, '--fail-on-bare-xref'])).toMatchObject({ code: 0, stderr: '' });
+
       // The flag belongs to creation sources only, and both commands document it.
       const brownfield = await run(['validate', file, '--fail-on-bare-xref']);
       expect(brownfield.code).toBe(1);
@@ -281,6 +285,8 @@ describe('Traceability: warning on section references typed as plain text', () =
       expect(bare(legal('Regulations Section 1.704\u20111(b)(2), Section 1.01\u20101.02, Section 1.01\u22121.02, Section 1.01\u20141.02, Section 1.01\u20152.'))).toEqual([]);
       expect(bare(legal('See Section 1.01 \u2013 1.03, Section 1.01 - 1.03, Article IV\u2014VI and Article I \u2013 III.'))).toEqual([]);
       expect(bare(legal('See Section 1.01\u2014the delivery clause, and Article I \u2014 In general.')).map(([text]) => text)).toEqual(['Section 1.01', 'Article I']);
+      expect(bare(legal('See Section 1.01(a) \u2013 (c), Section 1.01(a)\u2013(c), Section 1.01(a) - (c) and Section 1.01(a)(i) \u2014 (iii).'))).toEqual([]);
+      expect(bare(legal('See Section 1.01 \u2014 (a) the delivery clause.')).map(([text]) => text)).toEqual(['Section 1.01']);
       // The word may not end another word, in any script.
       expect(bare(legal('See pr\u00e9Section 1.01 and xSection 1.01.'))).toEqual([]);
 

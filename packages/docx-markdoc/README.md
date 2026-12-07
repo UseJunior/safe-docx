@@ -690,7 +690,8 @@ command exits 1; `create` then stops before it makes the output directory.
   into a letter, a digit, `(`, a hyphen (ASCII, Unicode or non-breaking), an
   en dash or a minus sign (`Section 409A`, the Treasury Regulations citation
   `Section 1.704-1(b)(2)`), and the first end of a range through a dash of
-  any kind, spaced or not (`Section 1.01 – 1.03`, `Article IV—VI`).
+  any kind, spaced or not (`Section 1.01 – 1.03`, `Article IV—VI`), or,
+  after a clause suffix, to another clause (`Section 1.01(a) – (c)`).
 
 `create` writes four files:
 
