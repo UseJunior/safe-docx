@@ -148,6 +148,16 @@ describe('input admission', () => {
     expect(info?.code).toBe('INPUT_ENTRY_TOO_LARGE');
   }, 60_000);
 
+  test('a crafted prolog is scanned in linear time', async () => {
+    // Many unterminated processing-instruction openers: exponential for a
+    // backtracking pattern, one pass for the scanner.
+    const prolog = '<?a?>'.repeat(20_000) + '<?'.repeat(20_000);
+    const crafted = await rezip(await validDocx(), (zip) => { zip.file('word/custom.xml', prolog); });
+    const started = Date.now();
+    await refusal(crafted);
+    expect(Date.now() - started).toBeLessThan(10_000);
+  }, 60_000);
+
   test('a main part other than word/document.xml is an UnsupportedContent refusal', async () => {
     const relocated = await rezip(await validDocx(), async (zip) => {
       const rels = await zip.file('_rels/.rels')!.async('string');

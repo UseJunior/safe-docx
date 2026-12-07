@@ -75,8 +75,30 @@ function declaredEntryCount(bytes: Uint8Array): number | undefined {
 }
 
 const CENTRAL_DIRECTORY_SIGNATURE = 0x02014b50;
-/** A DOCTYPE in an XML prolog: after an optional BOM, declaration, comments and processing instructions. */
-const XML_PROLOG_DOCTYPE = /^\uFEFF?\s*(?:<\?[\s\S]*?\?>\s*|<!--[\s\S]*?-->\s*)*<!DOCTYPE/iu;
+/**
+ * True when an XML prolog declares a DOCTYPE: after an optional BOM, the XML
+ * declaration, comments and processing instructions. A linear scan, not a
+ * regular expression: a pattern with a lazy match inside a repeated group
+ * backtracks exponentially on a crafted prolog (CodeQL js/redos), and this
+ * runs on untrusted input.
+ */
+function prologDeclaresDoctype(xml: string): boolean {
+  let at = xml.charCodeAt(0) === 0xfeff ? 1 : 0;
+  for (;;) {
+    while (at < xml.length && /\s/u.test(xml[at]!)) at += 1;
+    if (xml.startsWith('<?', at)) {
+      const end = xml.indexOf('?>', at + 2);
+      if (end === -1) return false;
+      at = end + 2;
+    } else if (xml.startsWith('<!--', at)) {
+      const end = xml.indexOf('-->', at + 4);
+      if (end === -1) return false;
+      at = end + 3;
+    } else {
+      return xml.slice(at, at + 9).toUpperCase() === '<!DOCTYPE';
+    }
+  }
+}
 
 /**
  * Count the central-directory records by walking them from the offset the
@@ -224,7 +246,7 @@ export async function admitComparisonInput(
   // best-effort reader must not be the only line of defence.
   for (const entry of entries) {
     if (!/\.(?:xml|rels)$/iu.test(entry.name)) continue;
-    if (XML_PROLOG_DOCTYPE.test(await entry.async('string'))) {
+    if (prologDeclaresDoctype(await entry.async('string'))) {
       throw new ComparisonInputError('XML_DOCTYPE_REFUSED',
         `The ${side} document's ${entry.name} part declares a DOCTYPE, which is refused.`,
         { detail: { side, part: entry.name } });
