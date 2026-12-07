@@ -296,9 +296,9 @@ describe('comment and footnote tools report the parts the package names', () => 
         file_path: filePath, target_paragraph_id: paraIds[0], anchor_text: 'bravo', author: 'Reviewer', text: 'Root note',
       });
       assertSuccess(added as { success: boolean }, 'add_comment');
-      expect(added.warnings).toEqual(expect.arrayContaining([
-        expect.stringMatching(new RegExp(`^RELATIONSHIP_TARGET_MISSING: .*\\(${layout.documentRels.replace(/[.]/g, '\\.')}\\)$`)),
-      ]));
+      const warnings = (added.warnings ?? []) as string[];
+      expect(warnings.some((w) => w.startsWith('RELATIONSHIP_TARGET_MISSING: ') && w.endsWith(`(${layout.documentRels})`)),
+        `expected a RELATIONSHIP_TARGET_MISSING warning naming ${layout.documentRels}; got ${JSON.stringify(warnings)}`).toBe(true);
     });
   }
 
