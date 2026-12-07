@@ -47,6 +47,7 @@ import { currentTimeBudget } from '../timeBudget.js';
 import { anchorLcsPairs, internKeys, preferenceIsUniform } from './anchorAlignment.js';
 import { weightedLcsPairs } from '../weightedAlignment.js';
 
+const WML_NAMESPACE = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const PROPERTY_SCOPE_BY_CONTAINER: Readonly<Record<string, { child: string; scope: PropertyScope }>> = {
   r: { child: 'rPr', scope: 'run' },
   p: { child: 'pPr', scope: 'paragraph' },
@@ -261,6 +262,9 @@ function paragraphMarkIsInserted(paragraph: WmlElement): boolean {
 }
 
 function propertyDelta(original: WmlElement, revised: WmlElement): PropertyDelta | undefined {
+  // An Office Math run (m:r) shares the local name `r` with w:r; its m:rPr is
+  // not WordprocessingML run properties (shared-math.xsd CT_R).
+  if (original.namespaceURI && original.namespaceURI !== WML_NAMESPACE) return undefined;
   const descriptor = PROPERTY_SCOPE_BY_CONTAINER[original.localName ?? original.tagName.replace(/^w:/, '')];
   if (!descriptor) return undefined;
   const originalProperty = descriptor.scope === 'section'
