@@ -164,8 +164,9 @@ describe('retained common-text formatting', () => {
       '<w:p><w:sdt><w:sdtPr/><w:sdtContent><w:r><w:rPr><w:highlight w:val="yellow"/></w:rPr><w:t>Complete</w:t></w:r></w:sdtContent></w:sdt></w:p>',
     );
     const structured = await importDocxToMarkdoc(structuredSource);
+    // Text inside an inline content control is never reformatted (#1748).
     await expect(compileMarkdoc(structured.anchoredSource, change(structured.markdoc, 'Complete', '{% retain-format highlight="none" %}Complete{% /retain-format %}')))
-      .rejects.toMatchObject({ code: 'UNSUPPORTED_EDIT_STRUCTURE' });
+      .rejects.toMatchObject({ code: 'CONTENT_CONTROL_EDIT_UNSUPPORTED', details: { reason: 'retain-format' } });
 
     const specialSource = await buildDocxFromBodyXml(
       '<w:p><w:r><w:rPr><w:highlight w:val="yellow"/></w:rPr><w:t>Alpha</w:t></w:r>'
