@@ -105,6 +105,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       ['--external-notes <mode>', 'preserve, comment, footnote or omit external-facing notes (not with --note-profile).'],
       ['--internal-notes <mode>', 'preserve, comment, footnote or omit internal notes (not with --note-profile).'],
       ['--unspecified-notes <mode>', 'preserve, comment, footnote or omit notes with no audience (not with --note-profile).'],
+      ['--max-paragraphs <n>', 'Refuse a document past n paragraphs (DOCUMENT_TOO_LARGE; default 5,000); raise the heap with NODE_OPTIONS=--max-old-space-size=<MB>.'],
       HELP_OPTION,
     ],
     outputs: [
@@ -132,6 +133,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       ['--external-notes <mode>', 'preserve, comment, footnote or omit external-facing notes.'],
       ['--internal-notes <mode>', 'preserve, comment, footnote or omit internal notes.'],
       ['--unspecified-notes <mode>', 'preserve, comment, footnote or omit notes with no audience.'],
+      ['--max-paragraphs <n>', 'Refuse a document past n paragraphs (DOCUMENT_TOO_LARGE; default 5,000); raise the heap with NODE_OPTIONS=--max-old-space-size=<MB>.'],
       HELP_OPTION,
     ],
     outputs: [
