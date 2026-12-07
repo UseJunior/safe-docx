@@ -784,7 +784,7 @@ const STYLE_JC: Readonly<Record<string, string>> = { left: 'left', center: 'cent
 /** The style ID each profile `basedOn` name stands for, duplicated on purpose from the profile. */
 const STYLE_PARENT_IDS: Readonly<Record<string, string>> = { 'Body Text': 'BodyText', Normal: 'Normal' };
 
-/** The key the document defaults take among the compared styles. */
+/** The label a document defaults mismatch carries; compared apart from the style IDs, so no style ID can collide with it. */
 const DOCUMENT_DEFAULTS = '(document defaults)';
 
 /**
@@ -808,12 +808,12 @@ const GENERATED_STYLE_IDS: ReadonlySet<string> = new Set(['FootnoteText', 'Footn
  * The style IDs create may declare without a profile, given what the source
  * declares: its house styles, the header style only with a header, the
  * table of contents styles only with a `{% toc /%}`, and docx-core's
- * footnote styles. Read from the source projection, never from the
+ * footnote styles only with a footnote. Read from the source projection, never from the
  * lowering, so a lowering that declares a style the source does not call
  * for fails the styles check.
  */
-function allowedHouseStyleIds(source: Pick<SourceProjection, 'headers' | 'tableOfContents'>): Set<string> {
-  const allowed = new Set([...HOUSE_PARAGRAPH_STYLE_IDS, ...GENERATED_STYLE_IDS]);
+function allowedHouseStyleIds(source: Pick<SourceProjection, 'headers' | 'tableOfContents' | 'footnotes'>): Set<string> {
+  const allowed = new Set([...HOUSE_PARAGRAPH_STYLE_IDS, ...(source.footnotes?.length ? GENERATED_STYLE_IDS : [])]);
   if (source.headers === undefined) allowed.delete(CREATION_STYLE.header);
   if (!source.tableOfContents) for (const styleId of TOC_STYLES) allowed.delete(styleId);
   return allowed;
@@ -837,7 +837,6 @@ function expectedNamedStyles(profile: CreationProfile): Record<string, string> {
   for (const [name, style] of Object.entries(profile.paragraphStyles ?? {})) {
     // Body Text is itself based on Normal, so both are compared for a style based on it.
     for (const parent of style.basedOn === 'Normal' ? ['Normal'] : ['BodyText', 'Normal']) out[parent] = parents[parent]!;
-    out[DOCUMENT_DEFAULTS] = expectedDocumentDefaults(profile);
     const parts = ['type=paragraph', `name=${JSON.stringify(name)}`, `basedOn=${STYLE_PARENT_IDS[style.basedOn ?? 'Body Text']}`];
     if (style.align) parts.push(`jc=${STYLE_JC[style.align]}`);
     if (style.indentLeftIn !== undefined) parts.push(`ind.left=${Math.round(style.indentLeftIn * 1440)}`);
@@ -864,25 +863,31 @@ function namedStyleMismatches(expected: Readonly<Record<string, string>>, actual
  * each must be there with its name, its parent and exactly the paragraph
  * properties the profile gives it, its parents and the document defaults
  * must carry only what create gives them, and styles.xml must hold no other
- * style beyond create's own.
+ * style beyond create's own (the document defaults are compared apart
+ * from the style IDs).
  * Undefined when neither side has one. The negative control gives the first
  * expected style one more property and must be detected.
  */
 function namedStylesCheck(profile: CreationProfile, readback: CreationReadback, source: SourceProjection): NamedStylesCheck | undefined {
   const expected = expectedNamedStyles(profile);
   const allowed = allowedHouseStyleIds(source);
-  const actual: Record<string, string> = Object.assign(Object.create(null) as Record<string, string>, Object.fromEntries([
-    ...Object.entries(readback.styles).filter(([id]) => Object.hasOwn(expected, id) || !allowed.has(id)),
-    ...(Object.hasOwn(expected, DOCUMENT_DEFAULTS) && readback.documentDefaults !== null ? [[DOCUMENT_DEFAULTS, readback.documentDefaults] as const] : []),
-  ]));
+  const actual: Record<string, string> = Object.assign(
+    Object.create(null) as Record<string, string>,
+    Object.fromEntries(Object.entries(readback.styles).filter(([id]) => Object.hasOwn(expected, id) || !allowed.has(id))),
+  );
   if (Object.keys(expected).length === 0 && Object.keys(actual).length === 0) return undefined;
-  const mismatches = namedStyleMismatches(expected, actual);
+  // The document defaults sit under every named style, so they are compared whenever the profile defines one.
+  const defaults = Object.keys(profile.paragraphStyles ?? {}).length > 0 ? expectedDocumentDefaults(profile) : undefined;
+  const mismatches = [
+    ...(defaults !== undefined && readback.documentDefaults !== defaults ? [{ style: DOCUMENT_DEFAULTS, expected: defaults, actual: readback.documentDefaults }] : []),
+    ...namedStyleMismatches(expected, actual),
+  ];
   const first = Object.keys(profile.paragraphStyles ?? {}).map((name) => name.replace(/ /gu, ''))[0];
   const negativeControlDetected = namedStyleMismatches(first === undefined ? { '': '' } : { ...expected, [first]: `${expected[first]} keepLines` }, actual).length > 0;
   const passed = mismatches.length === 0 && negativeControlDetected;
   return {
     passed,
-    styles: Object.keys(actual).length,
+    styles: Object.keys(actual).length + (defaults !== undefined && readback.documentDefaults !== null ? 1 : 0),
     mismatches,
     negativeControlDetected,
     ...(passed ? {} : { detail: mismatches.length > 0 ? `style ${mismatches[0]!.style}: expected ${JSON.stringify(mismatches[0]!.expected)}, read ${JSON.stringify(mismatches[0]!.actual)}` : 'a negative control was not detected' }),

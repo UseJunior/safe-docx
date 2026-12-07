@@ -51,7 +51,9 @@ itself, and compare them with the profile, failing on a missing,
 changed or extra style, with a negative control that must be detected.
 The styles `create` declares for itself SHALL be read from the source,
 not the lowering: the header style only when the source declares a
-header, and the table of contents styles only with a `{% toc /%}`.
+header, the table of contents styles only with a `{% toc /%}`, and the
+footnote styles only with a footnote. The document defaults SHALL be
+compared apart from the style IDs, so no style ID can stand in for them.
 `pull` SHALL report `PULL_STYLE_CHANGED` when a reader changes a named
 style's type, name, next style, linked style, default flag or alignment,
 as for its other properties. Alignment is compared as `create` would
@@ -91,10 +93,10 @@ by its words SHALL keep its source tag.
 - **THEN** each SHALL fail with `INVALID_CREATION_PROFILE`
 
 #### Scenario: [SDX-MDOC-PARASTYLE-05] verification fails when a named style is lost or changed
-- **GIVEN** a lowering that writes a styled paragraph in Body Text, one that drops the hanging indent from the style's definition, one that adds an indent to Body Text, which a named style is based on, one that enlarges the default font size, one that switches a style's keep-with-next off on its paragraph, one that declares a style the profile does not define, and one that declares the header style, a table of contents style or a style with the ID `__proto__` in a source with no header and no `{% toc /%}`
+- **GIVEN** a lowering that writes a styled paragraph in Body Text, one that drops the hanging indent from the style's definition, one that adds an indent to Body Text, which a named style is based on, one that enlarges the default font size, one that switches a style's keep-with-next off on its paragraph, one that declares a style the profile does not define, and one that declares the header style, a table of contents style, a footnote style, or a style with the ID `__proto__` or `(document defaults)` in a source with no header, no `{% toc /%}` and no footnote
 - **WHEN** each is created
 - **THEN** the build SHALL fail with `CREATION_VERIFICATION_FAILED`: the styled paragraph in Body Text in the read-back and round-trip layout comparisons, the switched-off keep in the round-trip layout comparison, the others in the named-style check, each naming what it expected
-- **AND** the same profile with a header and a `{% toc /%}` in the source SHALL pass the named-style check
+- **AND** the same profile with a header, a `{% toc /%}` and a footnote in the source SHALL pass the named-style check
 
 #### Scenario: [SDX-MDOC-PARASTYLE-06] pull keeps a named style
 - **GIVEN** a created document with definitions in `{% paragraph-layout style="Definition" %}`, edited in Word by changing a word of one definition, retyping another, and adding a paragraph in the Definition style
