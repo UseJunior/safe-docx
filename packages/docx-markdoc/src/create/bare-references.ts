@@ -114,9 +114,13 @@ const STOP = '\uFFFC';
  * any script ("préSection"). The lookahead also refuses "(", so a match
  * never backtracks out of a clause suffix it could not finish
  * ("Section 1.01(a)word" is no reference, not "Section 1.01"), and refuses a
- * hyphen or en dash, which continue a citation or a range.
+ * hyphen (ASCII, Unicode or non-breaking), an en dash or a minus sign,
+ * which continue a citation or a range, and an em dash followed by a digit.
  */
-const REFERENCE_RE = /(?<![\p{L}\p{M}\p{N}_])(Section|section|SECTION|Article|article|ARTICLE)[ \u00A0](?:(\d+(?:\.\d+)*(?:\([A-Za-z0-9]+\))*)(?![\p{L}\p{N}(\-\u2013]|\.\d)|([IVXLC]+)(?![\p{L}\p{N}(\-\u2013]|\.\d))/gu;
+const REFERENCE_RE = /(?<![\p{L}\p{M}\p{N}_])(Section|section|SECTION|Article|article|ARTICLE)[ \u00A0](?:(\d+(?:\.\d+)*(?:\([A-Za-z0-9]+\))*)(?![\p{L}\p{N}(\-\u2010-\u2013\u2212]|[\u2014\u2015]\d|\.\d)|([IVXLC]+)(?![\p{L}\p{N}(\-\u2010-\u2013\u2212]|[\u2014\u2015]\d|\.\d))/gu;
+
+/** A character Markdown lets a backslash escape. */
+const ASCII_PUNCTUATION = /^[!-/:-@[-`{-~]$/u;
 
 /** The source and the offset at which each of its lines starts, for lines by offset. */
 type SourceIndex = { source: string; lineStarts: number[] };
@@ -176,31 +180,51 @@ function scanInline(inline: MarkdocNode, found: BareReferenceText[], place: Xref
   const breaks: number[] = [];
   // Spans of text inside a {% ntd %} anchor, [start, end).
   const anchors: Array<[number, number]> = [];
-  // Where each text node starts in `text` and, when found verbatim, in the source. The source between the inline's
-  // first and last line is searched in order, so each text node is found after the one before it.
-  const pieces: Array<{ at: number; source?: number }> = [];
+  // Where each text node starts in `text`, the breaks before it and, when found, where it starts in the source.
+  const pieces: Array<{ at: number; breaks: number; plain?: number }> = [];
   const [firstLine, lastLine] = [inline.lines[0], inline.lines.at(-1)];
   const regionStart = firstLine === undefined ? 0 : index.lineStarts[firstLine] ?? index.source.length;
   const region = firstLine === undefined ? '' : index.source.slice(regionStart, lastLine === undefined ? undefined : index.lineStarts[lastLine]);
+  // The region with Markdown backslash escapes resolved, as text nodes hold it, and each character's offset in the region.
+  let plain = '';
+  const offsets: number[] = [];
+  for (let at = 0; at < region.length; at += 1) {
+    if (region[at] === '\\' && at + 1 < region.length && ASCII_PUNCTUATION.test(region[at + 1]!)) at += 1;
+    plain += region[at];
+    offsets.push(at);
+  }
+  // Text nodes and tags are found in order, so a text node is never found in an earlier tag's attributes.
   let cursor = 0;
   const locate = (content: string): number | undefined => {
     if (!content) return undefined;
-    const at = region.indexOf(content, cursor);
+    const at = plain.indexOf(content, cursor);
     if (at === -1) return undefined;
     cursor = at + content.length;
-    return regionStart + at;
+    return at;
+  };
+  /** Step over the next `{% … %}` tag token. */
+  const passTag = (): void => {
+    const open = plain.indexOf('{%', cursor);
+    const close = open === -1 ? -1 : plain.indexOf('%}', open + 2);
+    if (close !== -1) cursor = close + 2;
+  };
+  const tag = (node: MarkdocNode, inside: () => void): void => {
+    passTag();
+    inside();
+    if (node.children.length > 0) passTag();
   };
   // A skipped tag is located too, so text after it is not found inside it; its breaks still count.
   const skip = (node: MarkdocNode): void => {
     if (node.type === 'softbreak' || node.type === 'hardbreak') breaks.push(text.length);
     if (node.type === 'text') locate(String(node.attributes.content ?? ''));
-    node.children.forEach(skip);
+    if (node.type === 'tag') tag(node, () => node.children.forEach(skip));
+    else node.children.forEach(skip);
   };
   const read = (node: MarkdocNode): void => {
     if (node.type === 'text') {
       const content = String(node.attributes.content ?? '');
       const at = locate(content);
-      pieces.push({ at: text.length, ...(at === undefined ? {} : { source: at }) });
+      pieces.push({ at: text.length, breaks: breaks.length, ...(at === undefined ? {} : { plain: at }) });
       text += content;
     } else if (node.type === 'softbreak' || node.type === 'hardbreak') {
       breaks.push(text.length);
@@ -210,14 +234,26 @@ function scanInline(inline: MarkdocNode, found: BareReferenceText[], place: Xref
       text += STOP;
     } else if (node.type === 'tag' && node.tag === 'ntd') {
       const start = text.length;
-      node.children.forEach(read);
+      tag(node, () => node.children.forEach(read));
       anchors.push([start, text.length]);
+    } else if (node.type === 'tag') {
+      tag(node, () => node.children.forEach(read));
     } else {
       node.children.forEach(read);
     }
   };
   inline.children.forEach(read);
   const first = lineOf(inline);
+  /** The line of a position in a located text node; else of the last located one before it, plus the breaks between. */
+  const lineOfMatch = (piece: number, offset: number, breaksBefore: number): number | undefined => {
+    const holder = pieces[piece];
+    if (holder?.plain !== undefined) return lineAt(index, regionStart + offsets[holder.plain + offset - holder.at]!);
+    for (let earlier = piece - 1; earlier >= 0; earlier -= 1) {
+      const located = pieces[earlier]!;
+      if (located.plain !== undefined) return lineAt(index, regionStart + offsets[located.plain]!) + breaksBefore - located.breaks;
+    }
+    return first === undefined ? undefined : first + breaksBefore;
+  };
   // Matches come in order, so cursors through the breaks and the text nodes advance with them.
   let passed = 0;
   let piece = -1;
@@ -231,8 +267,7 @@ function scanInline(inline: MarkdocNode, found: BareReferenceText[], place: Xref
     while (passed < breaks.length && breaks[passed]! < match.index) passed += 1;
     while (piece + 1 < pieces.length && pieces[piece + 1]!.at <= match.index) piece += 1;
     // The word starts in a text node: the match starts with it.
-    const holder = pieces[piece];
-    const line = holder?.source !== undefined ? lineAt(index, holder.source + match.index - holder.at) : first === undefined ? undefined : first + passed;
+    const line = lineOfMatch(piece, match.index, passed);
     const end = match.index + whole.length;
     const at = anchors.some(([start, stop]) => match.index < stop && end > start) ? 'ntd-anchor' : place;
     found.push({ text: whole.replace(/\u00A0/gu, ' '), word: word!, kind, number, always, ...(line === undefined ? {} : { line }), ...(at ? { place: at } : {}) });

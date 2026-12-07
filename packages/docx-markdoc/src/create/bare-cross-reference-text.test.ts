@@ -273,6 +273,13 @@ describe('Traceability: warning on section references typed as plain text', () =
         'and Section 1.01, then Section 1.01,',
         'then Section 1.01 and Section 1.**01**.',
       ].join('\n'))).map(([text, line]) => [text, line])).toEqual([['Section 1.01', 16], ['Section 1.01', 16], ['Section 1.01', 17], ['Section 1.01', 17]]);
+      // Text inside an earlier tag's attributes, and Markdown escapes, do not move a match off its line.
+      expect(bare(legal('See {% xref to="sec-delivery" /%}\n**section** 1.01 and {% xref\nto="sec-delivery" /%} \\[see Section 1.01\\].'))
+        .map(([text, line]) => [text, line])).toEqual([['section 1.01', 15], ['Section 1.01', 16]]);
+      // A non-breaking or Unicode hyphen, a minus sign or a dash before a digit continues a citation or range;
+      // an em dash as punctuation does not.
+      expect(bare(legal('Regulations Section 1.704\u20111(b)(2), Section 1.01\u20101.02, Section 1.01\u22121.02, Section 1.01\u20141.02, Section 1.01\u20152.'))).toEqual([]);
+      expect(bare(legal('See Section 1.01\u2014the delivery clause.')).map(([text]) => text)).toEqual(['Section 1.01']);
       // The word may not end another word, in any script.
       expect(bare(legal('See pr\u00e9Section 1.01 and xSection 1.01.'))).toEqual([]);
 
