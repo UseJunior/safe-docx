@@ -55,6 +55,7 @@ rendered appears in no part of the package, each with a negative control.
 - **WHEN** each is created, in each notes mode
 - **THEN** creation SHALL fail before writing any output with `ORPHAN_RATIONALE`, `DUPLICATE_NTD_ID`, `NTD_WITHOUT_RATIONALE`, `INVALID_RATIONALE` (three times), `INVALID_NTD` (four times), `INVALID_RATIONALE`, `INVALID_NTD` and `INVALID_RATIONALE` respectively, and `INVALID_CREATION_MARKDOC` for the duplicate attributes and unclosed rationales, whose parser diagnostics are read before any note is classified or removed
 - **AND** `create` on the command line SHALL refuse a duplicate `visibility` without printing the note and without writing any file
+- **AND** in comments mode an anchor in a heading that a text cross-reference shows SHALL fail with `INVALID_NTD`, while footnotes and none modes build it
 - **AND** an anchor with bold, italic, underline and small caps text, in a heading, a list item and a table cell, SHALL build
 
 #### Scenario: [SDX-MDOC-NTD-07] metadata attributes are kept but never rendered
@@ -67,7 +68,8 @@ rendered appears in no part of the package, each with a negative control.
 - **GIVEN** the issue repro and a lowering transform that appends the internal note's text to the body as a new paragraph, and one that turns the internal note into a second comment
 - **WHEN** each is created in comments mode without the opt-in
 - **THEN** creation SHALL fail with `CREATION_VERIFICATION_FAILED`, the notes check naming the leaked part (`word/document.xml`, `word/comments.xml`)
-- **AND** neither the error message nor the certificate SHALL contain the internal note's text
+- **AND** neither the error message nor the certificate SHALL contain the internal note's text, including when the leak also fails the read-back checks and when it replaces a note footnote's text, whose diagnostics are then withheld
+- **AND** a comment range moved within its paragraph onto the same text, even text holding U+2038, SHALL fail the placement check
 - **AND** a comment range moved, with its reference, to an identical span in another paragraph SHALL fail the placement check
 - **AND** one sentence of a two-sentence internal note leaked into the body, and an internal sentence leaked into an attribute value written with a character reference, SHALL each be named as a leak
 - **AND** an author footnote with the same text as a note footnote SHALL not be taken for the note

@@ -545,8 +545,9 @@ export async function notesCheck(
   expected.body.forEach((entry, index) => (entry.noteAnchors ?? []).forEach((anchor) => {
     anchorPlaces.set(anchor.id, { paragraph: nonEmptyOrdinal(bodyTexts, index), text: entry.text, start: anchor.start, end: anchor.end });
   }));
+  // A JSON tuple, so no character in the text can make two places read alike.
   const placeKey = (paragraph: number, text: string, start: number, end: number): string =>
-    `paragraph ${paragraph + 1}: ${normalizeOracleText(text.slice(0, start))}\u2038${normalizeOracleText(text.slice(start, end))}\u2038${normalizeOracleText(text.slice(end))}`;
+    JSON.stringify([paragraph, normalizeOracleText(text.slice(0, start)), normalizeOracleText(text.slice(start, end)), normalizeOracleText(text.slice(end))]);
   const comments = rendered.filter((note) => note.as === 'comment').map(({ anchor, rationale }) => {
     const place = anchorPlaces.get(anchor.id);
     return {
@@ -616,7 +617,10 @@ export async function notesCheck(
   // Placement negative controls, each of which must be detected: a missing comment, the first comment expected on the
   // same text one paragraph on (a range moved to an identical span elsewhere), and the first note footnote expected
   // without its lead-in and text. With no rendered note, a fake expected comment.
-  const movedPlace = (place: string | null): string => (place ?? 'paragraph 1: ').replace(/^paragraph (\d+):/u, (_whole, n: string) => `paragraph ${Number(n) + 1}:`);
+  const movedPlace = (place: string | null): string => {
+    const [paragraph = 0, ...rest] = place === null ? [] : JSON.parse(place) as [number, string, string, string];
+    return JSON.stringify([paragraph + 1, ...rest]);
+  };
   const controls = [
     ...(comments.length > 0 ? [
       placementMismatches(comments.slice(1), footnotes),
@@ -1254,6 +1258,26 @@ export async function createDocumentFromMarkdoc(source: string, options: CreateD
     ...(readback.firstPage.some((entry) => entry !== null) ? { firstPage: readback.firstPage } : {}),
   };
   if (!certificate.passed) {
+    if (notes && notes.leak.leakedParts.length > 0) {
+      // A note that is not rendered reached the package. Every other check's diagnostics quote read-back text, which
+      // would repeat it in the error, the failure report and the terminal; only check names and the notes check
+      // (which names parts and numbers, never read-back text) are reported (#1708).
+      const failedNames = Object.entries(checks).filter(([, check]) => !check.passed).map(([name]) => name);
+      const withheld = {
+        version: certificate.version,
+        kind: certificate.kind,
+        sourceSha256: certificate.sourceSha256,
+        docxSha256: certificate.docxSha256,
+        passed: false,
+        withheld: 'Text of a note that is not rendered appears in the package, so the read-back diagnostics are withheld.',
+        checks: Object.fromEntries(Object.entries(checks).map(([name, check]) => [name, name === 'notes' ? check : { passed: check.passed }])),
+      };
+      throw new DocxMarkdocError(
+        'CREATION_VERIFICATION_FAILED',
+        `Created document failed verification: text of a note that is not rendered appears in ${notes.leak.leakedParts.join(', ')}; other diagnostics are withheld so the note is not repeated (failed checks: ${failedNames.join(', ')}).`,
+        withheld,
+      );
+    }
     const failed = Object.entries(checks).filter(([, check]) => !check.passed).map(([name, check]) => `${name}${check.detail ? ` (${check.detail})` : ''}`);
     throw new DocxMarkdocError('CREATION_VERIFICATION_FAILED', `Created document failed verification: ${failed.join('; ')}.`, certificate);
   }

@@ -72,6 +72,8 @@ export type SourceAnchor = {
   text: string;
   line?: number;
   node: MarkdocNode;
+  /** The cross-reference target id (`{% #id %}`) of the heading or list item holding it, if any. */
+  target?: string;
   /** Its notes, in source order. */
   rationales: SourceRationale[];
 };
@@ -196,7 +198,7 @@ export function readSourceNotes(ast: MarkdocNode): SourceNotes {
     const tag = rationaleTag(node);
     if (tag) topLevelRationales.add(tag);
   }
-  const visit = (node: MarkdocNode, blocked: string | null, inAnchor: boolean): void => {
+  const visit = (node: MarkdocNode, blocked: string | null, inAnchor: boolean, target: string | null = null): void => {
     if (node.type === 'tag' && node.tag === 'rationale') {
       if (!topLevelRationales.has(node)) creationError('INVALID_RATIONALE', '{% rationale %} must stand at the top level, as a block of its own.', node);
       return;
@@ -211,12 +213,13 @@ export function readSourceNotes(ast: MarkdocNode): SourceNotes {
       }
       if (anchors.some((anchor) => anchor.id === id)) creationError('DUPLICATE_NTD_ID', `{% ntd id="${id}" %} is used more than once; each anchor needs its own id.`, node);
       checkAnchorContent(node);
-      anchors.push({ id, text: plainText(node), ...(lineOf(node) === undefined ? {} : { line: lineOf(node)! }), node, rationales: [] });
-      node.children.forEach((child) => visit(child, blocked, true));
+      anchors.push({ id, text: plainText(node), ...(lineOf(node) === undefined ? {} : { line: lineOf(node)! }), node, ...(target === null ? {} : { target }), rationales: [] });
+      node.children.forEach((child) => visit(child, blocked, true, target));
       return;
     }
     const nowBlocked = node.type === 'tag' && NO_ANCHOR_INSIDE.has(node.tag ?? '') ? node.tag! : blocked;
-    node.children.forEach((child) => visit(child, nowBlocked, inAnchor));
+    const nowTarget = (node.type === 'heading' || node.type === 'item') && typeof node.attributes.id === 'string' ? node.attributes.id : target;
+    node.children.forEach((child) => visit(child, nowBlocked, inAnchor, nowTarget));
   };
   ast.children.forEach((node) => visit(node, null, false));
 
@@ -344,8 +347,23 @@ export function applyCreationNotes(
     current.children.forEach(collect);
   };
   collect(ast);
+  // Targets of text cross-references: a REF result copies the target's text, and what Word shows for a comment
+  // range inside it is not measured, so a comment anchor there is refused (footnote references are measured).
+  const textTargets = new Set<string>();
+  const collectTargets = (current: MarkdocNode): void => {
+    if (current.type === 'tag' && current.tag === 'xref' && current.attributes.show === 'text') textTargets.add(String(current.attributes.to));
+    current.children.forEach(collectTargets);
+  };
+  collectTargets(ast);
   for (const anchor of notes.anchors) {
     const rendered = anchor.rationales.filter((rationale) => noteRendering(rationale, settings) !== null);
+    if (settings.mode === 'comments' && rendered.length > 0 && anchor.target !== undefined && textTargets.has(anchor.target)) {
+      creationError(
+        'INVALID_NTD',
+        `{% ntd id="${anchor.id}" %} sits in "${anchor.target}", which a text cross-reference ({% xref show="text" %}) shows; a comment cannot anchor there. Move the anchor, or use footnotes or none.`,
+        anchor.node,
+      );
+    }
     if (settings.mode === 'comments' && rendered.length > 0) {
       comments.set(anchor.id, rendered.map((rationale) => rationale.paragraphs.join(' ')));
       continue;

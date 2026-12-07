@@ -917,7 +917,9 @@ such as an unclosed tag, and headings below `###`.
   comments, headers, footers, docProps and every other part), each with a
   negative control. A dropped note whose text the document shows anyway
   cannot be told apart and fails the check. `pull` refuses a source with
-  notes (`PULL_NOTES_UNSUPPORTED`) without reading or writing anything.
+  notes (`PULL_NOTES_UNSUPPORTED`) before reading the certificate or the
+  edited DOCX, and writes nothing. In comments mode an anchor cannot sit in a
+  heading or list item that a text cross-reference (`show="text"`) shows.
 - `{% xref to="escrow-release" /%}` is a cross-reference: a Word REF field
   that shows the number of the list item marked `{% #escrow-release %}` and
   updates when the document is renumbered. Mark the target by ending a

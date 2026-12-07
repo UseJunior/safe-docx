@@ -316,6 +316,11 @@ describe('Traceability: notes to draft in created documents', () => {
           expect((await failure(createDocumentFromMarkdoc(source, { notes: { mode } })))?.code, `${name} (${mode})`).toBe(code);
         }
       }
+      // A comment anchor in a heading that a text cross-reference shows is refused; footnotes and none build.
+      const shownHeading = `## The {% ntd id="a" %}Anchor{% /ntd %} {% #scope %}\n\nSee {% xref to="scope" show="text" /%}.\n\n${note()}\n`;
+      expect((await failure(createDocumentFromMarkdoc(shownHeading)))?.code).toBe('INVALID_NTD');
+      for (const mode of ['footnotes', 'none'] as const) expect((await createDocumentFromMarkdoc(shownHeading, { notes: { mode } })).certificate.passed, mode).toBe(true);
+
       // The command line refuses a duplicate visibility too, and writes nothing.
       const dir = await scratch();
       try {
@@ -439,6 +444,25 @@ describe('Traceability: notes to draft in created documents', () => {
       expect(comment!.message).not.toContain(INTERNAL);
       expect(JSON.stringify(comment!.details)).not.toContain(INTERNAL);
 
+      // The same leak with the expectation left alone, so the read-back and round-trip checks fail too, and a leak
+      // into the note footnote: every diagnostic is withheld but the notes check's, so the note is not repeated.
+      const bodyOnly = (lowering: CreationLowering): CreationLowering => {
+        const spec = structuredClone(lowering.spec);
+        spec.sections[0]!.blocks.push({ kind: 'paragraph', runs: [{ kind: 'text', text: INTERNAL }] });
+        return { ...lowering, spec };
+      };
+      const swapFootnote = (lowering: CreationLowering): CreationLowering => ({ ...lowering, spec: JSON.parse(JSON.stringify(lowering.spec).replaceAll(EXTERNAL, INTERNAL)) });
+      for (const [name, run] of [
+        ['body', () => createDocumentFromMarkdoc(repro(), { transformLowering: bodyOnly })],
+        ['footnote', () => createDocumentFromMarkdoc(repro(), { notes: { mode: 'footnotes' }, transformLowering: swapFootnote })],
+      ] as const) {
+        const leak = await failure(run());
+        expect(leak?.code, name).toBe('CREATION_VERIFICATION_FAILED');
+        expect(leak!.message, name).toContain('other diagnostics are withheld');
+        expect(leak!.message, name).not.toContain(INTERNAL);
+        expect(JSON.stringify(leak!.details), name).not.toContain(INTERNAL);
+      }
+
       // A comment range moved to an identical span in another paragraph, its reference with it.
       const twice = [
         'Anchor text comes first.',
@@ -461,6 +485,18 @@ describe('Traceability: notes to draft in created documents', () => {
       const moved = await failure(createDocumentFromMarkdoc(twice, { transformLowering: moveRange }));
       expect(moved?.code).toBe('CREATION_VERIFICATION_FAILED');
       expect((moved!.details as CreationCertificate).checks.notes!.placed.mismatches).toContain('comment 1 is not on its anchor "Anchor" where the source places it');
+
+      // A range moved within its paragraph onto the same text: no character in the text can make two places read alike.
+      const caret = 'Text:\u2038{% ntd id="a" %}\u2038{% /ntd %}.\n\n{% rationale for="a" visibility="external-facing" %}Public confirmation.{% /rationale %}\n';
+      expect((await createDocumentFromMarkdoc(caret)).certificate.passed).toBe(true);
+      const shiftLeft = (lowering: CreationLowering): CreationLowering => {
+        const spec = structuredClone(lowering.spec);
+        const paragraph = spec.sections[0]!.blocks[0] as Extract<(typeof spec.sections)[number]['blocks'][number], { kind: 'paragraph' }>;
+        const [start, end] = paragraph.runs.filter((run) => run.kind === 'commentRange');
+        paragraph.runs = [{ kind: 'text', text: 'Text:' }, start!, { kind: 'text', text: '\u2038' }, end!, { kind: 'text', text: '\u2038.' }];
+        return { ...lowering, spec };
+      };
+      expect((await failure(createDocumentFromMarkdoc(caret, { transformLowering: shiftLeft })))?.code).toBe('CREATION_VERIFICATION_FAILED');
 
       // A one-sentence leak of a two-sentence internal note, and a leak into an attribute value written with a
       // character reference, are both caught.

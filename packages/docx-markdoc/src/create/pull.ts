@@ -1854,14 +1854,15 @@ export { pairParagraphs, slideCuts, wordDiff };
  * Pull does not carry notes to draft (#1708): an edited comment or footnote
  * that came from a `{% rationale %}` has no place in the source pull writes,
  * and comments mode builds differ with the options a build was run with. A
- * source holding `{% ntd %}` or `{% rationale %}` is refused before anything
- * is read or written, so the notes in it are never lost or rewritten.
+ * source holding `{% ntd %}` or `{% rationale %}` is refused before the
+ * certificate or the edited DOCX is read and before anything is written, so
+ * the notes in it are never lost or rewritten.
  */
 export function assertPullableSource(source: string): void {
   if (sourceHasNotes(Markdoc.parse(source))) {
     throw new DocxMarkdocError(
       'PULL_NOTES_UNSUPPORTED',
-      'The source holds notes to draft ({% ntd %} or {% rationale %}); pull does not carry edits back into a source with notes, so nothing was read or written. Make the edits in the .mdoc and build again.',
+      'The source holds notes to draft ({% ntd %} or {% rationale %}); pull does not carry edits back into a source with notes, so neither the certificate nor the edited DOCX was read and nothing was written. Make the edits in the .mdoc and build again.',
     );
   }
 }

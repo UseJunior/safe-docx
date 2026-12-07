@@ -76,14 +76,17 @@ for them with the same alarming opt-in compile uses (#1708).
   rendered, each paragraph and each of its sentences of 16 characters or more,
   must appear in no part of the package (body, footnotes, comments, headers,
   footers, docProps, every other part; markup-stripped text, decoded
-  attribute values and raw XML). Shorter fragments are not certified. Both
+  attribute values and raw XML). Shorter fragments, and excerpts inside a
+  sentence however long, are not certified. Both
   carry negative controls that must be detected: a missing comment, a comment
   expected one paragraph on, and a note footnote with other text; and a
   dropped note planted in `word/document.xml` split over two differently
   formatted runs, as an attribute value opening with a character reference,
   and as its shortest certified fragment alone. The check's diagnostics name
-  comments and footnotes by number and never copy read-back text, so a leak
-  is not repeated in the error or the certificate. A dropped note whose text
+  comments and footnotes by number and never copy read-back text, and when
+  it finds a leak every other check's diagnostics (which quote read-back
+  text) are withheld from the error, the certificate in it and the failure
+  report, so a leak is not repeated. A dropped note whose text
   the document is meant to show anyway cannot be told apart and fails the
   check.
 - **docx-core:** generation gains a `commentRange` inline (`CommentRangeSpec`)
@@ -107,6 +110,8 @@ for them with the same alarming opt-in compile uses (#1708).
 - Compatibility: additive. Sources without notes build the same bytes; the
   certificate's `profile` lists the two new profile keys at their defaults.
 - Limitations: notes anchor in body text only (not footnotes, headers or
-  footers); comment bodies are plain text (a rationale's paragraphs are
+  footers); in comments mode an anchor cannot sit in a heading or list item
+  that a text cross-reference (`show="text"`) shows (`INVALID_NTD`), because
+  what Word shows for a comment range inside a REF result is not measured; comment bodies are plain text (a rationale's paragraphs are
   joined with a space and its bold and italic dropped), while footnote bodies
   keep bold and italic; `pull` refuses notes sources.
