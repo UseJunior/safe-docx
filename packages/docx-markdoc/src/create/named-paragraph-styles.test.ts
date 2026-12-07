@@ -433,16 +433,21 @@ describe('Traceability: named paragraph styles in created documents', () => {
         (xml: string) => xml.replace(definition, `${definition}<w:next w:val="BodyText"/>`),
         (xml: string) => xml.replace(definition, `${definition}<w:link w:val="DefinitionChar"/>`),
         (xml: string) => xml.replace(definition, '<w:style w:type="paragraph" w:styleId="Definition" w:default="1"><w:name w:val="Definition"/>'),
-        // Distributed is not justified, though the property signature reads both alike.
-        (xml: string) => xml.replace('<w:ind w:left="720" w:hanging="720"/></w:pPr></w:style>', '<w:ind w:left="720" w:hanging="720"/><w:jc w:val="distribute"/></w:pPr></w:style>'),
       ]) {
         const result = await restyled(change);
         expect(result.complete).toBe(false);
         expect(result.diagnostics).toEqual([expect.objectContaining({ code: 'PULL_STYLE_CHANGED', message: expect.stringContaining('style Definition changed') })]);
       }
+      // Distributed is not justified, though the property signature reads both alike: Body Text distributed changes every
+      // style based on it, and a rebuild would restore plain justification.
+      const distributed = await restyled((xml) => xml.replace(/(<w:style [^>]*w:styleId="BodyText"[^]*?)<w:jc w:val="both"\/>/u, '$1<w:jc w:val="distribute"/>'));
+      expect(distributed.complete).toBe(false);
+      expect(distributed.diagnostics).toEqual([expect.objectContaining({ code: 'PULL_STYLE_CHANGED', message: expect.stringContaining('style BodyText changed') })]);
       for (const change of [
         (xml: string) => xml.replace(definition, '<w:style w:type="paragraph" w:customStyle="1" w:styleId="Definition"><w:name w:val="Definition"/><w:uiPriority w:val="1"/><w:rsid w:val="00A1B2C3"/>'),
         (xml: string) => xml.replace(definition, `${definition}<w:next w:val="Definition"/>`),
+        // A left alignment written where the style already aligns left is no change.
+        (xml: string) => xml.replace('<w:ind w:left="720" w:hanging="720"/></w:pPr></w:style>', '<w:ind w:left="720" w:hanging="720"/><w:jc w:val="left"/></w:pPr></w:style>'),
       ]) {
         expect(await restyled(change)).toMatchObject({ complete: true, diagnostics: [] });
       }
