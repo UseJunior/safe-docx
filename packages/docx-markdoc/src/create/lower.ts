@@ -710,7 +710,7 @@ export function lowerCreationMarkdoc(source: string, profileInput?: unknown, not
   const ast = Markdoc.parse(source);
   const frontmatter = parseCreationFrontmatter(ast.attributes.frontmatter as string | undefined);
   // Read before notes resolution rewrites the tree: rationale blocks are skipped, anchors read through.
-  const bareText = findBareReferenceText(ast, source.split('\n'));
+  const bareText = findBareReferenceText(ast, source);
   // Notes to draft resolve first, so the rest of the grammar sees footnotes, anchors or plain text (#1708).
   const originalIndex = new Map<MarkdocNode, number>();
   const notes = applyCreationNotes(ast, notesOptions, profile, originalIndex);

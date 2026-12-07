@@ -668,7 +668,8 @@ command exits 1; `create` then stops before it makes the output directory.
   `Section 14.8.1`) and `Article` with an upper-case
   Roman numeral (`Article IV`), whether or not a target has that number; one
   with no target says so. The word may be `Section`, `section` or `SECTION`
-  (likewise Article), followed by a space or a no-break space.
+  (likewise Article), not ending another word, followed by a space or a
+  no-break space.
 - Reported only when a target has that number: `Section` with an undotted
   number (`Section 2(b)` for a list item) and `Article` with a decimal
   (`Article 2` for a run-in article), which elsewhere usually name a statute

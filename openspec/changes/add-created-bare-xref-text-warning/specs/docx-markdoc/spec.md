@@ -5,7 +5,7 @@
 `create` and `validate --create` SHALL report each section or article
 reference typed as plain text in a creation source as an `XREF_BARE_TEXT`
 warning with its source line. A reference is the word `Section` or `Article`
-(capitalised, lower case or all capitals), one space or no-break space, and a
+(capitalised, lower case or all capitals), not ending another word, one space or no-break space, and a
 number that does not run on into a letter, a digit, `(`, a hyphen or an en dash
 (so a Treasury Regulations citation such as `Section 1.704-1(b)(2)` or a range
 `Section 1.01–1.02` is not a reference, and no match stops short inside a
@@ -71,9 +71,9 @@ instead be an `ERROR XREF_BARE_TEXT` line, the command SHALL exit 1, and
 - **THEN** a number no target renders SHALL be reported with no suggestion and the `{% literal %}` hint
 - **AND** `ARTICLE I`, `section 1.01(a)` and `SECTION 1.01` SHALL resolve to the Article, clause and Section ids, through formatting, line breaks and no-break spaces, with the line of each
 - **AND** footnotes, quotes and table cells SHALL be scanned, and literal, fill-in, rationale and frontmatter text SHALL NOT be
-- **AND** a match after skipped content or a tag spanning lines SHALL carry its own line, and `Section 1.01(a)(A)` and `Section 3.03(1)` SHALL match whole
+- **AND** each match SHALL carry the line of its own text, past skipped content, tags spanning lines, repeated numbers and numbers split by formatting, and `Section 1.01(a)(A)` and `Section 3.03(1)` SHALL match whole
 - **AND** in a note-to-draft anchor, a heading listed by `{% toc /%}` and a heading shown by a text xref, the warning SHALL name the target with no suggestion
-- **AND** plural, range (`Section 1.01–1.02`), statute (`Section 409A`), Treasury Regulations (`Section 1.704-1(b)(2)`), `subsection`, `Article IVé`, `Article I.1`, `Section 1.01(a)word` and unmatched undotted forms SHALL NOT be reported, and none SHALL fail
+- **AND** plural, range (`Section 1.01–1.02`), statute (`Section 409A`), Treasury Regulations (`Section 1.704-1(b)(2)`), `subsection`, `Article IVé`, `Article I.1`, `préSection 1.01`, `Section 1.01(a)word` and unmatched undotted forms SHALL NOT be reported, and none SHALL fail
 
 #### Scenario: [SDX-MDOC-BAREXREF-05] list and run-in numbers resolve and the suggestion builds
 - **GIVEN** a list whose item `2(b)` has an id, and run-in paragraphs whose article and section have ids

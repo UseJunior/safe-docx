@@ -266,6 +266,15 @@ describe('Traceability: warning on section references typed as plain text', () =
         ['Section 1.01', 15, '{% xref to="sec-delivery" /%}'],
         ['Article I', 15, '{% xref to="art-services" /%}'],
       ]);
+      // Each match takes the line of its own text, past split tags, repeats, skipped copies and split numbers.
+      expect(bare(legal([
+        'See {% xref',
+        'to="sec-delivery" /%} and {% literal %}external Section 1.01{% /literal %}',
+        'and Section 1.01, then Section 1.01,',
+        'then Section 1.01 and Section 1.**01**.',
+      ].join('\n'))).map(([text, line]) => [text, line])).toEqual([['Section 1.01', 16], ['Section 1.01', 16], ['Section 1.01', 17], ['Section 1.01', 17]]);
+      // The word may not end another word, in any script.
+      expect(bare(legal('See pr\u00e9Section 1.01 and xSection 1.01.'))).toEqual([]);
 
       // Where an xref cannot stand, the warning names the target and says why, with no markup to paste.
       const anchored = legal('See {% ntd id="term" %}Section 1.01{% /ntd %}.\n\n{% rationale for="term" visibility="internal" %}Check.{% /rationale %}');
