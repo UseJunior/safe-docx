@@ -281,10 +281,10 @@ describe(FEATURE, () => {
       await given('safe and unsafe pattern sources', () => {});
       await when('each is checked', () => {});
       await then('safe sources come back unchanged and unsafe ones throw', () => {
-        for (const safe of ['foo', '\\bfoo\\b', '(Section|Article)\\s+\\d+', 'a+b+c*', '(ab)+', '(a|b)*', '(a+)?', '(a+){0,1}', '[(+*)]+', '\\(a+\\)+', '(?<name>x)+', '(?:x){2}', 'a{2,3}', '\\0', 'Section \\d+(\\.\\d+)*', '(\\d+\\.)+\\d+', '\\w+(\\s\\w+)*', '(\\w+,\\s)+and']) {
+        for (const safe of ['foo', '\\bfoo\\b', '(Section|Article)\\s+\\d+', 'a+b+c*', '(ab)+', '(a|b)*', '(a+)?', '(a+){0,1}', '[(+*)]+', '\\(a+\\)+', '(?<name>x)+', '(?:x){2}', 'a{2,3}', '\\0', 'Section \\d+(\\.\\d+)*', '(\\d+\\.)+\\d+', '\\w+(\\s\\w+)*', '(\\w+,\\s)+and', '(?:\\(\\w+\\)|\\[\\d+\\])+', '(?:Article [IVX]+|Section \\d+)(?:, (?:Article [IVX]+|Section \\d+))*']) {
           expect(sanitizeRegExp(safe), safe).toBe(safe);
         }
-        for (const unsafe of ['(a+)+', '(a*)*', '(a+)*$', '(\\w*\\s?)*', '((a+))+', '(?:a+){2,}', '(a{2,})+', '(a+?)+', '(?=a+)+', '(\\w+\\s?)+', '(\\s*\\w+\\s*)+', '(\\b\\w+)+', '(x)\\1', '(?<n>x)\\k<n>', `(a+){1,${'9'.repeat(40)}}`]) {
+        for (const unsafe of ['(a+)+', '(a*)*', '(a+)*$', '(\\w*\\s?)*', '((a+))+', '(?:a+){2,}', '(a{2,})+', '(a+?)+', '(?=a+)+', '(\\w+\\s?)+', '(\\s*\\w+\\s*)+', '(\\b\\w+)+', '(a+|b)+', '(?:\\(\\w+\\)|\\w+)+', '(x)\\1', '(?<n>x)\\k<n>', `(a+){1,${'9'.repeat(40)}}`]) {
           expect(() => sanitizeRegExp(unsafe), unsafe).toThrow(UnsafeSearchPatternError);
         }
       });

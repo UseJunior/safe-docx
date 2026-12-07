@@ -43,18 +43,20 @@ const QUANTIFIER = /(?:[*+?]|\{(\d+)(?:(,)(\d*))?\})\??/uy;
  * must match exactly once (`(a+)+`, `(\w*\s?)*`, `(\w+\s?)+`): with no fixed
  * separator, the engine can split the text between iterations in
  * exponentially many ways. A group with one, such as the `\.` in
- * `Section \d+(\.\d+)*`, is allowed. Slow shapes the filter lets through,
+ * `Section \d+(\.\d+)*`, is allowed; a group of alternatives needs one in
+ * every alternative. Slow shapes the filter lets through,
  * such as `(a|a)+`, are stopped by {@link SEARCH_TIMEOUT_MS}.
  *
  * @throws UnsafeSearchPatternError
  */
 export function sanitizeRegExp(source: string): string {
-  // One frame per open group: whether anything inside it repeats, whether it
-  // holds an atom that must match exactly once, and whether it can match more
-  // than one way regardless (alternatives, or a zero-width lookaround).
-  type Frame = { repeats: boolean; mandatory: boolean; alternation: boolean; lookaround: boolean };
+  // One frame per open group: whether anything inside it repeats, whether the
+  // current alternative holds an atom that must match exactly once, whether
+  // every earlier alternative did, and whether it is a zero-width lookaround.
+  type Frame = { repeats: boolean; mandatory: boolean; earlierBranchesMandatory: boolean; lookaround: boolean };
   type Atom = { repeats: boolean; mandatory: boolean };
-  const groups: Frame[] = [{ repeats: false, mandatory: false, alternation: false, lookaround: false }];
+  const newFrame = (): Frame => ({ repeats: false, mandatory: false, earlierBranchesMandatory: true, lookaround: false });
+  const groups: Frame[] = [newFrame()];
   // The atom a following quantifier applies to.
   let atom: Atom | null = null;
   // Fold the finished atom into its enclosing group.
@@ -84,7 +86,7 @@ export function sanitizeRegExp(source: string): string {
       atom = { repeats: false, mandatory: true };
     } else if (ch === '(') {
       settle();
-      const frame: Frame = { repeats: false, mandatory: false, alternation: false, lookaround: false };
+      const frame = newFrame();
       groups.push(frame);
       i += 1;
       if (source[i] === '?') {
@@ -106,10 +108,13 @@ export function sanitizeRegExp(source: string): string {
       settle();
       const closed = groups.pop()!;
       i += 1;
-      atom = { repeats: closed.repeats, mandatory: closed.mandatory && !closed.alternation && !closed.lookaround };
+      // Alternatives count as separated only when every one of them is.
+      atom = { repeats: closed.repeats, mandatory: closed.mandatory && closed.earlierBranchesMandatory && !closed.lookaround };
     } else if (ch === '|') {
       settle();
-      groups[groups.length - 1]!.alternation = true;
+      const group = groups[groups.length - 1]!;
+      group.earlierBranchesMandatory &&= group.mandatory;
+      group.mandatory = false;
       i += 1;
     } else if (ch === '^' || ch === '$') {
       settle();
