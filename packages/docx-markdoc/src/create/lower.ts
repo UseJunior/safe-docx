@@ -21,6 +21,7 @@ import {
 import { keepsPreviousWithNext, type KeepNextBlockKind } from './keep-next-rules.js';
 import { HEADING_CLAUSE_ILVL, RUN_IN_NUM_ID_PREFIX } from './list-numbering.js';
 import { CreationTheme, creationPlugins } from './theme.js';
+import { findBareReferenceText, resolveBareReferences, type BareCrossReference } from './bare-references.js';
 import { applyCreationNotes, noteRendering, type CreationNotesOptions, type CreationNotesSettings } from './notes.js';
 import {
   FIRST_PAGE_NONE,
@@ -140,6 +141,12 @@ export type CreationLowering = {
    * text is recorded here.
    */
   notes: { settings: CreationNotesSettings; anchors: Array<{ id: string; text: string; notes: Array<{ visibility: 'internal' | 'external-facing'; rendered: 'comment' | 'footnote' | null; metadata: string[] }> }> };
+  /**
+   * `XREF_BARE_TEXT` warnings (#1711): each section or article reference typed
+   * as plain text instead of an `{% xref %}`, with the `{% #id %}` targets whose
+   * number it matches. They never change the document; see `bare-references.ts`.
+   */
+  bareReferences: BareCrossReference[];
 };
 
 type FooterDeclaration = {
@@ -430,11 +437,12 @@ function listItems(list: MarkdocNode): MarkdocNode[] {
 }
 
 /** Put each `{% #id %}` on the paragraph its heading or list item rendered to, as a bookmark. */
-function bookmarkTargets(node: MarkdocNode, blocks: BlockSpec[]): void {
+function bookmarkTargets(node: MarkdocNode, blocks: BlockSpec[], ids: Map<string, string>): void {
   const mark = (target: MarkdocNode, block: BlockSpec | undefined) => {
     if (target.attributes.id === undefined) return;
     if (block?.kind !== 'paragraph') throw new Error(`id '${String(target.attributes.id)}' did not render to a paragraph`);
     block.bookmark = bookmarkNameForSlug(String(target.attributes.id));
+    ids.set(block.bookmark, String(target.attributes.id));
   };
   if (node.type === 'heading') mark(node, blocks[0]);
   const tag = node.type === 'tag' ? node : soleInlineTag(node);
@@ -701,6 +709,8 @@ export function lowerCreationMarkdoc(source: string, profileInput?: unknown, not
   checkCreationSourceCharacters(source);
   const ast = Markdoc.parse(source);
   const frontmatter = parseCreationFrontmatter(ast.attributes.frontmatter as string | undefined);
+  // Read before notes resolution rewrites the tree: rationale blocks are skipped, anchors read through.
+  const bareText = findBareReferenceText(ast);
   // Notes to draft resolve first, so the rest of the grammar sees footnotes, anchors or plain text (#1708).
   const originalIndex = new Map<MarkdocNode, number>();
   const notes = applyCreationNotes(ast, notesOptions, profile, originalIndex);
@@ -749,6 +759,8 @@ export function lowerCreationMarkdoc(source: string, profileInput?: unknown, not
   const sections: SectionState[] = [{ entries: [], ...(firstFooter ? { footer: firstFooter } : {}), ...(firstHeader ? { header: firstHeader } : {}) }];
   let pendingPageBreak: MarkdocNode | null = null;
   let titleBlocks: BlockSpec[] | undefined;
+  // Each target's id by its bookmark name.
+  const targetIds = new Map<string, string>();
   for (const [position, node] of ast.children.entries()) {
     const nodeIndex = originalIndex.get(node) ?? position;
     const tag = node.type === 'tag' ? node : soleInlineTag(node);
@@ -771,7 +783,7 @@ export function lowerCreationMarkdoc(source: string, profileInput?: unknown, not
       continue;
     }
     const blocks = api.renderBlocks([node], { listDepth: 0 });
-    bookmarkTargets(node, blocks);
+    bookmarkTargets(node, blocks, targetIds);
     const kind = kindOf(node);
     if (kind === 'title' && titleBlocks === undefined) titleBlocks = blocks;
     current.entries.push({ kind, ...(lineOf(node) === undefined ? {} : { line: lineOf(node)! }), blocks, pageBreakBefore: pendingPageBreak !== null, node: nodeIndex });
@@ -824,6 +836,9 @@ export function lowerCreationMarkdoc(source: string, profileInput?: unknown, not
     };
   });
   const references = referenceTexts(specSections, theme.numbering);
+  // The numbers xref would show, from the same computation that writes each REF field's cached result.
+  const numberedTargets = [...references.texts].flatMap(([bookmark, text]) => (text.full === undefined ? [] : [{ id: targetIds.get(bookmark) ?? bookmark, full: text.full }]));
+  const bareReferences = resolveBareReferences(bareText, numberedTargets);
   const toc = fillTableOfContents(specSections, theme, references);
   if (toc) {
     // The entry that rendered the placeholder holds its paragraphs too, for `paragraphEntries`.
@@ -906,5 +921,6 @@ export function lowerCreationMarkdoc(source: string, profileInput?: unknown, not
         notes: anchor.rationales.map((rationale) => ({ visibility: rationale.visibility, rendered: noteRendering(rationale, notes.settings), metadata: Object.keys(rationale.metadata) })),
       })),
     },
+    bareReferences,
   };
 }

@@ -1,0 +1,288 @@
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import JSZip from 'jszip';
+import { afterEach, describe, expect } from 'vitest';
+import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
+import { commandHelp } from '../cli-help.js';
+import { runCli } from '../cli-run.js';
+import { createDocumentFromMarkdoc } from './create.js';
+import { lowerCreationMarkdoc } from './lower.js';
+
+const TEST_FEATURE = 'add-created-bare-xref-text-warning';
+const test = testAllure.epic('DOCX Markdoc').withLabels({
+  feature: TEST_FEATURE,
+  story: 'Issue 1711 warning on section references typed as plain text',
+  severity: 'normal',
+});
+
+/** The issue's repro. */
+const REPRO = [
+  '---',
+  'heading-numbers: legal',
+  '---',
+  '# Sample Services Agreement',
+  '',
+  '## Services {% #art-services %}',
+  '',
+  '### Delivery {% #sec-delivery %}',
+  '',
+  'As set out in Section 1.01, and see {% xref to="sec-delivery" /%}.',
+  '',
+].join('\n');
+/** The repro with its plain-text reference replaced by the markup the warning suggests. */
+const FIXED = REPRO.replace('Section 1.01,', '{% xref to="sec-delivery" /%},');
+
+/** The bare references of a source, as `[text, line, suggestion]`. */
+function bare(source: string): Array<[string, number | undefined, string | undefined]> {
+  return lowerCreationMarkdoc(source).bareReferences.map((warning) => [warning.text, warning.line, warning.suggestion]);
+}
+
+/** A legal-numbered body under one Article and two Sections, with `body` as the last paragraph. */
+function legal(body: string): string {
+  return [
+    '---',
+    'heading-numbers: legal',
+    '---',
+    '# Agreement',
+    '',
+    '## Services {% #art-services %}',
+    '',
+    '### Delivery {% #sec-delivery %}',
+    '',
+    '1. First clause {% #first-clause %}',
+    '',
+    '### Payment',
+    '',
+    body,
+    '',
+  ].join('\n');
+}
+
+const scratch: string[] = [];
+afterEach(async () => {
+  await Promise.all(scratch.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
+});
+async function scratchDir(): Promise<string> {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'mdoc-barexref-'));
+  scratch.push(directory);
+  return directory;
+}
+async function sourceFile(source: string, name = 'agreement.mdoc'): Promise<string> {
+  const file = path.join(await scratchDir(), name);
+  await writeFile(file, source);
+  return file;
+}
+
+async function run(argv: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
+  let stdout = '';
+  let stderr = '';
+  const code = await runCli(argv, { stdout: (text) => { stdout += text; }, stderr: (text) => { stderr += text; } });
+  return { code, stdout, stderr };
+}
+
+async function documentXml(docx: Buffer): Promise<string> {
+  return (await JSZip.loadAsync(docx)).file('word/document.xml')!.async('string');
+}
+
+describe('Traceability: warning on section references typed as plain text', () => {
+  test.openspec('[SDX-MDOC-BAREXREF-01] the issue repro warns once and names sec-delivery')(
+    'Scenario: the issue repro warns once and names sec-delivery',
+    async () => {
+      const file = await sourceFile(REPRO);
+      const linted = await run(['validate', '--create', file]);
+      expect(linted.code).toBe(0);
+      expect(linted.stderr).toBe('warning XREF_BARE_TEXT: "Section 1.01" is plain text and will not follow renumbering; did you mean {% xref to="sec-delivery" /%}? (line 10)\n');
+      const result = JSON.parse(linted.stdout) as { valid: boolean; warnings: unknown[] };
+      expect(result.valid).toBe(true);
+      expect(result.warnings).toEqual([{
+        code: 'XREF_BARE_TEXT',
+        message: '"Section 1.01" is plain text and will not follow renumbering; did you mean {% xref to="sec-delivery" /%}?',
+        line: 10,
+        text: 'Section 1.01',
+        targets: ['sec-delivery'],
+        suggestion: '{% xref to="sec-delivery" /%}',
+      }]);
+
+      // The suggestion, pasted in, leaves nothing to report, and the JSON has no warnings key.
+      const fixed = await run(['validate', '--create', await sourceFile(FIXED)]);
+      expect(fixed).toMatchObject({ code: 0, stderr: '' });
+      expect(JSON.parse(fixed.stdout)).not.toHaveProperty('warnings');
+    },
+  );
+
+  test.openspec('[SDX-MDOC-BAREXREF-02] create warns on stderr and the outputs are unchanged by the warning')(
+    'Scenario: create warns on stderr and the outputs are unchanged by the warning',
+    async () => {
+      const file = await sourceFile(REPRO);
+      const outputDir = path.join(path.dirname(file), 'out');
+      const created = await run(['create', file, outputDir, '--no-pdf']);
+      expect(created.code).toBe(0);
+      expect(created.stderr).toBe('warning XREF_BARE_TEXT: "Section 1.01" is plain text and will not follow renumbering; did you mean {% xref to="sec-delivery" /%}? (line 10)\n');
+      expect(created.stdout).toMatch(/^created agreement\.docx: /u);
+
+      // No auto-conversion: the text stays text, beside the one REF field the source asked for.
+      const docx = await readFile(path.join(outputDir, 'agreement.docx'));
+      const xml = await documentXml(docx);
+      expect(xml).toContain('As set out in Section 1.01, and see ');
+      expect(xml.match(/ REF /gu)).toHaveLength(1);
+      // The published DOCX is the library build of the same source, byte for byte.
+      expect(docx.equals((await createDocumentFromMarkdoc(REPRO)).docx)).toBe(true);
+      // The certificate does not record the warning either.
+      expect(await readFile(path.join(outputDir, 'agreement.verification.json'), 'utf8')).not.toContain('XREF_BARE_TEXT');
+    },
+    60_000,
+  );
+
+  test.openspec('[SDX-MDOC-BAREXREF-03] --fail-on-bare-xref fails with every reference and writes nothing')(
+    'Scenario: --fail-on-bare-xref fails with every reference and writes nothing',
+    async () => {
+      const file = await sourceFile(REPRO);
+      const expected = 'ERROR XREF_BARE_TEXT: "Section 1.01" is plain text and will not follow renumbering; did you mean {% xref to="sec-delivery" /%}? (--fail-on-bare-xref; nothing was written) (line 10)\n';
+
+      const linted = await run(['validate', '--create', file, '--fail-on-bare-xref']);
+      expect(linted).toEqual({ code: 1, stdout: '', stderr: expected });
+
+      const outputDir = path.join(path.dirname(file), 'nested', 'out');
+      const created = await run(['create', file, outputDir, '--no-pdf', '--fail-on-bare-xref']);
+      expect(created).toEqual({ code: 1, stdout: '', stderr: expected });
+      // Not even the output directory was made.
+      expect(await readdir(path.dirname(file))).toEqual(['agreement.mdoc']);
+
+      // A clean source builds the same bytes with the flag as without it.
+      const clean = await sourceFile(FIXED);
+      const plain = await run(['create', clean, path.join(path.dirname(clean), 'plain'), '--no-pdf']);
+      const strict = await run(['create', clean, path.join(path.dirname(clean), 'strict'), '--no-pdf', '--fail-on-bare-xref']);
+      expect(plain).toMatchObject({ code: 0, stderr: '' });
+      expect(strict).toMatchObject({ code: 0, stderr: '' });
+      const bytes = async (directory: string) => readFile(path.join(path.dirname(clean), directory, 'agreement.docx'));
+      expect((await bytes('plain')).equals(await bytes('strict'))).toBe(true);
+
+      // The flag belongs to creation sources only, and both commands document it.
+      const brownfield = await run(['validate', file, '--fail-on-bare-xref']);
+      expect(brownfield.code).toBe(1);
+      expect(brownfield.stderr).toContain('--fail-on-bare-xref applies only with --create.');
+      expect(commandHelp('validate')).toContain('--fail-on-bare-xref');
+      expect(commandHelp('create')).toContain('--fail-on-bare-xref');
+    },
+    90_000,
+  );
+
+  test.openspec('[SDX-MDOC-BAREXREF-04] what is scanned and what matches')(
+    'Scenario: what is scanned and what matches',
+    async () => {
+      // A number no target renders still warns, with no suggestion and the literal escape named.
+      const unmatched = lowerCreationMarkdoc(legal('Under Section 9.01, Section 14.8.1 and Article VII.')).bareReferences;
+      expect(unmatched.map((warning) => [warning.text, warning.targets, warning.suggestion])).toEqual([
+        ['Section 9.01', [], undefined],
+        ['Section 14.8.1', [], undefined],
+        ['Article VII', [], undefined],
+      ]);
+      expect(unmatched[0]!.message).toBe('"Section 9.01" is plain text and will not follow renumbering, and no heading, list item or run-in paragraph with a {% #id %} has that number; mark the one it means with {% #id %} and use {% xref %}, or, if it names another document, wrap it in {% literal %}.');
+
+      // Article and clause numbers resolve to the heading definition's full numbers; the word's case is set aside.
+      expect(bare(legal('See ARTICLE I, section 1.01(a) and SECTION 1.01.'))).toEqual([
+        ['ARTICLE I', 14, '{% xref to="art-services" /%}'],
+        ['section 1.01(a)', 14, '{% xref to="first-clause" /%}'],
+        ['SECTION 1.01', 14, '{% xref to="sec-delivery" /%}'],
+      ]);
+
+      // Formatting and anchors are read through, and the line follows soft and hard breaks.
+      expect(bare(legal('See **Section** 1.01 and\n{% u %}Section 1.01{% /u %}.\\\nAlso Section\u00a01.01.'))).toEqual([
+        ['Section 1.01', 14, '{% xref to="sec-delivery" /%}'],
+        ['Section 1.01', 15, '{% xref to="sec-delivery" /%}'],
+        ['Section 1.01', 16, '{% xref to="sec-delivery" /%}'],
+      ]);
+
+      // Footnotes, table cells, quotes and headings are scanned.
+      const places = legal([
+        'Text{% fnref id="n" /%}.',
+        '',
+        '{% footnote id="n" %}See Section 1.01.{% /footnote %}',
+        '',
+        '> Quoted Section 1.01.',
+        '',
+        '{% table %}',
+        '* Term',
+        '---',
+        '* Section 1.01',
+        '{% /table %}',
+      ].join('\n'));
+      expect(bare(places).map(([text, line]) => [text, line])).toEqual([['Section 1.01', 16], ['Section 1.01', 18], ['Section 1.01', 23]]);
+
+      // Not scanned: xref, literal, fill-in, TOC entry and esign content, rationale notes and frontmatter.
+      const skipped = [
+        '---',
+        'heading-numbers: legal',
+        'footer: Section 1.01 footer',
+        '---',
+        '# Agreement',
+        '',
+        '## Services {% #art-services %}',
+        '',
+        '### Delivery {% #sec-delivery %}',
+        '',
+        'See {% literal %}Section 1.01 of the Credit Agreement{% /literal %} and {% fill %}Section 1.02{% /fill %} and {% ntd id="term" %}the term{% /ntd %}.',
+        '',
+        '{% rationale for="term" visibility="internal" %}Compare Section 1.01.{% /rationale %}',
+        '',
+      ].join('\n');
+      expect(bare(skipped)).toEqual([]);
+
+      // Plural, range, statute and word forms are not references; none of them throws.
+      expect(bare(legal('Sections 1.01 and 1.02, Sections 1.01-1.03, Section 409A, Regulations Section 1.704-1(b)(2), subsection 1.01, Article Ice, Section 1.01a.'))).toEqual([]);
+      // An undotted number is reported only when a target renders it.
+      expect(bare(legal('Section 3 of the Act and Article 2.'))).toEqual([]);
+    },
+    30_000,
+  );
+
+  test.openspec('[SDX-MDOC-BAREXREF-05] list and run-in numbers resolve and the suggestion builds')(
+    'Scenario: list and run-in numbers resolve and the suggestion builds',
+    async () => {
+      // A numbered list item renders "2(b)", which an xref after the typed word replaces.
+      const list = [
+        '# Agreement',
+        '',
+        '1. Definitions',
+        '2. Closing',
+        '   1. Deliveries',
+        '   2. Price adjustment {% #price-adjustment %}',
+        '',
+        'The price is set out in Section 2(b), not Section 2(c) or Section 3.',
+        '',
+      ].join('\n');
+      expect(bare(list)).toEqual([['Section 2(b)', 8, 'Section {% xref to="price-adjustment" /%}']]);
+
+      // A run-in section renders "2.01" (no word), and a run-in article "2".
+      const runIn = [
+        '# Agreement',
+        '',
+        '{% run-in-paragraph level="article" heading="Services" #services /%}',
+        '',
+        '{% run-in-paragraph level="section" heading="Engagement" #engagement %}',
+        'Under Section 1.01 and Article 1, and Section 1.02.',
+        '{% /run-in-paragraph %}',
+        '',
+      ].join('\n');
+      expect(bare(runIn)).toEqual([
+        ['Section 1.01', 6, 'Section {% xref to="engagement" /%}'],
+        ['Article 1', 6, 'Article {% xref to="services" /%}'],
+        ['Section 1.02', 6, undefined],
+      ]);
+
+      // Each suggestion, pasted over the typed reference, builds and leaves only what had no target.
+      const pasted = runIn
+        .replace('Section 1.01', 'Section {% xref to="engagement" /%}')
+        .replace('Article 1,', 'Article {% xref to="services" /%},');
+      expect(bare(pasted)).toEqual([['Section 1.02', 6, undefined]]);
+      const built = await createDocumentFromMarkdoc(pasted);
+      expect(built.certificate.passed).toBe(true);
+      expect(built.text).toContain('Under Section 1.01 and Article 1, and Section 1.02.');
+      const fixedList = await createDocumentFromMarkdoc(list.replace('Section 2(b)', 'Section {% xref to="price-adjustment" /%}'));
+      expect(fixedList.certificate.passed).toBe(true);
+      expect(fixedList.text).toContain('The price is set out in Section 2(b), not');
+    },
+    60_000,
+  );
+});

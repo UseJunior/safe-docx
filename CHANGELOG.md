@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- `docx-markdoc validate --create` and `create` warn about section references
+  typed as plain text. Each `Section 1.01`-style or `Article IV`-style
+  reference outside an `{% xref %}` prints
+  `warning XREF_BARE_TEXT: … (line N)` on stderr, naming the `{% #id %}` whose
+  number it matches now (computed as for the xref's cached result) and the
+  markup to paste over it; `validate --create` also lists the warnings in its
+  JSON. Undotted forms (`Section 2(b)`) are reported only when a target has
+  that number. Nothing is rewritten and the outputs are unchanged;
+  `--fail-on-bare-xref` makes each one an error and writes nothing. Text in
+  `{% literal %}` is not scanned, for references to other documents. (#1711)
 - `docx-markdoc create` writes notes to draft. An inline
   `{% ntd id="…" %}…{% /ntd %}` marks the anchor text and top-level
   `{% rationale for="…" visibility="internal|external-facing" %}` blocks

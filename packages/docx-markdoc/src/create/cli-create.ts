@@ -9,6 +9,7 @@ import { createDocumentFromMarkdoc, type CreatedDocument, type CrossReferenceChe
 import { lowerCreationMarkdoc, NUMPAGES_FIELD_TOKEN, PAGE_FIELD_TOKEN, type CreationLowering } from './lower.js';
 import { comparePdfWords, projectSourceText, type PdfWordComparison } from './oracle.js';
 import type { NotesCheck } from './create.js';
+import { bareCrossReferenceError, type BareCrossReference } from './bare-references.js';
 import { NOTES_MODES, type CreationNotesOptions, type NotesMode } from './notes.js';
 
 /** The pull record path for a certificate: `<stem>.pull.json` beside `<stem>.verification.json`. */
@@ -30,6 +31,8 @@ export type CreateCliArgs = {
   notes?: NotesMode;
   /** `--dangerously-include-internal-comments`: comments mode also renders internal notes; the outputs are named to say so. */
   includeInternalComments: boolean;
+  /** `--fail-on-bare-xref`: an `XREF_BARE_TEXT` warning fails the build before anything is written (#1711). */
+  failOnBareXref: boolean;
 };
 
 /** The PDF verdict as recorded: page texts are dropped, and `words` holds the word-level comparison when the PDF rendered. */
@@ -46,6 +49,8 @@ export type CreateCliResult = {
   created: CreatedDocument;
   pdf: RecordedPdfVerdict | { status: 'skipped' };
   summary: string;
+  /** `XREF_BARE_TEXT` warnings (#1711), printed on stderr; they never change the outputs. */
+  warnings: BareCrossReference[];
 };
 
 /** Verification failures that leave a mismatch report next to the outputs. */
@@ -74,6 +79,7 @@ export function parseCreateCliArgs(args: string[]): CreateCliArgs {
   let overwriteEditedDocx = false;
   let notes: NotesMode | undefined;
   let includeInternalComments = false;
+  let failOnBareXref = false;
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index]!;
     if (arg === '--notes') {
@@ -90,6 +96,7 @@ export function parseCreateCliArgs(args: string[]): CreateCliArgs {
       index += 1;
     } else if (arg === '--no-pdf') pdf = false;
     else if (arg === '--require-pdf') requirePdf = true;
+    else if (arg === '--fail-on-bare-xref') failOnBareXref = true;
     else if (arg === '--replace') replace = true;
     else if (arg === '--dangerously-overwrite-edited-docx') overwriteEditedDocx = replace = true;
     else if (isOption(arg)) throw new CliUsageError(`Unknown option ${arg}.`, 'create');
@@ -101,7 +108,7 @@ export function parseCreateCliArgs(args: string[]): CreateCliArgs {
   if (includeInternalComments && notes !== undefined && notes !== 'comments') {
     throw new CliUsageError(`--dangerously-include-internal-comments renders internal notes as comments, so it cannot be combined with --notes ${notes}.`, 'create');
   }
-  return { markdocPath, outputDir, ...(profilePath ? { profilePath } : {}), pdf, requirePdf, replace, overwriteEditedDocx, ...(notes ? { notes } : {}), includeInternalComments };
+  return { markdocPath, outputDir, ...(profilePath ? { profilePath } : {}), pdf, requirePdf, replace, overwriteEditedDocx, ...(notes ? { notes } : {}), includeInternalComments, failOnBareXref };
 }
 
 /** The suffix of every output's name when internal notes are included, as compile names its internal redline. */
@@ -499,6 +506,8 @@ export type CreationLintResult = {
   sections: number;
   blocks: number;
   frontmatter: CreationLowering['frontmatter'];
+  /** `XREF_BARE_TEXT` warnings (#1711); present only when there is one. */
+  warnings?: BareCrossReference[];
 };
 
 /**
@@ -510,15 +519,18 @@ export type CreationLintResult = {
  * line, that `create` would, and it writes nothing: no DOCX is generated, no
  * output directory is created and no lock is taken.
  */
-export async function lintCreationSource(markdocPath: string, options: { profilePath?: string; notes?: CreationNotesOptions } = {}): Promise<CreationLintResult> {
+export async function lintCreationSource(markdocPath: string, options: { profilePath?: string; notes?: CreationNotesOptions; failOnBareXref?: boolean } = {}): Promise<CreationLintResult> {
   const { profile } = await readCreationProfile(options.profilePath);
   const lowering = lowerCreationMarkdoc(await readFile(markdocPath, 'utf8'), profile, options.notes ?? {});
+  const warnings = lowering.bareReferences;
+  if (options.failOnBareXref && warnings.length > 0) throw bareCrossReferenceError(warnings);
   return {
     grammar: 'creation',
     valid: true,
     sections: lowering.spec.sections.length,
     blocks: lowering.blocks.length,
     frontmatter: lowering.frontmatter,
+    ...(warnings.length > 0 ? { warnings } : {}),
   };
 }
 
@@ -594,6 +606,8 @@ export async function runCreateCommand(
   const ops = { ...DEFAULT_FILE_OPS, ...deps.fileOps };
   // Internal notes in the DOCX are announced in every output's name, as compile names its internal redline.
   const stem = `${path.basename(options.markdocPath, path.extname(options.markdocPath))}${options.includeInternalComments ? INTERNAL_NOTES_STEM_SUFFIX : ''}`;
+  // --fail-on-bare-xref fails before the output directory is made or any output is touched (#1711).
+  if (options.failOnBareXref) await lintCreationSource(options.markdocPath, { ...(options.profilePath ? { profilePath: options.profilePath } : {}), notes: notesOptionsOf(options), failOnBareXref: true });
   // A failed run publishes nothing, so it also takes back the directories it
   // created for the output directory, when they are still empty (#1627).
   const created = await makeOutputDirectory(options.outputDir);
@@ -829,6 +843,7 @@ async function createLocked(
       created,
       pdf,
       summary,
+      warnings: created.lowering.bareReferences,
     };
   } catch (error) {
     // Keep staging when it holds originals that could not be restored or moved out.
