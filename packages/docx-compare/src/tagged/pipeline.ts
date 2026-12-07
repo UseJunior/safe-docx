@@ -182,8 +182,8 @@ import {
   documentWideKeys,
   planUnchangedRunElision,
   restoreElidedRuns,
-  restoredBlocksMentionBookmarks,
 } from './unchangedRunElision.js';
+import { relocateNumberingChanges } from './numberingDefinitionRevisions.js';
 import type { ComparisonLimits } from '../compare-types.js';
 import { inDegradationStory, recordDegradation, recordDegradations } from '../degradations.js';
 import { isReservedNoteEntry } from './reservedNoteEntry.js';
@@ -2555,20 +2555,21 @@ export async function compareAdmittedDocuments(
   if (plan) {
     countOperation('elision.elidedBlocks', plan.elidedBlocks);
     enforceParagraphLimit(admitted, plan.paragraphs);
-    // Bookmark renames are held until this attempt is kept: a rename whose
-    // old name a restored field or anchor mentions would have been rewritten
-    // there by the full comparison, so that attempt is discarded.
-    const renames: Array<ReadonlyMap<string, string>> = [];
+    // When the comparison renames a bookmark, it also rewrites the fields
+    // and links that name it, set-aside ones included; the reduced attempt
+    // cannot, so it is discarded (renames are rare: a range neither side's
+    // name can publish).
+    let renamed = false;
     const reduced = await compare(plan.original, plan.revised, {
-      onOriginalBookmarkRenames: (map) => { renames.push(map); },
+      onOriginalBookmarkRenames: (map) => { if (map.size > 0) renamed = true; },
     });
-    const renamedNames = renames.flatMap((map) => [...map.keys()]);
-    const document = restoredBlocksMentionBookmarks(plan, renamedNames)
-      ? undefined
-      : await restoreUnchangedRuns(reduced.result.document, plan);
+    const document = renamed ? undefined : await restoreUnchangedRuns(reduced.result.document, plan);
     if (document) {
-      compared = { ...reduced, result: { ...reduced.result, document } };
-      for (const map of renames) options.onOriginalBookmarkRenames?.(map);
+      // A numbering finding is located at the first paragraph applying its
+      // list, which may have been set aside.
+      const changes = reduced.result.unrepresentedChanges;
+      const unrepresentedChanges = changes ? await relocateNumberingChanges(document, changes) : changes;
+      compared = { ...reduced, result: { ...reduced.result, document, unrepresentedChanges } };
     } else {
       countOperation('elision.restoreFallback');
     }

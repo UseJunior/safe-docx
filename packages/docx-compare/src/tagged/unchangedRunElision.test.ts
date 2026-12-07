@@ -62,6 +62,22 @@ async function withDocumentXml(document: Buffer, edit: (xml: string) => string, 
   return archive.save();
 }
 
+/** The instruction text of each complex field, its runs joined. */
+function fieldInstructions(doc: Document): string[] {
+  const fields: string[] = [];
+  let current: string | undefined;
+  for (const element of Array.from(doc.getElementsByTagNameNS(W, '*'))) {
+    if (element.localName === 'fldChar') {
+      const type = element.getAttributeNS(W, 'fldCharType');
+      if (type === 'begin') current = '';
+      else if (current !== undefined) { fields.push(current); current = undefined; }
+    } else if ((element.localName === 'instrText' || element.localName === 'delInstrText') && current !== undefined) {
+      current += element.textContent ?? '';
+    }
+  }
+  return fields;
+}
+
 async function compareBothWays(original: Buffer, revised: Buffer) {
   startOperationCounting();
   const elided = await compareDocumentsAtomizer(original, revised, { date: DATE });
@@ -160,6 +176,7 @@ describe('unchanged-run elision', () => {
         ['comment range held whole, its reference elsewhere', p('<w:commentRangeStart w:id="1"/><w:r><w:t>x</w:t></w:r><w:commentRangeEnd w:id="1"/>')],
         ['signed bookmark id', p('<w:bookmarkStart w:id="+2" w:name="a"/><w:bookmarkEnd w:id="+2"/>')],
         ['zero-padded bookmark id', p('<w:bookmarkStart w:id="02" w:name="a"/><w:bookmarkEnd w:id="02"/>')],
+        ['bookmark id past 2^53', p('<w:bookmarkStart w:id="9007199254740992" w:name="a"/><w:bookmarkEnd w:id="9007199254740992"/>')],
       ] as const) {
         expect(isSelfContainedBlock(xml, 'w:p'), label).toBe(false);
       }
@@ -348,35 +365,79 @@ describe('unchanged-run elision', () => {
   test('identifiers are counted as the comparison reads them: decimal ids by value, names after whitespace normalization', () => {
     expect(documentWideKeys('<w:bookmarkStart w:id="+2" w:name="A\tB"/><w:bookmarkStart w:id="02" w:name="c&#9;d"/>'))
       .toEqual(['b:2', 'n:A B', 'b:2', 'n:C\tD']);
+    // xmldom's line-ending set: CR LF, CR NEL, NEL and the Unicode line and paragraph separators.
+    expect(documentWideKeys('<w:bookmarkStart w:id="3" w:name="a\r\u0085b\u0085c\u2028d\u2029e"/>'))
+      .toEqual(['b:3', 'n:A B C D E']);
   });
 
-  test('a field in a set-aside block that names a bookmark the comparison renames sends the pair to the full comparison', async () => {
-    const reference = '<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r>' +
-      '<w:r><w:instrText xml:space="preserve"> REF StraddlingRange \\h </w:instrText></w:r>' +
-      '<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>clause</w:t></w:r>' +
-      '<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>';
-    const withReference = (index: number) => (index === 15 ? reference : undefined);
-    const original = await buildDocxFromBodyXml(
-      '<w:p><w:r><w:t xml:space="preserve">doomed paragraph </w:t></w:r>' +
-        '<w:bookmarkStart w:id="1" w:name="StraddlingRange"/><w:r><w:t>more doomed</w:t></w:r></w:p>' +
-        '<w:p><w:r><w:t xml:space="preserve">surviving </w:t></w:r><w:r><w:t xml:space="preserve">text </w:t></w:r>' +
-        '<w:bookmarkEnd w:id="1"/><w:r><w:t>tail</w:t></w:r></w:p>' + body(30, withReference));
-    const revised = await buildDocxFromBodyXml(
-      '<w:p><w:r><w:t xml:space="preserve">surviving </w:t></w:r><w:bookmarkStart w:id="1" w:name="StraddlingRange"/>' +
-        '<w:r><w:t xml:space="preserve">text </w:t></w:r><w:bookmarkEnd w:id="1"/><w:r><w:t>tail</w:t></w:r></w:p>' +
-        body(30, withReference));
-    const renames: Array<ReadonlyMap<string, string>> = [];
-    startOperationCounting();
-    const elided = await compareDocumentsAtomizer(original, revised, { date: DATE, onOriginalBookmarkRenames: (map) => { renames.push(map); } });
-    const operations = stopOperationCounting();
-    const full = await compareDocumentsAtomizer(original, revised, { date: DATE, elideUnchangedRuns: false });
+  test('a renamed bookmark sends the pair to the full comparison, so a set-aside field naming it, in one instruction run or split across several, is renamed too', async () => {
+    for (const instruction of [
+      '<w:r><w:instrText xml:space="preserve"> REF StraddlingRange \\h </w:instrText></w:r>',
+      '<w:r><w:instrText xml:space="preserve"> REF Stradd</w:instrText></w:r><w:r><w:instrText xml:space="preserve">lingRange \\h </w:instrText></w:r>',
+    ]) {
+      const reference = '<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r>' + instruction +
+        '<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>clause</w:t></w:r>' +
+        '<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>';
+      const withReference = (index: number) => (index === 15 ? reference : undefined);
+      const original = await buildDocxFromBodyXml(
+        '<w:p><w:r><w:t xml:space="preserve">doomed paragraph </w:t></w:r>' +
+          '<w:bookmarkStart w:id="1" w:name="StraddlingRange"/><w:r><w:t>more doomed</w:t></w:r></w:p>' +
+          '<w:p><w:r><w:t xml:space="preserve">surviving </w:t></w:r><w:r><w:t xml:space="preserve">text </w:t></w:r>' +
+          '<w:bookmarkEnd w:id="1"/><w:r><w:t>tail</w:t></w:r></w:p>' + body(30, withReference));
+      const revised = await buildDocxFromBodyXml(
+        '<w:p><w:r><w:t xml:space="preserve">surviving </w:t></w:r><w:bookmarkStart w:id="1" w:name="StraddlingRange"/>' +
+          '<w:r><w:t xml:space="preserve">text </w:t></w:r><w:bookmarkEnd w:id="1"/><w:r><w:t>tail</w:t></w:r></w:p>' +
+          body(30, withReference));
+      const renames: Array<ReadonlyMap<string, string>> = [];
+      startOperationCounting();
+      const elided = await compareDocumentsAtomizer(original, revised, { date: DATE, onOriginalBookmarkRenames: (map) => { renames.push(map); } });
+      const operations = stopOperationCounting();
+      const full = await compareDocumentsAtomizer(original, revised, { date: DATE, elideUnchangedRuns: false });
+      expect(operations['elision.elidedBlocks']).toBeGreaterThan(0);
+      expect(operations['elision.restoreFallback']).toBe(1);
+      // Only the kept attempt's renames reach the caller.
+      expect(renames).toHaveLength(1);
+      const xmlOut = await documentXml(elided.document);
+      const rejected = parseXml(xmlOut);
+      rejectChanges(rejected);
+      expect(fieldInstructions(rejected).join('|')).toMatch(/REF _safe_docx_original_\d+/u);
+      expect(elided.stats).toEqual(full.stats);
+      expect(withCanonicalRevisionIds(await documentXml(elided.document)))
+        .toBe(withCanonicalRevisionIds(await documentXml(full.document)));
+    }
+  }, 240_000);
+
+  test('a numbering change is located at the first paragraph applying the list, even when that paragraph was set aside', async () => {
+    const numbering = (lvlText: string) => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+      `<w:numbering xmlns:w="${W}"><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/>` +
+      `<w:numFmt w:val="decimal"/><w:lvlText w:val="${lvlText}"/></w:lvl></w:abstractNum>` +
+      `<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>`;
+    const withNumbering = async (document: Buffer, lvlText: string) => {
+      const archive = await DocxArchive.load(document);
+      archive.setFile('word/numbering.xml', numbering(lvlText));
+      const rels = await archive.getFile('word/_rels/document.xml.rels');
+      archive.setFile('word/_rels/document.xml.rels', rels!.replace('</Relationships>',
+        '<Relationship Id="rIdNumbering" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/></Relationships>'));
+      const types = await archive.getFile('[Content_Types].xml');
+      archive.setFile('[Content_Types].xml', types!.replace('</Types>',
+        '<Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/></Types>'));
+      return archive.save();
+    };
+    const blocks = (index: number) => index === 4
+      ? '<w:p><w:pPr><w:sectPr/></w:pPr><w:r><w:t>End of the first section.</w:t></w:r></w:p>'
+      : index === 20
+        ? '<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>A numbered clause.</w:t></w:r></w:p>'
+        : undefined;
+    const original = await withNumbering(await buildDocxFromBodyXml(body(40, blocks)), '%1.');
+    const revised = await withNumbering(await buildDocxFromBodyXml(body(40, (index) =>
+      blocks(index) ?? (index === 39 ? clause(39, 'Clause 39 is new.') : undefined))), '(%1)');
+    const { elided, full, operations } = await compareBothWays(original, revised);
     expect(operations['elision.elidedBlocks']).toBeGreaterThan(0);
-    expect(operations['elision.restoreFallback']).toBe(1);
-    // Only the kept attempt's renames reach the caller.
-    expect(renames).toHaveLength(1);
-    expect(elided.stats).toEqual(full.stats);
-    expect(withCanonicalRevisionIds(await documentXml(elided.document)))
-      .toBe(withCanonicalRevisionIds(await documentXml(full.document)));
+    expect(operations['elision.restoreFallback']).toBeUndefined();
+    const located = (changes: typeof elided.unrepresentedChanges) =>
+      (changes ?? []).filter((change) => change.scope === 'numbering').map((change) => change.sectionIndex);
+    expect(located(full.unrepresentedChanges)).toEqual([1]);
+    expect(located(elided.unrepresentedChanges)).toEqual(located(full.unrepresentedChanges));
   }, 120_000);
 
   test('w14 stamps bound to another namespace are content: a changed one is compared, not paired away', async () => {

@@ -11,10 +11,9 @@
   self-contained blocks are set aside: no section properties, note or comment
   references, comment ranges, relationship references, drawings, text boxes,
   data bindings, input revisions, fields or bookmarks crossing the block,
-  bookmark ids that are not plain decimals, or paragraph ids or bookmark ids
+  bookmark ids that are not plain decimals below 2^53, or paragraph ids or bookmark ids
   or names held elsewhere; markup the planner cannot read plainly is compared
-  in full, and so is a pair where the comparison renames a bookmark that a
-  set-aside block refers to. Redlines and
+  in full, and so is a pair where the comparison renames a bookmark. Redlines and
   statistics equal the full comparison's apart from revision-identifier
   numbering; on every pair of the real-document corpus they do. The GOV.UK
   schedules with three words changed compare 4,031 of 12,634 paragraphs: under

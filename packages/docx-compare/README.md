@@ -321,16 +321,16 @@ a footnote, endnote or comment reference, a comment range, a relationship
 reference (hyperlink, picture), a drawing, text box, embedded object or data
 binding, a revision already in the input, a field or bookmark that opens,
 separates or closes outside it, a bookmark id written other than as a plain
-decimal, or a paragraph id or bookmark id or name found elsewhere in either
+decimal below 2^53, or a paragraph id or bookmark id or name found elsewhere in either
 document. A block is also compared when its markup is not written
 the plain way Word writes it (a namespace declared inside it,
 single-quoted or entity-bearing attribute values), or when a prefix it
 uses names different namespaces in the two documents. Documents whose main
 part holds a comment, CDATA section, processing instruction or document
 type declaration, or declares a namespace on the body, are compared in
-full. When the comparison renames a bookmark that a set-aside field or
-internal link refers to, it compares the full documents, so that the
-reference is renamed with it. If a placeholder does not
+full. When the comparison renames a bookmark (a range that neither
+document's name can carry in both Accept All and Reject All), it compares
+the full documents, so that every field and link naming it is renamed too. If a placeholder does not
 come back exactly once and unchanged, the full documents are compared
 instead; if the full documents are over the paragraph limit, that refusal
 comes after the reduced comparison.

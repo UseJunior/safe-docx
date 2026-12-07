@@ -251,8 +251,10 @@ export function isSelfContainedBlock(xml: string, name: string): boolean {
   }
   if (depth !== 0) return false;
   // The comparison reads bookmark ids as numbers; only the plain spelling is reserved and counted as the same id.
+  // Ids past 2^53 are ignored by the comparison's allocator, so a marker could not reserve them.
   for (const match of xml.matchAll(/<w:bookmark(?:Start|End)\b[^>]*/gu)) {
-    if (!/\sw:id="(?:0|[1-9]\d*)"/u.test(match[0])) return false;
+    const id = /\sw:id="(0|[1-9]\d*)"/u.exec(match[0])?.[1];
+    if (id === undefined || !Number.isSafeInteger(Number(id))) return false;
   }
   const ids = (tag: string): string => [...xml.matchAll(new RegExp(`<w:${tag}\\b[^>]*?\\sw:id="([^"]*)"`, 'gu'))]
     .map((match) => match[1]).sort().join('\u0000');
@@ -490,12 +492,12 @@ function reserializeBlocks(revisedXml: string, blockXml: string): string {
 const PREDEFINED_ENTITIES: Readonly<Record<string, string>> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 
 /**
- * An attribute value as a parser reads it: literal line breaks and tabs
- * normalized to spaces, then character and predefined entity references
+ * An attribute value as a parser reads it: literal line endings (xmldom's
+ * set, NEL and the Unicode separators included) and tabs normalized to spaces, then character and predefined entity references
  * decoded (a reference to a tab stays a tab).
  */
 function decodedAttributeValue(value: string): string {
-  return value.replace(/\r\n?/gu, '\n').replace(/[\t\n]/gu, ' ').replace(/&(?:#x([0-9a-fA-F]+)|#(\d+)|(\w+));/gu, (reference, hex: string | undefined, decimal: string | undefined, name: string | undefined) => {
+  return value.replace(/\r[\n\u0085]/gu, '\n').replace(/[\r\u0085\u2028\u2029]/gu, '\n').replace(/[\t\n]/gu, ' ').replace(/&(?:#x([0-9a-fA-F]+)|#(\d+)|(\w+));/gu, (reference, hex: string | undefined, decimal: string | undefined, name: string | undefined) => {
     if (name !== undefined) return PREDEFINED_ENTITIES[name] ?? reference;
     const code = Number.parseInt(hex ?? decimal!, hex ? 16 : 10);
     return code <= 0x10ffff ? String.fromCodePoint(code) : reference;
@@ -737,23 +739,6 @@ function withRevisionSessionIds(blocksXml: string, sessionId: string): string | 
 function withoutSessionIds(xml: string): string {
   const end = tagEnd(xml, 0);
   return xml.slice(0, end).replace(/\sw:rsid(?:R|RDefault)="[^"]*"/gu, '') + xml.slice(end);
-}
-
-/**
- * Whether restored blocks may refer to one of `names` (bookmark names,
- * compared without case, as Word matches them): through a field instruction
- * or an internal hyperlink anchor. Read loosely, by substring, so any
- * mention counts.
- */
-export function restoredBlocksMentionBookmarks(plan: ElisionPlan, names: Iterable<string>): boolean {
-  const wanted = [...names].map((name) => name.toUpperCase());
-  if (wanted.length === 0) return false;
-  for (const blocks of plan.restore) {
-    if (!/instrText|w:anchor=|fldSimple/u.test(blocks)) continue;
-    const upper = blocks.toUpperCase();
-    if (wanted.some((name) => upper.includes(name))) return true;
-  }
-  return false;
 }
 
 /**
