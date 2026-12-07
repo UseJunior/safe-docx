@@ -2325,6 +2325,10 @@
         {
           "kind": "test",
           "path": "packages/docx-markdoc/src/create/relative-cross-references.test.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-markdoc/src/create/cross-reference-style.test.ts"
         }
       ]
     },
@@ -2900,7 +2904,7 @@
       },
       "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
       "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:rStyle",
-      "claimRationale": "Part 1 §17.3.2.29 defines `w:rStyle` as the character style applied to a run.\nsafe-docx admits resolvable named styles in imported annotation bodies, retains\ntheir style identifiers in the canonical representation, and re-emits those\nidentifiers when projecting the annotation as a comment or footnote. Missing\nnon-character, and cyclic style chains remain outside the admitted subset and\nfail closed.",
+      "claimRationale": "Part 1 §17.3.2.29 defines `w:rStyle` as the character style applied to a run.\nsafe-docx admits resolvable named styles in imported annotation bodies, retains\ntheir style identifiers in the canonical representation, and re-emits those\nidentifiers when projecting the annotation as a comment or footnote. Missing\nnon-character, and cyclic style chains remain outside the admitted subset and\nfail closed. Generation writes a text run's or a number cross-reference's\n`characterStyleId` as `w:rStyle`, first in its `w:rPr`, and refuses one that\nnames no declared character style; on a cross-reference it sits on every run\nof the field. `docx-markdoc create` applies a style profile's\n`crossReference` character style this way and reads each field's run styles\nback.",
       "evidence": [
         {
           "kind": "source",
@@ -2917,6 +2921,22 @@
         {
           "kind": "test",
           "path": "packages/docx-markdoc/src/annotation-roundtrip.test.ts"
+        },
+        {
+          "kind": "source",
+          "path": "packages/docx-core/src/generation/emit/properties.ts"
+        },
+        {
+          "kind": "source",
+          "path": "packages/docx-core/src/generation/validate-spec.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-core/src/generation/generation-cross-references.test.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-markdoc/src/create/cross-reference-style.test.ts"
         }
       ]
     },
@@ -4176,7 +4196,7 @@
       },
       "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
       "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:style",
-      "claimRationale": "Each declared `StyleSpec` becomes a `w:style` carrying `w:type`,\n`w:styleId`, `w:name`, optional `w:basedOn`/`w:next` links, and `w:pPr` /\n`w:rPr` built by the same shared property builders the body emitters use —\nso a style definition and direct formatting can never serialize a property\ndifferently. Dangling `basedOn`/`next`/paragraph references are rejected\nat spec validation, before any XML is built. `docx-markdoc create` declares\neach named paragraph style of its style profile this way, based on Body Text\nor Normal and naming no next style, and reads every style it does not\ndeclare for itself back from styles.xml against the profile.",
+      "claimRationale": "Each declared `StyleSpec` becomes a `w:style` carrying `w:type`,\n`w:styleId`, `w:name`, optional `w:basedOn`/`w:next` links, and `w:pPr` /\n`w:rPr` built by the same shared property builders the body emitters use —\nso a style definition and direct formatting can never serialize a property\ndifferently. Dangling `basedOn`/`next`/paragraph references are rejected\nat spec validation, before any XML is built. `docx-markdoc create` declares\neach named paragraph style of its style profile this way, based on Body Text\nor Normal and naming no next style, and reads every style it does not\ndeclare for itself back from styles.xml against the profile. Its\n`crossReference` key declares a character style with no `w:basedOn` and, in\nits `w:rPr`, a single underline or nothing; the read-back compares its run\nproperties property by property.",
       "evidence": [
         {
           "kind": "source",
@@ -4193,6 +4213,10 @@
         {
           "kind": "test",
           "path": "packages/docx-markdoc/src/create/named-paragraph-styles.test.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-markdoc/src/create/cross-reference-style.test.ts"
         }
       ]
     },

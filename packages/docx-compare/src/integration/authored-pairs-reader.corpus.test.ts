@@ -23,7 +23,7 @@ import { parseXml } from '@usejunior/docx-core';
 import { describe, expect } from 'vitest';
 import { compareDocuments } from '../index.js';
 import { testAllure } from '../testing/allure-test.js';
-import { authoredPairPaths, authoredPairs, missingAuthoredPairs, type AuthoredPair } from '../testing/authoredPairs.js';
+import { authoredPairPaths, authoredPairs, CORPUS_COMPARISON_LIMITS, missingAuthoredPairs, type AuthoredPair } from '../testing/authoredPairs.js';
 import { REAL_CORPUS_ENV } from './real-corpus-fixtures.js';
 
 const TEST_FEATURE = 'Authored Pairs Reader Oracle';
@@ -98,6 +98,7 @@ async function readBack(pair: AuthoredPair) {
   const { document } = await compareDocuments(original, revised, {
     author: 'Corpus',
     date: new Date('2026-01-02T03:04:05Z'),
+    limits: CORPUS_COMPARISON_LIMITS,
   });
   const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
   const [originalRead, revisedRead, accepted, rejected] = (await runLibreOfficeOracle([

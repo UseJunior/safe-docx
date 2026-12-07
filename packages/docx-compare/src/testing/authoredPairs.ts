@@ -62,6 +62,13 @@ const AUTHOR = 'Corpus';
 const DATE = new Date('2026-01-02T03:04:05Z');
 
 /**
+ * The corpus jobs run with `--max-old-space-size=8192`, so they raise the
+ * paragraph limit above the GOV.UK MSC schedules pair (12,640 paragraphs),
+ * which the default limit refuses as DOCUMENT_TOO_LARGE.
+ */
+export const CORPUS_COMPARISON_LIMITS = Object.freeze({ maxParagraphs: 20_000 });
+
+/**
  * Compare one pair (forward) and classify the result as a pinnable string:
  * `success`, `published-with-gaps:<checks>`, `proofFailure:<checks>`, or
  * `error:<family>:<code>` for a coded comparison error.
@@ -69,7 +76,7 @@ const DATE = new Date('2026-01-02T03:04:05Z');
 export async function authoredPairOutcome(original: Uint8Array, revised: Uint8Array): Promise<string> {
   let compared: Awaited<ReturnType<typeof compareForProof>>;
   try {
-    compared = await compareForProof(original, revised, { author: AUTHOR, date: DATE });
+    compared = await compareForProof(original, revised, { author: AUTHOR, date: DATE, limits: CORPUS_COMPARISON_LIMITS });
   } catch (error) {
     if (error instanceof TaggedPublicationSafetyError) {
       return `proofFailure:${[...error.failedChecks].sort().join(',')}`;

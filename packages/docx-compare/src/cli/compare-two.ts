@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { link, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { compareDocuments } from '../index.js';
+import { DEFAULT_COMPARISON_LIMITS } from '../admission.js';
 import {
   COMPARE_REVISION_GROUPINGS,
   DEFAULT_COMPARE_REVISION_GROUPING,
@@ -15,7 +16,7 @@ import { formatUnrepresentedChangeWarnings } from '../unrepresented-change-warni
 const USAGE =
   'Usage: docx-comparison <original.docx> <revised.docx> [output.docx] ' +
   '[--author "Name"] [--grouping <' + COMPARE_REVISION_GROUPINGS.join('|') + '>] [--no-moves] [--no-date] ' +
-  '[--ignore-formatting] [--revision-fidelity] [--force]\n' +
+  '[--ignore-formatting] [--revision-fidelity] [--max-paragraphs <n>] [--force]\n' +
   '  --author <name>    Track-changes author (default: Comparison)\n' +
   '  --grouping <mode>  Revision grouping (default: ' + DEFAULT_COMPARE_REVISION_GROUPING + '). ' +
   'readable-semantic shows each rewritten passage as one deletion and one insertion; ' +
@@ -26,6 +27,9 @@ const USAGE =
   'revisions already in the inputs keep their dates\n' +
   '  --ignore-formatting  Do not track formatting-only differences\n' +
   '  --revision-fidelity  Also verify every story of the final package against both inputs before writing it\n' +
+  '  --max-paragraphs <n>  Refuse either document past n paragraphs (DOCUMENT_TOO_LARGE; default ' +
+  DEFAULT_COMPARISON_LIMITS.maxParagraphs + '). Raise it together with the heap: ' +
+  'NODE_OPTIONS=--max-old-space-size=<MB>\n' +
   '  --force            Overwrite the output file if it exists (refused by default)\n' +
   'Output: one JSON line on stdout. On failure, one JSON line {"error":{code,family,message,hint}} on stderr ' +
   'and exit status 2 (usage, or output exists), 3 (ComparisonInputError), 4 (UnsupportedContent), ' +
@@ -49,6 +53,7 @@ export interface ParsedCompareCliArgs {
     omitDate: boolean;
     ignoreFormatting: boolean;
     revisionFidelity: boolean;
+    maxParagraphs?: number;
     force: boolean;
   };
 }
@@ -79,10 +84,25 @@ export const COMPARE_CLI_EXIT_CODES: Readonly<Record<ComparisonErrorFamily | 'us
 export interface CompareCliErrorReport {
   exitCode: number;
   /** Serialized as one JSON line on stderr. */
-  payload: { error: { code: string; family?: ComparisonErrorFamily; message: string; hint?: string } };
+  payload: {
+    error: {
+      code: string;
+      family?: ComparisonErrorFamily;
+      message: string;
+      hint?: string;
+      /** `DOCUMENT_TOO_LARGE` only: both inputs' paragraph counts and the limit applied. */
+      paragraphs?: { original: number; revised: number };
+      limit?: number;
+    };
+  };
 }
 
 const INPUT_FILE_ERROR_CODES = new Set(['ENOENT', 'EACCES', 'EISDIR', 'ENOTDIR', 'EPERM']);
+
+const DOCUMENT_TOO_LARGE_CLI_HINT =
+  'Pass --max-paragraphs <n> above the larger count and raise the heap with ' +
+  'NODE_OPTIONS=--max-old-space-size=<MB> (about 0.4 MB per paragraph; see the docx-compare README, ' +
+  '"Document size and memory").';
 
 /** Map any error the CLI raises to its exit status and stderr JSON. */
 export function compareCliErrorReport(error: unknown): CompareCliErrorReport {
@@ -100,9 +120,18 @@ export function compareCliErrorReport(error: unknown): CompareCliErrorReport {
   }
   const info = comparisonErrorInfo(error);
   if (info) {
+    // The library's hint names its option; on the command line the remedy is a flag.
+    const tooLarge = info.code === 'DOCUMENT_TOO_LARGE';
+    const cliHint = tooLarge ? DOCUMENT_TOO_LARGE_CLI_HINT : hint;
+    const sizes = tooLarge
+      ? {
+          paragraphs: (error as { paragraphs: { original: number; revised: number } }).paragraphs,
+          limit: (error as { limit: number }).limit,
+        }
+      : {};
     return {
       exitCode: COMPARE_CLI_EXIT_CODES[info.family],
-      payload: { error: { code: info.code, family: info.family, message, ...(hint ? { hint } : {}) } },
+      payload: { error: { code: info.code, family: info.family, message, ...(cliHint ? { hint: cliHint } : {}), ...sizes } },
     };
   }
   const systemCode = (error as { code?: unknown } | null)?.code;
@@ -203,6 +232,15 @@ export function parseCompareCliArgs(argv: string[]): ParsedCompareCliArgs {
       case '--revision-fidelity':
         options.revisionFidelity = true;
         break;
+      case '--max-paragraphs': {
+        const value = consumeValue(token);
+        const parsed = Number(value);
+        if (!/^\d+$/u.test(value) || !Number.isSafeInteger(parsed) || parsed < 1) {
+          throw new CompareCliUsageError(`${token} expects a positive whole number, got ${value}.\n${USAGE}`);
+        }
+        options.maxParagraphs = parsed;
+        break;
+      }
       case '--force':
         options.force = true;
         break;
@@ -294,6 +332,7 @@ export async function runCompareCli(
     ...(parsed.options.omitDate ? { date: null } : {}),
     ...(parsed.options.ignoreFormatting ? { ignoreFormatting: true } : {}),
     ...(parsed.options.revisionFidelity ? { revisionFidelity: true } : {}),
+    ...(parsed.options.maxParagraphs === undefined ? {} : { limits: { maxParagraphs: parsed.options.maxParagraphs } }),
     // The caller compares their own files: show them the full error.
     errorDetail: 'full',
   });

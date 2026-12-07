@@ -31,8 +31,13 @@ const FIELD_INSTRUCTION_TEXT: Record<FieldSpec['field'], string> = {
 };
 
 function makeRun(doc: Document, props: RunProps, ctx: BlockEmitContext | undefined, ...children: Element[]): Element {
+  return makeStyledRun(doc, props, undefined, ctx, ...children);
+}
+
+/** A run with run properties and, when given, a character style (`w:rStyle`). */
+function makeStyledRun(doc: Document, props: RunProps, characterStyleId: string | undefined, ctx: BlockEmitContext | undefined, ...children: Element[]): Element {
   const run = createWmlElement(doc, W.r);
-  const rPr = buildRunPropsElement(doc, props, { themeColorValues: ctx?.themeColorValues });
+  const rPr = buildRunPropsElement(doc, props, { themeColorValues: ctx?.themeColorValues, ...(characterStyleId === undefined ? {} : { characterStyleId }) });
   if (rPr) run.appendChild(rPr);
   for (const child of children) run.appendChild(child);
   return run;
@@ -85,27 +90,31 @@ export function crossReferenceInstruction(reference: Pick<CrossReferenceSpec, 'b
  * A cross-reference: the same complex field over the REF instruction of
  * {@link crossReferenceInstruction}. The resolver supplies the result with
  * what Word shows after updating fields: one run holding the target's
- * number, or a copy of each text run the target's bookmark encloses.
+ * number, or a copy of each text run the target's bookmark encloses. A
+ * character style goes on every run of the field, as its direct formatting
+ * does, so the formatting stays when a reader rebuilds the result.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
  * @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.2.29
  */
 function buildCrossReferenceRuns(doc: Document, reference: CrossReferenceSpec, ctx?: BlockEmitContext): Element[] {
   if (!ctx?.crossReferences) {
     throw new GenerationInternalError('A cross-reference reached the run emitter in a story that cannot carry one');
   }
-  const { kind: _kind, bookmark, show, number, ...props } = reference;
+  const { kind: _kind, bookmark, show, number, characterStyleId, ...props } = reference;
   void _kind;
   const target = { bookmark, ...(show === undefined ? {} : { show }), ...(number === undefined ? {} : { number }) };
   const instr = createWmlElement(doc, W.instrText);
   instr.setAttribute('xml:space', 'preserve');
   instr.appendChild(doc.createTextNode(crossReferenceInstruction(target)));
+  const run = (...children: Element[]) => makeStyledRun(doc, props, characterStyleId, ctx, ...children);
   return [
-    makeRun(doc, props, ctx, createWmlElement(doc, W.fldChar, { 'w:fldCharType': 'begin' })),
-    makeRun(doc, props, ctx, instr),
-    makeRun(doc, props, ctx, createWmlElement(doc, W.fldChar, { 'w:fldCharType': 'separate' })),
-    ...ctx.crossReferences.result(makeRun(doc, props, ctx), target),
-    makeRun(doc, props, ctx, createWmlElement(doc, W.fldChar, { 'w:fldCharType': 'end' })),
+    run(createWmlElement(doc, W.fldChar, { 'w:fldCharType': 'begin' })),
+    run(instr),
+    run(createWmlElement(doc, W.fldChar, { 'w:fldCharType': 'separate' })),
+    ...ctx.crossReferences.result(run(), target),
+    run(createWmlElement(doc, W.fldChar, { 'w:fldCharType': 'end' })),
   ];
 }
 
@@ -182,11 +191,9 @@ function buildTableOfContentsEntryRuns(doc: Document, entry: TableOfContentsEntr
 export function buildInlineRuns(doc: Document, inline: InlineSpec, ctx?: BlockEmitContext): Element[] {
   switch (inline.kind) {
     case 'text': {
-      const run = createWmlElement(doc, W.r);
-      const rPr = buildRunPropsElement(doc, inline, { themeColorValues: ctx?.themeColorValues });
-      if (rPr) run.appendChild(rPr);
-      run.appendChild(createWmlTextElement(doc, inline.text));
-      return [run];
+      const { kind: _kind, text, characterStyleId, ...props } = inline;
+      void _kind;
+      return [makeStyledRun(doc, props, characterStyleId, ctx, createWmlTextElement(doc, text))];
     }
     case 'field':
       return buildFieldRuns(doc, inline, ctx);

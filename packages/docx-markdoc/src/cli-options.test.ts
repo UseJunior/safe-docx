@@ -73,6 +73,18 @@ describe('Markdoc CLI rendering safety', () => {
 
   itAllure('[SDX-MDOC-52] treats external rendering flags as complete mutually exclusive overrides', () => {
     expect(parseRenderingFlags(['source.docx', 'edit.mdoc', 'out', '--no-external-comments']).externalComments).toBe(false);
+    expect(parseRenderingFlags(['source.docx', 'edit.mdoc', 'out', '--max-paragraphs', '12000']).maxParagraphs).toBe(12_000);
+    const tooLarge = Object.assign(new Error('The original document has 9 paragraphs, over the 5-paragraph limit (original 9, revised 7).'), {
+      code: 'DOCUMENT_TOO_LARGE', paragraphs: { original: 9, revised: 7 }, limit: 5,
+    });
+    expect(formatCliError(tooLarge, false)).toBe(
+      'ERROR DOCUMENT_TOO_LARGE: The original document has 9 paragraphs, over the 5-paragraph limit (original 9, revised 7). '
+      + 'Pass --max-paragraphs <n> above the larger count and raise the heap with '
+      + 'NODE_OPTIONS=--max-old-space-size=<MB> (about 0.4 MB per paragraph).');
+    expect(parseRenderingFlags(['source.docx', 'edit.mdoc', 'out'])).not.toHaveProperty('maxParagraphs');
+    for (const bad of [[], ['0'], ['1.5'], ['many']]) {
+      expect(() => parseRenderingFlags(['source.docx', '--max-paragraphs', ...bad]), bad.join()).toThrow('--max-paragraphs requires a positive whole number.');
+    }
     expect(() => parseRenderingFlags(['--external-comments', '--no-external-comments'])).toThrow(/mutually exclusive/u);
   });
 

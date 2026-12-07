@@ -211,6 +211,7 @@ async function dispatch(command: string | undefined, args: string[], io: CliIo):
       ...(flags.includeInternalComments ? { dangerouslyIncludeInternalComments: true } : {}),
       ...(hasAnnotationProfile ? { annotationPresentation } : {}),
       ...(hasCliOverride ? { configurationSource: 'cli' } : {}),
+      ...(flags.maxParagraphs === undefined ? {} : { maxParagraphs: flags.maxParagraphs }),
     });
     if (command === 'compile') {
       if (!result.certificate.deliveryReady) {

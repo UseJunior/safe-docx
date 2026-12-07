@@ -71,6 +71,8 @@ const PROJECTORS: Readonly<Record<string, Projector>> = {
     violationCount: Array.isArray(error.violations) ? error.violations.length : 0,
   }),
   ComparisonInputError: (error) => pick(error, ['detail']),
+  // Counts and a limit: sizes, never document text.
+  DocumentTooLargeError: (error) => pick(error, ['detail', 'paragraphs', 'limit']),
   ComparisonTimeoutError: (error) => pick(error, ['detail']),
   ComparisonInternalError: (error) => ({
     detail: { causeName: error.cause instanceof Error ? error.cause.name : typeof error.cause },

@@ -159,10 +159,12 @@ export {
   ComparisonInputError,
   ComparisonInternalError,
   ComparisonTimeoutError,
+  DocumentTooLargeError,
   COMPARISON_ERROR_FAMILIES,
   comparisonErrorInfo,
   type ComparisonErrorFamily,
   type ComparisonErrorOptions,
+  type ComparisonParagraphCounts,
 } from './errors.js';
 export { NoteDefinitionComparisonDeclinedError } from './tagged/ancillaryNoteComparison.js';
 export { DEFAULT_COMPARISON_LIMITS } from './admission.js';

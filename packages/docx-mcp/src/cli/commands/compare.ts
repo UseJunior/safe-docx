@@ -24,6 +24,11 @@ export interface CompareCommandArgs {
   ignoreFormatting?: boolean;
   /** Default: false. `--revision-fidelity` sets true: verify every final story before writing. */
   revisionFidelity?: boolean;
+  /**
+   * `--max-paragraphs <n>`: refuse either input past n paragraphs. Default:
+   * `SAFE_DOCX_COMPARE_MAX_PARAGRAPHS`, else the library's limit.
+   */
+  maxParagraphs?: number;
 }
 
 export interface CompareCommandResult {
@@ -85,6 +90,7 @@ export async function runCompareCommand(
     ...(args.omitDate ? { date: null } : {}),
     ...(args.ignoreFormatting ? { ignoreFormatting: true } : {}),
     ...(args.revisionFidelity ? { revisionFidelity: true } : {}),
+    ...(args.maxParagraphs === undefined ? {} : { limits: { maxParagraphs: args.maxParagraphs } }),
     // The caller compares their own files: show them the full error.
     errorDetail: 'full',
   });

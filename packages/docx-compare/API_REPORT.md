@@ -6,7 +6,7 @@ Every export of the package root and of each subpath, with its full
 signature or members. A change to this file is a change to the public
 surface: review it as one.
 
-Exports: 92
+Exports: 94
 
 ## `AncillaryBindingLocator` (interface)
 
@@ -304,8 +304,16 @@ maxCompressionRatio: number
 maxEntries: number
 maxEntryBytes: number
 maxInputBytes: number
+maxParagraphs: number
 maxTotalBytes: number
 maxXmlDepth: number
+```
+
+## `ComparisonParagraphCounts` (interface)
+
+```ts
+original: number
+revised: number
 ```
 
 ## `ComparisonTimeoutError` (class)
@@ -333,6 +341,23 @@ CompareRevisionGrouping
 
 ```ts
 Readonly<ComparisonLimits>
+```
+
+## `DocumentTooLargeError` (class)
+
+```ts
+extends ComparisonInputError
+constructor(paragraphs: ComparisonParagraphCounts, limit: number): DocumentTooLargeError
+cause?: unknown
+message: string
+name: string
+readonly code: string
+readonly detail?: unknown
+readonly family: ComparisonErrorFamily
+readonly hint?: string | undefined
+readonly limit: number
+readonly paragraphs: ComparisonParagraphCounts
+stack?: string | undefined
 ```
 
 ## `FormattingDimensionTally` (interface)
