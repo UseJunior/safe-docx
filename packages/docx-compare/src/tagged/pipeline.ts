@@ -2482,7 +2482,6 @@ async function restoreUnchangedRuns(
     if (restoredSet.size !== restoredIds.length) return undefined;
     const archive = await DocxArchive.load(redline);
     for (const path of archive.listFiles()) {
-      if (!path.endsWith('.xml')) continue;
       const xml = await archive.getFile(path);
       if (xml !== null && xml.includes('paraId') && paragraphIds(xml).some((id) => restoredSet.has(id))) return undefined;
     }

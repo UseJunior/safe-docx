@@ -19,7 +19,7 @@ import {
 } from '@usejunior/docx-core';
 import { compareDocuments, DocumentTooLargeError } from '../index.js';
 import { compareDocumentsAtomizer } from './pipeline.js';
-import { isSelfContainedBlock, patienceAnchors } from './unchangedRunElision.js';
+import { isSelfContainedBlock, patienceAnchors, planUnchangedRunElision } from './unchangedRunElision.js';
 import { testAllure } from '../testing/allure-test.js';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 
@@ -232,6 +232,57 @@ describe('unchanged-run elision', () => {
     const revised = await withDocumentXml(await buildDocxFromBodyXml(body(24, (index) =>
       stamped(index) ?? (index === 23 ? clause(23, 'Clause 23 is new.') : undefined))), (xml) => xml, { 'word/comments.xml': comments });
     const { elided, full } = await compareBothWays(original, revised);
+    expect(withCanonicalRevisionIds(await documentXml(elided.document)))
+      .toBe(withCanonicalRevisionIds(await documentXml(full.document)));
+  }, 120_000);
+
+  test('a comment before the root, or anywhere in the main part, leaves the documents to the full comparison', async () => {
+    const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+    const link = (index: number) => index === 12
+      ? '<w:p><w:hyperlink q:id="rId27"><w:r><w:t>Schedule link</w:t></w:r></w:hyperlink></w:p>' : undefined;
+    const decoy = (xml: string) => xml
+      .replace('<w:document ', `<!-- <w:document xmlns:w = "${W}" xmlns:q="urn:decoy"> --><w:document xmlns:q="${R}" `);
+    const original = await withDocumentXml(
+      await buildDocxFromBodyXml(body(24, link), [{ id: 'rId27', target: 'https://example.org/original' }]), decoy);
+    const revised = await withDocumentXml(await buildDocxFromBodyXml(
+      body(24, (index) => link(index) ?? (index === 23 ? clause(23, 'Clause 23 is new.') : undefined)),
+      [{ id: 'rId27', target: 'https://example.org/revised' }],
+    ), decoy);
+    expect(await documentXml(original)).toContain('<!-- <w:document');
+    const { elided, full, operations } = await compareBothWays(original, revised);
+    expect(operations['elision.elidedBlocks']).toBeUndefined();
+    expect(elided.stats).toEqual(full.stats);
+    expect(await documentXml(elided.document)).toBe(await documentXml(full.document));
+  }, 120_000);
+
+  test('paragraph ids are read from start tags in every part, whatever its name, and comment text cannot hide one', async () => {
+    const W14 = 'http://schemas.microsoft.com/office/word/2010/wordml';
+    const stamped = (index: number) => index === 8
+      ? clause(8).replace('<w:p>', '<w:p w14:paraId="DEADBEEF" w14:textId="12345678">') : undefined;
+    for (const [path, part] of [
+      ['word/comments.xml', `<w:comments xmlns:w="${W}" xmlns:q="${W14}"><w:comment w:id="0" w:author="A"><!-- q:paraId=" --><w:p q:paraId="DEADBEEF"><w:r><w:t>Note</w:t></w:r></w:p></w:comment></w:comments>`],
+      ['word/header.story', `<w:hdr xmlns:w="${W}" xmlns:w14="${W14}"><w:p w14:paraId="deadbeef"><w:r><w:t>Header</w:t></w:r></w:p></w:hdr>`],
+    ] as const) {
+      const original = await withDocumentXml(await buildDocxFromBodyXml(body(24, stamped)), (xml) => xml, { [path]: part });
+      const revised = await withDocumentXml(await buildDocxFromBodyXml(body(24, (index) =>
+        stamped(index) ?? (index === 23 ? clause(23, 'Clause 23 is new.') : undefined))), (xml) => xml, { [path]: part });
+      const plan = await planUnchangedRunElision(original, revised);
+      expect(plan, path).toBeDefined();
+      expect(plan!.restore.join(''), path).not.toContain('DEADBEEF');
+      expect(plan!.restore.join(''), path).toContain('Clause 12 ');
+    }
+  }, 120_000);
+
+  test('w14 stamps bound to another namespace are content: a changed one is compared, not paired away', async () => {
+    const stamp = (value: string) => (index: number) => index === 9
+      ? clause(9).replace('<w:p>', `<w:p w14:textId="${value}">`) : undefined;
+    const rebind = (xml: string) => xml.replace(/xmlns:w14="[^"]*"/u, 'xmlns:w14="urn:custom-extension"');
+    const original = await withDocumentXml(await buildDocxFromBodyXml(body(24, stamp('22222222'))), rebind);
+    const revised = await withDocumentXml(await buildDocxFromBodyXml(body(24, (index) =>
+      stamp('11111111')(index) ?? (index === 23 ? clause(23, 'Clause 23 is new.') : undefined))), rebind);
+    expect(await documentXml(original)).toContain('xmlns:w14="urn:custom-extension"');
+    const { elided, full } = await compareBothWays(original, revised);
+    expect(elided.stats).toEqual(full.stats);
     expect(withCanonicalRevisionIds(await documentXml(elided.document)))
       .toBe(withCanonicalRevisionIds(await documentXml(full.document)));
   }, 120_000);

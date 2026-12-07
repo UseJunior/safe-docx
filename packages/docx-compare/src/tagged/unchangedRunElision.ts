@@ -33,6 +33,7 @@ import { countWordprocessingParagraphs } from '../admission.js';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+const W14_NS = 'http://schemas.microsoft.com/office/word/2010/wordml';
 
 /** Unchanged blocks kept at each end of a set-aside run, as alignment context. */
 export const ELISION_CONTEXT_BLOCKS = 2;
@@ -228,9 +229,13 @@ export function isSelfContainedBlock(xml: string, name: string): boolean {
     ids('commentRangeStart') === ids('commentRangeEnd');
 }
 
-/** A block's identity for pairing: its XML without revision-session stamps. */
-function blockKey(xml: string): string {
-  return xml.replace(/\sw:rsid\w*="[^"]*"|\sw14:(?:paraId|textId)="[^"]*"/gu, '');
+/**
+ * A block's identity for pairing: its XML without revision-session stamps
+ * (`w:rsid*`, and `w14:paraId`/`w14:textId` when `w14` names the Word 2010
+ * namespace on both sides; under any other binding they are content).
+ */
+function blockKey(xml: string, stripW14: boolean): string {
+  return xml.replace(stripW14 ? /\sw:rsid\w*="[^"]*"|\sw14:(?:paraId|textId)="[^"]*"/gu : /\sw:rsid\w*="[^"]*"/gu, '');
 }
 
 /**
@@ -432,23 +437,59 @@ function decodedAttributeValue(value: string): string {
 
 /**
  * Upper-cased paragraph id values in `xml`: every `paraId` attribute under
- * any prefix, either quote, references decoded. Counting other namespaces'
- * `paraId` too only sets less aside.
+ * any prefix, either quote, references decoded, read from start tags only,
+ * so text, comments, CDATA and processing instructions cannot hide or
+ * imitate one. Counting other namespaces' `paraId` too only sets less aside.
  */
 export function paragraphIds(xml: string): string[] {
-  return [...xml.matchAll(/:paraId\s*=\s*(["'])(.*?)\1/gsu)].map((match) => decodedAttributeValue(match[2]!).toUpperCase());
+  const ids: string[] = [];
+  let at = 0;
+  while (at < xml.length) {
+    const open = xml.indexOf('<', at);
+    if (open < 0) break;
+    const skipTo = (terminator: string, from: number): number => {
+      const end = xml.indexOf(terminator, from);
+      return end < 0 ? xml.length : end + terminator.length;
+    };
+    if (xml.startsWith('<!--', open)) { at = skipTo('-->', open + 4); continue; }
+    if (xml.startsWith('<![CDATA[', open)) { at = skipTo(']]>', open + 9); continue; }
+    if (xml.startsWith('<?', open)) { at = skipTo('?>', open + 2); continue; }
+    const end = tagEnd(xml, open);
+    if (end < 0) break;
+    if (xml[open + 1] !== '/' && xml[open + 1] !== '!') {
+      for (const match of xml.slice(open, end).matchAll(/:paraId\s*=\s*(["'])(.*?)\1/gsu)) {
+        ids.push(decodedAttributeValue(match[2]!).toUpperCase());
+      }
+    }
+    at = end;
+  }
+  return ids;
 }
 
-/** How often each paragraph id occurs across every XML part of a package. */
+/**
+ * How often each paragraph id occurs across every part of a package, whatever
+ * its name: a story part is found through relationships, not by extension.
+ */
 async function paragraphIdCensus(archive: DocxArchive): Promise<Map<string, number>> {
   const census = new Map<string, number>();
   for (const path of archive.listFiles()) {
-    if (!/\.(?:xml|rels)$/u.test(path)) continue;
     const xml = await archive.getFile(path);
     if (xml === null || !xml.includes('paraId')) continue;
     for (const id of paragraphIds(xml)) census.set(id, (census.get(id) ?? 0) + 1);
   }
   return census;
+}
+
+/**
+ * Whether the main part is one element after at most an XML declaration,
+ * with no comment, CDATA section, processing instruction or document type
+ * declaration anywhere: markup the string scan would have to interpret
+ * before it could trust any tag it reads. Word writes none of these.
+ */
+function plainDocument(xml: string): boolean {
+  const prolog = xml.match(/^\uFEFF?(?:<\?xml\s[^?]*\?>)?\s*/u)![0];
+  if (!xml.startsWith('<w:document', prolog.length)) return false;
+  return !/<!--|<!\[CDATA\[|<\?|<!DOCTYPE/u.test(xml.slice(prolog.length));
 }
 
 /**
@@ -466,6 +507,7 @@ export async function planUnchangedRunElision(original: Buffer, revised: Buffer)
   const originalXml = await originalArchive.getDocumentXml();
   const revisedXml = await revisedArchive.getDocumentXml();
   if (originalXml.includes(MARKER_PREFIX) || revisedXml.includes(MARKER_PREFIX)) return undefined;
+  if (!plainDocument(originalXml) || !plainDocument(revisedXml)) return undefined;
   const originalBindings = rootBindings(originalXml);
   const revisedBindings = rootBindings(revisedXml);
   if (!originalBindings || !revisedBindings) return undefined;
@@ -474,7 +516,11 @@ export async function planUnchangedRunElision(original: Buffer, revised: Buffer)
   if (!originalBody || !revisedBody) return undefined;
   const originalBlocks = originalBody.blocks.map((block) => originalXml.slice(block.start, block.end));
   const revisedBlocks = revisedBody.blocks.map((block) => revisedXml.slice(block.start, block.end));
-  const anchors = patienceAnchors(originalBlocks.map(blockKey), revisedBlocks.map(blockKey));
+  const stripW14 = originalBindings.get('w14') === W14_NS && revisedBindings.get('w14') === W14_NS;
+  const anchors = patienceAnchors(
+    originalBlocks.map((xml) => blockKey(xml, stripW14)),
+    revisedBlocks.map((xml) => blockKey(xml, stripW14)),
+  );
   const originalSelfContained = originalBlocks.map((xml, index) => isSelfContainedBlock(xml, originalBody.blocks[index]!.name));
   const revisedSelfContained = revisedBlocks.map((xml, index) => isSelfContainedBlock(xml, revisedBody.blocks[index]!.name));
   let censuses: [Map<string, number>, Map<string, number>] | undefined;
