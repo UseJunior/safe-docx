@@ -318,10 +318,16 @@ by the revised document's blocks.
 
 Only a self-contained block is set aside: none holding section properties,
 a footnote, endnote or comment reference, a relationship reference
-(hyperlink, picture), a drawing, text box or embedded object, a revision
-already in the input, or a field, bookmark or comment range that opens or
-closes outside it. If a placeholder does not come back exactly once and
-unchanged, the full documents are compared instead.
+(hyperlink, picture), a drawing, text box, embedded object or data binding,
+a revision already in the input, a field, bookmark or comment range that
+opens, separates or closes outside it, or a paragraph id found elsewhere in
+either document. A block is also compared when its markup is not written
+the plain way Word writes it (a namespace declared inside it or on the
+body, single-quoted or entity-bearing attribute values, a comment inside
+it), and a comment between blocks ends a run. If a placeholder does not
+come back exactly once and unchanged, the full documents are compared
+instead; if the full documents are over the paragraph limit, that refusal
+comes after the reduced comparison.
 
 The redline and statistics are the same as comparing the full documents,
 apart from the numbering of revision identifiers (`w:id`, and a revision
@@ -332,7 +338,7 @@ v2.2A schedules against themselves with three words changed:
 | | Paragraphs compared | Live heap | Resident memory | Time |
 |---|---|---|---|---|
 | Full documents | 12,634 | 1.76 GB | 5.4 GB | 126 s |
-| Unchanged runs set aside | 4,031 | 0.68 GB | 3.1 GB | 51 s |
+| Unchanged runs set aside | 4,031 | 0.44–0.68 GB | 2.1–3.1 GB | 49–51 s |
 
 ## Time budget
 

@@ -140,12 +140,82 @@ describe('unchanged-run elision', () => {
         ['bookmark opened here', p('<w:bookmarkStart w:id="7" w:name="_Toc1"/>')],
         ['bookmark closed here', p('<w:bookmarkEnd w:id="7"/>')],
         ['comment range opened here', p('<w:commentRangeStart w:id="3"/>')],
+        ['relationship attribute with space before =', p('<w:hyperlink r:id ="rId9"><w:r><w:t>link</w:t></w:r></w:hyperlink>')],
+        ['relationship attribute after a line break', p('<w:hyperlink\nr:id="rId9"><w:r><w:t>link</w:t></w:r></w:hyperlink>')],
+        ['single-quoted field type', p("<w:r><w:fldChar w:fldCharType='begin'/></w:r>")],
+        ['field separator of a field opened elsewhere', p('<w:r><w:fldChar w:fldCharType="separate"/></w:r>')],
+        ['scoped namespace declaration', p('<q:r xmlns:q="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><q:t>x</q:t></q:r>')],
+        ['character reference in an attribute', p('<w:bookmarkStart w:id="&#52;" w:name="a"/><w:bookmarkEnd w:id="4"/>')],
+        ['comment inside the block', p('<!-- note -->')],
+        ['data-bound content', p('<w:sdt><w:sdtPr><w:dataBinding w:xpath="/a"/></w:sdtPr><w:sdtContent/></w:sdt>')],
       ] as const) {
         expect(isSelfContainedBlock(xml, 'w:p'), label).toBe(false);
       }
       expect(isSelfContainedBlock('<w:sdt><w:sdtContent/></w:sdt>', 'w:sdt')).toBe(false);
     },
   );
+
+  test('a hyperlink whose relationship id is written with spaces is compared, so its target change survives', async () => {
+    const link = (index: number) => index === 12
+      ? '<w:p><w:hyperlink r:id = "rId27"><w:r><w:t>Schedule link</w:t></w:r></w:hyperlink></w:p>'
+      : undefined;
+    const namespaces = { namespaces: { r: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships' } };
+    const original = await buildDocxFromBodyXml(body(24, link), [{ id: 'rId27', target: 'https://example.org/original' }], namespaces);
+    const revised = await buildDocxFromBodyXml(
+      body(24, (index) => link(index) ?? (index === 23 ? clause(23, 'Clause 23 is new.') : undefined)),
+      [{ id: 'rId27', target: 'https://example.org/revised' }],
+      namespaces,
+    );
+    const { elided, full, operations } = await compareBothWays(original, revised);
+    expect(operations['elision.elidedBlocks']).toBeGreaterThan(0);
+    expect(elided.stats).toEqual(full.stats);
+    const parts = async (document: Uint8Array) => {
+      const archive = await DocxArchive.load(Buffer.from(document));
+      return [withCanonicalRevisionIds(await archive.getDocumentXml()), await archive.getFile('word/_rels/document.xml.rels')];
+    };
+    expect(await parts(elided.document)).toEqual(await parts(full.document));
+  }, 120_000);
+
+  test('paragraph ids repeated inside an unchanged run are compared, so the duplicate is still dropped', async () => {
+    const stamped = (index: number) => index === 8 || index === 9
+      ? clause(index).replace('<w:p>', '<w:p w14:paraId="DEADBEEF" w14:textId="12345678">')
+      : index === 23 ? clause(23, 'Clause 23 is new.') : undefined;
+    const original = await buildDocxFromBodyXml(body(24, (index) => (index === 23 ? undefined : stamped(index))));
+    const revised = await buildDocxFromBodyXml(body(24, stamped));
+    const { elided, full } = await compareBothWays(original, revised);
+    const redline = await documentXml(elided.document);
+    expect(redline.split('w14:paraId="DEADBEEF"').length - 1).toBe(1);
+    expect(withCanonicalRevisionIds(redline)).toBe(withCanonicalRevisionIds(await documentXml(full.document)));
+  }, 120_000);
+
+  test('a namespace declared on the body leaves the documents to the full comparison', async () => {
+    const withBodyPrefix = async (document: Buffer) => {
+      const archive = await DocxArchive.load(document);
+      const xml = await archive.getDocumentXml();
+      archive.setDocumentXml(xml
+        .replace('<w:body>', `<w:body xmlns:q="${W}">`)
+        .replace('<w:p><w:r><w:t xml:space="preserve">Clause 10 ', '<w:p><q:r><w:t xml:space="preserve">Clause 10 ')
+        .replace(/(Clause 10 sets out[^<]*<\/w:t>)<\/w:r>/u, '$1</q:r>'));
+      return archive.save();
+    };
+    const original = await withBodyPrefix(await buildDocxFromBodyXml(body(24)));
+    const revised = await withBodyPrefix(await buildDocxFromBodyXml(body(24, (index) =>
+      (index === 23 ? clause(23, 'Clause 23 is new.') : undefined))));
+    expect(await documentXml(original)).toContain('<q:r>');
+    const { elided, full, operations } = await compareBothWays(original, revised);
+    expect(operations['elision.elidedBlocks']).toBeUndefined();
+    expect(await documentXml(elided.document)).toBe(await documentXml(full.document));
+  }, 120_000);
+
+  test('a comment between unchanged blocks ends a run instead of being set aside with it', async () => {
+    const commented = (index: number) => index === 11 ? `<!--keep review note-->${clause(11)}`
+      : index === 23 ? clause(23, 'Clause 23 is new.') : undefined;
+    const original = await buildDocxFromBodyXml(body(24, (index) => (index === 11 ? commented(11) : undefined)));
+    const revised = await buildDocxFromBodyXml(body(24, commented));
+    const { elided, full } = await compareBothWays(original, revised);
+    expect(withCanonicalRevisionIds(await documentXml(elided.document)))
+      .toBe(withCanonicalRevisionIds(await documentXml(full.document)));
+  }, 120_000);
 
   test('a section break inside a long unchanged run is compared, not set aside', async () => {
     const sectioned = '<w:p><w:pPr><w:sectPr><w:pgSz w:w="12240" w:h="15840"/></w:sectPr></w:pPr><w:r><w:t>End of part one.</w:t></w:r></w:p>';
@@ -183,6 +253,28 @@ describe('unchanged-run elision', () => {
     expect(operations['elision.elidedBlocks']).toBeUndefined();
     expect(await documentXml(elided.document)).toBe(await documentXml(full.document));
   }, 120_000);
+
+  test('patience anchors stay an in-order matching when input built to need one pass per anchor spends the budget', () => {
+    // Each window strips one common block and exposes one new unique anchor.
+    const groups = 4000;
+    const side = (tag: string) => ['guard-' + tag, 'shared',
+      ...Array.from({ length: groups }, (_, i) => [`x${i}`, `${tag}${i}`, `x${i}`]).flat(), 'end-' + tag];
+    const original = side('o');
+    const revised = side('r');
+    const started = performance.now();
+    const anchors = patienceAnchors(original, revised);
+    const elapsed = performance.now() - started;
+    expect(anchors.length).toBeGreaterThan(0);
+    for (let n = 0; n < anchors.length; n++) {
+      const [o, r] = anchors[n]!;
+      expect(original[o]).toBe(revised[r]);
+      if (n > 0) {
+        expect(o).toBeGreaterThan(anchors[n - 1]![0]);
+        expect(r).toBeGreaterThan(anchors[n - 1]![1]);
+      }
+    }
+    expect(elapsed).toBeLessThan(5_000);
+  });
 
   test('patience anchors pair blocks that occur once on each side, in order, and skip a crossing move', () => {
     expect(patienceAnchors(['a', 'b', 'c', 'd'], ['a', 'x', 'c', 'd'])).toEqual([[0, 0], [2, 2], [3, 3]]);

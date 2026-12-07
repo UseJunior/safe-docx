@@ -2466,26 +2466,51 @@ function mayElideUnchangedRuns(options: AtomizerOptions): boolean {
 }
 
 /** Paragraph ids (`w14:paraId`) in some XML, upper-cased as Word compares them. */
+/** Upper-cased `w14:paraId` values in `xml`, under any prefix and either quote. */
 function paragraphIdsIn(xml: string): string[] {
-  return [...xml.matchAll(/\sw14:paraId="([^"]*)"/gu)].map((match) => match[1]!.toUpperCase());
+  return [...xml.matchAll(/:paraId\s*=\s*["']([^"']*)/gu)].map((match) => match[1]!.toUpperCase());
 }
 
 /**
- * Put the set-aside runs back into the reduced redline. A restored block
- * whose paragraph id the comparison has since given to another paragraph
- * (a deleted copy, say) goes through the same de-duplication the
- * comparison applies, since Word refuses duplicate ids.
+ * Put the set-aside runs back into the reduced redline. The plan only sets
+ * aside blocks whose paragraph ids occur nowhere else in either input, so a
+ * restored id should be unique in the redline too; if one is not, the full
+ * documents are compared, where de-duplication sees the package whole.
  */
 async function restoreUnchangedRuns(
   redline: Buffer,
   plan: NonNullable<Awaited<ReturnType<typeof planUnchangedRunElision>>>,
 ): Promise<Buffer | undefined> {
-  const restored = await restoreElidedRuns(redline, plan);
-  if (!restored) return undefined;
-  const restoredIds = new Set(plan.restore.flatMap(paragraphIdsIn));
-  if (restoredIds.size === 0) return restored;
-  const elsewhere = paragraphIdsIn(await (await DocxArchive.load(redline)).getDocumentXml());
-  return elsewhere.some((id) => restoredIds.has(id)) ? removeDuplicateParagraphIds(restored) : restored;
+  const restoredIds = plan.restore.flatMap(paragraphIdsIn);
+  if (restoredIds.length > 0) {
+    const restoredSet = new Set(restoredIds);
+    if (restoredSet.size !== restoredIds.length) return undefined;
+    const archive = await DocxArchive.load(redline);
+    for (const path of archive.listFiles()) {
+      if (!path.endsWith('.xml')) continue;
+      const xml = await archive.getFile(path);
+      if (xml !== null && xml.includes('paraId') && paragraphIdsIn(xml).some((id) => restoredSet.has(id))) return undefined;
+    }
+  }
+  return restoreElidedRuns(redline, plan);
+}
+
+/**
+ * The elision plan, or undefined. A plan that cannot be made is not a
+ * refusal: the full comparison then admits or refuses the inputs itself.
+ */
+async function planElision(
+  original: Buffer,
+  revised: Buffer,
+  options: AtomizerOptions,
+): Promise<Awaited<ReturnType<typeof planUnchangedRunElision>>> {
+  if (!mayElideUnchangedRuns(options)) return undefined;
+  try {
+    return await planUnchangedRunElision(original, revised);
+  } catch {
+    countOperation('elision.planFailed');
+    return undefined;
+  }
 }
 
 /**
@@ -2515,7 +2540,7 @@ export async function compareAdmittedDocuments(
     'word/document.xml',
     () => runTaggedComparison(left, right, { ...options, date: placeholder }),
   );
-  const plan = mayElideUnchangedRuns(options) ? await planUnchangedRunElision(original, revised) : undefined;
+  const plan = await planElision(original, revised, options);
   let compared: Awaited<ReturnType<typeof compare>> | undefined;
   if (plan) {
     countOperation('elision.elidedBlocks', plan.elidedBlocks);

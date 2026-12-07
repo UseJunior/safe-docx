@@ -9,12 +9,14 @@
   both sides by a placeholder, the reduced pair is compared once (moves between
   changed passages are still found), and the revised blocks are put back. Only
   self-contained blocks are set aside: no section properties, note or comment
-  references, relationship references, drawings, text boxes, input revisions,
-  or fields, bookmarks or comment ranges crossing the block. Redlines and
+  references, relationship references, drawings, text boxes, data bindings,
+  input revisions, fields, bookmarks or comment ranges crossing the block, or
+  paragraph ids repeated elsewhere; markup the planner cannot read plainly is
+  compared in full. Redlines and
   statistics equal the full comparison's apart from revision-identifier
   numbering; on every pair of the real-document corpus they do. The GOV.UK
-  schedules with three words changed compare 4,031 of 12,634 paragraphs: 0.68
-  GB of live heap instead of 1.76 GB, 51 s instead of 126 s.
+  schedules with three words changed compare 4,031 of 12,634 paragraphs: under
+  0.7 GB of live heap instead of 1.76 GB, about 50 s instead of 126 s.
   `limits.maxParagraphs` now counts the paragraphs each side would compare, so
   a long document with local edits is admitted; `DocumentTooLargeError` adds
   `documentParagraphs` (each document's own count), which the docx-comparison
