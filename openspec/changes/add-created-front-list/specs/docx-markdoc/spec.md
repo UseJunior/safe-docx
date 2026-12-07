@@ -66,8 +66,10 @@ a title) SHALL be written as a new source line of the adjacent block-form
 front-list with the same `tab` that keeps an entry the edit does not delete,
 or, when no such list is adjacent, as a new `{% front-list %}` block with that
 `tab`; between two entries of one front-list with another `tab`, the list
-SHALL be closed before it and reopened after it with its own opening tag, so
-every entry keeps its order and its layout. Any other added paragraph holding a
+SHALL be closed before it and reopened after it with its own opening tag, as
+written, so every entry keeps its order and its layout, except that when the
+edit deletes every entry on one side the new front-list SHALL go before or
+after the list instead, leaving no empty list. Any other added paragraph holding a
 TAB SHALL still be reported with `PULL_UNEXPRESSIBLE_TEXT`.
 
 #### Scenario: [SDX-MDOC-FRONTLIST-01] a front-list writes aligned entries and is verified
@@ -96,9 +98,9 @@ TAB SHALL still be reported with `PULL_UNEXPRESSIBLE_TEXT`.
 - **AND** `pos=2160` SHALL fail with `UNSUPPORTED_CREATION_ATTRIBUTE` naming `tab`
 
 #### Scenario: [SDX-MDOC-FRONTLIST-05] pull writes front-list edits back
-- **GIVEN** a create output with a front-list, edited in Word: a title reworded, an entry deleted, an entry added by copying an entry's paragraph, an entry-shaped paragraph added after an ordinary paragraph, an entry with another tab copied between two entries, every entry of a list retyped as one new entry, and in another copy an entry's TAB replaced by a space
+- **GIVEN** a create output with a front-list, edited in Word: a title reworded, an entry deleted, an entry added by copying an entry's paragraph, an entry-shaped paragraph added after an ordinary paragraph, an entry with another tab copied between two entries or retyped over the first entry, every entry of a list retyped as one new entry, and in another copy an entry's TAB replaced by a space
 - **WHEN** each edited DOCX is pulled against the source
-- **THEN** the reworded title SHALL be rewritten in place, the deleted entry's line removed, the copied entry written as a new line of the same front-list, and the paragraph after the ordinary paragraph written as a new `{% front-list %}` with its `tab`, the entry with another tab written as a front-list of its own between the two halves of the list it split, and the retyped list replaced by a front-list holding the new entry, each pull complete and its pulled source building to entries with the same layout
+- **THEN** the reworded title SHALL be rewritten in place, the deleted entry's line removed, the copied entry written as a new line of the same front-list, and the paragraph after the ordinary paragraph written as a new `{% front-list %}` with its `tab`, the entry with another tab written as a front-list of its own between the two halves of the list it split, or before the list when it replaced the first entry, and the retyped list replaced by a front-list holding the new entry, each pull complete and its pulled source building to entries with the same layout
 - **AND** the entry left without its TAB SHALL be reported with `PULL_UNEXPRESSIBLE_TEXT` and its line left as it was
 
 ## MODIFIED Requirements

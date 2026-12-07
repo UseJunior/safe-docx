@@ -1124,8 +1124,9 @@ function checkFrontList(node: MarkdocNode, line: number | undefined): void {
     if (tabs === 0) {
       creationError('INVALID_FRONT_LIST', `front-list entry ${quoted} has no TAB between its label and its title; separate them with one TAB character, not spaces (an editor that turns tabs into spaces drops it).`, undefined, at);
     }
-    // The TAB is typed: a character reference such as &#9; decodes to one, but pull finds no TAB in the source to write back to.
-    const raw = at === undefined ? undefined : sourceLines?.[at - 1];
+    // The TAB is typed: a character reference such as &#9; decodes to one, but pull finds no TAB in the source to write
+    // back to. Only a TAB in the line's text counts, not one in its indentation or inside a tag's braces.
+    const raw = at === undefined ? undefined : sourceLines?.[at - 1]?.replace(/\{%[^]*?%\}/gu, '\uFFFC').trimStart();
     if (tabs === 1 && raw !== undefined && !raw.includes('\t')) {
       creationError('INVALID_FRONT_LIST', `front-list entry ${quoted} writes its TAB as a character reference such as &#9;; type a TAB character instead.`, undefined, at);
     }

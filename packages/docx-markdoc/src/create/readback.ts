@@ -279,7 +279,7 @@ export function paragraphLayoutReadback(paragraph: Element): string | null {
     parts.push(`tab.${value('val')}=${value('pos')}${leader && leader !== 'none' ? `/${leader}` : ''}`);
   }
   // A TAB character inside `w:t` reads back as the same text as a `w:tab` run: the count of runs' `w:tab` tells them apart.
-  if (stops.length > 0) parts.push(`tabRuns=${Array.from(paragraph.getElementsByTagNameNS(W, 'tab')).filter((tab) => (tab.parentNode as Element | null)?.localName === 'r').length}`);
+  if (stops.length > 0) parts.push(`tabRuns=${Array.from(paragraph.getElementsByTagNameNS(W, 'tab')).filter((tab) => { const parent = tab.parentNode as Element | null; return parent?.namespaceURI === W && parent.localName === 'r'; }).length}`);
   // On/off properties: present and not switched off (ST_OnOff), as Word reads them.
   for (const name of ['keepNext', 'keepLines']) {
     const element = elementChildren(pPr).find((child) => isW(child, name));

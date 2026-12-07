@@ -13,6 +13,7 @@ import { createDocumentFromMarkdoc, type CreationCertificate } from './create.js
 import type { CreationLowering } from './lower.js';
 import { projectSourceText } from './oracle.js';
 import { pullCreationEdits } from './pull.js';
+import { paragraphLayoutReadback } from './readback.js';
 
 const TEST_FEATURE = 'add-created-front-list';
 const test = testAllure
@@ -258,6 +259,11 @@ describe('Traceability: tabbed front-matter lists in created documents', () => {
       const asText = tabAsText!.details as CreationCertificate;
       // The lowering itself has no tab run now, so the source oracle, which expects one per entry, is what catches it.
       expect(asText.checks.roundTrip.paragraphLayout?.passed).toBe(false);
+
+      // Only a w:tab in a WordprocessingML run counts: one under a run of another namespace, which the text read-back skips, does not.
+      const readLayout = (runs: string) => paragraphLayoutReadback(parseXml(`<w:p xmlns:w="${W}" xmlns:x="urn:example"><w:pPr><w:tabs><w:tab w:val="left" w:pos="2160"/></w:tabs></w:pPr>${runs}</w:p>`).documentElement as unknown as Element);
+      expect(readLayout(`<w:r><w:t>A</w:t></w:r><w:r><w:tab/></w:r><w:r><w:t>B</w:t></w:r>`)).toBe('tab.left=2160 tabRuns=1');
+      expect(readLayout(`<w:r><w:t xml:space="preserve">A${TAB}B</w:t></w:r><x:r><w:tab/></x:r>`)).toBe('tab.left=2160 tabRuns=0');
       expect(asText.checks.roundTrip.paragraphLayout?.mismatches[0]).toMatchObject({
         expected: expect.stringMatching(/^jc=left ind\.left=2160 ind\.hanging=2160 tab\.left=2160 tabRuns=1 \| Exhibit A/u),
         actual: expect.stringMatching(/^jc=left ind\.left=2160 ind\.hanging=2160 tab\.left=2160 tabRuns=0 \| Exhibit A/u),
@@ -283,6 +289,9 @@ describe('Traceability: tabbed front-matter lists in created documents', () => {
         [list(`Exhibit A${TAB}**Form of`, 'Note**', `Exhibit B${TAB}Form of Certificate`), /front-list entry "Exhibit A\\tForm of Note" runs onto a second source line; .* \(line 4\)/u],
         [`{% front-list %}Exhibit A${TAB}Form\nof Note{% /front-list %}\n`, /runs onto a second source line/u],
         [list('Exhibit A&#9;Form of Note'), /writes its TAB as a character reference such as &#9;; type a TAB character instead\. \(line 4\)/u],
+        // A TAB in a tag's braces or in the line's indentation is not the separator.
+        [list(`Exhibit A&#9;{%${TAB}u %}Form{% /u %} of Note`), /writes its TAB as a character reference/u],
+        [list(`Exhibit A${TAB}Form of Note`, `${TAB}Exhibit B&#9;Form of Certificate`), /writes its TAB as a character reference .* \(line 5\)/u],
         ['{% front-list %}{% /front-list %}\n', /needs entries/u],
         [`{% front-list tab="0.3" %}A${TAB}B{% /front-list %}\n`, /front-list tab must be "0\.5", .* got "0\.3"; tab is where the title column starts, in inches/u],
         [`{% front-list tab=4 %}A${TAB}B{% /front-list %}\n`, /front-list tab must be .* got 4/u],
@@ -396,6 +405,28 @@ describe('Traceability: tabbed front-matter lists in created documents', () => {
       });
       const splitAgain = await createDocumentFromMarkdoc(split.pulledSource!);
       expect(await layoutsOf(splitAgain.docx)).toEqual(await layoutsOf(await editDocument(base.docx, between)));
+
+      // The first entry retyped with another tab: with no entry left before it, the new list goes before the old one.
+      const firstRetyped = (xml: string) => {
+        const schedule = paragraphHolding(xml, 'Schedule 1.01(a)');
+        return once(xml, paragraphHolding(xml, 'Exhibit A'), schedule.replace('Schedule 1.01(a)', 'Annex 1').replace('Fees and Expenses', 'Data Processing Terms'));
+      };
+      const leftEmpty = await pullCreationEdits({ source: AGREEMENT, base, edited: await editDocument(base.docx, firstRetyped) });
+      expect(leftEmpty).toMatchObject({
+        complete: true,
+        diagnostics: [],
+        pulledSource: AGREEMENT.replace(`{% front-list %}\nExhibit A${TAB}Form of Statement of Work\n`, `{% front-list tab="2" %}\nAnnex 1${TAB}Data Processing Terms\n{% /front-list %}\n{% front-list %}\n`),
+      });
+
+      // An indented opening tag is reopened as written.
+      const indented = AGREEMENT.replace('{% front-list %}\n', '  {% front-list %}\n');
+      const indentedBase = await createDocumentFromMarkdoc(indented);
+      const indentedSplit = await pullCreationEdits({ source: indented, base: indentedBase, edited: await editDocument(indentedBase.docx, between) });
+      expect(indentedSplit).toMatchObject({
+        complete: true,
+        diagnostics: [],
+        pulledSource: indented.replace(`Form of Statement of Work\n`, `Form of Statement of Work\n{% /front-list %}\n{% front-list tab="2" %}\nAnnex 1${TAB}Data Processing Terms\n{% /front-list %}\n  {% front-list %}\n`),
+      });
 
       // A tab in a paragraph not laid out as an entry is still refused.
       const plainTab = '<w:p><w:pPr><w:pStyle w:val="BodyText"/></w:pPr><w:r><w:t>Alpha</w:t></w:r><w:r><w:tab/></w:r><w:r><w:t>Beta</w:t></w:r></w:p>';

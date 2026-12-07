@@ -1510,7 +1510,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
       const first = map.entryLines[entry.entry]?.[0];
       if (first === undefined) return undefined;
       const text = source.slice(starts[first]!, starts[first + 1] ?? source.length);
-      return /^\{%-?\s*front-list\b[^%]*%\}\r?\n$/u.test(text) ? text : undefined;
+      return /^[ \t]*\{%-?\s*front-list\b[^%]*%\}[ \t]*\r?\n$/u.test(text) ? text : undefined;
     };
     let splice: Splice | undefined;
     // The list item behind a deleted bridge, when the added items carry its numbering.
@@ -1558,11 +1558,17 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
       splice = { start: at, end: at, text: at === source.length && !source.endsWith('\n') ? `\n${text}` : text };
     } else if (kind === 'front-list' && sameBlock(prev, nextParagraph) && prev!.kind === 'front-list-entry' && nextParagraph!.kind === 'front-list-entry' && prev!.ownLines && openingLineOf(prev!) !== undefined) {
       // Entries with another tab added between two entries of one front-list split it: the list closes after the
-      // entry before them, they form a front-list of their own, and the list reopens with its own opening tag.
+      // entry before them, they form a front-list of their own, and the list reopens with its own opening tag. When
+      // the edit deletes every entry on one side, they go before or after the list instead, so no half is left empty.
       const tab = (blocks[0] as { tab: string }).tab;
-      const at = starts[prev!.ownLines[1]] ?? source.length;
-      const text = `{% /front-list %}\n{% front-list${tab === FRONT_LIST_DEFAULT_TAB ? '' : ` tab="${tab}"`} %}\n${blocks.map((block) => `${block.markdown}\n`).join('')}{% /front-list %}\n${openingLineOf(prev!)}`;
-      splice = { start: at, end: at, text };
+      const own = `{% front-list${tab === FRONT_LIST_DEFAULT_TAB ? '' : ` tab="${tab}"`} %}\n${blocks.map((block) => `${block.markdown}\n`).join('')}{% /front-list %}\n`;
+      const keeps = (side: (index: number) => boolean) => map.paragraphs.some((other) => other.entry === prev!.entry && other.kind === 'front-list-entry' && side(other.index) && !deletedSet.has(other.index));
+      const keptBefore = keeps((index) => index <= run.after);
+      const keptAfter = keeps((index) => index > run.after);
+      const [first, end] = map.entryLines[prev!.entry]!;
+      const at = keptBefore && keptAfter ? starts[prev!.ownLines[1]] ?? source.length : keptAfter ? starts[first]! : starts[end] ?? source.length;
+      const text = keptBefore && keptAfter ? `{% /front-list %}\n${own}${openingLineOf(prev!)}` : own;
+      splice = { start: at, end: at, text: at === source.length && !source.endsWith('\n') ? `\n${text}` : text };
     } else if (kind === 'quote' && prev?.quote && prev.ownLines) {
       const line = prev.ownLines[1];
       const text = blocks.map((block) => `>\n> ${block.markdown.replaceAll('\\\n', '\\\n> ')}\n`).join('');
