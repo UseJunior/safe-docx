@@ -262,7 +262,8 @@ export const TOC_ENTRY_UNSUPPORTED_TEXT = /["\\\u0000-\u001f]/u;
  * number (`number="paragraph"`) or its number relative to where the xref sits
  * (`number="relative"`), the first two optionally preceded by the word
  * "Section " (`format="section"`). Or it shows the target's text (`show="text"`), which
- * takes neither `number` nor `format`. A new inline tag needs an entry here, a branch in `visit()` below, a renderer
+ * takes neither `number` nor `format`. `style="none"` keeps the style
+ * profile's cross-reference character style off a number reference. A new inline tag needs an entry here, a branch in `visit()` below, a renderer
  * (an engine branch or a creation theme plugin) and, when it changes the text,
  * a case in the round-trip oracle.
  */
@@ -273,7 +274,7 @@ export const CREATION_INLINE_TAGS: Record<string, ReadonlySet<string>> = {
   smallcaps: new Set(),
   'esign-anchor': new Set(),
   fnref: new Set(['id']),
-  xref: new Set(['to', 'show', 'number', 'format']),
+  xref: new Set(['to', 'show', 'number', 'format', 'style']),
   tc: new Set(['level']),
   ntd: new Set(['id']),
 };
@@ -292,6 +293,11 @@ export const XREF_SHOWS: ReadonlySet<string> = new Set(['number', 'text']);
 export const XREF_NUMBERS: ReadonlySet<string> = new Set(['full', 'paragraph', 'relative']);
 /** `{% xref format="…" %}` values: "section" puts the word "Section " before the number. */
 export const XREF_FORMATS: ReadonlySet<string> = new Set(['section']);
+/**
+ * `{% xref style="…" %}` values: "none" keeps the style profile's
+ * cross-reference character style off this reference.
+ */
+export const XREF_STYLES: ReadonlySet<string> = new Set(['none']);
 /** A target id: lowercase kebab-case starting with a letter, such as `purchase-price-adjustment`. */
 const TARGET_ID_RE = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 /** Tags that structure the document and may appear only at the top level. */
@@ -857,7 +863,7 @@ function checkFormattingTag(node: MarkdocNode, line: number | undefined): void {
 function checkCrossReferenceTag(node: MarkdocNode, line: number | undefined, inside: 'literal' | 'fill' | null, formatted = false): void {
   if (node.children.length > 0) creationError('INVALID_CROSS_REFERENCE', '{% xref /%} is self-closing; its text is the target\'s number.', node, line);
   if (inside) creationError('INVALID_CROSS_REFERENCE', `{% xref /%} cannot appear inside {% ${inside} %}.`, node, line);
-  const { to, show, number, format } = node.attributes;
+  const { to, show, number, format, style } = node.attributes;
   if (typeof to !== 'string' || !TARGET_ID_RE.test(to)) {
     creationError('INVALID_CROSS_REFERENCE', `{% xref /%} needs to="…" naming a kebab-case id, such as to="purchase-price-adjustment"; got ${JSON.stringify(to ?? null)}.`, node, line);
   }
@@ -880,6 +886,13 @@ function checkCrossReferenceTag(node: MarkdocNode, line: number | undefined, ins
   }
   if (format !== undefined && (typeof format !== 'string' || !XREF_FORMATS.has(format))) {
     creationError('INVALID_CROSS_REFERENCE', `{% xref /%} format must be "section", got ${JSON.stringify(format)}.`, node, line);
+  }
+  if (style !== undefined && (typeof style !== 'string' || !XREF_STYLES.has(style))) {
+    creationError('INVALID_CROSS_REFERENCE', `{% xref /%} style must be "none", which keeps the style profile's cross-reference style off it; got ${JSON.stringify(style)}.`, node, line);
+  }
+  if (show === 'text' && style !== undefined) {
+    // Word writes a text reference's result with the target's formatting, so it never takes the cross-reference style.
+    creationError('INVALID_CROSS_REFERENCE', '{% xref show="text" /%} shows the target\'s text with the target\'s formatting and never takes the cross-reference style, so it takes no style; drop it.', node, line);
   }
 }
 

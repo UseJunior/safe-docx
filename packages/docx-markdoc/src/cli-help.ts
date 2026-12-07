@@ -16,6 +16,7 @@ import {
   PARAGRAPH_LAYOUT_LEFT_INDENTS,
   RUNNING_TEXT_ALIGNMENTS,
   XREF_FORMATS,
+  XREF_STYLES,
   XREF_NUMBERS,
   XREF_SHOWS,
   PAGE_NUMBER_START_MAX,
@@ -57,7 +58,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     ],
   },
   validate: {
-    synopsis: ['validate <document.mdoc> [anchored.docx]', 'validate --create <document.mdoc> [--style-profile profile.json] [--notes comments|footnotes|none]'],
+    synopsis: ['validate <document.mdoc> [anchored.docx]', 'validate --create <document.mdoc> [--style-profile profile.json] [--notes comments|footnotes|none] [--fail-on-bare-xref]'],
     summary: 'Lint a Markdoc file without writing anything. By default the file is brownfield Markdoc from import; with --create it is a creation source for create.',
     arguments: [
       ['<document.mdoc>', 'The Markdoc file to lint.'],
@@ -67,11 +68,13 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       ['--create', 'Lint a creation source with the checks create runs before it renders: the frontmatter, the closed tag grammar and the section structure. Nothing is generated or written.'],
       ['--style-profile <profile.json>', 'With --create: check the source under this style profile, as create would.'],
       ['--notes <mode>', 'With --create: check the source in this notes mode, as create --notes would.'],
+      ['--fail-on-bare-xref', 'With --create: fail (exit 1) instead of warning when a section or article reference is typed as plain text (XREF_BARE_TEXT).'],
       HELP_OPTION,
     ],
     outputs: [
-      'stdout: the parsed document as JSON (brownfield), or a summary with sections, blocks and frontmatter (--create).',
+      'stdout: the parsed document as JSON (brownfield), or a summary with sections, blocks and frontmatter (--create), and its warnings when there are any.',
       'stderr: one ERROR <code>: <message> (line N) line per problem, the same lines compile or create would print; exit code 1.',
+      'stderr (--create): one warning XREF_BARE_TEXT: <message> (line N) line per "Section 1.01" or "Article II" typed as plain text instead of an {% xref %}, naming the {% #id %} whose number it matches; exit code 0 unless --fail-on-bare-xref.',
       'No file is written.',
     ],
   },
@@ -102,6 +105,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       ['--external-notes <mode>', 'preserve, comment, footnote or omit external-facing notes (not with --note-profile).'],
       ['--internal-notes <mode>', 'preserve, comment, footnote or omit internal notes (not with --note-profile).'],
       ['--unspecified-notes <mode>', 'preserve, comment, footnote or omit notes with no audience (not with --note-profile).'],
+      ['--max-paragraphs <n>', 'Refuse a document past n paragraphs (DOCUMENT_TOO_LARGE; default 5,000); raise the heap with NODE_OPTIONS=--max-old-space-size=<MB>.'],
       HELP_OPTION,
     ],
     outputs: [
@@ -129,6 +133,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       ['--external-notes <mode>', 'preserve, comment, footnote or omit external-facing notes.'],
       ['--internal-notes <mode>', 'preserve, comment, footnote or omit internal notes.'],
       ['--unspecified-notes <mode>', 'preserve, comment, footnote or omit notes with no audience.'],
+      ['--max-paragraphs <n>', 'Refuse a document past n paragraphs (DOCUMENT_TOO_LARGE; default 5,000); raise the heap with NODE_OPTIONS=--max-old-space-size=<MB>.'],
       HELP_OPTION,
     ],
     outputs: [
@@ -154,18 +159,19 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     ],
   },
   create: {
-    synopsis: ['create <document.mdoc> <output-dir> [--style-profile profile.json] [--notes comments|footnotes|none] [--dangerously-include-internal-comments] [--no-pdf] [--require-pdf] [--replace | --dangerously-overwrite-edited-docx]'],
+    synopsis: ['create <document.mdoc> <output-dir> [--style-profile profile.json] [--notes comments|footnotes|none] [--dangerously-include-internal-comments] [--no-pdf] [--require-pdf] [--fail-on-bare-xref] [--replace | --dangerously-overwrite-edited-docx]'],
     summary: 'Build a new Word document from creation Markdoc, with no template, and verify it before publishing anything. Lint a source first with validate --create.',
     arguments: [
       ['<document.mdoc>', 'The creation source; its file name (without .mdoc) is the <stem> of the outputs.'],
       ['<output-dir>', 'Directory for the outputs; created when missing.'],
     ],
     options: [
-      ['--style-profile <profile.json>', 'Override font, sizePt, spacingAfterPt, lineSpacing, marginsIn, titleSizePt, signatureTabIn, justify, noteLeadIn or noteLeadInStyle, and define named paragraphStyles for {% paragraph-layout style="..." %}.'],
+      ['--style-profile <profile.json>', 'Override font, sizePt, spacingAfterPt, lineSpacing, marginsIn, titleSizePt, signatureTabIn, justify, noteLeadIn or noteLeadInStyle, define named paragraphStyles for {% paragraph-layout style="..." %}, and a crossReference character style ({"styleName": "Cross Reference", "underline": "single"|"none"}) for every number {% xref %}.'],
       ['--notes <mode>', 'What notes to draft become: comments (default), footnotes or none; overrides the notes: frontmatter key.'],
       ['--dangerously-include-internal-comments', 'Comments mode only: also write internal notes as comments; every output is named <stem> - INTERNAL COMMENTS INCLUDED.'],
       ['--no-pdf', 'Skip the PDF render and its word check.'],
       ['--require-pdf', 'Fail when LibreOffice or pdftotext is missing instead of skipping the PDF.'],
+      ['--fail-on-bare-xref', 'Fail before writing anything when a section or article reference is typed as plain text (XREF_BARE_TEXT), instead of warning.'],
       ['--replace', 'Rebuild over existing outputs, only when <stem>.docx is the DOCX the last build certified.'],
       ['--dangerously-overwrite-edited-docx', 'Rebuild over an edited or uncertified DOCX, keeping its bytes in .<stem>.create-overwritten-<uuid>/.'],
       HELP_OPTION,
@@ -177,6 +183,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       '<output-dir>/<stem>.verification.json: the certificate of every check.',
       '<output-dir>/<stem>.failed-verification.json: written instead when a check fails; nothing is published.',
       'stdout: a one-line summary of the checks.',
+      'stderr: one warning XREF_BARE_TEXT: <message> (line N) line per "Section 1.01" or "Article II" typed as plain text instead of an {% xref %}, naming the {% #id %} whose number it matches. Warnings never change the outputs.',
     ],
     more: creationGrammarHelp,
   },
@@ -327,7 +334,7 @@ const CREATION_TAG_HELP: Readonly<Record<string, string>> = {
   fnref: '{% fnref id="..." /%}: a footnote reference mark',
   ntd: '{% ntd id="..." %}...{% /ntd %}: a note-to-draft anchor; its text stays in the body and the {% rationale for="..." %} blocks with its id attach notes to it',
   tc: `{% tc level=${TOC_ENTRY_LEVELS.join(' | ')} %}...{% /tc %}: text that also lists in the table of contents at that level`,
-  xref: `{% xref to="..." /%}: a cross-reference to a {% #id %} heading, list item or run-in paragraph; show=${either([...XREF_SHOWS])}, number=${either([...XREF_NUMBERS])}, format=${either([...XREF_FORMATS])}`,
+  xref: `{% xref to="..." /%}: a cross-reference to a {% #id %} heading, list item or run-in paragraph; show=${either([...XREF_SHOWS])}, number=${either([...XREF_NUMBERS])}, format=${either([...XREF_FORMATS])}, style=${either([...XREF_STYLES])} (keeps the style profile's crossReference character style off a number reference; a text reference never takes it); a "Section 1.01" or "Article II" typed as plain text instead is reported as warning XREF_BARE_TEXT (keep a reference to another document as text with {% literal %})`,
 };
 
 function attributes(allowed: ReadonlySet<string>): string {

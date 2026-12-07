@@ -271,6 +271,9 @@ Sub ProcessOne(op As String, inUrl As String, outUrl As String, filterName As St
     oDisp.executeDispatch(oFrame, ".uno:AcceptAllTrackedChanges", "", 0, noArgs())
   ElseIf op = "reject" Then
     oDisp.executeDispatch(oFrame, ".uno:RejectAllTrackedChanges", "", 0, noArgs())
+  ElseIf op = "updateFields" Then
+    oDoc.getTextFields().refresh()
+    oDisp.executeDispatch(oFrame, ".uno:UpdateFields", "", 0, noArgs())
   End If
   ' op = "identity": no dispatch — a plain load-&gt;save, exposing LibreOffice's own DOCX
   ' import/export of UNRESOLVED tracked changes (the oracle trust-boundary check).
@@ -296,20 +299,26 @@ End Sub
  * CONVERSION jobs (`docx` + `saveAs: 'odt'`) carry a complete `.docx` package buffer and save
  * through LibreOffice's `writer8` filter, returning the converted `content.xml` — the reference
  * path for differential-testing odf-core's native DOCX→ODT converter (issue #331).
+ *
+ * PACKAGE jobs (`docx` + `saveAs: 'docx'`) carry a complete `.docx` package (styles, footnotes
+ * and all) and save it back as DOCX, returning its `word/document.xml`; `captureOutput` gets the
+ * whole saved package. `updateFields` refreshes every text field and dispatches Tools > Update >
+ * Fields before saving: the field-update oracle for created cross-references (issue #1713).
  */
-type OracleOp = 'accept' | 'reject' | 'identity';
+type OracleOp = 'accept' | 'reject' | 'identity' | 'updateFields';
 export type OracleJob =
   | { op: OracleOp; documentXml: string }
   | { op: OracleOp; odt: Buffer }
-  | { op: OracleOp; docx: Buffer; saveAs: 'odt' };
+  | { op: OracleOp; docx: Buffer; saveAs: 'odt' | 'docx' };
 
 function isOdtJob(job: OracleJob): job is { op: OracleOp; odt: Buffer } {
   return 'odt' in job;
 }
 
 function isConvertJob(job: OracleJob): job is { op: OracleOp; docx: Buffer; saveAs: 'odt' } {
-  return 'docx' in job;
+  return 'docx' in job && job.saveAs === 'odt';
 }
+
 
 /**
  * Run LibreOffice over a batch of jobs in ONE headless launch and return each job's resulting
@@ -354,7 +363,7 @@ export async function runLibreOfficeOracle(
         inPath,
         isOdtJob(job)
           ? new Uint8Array(job.odt)
-          : isConvertJob(job)
+          : 'docx' in job
             ? new Uint8Array(job.docx)
             : new Uint8Array(await packMinimalDocx(job.documentXml)),
       );

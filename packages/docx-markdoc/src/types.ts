@@ -526,6 +526,13 @@ export type CompileOptions = {
   dangerouslyIncludeInternalComments?: boolean;
   configurationSource?: 'api' | 'cli';
   annotationPresentation?: AnnotationPresentationProfile;
+  /**
+   * docx-compare's `limits.maxParagraphs` for the tracked-change comparison:
+   * a source or clean document with more paragraphs is refused as
+   * `DOCUMENT_TOO_LARGE`. Raise it together with Node's heap
+   * (`--max-old-space-size`). Default: the library's limit.
+   */
+  maxParagraphs?: number;
 };
 
 /**

@@ -46,6 +46,8 @@
       "ComparisonInputError",
       "ComparisonInternalError",
       "ComparisonTimeoutError",
+      "DocumentTooLargeError",
+      "ComparisonParagraphCounts",
       "COMPARISON_ERROR_FAMILIES",
       "comparisonErrorInfo",
       "NoteDefinitionComparisonDeclinedError",

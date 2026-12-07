@@ -643,6 +643,56 @@ Markdoc from `import` and does not detect creation sources, so its results
 are unchanged; a creation source fails it with `tag-undefined` and
 `MISSING_SOURCE`.
 
+Both `validate --create` and `create` warn about section references typed as
+plain text, which do not follow renumbering the way an `{% xref %}` does
+(#1711):
+
+```text
+warning XREF_BARE_TEXT: "Section 1.01" is plain text and will not follow renumbering; did you mean {% xref to="sec-delivery" /%}? (line 10)
+```
+
+The warning names the `{% #id %}` heading, list item or run-in paragraph whose
+number the text matches now, as create computes the number for the xref's
+cached result, and the markup to paste over it: the whole reference
+(`{% xref to="sec-delivery" /%}`) when the number already reads
+"Section 1.01" or "ARTICLE II", or the typed word followed by the xref
+(`Section {% xref to="price-adjustment" /%}`) when it is a bare number such as
+`2(b)` or a run-in `2.01`. Nothing is rewritten, the outputs are those of the
+same build without the warning, and the exit code stays 0; `validate --create`
+also lists the warnings in a `warnings` array of its JSON. With
+`--fail-on-bare-xref`, each becomes an `ERROR XREF_BARE_TEXT` line and the
+command exits 1; `create` then stops before it makes the output directory.
+
+- Always reported: `Section` with a dotted number and optional clause parts
+  (`Section 1.01`, `Section 2.04(b)(ii)`, `Section 1.01(a)(A)`,
+  `Section 14.8.1`) and `Article` with an upper-case
+  Roman numeral (`Article IV`), whether or not a target has that number; one
+  with no target says so. The word may be `Section`, `section` or `SECTION`
+  (likewise Article), not ending another word, followed by a space or a
+  no-break space.
+- Reported only when a target has that number: `Section` with an undotted
+  number (`Section 2(b)` for a list item) and `Article` with a decimal
+  (`Article 2` for a run-in article), which elsewhere usually name a statute
+  or another document.
+- Scanned: headings, paragraphs, list items, quotes, table cells and
+  footnotes, read through bold, italic, `{% u %}`, `{% smallcaps %}` and
+  note-to-draft anchors. Not scanned: the content of `{% xref %}`,
+  `{% literal %}`, `{% fill %}`, `{% tc %}` and `{% esign-anchor %}`,
+  `{% rationale %}` notes, attribute values and frontmatter (running headers
+  and footers). Wrap a reference to another document in `{% literal %}`
+  (`{% literal %}Section 2.01 of the Credit Agreement{% /literal %}`) to keep
+  it as text without a warning.
+- In a note-to-draft anchor, a heading listed by `{% toc /%}`, or a heading
+  or list item that a `{% xref show="text" /%}` shows, an xref is refused, so
+  the warning names the target and says why, with no markup to paste.
+- Not matched: plural and range forms (`Sections 1.01 and 1.02`,
+  `Section 1.01–1.02`), `§ 1.01`, `subsection 1.01`, and numbers that run on
+  into a letter, a digit, `(`, a hyphen (ASCII, Unicode or non-breaking), an
+  en dash or a minus sign (`Section 409A`, the Treasury Regulations citation
+  `Section 1.704-1(b)(2)`), and the first end of a range through a dash of
+  any kind, spaced or not (`Section 1.01 – 1.03`, `Article IV—VI`), or,
+  after a clause suffix, to another clause (`Section 1.01(a) – (c)`).
+
 `create` writes four files:
 
 - `consent.docx`;
@@ -689,7 +739,8 @@ symlinked directory or a hard link, is refused. Use `--no-pdf` to skip the PDF, 
 house.json` overrides any of `font`, `sizePt`, `spacingAfterPt`,
 `lineSpacing`, `marginsIn`, `titleSizePt`, `signatureTabIn` and `justify`,
 and may define [named paragraph styles](#named-paragraph-styles) under
-`paragraphStyles`. The default is Times New Roman 11pt on all four font
+`paragraphStyles` and a [cross-reference style](#cross-reference-style) under
+`crossReference`. The default is Times New Roman 11pt on all four font
 channels, 8pt after, 1.15 lines and 1" margins.
 
 The frontmatter also sets the document properties a reader sees in Word's
@@ -781,7 +832,21 @@ package, determinism, read-back and brownfield-import checks:
   defaults (the font, size and spacing from the profile). A missing,
   changed or extra style fails, and so does a named style applied in a
   header, footer or footnote, where the source cannot apply one; the
-  negative control adds a property to one expected style.
+  negative control adds a property to one expected style. A profile
+  `crossReference` style is compared the same way: its name and exactly its
+  run properties (a single underline, or none).
+- **Cross-reference style.** When the style profile defines
+  `crossReference` (or a REF field carries a character style), the
+  `crossReferenceStyles` check reads the character style of every run of
+  each REF field, in the body and the notes, and of the eight characters
+  before it, and compares them with the source: each number `{% xref /%}`
+  without `style="none"` in the profile's style (with the `Section ` of
+  `format="section"`), every other field in none. The characters of body
+  and note text in the style must be exactly those, no body or note run
+  outside a REF field that shows no text (an empty run, a footnote
+  reference mark, a run of another field) may carry it, and no header, footer or endnote may apply it. A field whose runs disagree reads as `mixed`.
+  The negative controls expect one styled reference unstyled and one
+  unstyled reference styled.
 - **PDF words.** When a PDF is rendered, its text layer (`pdftotext -raw`)
   must match the source word for word. Generated text is worked out from the
   source, not guessed from its shape: list labels (`1.`, `(a)`, `(i)`,
@@ -976,6 +1041,8 @@ such as an unclosed tag, and headings below `###`.
   anyone updates fields. An xref must name a numbered list item or, with
   `heading-numbers: legal` (below), a numbered heading. An xref may sit in body text, a list item, a quote, a
   table cell or a footnote, but not inside `{% fill %}` or `{% literal %}`.
+  A reference typed as plain text instead ("Section 2(b)") is reported as
+  `warning XREF_BARE_TEXT`; see `validate --create` above.
   Errors are `XREF_UNKNOWN_ID` (naming the missing id),
   `XREF_TARGET_NOT_NUMBERED`, `INVALID_CROSS_REFERENCE`, `INVALID_ID`,
   `ID_PLACEMENT`, `DUPLICATE_ID` and `ID_COLLISION`, each with its line.
@@ -1236,6 +1303,48 @@ paragraph keeps its tag. A change to a named style itself in Word (its
 properties, type, name, next or linked style, or making it the default
 style) is reported as `PULL_STYLE_CHANGED`,
 since the next build takes the style from the profile again.
+
+#### Cross-reference style
+
+Many house styles underline every cross-reference. Define the style once in
+the style profile under `crossReference`, and every number `{% xref /%}`
+takes it, in the body and in footnotes:
+
+```json
+{
+  "crossReference": { "styleName": "Cross Reference", "underline": "single" }
+}
+```
+
+Both keys are optional: `{"crossReference": {}}` writes a character style
+named "Cross Reference" (style ID `CrossReference`) with a single
+underline. `"underline": "none"` writes the style with no run properties:
+the references still carry it, so a reader can restyle them all at once in
+Word. `styleName` follows the name rules of named paragraph styles and may
+not be the name or ID of one of them, apart from case and spaces.
+
+The style goes on every run of each number reference's REF field (begin,
+instruction, separator, result and end) as `w:rStyle`, and on the
+`Section ` a `format="section"` reference writes before it, so "Section
+2(b)" is underlined as one. The REF instruction is unchanged (no
+`\* MERGEFORMAT`). A reader that rebuilds the result when fields update
+takes its formatting from the field's own runs: LibreOffice anchors the field
+at its begin run, so a style on the result alone is lost there, while a style
+on every run stays (measured with LibreOffice 26.2 refreshing every field;
+Word for Mac could not be driven for this measurement). A text reference
+(`show="text"`) never takes the style, because Word rewrites its result with
+the target's runs and their formatting
+(`scripts/oracle/word/evidence/issue-1259-word-16.114.json`).
+
+`{% xref to="art-services" style="none" /%}` keeps the style off one
+reference. `style` admits only `"none"`, and a text reference takes none
+(`INVALID_CROSS_REFERENCE`). Without `crossReference` in the profile nothing
+is written: no style and no `w:rStyle`, so documents built without it are
+unchanged, and `style="none"` changes nothing. Importing a created document
+restores each `{% xref %}` without a `style` attribute; inside a footnote,
+the imported annotation run keeps the character style as it keeps any run
+style. `pull` keeps a tag's `style="none"` when it rewrites the words around
+it, and reports a change to the style in Word as `PULL_STYLE_CHANGED`.
 
 ### Running headers, footers and first pages
 

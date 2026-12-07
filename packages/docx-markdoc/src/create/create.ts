@@ -6,9 +6,10 @@ import { DocxMarkdocError } from '../errors.js';
 import { importDocxToMarkdoc } from '../import.js';
 import { requireMarkdoc } from '../markdoc.js';
 import { ORACLE_NORMALIZATION, compareParagraphs, normalizeOracleText, projectSourceText, sourceCrossReferenceForm, type PageNumeral, type SequenceComparison, type SourceCrossReference, type SourceProjection } from './oracle.js';
+import { bareCrossReferenceError } from './bare-references.js';
 import { CREATION_EPOCH_ISO, FOOTNOTE_MARK_SPACE, lowerCreationMarkdoc, type CreationLowering, type CreationProjection, type FirstPageProjection, type FooterProjection } from './lower.js';
 import { readCreatedDocx, type CreationReadback } from './readback.js';
-import { CREATION_STYLE, HOUSE_PARAGRAPH_STYLE_IDS, TOC_STYLES, resolveCreationProfile, type CreationProfile } from './profile.js';
+import { CREATION_STYLE, HOUSE_PARAGRAPH_STYLE_IDS, TOC_STYLES, crossReferenceStyleId, profileStyleIds, resolveCreationProfile, type CreationProfile } from './profile.js';
 import { creationTimestamp, parseCreationFrontmatter, type CreationFrontmatter } from './validate.js';
 import { noteRendering, readSourceNotes, resolveNotesSettings, type CreationNotesOptions, type CreationNotesSettings, type NotesMode } from './notes.js';
 
@@ -101,6 +102,12 @@ export type CreationCertificate = {
      * relative reference expect its full number instead.
      */
     crossReferences?: CrossReferenceCheck;
+    /**
+     * Present when the style profile defines a cross-reference style or a
+     * REF field of the DOCX carries a character style (#1713): see
+     * {@link crossReferenceStyleCheck}.
+     */
+    crossReferenceStyles?: CrossReferenceStyleCheck;
     /** Present when the source or the DOCX numbers a section's pages in roman numerals or restarts them (#1426). */
     pageNumbering?: PageNumberingCheck;
     /** Present when the DOCX has a table of contents (#1426). */
@@ -343,6 +350,115 @@ function crossReferenceMismatches(
     }
   }
   return mismatches;
+}
+
+/**
+ * The profile's cross-reference character style against the DOCX: see
+ * {@link crossReferenceStyleCheck}. `references` counts the number
+ * references the source gives the style and the REF fields read back;
+ * `characters` the characters of body and note text expected to carry the
+ * style and found carrying it.
+ */
+export type CrossReferenceStyleCheck = CreationCheck & {
+  styleId: string | null;
+  references: { styled: number; fields: number };
+  characters: { expected: number; actual: number };
+  mismatches: Array<{ reference: number | null; expected: string | null; actual: string | null }>;
+  negativeControls: Record<'styleDropped' | 'styleLeaked', boolean | 'not applicable'>;
+};
+
+/** The style an `{% xref /%}` must carry: the profile's cross-reference style for a number reference without `style="none"`. */
+function expectedReferenceStyle(xref: SourceCrossReference, styleId: string | undefined): string | null {
+  return styleId !== undefined && xref.show === 'number' && !xref.unstyled ? styleId : null;
+}
+
+/** How many characters the styled references show, each with the "Section " written before it. */
+function expectedStyledCharacters(xrefs: readonly SourceCrossReference[], styleId: string | undefined): number {
+  return xrefs.reduce((sum, xref) => sum + (expectedReferenceStyle(xref, styleId) === null ? 0 : xref.length + (xref.sectionPrefix ? 'Section '.length : 0)), 0);
+}
+
+/** Mismatches between the styles the source calls for and those read back, reference by reference and in total. */
+function crossReferenceStyleMismatches(
+  xrefs: readonly SourceCrossReference[],
+  styleId: string | undefined,
+  readback: Pick<CreationReadback, 'crossReferenceRunStyles' | 'characterStyleCharacters' | 'textlessRunStyles' | 'storyRunStyles'>,
+): CrossReferenceStyleCheck['mismatches'] {
+  const mismatches: CrossReferenceStyleCheck['mismatches'] = [];
+  const sites = readback.crossReferenceRunStyles;
+  for (let index = 0; index < Math.max(xrefs.length, sites.length); index += 1) {
+    const xref = xrefs[index];
+    const site = sites[index];
+    const want = xref ? expectedReferenceStyle(xref, styleId) : null;
+    if (!xref || !site) {
+      mismatches.push({ reference: index + 1, expected: xref ? `field style ${want ?? 'none'}` : null, actual: site ? `field style ${site.field ?? 'none'}` : null });
+      continue;
+    }
+    if (site.field !== want) mismatches.push({ reference: index + 1, expected: `field style ${want ?? 'none'}`, actual: `field style ${site.field ?? 'none'}` });
+    // The "Section " a format="section" reference writes before the field takes the field's style.
+    if (xref.sectionPrefix && site.prefix !== want) mismatches.push({ reference: index + 1, expected: `"Section " style ${want ?? 'none'}`, actual: `"Section " style ${site.prefix ?? 'none'}` });
+  }
+  if (styleId !== undefined) {
+    // No other text carries the style: its characters are exactly the styled references and their "Section ".
+    const expected = expectedStyledCharacters(xrefs, styleId);
+    const actual = readback.characterStyleCharacters[styleId] ?? 0;
+    if (actual !== expected) mismatches.push({ reference: null, expected: `${expected} character(s) in ${styleId}`, actual: `${actual} character(s) in ${styleId}` });
+    // Nor does a run that shows no text, such as a footnote reference mark.
+    const textless = readback.textlessRunStyles[styleId] ?? 0;
+    if (textless > 0) mismatches.push({ reference: null, expected: `no run outside a reference in ${styleId}`, actual: `${textless} run(s) showing no text in ${styleId}` });
+    if (readback.storyRunStyles.includes(styleId)) mismatches.push({ reference: null, expected: `${styleId} in body and note text only`, actual: `${styleId} applied in a header, footer or endnote` });
+  }
+  return mismatches;
+}
+
+/**
+ * The cross-reference character style (#1713): every number
+ * `{% xref /%}` without `style="none"`, in the body and in notes, must be a
+ * REF field all of whose runs (begin, instruction, separator, result, end)
+ * carry the profile's style, with the "Section " of `format="section"`
+ * before it; every other REF field (a text reference, `style="none"`, or
+ * any reference when the profile defines no style) none. The characters of
+ * body and note text carrying the style must be exactly those, and no
+ * header, footer or endnote may apply it. The expectation is read from the
+ * source and the profile, never from the lowering; the style's own
+ * definition is compared by the named-style check. Undefined when the
+ * profile defines no style and no REF field carries one. Negative controls
+ * expect the first styled reference unstyled, and the first unstyled one
+ * styled.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.2.29
+ * @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+ */
+export function crossReferenceStyleCheck(profile: Pick<CreationProfile, 'crossReference'>, expected: SourceProjection, readback: CreationReadback): CrossReferenceStyleCheck | undefined {
+  const styleId = crossReferenceStyleId(profile);
+  const xrefs = expected.crossReferences ?? [];
+  if (styleId === undefined && readback.crossReferenceRunStyles.every((site) => site.field === null)) return undefined;
+  const mismatches = crossReferenceStyleMismatches(xrefs, styleId, readback);
+  const styledIndex = xrefs.findIndex((xref) => expectedReferenceStyle(xref, styleId) !== null);
+  const unstyledIndex = xrefs.findIndex((xref) => expectedReferenceStyle(xref, styleId) === null);
+  // A number reference expected with style="none", or a text reference expected as a number reference, must be told apart.
+  const flip = (index: number, change: (xref: SourceCrossReference) => SourceCrossReference) => xrefs.map((xref, at) => (at === index ? change(xref) : xref));
+  const negativeControls: CrossReferenceStyleCheck['negativeControls'] = {
+    styleDropped: styledIndex === -1 ? 'not applicable' : crossReferenceStyleMismatches(flip(styledIndex, (xref) => ({ ...xref, unstyled: true })), styleId, readback).length > 0,
+    styleLeaked: unstyledIndex === -1 || styleId === undefined ? 'not applicable'
+      : crossReferenceStyleMismatches(flip(unstyledIndex, (xref) => {
+        const { unstyled: _unstyled, ...rest } = xref;
+        void _unstyled;
+        return { ...rest, show: 'number' };
+      }), styleId, readback).length > 0,
+  };
+  const characters = styleId === undefined ? 0 : readback.characterStyleCharacters[styleId] ?? 0;
+  const expectedCharacters = expectedStyledCharacters(xrefs, styleId);
+  const controlsOk = Object.values(negativeControls).every((control) => control !== false);
+  const passed = mismatches.length === 0 && controlsOk;
+  return {
+    passed,
+    styleId: styleId ?? null,
+    references: { styled: xrefs.filter((xref) => expectedReferenceStyle(xref, styleId) !== null).length, fields: readback.crossReferenceRunStyles.length },
+    characters: { expected: expectedCharacters, actual: characters },
+    mismatches,
+    negativeControls,
+    ...(passed ? {} : { detail: mismatches.length > 0 ? `${mismatches[0]!.reference === null ? 'document' : `reference ${mismatches[0]!.reference}`}: expected ${mismatches[0]!.expected}, read ${mismatches[0]!.actual}` : 'a negative control was not detected' }),
+  };
 }
 
 /** Where the source's `{% fnref /%}` tags and the references placed in the DOCX (`placed` of them) disagree. */
@@ -716,6 +832,11 @@ export type CreateDocumentOptions = {
    */
   transformLowering?: (lowering: CreationLowering) => CreationLowering;
   /**
+   * Throw `XREF_BARE_TEXT` (#1711) when the source holds a section reference
+   * typed as plain text, before anything is generated or verified.
+   */
+  failOnBareXref?: boolean;
+  /**
    * Notes to draft (#1708): the mode, overriding the frontmatter's `notes:`
    * (default comments), and the opt-in that also renders internal notes as
    * comments.
@@ -1088,7 +1209,8 @@ function allowedHouseStyleIds(source: Pick<SourceProjection, 'headers' | 'tableO
 /**
  * Each named style the style profile defines, as the read-back's token
  * ({@link namedStyleReadback}) should read it, by style ID (the name without
- * its spaces), and each style one is based on: Normal, the default paragraph
+ * its spaces), the cross-reference character style with its run properties
+ * read property by property, and each paragraph style one is based on: Normal, the default paragraph
  * style, which carries no properties, and Body Text, which carries only the profile's body alignment,
  * and the document defaults under them all. A named style shows what it
  * inherits, so a parent that changes changes it. Computed from the profile,
@@ -1114,6 +1236,11 @@ function expectedNamedStyles(profile: CreationProfile): Record<string, string> {
     if (style.spacingAfterPt !== undefined) parts.push(`spacing.after=${Math.round(style.spacingAfterPt * 20)}`);
     if (style.spacingBeforePt !== undefined) parts.push(`spacing.before=${Math.round(style.spacingBeforePt * 20)}`);
     out[name.replace(/ /gu, '')] = parts.join(' ');
+  }
+  // The cross-reference character style: its name and, underlined, exactly a single underline (no basedOn).
+  if (profile.crossReference) {
+    const { styleName, underline } = profile.crossReference;
+    out[styleName.replace(/ /gu, '')] = `type=character name=${JSON.stringify(styleName)}${underline === 'single' ? ' rPr(u(val=single))' : ''}`;
   }
   return out;
 }
@@ -1143,7 +1270,7 @@ function namedStylesCheck(profile: CreationProfile, readback: CreationReadback, 
   );
   if (Object.keys(expected).length === 0 && Object.keys(actual).length === 0 && readback.duplicateStyleIds.length === 0) return undefined;
   // The document defaults sit under every named style, so they are compared whenever the profile defines one.
-  const defaults = Object.keys(profile.paragraphStyles ?? {}).length > 0 ? expectedDocumentDefaults(profile) : undefined;
+  const defaults = profileStyleIds(profile).length > 0 ? expectedDocumentDefaults(profile) : undefined;
   const mismatches = [
     ...(defaults !== undefined && readback.documentDefaults !== defaults ? [{ style: DOCUMENT_DEFAULTS, expected: defaults, actual: readback.documentDefaults }] : []),
     ...namedStyleMismatches(expected, actual),
@@ -1155,7 +1282,7 @@ function namedStylesCheck(profile: CreationProfile, readback: CreationReadback, 
       .filter((styleId) => readback.storyParagraphStyles.includes(styleId))
       .map((styleId) => ({ style: styleId, expected: 'body paragraphs only', actual: 'applied in a header, footer or note' })),
   ];
-  const first = Object.keys(profile.paragraphStyles ?? {}).map((name) => name.replace(/ /gu, ''))[0];
+  const first = profileStyleIds(profile)[0];
   const negativeControlDetected = namedStyleMismatches(first === undefined ? { '': '' } : { ...expected, [first]: `${expected[first]} keepLines` }, actual).length > 0;
   const passed = mismatches.length === 0 && negativeControlDetected;
   return {
@@ -1262,7 +1389,10 @@ function propertiesCheck(frontmatter: CreationFrontmatter, actual: DocumentPrope
 export async function createDocumentFromMarkdoc(source: string, options: CreateDocumentOptions = {}): Promise<CreatedDocument> {
   const transform = options.transformLowering ?? ((value: CreationLowering) => value);
   const notesOptions = options.notes ?? {};
-  const lowering = transform(lowerCreationMarkdoc(source, options.profile, notesOptions));
+  const lowered = lowerCreationMarkdoc(source, options.profile, notesOptions);
+  // Before the diagnostic transform, which could otherwise drop the warnings.
+  if (options.failOnBareXref && lowered.bareReferences.length > 0) throw bareCrossReferenceError(lowered.bareReferences);
+  const lowering = transform(lowered);
   const docx = await generateDocx(lowering.spec);
   const again = await generateDocx(transform(lowerCreationMarkdoc(source, options.profile, notesOptions)).spec);
   const structural = await checkGeneratedPackage(docx);
@@ -1297,7 +1427,9 @@ export async function createDocumentFromMarkdoc(source: string, options: CreateD
   const crossReferences = crossReferenceCheck(sourceProjection, readback);
   const pageNumbering = pageNumberingCheck(sourceProjection, readback);
   const tableOfContents = tableOfContentsCheck(readback);
-  const styles = namedStylesCheck(resolveCreationProfile(options.profile), readback, sourceProjection);
+  const resolvedProfile = resolveCreationProfile(options.profile);
+  const styles = namedStylesCheck(resolvedProfile, readback, sourceProjection);
+  const crossReferenceStyles = crossReferenceStyleCheck(resolvedProfile, sourceProjection, readback);
   const placedReferences = readback.footnoteReferences.length;
   const referenceMismatches = footnoteReferenceMismatches(sourceProjection, placedReferences);
   const referenceControl = (sourceProjection.footnoteReferenceInventory?.length ?? 0) === 0
@@ -1370,6 +1502,7 @@ export async function createDocumentFromMarkdoc(source: string, options: CreateD
     },
     properties,
     ...(crossReferences ? { crossReferences } : {}),
+    ...(crossReferenceStyles ? { crossReferenceStyles } : {}),
     ...(pageNumbering ? { pageNumbering } : {}),
     ...(tableOfContents ? { tableOfContents } : {}),
     ...(notes ? { notes } : {}),

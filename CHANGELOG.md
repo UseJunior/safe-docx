@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+- `docx-markdoc validate --create` and `create` warn about section references
+  typed as plain text. Each `Section 1.01`-style or `Article IV`-style
+  reference outside an `{% xref %}` prints
+  `warning XREF_BARE_TEXT: … (line N)` on stderr, naming the `{% #id %}` whose
+  number it matches now (computed as for the xref's cached result) and the
+  markup to paste over it; `validate --create` also lists the warnings in its
+  JSON. Undotted forms (`Section 2(b)`) are reported only when a target has
+  that number; where an xref cannot stand (a note anchor, a heading listed by
+  `{% toc /%}`) the warning names the target without markup. Nothing is rewritten and the outputs are unchanged;
+  `--fail-on-bare-xref` makes each one an error and writes nothing. Text in
+  `{% literal %}` is not scanned, for references to other documents. (#1711)
+- docx-compare refuses a document far too large for the heap instead of
+  letting Node run out of memory. Each input's paragraphs are counted at admission;
+  past the new `limits.maxParagraphs` (default 5,000) the comparison throws a
+  `DocumentTooLargeError` (code `DOCUMENT_TOO_LARGE`, family
+  `ComparisonInputError`) carrying both counts and the limit, also when
+  errors are redacted. The default comes from measurement on long contracts:
+  heap grew by about 0.3 MB per paragraph, 6,000 paragraphs just fit a 2 GB
+  heap, and a 12,640-paragraph contract set needs about 3.9 GB. The count is
+  a heuristic, not a memory bound: dense paragraphs or large headers and
+  notes can still exhaust a small heap. Raise the limit together with
+  `--max-old-space-size`; the README's "Document size and memory" section
+  gives the heap each size needs. The `docx-comparison` and `safe-docx
+  compare` CLIs and `docx-markdoc compile`/`verify` take
+  `--max-paragraphs <n>`; the MCP `compare_documents` tool takes the
+  operator's `SAFE_DOCX_COMPARE_MAX_PARAGRAPHS` and returns the refusal as
+  `DOCUMENT_TOO_LARGE` with both counts. (#1725)
 - `docx-markdoc create` writes notes to draft. An inline
   `{% ntd id="…" %}…{% /ntd %}` marks the anchor text and top-level
   `{% rationale for="…" visibility="internal|external-facing" %}` blocks
@@ -31,6 +58,17 @@
   `validate --create`. The build reads each named style back from styles.xml
   against the profile, and `pull` writes a paragraph added in a named style
   as a styled tag. (#1712)
+- `docx-markdoc create` can style every cross-reference. A style profile's
+  `crossReference` (for example `{"styleName": "Cross Reference",
+  "underline": "single"}`; both keys optional, `"underline": "none"` for a
+  style without underline) writes a character style and applies it through
+  `w:rStyle` to every run of each number `{% xref %}`'s REF field, and to the
+  `Section ` of `format="section"`, in the body and in footnotes, so the
+  formatting survives a field update. Text references never take it;
+  `{% xref ... style="none" /%}` keeps it off one reference. Without the key
+  the output is unchanged. A new `crossReferenceStyles` certificate check
+  reads the style back from every field. docx-core text runs and number
+  cross-references admit `characterStyleId`. (#1713)
 - `docx-markdoc create` admits bookkeeping keys in the frontmatter. A key
   that starts `x-` (`x-version: 3`, `x-description: …`) takes any one-line
   value and is never rendered, checked against the fixed keys or written to

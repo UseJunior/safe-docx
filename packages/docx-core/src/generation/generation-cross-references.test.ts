@@ -420,4 +420,37 @@ describe('Traceability: generated cross-references', () => {
     expect(broken.ok).toBe(false);
     expect(broken.issues.map((issue) => issue.check)).toEqual(['bookmark_pairing']);
   });
+
+  // A character style on a number cross-reference sits on every run of its field, as its direct formatting does, so
+  // a reader rebuilding the result keeps it (#1713); a text run takes one too; an undeclared or paragraph style fails.
+  test('a character style on a cross-reference goes on every run of its field and must be a declared character style', async () => {
+    const styles: StyleSpec[] = [...HEADING_STYLES, { styleId: 'CrossReference', name: 'Cross Reference', type: 'character', run: { underline: 'single' } }];
+    const spec = agreement([para([text('See ', {}), text('Section ', { characterStyleId: 'CrossReference' }), ref('adjustment_clause_b', { characterStyleId: 'CrossReference', bold: true }), text(' and '), ref('defined_terms', { show: 'text' })])], { styles });
+    const document = parseXml((await readZipText(await generateDocx(spec), 'word/document.xml'))!);
+    const runs = Array.from(document.getElementsByTagNameNS('http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'r')).slice(0, 12);
+    const shape = runs.map((run) => {
+      const rPr = childElements(run).find((child) => child.localName === 'rPr');
+      return {
+        text: run.textContent ?? '',
+        rPr: rPr ? childElements(rPr).map((child) => `${child.localName}${child.getAttribute('w:val') ? `=${child.getAttribute('w:val')}` : ''}`) : [],
+      };
+    });
+    const styled = ['rStyle=CrossReference', 'b', 'bCs'];
+    expect(shape.slice(0, 7)).toEqual([
+      { text: 'See ', rPr: [] },
+      { text: 'Section ', rPr: ['rStyle=CrossReference'] },
+      { text: '', rPr: styled },
+      { text: ' REF adjustment_clause_b \\w \\h ', rPr: styled },
+      { text: '', rPr: styled },
+      { text: 'Section 2.02(b)', rPr: styled },
+      { text: '', rPr: styled },
+    ]);
+    for (const [bad, message] of [
+      [para([ref('adjustment_clause_b', { characterStyleId: 'Missing' })]), /not a declared character style/],
+      [para([text('x', { characterStyleId: 'Heading1' })]), /not a declared character style/],
+      [para([ref('defined_terms', { show: 'text', characterStyleId: 'CrossReference' })]), /carries no run formatting/],
+    ] as const) {
+      await expect(generateDocx(agreement([bad], { styles }))).rejects.toThrow(message);
+    }
+  });
 });
