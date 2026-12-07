@@ -370,7 +370,9 @@ function readStyleDefinitions(document: Document): Record<string, string> {
   // Keyed by XML style IDs, so no inherited key (`__proto__`) may swallow one.
   const out: Record<string, string> = Object.create(null) as Record<string, string>;
   for (const style of Array.from(document.getElementsByTagNameNS(W, 'style'))) {
-    out[style.getAttributeNS(W, 'styleId') || style.getAttribute('w:styleId') || ''] = namedStyleReadback(style);
+    const id = style.getAttributeNS(W, 'styleId') || style.getAttribute('w:styleId') || '';
+    // A second definition with the same ID stays in the token, so it reads as a mismatch rather than replacing the first.
+    out[id] = Object.hasOwn(out, id) ? `${out[id]} | ${namedStyleReadback(style)}` : namedStyleReadback(style);
   }
   return out;
 }

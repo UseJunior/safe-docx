@@ -54,7 +54,9 @@ The styles `create` declares for itself SHALL be read from the source,
 not the lowering: the header style only when the source declares a
 header, the table of contents styles only with a `{% toc /%}`, and the
 footnote styles only with a footnote. The document defaults SHALL be
-compared apart from the style IDs, so no style ID can stand in for them.
+compared apart from the style IDs, so no style ID can stand in for them,
+and a style ID defined twice SHALL read as both definitions, so a second
+definition cannot replace the first unseen.
 A named profile style applied (`w:pStyle`) in a header, footer or note
 part SHALL fail the named-style check, since the source applies one only
 to body paragraphs.

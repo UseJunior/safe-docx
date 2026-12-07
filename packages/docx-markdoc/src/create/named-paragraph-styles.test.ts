@@ -10,7 +10,7 @@ import { lintCreationSource, runCreateCommand } from './cli-create.js';
 import { createDocumentFromMarkdoc, type CreationCertificate } from './create.js';
 import { lowerCreationMarkdoc, type CreationLowering } from './lower.js';
 import { projectSourceText } from './oracle.js';
-import { namedStyleReadback } from './readback.js';
+import { namedStyleReadback, readCreatedDocx } from './readback.js';
 import { pullCreationEdits } from './pull.js';
 
 const TEST_FEATURE = 'add-created-named-paragraph-styles';
@@ -377,6 +377,13 @@ describe('Traceability: named paragraph styles in created documents', () => {
       // A style the profile does not define, added to styles.xml, fails too.
       const extra = await certificateOf((lowering) => ({ ...lowering, spec: { ...lowering.spec, styles: [...lowering.spec.styles!, { styleId: 'Stray', name: 'Stray', type: 'paragraph' }] } }));
       expect(extra.checks.styles?.mismatches).toEqual([{ style: 'Stray', expected: null, actual: 'type=paragraph name="Stray"' }]);
+      // A second definition with a named style's ID stays in its read-back token, so it cannot replace the first unseen.
+      const created = await createDocumentFromMarkdoc(AGREEMENT, { profile: PROFILE });
+      const duplicated = await JSZip.loadAsync(created.docx);
+      const stylesXml = await duplicated.file('word/styles.xml')!.async('string');
+      duplicated.file('word/styles.xml', stylesXml.replace(/<w:style w:type="paragraph" w:styleId="Definition">[^]*?<\/w:style>/u, (style) => `${style.replace('w:hanging="720"', 'w:hanging="360"')}${style}`));
+      expect((await readCreatedDocx(await duplicated.generateAsync({ type: 'nodebuffer' }))).styles.Definition)
+        .toBe('type=paragraph name="Definition" basedOn=Normal ind.left=720 ind.hanging=360 | type=paragraph name="Definition" basedOn=Normal ind.left=720 ind.hanging=720');
       // So does a house style the source does not call for (a header style without a header), and an ID that names an
       // inherited object key.
       for (const styleId of ['Header', 'TOC1', 'FootnoteText', 'FootnoteReference', '__proto__', '(document defaults)']) {
@@ -457,7 +464,8 @@ describe('Traceability: named paragraph styles in created documents', () => {
         (xml: string) => xml.replace(definition, `${definition}<w:next w:val="BodyText"/>`),
         (xml: string) => xml.replace(definition, `${definition}<w:link w:val="DefinitionChar"/>`),
         (xml: string) => xml.replace(definition, '<w:style w:type="paragraph" w:styleId="Definition" w:default="1"><w:name w:val="Definition"/>'),
-        // A second definition with the same ID, which a reader would apply in place of the first.
+        // A second, different definition with the same ID, before or after the first.
+        (xml: string) => xml.replace(/<w:style w:type="paragraph" w:styleId="Definition">[^]*?<\/w:style>/u, (style) => `${style.replace('w:hanging="720"', 'w:hanging="360"')}${style}`),
         (xml: string) => xml.replace(/<w:style w:type="paragraph" w:styleId="Definition">[^]*?<\/w:style>/u, (style) => `${style}${style.replace('w:hanging="720"', 'w:hanging="360"')}`),
       ]) {
         const result = await restyled(change);
