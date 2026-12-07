@@ -651,19 +651,23 @@ describe('set-aside blocks are ones every longest alignment pairs', () => {
 
   // Line endings the comparison reads as a line feed, after it parses,
   // serializes and parses each document again.
-  const lineEndings: Array<[string, string]> = [
-    ['next line', String.fromCharCode(0x85)],
-    ['line separator', String.fromCharCode(0x2028)],
-    ['paragraph separator', String.fromCharCode(0x2029)],
-    ['carriage return reference', '&#13;'],
-    ['carriage return and line feed', '\r\n'],
+  const nextRun = '</w:t></w:r><w:r><w:t xml:space="preserve">';
+  const lineEndings: Array<[string, string, string]> = [
+    ['next line', String.fromCharCode(0x85), '\n'],
+    ['line separator', String.fromCharCode(0x2028), '\n'],
+    ['paragraph separator', String.fromCharCode(0x2029), '\n'],
+    ['carriage return reference', '&#13;', '\n'],
+    ['carriage return and line feed', '\r\n', '\n'],
+    // A tag between a carriage return and a line feed keeps them two line endings.
+    ['carriage return reference ending one run and a line feed starting the next', `&#13;${nextRun}\n`, '\n\n'],
+    ['carriage return ending one run and a line feed starting the next', `\r${nextRun}\n`, '\n\n'],
   ];
-  for (const [label, ending] of lineEndings) {
+  for (const [label, ending, asRead] of lineEndings) {
     test(`text with a ${label} is keyed as the comparison reads it, so look-alike copies written with a line feed are seen`, async () => {
       const twoLines = (index: number, separator: string, pPr = '') => said(`Distinct clause ${index}${separator}continuation.`, pPr);
       const common = [...distinct('Prefix', 2), ...Array.from({ length: 20 }, (_, index) => twoLines(index, ending)), ...distinct('Suffix', 2)];
       const extra = distinct('Extra', 4);
-      const copies = Array.from({ length: 20 }, (_, index) => twoLines(index, '\n', spaced(240)));
+      const copies = Array.from({ length: 20 }, (_, index) => twoLines(index, asRead, spaced(240)));
       const { full } = await expectSameAsFull(
         await buildDocxFromBodyXml([...common, ...extra].join('')),
         await buildDocxFromBodyXml([...copies, ...extra, ...common].join('')));
@@ -726,10 +730,20 @@ describe('set-aside blocks are ones every longest alignment pairs', () => {
       table,
       '<w:p w:rsidR="00AB12CD"><w:r w:rsidR="00AB12CD"><w:t>Stamped</w:t></w:r></w:p>',
       ...lineEndings.map(([, ending]) => said(`Two${ending}lines`)),
+      // A list style named through a reference to a separator, which the second parse reads as a space.
+      `<w:p><w:pPr><w:pStyle w:val="List&#x85;Style"/></w:pPr><w:r><w:t>Styled into the list.</w:t></w:r></w:p>`,
       said('A reference to a line feed&#10;and a tab&#9;.'),
       field.replace(' PAGE ', ` PAGE${String.fromCharCode(0x85)}\\* MERGEFORMAT `),
     ];
-    const document = await numbered(blocks.join(''));
+    const listStyle = `<w:styles xmlns:w="${W}"><w:style w:type="paragraph" w:styleId="List Style"><w:name w:val="List Style"/>` +
+      `<w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr></w:style></w:styles>`;
+    const styled = await DocxArchive.load(await numbered(blocks.join('')));
+    styled.setFile('word/styles.xml', listStyle);
+    styled.setFile('word/_rels/document.xml.rels', (await styled.getFile('word/_rels/document.xml.rels'))!.replace('</Relationships>',
+      '<Relationship Id="rIdStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>'));
+    styled.setFile('[Content_Types].xml', (await styled.getFile('[Content_Types].xml'))!.replace('</Types>',
+      '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>'));
+    const document = await styled.save();
     const planned = await planAlignmentKeys(document, document);
     expect(planned).toBeDefined();
     const archive = await DocxArchive.load(document);
@@ -741,7 +755,10 @@ describe('set-aside blocks are ones every longest alignment pairs', () => {
       stylesXml: (await archive.getStylesXml()) ?? undefined,
     });
     const children = Array.from(bodyElement.childNodes).filter((node) => node.nodeType === 1) as Element[];
-    expect(planned!.original).toEqual(siblingAlignmentKeys(children, identities));
+    const engineKeys = siblingAlignmentKeys(children, identities);
+    // The styled paragraph is in the list, as the comparison reads its style name.
+    expect(engineKeys.find((key) => key.includes('Styled into the list.'))).toContain('1:0');
+    expect(planned!.original).toEqual(engineKeys);
     expect(planned!.uncertain).toBe(0);
   }, 120_000);
 

@@ -511,16 +511,21 @@ function reserializeBlocks(revisedXml: string, blockXml: string): string {
 const PREDEFINED_ENTITIES: Readonly<Record<string, string>> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 
 /**
- * An attribute value as a parser reads it: literal line endings (xmldom's
- * set, NEL and the Unicode separators included) and tabs normalized to spaces, then character and predefined entity references
- * decoded (a reference to a tab stays a tab).
+ * An attribute value as the comparison reads it, after it parses, serializes
+ * and parses each document again: literal line endings (xmldom's set, NEL
+ * and the Unicode separators included) and tabs normalized to spaces, then
+ * character and predefined entity references decoded (a reference to a
+ * tab, carriage return or line feed stays one, because the serializer
+ * escapes it), then the NEL and separators that references produced, which
+ * the serializer writes as they are, normalized to spaces on the second
+ * parse.
  */
 function decodedAttributeValue(value: string): string {
   return value.replace(/\r[\n\u0085]/gu, '\n').replace(/[\r\u0085\u2028\u2029]/gu, '\n').replace(/[\t\n]/gu, ' ').replace(/&(?:#x([0-9a-fA-F]+)|#(\d+)|(\w+));/gu, (reference, hex: string | undefined, decimal: string | undefined, name: string | undefined) => {
     if (name !== undefined) return PREDEFINED_ENTITIES[name] ?? reference;
     const code = Number.parseInt(hex ?? decimal!, hex ? 16 : 10);
     return code <= 0x10ffff ? String.fromCodePoint(code) : reference;
-  });
+  }).replace(/[\u0085\u2028\u2029]/gu, ' ');
 }
 
 /** A decimal id as the number it names (`+2`, `02` and `2` alike); other spellings as written. */
@@ -641,8 +646,10 @@ interface ScannedParagraph {
 }
 
 interface ScannedBlock {
-  /** Character data, references not yet decoded. */
+  /** Character data as the comparison reads it, each text node decoded on its own (see `decodedText`). */
   text: string;
+  /** Whether every text node could be read exactly. */
+  textExact: boolean;
   /** Whether every element child is named `pPr`. */
   onlyParagraphProperties: boolean;
   /** `w:instrText` contents, decoded as `decodedText` reads them, and `w:fldChar` types, each in document order. */
@@ -658,7 +665,7 @@ interface ScannedBlock {
  * that `w` alone names the WordprocessingML namespace.
  */
 function scanStory(xml: string, blocks: readonly Block[]): { blocks: ScannedBlock[]; paragraphs: ScannedParagraph[] } | undefined {
-  const scanned: ScannedBlock[] = blocks.map(() => ({ text: '', onlyParagraphProperties: true, instructions: [], fieldCharacters: [] }));
+  const scanned: ScannedBlock[] = blocks.map(() => ({ text: '', textExact: true, onlyParagraphProperties: true, instructions: [], fieldCharacters: [] }));
   const paragraphs: ScannedParagraph[] = [];
   /** Open paragraphs, innermost last, with the depth of their children and whether `w:pPr` is unseen (0), open (1) or closed (2). */
   const open: Array<{ paragraph: ScannedParagraph; childDepth: number; properties: 0 | 1 | 2 }> = [];
@@ -675,7 +682,12 @@ function scanStory(xml: string, blocks: readonly Block[]): { blocks: ScannedBloc
     if (tagOpen < 0) break;
     const end = tagEnd(xml, tagOpen);
     if (end < 0) return undefined;
-    if (current >= 0 && tagOpen > at) scanned[current]!.text += xml.slice(at, tagOpen);
+    // Each text node is read on its own: a tag between a carriage return and a line feed keeps them two line endings.
+    if (current >= 0 && tagOpen > at) {
+      const text = decodedText(xml.slice(at, tagOpen));
+      if (text === undefined) scanned[current]!.textExact = false;
+      else scanned[current]!.text += text;
+    }
     const name = tagName(xml, tagOpen);
     if (xml[tagOpen + 1] === '/') {
       depth -= 1;
@@ -807,7 +819,9 @@ function numberingIdentities(
   const resolved = new Map<string, ReturnType<typeof resolveParagraphNumbering>>();
   const resolve = (signature: string): ReturnType<typeof resolveParagraphNumbering> => {
     if (!resolved.has(signature)) {
-      const paragraph = parseXml(`<w:p xmlns:w="${W_NS}"><w:pPr>${signature}</w:pPr></w:p>`).documentElement;
+      // Read after the same parse, serialize and parse the comparison applies to the document.
+      const once = parseXml(`<w:p xmlns:w="${W_NS}"><w:pPr>${signature}</w:pPr></w:p>`);
+      const paragraph = parseXml(new XMLSerializer().serializeToString(once)).documentElement;
       resolved.set(signature, resolveParagraphNumbering(paragraph, styles, numbering));
     }
     return resolved.get(signature)!;
@@ -923,7 +937,7 @@ function bodyAlignmentKeys(
     const membership = numberingListMembership(block.name === 'w:p' ? identity(index) : undefined);
     if ((block.name === 'w:p' || block.name === 'w:tbl') && !blockXml.includes('xmlns')) {
       const attributes = startTagAttributes(blockXml.slice(0, tagEnd(blockXml, 0)));
-      const text = decodedText(scanned[index]!.text);
+      const text = scanned[index]!.textExact ? scanned[index]!.text : undefined;
       if (attributes?.every(([name]) => stamp.test(name)) && text !== undefined &&
           (text !== '' || (block.name === 'w:p' && scanned[index]!.onlyParagraphProperties))) {
         alignment.push(JSON.stringify([W_NS, block.name.slice(2), text, '', [], '', '[]', membership]));
@@ -1033,6 +1047,7 @@ export function longestAlignments(original: readonly string[], revised: readonly
   }
   const total = offsets[original.length]!;
   const budget = currentTimeBudget();
+  budget.check('elision.plan');
   const ending = new Int32Array(total);
   const starting = new Int32Array(total);
   /** `tails[k]`: the smallest last column of a chain of length k + 1 seen so far. */
@@ -1065,6 +1080,7 @@ export function longestAlignments(original: readonly string[], revised: readonly
   for (let n = 0; n < total; n++) if (ending[n]! > longest) longest = ending[n]!;
   const atPosition = new Int32Array(longest + 1);
   for (let n = 0; n < total; n++) if (ending[n]! + starting[n]! - 1 === longest) atPosition[ending[n]!]! += 1;
+  budget.check('elision.plan');
   const forced = new Int32Array(original.length).fill(-1);
   const contested: Array<[number, number]> = [];
   for (let i = 0; i < original.length; i++) {
@@ -1211,7 +1227,7 @@ async function alignmentView(
         }
         keptBlocks.push(block);
       }
-      const empty: ScannedBlock = { text: '', onlyParagraphProperties: false, instructions: [], fieldCharacters: [] };
+      const empty: ScannedBlock = { text: '', textExact: true, onlyParagraphProperties: false, instructions: [], fieldCharacters: [] };
       const fields = fieldContexts(keptBlocks.map((block) => block < 0 ? empty : scan.blocks[block]!));
       // A kept block's key can change only through the field around it or, below, the list it is numbered in.
       let keptKeysUnchanged = true;
@@ -1269,6 +1285,7 @@ export async function planUnchangedRunElision(
   const originalBlocks = originalBody.blocks.map((block) => originalXml.slice(block.start, block.end));
   const revisedBlocks = revisedBody.blocks.map((block) => revisedXml.slice(block.start, block.end));
   const stripW14 = originalBindings.get('w14') === W14_NS && revisedBindings.get('w14') === W14_NS;
+  checkTimeBudget('elision.plan');
   const anchors = patienceAnchors(
     originalBlocks.map((xml) => blockKey(xml, stripW14)),
     revisedBlocks.map((xml) => blockKey(xml, stripW14)),
@@ -1282,6 +1299,7 @@ export async function planUnchangedRunElision(
   const originalView = await alignmentView(originalArchive, originalXml, originalBody.blocks, stripW14, bookmarkIdsAsWritten, numberingEnabled);
   const revisedView = await alignmentView(revisedArchive, revisedXml, revisedBody.blocks, stripW14, bookmarkIdsAsWritten, numberingEnabled);
   if (!originalView || !revisedView) return undefined;
+  checkTimeBudget('elision.plan');
   const originalFull = originalView.keys([]);
   const revisedFull = revisedView.keys([]);
   if (!originalFull || !revisedFull) return undefined;
