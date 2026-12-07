@@ -6,10 +6,12 @@
 reference typed as plain text in a creation source as an `XREF_BARE_TEXT`
 warning with its source line. A reference is the word `Section` or `Article`
 (capitalised, lower case or all capitals), one space or no-break space, and a
-number that does not run on into a letter, a digit or a hyphen (so a Treasury Regulations citation such as `Section 1.704-1(b)(2)` is not
-a reference). `Section` with a dotted
-number and optional lower-case clause letters (`Section 1.01`,
-`Section 2.04(b)(ii)`, `Section 14.8.1`) and `Article` with an upper-case Roman numeral not
+number that does not run on into a letter, a digit, `(`, a hyphen or an en dash
+(so a Treasury Regulations citation such as `Section 1.704-1(b)(2)` or a range
+`Section 1.01–1.02` is not a reference, and no match stops short inside a
+longer citation). `Section` with a dotted
+number and optional clause parts in parentheses (`Section 1.01`,
+`Section 2.04(b)(ii)`, `Section 1.01(a)(A)`, `Section 14.8.1`) and `Article` with an upper-case Roman numeral not
 followed by `(` SHALL always be reported; `Section` with an undotted number
 and `Article` with a decimal SHALL be reported only when a target matches.
 The text of headings, paragraphs, list items, quotes, table cells and
@@ -25,7 +27,10 @@ suggestion then being `{% xref to="<id>" /%}`, or equals the reference's
 number alone, the suggestion then being the typed word followed by
 `{% xref to="<id>" /%}`. The warning SHALL name every matching target, and a
 reference no target matches SHALL say so and point to `{% literal %}` for a
-reference to another document.
+reference to another document. Where the grammar refuses an xref (a
+note-to-draft anchor, a `##`/`###` heading of a document with `{% toc /%}`,
+or the heading or list item a `show="text"` xref shows), the warning SHALL
+name the target and say why, and SHALL offer no markup.
 
 Warnings SHALL NOT change any output: no text is rewritten, `create` exits 0
 and writes the outputs of the same build without the check, and the
@@ -56,6 +61,7 @@ instead be an `ERROR XREF_BARE_TEXT` line, the command SHALL exit 1, and
 - **WHEN** `validate --create --fail-on-bare-xref` and `create --fail-on-bare-xref` run on it
 - **THEN** each SHALL exit 1 with one `ERROR XREF_BARE_TEXT` line per reference and nothing on stdout
 - **AND** `create` SHALL NOT make its output directory
+- **AND** a source that gains a bare reference after the early check, before the build reads it, SHALL still fail with nothing published
 - **AND** a source without bare references SHALL build the same bytes with the flag as without it
 - **AND** `validate --fail-on-bare-xref` without `--create` SHALL be a usage error
 
@@ -65,7 +71,9 @@ instead be an `ERROR XREF_BARE_TEXT` line, the command SHALL exit 1, and
 - **THEN** a number no target renders SHALL be reported with no suggestion and the `{% literal %}` hint
 - **AND** `ARTICLE I`, `section 1.01(a)` and `SECTION 1.01` SHALL resolve to the Article, clause and Section ids, through formatting, line breaks and no-break spaces, with the line of each
 - **AND** footnotes, quotes and table cells SHALL be scanned, and literal, fill-in, rationale and frontmatter text SHALL NOT be
-- **AND** plural, range, statute (`Section 409A`), Treasury Regulations (`Section 1.704-1(b)(2)`), `subsection` and unmatched undotted forms SHALL NOT be reported, and none SHALL fail
+- **AND** a match after skipped content spanning lines SHALL carry the later line, and `Section 1.01(a)(A)` and `Section 3.03(1)` SHALL match whole
+- **AND** in a note-to-draft anchor, a heading listed by `{% toc /%}` and a heading shown by a text xref, the warning SHALL name the target with no suggestion
+- **AND** plural, range (`Section 1.01–1.02`), statute (`Section 409A`), Treasury Regulations (`Section 1.704-1(b)(2)`), `subsection`, `Article IVé`, `Section 1.01(a)word` and unmatched undotted forms SHALL NOT be reported, and none SHALL fail
 
 #### Scenario: [SDX-MDOC-BAREXREF-05] list and run-in numbers resolve and the suggestion builds
 - **GIVEN** a list whose item `2(b)` has an id, and run-in paragraphs whose article and section have ids

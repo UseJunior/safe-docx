@@ -663,8 +663,9 @@ also lists the warnings in a `warnings` array of its JSON. With
 `--fail-on-bare-xref`, each becomes an `ERROR XREF_BARE_TEXT` line and the
 command exits 1; `create` then stops before it makes the output directory.
 
-- Always reported: `Section` with a dotted number and optional clause letters
-  (`Section 1.01`, `Section 2.04(b)(ii)`, `Section 14.8.1`) and `Article` with an upper-case
+- Always reported: `Section` with a dotted number and optional clause parts
+  (`Section 1.01`, `Section 2.04(b)(ii)`, `Section 1.01(a)(A)`,
+  `Section 14.8.1`) and `Article` with an upper-case
   Roman numeral (`Article IV`), whether or not a target has that number; one
   with no target says so. The word may be `Section`, `section` or `SECTION`
   (likewise Article), followed by a space or a no-break space.
@@ -680,10 +681,13 @@ command exits 1; `create` then stops before it makes the output directory.
   and footers). Wrap a reference to another document in `{% literal %}`
   (`{% literal %}Section 2.01 of the Credit Agreement{% /literal %}`) to keep
   it as text without a warning.
+- In a note-to-draft anchor, a heading listed by `{% toc /%}`, or a heading
+  or list item that a `{% xref show="text" /%}` shows, an xref is refused, so
+  the warning names the target and says why, with no markup to paste.
 - Not matched: plural and range forms (`Sections 1.01 and 1.02`,
-  `Sections 1.01-1.03`), `§ 1.01`, `subsection 1.01`, and numbers that run on
-  into a letter, a digit or a hyphen (`Section 409A`,
-  the Treasury Regulations citation `Section 1.704-1(b)(2)`).
+  `Section 1.01–1.02`), `§ 1.01`, `subsection 1.01`, and numbers that run on
+  into a letter, a digit, `(`, a hyphen or an en dash (`Section 409A`, the
+  Treasury Regulations citation `Section 1.704-1(b)(2)`).
 
 `create` writes four files:
 

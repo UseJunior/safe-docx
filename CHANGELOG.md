@@ -9,7 +9,8 @@
   number it matches now (computed as for the xref's cached result) and the
   markup to paste over it; `validate --create` also lists the warnings in its
   JSON. Undotted forms (`Section 2(b)`) are reported only when a target has
-  that number. Nothing is rewritten and the outputs are unchanged;
+  that number; where an xref cannot stand (a note anchor, a heading listed by
+  `{% toc /%}`) the warning names the target without markup. Nothing is rewritten and the outputs are unchanged;
   `--fail-on-bare-xref` makes each one an error and writes nothing. Text in
   `{% literal %}` is not scanned, for references to other documents. (#1711)
 - `docx-markdoc create` writes notes to draft. An inline

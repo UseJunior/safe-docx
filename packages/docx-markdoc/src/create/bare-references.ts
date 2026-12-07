@@ -26,7 +26,8 @@ import { lineOf } from './validate.js';
  * What matches: the word Section or Article (capitalised, lower case or all
  * capitals), one space or no-break space, then a number.
  * - Always reported: `Section` with a dotted number and optional clause
- *   letters, `Section 1.01`, `Section 2.04(b)(ii)`, `Section 14.8.1`, and `Article` with an
+ *   parts in parentheses, `Section 1.01`, `Section 2.04(b)(ii)`,
+ *   `Section 1.01(a)(A)`, `Section 14.8.1`, and `Article` with an
  *   upper-case Roman numeral, `Article IV` (not followed by "(": a full
  *   reference to a clause directly under an Article is refused by xref).
  * - Reported only when it matches a number the document renders at a
@@ -34,9 +35,16 @@ import { lineOf } from './validate.js';
  *   for a numbered list item, and `Article` with a decimal, `Article 2` for
  *   a run-in article. Elsewhere such text is too often about another
  *   document or a statute.
- * The number may not run on into a letter, a digit or a hyphen, so `Section 409A`, a Treasury Regulations citation such as
- * `Section 1.704-1(b)(2)` and `Article Ice` are not references. Plural and range forms ("Sections 1.01
- * and 1.02", "Sections 1.01-1.03") are not matched.
+ * The number may not run on into a letter, a digit, "(", a hyphen or an en
+ * dash, so `Section 409A`, a Treasury Regulations citation such as
+ * `Section 1.704-1(b)(2)`, a range `Section 1.01–1.02` and `Article Ice`
+ * are not references, and a match never stops short inside a longer
+ * citation. Plural forms ("Sections 1.01 and 1.02") are not matched.
+ *
+ * Where an xref cannot stand (a note-to-draft anchor, a heading listed by
+ * `{% toc /%}`, a heading or list item a `show="text"` xref shows), the
+ * reference is still reported with its target, but no markup is offered and
+ * the warning says why.
  *
  * Which target: the `{% #id %}` heading, list item or run-in paragraph whose
  * full cross-reference number, as create computes it for the REF field's
@@ -61,7 +69,23 @@ export type BareReferenceText = {
   /** Reported even without a matching target (the issue's baseline forms). */
   always: boolean;
   line?: number;
+  /** Where an xref cannot stand, so no markup is suggested; see {@link XREF_HOSTILE_PLACES}. */
+  place?: XrefHostilePlace;
 };
+
+/**
+ * Text that is scanned but where the grammar refuses an `{% xref %}`: a
+ * note-to-draft anchor, a `##`/`###` heading of a document with a table of
+ * contents (a TC entry), and the heading or list item a `show="text"` xref
+ * shows. The reference is still reported with its target, and the warning
+ * says why no markup is offered.
+ */
+export const XREF_HOSTILE_PLACES = {
+  'ntd-anchor': 'it sits in a {% ntd %} anchor, which cannot hold an {% xref %}; move it out of the anchor first',
+  'toc-heading': 'it sits in a heading listed by {% toc /%}, which cannot hold an {% xref %}',
+  'text-target': 'it sits in a heading or list item that a {% xref show="text" /%} shows, which cannot hold an {% xref %}',
+} as const;
+export type XrefHostilePlace = keyof typeof XREF_HOSTILE_PLACES;
 
 /** A `{% #id %}` target with a number, and the full number an xref to it shows. */
 export type NumberedTarget = { id: string; full: string };
@@ -74,7 +98,7 @@ export type BareCrossReference = {
   text: string;
   /** Ids of the targets that render this number now, in document order; empty when none does. */
   targets: string[];
-  /** The markup that would replace the typed reference, for the first target. */
+  /** The markup that would replace the typed reference, for the first target; absent where an xref cannot stand. */
   suggestion?: string;
 };
 
@@ -84,9 +108,13 @@ const OPAQUE_TAGS = new Set(['xref', 'literal', 'fill', 'tc', 'esign-anchor', 'r
 const STOP = '￼';
 /**
  * Linear: each alternative is a fixed word, one separator and a number whose
- * pieces are told apart by their first character, with one lookahead.
+ * pieces are told apart by their first character, with one lookahead. The
+ * lookahead also refuses "(", so a match never backtracks out of a clause
+ * suffix it could not finish ("Section 1.01(a)word" is no reference, not
+ * "Section 1.01"), and refuses a hyphen or en dash, which continue a
+ * citation or a range.
  */
-const REFERENCE_RE = /\b(Section|section|SECTION|Article|article|ARTICLE)[ \u00A0](?:(\d+(?:\.\d+)*(?:\([a-z]+\))*)(?![A-Za-z0-9-]|\.\d)|([IVXLC]+)(?![A-Za-z0-9(]))/gu;
+const REFERENCE_RE = /\b(Section|section|SECTION|Article|article|ARTICLE)[ \u00A0](?:(\d+(?:\.\d+)*(?:\([A-Za-z0-9]+\))*)(?![\p{L}\p{N}(\-\u2013]|\.\d)|([IVXLC]+)(?![\p{L}\p{N}(\-\u2013]))/gu;
 
 /**
  * The plain-text section and article references in a parsed creation source,
@@ -94,22 +122,37 @@ const REFERENCE_RE = /\b(Section|section|SECTION|Article|article|ARTICLE)[ \u00A
  */
 export function findBareReferenceText(document: MarkdocNode): BareReferenceText[] {
   const found: BareReferenceText[] = [];
-  const walk = (node: MarkdocNode): void => {
+  const all = (node: MarkdocNode): MarkdocNode[] => [node, ...node.children.flatMap(all)];
+  const nodes = all(document);
+  const tableOfContents = nodes.some((node) => node.type === 'tag' && node.tag === 'toc');
+  const textTargets = new Set(nodes.filter((node) => node.type === 'tag' && node.tag === 'xref' && node.attributes.show === 'text').map((node) => String(node.attributes.to)));
+  const walk = (node: MarkdocNode, place: XrefHostilePlace | undefined): void => {
     if (node.type === 'tag' && OPAQUE_TAGS.has(node.tag ?? '')) return;
     if (node.type === 'inline') {
-      scanInline(node, found);
+      scanInline(node, found, place);
       return;
     }
-    node.children.forEach(walk);
+    let own = place;
+    if ((node.type === 'heading' || node.type === 'item') && node.attributes.id !== undefined && textTargets.has(String(node.attributes.id))) own = 'text-target';
+    else if (node.type === 'heading' && tableOfContents && Number(node.attributes.level) >= 2) own = 'toc-heading';
+    // A list item's own text is its target content; its nested lists are items of their own.
+    node.children.forEach((child) => walk(child, child.type === 'list' ? undefined : own));
   };
-  walk(document);
+  walk(document, undefined);
   return found;
 }
 
 /** Scan one run of inline content, counting soft and hard breaks for the line of each match. */
-function scanInline(inline: MarkdocNode, found: BareReferenceText[]): void {
+function scanInline(inline: MarkdocNode, found: BareReferenceText[], place: XrefHostilePlace | undefined): void {
   let text = '';
   const breaks: number[] = [];
+  // Spans of text inside a {% ntd %} anchor, [start, end).
+  const anchors: Array<[number, number]> = [];
+  // A skipped tag still spans its lines: count its breaks, so later matches keep their line.
+  const skip = (node: MarkdocNode): void => {
+    if (node.type === 'softbreak' || node.type === 'hardbreak') breaks.push(text.length);
+    node.children.forEach(skip);
+  };
   const read = (node: MarkdocNode): void => {
     if (node.type === 'text') {
       text += String(node.attributes.content ?? '');
@@ -117,7 +160,12 @@ function scanInline(inline: MarkdocNode, found: BareReferenceText[]): void {
       breaks.push(text.length);
       text += node.type === 'softbreak' ? ' ' : '\n';
     } else if (node.type === 'code' || (node.type === 'tag' && OPAQUE_TAGS.has(node.tag ?? ''))) {
+      skip(node);
       text += STOP;
+    } else if (node.type === 'tag' && node.tag === 'ntd') {
+      const start = text.length;
+      node.children.forEach(read);
+      anchors.push([start, text.length]);
     } else {
       node.children.forEach(read);
     }
@@ -132,7 +180,9 @@ function scanInline(inline: MarkdocNode, found: BareReferenceText[]): void {
     // Roman numerals name Articles only.
     if (kind === 'section' && roman !== undefined) continue;
     const line = first === undefined ? undefined : first + breaks.filter((offset) => offset < match.index).length;
-    found.push({ text: whole.replace(/\u00A0/gu, ' '), word: word!, kind, number, always, ...(line === undefined ? {} : { line }) });
+    const end = match.index + whole.length;
+    const at = anchors.some(([start, stop]) => match.index < stop && end > start) ? 'ntd-anchor' : place;
+    found.push({ text: whole.replace(/\u00A0/gu, ' '), word: word!, kind, number, always, ...(line === undefined ? {} : { line }), ...(at ? { place: at } : {}) });
   }
 }
 
@@ -153,8 +203,11 @@ export function resolveBareReferences(references: readonly BareReferenceText[], 
     const matched = whole.length > 0 ? whole : numberOnly;
     if (matched.length === 0 && !reference.always) return [];
     const markup = (id: string) => (whole.length > 0 ? `{% xref to="${id}" /%}` : `${reference.word} {% xref to="${id}" /%}`);
+    const hostile = reference.place === undefined ? undefined : XREF_HOSTILE_PLACES[reference.place];
     const message = matched.length > 0
-      ? `"${reference.text}" is plain text and will not follow renumbering; did you mean ${matched.map((target) => markup(target.id)).join(' or ')}?`
+      ? hostile
+        ? `"${reference.text}" is plain text and will not follow renumbering; it is the number of ${matched.map((target) => `{% #${target.id} %}`).join(' or ')}, but ${hostile}.`
+        : `"${reference.text}" is plain text and will not follow renumbering; did you mean ${matched.map((target) => markup(target.id)).join(' or ')}?`
       : `"${reference.text}" is plain text and will not follow renumbering, and no heading, list item or run-in paragraph with a {% #id %} has that number; mark the one it means with {% #id %} and use {% xref %}, or, if it names another document, wrap it in {% literal %}.`;
     return [{
       code: BARE_XREF_CODE,
@@ -162,7 +215,7 @@ export function resolveBareReferences(references: readonly BareReferenceText[], 
       ...(reference.line === undefined ? {} : { line: reference.line }),
       text: reference.text,
       targets: matched.map((target) => target.id),
-      ...(matched.length > 0 ? { suggestion: markup(matched[0]!.id) } : {}),
+      ...(matched.length > 0 && !hostile ? { suggestion: markup(matched[0]!.id) } : {}),
     }];
   });
 }

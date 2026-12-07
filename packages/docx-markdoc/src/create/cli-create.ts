@@ -606,7 +606,8 @@ export async function runCreateCommand(
   const ops = { ...DEFAULT_FILE_OPS, ...deps.fileOps };
   // Internal notes in the DOCX are announced in every output's name, as compile names its internal redline.
   const stem = `${path.basename(options.markdocPath, path.extname(options.markdocPath))}${options.includeInternalComments ? INTERNAL_NOTES_STEM_SUFFIX : ''}`;
-  // --fail-on-bare-xref fails before the output directory is made or any output is touched (#1711).
+  // --fail-on-bare-xref fails before the output directory is made or any output is touched (#1711); the build
+  // checks again on the source it reads.
   if (options.failOnBareXref) await lintCreationSource(options.markdocPath, { ...(options.profilePath ? { profilePath: options.profilePath } : {}), notes: notesOptionsOf(options), failOnBareXref: true });
   // A failed run publishes nothing, so it also takes back the directories it
   // created for the output directory, when they are still empty (#1627).
@@ -746,6 +747,9 @@ async function createLocked(
     mirrorLabel: path.basename(outputs.docx),
     notes: notesOptionsOf(options),
   });
+  // Checked again on the source this build read, which may differ from the one linted before the output directory
+  // was made, so a source changed in between still writes nothing.
+  if (options.failOnBareXref && created.lowering.bareReferences.length > 0) throw bareCrossReferenceError(created.lowering.bareReferences);
 
   // The staging directory is created exclusively, so everything inside it is ours to remove.
   const staging = await mkdtemp(path.join(outputDir, `.${stem}.create-`));

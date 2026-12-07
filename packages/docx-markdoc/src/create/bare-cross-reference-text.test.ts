@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, open, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
@@ -6,6 +6,7 @@ import { afterEach, describe, expect } from 'vitest';
 import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
 import { commandHelp } from '../cli-help.js';
 import { runCli } from '../cli-run.js';
+import { runCreateCommand } from './cli-create.js';
 import { createDocumentFromMarkdoc } from './create.js';
 import { lowerCreationMarkdoc } from './lower.js';
 
@@ -149,6 +150,16 @@ describe('Traceability: warning on section references typed as plain text', () =
       // Not even the output directory was made.
       expect(await readdir(path.dirname(file))).toEqual(['agreement.mdoc']);
 
+      // A source changed to hold a bare reference after the early check (here, as the build takes its lock) still
+      // fails, and nothing is published: the build checks the source it read.
+      const racing = await sourceFile(FIXED);
+      const racingOut = path.join(path.dirname(racing), 'out');
+      const raced = await runCreateCommand([racing, racingOut, '--no-pdf', '--fail-on-bare-xref'], {
+        fileOps: { open: (async (...args: Parameters<typeof open>) => { await writeFile(racing, REPRO); return open(...args); }) as typeof open },
+      }).then(() => undefined, (error: { code?: string }) => error.code);
+      expect(raced).toBe('XREF_BARE_TEXT');
+      expect(await readdir(path.dirname(racing))).toEqual(['agreement.mdoc']);
+
       // A clean source builds the same bytes with the flag as without it.
       const clean = await sourceFile(FIXED);
       const plain = await run(['create', clean, path.join(path.dirname(clean), 'plain'), '--no-pdf']);
@@ -229,8 +240,24 @@ describe('Traceability: warning on section references typed as plain text', () =
       ].join('\n');
       expect(bare(skipped)).toEqual([]);
 
-      // Plural, range, statute and word forms are not references; none of them throws.
-      expect(bare(legal('Sections 1.01 and 1.02, Sections 1.01-1.03, Section 409A, Regulations Section 1.704-1(b)(2), subsection 1.01, Article Ice, Section 1.01a.'))).toEqual([]);
+      // Plural, range, statute and word forms are not references; none of them throws. A match never stops short
+      // inside a longer citation it cannot finish.
+      expect(bare(legal('Sections 1.01 and 1.02, Sections 1.01-1.03, Section 1.01\u20131.02, Section 409A, Regulations Section 1.704-1(b)(2), subsection 1.01, Article Ice, Article IV\u00e9, Section 1.01a, Section 1.01(a)word.'))).toEqual([]);
+      // Clause parts in capitals or digits belong to the reference.
+      expect(bare(legal('See Section 1.01(a)(A) and Section 3.03(1).')).map(([text]) => text)).toEqual(['Section 1.01(a)(A)', 'Section 3.03(1)']);
+      // Skipped content that spans lines still counts toward the line of what follows it.
+      expect(bare(legal('{% literal %}External\ntext{% /literal %} and Section 1.01.'))).toEqual([['Section 1.01', 15, '{% xref to="sec-delivery" /%}']]);
+
+      // Where an xref cannot stand, the warning names the target and says why, with no markup to paste.
+      const anchored = legal('See {% ntd id="term" %}Section 1.01{% /ntd %}.\n\n{% rationale for="term" visibility="internal" %}Check.{% /rationale %}');
+      const [inAnchor] = lowerCreationMarkdoc(anchored).bareReferences;
+      expect(inAnchor).toMatchObject({ text: 'Section 1.01', targets: ['sec-delivery'], line: 14 });
+      expect(inAnchor).not.toHaveProperty('suggestion');
+      expect(inAnchor!.message).toBe('"Section 1.01" is plain text and will not follow renumbering; it is the number of {% #sec-delivery %}, but it sits in a {% ntd %} anchor, which cannot hold an {% xref %}; move it out of the anchor first.');
+      const listed = legal('{% toc /%}').replace('### Payment', '### Payment under Section 1.01');
+      expect(lowerCreationMarkdoc(listed).bareReferences.map((warning) => [warning.text, warning.suggestion, warning.message.includes('listed by {% toc /%}')])).toEqual([['Section 1.01', undefined, true]]);
+      const shown = legal('See {% xref to="payment" show="text" /%}.').replace('### Payment', '### Payment under Section 1.01 {% #payment %}');
+      expect(lowerCreationMarkdoc(shown).bareReferences.map((warning) => [warning.text, warning.suggestion, warning.message.includes('show="text"')])).toEqual([['Section 1.01', undefined, true]]);
       // An undotted number is reported only when a target renders it.
       expect(bare(legal('Section 3 of the Act and Article 2.'))).toEqual([]);
     },

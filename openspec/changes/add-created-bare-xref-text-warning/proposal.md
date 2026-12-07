@@ -25,7 +25,13 @@ and nothing flags them (issue #1711).
   note-to-draft anchors. Not scanned: `{% xref %}`, `{% literal %}` (the way
   to keep a reference to another document as text), `{% fill %}`, `{% tc %}`,
   `{% esign-anchor %}`, `{% rationale %}` notes, attributes and frontmatter.
-  Plural and range forms ("Sections 1.01 and 1.02") are not matched.
+  Plural and range forms ("Sections 1.01 and 1.02", "Section 1.01–1.02") and
+  numbers running on into a letter, digit, "(", hyphen or en dash
+  (`Section 409A`, Treasury Regulations `Section 1.704-1(b)(2)`) are not
+  matched.
+- Where the grammar refuses an xref (a note-to-draft anchor, a heading listed
+  by `{% toc /%}`, the heading or list item a `show="text"` xref shows), the
+  warning names the target and says why, with no markup to paste.
 - `validate --create` prints one `warning XREF_BARE_TEXT: … (line N)` line per
   reference on stderr and adds a `warnings` array to its JSON when there is
   one; `create` prints the same lines on stderr. Warnings never change the
@@ -33,7 +39,8 @@ and nothing flags them (issue #1711).
   those of the same build without the check. Exit code stays 0.
 - `--fail-on-bare-xref` on either command makes each reference an `ERROR
   XREF_BARE_TEXT` line and exits 1; `create` then fails before the output
-  directory is made, so nothing is written.
+  directory is made, so nothing is written, and checks again on the source
+  the build reads.
 - No auto-conversion and no new authoring syntax.
 
 ## Impact
