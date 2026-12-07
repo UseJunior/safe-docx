@@ -47,9 +47,9 @@ citations. So it is opt-in, behind `--strict` (issue #1741).
 - Where the grammar refuses an xref (a note-to-draft anchor, a heading listed
   by `{% toc /%}`, the heading or list item a `show="text"` xref shows), the
   warning names the target and says why, with no markup to paste.
-- `validate --create` prints one `warning XREF_BARE_TEXT: … (line N)` line per
-  reference on stderr and adds a `warnings` array to its JSON when there is
-  one; `create` prints the same lines on stderr. Warnings never change the
+- With `--strict`, `validate --create` prints one
+  `warning XREF_BARE_TEXT: … (line N)` line per reference on stderr and adds a `warnings` array to its JSON when there is
+  one; `create --strict` prints the same lines on stderr. Warnings never change the
   outputs: nothing is rewritten, and the DOCX, text mirror and certificate are
   those of the same build without the check. Exit code stays 0.
 - `--fail-on-bare-xref` on either command makes each reference an `ERROR
