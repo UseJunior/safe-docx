@@ -611,6 +611,19 @@ export class DocxDocument {
   }
 
   /**
+   * The package part names this document reads and writes, resolved through
+   * the package and main-document relationships at load. After a call that
+   * creates the comments or footnotes parts (addComment, addFootnote and
+   * their kin) the names follow the created parts, so callers that report
+   * which parts an edit touched should read this after the edit.
+   *
+   * @see https://github.com/UseJunior/safe-docx/issues/1704
+   */
+  getPartPaths(): DocxPartPaths {
+    return this.partPaths;
+  }
+
+  /**
    * Header/footer parts selected by the live section references. Unlike the
    * archive's document.xml, the live DOM reflects references attached in this
    * session.
