@@ -117,6 +117,7 @@ export type {
   BlockSpec,
   BorderSpec,
   BreakSpec,
+  CommentRangeSpec,
   CrossReferenceNumber,
   CrossReferenceShow,
   CrossReferenceSpec,

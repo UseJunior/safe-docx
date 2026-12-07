@@ -180,7 +180,14 @@ function buildTableOfContentsEntryRuns(doc: Document, entry: TableOfContentsEntr
   ];
 }
 
-/** Build the w:r element(s) for one inline spec node. */
+/**
+ * Build the w:r element(s) for one inline spec node. A span-level drafting
+ * note's edges write comment range markers and the comment reference run.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.4.4
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.4.3
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
+ */
 export function buildInlineRuns(doc: Document, inline: InlineSpec, ctx?: BlockEmitContext): Element[] {
   switch (inline.kind) {
     case 'text': {
@@ -207,6 +214,25 @@ export function buildInlineRuns(doc: Document, inline: InlineSpec, ctx?: BlockEm
         throw new GenerationInternalError('A footnote reached the run emitter in a story that cannot carry footnotes');
       }
       return [buildFootnoteReferenceRun(doc, ctx.footnotes.allocate(inline))];
+    }
+    case 'commentRange': {
+      // A span-level drafting note (§ 17.13.4.4 / .3 / .5): the range start
+      // markers open where the span starts; at its end each range closes and
+      // its reference run follows. Absent a collector (notes disabled) the
+      // span writes nothing, as a paragraph-level note does.
+      if (!ctx?.notes) return [];
+      if (inline.edge === 'start') {
+        return ctx.notes.openRange(inline.key, inline.notes ?? []).map((id) => createWmlElement(doc, W.commentRangeStart, { 'w:id': String(id) }));
+      }
+      const ids = ctx.notes.closeRange(inline.key);
+      return [
+        ...ids.map((id) => createWmlElement(doc, W.commentRangeEnd, { 'w:id': String(id) })),
+        ...ids.map((id) => {
+          const reference = createWmlElement(doc, W.r);
+          reference.appendChild(createWmlElement(doc, W.commentReference, { 'w:id': String(id) }));
+          return reference;
+        }),
+      ];
     }
     default:
       throw new GenerationInternalError(

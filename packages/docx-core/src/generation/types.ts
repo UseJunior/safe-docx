@@ -212,7 +212,26 @@ export type ParagraphSpec = {
   note?: DraftingNoteSpec;
 };
 
-export type InlineSpec = RunSpec | FieldSpec | TabSpec | BreakSpec | FootnoteSpec | CrossReferenceSpec | TableOfContentsEntrySpec;
+export type InlineSpec = RunSpec | FieldSpec | TabSpec | BreakSpec | FootnoteSpec | CrossReferenceSpec | TableOfContentsEntrySpec | CommentRangeSpec;
+
+/**
+ * One edge of a span-level drafting note: a comment whose range is the
+ * inlines between a `start` and the `end` with the same `key`, in the same
+ * body paragraph (table cells included). The start carries the notes: each
+ * becomes one comment over that range, its `w:commentRangeStart` written at
+ * the start, its `w:commentRangeEnd` and its `w:commentReference` run at the
+ * end. Comment ids come from the same sequence as paragraph-level drafting
+ * notes and bookmarks. With drafting notes disabled both edges write nothing.
+ * Either edge shows no text.
+ */
+export type CommentRangeSpec = {
+  kind: 'commentRange';
+  edge: 'start' | 'end';
+  /** Pairs a start with its end; unique among the paragraph's ranges. */
+  key: string;
+  /** On the start edge only: the notes over the range, at least one. */
+  notes?: DraftingNoteSpec[];
+};
 
 /**
  * A table of contents: a TOC field built from TC entries

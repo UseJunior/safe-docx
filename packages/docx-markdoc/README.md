@@ -913,6 +913,43 @@ such as an unclosed tag, and headings below `###`.
   `DUPLICATE_FOOTNOTE_REFERENCE`, `FOOTNOTE_REFERENCE_WITHOUT_BODY` and
   `FOOTNOTE_BODY_WITHOUT_REFERENCE`, each with its line. Markdown `[^1]`
   footnotes are not part of the grammar.
+- **Notes to draft.** `{% ntd id="term" %}Services within 30 days{% /ntd %}`
+  marks an anchor span in body text, and top-level
+  `{% rationale for="term" visibility="external-facing" %}Confirm the delivery period.{% /rationale %}`
+  blocks attach notes to it (`visibility="internal"` for notes that must not
+  leave the firm). `visibility` is required and exact-case, as in compile;
+  any other rationale attribute, such as `precedent="Acme MSA s.4"`, is
+  metadata that stays in the source and is never rendered (a misspelling of
+  `for` or `visibility` fails). The anchor text always stays in the body. The
+  notes mode decides what the notes become; `create --notes <mode>` wins over
+  a `notes:` frontmatter key, and the default is `comments`:
+  - `comments`: each external-facing note is a Word comment over exactly the
+    anchor (author: the frontmatter `author`, else `safe-docx`; date: the
+    frontmatter `date`, else the creation epoch). Internal notes are added
+    only with `--dangerously-include-internal-comments`, which only comments
+    mode takes; every output is then named
+    `<stem> - INTERNAL COMMENTS INCLUDED.<ext>`.
+  - `footnotes`: each external-facing note is a footnote right after the
+    anchor, opened by the style profile's `noteLeadIn` (default
+    `Note to Draft:`, `""` for none) in `noteLeadInStyle` (`bold` by default,
+    `italic`, `bold-italic` or `plain`). Internal notes are dropped.
+  - `none`: every note is dropped.
+
+  An anchor holds text, bold, italic, `{% u %}` and `{% smallcaps %}`, and
+  may sit in a heading, list item, quote or table cell, but not in a footnote,
+  fill-in, literal text, TC entry or signer, nor in another anchor. A comment
+  body is the note's paragraphs as plain text joined by spaces; a footnote
+  keeps their bold and italic. Errors are `ORPHAN_RATIONALE` (a `for` with no
+  anchor), `DUPLICATE_NTD_ID`, `NTD_WITHOUT_RATIONALE`, `INVALID_RATIONALE`,
+  `INVALID_NTD` and `INVALID_NOTES_MODE`. The certificate's `notes` check
+  confirms each rendered note's placement and that the text of every note
+  that is not rendered appears in no part of the package (body, footnotes,
+  comments, headers, footers, docProps and every other part), each with a
+  negative control. A dropped note whose text the document shows anyway
+  cannot be told apart and fails the check. `pull` refuses a source with
+  notes (`PULL_NOTES_UNSUPPORTED`) before reading the certificate or the
+  edited DOCX, and writes nothing. In comments mode an anchor cannot sit in a
+  heading or list item that a text cross-reference (`show="text"`) shows.
 - `{% xref to="escrow-release" /%}` is a cross-reference: a Word REF field
   that shows the number of the list item marked `{% #escrow-release %}` and
   updates when the document is renumbered. Mark the target by ending a
