@@ -211,7 +211,10 @@ may change any text before or after it, including words typed right at its
 edge, and the control's `w:sdtPr` (alias, tag, placeholder, data binding)
 and content stay byte for byte in the clean and tracked documents. Text
 typed at the control's edge goes outside it and takes the formatting of the
-plain text beside it, never the control's. A paragraph inserted after one
+plain text beside it, never the control's (in a paragraph with no other text,
+the paragraph mark's). The diff treats the control as one unit, so a word it
+shares with the plain text beside it, or a repeat of its text nearby, does
+not stop an edit to that plain text. A paragraph inserted after one
 takes its run formatting from text outside the control too, so a paragraph
 whose only text is in a control needs a `style-source` elsewhere, and a
 `format-source` must name text outside every control. Block-level controls

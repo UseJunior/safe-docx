@@ -9,8 +9,10 @@ opaque atom: its `w:sdt` element, including `w:sdtPr` (alias, tag,
 placeholder and data binding) and its content, SHALL be byte-identical in the
 clean output and the tracked output, and no revision SHALL be written inside
 it. A pure insertion at a control's edge SHALL be written outside the
-control. Generated text SHALL take its run formatting from runs outside every
-control. An edit that changes a control's text, inserts strictly inside it,
+control, and the diff SHALL align each control as one unit rather than
+by its tokens. Generated text SHALL take its run formatting from runs
+outside every control, or from the paragraph mark when the paragraph has no
+other text. An edit that changes a control's text, inserts strictly inside it,
 removes text across its edge, deletes its paragraph or retains formatting
 inside it SHALL fail before mutation, in compile and in validation against
 the source, with `CONTENT_CONTROL_EDIT_UNSUPPORTED` naming the control's
@@ -24,6 +26,7 @@ editable.
 - **WHEN** canonical Markdoc changes words before the control, after it, or removes the whole run before it
 - **THEN** the certificate SHALL pass, and the clean and tracked outputs SHALL hold the source's inline control byte for byte with no revision inside it
 - **AND** the clean output and the accept-all projection SHALL hold the revised text, and the reject-all projection the source text
+- **AND** an edit of plain text that shares a word with the control, or that repeats the control's text before or after it, SHALL compile the same way
 
 #### Scenario: [SDX-MDOC-SDT-02] an insertion at either edge of an inline control is written outside the control
 - **GIVEN** the imported paragraph, and a signature line "By: " whose control ends the paragraph and is its longest run

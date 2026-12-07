@@ -573,9 +573,10 @@ function annotationMarkdoc(annotation: CanonicalAnnotation): string[] {
 function recordContentControls(report: ImportedContentControls, location: string, paragraph: Element, crossReferences: number): void {
   const scan = paragraphContentControls(paragraph);
   const fieldOrHyperlink = ['fldChar', 'instrText', 'hyperlink'].some((name) => paragraph.getElementsByTagNameNS(OOXML.W_NS, name).length > 0);
-  if (scan.unsupported) report.readOnly.push({ location, reason: scan.unsupported });
-  else if (crossReferences > 0 && scan.controls.length > 0) report.readOnly.push({ location, reason: 'beside-cross-reference' });
+  // The order compile checks them in: the cross-reference path, then fields and hyperlinks, then nesting.
+  if (crossReferences > 0) report.readOnly.push({ location, reason: 'beside-cross-reference' });
   else if (fieldOrHyperlink) report.readOnly.push({ location, reason: 'field-or-hyperlink' });
+  else if (scan.unsupported) report.readOnly.push({ location, reason: scan.unsupported });
   else for (const control of scan.controls) report.protected.push({ location, ...contentControlDetail(control) });
 }
 

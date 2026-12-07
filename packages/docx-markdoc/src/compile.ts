@@ -803,7 +803,8 @@ function insertionFormatSource(document: DocxDocument, operation: InsertOperatio
       const pinned = [...outside].sort((left, right) => (right.end - right.start) - (left.end - left.start))
         .map((span) => sourceText.slice(span.start, span.end))
         .find((text) => sourceText.indexOf(text) === sourceText.lastIndexOf(text));
-      if (pinned !== undefined) return pinned;
+      // No unique outside text: applyOperations rewrites the insertion with an outside run (insertionTemplate).
+      return pinned;
     }
   } else if (signatures.size <= 1 && !withControls) {
     return operation.formatSource;
@@ -918,11 +919,130 @@ export function placeInsertionHunks(hunks: TextHunk[], spans: RunSpan[], source:
  * rationale ranges all call this, so they agree on every hunk offset.
  */
 function bodyTextHunks(before: string, after: string, paragraph: Element, declaresFormatting: boolean): TextHunk[] {
-  const hunks = textHunks(before, after);
+  const scan = paragraphContentControls(paragraph);
+  const controls = scan.unsupported ? [] : scan.controls;
+  const hunks = (controls.length > 0 ? controlAlignedHunks(before, after, controls) : undefined) ?? textHunks(before, after);
   if (declaresFormatting) return hunks;
   // A content control's edges are markers too: an insertion never slides into or across a control.
-  const controlEdges = paragraphContentControls(paragraph).controls.flatMap((control) => [control.start, control.end]);
+  const controlEdges = controls.flatMap((control) => [control.start, control.end]);
   return placeInsertionHunks(hunks, runSpans(paragraph), before, [...rangeMarkerOffsets(paragraph), ...controlEdges]);
+}
+
+/** Bound on segment alignments tried while placing content controls in the after state. */
+const CONTROL_ALIGNMENT_LIMIT = 2048;
+
+function shiftHunks(hunks: TextHunk[], source: number, revised: number): TextHunk[] {
+  return hunks.map((hunk) => ({
+    start: hunk.start + source,
+    end: hunk.end + source,
+    replacement: hunk.replacement,
+    revisedStart: hunk.revisedStart + revised,
+    revisedEnd: hunk.revisedEnd + revised,
+  }));
+}
+
+function hunkCost(hunks: readonly TextHunk[]): number {
+  return hunks.reduce((sum, hunk) => sum + (hunk.end - hunk.start) + hunk.replacement.length, 0);
+}
+
+/**
+ * Where an empty control can sit in the after state: its offset carried
+ * through the whole-text diff, or either side of a hunk that touches it.
+ */
+function emptyControlCandidates(offset: number, whole: readonly TextHunk[]): number[] {
+  let shifted = offset;
+  const candidates = new Set<number>();
+  for (const hunk of whole) {
+    if (hunk.start <= offset && hunk.end >= offset) {
+      candidates.add(hunk.revisedStart);
+      candidates.add(hunk.revisedEnd);
+    }
+    if (hunk.end <= offset && hunk.start < offset) shifted += hunk.replacement.length - (hunk.end - hunk.start);
+  }
+  candidates.add(shifted);
+  return [...candidates].sort((left, right) => left - right);
+}
+
+/**
+ * Token hunks for a paragraph with inline content controls, diffed with each
+ * control as one unit: the control's text is matched to an occurrence of the
+ * same text in the after state, in order, and only the plain text between
+ * controls is diffed. A word the control shares with the plain text beside it
+ * is then not one token, and a repeated word beside a control is never
+ * aligned with the control's own text. Among the placements, the one with
+ * the smallest change wins (the earliest on a tie). Undefined when the after
+ * state does not hold every control's text in order: the edit then changes a
+ * control and the whole-text hunks name where.
+ *
+ * @see https://github.com/UseJunior/safe-docx/issues/1748
+ */
+function controlAlignedHunks(before: string, after: string, controls: readonly InlineContentControl[]): TextHunk[] | undefined {
+  let whole: TextHunk[] | undefined;
+  let states = new Map<number, { cost: number; hunks: TextHunk[] }>([[0, { cost: 0, hunks: [] }]]);
+  let sourceEnd = 0;
+  let evaluations = 0;
+  const segment = (sourceStart: number, sourceStop: number, revisedStart: number, revisedStop: number): TextHunk[] => {
+    evaluations += 1;
+    if (evaluations > CONTROL_ALIGNMENT_LIMIT) {
+      throw new DocxMarkdocError(
+        'FORMATTING_ALIGNMENT_TOO_COMPLEX',
+        `Paragraph alignment around content controls needs more than ${CONTROL_ALIGNMENT_LIMIT} placements; split the change into smaller source units.`,
+      );
+    }
+    return shiftHunks(textHunks(before.slice(sourceStart, sourceStop), after.slice(revisedStart, revisedStop)), sourceStart, revisedStart);
+  };
+  for (const control of controls) {
+    let candidates: number[];
+    if (control.text.length === 0) {
+      whole ??= textHunks(before, after);
+      candidates = emptyControlCandidates(control.start, whole);
+    } else {
+      candidates = [];
+      for (let index = after.indexOf(control.text); index >= 0; index = after.indexOf(control.text, index + 1)) candidates.push(index);
+    }
+    const next = new Map<number, { cost: number; hunks: TextHunk[] }>();
+    for (const position of candidates) {
+      let best: { cost: number; hunks: TextHunk[] } | undefined;
+      for (const [revisedEnd, state] of states) {
+        if (position < revisedEnd) continue;
+        const hunks = segment(sourceEnd, control.start, revisedEnd, position);
+        const cost = state.cost + hunkCost(hunks);
+        if (!best || cost < best.cost) best = { cost, hunks: [...state.hunks, ...hunks] };
+      }
+      if (best && !next.has(position + control.text.length)) next.set(position + control.text.length, best);
+    }
+    if (next.size === 0) return undefined;
+    states = next;
+    sourceEnd = control.end;
+  }
+  let result: { cost: number; hunks: TextHunk[] } | undefined;
+  for (const [revisedEnd, state] of states) {
+    const hunks = segment(sourceEnd, before.length, revisedEnd, after.length);
+    const cost = state.cost + hunkCost(hunks);
+    if (!result || cost < result.cost) result = { cost, hunks: [...state.hunks, ...hunks] };
+  }
+  return result?.hunks;
+}
+
+/**
+ * A detached run carrying the paragraph mark's run properties, for text
+ * typed beside a control in a paragraph with no other text (#1748).
+ */
+function paragraphMarkTemplate(paragraph: Element): Element {
+  const owner = paragraph.ownerDocument!;
+  const run = owner.createElementNS(OOXML.W_NS, 'w:r');
+  const pPr = Array.from(paragraph.childNodes).find((child): child is Element =>
+    child.nodeType === 1 && (child as Element).localName === 'pPr');
+  const markProperties = pPr ? Array.from(pPr.childNodes).find((child): child is Element =>
+    child.nodeType === 1 && (child as Element).localName === 'rPr') : undefined;
+  if (markProperties) {
+    const rPr = markProperties.cloneNode(true) as Element;
+    for (const child of Array.from(rPr.childNodes)) {
+      if (child.nodeType === 1 && ['ins', 'del', 'moveFrom', 'moveTo', 'rPrChange'].includes((child as Element).localName)) rPr.removeChild(child);
+    }
+    run.appendChild(rPr);
+  }
+  return run;
 }
 
 function templateForHunk(
@@ -935,6 +1055,8 @@ function templateForHunk(
   if (explicit !== undefined) return uniqueSourceTemplate(spans, sourceText, explicit, id);
   const template = unambiguousTemplate(spans, hunk);
   if (template) return template;
+  const onlyControls = spans.length > 0 && spans.every((span) => span.control);
+  if (onlyControls) return paragraphMarkTemplate(spans[0]!.control!.element.parentNode as Element);
   throw new DocxMarkdocError(
     'MIXED_FORMATTING_REQUIRES_DETAIL',
     `Paragraph ${id} replacement crosses a formatting boundary; inspect normalized runs and set format-source to a unique source substring.`,
@@ -1878,11 +2000,22 @@ function validateAgainstSource(ir: MarkdocEditIR, source: DocxDocument): { unsup
  */
 function assertContentControlEdits(operations: readonly EditOperation[], source: DocxDocument): void {
   for (const operation of operations) {
-    if (isInsertOperation(operation) || isTableOperation(operation)) continue;
+    if (isTableOperation(operation)) continue;
+    if (isInsertOperation(operation)) {
+      // The same formatting-source rules compile applies, so validate refuses what compile would.
+      const styleSource = source.getParagraphElementById(operation.styleSourceId ?? operation.anchorId);
+      if (styleSource && hasContentControl(styleSource)) insertionFormatSource(source, operation);
+      continue;
+    }
     const paragraph = source.getParagraphElementById(operation.id);
     if (!paragraph || !hasContentControl(paragraph)) continue;
-    // A paragraph with cross-references keeps its own refusal (replaceAroundCrossReferences).
-    if (operation.kind !== 'delete-source' && (operation.originalCrossReferences?.length ?? 0) > 0) continue;
+    if (operation.kind !== 'delete-source' && (operation.originalCrossReferences?.length ?? 0) > 0) {
+      // replaceAroundCrossReferences refuses a control beside cross-references; say so before mutation.
+      throw new DocxMarkdocError(
+        'UNSUPPORTED_EDIT_STRUCTURE',
+        `Paragraph ${operation.id} contains unsupported sdt structure beside its cross-references.`,
+      );
+    }
     assertAdmittedStructure(source, operation.id);
     const { controls } = paragraphContentControls(paragraph);
     if (controls.length === 0) continue;
@@ -2302,7 +2435,11 @@ async function applyOperations(
     }
     if (isInsertOperation(operation)) {
       const runStyleSourceText = insertionFormatSource(document, operation);
-      const templateRun = operation.runFormat || operation.runFormatSpans?.length ? insertionTemplate(document, operation) : undefined;
+      const styleSource = document.getParagraphElementById(operation.styleSourceId ?? operation.anchorId);
+      // Beside a content control, the inserted text is rewritten from an outside run so it never takes the control's formatting.
+      const templateRun = operation.runFormat || operation.runFormatSpans?.length || (styleSource && hasContentControl(styleSource))
+        ? insertionTemplate(document, operation)
+        : undefined;
       const inserted = document.insertParagraph({
         positionalAnchorNodeId: operation.anchorId,
         relativePosition: operation.kind === 'insert-before' ? 'BEFORE' : 'AFTER',
@@ -2319,7 +2456,7 @@ async function applyOperations(
         endParagraphId: inserted.newParagraphIds.at(-1)!,
         end: insertedTexts.at(-1)!.length,
       });
-      if (templateRun) {
+      if (templateRun && (operation.runFormat || operation.runFormatSpans?.length)) {
         document.replaceTextAtRange({
           targetParagraphId: inserted.newParagraphId,
           start: 0,
@@ -2331,6 +2468,19 @@ async function applyOperations(
             operation.runFormat,
           ),
         });
+      } else if (templateRun) {
+        // Give every inserted run the outside run's properties in place of whatever docx-core cloned.
+        const templateProperties = Array.from(templateRun.childNodes).find((child): child is Element =>
+          child.nodeType === 1 && (child as Element).localName === 'rPr');
+        for (const paragraphId of inserted.newParagraphIds) {
+          const paragraph = document.getParagraphElementById(paragraphId);
+          for (const run of paragraph ? Array.from(paragraph.getElementsByTagNameNS(OOXML.W_NS, 'r')) as Element[] : []) {
+            for (const child of Array.from(run.childNodes)) {
+              if (child.nodeType === 1 && (child as Element).localName === 'rPr') run.removeChild(child);
+            }
+            if (templateProperties) run.insertBefore(templateProperties.cloneNode(true), run.firstChild);
+          }
+        }
       }
       continue;
     }

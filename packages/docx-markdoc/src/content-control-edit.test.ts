@@ -170,6 +170,10 @@ describe('editing beside inline content controls', () => {
       await compileBeside(INLINE_BODY, BODY_SENTENCE, BODY_SENTENCE.replace('Investor', 'Purchaser'));
       await compileBeside(INLINE_BODY, BODY_SENTENCE, BODY_SENTENCE.replace('is entered into by', 'is made by'));
       await compileBeside(INLINE_BODY, BODY_SENTENCE, BODY_SENTENCE.replace('This Agreement is entered into by ', 'Made by '));
+      // The control is one unit in the diff: plain text sharing a word with it, or repeating its text, is still editable.
+      await compileBeside('<w:p>' + run('pre') + inlineControl('Acme', '1111111') + run(' signs.') + '</w:p>', 'preAcme signs.', 'postAcme signs.');
+      await compileBeside('<w:p>' + run('Acme ') + inlineControl('Acme', '2222222') + run(' signs.') + '</w:p>', 'Acme Acme signs.', 'Acme signs.');
+      await compileBeside('<w:p>' + inlineControl('Acme', '3333333') + run(' Acme signs.') + '</w:p>', 'Acme Acme signs.', 'Acme signs.');
     },
     TIMEOUT_MS,
   );
@@ -192,6 +196,11 @@ describe('editing beside inline content controls', () => {
       expect(appended).toBeDefined();
       expect((appended!.r.parentNode as Element).localName).toBe('p');
       expect(elements(appended!.r, 'b')).toHaveLength(0);
+      // A paragraph whose only text is a control: typed text takes the paragraph mark's formatting.
+      const only = await compileBeside('<w:p>' + inlineControl('Acme', '4444444') + '</w:p>', 'Acme', 'By Acme, Inc.');
+      const typed = getParagraphRuns((await DocxDocument.load(only.clean)).getParagraphs()[0]!).filter((item) => !item.text.includes('Acme'));
+      expect(typed.map((item) => item.text).join('')).toBe('By , Inc.');
+      for (const item of typed) expect(elements(item.r, 'b')).toHaveLength(0);
     },
     TIMEOUT_MS,
   );
@@ -235,22 +244,32 @@ describe('editing beside inline content controls', () => {
   conforming.openspec('[SDX-MDOC-SDT-05] a paragraph inserted beside a paragraph with an inline control takes formatting from text outside the control')(
     'Scenario: a paragraph inserted beside a paragraph with an inline control takes formatting from text outside the control',
     async () => {
-      for (const [body, anchor] of [[INLINE_BODY, BODY_SENTENCE], [SIGNATURE_BODY, 'By: Acme Holdings Incorporated of Delaware']] as const) {
+      // The last source repeats its only outside text, so no substring names an outside run.
+      const repeated = '<w:p>' + run('By ') + inlineControl('Acme Holdings Incorporated', '7777777') + run(' By ') + '</w:p>';
+      const cases = [
+        [INLINE_BODY, BODY_SENTENCE, 'Inserted paragraph.'],
+        [SIGNATURE_BODY, 'By: Acme Holdings Incorporated of Delaware', 'Inserted paragraph.\n\nSecond inserted paragraph.'],
+        [repeated, 'By Acme Holdings Incorporated By ', 'Inserted paragraph.'],
+      ] as const;
+      for (const [body, anchor, text] of cases) {
         const imported = await importDocxToMarkdoc(await buildDocxFromBodyXml(body));
-        const result = await compileMarkdoc(imported.anchoredSource, insertAfter(imported.markdoc, anchor, 'Inserted paragraph.'));
+        const result = await compileMarkdoc(imported.anchoredSource, insertAfter(imported.markdoc, anchor, text));
         expect(result.certificate.passed).toBe(true);
         expect(await inlineControls(result.tracked)).toEqual(await inlineControls(imported.anchoredSource));
         const paragraphs = (await DocxDocument.load(result.clean)).getParagraphs();
-        const inserted = paragraphs.find((paragraph) => getParagraphRuns(paragraph).map((item) => item.text).join('') === 'Inserted paragraph.');
-        expect(inserted).toBeDefined();
-        expect(elements(inserted!, 'sdt')).toHaveLength(0);
-        expect(elements(inserted!, 'b')).toHaveLength(0);
+        for (const expected of text.split('\n\n')) {
+          const inserted = paragraphs.find((paragraph) => getParagraphRuns(paragraph).map((item) => item.text).join('') === expected);
+          expect(inserted).toBeDefined();
+          expect(elements(inserted!, 'sdt')).toHaveLength(0);
+          expect(elements(inserted!, 'b')).toHaveLength(0);
+        }
       }
       // A formatting source whose text is all inside a control is refused rather than guessed.
       const only = '<w:p>' + inlineControl('Acme Holdings, Inc.', '5678901') + '</w:p><w:p>' + run('After.') + '</w:p>';
       const imported = await importDocxToMarkdoc(await buildDocxFromBodyXml(only));
-      await expect(compileMarkdoc(imported.anchoredSource, insertAfter(imported.markdoc, 'Acme Holdings, Inc.', 'Inserted paragraph.')))
-        .rejects.toMatchObject({ code: 'MIXED_FORMATTING_REQUIRES_DETAIL' });
+      const insertion = insertAfter(imported.markdoc, 'Acme Holdings, Inc.', 'Inserted paragraph.');
+      await expect(compileMarkdoc(imported.anchoredSource, insertion)).rejects.toMatchObject({ code: 'MIXED_FORMATTING_REQUIRES_DETAIL' });
+      await expect(validateMarkdocAgainstSource(imported.anchoredSource, insertion)).rejects.toMatchObject({ code: 'MIXED_FORMATTING_REQUIRES_DETAIL' });
     },
     TIMEOUT_MS,
   );
@@ -275,6 +294,32 @@ describe('editing beside inline content controls', () => {
       // The paragraph left unedited still compiles.
       const unedited = await compileMarkdoc(nested.anchoredSource, nested.markdoc);
       expect(unedited.certificate.passed).toBe(true);
+      // A control beside a hyperlink or a cross-reference: the paragraph's existing refusal, reported the same way at import.
+      const hyperlinked = await importDocxToMarkdoc(await buildDocxFromBodyXml('<w:p><w:hyperlink w:anchor="target">' + inlineControl('Acme', '8888888') + '</w:hyperlink>' + run(' signs.') + '</w:p>'));
+      expect(hyperlinked.contentControls.readOnly).toEqual([{ location: paragraphBlock(hyperlinked.markdoc, 'Acme signs.').id, reason: 'field-or-hyperlink' }]);
+      expect(await refusal('<w:p><w:hyperlink w:anchor="target">' + inlineControl('Acme', '8888888') + '</w:hyperlink>' + run(' signs.') + '</w:p>',
+        (markdoc) => change(markdoc, 'Acme signs.', 'Acme signed.'))).toMatchObject({ code: 'UNSUPPORTED_EDIT_STRUCTURE' });
+      const referenced = '<w:p><w:bookmarkStart w:id="1" w:name="target"/>' + run('Target clause.') + '<w:bookmarkEnd w:id="1"/></w:p>'
+        + '<w:p>' + run('See ') + '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> REF target \\h </w:instrText></w:r>'
+        + '<w:r><w:fldChar w:fldCharType="separate"/></w:r>' + run('Target clause') + '<w:r><w:fldChar w:fldCharType="end"/></w:r>'
+        + run(' and ') + inlineControl('Acme', '9999999') + run('.') + '</w:p>';
+      const withReference = await importDocxToMarkdoc(await buildDocxFromBodyXml(referenced));
+      expect(withReference.crossReferences.restored).toBe(1);
+      expect(withReference.contentControls.readOnly.map((paragraph) => paragraph.reason)).toEqual(['beside-cross-reference']);
+      const scaffold = requireMarkdoc(withReference.markdoc).scaffold.find((paragraph) => paragraph.originalText.startsWith('See '))!;
+      const start = withReference.markdoc.indexOf(`{% para id="${scaffold.id}"`);
+      const block = withReference.markdoc.slice(start, withReference.markdoc.indexOf('{% /para %}', start) + '{% /para %}'.length);
+      const attributes = block.slice('{% para '.length, block.indexOf(' %}'));
+      const text = block.slice(block.indexOf('%}\n') + 3, block.lastIndexOf('\n{% /para %}'));
+      expect(text).toContain('&#32;and Acme.');
+      const edited = withReference.markdoc.replace(block, [
+        `{% change ${attributes} edit="xref-edit" format="inherit-source-paragraph" %}`,
+        '{% before %}', text, '{% /before %}',
+        '{% after %}', text.replace('&#32;and Acme.', '&#32;or Acme.'), '{% /after %}',
+        '{% /change %}',
+      ].join('\n'));
+      await expect(validateMarkdocAgainstSource(withReference.anchoredSource, edited)).rejects.toMatchObject({ code: 'UNSUPPORTED_EDIT_STRUCTURE' });
+      await expect(compileMarkdoc(withReference.anchoredSource, edited)).rejects.toMatchObject({ code: 'UNSUPPORTED_EDIT_STRUCTURE' });
     },
     TIMEOUT_MS,
   );
