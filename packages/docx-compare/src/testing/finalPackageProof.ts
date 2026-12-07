@@ -264,6 +264,7 @@ export async function compareForProof(
   const result = await compareDocumentsAtomizer(original as Buffer, revised as Buffer, {
     author: options.author,
     date: options.date,
+    limits: options.limits,
     onOriginalBookmarkRenames: (renames) => {
       for (const [source, generated] of renames) bookmarkRenames.set(generated, source);
     },

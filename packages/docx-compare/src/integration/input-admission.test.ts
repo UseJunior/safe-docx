@@ -7,8 +7,9 @@
 
 import JSZip from 'jszip';
 import { afterEach, beforeEach, describe, expect, vi, type MockInstance } from 'vitest';
-import { buildSyntheticDocx, startOperationCounting, stopOperationCounting } from '@usejunior/docx-core';
-import { compareDocuments, comparisonErrorInfo, type ComparisonLimits } from '../index.js';
+import { buildSyntheticDocx, parseXml, startOperationCounting, stopOperationCounting } from '@usejunior/docx-core';
+import { compareDocuments, comparisonErrorInfo, DEFAULT_COMPARISON_LIMITS, DocumentTooLargeError, type ComparisonLimits } from '../index.js';
+import { admitComparisonInputs, countWordprocessingParagraphs } from '../admission.js';
 import { compareDocumentsAtomizer } from '../tagged/pipeline.js';
 import { testAllure } from '../testing/allure-test.js';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
@@ -215,6 +216,190 @@ describe('input admission', () => {
     },
     120_000,
   );
+
+  test.openspec('a document over the paragraph limit is refused with its counts')(
+    'more paragraphs than limits.maxParagraphs is DOCUMENT_TOO_LARGE with both counts, and a higher limit admits it',
+    async () => {
+      const body = (count: number, word: string) =>
+        Array.from({ length: count }, (_, index) => `<w:p><w:r><w:t>${word} paragraph ${index}.</w:t></w:r></w:p>`).join('');
+      const [original, revised] = await Promise.all([
+        buildDocxFromBodyXml(body(12, 'Original')),
+        buildDocxFromBodyXml(body(15, 'Revised')),
+      ]);
+      for (const [entry, run] of [
+        ['compareDocuments', (limits: Partial<ComparisonLimits>) => compareDocuments(original, revised, { limits })],
+        ['compareDocumentsAtomizer', (limits: Partial<ComparisonLimits>) => compareDocumentsAtomizer(original, revised, { limits })],
+      ] as const) {
+        startOperationCounting();
+        const failure = await run({ maxParagraphs: 14 }).then(() => undefined, (error: unknown) => error);
+        const operations = stopOperationCounting();
+        expect(comparisonErrorInfo(failure), entry).toEqual({ code: 'DOCUMENT_TOO_LARGE', family: 'ComparisonInputError' });
+        expect(failure, entry).toBeInstanceOf(DocumentTooLargeError);
+        // Refused at admission: both inputs admitted once, nothing compared.
+        expect(operations['admission.input'], entry).toBe(2);
+        expect(Object.keys(operations).filter((name) => !name.startsWith('admission.')), entry).toEqual([]);
+        // The default errorDetail is 'redacted': the counts and the limit survive it.
+        expect(failure, entry).toMatchObject({
+          paragraphs: { original: 12, revised: 15 },
+          limit: 14,
+          detail: { side: 'revised', paragraphs: { original: 12, revised: 15 }, limit: 14 },
+        });
+        expect(JSON.stringify(failure), entry).not.toContain('paragraph 3');
+      }
+      const full = await compareDocuments(original, revised, { limits: { maxParagraphs: 11 }, errorDetail: 'full' })
+        .then(() => undefined, (error: unknown) => error as Error);
+      expect(full?.message).toBe('The original document has 12 paragraphs, over the 11-paragraph limit (original 12, revised 15).');
+      expect((full as DocumentTooLargeError).hint).toContain('--max-old-space-size');
+      const admitted = await compareDocuments(original, revised, { date: null, limits: { maxParagraphs: 15 } });
+      expect(admitted.stats.insertions).toBeGreaterThan(0);
+    },
+    60_000,
+  );
+
+  test('the default refuses 5,001 paragraphs and admits 5,000; the limit is option-checked like every limit', async () => {
+    expect(DEFAULT_COMPARISON_LIMITS.maxParagraphs).toBe(5_000);
+    const empty = (count: number) => buildDocxFromBodyXml('<w:p/>'.repeat(count));
+    const [over, atLimit, small] = await Promise.all([empty(5_001), empty(5_000), validDocx()]);
+    // Counted at admission: an archive check on the revised side runs first and wins.
+    const notZip = await compareDocuments(over, Buffer.from('not a zip')).then(() => undefined, (error: unknown) => error);
+    expect(comparisonErrorInfo(notZip)?.code).toBe('INPUT_NOT_ZIP');
+    const refused = await compareDocuments(over, small).then(() => undefined, (error: unknown) => error);
+    expect(comparisonErrorInfo(refused)?.code).toBe('DOCUMENT_TOO_LARGE');
+    // Admission alone, the paragraph check included: comparing 5,000
+    // paragraphs end to end is too slow for this suite.
+    await expect(admitComparisonInputs(atLimit, small, undefined)).resolves.toBeUndefined();
+    await expect(admitComparisonInputs(small, atLimit, undefined)).resolves.toBeUndefined();
+    await expect(admitComparisonInputs(small, over, undefined)).rejects.toMatchObject({ code: 'DOCUMENT_TOO_LARGE', limit: 5_000 });
+    const valid = await validDocx();
+    await expect(compareDocuments(valid, valid, { limits: { maxParagraphs: 0 } })).rejects.toBeInstanceOf(TypeError);
+  }, 60_000);
+
+  test('the refusal names the side over the limit, the original when both are, and redaction keeps exactly its sizes', async () => {
+    const body = (count: number) => buildDocxFromBodyXml('<w:p><w:r><w:t>Confidential clause.</w:t></w:r></w:p>'.repeat(count));
+    const [three, five] = await Promise.all([body(3), body(5)]);
+    const failure = (original: Buffer, revised: Buffer, errorDetail?: 'full') =>
+      compareDocuments(original, revised, { limits: { maxParagraphs: 2 }, ...(errorDetail ? { errorDetail } : {}) })
+        .then(() => undefined, (error: unknown) => error as DocumentTooLargeError);
+    const originalOnly = await failure(five, await body(2));
+    expect(originalOnly?.detail).toEqual({ side: 'original', paragraphs: { original: 5, revised: 2 }, limit: 2 });
+    const revisedOnly = await failure(await body(1), three);
+    expect(revisedOnly?.detail).toEqual({ side: 'revised', paragraphs: { original: 1, revised: 3 }, limit: 2 });
+    const both = await failure(three, five, 'full');
+    expect(both?.message).toBe('The original document has 3 paragraphs, over the 2-paragraph limit (original 3, revised 5).');
+    const redacted = await failure(three, five);
+    expect(redacted).toBeInstanceOf(DocumentTooLargeError);
+    expect(redacted?.message).toBe('DocumentTooLargeError DOCUMENT_TOO_LARGE; detail redacted');
+    expect(JSON.parse(JSON.stringify(redacted))).toEqual({
+      name: 'DocumentTooLargeError',
+      code: 'DOCUMENT_TOO_LARGE',
+      family: 'ComparisonInputError',
+      hint: expect.stringContaining('--max-old-space-size'),
+      detail: { side: 'original', paragraphs: { original: 3, revised: 5 }, limit: 2 },
+      paragraphs: { original: 3, revised: 5 },
+      limit: 2,
+    });
+    expect(JSON.stringify(redacted)).not.toContain('Confidential');
+  }, 60_000);
+
+  test('the paragraph count agrees with the XML parser on namespace, lexical and scoping edge cases', () => {
+    const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+    const domCount = (xml: string) => parseXml(xml).getElementsByTagNameNS(W, 'p').length;
+    const cases: Array<[string, string]> = [
+      ['prefixed, self-closing, attributes, whitespace before /, not pPr/pStyle/proofErr/permStart or another namespace',
+        `<w:document xmlns:w="${W}" xmlns:o="urn:other"><w:body>` +
+        '<w:p><w:pPr><w:pStyle w:val="A"/></w:pPr><w:proofErr w:type="x"/></w:p>' +
+        '<w:p/><w:p w:rsidR="1">x</w:p><w:p\n/><w:p\tw:a="b"/><w:permStart w:id="1"/><o:p/>' +
+        '<w:tbl><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl></w:body></w:document>'],
+      ['single-quoted declaration', `<x:document xmlns:x='${W}'><x:body><x:p/><x:p></x:p></x:body></x:document>`],
+      ['default namespace', `<document xmlns="${W}"><body><p/><pPr/><p>a</p></body></document>`],
+      ['two prefixes bound to the namespace, an unbound one', `<w:document xmlns:w="${W}"><w:body xmlns:v="${W}"><v:p/><w:p/></w:body></w:document>`],
+      ['a non-ASCII prefix', `<文:document xmlns:文="${W}"><文:body><文:p/><文:p/></文:body></文:document>`],
+      ['character references in the namespace URI',
+        `<w:document xmlns:w="http&#58;//schemas.openxmlformats.org/wordprocessingml/2006/m&#x61;in"><w:body><w:p/><w:p/></w:body></w:document>`],
+      ['tag-shaped text in a comment, CDATA, a processing instruction and an attribute',
+        `<w:document xmlns:w="${W}"><w:body><!-- <w:p/> --><w:p><w:r><w:t><![CDATA[<w:p/><w:p>]]></w:t></w:r></w:p>` +
+        `<?pi <w:p/> ?><w:p w:x="&lt;w:p/> xmlns:w=&quot;urn:x&quot;" w:y='a > b'/></w:body></w:document>`],
+      ['a declaration on a descendant only', `<root><w:body xmlns:w="${W}"><w:p/></w:body><w:p xmlns:w="urn:other"/></root>`],
+      ['a prefix rebound to another namespace, then back in scope',
+        `<w:document xmlns:w="${W}"><w:body><w:p/><w:sdt xmlns:w="urn:other"><w:p/></w:sdt><w:p/></w:body></w:document>`],
+      ['a self-closing element whose declaration must not leak',
+        `<w:document xmlns:w="urn:other"><w:body><w:p xmlns:w="${W}"/><w:p/></w:body></w:document>`],
+      ['both branches of AlternateContent (counted, as the parser keeps both)',
+        `<w:document xmlns:w="${W}" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><w:body>` +
+        '<mc:AlternateContent><mc:Choice Requires="w14"><w:p/></mc:Choice><mc:Fallback><w:p/></mc:Fallback></mc:AlternateContent>' +
+        '</w:body></w:document>'],
+      ['the namespace on a non-Word URI', '<w:document xmlns:w="urn:not-word"><w:p/></w:document>'],
+    ];
+    for (const [label, xml] of cases) {
+      expect(countWordprocessingParagraphs(xml), label).toBe(domCount(xml));
+    }
+    expect(countWordprocessingParagraphs(cases[0]![1])).toBe(6);
+  });
+
+  test('on markup the parser recovers instead of refusing, the count is never below the parser\'s', async () => {
+    const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+    const lenientDomCount = (xml: string) => {
+      // The comparison's parser reports recoverable errors and carries on;
+      // this test wants its count, not its diagnostics.
+      const silenced = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        return parseXml(xml).getElementsByTagNameNS(W, 'p').length;
+      } catch {
+        return 0;
+      } finally {
+        silenced.mockClear();
+        warn.mockClear();
+      }
+    };
+    const cases: Array<[string, string]> = [
+      ['an unquoted namespace URI', `<root xmlns:x=${W}><x:p/><x:p/></root>`],
+      ['an attribute without a value', `<w:document xmlns:w="${W}"><w:p w:flag/><w:p/></w:document>`],
+      ['an unterminated attribute value', `<w:document xmlns:w="${W}"><w:p w:a="1/><w:p/></w:document>`],
+      ['a mismatched end tag', `<w:document xmlns:w="${W}"><w:body><w:p></w:r><w:p/></w:body></w:document>`],
+      ['an element left open', `<w:document xmlns:w="${W}"><w:body><w:p/><w:p>`],
+      ['an unterminated comment', `<w:document xmlns:w="${W}"><w:p/><!-- <w:p/>`],
+      // Characters the parser's tag scanner treats as space (U+0080 and
+      // controls) or normalizes to a line feed (U+0085, U+2028, U+2029).
+      ['U+0080 after the name, quoted binding', `<w:document xmlns:w="${W}"><w:body><w:p\u0080/><w:p\u0080/></w:body></w:document>`],
+      ['U+0080 after the name, fallback forced', `<w:document xmlns:w="${W}"><w:body w:flag><w:p\u0080/><w:p\u0080/></w:body></w:document>`],
+      ['U+0085, U+2028 and U+2029 after the name', `<w:document xmlns:w="${W}"><w:p\u0085/><w:p\u2028/><w:p\u2029/></w:document>`],
+      ['a control character after the name', `<w:document xmlns:w="${W}"><w:p\u0001/><w:p\u001f/></w:document>`],
+    ];
+    for (const [label, xml] of cases) {
+      expect(countWordprocessingParagraphs(xml), label).toBeGreaterThanOrEqual(lenientDomCount(xml));
+      expect(countWordprocessingParagraphs(xml), label).toBeGreaterThanOrEqual(2);
+    }
+    // U+FEFF may end an XML name: a well-formed part must not fall back and
+    // count tag-shaped text in a comment.
+    const feff = `<w:document xmlns:w="${W}"><x\uFEFF><w:p/><!-- <w:p/><w:p/> --></x\uFEFF></w:document>`;
+    expect(lenientDomCount(feff)).toBe(1);
+    expect(countWordprocessingParagraphs(feff)).toBe(1);
+    // End to end: the recovered paragraphs are not admitted past the limit.
+    const unquoted = await rezip(await validDocx(), async (zip) => {
+      zip.file('word/document.xml', `<w:document xmlns:w="${W}"><w:body xmlns:x=${W}>` +
+        '<x:p><x:r><x:t>One.</x:t></x:r></x:p><x:p><x:r><x:t>Two.</x:t></x:r></x:p></w:body></w:document>');
+    });
+    expect((await refusal(unquoted, { maxParagraphs: 1 })).info?.code).toBe('DOCUMENT_TOO_LARGE');
+    const separated = await rezip(await validDocx(), async (zip) => {
+      zip.file('word/document.xml', `<w:document xmlns:w="${W}"><w:body>` +
+        '<w:p\u0080><w:r><w:t>One.</w:t></w:r></w:p><w:p\u0080><w:r><w:t>Two.</w:t></w:r></w:p></w:body></w:document>');
+    });
+    expect((await refusal(separated, { maxParagraphs: 1 })).info?.code).toBe('DOCUMENT_TOO_LARGE');
+  });
+
+  test('the paragraph count is linear in the part, however many prefixes it declares', () => {
+    const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+    const part = (aliases: number) => '<root ' +
+      Array.from({ length: aliases }, (_, index) => `xmlns:a${index}="${W}"`).join(' ') +
+      '>' + Array.from({ length: aliases }, (_, index) => `<a${index}:p/>`).join('') + '</root>';
+    // 40,000 prefixes over 3.4 MB. A scan per prefix makes 40,000 passes
+    // over the part (minutes); one pass takes about 50 ms.
+    const xml = part(40_000);
+    const started = performance.now();
+    expect(countWordprocessingParagraphs(xml)).toBe(40_000);
+    expect(performance.now() - started).toBeLessThan(3_000);
+  });
 
   test('a non-positive limit is option misuse (TypeError)', async () => {
     const valid = await validDocx();

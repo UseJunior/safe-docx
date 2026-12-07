@@ -11,6 +11,7 @@ import { renderEditHelp, renderTopLevelHelp } from './help.js';
 import { CliCommandFailure, runToolCommand } from './tool_runner.js';
 import { acceptsCliOutputOption, extractCliOutputOption } from './output_option.js';
 import { conformanceRefusalResponse } from '../tools/conformance_refusal.js';
+import { COMPARE_MAX_PARAGRAPHS_ENV, compareMaxParagraphsFromEnv, documentTooLargeResponse } from '../tools/document_size_refusal.js';
 import { SAFE_DOCX_TOOL_CATALOG } from '../tool_catalog.js';
 
 export interface CliHandlers {
@@ -83,6 +84,15 @@ function parseCompareArgs(args: string[]): CompareCommandArgs {
       case '--revision-fidelity':
         options.revisionFidelity = true;
         break;
+      case '--max-paragraphs': {
+        const value = consumeValue(token);
+        const parsed = Number(value);
+        if (!/^\d+$/u.test(value) || !Number.isSafeInteger(parsed) || parsed < 1) {
+          throw new Error(`--max-paragraphs expects a positive whole number, got ${value}.`);
+        }
+        options.maxParagraphs = parsed;
+        break;
+      }
       default:
         throw new Error(`Unknown option for compare command: ${token}`);
     }
@@ -99,6 +109,13 @@ function parseCompareArgs(args: string[]): CompareCommandArgs {
 
   if (positionalOutputPath !== undefined && flaggedOutputPath !== undefined) {
     throw new Error('compare output cannot be supplied both positionally and with -o/--output.');
+  }
+  if (options.maxParagraphs === undefined) {
+    const fromEnv = compareMaxParagraphsFromEnv();
+    if (fromEnv === 'invalid') {
+      throw new Error(`${COMPARE_MAX_PARAGRAPHS_ENV} must be a positive whole number, got ${JSON.stringify(process.env[COMPARE_MAX_PARAGRAPHS_ENV])}.`);
+    }
+    if (fromEnv !== undefined) options.maxParagraphs = fromEnv;
   }
 
   return {
@@ -170,7 +187,7 @@ export function createProgram(overrides: Partial<CliHandlers> = {}): CliProgram 
         } catch (e: unknown) {
           // A WML Strict input is refused by the comparison library with a typed
           // error; emit it as the same structured JSON the tool commands use.
-          const refusal = conformanceRefusalResponse(e);
+          const refusal = conformanceRefusalResponse(e) ?? documentTooLargeResponse(e, 'cli');
           if (!refusal) throw e;
           handlers.writeError(JSON.stringify(refusal, null, 2));
           throw new CliCommandFailure('compare failed');

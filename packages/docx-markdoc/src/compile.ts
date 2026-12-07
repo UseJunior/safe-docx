@@ -2447,6 +2447,7 @@ export async function compileMarkdoc(
     errorDetail: 'full',
     author: resolvedCompilation.author,
     date: resolvedCompilation.date,
+    ...(options.maxParagraphs === undefined ? {} : { limits: { maxParagraphs: options.maxParagraphs } }),
     revisionAttributionRanges: materializations.map(({ range }) => ({
       operationId: range.operationId,
       side: range.projection === 'source' ? 'original' : 'revised',
@@ -2468,7 +2469,9 @@ export async function compileMarkdoc(
       ? undefined
       : await compareWithRevisionAttribution(sourceBuffer, clean, comparisonOptions);
   } catch (error) {
-    if (materializations.length === 0) throw error;
+    // A document too large to compare is that, not an attribution problem:
+    // keep the typed refusal, its sizes and its remedy.
+    if (materializations.length === 0 || (error as { code?: unknown }).code === 'DOCUMENT_TOO_LARGE') throw error;
     throw new DocxMarkdocError(
       'RATIONALE_ANCHOR_AMBIGUOUS',
       'Selected rationale could not be mapped to one exact tracked edit range.',

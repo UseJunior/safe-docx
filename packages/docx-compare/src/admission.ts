@@ -17,7 +17,7 @@
 import JSZip from 'jszip';
 import { countOperation, parseXml } from '@usejunior/docx-core';
 import type { ComparisonLimits } from './compare-types.js';
-import { ComparisonError, ComparisonInputError, comparisonOptionError } from './errors.js';
+import { ComparisonError, ComparisonInputError, DocumentTooLargeError, comparisonOptionError } from './errors.js';
 
 export type { ComparisonLimits };
 
@@ -30,6 +30,17 @@ const MIB = 1024 * 1024;
  * of the depth where the engine's recursion first overflowed (between 1,600
  * and 2,000 nested content controls; 120 nested tables, depth 363, still
  * compare). Callers tighten them with the `limits` option.
+ *
+ * `maxParagraphs` is set from measured heap, not from the corpus, and is a
+ * heuristic calibrated on long contracts: on them comparison heap grew by
+ * about 0.3 MB per paragraph. Cuts of the GOV.UK MSC schedules
+ * pair compared under `--max-old-space-size=2048`: 6,000 paragraphs finished
+ * with 1,986 MB live and 8,000 ran out of heap; the whole pair (12,640
+ * paragraphs) needs about 3.9 GB. 5,000 leaves headroom under a 2 GB heap,
+ * Node's default on an 8 GB machine, and admits every other corpus pair
+ * (the largest has 1,579 paragraphs). Callers raise it together with
+ * `--max-old-space-size`; the README gives the heap each size needs.
+ * @see https://github.com/UseJunior/safe-docx/issues/1725
  */
 export const DEFAULT_COMPARISON_LIMITS: Readonly<ComparisonLimits> = Object.freeze({
   maxInputBytes: 256 * MIB,
@@ -38,10 +49,188 @@ export const DEFAULT_COMPARISON_LIMITS: Readonly<ComparisonLimits> = Object.free
   maxTotalBytes: 1024 * MIB,
   maxCompressionRatio: 500,
   maxXmlDepth: 256,
+  maxParagraphs: 5_000,
 });
 
 /** Entries smaller than this are not ratio-checked: small XML compresses very well legitimately. */
 const RATIO_CHECK_MIN_BYTES = MIB;
+
+const WORDPROCESSINGML_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+
+const PREDEFINED_ENTITIES: Readonly<Record<string, string>> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+
+/** An attribute value as an XML parser reports it: literal whitespace normalized, references expanded. */
+function attributeValue(raw: string): string {
+  return raw.replace(/[\t\n\r\u0085\u2028\u2029]/gu, ' ').replace(/&(#x[0-9A-Fa-f]+|#[0-9]+|[A-Za-z]+);/gu, (reference, body: string) => {
+    if (body.startsWith('#')) {
+      const code = body[1] === 'x' ? Number.parseInt(body.slice(2), 16) : Number.parseInt(body.slice(1), 10);
+      return code <= 0x10ffff ? String.fromCodePoint(code) : reference;
+    }
+    return PREDEFINED_ENTITIES[body] ?? reference;
+  });
+}
+
+/**
+ * A character that ends a name inside a tag, as the comparison's parser
+ * (xmldom 0.9) reads it: XML whitespace, but also every other control
+ * character up to U+0020 and U+0080, which its tag scanner treats as space,
+ * and U+0085, U+2028 and U+2029, which it normalizes to a line feed first.
+ * Matching it, not the XML grammar, keeps a parser-recovered `w:p` counted.
+ */
+function isTagSeparator(code: number): boolean {
+  return code <= 0x20 || code === 0x80 || code === 0x85 || code === 0x2028 || code === 0x2029;
+}
+
+/**
+ * Start tags whose local name is `p`, under any prefix or none, wherever they
+ * are: no namespace, comment or quoting is honoured. Every element a lenient
+ * parser could recover as `w:p` has such a start tag, so this never counts
+ * fewer WordprocessingML paragraphs than the parser sees.
+ */
+function countLocalNameParagraphTags(xml: string): number {
+  let count = 0;
+  for (let open = xml.indexOf('<'); open !== -1; open = xml.indexOf('<', open + 1)) {
+    let end = open + 1;
+    while (end < xml.length) {
+      const code = xml.charCodeAt(end);
+      if (isTagSeparator(code) || code === 0x2f || code === 0x3e || code === 0x3c) break;
+      end += 1;
+    }
+    const name = xml.slice(open + 1, end);
+    if (name === 'p' || name.endsWith(':p')) count += 1;
+  }
+  return count;
+}
+
+/**
+ * The number of WordprocessingML paragraph elements (`w:p`, under whatever
+ * prefix, or the default namespace, binds the WordprocessingML namespace at
+ * that element) in a part.
+ *
+ * One pass over the string admission already holds, without building a DOM:
+ * the point is to size a document before anything allocates one for it.
+ * Comments, CDATA sections and processing instructions are skipped, so
+ * tag-shaped text inside them is not counted; an attribute value is read to
+ * its closing quote, so a `>` or tag-shaped text inside it is inert. Names
+ * are read up to their delimiters, so any XML name (a non-ASCII prefix
+ * included) resolves, and `xmlns` values are compared after reference
+ * expansion, as the parser compares them. Namespace declarations are scoped
+ * to their element: each prefix has a stack of bindings and each open
+ * element records which it pushed, so a lookup is constant time and the scan
+ * is linear in the part whatever the number of prefixes. Both branches of an
+ * `mc:AlternateContent` are counted, which errs toward refusing sooner.
+ *
+ * The comparison's parser recovers some malformed markup (an unquoted
+ * attribute value, say) instead of refusing it, and how it reads such markup
+ * is not something to mirror. So when the part is not well formed in any way
+ * this scan can see (an attribute without `=` or a quoted value, an
+ * unterminated tag, comment, CDATA section or processing instruction, an end
+ * tag that does not close the open element, an element left open), the
+ * count falls back to {@link countLocalNameParagraphTags}, which can only
+ * count more: malformed input is refused sooner, never admitted larger.
+ */
+export function countWordprocessingParagraphs(xml: string): number {
+  const bindings = new Map<string, string[]>();
+  const frames: Array<{ name: string; prefixes: string[] }> = [];
+  const resolve = (prefix: string): string | undefined => {
+    const stack = bindings.get(prefix);
+    return stack ? stack[stack.length - 1] : undefined;
+  };
+  const unwind = (prefixes: readonly string[]) => {
+    for (const prefix of prefixes) {
+      const stack = bindings.get(prefix)!;
+      stack.pop();
+      if (stack.length === 0) bindings.delete(prefix);
+    }
+  };
+  let malformed = false;
+  let count = 0;
+  let at = 0;
+  const skipTo = (terminator: string, from: number): number => {
+    const end = xml.indexOf(terminator, from);
+    if (end === -1) {
+      malformed = true;
+      return xml.length;
+    }
+    return end + terminator.length;
+  };
+  while (!malformed) {
+    const open = xml.indexOf('<', at);
+    if (open === -1) break;
+    if (xml.startsWith('<!--', open)) { at = skipTo('-->', open + 4); continue; }
+    if (xml.startsWith('<![CDATA[', open)) { at = skipTo(']]>', open + 9); continue; }
+    if (xml.startsWith('<?', open)) { at = skipTo('?>', open + 2); continue; }
+    // A DOCTYPE is refused before counting; any other `<!` is not markup a part can hold.
+    if (xml.startsWith('<!', open)) { at = skipTo('>', open + 2); continue; }
+    if (xml.charCodeAt(open + 1) === 0x2f) {
+      let index = open + 2;
+      while (index < xml.length && !isTagSeparator(xml.charCodeAt(index)) && xml.charCodeAt(index) !== 0x3e) index += 1;
+      const name = xml.slice(open + 2, index);
+      while (index < xml.length && isTagSeparator(xml.charCodeAt(index))) index += 1;
+      const frame = frames.pop();
+      if (xml.charCodeAt(index) !== 0x3e || !frame || name !== frame.name) {
+        malformed = true;
+        break;
+      }
+      unwind(frame.prefixes);
+      at = index + 1;
+      continue;
+    }
+    // Start tag: the name runs to a separator, `/`, `>` or `<`.
+    let index = open + 1;
+    while (index < xml.length) {
+      const code = xml.charCodeAt(index);
+      if (isTagSeparator(code) || code === 0x2f || code === 0x3e || code === 0x3c) break;
+      index += 1;
+    }
+    const name = xml.slice(open + 1, index);
+    const declared: Array<[string, string]> = [];
+    let selfClosing = false;
+    let closed = false;
+    while (index < xml.length && !malformed) {
+      const code = xml.charCodeAt(index);
+      if (isTagSeparator(code)) { index += 1; continue; }
+      if (code === 0x3e) { index += 1; closed = true; break; }
+      if (code === 0x2f && xml.charCodeAt(index + 1) === 0x3e) { index += 2; closed = selfClosing = true; break; }
+      const attributeStart = index;
+      while (index < xml.length) {
+        const c = xml.charCodeAt(index);
+        if (isTagSeparator(c) || c === 0x3d || c === 0x2f || c === 0x3e || c === 0x3c) break;
+        index += 1;
+      }
+      const attribute = xml.slice(attributeStart, index);
+      while (index < xml.length && isTagSeparator(xml.charCodeAt(index))) index += 1;
+      if (attribute === '' || xml.charCodeAt(index) !== 0x3d) { malformed = true; break; }
+      index += 1;
+      while (index < xml.length && isTagSeparator(xml.charCodeAt(index))) index += 1;
+      const quote = xml[index];
+      if (quote !== '"' && quote !== "'") { malformed = true; break; }
+      const valueEnd = xml.indexOf(quote, index + 1);
+      if (valueEnd === -1) { malformed = true; break; }
+      if (attribute === 'xmlns') declared.push(['', xml.slice(index + 1, valueEnd)]);
+      else if (attribute.startsWith('xmlns:')) declared.push([attribute.slice(6), xml.slice(index + 1, valueEnd)]);
+      index = valueEnd + 1;
+    }
+    if (name === '' || !closed) malformed = true;
+    if (malformed) break;
+    at = index;
+    const prefixes: string[] = [];
+    for (const [prefix, raw] of declared) {
+      let stack = bindings.get(prefix);
+      if (!stack) bindings.set(prefix, stack = []);
+      stack.push(attributeValue(raw));
+      prefixes.push(prefix);
+    }
+    const colon = name.indexOf(':');
+    const prefix = colon === -1 ? '' : name.slice(0, colon);
+    const local = colon === -1 ? name : name.slice(colon + 1);
+    if (local === 'p' && resolve(prefix) === WORDPROCESSINGML_NS) count += 1;
+    if (selfClosing) unwind(prefixes);
+    else frames.push({ name, prefixes });
+  }
+  if (frames.length > 0) malformed = true;
+  return malformed ? Math.max(count, countLocalNameParagraphTags(xml)) : count;
+}
 
 const CFB_SIGNATURE = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
 const EOCD_SIGNATURE = 0x06054b50;
@@ -158,12 +347,16 @@ function inflatedSize(entry: JSZip.JSZipObject, limit: number): Promise<number> 
   });
 }
 
-/** Check one input. Throws on the first failed check; returns quietly when the input is admitted. */
+/**
+ * Check one input. Throws on the first failed check; when the input is
+ * admitted, returns the paragraph count of its main document part (checked
+ * against `maxParagraphs` by admitComparisonInputs, once both are counted).
+ */
 export async function admitComparisonInput(
   input: unknown,
   side: 'original' | 'revised',
   limits: ComparisonLimits,
-): Promise<void> {
+): Promise<number> {
   if (!(input instanceof Uint8Array)) {
     throw new ComparisonInputError('INPUT_TYPE_INVALID',
       `The ${side} document must be a Uint8Array or Buffer, got ${input === null ? 'null' : typeof input}.`,
@@ -244,13 +437,17 @@ export async function admitComparisonInput(
   // happens to parse: [Content_Types].xml and parts copied through from the
   // revised package are never parsed with the hardened parser, and a
   // best-effort reader must not be the only line of defence.
+  let paragraphs = 0;
   for (const entry of entries) {
     if (!/\.(?:xml|rels)$/iu.test(entry.name)) continue;
-    if (prologDeclaresDoctype(await entry.async('string'))) {
+    const xml = await entry.async('string');
+    if (prologDeclaresDoctype(xml)) {
       throw new ComparisonInputError('XML_DOCTYPE_REFUSED',
         `The ${side} document's ${entry.name} part declares a DOCTYPE, which is refused.`,
         { detail: { side, part: entry.name } });
     }
+    // Counted only once the part is known to declare no DOCTYPE.
+    if (entry.name === 'word/document.xml') paragraphs = countWordprocessingParagraphs(xml);
   }
 
   for (const required of ['[Content_Types].xml', 'word/document.xml']) {
@@ -278,15 +475,26 @@ export async function admitComparisonInput(
       }
     }
   }
+  return paragraphs;
 }
 
-/** Admit both inputs, original first. */
+/**
+ * Admit both inputs, original first, then refuse the pair as
+ * `DOCUMENT_TOO_LARGE` when either main document part holds more than
+ * `maxParagraphs` paragraphs. The size check runs after both inputs pass
+ * the archive checks, so the error carries both counts.
+ */
 export async function admitComparisonInputs(
   original: unknown,
   revised: unknown,
   overrides: Partial<ComparisonLimits> | undefined,
 ): Promise<void> {
   const limits = resolveComparisonLimits(overrides);
-  await admitComparisonInput(original, 'original', limits);
-  await admitComparisonInput(revised, 'revised', limits);
+  const paragraphs = {
+    original: await admitComparisonInput(original, 'original', limits),
+    revised: await admitComparisonInput(revised, 'revised', limits),
+  };
+  if (Math.max(paragraphs.original, paragraphs.revised) > limits.maxParagraphs) {
+    throw new DocumentTooLargeError(paragraphs, limits.maxParagraphs);
+  }
 }
