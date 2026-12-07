@@ -68,7 +68,10 @@ named-style check SHALL read each style's default flag, next style and
 linked style too. `pull` SHALL write an added paragraph in a
 named profile style as `{% paragraph-layout style="<name>" %}`, with its
 direct layout as further attributes; a paragraph pull matches to its source
-by its words SHALL keep its source tag.
+by its words SHALL keep its source tag. A paragraph added between two
+paragraphs of one block tag stays `PULL_UNMAPPED_INSERTION`, as for every
+block tag. A second style definition with the ID of one the build
+defines SHALL be reported as `PULL_STYLE_CHANGED`.
 
 #### Scenario: [SDX-MDOC-PARASTYLE-01] a named style is declared in styles.xml and applied by pStyle
 - **GIVEN** a style profile with `"paragraphStyles": {"Definition": {"basedOn": "Normal", "indentLeftIn": 0.5, "indentHangingIn": 0.5}, "Recital Text": {"align": "left"}}` and a source with two definitions in `{% paragraph-layout style="Definition" %}` and a plain paragraph

@@ -724,7 +724,9 @@ function readStyles(xml: string | null): Pick<PullDocx, 'styles' | 'documentDefa
     const basedOn = child(style, 'basedOn');
     const parent = basedOn ? attr(basedOn, 'val') : null;
     const signature = styleSignature(child(style, 'rPr'), child(style, 'pPr'), parent, equivalentStyleParts(style, parent ? styleAlignments[parent] : undefined));
-    out[id] = HOUSE_PARAGRAPH_STYLE_IDS.has(id) || FOOTNOTE_STYLE_IDS.has(id) ? signature : `${signature};${profileStyleIdentity(style, id)}`;
+    const read = HOUSE_PARAGRAPH_STYLE_IDS.has(id) || FOOTNOTE_STYLE_IDS.has(id) ? signature : `${signature};${profileStyleIdentity(style, id)}`;
+    // A second definition with the same ID (create writes one per ID) is kept in the signature, so it reads as a change.
+    out[id] = Object.hasOwn(out, id) ? `${out[id]} | ${read}` : read;
   }
   return { styles: out, documentDefaults, styleAlignments };
 }

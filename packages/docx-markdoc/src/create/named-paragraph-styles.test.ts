@@ -457,6 +457,8 @@ describe('Traceability: named paragraph styles in created documents', () => {
         (xml: string) => xml.replace(definition, `${definition}<w:next w:val="BodyText"/>`),
         (xml: string) => xml.replace(definition, `${definition}<w:link w:val="DefinitionChar"/>`),
         (xml: string) => xml.replace(definition, '<w:style w:type="paragraph" w:styleId="Definition" w:default="1"><w:name w:val="Definition"/>'),
+        // A second definition with the same ID, which a reader would apply in place of the first.
+        (xml: string) => xml.replace(/<w:style w:type="paragraph" w:styleId="Definition">[^]*?<\/w:style>/u, (style) => `${style}${style.replace('w:hanging="720"', 'w:hanging="360"')}`),
       ]) {
         const result = await restyled(change);
         expect(result.complete).toBe(false);

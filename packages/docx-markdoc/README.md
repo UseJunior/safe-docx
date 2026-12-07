@@ -1311,7 +1311,9 @@ How it works:
   item of a numbered list gives its number to the next item. New text is escaped so Markdown reads it as text. Added
   paragraphs take their markup from their Word style (`#`, `##`, `###`,
   `>`, `{% center %}`, `{% legend %}`, list items, body text, a named
-  profile style as `{% paragraph-layout style="..." %}`) and their bold,
+  profile style as `{% paragraph-layout style="..." %}`; a paragraph added
+  between two paragraphs of one block tag is not written, and is reported
+  as `PULL_UNMAPPED_INSERTION`) and their bold,
   italic, underline and small caps. A one-line header or footer text and page numbers
   map to the [running-text keys](#running-headers-footers-and-first-pages).
 - Every change is applied on its own and kept only when the source still
