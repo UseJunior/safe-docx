@@ -18,7 +18,10 @@ export interface ZipEntryNames {
   local: string;
   /** The Info-ZIP Unicode Path extra field (0x7075) name, when present. */
   unicodePath?: string;
-  /** The name JSZip gives the entry, before it normalises it. */
+  /**
+   * The key JSZip files the entry under, before it normalises the path: the
+   * name it decodes, with a trailing `/` forced onto a directory record.
+   */
   effective: string;
 }
 
@@ -32,6 +35,9 @@ const UNICODE_PATH_FIELD = 0x7075;
 const UTF8_NAME_FLAG = 0x0800;
 const MAX_16 = 0xffff;
 const MAX_32 = 0xffffffff;
+const MADE_BY_UNIX = 3;
+const DOS_DIRECTORY = 0x0010;
+const UNIX_DIRECTORY = 0x4000;
 
 /**
  * Every entry's names, in central directory order, or undefined when the
@@ -86,12 +92,14 @@ function readNames(bytes: Uint8Array): ZipEntryNames[] | undefined {
   const names: ZipEntryNames[] = [];
   let at = zero + offset;
   while (at + 46 <= bytes.length && u32(at) === CENTRAL_FILE_HEADER) {
+    const madeBy = u16(at + 4) >> 8;
     const flags = u16(at + 8);
     const compressedSize = u32(at + 20);
     const uncompressedSize = u32(at + 24);
     const nameLength = u16(at + 28);
     const extraLength = u16(at + 30);
     const commentLength = u16(at + 32);
+    const externalAttributes = u32(at + 38);
     let localOffset = u32(at + 42);
     const nameStart = at + 46;
     const extraStart = nameStart + nameLength;
@@ -131,6 +139,13 @@ function readNames(bytes: Uint8Array): ZipEntryNames[] | undefined {
         entry.effective = entry.unicodePath;
       }
     }
+    // JSZip's directory test (zipEntry.processAttributes, object.fileAdd):
+    // the DOS directory bit, a Unix S_IFDIR mode, or a trailing `/`; a
+    // directory's key always ends in `/`, so `word/a` and `word/a/` collide.
+    const directory = (externalAttributes & DOS_DIRECTORY) !== 0
+      || (madeBy === MADE_BY_UNIX && ((externalAttributes >>> 16) & UNIX_DIRECTORY) !== 0)
+      || entry.effective.endsWith('/');
+    if (directory && !entry.effective.endsWith('/')) entry.effective += '/';
     names.push(entry);
     at = extraEnd + commentLength;
   }

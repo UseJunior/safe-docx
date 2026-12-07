@@ -290,7 +290,7 @@ describe('DocxArchive', () => {
 
     // JSZip cannot write these shapes (duplicates, a shadowing entry ahead of the real part, a
     // traversal directory record, a Unicode Path extra field), so they are built byte by byte.
-    type RawEntry = { name: string; data?: string; unicodePath?: string; localName?: string; utf8Flag?: boolean };
+    type RawEntry = { name: string; data?: string; unicodePath?: string; localName?: string; utf8Flag?: boolean; directory?: boolean };
 
     function crc32(bytes: Uint8Array): number {
       let crc = 0xffffffff;
@@ -343,7 +343,7 @@ describe('DocxArchive', () => {
         central.writeUInt32LE(data.length, 24);
         central.writeUInt16LE(name.length, 28);
         central.writeUInt16LE(extra.length, 30);
-        central.writeUInt32LE(entry.name.endsWith('/') ? 0x10 : 0, 38);
+        central.writeUInt32LE(entry.directory || entry.name.endsWith('/') ? 0x10 : 0, 38);
         central.writeUInt32LE(offset, 42);
         const localRecord = Buffer.concat([local, localName, data]);
         locals.push(localRecord);
@@ -394,6 +394,11 @@ describe('DocxArchive', () => {
           { name: 'word/b.xml', data: 'second', unicodePath: 'word/same.xml', utf8Flag: false },
         ],
         message: 'Invalid DOCX: duplicate entry path "word/same.xml"',
+      },
+      {
+        title: 'a directory record without its slash beside the same directory with one',
+        entries: [...REQUIRED, { name: 'word/empty', directory: true }, { name: 'word/empty/' }],
+        message: 'Invalid DOCX: duplicate entry path "word/empty/"',
       },
       {
         title: 'two entries with the same name',
