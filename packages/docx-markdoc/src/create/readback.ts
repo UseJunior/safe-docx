@@ -2,6 +2,7 @@ import JSZip from 'jszip';
 import { OOXML, parseXml } from '@usejunior/docx-core';
 import { DocxMarkdocError } from '../errors.js';
 import { PAGE_FIELD_TOKEN, type FirstPageProjection, type FooterProjection, type FootnoteReferencePosition } from './lower.js';
+import { HOUSE_PARAGRAPH_STYLE_IDS } from './profile.js';
 
 const W = OOXML.W_NS;
 const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -12,8 +13,14 @@ export type CreationReadback = {
   paragraphs: string[];
   /** Parallel to `paragraphs`: whether each paragraph sits in a table cell. */
   inTableCell: boolean[];
-  /** Parallel to `paragraphs`: each paragraph's direct `w:jc` and `w:ind` as a token ({@link paragraphLayoutReadback}), or null without either. */
+  /** Parallel to `paragraphs`: each paragraph's profile style, direct `w:jc` and `w:ind` as a token ({@link paragraphLayoutReadback}), or null without any. */
   layouts: Array<string | null>;
+  /**
+   * Every style of word/styles.xml that `create` does not declare for itself
+   * (not a house style, Normal or a footnote style), by style ID, as a token
+   * ({@link namedStyleReadback}). Absent when there is none.
+   */
+  styles?: Record<string, string>;
   /** Per section: the default footer's paragraph texts, or null without a footer reference. */
   footers: FooterProjection[];
   /** Per section: the default header's paragraph texts, or null without a header reference. */
@@ -239,10 +246,14 @@ const IND_ATTRIBUTE_ORDER = ['left', 'start', 'right', 'end', 'firstLine', 'hang
 
 /**
  * A paragraph's direct alignment and indents, read from its own `w:pPr`
- * (style formatting is not included): `jc=<val>`, then `ind.<attribute>=<value>`
- * for every attribute of `w:ind`, then `keepNext` and `keepLines` when on,
- * such as `jc=left ind.left=720 ind.hanging=720 keepNext`. Null when the paragraph has none.
+ * (style formatting is not included): `pStyle=<id>` when its `w:pStyle` names
+ * a style `create` does not declare for itself (a profile style), then
+ * `jc=<val>`, then `ind.<attribute>=<value>` for every attribute of `w:ind`,
+ * then `keepNext` and `keepLines` when on, such as
+ * `pStyle=Definition jc=left ind.left=720 ind.hanging=720 keepNext`. Null when the paragraph has none.
+ * The same reading applies to a `w:style`, whose `w:pPr` holds no `w:pStyle`.
  *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.27
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.12
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.13
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.14
@@ -252,6 +263,9 @@ export function paragraphLayoutReadback(paragraph: Element): string | null {
   const pPr = elementChildren(paragraph).find((child) => isW(child, 'pPr'));
   if (!pPr) return null;
   const parts: string[] = [];
+  const pStyle = elementChildren(pPr).find((child) => isW(child, 'pStyle'));
+  const styleId = pStyle ? pStyle.getAttributeNS(W, 'val') || pStyle.getAttribute('w:val') || '' : undefined;
+  if (styleId !== undefined && !HOUSE_PARAGRAPH_STYLE_IDS.has(styleId)) parts.push(`pStyle=${styleId}`);
   const jc = elementChildren(pPr).find((child) => isW(child, 'jc'));
   if (jc) parts.push(`jc=${jc.getAttributeNS(W, 'val') || jc.getAttribute('w:val') || ''}`);
   const ind = elementChildren(pPr).find((child) => isW(child, 'ind'));
@@ -272,6 +286,55 @@ export function paragraphLayoutReadback(paragraph: Element): string | null {
     if (value !== undefined && !['false', '0', 'off'].includes(value)) parts.push(name);
   }
   return parts.length > 0 ? parts.join(' ') : null;
+}
+
+/** Style IDs `create` and docx-core declare beyond the house paragraph styles: the footnote styles. */
+const GENERATED_STYLE_IDS: ReadonlySet<string> = new Set(['FootnoteText', 'FootnoteReference']);
+/** The `w:pPr` children {@link namedStyleReadback} reads by name; any other is listed as `other=`. */
+const NAMED_STYLE_PPR = new Set(['jc', 'ind', 'keepNext', 'keepLines', 'spacing']);
+
+/**
+ * A style's definition as one token: `type=<type> name="<name>"
+ * basedOn=<id>`, then its paragraph layout as {@link paragraphLayoutReadback}
+ * reads it from the style's `w:pPr`, then `spacing.<attribute>=<value>` for
+ * each attribute of its `w:spacing`, then `next=<id>`, `other=<names>` for
+ * every other `w:pPr` child and `rPr` when it has run properties, so
+ * anything the build did not mean to write shows.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+ */
+export function namedStyleReadback(style: Element): string {
+  const value = (element: Element | undefined) => (element ? element.getAttributeNS(W, 'val') || element.getAttribute('w:val') || '' : undefined);
+  const own = (name: string) => elementChildren(style).find((child) => isW(child, name));
+  const parts = [`type=${style.getAttributeNS(W, 'type') || style.getAttribute('w:type') || ''}`, `name=${JSON.stringify(value(own('name')) ?? '')}`];
+  const basedOn = value(own('basedOn'));
+  if (basedOn !== undefined) parts.push(`basedOn=${basedOn}`);
+  const layout = paragraphLayoutReadback(style);
+  if (layout) parts.push(layout);
+  const pPr = own('pPr');
+  const spacing = pPr ? elementChildren(pPr).find((child) => isW(child, 'spacing')) : undefined;
+  if (spacing) {
+    for (const attribute of Array.from(spacing.attributes).filter((candidate) => candidate.namespaceURI === W).sort((a, b) => a.localName.localeCompare(b.localName))) {
+      parts.push(`spacing.${attribute.localName}=${attribute.value}`);
+    }
+  }
+  const next = value(own('next'));
+  if (next !== undefined) parts.push(`next=${next}`);
+  const other = pPr ? elementChildren(pPr).filter((child) => !NAMED_STYLE_PPR.has(child.localName)).map((child) => child.localName) : [];
+  if (other.length > 0) parts.push(`other=${other.join(',')}`);
+  if (own('rPr')) parts.push('rPr');
+  return parts.join(' ');
+}
+
+/** Every style of word/styles.xml that `create` does not declare for itself, by ID ({@link CreationReadback.styles}). */
+function readNamedStyles(xml: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const style of Array.from(parseXml(xml).getElementsByTagNameNS(W, 'style'))) {
+    const id = style.getAttributeNS(W, 'styleId') || style.getAttribute('w:styleId') || '';
+    if (HOUSE_PARAGRAPH_STYLE_IDS.has(id) || GENERATED_STYLE_IDS.has(id)) continue;
+    out[id] = namedStyleReadback(style);
+  }
+  return out;
 }
 
 type FootnoteReferenceSite = FootnoteReferencePosition & { id: string };
@@ -361,6 +424,7 @@ export async function readCreatedDocx(buffer: Buffer): Promise<CreationReadback>
   const layouts: Array<string | null> = [];
   blockParagraphs(body, paragraphs, inTableCell, false, references, crossReferences, bookmarks, layouts);
   const tableOfContents = readTableOfContents(body);
+  const styles = zip.file('word/styles.xml') ? readNamedStyles(await read('word/styles.xml')) : {};
   const footnoteCrossReferences: Array<CrossReferenceSite & { note: number }> = [];
   const footnotes = await readFootnotes(read, zip.file('word/footnotes.xml') !== null, references, footnoteCrossReferences);
 
@@ -410,5 +474,6 @@ export async function readCreatedDocx(buffer: Buffer): Promise<CreationReadback>
     ...(bookmarks.length ? { bookmarks } : {}),
     pageNumbering,
     ...(tableOfContents ? { tableOfContents } : {}),
+    ...(Object.keys(styles).length > 0 ? { styles } : {}),
   };
 }

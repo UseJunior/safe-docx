@@ -2,7 +2,7 @@ import Markdoc, { type Node as MarkdocNode } from '@markdoc/markdoc';
 import { DocxMarkdocError } from '../errors.js';
 import { createDocumentFromMarkdoc, type CreatedDocument } from './create.js';
 import { lowerCreationMarkdoc, NUMPAGES_FIELD_TOKEN, PAGE_FIELD_TOKEN, type CreationProjection } from './lower.js';
-import { CREATION_STYLE } from './profile.js';
+import { CREATION_STYLE, paragraphStyleId } from './profile.js';
 import { keptWithNextBeforeStyle } from './keep-next-rules.js';
 import { readPullDocx, type PullDocx, type PullParagraph, type PullStory } from './pull-docx.js';
 import { buildSourceMap, lineStartsOf, type SourceHolder, type SourceMap, type SourceParagraph, type SourcePiece } from './pull-source.js';
@@ -967,8 +967,13 @@ function paragraphLayoutAttributes(paragraph: PullParagraph, generatedKeep = fal
 
 type AddedBlock = { kind: 'plain' | 'list' | 'quote'; markdown: string };
 
-/** The creation markup for one added paragraph, by its paragraph style. */
-function addedBlock(paragraph: PullParagraph, notes: PullDiagnostic[], where: string, next?: PullParagraph): AddedBlock | PlanProblem {
+/**
+ * The creation markup for one added paragraph, by its paragraph style.
+ * `profileStyles` maps each style ID of the style profile's named paragraph
+ * styles to its name: a paragraph in one is written in a
+ * `{% paragraph-layout style="…" %}` tag, with its own layout as overrides.
+ */
+function addedBlock(paragraph: PullParagraph, notes: PullDiagnostic[], where: string, next: PullParagraph | undefined, profileStyles: ReadonlyMap<string, string>): AddedBlock | PlanProblem {
   if (!paragraph.text.trim()) return new PlanProblem('PULL_UNMAPPED_INSERTION', 'an empty paragraph cannot be written in creation Markdoc');
   if (paragraph.text.includes('\t')) return new PlanProblem('PULL_UNEXPRESSIBLE_TEXT', 'the paragraph holds a tab, which creation Markdoc cannot write');
   if (paragraph.text !== paragraph.text.trim()) return new PlanProblem('PULL_UNEXPRESSIBLE_TEXT', 'the paragraph starts or ends with spaces, which creation Markdoc cannot write');
@@ -996,9 +1001,16 @@ function addedBlock(paragraph: PullParagraph, notes: PullDiagnostic[], where: st
       const layout = paragraphLayoutAttributes(paragraph, keptWithNextBeforeStyle(next?.style));
       return { kind: 'plain', markdown: layout ? `{% paragraph-layout ${layout} %}${inline}{% /paragraph-layout %}` : inline };
     }
-    default:
+    default: {
+      const name = profileStyles.get(style);
+      if (name !== undefined) {
+        // A paragraph in a named profile style (#1712), such as one a reader adds after a definition in Word.
+        const layout = paragraphLayoutAttributes(paragraph, keptWithNextBeforeStyle(next?.style));
+        return { kind: 'plain', markdown: `{% paragraph-layout style=${JSON.stringify(name)}${layout ? ` ${layout}` : ''} %}${inline}{% /paragraph-layout %}` };
+      }
       notes.push({ code: 'PULL_ADDED_PARAGRAPH_STYLE', message: `${where} has paragraph style '${style}', which create does not express; it is written as a body paragraph` });
       return { kind: 'plain', markdown: inline };
+    }
   }
 }
 
@@ -1076,6 +1088,8 @@ const quote = (text: string, limit = 80) => JSON.stringify(text.length > limit ?
  */
 export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
   const { source, profile } = input;
+  // The named paragraph styles of the profile the build used, by style ID.
+  const profileStyles = new Map(Object.keys(input.base.lowering.profile.paragraphStyles ?? {}).map((name) => [paragraphStyleId(name), name]));
   const built = await readPullDocx(input.base.docx);
   const edited = await readPullDocx(input.edited);
   const tracked = Object.entries(edited.trackedChanges);
@@ -1431,7 +1445,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
     const blocks: AddedBlock[] = [];
     let problem: PlanProblem | undefined;
     for (const index of run.paragraphs) {
-      const block = addedBlock(E[index]!, notes, `the added paragraph ${quote(E[index]!.text, 40)}`, E[index + 1]);
+      const block = addedBlock(E[index]!, notes, `the added paragraph ${quote(E[index]!.text, 40)}`, E[index + 1], profileStyles);
       if (block instanceof PlanProblem) {
         problem = block;
         break;

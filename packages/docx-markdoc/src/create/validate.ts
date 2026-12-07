@@ -2,6 +2,14 @@ import type { Node as MarkdocNode } from '@markdoc/markdoc';
 import { BookmarkNameError, bookmarkNamesForSlugs } from '@usejunior/docx-core';
 import { DocxMarkdocError } from '../errors.js';
 import { HEADING_NUMBER_SCHEMES, RUN_IN_LEVELS, type HeadingNumberScheme, type RunInLevel } from './list-numbering.js';
+import {
+  PARAGRAPH_LAYOUT_ALIGNMENTS,
+  PARAGRAPH_LAYOUT_FIRST_LINE_INDENTS,
+  PARAGRAPH_LAYOUT_HANGING_INDENTS,
+  PARAGRAPH_LAYOUT_LEFT_INDENTS,
+  type ParagraphLayoutAlignment,
+} from './layout-vocabulary.js';
+import type { CreationParagraphStyle } from './profile.js';
 
 /**
  * The closed creation grammar, checked before any rendering so every
@@ -62,30 +70,14 @@ export const FIRST_PAGE_NONE = 'none';
 export const FILL_IN_MODES = ['markup', 'brackets'] as const;
 export type FillInMode = (typeof FILL_IN_MODES)[number];
 
-/**
- * `{% paragraph-layout align="…" %}` values: the paragraph's own alignment, in place of
- * the profile's body alignment (justified by default).
- */
-export const PARAGRAPH_LAYOUT_ALIGNMENTS = ['left', 'center', 'right', 'justify'] as const;
-export type ParagraphLayoutAlignment = (typeof PARAGRAPH_LAYOUT_ALIGNMENTS)[number];
-/**
- * `{% paragraph-layout indent-left="…" %}` values, in inches from the left margin: where
- * every line of the paragraph starts (with `indent-hanging`, every line but
- * the first).
- */
-export const PARAGRAPH_LAYOUT_LEFT_INDENTS = ['0.25', '0.5', '0.75', '1', '1.25', '1.5', '1.75', '2'] as const;
-/**
- * `{% paragraph-layout indent-first="…" %}` values, in inches: how far the first line
- * starts to the right of the others (`w:ind w:firstLine`), the usual first-line
- * indent of a legal body paragraph. It cannot be combined with `indent-hanging`.
- */
-export const PARAGRAPH_LAYOUT_FIRST_LINE_INDENTS = ['0.25', '0.5', '0.75', '1', '1.25', '1.5', '1.75', '2'] as const;
-/**
- * `{% paragraph-layout indent-hanging="…" %}` values, in inches: how far the first line
- * starts to the left of the others. It needs an `indent-left` at least as
- * large, so the first line never starts in the margin.
- */
-export const PARAGRAPH_LAYOUT_HANGING_INDENTS = ['0.25', '0.5', '0.75', '1', '1.25', '1.5', '1.75', '2'] as const;
+export {
+  PARAGRAPH_LAYOUT_ALIGNMENTS,
+  PARAGRAPH_LAYOUT_FIRST_LINE_INDENTS,
+  PARAGRAPH_LAYOUT_HANGING_INDENTS,
+  PARAGRAPH_LAYOUT_LEFT_INDENTS,
+  type ParagraphLayoutAlignment,
+} from './layout-vocabulary.js';
+
 /**
  * One attribute of a creation tag, with everything the grammar knows about it
  * in one place: the shared checks read its aliases and its hint from here
@@ -96,8 +88,12 @@ export const PARAGRAPH_LAYOUT_HANGING_INDENTS = ['0.25', '0.5', '0.75', '1', '1.
 export type CreationAttributeSpec = {
   /** The canonical name: the only spelling `pull` and `--help` write. */
   readonly name: string;
-  /** Its closed list of values, or `'true-only'` for a flag written only as `name=true`. */
-  readonly values: readonly string[] | 'true-only';
+  /**
+   * Its closed list of values, `'true-only'` for a flag written only as
+   * `name=true`, or `'profile-style'` for the name of a style the style
+   * profile defines (`style`), which only the profile closes.
+   */
+  readonly values: readonly string[] | 'true-only' | 'profile-style';
   /**
    * OOXML local names (without the `w:` prefix, which Markdoc's tag grammar
    * cannot hold) accepted as a second spelling and renamed to `name` before
@@ -182,6 +178,12 @@ export const PARAGRAPH_LAYOUT_ATTRIBUTE_SPECS: readonly CreationAttributeSpec[] 
     values: 'true-only',
     aliases: ['keepLines'],
     hint: 'keep-lines (or keepLines) is a flag written keep-lines=true, unquoted, and left out rather than set to false; it keeps all the paragraph\'s lines on one page (w:keepLines)',
+  },
+  {
+    name: 'style',
+    values: 'profile-style',
+    ooxmlNames: ['pStyle'],
+    hint: 'style is the name of a paragraph style the style profile defines under paragraphStyles, such as style="Definition" (w:pStyle); the other attributes override it',
   },
 ];
 
@@ -618,6 +620,8 @@ function inlineText(node: MarkdocNode, skipLiteral = false): string {
 
 /** True while validating a document whose frontmatter opts into bracket fill-ins (v0.24 behaviour). */
 let bracketFillIns = false;
+/** The style profile's named paragraph styles while a source is validated, by name. */
+let profileParagraphStyles: Readonly<Record<string, CreationParagraphStyle>> = {};
 /** True while validating the paragraphs of a `{% footnote %}` body. */
 let inFootnoteBody = false;
 
@@ -1001,16 +1005,19 @@ function checkTextBlockContent(node: MarkdocNode, line: number | undefined): voi
 /**
  * `{% paragraph-layout %}` attributes (`PARAGRAPH_LAYOUT_ATTRIBUTE_SPECS`), aliases
  * already renamed: at least one, each from its closed list or a flag set to
- * `true`, never both `indent-first` and `indent-hanging`, and an
- * `indent-hanging` no larger than its `indent-left`, so the first line never
- * starts in the left margin. A value outside its list fails with the
+ * `true`, and a `style` the style profile defines. The paragraph's indents,
+ * its own over its style's, never combine a first-line and a hanging indent,
+ * and a hanging indent is no larger than the left indent, so the first line
+ * never starts in the left margin. A value outside its list fails with the
  * attribute's hint, and with its reading as OOXML where it has one.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.12
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.27
  */
 function checkParagraphLayoutAttributes(node: MarkdocNode, line: number | undefined): void {
   const given = PARAGRAPH_LAYOUT_ATTRIBUTE_SPECS.filter((spec) => node.attributes[spec.name] !== undefined);
   if (given.length === 0) creationError('INVALID_PARAGRAPH_LAYOUT', `{% paragraph-layout %} needs at least one of ${orList(PARAGRAPH_LAYOUT_ATTRIBUTE_SPECS.map((spec) => spec.name))}.`, node, line);
+  let style: CreationParagraphStyle | undefined;
   for (const spec of given) {
     const raw = node.attributes[spec.name];
     const name = writtenName(node, spec.name);
@@ -1021,23 +1028,52 @@ function checkParagraphLayoutAttributes(node: MarkdocNode, line: number | undefi
       }
       continue;
     }
+    if (spec.values === 'profile-style') {
+      style = profileParagraphStyle(raw, spec, node, line);
+      continue;
+    }
     const value = paragraphLayoutValue(raw);
     if (value === undefined || !spec.values.includes(value)) {
       const reading = value === undefined ? undefined : spec.ooxmlValue?.(value);
       creationError('INVALID_PARAGRAPH_LAYOUT', `paragraph-layout ${name} must be ${orList(spec.values.map((word) => `"${word}"`))}, got ${JSON.stringify(raw)}; ${spec.hint}${reading ? `; ${reading}` : ''}.`, node, line);
     }
   }
-  const hanging = paragraphLayoutValue(node.attributes['indent-hanging']);
+  const own = (attribute: string) => paragraphLayoutValue(node.attributes[attribute]);
+  const styled = (inches: number | undefined) => (inches === undefined ? undefined : String(inches));
+  const left = own('indent-left') ?? styled(style?.indentLeftIn);
+  const firstLine = own('indent-first') ?? styled(style?.indentFirstIn);
+  const hanging = own('indent-hanging') ?? styled(style?.indentHangingIn);
+  const from = (attribute: string) => (own(attribute) === undefined ? ` (from style "${String(node.attributes.style)}")` : '');
   // w:ind's firstLine and hanging are mutually exclusive: one paragraph's first line moves one way or the other.
-  if (hanging !== undefined && paragraphLayoutValue(node.attributes['indent-first']) !== undefined) {
-    creationError('INVALID_PARAGRAPH_LAYOUT', `paragraph-layout cannot combine indent-first and indent-hanging: the first line is indented one way or the other, not both.`, node, line);
+  if (hanging !== undefined && firstLine !== undefined) {
+    creationError('INVALID_PARAGRAPH_LAYOUT', `paragraph-layout cannot combine indent-first${from('indent-first')} and indent-hanging${from('indent-hanging')}: the first line is indented one way or the other, not both.`, node, line);
   }
-  if (hanging !== undefined) {
-    const left = paragraphLayoutValue(node.attributes['indent-left']);
-    if (left === undefined || Number(left) < Number(hanging)) {
-      creationError('INVALID_PARAGRAPH_LAYOUT', `paragraph-layout indent-hanging="${hanging}" needs an indent-left of at least "${hanging}", so the first line does not start in the margin.`, node, line);
-    }
+  if (hanging !== undefined && (left === undefined || Number(left) < Number(hanging))) {
+    creationError('INVALID_PARAGRAPH_LAYOUT', `paragraph-layout indent-hanging="${hanging}"${from('indent-hanging')} needs an indent-left of at least "${hanging}"${left === undefined ? '' : `, not "${left}"${from('indent-left')}`}, so the first line does not start in the margin.`, node, line);
   }
+}
+
+/**
+ * The profile paragraph style a `style` attribute names: a string naming one
+ * of the style profile's `paragraphStyles`, exactly as the profile spells it.
+ * A name the profile does not define fails with `UNKNOWN_PARAGRAPH_STYLE`,
+ * naming the styles it does define (and the one meant, when only case
+ * differs), before anything is built.
+ */
+function profileParagraphStyle(raw: unknown, spec: CreationAttributeSpec, node: MarkdocNode, line: number | undefined): CreationParagraphStyle {
+  if (typeof raw !== 'string' || raw === '') creationError('INVALID_PARAGRAPH_LAYOUT', `paragraph-layout style must be a quoted style name, got ${JSON.stringify(raw)}; ${spec.hint}.`, node, line);
+  const style = Object.hasOwn(profileParagraphStyles, raw) ? profileParagraphStyles[raw] : undefined;
+  if (style) return style;
+  const names = Object.keys(profileParagraphStyles);
+  const meant = names.find((name) => name.toLowerCase() === raw.toLowerCase() || name.replace(/ /gu, '').toLowerCase() === raw.replace(/ /gu, '').toLowerCase());
+  creationError(
+    'UNKNOWN_PARAGRAPH_STYLE',
+    names.length === 0
+      ? `paragraph-layout style="${raw}" names no style: the style profile defines no paragraphStyles. Define it in the profile passed with --style-profile, such as {"paragraphStyles": {"${raw}": {"indentLeftIn": 0.5, "indentHangingIn": 0.5}}}.`
+      : `paragraph-layout style="${raw}" is not a paragraph style the style profile defines${meant ? `; did you mean "${meant}"?` : ''}; it defines ${andList(names.map((name) => `"${name}"`))}.`,
+    node,
+    line,
+  );
 }
 
 /**
@@ -1136,8 +1172,12 @@ export function checkCreationSourceCharacters(source: string): void {
   creationError('INVALID_CHARACTER', `The source holds control character U+${code}, which a Word document cannot hold.`, undefined, line);
 }
 
-export function validateCreationAst(children: MarkdocNode[], options: { fillIns?: 'markup' | 'brackets'; headingNumbers?: HeadingNumberScheme } = {}): void {
+export function validateCreationAst(
+  children: MarkdocNode[],
+  options: { fillIns?: 'markup' | 'brackets'; headingNumbers?: HeadingNumberScheme; paragraphStyles?: Readonly<Record<string, CreationParagraphStyle>> } = {},
+): void {
   bracketFillIns = options.fillIns === 'brackets';
+  profileParagraphStyles = options.paragraphStyles ?? {};
   try {
     validateBlocks(children);
     if (options.headingNumbers) checkHeadingNumbering(children);
@@ -1148,6 +1188,7 @@ export function validateCreationAst(children: MarkdocNode[], options: { fillIns?
   } finally {
     bracketFillIns = false;
     inFootnoteBody = false;
+    profileParagraphStyles = {};
   }
 }
 

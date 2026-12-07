@@ -4,12 +4,14 @@ import { createMarkdocxRenderer, type RenderApi } from '../markdocx/engine.js';
 import {
   CREATION_STYLE,
   FIRST_SIGNER_BEFORE_PT,
+  HOUSE_PARAGRAPH_STYLE_IDS,
   PAGE_HEIGHT_TWIPS,
   PAGE_WIDTH_TWIPS,
   TOC_STYLES,
   creationDefaults,
   creationStyles,
   resolveCreationProfile,
+  styleAlignment,
   textWidthTwips,
   twipsFromIn,
   twipsFromPt,
@@ -70,9 +72,10 @@ export type FootnoteReferencePosition = { paragraph: number; offset: number };
 export type CreationProjection = {
   paragraphs: string[];
   /**
-   * Parallel to `paragraphs`: each body paragraph's direct alignment and
-   * indents as written in its `w:pPr` (see {@link paragraphLayoutToken}), or
-   * null when it has neither. Only a `{% paragraph-layout %}` paragraph has one.
+   * Parallel to `paragraphs`: each body paragraph's profile style, direct
+   * alignment and indents as written in its `w:pPr` (see
+   * {@link paragraphLayoutToken}), or null when it has none. Only a
+   * `{% paragraph-layout %}` paragraph has one.
    */
   layouts: Array<string | null>;
   footers: FooterProjection[];
@@ -87,12 +90,15 @@ const JC_VALUES: Readonly<Record<NonNullable<ParagraphSpec['alignment']>, string
 
 /**
  * A paragraph's direct alignment and indents as one token, in the form the
- * read-back writes from `w:pPr`: `jc=<val>` then `ind.<attribute>=<twips>`
- * for each indent, then `keepNext` and `keepLines` when set, such as
- * `jc=left ind.left=720 ind.hanging=720 keepNext`; null when the paragraph sets none.
+ * read-back writes from `w:pPr`: `pStyle=<id>` when the paragraph is in a
+ * profile style (not one of {@link HOUSE_PARAGRAPH_STYLE_IDS}), then
+ * `jc=<val>`, `ind.<attribute>=<twips>` for each indent, then `keepNext` and
+ * `keepLines` when set, such as `pStyle=Definition jc=left ind.left=720
+ * ind.hanging=720 keepNext`; null when the paragraph sets none.
  */
-export function paragraphLayoutToken(paragraph: Pick<ParagraphSpec, 'alignment' | 'indent' | 'keepNext' | 'keepLines'>): string | null {
+export function paragraphLayoutToken(paragraph: Pick<ParagraphSpec, 'styleId' | 'alignment' | 'indent' | 'keepNext' | 'keepLines'>): string | null {
   const parts: string[] = [];
+  if (paragraph.styleId !== undefined && !HOUSE_PARAGRAPH_STYLE_IDS.has(paragraph.styleId)) parts.push(`pStyle=${paragraph.styleId}`);
   if (paragraph.alignment) parts.push(`jc=${JC_VALUES[paragraph.alignment]}`);
   const indent = paragraph.indent ?? {};
   if (indent.leftTwips !== undefined) parts.push(`ind.left=${indent.leftTwips}`);
@@ -681,7 +687,11 @@ export function lowerCreationMarkdoc(source: string, profileInput?: unknown): Cr
   checkCreationSourceCharacters(source);
   const ast = Markdoc.parse(source);
   const frontmatter = parseCreationFrontmatter(ast.attributes.frontmatter as string | undefined);
-  validateCreationAst(ast.children, { fillIns: frontmatter.fillIns ?? 'markup', ...(frontmatter.headingNumbers ? { headingNumbers: frontmatter.headingNumbers } : {}) });
+  validateCreationAst(ast.children, {
+    fillIns: frontmatter.fillIns ?? 'markup',
+    ...(frontmatter.headingNumbers ? { headingNumbers: frontmatter.headingNumbers } : {}),
+    ...(profile.paragraphStyles ? { paragraphStyles: profile.paragraphStyles } : {}),
+  });
   normalizeSoftBreaks(ast);
   trimAnnotationSpace(ast);
 
@@ -805,9 +815,8 @@ export function lowerCreationMarkdoc(source: string, profileInput?: unknown): Cr
   for (const [index, section] of specSections.entries()) {
     if (index === specSections.length - 1) continue;
     const last = section.blocks.at(-1);
-    const alignment = last?.kind === 'paragraph'
-      ? last.alignment ?? styles.find(style => style.styleId === last.styleId)?.paragraph?.alignment
-      : undefined;
+    // Through the style's basedOn chain: a profile style based on Body Text is justified when the body is.
+    const alignment = last?.kind === 'paragraph' ? last.alignment ?? styleAlignment(styles, last.styleId) : undefined;
     section.breakPlacement = last?.kind === 'table' || alignment === 'justify' ? 'ownParagraph' : 'lastParagraph';
   }
   const generatedTrailingParagraph = (section: SectionSpec, index: number): boolean =>

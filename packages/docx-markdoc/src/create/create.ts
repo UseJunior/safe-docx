@@ -7,7 +7,7 @@ import { requireMarkdoc } from '../markdoc.js';
 import { ORACLE_NORMALIZATION, compareParagraphs, normalizeOracleText, projectSourceText, sourceCrossReferenceForm, type PageNumeral, type SequenceComparison, type SourceCrossReference, type SourceProjection } from './oracle.js';
 import { CREATION_EPOCH_ISO, lowerCreationMarkdoc, type CreationLowering, type CreationProjection, type FirstPageProjection, type FooterProjection } from './lower.js';
 import { readCreatedDocx, type CreationReadback } from './readback.js';
-import { TOC_STYLES } from './profile.js';
+import { TOC_STYLES, resolveCreationProfile, type CreationProfile } from './profile.js';
 import { creationTimestamp, parseCreationFrontmatter, type CreationFrontmatter } from './validate.js';
 
 export type CreationCheck = { passed: boolean; detail?: string };
@@ -103,6 +103,8 @@ export type CreationCertificate = {
     pageNumbering?: PageNumberingCheck;
     /** Present when the DOCX has a table of contents (#1426). */
     tableOfContents?: TableOfContentsCheck;
+    /** Present when the style profile or the DOCX has a named style beyond create's own (#1712). */
+    styles?: NamedStylesCheck;
     /**
      * Independent round trip (#1185): the created DOCX re-imported through
      * `docx-markdoc import`, compared with plain text read straight from the
@@ -177,6 +179,12 @@ export type CreationCertificate = {
 
 /** Each section's `w:pgNumType` against the source: see {@link pageNumberingCheck}. */
 export type PageNumberingCheck = CreationCheck & { sections: Array<{ format?: string; start?: number } | null>; negativeControlDetected: boolean };
+
+/**
+ * The style profile's named styles against word/styles.xml: see
+ * {@link namedStylesCheck}. `styles` counts the styles read back.
+ */
+export type NamedStylesCheck = CreationCheck & { styles: number; mismatches: Array<{ style: string; expected: string | null; actual: string | null }>; negativeControlDetected: boolean };
 
 /** The cached table of contents against the document's TC entries: see {@link tableOfContentsCheck}. */
 export type TableOfContentsCheck = CreationCheck & { entries: number; tcEntries: number; negativeControlDetected: boolean };
@@ -770,6 +778,66 @@ function firstPageControls(projection: CreationProjection, readback: CreationRea
   return variants.every((variant) => JSON.stringify(projection.firstPage.map((other, i) => (i === index ? variant : other))) !== JSON.stringify(readback.firstPage));
 }
 
+/** `w:jc` values of the profile's `align` words, duplicated on purpose from the lowering. */
+const STYLE_JC: Readonly<Record<string, string>> = { left: 'left', center: 'center', right: 'right', justify: 'both' };
+/** The style ID each profile `basedOn` name stands for, duplicated on purpose from the profile. */
+const STYLE_PARENT_IDS: Readonly<Record<string, string>> = { 'Body Text': 'BodyText', Normal: 'Normal' };
+
+/**
+ * Each named style the style profile defines, as the read-back's token
+ * ({@link namedStyleReadback}) should read it, by style ID (the name without
+ * its spaces): computed from the profile, never from the lowering's style
+ * definitions.
+ */
+function expectedNamedStyles(profile: CreationProfile): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [name, style] of Object.entries(profile.paragraphStyles ?? {})) {
+    const parts = ['type=paragraph', `name=${JSON.stringify(name)}`, `basedOn=${STYLE_PARENT_IDS[style.basedOn ?? 'Body Text']}`];
+    if (style.align) parts.push(`jc=${STYLE_JC[style.align]}`);
+    if (style.indentLeftIn !== undefined) parts.push(`ind.left=${Math.round(style.indentLeftIn * 1440)}`);
+    if (style.indentFirstIn !== undefined) parts.push(`ind.firstLine=${Math.round(style.indentFirstIn * 1440)}`);
+    if (style.indentHangingIn !== undefined) parts.push(`ind.hanging=${Math.round(style.indentHangingIn * 1440)}`);
+    if (style.keepWithNext) parts.push('keepNext');
+    if (style.keepLines) parts.push('keepLines');
+    // The read-back lists w:spacing's attributes alphabetically: after, then before.
+    if (style.spacingAfterPt !== undefined) parts.push(`spacing.after=${Math.round(style.spacingAfterPt * 20)}`);
+    if (style.spacingBeforePt !== undefined) parts.push(`spacing.before=${Math.round(style.spacingBeforePt * 20)}`);
+    out[name.replace(/ /gu, '')] = parts.join(' ');
+  }
+  return out;
+}
+
+function namedStyleMismatches(expected: Readonly<Record<string, string>>, actual: Readonly<Record<string, string>>): NamedStylesCheck['mismatches'] {
+  return [...new Set([...Object.keys(expected), ...Object.keys(actual)])].sort()
+    .filter((style) => expected[style] !== actual[style])
+    .map((style) => ({ style, expected: expected[style] ?? null, actual: actual[style] ?? null }));
+}
+
+/**
+ * Every named style the style profile defines, read back from styles.xml:
+ * each must be there with its name, its parent and exactly the paragraph
+ * properties the profile gives it, and styles.xml must hold no other style
+ * beyond create's own. Undefined when neither side has one. The negative
+ * control gives the first expected style one more property and must be
+ * detected.
+ */
+function namedStylesCheck(profile: CreationProfile, readback: CreationReadback): NamedStylesCheck | undefined {
+  const expected = expectedNamedStyles(profile);
+  const actual = readback.styles ?? {};
+  if (Object.keys(expected).length === 0 && Object.keys(actual).length === 0) return undefined;
+  const mismatches = namedStyleMismatches(expected, actual);
+  const first = Object.keys(expected)[0];
+  const negativeControlDetected = namedStyleMismatches(first === undefined ? { '': '' } : { ...expected, [first]: `${expected[first]} keepLines` }, actual).length > 0;
+  const passed = mismatches.length === 0 && negativeControlDetected;
+  return {
+    passed,
+    styles: Object.keys(actual).length,
+    mismatches,
+    negativeControlDetected,
+    ...(passed ? {} : { detail: mismatches.length > 0 ? `style ${mismatches[0]!.style}: expected ${JSON.stringify(mismatches[0]!.expected)}, read ${JSON.stringify(mismatches[0]!.actual)}` : 'a negative control was not detected' }),
+  };
+}
+
 /** First index where two layout lists differ, or -1 when they are equal. */
 function firstLayoutMismatch(expected: ReadonlyArray<string | null>, actual: ReadonlyArray<string | null>): number {
   const length = Math.max(expected.length, actual.length);
@@ -899,6 +967,7 @@ export async function createDocumentFromMarkdoc(source: string, options: CreateD
   const crossReferences = crossReferenceCheck(sourceProjection, readback);
   const pageNumbering = pageNumberingCheck(sourceProjection, readback);
   const tableOfContents = tableOfContentsCheck(readback);
+  const styles = namedStylesCheck(resolveCreationProfile(options.profile), readback);
   const placedReferences = readback.footnoteReferences.length;
   const referenceMismatches = footnoteReferenceMismatches(sourceProjection, placedReferences);
   const referenceControl = (sourceProjection.footnoteReferenceInventory?.length ?? 0) === 0
@@ -970,6 +1039,7 @@ export async function createDocumentFromMarkdoc(source: string, options: CreateD
     ...(crossReferences ? { crossReferences } : {}),
     ...(pageNumbering ? { pageNumbering } : {}),
     ...(tableOfContents ? { tableOfContents } : {}),
+    ...(styles ? { styles } : {}),
   };
   const certificate: CreationCertificate = {
     version: 1,
