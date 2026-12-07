@@ -19,7 +19,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -70,6 +70,10 @@ function runModule(dir: string, name: string, source: string) {
 }
 
 const pointAtSource = (code: string): string => code.replaceAll(PACKAGE_SPECIFIER, `'${ENTRY_URL}'`);
+// A worker thread does not inherit the tsx loader on Node 20, so the worker
+// recipe runs against the built package (CI builds before testing).
+const DIST_ENTRY = join(PACKAGE_DIR, 'dist', 'index.js');
+const pointAtDist = (code: string): string => code.replaceAll(PACKAGE_SPECIFIER, `'${pathToFileURL(DIST_ENTRY).href}'`);
 
 describe('README examples', () => {
   test('every code block is one this test runs', () => {
@@ -99,11 +103,12 @@ describe('README examples', () => {
   }
 
   test('the worker recipe compares in a worker and returns the redline', async () => {
+    expect(existsSync(DIST_ENTRY), `${DIST_ENTRY} is missing: run npm run build first`).toBe(true);
     const dir = await workspace();
     for (const block of workerBlocks) {
       const name = /^\/\/ (\S+\.mjs)/u.exec(block.code)?.[1];
       expect(name, `block at README line ${block.line} names its file`).toBeDefined();
-      writeFileSync(join(dir, name!), pointAtSource(block.code));
+      writeFileSync(join(dir, name!), pointAtDist(block.code));
     }
     const result = runModule(dir, 'driver.mjs', [
       "import { readFileSync } from 'node:fs';",
