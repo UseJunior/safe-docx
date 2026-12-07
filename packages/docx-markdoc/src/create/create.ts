@@ -5,7 +5,7 @@ import { DocxZip, bookmarkNameForSlug, checkGeneratedPackage, generateDocx, pars
 import { DocxMarkdocError } from '../errors.js';
 import { importDocxToMarkdoc } from '../import.js';
 import { requireMarkdoc } from '../markdoc.js';
-import { ORACLE_NORMALIZATION, compareParagraphs, normalizeOracleText, projectSourceText, sourceCrossReferenceForm, type PageNumeral, type SequenceComparison, type SourceCrossReference, type SourceProjection } from './oracle.js';
+import { ORACLE_NORMALIZATION, PAGE_COUNT_FIELD, PAGE_NUMBER_FIELD, compareParagraphs, normalizeOracleText, projectSourceText, sourceCrossReferenceForm, type PageNumeral, type SequenceComparison, type SourceCrossReference, type SourceProjection } from './oracle.js';
 import { bareCrossReferenceError } from './bare-references.js';
 import { CREATION_EPOCH_ISO, FOOTNOTE_MARK_SPACE, lowerCreationMarkdoc, type CreationLowering, type CreationProjection, type FirstPageProjection, type FooterProjection } from './lower.js';
 import { readCreatedDocx, type CreationReadback } from './readback.js';
@@ -779,7 +779,9 @@ export async function notesCheck(
     ...Object.values(expectedCreationProperties(parseCreationFrontmatter(ast.attributes.frontmatter as string | undefined))).filter((value): value is string => typeof value === 'string'),
     ...comments.map((comment) => comment.body),
     ...footnotes.flatMap((note) => note.paragraphs),
-  ].map(collapse).filter(Boolean).join('\u0000');
+    // A header or footer line holds the oracle's page-field markers (`Page \u0000PAGE of \u0000NUMPAGES`), which the
+    // DOCX shows as numbers: each marker is a boundary between literal spans, so its field name shields nothing.
+  ].map((text) => text.replaceAll(PAGE_NUMBER_FIELD, '\u0000').replaceAll(PAGE_COUNT_FIELD, '\u0000')).map(collapse).filter(Boolean).join('\u0000');
   const isShown = (fragment: string): boolean => shown.includes(fragment);
   const droppedNotes = rendered.filter((note) => note.as === null).map(({ rationale }) => rationale.paragraphs.map(collapse).filter(Boolean));
   const droppedParagraphs = [...new Set(droppedNotes.flat())];

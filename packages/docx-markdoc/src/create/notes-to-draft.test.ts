@@ -675,6 +675,12 @@ describe('Traceability: notes to draft in created documents', () => {
       const headed = ['---', 'header: Confidential Draft for Discussion', '---', '', quoting('Confidential Draft for Discussion')].join('\n');
       expect((await createDocumentFromMarkdoc(headed)).certificate.checks.notes).toMatchObject({ passed: true, leak: { checkedTexts: 0, fullyShownNotes: 1 } });
 
+      // A page-of-total footer's field names are not shown text (the DOCX shows numbers), so a note "PAGE of" is
+      // searched and caught when leaked.
+      const paged = ['---', 'page-numbers: true', 'page-number-format: page-of-total', '---', '', quoting('PAGE of')].join('\n');
+      expect((await createDocumentFromMarkdoc(paged)).certificate.checks.notes).toMatchObject({ passed: true, leak: { checkedTexts: 1, shownTexts: 0, fullyShownNotes: 0, negativeControlDetected: true } });
+      expect(await leakedBy(paged, 'PAGE of')).toEqual(['word/document.xml']);
+
       // A sentence that wraps the quote in internal words is not itself shown, so it is searched (and found when leaked).
       const WRAPPED = `Client said ${CLAUSE.slice(0, -1)} is too short and wants 45.`;
       const wrapped = quoting(WRAPPED);
