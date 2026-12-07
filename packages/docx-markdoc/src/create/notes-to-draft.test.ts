@@ -664,6 +664,17 @@ describe('Traceability: notes to draft in created documents', () => {
       expect(onlyQuote.certificate.checks.notes).toMatchObject({ passed: true, notes: { dropped: 1 }, leak: { checkedTexts: 0, shownTexts: 1, fullyShownNotes: 1, leakedParts: [], negativeControlDetected: 'not applicable' } });
       expect(notesSummary(onlyQuote.certificate.checks.notes!)).toBe('notes ok (comments: 1 anchor, 0 rendered as comments, 1 dropped (1 only quoting text the document shows, nothing to check); negative controls ok, except internal text absent: not applicable)');
 
+      // Of the frontmatter, only the document properties it writes count as rendered text: a quote of the title is left
+      // out, while a note that matches a setting (never written as text) is searched and caught when leaked.
+      const titled = ['---', 'title: Master Services Agreement', '---', '', quoting('Master Services Agreement')].join('\n');
+      expect((await createDocumentFromMarkdoc(titled)).certificate.checks.notes).toMatchObject({ passed: true, leak: { checkedTexts: 0, shownTexts: 1, fullyShownNotes: 1 } });
+      const setting = ['---', 'heading-numbers: legal', '---', '', quoting('legal')].join('\n');
+      expect((await createDocumentFromMarkdoc(setting)).certificate.checks.notes).toMatchObject({ passed: true, leak: { checkedTexts: 1, shownTexts: 0, fullyShownNotes: 0, negativeControlDetected: true } });
+      expect(await leakedBy(setting, 'legal')).toEqual(['word/document.xml']);
+      // Running header text is rendered text too.
+      const headed = ['---', 'header: Confidential Draft for Discussion', '---', '', quoting('Confidential Draft for Discussion')].join('\n');
+      expect((await createDocumentFromMarkdoc(headed)).certificate.checks.notes).toMatchObject({ passed: true, leak: { checkedTexts: 0, fullyShownNotes: 1 } });
+
       // A sentence that wraps the quote in internal words is not itself shown, so it is searched (and found when leaked).
       const WRAPPED = `Client said ${CLAUSE.slice(0, -1)} is too short and wants 45.`;
       const wrapped = quoting(WRAPPED);
@@ -681,6 +692,10 @@ describe('Traceability: notes to draft in created documents', () => {
       // A note whose first paragraph is only the quote: the negative controls plant the paragraph still searched.
       const twoParagraphs = quoting(`\n${CLAUSE}\n\n${SECRET}\n`);
       expect((await createDocumentFromMarkdoc(twoParagraphs)).certificate.checks.notes).toMatchObject({ passed: true, leak: { checkedTexts: 1, shownTexts: 1, fullyShownNotes: 0, negativeControlDetected: true } });
+
+      // One note only quoting and another with internal text: the controls run, as anything is left to search.
+      const mixed = quoting(CLAUSE, [`{% rationale for="term" visibility="internal" %}${SECRET}{% /rationale %}`, '']);
+      expect((await createDocumentFromMarkdoc(mixed)).certificate.checks.notes).toMatchObject({ passed: true, leak: { checkedTexts: 1, shownTexts: 1, fullyShownNotes: 1, negativeControlDetected: true } });
 
       // Quoting a rendered note is quoting rendered text: the external note's comment body, or its footnote.
       const EXTERNAL_NOTE = 'Please confirm the delivery period before signing.';

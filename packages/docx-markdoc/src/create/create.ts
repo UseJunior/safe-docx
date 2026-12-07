@@ -204,7 +204,8 @@ export type CreationCertificate = {
  *   unless opted in, and every note in mode none) must appear in no part of
  *   the package: each part's text with its markup removed and its raw XML are
  *   searched. Text the source renders anyway (body, footnotes, headers,
- *   footers, frontmatter, and rendered notes with their lead-in) is not
+ *   footers, the document properties the frontmatter writes, and rendered
+ *   notes with their lead-in) is not
  *   secret: a note paragraph or sentence that is part of it, such as an
  *   internal note quoting the clause it discusses, is left out of the search
  *   and counted in `shownTexts`, and the rest of the note is still searched.
@@ -772,7 +773,10 @@ export async function notesCheck(
     ...expected.footers.flatMap((story) => story ?? []),
     ...(expected.headers ?? []).flatMap((story) => story ?? []),
     ...(expected.firstPage ?? []).flatMap((entry) => [...(entry?.header ?? []), ...(entry?.footer ?? [])]),
-    ...Object.values(parseCreationFrontmatter(ast.attributes.frontmatter as string | undefined)).filter((value): value is string => typeof value === 'string'),
+    // Of the frontmatter, only the document properties it writes, which the properties check verifies in docProps.
+    // Settings such as `heading-numbers: legal` or `notes: none` are never written as text, so they shield nothing;
+    // the running header and footer text is in the stories above.
+    ...Object.values(expectedCreationProperties(parseCreationFrontmatter(ast.attributes.frontmatter as string | undefined))).filter((value): value is string => typeof value === 'string'),
     ...comments.map((comment) => comment.body),
     ...footnotes.flatMap((note) => note.paragraphs),
   ].map(collapse).filter(Boolean).join('\u0000');

@@ -84,6 +84,8 @@ not rendered, so a note may quote it.
 - **AND** an internal note "<the clause> Push for 45 days and walk away at 60." whose unquoted sentence, or whole text, a lowering transform appends to the body SHALL fail with `CREATION_VERIFICATION_FAILED`, the notes check naming `word/document.xml`, and neither the error nor the certificate SHALL contain that sentence
 - **AND** an internal note that is only the clause SHALL build, the certificate recording nothing searched (`checkedTexts` 0, `fullyShownNotes` 1) and its leak negative control as not applicable, and the CLI summary SHALL say that the note only quotes text the document shows
 - **AND** a sentence that wraps the clause in internal words, and the clause in other letter case, SHALL be searched and found when leaked, while the clause typed with doubled spaces SHALL count as the clause
+- **AND** a note quoting the frontmatter `title` or `header` SHALL count as quoting rendered text, while a note "legal" under `heading-numbers: legal`, a setting never written as text, SHALL be searched and found when leaked
+- **AND** one dropped note that is only the clause beside another with internal text SHALL run the leak negative controls
 - **AND** an internal note whose first paragraph is only the clause and whose second is internal text SHALL pass with its leak negative controls detected
 - **AND** an internal note quoting an external-facing note SHALL leave the quote out in comments and footnotes modes, and search it in none mode, where the external note is dropped too
 
