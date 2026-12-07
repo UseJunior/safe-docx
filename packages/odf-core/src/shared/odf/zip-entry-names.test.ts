@@ -15,8 +15,9 @@ const sampleBuffer = (): Buffer => readFileSync(FIXTURE);
 /**
  * The real package with one more entry, written under `name` exactly as given.
  * `mimetype` stays first and stored; `beforeContent` puts the new entry right
- * after it, ahead of the real `content.xml`, so a `../content.xml` would
- * shadow the real body once JSZip drops the `..` segment.
+ * after it, ahead of the real `content.xml`. JSZip drops the `..` segment of a
+ * `../content.xml` and keeps whichever of the two colliding entries comes
+ * later, so only the stored names show the crafted one.
  */
 async function withEntry(name: string, data: string, beforeContent: boolean): Promise<Buffer> {
   const source = await JSZip.loadAsync(sampleBuffer());

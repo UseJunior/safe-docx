@@ -762,8 +762,8 @@ export async function readPullDocx(buffer: Buffer): Promise<PullDocx> {
   let zip: JSZip;
   try {
     zip = await JSZip.loadAsync(buffer);
-    // JSZip drops `..` segments, so a crafted `../word/document.xml` would
-    // shadow the body Word shows; refuse unsafe or duplicate entry names.
+    // JSZip drops `..` segments, so a crafted `../word/document.xml` loads
+    // under the real body's name; refuse unsafe or duplicate entry names.
     assertSafeZipEntryNames(buffer, Object.keys(zip.files));
   } catch (error) {
     throw new DocxMarkdocError('PULL_UNREADABLE_DOCX', `The DOCX cannot be opened: ${error instanceof Error ? error.message : String(error)}.`);

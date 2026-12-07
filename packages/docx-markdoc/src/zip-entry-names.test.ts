@@ -15,8 +15,9 @@ const REAL_DOCX = new URL('../../../tests/test_documents/open-agreements/letter-
 
 /**
  * The real package with one more entry, written under `name` exactly as given.
- * `first` stores it ahead of every real part, so a `../word/document.xml`
- * would shadow the real body once JSZip drops the `..` segment.
+ * `first` stores it ahead of every real part. JSZip drops the `..` segment of
+ * a `../word/document.xml` and keeps whichever of the two colliding entries
+ * comes later, so only the stored names show the crafted one.
  */
 async function withEntry(real: Buffer, name: string, data: string, first: boolean): Promise<Buffer> {
   const source = await JSZip.loadAsync(real);

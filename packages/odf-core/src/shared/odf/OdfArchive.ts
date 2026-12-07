@@ -75,7 +75,7 @@ export class OdfArchive {
    * Load an ODF package from a Buffer. Rejects a buffer that is missing the
    * required `content.xml` or `META-INF/manifest.xml` parts, or whose entry
    * names are unsafe or duplicated: JSZip drops `..` segments, so a crafted
-   * `../content.xml` stored ahead of the real part would shadow it.
+   * `../content.xml` loads under the same name as the real part.
    */
   static async load(buffer: Buffer): Promise<OdfArchive> {
     const zip = await JSZip.loadAsync(buffer);

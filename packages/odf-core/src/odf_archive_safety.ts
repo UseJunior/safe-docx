@@ -95,7 +95,8 @@ export async function validateOdfArchiveSafety(buffer: Buffer): Promise<OdfArchi
     zip = null;
   }
   // Entry names: JSZip drops `..` segments, so a crafted `../content.xml`
-  // would shadow the real part. Refused here as OdfArchive.load refuses it.
+  // loads under the same name as the real part. Refused here as
+  // OdfArchive.load refuses it.
   if (zip) {
     try {
       assertSafeZipEntryNames(buffer, Object.keys(zip.files), 'ODF');
