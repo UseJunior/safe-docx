@@ -751,8 +751,9 @@ function frontmatterSplice(source: string, keys: RunningKeys): Splice {
   }
   const lines = source.slice(range.bodyStart, range.bodyEnd).split('\n').slice(0, -1);
   const keyOf = (line: string) => /^([a-z-]+):/u.exec(line.trim())?.[1];
-  // A running-text key written again rewrites its own line, wherever the keys are gathered.
-  const own = new Map(lines.map((line, index) => [keyOf(line), index] as const).filter(([key]) => key !== undefined && running.has(key)).reverse());
+  // A running-text key written again rewrites its own line, wherever the keys are gathered: the last declaration of a
+  // key, the one that sets it.
+  const own = new Map(lines.map((line, index) => [keyOf(line), index] as const).filter(([key]) => key !== undefined && running.has(key)));
   const addedSources = Object.keys(keys).map((key) => own.get(key));
   const out: string[] = [];
   const sources: Array<number | undefined> = [];
@@ -1178,57 +1179,149 @@ function readLineEndings(source: string): LineEndings {
 }
 
 /**
- * The line endings `source`'s newlines have once `splices` (in `source`'s
- * offsets, as {@link applySplices} takes them) are applied, given `endings`,
- * one per newline of `source`. A newline outside every splice keeps its
- * ending, however far it is from the edits. Within a splice the removed and
- * the written lines are aligned: a line written unchanged keeps its ending, a
- * line written in place of another takes the ending of the line it replaces,
- * and any other new line takes the ending of the newline before it (the
- * file's first ending, at the top). A splice that names its `lineSources`
- * (the frontmatter rewrite, which gathers the running-text keys) says
- * instead which removed line each written line rewrites.
+ * Where the text pull is writing came from: in order, runs of the original
+ * (LF) source, `[from, to)`, and text splices wrote. A written piece may name,
+ * for each line it ends with a break, the original newline it rewrites (from
+ * a splice's `lineSources`).
  */
-function spliceLineEndings(source: string, endings: readonly string[], splices: readonly Splice[]): string[] {
-  let text = source;
-  let out = [...endings];
+type Piece = { from: number; to: number } | { text: string; sources?: ReadonlyArray<number | undefined> };
+
+const pieceLength = (piece: Piece) => ('text' in piece ? piece.text.length : piece.to - piece.from);
+
+/** The pieces once `splices`, in the current text's offsets as {@link applySplices} takes them, are applied. */
+function splicePieces(pieces: readonly Piece[], splices: readonly Splice[], newlines: readonly number[]): Piece[] {
+  let out = [...pieces];
   for (const splice of [...splices].sort((x, y) => y.start - x.start || y.end - x.end)) {
-    const first = text.slice(0, splice.start).split('\n').length - 1;
-    const before = text.slice(splice.start, splice.end).split('\n');
-    const after = splice.text.split('\n');
-    const removed = out.slice(first, first + before.length - 1);
-    const written: string[] = new Array(after.length - 1);
-    let previous = out[first - 1];
-    let deleted: Array<string | undefined> = [];
-    let inserted: number[] = [];
-    const assign = (line: number, ending: string | undefined) => {
-      if (line >= written.length) return;
-      written[line] = ending ?? previous ?? endings[0] ?? '\n';
-      previous = written[line];
-    };
-    const flush = () => {
-      inserted.forEach((line, k) => assign(line, deleted[k]));
-      deleted = [];
-      inserted = [];
-    };
-    if (splice.lineSources) {
-      splice.lineSources.forEach((source, line) => assign(line, source === undefined ? undefined : removed[source]));
-    } else {
+    const before: Piece[] = [];
+    const covered: Piece[] = [];
+    const after: Piece[] = [];
+    let at = 0;
+    for (const piece of out) {
+      const length = pieceLength(piece);
+      if (at + length <= splice.start) before.push(piece);
+      else if (at >= splice.end) after.push(piece);
+      else {
+        // A piece the splice cuts: the parts either side keep their text or original run.
+        const cut = (from: number, to: number): Piece | undefined => {
+          if (to <= from) return undefined;
+          return 'text' in piece ? { text: piece.text.slice(from, to) } : { from: piece.from + from, to: piece.from + to };
+        };
+        const head = cut(0, Math.max(0, splice.start - at));
+        const middle = cut(Math.max(0, splice.start - at), Math.min(length, splice.end - at));
+        const tail = cut(Math.min(length, Math.max(0, splice.end - at)), length);
+        if (head) before.push(head);
+        if (middle) covered.push(middle);
+        if (tail) after.push(tail);
+      }
+      at += length;
+    }
+    // A splice that rewrites only original lines carries its line sources as original newline indexes.
+    let sources: Array<number | undefined> | undefined;
+    if (splice.lineSources && covered.every((piece) => !('text' in piece))) {
+      const from = covered.length > 0 ? (covered[0] as { from: number }).from : undefined;
+      const contiguous = covered.every((piece, k) => k === 0 || (piece as { from: number }).from === (covered[k - 1] as { to: number }).to);
+      if (from !== undefined && contiguous) {
+        const first = newlinesBefore(newlines, from);
+        sources = splice.lineSources.map((line) => (line === undefined ? undefined : first + line));
+      }
+    }
+    out = [...before, ...(splice.text ? [sources ? { text: splice.text, sources } : { text: splice.text }] : []), ...after];
+  }
+  return out;
+}
+
+/** How many of the sorted `newlines` offsets lie before `offset`. */
+function newlinesBefore(newlines: readonly number[], offset: number): number {
+  let low = 0;
+  let high = newlines.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (newlines[middle]! < offset) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
+/**
+ * The ending of each newline of the text `pieces` spell, given the original
+ * (LF text and endings). A newline copied from the original keeps its
+ * ending, however far it is from the edits. Each changed region (the
+ * original text between two copied runs, and what was written there, over
+ * every batch of splices) is aligned by lines: a line written unchanged keeps
+ * its ending, a line written in place of another takes the ending of the line
+ * it replaces, and any other new line takes the ending of the newline before
+ * it (the file's first ending, at the top). A written piece that names its
+ * sources (the frontmatter rewrite, which gathers the running-text keys) says
+ * instead which original line each written line rewrites.
+ */
+function pieceLineEndings(pieces: readonly Piece[], original: LineEndings, newlines: readonly number[]): string[] {
+  const out: string[] = [];
+  let previous: string | undefined;
+  const push = (ending: string | undefined) => {
+    previous = ending ?? previous ?? original.endings[0] ?? '\n';
+    out.push(previous);
+  };
+  let copiedTo = 0;
+  let written: Piece[] = [];
+  const region = (removedTo: number) => {
+    const removedFrom = copiedTo;
+    const firstRemoved = newlinesBefore(newlines, removedFrom);
+    const removedEndings = original.endings.slice(firstRemoved, newlinesBefore(newlines, removedTo));
+    const texts = written.map((piece) => (piece as { text: string }).text);
+    const only = written.length === 1 ? (written[0] as { sources?: ReadonlyArray<number | undefined> }).sources : undefined;
+    if (only) {
+      for (const source of only) push(source === undefined ? undefined : original.endings[source]);
+    } else if (texts.some((text) => text.includes('\n'))) {
+      const before = original.text.slice(removedFrom, removedTo).split('\n');
+      const after = texts.join('').split('\n');
+      const assigned: Array<string | undefined> = new Array(after.length - 1);
+      let deleted: Array<string | undefined> = [];
+      let inserted: number[] = [];
+      const flush = () => {
+        inserted.forEach((line, k) => { assigned[line] = deleted[k]; });
+        deleted = [];
+        inserted = [];
+      };
       for (const op of align(before, after, (x, y) => x === y)) {
         for (let k = 0; k < op.count; k += 1) {
           if (op.kind === 'equal') {
             flush();
-            assign(op.b + k, removed[op.a + k]);
-          } else if (op.kind === 'delete') deleted.push(removed[op.a + k]);
+            assigned[op.b + k] = removedEndings[op.a + k];
+          } else if (op.kind === 'delete') deleted.push(removedEndings[op.a + k]);
           else inserted.push(op.b + k);
         }
       }
       flush();
+      for (let line = 0; line < after.length - 1; line += 1) push(assigned[line]);
     }
-    out = [...out.slice(0, first), ...written, ...out.slice(first + removed.length)];
-    text = text.slice(0, splice.start) + splice.text + text.slice(splice.end);
+    written = [];
+  };
+  for (const piece of pieces) {
+    if ('text' in piece) {
+      written.push(piece);
+      continue;
+    }
+    region(piece.from);
+    const first = newlinesBefore(newlines, piece.from);
+    const last = newlinesBefore(newlines, piece.to);
+    for (let index = first; index < last; index += 1) push(original.endings[index]);
+    copiedTo = piece.to;
   }
+  region(original.text.length);
   return out;
+}
+
+/**
+ * The line endings `source`'s newlines have once each batch of `batches` (in
+ * turn, each in the offsets of the text before it, as {@link applySplices}
+ * takes them) is applied, given `endings`, one per newline of `source`. See
+ * {@link pieceLineEndings} for the rules.
+ */
+function spliceLineEndings(source: string, endings: readonly string[], batches: ReadonlyArray<readonly Splice[]>): string[] {
+  const newlines = [...source.matchAll(/\n/gu)].map((match) => match.index);
+  let pieces: Piece[] = [{ from: 0, to: source.length }];
+  for (const batch of batches) pieces = splicePieces(pieces, batch, newlines);
+  return pieceLineEndings(pieces, { text: source, endings: [...endings] }, newlines);
 }
 
 /**
@@ -1809,8 +1902,9 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
 
   // Apply and verify each body plan, last in the source first.
   let current = source;
-  // The ending of each newline of `current`, carried through every splice written to it.
-  let endings = lineEndings.endings;
+  // Where each part of `current` came from, carried through every splice written to it, for its line endings.
+  const newlines = [...source.matchAll(/\n/gu)].map((match) => match.index);
+  let pieces: Piece[] = [{ from: 0, to: source.length }];
   let slots: Slots = { before: [], items: O.map((paragraph) => ({ text: paragraph.text, after: [] })) };
   const builtStories = docStories(built);
   const editedStories = docStories(edited);
@@ -1856,7 +1950,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
       diagnostics.push({ code: 'PULL_EDIT_NOT_VERIFIED', message: `${plan.where.paragraph ? `paragraph ${plan.where.paragraph}` : 'an added paragraph'}: ${problem}; the change is not written`, line: plan.where.line || undefined, ...(plan.where.paragraph ? { paragraph: plan.where.paragraph } : {}) });
       continue;
     }
-    endings = spliceLineEndings(current, endings, placed);
+    pieces = splicePieces(pieces, placed, newlines);
     current = candidate;
     slots = expected;
     applied.push(...plan.splices);
@@ -1929,7 +2023,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
       failed('the keys that express it do not reproduce it');
       continue;
     }
-    endings = spliceLineEndings(current, endings, [splice]);
+    pieces = splicePieces(pieces, [splice], newlines);
     current = candidate;
     storiesExpected = nextStories;
     for (const report of reports) report.applied = true;
@@ -2006,7 +2100,11 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
 
   // The pulled source, in the source's own line endings, must build with every create check, and read back as the
   // edited DOCX.
-  const pulledSource = writeLineEndings(current, endings);
+  const uniform = lineEndings.endings.every((ending) => ending === '\n');
+  if (!uniform && pieces.map((piece) => ('text' in piece ? piece.text : source.slice(piece.from, piece.to))).join('') !== current) {
+    throw new DocxMarkdocError('PULL_LINE_ENDINGS', 'The pulled source lost track of which lines it rewrote, so it could not be written in the source\'s own line endings; nothing was written. Convert the source to one kind of line ending and pull again.');
+  }
+  const pulledSource = uniform ? current : writeLineEndings(current, pieceLineEndings(pieces, lineEndings, newlines));
   let rebuilt: CreatedDocument;
   try {
     rebuilt = await createDocumentFromMarkdoc(pulledSource, profile === undefined ? {} : { profile });

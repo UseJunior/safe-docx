@@ -21,18 +21,22 @@ lines into it, and a rewritten frontmatter line in a mixed file lost its CR.
   trimmed, is `---`. A byte-order mark or whitespace around a fence no longer
   hides the block from pull either.
 - The pulled source is written in the source's own line endings. A source
-  with one kind of ending gets it on every line. In a mixed source each
-  newline's ending is carried through every splice pull writes, so a line no
-  splice touches keeps its ending however far apart the edits are; within a
-  splice, a line written unchanged keeps its ending, a line written in place
-  of another takes the ending of the line it replaces, and any other new line
-  takes the ending of the newline before it. The frontmatter rewrite, which
-  gathers the running-text keys, names the line each written line rewrites,
-  so a rewritten key keeps its own ending when another key is removed or
-  added. (Diffing the pulled text against
-  the original after the fact cannot tell repeated lines apart, and an exact
-  diff is too costly for long files with far-apart edits.) A kept lone CR
-  before an empty LF line would read as one CRLF break, so that empty line is
+  with one kind of ending gets it on every line. In a mixed source pull keeps
+  a piece table of where each part of the text it is writing came from: runs
+  of the original source, and text its splices wrote. A newline copied from
+  the original keeps its ending however far apart the edits are. Each changed
+  region (the original text between two copied runs and what every batch of
+  splices wrote there, so a deletion and the insertion written in its place
+  later count as one replacement) is aligned by lines: a line written
+  unchanged keeps its ending, a line written in place of another takes the
+  ending of the line it replaces, and any other new line takes the ending of
+  the newline before it. The frontmatter rewrite, which gathers the
+  running-text keys, names the line each written line rewrites (a key's last
+  declaration, the one that sets it), so a rewritten key keeps its own ending
+  when another key is removed or added. (Diffing the pulled text against the
+  original after the fact cannot tell repeated lines apart, and an exact diff
+  is too costly for long files with far-apart edits.) A kept lone CR before
+  an empty LF line would read as one CRLF break, so that empty line is
   written with CRLF; the written text is checked to read back as exactly the
   pulled text, and pull fails with `PULL_LINE_ENDINGS`, writing nothing, if
   it ever does not. The pulled source is rebuilt, and the pull record hashed,

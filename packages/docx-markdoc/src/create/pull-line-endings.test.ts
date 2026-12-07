@@ -187,6 +187,10 @@ describe('Traceability: pull keeps header and footer edits and the source line e
       const rekeyed = expectComplete(await pullCreationEdits({ source: keyed, base: keyedBase, edited: await keyedZip.generateAsync({ type: 'nodebuffer' }) }));
       expect(rekeyed).toBe('---\r\nfooter: New\nx-version: 3\nx-owner: Legal\r\n---\r\n\r\nBody.');
       await expectSettled(rekeyed);
+
+      // A key declared twice is rewritten on the declaration that sets it, the last one, and keeps that line's ending.
+      const shadowed = '---\r\nheader: Shadow\r\nheader: Active\n---\r\n\r\nBody.';
+      expect(expectComplete(await pullEdits(shadowed, { header: ['Active', 'Final'] }))).toBe('---\r\nheader: Final\n---\r\n\r\nBody.');
     },
     180_000,
   );
@@ -210,7 +214,7 @@ describe('Traceability: pull keeps header and footer edits and the source line e
           { start: last, end: last + `line ${count - 1}`.length, text: 'replaced' },
         ];
         const pulled = applied(original.text, edits);
-        const written = writeLineEndings(pulled, spliceLineEndings(original.text, original.endings, edits));
+        const written = writeLineEndings(pulled, spliceLineEndings(original.text, original.endings, [edits]));
         expect(readLineEndings(written).text).toBe(pulled);
         const lines = written.split(/(?<=\r\n|\n)/u);
         for (let k = 0; k < added; k += 1) expect(lines[k]).toBe(`added ${k}\r\n`);
@@ -265,7 +269,9 @@ describe('Traceability: pull keeps header and footer edits and the source line e
         seen.insertions += edits.filter((edit) => edit.start === edit.end).length;
         for (const edit of edits) seen.texts.add(edit.text);
         const pulled = applied(original.text, edits);
-        const endings = spliceLineEndings(original.text, original.endings, edits);
+        // One batch, or each splice its own batch in applySplices' order (later batches then use the same offsets).
+        const ordered = [...edits].sort((x, y) => y.start - x.start || y.end - x.end);
+        const endings = spliceLineEndings(original.text, original.endings, random(2) ? [edits] : ordered.map((edit) => [edit]));
         const written = writeLineEndings(pulled, endings);
         const where = JSON.stringify({ raw, edits });
         expect(readLineEndings(written).text, where).toBe(pulled);
@@ -286,6 +292,23 @@ describe('Traceability: pull keeps header and footer edits and the source line e
       expect(seen.equalStart).toBeGreaterThan(20);
       expect(seen.insertions).toBeGreaterThan(100);
       expect(seen.texts.size).toBe(pool.length);
+      // A line deleted by one batch and written again in its place by a later one takes the deleted line's ending.
+      const crossed = readLineEndings('a\r\nb\nc\r\n');
+      expect(writeLineEndings('a\nB\nc\n', spliceLineEndings(crossed.text, crossed.endings, [[{ start: 2, end: 4, text: '' }], [{ start: 2, end: 2, text: 'B\n' }]]))).toBe('a\r\nB\nc\r\n');
+
+      // A paragraph or list item retyped from scratch (written as a deletion and an insertion) keeps its line's ending.
+      for (const [source, before, after, expected] of [
+        ['First paragraph.\r\n\r\nOld wording here.\n\r\nLast paragraph.\r\n', 'Old wording here.', 'Entirely fresh sentence.', 'First paragraph.\r\n\r\nEntirely fresh sentence.\n\r\nLast paragraph.\r\n'],
+        ['Intro.\r\n\r\n1. Apple\n1. Banana\r\n\nBody.\r\n', 'Apple', 'Entirely fresh sentence.', 'Intro.\r\n\r\n1. Entirely fresh sentence.\n1. Banana\r\n\nBody.\r\n'],
+      ] as const) {
+        const retypeBase = await createDocumentFromMarkdoc(source);
+        const retypeZip = await JSZip.loadAsync(retypeBase.docx);
+        const retypeXml = await retypeZip.file('word/document.xml')!.async('string');
+        expect(retypeXml).toContain(before);
+        retypeZip.file('word/document.xml', retypeXml.replace(before, after));
+        expect(expectComplete(await pullCreationEdits({ source, base: retypeBase, edited: await retypeZip.generateAsync({ type: 'nodebuffer' }) }))).toBe(expected);
+      }
+
       // Unchanged text comes back byte for byte.
       const original = alternating(7);
       expect(writeLineEndings(original.text, spliceLineEndings(original.text, original.endings, []))).toBe(joined(Array.from({ length: 7 }, (_, k) => `line ${k}`), (k) => (k % 2 ? '\n' : '\r\n')));
