@@ -56,6 +56,7 @@ rendered appears in no part of the package, each with a negative control.
 - **THEN** creation SHALL fail before writing any output with `ORPHAN_RATIONALE`, `DUPLICATE_NTD_ID`, `NTD_WITHOUT_RATIONALE`, `INVALID_RATIONALE` (three times), `INVALID_NTD` (four times), `INVALID_RATIONALE`, `INVALID_NTD` and `INVALID_RATIONALE` respectively, and `INVALID_CREATION_MARKDOC` for the duplicate attributes and unclosed rationales, whose parser diagnostics are read before any note is classified or removed
 - **AND** `create` on the command line SHALL refuse a duplicate `visibility` without printing the note and without writing any file
 - **AND** in comments mode an anchor in a heading that a text cross-reference shows SHALL fail with `INVALID_NTD`, while footnotes and none modes build it
+- **AND** an anchor in a nested list item whose parent (not itself) a text cross-reference shows SHALL build in comments mode
 - **AND** an anchor with bold, italic, underline and small caps text, in a heading, a list item and a table cell, SHALL build
 
 #### Scenario: [SDX-MDOC-NTD-07] metadata attributes are kept but never rendered

@@ -218,7 +218,8 @@ export function readSourceNotes(ast: MarkdocNode): SourceNotes {
       return;
     }
     const nowBlocked = node.type === 'tag' && NO_ANCHOR_INSIDE.has(node.tag ?? '') ? node.tag! : blocked;
-    const nowTarget = (node.type === 'heading' || node.type === 'item') && typeof node.attributes.id === 'string' ? node.attributes.id : target;
+    // Each heading and list item is its own bookmark target (or none): a nested item does not inherit its parent's.
+    const nowTarget = node.type === 'heading' || node.type === 'item' ? (typeof node.attributes.id === 'string' ? node.attributes.id : null) : target;
     node.children.forEach((child) => visit(child, nowBlocked, inAnchor, nowTarget));
   };
   ast.children.forEach((node) => visit(node, null, false));

@@ -320,6 +320,9 @@ describe('Traceability: notes to draft in created documents', () => {
       const shownHeading = `## The {% ntd id="a" %}Anchor{% /ntd %} {% #scope %}\n\nSee {% xref to="scope" show="text" /%}.\n\n${note()}\n`;
       expect((await failure(createDocumentFromMarkdoc(shownHeading)))?.code).toBe('INVALID_NTD');
       for (const mode of ['footnotes', 'none'] as const) expect((await createDocumentFromMarkdoc(shownHeading, { notes: { mode } })).certificate.passed, mode).toBe(true);
+      // A child list item of a shown parent is its own paragraph, without the parent's bookmark: it builds.
+      const nestedChild = `1. Parent {% #scope %}\n   1. Child {% ntd id="a" %}Anchor{% /ntd %}.\n\nSee {% xref to="scope" show="text" /%}.\n\n${note()}\n`;
+      expect((await createDocumentFromMarkdoc(nestedChild)).certificate.passed).toBe(true);
 
       // The command line refuses a duplicate visibility too, and writes nothing.
       const dir = await scratch();
