@@ -93,7 +93,7 @@ async function dispatch(command: string | undefined, args: string[], io: CliIo):
 
   if (command === 'validate') {
     const parsed = parseCommandArgs(
-      { command, positionalNames: '<document.mdoc> [anchored.docx]', minPositional: 1, maxPositional: 2, booleans: ['--create', '--fail-on-bare-xref'], values: ['--style-profile', '--notes'] },
+      { command, positionalNames: '<document.mdoc> [anchored.docx]', minPositional: 1, maxPositional: 2, booleans: ['--create', '--strict', '--fail-on-bare-xref'], values: ['--style-profile', '--notes'] },
       args,
     );
     const [markdocPath, sourcePath] = parsed.positional;
@@ -107,12 +107,14 @@ async function dispatch(command: string | undefined, args: string[], io: CliIo):
       const result = await lintCreationSource(markdocPath!, {
         ...(profilePath === undefined ? {} : { profilePath }),
         ...(notes === undefined ? {} : { notes: { mode: notes as NotesMode } }),
+        strict: parsed.booleans.has('--strict'),
         failOnBareXref: parsed.booleans.has('--fail-on-bare-xref'),
       });
       for (const warning of result.warnings ?? []) io.stderr(`${formatBareCrossReference(warning)}\n`);
       io.stdout(`${JSON.stringify(result, null, 2)}\n`);
       return 0;
     }
+    if (parsed.booleans.has('--strict')) throw new CliUsageError('--strict applies only with --create.', command);
     if (parsed.booleans.has('--fail-on-bare-xref')) throw new CliUsageError('--fail-on-bare-xref applies only with --create.', command);
     if (parsed.values.has('--style-profile')) throw new CliUsageError('--style-profile applies only with --create.', command);
     if (parsed.values.has('--notes')) throw new CliUsageError('--notes applies only with --create.', command);

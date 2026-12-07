@@ -832,8 +832,16 @@ export type CreateDocumentOptions = {
    */
   transformLowering?: (lowering: CreationLowering) => CreationLowering;
   /**
+   * Strict mode (#1741): scan the source for section and article references
+   * typed as plain text and report each as an `XREF_BARE_TEXT` warning in
+   * `lowering.bareReferences`. Off by default: without it nothing is scanned
+   * and `bareReferences` is empty. Warnings never change the outputs.
+   */
+  strict?: boolean;
+  /**
    * Throw `XREF_BARE_TEXT` (#1711) when the source holds a section reference
-   * typed as plain text, before anything is generated or verified.
+   * typed as plain text, before anything is generated or verified. Implies
+   * `strict`.
    */
   failOnBareXref?: boolean;
   /**
@@ -1390,12 +1398,13 @@ function propertiesCheck(frontmatter: CreationFrontmatter, actual: DocumentPrope
 export async function createDocumentFromMarkdoc(source: string, options: CreateDocumentOptions = {}): Promise<CreatedDocument> {
   const transform = options.transformLowering ?? ((value: CreationLowering) => value);
   const notesOptions = options.notes ?? {};
-  const lowered = lowerCreationMarkdoc(source, options.profile, notesOptions);
+  const loweringOptions = { scanBareReferences: options.strict === true || options.failOnBareXref === true };
+  const lowered = lowerCreationMarkdoc(source, options.profile, notesOptions, loweringOptions);
   // Before the diagnostic transform, which could otherwise drop the warnings.
   if (options.failOnBareXref && lowered.bareReferences.length > 0) throw bareCrossReferenceError(lowered.bareReferences);
   const lowering = transform(lowered);
   const docx = await generateDocx(lowering.spec);
-  const again = await generateDocx(transform(lowerCreationMarkdoc(source, options.profile, notesOptions)).spec);
+  const again = await generateDocx(transform(lowerCreationMarkdoc(source, options.profile, notesOptions, loweringOptions)).spec);
   const structural = await checkGeneratedPackage(docx);
   const readback = await readCreatedDocx(docx);
 

@@ -6,7 +6,7 @@ import { afterEach, describe, expect } from 'vitest';
 import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
 import { commandHelp } from '../cli-help.js';
 import { runCli } from '../cli-run.js';
-import { runCreateCommand } from './cli-create.js';
+import { lintCreationSource, runCreateCommand } from './cli-create.js';
 import { createDocumentFromMarkdoc } from './create.js';
 import { lowerCreationMarkdoc } from './lower.js';
 
@@ -34,9 +34,14 @@ const REPRO = [
 /** The repro with its plain-text reference replaced by the markup the warning suggests. */
 const FIXED = REPRO.replace('Section 1.01,', '{% xref to="sec-delivery" /%},');
 
+/** The bare-reference warnings of a source, lowered with the scan on as strict mode runs it (#1741). */
+function scanned(source: string) {
+  return lowerCreationMarkdoc(source, undefined, {}, { scanBareReferences: true }).bareReferences;
+}
+
 /** The bare references of a source, as `[text, line, suggestion]`. */
 function bare(source: string): Array<[string, number | undefined, string | undefined]> {
-  return lowerCreationMarkdoc(source).bareReferences.map((warning) => [warning.text, warning.line, warning.suggestion]);
+  return scanned(source).map((warning) => [warning.text, warning.line, warning.suggestion]);
 }
 
 /** A legal-numbered body under one Article and two Sections, with `body` as the last paragraph. */
@@ -91,7 +96,7 @@ describe('Traceability: warning on section references typed as plain text', () =
     'Scenario: the issue repro warns once and names sec-delivery',
     async () => {
       const file = await sourceFile(REPRO);
-      const linted = await run(['validate', '--create', file]);
+      const linted = await run(['validate', '--create', file, '--strict']);
       expect(linted.code).toBe(0);
       expect(linted.stderr).toBe('warning XREF_BARE_TEXT: "Section 1.01" is plain text and will not follow renumbering; did you mean {% xref to="sec-delivery" /%}? (line 10)\n');
       const result = JSON.parse(linted.stdout) as { valid: boolean; warnings: unknown[] };
@@ -106,7 +111,7 @@ describe('Traceability: warning on section references typed as plain text', () =
       }]);
 
       // The suggestion, pasted in, leaves nothing to report, and the JSON has no warnings key.
-      const fixed = await run(['validate', '--create', await sourceFile(FIXED)]);
+      const fixed = await run(['validate', '--create', await sourceFile(FIXED), '--strict']);
       expect(fixed).toMatchObject({ code: 0, stderr: '' });
       expect(JSON.parse(fixed.stdout)).not.toHaveProperty('warnings');
     },
@@ -117,7 +122,7 @@ describe('Traceability: warning on section references typed as plain text', () =
     async () => {
       const file = await sourceFile(REPRO);
       const outputDir = path.join(path.dirname(file), 'out');
-      const created = await run(['create', file, outputDir, '--no-pdf']);
+      const created = await run(['create', file, outputDir, '--no-pdf', '--strict']);
       expect(created.code).toBe(0);
       expect(created.stderr).toBe('warning XREF_BARE_TEXT: "Section 1.01" is plain text and will not follow renumbering; did you mean {% xref to="sec-delivery" /%}? (line 10)\n');
       expect(created.stdout).toMatch(/^created agreement\.docx: /u);
@@ -200,14 +205,15 @@ describe('Traceability: warning on section references typed as plain text', () =
   test.openspec('[SDX-MDOC-BAREXREF-04] what is scanned and what matches')(
     'Scenario: what is scanned and what matches',
     async () => {
-      // A number no target renders still warns, with no suggestion and the literal escape named.
-      const unmatched = lowerCreationMarkdoc(legal('Under Section 9.01, Section 14.8.1 and Article VII.')).bareReferences;
+      // A number no target renders still warns, with no suggestion; it may name another document, which can stay as
+      // typed, and literal silences it.
+      const unmatched = scanned(legal('Under Section 9.01, Section 14.8.1 and Article VII.'));
       expect(unmatched.map((warning) => [warning.text, warning.targets, warning.suggestion])).toEqual([
         ['Section 9.01', [], undefined],
         ['Section 14.8.1', [], undefined],
         ['Article VII', [], undefined],
       ]);
-      expect(unmatched[0]!.message).toBe('"Section 9.01" is plain text and will not follow renumbering, and no heading, list item or run-in paragraph with a {% #id %} has that number; mark the one it means with {% #id %} and use {% xref %}, or, if it names another document, wrap it in {% literal %}.');
+      expect(unmatched[0]!.message).toBe('"Section 9.01" is plain text and will not follow renumbering, and no heading, list item or run-in paragraph with a {% #id %} has that number. If it names another document, it can stay as typed ({% literal %} silences this warning); if it means a part of this document, mark that part with {% #id %} and use {% xref %}.');
 
       // Article and clause numbers resolve to the heading definition's full numbers; the word's case is set aside.
       expect(bare(legal('See ARTICLE I, section 1.01(a) and SECTION 1.01.'))).toEqual([
@@ -292,14 +298,14 @@ describe('Traceability: warning on section references typed as plain text', () =
 
       // Where an xref cannot stand, the warning names the target and says why, with no markup to paste.
       const anchored = legal('See {% ntd id="term" %}Section 1.01{% /ntd %}.\n\n{% rationale for="term" visibility="internal" %}Check.{% /rationale %}');
-      const [inAnchor] = lowerCreationMarkdoc(anchored).bareReferences;
+      const [inAnchor] = scanned(anchored);
       expect(inAnchor).toMatchObject({ text: 'Section 1.01', targets: ['sec-delivery'], line: 14 });
       expect(inAnchor).not.toHaveProperty('suggestion');
       expect(inAnchor!.message).toBe('"Section 1.01" is plain text and will not follow renumbering; it is the number of {% #sec-delivery %}, but it sits in a {% ntd %} anchor, which cannot hold an {% xref %}; move it out of the anchor first.');
       const listed = legal('{% toc /%}').replace('### Payment', '### Payment under Section 1.01');
-      expect(lowerCreationMarkdoc(listed).bareReferences.map((warning) => [warning.text, warning.suggestion, warning.message.includes('listed by {% toc /%}')])).toEqual([['Section 1.01', undefined, true]]);
+      expect(scanned(listed).map((warning) => [warning.text, warning.suggestion, warning.message.includes('listed by {% toc /%}')])).toEqual([['Section 1.01', undefined, true]]);
       const shown = legal('See {% xref to="payment" show="text" /%}.').replace('### Payment', '### Payment under Section 1.01 {% #payment %}');
-      expect(lowerCreationMarkdoc(shown).bareReferences.map((warning) => [warning.text, warning.suggestion, warning.message.includes('show="text"')])).toEqual([['Section 1.01', undefined, true]]);
+      expect(scanned(shown).map((warning) => [warning.text, warning.suggestion, warning.message.includes('show="text"')])).toEqual([['Section 1.01', undefined, true]]);
       // An undotted number is reported only when a target renders it.
       expect(bare(legal('Section 3 of the Act and Article 2.'))).toEqual([]);
     },
@@ -353,5 +359,84 @@ describe('Traceability: warning on section references typed as plain text', () =
       expect(fixedList.text).toContain('The price is set out in Section 2(b), not');
     },
     60_000,
+  );
+
+  test.openspec('[SDX-MDOC-BAREXREF-06] by default nothing is scanned and nothing is reported')(
+    'Scenario: by default nothing is scanned and nothing is reported',
+    async () => {
+      const file = await sourceFile(REPRO);
+
+      // validate --create: exit 0, nothing on stderr, and the JSON is the strict JSON without its warnings key.
+      const linted = await run(['validate', '--create', file]);
+      expect(linted).toMatchObject({ code: 0, stderr: '' });
+      const result = JSON.parse(linted.stdout) as Record<string, unknown>;
+      expect(result).not.toHaveProperty('warnings');
+      const strictResult = JSON.parse((await run(['validate', '--create', file, '--strict'])).stdout) as Record<string, unknown>;
+      expect(strictResult.warnings).toHaveLength(1);
+      delete strictResult.warnings;
+      expect(result).toEqual(strictResult);
+
+      // create: exit 0, nothing on stderr, and the same DOCX bytes as under --strict.
+      const plain = await run(['create', file, path.join(path.dirname(file), 'plain'), '--no-pdf']);
+      const strict = await run(['create', file, path.join(path.dirname(file), 'strict'), '--no-pdf', '--strict']);
+      expect(plain).toMatchObject({ code: 0, stderr: '' });
+      expect(strict.code).toBe(0);
+      expect(strict.stderr).toContain('warning XREF_BARE_TEXT');
+      const bytes = async (directory: string) => readFile(path.join(path.dirname(file), directory, 'agreement.docx'));
+      expect((await bytes('plain')).equals(await bytes('strict'))).toBe(true);
+
+      // The library scans nothing either unless asked.
+      expect(lowerCreationMarkdoc(REPRO).bareReferences).toEqual([]);
+      expect((await createDocumentFromMarkdoc(REPRO)).lowering.bareReferences).toEqual([]);
+      expect(await lintCreationSource(file)).not.toHaveProperty('warnings');
+
+      // An xref naming no target is an error in every mode.
+      const unknown = await sourceFile(REPRO.replace('to="sec-delivery"', 'to="nope"'), 'unknown.mdoc');
+      for (const flags of [[], ['--strict']]) {
+        const failed = await run(['validate', '--create', unknown, ...flags]);
+        expect(failed.code).toBe(1);
+        expect(failed.stderr).toContain('ERROR XREF_UNKNOWN_ID: {% xref to="nope" /%} names no {% #nope %} target.');
+      }
+    },
+    90_000,
+  );
+
+  test.openspec('[SDX-MDOC-BAREXREF-07] --strict reports the warnings and exits 0')(
+    'Scenario: --strict reports the warnings and exits 0',
+    async () => {
+      const source = legal('As set out in Section 1.01 and Section 2.01 of the Credit Agreement.');
+      const file = await sourceFile(source);
+      const expected = [
+        'warning XREF_BARE_TEXT: "Section 1.01" is plain text and will not follow renumbering; did you mean {% xref to="sec-delivery" /%}? (line 14)',
+        'warning XREF_BARE_TEXT: "Section 2.01" is plain text and will not follow renumbering, and no heading, list item or run-in paragraph with a {% #id %} has that number. If it names another document, it can stay as typed ({% literal %} silences this warning); if it means a part of this document, mark that part with {% #id %} and use {% xref %}. (line 14)',
+        '',
+      ].join('\n');
+
+      const linted = await run(['validate', '--create', file, '--strict']);
+      expect(linted).toMatchObject({ code: 0, stderr: expected });
+      const warnings = (JSON.parse(linted.stdout) as { warnings: Array<{ text: string }> }).warnings;
+      expect(warnings.map((warning) => warning.text)).toEqual(['Section 1.01', 'Section 2.01']);
+
+      const created = await run(['create', file, path.join(path.dirname(file), 'out'), '--no-pdf', '--strict']);
+      expect(created).toMatchObject({ code: 0, stderr: expected });
+
+      // The library options report the same warnings.
+      expect((await createDocumentFromMarkdoc(source, { strict: true })).lowering.bareReferences).toEqual(warnings);
+      expect((await lintCreationSource(file, { strict: true })).warnings).toEqual(warnings);
+
+      // In strict mode, literal is one way to silence a reference to another document.
+      const literal = await sourceFile(source.replace('Section 2.01 of the Credit Agreement', '{% literal %}Section 2.01 of the Credit Agreement{% /literal %}'), 'literal.mdoc');
+      const silenced = await run(['validate', '--create', literal, '--strict']);
+      expect(silenced.code).toBe(0);
+      expect(silenced.stderr.trimEnd().split('\n')).toEqual([expected.split('\n')[0]]);
+
+      // --strict belongs to creation sources only, and both commands document it.
+      const brownfield = await run(['validate', file, '--strict']);
+      expect(brownfield.code).toBe(1);
+      expect(brownfield.stderr).toContain('--strict applies only with --create.');
+      expect(commandHelp('validate')).toContain('--strict');
+      expect(commandHelp('create')).toContain('--strict');
+    },
+    90_000,
   );
 });

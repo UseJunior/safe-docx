@@ -22,17 +22,28 @@
   run may carry run formatting and a character style, so a TAB inside bold or
   underlined text keeps that formatting. (#1710)
 
-- `docx-markdoc validate --create` and `create` warn about section references
-  typed as plain text. Each `Section 1.01`-style or `Article IV`-style
-  reference outside an `{% xref %}` prints
-  `warning XREF_BARE_TEXT: … (line N)` on stderr, naming the `{% #id %}` whose
-  number it matches now (computed as for the xref's cached result) and the
-  markup to paste over it; `validate --create` also lists the warnings in its
-  JSON. Undotted forms (`Section 2(b)`) are reported only when a target has
-  that number; where an xref cannot stand (a note anchor, a heading listed by
-  `{% toc /%}`) the warning names the target without markup. Nothing is rewritten and the outputs are unchanged;
-  `--fail-on-bare-xref` makes each one an error and writes nothing. Text in
-  `{% literal %}` is not scanned, for references to other documents. (#1711)
+- `docx-markdoc validate --create` and `create` take a new `--strict` flag
+  that reports section references typed as plain text. Each
+  `Section 1.01`-style or `Article IV`-style reference outside an
+  `{% xref %}` prints `warning XREF_BARE_TEXT: … (line N)` on stderr, naming
+  the `{% #id %}` whose number it matches now (computed as for the xref's
+  cached result) and the markup to paste over it; `validate --create` also
+  lists the warnings in its JSON. Undotted forms (`Section 2(b)`) are reported
+  only when a target has that number; where an xref cannot stand (a note
+  anchor, a heading listed by `{% toc /%}`) the warning names the target
+  without markup. Nothing is rewritten, the outputs are unchanged and the exit
+  code stays 0; `--fail-on-bare-xref` implies the scan, makes each one an
+  error and writes nothing. Without either flag nothing is scanned: no
+  warning, no `warnings` key, and the same output and exit code as before.
+  Typed references are how most agreements are written (an NVCA stock
+  purchase agreement drew 48 warnings, the ILPA model LPA 303, some on
+  regulation citations), so a reference to another document needs no tag;
+  under `--strict`, `{% literal %}` is one way to silence a warning.
+  `--strict` without `--create` is a usage error for `validate`. The library
+  takes `strict` in `createDocumentFromMarkdoc` and `lintCreationSource`, and
+  `lowerCreationMarkdoc` takes `{ scanBareReferences }`; `bareReferences` is
+  empty without them. An `{% xref %}` naming a missing id is still
+  `XREF_UNKNOWN_ID` in every mode. (#1711, #1741)
 - docx-compare refuses a document far too large for the heap instead of
   letting Node run out of memory. Each input's paragraphs are counted at admission;
   past the new `limits.maxParagraphs` (default 5,000) the comparison throws a
