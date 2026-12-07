@@ -518,14 +518,16 @@ const PREDEFINED_ENTITIES: Readonly<Record<string, string>> = { amp: '&', lt: '<
  * tab, carriage return or line feed stays one, because the serializer
  * escapes it), then the NEL and separators that references produced, which
  * the serializer writes as they are, normalized to spaces on the second
- * parse.
+ * parse. With `afterRoundTrip` false, the value after the first parse
+ * alone, for decisions the comparison makes before it re-serializes.
  */
-function decodedAttributeValue(value: string): string {
-  return value.replace(/\r[\n\u0085]/gu, '\n').replace(/[\r\u0085\u2028\u2029]/gu, '\n').replace(/[\t\n]/gu, ' ').replace(/&(?:#x([0-9a-fA-F]+)|#(\d+)|(\w+));/gu, (reference, hex: string | undefined, decimal: string | undefined, name: string | undefined) => {
+function decodedAttributeValue(value: string, afterRoundTrip = true): string {
+  const once = value.replace(/\r[\n\u0085]/gu, '\n').replace(/[\r\u0085\u2028\u2029]/gu, '\n').replace(/[\t\n]/gu, ' ').replace(/&(?:#x([0-9a-fA-F]+)|#(\d+)|(\w+));/gu, (reference, hex: string | undefined, decimal: string | undefined, name: string | undefined) => {
     if (name !== undefined) return PREDEFINED_ENTITIES[name] ?? reference;
     const code = Number.parseInt(hex ?? decimal!, hex ? 16 : 10);
     return code <= 0x10ffff ? String.fromCodePoint(code) : reference;
-  }).replace(/[\u0085\u2028\u2029]/gu, ' ');
+  });
+  return afterRoundTrip ? once.replace(/[\u0085\u2028\u2029]/gu, ' ') : once;
 }
 
 /** A decimal id as the number it names (`+2`, `02` and `2` alike); other spellings as written. */
@@ -827,9 +829,11 @@ function numberingIdentities(
     return resolved.get(signature)!;
   };
   // A paragraph whose mark is deleted and which holds no live text does not count; that reads its content.
+  // Read after the comparison's parse, serialize and parse: a separator there trims as white space.
   const blanked = paragraphs.map((paragraph) => paragraph.markMayBeDeleted && isBlankedParagraphWithDeletedMark(
-    (parseXml(`${rootStartTag}<w:body>${xml.slice(paragraph.start, paragraph.end)}</w:body></w:document>`)
-      .documentElement.firstChild as Element).firstChild as Element,
+    (parseXml(new XMLSerializer().serializeToString(
+      parseXml(`${rootStartTag}<w:body>${xml.slice(paragraph.start, paragraph.end)}</w:body></w:document>`),
+    )).documentElement.firstChild as Element).firstChild as Element,
   ));
   return (setAside = []) => {
     const identities = new Array<string | undefined>(paragraphs.length).fill(undefined);
@@ -888,7 +892,9 @@ function bookmarkIdsKept(originalXml: string, revisedXml: string): boolean {
       const id = attributes.find(([name]) => name === 'w:id')?.[1];
       const name = attributes.find(([attribute]) => attribute === 'w:name')?.[1];
       if (!id) continue;
-      starts.set(decodedAttributeValue(id), [...(starts.get(decodedAttributeValue(id)) ?? []), name === undefined ? '\u0000' : decodedAttributeValue(name)]);
+      // The comparison decides this before it re-serializes the documents, so values are read after one parse.
+      const key = decodedAttributeValue(id, false);
+      starts.set(key, [...(starts.get(key) ?? []), name === undefined ? '\u0000' : decodedAttributeValue(name, false)]);
     }
     return starts;
   };
@@ -1032,6 +1038,8 @@ export interface LongestAlignments {
  * the anchor cap.
  */
 export function longestAlignments(original: readonly string[], revised: readonly string[]): LongestAlignments | undefined {
+  const budget = currentTimeBudget();
+  budget.check('elision.plan');
   const ids = new Map<string, number>();
   const positions: number[][] = [];
   revised.forEach((key, j) => {
@@ -1046,8 +1054,6 @@ export function longestAlignments(original: readonly string[], revised: readonly
     if (offsets[i + 1]! > MAX_EXAMINED_ANCHORS) return undefined;
   }
   const total = offsets[original.length]!;
-  const budget = currentTimeBudget();
-  budget.check('elision.plan');
   const ending = new Int32Array(total);
   const starting = new Int32Array(total);
   /** `tails[k]`: the smallest last column of a chain of length k + 1 seen so far. */
@@ -1086,6 +1092,7 @@ export function longestAlignments(original: readonly string[], revised: readonly
   for (let i = 0; i < original.length; i++) {
     const columns = candidates[i];
     if (!columns) continue;
+    budget.check('elision.plan');
     for (let slot = 0; slot < columns.length; slot++) {
       const n = offsets[i]! + slot;
       if (ending[n]! + starting[n]! - 1 !== longest) continue;

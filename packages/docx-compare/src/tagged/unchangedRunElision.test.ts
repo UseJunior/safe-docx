@@ -732,6 +732,10 @@ describe('set-aside blocks are ones every longest alignment pairs', () => {
       ...lineEndings.map(([, ending]) => said(`Two${ending}lines`)),
       // A list style named through a reference to a separator, which the second parse reads as a space.
       `<w:p><w:pPr><w:pStyle w:val="List&#x85;Style"/></w:pPr><w:r><w:t>Styled into the list.</w:t></w:r></w:p>`,
+      // A numbered paragraph whose mark is deleted and whose only text is a separator, which trims away after the round trip.
+      '<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr><w:rPr><w:del w:id="901" w:author="A" w:date="2026-01-01T00:00:00Z"/></w:rPr></w:pPr>' +
+        '<w:r><w:t xml:space="preserve">&#x85;</w:t></w:r></w:p>',
+      listed('A first-level item after it.', 0),
       said('A reference to a line feed&#10;and a tab&#9;.'),
       field.replace(' PAGE ', ` PAGE${String.fromCharCode(0x85)}\\* MERGEFORMAT `),
     ];
@@ -787,6 +791,24 @@ describe('set-aside blocks are ones every longest alignment pairs', () => {
     expect((outcome as ComparisonTimeoutError).detail).toMatchObject({ stage: 'elision.plan' });
     expect(operations['elision.planFailed']).toBeUndefined();
   }, 120_000);
+
+  test('bookmark ids are predicted renumbered from names as written, before the comparison re-serializes them', async () => {
+    // The names read alike only after the round trip; the comparison compares them before it, and renumbers.
+    const marked = (name: string) => `<w:p><w:bookmarkStart w:id="2" w:name="${name}"/><w:bookmarkEnd w:id="2"/></w:p>`;
+    const original = await buildDocxFromBodyXml(marked('A&#x85;Z') + body(30));
+    const revised = await buildDocxFromBodyXml(marked('A Z') + body(30));
+    const planned = await planAlignmentKeys(original, revised);
+    expect(planned).toBeDefined();
+    expect(planned!.uncertain).toBeGreaterThan(0);
+  }, 120_000);
+
+  test('the time budget is checked before longest alignments gives up at its anchor cap', async () => {
+    const original = new Array<string>(2_001).fill('x');
+    const revised = new Array<string>(2_000).fill('x');
+    const outcome = await withTimeBudget(60_000, async () => longestAlignments(original, revised), () => true)
+      .then(() => undefined, (error: unknown) => error);
+    expect(outcome).toBeInstanceOf(ComparisonTimeoutError);
+  });
 
   test('longest alignments: a pair is forced only when every longest alignment holds it', () => {
     // Unique keys: every pair of the one longest alignment is forced.
