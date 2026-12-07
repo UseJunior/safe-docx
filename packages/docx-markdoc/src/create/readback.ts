@@ -30,6 +30,8 @@ export type CreationReadback = {
    * style only to body paragraphs, so the named-style check rejects one here.
    */
   storyParagraphStyles: string[];
+  /** Every style ID styles.xml defines more than once, sorted; the named-style check fails on any, house styles included. */
+  duplicateStyleIds: string[];
   /** Per section: the default footer's paragraph texts, or null without a footer reference. */
   footers: FooterProjection[];
   /** Per section: the default header's paragraph texts, or null without a header reference. */
@@ -366,6 +368,18 @@ export function documentDefaultsReadback(styles: Document): string | null {
 }
 
 /** Every style of word/styles.xml, by ID ({@link CreationReadback.styles}). */
+/** Each style ID defined more than once in word/styles.xml ({@link CreationReadback.duplicateStyleIds}). */
+function duplicateStyleIds(document: Document): string[] {
+  const seen = new Set<string>();
+  const duplicates = new Set<string>();
+  for (const style of Array.from(document.getElementsByTagNameNS(W, 'style'))) {
+    const id = style.getAttributeNS(W, 'styleId') || style.getAttribute('w:styleId') || '';
+    if (seen.has(id)) duplicates.add(id);
+    seen.add(id);
+  }
+  return [...duplicates].sort();
+}
+
 function readStyleDefinitions(document: Document): Record<string, string> {
   // Keyed by XML style IDs, so no inherited key (`__proto__`) may swallow one.
   const out: Record<string, string> = Object.create(null) as Record<string, string>;
@@ -525,5 +539,6 @@ export async function readCreatedDocx(buffer: Buffer): Promise<CreationReadback>
     styles,
     documentDefaults,
     storyParagraphStyles: [...storyParagraphStyles].sort(),
+    duplicateStyleIds: stylesPart ? duplicateStyleIds(stylesPart) : [],
   };
 }

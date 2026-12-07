@@ -384,6 +384,20 @@ describe('Traceability: named paragraph styles in created documents', () => {
       duplicated.file('word/styles.xml', stylesXml.replace(/<w:style w:type="paragraph" w:styleId="Definition">[^]*?<\/w:style>/u, (style) => `${style.replace('w:hanging="720"', 'w:hanging="360"')}${style}`));
       expect((await readCreatedDocx(await duplicated.generateAsync({ type: 'nodebuffer' }))).styles.Definition)
         .toBe('type=paragraph name="Definition" basedOn=Normal ind.left=720 ind.hanging=360 | type=paragraph name="Definition" basedOn=Normal ind.left=720 ind.hanging=720');
+      // A house style defined twice fails too, though its properties are not compared (#1721): written into styles.xml
+      // as create packages it, so the certificate reads the output itself.
+      const file = JSZip.prototype.file;
+      JSZip.prototype.file = function (this: JSZip, name: string, ...rest: unknown[]) {
+        if (name === 'word/styles.xml' && typeof rest[0] === 'string') {
+          rest[0] = (rest[0] as string).replace(/<w:style w:type="paragraph" w:styleId="Heading1">[^]*?<\/w:style>/u, (style) => `${style.replace('<w:next w:val="BodyText"/>', '<w:next w:val="Definition"/>')}${style}`);
+        }
+        return (file as (...args: unknown[]) => unknown).call(this, name, ...rest);
+      } as typeof file;
+      const twice = await createDocumentFromMarkdoc(`## Definitions\n\n${AGREEMENT}`, { profile: PROFILE })
+        .then(() => undefined, (caught: { code?: string; details?: unknown }) => caught)
+        .finally(() => { JSZip.prototype.file = file; });
+      expect(twice?.code).toBe('CREATION_VERIFICATION_FAILED');
+      expect((twice!.details as CreationCertificate).checks.styles?.mismatches).toEqual([expect.objectContaining({ style: 'Heading1', expected: 'one definition' })]);
       // So does a house style the source does not call for (a header style without a header), and an ID that names an
       // inherited object key.
       for (const styleId of ['Header', 'TOC1', 'FootnoteText', 'FootnoteReference', '__proto__', '(document defaults)']) {

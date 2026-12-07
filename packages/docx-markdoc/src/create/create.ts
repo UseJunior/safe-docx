@@ -875,12 +875,15 @@ function namedStylesCheck(profile: CreationProfile, readback: CreationReadback, 
     Object.create(null) as Record<string, string>,
     Object.fromEntries(Object.entries(readback.styles).filter(([id]) => Object.hasOwn(expected, id) || !allowed.has(id))),
   );
-  if (Object.keys(expected).length === 0 && Object.keys(actual).length === 0) return undefined;
+  if (Object.keys(expected).length === 0 && Object.keys(actual).length === 0 && readback.duplicateStyleIds.length === 0) return undefined;
   // The document defaults sit under every named style, so they are compared whenever the profile defines one.
   const defaults = Object.keys(profile.paragraphStyles ?? {}).length > 0 ? expectedDocumentDefaults(profile) : undefined;
   const mismatches = [
     ...(defaults !== undefined && readback.documentDefaults !== defaults ? [{ style: DOCUMENT_DEFAULTS, expected: defaults, actual: readback.documentDefaults }] : []),
     ...namedStyleMismatches(expected, actual),
+    // create declares each style once; a second definition of any ID, a house style's included, is a lowering bug.
+    ...readback.duplicateStyleIds.filter((styleId) => !Object.hasOwn(expected, styleId))
+      .map((styleId) => ({ style: styleId, expected: 'one definition', actual: readback.styles[styleId] ?? null })),
     // The source applies a profile style only to body paragraphs; one applied in a header, footer or note is a lowering bug.
     ...Object.keys(profile.paragraphStyles ?? {}).map((name) => name.replace(/ /gu, ''))
       .filter((styleId) => readback.storyParagraphStyles.includes(styleId))
