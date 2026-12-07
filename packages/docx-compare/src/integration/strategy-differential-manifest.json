@@ -856,6 +856,71 @@
             "kind": "changed",
             "sectionIndex": 5,
             "role": "first"
+          },
+          {
+            "scope": "style",
+            "kind": "added",
+            "sectionIndex": 0,
+            "style": {
+              "partPath": "word/styles.xml",
+              "type": "paragraph",
+              "styleId": "BodyTextFirstIndent",
+              "elements": [
+                "w:style"
+              ]
+            }
+          },
+          {
+            "scope": "style",
+            "kind": "added",
+            "sectionIndex": 0,
+            "style": {
+              "partPath": "word/styles.xml",
+              "type": "character",
+              "styleId": "BodyTextFirstIndentChar",
+              "elements": [
+                "w:style"
+              ]
+            }
+          },
+          {
+            "scope": "style",
+            "kind": "removed",
+            "sectionIndex": 0,
+            "style": {
+              "partPath": "word/styles.xml",
+              "type": "paragraph",
+              "styleId": "EndnoteText",
+              "elements": [
+                "w:style"
+              ]
+            }
+          },
+          {
+            "scope": "style",
+            "kind": "removed",
+            "sectionIndex": 0,
+            "style": {
+              "partPath": "word/styles.xml",
+              "type": "character",
+              "styleId": "EndnoteTextChar",
+              "elements": [
+                "w:style"
+              ]
+            }
+          },
+          {
+            "scope": "style",
+            "kind": "removed",
+            "sectionIndex": 0,
+            "style": {
+              "partPath": "word/styles.xml",
+              "type": "character",
+              "styleId": "EndnoteReference",
+              "elements": [
+                "w:style"
+              ]
+            }
           }
         ],
         "schema": {
@@ -1519,7 +1584,73 @@
         "authority": {
           "comparisonStrategyUsed": "tagged-tree"
         },
-        "unrepresentedChanges": [],
+        "unrepresentedChanges": [
+          {
+            "scope": "style",
+            "kind": "added",
+            "sectionIndex": 0,
+            "style": {
+              "partPath": "word/styles.xml",
+              "type": "character",
+              "styleId": "CommentReference",
+              "elements": [
+                "w:style"
+              ]
+            }
+          },
+          {
+            "scope": "style",
+            "kind": "added",
+            "sectionIndex": 0,
+            "style": {
+              "partPath": "word/styles.xml",
+              "type": "paragraph",
+              "styleId": "CommentText",
+              "elements": [
+                "w:style"
+              ]
+            }
+          },
+          {
+            "scope": "style",
+            "kind": "added",
+            "sectionIndex": 0,
+            "style": {
+              "partPath": "word/styles.xml",
+              "type": "character",
+              "styleId": "CommentTextChar",
+              "elements": [
+                "w:style"
+              ]
+            }
+          },
+          {
+            "scope": "style",
+            "kind": "added",
+            "sectionIndex": 0,
+            "style": {
+              "partPath": "word/styles.xml",
+              "type": "paragraph",
+              "styleId": "CommentSubject",
+              "elements": [
+                "w:style"
+              ]
+            }
+          },
+          {
+            "scope": "style",
+            "kind": "added",
+            "sectionIndex": 0,
+            "style": {
+              "partPath": "word/styles.xml",
+              "type": "character",
+              "styleId": "CommentSubjectChar",
+              "elements": [
+                "w:style"
+              ]
+            }
+          }
+        ],
         "schema": {
           "packageStructural": "passed",
           "issues": [],
