@@ -1589,8 +1589,11 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
     const was = built.pageSetup[section];
     if (was !== undefined && was !== setup) diagnostics.push({ code: 'PULL_PAGE_SETUP', message: `section ${section + 1}: its page setup changed (${was} to ${setup}); create sets page size and margins from the style profile`, section: section + 1 });
   });
+  if (built.documentDefaults !== null && edited.documentDefaults !== built.documentDefaults) {
+    diagnostics.push({ code: 'PULL_STYLE_CHANGED', message: `the document defaults changed (${built.documentDefaults} to ${edited.documentDefaults ?? 'none'}); create sets them from the style profile` });
+  }
   for (const [style, signature] of Object.entries(built.styles)) {
-    const now = edited.styles[style];
+    const now = Object.hasOwn(edited.styles, style) ? edited.styles[style] : undefined;
     if (now === undefined) diagnostics.push({ code: 'PULL_STYLE_CHANGED', message: `style ${style} was deleted; create sets its styles from the style profile, so a rebuild would restore it` });
     else if (now !== signature) diagnostics.push({ code: 'PULL_STYLE_CHANGED', message: `style ${style} changed (${signature} to ${now}); create sets its styles from the style profile` });
   }

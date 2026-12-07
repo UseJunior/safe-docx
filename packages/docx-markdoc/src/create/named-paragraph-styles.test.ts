@@ -427,13 +427,13 @@ describe('Traceability: named paragraph styles in created documents', () => {
       expect((await bodyParagraphs(rebuilt.docx)).map((paragraph) => paragraph.style)).toEqual((await bodyParagraphs(edited)).map((paragraph) => paragraph.style));
 
       // A reader's change to the style itself: its type, name, next or linked style is reported; Word's metadata is not.
-      const restyled = async (change: (xml: string) => string) => {
-        const zip = await JSZip.loadAsync(base.docx);
+      const restyled = async (change: (xml: string) => string, profile: typeof PROFILE = PROFILE, built = base) => {
+        const zip = await JSZip.loadAsync(built.docx);
         const xml = await zip.file('word/styles.xml')!.async('string');
         const changed = change(xml);
         expect(changed).not.toBe(xml);
         zip.file('word/styles.xml', changed);
-        return pullCreationEdits({ source, profile: PROFILE, base, edited: await zip.generateAsync({ type: 'nodebuffer' }) });
+        return pullCreationEdits({ source, profile, base: built, edited: await zip.generateAsync({ type: 'nodebuffer' }) });
       };
       const definition = '<w:style w:type="paragraph" w:styleId="Definition"><w:name w:val="Definition"/>';
       for (const change of [
@@ -460,6 +460,17 @@ describe('Traceability: named paragraph styles in created documents', () => {
       ]) {
         expect(await restyled(change)).toMatchObject({ complete: true, diagnostics: [] });
       }
+      // So is a justification written where the style inherits it from Body Text.
+      const justified = { paragraphStyles: { ...PROFILE.paragraphStyles, Definition: { indentLeftIn: 0.5, indentHangingIn: 0.5 } } } as typeof PROFILE;
+      const justifiedBase = await createDocumentFromMarkdoc(source, { profile: justified });
+      expect(await restyled((xml) => xml.replace('<w:ind w:left="720" w:hanging="720"/></w:pPr></w:style>', '<w:ind w:left="720" w:hanging="720"/><w:jc w:val="both"/></w:pPr></w:style>'), justified, justifiedBase))
+        .toMatchObject({ complete: true, diagnostics: [] });
+      // The document defaults are compared apart from the style IDs: a style with their label neither hides a change to
+      // them nor is one.
+      const labelled = (xml: string) => xml.replace('</w:styles>', '<w:style w:type="paragraph" w:styleId="(document defaults)"><w:name w:val="Alias"/></w:style></w:styles>');
+      expect(await restyled(labelled)).toMatchObject({ complete: true, diagnostics: [] });
+      const resized = await restyled((xml) => labelled(xml).replace(/(<w:rPrDefault>[^]*?<w:sz w:val=")\d+/u, '$148'));
+      expect(resized.diagnostics).toEqual([expect.objectContaining({ code: 'PULL_STYLE_CHANGED', message: expect.stringContaining('the document defaults changed') })]);
     },
   );
 });

@@ -75,8 +75,10 @@ export type PullDocx = {
   footnotes: string[][];
   /** The bookmark names every cross-reference targets, in the body, the notes and the running text, sorted. */
   referenceTargets: string[];
-  /** The style definitions creation uses and the document defaults, as signatures by style id. */
+  /** Every style definition, as a signature by style id. */
   styles: Record<string, string>;
+  /** The document defaults, as a signature; kept apart from the styles so no style id can stand in for them. */
+  documentDefaults: string | null;
   /** Each paragraph style's alignment, through its basedOn chain, when it sets one. */
   styleAlignments: Record<string, string | undefined>;
   /** Each body table's structure (rows, cells, grid, spans and merges), as a signature, in reading order. */
@@ -642,12 +644,13 @@ function styleSignature(rPr: Element | undefined, pPr: Element | undefined, base
 
 /**
  * Paragraph properties a style may gain or lose on a Word save without
- * changing anything: `w:jc="left"` where nothing it inherits aligns
- * otherwise, and the outline level a built-in `heading N` style has anyway.
+ * changing anything: an alignment equal to the one it inherits (`left`
+ * where it inherits none), and the outline level a built-in `heading N`
+ * style has anyway. A distributed alignment stays apart from `both` (see
+ * {@link styleSignature}).
  */
 function equivalentStyleParts(style: Element, inheritedAlignment: string | undefined): string[] {
-  const parts: string[] = [];
-  if (inheritedAlignment === undefined || inheritedAlignment === 'left') parts.push('jc=left');
+  const parts: string[] = [`jc=${inheritedAlignment ?? 'left'}`];
   const name = child(style, 'name');
   const heading = /^heading ([1-9])$/iu.exec(name ? attr(name, 'val') ?? '' : '');
   if (heading) parts.push(`outlineLvl(val=${Number(heading[1]) - 1})`);
@@ -684,10 +687,11 @@ function wrapRunProperties(rPr: Element): Element {
 }
 
 /** The creation styles and the document defaults, as signatures, and every paragraph style's alignment. */
-function readStyles(xml: string | null): { styles: Record<string, string>; styleAlignments: Record<string, string | undefined> } {
-  if (!xml) return { styles: {}, styleAlignments: {} };
+function readStyles(xml: string | null): Pick<PullDocx, 'styles' | 'documentDefaults' | 'styleAlignments'> {
+  if (!xml) return { styles: {}, documentDefaults: null, styleAlignments: {} };
   const document = parseXml(xml);
-  const out: Record<string, string> = {};
+  // Keyed by XML style IDs, so no inherited key (`__proto__`) may swallow one.
+  const out: Record<string, string> = Object.create(null) as Record<string, string>;
   const own = new Map<string, { alignment?: string; basedOn?: string }>();
   for (const style of Array.from(document.getElementsByTagNameNS(W, 'style'))) {
     if (attr(style, 'type') !== 'paragraph') continue;
@@ -710,12 +714,9 @@ function readStyles(xml: string | null): { styles: Record<string, string>; style
     }
   }
   const defaults = document.getElementsByTagNameNS(W, 'docDefaults').item(0) ?? undefined;
-  if (defaults) {
-    out['(document defaults)'] = styleSignature(
-      child(child(defaults, 'rPrDefault'), 'rPr'),
-      child(child(defaults, 'pPrDefault'), 'pPr'),
-    );
-  }
+  const documentDefaults = defaults
+    ? styleSignature(child(child(defaults, 'rPrDefault'), 'rPr'), child(child(defaults, 'pPrDefault'), 'pPr'))
+    : null;
   // Every style, of every type: pull compares those the build defines, so a change to any of them (Normal, which the
   // creation styles inherit, a character or table style) is seen. Styles Word adds on save are not in the build.
   for (const style of Array.from(document.getElementsByTagNameNS(W, 'style'))) {
@@ -725,7 +726,7 @@ function readStyles(xml: string | null): { styles: Record<string, string>; style
     const signature = styleSignature(child(style, 'rPr'), child(style, 'pPr'), parent, equivalentStyleParts(style, parent ? styleAlignments[parent] : undefined));
     out[id] = HOUSE_PARAGRAPH_STYLE_IDS.has(id) || FOOTNOTE_STYLE_IDS.has(id) ? signature : `${signature};${profileStyleIdentity(style, id)}`;
   }
-  return { styles: out, styleAlignments };
+  return { styles: out, documentDefaults, styleAlignments };
 }
 
 /**
