@@ -739,8 +739,8 @@ x-description: Placeholder agreement for testing
 
 An `x-` key is `x-` (or `X-`) followed by an ASCII letter or digit, then
 ASCII letters, digits, `-` or `_`. Its value is any text on the same line,
-or none. It is never rendered, never validated and never written to the
-document properties, so the DOCX is byte-identical to the build without it.
+or none. It is never rendered, never checked against the fixed keys and
+never written to the document properties, so the DOCX is byte-identical to the build without it.
 Like the rest of the source, it may not hold a control character Word cannot
 store (`INVALID_CHARACTER`). Each line is read on its own and indentation is
 ignored, so a value cannot continue on the next line; `validate --create` admits it the same

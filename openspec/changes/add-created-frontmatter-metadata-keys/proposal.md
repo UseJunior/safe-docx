@@ -22,7 +22,8 @@ document would ship with the wrong title.
   The message now names the key the line most likely means (case, `-` and `_`
   set aside, one or two edits by key length, a swap of neighbouring letters
   counting as one: `titel` → `title`), and, when there is no such key, says
-  how to keep the line as metadata (`name it x-version`). A near miss is not
+  how to keep the line as metadata, giving the line rewritten with the
+  `x-` spelling (`x-version: 3`) only when that spelling is itself valid. A near miss is not
   offered the `x-` spelling, since its value would then be dropped silently.
 - No nested `meta:` map: the frontmatter is a flat, indentation-blind list of
   `key: value` lines (an indented `title:` sets the title today), so a nested

@@ -4,13 +4,14 @@
 
 - `docx-markdoc create` admits bookkeeping keys in the frontmatter. A key
   that starts `x-` (`x-version: 3`, `x-description: …`) takes any one-line
-  value and is never rendered, checked or written to the document
-  properties, so the DOCX is byte-identical to the build without it;
+  value and is never rendered, checked against the fixed keys or written to
+  the document properties, so the DOCX is byte-identical to the build
+  without it; only the source-wide control-character check still applies.
   `validate --create` admits it the same way and `pull` keeps the line.
   Every other unknown key still fails with `UNSUPPORTED_CREATION_FRONTMATTER`,
   and the message now names the key a near miss most likely means
-  (`titel` → `title`) or, otherwise, the `x-` spelling that keeps the line as
-  metadata. Before, an author had to strip such lines before every build.
+  (`titel` → `title`) or, otherwise, explains the `x-` namespace and, when
+  one exists, gives the line rewritten as metadata (`x-version: 3`). Before, an author had to strip such lines before every build.
   (#1707)
 
 ## 0.27.0

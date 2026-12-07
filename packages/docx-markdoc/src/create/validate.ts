@@ -613,15 +613,17 @@ function nearestFrontmatterKey(key: string): string | undefined {
  * A near miss is not offered the `x-` spelling, since it is most likely a
  * misspelled real key whose value would then be dropped silently, and the
  * `x-` spelling is offered only when it is itself a metadata key (`_owner`
- * gets the general rule, not `x-_owner`).
+ * gets the general rule, not `x-_owner`), as the whole rewritten line
+ * (`version : 3` is told `x-version: 3`), so it can be pasted as is.
  */
 function unsupportedFrontmatterMessage(line: string, lineNumber: number): string {
-  const key = /^([A-Za-z0-9_-]+)\s*:/u.exec(line)?.[1];
+  const parsed = /^([A-Za-z0-9_-]+)\s*:\s*(.*)$/u.exec(line);
+  const key = parsed?.[1];
   const meant = key === undefined ? undefined : nearestFrontmatterKey(key);
   const head = `Unsupported frontmatter line ${lineNumber}: '${line}'.${meant ? ` Did you mean '${meant}'?` : ''}`;
   const allowed = `Allowed keys: ${[...CREATION_FRONTMATTER_KEYS].join(', ')}.`;
   const metadata = !meant && key !== undefined && !/^x-/iu.test(key) && CREATION_METADATA_KEY_RE.test(`x-${key}:`)
-    ? `To keep it as metadata that is never rendered, name it x-${key}.`
+    ? `To keep it as metadata that is never rendered, write it as 'x-${key}: ${parsed![2]}'.`
     : 'Keys starting x- and an ASCII letter or digit (x-version: 3) are metadata that is never rendered.';
   return `${head} ${allowed} ${metadata}`;
 }

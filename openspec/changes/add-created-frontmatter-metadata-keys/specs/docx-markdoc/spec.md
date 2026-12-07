@@ -16,8 +16,8 @@ with case, `-` and `_` set aside, equals a fixed key or misses one by one edit
 (keys of four to seven characters) or two (eight or more), a swap of two
 neighbouring letters counting as one edit, the message SHALL name that key,
 and otherwise it SHALL say how to keep the line as `x-` metadata, offering
-the `x-` spelling of the key only when that spelling is itself a metadata
-key. The source-wide character check SHALL still apply to a metadata line, as
+the line rewritten with the `x-` spelling of the key only when that spelling
+is itself a metadata key. The source-wide character check SHALL still apply to a metadata line, as
 to every line of the source (`INVALID_CHARACTER`). The frontmatter SHALL stay
 flat `key: value` lines: there SHALL be no nested metadata map.
 
@@ -32,7 +32,7 @@ flat `key: value` lines: there SHALL be no nested metadata map.
 - **WHEN** each is created
 - **THEN** each SHALL fail with `UNSUPPORTED_CREATION_FRONTMATTER` before anything is written
 - **AND** `titel` and `Title` SHALL be told they most likely mean `title`, without an `x-` suggestion
-- **AND** `description` and `version` SHALL be told to name the key `x-description` or `x-version` to keep it as metadata
+- **AND** `description` and `version` SHALL be told to write the line as `x-description: 3` or `x-version: 3` to keep it as metadata, and `version : 3` SHALL be told `x-version: 3`
 - **AND** `_owner` SHALL NOT be offered `x-_owner`, which is not a metadata key, but the general rule
 - **AND** an `x-` value holding a control character SHALL fail with `INVALID_CHARACTER` and its line, as any source line does
 

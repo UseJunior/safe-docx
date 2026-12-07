@@ -114,8 +114,12 @@ describe('Traceability: unrendered x- metadata keys in creation frontmatter', ()
         const caught = await failure(`---\ntitle: X\n${key}: 3\n---\n${body}`);
         expect(caught?.code, key).toBe('UNSUPPORTED_CREATION_FRONTMATTER');
         expect(caught?.message, key).not.toContain('Did you mean');
-        expect(caught?.message, key).toContain(`To keep it as metadata that is never rendered, name it x-${key}.`);
+        expect(caught?.message, key).toContain(`To keep it as metadata that is never rendered, write it as 'x-${key}: 3'.`);
       }
+      // The hint is the whole rewritten line, so a space before the colon does not survive into it, and pasting it builds.
+      const spaced = await failure(`---\nversion : 3\n---\n${body}`);
+      expect(spaced?.message).toContain("write it as 'x-version: 3'.");
+      expect((await createDocumentFromMarkdoc(`---\nx-version: 3\n---\n${body}`)).certificate.passed).toBe(true);
       // Underscores, case and longer keys: two edits are allowed from eight characters on.
       expect((await failure(`---\nlast_modified_by: X\n---\n${body}`))?.message).toContain("Did you mean 'last-modified-by'?");
       expect((await failure(`---\nheadr-alin: right\n---\n${body}`))?.message).toContain("Did you mean 'header-align'?");
@@ -132,7 +136,7 @@ describe('Traceability: unrendered x- metadata keys in creation frontmatter', ()
       for (const line of ['_owner: Alice', '-owner: Alice']) {
         const caught = await failure(`---\n${line}\n---\n${body}`);
         expect(caught?.code, line).toBe('UNSUPPORTED_CREATION_FRONTMATTER');
-        expect(caught?.message, line).not.toContain('name it x-');
+        expect(caught?.message, line).not.toContain('write it as');
         expect(caught?.message, line).toContain('Keys starting x- and an ASCII letter or digit (x-version: 3) are metadata that is never rendered.');
       }
       // The prefix and name are ASCII: a non-ASCII letter after x- is not metadata.
@@ -146,7 +150,7 @@ describe('Traceability: unrendered x- metadata keys in creation frontmatter', ()
       // The issue's repro as written still fails, on its first unknown key.
       expect(await failure(WITH_METADATA.replace('x-version', 'version').replace('x-description', 'description'))).toMatchObject({ code: 'UNSUPPORTED_CREATION_FRONTMATTER', message: expect.stringContaining("line 3: 'version: 3'") });
       // create --help documents the namespace.
-      expect(creationGrammarHelp().join('\n')).toMatch(/^ {2}x-<name> +<one-line text>: metadata/mu);
+      expect(creationGrammarHelp().join('\n')).toMatch(/^ {2}x-<name> +<one-line text, or empty>: metadata .*only the source-wide character check applies/mu);
     },
     60_000,
   );
