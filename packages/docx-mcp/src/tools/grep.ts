@@ -5,6 +5,9 @@ import { err, ok, type ToolResponse } from './types.js';
 import { mergeSessionResolutionMetadata, resolveSessionForTool, validateAndLoadDocxFromPath } from './session_resolution.js';
 import { conformanceRefusalResponse } from './conformance_refusal.js';
 import {
+  compileSearchPattern,
+  SEARCH_TIMEOUT_HINT,
+  SearchTimeoutError,
   searchParagraphsCore,
   searchRawXmlCore,
   type Locator,
@@ -91,39 +94,9 @@ export async function grep(
     const searchXml = params.search_xml ?? false;
     const includeContext = params.include_context ?? true;
 
-    // This tool accepts user-supplied regex by design, so the pattern cannot be
-    // escaped. Bound the count and combined length instead: catastrophic
-    // backtracking (ReDoS) scales with pattern size, so capping it limits the
-    // worst-case cost a single malformed pattern can impose.
-    const MAX_PATTERNS = 64;
-    const MAX_COMBINED_PATTERN_LENGTH = 2000;
-    if (patterns.length > MAX_PATTERNS) {
-      return err(
-        'PATTERN_LIMIT_EXCEEDED',
-        `Too many patterns: ${patterns.length} (max ${MAX_PATTERNS}).`,
-        `Split the search into batches of at most ${MAX_PATTERNS} patterns.`,
-      );
-    }
-    const combinedPatternLength = patterns.reduce((sum, p) => sum + p.length, 0);
-    if (combinedPatternLength > MAX_COMBINED_PATTERN_LENGTH) {
-      return err(
-        'PATTERN_LIMIT_EXCEEDED',
-        `Combined pattern length ${combinedPatternLength} exceeds ${MAX_COMBINED_PATTERN_LENGTH} characters.`,
-        'Use shorter or fewer patterns.',
-      );
-    }
-
-    const patternStr = wholeWord ? `\\b(${patterns.join('|')})\\b` : `(${patterns.join('|')})`;
-    let re: RegExp;
-    try {
-      re = new RegExp(patternStr, caseSensitive ? 'g' : 'gi');
-    } catch (e: unknown) {
-      return err(
-        'INVALID_PATTERN',
-        `Invalid regex pattern: ${errorMessage(e)}`,
-        'Patterns are regular expressions; escape metacharacters such as ( [ . * to match them literally.',
-      );
-    }
+    const compiled = compileSearchPattern(patterns, { caseSensitive, wholeWord });
+    if (!compiled.ok) return err(compiled.code, compiled.message, compiled.hint);
+    const re = compiled.re;
 
     // Multi-file stateless mode
     const filePaths = params.file_paths;
@@ -173,6 +146,9 @@ export async function grep(
     }
     return ok(response);
   } catch (e: unknown) {
+    if (e instanceof SearchTimeoutError) {
+      return err('SEARCH_TIMEOUT', e.message, SEARCH_TIMEOUT_HINT);
+    }
     const msg = errorMessage(e);
     return err('SEARCH_ERROR', `Failed to search document: ${msg}`, 'Check patterns are valid regex and try again.');
   }

@@ -119,6 +119,17 @@
   (`titel` → `title`) or, otherwise, explains the `x-` namespace and, when
   one exists, gives the line rewritten as metadata (`x-version: 3`).
   Before, an author had to strip such lines before every build. (#1707)
+- Security: `DocxArchive.load` refuses a package whose entry names could
+  resolve outside an extraction folder (`..` segments, absolute or drive
+  paths, backslashes) or that it stores twice, naming the entry, checking
+  the names as the ZIP central directory records them rather than after JSZip
+  quietly rewrites `../word/document.xml` over the real part. The safe-docx
+  `grep` tool still takes regular expressions, for DOCX, ODF and Google Docs
+  alike, but refuses backreferences and nested repetition such as `(a+)+` and
+  stops the regex matching itself after 5 seconds with `SEARCH_TIMEOUT`
+  (loading the document and serializing XML are outside that bound). Two
+  linear-time rewrites remove polynomial backtracking from creation
+  frontmatter parsing and plain-text export.
 
 ## 0.27.0
 
