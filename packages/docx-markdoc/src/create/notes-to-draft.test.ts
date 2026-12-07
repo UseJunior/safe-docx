@@ -681,6 +681,17 @@ describe('Traceability: notes to draft in created documents', () => {
       expect((await createDocumentFromMarkdoc(paged)).certificate.checks.notes).toMatchObject({ passed: true, leak: { checkedTexts: 1, shownTexts: 0, fullyShownNotes: 0, negativeControlDetected: true } });
       expect(await leakedBy(paged, 'PAGE of')).toEqual(['word/document.xml']);
 
+      // A quote typed from the page leaves out an author footnote's reference mark, and is still a quote of shown text.
+      const footnoted = [
+        'The Provider shall act in good faith{% fnref id="gf" /%} at all times. The {% ntd id="term" %}term{% /ntd %} applies.',
+        '',
+        '{% footnote id="gf" %}As defined in the Master Agreement.{% /footnote %}',
+        '',
+        '{% rationale for="term" visibility="internal" %}The Provider shall act in good faith at all times.{% /rationale %}',
+        '',
+      ].join('\n');
+      expect((await createDocumentFromMarkdoc(footnoted)).certificate.checks.notes).toMatchObject({ passed: true, leak: { checkedTexts: 0, shownTexts: 1, fullyShownNotes: 1 } });
+
       // A sentence that wraps the quote in internal words is not itself shown, so it is searched (and found when leaked).
       const WRAPPED = `Client said ${CLAUSE.slice(0, -1)} is too short and wants 45.`;
       const wrapped = quoting(WRAPPED);

@@ -766,7 +766,9 @@ export async function notesCheck(
   // internal note often quotes the clause it discusses. A fragment (the paragraph or one of its sentences) that lies
   // within one rendered text, after `collapse`, is left out of the search; everything else of the note is searched,
   // including the whole paragraph when it holds anything beyond the quote. Matching is exact and case-sensitive, like
-  // the search itself, so a quote in other letter case is still searched.
+  // the search itself, so a quote in other letter case is still searched. A body entry's text leaves out its footnote
+  // reference marks, as a quote typed from the page does: text that differs from what the reader sees only by a
+  // reference mark (or by whitespace) holds nothing the document does not show, so it is not secret.
   const shown = [
     ...expected.body.map((entry) => entry.text),
     ...(expected.footnotes ?? []).flatMap((note) => note.paragraphs),
