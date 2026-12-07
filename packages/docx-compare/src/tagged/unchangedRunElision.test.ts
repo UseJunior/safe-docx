@@ -19,7 +19,17 @@ import {
 } from '@usejunior/docx-core';
 import { compareDocuments, DocumentTooLargeError } from '../index.js';
 import { compareDocumentsAtomizer } from './pipeline.js';
-import { documentWideKeys, isSelfContainedBlock, patienceAnchors, planUnchangedRunElision } from './unchangedRunElision.js';
+import {
+  alignsAsPlanned,
+  documentWideKeys,
+  isSelfContainedBlock,
+  longestAlignments,
+  patienceAnchors,
+  planAlignmentKeys,
+  planUnchangedRunElision,
+} from './unchangedRunElision.js';
+import { siblingAlignmentKeys } from './taggedTreeConstruction.js';
+import { computeNumberingIdentities } from './numberingIntegration.js';
 import { testAllure } from '../testing/allure-test.js';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 
@@ -562,6 +572,174 @@ describe('unchanged-run elision', () => {
     expect(patienceAnchors(['m', 'a', 'b', 'c'], ['a', 'b', 'c', 'm'])).toEqual([[1, 0], [2, 1], [3, 2]]);
     // A repeated key is not an anchor unless the common prefix or suffix reaches it.
     expect(patienceAnchors(['p', 'q', 'p'], ['q', 'p', 'p'])).toEqual([[1, 0], [2, 2]]);
+  });
+});
+
+describe('set-aside blocks are ones every longest alignment pairs', () => {
+  const spaced = (before: number) => `<w:pPr><w:spacing w:before="${before}"/></w:pPr>`;
+  const said = (text: string, pPr = '', rPr = '') =>
+    `<w:p>${pPr}<w:r>${rPr}<w:t xml:space="preserve">${text}</w:t></w:r></w:p>`;
+  const NUMBERING = `<w:numbering xmlns:w="${W}"><w:abstractNum w:abstractNumId="0">` +
+    `<w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl>` +
+    `<w:lvl w:ilvl="1"><w:start w:val="1"/><w:numFmt w:val="lowerLetter"/><w:lvlText w:val="(%2)"/></w:lvl>` +
+    `</w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>`;
+  const numbered = async (bodyXml: string): Promise<Buffer> => {
+    const archive = await DocxArchive.load(await buildDocxFromBodyXml(bodyXml));
+    archive.setFile('word/numbering.xml', NUMBERING);
+    archive.setFile('word/_rels/document.xml.rels', (await archive.getFile('word/_rels/document.xml.rels'))!.replace('</Relationships>',
+      '<Relationship Id="rIdNumbering" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/></Relationships>'));
+    archive.setFile('[Content_Types].xml', (await archive.getFile('[Content_Types].xml'))!.replace('</Types>',
+      '<Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/></Types>'));
+    return archive.save();
+  };
+  const listed = (text: string, level: number, before?: number) =>
+    `<w:p><w:pPr><w:numPr><w:ilvl w:val="${level}"/><w:numId w:val="1"/></w:numPr>` +
+    `${before === undefined ? '' : `<w:spacing w:before="${before}"/>`}</w:pPr>` +
+    `<w:r><w:t xml:space="preserve">${text}</w:t></w:r></w:p>`;
+  const distinct = (prefix: string, count: number) =>
+    Array.from({ length: count }, (_, index) => said(`${prefix} unchanged clause number ${index} of the agreement.`));
+
+  async function expectSameAsFull(original: Buffer, revised: Buffer) {
+    const { elided, full, operations } = await compareBothWays(original, revised);
+    expect(operations['elision.restoreFallback']).toBeUndefined();
+    expect(operations['elision.alignmentKeyMismatch']).toBeUndefined();
+    expect(withCanonicalRevisionIds(await documentXml(elided.document)))
+      .toBe(withCanonicalRevisionIds(await documentXml(full.document)));
+    expect(elided.stats).toEqual(full.stats);
+    const redline = await documentXml(elided.document);
+    const accepted = parseXml(redline);
+    acceptChanges(accepted);
+    expect(paragraphTexts(accepted)).toEqual(paragraphTexts(parseXml(await documentXml(revised))));
+    const rejected = parseXml(redline);
+    rejectChanges(rejected);
+    expect(paragraphTexts(rejected)).toEqual(paragraphTexts(parseXml(await documentXml(original))));
+    return { elidedBlocks: operations['elision.elidedBlocks'] ?? 0, full };
+  }
+
+  // Blocks the comparison's alignment key cannot tell apart: same text with
+  // different paragraph or run formatting, or empty paragraphs holding only
+  // paragraph properties. A deletion among them leaves several longest
+  // alignments, and the full comparison chooses one by its own tie rules.
+  const repeated = Array.from({ length: 30 }, (_, index) => said('Identical visible paragraph', spaced(index)));
+  const blank = Array.from({ length: 30 }, (_, index) => `<w:p>${spaced(index)}</w:p>`);
+  const boldAndPlain = Array.from({ length: 30 }, (_, index) =>
+    said('Identical visible paragraph', '', index % 2 ? '<w:rPr><w:b/></w:rPr>' : ''));
+  const closing = said('Closing clause.');
+  const ambiguous: Array<[string, string[], string[]]> = [
+    ['same text, different spacing, the first deleted', repeated, repeated.slice(1)],
+    ['same text, different spacing, one in the middle deleted', repeated, repeated.filter((_, index) => index !== 12)],
+    ['empty paragraphs with different spacing, the first deleted', [...blank, closing], [...blank.slice(1), closing]],
+    ['empty paragraphs with different spacing, one in the middle deleted', [...blank, closing], [...blank.filter((_, index) => index !== 12), closing]],
+    ['same text, bold and plain alternating, the first deleted', boldAndPlain, boldAndPlain.slice(1)],
+  ];
+  for (const [label, original, revised] of ambiguous) {
+    test.openspec('a redline with unchanged runs set aside matches the full comparison')(
+      `${label}: the redline and statistics match the full comparison`,
+      async () => {
+        const { full } = await expectSameAsFull(
+          await buildDocxFromBodyXml(original.join('')), await buildDocxFromBodyXml(revised.join('')));
+        expect(full.stats.formatChanges).toBeGreaterThan(1);
+      },
+      120_000,
+    );
+  }
+
+  test('a group of look-alike blocks at the edge of a run keeps the run, less the blocks whose pairing is contested', async () => {
+    const group = Array.from({ length: 6 }, (_, index) => said('Not used', spaced(index * 20)));
+    const opening = distinct('Opening', 20);
+    const closingRun = distinct('Closing', 20);
+    const { elidedBlocks } = await expectSameAsFull(
+      await buildDocxFromBodyXml([...opening, ...group, ...closingRun].join('')),
+      await buildDocxFromBodyXml([...opening, ...group.slice(1), ...closingRun].join('')));
+    expect(elidedBlocks).toBeGreaterThan(24);
+  }, 120_000);
+
+  test('duplicates whose pairing is forced are still set aside', async () => {
+    const original = distinct('Body', 40).flatMap((block, index) => [block, `<w:p>${spaced(index % 3)}</w:p>`]);
+    const revised = original.map((block, index) =>
+      index === 40 ? said('Body unchanged clause number 20 of the agreement, as amended.') : block);
+    const { elidedBlocks } = await expectSameAsFull(
+      await buildDocxFromBodyXml(original.join('')), await buildDocxFromBodyXml(revised.join('')));
+    expect(elidedBlocks).toBeGreaterThan(60);
+  }, 120_000);
+
+  test('a list label that a set-aside run would change is kept compared, so the same duplicate is preferred', async () => {
+    // The run holds a level-0 item, which restarts level 1. Set aside, it no
+    // longer restarts the count, and the label preference between the two
+    // "Reserved" items would pick the other one.
+    const run = distinct('Body', 20).map((block, index) => index === 10 ? listed('Heading inside the unchanged run.', 0) : block);
+    const tail = distinct('Closing', 3);
+    const original = [listed('First preliminary item.', 1), listed('Second preliminary item.', 1), ...run,
+      listed('Reserved', 1, 0), listed('Reserved', 1, 240), ...tail];
+    const revised = [listed('First preliminary item.', 1), ...run,
+      listed('A new item before the reserved one.', 1), listed('Reserved', 1, 240), ...tail];
+    await expectSameAsFull(await numbered(original.join('')), await numbered(revised.join('')));
+  }, 120_000);
+
+  test('numbered clauses whose labels shift alike on both sides are still set aside', async () => {
+    const clauses = Array.from({ length: 40 }, (_, index) => listed(`Numbered clause ${index} of the agreement stays as it was.`, 0));
+    const revised = clauses.map((block, index) => index === 30 ? listed('Numbered clause 30 of the agreement is amended here.', 0) : block);
+    const { elidedBlocks } = await expectSameAsFull(await numbered(clauses.join('')), await numbered(revised.join('')));
+    expect(elidedBlocks).toBeGreaterThan(20);
+  }, 120_000);
+
+  test('the keys read from the source text are the comparison\'s own keys for each kind of block', async () => {
+    const field = '<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r>' +
+      '<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>3</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>';
+    const table = '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="100"/></w:tblGrid><w:tr><w:tc><w:p><w:r><w:t>Cell &amp; text</w:t></w:r></w:p></w:tc></w:tr></w:tbl>';
+    const blocks = [
+      said('Plain text with &lt;escaped&gt; characters &#x263A;.'),
+      said('Spaced', spaced(120)),
+      `<w:p>${spaced(10)}</w:p>`,
+      '<w:p><w:r><w:t xml:space="preserve"> </w:t></w:r><w:r><w:tab/></w:r></w:p>',
+      listed('A first-level item.', 0),
+      listed('A second-level item.', 1),
+      listed('Another first-level item.', 0),
+      field,
+      table,
+      '<w:p w:rsidR="00AB12CD"><w:r w:rsidR="00AB12CD"><w:t>Stamped</w:t></w:r></w:p>',
+    ];
+    const document = await numbered(blocks.join(''));
+    const planned = await planAlignmentKeys(document, document);
+    expect(planned).toBeDefined();
+    const archive = await DocxArchive.load(document);
+    const root = parseXml(await archive.getDocumentXml()).documentElement!;
+    const bodyElement = Array.from(root.childNodes).find((node) => node.nodeType === 1 && (node as Element).localName === 'body') as Element;
+    const identities = computeNumberingIdentities(root, {
+      numberingXml: (await archive.getNumberingXml()) ?? undefined,
+      stylesXml: (await archive.getStylesXml()) ?? undefined,
+    });
+    const children = Array.from(bodyElement.childNodes).filter((node) => node.nodeType === 1) as Element[];
+    expect(planned!.original).toEqual(siblingAlignmentKeys(children, identities));
+    expect(planned!.uncertain).toBe(0);
+  }, 120_000);
+
+  test('the comparison is checked to align the reduced bodies by the keys the plan read', async () => {
+    const original = await buildDocxFromBodyXml(body(40));
+    const revised = await buildDocxFromBodyXml(body(40, (index) => index === 39 ? clause(39, 'Clause 39 is new.') : undefined));
+    const plan = await planUnchangedRunElision(original, revised);
+    expect(plan).toBeDefined();
+    const { original: left, revised: right } = plan!.alignment;
+    expect(alignsAsPlanned(plan!, left, right)).toBe(true);
+    // A different key where the plan read one exactly, or a child more or less, sends the pair to the full comparison.
+    expect(alignsAsPlanned(plan!, [`${left[0]}x`, ...left.slice(1)], right)).toBe(false);
+    expect(alignsAsPlanned(plan!, left.slice(1), right)).toBe(false);
+    // Two blocks the plan keyed apart that the comparison keys alike.
+    expect(alignsAsPlanned(plan!, [left[1]!, ...left.slice(1)], right)).toBe(false);
+  }, 120_000);
+
+  test('longest alignments: a pair is forced only when every longest alignment holds it', () => {
+    // Unique keys: every pair of the one longest alignment is forced.
+    const unique = longestAlignments(['a', 'b', 'c'], ['a', 'c']);
+    expect(Array.from(unique!.forced)).toEqual([0, -1, 1]);
+    expect(unique!.contested).toEqual([]);
+    // One of three equal keys deleted: each original copy may pair with either revised copy.
+    const equal = longestAlignments(['x', 'x', 'x'], ['x', 'x']);
+    expect(Array.from(equal!.forced)).toEqual([-1, -1, -1]);
+    expect(equal!.contested.length).toBeGreaterThan(0);
+    // Equal keys whose pairing the unique keys around them pin down are forced.
+    const pinned = longestAlignments(['x', 'a', 'x', 'b'], ['x', 'a', 'x', 'b']);
+    expect(Array.from(pinned!.forced)).toEqual([0, 1, 2, 3]);
   });
 });
 

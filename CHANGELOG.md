@@ -13,9 +13,14 @@
   data bindings, input revisions, fields or bookmarks crossing the block,
   bookmark ids that are not plain decimals below 2^53, or paragraph ids or bookmark ids
   or names held elsewhere; markup the planner cannot read plainly is compared
-  in full, and so is a pair where the comparison renames a bookmark. Redlines and
-  statistics equal the full comparison's apart from revision-identifier
-  numbering; on every pair of the real-document corpus they do. The GOV.UK
+  in full, and so is a pair where the comparison renames a bookmark. A block is
+  set aside only when every longest alignment of the two bodies, by the keys
+  the comparison aligns blocks by, pairs it with its copy, so look-alike
+  blocks (same text, different formatting) and list-label tie-breaks are
+  described as the full comparison describes them; the comparison checks it
+  aligned the reduced bodies by the planned keys. Accept All and Reject All
+  reproduce the two documents, and redlines and statistics equal the full
+  comparison's apart from revision-identifier numbering. The GOV.UK
   schedules with three words changed compare 4,031 of 12,634 paragraphs: under
   0.7 GB of live heap instead of 1.76 GB, about 50 s instead of 126 s.
   `limits.maxParagraphs` now counts the paragraphs each side would compare, so

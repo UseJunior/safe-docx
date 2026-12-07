@@ -211,34 +211,6 @@ function compareLevelSets(
 }
 
 /**
- * Track the list formatting a numbering definition changes between the two
- * documents, and list what cannot be tracked. The redline is built on the
- * revised package, so its numbering part holds the revised definitions; a
- * numbered paragraph whose list reference is the same on both sides would
- * otherwise show the revised indent and number formatting after Reject All,
- * with nothing in the result saying so.
- *
- * Abstract definitions are paired by `w:nsid` (or, for definitions without
- * one, by `w:abstractNumId`; see `pairAbstractDefinitions`), numbering
- * instances by `w:numId`, and levels by `w:ilvl`. For each paired level whose
- * paragraph or number-text run properties differ, the level's `w:pPr` /
- * `w:rPr` gets a `w:pPrChange` / `w:rPrChange` holding the original's
- * properties (the original's own record, with its author, when the current
- * properties are unchanged), so Reject All restores them. Everything else
- * that differs in a definition an instance or numbering style uses has no
- * revision record and is returned as an unrepresented `numbering` change; the
- * redline keeps the revised value for it. An instance whose binding does not
- * lead to the paired definition (rebound, or bound to a definition that could
- * not be paired) is listed as a changed `w:abstractNumId`, and its level
- * overrides are not compared.
- *
- * @conformance ECMA-376 edition 5, Part 1 § 17.9.6
- * @conformance ECMA-376 edition 5, Part 1 § 17.9.22
- * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
- * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
- * @see https://github.com/UseJunior/safe-docx/issues/1644
- */
-/**
  * Locate a finding at the first body paragraph that applies one of its
  * instances directly (section 0 when none does).
  */
@@ -287,6 +259,34 @@ export async function relocateNumberingChanges(
     : change);
 }
 
+/**
+ * Track the list formatting a numbering definition changes between the two
+ * documents, and list what cannot be tracked. The redline is built on the
+ * revised package, so its numbering part holds the revised definitions; a
+ * numbered paragraph whose list reference is the same on both sides would
+ * otherwise show the revised indent and number formatting after Reject All,
+ * with nothing in the result saying so.
+ *
+ * Abstract definitions are paired by `w:nsid` (or, for definitions without
+ * one, by `w:abstractNumId`; see `pairAbstractDefinitions`), numbering
+ * instances by `w:numId`, and levels by `w:ilvl`. For each paired level whose
+ * paragraph or number-text run properties differ, the level's `w:pPr` /
+ * `w:rPr` gets a `w:pPrChange` / `w:rPrChange` holding the original's
+ * properties (the original's own record, with its author, when the current
+ * properties are unchanged), so Reject All restores them. Everything else
+ * that differs in a definition an instance or numbering style uses has no
+ * revision record and is returned as an unrepresented `numbering` change; the
+ * redline keeps the revised value for it. An instance whose binding does not
+ * lead to the paired definition (rebound, or bound to a definition that could
+ * not be paired) is listed as a changed `w:abstractNumId`, and its level
+ * overrides are not compared.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.9.6
+ * @conformance ECMA-376 edition 5, Part 1 § 17.9.22
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+ * @see https://github.com/UseJunior/safe-docx/issues/1644
+ */
 export async function trackNumberingDefinitionChanges(
   original: Buffer,
   compared: Buffer,

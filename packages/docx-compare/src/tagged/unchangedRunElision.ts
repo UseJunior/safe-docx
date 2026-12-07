@@ -27,10 +27,22 @@
  * @see https://github.com/UseJunior/safe-docx/issues/1740
  */
 
-import { DocxArchive, parseXml } from '@usejunior/docx-core';
+import type { WmlElement } from '@usejunior/docx-core';
+import {
+  advanceListLabel,
+  DocxArchive,
+  isBlankedParagraphWithDeletedMark,
+  parseNumberingXml,
+  parseStylesXml,
+  parseXml,
+  resolveParagraphNumbering,
+} from '@usejunior/docx-core';
 import { XMLSerializer } from '@xmldom/xmldom';
 import { countWordprocessingParagraphs } from '../admission.js';
+import { MAX_WEIGHTED_CELLS } from '../weightedAlignment.js';
+import { numberingListMembership } from './numberingIntegration.js';
 import { revisionStoryPartPaths } from './revisionMarkup.js';
+import { alignmentKey } from './taggedTreeConstruction.js';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -68,6 +80,12 @@ export interface ElisionPlan {
   paragraphs: { original: number; revised: number };
   /** Top-level body blocks set aside on each side. */
   elidedBlocks: number;
+  /**
+   * The key the plan expects the comparison to align each child of the
+   * reduced bodies by, and whether it was read exactly (a key holding
+   * identifiers the comparison rewrites first is only known up to equality).
+   */
+  alignment: { original: string[]; revised: string[]; exact: { original: boolean[]; revised: boolean[] } };
   /** The revised blocks each marker stands for, re-serialized, by marker index. */
   restore: string[];
 }
@@ -595,6 +613,615 @@ function plainDocument(xml: string): boolean {
   return !/<!--|<!\[CDATA\[|<\?|<!DOCTYPE/u.test(xml.slice(prolog.length));
 }
 
+/* -------------------------------------------------------------------------
+ * The comparison's own alignment of the body, read from the source text.
+ *
+ * The comparison pairs body blocks by a key that leaves out most of a
+ * block's XML (see `alignmentKey`): a paragraph with text is keyed by its
+ * text, its list and the field around it, not by its formatting. Blocks that
+ * differ in XML can therefore share a key, and among several longest
+ * alignments the comparison picks one by rules of its own. A block is set
+ * aside only when every longest alignment of the two bodies pairs it with
+ * its copy, so no rule could have paired it otherwise (#1740).
+ * ---------------------------------------------------------------------- */
+
+/** A paragraph anywhere in the main story, as the list model reads it. */
+interface ScannedParagraph {
+  /** The top-level block that holds it, or -1. */
+  block: number;
+  /** Whether it is that block. */
+  topLevel: boolean;
+  /** Its direct `w:pStyle` and `w:numPr` as written: all the list model reads of a paragraph whose mark is live. */
+  numbering: string;
+  /** A `w:del` or `w:moveFrom` inside its `w:pPr`: the mark may be deleted, and the list model then reads its text. */
+  markMayBeDeleted: boolean;
+  start: number;
+  end: number;
+}
+
+interface ScannedBlock {
+  /** Character data, references not yet decoded. */
+  text: string;
+  /** Whether every element child is named `pPr`. */
+  onlyParagraphProperties: boolean;
+  /** `w:instrText` contents and `w:fldChar` types, each in document order. */
+  instructions: string[];
+  fieldCharacters: string[];
+}
+
+/**
+ * One pass over the story's tags: each top-level block's text and field
+ * markers, and every paragraph with the numbering it names. Undefined when
+ * a tag it must read does not read plainly. The caller has checked that the
+ * document holds no comment, CDATA section or processing instruction and
+ * that `w` alone names the WordprocessingML namespace.
+ */
+function scanStory(xml: string, blocks: readonly Block[]): { blocks: ScannedBlock[]; paragraphs: ScannedParagraph[] } | undefined {
+  const scanned: ScannedBlock[] = blocks.map(() => ({ text: '', onlyParagraphProperties: true, instructions: [], fieldCharacters: [] }));
+  const paragraphs: ScannedParagraph[] = [];
+  /** Open paragraphs, innermost last, with the depth of their children and whether `w:pPr` is unseen (0), open (1) or closed (2). */
+  const open: Array<{ paragraph: ScannedParagraph; childDepth: number; properties: 0 | 1 | 2 }> = [];
+  let propertiesOwner: (typeof open)[number] | undefined;
+  let numberingStart = -1;
+  let instructionStart = -1;
+  let depth = 0;
+  let next = 0;
+  let current = -1;
+  let blockChildDepth = -1;
+  let at = tagEnd(xml, xml.search(/<w:document[\s>]/u));
+  while (at >= 0 && at < xml.length) {
+    const tagOpen = xml.indexOf('<', at);
+    if (tagOpen < 0) break;
+    const end = tagEnd(xml, tagOpen);
+    if (end < 0) return undefined;
+    if (current >= 0 && tagOpen > at) scanned[current]!.text += xml.slice(at, tagOpen);
+    const name = tagName(xml, tagOpen);
+    if (xml[tagOpen + 1] === '/') {
+      depth -= 1;
+      if (name === 'w:instrText' && instructionStart >= 0) {
+        const instruction = xml.slice(instructionStart, tagOpen);
+        if (instruction.includes('<')) return undefined;
+        if (current >= 0) scanned[current]!.instructions.push(instruction);
+        instructionStart = -1;
+      }
+      if (propertiesOwner) {
+        if (numberingStart >= 0 && depth === propertiesOwner.childDepth + 1) {
+          propertiesOwner.paragraph.numbering += xml.slice(numberingStart, end);
+          numberingStart = -1;
+        } else if (depth === propertiesOwner.childDepth) {
+          propertiesOwner.properties = 2;
+          propertiesOwner = undefined;
+        }
+      }
+      const innermost = open[open.length - 1];
+      if (innermost && depth === innermost.childDepth - 1) {
+        innermost.paragraph.end = end;
+        open.pop();
+      }
+      if (current >= 0 && end === blocks[current]!.end) current = -1;
+      if (depth < 0) break;
+    } else {
+      const selfClosing = xml[end - 2] === '/';
+      if (next < blocks.length && tagOpen === blocks[next]!.start) {
+        current = next++;
+        blockChildDepth = depth + 1;
+      } else if (current >= 0 && depth === blockChildDepth && !/^(?:[^:]*:)?pPr$/u.test(name)) {
+        scanned[current]!.onlyParagraphProperties = false;
+      }
+      const innermost = open[open.length - 1];
+      if (propertiesOwner) {
+        if (name === 'w:del' || name === 'w:moveFrom') propertiesOwner.paragraph.markMayBeDeleted = true;
+        if (depth === propertiesOwner.childDepth + 1 && numberingStart < 0) {
+          if (name === 'w:pStyle' || (name === 'w:numPr' && selfClosing)) propertiesOwner.paragraph.numbering += xml.slice(tagOpen, end);
+          else if (name === 'w:numPr') numberingStart = tagOpen;
+        }
+      } else if (innermost && innermost.properties === 0 && depth === innermost.childDepth && name === 'w:pPr') {
+        innermost.properties = selfClosing ? 2 : 1;
+        if (!selfClosing) propertiesOwner = innermost;
+      }
+      if (name === 'w:p') {
+        const paragraph: ScannedParagraph = {
+          block: current, topLevel: current >= 0 && tagOpen === blocks[current]!.start,
+          numbering: '', markMayBeDeleted: false, start: tagOpen, end,
+        };
+        paragraphs.push(paragraph);
+        if (!selfClosing) open.push({ paragraph, childDepth: depth + 1, properties: 0 });
+      } else if (name === 'w:fldChar') {
+        const attributes = startTagAttributes(xml.slice(tagOpen, end));
+        if (!attributes) return undefined;
+        const type = attributes.find(([attribute]) => attribute === 'w:fldCharType')?.[1];
+        if (current >= 0) scanned[current]!.fieldCharacters.push(type === undefined ? '' : decodedAttributeValue(type));
+      } else if (name === 'w:instrText' && !selfClosing) {
+        instructionStart = end;
+      }
+      if (selfClosing) {
+        if (current >= 0 && end === blocks[current]!.end) current = -1;
+      } else {
+        depth += 1;
+      }
+    }
+    at = end;
+  }
+  return { blocks: scanned, paragraphs };
+}
+
+/** Character data as a parser reads it, or undefined when it holds a reference or line ending this does not model. */
+function decodedText(raw: string): string | undefined {
+  if (raw.includes('\r')) return undefined;
+  if (!raw.includes('&')) return raw;
+  let unread = false;
+  const text = raw.replace(/&(?:#x([0-9a-fA-F]+)|#(\d+)|(\w+));?/gu, (reference, hex: string | undefined, decimal: string | undefined, name: string | undefined) => {
+    if (!reference.endsWith(';')) { unread = true; return reference; }
+    if (name !== undefined) {
+      const value = PREDEFINED_ENTITIES[name];
+      if (value === undefined) unread = true;
+      return value ?? reference;
+    }
+    const code = Number.parseInt(hex ?? decimal!, hex ? 16 : 10);
+    if (!(code > 0 && code <= 0x10ffff) || (code >= 0xd800 && code <= 0xdfff)) { unread = true; return reference; }
+    return String.fromCodePoint(code);
+  });
+  return unread || /&(?![#\w]+;)/u.test(raw) ? undefined : text;
+}
+
+function parsedPart(xml: string | null): Document | null {
+  if (!xml) return null;
+  try {
+    return parseXml(xml);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The numbering identity (`numId:ilvl:label`) the comparison gives each
+ * scanned paragraph, as `computeNumberingIdentities` does over the parsed
+ * story: the same resolver and counters, fed each paragraph's own
+ * `w:pStyle` and `w:numPr`. The returned function numbers the story with
+ * the paragraphs of the given block ranges left out and one plain
+ * paragraph, the marker, counted where each range began.
+ */
+function numberingIdentities(
+  xml: string,
+  rootStartTag: string,
+  paragraphs: readonly ScannedParagraph[],
+  numberingXml: string | null,
+  stylesXml: string | null,
+): (setAside?: ReadonlyArray<[number, number]>) => Array<string | undefined> {
+  const numberingDocument = parsedPart(numberingXml);
+  const numbering = numberingDocument ? parseNumberingXml(numberingDocument) : undefined;
+  if (!numbering || numbering.abstractNums.size === 0) return () => new Array<string | undefined>(paragraphs.length).fill(undefined);
+  const styles = parseStylesXml(parsedPart(stylesXml));
+  const resolved = new Map<string, ReturnType<typeof resolveParagraphNumbering>>();
+  const resolve = (signature: string): ReturnType<typeof resolveParagraphNumbering> => {
+    if (!resolved.has(signature)) {
+      const paragraph = parseXml(`<w:p xmlns:w="${W_NS}"><w:pPr>${signature}</w:pPr></w:p>`).documentElement;
+      resolved.set(signature, resolveParagraphNumbering(paragraph, styles, numbering));
+    }
+    return resolved.get(signature)!;
+  };
+  // A paragraph whose mark is deleted and which holds no live text does not count; that reads its content.
+  const blanked = paragraphs.map((paragraph) => paragraph.markMayBeDeleted && isBlankedParagraphWithDeletedMark(
+    (parseXml(`${rootStartTag}<w:body>${xml.slice(paragraph.start, paragraph.end)}</w:body></w:document>`)
+      .documentElement.firstChild as Element).firstChild as Element,
+  ));
+  return (setAside = []) => {
+    const identities = new Array<string | undefined>(paragraphs.length).fill(undefined);
+    const counters = new Map<string, number[]>();
+    const advance = (signature: string): string | undefined => {
+      const numbered = resolve(signature);
+      const snapshot = numbered ? advanceListLabel(numbering, counters, numbered) : null;
+      return snapshot?.label ? `${snapshot.numId}:${snapshot.ilvl}:${snapshot.label}` : undefined;
+    };
+    let run = 0;
+    paragraphs.forEach((paragraph, index) => {
+      while (run < setAside.length && paragraph.block >= setAside[run]![0]) {
+        advance('');
+        run += 1;
+      }
+      if (run > 0 && paragraph.block >= 0 && paragraph.block < setAside[run - 1]![1]) return;
+      if (!blanked[index]) identities[index] = advance(paragraph.numbering);
+    });
+    return identities;
+  };
+}
+
+/** Elements whose identifiers the comparison rewrites before it aligns, so their signature cannot be read from the source. */
+const REWRITTEN_ID_ELEMENTS = new Set(['footnoteReference', 'endnoteReference', 'commentReference', 'commentRangeStart', 'commentRangeEnd']);
+const BOOKMARK_ELEMENTS = new Set(['bookmarkStart', 'bookmarkEnd']);
+/** Body children whose identifiers the comparison rewrites, or that it keys through a revision around them. */
+const CONTEXT_KEYED_ELEMENTS = new Set([
+  'commentRangeStart', 'commentRangeEnd',
+  'moveFromRangeStart', 'moveFromRangeEnd', 'moveToRangeStart', 'moveToRangeEnd',
+]);
+
+/** The first `w:bookmarkStart` tag for each id as written, which is how the comparison finds a bookmark end's start. */
+function bookmarkStartTags(xml: string): Map<string, string> | undefined {
+  const starts = new Map<string, string>();
+  for (const match of xml.matchAll(/<w:bookmarkStart[\s/>]/gu)) {
+    const tag = xml.slice(match.index, tagEnd(xml, match.index));
+    const attributes = startTagAttributes(tag);
+    if (!attributes) return undefined;
+    const id = attributes.find(([name]) => name === 'w:id')?.[1];
+    if (id !== undefined && !starts.has(decodedAttributeValue(id))) starts.set(decodedAttributeValue(id), tag.endsWith('/>') ? tag : `${tag.slice(0, -1)}/>`);
+  }
+  return starts;
+}
+
+/**
+ * Whether the comparison leaves the original's bookmark ids as written: it
+ * renumbers an original bookmark whose id the revised document gives only
+ * to bookmarks of other names (see `disambiguateOriginalBookmarkIds`).
+ */
+function bookmarkIdsKept(originalXml: string, revisedXml: string): boolean {
+  const startsById = (xml: string): Map<string, string[]> | undefined => {
+    const starts = new Map<string, string[]>();
+    for (const match of xml.matchAll(/<w:bookmarkStart[\s/>]/gu)) {
+      const attributes = startTagAttributes(xml.slice(match.index, tagEnd(xml, match.index)));
+      if (!attributes) return undefined;
+      const id = attributes.find(([name]) => name === 'w:id')?.[1];
+      const name = attributes.find(([attribute]) => attribute === 'w:name')?.[1];
+      if (!id) continue;
+      starts.set(decodedAttributeValue(id), [...(starts.get(decodedAttributeValue(id)) ?? []), name === undefined ? '\u0000' : decodedAttributeValue(name)]);
+    }
+    return starts;
+  };
+  const original = startsById(originalXml);
+  const revised = startsById(revisedXml);
+  if (!original || !revised) return false;
+  for (const [id, names] of original) {
+    if (names.length !== 1 || names[0] === '\u0000' || names[0] === '') continue;
+    const revisedNames = (revised.get(id) ?? []).filter((name) => name !== '\u0000');
+    if (revisedNames.length > 0 && !revisedNames.includes(names[0]!)) return false;
+  }
+  return true;
+}
+
+interface BodyKeys {
+  /** Each block's alignment key without its field context. */
+  alignment: string[];
+  /** Blocks whose key holds identifiers the comparison rewrites first: it may differ from the one read here. */
+  uncertain: boolean[];
+}
+
+/**
+ * The key `alignmentKey` gives each top-level block. A paragraph or table
+ * with text and no attribute but revision stamps is keyed from the source
+ * text; any other block is parsed alone and keyed by `alignmentKey` itself.
+ * Undefined when the body holds a child the comparison keys through its
+ * siblings' text (a run).
+ */
+function bodyAlignmentKeys(
+  xml: string,
+  rootStartTag: string,
+  w14Stamps: boolean,
+  blocks: readonly Block[],
+  scanned: readonly ScannedBlock[],
+  identity: (block: number) => string | undefined,
+  bookmarkIdsAsWritten: boolean,
+): BodyKeys | undefined {
+  const stamp = w14Stamps ? /^(?:w:rsid\w*|w14:(?:paraId|textId))$/u : /^w:rsid\w*$/u;
+  const parsed = new Map<string, { alignment: string; uncertain: boolean }>();
+  let bookmarkStarts: Map<string, string> | undefined;
+  const alignment: string[] = [];
+  const uncertain: boolean[] = [];
+  for (let index = 0; index < blocks.length; index++) {
+    const block = blocks[index]!;
+    const blockXml = xml.slice(block.start, block.end);
+    const membership = numberingListMembership(block.name === 'w:p' ? identity(index) : undefined);
+    if ((block.name === 'w:p' || block.name === 'w:tbl') && !blockXml.includes('xmlns')) {
+      const attributes = startTagAttributes(blockXml.slice(0, tagEnd(blockXml, 0)));
+      const text = decodedText(scanned[index]!.text);
+      if (attributes?.every(([name]) => stamp.test(name)) && text !== undefined &&
+          (text !== '' || (block.name === 'w:p' && scanned[index]!.onlyParagraphProperties))) {
+        alignment.push(JSON.stringify([W_NS, block.name.slice(2), text, '', [], '', '[]', membership]));
+        uncertain.push(false);
+        continue;
+      }
+    }
+    // A bookmark end standing between blocks is keyed with its start, wherever that is.
+    let bookmarkStart = '';
+    if (block.name === 'w:bookmarkEnd') {
+      const id = startTagAttributes(blockXml.slice(0, tagEnd(blockXml, 0)))?.find(([name]) => name === 'w:id')?.[1];
+      bookmarkStarts ??= bookmarkStartTags(xml);
+      if (!bookmarkStarts) return undefined;
+      bookmarkStart = id === undefined ? '' : bookmarkStarts.get(decodedAttributeValue(id)) ?? '';
+    }
+    const cacheKey = `${membership}\u0000${bookmarkStart}\u0000${blockXml}`;
+    let entry = parsed.get(cacheKey);
+    if (!entry) {
+      // The comparison re-serializes each document before it aligns, so the block is read after the same round trip.
+      const once = parseXml(`${rootStartTag}<w:body>${bookmarkStart}${blockXml}</w:body></w:document>`);
+      const element = (parseXml(new XMLSerializer().serializeToString(once))
+        .documentElement.firstChild as Element).lastChild as WmlElement;
+      if (element.localName === 'r') return undefined;
+      const identities = new Map<WmlElement, string>();
+      const own = identity(index);
+      if (block.name === 'w:p' && own !== undefined) identities.set(element, own);
+      let rewritten = element.namespaceURI === W_NS && (CONTEXT_KEYED_ELEMENTS.has(element.localName ?? '') ||
+        (!bookmarkIdsAsWritten && BOOKMARK_ELEMENTS.has(element.localName ?? '')));
+      const elementChildren = Array.from(element.childNodes).filter((child) => child.nodeType === 1) as Element[];
+      const signed = (element.textContent ?? '') === '' && element.localName !== 'sectPr' &&
+        !(element.localName === 'p' && elementChildren.every((child) => child.localName === 'pPr'));
+      if (signed && !rewritten) {
+        for (const node of [element, ...Array.from(element.getElementsByTagName('*'))]) {
+          if (node.namespaceURI === W_NS && (REWRITTEN_ID_ELEMENTS.has(node.localName ?? '') ||
+              (!bookmarkIdsAsWritten && BOOKMARK_ELEMENTS.has(node.localName ?? '')))) rewritten = true;
+          for (let n = 0; n < node.attributes.length && !rewritten; n++) {
+            if (node.attributes.item(n)!.namespaceURI === R_NS) rewritten = true;
+          }
+          if (rewritten) break;
+        }
+      }
+      entry = { alignment: alignmentKey(element, identities), uncertain: rewritten };
+      parsed.set(cacheKey, entry);
+    }
+    alignment.push(entry.alignment);
+    uncertain.push(entry.uncertain);
+  }
+  return { alignment, uncertain };
+}
+
+/** The field instruction around each block, as the comparison's sibling alignment reads it (see `siblingAlignmentKeys`). */
+function fieldContexts(scanned: readonly ScannedBlock[]): Map<number, string> {
+  const contexts = new Map<number, string>();
+  const stack: Array<{ start: number; instruction: string[]; separated: boolean }> = [];
+  scanned.forEach((block, index) => {
+    for (const instruction of block.instructions) {
+      const active = stack[stack.length - 1];
+      if (active && !active.separated) active.instruction.push(decodedText(instruction) ?? instruction);
+    }
+    for (const type of block.fieldCharacters) {
+      if (type === 'begin') stack.push({ start: index, instruction: [], separated: false });
+      else if (type === 'separate' && stack.length > 0) stack[stack.length - 1]!.separated = true;
+      else if (type === 'end' && stack.length > 0) {
+        const completed = stack.pop()!;
+        const identity = completed.instruction.join('').trim().replace(/\s+/gu, ' ');
+        if (identity) for (let member = completed.start; member <= index; member++) contexts.set(member, identity);
+      }
+    }
+  });
+  return contexts;
+}
+
+/** Equal-key pairs past which the alignment is not examined, and nothing is set aside. */
+const MAX_EXAMINED_ANCHORS = 4_000_000;
+
+/** The longest alignments of two key sequences, by what they agree on. */
+export interface LongestAlignments {
+  /** For each original index, the revised index every longest alignment pairs it with, or -1. */
+  forced: Int32Array;
+  /** Pairs that some longest alignments hold and others do not: where the comparison's tie rules decide. */
+  contested: Array<[number, number]>;
+}
+
+/**
+ * What every longest common subsequence of the two key sequences agrees on.
+ * A pair of equal keys (an anchor) lies on a longest chain when the longest
+ * chain ending at it and the longest starting at it add up to the whole
+ * length; its position in such a chain is fixed, so it is in all of them
+ * exactly when no other anchor on a longest chain has that position. Chains
+ * are found per anchor (Hunt and Szymanski 1977), so the cost follows the
+ * number of equal-key pairs, not the product of the lengths. Undefined past
+ * the anchor cap.
+ */
+export function longestAlignments(original: readonly string[], revised: readonly string[]): LongestAlignments | undefined {
+  const ids = new Map<string, number>();
+  const positions: number[][] = [];
+  revised.forEach((key, j) => {
+    let id = ids.get(key);
+    if (id === undefined) { id = ids.size; ids.set(key, id); positions.push([]); }
+    positions[id]!.push(j);
+  });
+  const candidates = original.map((key) => { const id = ids.get(key); return id === undefined ? undefined : positions[id]!; });
+  const offsets = new Int32Array(original.length + 1);
+  for (let i = 0; i < original.length; i++) {
+    offsets[i + 1] = offsets[i]! + (candidates[i]?.length ?? 0);
+    if (offsets[i + 1]! > MAX_EXAMINED_ANCHORS) return undefined;
+  }
+  const total = offsets[original.length]!;
+  const ending = new Int32Array(total);
+  const starting = new Int32Array(total);
+  /** `tails[k]`: the smallest last column of a chain of length k + 1 seen so far. */
+  const chainLengths = (lengths: Int32Array, forward: boolean): void => {
+    const tails: number[] = [];
+    for (let step = 0; step < original.length; step++) {
+      const i = forward ? step : original.length - 1 - step;
+      const columns = candidates[i];
+      if (!columns) continue;
+      // Largest column first, so two anchors of one row never chain.
+      for (let n = 0; n < columns.length; n++) {
+        const slot = forward ? columns.length - 1 - n : n;
+        const column = forward ? columns[slot]! : revised.length - 1 - columns[slot]!;
+        let low = 0;
+        let high = tails.length;
+        while (low < high) {
+          const middle = (low + high) >> 1;
+          if (tails[middle]! < column) low = middle + 1;
+          else high = middle;
+        }
+        tails[low] = column;
+        lengths[offsets[i]! + slot] = low + 1;
+      }
+    }
+  };
+  chainLengths(ending, true);
+  chainLengths(starting, false);
+  let longest = 0;
+  for (let n = 0; n < total; n++) if (ending[n]! > longest) longest = ending[n]!;
+  const atPosition = new Int32Array(longest + 1);
+  for (let n = 0; n < total; n++) if (ending[n]! + starting[n]! - 1 === longest) atPosition[ending[n]!]! += 1;
+  const forced = new Int32Array(original.length).fill(-1);
+  const contested: Array<[number, number]> = [];
+  for (let i = 0; i < original.length; i++) {
+    const columns = candidates[i];
+    if (!columns) continue;
+    for (let slot = 0; slot < columns.length; slot++) {
+      const n = offsets[i]! + slot;
+      if (ending[n]! + starting[n]! - 1 !== longest) continue;
+      if (atPosition[ending[n]!] === 1) forced[i] = columns[slot]!;
+      else contested.push([i, columns[slot]!]);
+    }
+  }
+  return { forced, contested };
+}
+
+/**
+ * Whether setting the runs aside leaves the comparison's list-label
+ * preference as it was. Among equally long alignments the comparison prefers
+ * to pair two equal-key paragraphs that show the same list label, and a
+ * set-aside run no longer advances the counters behind those labels.
+ *
+ * Between body children the preference decides only among contested pairs,
+ * so each of those must be preferred now exactly when it was with nothing
+ * set aside. Paragraphs inside blocks are aligned only when their blocks
+ * are, and a block can be aligned only with its forced partner, or with a
+ * block in the same gap between forced pairs; their keys are not read here,
+ * so within each such place the old labels must map one-to-one onto the
+ * new, which keeps every agreement whatever the keys.
+ */
+function labelPreferenceUnchanged(original: AlignmentKeys, revised: AlignmentKeys, alignments: LongestAlignments): boolean {
+  const own = (side: AlignmentKeys): Map<number, AlignmentKeys['labels'][number]> =>
+    new Map(side.labels.filter((label) => label.topLevel).map((label) => [label.position, label]));
+  const originalOwn = own(original);
+  const revisedOwn = own(revised);
+  for (const [i, j] of alignments.contested) {
+    const left = originalOwn.get(i);
+    const right = revisedOwn.get(j);
+    const before = left !== undefined && right !== undefined && left.before !== '' && left.before === right.before;
+    const after = left !== undefined && right !== undefined && left.after !== '' && left.after === right.after;
+    if (before !== after) return false;
+  }
+  // Where a block may find a partner: its forced pair, else the gap after the forced pairs before it.
+  const originalPlace: string[] = [];
+  const revisedPlace = new Array<string>(revised.keys.length);
+  let pairs = 0;
+  let next = 0;
+  alignments.forced.forEach((j) => {
+    if (j < 0) { originalPlace.push(`gap${pairs}`); return; }
+    for (; next < j; next++) revisedPlace[next] = `gap${pairs}`;
+    originalPlace.push(`pair${pairs}`);
+    revisedPlace[next++] = `pair${pairs}`;
+    pairs += 1;
+  });
+  for (; next < revisedPlace.length; next++) revisedPlace[next] = `gap${pairs}`;
+  const relabelled = new Map<string, string>();
+  const taken = new Map<string, string>();
+  for (const [side, place] of [[original, originalPlace], [revised, revisedPlace]] as const) {
+    for (const label of side.labels) {
+      if (label.topLevel) continue;
+      const from = `${place[label.position]}\u0000${label.before}`;
+      const to = `${place[label.position]}\u0000${label.after}`;
+      if ((relabelled.get(from) ?? to) !== to || (taken.get(to) ?? from) !== from) return false;
+      relabelled.set(from, to);
+      taken.set(to, from);
+    }
+  }
+  return true;
+}
+
+export interface ElisionPlanOptions {
+  /** Whether the comparison reads list numbering (its `numbering.enabled` option). Default: true. */
+  numberingEnabled?: boolean;
+}
+
+interface AlignmentKeys {
+  /** The key the comparison aligns each body child by, a marker standing for each set-aside range. */
+  keys: string[];
+  /** Position of each marker in `keys`. */
+  markerAt: number[];
+  /** Whether every kept block has the key it has with nothing set aside. */
+  keptKeysUnchanged: boolean;
+  /**
+   * Per kept paragraph with a list label on either reading: the position in
+   * `keys` of the block that holds it, whether it is that block, and its
+   * label with nothing set aside and now ('' for none).
+   */
+  labels: Array<{ position: number; topLevel: boolean; before: string; after: string }>;
+  /** Per key, whether it was read exactly: false for a marker and for a block holding identifiers the comparison rewrites. */
+  exact: boolean[];
+}
+
+/**
+ * One side's body as the comparison aligns it, for any choice of set-aside
+ * block ranges (ascending). Undefined when the story cannot be read this way.
+ */
+async function alignmentView(
+  archive: DocxArchive,
+  xml: string,
+  blocks: readonly Block[],
+  w14Stamps: boolean,
+  bookmarkIdsAsWritten: boolean,
+  numberingEnabled: boolean,
+): Promise<{ keys(setAside: ReadonlyArray<[number, number]>): AlignmentKeys | undefined } | undefined> {
+  // One prefix for the WordprocessingML namespace, so `w:` names every element the scan reads.
+  if (xml.split(W_NS + '"').length !== 2 || xml.split('xmlns:w=').length !== 2) return undefined;
+  const rootOpen = xml.search(/<w:document[\s>]/u);
+  const rootStartTag = xml.slice(rootOpen, tagEnd(xml, rootOpen));
+  const scan = scanStory(xml, blocks);
+  if (!scan) return undefined;
+  const numbered = numberingIdentities(
+    xml, rootStartTag, scan.paragraphs,
+    numberingEnabled ? await archive.getNumberingXml() : null, numberingEnabled ? await archive.getStylesXml() : null,
+  );
+  const topLevel = new Map<number, number>();
+  scan.paragraphs.forEach((paragraph, index) => { if (paragraph.topLevel) topLevel.set(paragraph.block, index); });
+  const fullIdentities = numbered();
+  const full = bodyAlignmentKeys(
+    xml, rootStartTag, w14Stamps, blocks, scan.blocks,
+    (block) => { const index = topLevel.get(block); return index === undefined ? undefined : fullIdentities[index]; },
+    bookmarkIdsAsWritten,
+  );
+  if (!full) return undefined;
+  const fullFields = fieldContexts(scan.blocks);
+  const fullKey = (block: number): string => JSON.stringify([fullFields.get(block) ?? null, full.alignment[block]]);
+  return {
+    keys(setAside) {
+      if (setAside.length === 0) {
+        return {
+          keys: blocks.map((_, block) => fullKey(block)), markerAt: [], keptKeysUnchanged: true, labels: [],
+          exact: full.uncertain.map((uncertain) => !uncertain),
+        };
+      }
+      const identities = numbered(setAside);
+      const keptBlocks: number[] = [];
+      const markerAt: number[] = [];
+      let run = 0;
+      for (let block = 0; block < blocks.length; block++) {
+        if (run < setAside.length && block === setAside[run]![0]) {
+          markerAt.push(keptBlocks.length);
+          keptBlocks.push(-1 - run);
+          block = setAside[run]![1] - 1;
+          run += 1;
+          continue;
+        }
+        keptBlocks.push(block);
+      }
+      const empty: ScannedBlock = { text: '', onlyParagraphProperties: false, instructions: [], fieldCharacters: [] };
+      const fields = fieldContexts(keptBlocks.map((block) => block < 0 ? empty : scan.blocks[block]!));
+      // A kept block's key can change only through the field around it or, below, the list it is numbered in.
+      let keptKeysUnchanged = true;
+      const keys = keptBlocks.map((block, position) => {
+        // A marker's text is its own, so only the field around it could pair it with anything else.
+        if (block < 0) return JSON.stringify([fields.get(position) ?? null, `marker:${-1 - block}`]);
+        if ((fields.get(position) ?? null) !== (fullFields.get(block) ?? null)) keptKeysUnchanged = false;
+        return fullKey(block);
+      });
+      const labels: AlignmentKeys['labels'] = [];
+      const positionOf = new Map<number, number>();
+      keptBlocks.forEach((block, position) => { if (block >= 0) positionOf.set(block, position); });
+      scan.paragraphs.forEach((paragraph, index) => {
+        const position = positionOf.get(paragraph.block);
+        if (position === undefined || (fullIdentities[index] === undefined && identities[index] === undefined)) return;
+        // The list a paragraph is numbered in is part of its key, at any depth.
+        if (numberingListMembership(identities[index]) !== numberingListMembership(fullIdentities[index])) keptKeysUnchanged = false;
+        labels.push({ position, topLevel: paragraph.topLevel, before: fullIdentities[index] ?? '', after: identities[index] ?? '' });
+      });
+      return { keys, markerAt, keptKeysUnchanged, labels, exact: keptBlocks.map((block) => block >= 0 && !full.uncertain[block]) };
+    },
+  };
+}
+
 /**
  * Plan the reduced pair, or undefined when nothing worth setting aside was
  * found (or the bodies use markup this plan does not model).
@@ -607,7 +1234,11 @@ function plainDocument(xml: string): boolean {
  * bookmark), so a block whose identifier is held elsewhere is compared,
  * where the collision is seen.
  */
-export async function planUnchangedRunElision(original: Buffer, revised: Buffer): Promise<ElisionPlan | undefined> {
+export async function planUnchangedRunElision(
+  original: Buffer,
+  revised: Buffer,
+  options: ElisionPlanOptions = {},
+): Promise<ElisionPlan | undefined> {
   const [originalArchive, revisedArchive] = await Promise.all([DocxArchive.load(original), DocxArchive.load(revised)]);
   const originalXml = await originalArchive.getDocumentXml();
   const revisedXml = await revisedArchive.getDocumentXml();
@@ -628,6 +1259,20 @@ export async function planUnchangedRunElision(original: Buffer, revised: Buffer)
     originalBlocks.map((xml) => blockKey(xml, stripW14)),
     revisedBlocks.map((xml) => blockKey(xml, stripW14)),
   );
+  // Past this size the full comparison aligns the bodies without its list-label preference, and reports
+  // that; the reduced pair would be under the cap and keep it. Such a pair is compared in full.
+  if (originalBlocks.length * revisedBlocks.length > MAX_WEIGHTED_CELLS) return undefined;
+  // The comparison's view of both bodies: a pair is set aside only when every longest alignment holds it.
+  const bookmarkIdsAsWritten = bookmarkIdsKept(originalXml, revisedXml);
+  const numberingEnabled = options.numberingEnabled ?? true;
+  const originalView = await alignmentView(originalArchive, originalXml, originalBody.blocks, stripW14, bookmarkIdsAsWritten, numberingEnabled);
+  const revisedView = await alignmentView(revisedArchive, revisedXml, revisedBody.blocks, stripW14, bookmarkIdsAsWritten, numberingEnabled);
+  if (!originalView || !revisedView) return undefined;
+  const originalFull = originalView.keys([]);
+  const revisedFull = revisedView.keys([]);
+  if (!originalFull || !revisedFull) return undefined;
+  const partners = longestAlignments(originalFull.keys, revisedFull.keys)?.forced;
+  if (!partners) return undefined;
   const originalSelfContained = originalBlocks.map((xml, index) => isSelfContainedBlock(xml, originalBody.blocks[index]!.name));
   const revisedSelfContained = revisedBlocks.map((xml, index) => isSelfContainedBlock(xml, revisedBody.blocks[index]!.name));
   const holdsKeys = (xml: string) => /paraId|bookmarkStart|commentRangeStart/u.test(xml);
@@ -654,12 +1299,36 @@ export async function planUnchangedRunElision(original: Buffer, revised: Buffer)
   // Equal text means equal content only where every prefix it uses names the same namespace on both sides.
   const sameBindings = (r: number): boolean => [...prefixesUsed(revisedBlocks[r]!)]
     .every((prefix) => originalBindings.get(prefix) === revisedBindings.get(prefix));
-  const runs = elidedRuns(
+  let runs = elidedRuns(
     anchors,
-    (o, r) => originalSelfContained[o]! && revisedSelfContained[r]! && sameBindings(r) && uniqueDocumentWideKeys(o, r),
+    (o, r) => partners[o] === r && originalFull.exact[o]! && revisedFull.exact[r]! &&
+      originalSelfContained[o]! && revisedSelfContained[r]! && sameBindings(r) && uniqueDocumentWideKeys(o, r),
     (o, r) => plainGap(originalXml, originalBody.blocks, o) && plainGap(revisedXml, revisedBody.blocks, r),
   );
-  if (runs.length === 0) return undefined;
+  // The reduced pair must align as the full pair does: every kept block keeps its key, every longest
+  // alignment of the reduced bodies holds every marker, and list labels, which choose among equal
+  // alignments, agree between two kept paragraphs exactly when they did before.
+  let alignment: ElisionPlan['alignment'];
+  for (;;) {
+    if (runs.length === 0) return undefined;
+    const originalReduced = originalView.keys(runs.map((run) => run.original));
+    const revisedReduced = revisedView.keys(runs.map((run) => run.revised));
+    if (!originalReduced || !revisedReduced) return undefined;
+    if (!originalReduced.keptKeysUnchanged || !revisedReduced.keptKeysUnchanged) return undefined;
+    const reducedAlignments = longestAlignments(originalReduced.keys, revisedReduced.keys);
+    if (!reducedAlignments) return undefined;
+    const held = runs.filter((_, n) => reducedAlignments.forced[originalReduced.markerAt[n]!] === revisedReduced.markerAt[n]);
+    if (held.length < runs.length) {
+      runs = held;
+      continue;
+    }
+    if (!labelPreferenceUnchanged(originalReduced, revisedReduced, reducedAlignments)) return undefined;
+    alignment = {
+      original: originalReduced.keys, revised: revisedReduced.keys,
+      exact: { original: originalReduced.exact, revised: revisedReduced.exact },
+    };
+    break;
+  }
 
   const markers = runs.map((run, n) => {
     const ids = new Set<string>();
@@ -691,8 +1360,62 @@ export async function planUnchangedRunElision(original: Buffer, revised: Buffer)
       revised: countWordprocessingParagraphs(reducedRevised),
     },
     elidedBlocks: runs.reduce((sum, run) => sum + run.revised[1] - run.revised[0], 0),
+    alignment,
     restore,
   };
+}
+
+/**
+ * The keys the plan reads for both bodies with nothing set aside, for
+ * checking them against `siblingAlignmentKeys` over the parsed bodies.
+ * @internal
+ */
+export async function planAlignmentKeys(
+  original: Buffer,
+  revised: Buffer,
+  options: ElisionPlanOptions = {},
+): Promise<{ original: string[]; revised: string[]; uncertain: number } | undefined> {
+  const [originalArchive, revisedArchive] = await Promise.all([DocxArchive.load(original), DocxArchive.load(revised)]);
+  const originalXml = await originalArchive.getDocumentXml();
+  const revisedXml = await revisedArchive.getDocumentXml();
+  if (!plainDocument(originalXml) || !plainDocument(revisedXml)) return undefined;
+  const originalBindings = rootBindings(originalXml);
+  const revisedBindings = rootBindings(revisedXml);
+  const originalBody = bodyBlocks(originalXml);
+  const revisedBody = bodyBlocks(revisedXml);
+  if (!originalBindings || !revisedBindings || !originalBody || !revisedBody) return undefined;
+  const stripW14 = originalBindings.get('w14') === W14_NS && revisedBindings.get('w14') === W14_NS;
+  const kept = bookmarkIdsKept(originalXml, revisedXml);
+  const numberingEnabled = options.numberingEnabled ?? true;
+  const originalKeys = (await alignmentView(originalArchive, originalXml, originalBody.blocks, stripW14, kept, numberingEnabled))?.keys([]);
+  const revisedKeys = (await alignmentView(revisedArchive, revisedXml, revisedBody.blocks, stripW14, kept, numberingEnabled))?.keys([]);
+  if (!originalKeys || !revisedKeys) return undefined;
+  return {
+    original: originalKeys.keys, revised: revisedKeys.keys,
+    uncertain: [...originalKeys.exact, ...revisedKeys.exact].filter((exact) => !exact).length,
+  };
+}
+
+/**
+ * Whether the comparison aligned the reduced bodies by the keys the plan
+ * expected: the same number of children, the same key wherever the plan read
+ * it exactly, and the same keys equal to one another everywhere (so a key
+ * the comparison rewrote still matches exactly the blocks the plan thought
+ * it would). Otherwise the plan's reasoning about the alignment does not
+ * hold and the caller compares the full documents.
+ */
+export function alignsAsPlanned(plan: ElisionPlan, original: readonly string[], revised: readonly string[]): boolean {
+  const { alignment } = plan;
+  if (original.length !== alignment.original.length || revised.length !== alignment.revised.length) return false;
+  const classes = (keys: readonly string[][]): number[] => {
+    const ids = new Map<string, number>();
+    return keys.flat().map((key) => ids.get(key) ?? (ids.set(key, ids.size), ids.size - 1));
+  };
+  const planned = classes([alignment.original, alignment.revised]);
+  const actual = classes([[...original], [...revised]]);
+  return planned.every((id, index) => id === actual[index]) &&
+    alignment.original.every((key, index) => !alignment.exact.original[index] || key === original[index]) &&
+    alignment.revised.every((key, index) => !alignment.exact.revised[index] || key === revised[index]);
 }
 
 /** The value of attribute `name` on the start tag at the head of `xml`, if present. */

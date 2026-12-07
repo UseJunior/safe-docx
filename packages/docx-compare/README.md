@@ -335,10 +335,34 @@ come back exactly once and unchanged, the full documents are compared
 instead; if the full documents are over the paragraph limit, that refusal
 comes after the reduced comparison.
 
-The redline and statistics are the same as comparing the full documents,
-apart from the numbering of revision identifiers (`w:id`, and a revision
-session id derived from one), which the comparison allocates as it goes
-and which only have to be unique. Measured on the same contract set, the
+The comparison aligns top-level blocks by a key that leaves out most
+formatting: a paragraph with text is keyed by its text, its list and the
+field around it. Blocks with the same text and different spacing, bold
+and plain copies of one sentence, or empty paragraphs holding only
+paragraph properties share a key. Where several alignments are equally
+long, the comparison chooses one by its own rules, and list labels can
+decide it. A block is therefore set aside only when every longest
+alignment of the two bodies pairs it with its copy, every longest
+alignment of the reduced bodies pairs each placeholder with its
+counterpart, and setting the runs aside changes no kept block's key or
+list label preference. The planner reads those keys from the XML text
+without building a document tree, and the comparison reports the keys it
+actually used for the reduced bodies; if they differ from the plan's, the
+full documents are compared. Documents whose top-level block counts
+multiply past 10^9 (about 31,600 blocks a side) are compared in full,
+because the full comparison aligns those without the list-label
+preference.
+
+Accept All of the redline is always the revised document and Reject All
+the original, as for the full comparison. The redline and statistics are
+the same as comparing the full documents, apart from the numbering of
+revision identifiers (`w:id`, and a revision session id derived from one),
+which the comparison allocates as it goes and which only have to be
+unique. Set-aside blocks are put back as the revised document writes
+them, so an empty element the full comparison would drop (`<w:t/>`)
+stays.
+
+Measured on the same contract set, the
 v2.2A schedules against themselves with three words changed:
 
 | | Paragraphs compared | Live heap | Resident memory | Time |
