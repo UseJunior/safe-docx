@@ -370,18 +370,34 @@ export async function trackStyleDefinitionChanges(
   compared: Buffer,
   options: StyleDefinitionRevisionOptions,
 ): Promise<Buffer> {
+  return (await styleDefinitionPass(original, compared, options)).document;
+}
+
+/**
+ * {@link trackStyleDefinitionChanges}, which also lists what no style
+ * revision record can carry ({@link unrepresentedStyleChanges}), from the
+ * same loaded packages.
+ */
+export async function styleDefinitionPass(
+  original: Buffer,
+  compared: Buffer,
+  options: StyleDefinitionRevisionOptions,
+): Promise<{ document: Buffer; unrepresentedChanges: UnrepresentedChange[] }> {
+  const untouched = { document: compared, unrepresentedChanges: [] };
   const originalArchive = await DocxArchive.load(original);
   const comparedArchive = await DocxArchive.load(compared);
   const originalPath = await stylesPartPath(originalArchive);
   const comparedPath = await stylesPartPath(comparedArchive);
-  if (!originalPath || !comparedPath) return compared;
+  if (!originalPath || !comparedPath) return untouched;
   const originalXml = await originalArchive.getFile(originalPath);
   const comparedXml = await comparedArchive.getFile(comparedPath);
-  if (originalXml === null || comparedXml === null) return compared;
+  if (originalXml === null || comparedXml === null) return untouched;
   const originalRoot = parseXml(originalXml).documentElement;
   const comparedDocument = parseXml(comparedXml);
   const comparedRoot = comparedDocument.documentElement;
-  if (originalRoot.namespaceURI !== W || comparedRoot.namespaceURI !== W) return compared;
+  if (originalRoot.namespaceURI !== W || comparedRoot.namespaceURI !== W) return untouched;
+  // Listed before records are added: the records change no listed element.
+  const unrepresentedChanges = unrepresentedStyleChanges(originalRoot, comparedRoot, comparedPath);
 
   const originalHosts = definitionHosts(originalRoot);
   const comparedHosts = definitionHosts(comparedRoot);
@@ -399,7 +415,7 @@ export async function trackStyleDefinitionChanges(
       pending.push({ host: comparedHost, slot, record });
     }
   }
-  if (pending.length === 0) return compared;
+  if (pending.length === 0) return { document: compared, unrepresentedChanges };
   adoptMarkupCompatibility(originalRoot, comparedRoot, pending.map(({ record }) => record));
 
   let maximum = await highestRevisionId(
@@ -417,7 +433,7 @@ export async function trackStyleDefinitionChanges(
   }
   const serialized = serializeXml(comparedDocument);
   comparedArchive.setFile(comparedPath, serialized.startsWith('<?xml') ? serialized : XML_DECLARATION + serialized);
-  return comparedArchive.save();
+  return { document: await comparedArchive.save(), unrepresentedChanges };
 }
 
 /**
@@ -449,19 +465,7 @@ function childrenForm(host: Element, name: string): string {
  * @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
  * @see https://github.com/UseJunior/safe-docx/issues/1593
  */
-export async function unrepresentedStyleChanges(original: Buffer, compared: Buffer): Promise<UnrepresentedChange[]> {
-  const originalArchive = await DocxArchive.load(original);
-  const comparedArchive = await DocxArchive.load(compared);
-  const originalPath = await stylesPartPath(originalArchive);
-  const comparedPath = await stylesPartPath(comparedArchive);
-  if (!originalPath || !comparedPath) return [];
-  const originalXml = await originalArchive.getFile(originalPath);
-  const comparedXml = await comparedArchive.getFile(comparedPath);
-  if (originalXml === null || comparedXml === null) return [];
-  const originalRoot = parseXml(originalXml).documentElement;
-  const comparedRoot = parseXml(comparedXml).documentElement;
-  if (originalRoot.namespaceURI !== W || comparedRoot.namespaceURI !== W) return [];
-
+function unrepresentedStyleChanges(originalRoot: Element, comparedRoot: Element, comparedPath: string): UnrepresentedChange[] {
   const styles = (hosts: Map<string, Element>) => new Map([...hosts].filter(([key]) => key.startsWith('style|')));
   const originalStyles = styles(definitionHosts(originalRoot));
   const comparedStyles = styles(definitionHosts(comparedRoot));
