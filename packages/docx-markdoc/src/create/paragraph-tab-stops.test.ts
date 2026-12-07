@@ -64,6 +64,13 @@ const WRAPPING = [
   '',
   `{% paragraph-layout align="left" tabs="0.5 left, 6.5 right dot" %}1.${TAB}Definitions${TAB}17{% /paragraph-layout %}`,
   '',
+  // The README's signature-line recipe, followed by a paragraph it keeps with.
+  `{% paragraph-layout align="left" tabs="3.5 left underscore" keep-with-next=true %}By:${TAB}\\`,
+  'Name: Jane Doe\\',
+  'Title: Chief Executive Officer{% /paragraph-layout %}',
+  '',
+  'Date: 1 January 2027',
+  '',
 ].join('\n');
 
 type BodyParagraph = { text: string; style?: string; jc?: string; ind?: Record<string, string>; tabs: Array<Record<string, string>>; runs: string[] };
@@ -220,6 +227,13 @@ describe('Traceability: tab stops on created paragraph layout', () => {
       });
       expect(every.readback.layouts[0]).toBe('tab.left=1440 tab.center=2880/hyphen tab.right=4680/underscore tab.decimal=7200/dot tabRuns=4');
 
+      // A text cross-reference copies a tabbed heading's text into the reference's result: only the paragraph's own
+      // TAB is a tab run, and the source oracle counts only that one.
+      const xref = await createDocumentFromMarkdoc(`## A${TAB}B {% #ab %}\n\n{% paragraph-layout tabs="3 left dot" %}See${TAB}{% xref to="ab" show="text" /%}.{% /paragraph-layout %}\n`);
+      expect(xref.certificate.passed).toBe(true);
+      expect(xref.readback.paragraphs[1]).toBe(`See${TAB}A${TAB}B.`);
+      expect(xref.readback.layouts[1]).toBe('tab.left=4320/dot tabRuns=1');
+
       const help = creationGrammarHelp().join('\n');
       expect(help).toContain('tabs="<stops>"');
       expect(help).toContain('alignment left | center | right | decimal');
@@ -236,21 +250,47 @@ describe('Traceability: tab stops on created paragraph layout', () => {
       // Every line after the first starts at the left indent, which is the tab stop.
       expect(entry!.ind).toEqual({ left: '2160', hanging: '2160' });
       expect(entry!.tabs).toEqual([{ val: 'left', pos: entry!.ind!.left }]);
+      const signature = (await bodyParagraphs(created.docx)).find((paragraph) => paragraph.text.startsWith('By:'))!;
+      expect(signature).toMatchObject({ text: `By:${TAB}Name: Jane DoeTitle: Chief Executive Officer`, tabs: [{ val: 'left', pos: '5040', leader: 'underscore' }] });
+      expect(created.readback.layouts.find((layout) => layout?.includes('underscore'))).toBe('jc=left tab.left=5040/underscore keepNext tabRuns=1');
       // A TAB renders as space or a leader, never as text: the PDF check requires each side of one on its own.
-      expect(requiredPdfText(created)).toEqual(expect.arrayContaining(['Schedule 1', '1.', 'Definitions', '17']));
-      // LibreOffice draws a leader as a run of its character joined to the words either side; the word check splits
-      // such a run out on both sides, only for a leader the source uses, and a changed word still fails.
-      const contents = `{% paragraph-layout tabs="0.5 left, 6.5 right dot" %}1.${TAB}Definitions${TAB}17{% /paragraph-layout %}\n`;
+      expect(requiredPdfText(created)).toEqual(['Schedule 1', LONG_TITLE, 'Date: 1 January 2027']);
+      // LibreOffice draws a leader as a run of its character joined to the words around the TAB. The word check expects
+      // that run where a TAB reaches a stop with a leader (the second TAB here: the first reaches the 0.5 left stop),
+      // reads any run of two or more of the character as one length, and splits and drops nothing.
+      const contents = [`{% paragraph-layout tabs="0.5 left, 6.5 right dot" %}1.${TAB}Definitions${TAB}17{% /paragraph-layout %}`, '', 'See Alpha...Beta here.', ''].join('\n');
       const projected = projectSourceText(contents, { reader: 'libreoffice' });
       expect(projected.tabLeaders).toEqual(['.']);
-      expect(comparePdfWords(projected, ['1. Definitions..........17\n'])).toMatchObject({ passed: true, normalization: expect.stringContaining('tab leader') });
-      expect(comparePdfWords(projected, ['1. Definitions..........18\n'])).toMatchObject({ passed: false, missing: [{ words: '17' }], unexplainedExtra: [{ words: '18' }] });
-      expect(comparePdfWords(projected, ['1. Definitions__________17\n']).passed).toBe(false);
+      expect(projected.body[0]!.tabLeaders).toEqual([null, '.']);
+      const page = (contentsLine: string, other: string) => [`${contentsLine}\n${other}\n`];
+      expect(comparePdfWords(projected, page('1. Definitions..........17', 'See Alpha...Beta here.'))).toMatchObject({ passed: true, normalization: expect.stringContaining('tab leader') });
+      expect(comparePdfWords(projected, page('1. Definitions..17', 'See Alpha.....Beta here.')).passed).toBe(true);
+      // A changed word beside the leader, a leader where the source has none, or one of another character fails.
+      expect(comparePdfWords(projected, page('1. Definitions..........18', 'See Alpha...Beta here.'))).toMatchObject({ passed: false, missing: [{ words: 'Definitions...17' }], unexplainedExtra: [{ words: 'Definitions...18' }] });
+      expect(comparePdfWords(projected, page('1.......Definitions..........17', 'See Alpha...Beta here.')).passed).toBe(false);
+      expect(comparePdfWords(projected, page('1. Definitions__________17', 'See Alpha...Beta here.')).passed).toBe(false);
+      expect(comparePdfWords(projected, page('1. Definitions 17', 'See Alpha...Beta here.')).passed).toBe(false);
+      // Punctuation dropped from, or added to, an ordinary paragraph still fails: nothing is split out of a word.
+      expect(comparePdfWords(projected, page('1. Definitions..........17', 'See Alpha Beta here.')).passed).toBe(false);
+      expect(comparePdfWords(projected, page('1. Definitions..........17', 'See AlphaBeta here.')).passed).toBe(false);
+      expect(comparePdfWords(projected, page('1. Definitions..........17', 'See Alpha...Beta here...')).passed).toBe(false);
+      const plainOther = projectSourceText(contents.replace('Alpha...Beta', 'Alpha Beta'), { reader: 'libreoffice' });
+      expect(comparePdfWords(plainOther, page('1. Definitions..........17', 'See Alpha...Beta here.')).passed).toBe(false);
+      for (const leader of ['hyphen', 'underscore'] as const) {
+        const char = leader === 'hyphen' ? '-' : '_';
+        const other = projectSourceText(contents.replace(' dot', ` ${leader}`).replace('Alpha...Beta', `Alpha${char.repeat(3)}Beta`), { reader: 'libreoffice' });
+        expect(comparePdfWords(other, page(`1. Definitions${char.repeat(9)}17`, `See Alpha${char.repeat(3)}Beta here.`)).passed, leader).toBe(true);
+        expect(comparePdfWords(other, page(`1. Definitions${char.repeat(9)}17`, 'See Alpha Beta here.')).passed, leader).toBe(false);
+      }
+      // A source with a leader no TAB reaches, or with no leader, expects no leader.
+      const unreached = projectSourceText(`{% paragraph-layout tabs="6.5 right dot" %}No tab here.{% /paragraph-layout %}\n`, { reader: 'libreoffice' });
+      expect(unreached.tabLeaders).toBeUndefined();
       const unleadered = projectSourceText(contents.replace(' dot', ''), { reader: 'libreoffice' });
       expect(unleadered.tabLeaders).toBeUndefined();
-      expect(comparePdfWords(unleadered, ['1. Definitions..........17\n']).passed).toBe(false);
-      // A profile style's leader counts when a paragraph names the style.
-      expect(projectSourceText(`{% paragraph-layout style="Contents Line" %}A${TAB}1{% /paragraph-layout %}\n`, { reader: 'libreoffice', profile: STYLE_PROFILE }).tabLeaders).toEqual(['.']);
+      expect(comparePdfWords(unleadered, page('1. Definitions..........17', 'See Alpha...Beta here.')).passed).toBe(false);
+      // A profile style's leader counts when a paragraph names the style, and a hanging indent implies a stop.
+      expect(projectSourceText(`{% paragraph-layout style="Contents Line" %}A${TAB}B${TAB}1{% /paragraph-layout %}\n`, { reader: 'libreoffice', profile: STYLE_PROFILE }).body[0]!.tabLeaders).toEqual([null, '.']);
+      expect(projectSourceText(`{% paragraph-layout indent-left="1" indent-hanging="1" tabs="6.5 right dot" %}A${TAB}B${TAB}1{% /paragraph-layout %}\n`, { reader: 'libreoffice' }).body[0]!.tabLeaders).toEqual([null, '.']);
       if (!pdfToolsAvailable) return;
       const dir = await mkdtemp(path.join(os.tmpdir(), 'sdx-tab-stops-'));
       try {
@@ -276,6 +316,14 @@ describe('Traceability: tab stops on created paragraph layout', () => {
         expect(line.text).toMatch(/^Definitions\.{3,}17$/u);
         expect(line.xMin - number.xMin).toBeCloseTo(0.5 * 72, 0);
         expect(Math.abs(line.xMax - (number.xMin + 6.5 * 72))).toBeLessThan(1.5);
+        // The signature line: an underscore leader from "By:" to the 3.5-inch stop, then the name and title lines.
+        const by = words.find((word) => word.text.startsWith('By:'))!;
+        expect(by.text).toMatch(/^By:_{3,}$/u);
+        expect(Math.abs(by.xMax - (number.xMin + 3.5 * 72))).toBeLessThan(1.5);
+        const name = words.find((word) => word.text === 'Name:')!;
+        const role = words.find((word) => word.text === 'Title:')!;
+        expect(name.yMin).toBeGreaterThan(by.yMin + 1);
+        expect(role.yMin).toBeGreaterThan(name.yMin + 1);
       } finally {
         await rm(dir, { recursive: true, force: true });
       }
@@ -371,6 +419,15 @@ describe('Traceability: tab stops on created paragraph layout', () => {
         expect(error?.code, source).toBe('INVALID_PARAGRAPH_LAYOUT');
         expect(error?.message, source).toMatch(message);
       }
+      // A TAB at a line's end before a lone CR is refused as before LF.
+      const cr = await failure(`{% paragraph-layout tabs="1 left" %}\rA${TAB}\rB\r{% /paragraph-layout %}\r`);
+      expect(cr?.message).toMatch(/a TAB at the end of a line .* \(line 2\)/u);
+      // Beside a tag standing alone on its line a TAB is no text, and a line holding only whitespace is a blank line.
+      const delimiters = await createDocumentFromMarkdoc([`{% paragraph-layout tabs="1 left" %}${TAB}`, `A${TAB}B`, TAB, `C${TAB}D`, `{% /paragraph-layout %}${TAB}`, ''].join('\n'));
+      expect(delimiters.readback.paragraphs).toEqual([`A${TAB}B`, `C${TAB}D`]);
+      // Written as &#9;, a TAB at a line's edge is kept.
+      const entities = await createDocumentFromMarkdoc(['{% paragraph-layout tabs="1 left" %}', '&#9;A&#9;', '{% /paragraph-layout %}', ''].join('\n'));
+      expect(entities.readback.layouts).toEqual(['tab.left=1440 tabRuns=2']);
       // Before the closing tag on its line, at the start after the opening tag, or before a hard break, a TAB is kept.
       const kept = await createDocumentFromMarkdoc([`{% paragraph-layout tabs="1 left" %}${TAB}A{% /paragraph-layout %}`, '', `{% paragraph-layout tabs="1 left" %}B${TAB}\\`, `C${TAB}{% /paragraph-layout %}`, ''].join('\n'));
       expect((await bodyParagraphs(kept.docx)).map((paragraph) => paragraph.runs)).toEqual([['tab', 'text'], ['text', 'tab', 'text', 'tab']]);
@@ -458,6 +515,30 @@ describe('Traceability: tab stops on created paragraph layout', () => {
       const restopped = await pullCreationEdits({ source: AGREEMENT, base, edited: await editDocument(base.docx, (xml) => once(xml, 'w:pos="9360"', 'w:pos="8640"')) });
       expect(restopped.complete).toBe(false);
       expect(restopped.diagnostics).toEqual([expect.objectContaining({ code: 'PULL_PARAGRAPH_FORMATTING', line: 15, message: expect.stringContaining('(tabs)') })]);
+
+      // A TAB typed at the start or end of a block-form line is written as &#9;, which Markdown keeps; one typed at the
+      // end of bold text there stays outside the bold. Each pulls again with nothing changed.
+      const block = `{% paragraph-layout tabs="3 left dot" %}\nAlpha${TAB}One\n\n**Beta** two\n{% /paragraph-layout %}\n\nEnd.\n`;
+      const blockBase = await createDocumentFromMarkdoc(block);
+      const edges: Array<[string, (xml: string) => string, string]> = [
+        ['leading', (xml) => once(xml, '<w:t xml:space="preserve">Alpha</w:t>', '<w:tab/><w:t xml:space="preserve">Alpha</w:t>'), block.replace('\nAlpha', '\n&#9;Alpha')],
+        ['trailing', (xml) => once(xml, '>One</w:t>', '>One</w:t><w:tab/>'), block.replace(`One\n`, 'One&#9;\n')],
+        ['after bold', (xml) => once(xml, '> two</w:t>', '> two</w:t><w:tab/>'), block.replace('two\n', 'two&#9;\n')],
+      ];
+      for (const [name, change, expected] of edges) {
+        const edited = await editDocument(blockBase.docx, change);
+        const result = await pullCreationEdits({ source: block, base: blockBase, edited });
+        expect(result, name).toMatchObject({ complete: true, diagnostics: [], pulledSource: expected });
+        const again = await createDocumentFromMarkdoc(result.pulledSource!);
+        expect(await layoutsOf(again.docx), name).toEqual(await layoutsOf(edited));
+        expect((await pullCreationEdits({ source: result.pulledSource!, base: again, edited: again.docx })).changes, name).toEqual([]);
+      }
+
+      // A start or end stop depends on the paragraph's direction and has no tabs word: the added paragraph is left to
+      // the formatting check, as is one with a stop off the vocabulary.
+      const logical = await pullCreationEdits({ source: AGREEMENT, base, edited: await editDocument(base.docx, (xml) => { const contents = paragraphHolding(xml, 'Definitions'); return once(xml, contents, contents + contents.replace('w:val="left" w:pos="720"', 'w:val="start" w:pos="720"').replace('Definitions', 'Services')); }) });
+      expect(logical.complete).toBe(false);
+      expect(logical.diagnostics).toEqual([expect.objectContaining({ code: 'PULL_UNEXPRESSIBLE_TEXT' })]);
 
       // A tab in a paragraph that is not a paragraph-layout is still refused, added or typed.
       const plainTab = '<w:p><w:pPr><w:pStyle w:val="BodyText"/></w:pPr><w:r><w:t>Alpha</w:t></w:r><w:r><w:tab/></w:r><w:r><w:t>Beta</w:t></w:r></w:p>';

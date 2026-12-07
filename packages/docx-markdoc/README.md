@@ -814,9 +814,12 @@ package, determinism, read-back and brownfield-import checks:
   from the foot of the page (a long note may continue at the foot of the
   next); a note must start on the page that holds its reference. A tab
   leader is drawn as a run of its character joined to the words around the
-  TAB (`Definitions.....17`). When the source uses a leader, a run of three or
-  more of its characters inside a word splits the word on both sides, and the
-  run is dropped. A changed word around a leader still fails, and the
+  TAB (`Definitions.....17`). Such a run is expected where a TAB reaches a
+  stop with a leader (the n-th TAB of a paragraph is taken to reach its n-th
+  stop, counting a stop that a hanging indent implies), and on both sides a
+  run of two or more of the character reads as one length. No word is split
+  or dropped, so a changed word beside a leader, a missing or extra leader,
+  and punctuation lost from any other paragraph still fail. The
   certificate's normalization says when this applied. LibreOffice
   sometimes exports a justified line without spaces, so the raw text layer
   reads it as one long token. Such a token is split back into words only when
@@ -1171,8 +1174,11 @@ such as an unclosed tag, and headings below `###`.
   for it, and `&#9;` means the same. Outside the tag a TAB stays text, as
   before. Markdown drops the whitespace at the start and end of a line, so
   a TAB there fails with `INVALID_PARAGRAPH_LAYOUT` and its line rather than
-  vanishing. A TAB that ends a paragraph, as on a signature line, goes
-  before the closing tag on the same line or before a line break (`\`). A
+  vanishing (lines end at LF, CRLF or a lone CR). A TAB that ends a
+  paragraph, as on a signature line, goes before the closing tag on the same
+  line or before a line break (`\`), and `&#9;` is kept anywhere. Whitespace
+  beside a tag standing alone on its line is not text, and a line holding
+  only whitespace is a blank line between paragraphs. A
   paragraph in a [named style](#named-paragraph-styles) that has `tabs`
   keeps those stops, and the paragraph's own `tabs` are added to them; a
   stop at the same position replaces the style's, as Word reads them.
@@ -1507,7 +1513,9 @@ How it works:
   `>`, `{% center %}`, `{% legend %}`, list items, body text, a named
   profile style as `{% paragraph-layout style="..." %}`, a body paragraph with
   its own alignment, indents or tab stops as a `{% paragraph-layout %}` with
-  those attributes, its TABs typed as TABs; a paragraph added
+  those attributes, its TABs typed as TABs, and a TAB that would start or
+  end a source line as `&#9;`; a stop aligned `start` or `end` is reported
+  as formatting; a paragraph added
   between two paragraphs of one block tag is not written, and is reported
   as `PULL_UNMAPPED_INSERTION`) and their bold,
   italic, underline and small caps. A one-line header or footer text and page numbers

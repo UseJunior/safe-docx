@@ -408,6 +408,24 @@ export function escapeInline(text: string, atLineStart: boolean): string {
   return lines.join('\\\n');
 }
 
+/**
+ * Escaped new text for a `{% paragraph-layout %}` paragraph with each TAB that
+ * would start or end a source line written as `&#9;`, which Markdoc reads as
+ * a TAB: Markdown strips a raw TAB there, and create refuses one. The text
+ * goes between `at` and `end` in `source`; a TAB after one of its own line
+ * breaks starts a line too.
+ */
+function tabsAtLineEdges(escaped: string, source: string, at: number, end: number): string {
+  const lineStart = source.lastIndexOf('\n', at - 1) + 1;
+  const lineEnd = source.indexOf('\n', end);
+  const startsLine = /^[ \t]*$/u.test(source.slice(lineStart, at));
+  const endsLine = /^[ \t]*\r?$/u.test(source.slice(end, lineEnd === -1 ? source.length : lineEnd));
+  let out = escaped.replace(/(\\\n)(\t+)/gu, (_, br: string, tabs: string) => br + '&#9;'.repeat(tabs.length));
+  if (startsLine) out = out.replace(/^\t+/u, (tabs) => '&#9;'.repeat(tabs.length));
+  if (endsLine) out = out.replace(/\t+$/u, (tabs) => '&#9;'.repeat(tabs.length));
+  return out;
+}
+
 /** Text as a Markdoc attribute string's content. */
 function escapeAttribute(text: string): string {
   return text.replace(/[\\"]/gu, (char) => `\\${char}`);
@@ -773,7 +791,11 @@ function planHunk(
     return out;
   };
   const depth = (id: number) => chain(id).length;
-  const escape = (holder: number, at: number, text: string) => (holderById.get(holder)?.kind === 'attribute' ? escapeAttribute(text) : escapeInline(text, atLineStart(source, at)));
+  const escape = (holder: number, at: number, text: string, end = at) => {
+    if (holderById.get(holder)?.kind === 'attribute') return escapeAttribute(text);
+    const escaped = escapeInline(text, atLineStart(source, at));
+    return paragraph.kind === 'laid-out' ? tabsAtLineEdges(escaped, source, at, end) : escaped;
+  };
   const notFormatted = (holder: number) => {
     const format = holderFormat(paragraph, built, holder);
     if (wanted !== undefined && format !== undefined && format !== wanted) {
@@ -892,7 +914,7 @@ function planHunk(
   const splices = groups.map((group) => {
     const start = group[0]!.rawStart;
     const end = group.at(-1)!.rawEnd;
-    return { start, end, text: group === target ? escape(group[0]!.parent, start, inserted) : '' };
+    return { start, end, text: group === target ? escape(group[0]!.parent, start, inserted, end) : '' };
   });
   // Replacing a whole container or cross-reference removes its markup on purpose; the skeleton check then does not apply.
   const removesMarkup = units.some((unit) => unit.holder !== undefined || unit.crossReference);
@@ -933,14 +955,19 @@ function addedInline(paragraph: PullParagraph, notes: PullDiagnostic[], where: s
  */
 const LAYOUT_ALIGN: Record<string, string> = { left: 'left', start: 'left', center: 'center', right: 'right', end: 'right', both: 'justify' };
 
-/** `w:tab w:val` values as a `tabs` alignment: start and end are left and right. */
-const LAYOUT_TAB_ALIGN: Record<string, ParagraphLayoutTabStop['align']> = { left: 'left', start: 'left', center: 'center', right: 'right', end: 'right', decimal: 'decimal' };
+/**
+ * `w:tab w:val` values a `tabs` alignment writes. `start` and `end` are left
+ * out: they depend on the paragraph's direction and would rebuild as `left`
+ * and `right`, which the formatting check reads as a change, so a paragraph
+ * with one is left to that check.
+ */
+const LAYOUT_TAB_ALIGN: Record<string, ParagraphLayoutTabStop['align']> = { left: 'left', center: 'center', right: 'right', decimal: 'decimal' };
 
 /**
  * A paragraph's own tab stops as a `tabs` value, from the properties
  * signature's `tabs(tab(leader=… pos=… val=…) …)`; undefined when it has none
- * or has one the tag cannot write (a bar or clear stop, another leader, a
- * position off the tag's list, or stops out of order).
+ * or has one the tag cannot write (a bar, clear, start or end stop, another
+ * leader, a position off the tag's list, or stops out of order).
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.37
  */

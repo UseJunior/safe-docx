@@ -1128,26 +1128,52 @@ function checkTextBlockContent(node: MarkdocNode, line: number | undefined): voi
 }
 
 /**
- * The source lines of a `{% paragraph-layout %}`, opening and closing tags
- * included: no TAB may start a line (after other indentation) or end one
- * (before trailing whitespace). Markdown strips a paragraph line's leading
- * and trailing whitespace, so such a TAB would vanish without a trace, and
- * the round trip, which reads the same parsed text, could not see it go. A
- * TAB before a hard break (`By:<TAB>\`) or before the closing tag on the
- * same line (`By:<TAB>{% /paragraph-layout %}`) is kept.
+ * The text a `{% paragraph-layout %}` holds, line by line: no TAB may start a
+ * line of it (after other indentation) or end one (before trailing
+ * whitespace). Markdown strips a paragraph line's leading and trailing
+ * whitespace, so such a TAB would vanish without a trace, and the round trip,
+ * which reads the same parsed text, could not see it go. Only text counts:
+ * what follows the opening tag on its line and what precedes the closing tag
+ * on its line, so a TAB right after the opening tag (`%}<TAB>By:`) or right
+ * before the closing tag (`By:<TAB>{% /paragraph-layout %}`) is kept, and one
+ * beside a tag that stands alone on its line is no text at all. A TAB before
+ * a hard break (`By:<TAB>\`) is kept too. A line holding only whitespace is
+ * a blank line, which separates paragraphs whatever it holds. Lines end at
+ * LF, CRLF or a lone CR, as Markdown reads them.
  */
 function checkLineEdgeTabs(node: MarkdocNode): void {
   const lines = node.lines ?? [];
   if (lines.length === 0 || sourceLines.length === 0) return;
-  for (let index = Math.min(...lines); index <= Math.max(...lines) && index < sourceLines.length; index += 1) {
-    const text = sourceLines[index]!;
-    const leading = /^[ \t]*/u.exec(text)![0];
-    const trailing = /[ \t]*$/u.exec(text)![0];
-    if (!leading.includes('\t') && !trailing.includes('\t')) continue;
+  // Markdoc gives a block's lines as [start, end) pairs: the opening tag starts the first, the closing tag ends the last.
+  const first = Math.min(...lines);
+  const last = Math.max(first, Math.max(...lines) - 1);
+  for (let index = first; index <= last && index < sourceLines.length; index += 1) {
+    let text = sourceLines[index]!;
+    let keepsStart = false;
+    let keepsEnd = false;
+    if (index === first) {
+      // The text after the opening tag on its line starts right at the tag, which Markdown does not trim.
+      const opening = /^[ \t]*\{%-?[\s\S]*?-?%\}/u.exec(text);
+      if (opening) {
+        text = text.slice(opening[0].length);
+        keepsStart = true;
+      }
+    }
+    if (index === last) {
+      // The text before the closing tag on its line ends right at the tag.
+      const closing = /\{%-?\s*\/paragraph-layout\s*-?%\}[ \t]*$/u.exec(text);
+      if (closing) {
+        text = text.slice(0, closing.index);
+        keepsEnd = true;
+      }
+    }
     if (text.trim() === '') continue;
+    const atStart = !keepsStart && /^[ \t]*\t/u.test(text);
+    const atEnd = !keepsEnd && /\t[ \t]*$/u.test(text);
+    if (!atStart && !atEnd) continue;
     creationError(
       'INVALID_PARAGRAPH_LAYOUT',
-      `a TAB at the ${leading.includes('\t') ? 'start' : 'end'} of a line in {% paragraph-layout %} would be dropped, since Markdown strips the whitespace around a line; indent with spaces, and put a TAB that ends a paragraph before the closing tag on the same line ({% paragraph-layout tabs="3.5 left underscore" %}By:<TAB>{% /paragraph-layout %}) or before a line break (By:<TAB>\\).`,
+      `a TAB at the ${atStart ? 'start' : 'end'} of a line in {% paragraph-layout %} would be dropped, since Markdown strips the whitespace around a line; indent with spaces, write the TAB as &#9;, or put a TAB that ends a paragraph before the closing tag on the same line ({% paragraph-layout tabs="3.5 left underscore" %}By:<TAB>{% /paragraph-layout %}) or before a line break (By:<TAB>\\).`,
       node,
       index + 1,
     );
@@ -1339,7 +1365,7 @@ export function validateCreationAst(
   options: { source?: string; fillIns?: 'markup' | 'brackets'; headingNumbers?: HeadingNumberScheme; paragraphStyles?: Readonly<Record<string, CreationParagraphStyle>> } = {},
 ): void {
   bracketFillIns = options.fillIns === 'brackets';
-  sourceLines = options.source?.split(/\r?\n/u) ?? [];
+  sourceLines = options.source?.split(/\r\n|\r|\n/u) ?? [];
   profileParagraphStyles = options.paragraphStyles ?? {};
   try {
     validateBlocks(children);
