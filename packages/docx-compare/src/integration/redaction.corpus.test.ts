@@ -16,7 +16,7 @@ import JSZip from 'jszip';
 import { describe, expect } from 'vitest';
 import { compareDocuments } from '../index.js';
 import { testAllure } from '../testing/allure-test.js';
-import { authoredPairPaths, authoredPairs, missingAuthoredPairs, type AuthoredPair } from '../testing/authoredPairs.js';
+import { authoredPairPaths, authoredPairs, CORPUS_COMPARISON_LIMITS, missingAuthoredPairs, type AuthoredPair } from '../testing/authoredPairs.js';
 import { REAL_CORPUS_ENV } from './real-corpus-fixtures.js';
 
 const TEST_FEATURE = 'Redaction Corpus Scan';
@@ -79,6 +79,7 @@ async function refusalOf(pair: AuthoredPair, errorDetail: 'redacted' | 'full') {
   const error = await compareDocuments(original, revised, {
     author: 'Corpus',
     date: new Date('2026-01-02T03:04:05Z'),
+    limits: CORPUS_COMPARISON_LIMITS,
     errorDetail,
   }).then(() => undefined, (caught: unknown) => caught);
   expect(error, `${pair.id} is pinned to ${pair.expected} and must refuse`).toBeDefined();

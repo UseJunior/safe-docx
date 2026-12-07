@@ -68,6 +68,41 @@ export class ComparisonInputError extends ComparisonError {
   }
 }
 
+/** The paragraph counts of both inputs' main document parts. */
+export interface ComparisonParagraphCounts {
+  original: number;
+  revised: number;
+}
+
+/**
+ * An input has more paragraphs than `limits.maxParagraphs` (code
+ * `DOCUMENT_TOO_LARGE`, family `ComparisonInputError`). Raised at admission,
+ * before any comparison work, so a document far too large for the heap is a
+ * typed refusal rather than a process that dies with `Reached heap limit`.
+ * The count is a heuristic, not a memory bound (see `maxParagraphs`).
+ * `paragraphs` carries both inputs' counts and `limit` the limit applied;
+ * `detail` repeats them, so they survive redaction.
+ */
+export class DocumentTooLargeError extends ComparisonInputError {
+  readonly paragraphs: ComparisonParagraphCounts;
+  readonly limit: number;
+
+  constructor(paragraphs: ComparisonParagraphCounts, limit: number) {
+    const side = paragraphs.original > limit ? 'original' : 'revised';
+    super('DOCUMENT_TOO_LARGE',
+      `The ${side} document has ${paragraphs[side]} paragraphs, over the ${limit}-paragraph limit ` +
+      `(original ${paragraphs.original}, revised ${paragraphs.revised}).`,
+      {
+        hint: 'Raise limits.maxParagraphs together with Node\'s heap limit (--max-old-space-size) ' +
+          'to compare larger documents; the README gives the heap each size needs.',
+        detail: { side, paragraphs: { ...paragraphs }, limit },
+      });
+    this.name = 'DocumentTooLargeError';
+    this.paragraphs = { ...paragraphs };
+    this.limit = limit;
+  }
+}
+
 /** The caller's `timeBudgetMs` ran out. */
 export class ComparisonTimeoutError extends ComparisonError {
   constructor(message: string, options: { detail?: unknown } = {}) {
