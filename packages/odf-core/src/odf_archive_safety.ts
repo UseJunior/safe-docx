@@ -7,7 +7,7 @@
  * mimetype. Returns a plain result; the MCP layer maps failures to tool errors.
  */
 
-import { inspectZipEntries } from '@usejunior/docx-core';
+import { assertSafeZipEntryNames, inspectZipEntries } from '@usejunior/docx-core';
 import JSZip from 'jszip';
 
 import { ODF_PATHS, ODT_MIMETYPE } from './shared/odf/namespaces.js';
@@ -88,10 +88,28 @@ export async function validateOdfArchiveSafety(buffer: Buffer): Promise<OdfArchi
   }
 
   // ODF identity: the package must declare the OpenDocument text mimetype.
+  let zip: JSZip | null;
+  try {
+    zip = await JSZip.loadAsync(buffer);
+  } catch {
+    zip = null;
+  }
+  // Entry names: JSZip drops `..` segments, so a crafted `../content.xml`
+  // would shadow the real part. Refused here as OdfArchive.load refuses it.
+  if (zip) {
+    try {
+      assertSafeZipEntryNames(buffer, Object.keys(zip.files), 'ODF');
+    } catch (e: unknown) {
+      return fail(
+        'INVALID_ODF_ARCHIVE',
+        e instanceof Error ? e.message : String(e),
+        'The package has an unsafe or duplicated entry name; re-save it from the authoring application.',
+      );
+    }
+  }
   let mimetype: string | null = null;
   try {
-    const zip = await JSZip.loadAsync(buffer);
-    const mimeFile = zip.file(ODF_PATHS.MIMETYPE);
+    const mimeFile = zip?.file(ODF_PATHS.MIMETYPE);
     mimetype = mimeFile ? (await mimeFile.async('string')).trim() : null;
   } catch {
     mimetype = null;

@@ -16,7 +16,7 @@
  */
 
 import JSZip from 'jszip';
-import { isXmlPartPath, stripXmlLeadingNoise } from '@usejunior/docx-core';
+import { assertSafeZipEntryNames, isXmlPartPath, stripXmlLeadingNoise } from '@usejunior/docx-core';
 
 import { ODF_NS, ODF_PATHS, ODT_MIMETYPE } from './namespaces.js';
 
@@ -73,10 +73,13 @@ export class OdfArchive {
 
   /**
    * Load an ODF package from a Buffer. Rejects a buffer that is missing the
-   * required `content.xml` or `META-INF/manifest.xml` parts.
+   * required `content.xml` or `META-INF/manifest.xml` parts, or whose entry
+   * names are unsafe or duplicated: JSZip drops `..` segments, so a crafted
+   * `../content.xml` stored ahead of the real part would shadow it.
    */
   static async load(buffer: Buffer): Promise<OdfArchive> {
     const zip = await JSZip.loadAsync(buffer);
+    assertSafeZipEntryNames(buffer, Object.keys(zip.files), 'ODF');
     if (!zip.file(ODF_PATHS.CONTENT)) {
       throw new Error('Invalid ODF: missing content.xml');
     }

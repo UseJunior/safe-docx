@@ -119,6 +119,15 @@
   (loading the document and serializing XML are outside that bound). Two
   linear-time rewrites remove polynomial backtracking from creation
   frontmatter parsing and plain-text export.
+- Security: the same ZIP entry-name check now guards the other readers of
+  user packages. `docx-markdoc pull` refuses such a DOCX with
+  `PULL_UNREADABLE_DOCX`, `docx-markdoc import` refuses it, and odf-core's
+  `OdfArchive.load` and `validateOdfArchiveSafety` refuse an ODF package
+  with `Invalid ODF: unsafe entry path …` (`INVALID_ODF_ARCHIVE` from the
+  safety check), so a crafted `../word/document.xml` or `../content.xml`
+  can no longer hand these readers a different body than the one the
+  authoring application shows. `@usejunior/docx-core` exports
+  `assertSafeZipEntryNames`. (#1738)
 
 ## 0.27.0
 
