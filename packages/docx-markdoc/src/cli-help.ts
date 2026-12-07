@@ -15,6 +15,7 @@ import {
   PARAGRAPH_LAYOUT_LEFT_INDENTS,
   RUNNING_TEXT_ALIGNMENTS,
   XREF_FORMATS,
+  XREF_STYLES,
   XREF_NUMBERS,
   XREF_SHOWS,
   PAGE_NUMBER_START_MAX,
@@ -159,7 +160,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       ['<output-dir>', 'Directory for the outputs; created when missing.'],
     ],
     options: [
-      ['--style-profile <profile.json>', 'Override font, sizePt, spacingAfterPt, lineSpacing, marginsIn, titleSizePt, signatureTabIn or justify, and define named paragraphStyles for {% paragraph-layout style="..." %}.'],
+      ['--style-profile <profile.json>', 'Override font, sizePt, spacingAfterPt, lineSpacing, marginsIn, titleSizePt, signatureTabIn or justify, define named paragraphStyles for {% paragraph-layout style="..." %}, and a crossReference character style ({"styleName": "Cross Reference", "underline": "single"|"none"}) for every number {% xref %}.'],
       ['--no-pdf', 'Skip the PDF render and its word check.'],
       ['--require-pdf', 'Fail when LibreOffice or pdftotext is missing instead of skipping the PDF.'],
       ['--replace', 'Rebuild over existing outputs, only when <stem>.docx is the DOCX the last build certified.'],
@@ -321,7 +322,7 @@ const CREATION_TAG_HELP: Readonly<Record<string, string>> = {
   smallcaps: '{% smallcaps %}...{% /smallcaps %}: text in small capitals',
   fnref: '{% fnref id="..." /%}: a footnote reference mark',
   tc: `{% tc level=${TOC_ENTRY_LEVELS.join(' | ')} %}...{% /tc %}: text that also lists in the table of contents at that level`,
-  xref: `{% xref to="..." /%}: a cross-reference to a {% #id %} heading, list item or run-in paragraph; show=${either([...XREF_SHOWS])}, number=${either([...XREF_NUMBERS])}, format=${either([...XREF_FORMATS])}`,
+  xref: `{% xref to="..." /%}: a cross-reference to a {% #id %} heading, list item or run-in paragraph; show=${either([...XREF_SHOWS])}, number=${either([...XREF_NUMBERS])}, format=${either([...XREF_FORMATS])}, style=${either([...XREF_STYLES])} (keeps the style profile's crossReference character style off a number reference; a text reference never takes it)`,
 };
 
 function attributes(allowed: ReadonlySet<string>): string {

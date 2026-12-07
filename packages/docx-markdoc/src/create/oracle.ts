@@ -271,14 +271,16 @@ function fnrefInventory(node: MarkdocNode): string[] {
  * `number` is the number form, and stays `'full'` for a text reference.
  * `shown` is the text it shows; a relative reference also carries its
  * target's full number (`fullNumber`), which it shows only where it shares
- * no level with its target.
+ * no level with its target. `sectionPrefix` marks `format="section"`: the
+ * word "Section " written just before `offset`; `unstyled` marks
+ * `style="none"`, which keeps the profile's cross-reference style off it.
  */
-export type SourceCrossReference = { to: string; show: 'number' | 'text'; number: NumberForm; offset: number; length: number; shown: string; fullNumber?: string } & (
+export type SourceCrossReference = { to: string; show: 'number' | 'text'; number: NumberForm; offset: number; length: number; shown: string; fullNumber?: string; sectionPrefix?: true; unstyled?: true } & (
   | { story: 'body'; entry: number }
   | { story: 'footnote'; note: number; paragraph: number }
 );
 
-/** Stands in for an `{% xref /%}`'s result inside walker text until it is scanned: target, form, then what it shows. */
+/** Stands in for an `{% xref /%}`'s result inside walker text until it is scanned: target, form, full number and flags, then what it shows. */
 const XREF_OPEN = '\u0004';
 const XREF_NUMBER = '\u0005';
 const XREF_CLOSE = '\u0006';
@@ -286,7 +288,7 @@ const XREF_CLOSE = '\u0006';
 type ScannedText = {
   text: string;
   footnotes: Array<{ offset: number; id: string }>;
-  xrefs: Array<{ to: string; show: 'number' | 'text'; number: NumberForm; offset: number; length: number; shown: string; fullNumber?: string }>;
+  xrefs: Array<{ to: string; show: 'number' | 'text'; number: NumberForm; offset: number; length: number; shown: string; fullNumber?: string; sectionPrefix?: true; unstyled?: true }>;
 };
 
 /** Remove the footnote and cross-reference stand-ins from walker text, recording where each sat. */
@@ -305,7 +307,7 @@ function scanMarks(raw: string): ScannedText {
       at = close + 1;
     } else if (xrefClose !== -1) {
       const close = xrefClose;
-      const [to = '', form = 'full', fullNumber] = raw.slice(at + 1, middle).split('|');
+      const [to = '', form = 'full', fullNumber = '', flags = ''] = raw.slice(at + 1, middle).split('|');
       const shown = raw.slice(middle + 1, close);
       out.xrefs.push({
         to,
@@ -314,7 +316,9 @@ function scanMarks(raw: string): ScannedText {
         offset: out.text.length,
         length: shown.length,
         shown,
-        ...(form === 'relative' ? { fullNumber: fullNumber ?? '' } : {}),
+        ...(form === 'relative' ? { fullNumber } : {}),
+        ...(flags.includes('s') ? { sectionPrefix: true as const } : {}),
+        ...(flags.includes('n') ? { unstyled: true as const } : {}),
       });
       out.text += shown;
       at = close + 1;
@@ -600,8 +604,11 @@ function inlineText(node: MarkdocNode, references: CrossReferenceTexts = new Map
           : target?.full;
         // Validation rejects a dangling target before the oracle runs; an empty
         // expectation here would only make the comparison fail, never pass.
-        const fullNumber = form === 'relative' ? `|${target?.full ?? ''}` : '';
-        return `${form !== 'text' && node.attributes.format === 'section' ? 'Section ' : ''}${XREF_OPEN}${String(node.attributes.to)}|${form}${fullNumber}${XREF_NUMBER}${shown ?? ''}${XREF_CLOSE}`;
+        const fullNumber = form === 'relative' ? target?.full ?? '' : '';
+        const section = form !== 'text' && node.attributes.format === 'section';
+        // Flags: s for the "Section " written before the number, n for style="none".
+        const flags = `${section ? 's' : ''}${node.attributes.style === 'none' ? 'n' : ''}`;
+        return `${section ? 'Section ' : ''}${XREF_OPEN}${String(node.attributes.to)}|${form}|${fullNumber}|${flags}${XREF_NUMBER}${shown ?? ''}${XREF_CLOSE}`;
       }
       return children();
     default: return children();

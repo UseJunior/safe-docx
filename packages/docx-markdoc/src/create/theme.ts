@@ -4,6 +4,7 @@ import type { BlockTagPlugin, InlineStyle, InlineTagPlugin, RenderApi, Theme } f
 import {
   CREATION_STYLE,
   SIGNATURE_LINE,
+  crossReferenceStyleId,
   paragraphStyleId,
   textWidthTwips,
   twipsFromIn,
@@ -36,7 +37,8 @@ function coalesce(runs: InlineSpec[]): InlineSpec[] {
       && previous.highlight === run.highlight
       && previous.colorHex === run.colorHex
       && previous.sizePt === run.sizePt
-      && previous.characterScalePercent === run.characterScalePercent) {
+      && previous.characterScalePercent === run.characterScalePercent
+      && previous.characterStyleId === run.characterStyleId) {
       previous.text += run.text;
       continue;
     }
@@ -458,18 +460,24 @@ export function creationPlugins(
       // never removes it. A text reference carries no formatting of its own:
       // Word writes its result with the target's formatting (validation
       // refuses emphasis around one; a bold table header row does not bold it).
+      // A number reference takes the profile's cross-reference character
+      // style, unless the tag says style="none": on every run of its field,
+      // and on the "Section " before it, so "Section 2(b)" reads as one.
       tag: 'xref',
       renderInline: (node, _api, style) => {
         const bookmark = bookmarkNameForSlug(String(node.attributes.to));
         if (node.attributes.show === 'text') return [{ kind: 'crossReference', bookmark, show: 'text' }];
+        const characterStyleId = node.attributes.style === 'none' ? undefined : crossReferenceStyleId(theme.profile);
+        const styled = characterStyleId === undefined ? {} : { characterStyleId };
         const formatting = {
           ...(style.bold ? { bold: true } : {}),
           ...(style.italic ? { italic: true } : {}),
           ...(style.underline ? { underline: style.underline } : {}),
           ...(style.smallCaps ? { smallCaps: true } : {}),
+          ...styled,
         };
         return [
-          ...(node.attributes.format === 'section' ? theme.renderText('Section ', style) : []),
+          ...(node.attributes.format === 'section' ? theme.renderText('Section ', style).map((run) => (run.kind === 'text' ? { ...run, ...styled } : run)) : []),
           { kind: 'crossReference', bookmark, number: XREF_NUMBER_FORMS[String(node.attributes.number ?? 'full')] ?? 'fullContext', ...formatting },
         ];
       },

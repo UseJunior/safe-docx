@@ -153,6 +153,32 @@ export function validateSpec(spec: DocumentSpec): void {
     validateBreakPlacement(section, `/sections/${sectionIndex}`, sectionIndex === spec.sections.length - 1);
   });
   validateCrossReferences(spec);
+  validateCharacterStyleReferences(spec);
+}
+
+/**
+ * A run's `characterStyleId` (a text run's, or a number cross-reference's)
+ * names a character style the spec declares: `w:rStyle` must name a
+ * character style, and a paragraph style there would be ignored by readers.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.2.29
+ */
+function validateCharacterStyleReferences(spec: DocumentSpec): void {
+  const characterStyles = new Set((spec.styles ?? []).filter((style) => style.type === 'character').map((style) => style.styleId));
+  walkDocumentParagraphs(spec, (paragraph, path) => {
+    paragraph.runs.forEach((run, runIndex) => {
+      if (run.kind !== 'text' && run.kind !== 'crossReference') return;
+      const styleId = run.characterStyleId;
+      if (styleId === undefined) return;
+      if (typeof styleId !== 'string' || !characterStyles.has(styleId)) {
+        throw new GenerationSpecError(
+          'dangling_style_reference',
+          `${path}/runs/${runIndex}/characterStyleId`,
+          `Run references '${String(styleId)}', which is not a declared character style`,
+        );
+      }
+    });
+  });
 }
 
 type ParagraphVisitor = (paragraph: ParagraphSpec, path: string, story: StoryContext) => void;

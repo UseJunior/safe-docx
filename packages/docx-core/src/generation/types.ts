@@ -292,7 +292,12 @@ export type RunProps = {
   smallCaps?: boolean;
 };
 
-export type RunSpec = { kind: 'text'; text: string } & RunProps;
+/**
+ * A text run. `characterStyleId` names a declared character style
+ * (`StyleSpec.type: 'character'`), written as the run's `w:rStyle`, beneath
+ * its direct formatting.
+ */
+export type RunSpec = { kind: 'text'; text: string; characterStyleId?: string } & RunProps;
 
 export type FieldSpec = {
   kind: 'field';
@@ -350,6 +355,15 @@ export type CrossReferenceSpec = {
   show?: CrossReferenceShow;
   /** For `show: 'number'`: defaults to 'fullContext' (`\w`); 'paragraph' is `\n`, 'relative' is `\r`. */
   number?: CrossReferenceNumber;
+  /**
+   * For `show: 'number'`: a declared character style, written as `w:rStyle`
+   * on every run of the field (begin, instruction, separator, result, end),
+   * like its direct formatting. A reader that rebuilds the result on a field
+   * update takes its formatting from the field's own runs, so the style stays
+   * on the new result (LibreOffice anchors the field at its begin run).
+   * A text reference takes none, as it takes no run formatting.
+   */
+  characterStyleId?: string;
 } & RunProps;
 
 /**

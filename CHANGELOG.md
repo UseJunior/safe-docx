@@ -15,6 +15,17 @@
   `validate --create`. The build reads each named style back from styles.xml
   against the profile, and `pull` writes a paragraph added in a named style
   as a styled tag. (#1712)
+- `docx-markdoc create` can style every cross-reference. A style profile's
+  `crossReference` (for example `{"styleName": "Cross Reference",
+  "underline": "single"}`; both keys optional, `"underline": "none"` for a
+  style without underline) writes a character style and applies it through
+  `w:rStyle` to every run of each number `{% xref %}`'s REF field, and to the
+  `Section ` of `format="section"`, in the body and in footnotes, so the
+  formatting survives a field update. Text references never take it;
+  `{% xref ... style="none" /%}` keeps it off one reference. Without the key
+  the output is unchanged. A new `crossReferenceStyles` certificate check
+  reads the style back from every field. docx-core text runs and number
+  cross-references admit `characterStyleId`. (#1713)
 
 ## 0.27.0
 
