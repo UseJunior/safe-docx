@@ -157,5 +157,5 @@ Aspose measurements under `src/testing/oracles/` are checked by
 the tests gated by a `SAFE_DOCX_*_READER_REQUIRED` switch (for example
 `src/tagged/readerNativeReleaseGate.test.ts`), and
 `src/integration/authored-pairs-reader.corpus.test.ts` runs LibreOffice
-Accept/Reject over the real corpus. All run nightly
-(`.github/workflows/docx-compare-nightly.yml`).
+Accept/Reject over the real corpus. All run on demand
+(`.github/workflows/docx-compare-oracles.yml`, started with `gh workflow run`).
