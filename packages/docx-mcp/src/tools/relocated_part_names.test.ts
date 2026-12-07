@@ -381,4 +381,43 @@ describe('comment and footnote tools report the parts the package names', () => 
     expect(saved.revisions).toEqual({ count: 1, author: AI, ids: [902] });
     expect(saved.tracked_changes_stats).toEqual({ insertions: 1, deletions: 0, modifications: 0 });
   });
+  /** Selectively accept the body revision 902, then try a clean save. */
+  async function cleanSaveAfterSelectiveAccept(buffer: Buffer): Promise<{ blocked: Json; mgr: Mgr; filePath: string; outPath: string }> {
+    const { mgr, filePath, tmpDir } = await open(buffer);
+    const accepted = await call(mgr, 'accept_ai_edits', { file_path: filePath, revision_ids: [902] });
+    assertSuccess(accepted as { success: boolean }, 'accept_ai_edits');
+    const outPath = path.join(tmpDir, 'clean.docx');
+    const blocked = await call(mgr, 'save', { file_path: filePath, save_to_local_path: outPath, save_format: 'clean' });
+    return { blocked, mgr, filePath, outPath };
+  }
+
+  test('the clean-save discard guard sees an AI revision left in a selected header outside word/', async () => {
+    const { blocked, mgr, filePath, outPath } = await cleanSaveAfterSelectiveAccept(await buildStoryPackage(
+      'word/document.xml',
+      `<w:p>${aiIns(902, 'Body insertion')}</w:p><w:sectPr><w:headerReference w:type="default" r:id="rIdH"/></w:sectPr>`,
+      { 'outside/header.dat': { xml: `${XML_DECL}<w:hdr xmlns:w="${W_NS}"><w:p>${aiIns(901, 'Header insertion')}</w:p></w:hdr>`, contentType: `${WML_CT}header+xml` } },
+      `<Relationship Id="rIdH" Type="${REL}/header" Target="../outside/header.dat"/>`,
+    ));
+    expect(blocked.success).toBe(false);
+    expect(blocked.error.code).toBe('SELECTIVE_REVISIONS_WOULD_BE_DISCARDED');
+    expect(blocked.preserved_revisions).toEqual({ count: 1, author: AI, ids: [901] });
+    const acknowledged = await call(mgr, 'save', {
+      file_path: filePath, save_to_local_path: outPath, save_format: 'clean', allow_discard_preserved_revisions: true,
+    });
+    assertSuccess(acknowledged as { success: boolean }, 'acknowledged clean save');
+    const header = await (await JSZip.loadAsync(await fs.readFile(outPath))).file('outside/header.dat')!.async('string');
+    expect(header).not.toContain('w:id="901"');
+  });
+
+  test('the clean-save discard guard ignores markup in a part beside a relocated main document that no story selects', async () => {
+    const { blocked, outPath } = await cleanSaveAfterSelectiveAccept(await buildStoryPackage(
+      'stories/main.xml',
+      `<w:p>${aiIns(902, 'Body insertion')}</w:p><w:sectPr/>`,
+      { 'stories/customXml/item1.xml': { xml: `${XML_DECL}<root xmlns:w="${W_NS}"><w:p>${aiIns(901, 'Not a story')}</w:p></root>` } },
+    ));
+    assertSuccess(blocked as { success: boolean }, 'clean save');
+    // A clean export leaves the unrelated part as it was.
+    const item = await (await JSZip.loadAsync(await fs.readFile(outPath))).file('stories/customXml/item1.xml')!.async('string');
+    expect(item).toContain('w:id="901"');
+  });
 });

@@ -8,7 +8,6 @@ import {
   TRACKED_CHANGE_ELEMENT_NAME_SET,
   parseXml,
   enumerateSelectedRevisionStoryPartPaths,
-  posix,
   resolveDocxPartPaths,
 } from '@usejunior/docx-core';
 import { mergeSessionResolutionMetadata, resolveSessionForTool } from './session_resolution.js';
@@ -60,14 +59,15 @@ function getWordAttr(element: Element, localName: string): string | null {
  * The parts whose revision markup the save report counts (the revisions
  * summary, the tracked stats and the selective-revision discard guard).
  *
- * Always: the main document, the revision stories accept/reject resolve
- * (notes, comments, glossary and the header/footer parts a section
- * selects) and the style and numbering definitions, at the names the
- * package's relationships give them (#1704) rather than at fixed `word/`
- * names. In addition, every XML part in the main document's directory, which
- * for a conventional package is the `word/*.xml` sweep this report always
- * made. A main document at the package root gets no directory sweep, which
- * would otherwise reach customXml and docProps parts.
+ * The main document, the revision stories accept/reject resolve (notes,
+ * comments, glossary and the header/footer parts a section selects) and the
+ * style and numbering definitions, at the names the package's relationships
+ * give them (#1704), so a package that keeps them outside `word/` is counted
+ * too. Beside them, the `word/*.xml` sweep this report has always made,
+ * kept unchanged so a conventional package reports exactly what it did. The
+ * sweep is not widened to a relocated main document's directory: that would
+ * also reach parts no accept/reject visits (customXml items, for one), whose
+ * markup a clean export keeps, and falsely trip the discard guard.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 11.3.10
  */
@@ -79,10 +79,8 @@ async function revisionSummaryPartPaths(zip: DocxZip): Promise<string[]> {
     paths.numbering,
     ...await enumerateSelectedRevisionStoryPartPaths(zip),
   ]);
-  const directory = posix.dirname(paths.document);
-  const prefix = directory === '.' || directory === '/' ? null : `${directory}/`;
   return zip.listFiles().filter((fileName) =>
-    resolved.has(fileName) || (prefix !== null && fileName.startsWith(prefix) && fileName.endsWith('.xml')));
+    resolved.has(fileName) || (fileName.startsWith('word/') && fileName.endsWith('.xml')));
 }
 
 async function collectAiRevisionSummary(
