@@ -1161,114 +1161,70 @@ function readLineEndings(source: string): LineEndings {
   return { text: endings.some((ending) => ending !== '\n') ? source.replace(/\r\n?/gu, '\n') : source, endings };
 }
 
-/** The most edits {@link lineScript} traces: its trace holds about the square of this many entries. */
-const LINE_SCRIPT_MAX_EDITS = 2000;
-
 /**
- * A shortest edit script between two line lists (Myers' greedy algorithm, in
- * time proportional to the lines times the edits), as single-line ops. Pull's
- * edits are few however long the file, so untouched lines are matched even
- * when the changes are far apart, where {@link align}'s table would be too
- * large. Undefined past {@link LINE_SCRIPT_MAX_EDITS} edits.
+ * The line endings `source`'s newlines have once `splices` (in `source`'s
+ * offsets, as {@link applySplices} takes them) are applied, given `endings`,
+ * one per newline of `source`. A newline outside every splice keeps its
+ * ending, however far it is from the edits. Within a splice the removed and
+ * the written lines are aligned: a line written unchanged keeps its ending, a
+ * line written in place of another takes the ending of the line it replaces,
+ * and any other new line takes the ending of the newline before it (the
+ * file's first ending, at the top).
  */
-function lineScript(a: readonly string[], b: readonly string[]): Op[] | undefined {
-  const n = a.length;
-  const m = b.length;
-  const limit = Math.min(n + m, LINE_SCRIPT_MAX_EDITS);
-  const offset = limit + 1;
-  const v = new Int32Array(2 * limit + 3);
-  // trace[d] holds v for diagonals -d..d before step d.
-  const trace: Int32Array[] = [];
-  let found = -1;
-  for (let d = 0; d <= limit && found === -1; d += 1) {
-    trace.push(v.slice(offset - d, offset + d + 1));
-    for (let k = -d; k <= d; k += 2) {
-      let x = k === -d || (k !== d && v[offset + k - 1]! < v[offset + k + 1]!) ? v[offset + k + 1]! : v[offset + k - 1]! + 1;
-      let y = x - k;
-      while (x < n && y < m && a[x] === b[y]) {
-        x += 1;
-        y += 1;
-      }
-      v[offset + k] = x;
-      if (x >= n && y >= m) {
-        found = d;
-        break;
+function spliceLineEndings(source: string, endings: readonly string[], splices: readonly Splice[]): string[] {
+  let text = source;
+  let out = [...endings];
+  for (const splice of [...splices].sort((x, y) => y.start - x.start || y.end - x.end)) {
+    const first = text.slice(0, splice.start).split('\n').length - 1;
+    const before = text.slice(splice.start, splice.end).split('\n');
+    const after = splice.text.split('\n');
+    const removed = out.slice(first, first + before.length - 1);
+    const written: string[] = new Array(after.length - 1);
+    let previous = out[first - 1];
+    let deleted: Array<string | undefined> = [];
+    let inserted: number[] = [];
+    const assign = (line: number, ending: string | undefined) => {
+      if (line >= written.length) return;
+      written[line] = ending ?? previous ?? endings[0] ?? '\n';
+      previous = written[line];
+    };
+    const flush = () => {
+      inserted.forEach((line, k) => assign(line, deleted[k]));
+      deleted = [];
+      inserted = [];
+    };
+    for (const op of align(before, after, (x, y) => x === y)) {
+      for (let k = 0; k < op.count; k += 1) {
+        if (op.kind === 'equal') {
+          flush();
+          assign(op.b + k, removed[op.a + k]);
+        } else if (op.kind === 'delete') deleted.push(removed[op.a + k]);
+        else inserted.push(op.b + k);
       }
     }
+    flush();
+    out = [...out.slice(0, first), ...written, ...out.slice(first + removed.length)];
+    text = text.slice(0, splice.start) + splice.text + text.slice(splice.end);
   }
-  if (found === -1) return undefined;
-  const ops: Op[] = [];
-  let x = n;
-  let y = m;
-  for (let d = found; d >= 0; d -= 1) {
-    const before = trace[d]!;
-    const at = (k: number) => before[k + d]!;
-    const k = x - y;
-    const down = d > 0 && (k === -d || (k !== d && at(k - 1) < at(k + 1)));
-    const previousK = d === 0 ? 0 : down ? k + 1 : k - 1;
-    const previousX = d === 0 ? 0 : at(previousK);
-    const previousY = previousX - previousK;
-    while (x > previousX && y > previousY) {
-      x -= 1;
-      y -= 1;
-      ops.push({ kind: 'equal', a: x, b: y, count: 1 });
-    }
-    if (d === 0) break;
-    if (down) ops.push({ kind: 'insert', a: previousX, b: previousY, count: 1 });
-    else ops.push({ kind: 'delete', a: previousX, b: previousY, count: 1 });
-    x = previousX;
-    y = previousY;
-  }
-  return ops.reverse();
+  return out;
 }
 
 /**
- * The pulled LF text written with the source's own line endings: a source
- * with one kind of ending throughout gets it on every line; in a mixed source
- * each line kept from the original keeps its own ending, a line written in
- * place of another takes the ending of the line it replaces, and any other
- * new line takes the ending of the line written before it (the first line's,
- * at the top). A lone CR before an empty line ending in LF would read as one
- * CRLF break, so that empty line is written with CRLF instead. The result
- * always reads back as exactly the pulled text.
+ * The pulled LF text with `endings[k]` on its k-th newline (see
+ * {@link spliceLineEndings}). A lone CR before an empty line ending in LF
+ * would read as one CRLF break, so that empty line is written with CRLF
+ * instead. The result always reads back as exactly the pulled text.
  */
-function writeLineEndings(original: LineEndings, pulled: string): string {
-  const kinds = new Set(original.endings);
-  if (kinds.size === 0 || (kinds.size === 1 && kinds.has('\n'))) return pulled;
-  if (kinds.size === 1) return pulled.replaceAll('\n', original.endings[0]!);
-  const before = original.text.split('\n');
-  const after = pulled.split('\n');
-  const endings: string[] = new Array(after.length - 1);
-  let previous: string | undefined;
-  let deleted: Array<string | undefined> = [];
-  let inserted: number[] = [];
-  const assign = (line: number, ending: string | undefined) => {
-    if (line >= endings.length) return;
-    endings[line] = ending ?? previous ?? original.endings[0]!;
-    previous = endings[line];
-  };
-  // A replaced run of lines: each new line takes the ending of the old line in its place.
-  const flush = () => {
-    inserted.forEach((line, k) => assign(line, deleted[k]));
-    deleted = [];
-    inserted = [];
-  };
-  // Past the edit limit, more lines changed than were kept in place: align's whole-middle replacement then stands.
-  for (const op of lineScript(before, after) ?? align(before, after, (x, y) => x === y)) {
-    for (let k = 0; k < op.count; k += 1) {
-      if (op.kind === 'equal') {
-        flush();
-        assign(op.b + k, original.endings[op.a + k]);
-      } else if (op.kind === 'delete') deleted.push(original.endings[op.a + k]);
-      else inserted.push(op.b + k);
-    }
+function writeLineEndings(pulled: string, endings: readonly string[]): string {
+  const lines = pulled.split('\n');
+  const kinds = new Set(endings);
+  if (kinds.size === 1 && kinds.has('\n') && lines.length - 1 === endings.length) return pulled;
+  const out = [...endings];
+  for (let line = 1; line < out.length; line += 1) {
+    if (out[line - 1] === '\r' && lines[line] === '' && out[line] === '\n') out[line] = '\r\n';
   }
-  flush();
-  for (let line = 1; line < endings.length; line += 1) {
-    if (endings[line - 1] === '\r' && after[line] === '' && endings[line] === '\n') endings[line] = '\r\n';
-  }
-  const written = after.map((line, k) => line + (endings[k] ?? '')).join('');
-  if (readLineEndings(written).text !== pulled) {
+  const written = lines.map((line, k) => line + (k < lines.length - 1 ? out[k] ?? '\n' : '')).join('');
+  if (lines.length - 1 !== endings.length || readLineEndings(written).text !== pulled) {
     throw new DocxMarkdocError('PULL_LINE_ENDINGS', 'The pulled source could not be written in the source\'s own line endings without changing its lines; nothing was written. Convert the source to one kind of line ending and pull again.');
   }
   return written;
@@ -1831,6 +1787,8 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
 
   // Apply and verify each body plan, last in the source first.
   let current = source;
+  // The ending of each newline of `current`, carried through every splice written to it.
+  let endings = lineEndings.endings;
   let slots: Slots = { before: [], items: O.map((paragraph) => ({ text: paragraph.text, after: [] })) };
   const builtStories = docStories(built);
   const editedStories = docStories(edited);
@@ -1867,7 +1825,8 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
       diagnostics.push({ code: 'PULL_EDIT_NOT_VERIFIED', message: `${plan.where.paragraph ? `paragraph ${plan.where.paragraph}` : 'an added paragraph'}: it overlaps another edit written to the same source lines; the change is not written`, line: plan.where.line || undefined, ...(plan.where.paragraph ? { paragraph: plan.where.paragraph } : {}) });
       continue;
     }
-    const candidate = applySplices(current, plan.splices.map((splice) => ({ ...splice, start: moved(splice.start), end: moved(splice.end) })));
+    const placed = plan.splices.map((splice) => ({ ...splice, start: moved(splice.start), end: moved(splice.end) }));
+    const candidate = applySplices(current, placed);
     const expected = cloneSlots(slots);
     plan.apply(expected);
     const problem = verify(candidate, expected, storiesExpected, plan);
@@ -1875,6 +1834,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
       diagnostics.push({ code: 'PULL_EDIT_NOT_VERIFIED', message: `${plan.where.paragraph ? `paragraph ${plan.where.paragraph}` : 'an added paragraph'}: ${problem}; the change is not written`, line: plan.where.line || undefined, ...(plan.where.paragraph ? { paragraph: plan.where.paragraph } : {}) });
       continue;
     }
+    endings = spliceLineEndings(current, endings, placed);
     current = candidate;
     slots = expected;
     applied.push(...plan.splices);
@@ -1947,6 +1907,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
       failed('the keys that express it do not reproduce it');
       continue;
     }
+    endings = spliceLineEndings(current, endings, [splice]);
     current = candidate;
     storiesExpected = nextStories;
     for (const report of reports) report.applied = true;
@@ -2023,7 +1984,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
 
   // The pulled source, in the source's own line endings, must build with every create check, and read back as the
   // edited DOCX.
-  const pulledSource = writeLineEndings(lineEndings, current);
+  const pulledSource = writeLineEndings(current, endings);
   let rebuilt: CreatedDocument;
   try {
     rebuilt = await createDocumentFromMarkdoc(pulledSource, profile === undefined ? {} : { profile });
@@ -2096,7 +2057,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
   return { changes, diagnostics, pulledSource, complete: allApplied && diagnostics.length === 0 && differs === undefined };
 }
 
-export { pairParagraphs, readLineEndings, slideCuts, wordDiff, writeLineEndings };
+export { pairParagraphs, readLineEndings, slideCuts, spliceLineEndings, wordDiff, writeLineEndings };
 
 /**
  * Pull does not carry notes to draft (#1708): an edited comment or footnote

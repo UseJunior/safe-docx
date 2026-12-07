@@ -9,7 +9,7 @@ import { runCli } from '../cli-run.js';
 import type { PdfRenderTools } from '../pdf/tools.js';
 import { runCreateCommand } from './cli-create.js';
 import { createDocumentFromMarkdoc } from './create.js';
-import { pullCreationEdits, readLineEndings, writeLineEndings, type PullResult } from './pull.js';
+import { pullCreationEdits, readLineEndings, spliceLineEndings, writeLineEndings, type PullResult } from './pull.js';
 
 const TEST_FEATURE = 'update-markdoc-pull-line-endings';
 const test = testAllure.epic('DOCX Markdoc').withLabels({
@@ -178,47 +178,81 @@ describe('Traceability: pull keeps header and footer edits and the source line e
 
   test.openspec('[SDX-MDOC-PULLEOL-07] untouched lines keep their endings however far apart the edits are')(
     'Scenario: untouched lines keep their endings however far apart the edits are',
-    () => {
-      // 2,001 alternating CRLF and LF lines, a line added at the top and the last line replaced.
-      const lines = Array.from({ length: 2001 }, (_, k) => `line ${k}`);
-      const source = joined(lines, (k) => (k % 2 ? '\n' : '\r\n'));
-      const original = readLineEndings(source);
-      const pulled = ['added', ...lines.slice(0, -1), 'replaced', ''].join('\n');
-      const written = writeLineEndings(original, pulled);
-      expect(readLineEndings(written).text).toBe(pulled);
-      const kept = written.split(/(?<=\r\n|\n)/u);
-      expect(kept[0]).toBe('added\r\n');
-      for (let k = 0; k < 2000; k += 1) expect(kept[k + 1], `line ${k}`).toBe(`line ${k}${k % 2 ? '\n' : '\r\n'}`);
-      expect(kept[2001]).toBe('replaced\r\n');
+    async () => {
+      type Edit = { start: number; end: number; text: string };
+      const applied = (text: string, edits: readonly Edit[]) => [...edits].sort((x, y) => y.start - x.start).reduce((out, edit) => out.slice(0, edit.start) + edit.text + out.slice(edit.end), text);
+      const alternating = (count: number) => {
+        const lines = Array.from({ length: count }, (_, k) => `line ${k}`);
+        return readLineEndings(joined(lines, (k) => (k % 2 ? '\n' : '\r\n')));
+      };
+      // A line added at the top and the last line replaced, in 2,001 and in 50,000 alternating lines, with 1 and 1,999
+      // added lines: every untouched line keeps its own ending.
+      for (const [count, added] of [[2001, 1], [50_000, 1999]] as const) {
+        const original = alternating(count);
+        const last = original.text.lastIndexOf(`line ${count - 1}`);
+        const edits = [
+          { start: 0, end: 0, text: Array.from({ length: added }, (_, k) => `added ${k}\n`).join('') },
+          { start: last, end: last + `line ${count - 1}`.length, text: 'replaced' },
+        ];
+        const pulled = applied(original.text, edits);
+        const written = writeLineEndings(pulled, spliceLineEndings(original.text, original.endings, edits));
+        expect(readLineEndings(written).text).toBe(pulled);
+        const lines = written.split(/(?<=\r\n|\n)/u);
+        for (let k = 0; k < added; k += 1) expect(lines[k]).toBe(`added ${k}\r\n`);
+        const kept = lines.slice(added, -1);
+        expect(kept).toEqual(Array.from({ length: count - 1 }, (_, k) => `line ${k}${k % 2 ? '\n' : '\r\n'}`));
+        expect(lines.at(-1)).toBe(`replaced${(count - 1) % 2 ? '\n' : '\r\n'}`);
+      }
 
-      // Random sources in CRLF, CR and LF, with random lines deleted, replaced and added, read back as the pulled text,
-      // and every line kept in place keeps its ending.
+      // A word changed into a copy of the next line keeps its own line's ending: the splice, not a diff of the
+      // texts, says which line changed.
+      const repeated = 'Alpha\r\nBravo\nCharlie\r\n';
+      const base = await createDocumentFromMarkdoc(repeated);
+      const edited = await JSZip.loadAsync(base.docx);
+      const xml = await edited.file('word/document.xml')!.async('string');
+      expect(xml).toContain('Alpha');
+      edited.file('word/document.xml', xml.replace('Alpha', 'Bravo'));
+      const pulledRepeat = expectComplete(await pullCreationEdits({ source: repeated, base, edited: await edited.generateAsync({ type: 'nodebuffer' }) }));
+      expect(pulledRepeat).toBe('Bravo\r\nBravo\nCharlie\r\n');
+
+      // Random sources in CRLF, CR and LF under random splices: the written text reads back as the pulled text, and
+      // every newline outside the splices keeps its ending.
       let seed = 1742;
       const random = (bound: number) => {
         seed = (seed * 1103515245 + 12345) % 2147483648;
         return seed % bound;
       };
-      const pool = ['', 'a', 'b', '---', 'text'];
-      for (let round = 0; round < 300; round += 1) {
+      const pool = ['', 'a', 'b', '---', 'text', '\n', 'x\ny', '\n\n'];
+      for (let round = 0; round < 500; round += 1) {
         const count = 1 + random(12);
-        const words = Array.from({ length: count }, () => pool[random(pool.length)]!);
-        const endings = Array.from({ length: count }, () => ['\r\n', '\r', '\n'][random(3)]!);
-        const text = words.map((word, k) => word + (k < count - 1 || random(2) ? endings[k] : '')).join('');
-        const read = readLineEndings(text);
-        const edited: string[] = [];
-        for (const word of read.text.split('\n')) {
-          const roll = random(6);
-          if (roll === 0) continue;
-          if (roll === 1) edited.push(pool[random(pool.length)]!);
-          else if (roll === 2) edited.push(word, pool[random(pool.length)]!);
-          else edited.push(word);
+        const raw = Array.from({ length: count }, (_, k) => ['', 'a', 'b', '---'][random(4)]! + (k < count - 1 || random(2) ? ['\r\n', '\r', '\n'][random(3)]! : '')).join('');
+        const original = readLineEndings(raw);
+        const cuts = Array.from({ length: 2 * random(4) }, () => random(original.text.length + 1)).sort((x, y) => x - y);
+        const edits: Edit[] = [];
+        for (let k = 0; k < cuts.length; k += 2) edits.push({ start: cuts[k]!, end: cuts[k + 1]!, text: pool[random(pool.length)]! });
+        const disjoint = edits.filter((edit, k) => k === 0 || edit.start >= edits[k - 1]!.end);
+        const pulled = applied(original.text, disjoint);
+        const endings = spliceLineEndings(original.text, original.endings, disjoint);
+        const written = writeLineEndings(pulled, endings);
+        const where = JSON.stringify({ raw, disjoint });
+        expect(readLineEndings(written).text, where).toBe(pulled);
+        // The segments between splices map one to one: newline n of a segment keeps its original ending.
+        let from = 0;
+        let at = 0;
+        let to = 0;
+        for (const edit of [...disjoint, { start: original.text.length, end: original.text.length, text: '' }]) {
+          const segment = original.text.slice(from, edit.start).split('\n').length - 1;
+          expect(endings.slice(to, to + segment), where).toEqual(original.endings.slice(at, at + segment));
+          at += segment + original.text.slice(edit.start, edit.end).split('\n').length - 1;
+          to += segment + edit.text.split('\n').length - 1;
+          from = edit.end;
         }
-        const target = edited.join('\n');
-        expect(readLineEndings(writeLineEndings(read, target)).text, JSON.stringify({ text, target })).toBe(target);
       }
       // Unchanged text comes back byte for byte.
-      expect(writeLineEndings(original, original.text)).toBe(source);
+      const original = alternating(7);
+      expect(writeLineEndings(original.text, spliceLineEndings(original.text, original.endings, []))).toBe(joined(Array.from({ length: 7 }, (_, k) => `line ${k}`), (k) => (k % 2 ? '\n' : '\r\n')));
     },
+    120_000,
   );
 
   test.openspec('[SDX-MDOC-PULLEOL-04] a CRLF source with no frontmatter gains one CRLF frontmatter block')(

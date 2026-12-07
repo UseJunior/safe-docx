@@ -21,17 +21,19 @@ lines into it, and a rewritten frontmatter line in a mixed file lost its CR.
   trimmed, is `---`. A byte-order mark or whitespace around a fence no longer
   hides the block from pull either.
 - The pulled source is written in the source's own line endings. A source
-  with one kind of ending gets it on every line; in a mixed source each kept
-  line keeps its own ending, a line written in place of another takes the
-  ending of the line it replaces, and any other new line takes the ending of
-  the line before it. Lines are matched with a shortest edit script (Myers),
-  so untouched lines keep their endings however far apart the edits are. A
-  kept lone CR before an empty LF line would read as one CRLF break, so that
-  empty line is written with CRLF; the written text is checked to read back
-  as exactly the pulled text, and pull fails with `PULL_LINE_ENDINGS`, writing
-  nothing, if it ever does not. The pulled source is rebuilt, and the pull record
-  hashed, in those endings, so `create --replace` builds exactly what was
-  checked.
+  with one kind of ending gets it on every line. In a mixed source each
+  newline's ending is carried through every splice pull writes, so a line no
+  splice touches keeps its ending however far apart the edits are; within a
+  splice, a line written unchanged keeps its ending, a line written in place
+  of another takes the ending of the line it replaces, and any other new line
+  takes the ending of the newline before it. (Diffing the pulled text against
+  the original after the fact cannot tell repeated lines apart, and an exact
+  diff is too costly for long files with far-apart edits.) A kept lone CR
+  before an empty LF line would read as one CRLF break, so that empty line is
+  written with CRLF; the written text is checked to read back as exactly the
+  pulled text, and pull fails with `PULL_LINE_ENDINGS`, writing nothing, if
+  it ever does not. The pulled source is rebuilt, and the pull record hashed,
+  in those endings, so `create --replace` builds exactly what was checked.
 - An LF source pulls exactly as before.
 
 ## Impact
