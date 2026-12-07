@@ -1,6 +1,8 @@
 import Markdoc, { type Node as MarkdocNode } from '@markdoc/markdoc';
 import { keepsPreviousWithNext, runInKeepsWithNext } from './keep-next-rules.js';
 import { parseCreationFrontmatter } from './validate.js';
+import { applyCreationNotes, type CreationNotesOptions } from './notes.js';
+import { resolveCreationProfile } from './profile.js';
 
 /**
  * Independent round-trip oracle for `docx-markdoc create` (#1185).
@@ -126,6 +128,8 @@ export type SourceBodyEntry = {
   table?: { id: number; row: number };
   /** Offsets in `text` of the footnote references in this paragraph, in order. */
   footnoteMarks?: number[];
+  /** Notes to draft kept as comments (#1708): each `{% ntd %}` anchor in this paragraph, by id, and where its text starts and ends in `text`. */
+  noteAnchors?: Array<{ id: string; start: number; end: number }>;
   /** A paragraph of the table of contents' cached result: one generated entry, not source text. */
   tableOfContents?: true;
   /**
@@ -287,13 +291,23 @@ type ScannedText = {
   text: string;
   footnotes: Array<{ offset: number; id: string }>;
   xrefs: Array<{ to: string; show: 'number' | 'text'; number: NumberForm; offset: number; length: number; shown: string; fullNumber?: string }>;
+  anchors: Array<{ id: string; start: number; end: number }>;
 };
 
 /** Remove the footnote and cross-reference stand-ins from walker text, recording where each sat. */
 function scanMarks(raw: string): ScannedText {
-  const out: ScannedText = { text: '', footnotes: [], xrefs: [] };
+  const out: ScannedText = { text: '', footnotes: [], xrefs: [], anchors: [] };
+  const open = new Map<string, number>();
   for (let at = 0; at < raw.length;) {
     const char = raw[at]!;
+    const anchorEnd = char === ANCHOR_OPEN || char === ANCHOR_SHUT ? raw.indexOf(ANCHOR_ID_END, at) : -1;
+    if (anchorEnd !== -1) {
+      const id = raw.slice(at + 1, anchorEnd);
+      if (char === ANCHOR_OPEN) open.set(id, out.text.length);
+      else out.anchors.push({ id, start: open.get(id) ?? out.text.length, end: out.text.length });
+      at = anchorEnd + 1;
+      continue;
+    }
     // Creation refuses sources holding these control characters, so a stand-in is always complete; an
     // unterminated one is kept as text rather than scanned, so the cursor always advances.
     const referenceClose = char === REFERENCE_OPEN ? raw.indexOf(REFERENCE_CLOSE, at) : -1;
@@ -329,6 +343,10 @@ function scanMarks(raw: string): ScannedText {
 /** Stands in for a `{% fnref /%}` inside walker text until `push` turns it into an offset. */
 const REFERENCE_OPEN = '\u0002';
 const REFERENCE_CLOSE = '\u0003';
+/** Stand in for where a `{% ntd %}` anchor kept for comments opens and closes, each followed by its id and ANCHOR_ID_END. */
+const ANCHOR_OPEN = '\u000e';
+const ANCHOR_SHUT = '\u0010';
+const ANCHOR_ID_END = '\u000f';
 
 const BULLETS = ['•', '◦', '▪'] as const;
 
@@ -591,6 +609,7 @@ function inlineText(node: MarkdocNode, references: CrossReferenceTexts = new Map
     case 'tag':
       if (node.tag === 'fill') return `[${children()}]`;
       if (node.tag === 'fnref') return `${REFERENCE_OPEN}${String(node.attributes.id ?? '')}${REFERENCE_CLOSE}`;
+      if (node.tag === 'ntd') return `${ANCHOR_OPEN}${String(node.attributes.id ?? '')}${ANCHOR_ID_END}${children()}${ANCHOR_SHUT}${String(node.attributes.id ?? '')}${ANCHOR_ID_END}`;
       if (node.tag === 'xref') {
         const target = references.get(String(node.attributes.to));
         const form = xrefForm(node);
@@ -667,9 +686,16 @@ function tableOfContentsEntries(ast: MarkdocNode, headings: ReadonlyMap<MarkdocN
   return entries;
 }
 
-/** Read the expected plain text straight from the Markdoc source. */
-export function projectSourceText(source: string, options: { reader?: ProjectionReader } = {}): SourceProjection {
+/**
+ * Read the expected plain text straight from the Markdoc source. Notes to
+ * draft (#1708) are resolved on the syntax tree first, with the same notes
+ * options and style profile as the build: an anchor reads as its text, and in
+ * footnote mode each external-facing note is a footnote after it. The notes
+ * check of create verifies the notes themselves against the source.
+ */
+export function projectSourceText(source: string, options: { reader?: ProjectionReader; notes?: CreationNotesOptions; profile?: unknown } = {}): SourceProjection {
   const ast = Markdoc.parse(source);
+  applyCreationNotes(ast, options.notes ?? {}, resolveCreationProfile(options.profile));
   const reader = options.reader ?? 'word';
   const { texts: crossReferences, places } = crossReferenceTexts(ast, reader);
   const position: WalkPosition = { lists: new Map(), footnote: false };
@@ -703,10 +729,17 @@ export function projectSourceText(source: string, options: { reader?: Projection
   const notes = new Map<string, ScannedText[]>();
   const bodyXrefs: SourceCrossReference[] = [];
   const push = (raw: string, node: MarkdocNode, extra: Partial<SourceBodyEntry> = {}) => {
-    const { text, footnotes: marks, xrefs } = scanMarks(raw);
+    const { text, footnotes: marks, xrefs, anchors } = scanMarks(raw);
     references.push(...marks.map((mark) => mark.id));
     bodyXrefs.push(...xrefs.map((xref) => ({ ...xref, story: 'body' as const, entry: body.length })));
-    body.push({ text, ...(lineOf(node) === undefined ? {} : { line: lineOf(node)! }), section, ...extra, ...(marks.length ? { footnoteMarks: marks.map((mark) => mark.offset) } : {}) });
+    body.push({
+      text,
+      ...(lineOf(node) === undefined ? {} : { line: lineOf(node)! }),
+      section,
+      ...extra,
+      ...(marks.length ? { footnoteMarks: marks.map((mark) => mark.offset) } : {}),
+      ...(anchors.length ? { noteAnchors: anchors } : {}),
+    });
   };
   // The paragraph before a legend or a first signer in the same section, when it is not a table cell, is kept with
   // it by create. A table of contents is one block: create gives its keep to its first entry.

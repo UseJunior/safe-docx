@@ -1,0 +1,416 @@
+import Markdoc, { type Node as MarkdocNode } from '@markdoc/markdoc';
+import { RATIONALE_ATTRIBUTES } from '../markdoc.js';
+import { NOTES_MODES, checkParseErrors, creationError, lineOf, parseCreationFrontmatter, type NotesMode } from './validate.js';
+
+/**
+ * Notes to draft in created documents (#1708).
+ *
+ * An inline `{% ntd id="…" %}…{% /ntd %}` marks an anchor span of body text,
+ * and top-level `{% rationale for="<id>" visibility="internal|external-facing" %}`
+ * blocks attach notes to it. The notes mode decides what reaches the DOCX:
+ *
+ * - `comments` (the default): each selected note becomes a Word comment whose
+ *   range is exactly the anchor. External-facing notes are selected; internal
+ *   ones only with `dangerouslyIncludeInternalComments`, as in compile.
+ * - `footnotes`: each external-facing note becomes a footnote at the end of the
+ *   anchor, its text led by the profile's lead-in ("Note to Draft:"). Internal
+ *   notes are always dropped.
+ * - `none`: every note is dropped.
+ *
+ * In every mode the anchor text stays in the body as ordinary text. Attributes
+ * of a rationale other than `for` and `visibility` are metadata: kept in the
+ * source, never rendered.
+ *
+ * The notes are resolved on the Markdoc syntax tree before creation
+ * validation, so the rest of the grammar never sees a rationale: footnote mode
+ * rewrites anchors into `{% fnref /%}` marks and notes into `{% footnote %}`
+ * blocks, the other modes unwrap anchors whose notes are all dropped, and
+ * every rationale block leaves the tree.
+ */
+
+export { NOTES_MODES, type NotesMode };
+export const DEFAULT_NOTES_MODE: NotesMode = 'comments';
+
+/** The lead-in styles a footnote note may take. */
+export const NOTE_LEAD_IN_STYLES = ['bold', 'italic', 'bold-italic', 'plain'] as const;
+export type NoteLeadInStyle = (typeof NOTE_LEAD_IN_STYLES)[number];
+
+/** How a caller asks for notes: the mode (else the frontmatter's `notes:`, else comments) and the internal opt-in. */
+export type CreationNotesOptions = {
+  mode?: NotesMode;
+  /** Comments mode only: also render internal notes. Never settable from the source. */
+  dangerouslyIncludeInternalComments?: boolean;
+};
+
+/** The resolved notes settings, with the footnote lead-in from the style profile. */
+export type CreationNotesSettings = {
+  mode: NotesMode;
+  includeInternal: boolean;
+  leadIn: string;
+  leadInStyle: NoteLeadInStyle;
+};
+
+export type NoteVisibility = 'internal' | 'external-facing';
+
+export type SourceRationale = {
+  for: string;
+  visibility: NoteVisibility;
+  /** The note's paragraphs as plain text (a soft break reads as one space). */
+  paragraphs: string[];
+  /** The note's paragraphs as Markdoc inline nodes, for a footnote body. */
+  inlines: MarkdocNode[][];
+  /** Attributes other than `for` and `visibility`: kept, never rendered. */
+  metadata: Record<string, string>;
+  line?: number;
+  /** The node in the syntax tree's top level. */
+  node: MarkdocNode;
+};
+
+export type SourceAnchor = {
+  id: string;
+  /** The anchor span's plain text, as the body shows it. */
+  text: string;
+  line?: number;
+  node: MarkdocNode;
+  /** The cross-reference target id (`{% #id %}`) of the heading or list item holding it, if any. */
+  target?: string;
+  /** Its notes, in source order. */
+  rationales: SourceRationale[];
+};
+
+/** Every anchor (document order) and rationale (source order) of a creation source. */
+export type SourceNotes = { anchors: SourceAnchor[]; rationales: SourceRationale[] };
+
+/** A rationale's `for` and `visibility` are its own; any other attribute is metadata. */
+const RATIONALE_KEYS = Object.keys(RATIONALE_ATTRIBUTES);
+
+/** Inline nodes an anchor may hold: text and soft breaks, under bold, italic, underline and small caps. */
+const ANCHOR_FORMATTING_TAGS = new Set(['u', 'smallcaps']);
+
+/** Tags whose content cannot hold an anchor: the anchor must sit in plain body text. */
+const NO_ANCHOR_INSIDE = new Set(['footnote', 'fill', 'literal', 'tc', 'xref', 'fnref', 'esign-anchor', 'rationale', 'signer']);
+
+const ID_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/u;
+
+/** The rationale tag a top-level node stands for: the block itself, or a paragraph whose only content is one. */
+function rationaleTag(node: MarkdocNode): MarkdocNode | undefined {
+  if (node.type === 'tag' && node.tag === 'rationale') return node;
+  if (node.type !== 'paragraph') return undefined;
+  const inline = node.children.length === 1 && node.children[0]!.type === 'inline' ? node.children[0]! : undefined;
+  const meaningful = inline?.children.filter((child) => !(child.type === 'text' && !String(child.attributes.content ?? '').trim())) ?? [];
+  return meaningful.length === 1 && meaningful[0]!.type === 'tag' && meaningful[0]!.tag === 'rationale' ? meaningful[0] : undefined;
+}
+
+/** Plain text of anchor or note content; any other node is refused by `allowed`. */
+function plainText(node: MarkdocNode): string {
+  if (node.type === 'text') return String(node.attributes.content ?? '');
+  if (node.type === 'softbreak') return ' ';
+  return node.children.map(plainText).join('');
+}
+
+/** Edit distance, for telling a typo of `for` or `visibility` from a metadata attribute. */
+function distance(a: string, b: string): number {
+  const row = Array.from({ length: b.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= a.length; i += 1) {
+    let previous = row[0]!;
+    row[0] = i;
+    for (let j = 1; j <= b.length; j += 1) {
+      const kept = row[j]!;
+      row[j] = Math.min(row[j]! + 1, row[j - 1]! + 1, previous + (a[i - 1] === b[j - 1] ? 0 : 1));
+      previous = kept;
+    }
+  }
+  return row[b.length]!;
+}
+
+/**
+ * The required attribute an extra attribute name is a misspelling of, if any:
+ * the same name after folding case, `-` and `_`; the same letters in another
+ * order (`fro`, `visiblity`); or, for a name of four letters or more, a small
+ * edit distance (`visibilty`).
+ */
+function misspelt(name: string, known: readonly string[]): string | undefined {
+  const fold = (value: string) => value.toLowerCase().replace(/[-_]/gu, '');
+  const letters = (value: string) => [...fold(value)].sort().join('');
+  return known.find((candidate) => fold(candidate) === fold(name)
+    || letters(candidate) === letters(name)
+    || (candidate.length >= 4 && distance(fold(candidate), fold(name)) <= Math.min(2, Math.floor(candidate.length / 4))));
+}
+
+/** Check an anchor's content: text and soft breaks under bold, italic, underline or small caps, and some text. */
+function checkAnchorContent(anchor: MarkdocNode): void {
+  const visit = (node: MarkdocNode): void => {
+    if (node.type === 'text' || node.type === 'softbreak') return;
+    if (node.type === 'strong' || node.type === 'em' || (node.type === 'tag' && ANCHOR_FORMATTING_TAGS.has(node.tag ?? ''))) {
+      node.children.forEach(visit);
+      return;
+    }
+    creationError(
+      'INVALID_NTD',
+      `{% ntd %} may hold only text, bold, italic, underline and small caps, not ${node.type === 'tag' ? `{% ${node.tag} %}` : `'${node.type}'`}.`,
+      anchor,
+    );
+  };
+  anchor.children.forEach(visit);
+  if (!plainText(anchor).trim()) creationError('INVALID_NTD', '{% ntd %} needs anchor text, such as {% ntd id="term" %}within 30 days{% /ntd %}.', anchor);
+}
+
+/** A rationale's content: paragraphs of text, soft breaks, bold and italic. */
+function rationaleParagraphs(tag: MarkdocNode): MarkdocNode[][] {
+  const paragraphs = tag.children.some((child) => child.type === 'paragraph')
+    ? tag.children.map((child) => {
+      if (child.type !== 'paragraph') creationError('INVALID_RATIONALE', `A {% rationale %} may contain only paragraphs of text, not '${child.type === 'tag' ? `{% ${child.tag} %}` : child.type}'.`, child);
+      return child.children.flatMap((inline) => (inline.type === 'inline' ? inline.children : [inline]));
+    })
+    : [tag.children];
+  const visit = (node: MarkdocNode): void => {
+    if (node.type === 'text' || node.type === 'softbreak') return;
+    if (node.type === 'strong' || node.type === 'em') {
+      node.children.forEach(visit);
+      return;
+    }
+    creationError('INVALID_RATIONALE', `A {% rationale %} may hold only text, bold and italic, not ${node.type === 'tag' ? `{% ${node.tag} %}` : `'${node.type}'`}.`, tag);
+  };
+  paragraphs.forEach((inlines) => inlines.forEach(visit));
+  if (paragraphs.every((inlines) => !inlines.map(plainText).join('').trim())) {
+    creationError('INVALID_RATIONALE', '{% rationale %} needs text, such as Confirm the delivery period.', tag);
+  }
+  return paragraphs.filter((inlines) => inlines.map(plainText).join('').trim());
+}
+
+/**
+ * Read and check a source's notes to draft without changing the tree. Fails
+ * closed on an anchor without an id, a duplicate id, an anchor inside another
+ * anchor or outside plain body text, a rationale away from the top level, a
+ * rationale whose `for` names no anchor, an anchor no rationale attaches to,
+ * and a missing, misspelt or wrongly cased `for` or `visibility` (validated
+ * against compile's rationale schema).
+ */
+export function readSourceNotes(ast: MarkdocNode): SourceNotes {
+  // Parser diagnostics first, on the untouched tree: Markdoc keeps the last of
+  // duplicate attributes (visibility="internal" visibility="external-facing"
+  // would read as external-facing) and an unclosed tag swallows what follows.
+  ast.children.forEach(checkParseErrors);
+  const anchors: SourceAnchor[] = [];
+  const rationales: SourceRationale[] = [];
+  const topLevelRationales = new Set<MarkdocNode>();
+  for (const node of ast.children) {
+    const tag = rationaleTag(node);
+    if (tag) topLevelRationales.add(tag);
+  }
+  const visit = (node: MarkdocNode, blocked: string | null, inAnchor: boolean, target: string | null = null): void => {
+    if (node.type === 'tag' && node.tag === 'rationale') {
+      if (!topLevelRationales.has(node)) creationError('INVALID_RATIONALE', '{% rationale %} must stand at the top level, as a block of its own.', node);
+      return;
+    }
+    if (node.type === 'tag' && node.tag === 'ntd') {
+      if (inAnchor) creationError('INVALID_NTD', '{% ntd %} cannot contain another {% ntd %}.', node);
+      if (blocked) creationError('INVALID_NTD', `{% ntd %} cannot appear inside {% ${blocked} %}.`, node);
+      const id = node.attributes.id;
+      if (typeof id !== 'string' || !ID_RE.test(id)) creationError('INVALID_NTD', '{% ntd %} requires id="…": letters, digits, ".", "_" or "-", such as id="delivery-term".', node);
+      for (const key of Object.keys(node.attributes)) {
+        if (key !== 'id') creationError('INVALID_NTD', `{% ntd %} admits only id=; put metadata such as ${key}= on its {% rationale %}.`, node);
+      }
+      if (anchors.some((anchor) => anchor.id === id)) creationError('DUPLICATE_NTD_ID', `{% ntd id="${id}" %} is used more than once; each anchor needs its own id.`, node);
+      checkAnchorContent(node);
+      anchors.push({ id, text: plainText(node), ...(lineOf(node) === undefined ? {} : { line: lineOf(node)! }), node, ...(target === null ? {} : { target }), rationales: [] });
+      node.children.forEach((child) => visit(child, blocked, true, target));
+      return;
+    }
+    const nowBlocked = node.type === 'tag' && NO_ANCHOR_INSIDE.has(node.tag ?? '') ? node.tag! : blocked;
+    // Each heading and list item is its own bookmark target (or none): a nested item does not inherit its parent's.
+    const nowTarget = node.type === 'heading' || node.type === 'item' ? (typeof node.attributes.id === 'string' ? node.attributes.id : null) : target;
+    node.children.forEach((child) => visit(child, nowBlocked, inAnchor, nowTarget));
+  };
+  ast.children.forEach((node) => visit(node, null, false));
+
+  for (const node of ast.children) {
+    const tag = rationaleTag(node);
+    if (!tag) continue;
+    const extras = Object.keys(tag.attributes).filter((key) => !RATIONALE_KEYS.includes(key));
+    for (const key of extras) {
+      const meant = misspelt(key, RATIONALE_KEYS);
+      if (meant) creationError('INVALID_RATIONALE', `{% rationale %} attribute '${key}' looks like a misspelling of '${meant}'; write ${meant}= exactly.`, tag);
+      if (typeof tag.attributes[key] !== 'string') creationError('INVALID_RATIONALE', `{% rationale %} metadata ${key}= must be a quoted string.`, tag);
+    }
+    // Compile's rationale schema, plus each metadata attribute as a string.
+    const errors = Markdoc.validate(
+      new Markdoc.Ast.Node('tag', tag.attributes, [], 'rationale'),
+      { tags: { rationale: { attributes: { ...RATIONALE_ATTRIBUTES, ...Object.fromEntries(extras.map((key) => [key, { type: String }])) } } } },
+    ).filter((entry) => entry.error.level === 'error' || entry.error.level === 'critical');
+    if (errors.length > 0) creationError('INVALID_RATIONALE', `{% rationale %}: ${errors.map((entry) => entry.error.message).join('; ')}.`, tag);
+    const inlines = rationaleParagraphs(tag);
+    rationales.push({
+      for: String(tag.attributes.for),
+      visibility: tag.attributes.visibility as NoteVisibility,
+      paragraphs: inlines.map((paragraph) => paragraph.map(plainText).join('').trim()),
+      inlines,
+      metadata: Object.fromEntries(extras.map((key) => [key, String(tag.attributes[key])])),
+      ...(lineOf(tag) === undefined ? {} : { line: lineOf(tag)! }),
+      node,
+    });
+  }
+  for (const rationale of rationales) {
+    const anchor = anchors.find((candidate) => candidate.id === rationale.for);
+    if (!anchor) creationError('ORPHAN_RATIONALE', `{% rationale for="${rationale.for}" %} names no {% ntd id="${rationale.for}" %} anchor.`, undefined, rationale.line);
+    anchor.rationales.push(rationale);
+  }
+  for (const anchor of anchors) {
+    if (anchor.rationales.length === 0) {
+      creationError('NTD_WITHOUT_RATIONALE', `{% ntd id="${anchor.id}" %} has no {% rationale for="${anchor.id}" %}; add a note or remove the anchor.`, anchor.node);
+    }
+  }
+  return { anchors, rationales };
+}
+
+/** True when a source uses notes to draft at all. */
+export function sourceHasNotes(ast: MarkdocNode): boolean {
+  const visit = (node: MarkdocNode): boolean => (node.type === 'tag' && (node.tag === 'ntd' || node.tag === 'rationale')) || node.children.some(visit);
+  return visit(ast);
+}
+
+/**
+ * The notes settings for a build: the mode the caller asks for, else the
+ * frontmatter's `notes:`, else comments; the internal opt-in, which only
+ * comments mode takes; and the lead-in from the resolved style profile.
+ */
+export function resolveNotesSettings(
+  frontmatterMode: NotesMode | undefined,
+  options: CreationNotesOptions,
+  profile: { noteLeadIn: string; noteLeadInStyle: NoteLeadInStyle },
+): CreationNotesSettings {
+  const mode = options.mode ?? frontmatterMode ?? DEFAULT_NOTES_MODE;
+  if (!(NOTES_MODES as readonly string[]).includes(mode)) creationError('INVALID_NOTES_MODE', `notes must be ${NOTES_MODES.join(', ')}, got '${String(mode)}'.`);
+  const includeInternal = options.dangerouslyIncludeInternalComments === true;
+  if (includeInternal && mode !== 'comments') {
+    creationError('INVALID_NOTES_MODE', `--dangerously-include-internal-comments renders internal notes as comments, so it needs notes mode comments, not ${mode}.`);
+  }
+  return { mode, includeInternal, leadIn: profile.noteLeadIn, leadInStyle: profile.noteLeadInStyle };
+}
+
+/** Whether a note reaches the DOCX under these settings, and as what. */
+export function noteRendering(rationale: Pick<SourceRationale, 'visibility'>, settings: Pick<CreationNotesSettings, 'mode' | 'includeInternal'>): 'comment' | 'footnote' | null {
+  if (settings.mode === 'none') return null;
+  if (settings.mode === 'footnotes') return rationale.visibility === 'external-facing' ? 'footnote' : null;
+  return rationale.visibility === 'external-facing' || settings.includeInternal ? 'comment' : null;
+}
+
+/** The footnote id footnote mode gives the `index`-th note of an anchor. */
+export function noteFootnoteId(anchor: string, index: number): string {
+  return `ntd:${anchor}:${index + 1}`;
+}
+
+/** What {@link applyCreationNotes} did: the notes read, and per anchor id the comment texts comments mode places. */
+export type AppliedNotes = SourceNotes & { settings: CreationNotesSettings; comments: Map<string, string[]> };
+
+function node(type: string, attributes: Record<string, unknown>, children: MarkdocNode[], lines: number[], tag?: string): MarkdocNode {
+  const made = new Markdoc.Ast.Node(type as never, attributes, children, tag);
+  made.lines = [...lines];
+  return made;
+}
+
+/** The lead-in as inline nodes: "Note to Draft:" bold, italic, both or plain. */
+function leadInNodes(settings: CreationNotesSettings, lines: number[]): MarkdocNode[] {
+  if (!settings.leadIn) return [];
+  const text = node('text', { content: settings.leadIn }, [], lines);
+  const styled = settings.leadInStyle === 'bold' ? node('strong', { marker: '**' }, [text], lines)
+    : settings.leadInStyle === 'italic' ? node('em', { marker: '*' }, [text], lines)
+    : settings.leadInStyle === 'bold-italic' ? node('strong', { marker: '**' }, [node('em', { marker: '*' }, [text], lines)], lines)
+    : text;
+  return [styled, node('text', { content: ' ' }, [], lines)];
+}
+
+/**
+ * Read the notes, then rewrite the tree for the notes mode (see the module
+ * comment). Rationale blocks leave the top level, except that in footnote
+ * mode each external-facing one is replaced in place by its footnote block.
+ * `originalIndex` gets each remaining top-level node's index before the
+ * rewrite, so blocks keep pointing at the source's own top-level nodes.
+ */
+export function applyCreationNotes(
+  ast: MarkdocNode,
+  options: CreationNotesOptions,
+  profile: { noteLeadIn: string; noteLeadInStyle: NoteLeadInStyle },
+  originalIndex?: Map<MarkdocNode, number>,
+): AppliedNotes {
+  const frontmatter = parseCreationFrontmatter(ast.attributes.frontmatter as string | undefined);
+  const settings = resolveNotesSettings(frontmatter.notes, options, profile);
+  const notes = readSourceNotes(ast);
+  const comments = new Map<string, string[]>();
+  const footnoteIds = new Map<SourceRationale, string>();
+  if (notes.anchors.length === 0 && notes.rationales.length === 0) {
+    ast.children.forEach((child, index) => originalIndex?.set(child, index));
+    return { ...notes, settings, comments };
+  }
+  const authorFootnoteIds = new Set<string>();
+  const collect = (current: MarkdocNode): void => {
+    if (current.type === 'tag' && (current.tag === 'footnote' || current.tag === 'fnref') && typeof current.attributes.id === 'string') authorFootnoteIds.add(current.attributes.id);
+    current.children.forEach(collect);
+  };
+  collect(ast);
+  // Targets of text cross-references: a REF result copies the target's text, and what Word shows for a comment
+  // range inside it is not measured, so a comment anchor there is refused (footnote references are measured).
+  const textTargets = new Set<string>();
+  const collectTargets = (current: MarkdocNode): void => {
+    if (current.type === 'tag' && current.tag === 'xref' && current.attributes.show === 'text') textTargets.add(String(current.attributes.to));
+    current.children.forEach(collectTargets);
+  };
+  collectTargets(ast);
+  for (const anchor of notes.anchors) {
+    const rendered = anchor.rationales.filter((rationale) => noteRendering(rationale, settings) !== null);
+    if (settings.mode === 'comments' && rendered.length > 0 && anchor.target !== undefined && textTargets.has(anchor.target)) {
+      creationError(
+        'INVALID_NTD',
+        `{% ntd id="${anchor.id}" %} sits in "${anchor.target}", which a text cross-reference ({% xref show="text" %}) shows; a comment cannot anchor there. Move the anchor, or use footnotes or none.`,
+        anchor.node,
+      );
+    }
+    if (settings.mode === 'comments' && rendered.length > 0) {
+      comments.set(anchor.id, rendered.map((rationale) => rationale.paragraphs.join(' ')));
+      continue;
+    }
+    // Footnote mode puts one reference mark per note right after the anchor text; otherwise the text stands alone.
+    const marks = settings.mode === 'footnotes'
+      ? rendered.map((rationale, index) => {
+        const id = noteFootnoteId(anchor.id, index);
+        if (authorFootnoteIds.has(id)) creationError('DUPLICATE_FOOTNOTE_ID', `Footnote id="${id}" is reserved for the notes of {% ntd id="${anchor.id}" %}; rename the footnote.`, anchor.node);
+        footnoteIds.set(rationale, id);
+        return node('tag', { id }, [], anchor.node.lines, 'fnref');
+      })
+      : [];
+    replaceInParent(ast, anchor.node, [...anchor.node.children, ...marks]);
+  }
+  const children: MarkdocNode[] = [];
+  ast.children.forEach((child, index) => {
+    const rationale = notes.rationales.find((candidate) => candidate.node === child);
+    if (!rationale) {
+      children.push(child);
+      originalIndex?.set(child, index);
+      return;
+    }
+    const id = footnoteIds.get(rationale);
+    if (id === undefined) return;
+    const lines = child.lines;
+    const paragraphs = rationale.inlines.map((inlines, paragraph) => node('paragraph', {}, [
+      node('inline', {}, [...(paragraph === 0 ? leadInNodes(settings, lines) : []), ...inlines], lines),
+    ], lines));
+    const footnote = node('tag', { id }, paragraphs, lines, 'footnote');
+    children.push(footnote);
+    originalIndex?.set(footnote, index);
+  });
+  ast.children = children;
+  return { ...notes, settings, comments };
+}
+
+/** Replace `target` among its parent's children with `replacement`. */
+function replaceInParent(root: MarkdocNode, target: MarkdocNode, replacement: MarkdocNode[]): void {
+  const visit = (current: MarkdocNode): boolean => {
+    const index = current.children.indexOf(target);
+    if (index !== -1) {
+      current.children.splice(index, 1, ...replacement);
+      return true;
+    }
+    return current.children.some(visit);
+  };
+  if (!visit(root)) throw new Error('a {% ntd %} anchor was not found in its tree');
+}
