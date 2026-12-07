@@ -1136,8 +1136,13 @@ function checkFootnotePairs(children: MarkdocNode[]): void {
   }
 }
 
-/** Markdoc's own parse errors (for example an unclosed tag) fail before anything else. */
-function checkParseErrors(node: MarkdocNode): void {
+/**
+ * Markdoc's own parse errors (for example an unclosed tag, or a duplicate
+ * attribute, where Markdoc keeps the last value) fail before anything else.
+ * Notes to draft run this on the source tree before rewriting it, so a
+ * malformed rationale cannot be removed or reclassified first (#1708).
+ */
+export function checkParseErrors(node: MarkdocNode): void {
   const error = node.errors?.[0];
   if (error) creationError('INVALID_CREATION_MARKDOC', `Markdoc error: ${error.message}.`, node);
   node.children.forEach(checkParseErrors);

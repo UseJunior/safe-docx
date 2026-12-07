@@ -138,12 +138,13 @@ export async function runPullCommand(args: readonly string[]): Promise<{ exitCod
   if (!markdocPath.endsWith('.mdoc') && !markdocPath.endsWith('.md')) throw new CliUsageError(`pull takes <edited.docx> <document.mdoc>; '${markdocPath}' is not a .mdoc file.`, 'pull');
   const certificatePath = parsed.values.get('--certificate')
     ?? path.join(path.dirname(editedPath), `${path.basename(editedPath, path.extname(editedPath))}.verification.json`);
-  const certificate = await readCertificate(certificatePath);
   const source = await readFile(markdocPath, 'utf8');
+  // A notes source is refused first, before the certificate or the edited DOCX is read (#1708).
+  assertPullableSource(source);
+  const certificate = await readCertificate(certificatePath);
   if (sha256(source) !== certificate.sourceSha256) {
     throw new DocxMarkdocError('PULL_SOURCE_CHANGED', `${markdocPath} is not the source ${path.basename(certificatePath)} certifies (its SHA-256 differs), so the edits cannot be placed against it. Pull against the .mdoc the last build was made from.`);
   }
-  assertPullableSource(source);
   let profile: unknown = certificate.profile;
   const profilePath = parsed.values.get('--style-profile');
   if (profilePath !== undefined) {

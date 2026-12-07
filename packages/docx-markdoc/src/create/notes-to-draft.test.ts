@@ -7,7 +7,7 @@ import { parseXml } from '@usejunior/docx-core';
 import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
 import { runCli } from '../cli-run.js';
 import { runCreateCommand } from './cli-create.js';
-import { createDocumentFromMarkdoc, type CreationCertificate } from './create.js';
+import { createDocumentFromMarkdoc, notesCheck, type CreationCertificate } from './create.js';
 import type { CreationLowering } from './lower.js';
 import { projectSourceText } from './oracle.js';
 import { pullCreationEdits } from './pull.js';
@@ -303,9 +303,31 @@ describe('Traceability: notes to draft in created documents', () => {
         ['rationale with a tag', `Text {% ntd id="a" %}x{% /ntd %}.\n\n{% rationale for="a" visibility="internal" %}See {% fill %}x{% /fill %}.{% /rationale %}\n`, 'INVALID_RATIONALE'],
         ['empty rationale', `Text {% ntd id="a" %}x{% /ntd %}.\n\n{% rationale for="a" visibility="internal" %}\n{% /rationale %}\n`, 'INVALID_RATIONALE'],
         ['numeric metadata', `Text {% ntd id="a" %}x{% /ntd %}.\n\n${note('a', 'internal', ' page=4')}\n`, 'INVALID_RATIONALE'],
+        ['transposed attribute', `Text {% ntd id="a" %}x{% /ntd %}.\n\n${note('a', 'internal', ' fro="b"')}\n`, 'INVALID_RATIONALE'],
+        // Markdoc keeps the last of duplicate attributes; parser diagnostics are read before any note is classified.
+        ['duplicate visibility, internal first', `Text {% ntd id="a" %}x{% /ntd %}.\n\n{% rationale for="a" visibility="internal" visibility="external-facing" %}Secret.{% /rationale %}\n`, 'INVALID_CREATION_MARKDOC'],
+        ['duplicate visibility, internal last', `Text {% ntd id="a" %}x{% /ntd %}.\n\n{% rationale for="a" visibility="external-facing" visibility="internal" %}Secret.{% /rationale %}\n`, 'INVALID_CREATION_MARKDOC'],
+        ['duplicate for', `Text {% ntd id="a" %}x{% /ntd %} {% ntd id="b" %}y{% /ntd %}.\n\n{% rationale for="a" for="b" visibility="external-facing" %}Note.{% /rationale %}\n\n${note()}\n`, 'INVALID_CREATION_MARKDOC'],
+        ['unclosed external rationale', `Text {% ntd id="a" %}x{% /ntd %}.\n\n${note()}\n\n{% rationale for="a" visibility="external-facing" %}\nUnclosed.\n`, 'INVALID_CREATION_MARKDOC'],
+        ['unclosed internal rationale', `Text {% ntd id="a" %}x{% /ntd %}.\n\n${note()}\n\n{% rationale for="a" visibility="internal" %}\nSwallows.\n\nThe rest of the agreement.\n`, 'INVALID_CREATION_MARKDOC'],
       ];
       for (const [name, source, code] of cases) {
-        expect((await failure(createDocumentFromMarkdoc(source)))?.code, name).toBe(code);
+        for (const mode of ['comments', 'footnotes', 'none'] as const) {
+          expect((await failure(createDocumentFromMarkdoc(source, { notes: { mode } })))?.code, `${name} (${mode})`).toBe(code);
+        }
+      }
+      // The command line refuses a duplicate visibility too, and writes nothing.
+      const dir = await scratch();
+      try {
+        const source = path.join(dir, 'dup.mdoc');
+        await writeFile(source, repro().replace('visibility="internal"', 'visibility="internal" visibility="external-facing"'));
+        let stderr = '';
+        expect(await runCli(['create', source, path.join(dir, 'out'), '--no-pdf'], { stdout: () => undefined, stderr: (text) => { stderr += text; } })).toBe(1);
+        expect(stderr).toContain('INVALID_CREATION_MARKDOC');
+        expect(stderr).not.toContain(INTERNAL);
+        expect(await readdir(dir)).toEqual(['dup.mdoc']);
+      } finally {
+        await rm(dir, { recursive: true, force: true });
       }
       // Anchors with formatting, in a heading, a list item and a table cell, build.
       const rich = await createDocumentFromMarkdoc([
@@ -413,6 +435,68 @@ describe('Traceability: notes to draft in created documents', () => {
       const commentNotes = (comment!.details as CreationCertificate).checks.notes!;
       expect(commentNotes.leak.leakedParts).toEqual(['word/comments.xml']);
       expect(commentNotes.placed.mismatches.length).toBeGreaterThan(0);
+      // The diagnostics name the misplaced comment by number and never copy what was read back.
+      expect(comment!.message).not.toContain(INTERNAL);
+      expect(JSON.stringify(comment!.details)).not.toContain(INTERNAL);
+
+      // A comment range moved to an identical span in another paragraph, its reference with it.
+      const twice = [
+        'Anchor text comes first.',
+        '',
+        'Then the {% ntd id="a" %}Anchor{% /ntd %} text.',
+        '',
+        '{% rationale for="a" visibility="external-facing" %}Public confirmation.{% /rationale %}',
+        '',
+      ].join('\n');
+      expect((await createDocumentFromMarkdoc(twice)).certificate.passed).toBe(true);
+      const moveRange = (lowering: CreationLowering): CreationLowering => {
+        const spec = structuredClone(lowering.spec);
+        const paragraphs = spec.sections[0]!.blocks.filter((block) => block.kind === 'paragraph');
+        const [first, second] = paragraphs as Array<Extract<(typeof paragraphs)[number], { kind: 'paragraph' }>>;
+        const edges = second!.runs.filter((run) => run.kind === 'commentRange');
+        second!.runs = second!.runs.filter((run) => run.kind !== 'commentRange');
+        first!.runs = [edges[0]!, { kind: 'text', text: 'Anchor' }, edges[1]!, { kind: 'text', text: ' text comes first.' }];
+        return { ...lowering, spec };
+      };
+      const moved = await failure(createDocumentFromMarkdoc(twice, { transformLowering: moveRange }));
+      expect(moved?.code).toBe('CREATION_VERIFICATION_FAILED');
+      expect((moved!.details as CreationCertificate).checks.notes!.placed.mismatches).toContain('comment 1 is not on its anchor "Anchor" where the source places it');
+
+      // A one-sentence leak of a two-sentence internal note, and a leak into an attribute value written with a
+      // character reference, are both caught.
+      const twoSentences = [
+        'The {% ntd id="t" %}term{% /ntd %} applies.',
+        '',
+        '{% rationale for="t" visibility="external-facing" %}Public note.{% /rationale %}',
+        '',
+        '{% rationale for="t" visibility="internal" %}The client will accept sixty days. Never mention the walk-away price.{% /rationale %}',
+        '',
+      ].join('\n');
+      const oneSentence = (lowering: CreationLowering): CreationLowering => {
+        const spec = structuredClone(lowering.spec);
+        spec.sections[0]!.blocks.push({ kind: 'paragraph', runs: [{ kind: 'text', text: 'Never mention the walk-away price.' }] });
+        return { ...lowering, spec, projection: { ...lowering.projection, paragraphs: [...lowering.projection.paragraphs, 'Never mention the walk-away price.'], layouts: [...lowering.projection.layouts, null] } };
+      };
+      const partial = await failure(createDocumentFromMarkdoc(twoSentences, { transformLowering: oneSentence }));
+      expect((partial!.details as CreationCertificate).checks.notes!.leak.leakedParts).toEqual(['word/document.xml']);
+      const clean = await createDocumentFromMarkdoc(twoSentences);
+      expect(clean.certificate.checks.notes!.leak.negativeControlDetected).toBe(true);
+      const zip = await JSZip.loadAsync(clean.docx);
+      zip.file('docProps/core.xml', (await zip.file('docProps/core.xml')!.async('string')).replace('</cp:coreProperties>', '<dc:subject xml:lang="&#84;he client will accept sixty days."/></cp:coreProperties>'));
+      const mutated = await zip.generateAsync({ type: 'nodebuffer' });
+      const attribute = await notesCheck(twoSentences, clean.lowering.notes.settings, await projectSourceText(twoSentences), clean.readback, mutated);
+      expect(attribute!.leak.leakedParts).toEqual(['docProps/core.xml']);
+
+      // An author footnote with the same text as a note footnote does not confuse which footnote is the note.
+      const lookalike = await createDocumentFromMarkdoc([
+        'Author{% fnref id="x" /%} then the {% ntd id="a" %}Anchor{% /ntd %}.',
+        '',
+        '{% footnote id="x" %}Note to Draft: Public confirmation.{% /footnote %}',
+        '',
+        '{% rationale for="a" visibility="external-facing" %}Public confirmation.{% /rationale %}',
+        '',
+      ].join('\n'), { notes: { mode: 'footnotes' } });
+      expect(lookalike.certificate.passed).toBe(true);
 
       // A dropped note the body also shows cannot be told apart from a leak.
       const ambiguous = await failure(createDocumentFromMarkdoc([
@@ -449,6 +533,11 @@ describe('Traceability: notes to draft in created documents', () => {
         expect(await readFile(source, 'utf8')).toBe(repro());
         expect(await readdir(dir)).toEqual(before);
         expect((await readdir(out)).filter((name) => name.endsWith('.pull.json'))).toEqual([]);
+        // With no certificate beside the edited DOCX, the notes refusal still comes first.
+        const elsewhere = path.join(dir, 'elsewhere.docx');
+        let stderr = '';
+        expect(await runCli(['pull', elsewhere, source], { stdout: () => undefined, stderr: (text) => { stderr += text; } })).toBe(1);
+        expect(stderr).toContain('PULL_NOTES_UNSUPPORTED');
         // The API refuses too.
         expect((await failure(pullCreationEdits({ source: repro(), base: run.created, edited: await readFile(edited) })))?.code).toBe('PULL_NOTES_UNSUPPORTED');
       } finally {

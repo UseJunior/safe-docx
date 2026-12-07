@@ -49,9 +49,13 @@ for them with the same alarming opt-in compile uses (#1708).
   `visibility` (for example `precedent="…"`) is kept as metadata: it stays in
   the source, its name is recorded in the certificate, and it is never
   rendered. An extra attribute that folds (case, `-`, `_`) to `for` or
-  `visibility`, or is within a small edit distance of `visibility`, fails as a
-  misspelling, so typo protection for the required attributes stays. `ntd`
-  admits only `id`.
+  `visibility`, has the same letters in another order (`fro`), or is within a
+  small edit distance of `visibility`, fails as a misspelling, so typo
+  protection for the required attributes stays. `ntd` admits only `id`.
+  Markdoc's own parser diagnostics (a duplicate attribute, where Markdoc keeps
+  the last value; an unclosed tag) are checked on the source tree before any
+  note is classified or removed, so `visibility="internal"
+  visibility="external-facing"` fails rather than publishing the note.
 - **Errors (all fail closed before any output):** a rationale whose `for`
   names no anchor (`ORPHAN_RATIONALE`), a duplicate anchor id
   (`DUPLICATE_NTD_ID`), an anchor that no rationale attaches to
@@ -65,20 +69,30 @@ for them with the same alarming opt-in compile uses (#1708).
   mode (`INVALID_NOTES_MODE`).
 - **Verification:** the certificate gains a `notes` check, read from a fresh
   parse of the source and never from the lowering. It confirms each rendered
-  note is placed (comment range text, body and reference; or footnote text
-  with lead-in, right after its anchor) and nothing else is, and a leak check:
-  the text of every note that is not rendered must appear in no part of the
-  package (body, footnotes, comments, headers, footers, docProps, every other
-  part; markup-stripped text and raw XML). Both carry negative controls that
-  must be detected; the leak control plants a dropped note in
-  `word/document.xml` split over two runs. A dropped note whose text the
-  document is meant to show anyway cannot be told apart and fails the check.
+  note is placed (a comment range at the anchor's own paragraph and offsets,
+  with its body and its reference at the range end; or footnote text with its
+  lead-in, matched by reference order and referenced right after its anchor)
+  and nothing else is, and a leak check: the text of every note that is not
+  rendered, each paragraph and each of its sentences of 16 characters or more,
+  must appear in no part of the package (body, footnotes, comments, headers,
+  footers, docProps, every other part; markup-stripped text, decoded
+  attribute values and raw XML). Shorter fragments are not certified. Both
+  carry negative controls that must be detected: a missing comment, a comment
+  expected one paragraph on, and a note footnote with other text; and a
+  dropped note planted in `word/document.xml` split over two differently
+  formatted runs, as an attribute value opening with a character reference,
+  and as its shortest certified fragment alone. The check's diagnostics name
+  comments and footnotes by number and never copy read-back text, so a leak
+  is not repeated in the error or the certificate. A dropped note whose text
+  the document is meant to show anyway cannot be told apart and fails the
+  check.
 - **docx-core:** generation gains a `commentRange` inline (`CommentRangeSpec`)
   for span-level drafting notes: start and end edges in one body paragraph,
   one comment per note, ids from the shared annotation sequence, nothing
   written when drafting notes are disabled.
 - **`pull`:** a source holding `{% ntd %}` or `{% rationale %}` is refused
-  with `PULL_NOTES_UNSUPPORTED` before anything is read or written, so the
+  with `PULL_NOTES_UNSUPPORTED` before the certificate or the edited DOCX is
+  read and before anything is written, so the
   note source is never lost or rewritten. Carrying Word edits to comments or
   note footnotes back into rationale blocks is not part of this change.
 

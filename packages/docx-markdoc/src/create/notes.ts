@@ -1,6 +1,6 @@
 import Markdoc, { type Node as MarkdocNode } from '@markdoc/markdoc';
 import { RATIONALE_ATTRIBUTES } from '../markdoc.js';
-import { NOTES_MODES, creationError, lineOf, parseCreationFrontmatter, type NotesMode } from './validate.js';
+import { NOTES_MODES, checkParseErrors, creationError, lineOf, parseCreationFrontmatter, type NotesMode } from './validate.js';
 
 /**
  * Notes to draft in created documents (#1708).
@@ -121,10 +121,17 @@ function distance(a: string, b: string): number {
   return row[b.length]!;
 }
 
-/** The required attribute an extra attribute name is a misspelling of, if any. */
+/**
+ * The required attribute an extra attribute name is a misspelling of, if any:
+ * the same name after folding case, `-` and `_`; the same letters in another
+ * order (`fro`, `visiblity`); or, for a name of four letters or more, a small
+ * edit distance (`visibilty`).
+ */
 function misspelt(name: string, known: readonly string[]): string | undefined {
   const fold = (value: string) => value.toLowerCase().replace(/[-_]/gu, '');
+  const letters = (value: string) => [...fold(value)].sort().join('');
   return known.find((candidate) => fold(candidate) === fold(name)
+    || letters(candidate) === letters(name)
     || (candidate.length >= 4 && distance(fold(candidate), fold(name)) <= Math.min(2, Math.floor(candidate.length / 4))));
 }
 
@@ -178,6 +185,10 @@ function rationaleParagraphs(tag: MarkdocNode): MarkdocNode[][] {
  * against compile's rationale schema).
  */
 export function readSourceNotes(ast: MarkdocNode): SourceNotes {
+  // Parser diagnostics first, on the untouched tree: Markdoc keeps the last of
+  // duplicate attributes (visibility="internal" visibility="external-facing"
+  // would read as external-facing) and an unclosed tag swallows what follows.
+  ast.children.forEach(checkParseErrors);
   const anchors: SourceAnchor[] = [];
   const rationales: SourceRationale[] = [];
   const topLevelRationales = new Set<MarkdocNode>();

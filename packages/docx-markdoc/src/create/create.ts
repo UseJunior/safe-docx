@@ -471,23 +471,46 @@ const collapse = (value: string): string => value.normalize('NFC').replace(/[\s\
 
 const XML_ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 
-/** A part's text: its markup removed, entities decoded, whitespace collapsed. */
-function partText(xml: string): string {
-  return collapse(xml.replace(/<[^>]*>/gu, '').replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/giu, (whole, name: string) => {
+/** XML character and entity references decoded. */
+function decodeXml(value: string): string {
+  return value.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/giu, (whole, name: string) => {
     if (name[0] === '#') return String.fromCodePoint(name[1] === 'x' || name[1] === 'X' ? Number.parseInt(name.slice(2), 16) : Number(name.slice(1)));
     return XML_ENTITIES[name] ?? whole;
-  }));
+  });
+}
+
+/** A part's text: its markup removed, entities decoded, whitespace collapsed. */
+function partText(xml: string): string {
+  return collapse(decodeXml(xml.replace(/<[^>]*>/gu, '')));
+}
+
+/** A part's attribute values, each decoded and collapsed, kept apart from each other. */
+function partAttributes(xml: string): string {
+  return [...xml.matchAll(/\s[\w:.-]+\s*=\s*(?:"([^"]*)"|'([^']*)')/gu)].map((match) => collapse(decodeXml(match[1] ?? match[2] ?? ''))).join('\u0000');
+}
+
+/**
+ * What the leak check searches for, for one dropped note paragraph: the
+ * paragraph, and each of its sentences of at least 16 characters, so a leak
+ * of one sentence is caught as well as the whole. Shorter fragments are not
+ * certified.
+ */
+const LEAK_FRAGMENT_MIN = 16;
+function leakFragments(paragraph: string): string[] {
+  const sentences = paragraph.split(/(?<=[.!?;:])\s+/u).map(collapse).filter((sentence) => sentence.length >= LEAK_FRAGMENT_MIN);
+  return [paragraph, ...sentences];
 }
 
 const escapeXml = (value: string): string => value.replace(/&/gu, '&amp;').replace(/</gu, '&lt;').replace(/>/gu, '&gt;').replace(/"/gu, '&quot;');
 
-/** The parts (by name) whose text or raw XML holds one of `texts`. */
+/** The parts (by name) whose text, attribute values or raw XML hold one of `texts`. */
 function leakingParts(parts: ReadonlyMap<string, string>, texts: readonly string[]): string[] {
   const leaked: string[] = [];
   for (const [name, xml] of parts) {
     const text = partText(xml);
+    const attributes = partAttributes(xml);
     const raw = collapse(xml);
-    if (texts.some((secret) => text.includes(secret) || raw.includes(collapse(escapeXml(secret))) || raw.includes(secret))) leaked.push(name);
+    if (texts.some((secret) => text.includes(secret) || attributes.includes(secret) || raw.includes(collapse(escapeXml(secret))) || raw.includes(secret))) leaked.push(name);
   }
   return leaked;
 }
@@ -515,51 +538,98 @@ export async function notesCheck(
   const notes = readSourceNotes(ast);
   if (notes.anchors.length === 0 && readback.comments.length === 0) return undefined;
   const rendered = notes.anchors.flatMap((anchor) => anchor.rationales.map((rationale) => ({ anchor, rationale, as: noteRendering(rationale, settings) })));
-  const comments = rendered.filter((note) => note.as === 'comment').map(({ anchor, rationale }) => ({ text: collapse(anchor.text), body: collapse(rationale.paragraphs.join(' ')) }));
+  // Where each anchor kept for comments sits in the source projection: paragraph (non-empty paragraphs counted) and
+  // the text before, inside and after it, compared with where each comment range reads back (#1708).
+  const bodyTexts = expected.body.map((entry) => entry.text);
+  const anchorPlaces = new Map<string, { paragraph: number; text: string; start: number; end: number }>();
+  expected.body.forEach((entry, index) => (entry.noteAnchors ?? []).forEach((anchor) => {
+    anchorPlaces.set(anchor.id, { paragraph: nonEmptyOrdinal(bodyTexts, index), text: entry.text, start: anchor.start, end: anchor.end });
+  }));
+  const placeKey = (paragraph: number, text: string, start: number, end: number): string =>
+    `paragraph ${paragraph + 1}: ${normalizeOracleText(text.slice(0, start))}\u2038${normalizeOracleText(text.slice(start, end))}\u2038${normalizeOracleText(text.slice(end))}`;
+  const comments = rendered.filter((note) => note.as === 'comment').map(({ anchor, rationale }) => {
+    const place = anchorPlaces.get(anchor.id);
+    return {
+      text: collapse(anchor.text),
+      body: collapse(rationale.paragraphs.join(' ')),
+      place: place ? placeKey(place.paragraph, place.text, place.start, place.end) : null,
+    };
+  });
   const footnotes = rendered.filter((note) => note.as === 'footnote').map(({ anchor, rationale }) => ({
     anchor: collapse(anchor.text),
     paragraphs: rationale.paragraphs.map((paragraph, index) => collapse(index === 0 ? `${settings.leadIn ? `${settings.leadIn} ` : ''}${paragraph}` : paragraph)),
   }));
-  // The source's own footnote references, counted without the notes machinery.
-  const countReferences = (node: typeof ast): number => (node.type === 'tag' && node.tag === 'fnref' ? 1 : 0) + node.children.reduce((sum, child) => sum + countReferences(child), 0);
-  const authorFootnotes = countReferences(ast);
+  // Footnotes in reference order, read from the fresh parse: null for one of the source's own, else the index of the
+  // note footnote, which follows its anchor. A note footnote is then matched by number, never by its text.
+  const sequence: Array<number | null> = [];
+  let noteFootnotes = 0;
+  const walk = (node: typeof ast): void => {
+    if (node.type === 'tag' && (node.tag === 'footnote' || node.tag === 'rationale')) return;
+    if (node.type === 'tag' && node.tag === 'fnref') {
+      sequence.push(null);
+      return;
+    }
+    node.children.forEach(walk);
+    const anchor = node.type === 'tag' && node.tag === 'ntd' ? notes.anchors.find((candidate) => candidate.node === node) : undefined;
+    for (const rationale of anchor?.rationales ?? []) {
+      if (noteRendering(rationale, settings) === 'footnote') sequence.push(noteFootnotes++);
+    }
+  };
+  walk(ast);
+  const authorFootnotes = sequence.filter((slot) => slot === null).length;
 
+  // Mismatch messages name comments and footnotes by number and quote only source text that is rendered (anchor
+  // text), never what was read back: a misplaced or leaked note must not be copied into errors or the certificate.
   const placementMismatches = (wantComments: typeof comments, wantFootnotes: typeof footnotes): string[] => {
     const out: string[] = [];
     if (readback.comments.length !== wantComments.length) out.push(`expected ${wantComments.length} comment(s), read ${readback.comments.length}`);
     wantComments.forEach((want, index) => {
       const got = readback.comments[index];
       if (!got) return;
-      if (got.text === null || collapse(got.text) !== want.text) out.push(`comment ${index + 1} covers ${JSON.stringify(got.text)}, expected exactly ${JSON.stringify(want.text)}`);
-      else if (got.text !== got.text.trim()) out.push(`comment ${index + 1} covers ${JSON.stringify(got.text)}, with space outside its anchor`);
-      if (collapse(got.body.join(' ')) !== want.body) out.push(`comment ${index + 1} reads ${JSON.stringify(collapse(got.body.join(' ')).slice(0, 80))}, expected its note`);
-      if (!got.referenced) out.push(`comment ${index + 1} has no reference in the body`);
+      if (got.text === null || collapse(got.text) !== want.text) out.push(`comment ${index + 1} does not cover exactly its anchor ${JSON.stringify(want.text)}`);
+      else if (got.text !== got.text.trim()) out.push(`comment ${index + 1} covers space outside its anchor ${JSON.stringify(want.text)}`);
+      const gotPlace = got.start && got.end && got.start.paragraph === got.end.paragraph
+        ? placeKey(nonEmptyOrdinal(readback.paragraphs, got.start.paragraph), readback.paragraphs[got.start.paragraph] ?? '', got.start.offset, got.end.offset)
+        : null;
+      if (want.place === null || gotPlace !== want.place) out.push(`comment ${index + 1} is not on its anchor ${JSON.stringify(want.text)} where the source places it`);
+      if (collapse(got.body.join(' ')) !== want.body) out.push(`comment ${index + 1} does not read as its note`);
+      if (!got.reference) out.push(`comment ${index + 1} has no reference in the body`);
+      else if (!got.end || got.reference.paragraph !== got.end.paragraph || got.reference.offset !== got.end.offset) out.push(`comment ${index + 1} is referenced away from the end of its anchor`);
     });
     if (readback.footnotes.length !== authorFootnotes + wantFootnotes.length) {
       out.push(`expected ${authorFootnotes} footnote(s) of the source and ${wantFootnotes.length} note footnote(s), read ${readback.footnotes.length}`);
     }
-    // Note footnotes in anchor order, among the source's own: each matched in turn, its reference right after its anchor.
-    let next = 0;
-    readback.footnotes.forEach((paragraphs, index) => {
-      const want = wantFootnotes[next];
-      if (!want) return;
-      const reference = readback.footnoteReferences[index];
+    sequence.forEach((slot, index) => {
+      if (slot === null) return;
+      const want = wantFootnotes[slot];
+      const paragraphs = readback.footnotes[index];
+      if (!want || !paragraphs) return;
       const got = paragraphs.map((paragraph, p) => collapse(p === 0 ? paragraph.replace(new RegExp(`^${FOOTNOTE_MARK_SPACE}`, 'u'), '') : paragraph));
-      if (JSON.stringify(got) !== JSON.stringify(want.paragraphs)) return;
+      if (JSON.stringify(got) !== JSON.stringify(want.paragraphs)) out.push(`footnote ${index + 1} does not read as note ${slot + 1} with its lead-in`);
+      const reference = readback.footnoteReferences[index];
       const before = reference ? collapse((readback.paragraphs[reference.paragraph] ?? '').slice(0, reference.offset)) : '';
-      if (!before.endsWith(want.anchor)) out.push(`note footnote ${next + 1} sits after ${JSON.stringify(before.slice(-40))}, not after its anchor ${JSON.stringify(want.anchor)}`);
-      next += 1;
+      if (!before.endsWith(want.anchor)) out.push(`footnote ${index + 1} (note ${slot + 1}) is not referenced right after its anchor ${JSON.stringify(want.anchor)}`);
     });
-    if (next !== wantFootnotes.length) out.push(`found ${next} of ${wantFootnotes.length} note footnote(s) with their lead-in and text`);
     return out;
   };
   const mismatches = placementMismatches(comments, footnotes);
-  const placedControl = comments.length > 0 ? placementMismatches(comments.slice(1), footnotes).length > 0
-    : footnotes.length > 0 ? placementMismatches(comments, footnotes.slice(1)).length > 0
-    : placementMismatches([{ text: 'x', body: 'x' }], footnotes).length > 0;
+  // Placement negative controls, each of which must be detected: a missing comment, the first comment expected on the
+  // same text one paragraph on (a range moved to an identical span elsewhere), and the first note footnote expected
+  // without its lead-in and text. With no rendered note, a fake expected comment.
+  const movedPlace = (place: string | null): string => (place ?? 'paragraph 1: ').replace(/^paragraph (\d+):/u, (_whole, n: string) => `paragraph ${Number(n) + 1}:`);
+  const controls = [
+    ...(comments.length > 0 ? [
+      placementMismatches(comments.slice(1), footnotes),
+      placementMismatches(comments.map((comment, index) => (index === 0 ? { ...comment, place: movedPlace(comment.place) } : comment)), footnotes),
+    ] : []),
+    ...(footnotes.length > 0 ? [placementMismatches(comments, footnotes.map((note, index) => (index === 0 ? { ...note, paragraphs: ['x'] } : note)))] : []),
+    ...(comments.length === 0 && footnotes.length === 0 ? [placementMismatches([{ text: 'x', body: 'x', place: null }], footnotes)] : []),
+  ];
+  const placedControl = controls.every((found) => found.length > 0);
 
   // Leak check: the text of every note that is not rendered.
-  const secrets = [...new Set(rendered.filter((note) => note.as === null).flatMap(({ rationale }) => rationale.paragraphs.map(collapse)).filter(Boolean))];
+  const droppedParagraphs = [...new Set(rendered.filter((note) => note.as === null).flatMap(({ rationale }) => rationale.paragraphs.map(collapse)).filter(Boolean))];
+  const secrets = [...new Set(droppedParagraphs.flatMap(leakFragments))];
   const shown = [
     ...expected.body.map((entry) => entry.text),
     ...(expected.footnotes ?? []).flatMap((note) => note.paragraphs),
@@ -573,16 +643,22 @@ export async function notesCheck(
   const ambiguous = secrets.filter((secret) => shown.includes(secret));
   const parts = await packageParts(docx);
   const leakedParts = secrets.length === 0 ? [] : leakingParts(parts, secrets);
+  // Leak negative controls, one per channel, each of which must be detected in word/document.xml: a dropped note
+  // split over two runs; the same as an attribute value whose first character is a character reference; and the
+  // shortest certified fragment alone, in a paragraph with other text.
   let leakControl: boolean | 'not applicable' = 'not applicable';
   if (secrets.length > 0) {
-    const planted = new Map(parts);
-    const secret = secrets[0]!;
+    const plant = (markup: string): boolean => {
+      const planted = new Map(parts);
+      planted.set('word/document.xml', (parts.get('word/document.xml') ?? '').replace('</w:body>', `${markup}</w:body>`));
+      return leakingParts(planted, secrets).includes('word/document.xml');
+    };
+    const secret = droppedParagraphs[0]!;
     const half = Math.max(1, Math.floor(secret.length / 2));
-    planted.set('word/document.xml', (parts.get('word/document.xml') ?? '').replace(
-      '</w:body>',
-      `<w:p><w:r><w:t xml:space="preserve">${escapeXml(secret.slice(0, half))}</w:t></w:r><w:r><w:t xml:space="preserve">${escapeXml(secret.slice(half))}</w:t></w:r></w:p></w:body>`,
-    ));
-    leakControl = leakingParts(planted, secrets).includes('word/document.xml');
+    const fragment = [...secrets].sort((a, b) => a.length - b.length)[0]!;
+    leakControl = plant(`<w:p><w:r><w:t xml:space="preserve">${escapeXml(secret.slice(0, half))}</w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">${escapeXml(secret.slice(half))}</w:t></w:r></w:p>`)
+      && plant(`<w:p><w:bookmarkStart w:id="999999" w:name="&#${secret.codePointAt(0)!};${escapeXml(secret.slice(String.fromCodePoint(secret.codePointAt(0)!).length))}"/></w:p>`)
+      && plant(`<w:p><w:r><w:t xml:space="preserve">Before. ${escapeXml(fragment)} After.</w:t></w:r></w:p>`);
   }
   const leakOk = leakedParts.length === 0 && ambiguous.length === 0 && leakControl !== false;
   const passed = mismatches.length === 0 && placedControl && leakOk;

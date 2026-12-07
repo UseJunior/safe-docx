@@ -53,6 +53,8 @@ export type CommentReadback = {
   text: string | null;
   /** Whether the body holds a `w:commentReference` to it. */
   referenced: boolean;
+  /** Where its `w:commentReference` sits in the body, or null. */
+  reference: { paragraph: number; offset: number } | null;
   body: string[];
 };
 
@@ -379,7 +381,8 @@ async function readComments(read: (path: string) => Promise<string>, hasPart: bo
         ? paragraphs[start.paragraph]!.slice(start.offset, end.offset)
         : [paragraphs[start.paragraph]!.slice(start.offset), ...paragraphs.slice(start.paragraph + 1, end.paragraph), paragraphs[end.paragraph]!.slice(0, end.offset)].join('\n'))
       : null;
-    return { id, start, end, text, referenced: place('reference', id) !== null, body: bodies.get(id)! };
+    const reference = place('reference', id);
+    return { id, start, end, text, referenced: reference !== null, reference, body: bodies.get(id)! };
   });
 }
 
