@@ -8,6 +8,8 @@ import { isOption } from '../cli-options.js';
 import { createDocumentFromMarkdoc, type CreatedDocument, type CrossReferenceCheck } from './create.js';
 import { lowerCreationMarkdoc, NUMPAGES_FIELD_TOKEN, PAGE_FIELD_TOKEN, type CreationLowering } from './lower.js';
 import { comparePdfWords, projectSourceText, type PdfWordComparison } from './oracle.js';
+import type { NotesCheck } from './create.js';
+import { NOTES_MODES, type CreationNotesOptions, type NotesMode } from './notes.js';
 
 /** The pull record path for a certificate: `<stem>.pull.json` beside `<stem>.verification.json`. */
 export function pullRecordPath(certificatePath: string): string {
@@ -24,6 +26,10 @@ export type CreateCliArgs = {
   replace: boolean;
   /** Also rebuild over an edited or uncertified DOCX, keeping its bytes in a named directory. Implies `replace`. */
   overwriteEditedDocx: boolean;
+  /** `--notes`: what notes to draft become, over the frontmatter's `notes:` (#1708). */
+  notes?: NotesMode;
+  /** `--dangerously-include-internal-comments`: comments mode also renders internal notes; the outputs are named to say so. */
+  includeInternalComments: boolean;
 };
 
 /** The PDF verdict as recorded: page texts are dropped, and `words` holds the word-level comparison when the PDF rendered. */
@@ -66,9 +72,18 @@ export function parseCreateCliArgs(args: string[]): CreateCliArgs {
   let requirePdf = false;
   let replace = false;
   let overwriteEditedDocx = false;
+  let notes: NotesMode | undefined;
+  let includeInternalComments = false;
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index]!;
-    if (arg === '--style-profile') {
+    if (arg === '--notes') {
+      if (notes !== undefined) throw new CliUsageError('--notes may be supplied only once.', 'create');
+      const value = args[index + 1];
+      if (!value || !(NOTES_MODES as readonly string[]).includes(value)) throw new CliUsageError(`--notes requires ${NOTES_MODES.join(', ')}.`, 'create');
+      notes = value as NotesMode;
+      index += 1;
+    } else if (arg === '--dangerously-include-internal-comments') includeInternalComments = true;
+    else if (arg === '--style-profile') {
       if (profilePath !== undefined) throw new CliUsageError('--style-profile may be supplied only once.', 'create');
       profilePath = args[index + 1];
       if (!profilePath) throw new CliUsageError('--style-profile requires a JSON path.', 'create');
@@ -83,7 +98,18 @@ export function parseCreateCliArgs(args: string[]): CreateCliArgs {
   const [markdocPath, outputDir] = positional;
   if (!markdocPath || !outputDir || positional.length !== 2) throw new CliUsageError('create requires a Markdoc file and an output directory.', 'create');
   if (!pdf && requirePdf) throw new CliUsageError('--no-pdf and --require-pdf are mutually exclusive.', 'create');
-  return { markdocPath, outputDir, ...(profilePath ? { profilePath } : {}), pdf, requirePdf, replace, overwriteEditedDocx };
+  if (includeInternalComments && notes !== undefined && notes !== 'comments') {
+    throw new CliUsageError(`--dangerously-include-internal-comments renders internal notes as comments, so it cannot be combined with --notes ${notes}.`, 'create');
+  }
+  return { markdocPath, outputDir, ...(profilePath ? { profilePath } : {}), pdf, requirePdf, replace, overwriteEditedDocx, ...(notes ? { notes } : {}), includeInternalComments };
+}
+
+/** The suffix of every output's name when internal notes are included, as compile names its internal redline. */
+export const INTERNAL_NOTES_STEM_SUFFIX = ' - INTERNAL COMMENTS INCLUDED';
+
+/** The notes options a parsed command line asks for. */
+function notesOptionsOf(options: Pick<CreateCliArgs, 'notes' | 'includeInternalComments'>): CreationNotesOptions {
+  return { ...(options.notes ? { mode: options.notes } : {}), ...(options.includeInternalComments ? { dangerouslyIncludeInternalComments: true } : {}) };
 }
 
 async function existingKind(target: string): Promise<'file' | 'symlink' | 'other' | null> {
@@ -425,6 +451,20 @@ export function crossReferenceSummary(check: CrossReferenceCheck): string {
   return `cross-references ok (${counts}; ${controlsSummary(controls)})`;
 }
 
+/**
+ * The notes entry of the CLI summary (#1708): the mode, what was rendered and
+ * dropped, and the leak check. Internal notes included are a WARNING.
+ */
+export function notesSummary(check: NotesCheck): string {
+  const { notes, leak } = check;
+  const rendered = check.mode === 'footnotes' ? 'as footnotes' : check.mode === 'comments' ? 'as comments' : '';
+  return [
+    `notes ok (${check.mode}: ${plural(check.anchors, 'anchor')}, ${notes.rendered} rendered${rendered ? ` ${rendered}` : ''}, ${notes.dropped} dropped`,
+    `; ${controlsSummary({ placement: check.placed.negativeControlDetected, 'internal text absent': leak.negativeControlDetected })})`,
+    ...(check.internalIncluded ? ['; WARNING: internal notes are included as comments'] : []),
+  ].join('');
+}
+
 export function controlsSummary(controls: Record<string, boolean | 'not applicable'>): string {
   const names = Object.keys(controls);
   const noun = names.length === 1 ? 'negative control' : 'negative controls';
@@ -470,9 +510,9 @@ export type CreationLintResult = {
  * line, that `create` would, and it writes nothing: no DOCX is generated, no
  * output directory is created and no lock is taken.
  */
-export async function lintCreationSource(markdocPath: string, options: { profilePath?: string } = {}): Promise<CreationLintResult> {
+export async function lintCreationSource(markdocPath: string, options: { profilePath?: string; notes?: CreationNotesOptions } = {}): Promise<CreationLintResult> {
   const { profile } = await readCreationProfile(options.profilePath);
-  const lowering = lowerCreationMarkdoc(await readFile(markdocPath, 'utf8'), profile);
+  const lowering = lowerCreationMarkdoc(await readFile(markdocPath, 'utf8'), profile, options.notes ?? {});
   return {
     grammar: 'creation',
     valid: true,
@@ -552,7 +592,8 @@ export async function runCreateCommand(
 ): Promise<CreateCliResult> {
   const options = parseCreateCliArgs(args);
   const ops = { ...DEFAULT_FILE_OPS, ...deps.fileOps };
-  const stem = path.basename(options.markdocPath, path.extname(options.markdocPath));
+  // Internal notes in the DOCX are announced in every output's name, as compile names its internal redline.
+  const stem = `${path.basename(options.markdocPath, path.extname(options.markdocPath))}${options.includeInternalComments ? INTERNAL_NOTES_STEM_SUFFIX : ''}`;
   // A failed run publishes nothing, so it also takes back the directories it
   // created for the output directory, when they are still empty (#1627).
   const created = await makeOutputDirectory(options.outputDir);
@@ -689,6 +730,7 @@ async function createLocked(
     ...(profile === undefined ? {} : { profile }),
     ...(profileSource === undefined ? {} : { profileSource }),
     mirrorLabel: path.basename(outputs.docx),
+    notes: notesOptionsOf(options),
   });
 
   // The staging directory is created exclusively, so everything inside it is ours to remove.
@@ -711,7 +753,7 @@ async function createLocked(
         throw new DocxMarkdocError('CREATION_PDF_FAILED', `PDF check ${verdict.status}: ${verdict.reason ?? 'unknown'}${verdict.missingText ? ` (missing: ${verdict.missingText.join(' | ')})` : ''}.`, recordedPdf(verdict));
       }
       // Every source word must reach the PDF text layer, and the PDF may add only known generated text.
-      const words = verdict.status === 'passed' ? comparePdfWords(projectSourceText(source, { reader: 'libreoffice' }), verdict.pageTexts ?? [], verdict.layoutPageTexts) : undefined;
+      const words = verdict.status === 'passed' ? comparePdfWords(projectSourceText(source, { reader: 'libreoffice', notes: notesOptionsOf(options), ...(profile === undefined ? {} : { profile }) }), verdict.pageTexts ?? [], verdict.layoutPageTexts) : undefined;
       pdf = recordedPdf(verdict, words);
       if (words && !words.passed) {
         const first = words.missing[0] ?? words.unexplainedExtra[0];
@@ -771,6 +813,7 @@ async function createLocked(
         ? [`footnotes ok (${plural(checks.footnotes.notes, 'note')}, ${plural(checks.footnotes.references.actual, 'reference')}; ${controlsSummary({ 'note text': checks.footnotes.negativeControlDetected, 'dropped reference': checks.footnotes.references.negativeControlDetected })})`]
         : []),
       ...(checks.crossReferences ? [crossReferenceSummary(checks.crossReferences)] : []),
+      ...(checks.notes ? [notesSummary(checks.notes)] : []),
       'deterministic',
       propertiesSummary(created),
       `brownfield ok (${checks.brownfield.anchoredParagraphs} anchored)`,

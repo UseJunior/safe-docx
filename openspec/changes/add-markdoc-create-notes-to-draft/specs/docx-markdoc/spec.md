@@ -1,0 +1,81 @@
+## ADDED Requirements
+
+### Requirement: Notes to draft in created documents
+
+The creation grammar SHALL admit an inline `{% ntd id="…" %}…{% /ntd %}`
+anchor and top-level `{% rationale for="<id>" visibility="internal|external-facing" %}`
+blocks that attach notes to it. A notes mode (`comments`, `footnotes` or
+`none`) SHALL decide what the notes become; it SHALL be set by the
+`create --notes` option or API option, else the `notes:` frontmatter key, else
+`comments`. The anchor text SHALL stay in the body as ordinary text in every
+mode. An internal note SHALL reach the DOCX only in comments mode with the
+`--dangerously-include-internal-comments` opt-in, and every output's name
+SHALL then end in ` - INTERNAL COMMENTS INCLUDED`. The certificate SHALL
+verify the rendered notes and that the text of every note that is not
+rendered appears in no part of the package, each with a negative control.
+
+#### Scenario: [SDX-MDOC-NTD-01] comments mode puts one comment over exactly the anchor and no internal text in the package
+- **GIVEN** the issue repro: "The Provider will deliver the {% ntd id="term" %}Services within 30 days{% /ntd %}." with an external-facing rationale "Confirm the delivery period." and an internal rationale "Market range is 30 to 60 days."
+- **WHEN** it is created in comments mode (the default)
+- **THEN** the DOCX SHALL hold exactly one comment, whose range covers exactly "Services within 30 days", whose body is "Confirm the delivery period." and whose reference sits in the body
+- **AND** the body paragraph SHALL read "The Provider will deliver the Services within 30 days."
+- **AND** "Market range is 30 to 60 days." SHALL appear in no part of the package
+- **AND** the certificate's notes check SHALL pass with its placement and leak negative controls detected
+
+#### Scenario: [SDX-MDOC-NTD-02] footnotes mode puts one lead-in footnote after the anchor and drops internal notes
+- **GIVEN** the issue repro
+- **WHEN** it is created in footnotes mode
+- **THEN** the DOCX SHALL hold no comment and exactly one footnote, whose reference follows "Services within 30 days" and whose text is "Note to Draft: Confirm the delivery period." with "Note to Draft:" bold
+- **AND** "Market range is 30 to 60 days." SHALL appear in no part of the package
+- **AND** a style profile with `noteLeadIn` "Drafting Note:" and `noteLeadInStyle` "italic" SHALL give that lead-in in italic, and `noteLeadIn` "" SHALL give the note text alone
+- **AND** the footnote, round-trip and notes checks SHALL pass
+
+#### Scenario: [SDX-MDOC-NTD-03] none mode strips every note and keeps the anchor text
+- **GIVEN** the issue repro
+- **WHEN** it is created in none mode
+- **THEN** the DOCX SHALL hold no comment and no footnote, and the body paragraph SHALL read "The Provider will deliver the Services within 30 days."
+- **AND** neither note's text SHALL appear in any part of the package
+
+#### Scenario: [SDX-MDOC-NTD-04] the option overrides the frontmatter and comments is the default
+- **GIVEN** the repro with frontmatter `notes: footnotes`, and the repro without the key
+- **WHEN** each is created with and without a notes mode option
+- **THEN** without the option the first SHALL build in footnotes mode and the second in comments mode
+- **AND** with `--notes none` (or the API mode) both SHALL build in none mode
+- **AND** a `notes:` value outside comments, footnotes and none, and a `--notes` value outside them, SHALL fail
+
+#### Scenario: [SDX-MDOC-NTD-05] internal notes need the opt-in, only in comments mode, and are announced in the output names
+- **GIVEN** the issue repro
+- **WHEN** it is created in comments mode with `--dangerously-include-internal-comments`
+- **THEN** the DOCX SHALL hold two comments over "Services within 30 days", the external one and then the internal one
+- **AND** every output SHALL be named `<stem> - INTERNAL COMMENTS INCLUDED.<ext>` and the summary SHALL warn that internal notes are included
+- **AND** the opt-in SHALL fail with `--notes footnotes`, `--notes none` and frontmatter `notes: footnotes`
+
+#### Scenario: [SDX-MDOC-NTD-06] malformed notes fail closed
+- **GIVEN** sources with a rationale whose `for` names no anchor, two anchors with one id, an anchor without a rationale, a rationale without `visibility`, with `visibility="Internal"`, with a misspelt `visibilty=` attribute, an anchor inside another anchor, an anchor inside a fill-in and inside a footnote, an anchor holding a cross-reference, an anchor without text, a rationale inside a list item, and an anchor with an attribute other than `id`
+- **WHEN** each is created
+- **THEN** creation SHALL fail before writing any output with `ORPHAN_RATIONALE`, `DUPLICATE_NTD_ID`, `NTD_WITHOUT_RATIONALE`, `INVALID_RATIONALE` (three times), `INVALID_NTD` (four times), `INVALID_RATIONALE` and `INVALID_NTD` respectively
+- **AND** an anchor with bold, italic, underline and small caps text, in a heading, a list item and a table cell, SHALL build
+
+#### Scenario: [SDX-MDOC-NTD-07] metadata attributes are kept but never rendered
+- **GIVEN** an external-facing rationale with `precedent="Acme MSA s.4"` and an internal one with `source="call notes"`
+- **WHEN** the source is created in each mode
+- **THEN** neither attribute value SHALL appear in any part of the package
+- **AND** the certificate's notes check SHALL list the metadata attribute names `precedent` and `source`
+
+#### Scenario: [SDX-MDOC-NTD-08] a leak of internal text fails the build
+- **GIVEN** the issue repro and a lowering transform that appends the internal note's text to the body as a new paragraph, and one that turns the internal note into a second comment
+- **WHEN** each is created in comments mode without the opt-in
+- **THEN** creation SHALL fail with `CREATION_VERIFICATION_FAILED`, the notes check naming the leaked part (`word/document.xml`, `word/comments.xml`)
+- **AND** a dropped note whose text the body also shows SHALL fail the notes check as unverifiable
+
+#### Scenario: [SDX-MDOC-NTD-09] pull refuses a source with notes and leaves it untouched
+- **GIVEN** a created document whose source holds notes, edited in Word
+- **WHEN** `pull` runs on it, with and without `--apply`
+- **THEN** it SHALL fail with `PULL_NOTES_UNSUPPORTED`, and the source SHALL be unchanged and no pulled source or pull record SHALL be written
+
+#### Scenario: [SDX-MDOC-NTD-10] docx-core comment ranges cover a span of a body paragraph
+- **GIVEN** a DocumentSpec whose body paragraph holds a `commentRange` start with two notes, text runs and the matching end
+- **WHEN** it is generated
+- **THEN** each note SHALL be one comment whose `w:commentRangeStart` precedes the span's first run and whose `w:commentRangeEnd` and reference run follow its last, with ids from the sequence bookmarks share
+- **AND** with drafting notes disabled the paragraph SHALL hold no comment markers and no comments part
+- **AND** a range in a footnote or header, an unpaired edge, an edge opened twice and a start without notes SHALL fail spec validation

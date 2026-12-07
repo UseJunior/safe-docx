@@ -18,6 +18,7 @@ import {
 import { keepsPreviousWithNext, type KeepNextBlockKind } from './keep-next-rules.js';
 import { HEADING_CLAUSE_ILVL, RUN_IN_NUM_ID_PREFIX } from './list-numbering.js';
 import { CreationTheme, creationPlugins } from './theme.js';
+import { applyCreationNotes, noteRendering, type CreationNotesOptions, type CreationNotesSettings } from './notes.js';
 import {
   FIRST_PAGE_NONE,
   checkCreationSourceCharacters,
@@ -124,6 +125,13 @@ export type CreationLowering = {
    * paragraphs back to the source through it. Not part of the certificate.
    */
   paragraphEntries: number[];
+  /**
+   * The notes to draft (#1708): the settings the build used, and for each
+   * anchor (document order) its id, its text and each note's visibility and
+   * whether it was rendered (as a comment or a footnote) or dropped. No note
+   * text is recorded here.
+   */
+  notes: { settings: CreationNotesSettings; anchors: Array<{ id: string; text: string; notes: Array<{ visibility: 'internal' | 'external-facing'; rendered: 'comment' | 'footnote' | null; metadata: string[] }> }> };
 };
 
 type FooterDeclaration = {
@@ -262,7 +270,7 @@ function runText(runs: InlineSpec[], references: ReferenceTexts = NO_REFERENCES,
     if (run.kind === 'text') return run.text;
     if (run.kind === 'tab') return '\t';
     if (run.kind === 'break') return '\n';
-    if (run.kind === 'footnote' || run.kind === 'tableOfContentsEntry') return '';
+    if (run.kind === 'footnote' || run.kind === 'tableOfContentsEntry' || run.kind === 'commentRange') return '';
     if (run.kind === 'crossReference') {
       const target = references.texts.get(run.bookmark);
       const shown = run.show === 'text' ? target?.text
@@ -676,11 +684,14 @@ function applyNeighbourRules(section: SectionState, profile: CreationProfile): v
  *
  * @see https://github.com/UseJunior/safe-docx/issues/1162
  */
-export function lowerCreationMarkdoc(source: string, profileInput?: unknown): CreationLowering {
+export function lowerCreationMarkdoc(source: string, profileInput?: unknown, notesOptions: CreationNotesOptions = {}): CreationLowering {
   const profile = resolveCreationProfile(profileInput);
   checkCreationSourceCharacters(source);
   const ast = Markdoc.parse(source);
   const frontmatter = parseCreationFrontmatter(ast.attributes.frontmatter as string | undefined);
+  // Notes to draft resolve first, so the rest of the grammar sees footnotes, anchors or plain text (#1708).
+  const originalIndex = new Map<MarkdocNode, number>();
+  const notes = applyCreationNotes(ast, notesOptions, profile, originalIndex);
   validateCreationAst(ast.children, { fillIns: frontmatter.fillIns ?? 'markup', ...(frontmatter.headingNumbers ? { headingNumbers: frontmatter.headingNumbers } : {}) });
   normalizeSoftBreaks(ast);
   trimAnnotationSpace(ast);
@@ -695,7 +706,10 @@ export function lowerCreationMarkdoc(source: string, profileInput?: unknown): Cr
 
   const theme = new CreationTheme(profile, frontmatter.fillIns ?? 'markup', frontmatter.headingNumbers);
   theme.tableOfContents = ast.children.some((node) => (node.type === 'tag' ? node : soleInlineTag(node))?.tag === 'toc');
-  const plugins = creationPlugins(theme, footnoteBodies);
+  // Comments mode: each anchor's comments carry the document's author and creation date, never the clock.
+  const createdIso = frontmatter.date ? creationTimestamp(frontmatter.date) : CREATION_EPOCH_ISO;
+  const anchorNotes = new Map([...notes.comments].map(([id, texts]) => [id, texts.map((text) => ({ text, ...(frontmatter.author ? { author: frontmatter.author } : {}), dateIso: createdIso }))]));
+  const plugins = creationPlugins(theme, footnoteBodies, anchorNotes);
   let api!: RenderApi;
   api = createMarkdocxRenderer({
     theme,
@@ -719,7 +733,8 @@ export function lowerCreationMarkdoc(source: string, profileInput?: unknown): Cr
   const sections: SectionState[] = [{ entries: [], ...(firstFooter ? { footer: firstFooter } : {}), ...(firstHeader ? { header: firstHeader } : {}) }];
   let pendingPageBreak: MarkdocNode | null = null;
   let titleBlocks: BlockSpec[] | undefined;
-  for (const [nodeIndex, node] of ast.children.entries()) {
+  for (const [position, node] of ast.children.entries()) {
+    const nodeIndex = originalIndex.get(node) ?? position;
     const tag = node.type === 'tag' ? node : soleInlineTag(node);
     const current = sections.at(-1)!;
     // A footnote body is not a block of the body: a pending page break
@@ -868,5 +883,13 @@ export function lowerCreationMarkdoc(source: string, profileInput?: unknown): Cr
     profile,
     blocks: sections.flatMap((section, index) => section.entries.map((entry) => ({ kind: entry.kind, ...(entry.line === undefined ? {} : { line: entry.line }), section: index }))),
     paragraphEntries,
+    notes: {
+      settings: notes.settings,
+      anchors: notes.anchors.map((anchor) => ({
+        id: anchor.id,
+        text: anchor.text,
+        notes: anchor.rationales.map((rationale) => ({ visibility: rationale.visibility, rendered: noteRendering(rationale, notes.settings), metadata: Object.keys(rationale.metadata) })),
+      })),
+    },
   };
 }

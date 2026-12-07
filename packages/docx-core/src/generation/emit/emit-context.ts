@@ -43,6 +43,25 @@ export class DraftingNoteCollector {
     this.collected.push({ id, note });
     return id;
   }
+
+  /** Comment ids of the span-level ranges opened and not yet closed, by key. */
+  private readonly open = new Map<string, number[]>();
+
+  /** Allocate one comment id per note of a span-level range opening under `key`. */
+  openRange(key: string, notes: readonly DraftingNoteSpec[]): number[] {
+    if (this.open.has(key)) throw new GenerationInternalError(`Comment range '${key}' opened twice`);
+    const ids = notes.map((note) => this.allocate(note));
+    this.open.set(key, ids);
+    return ids;
+  }
+
+  /** The comment ids of the range `key` opened, which it now closes. */
+  closeRange(key: string): number[] {
+    const ids = this.open.get(key);
+    if (!ids) throw new GenerationInternalError(`Comment range '${key}' closed without being opened`);
+    this.open.delete(key);
+    return ids;
+  }
 }
 
 /**

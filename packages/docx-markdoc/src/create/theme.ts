@@ -1,5 +1,5 @@
 import type { Node as MarkdocNode } from '@markdoc/markdoc';
-import { bookmarkNameForSlug, type CrossReferenceNumber, type InlineSpec, type NumberingSpec, type ParagraphSpec, type TableSpec } from '@usejunior/docx-core';
+import { bookmarkNameForSlug, type CrossReferenceNumber, type DraftingNoteSpec, type InlineSpec, type NumberingSpec, type ParagraphSpec, type TableSpec } from '@usejunior/docx-core';
 import type { BlockTagPlugin, InlineStyle, InlineTagPlugin, RenderApi, Theme } from '../markdocx/engine.js';
 import {
   CREATION_STYLE,
@@ -337,6 +337,7 @@ function columnWidths(raw: unknown, columns: number, total: number): number[] {
 export function creationPlugins(
   theme: CreationTheme,
   footnotes: ReadonlyMap<string, MarkdocNode> = new Map(),
+  anchorNotes: ReadonlyMap<string, DraftingNoteSpec[]> = new Map(),
 ): { blockTags: BlockTagPlugin[]; inlineTags: InlineTagPlugin[] } {
   const signerSegment = (api: RenderApi, value: string): InlineSpec[] =>
     api.renderInlineChildren({ type: 'inline', attributes: {}, children: [{ type: 'text', attributes: { content: value }, children: [] }] } as unknown as MarkdocNode, {});
@@ -430,6 +431,22 @@ export function creationPlugins(
     },
     { tag: 'literal', renderInline: (node, api, style) => theme.withLiteral(() => api.renderInlineChildren(node, style)) },
     { tag: 'fill', renderInline: (node, api, style) => theme.fill(style, () => api.renderInlineChildren(node, style)) },
+    {
+      // A note-to-draft anchor in comments mode (#1708): a comment range over
+      // exactly the anchor's runs, one comment per note. Notes resolution left
+      // only anchors with notes to place in the tree.
+      tag: 'ntd',
+      renderInline: (node, api, style) => {
+        const key = String(node.attributes.id);
+        const notes = anchorNotes.get(key);
+        if (!notes || notes.length === 0) throw new Error(`ntd id="${key}" reached rendering without notes`);
+        return [
+          { kind: 'commentRange', edge: 'start', key, notes },
+          ...api.renderInlineChildren(node, style),
+          { kind: 'commentRange', edge: 'end', key },
+        ];
+      },
+    },
     {
       // The mark carries no run formatting of its own: it takes the
       // FootnoteReference style whatever bold, underline or small caps surrounds it.

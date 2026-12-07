@@ -1,6 +1,8 @@
 import Markdoc, { type Node as MarkdocNode } from '@markdoc/markdoc';
 import { keepsPreviousWithNext, runInKeepsWithNext } from './keep-next-rules.js';
 import { parseCreationFrontmatter } from './validate.js';
+import { applyCreationNotes, type CreationNotesOptions } from './notes.js';
+import { resolveCreationProfile } from './profile.js';
 
 /**
  * Independent round-trip oracle for `docx-markdoc create` (#1185).
@@ -661,9 +663,16 @@ function tableOfContentsEntries(ast: MarkdocNode, headings: ReadonlyMap<MarkdocN
   return entries;
 }
 
-/** Read the expected plain text straight from the Markdoc source. */
-export function projectSourceText(source: string, options: { reader?: ProjectionReader } = {}): SourceProjection {
+/**
+ * Read the expected plain text straight from the Markdoc source. Notes to
+ * draft (#1708) are resolved on the syntax tree first, with the same notes
+ * options and style profile as the build: an anchor reads as its text, and in
+ * footnote mode each external-facing note is a footnote after it. The notes
+ * check of create verifies the notes themselves against the source.
+ */
+export function projectSourceText(source: string, options: { reader?: ProjectionReader; notes?: CreationNotesOptions; profile?: unknown } = {}): SourceProjection {
   const ast = Markdoc.parse(source);
+  applyCreationNotes(ast, options.notes ?? {}, resolveCreationProfile(options.profile));
   const reader = options.reader ?? 'word';
   const { texts: crossReferences, places } = crossReferenceTexts(ast, reader);
   const position: WalkPosition = { lists: new Map(), footnote: false };

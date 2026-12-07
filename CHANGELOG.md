@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- `docx-markdoc create` writes notes to draft. An inline
+  `{% ntd id="…" %}…{% /ntd %}` marks the anchor text and top-level
+  `{% rationale for="…" visibility="internal|external-facing" %}` blocks
+  attach notes to it. `--notes comments` (the default) makes each
+  external-facing note a Word comment over exactly the anchor;
+  `--notes footnotes` makes it a footnote after the anchor, opened by a
+  "Note to Draft:" lead-in set in the style profile (`noteLeadIn`,
+  `noteLeadInStyle`); `--notes none` drops them. The `notes:` frontmatter key
+  sets the mode when the option is absent. Internal notes never reach the
+  DOCX unless comments mode runs with `--dangerously-include-internal-comments`,
+  which renames every output `<stem> - INTERNAL COMMENTS INCLUDED`. Other
+  rationale attributes (such as `precedent=`) are metadata, never rendered.
+  The certificate's new `notes` check verifies the placement and that no
+  dropped note's text appears in any part of the package, with negative
+  controls; `pull` refuses sources with notes. docx-core generation gains a
+  `commentRange` inline for comments over a span of a paragraph. (#1708)
 - `compareDocuments` tracks a header or footer that holds a simple field
   (`w:fldSimple`, such as Word's `Page <PAGE>` footer) when the header or
   footer is attached, dropped, or comes or goes with a section break. Before,

@@ -6,7 +6,7 @@ import { CliUsageError, DocxMarkdocError } from '../errors.js';
 import { writeNewFiles } from '../output.js';
 import { pullRecordPath } from './cli-create.js';
 import { createDocumentFromMarkdoc } from './create.js';
-import { pullCreationEdits, type PullChange, type PullDiagnostic } from './pull.js';
+import { assertPullableSource, pullCreationEdits, type PullChange, type PullDiagnostic } from './pull.js';
 
 /** `pull` exit codes: nothing changed, changes or diagnostics reported, and (from the CLI's error path) an error. */
 export const PULL_EXIT = { unchanged: 0, changed: 2, error: 1 } as const;
@@ -143,6 +143,7 @@ export async function runPullCommand(args: readonly string[]): Promise<{ exitCod
   if (sha256(source) !== certificate.sourceSha256) {
     throw new DocxMarkdocError('PULL_SOURCE_CHANGED', `${markdocPath} is not the source ${path.basename(certificatePath)} certifies (its SHA-256 differs), so the edits cannot be placed against it. Pull against the .mdoc the last build was made from.`);
   }
+  assertPullableSource(source);
   let profile: unknown = certificate.profile;
   const profilePath = parsed.values.get('--style-profile');
   if (profilePath !== undefined) {
