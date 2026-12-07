@@ -177,7 +177,7 @@ import {
 import { atComparisonBoundary } from '../boundary.js';
 import { choosePlaceholderRevisionDate, finalizePlaceholderRevisionDates } from '../revisionDateOmission.js';
 import { admitComparisonInputs, enforceParagraphLimit, type AdmittedComparisonInputs } from '../admission.js';
-import { planUnchangedRunElision, restoreElidedRuns } from './unchangedRunElision.js';
+import { paragraphIds, planUnchangedRunElision, restoreElidedRuns } from './unchangedRunElision.js';
 import type { ComparisonLimits } from '../compare-types.js';
 import { inDegradationStory, recordDegradation, recordDegradations } from '../degradations.js';
 import { isReservedNoteEntry } from './reservedNoteEntry.js';
@@ -2466,11 +2466,6 @@ function mayElideUnchangedRuns(options: AtomizerOptions): boolean {
 }
 
 /** Paragraph ids (`w14:paraId`) in some XML, upper-cased as Word compares them. */
-/** Upper-cased `w14:paraId` values in `xml`, under any prefix and either quote. */
-function paragraphIdsIn(xml: string): string[] {
-  return [...xml.matchAll(/:paraId\s*=\s*["']([^"']*)/gu)].map((match) => match[1]!.toUpperCase());
-}
-
 /**
  * Put the set-aside runs back into the reduced redline. The plan only sets
  * aside blocks whose paragraph ids occur nowhere else in either input, so a
@@ -2481,7 +2476,7 @@ async function restoreUnchangedRuns(
   redline: Buffer,
   plan: NonNullable<Awaited<ReturnType<typeof planUnchangedRunElision>>>,
 ): Promise<Buffer | undefined> {
-  const restoredIds = plan.restore.flatMap(paragraphIdsIn);
+  const restoredIds = plan.restore.flatMap(paragraphIds);
   if (restoredIds.length > 0) {
     const restoredSet = new Set(restoredIds);
     if (restoredSet.size !== restoredIds.length) return undefined;
@@ -2489,7 +2484,7 @@ async function restoreUnchangedRuns(
     for (const path of archive.listFiles()) {
       if (!path.endsWith('.xml')) continue;
       const xml = await archive.getFile(path);
-      if (xml !== null && xml.includes('paraId') && paragraphIdsIn(xml).some((id) => restoredSet.has(id))) return undefined;
+      if (xml !== null && xml.includes('paraId') && paragraphIds(xml).some((id) => restoredSet.has(id))) return undefined;
     }
   }
   return restoreElidedRuns(redline, plan);

@@ -105,7 +105,7 @@ function bodyBlocks(xml: string): { blocks: Block[]; bodyClose: number } | undef
   let at = tagEnd(xml, bodyOpen);
   if (at < 0 || xml[at - 2] === '/') return undefined;
   // A declaration on the body would scope prefixes the block checks read by spelling.
-  if (/\sxmlns[:=]/u.test(xml.slice(bodyOpen, at))) return undefined;
+  if (/\sxmlns(?::|\s*=)/u.test(xml.slice(bodyOpen, at))) return undefined;
   const blocks: Block[] = [];
   let depth = 0;
   let blockStart = -1;
@@ -194,7 +194,8 @@ function hasPlainTagSyntax(xml: string): boolean {
     const end = tagEnd(xml, open);
     if (end < 0) return false;
     const tag = xml.slice(open, end);
-    if (/['&]|\s=|=\s|\sxmlns[:=]/u.test(tag)) return false;
+    // A `>` before the tag's own end sits inside a value, where the range and field patterns would stop early.
+    if (/['&]|\s=|=\s|\sxmlns[:=]/u.test(tag) || tag.indexOf('>') !== tag.length - 1) return false;
     at = end;
   }
   return true;
@@ -358,25 +359,49 @@ function replaceRuns(xml: string, blocks: readonly Block[], spans: ReadonlyArray
 }
 
 /**
- * The root start tag binds `w` and, where present, `r` to their usual
- * namespaces, and no other prefix to either, so the checks that read those
- * prefixes by spelling see every WordprocessingML element and relationship
- * reference.
+ * The namespace bindings the root start tag declares, by prefix, as an XML
+ * parser reads them (character references decoded, any prefix spelling), or
+ * undefined unless they bind `w`, and where present `r`, to their usual
+ * namespaces, no other prefix to either, and no default namespace. The block
+ * checks read `w:` and `r:` by spelling, so they see every
+ * WordprocessingML element and relationship reference only under these
+ * bindings.
  */
-function usualPrefixes(xml: string): boolean {
+function rootBindings(xml: string): Map<string, string> | undefined {
   const rootOpen = xml.search(/<w:document[\s>]/u);
-  if (rootOpen < 0) return false;
+  if (rootOpen < 0) return undefined;
   const end = tagEnd(xml, rootOpen);
-  if (end < 0) return false;
-  const root = xml.slice(rootOpen, end);
-  const binding = (prefix: string): string | undefined =>
-    root.match(new RegExp(`\\sxmlns:${prefix}="([^"]*)"`, 'u'))?.[1];
-  if (binding('w') !== W_NS) return false;
-  const r = binding('r');
-  if (r !== undefined && r !== R_NS) return false;
-  if (/\sxmlns\s*=/u.test(root)) return false;
-  return [...root.matchAll(/\sxmlns:([\w.-]+)\s*=\s*["']([^"']*)/gu)].every(([, prefix, uri]) =>
-    (uri !== R_NS || prefix === 'r') && (uri !== W_NS || prefix === 'w'));
+  if (end < 0) return undefined;
+  const startTag = xml.slice(rootOpen, end);
+  const root = parseXml(startTag.endsWith('/>') ? startTag : `${startTag}</w:document>`).documentElement;
+  const bindings = new Map<string, string>();
+  for (let index = 0; index < root.attributes.length; index++) {
+    const attribute = root.attributes.item(index)!;
+    if (attribute.name === 'xmlns') return undefined;
+    if (attribute.prefix === 'xmlns') bindings.set(attribute.localName, attribute.value);
+  }
+  if (bindings.get('w') !== W_NS) return undefined;
+  for (const [prefix, uri] of bindings) {
+    if ((uri === R_NS && prefix !== 'r') || (uri === W_NS && prefix !== 'w')) return undefined;
+  }
+  return bindings;
+}
+
+/** Prefixes used by element and attribute names in plainly written markup. */
+function prefixesUsed(xml: string): Set<string> {
+  const prefixes = new Set<string>();
+  let at = 0;
+  while (at < xml.length) {
+    const open = xml.indexOf('<', at);
+    if (open < 0) break;
+    const end = tagEnd(xml, open);
+    if (end < 0) break;
+    for (const match of xml.slice(open, end).replace(/"[^"]*"/gu, '""').matchAll(/(?:^<\/?|\s)([^\s<>/="':]+):/gu)) {
+      prefixes.add(match[1]!);
+    }
+    at = end;
+  }
+  return prefixes;
 }
 
 /**
@@ -394,9 +419,24 @@ function reserializeBlocks(revisedXml: string, blockXml: string): string {
   return serialized.slice(open + '<w:body>'.length, close);
 }
 
-/** Upper-cased `w14:paraId` values in `xml`, under any prefix and either quote. */
-function paragraphIds(xml: string): string[] {
-  return [...xml.matchAll(/:paraId\s*=\s*["']([^"']*)/gu)].map((match) => match[1]!.toUpperCase());
+const PREDEFINED_ENTITIES: Readonly<Record<string, string>> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+
+/** An attribute value with its character and predefined entity references decoded, as a parser reads it. */
+function decodedAttributeValue(value: string): string {
+  return value.replace(/&(?:#x([0-9a-fA-F]+)|#(\d+)|(\w+));/gu, (reference, hex: string | undefined, decimal: string | undefined, name: string | undefined) => {
+    if (name !== undefined) return PREDEFINED_ENTITIES[name] ?? reference;
+    const code = Number.parseInt(hex ?? decimal!, hex ? 16 : 10);
+    return code <= 0x10ffff ? String.fromCodePoint(code) : reference;
+  });
+}
+
+/**
+ * Upper-cased paragraph id values in `xml`: every `paraId` attribute under
+ * any prefix, either quote, references decoded. Counting other namespaces'
+ * `paraId` too only sets less aside.
+ */
+export function paragraphIds(xml: string): string[] {
+  return [...xml.matchAll(/:paraId\s*=\s*(["'])(.*?)\1/gsu)].map((match) => decodedAttributeValue(match[2]!).toUpperCase());
 }
 
 /** How often each paragraph id occurs across every XML part of a package. */
@@ -426,7 +466,9 @@ export async function planUnchangedRunElision(original: Buffer, revised: Buffer)
   const originalXml = await originalArchive.getDocumentXml();
   const revisedXml = await revisedArchive.getDocumentXml();
   if (originalXml.includes(MARKER_PREFIX) || revisedXml.includes(MARKER_PREFIX)) return undefined;
-  if (!usualPrefixes(originalXml) || !usualPrefixes(revisedXml)) return undefined;
+  const originalBindings = rootBindings(originalXml);
+  const revisedBindings = rootBindings(revisedXml);
+  if (!originalBindings || !revisedBindings) return undefined;
   const originalBody = bodyBlocks(originalXml);
   const revisedBody = bodyBlocks(revisedXml);
   if (!originalBody || !revisedBody) return undefined;
@@ -449,9 +491,12 @@ export async function planUnchangedRunElision(original: Buffer, revised: Buffer)
   };
   const plainGap = (xml: string, blocks: readonly Block[], index: number): boolean =>
     index === 0 || xml.slice(blocks[index - 1]!.end, blocks[index]!.start).trim() === '';
+  // Equal text means equal content only where every prefix it uses names the same namespace on both sides.
+  const sameBindings = (r: number): boolean => [...prefixesUsed(revisedBlocks[r]!)]
+    .every((prefix) => originalBindings.get(prefix) === revisedBindings.get(prefix));
   const runs = elidedRuns(
     anchors,
-    (o, r) => originalSelfContained[o]! && revisedSelfContained[r]! && uniqueParagraphIds(o, r),
+    (o, r) => originalSelfContained[o]! && revisedSelfContained[r]! && sameBindings(r) && uniqueParagraphIds(o, r),
     (o, r) => plainGap(originalXml, originalBody.blocks, o) && plainGap(revisedXml, revisedBody.blocks, r),
   );
   if (runs.length === 0) return undefined;

@@ -324,7 +324,8 @@ opens, separates or closes outside it, or a paragraph id found elsewhere in
 either document. A block is also compared when its markup is not written
 the plain way Word writes it (a namespace declared inside it or on the
 body, single-quoted or entity-bearing attribute values, a comment inside
-it), and a comment between blocks ends a run. If a placeholder does not
+it), or when a prefix it uses names different namespaces in the two
+documents; a comment between blocks ends a run. If a placeholder does not
 come back exactly once and unchanged, the full documents are compared
 instead; if the full documents are over the paragraph limit, that refusal
 comes after the reduced comparison.
