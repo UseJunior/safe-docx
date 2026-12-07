@@ -120,6 +120,10 @@ describe('Traceability: unrendered x- metadata keys in creation frontmatter', ()
       const spaced = await failure(`---\nversion : 3\n---\n${body}`);
       expect(spaced?.message).toContain("write it as 'x-version: 3'.");
       expect((await createDocumentFromMarkdoc(`---\nx-version: 3\n---\n${body}`)).certificate.passed).toBe(true);
+      // A value holding U+2028 or U+2029 (one frontmatter line, but not matched by a regex '.') keeps both hints, and the rewrite builds.
+      expect((await failure(`---\ntitel: A\u2029B\n---\n${body}`))?.message).toContain("Did you mean 'title'?");
+      expect((await failure(`---\nversion : A\u2028B\n---\n${body}`))?.message).toContain("write it as 'x-version: A\u2028B'.");
+      expect((await createDocumentFromMarkdoc(`---\nx-version: A\u2028B\n---\n${body}`)).certificate.passed).toBe(true);
       // Underscores, case and longer keys: two edits are allowed from eight characters on.
       expect((await failure(`---\nlast_modified_by: X\n---\n${body}`))?.message).toContain("Did you mean 'last-modified-by'?");
       expect((await failure(`---\nheadr-alin: right\n---\n${body}`))?.message).toContain("Did you mean 'header-align'?");

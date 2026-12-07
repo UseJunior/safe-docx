@@ -617,13 +617,14 @@ function nearestFrontmatterKey(key: string): string | undefined {
  * (`version : 3` is told `x-version: 3`), so it can be pasted as is.
  */
 function unsupportedFrontmatterMessage(line: string, lineNumber: number): string {
-  const parsed = /^([A-Za-z0-9_-]+)\s*:\s*(.*)$/u.exec(line);
+  // The key through the first colon; the value is sliced, not matched, since `.` would stop at U+2028 / U+2029.
+  const parsed = /^([A-Za-z0-9_-]+)\s*:/u.exec(line);
   const key = parsed?.[1];
   const meant = key === undefined ? undefined : nearestFrontmatterKey(key);
   const head = `Unsupported frontmatter line ${lineNumber}: '${line}'.${meant ? ` Did you mean '${meant}'?` : ''}`;
   const allowed = `Allowed keys: ${[...CREATION_FRONTMATTER_KEYS].join(', ')}.`;
   const metadata = !meant && key !== undefined && !/^x-/iu.test(key) && CREATION_METADATA_KEY_RE.test(`x-${key}:`)
-    ? `To keep it as metadata that is never rendered, write it as 'x-${key}: ${parsed![2]}'.`
+    ? `To keep it as metadata that is never rendered, write it as 'x-${key}: ${line.slice(parsed![0].length).trim()}'.`
     : 'Keys starting x- and an ASCII letter or digit (x-version: 3) are metadata that is never rendered.';
   return `${head} ${allowed} ${metadata}`;
 }
