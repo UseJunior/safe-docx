@@ -5,8 +5,8 @@
 This inventory adjudicates every package-root export before the tagged-spine breaking release.
 “Deprecated” means retained for one release; “breaking removal” means intentionally absent now.
 
-- Stable compatibility surface: 77
-- Deprecated for one release: 22
+- Stable compatibility surface: 92
+- Deprecated for one release: 23
 - Documented breaking removals: 58
 
 | Symbol | Kind | Source | Present | Disposition |
@@ -55,8 +55,22 @@ This inventory adjudicates every package-root export before the tagged-spine bre
 | `compareSourceProjectedFormattingFidelity` | function | `src/tagged/formattingFidelity.ts` | yes | stable compatibility |
 | `CompareStats` | interface | `src/compare-types.ts` | yes | stable compatibility |
 | `compareTexts` | function | `src/tagged/trackChangesAcceptorAst.ts` | yes | stable compatibility |
+| `COMPARISON_ERROR_DETAILS` | value | `src/redaction.ts` | yes | stable compatibility |
+| `COMPARISON_ERROR_FAMILIES` | value | `src/errors.ts` | yes | stable compatibility |
+| `ComparisonDegradation` | interface | `src/compare-types.ts` | yes | stable compatibility |
+| `ComparisonDegradationKind` | type | `src/compare-types.ts` | yes | stable compatibility |
+| `ComparisonDiagnostics` | interface | `src/compare-types.ts` | yes | stable compatibility |
+| `ComparisonError` | class | `src/errors.ts` | yes | stable compatibility |
+| `ComparisonErrorDetail` | type | `src/redaction.ts` | yes | stable compatibility |
+| `ComparisonErrorFamily` | type | `src/errors.ts` | yes | stable compatibility |
+| `comparisonErrorInfo` | function | `src/errors.ts` | yes | stable compatibility |
+| `ComparisonErrorOptions` | interface | `src/errors.ts` | yes | stable compatibility |
+| `ComparisonInputError` | class | `src/errors.ts` | yes | stable compatibility |
+| `ComparisonInternalError` | class | `src/errors.ts` | yes | stable compatibility |
+| `ComparisonLimits` | interface | `src/compare-types.ts` | yes | stable compatibility |
 | `ComparisonStrategy` | type | `src/compare-types.ts` | yes | deprecate one release |
 | `ComparisonStrategyFallbackReason` | type | `src/compare-types.ts` | yes | deprecate one release |
+| `ComparisonTimeoutError` | class | `src/errors.ts` | yes | stable compatibility |
 | `ComparisonUnit` | interface | `@usejunior/docx-core` | no | breaking removal |
 | `ComparisonUnitAtom` | interface | `@usejunior/docx-core` | no | breaking removal |
 | `computeAtomLcs` | function | `src/baselines/atomizer/atomLcs.ts` | no | breaking removal |
@@ -65,6 +79,7 @@ This inventory adjudicates every package-root export before the tagged-spine bre
 | `createComparisonUnitAtom` | function | `src/atomizer.ts` | no | breaking removal |
 | `createRevisionIdState` | function | `src/move-detection.ts` | no | breaking removal |
 | `DEFAULT_COMPARE_REVISION_GROUPING` | value | `src/compare-types.ts` | yes | stable compatibility |
+| `DEFAULT_COMPARISON_LIMITS` | value | `src/admission.ts` | yes | stable compatibility |
 | `DEFAULT_RECONSTRUCTION_MODE` | value | `src/comparison-defaults.ts` | no | breaking removal |
 | `detectFormatChangesInAtomList` | function | `src/format-detection.ts` | no | breaking removal |
 | `detectMovesInAtomList` | function | `src/move-detection.ts` | no | breaking removal |
@@ -97,7 +112,7 @@ This inventory adjudicates every package-root export before the tagged-spine bre
 | `getStatusFromRevisionTracking` | function | `src/atomizer.ts` | no | breaking removal |
 | `groupElementsByTagNameNS` | function | `src/markupCompatibility.ts` | yes | stable compatibility |
 | `groupIntoBlocks` | function | `src/move-detection.ts` | no | breaking removal |
-| `hasFldCharInsideDel` | function | `@usejunior/docx-core` | yes | stable compatibility |
+| `hasFldCharInsideDel` | function | `@usejunior/docx-core` | yes | deprecate one release |
 | `hashElement` | function | `src/atomizer.ts` | no | breaking removal |
 | `IdentityInterner` | class | `src/atomizer.ts` | no | breaking removal |
 | `isLeafNode` | function | `src/atomizer.ts` | no | breaking removal |
@@ -118,6 +133,7 @@ This inventory adjudicates every package-root export before the tagged-spine bre
 | `normalizeParagraphProperties` | function | `src/format-detection.ts` | no | breaking removal |
 | `normalizeRunProperties` | function | `src/propertyNaming.ts` | yes | stable compatibility |
 | `normalizeText` | function | `src/tagged/trackChangesAcceptorAst.ts` | yes | stable compatibility |
+| `NoteDefinitionComparisonDeclinedError` | class | `src/tagged/ancillaryNoteComparison.ts` | yes | stable compatibility |
 | `PARAGRAPH_LEVEL_TAGS` | value | `src/atomizer.ts` | no | breaking removal |
 | `PARAGRAPH_PROPERTY_FRIENDLY_NAMES` | value | `src/format-detection.ts` | no | breaking removal |
 | `ParagraphPropertyMismatchDetails` | interface | `src/compare-types.ts` | yes | stable compatibility |
@@ -178,11 +194,15 @@ This inventory adjudicates every package-root export before the tagged-spine bre
 | `date` | stable compatibility |
 | `detectMoves` | stable compatibility |
 | `engine` | breaking removal |
+| `errorDetail` | stable compatibility |
 | `ignoreFormatting` | stable compatibility |
+| `limits` | stable compatibility |
 | `maxWordRefinementChangeRanges` | breaking removal |
 | `premergeRuns` | breaking removal |
 | `reconstructionMode` | breaking removal |
+| `revisionFidelity` | stable compatibility |
 | `revisionGrouping` | stable compatibility |
+| `timeBudgetMs` | stable compatibility |
 
 ## Public result fields
 
@@ -193,6 +213,7 @@ This inventory adjudicates every package-root export before the tagged-spine bre
 | `comparisonStrategyFallbackReason` | no | breaking removal |
 | `comparisonStrategyRequested` | no | breaking removal |
 | `comparisonStrategyUsed` | no | breaking removal |
+| `diagnostics` | yes | stable compatibility |
 | `document` | yes | stable compatibility |
 | `engine` | yes | truthful tagged replacement |
 | `fallbackDiagnostics` | no | breaking removal |

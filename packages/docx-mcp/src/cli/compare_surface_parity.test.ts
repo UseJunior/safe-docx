@@ -225,4 +225,25 @@ describe('compare surfaces share one revision-grouping default', () => {
       });
     },
   );
+
+  test('both CLIs forward --ignore-formatting and --revision-fidelity to the library', async ({
+    given, when, then,
+  }: AllureBddContext) => {
+    const pair = await given('one word that becomes bold', () => writePair(
+      '<w:p><w:r><w:t>Plain word</w:t></w:r></w:p>',
+      '<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>Plain word</w:t></w:r></w:p>'));
+    const flags = ['--ignore-formatting', '--revision-fidelity'];
+    const outputs = await when('each CLI runs with both flags', async () => ({
+      expected: await libraryXml(pair, { ignoreFormatting: true, revisionFidelity: true }),
+      tracked: await libraryXml(pair),
+      docxComparison: await docxComparisonCliXml(pair, 'ignore-formatting', flags),
+      safeDocx: await safeDocxCliXml(pair, 'ignore-formatting', flags),
+    }));
+    await then('each CLI output equals the library output, which tracks no formatting change', () => {
+      expect(outputs.docxComparison).toBe(outputs.expected);
+      expect(outputs.safeDocx).toBe(outputs.expected);
+      expect(outputs.expected).not.toContain('rPrChange');
+      expect(outputs.tracked).toContain('rPrChange');
+    });
+  });
 });

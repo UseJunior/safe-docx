@@ -145,6 +145,16 @@ describe('DocxArchive', () => {
       });
     });
 
+    test('stamps parts written without a date with the fixed 1980 epoch, so saves do not depend on the clock', async () => {
+      const archive = await DocxArchive.create();
+      archive.setFile('word/media/image.bin', Buffer.from([1, 2, 3]));
+      archive.setDocumentXml(await archive.getDocumentXml());
+      const JSZip = (await import('jszip')).default;
+      const zip = await JSZip.loadAsync(await archive.save());
+      const dates = Object.values(zip.files).filter((entry) => !entry.dir).map((entry) => entry.date.toISOString());
+      expect(new Set(dates)).toEqual(new Set(['1980-01-01T00:00:00.000Z']));
+    });
+
     test('can pin arbitrary replacement metadata for deterministic projection', async () => {
       const archive = await DocxArchive.create();
       const epoch = new Date('2006-01-01T00:00:00.000Z');

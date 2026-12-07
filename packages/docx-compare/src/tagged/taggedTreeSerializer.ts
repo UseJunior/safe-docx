@@ -7,7 +7,7 @@ import {
   REVISION_ID_ELEMENT_NAME_SET,
   WML,
 } from '@usejunior/docx-core';
-import { alignComparisonSequences, tokenizeComparisonText } from '../textAlignment.js';
+import { alignKeyedSequences, tokenizeComparisonText } from '../textAlignment.js';
 import type { RevisionAttribution, RevisionGroupingPolicy } from '../compare-types.js';
 import { DEFAULT_COMPARE_REVISION_GROUPING } from '../compare-types.js';
 import { getChangedPropertyNames } from '../propertyNaming.js';
@@ -37,6 +37,22 @@ import {
   type TaggedMoveRelation,
   type TaggedNode,
 } from './taggedTree.js';
+import { ComparisonError } from '../errors.js';
+import { appendAll, maxOf } from '@usejunior/docx-core';
+
+/**
+ * A requested attribution range the comparison cannot express as one
+ * distinct interval of tracked revisions: its edit emitted no revision, or
+ * its revisions overlap another range's. A refusal of the requested ranges,
+ * not an engine fault (docx-markdoc reports it as an ambiguous rationale).
+ */
+function revisionAttributionUnavailable(message: string, operationId: string): ComparisonError {
+  return new ComparisonError(message, {
+    code: 'REVISION_ATTRIBUTION_UNAVAILABLE',
+    family: 'UnsupportedContent',
+    detail: { operationId },
+  });
+}
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -49,19 +65,29 @@ const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
  * Text-box, header/footer and note stories do not publish unrepresented
  * changes, so there the comparison still refuses it.
  */
-export class UnsupportedBlockContainerRevisionError extends Error {
+export class UnsupportedBlockContainerRevisionError extends ComparisonError {
   constructor(
     readonly change: 'insert' | 'delete',
     readonly container: 'sdt' | 'customXml',
     readonly partPath: string = 'word/document.xml',
   ) {
-    super(`Unsupported ${change} of a block-level ${container} container`);
+    super(`Unsupported ${change} of a block-level ${container} container`, {
+      code: 'UNSUPPORTED_BLOCK_CONTAINER_REVISION',
+      family: 'UnsupportedContent',
+    });
     this.name = 'UnsupportedBlockContainerRevisionError';
   }
 }
 
 const OPERATION_PROVENANCE_ATTRIBUTE = 'data-safe-docx-operation';
 export const COMPARISON_REVISION_ATTRIBUTE = 'data-safe-docx-comparison-revision';
+/**
+ * Private marker on a run that word refinement kept as common text but
+ * whose direct formatting changed (#937): its `w:rPrChange` is a format
+ * change the tagged tree does not see, so the statistics count it from the
+ * published story. Stripped with the revision markers.
+ */
+export const COMPARISON_FORMAT_FRAGMENT_ATTRIBUTE = 'data-safe-docx-comparison-format-fragment';
 const DIRECT_PROPERTY_BY_CONTAINER: Readonly<Record<string, string>> = {
   p: 'w:pPr',
   r: 'w:rPr',
@@ -870,7 +896,8 @@ function markWholeParagraph(
   return paragraph;
 }
 
-interface WholeParagraphMoveEndpoint {
+/** @internal */
+export interface WholeParagraphMoveEndpoint {
   paragraph: WmlElement;
   predecessor?: WmlElement;
   terminal: boolean;
@@ -918,7 +945,8 @@ function closesBodyStory(container: WmlElement): boolean {
     (candidate.namespaceURI === W_NS && candidate.localName === 'sectPr'));
 }
 
-function wholeParagraphMoveEndpoint(
+/** @internal Exported for the #1056 guard test only. */
+export function wholeParagraphMoveEndpoint(
   root: WmlElement,
   direction: 'From' | 'To',
   rangeId: number,
@@ -935,6 +963,16 @@ function wholeParagraphMoveEndpoint(
   if (startParent.namespaceURI === W_NS && startParent.localName === 'p') {
     paragraph = startParent;
     if (endParent !== paragraph && endParent !== paragraph.parentNode) return undefined;
+    // A body-level end belongs to this one paragraph only when nothing but
+    // range boundaries lies between them; otherwise the range spans later
+    // blocks, and containing its end in the paragraph would shorten it (#1056).
+    if (endParent !== paragraph) {
+      const blocks = childElements(endParent);
+      const paragraphIndex = blocks.indexOf(paragraph);
+      const endIndex = blocks.indexOf(end);
+      if (paragraphIndex < 0 || endIndex <= paragraphIndex || blocks.slice(paragraphIndex + 1, endIndex)
+        .some((block) => !RANGE_BOUNDARY_LOCALS.has(block.localName))) return undefined;
+    }
     const children = childElements(paragraph);
     const startIndex = children.indexOf(start);
     const endIndex = endParent === paragraph ? children.indexOf(end) : children.length;
@@ -995,7 +1033,13 @@ function containWholeParagraphMoveRange(
   if (start.parentNode !== endpoint.paragraph) {
     start.parentNode!.removeChild(start);
     const { paragraphProperties } = paragraphMarkProperties(endpoint.paragraph);
-    endpoint.paragraph.insertBefore(start, paragraphProperties?.nextSibling ?? endpoint.paragraph.firstChild);
+    // After w:pPr when there is one (w:pPr must stay the first child), else
+    // first. A w:pPr that is the last child (an empty paragraph) has a null
+    // nextSibling, which means append, not "fall back to firstChild".
+    endpoint.paragraph.insertBefore(
+      start,
+      paragraphProperties ? paragraphProperties.nextSibling : endpoint.paragraph.firstChild,
+    );
   }
   if (containEnd && end.parentNode !== endpoint.paragraph) {
     end.parentNode!.removeChild(end);
@@ -2060,6 +2104,28 @@ function insertSectionBoundaryParagraphs(root: WmlElement): void {
   }
 }
 
+/**
+ * Remove comparison-authored content revisions that hold no content: a
+ * `w:ins`/`w:del` whose runs carry nothing but `w:rPr` (#1150). Such a run
+ * renders nothing and Accept and Reject give the same text with or without
+ * it, but Word lists the wrapper as an empty revision and the range
+ * statistics counted it (a one-word edit reported two deletions). Paragraph
+ * mark and table row markers are not content revisions and stay.
+ */
+function dropContentFreeComparisonRevisions(root: WmlElement): void {
+  const wrappers = Array.from(root.getElementsByTagNameNS(W_NS, '*')).filter((element) =>
+    (element.localName === 'ins' || element.localName === 'del')
+    && element.getAttribute(COMPARISON_REVISION_ATTRIBUTE) === '1'
+    && !['rPr', 'trPr', 'tcPr'].includes((element.parentNode as Element | null)?.localName ?? ''));
+  for (const wrapper of wrappers) {
+    const children = childElements(wrapper as WmlElement);
+    const contentFree = children.length > 0 && children.every((child) =>
+      child.namespaceURI === W_NS && child.localName === 'r'
+      && childElements(child).every((part) => part.localName === 'rPr'));
+    if (contentFree) wrapper.parentNode?.removeChild(wrapper);
+  }
+}
+
 function wrapPreserved(node: WmlElement, stack: readonly RevisionProvenance[]): WmlElement {
   let current = node;
   for (let index = stack.length - 1; index >= 0; index--) {
@@ -2122,10 +2188,14 @@ function refineRunReplacement(
     originalContent.every((child, index) => child.localName === revisedContent[index]!.localName)
   ) {
     const emitted: WmlElement[] = [];
-    const tabTextOnly = originalContent.some((child) => child.localName === 'tab')
-      && originalContent.every((child, index) => (child.localName === 't' || child.localName === 'tab')
-        && (child.localName !== 'tab' || new XMLSerializer().serializeToString(child)
-          === new XMLSerializer().serializeToString(revisedContent[index]!)));
+    // Text whose run also carries other content (#1026 tabs, #1169 a w:br
+    // Word and python-docx write in the same run as the text): when every
+    // non-text child is the same on both sides, those children are emitted
+    // unchanged below and only a changed w:t differs, so it is refined at
+    // word granularity like a run holding text alone.
+    const auxiliaryContentUnchanged = originalContent.every((child, index) => child.localName === 't'
+      || new XMLSerializer().serializeToString(child)
+        === new XMLSerializer().serializeToString(revisedContent[index]!));
     const fragmentRun = (source: WmlElement, content: WmlElement): WmlElement => {
       const run = cloneElement(source);
       for (const child of childElements(run)) {
@@ -2142,7 +2212,7 @@ function refineRunReplacement(
       } else {
         const beforeText = beforeChild.textContent ?? '';
         const afterText = afterChild.textContent ?? '';
-        if (tabTextOnly && beforeChild.localName === 't' && afterChild.localName === 't'
+        if (auxiliaryContentUnchanged && beforeChild.localName === 't' && afterChild.localName === 't'
             && beforeText.length > 0 && afterText.length > 0 && beforeText !== afterText) {
           const beforeRun = fragmentRun(original, beforeChild);
           const afterRun = fragmentRun(revised, afterChild);
@@ -2155,7 +2225,7 @@ function refineRunReplacement(
             revisionGrouping,
           );
           if (refined) {
-            emitted.push(...refined);
+            appendAll(emitted, refined);
             continue;
           }
         }
@@ -2276,6 +2346,7 @@ function emitCommonRun(
         changedProperties: getChangedPropertyNames(before, after),
       },
     }, allocateRevision());
+    live.setAttribute(COMPARISON_FORMAT_FRAGMENT_ATTRIBUTE, '1');
   }
   return live;
 }
@@ -2630,11 +2701,16 @@ function refineSimpleRunGap(
   // Among equally long alignments, prefer pairing tokens whose runs share
   // formatting, so a space beside an inserted formatted word is not taken for
   // the differently formatted space already there (#743).
-  const minimalAlignment = alignComparisonSequences(
-    left,
-    right,
-    (a, b) => a.value === b.value,
-    (a, b) => runPropertySignature(a.run) === runPropertySignature(b.run),
+  const signatures = new Map<WmlElement, string>();
+  const signatureOf = (run: WmlElement): string => {
+    let signature = signatures.get(run);
+    if (signature === undefined) signatures.set(run, signature = runPropertySignature(run));
+    return signature;
+  };
+  const minimalAlignment = alignKeyedSequences(
+    left.map((token) => token.value),
+    right.map((token) => token.value),
+    { original: left.map((token) => signatureOf(token.run)), revised: right.map((token) => signatureOf(token.run)) },
   );
   const bridgeMatches = revisionGrouping === 'readable-whitespace' && concatenate
     ? new Set(minimalAlignment.matches.flatMap((match, index, matches) => {
@@ -2840,19 +2916,19 @@ function emitAtomicRetargetedField(
     const newTypes = fieldTypes(newRun);
     if (oldTypes.join('|') !== newTypes.join('|')) break;
     if (cursor === start && oldTypes[0] !== 'begin') break;
-    instructions.original.push(...Array.from(
+    appendAll(instructions.original, Array.from(
       oldRun.getElementsByTagNameNS(W_NS, WML.INSTR_TEXT.localName),
       (instruction) => instruction.textContent ?? '',
     ));
-    instructions.revised.push(...Array.from(
+    appendAll(instructions.revised, Array.from(
       newRun.getElementsByTagNameNS(W_NS, WML.INSTR_TEXT.localName),
       (instruction) => instruction.textContent ?? '',
     ));
-    controls.original.push(...Array.from(
+    appendAll(controls.original, Array.from(
       oldRun.getElementsByTagNameNS(W_NS, WML.FLD_CHAR.localName),
       (field) => new XMLSerializer().serializeToString(field),
     ));
-    controls.revised.push(...Array.from(
+    appendAll(controls.revised, Array.from(
       newRun.getElementsByTagNameNS(W_NS, WML.FLD_CHAR.localName),
       (field) => new XMLSerializer().serializeToString(field),
     ));
@@ -3028,7 +3104,7 @@ function emitNode(
       }
       if (child.tag !== 'both' && child.paragraphJoin) {
         if (child.paragraphJoin.members[0] === child) {
-          emitted.push(...emitParagraphJoin(child.paragraphJoin, (part) => emitNode(
+          appendAll(emitted, emitParagraphJoin(child.paragraphJoin, (part) => emitNode(
             part, plan, 'revised', moves, allocateRevision, allocateBookmarkId,
             originalBookmarkIds, splitBookmarkIds, revisionGrouping,
           ), allocateRevision));
@@ -3091,7 +3167,7 @@ function emitNode(
       }
       const atomicField = emitAtomicRetargetedField(node.children, index, plan, allocateRevision);
       if (atomicField) {
-        emitted.push(...atomicField.emitted);
+        appendAll(emitted, atomicField.emitted);
         index = atomicField.end - 1;
         continue;
       }
@@ -3150,7 +3226,7 @@ function emitNode(
               spanned,
             );
             if (refined) {
-              emitted.push(...refined);
+              appendAll(emitted, refined);
               index = end - 1;
               refinedGap = true;
               break;
@@ -3164,7 +3240,7 @@ function emitNode(
           !moveFor(child, moves) && !moveFor(next, moves)) {
         const refined = refineRunReplacement(child, next, allocateRevision, revisionGrouping);
         if (refined) {
-          emitted.push(...refined);
+          appendAll(emitted, refined);
           index++;
           continue;
         }
@@ -3197,8 +3273,15 @@ function emitNode(
   if (node.tag === 'both' && node.opaque && base.namespaceURI === W_NS && base.localName === 'sectPr') {
     // An aligned section is published whole from the revised side (#1100).
     // A prior w:sectPrChange in that input is not this comparison's revision
-    // and would be reverted by Reject All; drop it as the delta path does.
+    // and would be reverted by Reject All; drop it as the delta path does,
+    // unless the original carries the same record: then Reject All of the
+    // original reverts it too, and it is preserved like any prior revision
+    // (#1632).
+    const originalRecord = node.original.namespaceURI === W_NS && node.original.localName === 'sectPr'
+      ? childElements(node.original).find((child) => child.namespaceURI === W_NS && child.localName === 'sectPrChange')
+      : undefined;
     for (const stale of childElements(base).filter((child) => child.localName === 'sectPrChange')) {
+      if (originalRecord && canonicalElement(stale) === canonicalElement(originalRecord)) continue;
       base.removeChild(stale);
     }
   }
@@ -3355,23 +3438,35 @@ export function serializeTaggedTree(
     ...Array.from(root.getElementsByTagNameNS(W_NS, 'bookmarkEnd')),
   ]).map((element) => Number(element.getAttributeNS(W_NS, 'id')))
     .filter((id) => Number.isSafeInteger(id) && id >= 0);
-  let nextBookmarkId = Math.max(-1, ...usedBookmarkIds) + 1;
+  let nextBookmarkId = maxOf(-1, usedBookmarkIds) + 1;
   const originalBookmarkIds = new Map<string, string>();
   // When one endpoint of an original range is side-only but its counterpart is
   // aligned on both sides, the aligned marker cannot remain unconditional: it
   // would pair with both the deleted original endpoint and the inserted revised
   // endpoint. Split that shared marker into del/ins alternatives atomically.
   const splitBookmarkIds = new Set<string>();
-  const findSplitBookmarkIds = (node: TaggedNode): void => {
+  const findSplitBookmarkIds = (node: TaggedNode, joinPart = false): void => {
     if (node.tag === 'original') {
       const boundary = representative(node, 'original');
       if (boundary?.localName === 'bookmarkStart' || boundary?.localName === 'bookmarkEnd') {
         const id = boundary.getAttributeNS(W_NS, 'id');
         if (id) splitBookmarkIds.add(id);
+      } else if (boundary && node.children.length === 0 && !node.paragraphJoin && !joinPart) {
+        // A deleted paragraph (or other leaf) is emitted whole, so an endpoint
+        // inside it is not a node of its own: a bookmark starting at the
+        // opening of a deleted paragraph and ending in a kept one (#1533).
+        // A paragraph join (or one of its parts) is not deleted, only its
+        // mark is, so its markers stay where they are.
+        for (const tag of ['bookmarkStart', 'bookmarkEnd'] as const) {
+          for (const inner of Array.from(boundary.getElementsByTagNameNS(W_NS, tag))) {
+            const id = inner.getAttributeNS(W_NS, 'id');
+            if (id) splitBookmarkIds.add(id);
+          }
+        }
       }
     }
-    node.children.forEach(findSplitBookmarkIds);
-    paragraphJoinParts(node).forEach(findSplitBookmarkIds);
+    for (const child of node.children) findSplitBookmarkIds(child, joinPart);
+    for (const part of paragraphJoinParts(node)) findSplitBookmarkIds(part, true);
   };
   findSplitBookmarkIds(tree);
   const revisionGrouping = options.revisionGrouping ?? DEFAULT_COMPARE_REVISION_GROUPING;
@@ -3403,6 +3498,7 @@ export function serializeTaggedTree(
   // a deletion, which must not include fields re-expressed from simple ones.
   expandRevisionWrappedSimpleFields(emitted);
   hoistLiteralInsertionsFromDeletedFieldInstructions(emitted);
+  dropContentFreeComparisonRevisions(emitted);
   if (revisionGrouping === 'readable-semantic') {
     groupReadableSemanticRevisions(emitted, {
       allocateRevision,
@@ -3411,11 +3507,9 @@ export function serializeTaggedTree(
     });
   }
   if (!options.retainComparisonRevisionMarkers) {
-    if (emitted.hasAttribute(COMPARISON_REVISION_ATTRIBUTE)) {
-      emitted.removeAttribute(COMPARISON_REVISION_ATTRIBUTE);
-    }
-    for (const element of Array.from(emitted.getElementsByTagName('*'))) {
+    for (const element of [emitted, ...Array.from(emitted.getElementsByTagName('*'))]) {
       element.removeAttribute(COMPARISON_REVISION_ATTRIBUTE);
+      element.removeAttribute(COMPARISON_FORMAT_FRAGMENT_ATTRIBUTE);
     }
   }
   return new XMLSerializer().serializeToString(emitted);
@@ -3466,15 +3560,16 @@ export function resolveTaggedRevisionAttributions(
   const intervals = expected.map((operationId) => {
     const entries = attributed.get(operationId) ?? [];
     if (entries.length === 0) {
-      throw new Error(`operation ${operationId} has no emitted attributed revision`);
+      throw revisionAttributionUnavailable(`operation ${operationId} has no emitted attributed revision`, operationId);
     }
     return { operationId, entries, start: entries[0]!.index, end: entries.at(-1)!.index };
   });
   const ordered = [...intervals].sort((left, right) => left.start - right.start);
   for (let index = 1; index < ordered.length; index++) {
     if (ordered[index]!.start <= ordered[index - 1]!.end) {
-      throw new Error(
+      throw revisionAttributionUnavailable(
         `operation attribution ranges overlap: ${ordered[index - 1]!.operationId} and ${ordered[index]!.operationId}`,
+        ordered[index]!.operationId,
       );
     }
   }

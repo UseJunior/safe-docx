@@ -604,12 +604,14 @@ describe('NVCA SPA regression: footnote anchor surfacing (#185)', () => {
     let eligible: Array<{ id: number; display_number: number; anchored_paragraph_id: string }>;
     let nodes: Array<{ id: string; text: string }>;
 
-    await given('the NVCA SPA source document is open and its 109 footnotes are listed', async () => {
+    await given('the NVCA SPA source document is open and its 108 footnotes are listed', async () => {
       ({ mgr, filePath } = await openSPA());
       const notes = await getFootnotes(mgr, { file_path: filePath });
       assertSuccess(notes, 'get_footnotes');
       const all = notes.footnotes as Array<{ id: number; display_number: number; text: string; anchored_paragraph_id: string | null }>;
-      expect(all).toHaveLength(109);
+      // 111 w:footnote entries: separator, continuationSeparator and
+      // continuationNotice are reserved (ST_FtnEdn) and not listed (#1588).
+      expect(all).toHaveLength(108);
       eligible = all.filter(
         (n): n is typeof n & { anchored_paragraph_id: string } =>
           n.display_number > 0 && n.text.trim().length > 0 && n.anchored_paragraph_id !== null,

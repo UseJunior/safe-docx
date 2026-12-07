@@ -2401,6 +2401,30 @@
       ]
     },
     {
+      "id": "ECMA-PART1-17-18-33",
+      "title": "ST_FtnEdn special footnote and endnote types",
+      "classification": "targeted",
+      "citation": {
+        "standard": "ECMA-376",
+        "edition": 5,
+        "part": 1,
+        "section": "17.18.33"
+      },
+      "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
+      "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:ST_FtnEdn",
+      "claimRationale": "The type lists `normal` and three special notes the application places\nitself: `separator`, `continuationSeparator` (\"placed between the main text\ncontents and the continued footnotes/endnotes on all subsequent pages\") and\n`continuationNotice` (\"placed on the bottom of each page where the note shall\ncontinue\"). `isReservedFootnote` treats all three as reserved, so footnote\nlisting and display numbering skip them (#1588).",
+      "evidence": [
+        {
+          "kind": "source",
+          "path": "packages/docx-core/src/primitives/footnotes.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-core/src/primitives/reserved_footnote_types.test.ts"
+        }
+      ]
+    },
+    {
       "id": "ECMA-PART1-17-18-59",
       "title": "ST_NumberFormat alphabetic list numbers",
       "classification": "targeted",
@@ -7558,6 +7582,19 @@
       "occurrences": [
         {
           "contextPath": "schema/type:CT_TextScale"
+        }
+      ]
+    },
+    {
+      "id": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:ST_FtnEdn",
+      "schemaPath": "spec-compliance/ecma-376/schemas/transitional/wml.xsd",
+      "conformanceClass": "transitional",
+      "targetNamespace": "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+      "kind": "type",
+      "name": "ST_FtnEdn",
+      "occurrences": [
+        {
+          "contextPath": "schema/type:ST_FtnEdn"
         }
       ]
     },

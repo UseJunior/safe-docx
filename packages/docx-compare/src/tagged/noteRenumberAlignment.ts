@@ -1,6 +1,9 @@
 import { XMLSerializer } from '@xmldom/xmldom';
-import { type DocxArchive, OOXML, parseXml } from '@usejunior/docx-core';
+import { countOperation, type DocxArchive, OOXML, parseXml } from '@usejunior/docx-core';
 import { canonicalNoteId } from './ancillaryFieldSafety.js';
+import { currentTimeBudget } from '../timeBudget.js';
+import { isReservedNoteEntry } from './reservedNoteEntry.js';
+import { rethrowIfAborting } from '../errors.js';
 
 const W = OOXML.W_NS;
 const serializer = new XMLSerializer();
@@ -13,8 +16,10 @@ interface NoteSide {
   references: Element[];
   /** Reference IDs in document order. */
   sequence: string[];
-  /** Every non-separator definition, by ID. */
+  /** Every non-reserved definition, by ID. */
   entries: Map<string, Element>;
+  /** IDs of the reserved entries (separators, continuation notice). */
+  reservedIds: Set<string>;
 }
 
 const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -78,7 +83,7 @@ async function readRelationships(archive: DocxArchive, kind: NoteKind): Promise<
   const relationships = new Map<string, { key: string; external: boolean }>();
   if (!xml) return relationships;
   let document: Document;
-  try { document = parseXml(xml); } catch { return; }
+  try { document = parseXml(xml); } catch (error) { rethrowIfAborting(error); return; }
   for (const relationship of Array.from(document.getElementsByTagNameNS(PACKAGE_RELATIONSHIPS, 'Relationship'))) {
     relationships.set(relationship.getAttribute('Id') ?? '', {
       key: JSON.stringify([relationship.getAttribute('Type'), relationship.getAttribute('Target')]),
@@ -88,10 +93,6 @@ async function readRelationships(archive: DocxArchive, kind: NoteKind): Promise<
   return relationships;
 }
 
-function isSeparator(entry: Element): boolean {
-  const type = entry.getAttributeNS(W, 'type');
-  return type === 'separator' || type === 'continuationSeparator';
-}
 
 async function readSide(archive: DocxArchive, kind: NoteKind): Promise<NoteSide | undefined> {
   const part = `word/${kind}s.xml`;
@@ -107,7 +108,8 @@ async function readSide(archive: DocxArchive, kind: NoteKind): Promise<NoteSide 
   try {
     document = parseXml(await archive.getDocumentXml());
     notes = parseXml(notesXml);
-  } catch {
+  } catch (error) {
+    rethrowIfAborting(error);
     return; // Publication diagnoses malformed parts.
   }
   const references = Array.from(document.getElementsByTagNameNS(W, `${kind}Reference`));
@@ -118,19 +120,26 @@ async function readSide(archive: DocxArchive, kind: NoteKind): Promise<NoteSide 
     sequence.push(id);
   }
   const entries = new Map<string, Element>();
+  // Reserved entries (separators, continuation notice) are never renumbered,
+  // but their ids stay taken: a fresh id must not collide with them.
+  const reservedIds = new Set<string>();
   for (const entry of Array.from(notes.getElementsByTagNameNS(W, kind))) {
     const id = canonicalNoteId(entry.getAttributeNS(W, 'id') ?? '');
-    if (id === undefined || entries.has(id)) return;
-    if (!isSeparator(entry)) entries.set(id, entry);
+    if (id === undefined || entries.has(id) || reservedIds.has(id)) return;
+    if (isReservedNoteEntry(entry)) reservedIds.add(id);
+    else entries.set(id, entry);
   }
   if (sequence.some((id) => !entries.has(id))) return;
-  return { document, notes, references, sequence, entries };
+  return { document, notes, references, sequence, entries, reservedIds };
 }
 
 /** Longest common subsequence of two key lists, as index pairs. */
 function alignByKey(left: string[], right: string[]): Array<[number, number]> {
+  countOperation('dp.noteAlignByKey.cells', (left.length + 1) * (right.length + 1));
+  const budget = currentTimeBudget();
   const table = Array.from({ length: left.length + 1 }, () => new Array<number>(right.length + 1).fill(0));
   for (let i = left.length - 1; i >= 0; i--) {
+    budget.check('dp.noteAlignByKey');
     for (let j = right.length - 1; j >= 0; j--) {
       table[i]![j] = left[i] === right[j]
         ? table[i + 1]![j + 1]! + 1
@@ -190,8 +199,12 @@ export async function alignRenumberedNoteIds(
     for (const [i, j] of pairs) mapping.set(original.sequence[i]!, revised.sequence[j]!);
     if ([...mapping].every(([from, to]) => from === to)) continue;
     const targets = new Set(mapping.values());
+    // A target that is one of the original's reserved ids would duplicate it.
+    if ([...targets].some((id) => original.reservedIds.has(id))) continue;
     let next = 1n;
-    for (const id of [...original.entries.keys(), ...revised.entries.keys()]) {
+    for (const id of [
+      ...original.entries.keys(), ...revised.entries.keys(), ...original.reservedIds, ...revised.reservedIds,
+    ]) {
       if (BigInt(id) >= next) next = BigInt(id) + 1n;
     }
     for (const id of original.entries.keys()) {

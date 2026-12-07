@@ -131,8 +131,10 @@ describe('Issue #456 — proofErr-only paragraph atomization', () => {
       });
 
       await then('the deletion is reported through the public stats', () => {
+        // Two w:del wrappers (the proofErr markers, the paragraph mark); a
+        // wrapper holding only zero-width markers is not counted (#1023).
         expect(result.stats.insertions).toBe(0);
-        expect(result.stats.deletions).toBe(2);
+        expect(result.stats.deletions).toBe(1);
         expect(countTag(xml, 'w:del')).toBe(2);
       });
 
@@ -162,7 +164,8 @@ describe('Issue #456 — proofErr-only paragraph atomization', () => {
       });
 
       await then('the insertion is reported through the public stats', () => {
-        expect(result.stats.insertions).toBe(2);
+        // Two w:ins wrappers; the proofErr-only one is not counted (#1023).
+        expect(result.stats.insertions).toBe(1);
         expect(result.stats.deletions).toBe(0);
         expect(countTag(xml, 'w:ins')).toBe(2);
       });

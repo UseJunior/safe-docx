@@ -1,3 +1,4 @@
+import { recordDegradations } from '../degradations.js';
 import { describe, expect } from 'vitest';
 import { XMLSerializer } from '@xmldom/xmldom';
 import { parseXml, validateBookmarkIntegrity, validateFieldStructure } from '@usejunior/docx-core';
@@ -191,6 +192,49 @@ describe('complete tagged-tree construction', () => {
       });
     },
   );
+
+  test('past the fuzzy-move candidate cap only exact moves are kept, and the cap is reported', async () => {
+    const original = body([
+      'Stable opening anchor remains unchanged.',
+      'Exact moved clause remains stable and intact.',
+      'Supplier shall deliver quarterly reports to buyer promptly.',
+      'Stable closing anchor remains unchanged.',
+    ]);
+    const revised = body([
+      'Stable opening anchor remains unchanged.',
+      'Stable closing anchor remains unchanged.',
+      'Exact moved clause remains stable and intact.',
+      'Supplier shall deliver all quarterly reports to buyer promptly.',
+    ]);
+    const { result, diagnostics } = await recordDegradations('word/document.xml', async () => constructTaggedTree(original, revised, {
+      moveSimilarityThreshold: 0.8,
+      moveMinimumWordCount: 5,
+      maxFuzzyMoveAssignmentCells: 0,
+    }));
+    expect(result.moves.map((move) => move.source.node.textContent)).toEqual(['Exact moved clause remains stable and intact.']);
+    expect(diagnostics?.degradations.map((degradation) => degradation.kind)).toContain('fuzzyMoveCandidatesCapped');
+  });
+
+  test('the fuzzy-move cap counts the assignment table, dummy columns included', async () => {
+    // Two unpaired sources and one unpaired destination: 2 score pairs, but a
+    // 2 × (1 + 2) = 6-cell assignment table.
+    const original = body([
+      'Opening anchor stays in place.',
+      'Supplier shall deliver quarterly reports to buyer promptly.',
+      'Buyer shall pay every invoice within thirty days.',
+      'Closing anchor stays in place.',
+    ]);
+    const revised = body([
+      'Opening anchor stays in place.',
+      'Closing anchor stays in place.',
+      'Supplier shall deliver monthly reports to buyer promptly.',
+    ]);
+    const kinds = async (cells: number) => (await recordDegradations('word/document.xml', async () => constructTaggedTree(original, revised, {
+      moveSimilarityThreshold: 0.5, moveMinimumWordCount: 5, maxFuzzyMoveAssignmentCells: cells,
+    }))).diagnostics?.degradations.map((degradation) => degradation.kind) ?? [];
+    expect(await kinds(5)).toContain('fuzzyMoveCandidatesCapped');
+    expect(await kinds(6)).not.toContain('fuzzyMoveCandidatesCapped');
+  });
 
   test('certifies move endpoint membership and unique direction IDs', () => {
     const original = body(['A', 'B']);

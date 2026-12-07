@@ -209,3 +209,125 @@ test('the gate attributes a failure only to its own instance when one input path
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// --all-parts: every story part and the package wiring are checked, so an
+// invalid header or a dangling relationship id cannot hide behind a valid
+// word/document.xml (production plan item 0.4).
+import JSZip from 'jszip';
+
+const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+const REL_TYPE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+
+async function buildPackage({ headerXml, headerRels, omitHeaderContentType = false } = {}) {
+  const zip = new JSZip();
+  zip.file('[Content_Types].xml',
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+    '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+    '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
+    (omitHeaderContentType ? '' : '<Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>') +
+    '</Types>');
+  zip.file('_rels/.rels',
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+    `<Relationship Id="rId1" Type="${REL_TYPE}/officeDocument" Target="word/document.xml"/></Relationships>`);
+  zip.file('word/document.xml',
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="${W_NS}" xmlns:r="${R_NS}">` +
+    '<w:body><w:p><w:r><w:t>Body</w:t></w:r></w:p>' +
+    '<w:sectPr><w:headerReference w:type="default" r:id="rId7"/></w:sectPr></w:body></w:document>');
+  zip.file('word/_rels/document.xml.rels',
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+    `<Relationship Id="rId7" Type="${REL_TYPE}/header" Target="header1.xml"/></Relationships>`);
+  zip.file('word/header1.xml', headerXml ??
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:hdr xmlns:w="${W_NS}"><w:p><w:r><w:t>Head</w:t></w:r></w:p></w:hdr>`);
+  if (headerRels) zip.file('word/_rels/header1.xml.rels', headerRels);
+  return zip.generateAsync({ type: 'nodebuffer' });
+}
+
+async function runPackageGate(bytes, extraArgs = ['--all-parts']) {
+  const dir = mkdtempSync(join(tmpdir(), 'sdx-schema-package-test-'));
+  try {
+    const file = join(dir, 'compared.docx');
+    writeFileSync(file, bytes);
+    const result = spawnSync(process.execPath, [gateScript, ...extraArgs, file], { encoding: 'utf-8' });
+    return { status: result.status, output: `${result.stdout}\n${result.stderr}` };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('--all-parts accepts a package whose story parts and wiring are valid', async () => {
+  const gate = await runPackageGate(await buildPackage());
+  assert.equal(gate.status, 0, gate.output);
+  assert.match(gate.output, /2 of 2 WordprocessingML instances validate/);
+});
+
+test('--all-parts rejects an invalid header that document.xml-only validation passes', async () => {
+  const bytes = await buildPackage({
+    headerXml: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:hdr xmlns:w="${W_NS}"><w:r><w:t>bare run</w:t></w:r></w:hdr>`,
+  });
+  assert.equal((await runPackageGate(bytes, [])).status, 0, 'the default mode only sees document.xml');
+  const gate = await runPackageGate(bytes);
+  assert.equal(gate.status, 1, gate.output);
+  assert.match(gate.output, /INVALID: .*word\/header1\.xml/);
+});
+
+test('--all-parts rejects a well-formed header whose r:id its relationships part does not define', async () => {
+  const bytes = await buildPackage({
+    headerXml:
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:hdr xmlns:w="${W_NS}" xmlns:r="${R_NS}">` +
+      '<w:p><w:hyperlink r:id="rId99"><w:r><w:t>link</w:t></w:r></w:hyperlink></w:p></w:hdr>',
+  });
+  const gate = await runPackageGate(bytes);
+  assert.equal(gate.status, 1, gate.output);
+  assert.match(gate.output, /word\/header1\.xml references r:id="rId99", which word\/_rels\/header1\.xml\.rels does not define/);
+});
+
+test('--all-parts rejects a relationship whose internal target is missing', async () => {
+  const bytes = await buildPackage({
+    headerRels:
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+      `<Relationship Id="rId1" Type="${REL_TYPE}/image" Target="media/missing.png"/></Relationships>`,
+  });
+  const gate = await runPackageGate(bytes);
+  assert.equal(gate.status, 1, gate.output);
+  assert.match(gate.output, /relationship rId1 targets missing part word\/media\/missing\.png/);
+});
+
+test('--all-parts rejects a part with no content type', async () => {
+  const gate = await runPackageGate(await buildPackage({ omitHeaderContentType: true }));
+  assert.equal(gate.status, 1, gate.output);
+  assert.match(gate.output, /part word\/header1\.xml has no content type/);
+});
+
+test('package integrity reports a w14:paraId repeated anywhere in the package', async () => {
+  const { checkPackageIntegrity } = await import('./check_emitted_document_schema.mjs');
+  const { default: JSZip } = await import('jszip');
+  const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"';
+  const build = async (footnoteParaId) => {
+    const zip = new JSZip();
+    zip.file('[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>');
+    zip.file('word/document.xml', `<w:document ${W}><w:body><w:p w14:paraId="0000000A"/></w:body></w:document>`);
+    zip.file('word/footnotes.xml', `<w:footnotes ${W}><w:footnote w:id="2"><w:p w14:paraId="${footnoteParaId}"/></w:footnote></w:footnotes>`);
+    return checkPackageIntegrity(await JSZip.loadAsync(await zip.generateAsync({ type: 'uint8array' })));
+  };
+  assert.deepEqual(await build('0000000B'), []);
+  assert.deepEqual(await build('0000000a'), ['package: w14:paraId 0000000a in word/footnotes.xml repeats one in word/document.xml']);
+});
+
+test('package integrity reports a footnote cited twice', async () => {
+  const { checkPackageIntegrity } = await import('./check_emitted_document_schema.mjs');
+  const { default: JSZip } = await import('jszip');
+  const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+  const cite = '<w:r><w:footnoteReference w:id="2"/></w:r>';
+  const build = async (body) => {
+    const zip = new JSZip();
+    zip.file('[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>');
+    zip.file('word/document.xml', `<w:document ${W}><w:body><w:p>${body}</w:p></w:body></w:document>`);
+    return checkPackageIntegrity(await JSZip.loadAsync(await zip.generateAsync({ type: 'uint8array' })));
+  };
+  assert.deepEqual(await build(cite), []);
+  assert.deepEqual(await build(`<w:del w:id="1" w:author="a">${cite}</w:del><w:ins w:id="3" w:author="a">${cite}</w:ins>`), ['package: footnote 2 is cited 2 times']);
+});

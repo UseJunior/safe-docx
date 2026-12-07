@@ -1,5 +1,6 @@
 import { parseXml } from '../primitives/xml.js';
 import { OOXML } from '../primitives/namespaces.js';
+import { appendAll } from '../primitives/bounded_spread.js';
 
 export interface FieldStory {
   label: string;
@@ -129,7 +130,7 @@ export function collectFieldStructureIssues(input: string | FieldStory[]): Field
 
   const issues: FieldStructureIssue[] = [];
   for (const story of input) {
-    issues.push(...collectFieldStructureIssuesForStory(story.xml, story.label));
+    appendAll(issues, collectFieldStructureIssuesForStory(story.xml, story.label));
   }
   return issues;
 }
@@ -142,6 +143,7 @@ export function collectFieldStructureIssues(input: string | FieldStory[]): Field
  */
 const TEXT_PLACEMENT_ISSUE_CODES = new Set([
   'TEXT_INSIDE_DELETION',
+  'INSTRUCTION_TEXT_INSIDE_DELETION',
   'DELETED_TEXT_OUTSIDE_DELETION',
 ]);
 
@@ -187,8 +189,8 @@ export function collectStrictFieldStructureIssues(
     : input;
   const issues: FieldStructureIssue[] = [];
   for (const story of stories) {
-    issues.push(...collectFieldStructureIssuesForStory(story.xml, story.label));
-    issues.push(...collectStrictStackIssuesForStory(story.xml, story.label));
+    appendAll(issues, collectFieldStructureIssuesForStory(story.xml, story.label));
+    appendAll(issues, collectStrictStackIssuesForStory(story.xml, story.label));
   }
   return issues;
 }
@@ -290,6 +292,11 @@ function collectFieldStructureIssuesForStory(documentXml: string, story: string)
       } else if (isW(el, 'instrText')) {
         if (!isInsideOpenFieldCodeRegion()) {
           push('INSTRUCTION_TEXT_OUTSIDE_FIELD_CODE', 'w:instrText must appear inside an open field code region', 'w:instrText');
+        }
+        // Deleted field code is w:delInstrText (ECMA-376 Part 1 §17.16.13), as
+        // deleted text is w:delText (#209).
+        if (insideDelDepth > 0) {
+          push('INSTRUCTION_TEXT_INSIDE_DELETION', 'w:instrText must not appear inside w:del; use w:delInstrText', 'w:instrText');
         }
       } else if (isW(el, 'delInstrText')) {
         if (insideDelDepth === 0) {

@@ -27,6 +27,7 @@ import { rejectChanges } from './reject_changes.js';
 import { getParagraphText } from './text.js';
 import { getParagraphBookmarkId, findParagraphByBookmarkId } from './bookmarks.js';
 import type { Comment } from './comments.js';
+import { appendAll } from './bounded_spread.js';
 import { listStylePropertyChanges } from './style_revisions.js';
 import { listNumberingPropertyChanges } from './numbering_revisions.js';
 
@@ -415,7 +416,7 @@ function rowRevisionMarkers(tr: Element): Element[] {
     }
   }
   for (const tblPrEx of directChildren(tr, 'tblPrEx')) {
-    markers.push(...directChildren(tblPrEx, 'tblPrExChange'));
+    appendAll(markers, directChildren(tblPrEx, 'tblPrExChange'));
   }
   return markers;
 }
@@ -461,10 +462,10 @@ function ownChildrenThroughWrappers(el: Element, localName: string): Element[] {
       out.push(child);
     } else if (isW(child, 'sdt')) {
       for (const content of directChildren(child, 'sdtContent')) {
-        out.push(...ownChildrenThroughWrappers(content, localName));
+        appendAll(out, ownChildrenThroughWrappers(content, localName));
       }
     } else if (isW(child, 'customXml')) {
-      out.push(...ownChildrenThroughWrappers(child, localName));
+      appendAll(out, ownChildrenThroughWrappers(child, localName));
     }
   }
   return out;

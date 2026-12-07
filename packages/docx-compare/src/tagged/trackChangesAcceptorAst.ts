@@ -5,8 +5,10 @@
  * Replaces the regex-based implementation for better reliability with nested structures.
  */
 
+import { cachedProjection } from '../projectionCache.js';
 import { parseDocumentXml, serializeToXml } from './xmlToWmlElement.js';
 import {
+  countOperation,
   removeAllByTagName,
   unwrapAllByTagName,
   findAllByTagName,
@@ -23,6 +25,7 @@ import {
   resolveCustomXmlRangeRevisions,
   resolveTableCellRevisions,
 } from '@usejunior/docx-core';
+import { checkTimeBudget } from '../timeBudget.js';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -736,6 +739,12 @@ function preserveCrossParagraphBookmarksForReject(
  * @returns Document XML with all changes accepted
  */
 export function acceptAllChanges(documentXml: string): string {
+  return cachedProjection('accept', documentXml, projectAccepted);
+}
+
+function projectAccepted(documentXml: string): string {
+  countOperation('projection.accept');
+  checkTimeBudget('projection.accept');
   const root = parseDocumentXml(documentXml);
 
   // Custom XML markup revision ranges first, as docx-core does: unwrapping a
@@ -873,6 +882,12 @@ export function acceptAllChanges(documentXml: string): string {
  * @returns Document XML with all changes rejected
  */
 export function rejectAllChanges(documentXml: string): string {
+  return cachedProjection('reject', documentXml, projectRejected);
+}
+
+function projectRejected(documentXml: string): string {
+  countOperation('projection.reject');
+  checkTimeBudget('projection.reject');
   const root = parseDocumentXml(documentXml);
 
   // Custom XML markup revision ranges first, as docx-core does (#1471).

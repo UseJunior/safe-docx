@@ -4,6 +4,12 @@ export * from './generated/ecma-376-vocabulary.js';
 export { inventoryTableOccupancy, TableOccupancyError } from './primitives/table_occupancy.js';
 export * from './shared/ooxml/types.js';
 export * from './shared/docx/DocxArchive.js';
+export {
+  countOperation,
+  isCountingOperations,
+  startOperationCounting,
+  stopOperationCounting,
+} from './shared/diagnostics/operationCounters.js';
 export * from './shared/field-structure.js';
 export * from './shared/field-semantics.js';
 export * from './shared/validators/structural.js';

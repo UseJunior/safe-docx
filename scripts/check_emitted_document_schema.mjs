@@ -7,6 +7,8 @@
  *   - a directory is scanned (non-recursively) for *.xml and *.docx entries
  *   - a *.xml file is validated as a document.xml instance
  *   - a *.docx file has its word/document.xml extracted and validated
+ *     (with --all-parts: every WordprocessingML story, style and numbering
+ *     part, plus a package-integrity check; see below)
  *
  * The corpus is produced by running the docx-core test suite with
  * SDX_SCHEMA_CORPUS_DIR set (see src/primitives/schema-corpus-capture.ts):
@@ -19,6 +21,16 @@
  *                          and reject a known-bad instance (guards against a
  *                          broken schema wrapper silently passing everything)
  *   --allow-empty          do not fail when the inputs yield zero instances
+ *   --all-parts            for *.docx inputs, validate every part whose root
+ *                          is w:document, w:hdr, w:ftr, w:footnotes,
+ *                          w:endnotes, w:comments, w:styles or w:numbering
+ *                          (each is a global element of wml.xsd), not only
+ *                          word/document.xml; and check package integrity:
+ *                          every part has a content type, every internal
+ *                          relationship target exists, relationship ids are
+ *                          unique per part, and every r:* attribute in an XML
+ *                          part resolves to a relationship of that part. An
+ *                          XSD alone cannot see a dangling r:id.
  *   --known-failures FILE  JSON array of { id, issue, match, reason } entries
  *                          pinning known engine-bug error classes. An invalid
  *                          instance whose every error line contains some
@@ -357,7 +369,169 @@ export function applyMcePreprocessing(xml) {
   return { xml: new XMLSerializer().serializeToString(doc) };
 }
 
-async function collectInstances(inputs, scratchDir) {
+const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+const PACKAGE_RELATIONSHIPS_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
+const CONTENT_TYPES_NS = 'http://schemas.openxmlformats.org/package/2006/content-types';
+const OFFICE_RELATIONSHIPS_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+/** Root elements of the parts --all-parts validates: global elements of wml.xsd. */
+const VALIDATED_ROOTS = new Set(['document', 'hdr', 'ftr', 'footnotes', 'endnotes', 'comments', 'styles', 'numbering']);
+
+/** Parse XML for the package checks; returns null on a parse error. */
+function parseForPackage(xml) {
+  let failed = false;
+  const parser = new DOMParser({
+    onError: (level) => {
+      if (level !== 'warning') failed = true;
+    },
+  });
+  try {
+    const doc = parser.parseFromString(xml, 'application/xml');
+    return failed ? null : doc;
+  } catch {
+    return null;
+  }
+}
+
+/** The relationships part of `partName` (`a/b.xml` → `a/_rels/b.xml.rels`). */
+function relationshipsPartOf(partName) {
+  const slash = partName.lastIndexOf('/');
+  return `${partName.slice(0, slash + 1)}_rels/${partName.slice(slash + 1)}.rels`;
+}
+
+/** Resolve a relationship target against its owner part (OPC Part 2 §9.3). */
+function resolveTarget(ownerPart, target) {
+  let decoded = target;
+  try {
+    decoded = decodeURIComponent(target);
+  } catch {
+    // keep the raw target; a bad escape will simply not resolve
+  }
+  const base = decoded.startsWith('/') ? [] : ownerPart.split('/').slice(0, -1);
+  for (const segment of decoded.replace(/^\/+/, '').split('/')) {
+    if (segment === '..') base.pop();
+    else if (segment !== '.' && segment !== '') base.push(segment);
+  }
+  return base.join('/');
+}
+
+/**
+ * Package-integrity findings for one .docx: content types, relationship
+ * targets and ids, r:* attribute resolution, and unique w14:paraId values.
+ * Returns error lines.
+ */
+const W14_NS = 'http://schemas.microsoft.com/office/word/2010/wordml';
+const MC_NS_FOR_PARAIDS = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
+
+export async function checkPackageIntegrity(zip) {
+  const errors = [];
+  const names = Object.keys(zip.files).filter((name) => !zip.files[name].dir);
+  const present = new Set(names);
+  const contentTypesXml = await zip.file('[Content_Types].xml')?.async('string');
+  if (contentTypesXml === undefined) {
+    errors.push('package: missing [Content_Types].xml');
+  } else {
+    const types = parseForPackage(contentTypesXml.replace(/^﻿/, ''));
+    if (!types) {
+      errors.push('package: [Content_Types].xml is not well-formed');
+    } else {
+      const defaults = new Set(
+        Array.from(types.getElementsByTagNameNS(CONTENT_TYPES_NS, 'Default')).map((el) =>
+          (el.getAttribute('Extension') ?? '').toLowerCase()
+        )
+      );
+      const overrides = new Set(
+        Array.from(types.getElementsByTagNameNS(CONTENT_TYPES_NS, 'Override')).map((el) =>
+          (el.getAttribute('PartName') ?? '').replace(/^\//, '').toLowerCase()
+        )
+      );
+      for (const name of names) {
+        if (name === '[Content_Types].xml') continue;
+        const extension = name.includes('.') ? name.slice(name.lastIndexOf('.') + 1).toLowerCase() : '';
+        if (!overrides.has(name.toLowerCase()) && !defaults.has(extension)) {
+          errors.push(`package: part ${name} has no content type`);
+        }
+      }
+    }
+  }
+  /** Relationship ids per owner part ('' is the package). */
+  const idsByOwner = new Map();
+  for (const name of names.filter((n) => /(^|\/)_rels\/[^/]*\.rels$/.test(n)).sort()) {
+    const owner = name === '_rels/.rels' ? '' : name.replace(/(^|\/)_rels\/([^/]*)\.rels$/, '$1$2');
+    if (owner !== '' && !present.has(owner)) errors.push(`package: ${name} belongs to missing part ${owner}`);
+    const rels = parseForPackage((await zip.file(name).async('string')).replace(/^﻿/, ''));
+    if (!rels) {
+      errors.push(`package: ${name} is not well-formed`);
+      continue;
+    }
+    const ids = new Set();
+    for (const rel of Array.from(rels.getElementsByTagNameNS(PACKAGE_RELATIONSHIPS_NS, 'Relationship'))) {
+      const id = rel.getAttribute('Id') ?? '';
+      if (ids.has(id)) errors.push(`package: ${name} repeats relationship id ${id}`);
+      ids.add(id);
+      if (rel.getAttribute('TargetMode') === 'External') continue;
+      const target = resolveTarget(owner === '' ? '' : owner, rel.getAttribute('Target') ?? '');
+      if (!present.has(target)) {
+        errors.push(`package: ${name} relationship ${id} targets missing part ${target}`);
+      }
+    }
+    idsByOwner.set(owner, ids);
+  }
+  // w14:paraId must be unique across the package: Word refuses a package
+  // with a repeated one as unreadable (found on a footnote replaced by the
+  // comparison, nvca-coi-2024-to-2025).
+  const paraIdOwners = new Map();
+  for (const name of names.filter((n) => n.endsWith('.xml') && n !== '[Content_Types].xml').sort()) {
+    const doc = parseForPackage((await zip.file(name).async('string')).replace(/^﻿/, ''));
+    if (!doc) continue; // well-formedness is the schema pass's job
+    const ids = idsByOwner.get(name) ?? new Set();
+    const unresolved = new Set();
+    const visit = (element, inFallback = false) => {
+      // Word repeats a text box's paragraph ids in mc:Fallback and reads one branch.
+      const fallback = inFallback || (element.namespaceURI === MC_NS_FOR_PARAIDS && element.localName === 'Fallback');
+      for (const attribute of Array.from(element.attributes ?? [])) {
+        if (attribute.namespaceURI === OFFICE_RELATIONSHIPS_NS && !ids.has(attribute.value)) {
+          unresolved.add(`${attribute.name}="${attribute.value}"`);
+        }
+        if (!fallback && attribute.namespaceURI === W14_NS && attribute.localName === 'paraId') {
+          const key = attribute.value.toUpperCase();
+          const owner = paraIdOwners.get(key);
+          if (owner !== undefined) errors.push(`package: w14:paraId ${attribute.value} in ${name} repeats one in ${owner}`);
+          else paraIdOwners.set(key, name);
+        }
+      }
+      for (let child = element.firstChild; child; child = child.nextSibling) {
+        if (child.nodeType === 1) visit(child, fallback);
+      }
+    };
+    visit(doc.documentElement);
+    for (const reference of unresolved) {
+      errors.push(`package: ${name} references ${reference}, which ${relationshipsPartOf(name)} does not define`);
+    }
+  }
+  // A footnote or endnote cited more than once is refused by Word as
+  // unreadable ("Show Repairs: Footnotes"), including a deleted and an
+  // inserted citation of one note (nvca-coi-2024-to-2025).
+  const W_MAIN_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  for (const kind of ['footnote', 'endnote']) {
+    const citations = new Map();
+    for (const name of names.filter((n) => /^word\/[^/]+\.xml$/.test(n)).sort()) {
+      const xml = await zip.file(name).async('string');
+      if (!xml.includes(`${kind}Reference`)) continue;
+      const doc = parseForPackage(xml.replace(/^\uFEFF/, ''));
+      if (!doc) continue;
+      for (const reference of Array.from(doc.getElementsByTagNameNS(W_MAIN_NS, `${kind}Reference`))) {
+        const id = reference.getAttributeNS(W_MAIN_NS, 'id') ?? '';
+        citations.set(id, (citations.get(id) ?? 0) + 1);
+      }
+    }
+    for (const [id, count] of citations) {
+      if (count > 1) errors.push(`package: ${kind} ${id} is cited ${count} times`);
+    }
+  }
+  return errors;
+}
+
+async function collectInstances(inputs, scratchDir, { allParts = false } = {}) {
   const xmlFiles = [];
   const docxFiles = [];
   for (const input of inputs) {
@@ -391,14 +565,31 @@ async function collectInstances(inputs, scratchDir) {
     copyFileSync(file, path);
     staged.push({ path, name: basename(file) });
   }
+  const packageFailures = [];
   for (const docxPath of docxFiles) {
     const zip = await JSZip.loadAsync(readFileSync(docxPath));
-    const part = zip.file('word/document.xml');
-    if (!part) fail(`${docxPath}: missing word/document.xml`);
-    const path = stagePath();
-    writeFileSync(path, await part.async('string'));
     const shown = relative(process.cwd(), docxPath);
-    staged.push({ path, name: `${shown.startsWith('..') ? docxPath : shown} word/document.xml` });
+    const label = shown.startsWith('..') ? docxPath : shown;
+    if (!zip.file('word/document.xml')) fail(`${docxPath}: missing word/document.xml`);
+    const partNames = allParts
+      ? Object.keys(zip.files).filter((name) => /^word\/[^/]+\.xml$/.test(name)).sort()
+      : ['word/document.xml'];
+    for (const partName of partNames) {
+      const xml = await zip.file(partName).async('string');
+      if (allParts && partName !== 'word/document.xml') {
+        const root = parseForPackage(xml.replace(/^\uFEFF/, ''))?.documentElement;
+        // A part that does not parse is still staged, so the well-formedness
+        // pass reports it; a parsed part outside the validated roots is skipped.
+        if (root && !(root.namespaceURI === W_NS && VALIDATED_ROOTS.has(root.localName))) continue;
+      }
+      const path = stagePath();
+      writeFileSync(path, xml);
+      staged.push({ path, name: `${label} ${partName}` });
+    }
+    if (allParts) {
+      const lines = await checkPackageIntegrity(zip);
+      if (lines.length > 0) packageFailures.push({ name: `${label} (package)`, lines });
+    }
   }
   // Well-formedness as emitted, before preprocessing can rewrite (and so
   // hide) a repeated attribute or namespace declaration.
@@ -407,7 +598,7 @@ async function collectInstances(inputs, scratchDir) {
   );
   // MCE preprocessing: validate the post-MCE projection, which replaces the
   // staged copy once the as-emitted bytes have been checked.
-  return staged.map(({ path, name }) => {
+  return [...packageFailures.map(({ name, lines }) => ({ path: null, name, rejectedLines: lines })), ...staged.map(({ path, name }) => {
     const wellFormedLines = notWellFormed.get(path);
     if (wellFormedLines) return { path, name, rejectedLines: wellFormedLines };
     const xml = readFileSync(path, 'utf-8');
@@ -415,13 +606,14 @@ async function collectInstances(inputs, scratchDir) {
     if (result.parseError) return { path, name, rejectedLines: [result.parseError] };
     if (result.xml !== xml) writeFileSync(path, result.xml);
     return { path, name };
-  });
+  })];
 }
 
 async function main() {
   const args = process.argv.slice(2);
   const runSelfTest = args.includes('--self-test');
   const allowEmpty = args.includes('--allow-empty');
+  const allParts = args.includes('--all-parts');
   const knownFailuresIdx = args.indexOf('--known-failures');
   const knownFailuresPath = knownFailuresIdx >= 0 ? args[knownFailuresIdx + 1] : null;
   const inputs = args.filter(
@@ -447,13 +639,14 @@ async function main() {
 
   const scratchDir = mkdtempSync(join(tmpdir(), 'sdx-schema-corpus-'));
   try {
-    const instances = await collectInstances(inputs, scratchDir);
+    const instances = await collectInstances(inputs, scratchDir, { allParts });
+    const noun = allParts ? 'WordprocessingML' : 'document.xml';
     if (instances.length === 0) {
       if (allowEmpty) {
-        console.log('no document.xml instances found (allowed by --allow-empty)');
+        console.log(`no ${noun} instances found (allowed by --allow-empty)`);
         return;
       }
-      fail('no document.xml instances found — the corpus capture produced nothing');
+      fail(`no ${noun} instances found — the corpus capture produced nothing`);
     }
 
     const failures = instances
@@ -494,11 +687,11 @@ async function main() {
         for (const line of lines.slice(0, 20)) console.error(`  ${line}`);
         if (lines.length > 20) console.error(`  … ${lines.length - 20} more errors in this instance`);
       }
-      fail(`${unexpected.length} of ${instances.length} document.xml instances failed schema validation`);
+      fail(`${unexpected.length} of ${instances.length} ${noun} instances failed schema validation`);
     }
     const knownNote = pinnedCount > 0 ? ` (${pinnedCount} instances pinned to known engine bugs)` : '';
     console.log(
-      `${instances.length - pinnedCount} of ${instances.length} document.xml instances validate against the Transitional WML schema${knownNote}`
+      `${instances.length - pinnedCount} of ${instances.length} ${noun} instances validate against the Transitional WML schema${knownNote}`
     );
   } finally {
     rmSync(scratchDir, { recursive: true, force: true });

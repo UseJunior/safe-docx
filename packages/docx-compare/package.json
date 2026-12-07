@@ -15,7 +15,10 @@
     "test:coverage": "npm run build -w @usejunior/docx-core && node ../../node_modules/vitest/vitest.mjs run --coverage --coverage.reporter=text-summary --coverage.reporter=json-summary --coverage.reporter=lcov",
     "check:api-removal-inventory": "node scripts/generate-api-removal-inventory.mjs --check",
     "generate:api-removal-inventory": "node scripts/generate-api-removal-inventory.mjs --write",
-    "lint": "tsc --noEmit && npm run check:api-removal-inventory",
+    "check:api-report": "node scripts/generate-api-report.mjs --check",
+    "generate:api-report": "node scripts/generate-api-report.mjs --write",
+    "check:packed-consumers": "node scripts/check-packed-consumers.mjs",
+    "lint": "tsc --noEmit && npm run check:api-removal-inventory && npm run check:api-report",
     "benchmark": "tsx src/benchmark/runner.ts",
     "cli": "node dist/cli/index.js"
   },
@@ -79,6 +82,10 @@
     "./node": {
       "types": "./dist/node.d.ts",
       "default": "./dist/node.js"
+    },
+    "./markdoc": {
+      "types": "./dist/markdoc.d.ts",
+      "default": "./dist/markdoc.js"
     },
     "./dist/*": "./dist/*",
     "./package.json": "./package.json"

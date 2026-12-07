@@ -42,6 +42,7 @@
  *
  * @see https://github.com/UseJunior/safe-docx/issues/794
  */
+import { appendAll } from '@usejunior/docx-core';
 
 /** The Markup Compatibility and Extensibility namespace. */
 export const MC_NAMESPACE =
@@ -254,7 +255,7 @@ export function groupElementsByTagNameNS(
         into.push({ selected: child, unselected: [], unbalanced: false });
       }
       if (isAlternateContent(child)) {
-        into.push(...alternateContentGroups(child));
+        appendAll(into, alternateContentGroups(child));
         continue;
       }
       visit(child, into);
@@ -312,7 +313,7 @@ export function groupElementsByTagNameNS(
 
   const groups: MarkupCompatibilityGroup[] = [];
   if (isElement(root) && isAlternateContent(root)) {
-    groups.push(...alternateContentGroups(root));
+    appendAll(groups, alternateContentGroups(root));
   } else {
     visit(root, groups);
   }

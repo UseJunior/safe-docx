@@ -1,6 +1,45 @@
+/** Input admission limits; see DEFAULT_COMPARISON_LIMITS for the defaults. */
+export interface ComparisonLimits {
+  /** Largest input file, in bytes. */
+  maxInputBytes: number;
+  /** Most entries in one archive. */
+  maxEntries: number;
+  /** Largest inflated entry, in bytes. */
+  maxEntryBytes: number;
+  /** Largest total inflated size of one archive, in bytes. */
+  maxTotalBytes: number;
+  /** Highest inflated-to-compressed ratio for an entry larger than 1 MiB. */
+  maxCompressionRatio: number;
+  /**
+   * Deepest element nesting in any XML part (the root element is depth 1).
+   * Deeper input is refused as `XML_DEPTH_EXCEEDED` instead of exhausting
+   * the call stack.
+   */
+  maxXmlDepth: number;
+}
+
 export interface CompareOptions {
   /** Fail closed on accept/reject projection mismatch when enabled. Default false. */
   revisionFidelity?: boolean;
+  /**
+   * Input admission limits. Each input is checked once before parsing;
+   * the defaults (DEFAULT_COMPARISON_LIMITS) sit far above real documents.
+   */
+  limits?: Partial<ComparisonLimits>;
+  /**
+   * `'redacted'`: an error this call raises carries no document text (its
+   * class, code, family, hint and structural fields only). Default `'full'`
+   * until the 1.0 release, then `'redacted'`.
+   */
+  errorDetail?: 'redacted' | 'full';
+  /**
+   * Milliseconds the comparison may take, admission included. Checked at
+   * every stage and once per row of each alignment; past it the comparison
+   * raises a ComparisonTimeoutError (`COMPARISON_TIME_BUDGET_EXCEEDED`).
+   * Bounds time, not memory, and is enforced only where an async context
+   * exists (Node). No budget by default.
+   */
+  timeBudgetMs?: number;
   /** Author name for revision tracking. Default: "Comparison" */
   author?: string;
   /**
@@ -93,22 +132,29 @@ export interface CompareStats {
    */
   atomMetricVersion: 'tagged-token-v1';
   /**
-   * Human-facing inserted change ranges. This counts contiguous inserted atom
-   * runs in the tagged main-story alignment, before ancillary reconciliation.
-   * A note edit may subsequently move into its definition without a second
-   * count; this is not a final-package w:ins element inventory.
+   * Human-facing inserted change ranges: the contiguous stretches of content
+   * the comparison marks as inserted in the published story, counted before
+   * ancillary (note) reconciliation, so a note edit that moves into its
+   * definition is not counted twice. Revisions already in the inputs are
+   * not counted. This is not a final-package w:ins element inventory.
    */
   insertions: number;
   /**
-   * Human-facing deleted change ranges. This counts contiguous deleted atom
-   * runs in the tagged main-story alignment, before ancillary reconciliation.
-   * A note edit may subsequently move into its definition without a second
-   * count; this is not a final-package w:del element inventory.
+   * Human-facing deleted change ranges: the contiguous stretches of content
+   * the comparison marks as deleted in the published story, counted before
+   * ancillary (note) reconciliation, so a note edit that moves into its
+   * definition is not counted twice. Revisions already in the inputs are
+   * not counted. This is not a final-package w:del element inventory.
    */
   deletions: number;
   /**
-   * Paragraphs containing both inserted and deleted content. Format-only
-   * changes are reported separately in formatChanges.
+   * Paragraphs present in both documents whose text the redline changes:
+   * the main story's paragraphs holding comparison-inserted or -deleted
+   * content alongside unchanged content or the other kind. A whole inserted
+   * or deleted paragraph, a move, a paragraph split or merge (its mark and
+   * joining whitespace), and runs that were only re-segmented do not count.
+   * Counted on the published redline. Format-only changes are reported
+   * separately in formatChanges.
    */
   modifications: number;
   /** Same value as insertions, exposed with explicit range-level semantics. */
@@ -121,7 +167,13 @@ export interface CompareStats {
   deletedAtoms: number;
   /** Same value as modifications, exposed without overloading the term. */
   modifiedParagraphs: number;
-  /** Contiguous format-only change ranges. */
+  /**
+   * Contiguous format-only change ranges: text whose direct formatting the
+   * redline changes without changing the text. When one run's text and
+   * formatting both change, its retained text counts here once per
+   * contiguous stretch, however many runs it is split into; its inserted
+   * and deleted text counts in insertions and deletions.
+   */
   formatChanges: number;
   /** Format-only `tagged-token-v1` units for granular/benchmark consumers. */
   formatChangeAtoms: number;
@@ -731,6 +783,56 @@ export interface AncillaryFieldEvidence {
   ranges: AncillaryFieldRangeEvidence[];
 }
 
+/**
+ * Deliberate fallbacks a comparison took. Each still yields a correct
+ * redline (Accept gives the revised document, Reject the original), but a
+ * coarser one, or one with a part left uncompared.
+ */
+export type ComparisonDegradationKind =
+  /** A paragraph's run-anchor alignment exceeded its cell cap; its run anchors kept text-only identity. */
+  | 'runAnchorAlignmentCapped'
+  /** A gap was too large to search for paragraph joins and splits. */
+  | 'paragraphJoinGapCapped'
+  /** The join and split search spent its alignment budget; later candidates were not examined. */
+  | 'paragraphJoinBudgetExhausted'
+  /** A note definition kept the separate-definition redline instead of an in-place comparison. */
+  | 'noteDefinitionFallback'
+  /** A header or footer part was left uncompared (it is also listed in unrepresentedChanges). */
+  | 'storyPartLeftUncompared'
+  /** A nested story the table-topology guard refused was compared again without the guard. */
+  | 'tableGuardRetried'
+  /** Note reference separation in lifecycle order was refused and rerun without it. */
+  | 'noteLifecycleRerun'
+  /** A numbering or styles part did not parse; list paragraphs compared without numbering identity. */
+  | 'numberingPartUnreadable'
+  /**
+   * An orphaned bookmark start or end was given a synthetic partner. Not
+   * reported by the current engine, which keeps both inputs' bookmark
+   * inventory exactly; kept in the union until 1.0.
+   */
+  | 'orphanBookmarkRepaired'
+  /** An alignment passed its cell cap; only elements unique to both sides were paired. */
+  | 'alignmentCellCapExceeded'
+  /** A preference-weighted alignment passed its cell cap; the longest alignment was kept without the preference. */
+  | 'alignmentPreferenceCapped'
+  /** The statistics alignment of a paragraph passed its cell cap; its counts come from an unweighted alignment. */
+  | 'statisticsAlignmentCapped'
+  /** Too many unpaired paragraphs to search for similar moved text; only exact moves were detected. */
+  | 'fuzzyMoveCandidatesCapped';
+
+export interface ComparisonDegradation {
+  kind: ComparisonDegradationKind;
+  /** Package path of the story or part the fallback applied to. */
+  story: string;
+  /** How many times the fallback was taken there. */
+  count: number;
+}
+
+export interface ComparisonDiagnostics {
+  /** Every deliberate fallback, sorted by story then kind; empty for a full comparison. */
+  degradations: ComparisonDegradation[];
+}
+
 export interface CompareResult {
   /** The resulting DOCX with track changes */
   document: Buffer;
@@ -748,4 +850,9 @@ export interface CompareResult {
    * ancillary stories. Absence means unavailable evidence, not a pass.
    */
   ancillaryFieldEvidence?: AncillaryFieldEvidence;
+  /**
+   * The deliberate fallbacks the comparison took. Absent where they could not
+   * be recorded (a runtime without an async context); absence is not "none".
+   */
+  diagnostics?: ComparisonDiagnostics;
 }

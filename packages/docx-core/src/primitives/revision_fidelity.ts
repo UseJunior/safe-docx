@@ -6,6 +6,7 @@ import { hash } from '../runtime/hash.js';
 import { posix } from '../runtime/posix.js';
 import { normalizeOpcRelationshipTarget } from './opc-target.js';
 import { DocxArchive } from '../shared/docx/DocxArchive.js';
+import { compareCodeUnits } from './code_unit_order.js';
 import { resolveDocxPartPaths, resolveDocxPartPathsSync } from './part-paths.js';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -69,7 +70,7 @@ function property(el: Element | undefined): unknown {
   if (!el) return null;
   const attrs = Array.from(el.attributes)
     .filter(a => a.namespaceURI !== 'http://www.w3.org/2000/xmlns/' && !a.localName.startsWith('rsid'))
-    .map(a => [`${a.namespaceURI ?? ''}:${a.localName}`, a.value]).sort((a, b) => a[0]!.localeCompare(b[0]!));
+    .map(a => [`${a.namespaceURI ?? ''}:${a.localName}`, a.value]).sort((a, b) => compareCodeUnits(a[0]!, b[0]!));
   const nested = elements(el).filter(c => !c.localName.endsWith('PrChange') && !['headerReference','footerReference'].includes(c.localName)).map(property);
   return attrs.length || nested.length || !el.localName.endsWith('Pr') ? [el.localName, attrs, nested] : null;
 }
@@ -150,7 +151,7 @@ function snapshot(parts: RevisionFidelityParts, side: RevisionFidelitySide, opti
           (a.namespaceURI === 'urn:schemas-microsoft-com:office:office' && a.localName === 'relid');
         const value = reference ? (rels.has(a.value) ? identity(rels.get(a.value)!) : ['missing-relationship']) : a.value;
         return [`${a.namespaceURI ?? ''}:${a.localName}`, value];
-      }).sort((a,b) => String(a[0]).localeCompare(String(b[0])));
+      }).sort((a,b) => compareCodeUnits(String(a[0]), String(b[0])));
       const hasElements = elements(el).length > 0;
       const content = Array.from(el.childNodes).filter(n => !(hasElements && n.nodeType === 3 && !n.nodeValue?.trim())).map(canonical);
       return [el.namespaceURI,el.localName,attrs,content];

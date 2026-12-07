@@ -4,6 +4,7 @@ import {
   type AncillaryFieldEvidence,
   type CompareResult,
   type CompareStats,
+  type ComparisonDiagnostics,
   type UnrepresentedChange,
 } from './index.js';
 import { buildDocxFromBodyXml, paragraphWithText } from './testing/ooxml-fixtures.js';
@@ -20,6 +21,7 @@ type ExpectedCompareResult = {
   engine: 'tagged-tree';
   unrepresentedChanges?: UnrepresentedChange[];
   ancillaryFieldEvidence?: AncillaryFieldEvidence;
+  diagnostics?: ComparisonDiagnostics;
 };
 
 type TypesEqual<Left, Right> =
@@ -64,10 +66,13 @@ describe('public comparison result metadata', () => {
       expect(result.engine).toBe('tagged-tree');
       expect(Object.keys(result).sort()).toEqual([
         'ancillaryFieldEvidence',
+        'diagnostics',
         'document',
         'engine',
         'stats',
       ]);
+      // A one-word edit takes no fallback.
+      expect(result.diagnostics).toEqual({ degradations: [] });
       for (const field of RETIRED_RESULT_FIELDS) {
         expect(Object.hasOwn(result, field), field).toBe(false);
       }

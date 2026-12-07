@@ -11,6 +11,7 @@ import {
   type TaggedTreePublication,
 } from './taggedTreeShadow.js';
 import { COMPARISON_REVISION_ATTRIBUTE } from './taggedTreeSerializer.js';
+import { acceptAllChanges, extractTextWithParagraphs, rejectAllChanges } from './trackChangesAcceptorAst.js';
 
 const TEST_FEATURE = 'refactor-tagged-tree-redline-construction';
 const test = testAllure.epic('Document Comparison').withLabels({ feature: TEST_FEATURE });
@@ -67,8 +68,15 @@ function expectRetainedMarkersAndStatsAliasesAgree(
   publication: TaggedTreePublication,
   options: { assertFormatting?: boolean } = {},
 ): void {
-  const inserted = generatedElements(publication, 'ins');
-  const deleted = generatedElements(publication, 'del');
+  // A wrapper holding only zero-width boundaries is not a range (#1023).
+  const boundaryOnly = (element: Element): boolean => {
+    const children = Array.from(element.childNodes);
+    return children.length > 0 && children.every((child) => child.nodeType === 1
+      && ['bookmarkStart', 'bookmarkEnd', 'commentRangeStart', 'commentRangeEnd', 'permStart', 'permEnd', 'proofErr']
+        .includes((child as Element).localName));
+  };
+  const inserted = generatedElements(publication, 'ins').filter((element) => !boundaryOnly(element));
+  const deleted = generatedElements(publication, 'del').filter((element) => !boundaryOnly(element));
   const movedFrom = generatedElements(publication, 'moveFrom');
   const movedTo = generatedElements(publication, 'moveTo');
 
@@ -128,7 +136,7 @@ describe('tagged publication range statistics', () => {
     expect(generatedElements(publication, 'del')[0]!.textContent).toBe('beta gamma ');
   });
 
-  transformationTest('counts wrappers split around bookmark and comment-range boundaries', () => {
+  transformationTest('does not count boundary-only wrappers as ranges (#1023)', () => {
     for (const boundary of [
       {
         name: 'bookmark',
@@ -161,11 +169,11 @@ describe('tagged publication range statistics', () => {
 
       expectRetainedMarkersAndStatsAliasesAgree(publication);
       expect(publication.stats.insertedRanges, boundary.name).toBe(1);
-      expect(publication.stats.deletedRanges, boundary.name).toBe(3);
+      expect(publication.stats.deletedRanges, boundary.name).toBe(1);
       expect(withoutBoundary.stats.deletedRanges, boundary.name).toBe(1);
-      // Characterization: compared with the control's one text deletion, this
-      // public total contains two boundary-only wrappers. #938 tracks the
-      // range-counting rule; #1022 removed the trailing-text churn.
+      // The boundaries keep wrappers of their own, which show nothing and are
+      // not counted as ranges (#1023), so the count equals the control's;
+      // #1022 removed the trailing-text churn.
       expect(generatedDeletions.map((element) => element.textContent), boundary.name)
         .toEqual(['', 'beta gamma', '']);
       expect(generatedInsertions[0]!.textContent, boundary.name).toBe('new');
@@ -192,7 +200,7 @@ describe('tagged publication range statistics', () => {
     expect(propertyChanges).toHaveLength(1);
   });
 
-  test('characterizes split run-property revisions absent from formatting totals', () => {
+  test('counts split run-property revisions once in the formatting totals (#937)', () => {
     const formatted = (property: string, text: string) => '<w:p><w:r>'
       + `<w:rPr>${property}</w:rPr><w:t>${text}</w:t>`
       + '</w:r></w:p>';
@@ -204,10 +212,11 @@ describe('tagged publication range statistics', () => {
     expectRetainedMarkersAndStatsAliasesAgree(publication, { assertFormatting: false });
     expect(publication.stats.insertedRanges).toBe(1);
     expect(publication.stats.deletedRanges).toBe(1);
-    // #937 tracks the crossed text-and-formatting path separately from its
-    // restorative whole-paragraph property-revision case.
+    // The retained "alpha " is split into two runs, each with its own
+    // w:rPrChange; they are one contiguous format change (#937).
     expect(generatedElements(publication, 'rPrChange')).toHaveLength(2);
-    expect(publication.stats.formatChanges).toBe(0);
+    expect(publication.stats.formatChanges).toBe(1);
+    expect(publication.stats.formatChangeAtoms).toBe(2);
   });
 
   transformationTest('counts an opaque inline subtree after whole-node wrapping', () => {
@@ -436,6 +445,41 @@ describe('tagged publication range statistics', () => {
       .not.toEqual(expect.arrayContaining([4]));
     expect(new Set(rangeIds).size).toBe(rangeIds.length);
     expect(publication.stats).toMatchObject({ moves: 1, movedParagraphs: 1, moveFromRanges: 2, moveToRanges: 2 });
+  });
+
+  /**
+   * The exact low-gap shape from #1057: preserved move range ids 1 and 3 and
+   * wrapper ids 4 and 5. The lowest free id is 2, and a monotonic allocator
+   * counting up from it would hand out 3 again and duplicate a range end.
+   * @see https://github.com/UseJunior/safe-docx/issues/1057
+   */
+  transformationTest.openspec(PURE_MOVE)('allocates move range IDs around the low-gap ids 1 and 3 with exact projections', () => {
+    const priorMove = '<w:p><w:moveFromRangeStart w:id="1" w:name="priorMove" w:author="Prior" w:date="2026-01-01T00:00:00Z"/>'
+      + '<w:moveFrom w:id="4" w:author="Prior" w:date="2026-01-01T00:00:00Z"><w:r><w:t>prior moved text</w:t></w:r></w:moveFrom>'
+      + '<w:moveFromRangeEnd w:id="1"/></w:p>'
+      + '<w:p><w:moveToRangeStart w:id="3" w:name="priorMove" w:author="Prior" w:date="2026-01-01T00:00:00Z"/>'
+      + '<w:moveTo w:id="5" w:author="Prior" w:date="2026-01-01T00:00:00Z"><w:r><w:t>prior moved text</w:t></w:r></w:moveTo>'
+      + '<w:moveToRangeEnd w:id="3"/></w:p>';
+    const moved = 'this complete paragraph moves away to a new place';
+    const originalBody = priorMove + paragraph(moved) + paragraph('first stable paragraph') + paragraph('second stable paragraph');
+    const revisedBody = priorMove + paragraph('first stable paragraph') + paragraph('second stable paragraph') + paragraph(moved);
+    const publication = publish(originalBody, revisedBody);
+    const emitted = parseXml(publication.xml);
+    const ids = (localName: string) =>
+      Array.from(emitted.getElementsByTagNameNS(W_NS, localName)).map((element) => element.getAttributeNS(W_NS, 'id'));
+    const starts = [...ids('moveFromRangeStart'), ...ids('moveToRangeStart')];
+    const ends = [...ids('moveFromRangeEnd'), ...ids('moveToRangeEnd')];
+
+    // One generated move; its range ids avoid every preserved id (1, 3, 4, 5).
+    expect(publication.moves).toHaveLength(1);
+    const generated = publication.moves.flatMap((move) => [move.sourceRangeId, move.destinationRangeId]);
+    expect(generated.filter((id) => [1, 3, 4, 5].includes(id))).toEqual([]);
+    expect(new Set(starts).size).toBe(starts.length);
+    expect([...ends].sort()).toEqual([...starts].sort());
+    expect(extractTextWithParagraphs(acceptAllChanges(publication.xml)))
+      .toBe(extractTextWithParagraphs(acceptAllChanges(documentWithBody(revisedBody))));
+    expect(extractTextWithParagraphs(rejectAllChanges(publication.xml)))
+      .toBe(extractTextWithParagraphs(rejectAllChanges(documentWithBody(originalBody))));
   });
 
   transformationTest.openspec(NO_MOVES)('reports zero moves when move detection is disabled', () => {

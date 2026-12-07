@@ -12,7 +12,7 @@ import {
   parseXml,
   OOXML,
 } from '@usejunior/docx-core';
-import { DocxArchive } from '@usejunior/docx-core';
+import { DocxArchive, XmlPartParseError } from '@usejunior/docx-core';
 import type {
   CompareResult,
   CompareStats,
@@ -63,6 +63,7 @@ import {
   DEFAULT_NUMBERING_OPTIONS,
 } from './numberingIntegration.js';
 import { trackStyleDefinitionChanges } from './styleDefinitionRevisions.js';
+import { checkTimeBudget } from '../timeBudget.js';
 import { trackNumberingDefinitionChanges } from './numberingDefinitionRevisions.js';
 export {
   validateFieldStructure,
@@ -143,6 +144,7 @@ import {
   renumberDuplicateRevisionIds,
   renumberDuplicateRevisionIdsAcrossParts,
 } from './revisionMarkup.js';
+import { removeDuplicateParagraphIds } from './paragraphIdUniqueness.js';
 import {
   assembleTextBoxStoryComparison,
   assertAncillaryTextBoxStoryProjection,
@@ -167,6 +169,17 @@ import {
   compareNoteDefinitions,
   findCorrespondingNotePairs,
 } from './ancillaryNoteComparison.js';
+import {
+  ComparisonError,
+  ComparisonInputError,
+  comparisonErrorInfo,
+} from '../errors.js';
+import { atComparisonBoundary } from '../boundary.js';
+import { choosePlaceholderRevisionDate, finalizePlaceholderRevisionDates } from '../revisionDateOmission.js';
+import { admitComparisonInputs } from '../admission.js';
+import type { ComparisonLimits } from '../compare-types.js';
+import { inDegradationStory, recordDegradation, recordDegradations } from '../degradations.js';
+import { isReservedNoteEntry } from './reservedNoteEntry.js';
 
 const OFFICE_RELATIONSHIP_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const PACKAGE_RELATIONSHIP_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -234,7 +247,7 @@ export interface StandaloneTaggedPackageResult {
  * formatting gate. Structured evidence remains available to callers without
  * parsing the error message.
  */
-export class TaggedPublicationSafetyError extends Error {
+export class TaggedPublicationSafetyError extends ComparisonError {
   readonly checks: TaggedPublicationSafetyChecks;
   readonly failedChecks: TaggedPublicationSafetyCheckName[];
   readonly failureDetails?: ReconstructionSafetyFailureDetails;
@@ -248,7 +261,10 @@ export class TaggedPublicationSafetyError extends Error {
     firstDiffSummary?: ReconstructionSafetyFailureSummary;
     formattingFidelity: ProjectedFormattingFidelity;
   }) {
-    super(`Tagged publication failed safety checks: ${options.failedChecks.join(', ')}`);
+    super(`Tagged publication failed safety checks: ${options.failedChecks.join(', ')}`, {
+      code: 'PUBLICATION_PROOF_FAILED',
+      family: 'ComparisonProofFailure',
+    });
     this.name = 'TaggedPublicationSafetyError';
     this.checks = options.checks;
     this.failedChecks = options.failedChecks;
@@ -361,7 +377,7 @@ async function reconcileTaggedNotes(options: {
     let comparedChildren: Element[];
     const definitionChanges: UnrepresentedChange[] = [];
     try {
-      comparedChildren = compareNoteDefinitions(
+      comparedChildren = inDegradationStory(part, () => compareNoteDefinitions(
         importedSide === 'original' ? importedEntry : originalEntry,
         importedSide === 'revised' ? importedEntry : revisedEntry,
         {
@@ -371,11 +387,16 @@ async function reconcileTaggedNotes(options: {
           revisionGrouping: options.revisionGrouping,
           unrepresentedChanges: definitionChanges,
         },
-      );
+      ));
     } catch (error) {
       // A definition whose in-place comparison fails its own Accept/Reject
-      // projection check keeps the separate-definition redline, which still
-      // tracks every change; the result package is left untouched.
+      // projection check, or meets content it does not support, keeps the
+      // separate-definition redline, which still tracks every change; the
+      // result package is left untouched. Any other error is a defect and
+      // propagates rather than silently degrading the redline.
+      const family = comparisonErrorInfo(error)?.family;
+      if (family !== 'ComparisonProofFailure' && family !== 'UnsupportedContent') throw error;
+      recordDegradation('noteDefinitionFallback', part);
       debugTaggedComparison('note definition comparison declined', {
         kind,
         originalId: pair.originalId,
@@ -447,14 +468,15 @@ function relationshipPartRelsPath(partPath: string): string {
 }
 
 /**
- * Whether a revision was written by this comparison (its author, and its
- * date when the caller fixed one), so its identifier stays put when a
- * preserved copy shares it.
+ * Whether a revision was written by this comparison, so its identifier stays
+ * put when a preserved copy shares it. The comparison runs with a placeholder
+ * date that occurs in neither input (see revisionDateOmission.ts), so author
+ * and that date identify its own revisions exactly, even when an input holds
+ * revisions of the same author and final date.
  */
-function comparisonRevisionPredicate(author: string, date?: Date): (element: Element) => boolean {
-  const stamp = date ? formatDate(date) : undefined;
-  return (element) => element.getAttribute('w:author') === author &&
-    (stamp === undefined || element.getAttribute('w:date') === stamp);
+function comparisonRevisionPredicate(author: string, placeholderDate: Date): (element: Element) => boolean {
+  const stamp = formatDate(placeholderDate);
+  return (element) => element.getAttribute('w:author') === author && element.getAttribute('w:date') === stamp;
 }
 
 /**
@@ -552,7 +574,7 @@ export async function buildStandaloneTaggedPackage(
     !findBody(parseDocumentXml(originalXml)) ||
     !findBody(parseDocumentXml(revisedXml))
   ) {
-    throw new Error('Could not find w:body in one or both documents');
+    throw new ComparisonInputError('DOCUMENT_BODY_MISSING', 'Could not find w:body in one or both documents');
   }
   const publish = async (): Promise<{
     taggedOriginalXml: string;
@@ -599,7 +621,7 @@ export async function buildStandaloneTaggedPackage(
           options.minimumRevisionId,
           comparisonRevisionPredicate(options.author, options.date),
         ),
-        taggedPublication.stats,
+        taggedPublication.treeStats,
       ),
       unrepresentedChanges: taggedPublication.unrepresentedChanges,
     };
@@ -685,6 +707,9 @@ export async function buildStandaloneTaggedPackage(
       await mergeAuxiliaryPartDefinitions(revisedArchive, resultArchive, taggedXml, descriptor);
     } catch (error) {
       if (descriptor.label !== 'footnote' && descriptor.label !== 'endnote') throw error;
+      // Only a note part that does not parse is a safety refusal. A refused
+      // input stays an input error, and any other error is a defect.
+      if (!(error instanceof XmlPartParseError) && !isUnattributedXmlParseError(error)) throw error;
       throw new AncillaryStorySafetyError([{
         category: 'strict_field_structure',
         code: 'NOTE_PART_XML_INVALID',
@@ -1064,6 +1089,12 @@ async function canonicalizeRelationshipReferences(
  * Options for the atomizer pipeline.
  */
 export interface AtomizerOptions {
+  /** Input admission limits, checked once per input before parsing. */
+  limits?: Partial<ComparisonLimits>;
+  /** `'redacted'` strips document text from any error this call raises. Default `'full'`. */
+  errorDetail?: 'redacted' | 'full';
+  /** Milliseconds the comparison may take; past it a ComparisonTimeoutError. No budget by default. */
+  timeBudgetMs?: number;
   /** Author name for track changes. Default: "Comparison" */
   author?: string;
   /** Timestamp for track changes. Default: current time */
@@ -1767,6 +1798,7 @@ async function compareDocumentsTaggedCore(
   guardTableTopology = true,
   representPicturePayloadSwaps = false,
 ): Promise<TaggedCompareResult> {
+  checkTimeBudget('story');
   const standalone = await buildStandaloneTaggedPackage(original, revised, {
     author: options.author ?? 'Comparison',
     date: options.date ?? new Date(),
@@ -1916,6 +1948,7 @@ async function compareDocumentsTagged(
   const representedPartPaths = new Set<string>();
   const displacedCopyPartPaths = new Set<string>();
   const allocatedDrawingIds = new Set<number>();
+  const allocatedShapeIds = new Set<number>();
   let nextPackageRevisionId = await firstAvailablePackageRevisionId(outerResult.document);
   // A header or footer part whose story comparison is refused is left out of
   // the redline whole: none of its stories is spliced, so the output carries
@@ -1942,6 +1975,7 @@ async function compareDocumentsTagged(
       }]);
     }
     if (!sharesRevisedPart(story)) return;
+    if (!refusedPartPaths.has(story.partPath)) recordDegradation('storyPartLeftUncompared', story.partPath);
     refusedPartPaths.add(story.partPath);
     representedPartPaths.delete(story.partPath);
     for (let index = storyResults.length - 1; index >= 0; index -= 1) {
@@ -2023,14 +2057,14 @@ async function compareDocumentsTagged(
     // wraps a table row or cell in a revision wrapper, which the schema
     // forbids: its part is then refused the same way.
     const compareNestedStory = (guardTableTopology: boolean): Promise<TaggedCompareResult> =>
-      compareDocumentsTaggedCore(
+      inDegradationStory(story.partPath, () => compareDocumentsTaggedCore(
         lifecycleEmptySide ?? story.original,
         lifecycleEmptySide ?? story.revised,
         options,
         bookmarkNameReservations,
         nextPackageRevisionId,
         guardTableTopology,
-      );
+      ));
     let result: TaggedCompareResult;
     try {
       result = await compareNestedStory(true);
@@ -2044,6 +2078,7 @@ async function compareDocumentsTagged(
         refuseStoryPart(story, 'the table-topology guard refused the story');
         return;
       }
+      recordDegradation('tableGuardRetried', story.partPath);
       result = await compareNestedStory(false);
       if (await revisionWrapsTableStructure(result.document)) {
         refuseStoryPart(story, 'the text-box story comparison would wrap a table row or cell in a revision');
@@ -2084,7 +2119,7 @@ async function compareDocumentsTagged(
         options.author ?? 'Comparison',
         options.date ?? new Date(),
         nextPackageRevisionId,
-        { blankFinalParagraph: story.slotLifecycle, displacedStoryXml, allocatedDrawingIds },
+        { blankFinalParagraph: story.slotLifecycle, displacedStoryXml, allocatedDrawingIds, allocatedShapeIds },
       );
       const ranges = marked.markedParagraphs;
       const displaced = marked.displacedParagraphs;
@@ -2394,11 +2429,55 @@ async function storyHoldsTextBox(storyPackage: Buffer): Promise<boolean> {
   return parseXml(documentXml).getElementsByTagNameNS(OOXML.W_NS, 'txbxContent').length > 0;
 }
 
-/** Publish through the sole revised-base tagged assembler. */
+/**
+ * Publish through the sole revised-base tagged assembler.
+ * @deprecated Use `compareDocuments`, which runs the same engine. docx-markdoc's
+ * attribution comparison moved to `@usejunior/docx-compare/markdoc`
+ * (`compareWithRevisionAttribution`). Removed from the package root in 1.0.
+ */
 export async function compareDocumentsAtomizer(
   original: Buffer,
   revised: Buffer,
   options: AtomizerOptions = {},
+): Promise<TaggedCompareResult> {
+  return atComparisonBoundary(async () => {
+    await admitComparisonInputs(original, revised, options.limits);
+    return compareAdmittedDocuments(original, revised, options);
+  }, options);
+}
+
+/**
+ * The comparison for inputs that have already passed admission, recording
+ * degradations. compareDocuments calls it after admitting its inputs itself,
+ * so each input is checked once; it passes `dateless` for `date: null`.
+ * @internal
+ */
+export async function compareAdmittedDocuments(
+  original: Buffer,
+  revised: Buffer,
+  options: AtomizerOptions = {},
+  dateless = false,
+): Promise<TaggedCompareResult> {
+  // One clock reading for the whole comparison, written by every story.
+  const finalDate = dateless ? null : options.date ?? new Date();
+  // Every story stamps the placeholder, which marks this comparison's own
+  // revisions until it becomes finalDate at the end.
+  const placeholder = await choosePlaceholderRevisionDate([original, revised]);
+  const { result, diagnostics } = await recordDegradations(
+    'word/document.xml',
+    () => runTaggedComparison(original, revised, { ...options, date: placeholder }),
+  );
+  const finalized = {
+    ...result,
+    document: await finalizePlaceholderRevisionDates(result.document, placeholder, finalDate),
+  };
+  return diagnostics ? { ...finalized, diagnostics } : finalized;
+}
+
+async function runTaggedComparison(
+  original: Buffer,
+  revised: Buffer,
+  options: AtomizerOptions,
 ): Promise<TaggedCompareResult> {
   debugTaggedComparison('starting revised-base comparison', {
     originalBytes: original.length,
@@ -2421,13 +2500,16 @@ export async function compareDocumentsAtomizer(
       normalized.revised,
       await compareDocumentsTagged(normalized.original, normalized.revised, options, blankSlotParts),
     );
+    checkTimeBudget('renumber');
     // Revision identifiers are unique across the document, not per part (#1466).
     const result = {
       ...audited,
-      document: await renumberDuplicateRevisionIdsAcrossParts(
+      // Paragraph ids too: a replaced note's deleted and inserted copies can
+      // share one, and Word refuses the package as corrupt.
+      document: await removeDuplicateParagraphIds(await renumberDuplicateRevisionIdsAcrossParts(
         audited.document,
-        comparisonRevisionPredicate(options.author ?? 'Comparison', options.date),
-      ),
+        comparisonRevisionPredicate(options.author ?? 'Comparison', options.date!),
+      )),
     };
     // A style reference both sides share resolves through the revised
     // styles part; record the original definitions so Reject restores them
@@ -2681,9 +2763,9 @@ async function mergeAuxiliaryPartDefinitions(
   } else {
     // Create part from scratch: clone root from merge source, drop every
     // non-reserved entry, then append the missing referenced ones.
-    // Reserved entries are footnote/endnote separators identified by
-    // w:type="separator" / w:type="continuationSeparator" — Word expects
-    // them to exist and they don't carry user content. Filtering by w:type
+    // Reserved entries (separator, continuation separator, continuation
+    // notice) are identified by w:type — Word expects them to exist and they
+    // don't carry user content. Filtering by w:type
     // (not by magic w:id values) keeps this robust across authoring tools.
     const newDoc = parseXml(sourcePartXml);
     const rootEl = newDoc.getElementsByTagName(descriptor.rootTag)[0] as Element;
@@ -2692,10 +2774,7 @@ async function mergeAuxiliaryPartDefinitions(
       const toRemove: Element[] = [];
       for (let i = 0; i < existingEntries.length; i++) {
         const el = existingEntries[i] as Element;
-        const type = el.getAttribute('w:type');
-        if (type !== 'separator' && type !== 'continuationSeparator') {
-          toRemove.push(el);
-        }
+        if (!isReservedNoteEntry(el)) toRemove.push(el);
       }
       for (const el of toRemove) {
         rootEl.removeChild(el);

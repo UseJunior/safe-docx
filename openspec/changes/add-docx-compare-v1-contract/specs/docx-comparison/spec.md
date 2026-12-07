@@ -1,0 +1,99 @@
+## ADDED Requirements
+
+### Requirement: Comparison Errors Carry A Stable Code And Family
+
+Every error `compareDocuments` or `compareDocumentsAtomizer` raises, other than `TypeError` for option misuse, SHALL carry a string `code` and a `family` that is one of `UnsupportedContent`, `ComparisonProofFailure`, `ComparisonInputError`, `ComparisonTimeout` or `ComparisonInternalError`, and MAY carry `hint`, `detail` and `cause`. An error that is none of the known kinds SHALL be wrapped exactly once at the public boundary as `ComparisonInternalError` with the original as `cause`. A `ComparisonProofFailure` SHALL NOT be reported as a supported-content refusal.
+
+#### Scenario: an unsupported construct is refused with its documented code
+
+- **WHEN** a comparison meets content the engine does not support, such as a revision inside a text box it cannot represent
+- **THEN** the error's `family` is `UnsupportedContent` and its `code` names the construct
+
+#### Scenario: an unexpected internal error is wrapped once with its cause
+
+- **WHEN** a stage throws an error that is not a known comparison error
+- **THEN** the caller receives one `ComparisonInternalError` whose `cause` is the original error
+
+#### Scenario: a refused publication proof is a proof failure
+
+- **WHEN** the publication gate's Accept/Reject proof fails on the comparison's own result
+- **THEN** the error's `family` is `ComparisonProofFailure` and its detail names the failed checks
+
+### Requirement: Comparison Admits Input Once Within Limits
+
+Before opening either input archive, the comparison SHALL check each input once: its type, that it is not a CFB/OLE2 file (a legacy `.doc` or an encrypted package), that it is a zip archive, its entry count, each entry's and the total inflated size, and the compression ratio. Defaults SHALL lie above the largest document in the pinned corpus, and a `limits` option SHALL override them. A failed check SHALL raise a `ComparisonInputError` with a code per check and SHALL write nothing to stdout or stderr. Every XML part the comparison parses SHALL be refused as a `ComparisonInputError` when it carries a document type declaration (`XML_DOCTYPE_REFUSED`) or nests elements deeper than `limits.maxXmlDepth` (`XML_DEPTH_EXCEEDED`), wherever in the package the part is.
+
+#### Scenario: a legacy binary document is refused before parsing
+
+- **WHEN** an input is a CFB/OLE2 file
+- **THEN** the comparison raises a `ComparisonInputError` whose code identifies a CFB/OLE2 input, and no archive is opened
+
+#### Scenario: an over-limit archive is refused
+
+- **WHEN** an input's inflated size exceeds the configured limit
+- **THEN** the comparison raises a `ComparisonInputError` whose code identifies the exceeded limit
+
+#### Scenario: malformed input produces no console output
+
+- **WHEN** an input is truncated, lacks `[Content_Types].xml` or holds malformed XML
+- **THEN** the comparison raises its documented error and nothing is written to stdout or stderr
+
+#### Scenario: a part with a DOCTYPE or excessive nesting is refused
+
+- **WHEN** the main document or a secondary story part carries a document type declaration, or an input nests elements deeper than `limits.maxXmlDepth`
+- **THEN** the comparison raises a `ComparisonInputError` with code `XML_DOCTYPE_REFUSED` or `XML_DEPTH_EXCEEDED`, and a higher `maxXmlDepth` admits the deeply nested input
+
+### Requirement: Comparison Reports Degradations
+
+`CompareResult.diagnostics.degradations` SHALL list every deliberate fallback the comparison took, each with a kind and the story it applied to: a capped alignment window, an exhausted join budget, a note-definition fallback, a story part carried whole, a table-guard retry, a note lifecycle rerun, and an unreadable numbering part. A comparison that took no fallback SHALL report an empty list.
+
+#### Scenario: a capped alignment is reported
+
+- **WHEN** a run-anchor alignment exceeds its cell cap
+- **THEN** `diagnostics.degradations` holds an entry of the capped-alignment kind for that story
+
+#### Scenario: a full comparison reports no degradation
+
+- **WHEN** a comparison completes without any fallback
+- **THEN** `diagnostics.degradations` is empty
+
+### Requirement: Comparison Error Detail Can Be Redacted
+
+The comparison SHALL accept `errorDetail: 'redacted' | 'full'`. With `'redacted'`, no error message or error field SHALL contain document text. Until the 1.0 release the default SHALL be `'full'`; from 1.0 it SHALL be `'redacted'`.
+
+#### Scenario: redacted errors contain no document text
+
+- **WHEN** a comparison fails with `errorDetail: 'redacted'`
+- **THEN** `JSON.stringify` of the error contains no paragraph text from either input
+
+### Requirement: Comparison Output Is Deterministic
+
+For the same inputs and options, the comparison SHALL return byte-identical output regardless of the system clock, both with a fixed `date` and with `date: null`, on every supported Node version. Parts the comparison writes SHALL carry a fixed zip entry timestamp.
+
+#### Scenario: different clocks give identical bytes
+
+- **WHEN** the same pair is compared with the same fixed `date` under two different system clocks
+- **THEN** the two packages have the same SHA-256
+
+#### Scenario: dateless output is clock-independent
+
+- **WHEN** the same pair is compared with `date: null` under two different system clocks
+- **THEN** the two packages have the same SHA-256 and carry no revision date
+
+### Requirement: Comparison Honors A Time Budget
+
+The comparison SHALL accept `timeBudgetMs`, check it inside its alignment loops and at stage boundaries, and raise a `ComparisonTimeout` error once it is exceeded. Bounding memory and hard hangs SHALL be documented as running the comparison in a worker thread with resource limits.
+
+#### Scenario: an exceeded budget raises a timeout
+
+- **WHEN** a comparison runs past its `timeBudgetMs`
+- **THEN** it raises an error whose `family` is `ComparisonTimeout`
+
+### Requirement: Comparison Stats Cover The Main Story
+
+`CompareResult.stats` SHALL count insertions, deletions and modifications in the main document story only, and the field documentation SHALL say so.
+
+#### Scenario: header-only edits do not change stats
+
+- **WHEN** the only change between the inputs is in a header
+- **THEN** `stats` reports no insertions, deletions or modifications

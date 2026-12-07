@@ -19,6 +19,9 @@ are declared in [`numberingIntegration.ts`](src/tagged/numberingIntegration.ts).
 
 | Setting | Surface | Tagged observable and evidence |
 | --- | --- | --- |
+| `limits` | Public / low-level | Input admission limits (`maxInputBytes`, `maxEntries`, `maxEntryBytes`, `maxTotalBytes`, `maxCompressionRatio`), checked once per input before any archive is opened, and `maxXmlDepth`, checked on every XML part parsed (with a DOCTYPE refused); an exceeded limit throws a `ComparisonInputError` naming it. Defaults are `DEFAULT_COMPARISON_LIMITS`; a non-positive value is a `TypeError`. Covered by `src/integration/input-admission.test.ts`. |
+| `errorDetail` | Public / low-level | `'redacted'` rebuilds any error the call raises on its own class with only its name, code, family, hint and an allowlist of structural fields, so no message, field, stack or cause carries document text; `'full'` (the default until 1.0) keeps everything. Any other value is a `TypeError`. Covered by `src/redaction.test.ts`. |
+| `timeBudgetMs` | Public / low-level | Milliseconds the comparison may take, admission included, checked at stage boundaries and once per alignment row; past it the call throws a `ComparisonTimeoutError` (`COMPARISON_TIME_BUDGET_EXCEEDED`, family `ComparisonTimeout`). Absent, there is no budget; a value that is not a positive finite number is a `TypeError`. Enforced only where an async context exists (Node). Covered by `src/integration/time-budget.test.ts`. |
 | `author` | Public / low-level | Supplies `w:author` on generated revision and property-change markup; covered by `src/tagged/taggedTreeSerializer.test.ts`. |
 | `revisionFidelity` | Public | When true, refuses final bytes whose accept/reject projections diverge. Enabled by default in MCP. Covered by `../docx-core/test-primitives/revision_fidelity.test.ts` and `../docx-mcp/src/tools/revision_fidelity.test.ts`. |
 | `date` | Public / low-level | Supplies normalized `w:date` on generated revision and property-change markup; covered by `src/tagged/taggedTreeSerializer.test.ts`. |
@@ -37,7 +40,10 @@ are declared in [`numberingIntegration.ts`](src/tagged/numberingIntegration.ts).
 | `taggedTreeFormattingFidelityEvaluator` | Internal low-level test seam | Replaces only the final source-projected formatting evaluation so fail-closed fidelity behavior can be exercised; covered by `src/tagged/taggedTreeShadow.test.ts`. |
 
 Successful stable results report `engine: 'tagged-tree'` and do not carry
-requested-strategy, reconstruction-mode, or fallback metadata. Unsafe
+requested-strategy or reconstruction-mode metadata. The deliberate fallbacks
+taken inside the one implementation (a capped alignment, a note definition
+kept separate, a part left uncompared) are listed in
+`diagnostics.degradations`; covered by `src/integration/degradations.test.ts`. Unsafe
 publication throws a typed error instead of returning an alternate
 implementation's output. `src/public-result-metadata.test.ts` keeps the runtime
 shape, the exact `CompareResult` type, and `api-removal-policy.json` in sync.

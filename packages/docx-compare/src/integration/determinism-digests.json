@@ -1,0 +1,29 @@
+{
+ "simple-word-change": {
+  "[Content_Types].xml": "427d80e1dca4ad14bbc41967ce86b1ee8e36d465c1664879d139649bdb3fe2be",
+  "_rels/.rels": "43bdd04f31bc9c60ecca6b3faf6a72376fc8060387613530dac16f33a95ad125",
+  "docProps/app.xml": "5df79d0a31334db4c5219762f75da9d5481dac7b14ff74625ee992033308b974",
+  "docProps/core.xml": "6467c3d081b0151d60bd0e132d2d383e2f8bf829cfbad24b6b88bb15a62d498f",
+  "word/_rels/document.xml.rels": "b04f18d853437b6f9800c4babbd6f16da6929ab1153e74698675a066d3f4d178",
+  "word/document.xml": "3f0a22cc58312d3bd5f58c47557eb89fd6d23790cb443b9bc33d2a65b97af468",
+  "word/fontTable.xml": "dab3a02701bb752acbac3f5160e7ccfd1e30303f6dac388963793f3cf5097de3",
+  "word/settings.xml": "c15f810187617b76b223ca1220c7542ca0f8e21f505ca024887cd33502f6ebfa",
+  "word/styles.xml": "39474e791b005132e5b82a4fd4e1c432840af5a504b27c76bc9916bea76ab5f6",
+  "word/webSettings.xml": "6e1f152ff1f1be1a03477695104522ab2091039961d4d3d5745cc854a015eff0",
+  "<package>": "d6427eee8a3e9c00e0f7f188bfad67a885b8b03ecc4446c259d6635cb10cfee2"
+ },
+ "word-authored text box": {
+  "[Content_Types].xml": "dfa90f373b8fd8147ee3e4bfe1ee059e536cc1b068f7ec140c3fc0e6554f331a",
+  "_rels/.rels": "e19238d7a71fa7a2490776252686f70e2de6238c87cd509b5e3a3cc07c2ea4df",
+  "docProps/app.xml": "04d3f74004f0f445e1b9a0cff4506d4cb1437deba38755002ed6bb971575694b",
+  "docProps/core.xml": "7a31212982d695d06aae5eaab8ca59ca78a83f679ebd2e52ea78c0d34780d939",
+  "word/_rels/document.xml.rels": "b725d5476e76f555fc24ecb908474fd29b671687336e5e1177a5c4c35cb5939f",
+  "word/document.xml": "51f38c1db0718016311722623604e4141b71bb04d9793fe378421b804750b4ec",
+  "word/fontTable.xml": "88dd0cd28c13a48d979681218c86597fe170a188fc9e3f73ad934b150c47b237",
+  "word/settings.xml": "4f148f7d3f6e99a2d3a30648a9e531d0cca44b354f6cd1f1f3a12bb44405af47",
+  "word/styles.xml": "5f654a1905a3541e99fdcb72182695677f648b99def491c2d8b1d0cc298299d0",
+  "word/theme/theme1.xml": "e7948e69d1ab51203d82e7e57d491987a16229547a1b6bfd124133a3a895c0ac",
+  "word/webSettings.xml": "9d21da07e99d87dfe36f6587ccc669539495e7130c513a0b63e3df49d2d71bd1",
+  "<package>": "09ff198c52d5fc29981e10745ea518f1fa1302069f9540438d52d6edb2d48d73"
+ }
+}

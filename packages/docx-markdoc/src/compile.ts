@@ -21,10 +21,13 @@ import {
   type ReplacementPart,
 } from '@usejunior/docx-core';
 import {
-  compareDocumentsAtomizer,
   compareFormattingFidelity,
   type FormattingFidelityReport,
 } from '@usejunior/docx-compare';
+import {
+  compareWithRevisionAttribution,
+  type RevisionAttributionOptions,
+} from '@usejunior/docx-compare/markdoc';
 import { DocxMarkdocError } from './errors.js';
 import { sha256 } from './hash.js';
 import { documentBookmarkTargets, paragraphCrossReferences, sameReference, unsupportedCrossReferenceError, type BookmarkTarget } from './xref.js';
@@ -2439,7 +2442,7 @@ export async function compileMarkdoc(
     if (!range) throw new DocxMarkdocError('RATIONALE_ANCHOR_UNAVAILABLE', `Operation ${item.range.operationId} has no attributable edit range.`);
     item.range = range;
   }
-  const comparisonOptions: NonNullable<Parameters<typeof compareDocumentsAtomizer>[2]> = {
+  const comparisonOptions: RevisionAttributionOptions = {
     author: resolvedCompilation.author,
     date: resolvedCompilation.date,
     revisionAttributionRanges: materializations.map(({ range }) => ({
@@ -2450,18 +2453,18 @@ export async function compileMarkdoc(
       endParagraphId: range.endParagraphId,
       end: range.end,
     })),
-    revisionGrouping: 'readable-whitespace',
+    // The subpath compares with readable-whitespace grouping.
     // No finite refinement budget: dense rewrites must retain preservable
     // lexical and punctuation tokens. Readability-oriented whitespace bridging
     // remains valid where it coalesces an otherwise fragmented replacement
     // without changing either accept/reject character projection.
     // See https://github.com/UseJunior/safe-docx/issues/846 and pull/43.
   };
-  let comparison: Awaited<ReturnType<typeof compareDocumentsAtomizer>> | undefined;
+  let comparison: Awaited<ReturnType<typeof compareWithRevisionAttribution>> | undefined;
   try {
     comparison = ir.operations.length === 0
       ? undefined
-      : await compareDocumentsAtomizer(sourceBuffer, clean, comparisonOptions);
+      : await compareWithRevisionAttribution(sourceBuffer, clean, comparisonOptions);
   } catch (error) {
     if (materializations.length === 0) throw error;
     throw new DocxMarkdocError(

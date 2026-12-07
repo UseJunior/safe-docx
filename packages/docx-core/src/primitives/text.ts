@@ -10,6 +10,7 @@ import { buildParagraphIndex } from './paragraph-index.js';
 import { canSafelyRemoveEmptyParagraph } from './paragraph_structure.js';
 import { runContentVisibleLength } from './run_content_visible_text.js';
 import { SYM_LOCAL_NAME } from './symbol_run_content.js';
+import { compareCodeUnits } from './code_unit_order.js';
 
 export type TextRun = {
   r: Element; // w:r
@@ -918,7 +919,7 @@ function rPrComparableSignature(rPr: Element | null): string {
     }
 
     const attrs = tuples
-      .sort(([aNs, aName], [bNs, bName]) => aNs.localeCompare(bNs) || aName.localeCompare(bName))
+      .sort(([aNs, aName], [bNs, bName]) => compareCodeUnits(aNs, bNs) || compareCodeUnits(aName, bName))
       .map(([ns, name, value]) => `${ns}:${name}=${value}`)
       .join('|');
     const children = Array.from(el.childNodes).map(nodeSignature).join('');
