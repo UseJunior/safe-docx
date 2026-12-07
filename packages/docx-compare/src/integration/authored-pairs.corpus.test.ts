@@ -27,7 +27,9 @@ const test = testAllure
 
 const CORPUS_ROOT = process.env[REAL_CORPUS_ENV] ?? '';
 /** The largest pairs (UK MSC, ~800 REF fields) compare and prove within this. */
-const TIMEOUT_MS = 600_000;
+// The GOV.UK MSC schedules pair (~12,600 paragraphs) takes 300 s alone and
+// about 490 s on a loaded host; match the reader and redaction suites.
+const TIMEOUT_MS = 1_200_000;
 
 describe('authored corpus pairs', () => {
   test('every pinned pair is present in the corpus cache', () => {

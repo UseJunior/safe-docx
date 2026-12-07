@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- `docx-markdoc create` can declare named paragraph styles. A style profile's
+  `paragraphStyles` (for example `{"Definition": {"basedOn": "Normal",
+  "indentLeftIn": 0.5, "indentHangingIn": 0.5}}`) are written to styles.xml,
+  and `{% paragraph-layout style="Definition" %}` applies one through
+  `w:pStyle` instead of direct indents, so a reader who adds a definition in
+  Word can apply the same style and a house-style change edits one place. A
+  style takes the paragraph-layout vocabulary (alignment, indents, spacing
+  before and after, keep flags); the tag's other attributes still apply as
+  direct overrides. A style name the profile does not define fails with
+  `UNKNOWN_PARAGRAPH_STYLE` before any output, in `create` and
+  `validate --create`. The build reads each named style back from styles.xml
+  against the profile, and `pull` writes a paragraph added in a named style
+  as a styled tag. (#1712)
 - `docx-markdoc create` admits bookkeeping keys in the frontmatter. A key
   that starts `x-` (`x-version: 3`, `x-description: …`) takes any one-line
   value and is never rendered, checked against the fixed keys or written to
@@ -11,8 +24,8 @@
   Every other unknown key still fails with `UNSUPPORTED_CREATION_FRONTMATTER`,
   and the message now names the key a near miss most likely means
   (`titel` → `title`) or, otherwise, explains the `x-` namespace and, when
-  one exists, gives the line rewritten as metadata (`x-version: 3`). Before, an author had to strip such lines before every build.
-  (#1707)
+  one exists, gives the line rewritten as metadata (`x-version: 3`).
+  Before, an author had to strip such lines before every build. (#1707)
 
 ## 0.27.0
 
