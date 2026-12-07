@@ -689,7 +689,8 @@ symlinked directory or a hard link, is refused. Use `--no-pdf` to skip the PDF, 
 house.json` overrides any of `font`, `sizePt`, `spacingAfterPt`,
 `lineSpacing`, `marginsIn`, `titleSizePt`, `signatureTabIn` and `justify`,
 and may define [named paragraph styles](#named-paragraph-styles) under
-`paragraphStyles`. The default is Times New Roman 11pt on all four font
+`paragraphStyles` and a [cross-reference style](#cross-reference-style) under
+`crossReference`. The default is Times New Roman 11pt on all four font
 channels, 8pt after, 1.15 lines and 1" margins.
 
 The frontmatter also sets the document properties a reader sees in Word's
@@ -781,7 +782,21 @@ package, determinism, read-back and brownfield-import checks:
   defaults (the font, size and spacing from the profile). A missing,
   changed or extra style fails, and so does a named style applied in a
   header, footer or footnote, where the source cannot apply one; the
-  negative control adds a property to one expected style.
+  negative control adds a property to one expected style. A profile
+  `crossReference` style is compared the same way: its name and exactly its
+  run properties (a single underline, or none).
+- **Cross-reference style.** When the style profile defines
+  `crossReference` (or a REF field carries a character style), the
+  `crossReferenceStyles` check reads the character style of every run of
+  each REF field, in the body and the notes, and of the eight characters
+  before it, and compares them with the source: each number `{% xref /%}`
+  without `style="none"` in the profile's style (with the `Section ` of
+  `format="section"`), every other field in none. The characters of body
+  and note text in the style must be exactly those, no body or note run
+  outside a REF field that shows no text (an empty run, a footnote
+  reference mark, a run of another field) may carry it, and no header, footer or endnote may apply it. A field whose runs disagree reads as `mixed`.
+  The negative controls expect one styled reference unstyled and one
+  unstyled reference styled.
 - **PDF words.** When a PDF is rendered, its text layer (`pdftotext -raw`)
   must match the source word for word. Generated text is worked out from the
   source, not guessed from its shape: list labels (`1.`, `(a)`, `(i)`,
@@ -1236,6 +1251,48 @@ paragraph keeps its tag. A change to a named style itself in Word (its
 properties, type, name, next or linked style, or making it the default
 style) is reported as `PULL_STYLE_CHANGED`,
 since the next build takes the style from the profile again.
+
+#### Cross-reference style
+
+Many house styles underline every cross-reference. Define the style once in
+the style profile under `crossReference`, and every number `{% xref /%}`
+takes it, in the body and in footnotes:
+
+```json
+{
+  "crossReference": { "styleName": "Cross Reference", "underline": "single" }
+}
+```
+
+Both keys are optional: `{"crossReference": {}}` writes a character style
+named "Cross Reference" (style ID `CrossReference`) with a single
+underline. `"underline": "none"` writes the style with no run properties:
+the references still carry it, so a reader can restyle them all at once in
+Word. `styleName` follows the name rules of named paragraph styles and may
+not be the name or ID of one of them, apart from case and spaces.
+
+The style goes on every run of each number reference's REF field (begin,
+instruction, separator, result and end) as `w:rStyle`, and on the
+`Section ` a `format="section"` reference writes before it, so "Section
+2(b)" is underlined as one. The REF instruction is unchanged (no
+`\* MERGEFORMAT`). A reader that rebuilds the result when fields update
+takes its formatting from the field's own runs: LibreOffice anchors the field
+at its begin run, so a style on the result alone is lost there, while a style
+on every run stays (measured with LibreOffice 26.2 refreshing every field;
+Word for Mac could not be driven for this measurement). A text reference
+(`show="text"`) never takes the style, because Word rewrites its result with
+the target's runs and their formatting
+(`scripts/oracle/word/evidence/issue-1259-word-16.114.json`).
+
+`{% xref to="art-services" style="none" /%}` keeps the style off one
+reference. `style` admits only `"none"`, and a text reference takes none
+(`INVALID_CROSS_REFERENCE`). Without `crossReference` in the profile nothing
+is written: no style and no `w:rStyle`, so documents built without it are
+unchanged, and `style="none"` changes nothing. Importing a created document
+restores each `{% xref %}` without a `style` attribute; inside a footnote,
+the imported annotation run keeps the character style as it keeps any run
+style. `pull` keeps a tag's `style="none"` when it rewrites the words around
+it, and reports a change to the style in Word as `PULL_STYLE_CHANGED`.
 
 ### Running headers, footers and first pages
 
