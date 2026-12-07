@@ -10,6 +10,7 @@ Issue #1703: when the only difference between two documents is a style definitio
   - `styleDefinitionChanges`: property-change records written into the styles part, one per paragraph- or run-property container of a style definition or of `w:docDefaults` whose formatting differs.
   - `numberingLevelChanges`: property-change records written into the numbering part, one per paragraph- or number-text run-property container of a list level whose formatting differs.
 - Both are zero when format detection is off, and when no definition formatting differs.
+- A record counts when the comparison writes it, including an original's own record carried over (with its author) so that Reject All still shows the original; a record already in the revised document that the comparison leaves alone does not count.
 - `formatChanges` and every other existing field keep their meanings. No metric unit changes, so `atomMetricVersion` is unchanged.
 - The MCP `compare_documents` tool and the `compare-two` CLI pass `result.stats` through; their descriptions name the new fields.
 
