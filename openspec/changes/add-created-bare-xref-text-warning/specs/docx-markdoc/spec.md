@@ -2,9 +2,11 @@
 
 ### Requirement: Plain-text section references in creation sources
 
-`create` and `validate --create` SHALL, with `--warn-on-bare-xref` or `--fail-on-bare-xref`,
-report each section or article reference typed as plain text in a
-creation source as an `XREF_BARE_TEXT` warning with its source line. Without
+`create` and `validate --create` SHALL scan a creation source for section and
+article references typed as plain text when given `--warn-on-bare-xref` or
+`--fail-on-bare-xref`. With `--warn-on-bare-xref` each reference SHALL be
+reported as an `XREF_BARE_TEXT` warning with its source line; with
+`--fail-on-bare-xref` each SHALL be an error, as set out below. Without
 either flag they SHALL NOT scan for such references: no warning is printed,
 the `validate --create` JSON has no `warnings` key, and stdout, stderr and the
 exit code are those of the same command on a build without the scan. The
