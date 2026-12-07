@@ -1578,6 +1578,13 @@ How it works:
   as `PULL_UNMAPPED_INSERTION`) and their bold,
   italic, underline and small caps. A one-line header or footer text and page numbers
   map to the [running-text keys](#running-headers-footers-and-first-pages).
+- The pulled source keeps the source's line endings: a file saved with
+  Windows (CRLF) endings is written in CRLF, and in a file with mixed
+  endings each kept line keeps its own and a rewritten line (a changed
+  `header:` key, say) takes the ending of the line it replaces. The
+  frontmatter is found as Markdoc finds it (the first line `---`, whitespace
+  and a byte-order mark aside, closed by the next `---` line), so a header or
+  footer edit rewrites that block and never adds a second one.
 - Every change is applied on its own and kept only when the source still
   builds and reads back as expected; then the whole pulled source must pass
   every `create` check and reproduce the edited body text, character

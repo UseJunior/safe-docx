@@ -1,0 +1,34 @@
+# Change: Pull keeps header and footer edits and the line endings of a CRLF or mixed source
+
+## Why
+`docx-markdoc pull` maps a header or footer edit in the edited DOCX into the
+creation source's frontmatter. It found the frontmatter with a pattern that
+expects `---` followed by LF, so a source saved with Windows (CRLF) line
+endings had no frontmatter as far as pull was concerned. The splice then put
+a second frontmatter block above the real one; the rebuild check rejected
+that candidate, so the edit was reported as `PULL_HEADER_UNMAPPED` with a
+misleading reason (`Unsupported block syntax 'hr'`) and the pull could never
+complete (issue #1742). Every other offset and line computation in pull
+assumes LF too, so body edits and added paragraphs in a CRLF file wrote LF
+lines into it, and a rewritten frontmatter line in a mixed file lost its CR.
+
+## What Changes
+- Pull plans on the source as Markdoc reads it: markdown-it turns CRLF and
+  a lone CR into LF before it numbers lines, so pull does the same, and its
+  offsets, line numbers and fences agree with the parse.
+- The frontmatter is found the way Markdoc's tokenizer finds it: the first
+  line, trimmed, is `---`, and the block closes at the first later line that,
+  trimmed, is `---`. A byte-order mark or whitespace around a fence no longer
+  hides the block from pull either.
+- The pulled source is written in the source's own line endings. A source
+  with one kind of ending gets it on every line; in a mixed source each kept
+  line keeps its own ending, a line written in place of another takes the
+  ending of the line it replaces, and any other new line takes the ending of
+  the line before it. The pulled source is rebuilt, and the pull record
+  hashed, in those endings, so `create --replace` builds exactly what was
+  checked.
+- An LF source pulls exactly as before.
+
+## Impact
+- Affected specs: docx-markdoc (ADDED "Pull keeps the source's line endings")
+- Affected code: `packages/docx-markdoc/src/create/pull.ts`, README, CHANGELOG

@@ -719,13 +719,22 @@ function sectionAttribute(key: string, value: string | boolean): string {
   return typeof value === 'boolean' ? `${key}=${value}` : `${key}="${escapeAttribute(value)}"`;
 }
 
-/** Frontmatter extent: [start, end) of the lines between the fences, or undefined without frontmatter. */
+/**
+ * Frontmatter extent, found the way Markdoc's tokenizer finds it: the first
+ * line trimmed is `---`, and the block closes at the first later line that
+ * trimmed is `---`. `bodyStart` and `bodyEnd` bound the lines between the
+ * fences; undefined without frontmatter. Takes the LF text pull plans on
+ * (see {@link readLineEndings}), so a CRLF fence is found too.
+ */
 function frontmatterRange(source: string): { open: number; bodyStart: number; bodyEnd: number; close: number } | undefined {
-  const match = /^---[ \t]*\n([\s\S]*?\n)?---[ \t]*(?:\n|$)/u.exec(source);
-  if (!match) return undefined;
-  const bodyStart = source.indexOf('\n') + 1;
-  const bodyEnd = bodyStart + (match[1]?.length ?? 0);
-  return { open: 0, bodyStart, bodyEnd, close: match[0].length };
+  const starts = lineStartsOf(source);
+  const lineAt = (line: number) => source.slice(starts[line], starts[line + 1]).replace(/\n$/u, '');
+  const count = starts.length - 1;
+  if (count < 2 || lineAt(0).trim() !== '---') return undefined;
+  for (let line = 1; line < count; line += 1) {
+    if (lineAt(line).trim() === '---') return { open: 0, bodyStart: starts[1]!, bodyEnd: starts[line]!, close: starts[line + 1]! };
+  }
+  return undefined;
 }
 
 /** The splice that sets section 0's running-text keys in the frontmatter, keeping every other line. */
@@ -1137,6 +1146,63 @@ function skeleton(source: string): string {
   return `${String(ast.attributes.frontmatter ?? '')}\n${walk(ast)}`;
 }
 
+/** A source's lines as Markdoc reads them, LF only, with each line's own ending. */
+type LineEndings = { text: string; endings: string[] };
+
+/**
+ * The source as Markdoc reads it: markdown-it turns every CRLF and lone CR
+ * into LF before it numbers lines, so pull plans on that LF text, where its
+ * offsets, line numbers and fences agree with the parse. `endings[k]` is the
+ * ending line `k` had (`\r\n`, `\r` or `\n`); the last line, ending the file
+ * without a break, has none.
+ */
+function readLineEndings(source: string): LineEndings {
+  const endings = source.match(/\r\n|\r|\n/gu) ?? [];
+  return { text: endings.some((ending) => ending !== '\n') ? source.replace(/\r\n?/gu, '\n') : source, endings };
+}
+
+/**
+ * The pulled LF text written with the source's own line endings: a source
+ * with one kind of ending throughout gets it on every line; in a mixed source
+ * each line kept from the original keeps its own ending, a line written in
+ * place of another takes the ending of the line it replaces, and any other
+ * new line takes the ending of the line written before it (the first line's,
+ * at the top).
+ */
+function writeLineEndings(original: LineEndings, pulled: string): string {
+  const kinds = new Set(original.endings);
+  if (kinds.size === 0 || (kinds.size === 1 && kinds.has('\n'))) return pulled;
+  if (kinds.size === 1) return pulled.replaceAll('\n', original.endings[0]!);
+  const before = original.text.split('\n');
+  const after = pulled.split('\n');
+  const endings: string[] = new Array(after.length - 1);
+  let previous: string | undefined;
+  let deleted: Array<string | undefined> = [];
+  let inserted: number[] = [];
+  const assign = (line: number, ending: string | undefined) => {
+    if (line >= endings.length) return;
+    endings[line] = ending ?? previous ?? original.endings[0]!;
+    previous = endings[line];
+  };
+  // A replaced run of lines: each new line takes the ending of the old line in its place.
+  const flush = () => {
+    inserted.forEach((line, k) => assign(line, deleted[k]));
+    deleted = [];
+    inserted = [];
+  };
+  for (const op of align(before, after, (x, y) => x === y)) {
+    for (let k = 0; k < op.count; k += 1) {
+      if (op.kind === 'equal') {
+        flush();
+        assign(op.b + k, original.endings[op.a + k]);
+      } else if (op.kind === 'delete') deleted.push(original.endings[op.a + k]);
+      else inserted.push(op.b + k);
+    }
+  }
+  flush();
+  return after.map((line, k) => line + (endings[k] ?? '')).join('');
+}
+
 function applySplices(source: string, splices: readonly Splice[]): string {
   let out = source;
   for (const splice of [...splices].sort((x, y) => y.start - x.start || y.end - x.end)) out = out.slice(0, splice.start) + splice.text + out.slice(splice.end);
@@ -1163,12 +1229,18 @@ const quote = (text: string, limit = 80) => JSON.stringify(text.length > limit ?
  * built in full with `create`'s checks and read back against the edited
  * DOCX.
  *
+ * The source may end its lines with CRLF, CR or LF, or a mix: pull plans on
+ * the LF text Markdoc parses and writes the pulled source back with each
+ * line's own ending, so a CRLF file stays CRLF.
+ *
  * Tracked changes are refused: `pull` reads neither the accepted nor the
  * rejected view, since either would write a choice the reviewer has not
  * made. Accept or reject them in Word first.
  */
 export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
-  const { source, profile } = input;
+  const { profile } = input;
+  const lineEndings = readLineEndings(input.source);
+  const source = lineEndings.text;
   assertPullableSource(source);
   // The named paragraph styles of the profile the build used, by style ID.
   const profileStyles = new Map(Object.keys(input.base.lowering.profile.paragraphStyles ?? {}).map((name) => [paragraphStyleId(name), name]));
@@ -1878,10 +1950,12 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
     return { changes, diagnostics, complete: changes.length === 0 && diagnostics.length === 0 };
   }
 
-  // The pulled source must build with every create check, and read back as the edited DOCX.
+  // The pulled source, in the source's own line endings, must build with every create check, and read back as the
+  // edited DOCX.
+  const pulledSource = writeLineEndings(lineEndings, current);
   let rebuilt: CreatedDocument;
   try {
-    rebuilt = await createDocumentFromMarkdoc(current, profile === undefined ? {} : { profile });
+    rebuilt = await createDocumentFromMarkdoc(pulledSource, profile === undefined ? {} : { profile });
   } catch (error) {
     throw new DocxMarkdocError('PULL_REBUILD_FAILED', `The pulled source does not pass create's checks: ${error instanceof Error ? error.message : String(error)}`, error instanceof DocxMarkdocError ? error.details : undefined);
   }
@@ -1948,7 +2022,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
   }
   if (!differs) diagnostics.push(...structureDiagnostics(rebuiltDoc));
   if (differs && allApplied && diagnostics.length === 0) diagnostics.push({ code: 'PULL_REBUILD_DIFFERS', message: `${differs}; create --replace will not accept the rebuild over the edited DOCX` });
-  return { changes, diagnostics, pulledSource: current, complete: allApplied && diagnostics.length === 0 && differs === undefined };
+  return { changes, diagnostics, pulledSource, complete: allApplied && diagnostics.length === 0 && differs === undefined };
 }
 
 export { pairParagraphs, slideCuts, wordDiff };
