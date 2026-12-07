@@ -65,6 +65,10 @@
   dropped note's text appears in any part of the package, with negative
   controls; `pull` refuses sources with notes. docx-core generation gains a
   `commentRange` inline for comments over a span of a paragraph. (#1708)
+  Text the source renders anyway is left out of that leak search, so an
+  internal note may quote the clause it discusses without failing the build;
+  the rest of the note is still searched, and the certificate's
+  `leak.shownTexts` and `leak.fullyShownNotes` replace `leak.ambiguous`. (#1747)
 - `docx-markdoc create` can declare named paragraph styles. A style profile's
   `paragraphStyles` (for example `{"Definition": {"basedOn": "Normal",
   "indentLeftIn": 0.5, "indentHangingIn": 0.5}}`) are written to styles.xml,

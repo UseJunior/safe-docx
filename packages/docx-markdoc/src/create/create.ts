@@ -203,10 +203,14 @@ export type CreationCertificate = {
  * - `leak`: the text of every note that is not rendered (internal notes
  *   unless opted in, and every note in mode none) must appear in no part of
  *   the package: each part's text with its markup removed and its raw XML are
- *   searched. A note whose text the document is meant to show anyway cannot
- *   be told apart and fails the check. The negative control plants the first
- *   such text in word/document.xml, split over two runs, and must be found.
- *   The check records which parts leaked, never the text.
+ *   searched. Text the source renders anyway (body, footnotes, headers,
+ *   footers, frontmatter, and rendered notes with their lead-in) is not
+ *   secret: a note paragraph or sentence that is part of it, such as an
+ *   internal note quoting the clause it discusses, is left out of the search
+ *   and counted in `shownTexts`, and the rest of the note is still searched.
+ *   `fullyShownNotes` counts dropped notes with nothing left to search. The
+ *   negative controls plant searched text in word/document.xml and must find
+ *   it. The check records which parts leaked, never the text.
  */
 export type NotesCheck = CreationCheck & {
   mode: NotesMode;
@@ -214,7 +218,7 @@ export type NotesCheck = CreationCheck & {
   anchors: number;
   notes: { external: number; internal: number; rendered: number; dropped: number; metadataAttributes: string[] };
   placed: { expected: number; actual: number; mismatches: string[]; negativeControlDetected: boolean };
-  leak: { checkedTexts: number; parts: number; leakedParts: string[]; ambiguous: number; negativeControlDetected: boolean | 'not applicable' };
+  leak: { checkedTexts: number; shownTexts: number; fullyShownNotes: number; parts: number; leakedParts: string[]; negativeControlDetected: boolean | 'not applicable' };
 };
 
 /** Each section's `w:pgNumType` against the source: see {@link pageNumberingCheck}. */
@@ -620,7 +624,7 @@ function partViews(xml: string): { text: string; attributes: string } {
  * What the leak check searches for, for one dropped note paragraph: the
  * paragraph, and each of its sentences of at least 16 characters, so a leak
  * of one sentence is caught as well as the whole. Shorter fragments are not
- * certified.
+ * certified. The caller leaves out fragments the source renders anyway.
  */
 const LEAK_FRAGMENT_MIN = 16;
 function leakFragments(paragraph: string): string[] {
@@ -757,9 +761,11 @@ export async function notesCheck(
   ];
   const placedControl = controls.every((found) => found.length > 0);
 
-  // Leak check: the text of every note that is not rendered.
-  const droppedParagraphs = [...new Set(rendered.filter((note) => note.as === null).flatMap(({ rationale }) => rationale.paragraphs.map(collapse)).filter(Boolean))];
-  const secrets = [...new Set(droppedParagraphs.flatMap(leakFragments))];
+  // Leak check: the text of every note that is not rendered. Text the source renders anyway is not secret (#1747): an
+  // internal note often quotes the clause it discusses. A fragment (the paragraph or one of its sentences) that lies
+  // within one rendered text, after `collapse`, is left out of the search; everything else of the note is searched,
+  // including the whole paragraph when it holds anything beyond the quote. Matching is exact and case-sensitive, like
+  // the search itself, so a quote in other letter case is still searched.
   const shown = [
     ...expected.body.map((entry) => entry.text),
     ...(expected.footnotes ?? []).flatMap((note) => note.paragraphs),
@@ -768,9 +774,16 @@ export async function notesCheck(
     ...(expected.firstPage ?? []).flatMap((entry) => [...(entry?.header ?? []), ...(entry?.footer ?? [])]),
     ...Object.values(parseCreationFrontmatter(ast.attributes.frontmatter as string | undefined)).filter((value): value is string => typeof value === 'string'),
     ...comments.map((comment) => comment.body),
-    settings.leadIn,
-  ].map(collapse).join('\u0000');
-  const ambiguous = secrets.filter((secret) => shown.includes(secret));
+    ...footnotes.flatMap((note) => note.paragraphs),
+  ].map(collapse).filter(Boolean).join('\u0000');
+  const isShown = (fragment: string): boolean => shown.includes(fragment);
+  const droppedNotes = rendered.filter((note) => note.as === null).map(({ rationale }) => rationale.paragraphs.map(collapse).filter(Boolean));
+  const droppedParagraphs = [...new Set(droppedNotes.flat())];
+  const fragments = [...new Set(droppedParagraphs.flatMap(leakFragments))];
+  const secrets = fragments.filter((fragment) => !isShown(fragment));
+  const shownTexts = fragments.length - secrets.length;
+  // A paragraph within rendered text has every sentence within it too, so such a note has nothing left to search.
+  const fullyShownNotes = droppedNotes.filter((paragraphs) => paragraphs.every(isShown)).length;
   const parts = await packageParts(docx);
   const leakedParts = secrets.length === 0 ? [] : leakingParts(parts, secrets);
   // Leak negative controls, one per channel, each of which must be detected in word/document.xml: a dropped note
@@ -783,20 +796,21 @@ export async function notesCheck(
       planted.set('word/document.xml', (parts.get('word/document.xml') ?? '').replace('</w:body>', `${markup}</w:body>`));
       return leakingParts(planted, secrets).includes('word/document.xml');
     };
-    const secret = droppedParagraphs[0]!;
+    // The first dropped paragraph still searched (one exists whenever any fragment is, since a paragraph within
+    // rendered text has every sentence within it), never a paragraph left out as rendered text.
+    const secret = droppedParagraphs.find((paragraph) => secrets.includes(paragraph)) ?? secrets[0]!;
     const half = Math.max(1, Math.floor(secret.length / 2));
     const fragment = [...secrets].sort((a, b) => a.length - b.length)[0]!;
     leakControl = plant(`<w:p><w:r><w:t xml:space="preserve">${escapeXml(secret.slice(0, half))}</w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">${escapeXml(secret.slice(half))}</w:t></w:r></w:p>`)
       && plant(`<w:p><w:bookmarkStart w:id="999999" w:name="&#${secret.codePointAt(0)!};${escapeXml(secret.slice(String.fromCodePoint(secret.codePointAt(0)!).length))}"/></w:p>`)
       && plant(`<w:p><w:r><w:t xml:space="preserve">Before. ${escapeXml(fragment)} After.</w:t></w:r></w:p>`);
   }
-  const leakOk = leakedParts.length === 0 && ambiguous.length === 0 && leakControl !== false;
+  const leakOk = leakedParts.length === 0 && leakControl !== false;
   const passed = mismatches.length === 0 && placedControl && leakOk;
   const details = [
     ...mismatches,
     ...(placedControl ? [] : ['the placement negative control was not detected']),
     ...(leakedParts.length > 0 ? [`text of a note that is not rendered appears in ${leakedParts.join(', ')}`] : []),
-    ...(ambiguous.length > 0 ? [`${ambiguous.length} note(s) that are not rendered repeat text the document shows, so the leak check cannot verify them; make the note text distinct`] : []),
     ...(leakControl === false ? ['the leak negative control was not detected'] : []),
   ];
   const all = notes.rationales;
@@ -813,7 +827,7 @@ export async function notesCheck(
       metadataAttributes: [...new Set(all.flatMap((rationale) => Object.keys(rationale.metadata)))].sort(),
     },
     placed: { expected: comments.length + footnotes.length, actual: readback.comments.length + Math.max(0, readback.footnotes.length - authorFootnotes), mismatches, negativeControlDetected: placedControl },
-    leak: { checkedTexts: secrets.length, parts: parts.size, leakedParts, ambiguous: ambiguous.length, negativeControlDetected: leakControl },
+    leak: { checkedTexts: secrets.length, shownTexts, fullyShownNotes, parts: parts.size, leakedParts, negativeControlDetected: leakControl },
     ...(passed ? {} : { detail: details.slice(0, 4).join('; ') }),
   };
 }
