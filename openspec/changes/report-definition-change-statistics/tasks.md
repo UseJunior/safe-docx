@@ -1,6 +1,6 @@
 ## 1. Statistics
 
-- [x] 1.1 Return the number of property-change records written from `trackStyleDefinitionChanges` and `trackNumberingDefinitionChanges`.
+- [x] 1.1 Return the number of property-change records written from `styleDefinitionPass` (the pass behind `trackStyleDefinitionChanges`) and `trackNumberingDefinitionChanges`.
 - [x] 1.2 Add `styleDefinitionChanges` and `numberingLevelChanges` to `CompareStats`, zero per story, aggregated across stories, and set from the definition passes.
 - [x] 1.3 Document the fields in `compare-types.ts`, the docx-compare README, the `compare-two` CLI help, and the MCP `compare_documents` description.
 
