@@ -12,6 +12,17 @@
   reading the stats concluded that nothing changed. `formatChanges` still
   counts direct formatting in the stories only, and every other field keeps
   its meaning. The fields are additive. (#1703)
+- `docx-markdoc validate --create` and `create` warn about section references
+  typed as plain text. Each `Section 1.01`-style or `Article IV`-style
+  reference outside an `{% xref %}` prints
+  `warning XREF_BARE_TEXT: … (line N)` on stderr, naming the `{% #id %}` whose
+  number it matches now (computed as for the xref's cached result) and the
+  markup to paste over it; `validate --create` also lists the warnings in its
+  JSON. Undotted forms (`Section 2(b)`) are reported only when a target has
+  that number; where an xref cannot stand (a note anchor, a heading listed by
+  `{% toc /%}`) the warning names the target without markup. Nothing is rewritten and the outputs are unchanged;
+  `--fail-on-bare-xref` makes each one an error and writes nothing. Text in
+  `{% literal %}` is not scanned, for references to other documents. (#1711)
 - docx-compare refuses a document far too large for the heap instead of
   letting Node run out of memory. Each input's paragraphs are counted at admission;
   past the new `limits.maxParagraphs` (default 5,000) the comparison throws a

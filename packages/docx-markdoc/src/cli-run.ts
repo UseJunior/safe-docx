@@ -16,6 +16,7 @@ import {
 } from './cli-options.js';
 import { compileMarkdoc, validateMarkdocAgainstSource } from './compile.js';
 import { lintCreationSource, runCreateCommand } from './create/cli-create.js';
+import { formatBareCrossReference } from './create/bare-references.js';
 import { NOTES_MODES, type NotesMode } from './create/notes.js';
 import { runPullCommand } from './create/cli-pull.js';
 import { CliUsageError, DocxMarkdocError } from './errors.js';
@@ -92,7 +93,7 @@ async function dispatch(command: string | undefined, args: string[], io: CliIo):
 
   if (command === 'validate') {
     const parsed = parseCommandArgs(
-      { command, positionalNames: '<document.mdoc> [anchored.docx]', minPositional: 1, maxPositional: 2, booleans: ['--create'], values: ['--style-profile', '--notes'] },
+      { command, positionalNames: '<document.mdoc> [anchored.docx]', minPositional: 1, maxPositional: 2, booleans: ['--create', '--fail-on-bare-xref'], values: ['--style-profile', '--notes'] },
       args,
     );
     const [markdocPath, sourcePath] = parsed.positional;
@@ -103,10 +104,16 @@ async function dispatch(command: string | undefined, args: string[], io: CliIo):
       const profilePath = parsed.values.get('--style-profile');
       const notes = parsed.values.get('--notes');
       if (notes !== undefined && !(NOTES_MODES as readonly string[]).includes(notes)) throw new CliUsageError(`--notes requires ${NOTES_MODES.join(', ')}.`, command);
-      const result = await lintCreationSource(markdocPath!, { ...(profilePath === undefined ? {} : { profilePath }), ...(notes === undefined ? {} : { notes: { mode: notes as NotesMode } }) });
+      const result = await lintCreationSource(markdocPath!, {
+        ...(profilePath === undefined ? {} : { profilePath }),
+        ...(notes === undefined ? {} : { notes: { mode: notes as NotesMode } }),
+        failOnBareXref: parsed.booleans.has('--fail-on-bare-xref'),
+      });
+      for (const warning of result.warnings ?? []) io.stderr(`${formatBareCrossReference(warning)}\n`);
       io.stdout(`${JSON.stringify(result, null, 2)}\n`);
       return 0;
     }
+    if (parsed.booleans.has('--fail-on-bare-xref')) throw new CliUsageError('--fail-on-bare-xref applies only with --create.', command);
     if (parsed.values.has('--style-profile')) throw new CliUsageError('--style-profile applies only with --create.', command);
     if (parsed.values.has('--notes')) throw new CliUsageError('--notes applies only with --create.', command);
     const markdoc = await readFile(markdocPath!, 'utf8');
@@ -129,6 +136,7 @@ async function dispatch(command: string | undefined, args: string[], io: CliIo):
 
   if (command === 'create') {
     const result = await runCreateCommand(args);
+    for (const warning of result.warnings) io.stderr(`${formatBareCrossReference(warning)}\n`);
     io.stdout(`${result.summary}\n`);
     return 0;
   }
