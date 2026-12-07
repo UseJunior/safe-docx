@@ -177,7 +177,7 @@ import {
 import { atComparisonBoundary } from '../boundary.js';
 import { choosePlaceholderRevisionDate, finalizePlaceholderRevisionDates } from '../revisionDateOmission.js';
 import { admitComparisonInputs, enforceParagraphLimit, type AdmittedComparisonInputs } from '../admission.js';
-import { paragraphIds, planUnchangedRunElision, restoreElidedRuns } from './unchangedRunElision.js';
+import { documentWideKeyPartPaths, documentWideKeys, planUnchangedRunElision, restoreElidedRuns } from './unchangedRunElision.js';
 import type { ComparisonLimits } from '../compare-types.js';
 import { inDegradationStory, recordDegradation, recordDegradations } from '../degradations.js';
 import { isReservedNoteEntry } from './reservedNoteEntry.js';
@@ -2468,25 +2468,35 @@ function mayElideUnchangedRuns(options: AtomizerOptions): boolean {
 /** Paragraph ids (`w14:paraId`) in some XML, upper-cased as Word compares them. */
 /**
  * Put the set-aside runs back into the reduced redline. The plan only sets
- * aside blocks whose paragraph ids occur nowhere else in either input, so a
- * restored id should be unique in the redline too; if one is not, the full
- * documents are compared, where de-duplication sees the package whole.
+ * aside blocks whose document-wide identifiers (paragraph ids, bookmark ids
+ * and names, comment range ids) occur nowhere else in either input, so each
+ * should occur exactly once in the restored redline too; if one does not,
+ * the full documents are compared, where the collision is seen and resolved.
+ * Checked after restoring, so a marker's own reserved bookmark is gone.
  */
 async function restoreUnchangedRuns(
   redline: Buffer,
   plan: NonNullable<Awaited<ReturnType<typeof planUnchangedRunElision>>>,
 ): Promise<Buffer | undefined> {
-  const restoredIds = plan.restore.flatMap(paragraphIds);
-  if (restoredIds.length > 0) {
-    const restoredSet = new Set(restoredIds);
-    if (restoredSet.size !== restoredIds.length) return undefined;
-    const archive = await DocxArchive.load(redline);
-    for (const path of archive.listFiles()) {
-      const xml = await archive.getFile(path);
-      if (xml !== null && xml.includes('paraId') && paragraphIds(xml).some((id) => restoredSet.has(id))) return undefined;
-    }
+  const restored = await restoreElidedRuns(redline, plan);
+  if (!restored) return undefined;
+  const restoredKeys = new Set<string>();
+  for (const blocks of plan.restore) {
+    const keys = documentWideKeys(blocks);
+    if (!keys) return undefined;
+    for (const key of keys) restoredKeys.add(key);
   }
-  return restoreElidedRuns(redline, plan);
+  if (restoredKeys.size === 0) return restored;
+  const counts = new Map<string, number>();
+  const archive = await DocxArchive.load(restored);
+  for (const path of await documentWideKeyPartPaths(archive)) {
+    const xml = await archive.getFile(path);
+    if (xml === null || !/paraId|bookmarkStart|commentRangeStart/u.test(xml)) continue;
+    const keys = documentWideKeys(xml);
+    if (!keys) return undefined;
+    for (const key of keys) if (restoredKeys.has(key)) counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return [...restoredKeys].every((key) => counts.get(key) === 1) ? restored : undefined;
 }
 
 /**

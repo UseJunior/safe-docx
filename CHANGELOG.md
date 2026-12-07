@@ -11,8 +11,8 @@
   self-contained blocks are set aside: no section properties, note or comment
   references, relationship references, drawings, text boxes, data bindings,
   input revisions, fields, bookmarks or comment ranges crossing the block, or
-  paragraph ids repeated elsewhere; markup the planner cannot read plainly is
-  compared in full. Redlines and
+  paragraph ids, bookmark ids or names, or comment range ids held elsewhere;
+  markup the planner cannot read plainly is compared in full. Redlines and
   statistics equal the full comparison's apart from revision-identifier
   numbering; on every pair of the real-document corpus they do. The GOV.UK
   schedules with three words changed compare 4,031 of 12,634 paragraphs: under

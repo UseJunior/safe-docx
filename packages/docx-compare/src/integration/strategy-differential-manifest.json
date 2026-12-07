@@ -493,8 +493,8 @@
           },
           {
             "path": "word/document.xml",
-            "bytes": 892397,
-            "sha256": "fb0699c08d92e5f586de7ed82db54a632859d23abfff5a913caa7ad47a75aec7",
+            "bytes": 892391,
+            "sha256": "101fcfbfde3cb44224c42f96979b7428d642ae566d629631f2ddc0a8a3f3a0f5",
             "kind": "xml"
           },
           {
@@ -3036,7 +3036,7 @@
           {
             "path": "word/document.xml",
             "bytes": 334782,
-            "sha256": "d57cf87c454914eab010e8629ae282a49a6b458bb690b3deee2d22020a4a80f2",
+            "sha256": "337eb04262e20d18a6982192404576e0e19f96e79b1c5148e4a1af5e039ef4f1",
             "kind": "xml"
           },
           {

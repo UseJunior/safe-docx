@@ -30,6 +30,7 @@
 import { DocxArchive, parseXml } from '@usejunior/docx-core';
 import { XMLSerializer } from '@xmldom/xmldom';
 import { countWordprocessingParagraphs } from '../admission.js';
+import { revisionStoryPartPaths } from './revisionMarkup.js';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -41,6 +42,8 @@ export const ELISION_CONTEXT_BLOCKS = 2;
 export const MIN_ELIDED_BLOCKS = 8;
 
 const MARKER_PREFIX = 'safe-docx-elided:';
+/** Name of the hidden bookmark a marker uses to hold its run's highest bookmark id. */
+const RESERVED_BOOKMARK_PREFIX = '_SafeDocxElided';
 const MARKER_SUFFIX = '';
 const RESERVE_NS = 'urn:usejunior:docx-compare:elided';
 
@@ -92,6 +95,28 @@ function tagName(xml: string, open: number): string {
   const start = index;
   while (index < xml.length && !/[\s/>]/u.test(xml[index]!)) index += 1;
   return xml.slice(start, index);
+}
+
+/**
+ * The attributes of the start tag `tag` (from `<` through `>`), in order, as
+ * `[qualified name, raw value]`, or undefined unless the whole tag reads as
+ * a name followed by `name = "value"` or `name = 'value'` pairs. Read in
+ * sequence, so text inside one value is never taken for another attribute.
+ */
+function startTagAttributes(tag: string): Array<[string, string]> | undefined {
+  const name = tagName(tag, 0);
+  if (!name || tag[1] === '/' || tag[1] === '!' || tag[1] === '?') return undefined;
+  const attribute = /\s+([^\s=/>"']+)\s*=\s*(?:"([^"]*)"|'([^']*)')/uy;
+  const attributes: Array<[string, string]> = [];
+  let at = 1 + name.length;
+  for (;;) {
+    attribute.lastIndex = at;
+    const match = attribute.exec(tag);
+    if (!match) break;
+    attributes.push([match[1]!, match[2] ?? match[3]!]);
+    at = attribute.lastIndex;
+  }
+  return /^\s*\/?>$/u.test(tag.slice(at)) ? attributes : undefined;
 }
 
 /**
@@ -230,12 +255,37 @@ export function isSelfContainedBlock(xml: string, name: string): boolean {
 }
 
 /**
- * A block's identity for pairing: its XML without revision-session stamps
- * (`w:rsid*`, and `w14:paraId`/`w14:textId` when `w14` names the Word 2010
- * namespace on both sides; under any other binding they are content).
+ * A block's identity for pairing: its XML with the revision-session stamps
+ * removed from its start tags (`w:rsid*`, and `w14:paraId`/`w14:textId` when
+ * `w14` names the Word 2010 namespace on both sides; under any other binding
+ * they are content). Text is never touched, and a start tag whose
+ * attributes do not read plainly is kept whole, so such a block pairs only
+ * with an identical one.
  */
 function blockKey(xml: string, stripW14: boolean): string {
-  return xml.replace(stripW14 ? /\sw:rsid\w*="[^"]*"|\sw14:(?:paraId|textId)="[^"]*"/gu : /\sw:rsid\w*="[^"]*"/gu, '');
+  if (!xml.includes(':rsid') && !(stripW14 && xml.includes('w14:'))) return xml;
+  const stamp = stripW14 ? /^(?:w:rsid\w*|w14:(?:paraId|textId))$/u : /^w:rsid\w*$/u;
+  let key = '';
+  let at = 0;
+  while (at < xml.length) {
+    const open = xml.indexOf('<', at);
+    if (open < 0) break;
+    const end = tagEnd(xml, open);
+    if (end < 0) break;
+    const tag = xml.slice(open, end);
+    const attributes = tag.includes(':rsid') || (stripW14 && tag.includes('w14:')) ? startTagAttributes(tag) : undefined;
+    key += xml.slice(at, open);
+    if (attributes && attributes.some(([name]) => stamp.test(name))) {
+      const name = tagName(tag, 0);
+      const kept = attributes.filter(([attributeName]) => !stamp.test(attributeName))
+        .map(([attributeName, value]) => ` ${attributeName}="${value}"`).join('');
+      key += `<${name}${kept}${tag.endsWith('/>') ? '/>' : '>'}`;
+    } else {
+      key += tag;
+    }
+    at = end;
+  }
+  return key + xml.slice(at);
 }
 
 /**
@@ -345,12 +395,19 @@ function elidedRuns(
   return runs;
 }
 
-/** The marker paragraph for run `n`, reserving the identifiers its blocks hold. */
-function markerParagraph(n: number, reservedIds: readonly string[]): string {
+/**
+ * The marker paragraph for run `n`, reserving the identifiers its blocks
+ * hold: each revision-numbering `w:id` through an inert element, and the
+ * run's highest bookmark id through a hidden bookmark, since the comparison
+ * numbers new bookmarks after the highest bookmark id it sees.
+ */
+function markerParagraph(n: number, reservedIds: readonly string[], highestBookmarkId: number | undefined): string {
   const reserves = reservedIds
     .map((id) => `<sdx:reserve xmlns:sdx="${RESERVE_NS}" w:id="${id}"/>`)
     .join('');
-  return `<w:p><w:r><w:t>${MARKER_PREFIX}${n}${MARKER_SUFFIX}</w:t></w:r>${reserves}</w:p>`;
+  const bookmark = highestBookmarkId === undefined ? ''
+    : `<w:bookmarkStart w:id="${highestBookmarkId}" w:name="${RESERVED_BOOKMARK_PREFIX}${n}"/><w:bookmarkEnd w:id="${highestBookmarkId}"/>`;
+  return `<w:p>${bookmark}<w:r><w:t>${MARKER_PREFIX}${n}${MARKER_SUFFIX}</w:t></w:r>${reserves}</w:p>`;
 }
 
 function replaceRuns(xml: string, blocks: readonly Block[], spans: ReadonlyArray<[number, number]>, markers: readonly string[]): string {
@@ -436,13 +493,18 @@ function decodedAttributeValue(value: string): string {
 }
 
 /**
- * Upper-cased paragraph id values in `xml`: every `paraId` attribute under
- * any prefix, either quote, references decoded, read from start tags only,
- * so text, comments, CDATA and processing instructions cannot hide or
- * imitate one. Counting other namespaces' `paraId` too only sets less aside.
+ * The document-wide identifiers in `xml` that the comparison keeps unique
+ * across the package, each as a key: `p:` + paragraph id (any prefix's
+ * `paraId`), `b:` + bookmark id and `n:` + bookmark name (upper-cased, as
+ * Word matches names), and `c:` + comment range id. Values have their
+ * references decoded and are read attribute by attribute from start tags
+ * only, so text, comments, CDATA, processing instructions and other
+ * attribute values cannot hide or imitate one; matching by local name under
+ * any prefix only sets less aside. Undefined when a start tag that may hold
+ * one does not read plainly, so the caller cannot rely on the count.
  */
-export function paragraphIds(xml: string): string[] {
-  const ids: string[] = [];
+export function documentWideKeys(xml: string): string[] | undefined {
+  const keys: string[] = [];
   let at = 0;
   while (at < xml.length) {
     const open = xml.indexOf('<', at);
@@ -456,26 +518,49 @@ export function paragraphIds(xml: string): string[] {
     if (xml.startsWith('<?', open)) { at = skipTo('?>', open + 2); continue; }
     const end = tagEnd(xml, open);
     if (end < 0) break;
-    if (xml[open + 1] !== '/' && xml[open + 1] !== '!') {
-      for (const match of xml.slice(open, end).matchAll(/:paraId\s*=\s*(["'])(.*?)\1/gsu)) {
-        ids.push(decodedAttributeValue(match[2]!).toUpperCase());
+    const tag = xml.slice(open, end);
+    if (xml[open + 1] !== '/' && xml[open + 1] !== '!' && /paraId|bookmarkStart|commentRangeStart/u.test(tag)) {
+      const attributes = startTagAttributes(tag);
+      if (!attributes) return undefined;
+      const local = tagName(tag, 0).replace(/^[^:]*:/u, '');
+      for (const [name, value] of attributes) {
+        const attribute = name.replace(/^[^:]*:/u, '');
+        const decoded = decodedAttributeValue(value);
+        if (name.endsWith(':paraId')) keys.push(`p:${decoded.toUpperCase()}`);
+        else if (local === 'bookmarkStart' && attribute === 'id') keys.push(`b:${decoded}`);
+        else if (local === 'bookmarkStart' && attribute === 'name') keys.push(`n:${decoded.toUpperCase()}`);
+        else if (local === 'commentRangeStart' && attribute === 'id') keys.push(`c:${decoded}`);
       }
     }
     at = end;
   }
-  return ids;
+  return keys;
 }
 
 /**
- * How often each paragraph id occurs across every part of a package, whatever
- * its name: a story part is found through relationships, not by extension.
+ * The parts that may hold document-wide identifiers: every `.xml` part, and
+ * every story part the main document's relationships name, whatever its
+ * extension (as de-duplication finds them). Media are not decoded.
  */
-async function paragraphIdCensus(archive: DocxArchive): Promise<Map<string, number>> {
+export async function documentWideKeyPartPaths(archive: DocxArchive): Promise<string[]> {
+  const paths = new Set(archive.listFiles().filter((path) => /\.xml$/iu.test(path)));
+  for (const path of await revisionStoryPartPaths(archive)) paths.add(path);
+  return [...paths].sort();
+}
+
+/**
+ * How often each document-wide identifier occurs across a package's parts
+ * (see {@link documentWideKeyPartPaths}); undefined when a part cannot be
+ * read plainly.
+ */
+async function documentWideKeyCensus(archive: DocxArchive): Promise<Map<string, number> | undefined> {
   const census = new Map<string, number>();
-  for (const path of archive.listFiles()) {
+  for (const path of await documentWideKeyPartPaths(archive)) {
     const xml = await archive.getFile(path);
-    if (xml === null || !xml.includes('paraId')) continue;
-    for (const id of paragraphIds(xml)) census.set(id, (census.get(id) ?? 0) + 1);
+    if (xml === null || !/paraId|bookmarkStart|commentRangeStart/u.test(xml)) continue;
+    const keys = documentWideKeys(xml);
+    if (!keys) return undefined;
+    for (const key of keys) census.set(key, (census.get(key) ?? 0) + 1);
   }
   return census;
 }
@@ -496,17 +581,21 @@ function plainDocument(xml: string): boolean {
  * Plan the reduced pair, or undefined when nothing worth setting aside was
  * found (or the bodies use markup this plan does not model).
  *
- * A pair is set aside only when the revised block's paragraph ids occur
- * nowhere else in either package (the original's copy of the block aside).
- * The comparison drops a repeated id from all but its first holder in
- * package order, so a block whose id is repeated elsewhere is compared,
- * where that order is seen whole.
+ * A pair is set aside only when the revised block's document-wide
+ * identifiers (paragraph ids, bookmark ids and names, comment range ids)
+ * occur nowhere else in either package, the original's copy of the block
+ * aside. The comparison keeps those unique across the package (dropping a
+ * repeated paragraph id, renumbering or renaming a colliding original
+ * bookmark), so a block whose identifier is held elsewhere is compared,
+ * where the collision is seen.
  */
 export async function planUnchangedRunElision(original: Buffer, revised: Buffer): Promise<ElisionPlan | undefined> {
   const [originalArchive, revisedArchive] = await Promise.all([DocxArchive.load(original), DocxArchive.load(revised)]);
   const originalXml = await originalArchive.getDocumentXml();
   const revisedXml = await revisedArchive.getDocumentXml();
-  if (originalXml.includes(MARKER_PREFIX) || revisedXml.includes(MARKER_PREFIX)) return undefined;
+  for (const xml of [originalXml, revisedXml]) {
+    if (xml.includes(MARKER_PREFIX) || xml.includes(RESERVED_BOOKMARK_PREFIX)) return undefined;
+  }
   if (!plainDocument(originalXml) || !plainDocument(revisedXml)) return undefined;
   const originalBindings = rootBindings(originalXml);
   const revisedBindings = rootBindings(revisedXml);
@@ -523,17 +612,24 @@ export async function planUnchangedRunElision(original: Buffer, revised: Buffer)
   );
   const originalSelfContained = originalBlocks.map((xml, index) => isSelfContainedBlock(xml, originalBody.blocks[index]!.name));
   const revisedSelfContained = revisedBlocks.map((xml, index) => isSelfContainedBlock(xml, revisedBody.blocks[index]!.name));
+  const holdsKeys = (xml: string) => /paraId|bookmarkStart|commentRangeStart/u.test(xml);
   let censuses: [Map<string, number>, Map<string, number>] | undefined;
-  if (revisedBlocks.some((xml) => xml.includes('paraId')) || originalBlocks.some((xml) => xml.includes('paraId'))) {
-    censuses = [await paragraphIdCensus(originalArchive), await paragraphIdCensus(revisedArchive)];
+  if (revisedBlocks.some(holdsKeys) || originalBlocks.some(holdsKeys)) {
+    const originalCensus = await documentWideKeyCensus(originalArchive);
+    const revisedCensus = await documentWideKeyCensus(revisedArchive);
+    if (!originalCensus || !revisedCensus) return undefined;
+    censuses = [originalCensus, revisedCensus];
   }
-  const uniqueParagraphIds = (o: number, r: number): boolean => {
+  const uniqueDocumentWideKeys = (o: number, r: number): boolean => {
     if (!censuses) return true;
     const [originalCensus, revisedCensus] = censuses;
     const own = new Map<string, number>();
-    for (const id of paragraphIds(originalBlocks[o]!)) own.set(id, (own.get(id) ?? 0) + 1);
-    return paragraphIds(revisedBlocks[r]!).every((id) =>
-      revisedCensus.get(id) === 1 && (originalCensus.get(id) ?? 0) === (own.get(id) ?? 0) && (own.get(id) ?? 0) <= 1);
+    const originalKeys = documentWideKeys(originalBlocks[o]!);
+    const revisedKeys = documentWideKeys(revisedBlocks[r]!);
+    if (!originalKeys || !revisedKeys) return false;
+    for (const key of originalKeys) own.set(key, (own.get(key) ?? 0) + 1);
+    return revisedKeys.every((key) =>
+      revisedCensus.get(key) === 1 && (originalCensus.get(key) ?? 0) === (own.get(key) ?? 0) && (own.get(key) ?? 0) <= 1);
   };
   const plainGap = (xml: string, blocks: readonly Block[], index: number): boolean =>
     index === 0 || xml.slice(blocks[index - 1]!.end, blocks[index]!.start).trim() === '';
@@ -542,19 +638,23 @@ export async function planUnchangedRunElision(original: Buffer, revised: Buffer)
     .every((prefix) => originalBindings.get(prefix) === revisedBindings.get(prefix));
   const runs = elidedRuns(
     anchors,
-    (o, r) => originalSelfContained[o]! && revisedSelfContained[r]! && sameBindings(r) && uniqueParagraphIds(o, r),
+    (o, r) => originalSelfContained[o]! && revisedSelfContained[r]! && sameBindings(r) && uniqueDocumentWideKeys(o, r),
     (o, r) => plainGap(originalXml, originalBody.blocks, o) && plainGap(revisedXml, revisedBody.blocks, r),
   );
   if (runs.length === 0) return undefined;
 
   const markers = runs.map((run, n) => {
     const ids = new Set<string>();
+    let highestBookmarkId: number | undefined;
     for (const [blocks, [first, end]] of [[originalBlocks, run.original], [revisedBlocks, run.revised]] as const) {
       for (let index = first; index < end; index++) {
         for (const match of blocks[index]!.matchAll(/\sw:id="(\d+)"/gu)) ids.add(match[1]!);
+        for (const match of blocks[index]!.matchAll(/<w:bookmark(?:Start|End)\b[^>]*?\sw:id="(\d+)"/gu)) {
+          highestBookmarkId = Math.max(highestBookmarkId ?? 0, Number(match[1]));
+        }
       }
     }
-    return markerParagraph(n, [...ids]);
+    return markerParagraph(n, [...ids], highestBookmarkId);
   });
   const reducedOriginal = replaceRuns(originalXml, originalBody.blocks, runs.map((run) => run.original), markers);
   const reducedRevised = replaceRuns(revisedXml, revisedBody.blocks, runs.map((run) => run.revised), markers);

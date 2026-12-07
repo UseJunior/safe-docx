@@ -263,14 +263,83 @@ describe('unchanged-run elision', () => {
       ['word/comments.xml', `<w:comments xmlns:w="${W}" xmlns:q="${W14}"><w:comment w:id="0" w:author="A"><!-- q:paraId=" --><w:p q:paraId="DEADBEEF"><w:r><w:t>Note</w:t></w:r></w:p></w:comment></w:comments>`],
       ['word/header.story', `<w:hdr xmlns:w="${W}" xmlns:w14="${W14}"><w:p w14:paraId="deadbeef"><w:r><w:t>Header</w:t></w:r></w:p></w:hdr>`],
     ] as const) {
-      const original = await withDocumentXml(await buildDocxFromBodyXml(body(24, stamped)), (xml) => xml, { [path]: part });
-      const revised = await withDocumentXml(await buildDocxFromBodyXml(body(24, (index) =>
-        stamped(index) ?? (index === 23 ? clause(23, 'Clause 23 is new.') : undefined))), (xml) => xml, { [path]: part });
+      // A story part is found through the main document's relationships, as de-duplication finds it.
+      const linked = async (document: Buffer) => {
+        const archive = await DocxArchive.load(await withDocumentXml(document, (xml) => xml, { [path]: part }));
+        if (path === 'word/header.story') {
+          const rels = await archive.getFile('word/_rels/document.xml.rels');
+          archive.setFile('word/_rels/document.xml.rels', rels!.replace('</Relationships>',
+            '<Relationship Id="rIdStory" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header.story"/></Relationships>'));
+        }
+        return archive.save();
+      };
+      const original = await linked(await buildDocxFromBodyXml(body(24, stamped)));
+      const revised = await linked(await buildDocxFromBodyXml(body(24, (index) =>
+        stamped(index) ?? (index === 23 ? clause(23, 'Clause 23 is new.') : undefined))));
       const plan = await planUnchangedRunElision(original, revised);
       expect(plan, path).toBeDefined();
       expect(plan!.restore.join(''), path).not.toContain('DEADBEEF');
       expect(plan!.restore.join(''), path).toContain('Clause 12 ');
     }
+  }, 120_000);
+
+  test('text that reads like a stamp, and attribute values that read like a paragraph id, stay what they are', async () => {
+    const literal = (value: string) => (index: number) => index === 9
+      ? clause(9, `Literal document text w:rsidR="${value}" stays visible`) : undefined;
+    const original = await buildDocxFromBodyXml(body(24, literal('22222222')));
+    const revised = await buildDocxFromBodyXml(body(24, (index) =>
+      literal('11111111')(index) ?? (index === 23 ? clause(23, 'Clause 23 is new.') : undefined)));
+    const { elided, full } = await compareBothWays(original, revised);
+    expect(elided.stats).toEqual(full.stats);
+    expect(withCanonicalRevisionIds(await documentXml(elided.document)))
+      .toBe(withCanonicalRevisionIds(await documentXml(full.document)));
+
+    const W14 = 'http://schemas.microsoft.com/office/word/2010/wordml';
+    const stamped = (index: number) => index === 8
+      ? clause(8).replace('<w:p>', '<w:p w14:paraId="DEADBEEF" w14:textId="12345678">') : undefined;
+    const comments = `<w:comments xmlns:w="${W}" xmlns:q="${W14}" xmlns:x="urn:synthetic-label"><w:comment w:id="0" w:author="A">` +
+      `<w:p x:label='decoy:paraId=" ' q:paraId="DEADBEEF"><w:r><w:t>Note</w:t></w:r></w:p></w:comment></w:comments>`;
+    const withComments = (document: Buffer) => withDocumentXml(document, (xml) => xml, { 'word/comments.xml': comments });
+    const plan = await planUnchangedRunElision(
+      await withComments(await buildDocxFromBodyXml(body(24, stamped))),
+      await withComments(await buildDocxFromBodyXml(body(24, (index) =>
+        stamped(index) ?? (index === 23 ? clause(23, 'Clause 23 is new.') : undefined)))),
+    );
+    expect(plan).toBeDefined();
+    expect(plan!.restore.join('')).not.toContain('DEADBEEF');
+  }, 120_000);
+
+  test('bookmark ids and names are document-wide: a block whose bookmark is held elsewhere is compared, and markers reserve the highest id', async () => {
+    const bookmarked = (index: number, id: number, name: string) =>
+      `<w:p><w:bookmarkStart w:id="${id}" w:name="${name}"/><w:r><w:t>Clause ${index} with a bookmark.</w:t></w:r><w:bookmarkEnd w:id="${id}"/></w:p>`;
+    // Only the original holds the deleted paragraph, whose bookmark id repeats the one in clause 12.
+    const original = await buildDocxFromBodyXml(bookmarked(-1, 7, '_Old') + body(40, (index) =>
+      index === 12 ? bookmarked(12, 7, '_Mid') : index === 30 ? bookmarked(30, 9, '_Far') : undefined));
+    const revised = await buildDocxFromBodyXml(body(40, (index) =>
+      index === 12 ? bookmarked(12, 7, '_Mid') : index === 30 ? bookmarked(30, 9, '_Far')
+        : index === 39 ? clause(39, 'Clause 39 is new.') : undefined));
+    const plan = await planUnchangedRunElision(original, revised);
+    expect(plan).toBeDefined();
+    const restored = plan!.restore.join('');
+    expect(restored).not.toContain('_Mid');
+    expect(restored).toContain('_Far');
+    expect(plan!.markers.join('')).toContain('<w:bookmarkStart w:id="9" w:name="_SafeDocxElided');
+    // The repeated id is itself refused; both paths must reach the same outcome.
+    const outcome = (elide: boolean) => compareDocumentsAtomizer(original, revised, { date: DATE, elideUnchangedRuns: elide })
+      .then(() => 'success', (error: { code?: string }) => error.code ?? 'error');
+    expect(await outcome(true)).toBe(await outcome(false));
+
+    // Valid input: a set-aside bookmark holds the highest id, so the reduced comparison must still see it.
+    const validOriginal = await buildDocxFromBodyXml(bookmarked(-1, 2, '_Old') + body(40, (index) =>
+      index === 30 ? bookmarked(30, 9, '_Far') : undefined));
+    const validRevised = await buildDocxFromBodyXml(body(40, (index) =>
+      index === 30 ? bookmarked(30, 9, '_Far') : index === 39 ? clause(39, 'Clause 39 is new.') : undefined));
+    const { elided, full, operations } = await compareBothWays(validOriginal, validRevised);
+    expect(operations['elision.elidedBlocks']).toBeGreaterThan(0);
+    expect(operations['elision.restoreFallback']).toBeUndefined();
+    expect(elided.stats).toEqual(full.stats);
+    expect(withCanonicalRevisionIds(await documentXml(elided.document)))
+      .toBe(withCanonicalRevisionIds(await documentXml(full.document)));
   }, 120_000);
 
   test('w14 stamps bound to another namespace are content: a changed one is compared, not paired away', async () => {

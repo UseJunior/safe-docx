@@ -320,8 +320,8 @@ Only a self-contained block is set aside: none holding section properties,
 a footnote, endnote or comment reference, a relationship reference
 (hyperlink, picture), a drawing, text box, embedded object or data binding,
 a revision already in the input, a field, bookmark or comment range that
-opens, separates or closes outside it, or a paragraph id found elsewhere in
-either document. A block is also compared when its markup is not written
+opens, separates or closes outside it, or a paragraph id, bookmark id or
+name, or comment range id found elsewhere in either document. A block is also compared when its markup is not written
 the plain way Word writes it (a namespace declared inside it,
 single-quoted or entity-bearing attribute values), or when a prefix it
 uses names different namespaces in the two documents. Documents whose main
