@@ -101,7 +101,8 @@ function normalizeInternalTarget(ownerPart: string, target: string): string {
 
   const segments = decoded.startsWith('/')
     ? []
-    : posix.dirname(ownerPart).split('/').filter(Boolean);
+    // A root-level owner's directory is `.`, which names no path segment.
+    : posix.dirname(ownerPart).split('/').filter((segment) => segment && segment !== '.');
   for (const segment of decodedSegments) {
     if (!segment || segment === '.') continue;
     if (segment === '..') {

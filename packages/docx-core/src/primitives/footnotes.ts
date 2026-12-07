@@ -24,6 +24,7 @@ import {
 } from './styles.js';
 import { emitFormattingTags, mergeAdjacentTags, type AnnotatedRun } from './formatting_tags.js';
 import { ensureExternalHyperlinkRelationships } from './relationships.js';
+import { findRelatedPartPathInRelationships, partCreationPath, relationshipTargetFrom, resolveDocxPartPaths, type DocxPartPaths } from './part-paths.js';
 import {
   buildFootnoteMarkSpaceRun,
   buildFootnoteRefMarkRun,
@@ -165,12 +166,22 @@ export function isReservedFootnote(footnoteEl: Element): boolean {
 
 // ── Part bootstrapping ──────────────────────────────────────────────────
 
+/**
+ * Create the footnotes part when the package has none. An existing part is
+ * found through the main document's relationships, so a package whose
+ * footnotes part has another name keeps it (#1645).
+ */
 export async function bootstrapFootnoteParts(zip: DocxZip): Promise<BootstrapFootnoteResult> {
+  const partPaths = await resolveDocxPartPaths(zip);
   const created: string[] = [];
 
-  if (!zip.hasFile('word/footnotes.xml')) {
-    zip.writeText('word/footnotes.xml', FOOTNOTES_XML_TEMPLATE);
-    created.push('word/footnotes.xml');
+  if (!zip.hasFile(partPaths.footnotes)) {
+    // A relationship that already names the missing part decides its name.
+    const path = await partCreationPath(zip, partPaths.document, [REL_TYPE_FOOTNOTES], partPaths.footnotes);
+    if (!zip.hasFile(path)) {
+      zip.writeText(path, FOOTNOTES_XML_TEMPLATE);
+      created.push(path);
+    }
   }
 
   if (created.length === 0) return { partsCreated: [] };
@@ -178,8 +189,8 @@ export async function bootstrapFootnoteParts(zip: DocxZip): Promise<BootstrapFoo
   // Update [Content_Types].xml
   await ensureFootnoteContentTypes(zip, created);
 
-  // Update word/_rels/document.xml.rels
-  await ensureFootnoteRelationships(zip, created);
+  // Update the main document's relationships
+  await ensureFootnoteRelationships(zip, partPaths, created);
 
   return { partsCreated: created };
 }
@@ -198,29 +209,24 @@ async function ensureFootnoteContentTypes(zip: DocxZip, newParts: string[]): Pro
   const typesEl = ctDoc.documentElement;
   const ctNs = 'http://schemas.openxmlformats.org/package/2006/content-types';
 
-  const partToCt: Record<string, string> = {
-    'word/footnotes.xml': CT_FOOTNOTES,
-  };
-
   const overrides = Array.from(typesEl.getElementsByTagNameNS(ctNs, 'Override')) as Element[];
   const existingPartNames = new Set(overrides.map((o) => o.getAttribute('PartName')));
 
   for (const part of newParts) {
     const partName = `/${part}`;
-    const contentType = partToCt[part];
-    if (!contentType || existingPartNames.has(partName)) continue;
+    if (existingPartNames.has(partName)) continue;
 
     const override = ctDoc.createElementNS(ctNs, 'Override');
     override.setAttribute('PartName', partName);
-    override.setAttribute('ContentType', contentType);
+    override.setAttribute('ContentType', CT_FOOTNOTES);
     typesEl.appendChild(override);
   }
 
   zip.writeText(ctPath, serializeXml(ctDoc));
 }
 
-async function ensureFootnoteRelationships(zip: DocxZip, newParts: string[]): Promise<void> {
-  const relsPath = 'word/_rels/document.xml.rels';
+async function ensureFootnoteRelationships(zip: DocxZip, partPaths: DocxPartPaths, newParts: string[]): Promise<void> {
+  const relsPath = partPaths.documentRels;
   let relsXml: string;
   try {
     relsXml = await zip.readText(relsPath);
@@ -233,12 +239,7 @@ async function ensureFootnoteRelationships(zip: DocxZip, newParts: string[]): Pr
   const relsEl = relsDoc.documentElement;
   const relNs = OOXML.REL_NS;
 
-  const partToRelType: Record<string, string> = {
-    'word/footnotes.xml': REL_TYPE_FOOTNOTES,
-  };
-
   const existingRels = Array.from(relsEl.getElementsByTagNameNS(relNs, 'Relationship')) as Element[];
-  const existingTypes = new Set(existingRels.map((r) => r.getAttribute('Type')));
 
   let maxId = 0;
   for (const rel of existingRels) {
@@ -248,14 +249,15 @@ async function ensureFootnoteRelationships(zip: DocxZip, newParts: string[]): Pr
   }
 
   for (const part of newParts) {
-    const relType = partToRelType[part];
-    if (!relType || existingTypes.has(relType)) continue;
+    // Skip only when a footnotes relationship already targets this part;
+    // one that dangles at another name leaves the new part unconnected.
+    if (findRelatedPartPathInRelationships(relsXml, partPaths.document, [REL_TYPE_FOOTNOTES], (path) => path === part)) continue;
 
     maxId++;
     const rel = relsDoc.createElementNS(relNs, 'Relationship');
     rel.setAttribute('Id', `rId${maxId}`);
-    rel.setAttribute('Type', relType);
-    rel.setAttribute('Target', part.replace('word/', ''));
+    rel.setAttribute('Type', REL_TYPE_FOOTNOTES);
+    rel.setAttribute('Target', relationshipTargetFrom(partPaths.document, part));
     relsEl.appendChild(rel);
   }
 
@@ -332,7 +334,8 @@ export async function getFootnotes(
   styles?: StylesModel,
   theme?: ThemeModel,
 ): Promise<Footnote[]> {
-  const footnotesText = await zip.readTextOrNull('word/footnotes.xml');
+  const partPaths = await resolveDocxPartPaths(zip);
+  const footnotesText = await zip.readTextOrNull(partPaths.footnotes);
   if (!footnotesText) return [];
 
   const footnotesDoc = parseXml(footnotesText);
@@ -341,7 +344,7 @@ export async function getFootnotes(
 
   const displayMap = buildDisplayNumberMap(documentXml, footnotesDoc);
   const stylesModel = styles ?? parseStylesXml(null);
-  const themeText = theme ? null : await zip.readTextOrNull('word/theme/theme1.xml');
+  const themeText = theme ? null : await zip.readTextOrNull(partPaths.theme);
   const themeModel = theme ?? parseThemeXml(themeText ? parseXml(themeText) : null);
 
   // Build map of footnoteReference id → every anchored paragraph bookmark id, in
@@ -520,13 +523,14 @@ export async function addFootnote(
   params: AddFootnoteParams,
   ctx?: RevisionContext,
 ): Promise<AddFootnoteResult> {
+  const partPaths = await resolveDocxPartPaths(zip);
   const { paragraphEl, afterText, visibleOffset, text, presentation } = params;
   if (afterText !== undefined && visibleOffset !== undefined) {
     throw new Error('afterText and visibleOffset are mutually exclusive footnote anchors');
   }
 
   // Load or bootstrap footnotes.xml
-  const footnotesXml = await zip.readText('word/footnotes.xml');
+  const footnotesXml = await zip.readText(partPaths.footnotes);
   const footnotesDoc = parseXml(footnotesXml);
 
   // Allocate next ID
@@ -543,14 +547,14 @@ export async function addFootnote(
   ].flatMap((run) => run.hyperlink ? [run.hyperlink.destination] : []);
   const hyperlinkRelationshipIds = await ensureExternalHyperlinkRelationships(
     zip,
-    'word/footnotes.xml',
+    partPaths.footnotes,
     destinations,
   );
   const footnoteEl = addFootnoteElement(footnotesDoc, noteId, text, presentation, hyperlinkRelationshipIds);
   if (ctx) {
     wrapFootnoteParagraphTextRuns(getFirstFootnoteParagraph(footnoteEl), 'ins', ctx);
   }
-  zip.writeText('word/footnotes.xml', serializeXml(footnotesDoc));
+  zip.writeText(partPaths.footnotes, serializeXml(footnotesDoc));
 
   return { noteId };
 }
@@ -812,9 +816,10 @@ export async function updateFootnoteText(
   params: { noteId: number; newText: string },
   ctx?: RevisionContext,
 ): Promise<void> {
+  const partPaths = await resolveDocxPartPaths(zip);
   const { noteId, newText } = params;
 
-  const footnotesXml = await zip.readText('word/footnotes.xml');
+  const footnotesXml = await zip.readText(partPaths.footnotes);
   const footnotesDoc = parseXml(footnotesXml);
 
   const fnEl = findFootnoteById(footnotesDoc, noteId);
@@ -846,7 +851,7 @@ export async function updateFootnoteText(
     firstP.appendChild(textRun);
   }
 
-  zip.writeText('word/footnotes.xml', serializeXml(footnotesDoc));
+  zip.writeText(partPaths.footnotes, serializeXml(footnotesDoc));
 }
 
 // ── Deletion ────────────────────────────────────────────────────────────
@@ -857,9 +862,10 @@ export async function deleteFootnote(
   params: { noteId: number },
   ctx?: RevisionContext,
 ): Promise<void> {
+  const partPaths = await resolveDocxPartPaths(zip);
   const { noteId } = params;
 
-  const footnotesXml = await zip.readText('word/footnotes.xml');
+  const footnotesXml = await zip.readText(partPaths.footnotes);
   const footnotesDoc = parseXml(footnotesXml);
 
   const fnEl = findFootnoteById(footnotesDoc, noteId);
@@ -878,7 +884,7 @@ export async function deleteFootnote(
   } else {
     fnEl.parentNode?.removeChild(fnEl);
   }
-  zip.writeText('word/footnotes.xml', serializeXml(footnotesDoc));
+  zip.writeText(partPaths.footnotes, serializeXml(footnotesDoc));
 
   // Remove or track-delete footnoteReference elements from document.xml
   const refs = documentXml.getElementsByTagNameNS(OOXML.W_NS, W.footnoteReference);

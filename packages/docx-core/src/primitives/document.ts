@@ -68,6 +68,7 @@ import {
 } from './sections.js';
 import { findUniqueSubstringMatch } from './matching.js';
 import { parseDocumentRels, relationshipPartPath, type RelsMap } from './relationships.js';
+import { CONVENTIONAL_DOCX_PART_PATHS, resolveDocxPartPaths, type DocxPartPaths } from './part-paths.js';
 import {
   setParagraphSpacing,
   setParagraphProperties,
@@ -99,7 +100,7 @@ import {
 } from './validate_ai_revisions.js';
 import {
   enumerateSelectedHeaderFooterPartPaths,
-  REVISION_STORY_PART_PATHS,
+  revisionStoryPartPathsFor,
   getSidePartRevisionSeedDocs,
 } from './revision-parts.js';
 import { acceptChanges as acceptChangesImpl, type AcceptChangesResult } from './accept_changes.js';
@@ -453,6 +454,12 @@ export class DocxDocument {
   }
 
   private zip: DocxZip;
+  /**
+   * Package part names resolved through relationships at load (#1645): the
+   * main document, styles, numbering, notes, comments and other parts are
+   * read and written here, never at assumed fixed paths.
+   */
+  private partPaths: DocxPartPaths;
   private documentXml: Document;
   private stylesXml: Document | null;
   private themeXml: Document | null;
@@ -477,8 +484,9 @@ export class DocxDocument {
   /** Header/footer relationships setHeaderFooter created in this session. */
   private createdHeaderFooterRelationshipIds = new Set<string>();
 
-  private constructor(zip: DocxZip, documentXml: Document, stylesXml: Document | null, themeXml: Document | null, numberingXml: Document | null, footnotesXml: Document | null, relsMap: RelsMap, originalDocumentXmlText: string | null = null) {
+  private constructor(zip: DocxZip, documentXml: Document, stylesXml: Document | null, themeXml: Document | null, numberingXml: Document | null, footnotesXml: Document | null, relsMap: RelsMap, originalDocumentXmlText: string | null = null, partPaths: DocxPartPaths = CONVENTIONAL_DOCX_PART_PATHS) {
     this.zip = zip;
+    this.partPaths = partPaths;
     this.documentXml = documentXml;
     this.stylesXml = stylesXml;
     this.themeXml = themeXml;
@@ -509,7 +517,7 @@ export class DocxDocument {
     const clone = (doc: Document | null): Document | null => doc ? doc.cloneNode(true) as Document : null;
     const fork = new DocxDocument(
       this.zip.fork(), clone(this.documentXml)!, clone(this.stylesXml), clone(this.themeXml),
-      clone(this.numberingXml), clone(this.footnotesXml), new Map(this.relsMap), this.originalDocumentXmlText,
+      clone(this.numberingXml), clone(this.footnotesXml), new Map(this.relsMap), this.originalDocumentXmlText, this.partPaths,
     );
     fork.mutationVersion = this.mutationVersion;
     fork.storyOriginalTexts = new Map(this.storyOriginalTexts);
@@ -531,14 +539,14 @@ export class DocxDocument {
   async getMutationSnapshot(): Promise<Buffer> {
     return this.zip.toBuffer({
       fileDate: ZIP_EPOCH,
-      textOverrides: { 'word/document.xml': serializeXml(this.documentXml) },
+      textOverrides: { [this.partPaths.document]: serializeXml(this.documentXml) },
     });
   }
 
   /** Current XML views for non-publishing revision-fidelity validation. */
   async getRevisionFidelityParts(): Promise<Readonly<Record<string, string>>> {
-    const liveParts: Record<string, string> = { 'word/document.xml': serializeXml(this.documentXml),
-      ...(this.footnotesXml ? { 'word/footnotes.xml': serializeXml(this.footnotesXml) } : {}) };
+    const liveParts: Record<string, string> = { [this.partPaths.document]: serializeXml(this.documentXml),
+      ...(this.footnotesXml ? { [this.partPaths.footnotes]: serializeXml(this.footnotesXml) } : {}) };
     const parts = await collectRevisionFidelityParts({
       listFiles: () => [...new Set([...this.zip.listFiles(), ...Object.keys(liveParts)])],
       getFile: path => Promise.resolve(liveParts[path] ?? this.zip.readTextOrNull(path)),
@@ -549,31 +557,34 @@ export class DocxDocument {
 
   private static async loadUnattributed(buffer: Buffer): Promise<DocxDocument> {
     const zip = await DocxZip.load(buffer);
-    const xml = await zip.readText('word/document.xml');
-    const doc = parseXml(xml, { partName: 'word/document.xml' });
+    // Every part is located through the package and main-document
+    // relationships, falling back to the conventional names (#1645).
+    const partPaths = await resolveDocxPartPaths(zip);
+    const xml = await zip.readText(partPaths.document);
+    const doc = parseXml(xml, { partName: partPaths.document });
     // Refuse WML Strict packages here, before any Transitional-only lookup
     // could read them as empty (#1025).
     assertTransitionalWordprocessingML(doc);
 
     // Optional parts used for fidelity: list labels + style fingerprints.
-    const stylesText = await zip.readTextOrNull('word/styles.xml');
-    const themeText = await zip.readTextOrNull('word/theme/theme1.xml');
-    const numberingText = await zip.readTextOrNull('word/numbering.xml');
-    const stylesXml = stylesText ? parseXml(stylesText, { partName: 'word/styles.xml' }) : null;
-    const themeXml = themeText ? parseXml(themeText, { partName: 'word/theme/theme1.xml' }) : null;
-    const numberingXml = numberingText ? parseXml(numberingText, { partName: 'word/numbering.xml' }) : null;
+    const stylesText = await zip.readTextOrNull(partPaths.styles);
+    const themeText = await zip.readTextOrNull(partPaths.theme);
+    const numberingText = await zip.readTextOrNull(partPaths.numbering);
+    const stylesXml = stylesText ? parseXml(stylesText, { partName: partPaths.styles }) : null;
+    const themeXml = themeText ? parseXml(themeText, { partName: partPaths.theme }) : null;
+    const numberingXml = numberingText ? parseXml(numberingText, { partName: partPaths.numbering }) : null;
 
     // Load footnotes for [^N] marker rendering in document view.
-    const footnotesText = await zip.readTextOrNull('word/footnotes.xml');
-    const footnotesXml = footnotesText ? parseXml(footnotesText, { partName: 'word/footnotes.xml' }) : null;
+    const footnotesText = await zip.readTextOrNull(partPaths.footnotes);
+    const footnotesXml = footnotesText ? parseXml(footnotesText, { partName: partPaths.footnotes }) : null;
 
     // Load document relationships for hyperlink resolution.
-    const relsText = await zip.readTextOrNull('word/_rels/document.xml.rels');
+    const relsText = await zip.readTextOrNull(partPaths.documentRels);
     const relsMap = relsText
-      ? parseDocumentRels(parseXml(relsText, { partName: 'word/_rels/document.xml.rels' }))
+      ? parseDocumentRels(parseXml(relsText, { partName: partPaths.documentRels }))
       : new Map<string, string>();
 
-    const document = new DocxDocument(zip, doc, stylesXml, themeXml, numberingXml, footnotesXml, relsMap, xml);
+    const document = new DocxDocument(zip, doc, stylesXml, themeXml, numberingXml, footnotesXml, relsMap, xml, partPaths);
     const storyDocuments: Document[] = [];
     for (const partPath of await enumerateSelectedHeaderFooterPartPaths(zip)) {
       const storyXml = await zip.readTextOrNull(partPath);
@@ -605,8 +616,8 @@ export class DocxDocument {
    * session.
    */
   async getSelectedHeaderFooterPartPaths(): Promise<string[]> {
-    const relationshipsXml = await this.zip.readTextOrNull('word/_rels/document.xml.rels');
-    const audit = auditSectPr(serializeXml(this.documentXml), relationshipsXml);
+    const relationshipsXml = await this.zip.readTextOrNull(this.partPaths.documentRels);
+    const audit = auditSectPr(serializeXml(this.documentXml), relationshipsXml, undefined, this.partPaths.document);
     const paths = new Set<string>();
     for (const binding of audit.bindings) {
       if (this.zip.hasFile(binding.targetPath)) paths.add(binding.targetPath);
@@ -619,7 +630,7 @@ export class DocxDocument {
    * reach header/footer parts attached in this session (#1052).
    */
   private async getSelectedRevisionStoryPartPaths(): Promise<string[]> {
-    const paths = new Set<string>(REVISION_STORY_PART_PATHS);
+    const paths = new Set<string>(revisionStoryPartPathsFor(this.partPaths));
     for (const partPath of await this.getSelectedHeaderFooterPartPaths()) paths.add(partPath);
     return [...paths].sort();
   }
@@ -885,7 +896,7 @@ export class DocxDocument {
     if (this.stylesXml) {
       de = preventDoubleElevation(this.stylesXml);
       if (de.doubleElevationsFixed > 0) {
-        this.zip.writeText('word/styles.xml', serializeXml(this.stylesXml));
+        this.zip.writeText(this.partPaths.styles, serializeXml(this.stylesXml));
       }
     }
 
@@ -912,7 +923,7 @@ export class DocxDocument {
     aiAuthor: string,
     touched?: AiRevisionValidationTouchedContext,
   ): Promise<ValidateAiRevisionsResult> {
-    const stories = [{ part: 'word/document.xml', doc: this.documentXml }];
+    const stories = [{ part: this.partPaths.document, doc: this.documentXml }];
     for (const partPath of await this.getSelectedRevisionStoryPartPaths()) {
       const xml = await this.zip.readTextOrNull(partPath);
       if (!xml) continue;
@@ -954,14 +965,14 @@ export class DocxDocument {
       addAcceptChangesResult(total, partResult);
 
       let footnotesPruned = 0;
-      if (partPath === 'word/footnotes.xml' && liveFootnoteRefIds) {
+      if (partPath === this.partPaths.footnotes && liveFootnoteRefIds) {
         footnotesPruned = pruneOrphanedFootnotes(partDoc, liveFootnoteRefIds);
       }
 
       if (hasAcceptedChanges(partResult) || footnotesPruned > 0) {
         this.zip.writeText(partPath, serializeXml(partDoc));
         this.markMutated();
-        if (partPath === 'word/footnotes.xml') {
+        if (partPath === this.partPaths.footnotes) {
           this.footnotesXml = partDoc;
         }
       }
@@ -998,14 +1009,14 @@ export class DocxDocument {
       addRejectChangesResult(total, partResult);
 
       let footnotesPruned = 0;
-      if (partPath === 'word/footnotes.xml' && liveFootnoteRefIds) {
+      if (partPath === this.partPaths.footnotes && liveFootnoteRefIds) {
         footnotesPruned = pruneOrphanedFootnotes(partDoc, liveFootnoteRefIds);
       }
 
       if (hasRejectedChanges(partResult) || footnotesPruned > 0) {
         this.zip.writeText(partPath, serializeXml(partDoc));
         this.markMutated();
-        if (partPath === 'word/footnotes.xml') {
+        if (partPath === this.partPaths.footnotes) {
           this.footnotesXml = partDoc;
         }
       }
@@ -1032,7 +1043,7 @@ export class DocxDocument {
       ? acceptStylePropertyChanges(this.stylesXml, { filter })
       : rejectStylePropertyChanges(this.stylesXml, { filter });
     if (resolved > 0) {
-      this.zip.writeText('word/styles.xml', serializeXml(this.stylesXml));
+      this.zip.writeText(this.partPaths.styles, serializeXml(this.stylesXml));
       this.markMutated();
     }
     return resolved;
@@ -1054,7 +1065,7 @@ export class DocxDocument {
       ? acceptNumberingPropertyChanges(this.numberingXml, { filter })
       : rejectNumberingPropertyChanges(this.numberingXml, { filter });
     if (resolved > 0) {
-      this.zip.writeText('word/numbering.xml', serializeXml(this.numberingXml));
+      this.zip.writeText(this.partPaths.numbering, serializeXml(this.numberingXml));
       this.markMutated();
     }
     return resolved;
@@ -1140,13 +1151,13 @@ export class DocxDocument {
       addAcceptChangesResult(total, partResult);
 
       let footnotesPruned = 0;
-      if (story.path === 'word/footnotes.xml' && liveFootnoteRefIds) {
+      if (story.path === this.partPaths.footnotes && liveFootnoteRefIds) {
         footnotesPruned = pruneOrphanedFootnotes(story.doc, liveFootnoteRefIds, selectedIds);
       }
       if (hasAcceptedChanges(partResult) || footnotesPruned > 0) {
         this.zip.writeText(story.path, serializeXml(story.doc));
         this.markMutated();
-        if (story.path === 'word/footnotes.xml') this.footnotesXml = story.doc;
+        if (story.path === this.partPaths.footnotes) this.footnotesXml = story.doc;
       }
     }
 
@@ -1178,13 +1189,13 @@ export class DocxDocument {
       addRejectChangesResult(total, partResult);
 
       let footnotesPruned = 0;
-      if (story.path === 'word/footnotes.xml' && liveFootnoteRefIds) {
+      if (story.path === this.partPaths.footnotes && liveFootnoteRefIds) {
         footnotesPruned = pruneOrphanedFootnotes(story.doc, liveFootnoteRefIds, selectedIds);
       }
       if (hasRejectedChanges(partResult) || footnotesPruned > 0) {
         this.zip.writeText(story.path, serializeXml(story.doc));
         this.markMutated();
-        if (story.path === 'word/footnotes.xml') this.footnotesXml = story.doc;
+        if (story.path === this.partPaths.footnotes) this.footnotesXml = story.doc;
       }
     }
 
@@ -1714,10 +1725,10 @@ export class DocxDocument {
 
   /** Every section's header and footer references, with inheritance resolved (#1050). */
   async getHeaderFooterSections(): Promise<{ sections: SectionHeaderFooters[]; evenAndOddHeaders: boolean }> {
-    const relsText = await this.zip.readTextOrNull('word/_rels/document.xml.rels');
+    const relsText = await this.zip.readTextOrNull(this.partPaths.documentRels);
     return {
-      sections: resolveSectionHeaderFooters(this.documentXml, relsText ? parseXml(relsText) : null),
-      evenAndOddHeaders: readEvenAndOddHeaders(await this.zip.readTextOrNull('word/settings.xml')),
+      sections: resolveSectionHeaderFooters(this.documentXml, relsText ? parseXml(relsText) : null, this.partPaths.document),
+      evenAndOddHeaders: readEvenAndOddHeaders(await this.zip.readTextOrNull(this.partPaths.settings)),
     };
   }
 
@@ -1857,6 +1868,7 @@ export class DocxDocument {
     if (!p) throw new Error(`Paragraph not found: ${params.paragraphId}`);
 
     await bootstrapCommentParts(this.zip);
+    await this.refreshPartPaths();
     const result = await addCommentImpl(this.documentXml, this.zip, {
       paragraphEl: p,
       start: params.start,
@@ -1888,6 +1900,7 @@ export class DocxDocument {
     date?: string | null;
   }, ctx?: RevisionContext): Promise<AddCommentReplyResult> {
     await bootstrapCommentParts(this.zip);
+    await this.refreshPartPaths();
     const result = await addCommentReplyImpl(this.documentXml, this.zip, {
       parentCommentId: params.parentCommentId,
       author: params.author,
@@ -1990,7 +2003,10 @@ export class DocxDocument {
     });
 
     const converted: ConvertedCommentFootnote[] = [];
-    if (prepared.length > 0) await bootstrapFootnoteParts(this.zip);
+    if (prepared.length > 0) {
+      await bootstrapFootnoteParts(this.zip);
+      await this.refreshPartPaths();
+    }
     for (const item of prepared) {
       // Insert first while the preflighted comment markers still identify the
       // source range. deleteComment removes only comment markers/references,
@@ -2020,10 +2036,29 @@ export class DocxDocument {
     };
   }
 
+  /**
+   * Re-resolve part names after a bootstrap created a part: a part created
+   * at the name a dangling relationship already targeted is only found by
+   * resolving again (#1645).
+   */
+  private async refreshPartPaths(): Promise<void> {
+    const fresh = await resolveDocxPartPaths(this.zip);
+    // Only the parts bootstrap creates move. The main document and the
+    // definition parts whose DOMs this session holds keep their loaded names.
+    if (fresh.document !== this.partPaths.document) return;
+    this.partPaths = {
+      ...this.partPaths,
+      comments: fresh.comments,
+      commentsExtended: fresh.commentsExtended,
+      people: fresh.people,
+      footnotes: fresh.footnotes,
+    };
+  }
+
   // ── Footnote methods ──────────────────────────────────────────────────
 
   private async refreshFootnotesXml(): Promise<void> {
-    const text = await this.zip.readTextOrNull('word/footnotes.xml');
+    const text = await this.zip.readTextOrNull(this.partPaths.footnotes);
     this.footnotesXml = text ? parseXml(text) : null;
   }
 
@@ -2096,6 +2131,7 @@ export class DocxDocument {
     if (!p) throw new Error(`Paragraph not found: ${params.paragraphId}`);
 
     await bootstrapFootnoteParts(this.zip);
+    await this.refreshPartPaths();
     const result = await addFootnoteImpl(this.documentXml, this.zip, {
       paragraphEl: p,
       afterText: params.afterText,
@@ -2146,7 +2182,7 @@ export class DocxDocument {
    * @see https://github.com/UseJunior/safe-docx/issues/1643
    */
   async getRevisionStoryClones(): Promise<Array<{ part: string; doc: Document }>> {
-    const stories = [{ part: 'word/document.xml', doc: this.getDocumentXmlClone() }];
+    const stories = [{ part: this.partPaths.document, doc: this.getDocumentXmlClone() }];
     for (const partPath of await this.getSelectedRevisionStoryPartPaths()) {
       const xml = await this.zip.readTextOrNull(partPath);
       if (xml) stories.push({ part: partPath, doc: parseXml(xml) });
@@ -2167,8 +2203,10 @@ export class DocxDocument {
     numbering: { part: string; doc: Document } | null;
   } {
     return {
-      styles: this.stylesXml ? { part: 'word/styles.xml', doc: this.stylesXml.cloneNode(true) as Document } : null,
-      numbering: this.numberingXml ? { part: 'word/numbering.xml', doc: this.numberingXml.cloneNode(true) as Document } : null,
+      styles: this.stylesXml ? { part: this.partPaths.styles, doc: this.stylesXml.cloneNode(true) as Document } : null,
+      numbering: this.numberingXml
+        ? { part: this.partPaths.numbering, doc: this.numberingXml.cloneNode(true) as Document }
+        : null,
     };
   }
 
@@ -2178,7 +2216,7 @@ export class DocxDocument {
     // Select header/footer bindings from this same current DOM, not the ZIP's
     // last flushed document.xml. Never flush seed-only reads into the live ZIP.
     const stories = this.zip.fork();
-    stories.writeText('word/document.xml', serializeXml(main));
+    stories.writeText(this.partPaths.document, serializeXml(main));
     // Style-definition records (#1586) share the package-wide id space.
     const styles = this.stylesXml ? [this.stylesXml.cloneNode(true) as Document] : [];
     // So do numbering-level records (#1644).
@@ -2191,14 +2229,14 @@ export class DocxDocument {
    * has no comments part.
    */
   async getCommentsXmlClone(): Promise<Document | null> {
-    const commentsText = await this.zip.readTextOrNull('word/comments.xml');
+    const commentsText = await this.zip.readTextOrNull(this.partPaths.comments);
     if (!commentsText) return null;
     return parseXml(commentsText);
   }
 
   /** Return a deep clone of footnotes.xml, or null when the part is absent. */
   async getFootnotesXmlClone(): Promise<Document | null> {
-    const footnotesText = await this.zip.readTextOrNull('word/footnotes.xml');
+    const footnotesText = await this.zip.readTextOrNull(this.partPaths.footnotes);
     if (!footnotesText) return null;
     return parseXml(footnotesText);
   }
@@ -2287,12 +2325,12 @@ export class DocxDocument {
 
       // Apply output-only XML to an isolated archive snapshot.
       maybeCaptureEmittedDocumentXml(cleanedXml);
-      const buffer = await this.zip.toBuffer({ ...zipOptions, textOverrides: { ...storyOverrides, 'word/document.xml': cleanedXml } });
+      const buffer = await this.zip.toBuffer({ ...zipOptions, textOverrides: { ...storyOverrides, [this.partPaths.document]: cleanedXml } });
       return { buffer, bookmarksRemoved, blocksRestored };
     }
 
     const storyOverrides = opts?.cleanStoryBookmarks ? await this.cleanStoryBookmarkOverrides() : {};
-    const buffer = await this.zip.toBuffer({ ...zipOptions, textOverrides: { ...storyOverrides, 'word/document.xml': xmlWithBookmarks } });
+    const buffer = await this.zip.toBuffer({ ...zipOptions, textOverrides: { ...storyOverrides, [this.partPaths.document]: xmlWithBookmarks } });
     return { buffer, bookmarksRemoved: 0, blocksRestored: 0 };
   }
 

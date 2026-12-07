@@ -33,6 +33,7 @@ export * from './validate_document.js';
 export * from './validate_ai_revisions.js';
 export * from './revision-vocabulary.js';
 export * from './revision-parts.js';
+export * from './part-paths.js';
 export * from './accept_changes.js';
 export * from './reject_changes.js';
 export * from './numbering_revisions.js';
