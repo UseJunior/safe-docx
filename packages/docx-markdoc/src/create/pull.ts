@@ -1252,7 +1252,9 @@ function newlinesBefore(newlines: readonly number[], offset: number): number {
  * of text take the endings of the removed lines of text in order, and blank
  * lines those of the removed blank lines in order; any other written line
  * takes the ending of the newline before it (the file's first ending, at the
- * top). A written piece that names its
+ * top). The alignment is {@link align}'s, so in a region past its
+ * 4,000,000-cell table only the unchanged lines at the region's two ends
+ * anchor it, and the lines between pair by class in order. A written piece that names its
  * sources (the frontmatter rewrite, which gathers the running-text keys) says
  * instead which original line each written line rewrites.
  */
