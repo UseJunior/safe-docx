@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import JSZip from 'jszip';
 import { describe, expect } from 'vitest';
-import { parseXml } from '@usejunior/docx-core';
+import { parseXml, serializeXml } from '@usejunior/docx-core';
 import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
 import { defaultPdfRenderTools } from '../pdf/tools.js';
 import { runCreateCommand } from './cli-create.js';
@@ -171,6 +171,24 @@ describe('Signature page recipe (issue 1709)', () => {
     expect(typed.complete).toBe(false);
     expect(typed.pulledSource).toBe(STACKED_DOCUMENT.replace(firstName, 'Name: Jane Doe'));
     expect(typed.diagnostics.map((diagnostic) => diagnostic.code)).toContain('PULL_DIRECT_FORMATTING');
+  });
+
+  test('pull writes a party copied in Word only in part and reports the difference', async () => {
+    const base = await createDocumentFromMarkdoc(STACKED_DOCUMENT);
+    const zip = await JSZip.loadAsync(base.docx);
+    const document = parseXml(await zip.file('word/document.xml')!.async('string'));
+    const provider = Array.from(document.getElementsByTagNameNS(W, 'p')).find((paragraph) => paragraph.textContent?.startsWith('SAMPLE PROVIDER LLC'))!;
+    provider.parentNode!.insertBefore(provider.cloneNode(true), provider.nextSibling);
+    zip.file('word/document.xml', serializeXml(document));
+    const copied = await pullCreationEdits({ source: STACKED_DOCUMENT, base, edited: await zip.generateAsync({ type: 'nodebuffer' }) });
+    expect(copied.complete).toBe(false);
+    expect(copied.diagnostics.length).toBeGreaterThan(0);
+    // The copy reaches the source, but without its underlined rule: the two {% u %} rules are the original blocks'.
+    const written = copied.pulledSource ?? '';
+    expect(written.split('SAMPLE PROVIDER LLC').length - 1).toBe(2);
+    expect(written.split('{% u %}').length - 1).toBe(2);
+    // Its fill-ins arrive as literal bracketed text.
+    expect(written).toContain('Name: \\[Name\\]\\\nTitle: \\[Title\\]{% /paragraph-layout %}');
   });
 
   test('rendered: the blocks pass --require-pdf, the second column starts at 3.5 inches, and keep-lines holds a block on one page', async () => {

@@ -1306,12 +1306,12 @@ such as an unclosed tag, and headings below `###`.
 
   Two blocks side by side are one paragraph with three stops. The first
   party's rule ends at 3 inches, and the second party's lines start at 3.5
-  inches, with its rule ending at 6.5. A line with a rule reaches the second
-  column with one TAB, and a line without one needs two. Nothing is drawn but
-  the rules, so there are no borders. The stops suit Letter with 1-inch
-  margins, where the text is 6.5 inches wide; with other margins, move them so
-  the last stop is at the right margin (`2.5 left, 3 left, 5.5 left` for
-  1.5-inch margins):
+  inches, with its rule ending at 6.5. On a line with a rule, one more TAB
+  after the underlined TAB reaches the second column; a line without a rule
+  needs two TABs. Nothing is drawn but the rules, so there are no borders. The
+  stops suit Letter with 1-inch margins, where the text is 6.5 inches wide;
+  with other margins, move them so the last stop is at the right margin
+  (`2.5 left, 3 left, 5.5 left` for 1.5-inch margins):
 
   ```markdoc
   {% paragraph-layout tabs="3 left, 3.5 left, 6.5 left" keep-lines=true %}**SAMPLE PROVIDER LLC**<TAB><TAB>**SAMPLE CUSTOMER INC.**\
@@ -1321,18 +1321,19 @@ such as an unclosed tag, and headings below `###`.
   ```
 
   Each line of each column must fit its column: a first-column line that
-  reaches 3 inches pushes its TABs to later stops, and a line that wraps moves
-  the rest of the row. The paragraph reads back row by row (both party names,
-  then both By lines), not one party after the other. For long names, use
-  stacked blocks.
+  reaches the first stop pushes its TABs to later stops, and a line that wraps
+  moves the rest of the row. The paragraph reads back row by row (both party
+  names, then both By lines), not one party after the other. For long names,
+  use stacked blocks.
 
   `{% signer %}` stays the one-line form, a name and a date. When a reviewer
   fills in a block in Word, `pull` writes a fill-in replaced with plain text
-  back into the source. Text typed inside the highlighted fill-in keeps the
-  highlight in Word; `pull` writes the text as plain text and reports the
+  back into the source. When text typed inside the highlighted fill-in keeps
+  the highlight, `pull` writes the text as plain text and reports the
   highlight it drops (`PULL_DIRECT_FORMATTING`), so the pull is incomplete.
-  Add or copy a party in the source, not in Word: `pull` reports a copied
-  block rather than writing it.
+  Add or copy a party in the source, not in Word: `pull` writes a block copied
+  in Word only in part (without the underlined rule, its fill-ins as plain
+  bracketed text) and reports the difference, leaving the pull incomplete.
 
   To use one layout many times, define a named style with `tabs` in the
   style profile, such as `"Exhibit Index": {"align": "left", "indentLeftIn":
