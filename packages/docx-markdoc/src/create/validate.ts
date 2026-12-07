@@ -657,25 +657,28 @@ let sourceText: string | undefined;
 let referenceTabLines: Set<number> | undefined;
 
 /**
- * The source lines of `{% front-list %}` entries whose text holds a TAB that no typed TAB accounts for (one Markdown
- * decoded from a character reference such as `&#9;` or `&Tab;`). The whole source is parsed again with every TAB that
- * follows other text on its line swapped for a private-use character (a TAB that indents a line is kept, so the
- * blocks stay as they were), so the parser itself decides, in context, what is a reference, what is escaped and what
- * sits in an attribute or a tag.
+ * The source lines of `{% front-list %}` entries whose text holds no typed TAB, so that a TAB the entry has was
+ * decoded from a character reference such as `&#9;` or `&Tab;`. The source is parsed once more by a tokenizer with
+ * markdown-it's `entity` rule off: references stay text and nothing else changes (the rule is inline only, so the
+ * blocks, tags and escapes, and so each entry's line, are as in the real parse).
  */
 function frontListReferenceTabLines(): Set<number> {
   if (referenceTabLines) return referenceTabLines;
   const lines = new Set<number>();
-  if (sourceText !== undefined) {
+  const tokenizer = new Markdoc.Tokenizer();
+  // markdown-it behind Markdoc's Tokenizer: its rule list is not part of Markdoc's typed surface.
+  const parser = (tokenizer as unknown as { parser?: { disable?: (rule: string) => unknown } }).parser;
+  if (sourceText !== undefined && typeof parser?.disable === 'function') {
+    parser.disable('entity');
     const walk = (node: MarkdocNode): void => {
       if (node.type === 'tag' && node.tag === 'front-list') {
         for (const entry of frontListLines(node)) {
-          if (entry.line !== undefined && entry.children.map((child) => inlineText(child)).join('').includes('\t')) lines.add(entry.line);
+          if (entry.line !== undefined && !entry.children.map((child) => inlineText(child)).join('').includes('\t')) lines.add(entry.line);
         }
       }
       node.children.forEach(walk);
     };
-    walk(Markdoc.parse(sourceText.replace(/(?<=\S[^\r\n]*)\t/gu, '\uE000')));
+    walk(Markdoc.parse(tokenizer.tokenize(sourceText)));
   }
   referenceTabLines = lines;
   return lines;

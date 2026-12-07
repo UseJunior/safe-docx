@@ -306,6 +306,9 @@ describe('Traceability: tabbed front-matter lists in created documents', () => {
         // A line that alone would read as a link definition or a code fence is an entry in context, and checked as one.
         [list(`Exhibit A${TAB}Form of Note`, '[x]: /a&#9;Title'), /writes its TAB as a character reference .* \(line 5\)/u],
         [list(`Exhibit A${TAB}Form of Note`, '    ```B&#9;Title'), /writes its TAB as a character reference .* \(line 5\)/u],
+        // A TAB inside the opening tag, or after it on its line, leaves the entries as they are.
+        [`{% front-list${TAB}tab=2 %}\nExhibit A&#9;Form of Note\n{% /front-list %}\n`, /writes its TAB as a character reference .* \(line 2\)/u],
+        [`{%${TAB}front-list %}${TAB}\nExhibit A&#9;Form of Note\n{% /front-list %}\n`, /writes its TAB as a character reference .* \(line 2\)/u],
         ['{% front-list %}{% /front-list %}\n', /needs entries/u],
         [`{% front-list tab="0.3" %}A${TAB}B{% /front-list %}\n`, /front-list tab must be "0\.5", .* got "0\.3"; tab is where the title column starts, in inches/u],
         [`{% front-list tab=4 %}A${TAB}B{% /front-list %}\n`, /front-list tab must be .* got 4/u],
