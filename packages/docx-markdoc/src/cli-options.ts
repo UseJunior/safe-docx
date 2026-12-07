@@ -10,6 +10,7 @@ export type RenderingFlags = {
   internalOutput?: string;
   noteProfilePath?: string;
   notePresentation: Partial<Record<AnnotationAudience, AnnotationPresentation>>;
+  maxParagraphs?: number;
 };
 
 export type GreenfieldCliArgs = {
@@ -113,9 +114,17 @@ export function parseRenderingFlags(args: string[]): RenderingFlags {
   let internalOutput: string | undefined;
   let noteProfilePath: string | undefined;
   const notePresentation: RenderingFlags['notePresentation'] = {};
+  let maxParagraphs: number | undefined;
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index]!;
-    if (arg === '--external-comments' || arg === '--no-external-comments') {
+    if (arg === '--max-paragraphs') {
+      const value = args[index + 1];
+      if (!value || !/^\d+$/u.test(value) || !Number.isSafeInteger(Number(value)) || Number(value) < 1) {
+        throw new CliUsageError('--max-paragraphs requires a positive whole number.');
+      }
+      maxParagraphs = Number(value);
+      index += 1;
+    } else if (arg === '--external-comments' || arg === '--no-external-comments') {
       const next = arg === '--external-comments';
       if (externalComments !== undefined && externalComments !== next) {
         throw new CliUsageError('--external-comments and --no-external-comments are mutually exclusive.');
@@ -147,7 +156,10 @@ export function parseRenderingFlags(args: string[]): RenderingFlags {
     throw new CliUsageError('--dangerously-include-internal-comments and --internal-output must be supplied together.');
   }
   if (noteProfilePath && Object.keys(notePresentation).length > 0) throw new CliUsageError('--note-profile cannot be combined with audience note overrides.');
-  return { positional, externalComments, includeInternalComments, internalOutput, noteProfilePath, notePresentation };
+  return {
+    positional, externalComments, includeInternalComments, internalOutput, noteProfilePath, notePresentation,
+    ...(maxParagraphs === undefined ? {} : { maxParagraphs }),
+  };
 }
 
 export const EXTERNAL_FILENAME = 'redline - EXTERNAL COMMENTS INCLUDED.docx';

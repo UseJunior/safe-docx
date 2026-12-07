@@ -77,8 +77,9 @@ export interface ComparisonParagraphCounts {
 /**
  * An input has more paragraphs than `limits.maxParagraphs` (code
  * `DOCUMENT_TOO_LARGE`, family `ComparisonInputError`). Raised at admission,
- * before any comparison work, so a document too large for the heap is a
+ * before any comparison work, so a document far too large for the heap is a
  * typed refusal rather than a process that dies with `Reached heap limit`.
+ * The count is a heuristic, not a memory bound (see `maxParagraphs`).
  * `paragraphs` carries both inputs' counts and `limit` the limit applied;
  * `detail` repeats them, so they survive redaction.
  */

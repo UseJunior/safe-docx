@@ -235,13 +235,14 @@ and parse diagnostics go to the console. A caller can detect this:
 
 ## Document size and memory
 
-Comparison memory grows with document size, about 0.32 MB of JavaScript heap
-per paragraph. Before comparing, each input's paragraphs (`w:p` elements in
-`word/document.xml`, table cells and text boxes included) are counted. When
-either input has more than `limits.maxParagraphs` (default 5,000), the call
-throws a `DocumentTooLargeError` (code `DOCUMENT_TOO_LARGE`, family
-`ComparisonInputError`) before any comparison work starts, instead of
-letting Node run out of heap and kill the process. The error carries both
+Comparison memory grows with document size. Before comparing, each input's
+paragraphs (`w:p` elements in `word/document.xml`, table cells and text
+boxes included) are counted. When either input has more than
+`limits.maxParagraphs` (default 5,000), the call throws a
+`DocumentTooLargeError` (code `DOCUMENT_TOO_LARGE`, family
+`ComparisonInputError`) before any comparison work starts, so a document
+far too large for the heap is a refusal the caller can handle rather than a
+process that dies with `Reached heap limit`. The error carries both
 counts and the limit applied, also under the default `errorDetail:
 'redacted'`:
 
@@ -269,10 +270,21 @@ Services Contract schedules), `compareDocuments` alone:
 | 10,000 | 2.96 GB | finishes under 4096 |
 | 12,640 | 3.87 GB | finishes under 4096, barely; out of heap at Node 20's default (about 4 GB) |
 
-The default of 5,000 leaves headroom under a 2 GB heap, which is Node's
-default on a machine with 8 GB of memory. To compare a larger document,
-raise both the limit and Node's heap limit, keeping roughly 0.4 MB of heap
-per paragraph:
+On these long contracts live heap grew by about 0.3 MB per paragraph, and
+the default of 5,000 leaves headroom under a 2 GB heap. Node's default heap
+depends on its version and on the memory available to the process (on a
+machine with 8 GB, Node 20 allows about 2 GB).
+
+The paragraph count is a heuristic calibrated on that workload, not a bound.
+Memory also grows with what a paragraph holds (thousands of runs in one
+paragraph, very large tables) and with headers, footers, notes and comments,
+which are not counted, so an unusual document can exhaust a small heap below
+the limit. For a hard memory bound, run the comparison in a worker with
+`resourceLimits` (see Time budget); its out-of-memory error then ends the
+worker, not your process.
+
+To compare a larger document, raise both the limit and Node's heap limit,
+allowing roughly 0.4 MB of heap per paragraph for documents like these:
 
 ```ts
 // node --max-old-space-size=6144 compare.mjs

@@ -20,9 +20,11 @@ export interface ComparisonLimits {
    * Most paragraphs (`w:p` elements, table cells and text boxes included) in
    * either input's main document part. Comparison memory grows with
    * document size, so a larger input is refused as `DOCUMENT_TOO_LARGE`
-   * (a {@link DocumentTooLargeError}) before any comparison work, instead of
-   * running Node out of heap. Raise it together with Node's heap limit
-   * (`--max-old-space-size`) to compare larger documents.
+   * (a {@link DocumentTooLargeError}) before any comparison work. A
+   * heuristic calibrated on long contracts, not a memory bound: dense
+   * paragraphs or large uncounted stories can still exhaust a small heap.
+   * Raise it together with Node's heap limit (`--max-old-space-size`) to
+   * compare larger documents.
    */
   maxParagraphs: number;
 }

@@ -88,6 +88,11 @@ export interface CompareCliErrorReport {
 const INPUT_FILE_ERROR_CODES = new Set(['ENOENT', 'EACCES', 'EISDIR', 'ENOTDIR', 'EPERM']);
 
 /** Map any error the CLI raises to its exit status and stderr JSON. */
+const DOCUMENT_TOO_LARGE_CLI_HINT =
+  'Pass --max-paragraphs <n> above the larger count and raise the heap with ' +
+  'NODE_OPTIONS=--max-old-space-size=<MB> (about 0.4 MB per paragraph; see the docx-compare README, ' +
+  '"Document size and memory").';
+
 export function compareCliErrorReport(error: unknown): CompareCliErrorReport {
   const message = error instanceof Error ? error.message : String(error);
   const hint = typeof (error as { hint?: unknown } | null)?.hint === 'string'
@@ -103,9 +108,11 @@ export function compareCliErrorReport(error: unknown): CompareCliErrorReport {
   }
   const info = comparisonErrorInfo(error);
   if (info) {
+    // The library's hint names its option; on the command line the remedy is a flag.
+    const cliHint = info.code === 'DOCUMENT_TOO_LARGE' ? DOCUMENT_TOO_LARGE_CLI_HINT : hint;
     return {
       exitCode: COMPARE_CLI_EXIT_CODES[info.family],
-      payload: { error: { code: info.code, family: info.family, message, ...(hint ? { hint } : {}) } },
+      payload: { error: { code: info.code, family: info.family, message, ...(cliHint ? { hint: cliHint } : {}) } },
     };
   }
   const systemCode = (error as { code?: unknown } | null)?.code;

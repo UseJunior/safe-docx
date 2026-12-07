@@ -7,6 +7,7 @@ import { afterAll, describe, expect } from 'vitest';
 import type { CompareResult } from '../compare-types.js';
 import { ComparisonError, ComparisonInputError, ComparisonTimeoutError, comparisonOptionError } from '../errors.js';
 import { testAllure } from '../testing/allure-test.js';
+import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 import {
   COMPARE_CLI_EXIT_CODES,
   CompareCliUsageError,
@@ -67,6 +68,23 @@ describe('docx-comparison CLI error report', () => {
 });
 
 describe('docx-comparison CLI options and output', () => {
+  test('--max-paragraphs refuses with exit 3 and a hint naming the flag, and a higher value compares', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'docx-comparison-cli-size-'));
+    tempDirs.push(dir);
+    const originalPath = join(dir, 'original.docx');
+    const revisedPath = join(dir, 'revised.docx');
+    await writeFile(originalPath, await buildDocxFromBodyXml('<w:p><w:r><w:t>One.</w:t></w:r></w:p><w:p><w:r><w:t>Two.</w:t></w:r></w:p>'));
+    await writeFile(revisedPath, await buildDocxFromBodyXml('<w:p><w:r><w:t>One.</w:t></w:r></w:p>'));
+    const refusal = await runCompareCli([originalPath, revisedPath, join(dir, 'out.docx'), '--max-paragraphs', '1'])
+      .then(() => undefined, (error: unknown) => error);
+    const report = compareCliErrorReport(refusal);
+    expect(report.exitCode).toBe(3);
+    expect(report.payload.error).toMatchObject({ code: 'DOCUMENT_TOO_LARGE', family: 'ComparisonInputError' });
+    expect(report.payload.error.hint).toContain('--max-paragraphs <n>');
+    const result = await runCompareCli([originalPath, revisedPath, join(dir, 'out.docx'), '--max-paragraphs', '2']);
+    expect('help' in result && result.help).toBeFalsy();
+  }, 60_000);
+
   test('forwards --ignore-formatting and --revision-fidelity to the comparison', async () => {
     const { dir, originalPath, revisedPath } = await pair();
     const seen: { options?: unknown } = {};

@@ -31,8 +31,9 @@ const MIB = 1024 * 1024;
  * and 2,000 nested content controls; 120 nested tables, depth 363, still
  * compare). Callers tighten them with the `limits` option.
  *
- * `maxParagraphs` is set from measured heap, not from the corpus: comparison
- * heap grows by about 0.32 MB per paragraph. Cuts of the GOV.UK MSC schedules
+ * `maxParagraphs` is set from measured heap, not from the corpus, and is a
+ * heuristic calibrated on long contracts: on them comparison heap grew by
+ * about 0.3 MB per paragraph. Cuts of the GOV.UK MSC schedules
  * pair compared under `--max-old-space-size=2048`: 6,000 paragraphs finished
  * with 1,986 MB live and 8,000 ran out of heap; the whole pair (12,640
  * paragraphs) needs about 3.9 GB. 5,000 leaves headroom under a 2 GB heap,
@@ -56,29 +57,123 @@ const RATIO_CHECK_MIN_BYTES = MIB;
 
 const WORDPROCESSINGML_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
+const PREDEFINED_ENTITIES: Readonly<Record<string, string>> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+
+/** An attribute value as an XML parser reports it: literal whitespace normalized, references expanded. */
+function attributeValue(raw: string): string {
+  return raw.replace(/[\t\n\r]/gu, ' ').replace(/&(#x[0-9A-Fa-f]+|#[0-9]+|[A-Za-z]+);/gu, (reference, body: string) => {
+    if (body.startsWith('#')) {
+      const code = body[1] === 'x' ? Number.parseInt(body.slice(2), 16) : Number.parseInt(body.slice(1), 10);
+      return code <= 0x10ffff ? String.fromCodePoint(code) : reference;
+    }
+    return PREDEFINED_ENTITIES[body] ?? reference;
+  });
+}
+
+function isXmlWhitespace(code: number): boolean {
+  return code === 0x20 || code === 0x09 || code === 0x0a || code === 0x0d;
+}
+
 /**
- * The number of WordprocessingML paragraph start tags (`<w:p>`, `<w:p/>`, or
- * with attributes) in a part, under every prefix the part binds to the
- * WordprocessingML namespace, the default namespace included. A linear scan
- * of the string admission already holds, not a parse: the point is to size
- * the document before anything allocates a DOM for it. An element named
- * `p` in another namespace under a prefix rebound locally would be counted;
- * the count bounds memory, so an overcount by such markup only refuses
- * sooner.
+ * The number of WordprocessingML paragraph elements (`w:p`, under whatever
+ * prefix, or the default namespace, binds the WordprocessingML namespace at
+ * that element) in a part.
+ *
+ * One pass over the string admission already holds, without building a DOM:
+ * the point is to size a document before anything allocates one for it.
+ * Comments, CDATA sections and processing instructions are skipped, so
+ * tag-shaped text inside them is not counted; an attribute value is read to
+ * its closing quote, so a `>` or tag-shaped text inside it is inert. Names
+ * are read up to their delimiters, so any XML name (a non-ASCII prefix
+ * included) resolves, and `xmlns` values are compared after reference
+ * expansion, as the parser compares them. Namespace declarations are scoped
+ * to their element: each prefix has a stack of bindings and each open
+ * element records which it pushed, so a lookup is constant time and the scan
+ * is linear in the part whatever the number of prefixes. Both branches of an
+ * `mc:AlternateContent` are counted, which errs toward refusing sooner.
+ * Malformed markup is skipped, not diagnosed: the comparison's own parser
+ * refuses it later.
  */
 export function countWordprocessingParagraphs(xml: string): number {
-  const prefixes = new Set<string>();
-  for (const match of xml.matchAll(/\sxmlns(?::([A-Za-z_][\w.-]*))?\s*=\s*(?:"([^"]*)"|'([^']*)')/gu)) {
-    if ((match[2] ?? match[3]) === WORDPROCESSINGML_NS) prefixes.add(match[1] ?? '');
-  }
+  const bindings = new Map<string, string[]>();
+  const frames: string[][] = [];
+  const resolve = (prefix: string): string | undefined => {
+    const stack = bindings.get(prefix);
+    return stack && stack.length > 0 ? stack[stack.length - 1] : undefined;
+  };
+  const unwind = (frame: readonly string[]) => {
+    for (const prefix of frame) bindings.get(prefix)!.pop();
+  };
   let count = 0;
-  for (const prefix of prefixes) {
-    const tag = prefix === '' ? '<p' : `<${prefix}:p`;
-    for (let at = xml.indexOf(tag); at !== -1; at = xml.indexOf(tag, at + tag.length)) {
-      const next = xml.charCodeAt(at + tag.length);
-      // `>`, `/`, or XML whitespace: not `<w:pPr`, `<w:proofErr`, ...
-      if (next === 0x3e || next === 0x2f || next === 0x20 || next === 0x09 || next === 0x0a || next === 0x0d) count += 1;
+  let at = 0;
+  for (;;) {
+    const open = xml.indexOf('<', at);
+    if (open === -1) break;
+    const skipTo = (terminator: string, from: number): number => {
+      const end = xml.indexOf(terminator, from);
+      return end === -1 ? xml.length : end + terminator.length;
+    };
+    if (xml.startsWith('<!--', open)) { at = skipTo('-->', open + 4); continue; }
+    if (xml.startsWith('<![CDATA[', open)) { at = skipTo(']]>', open + 9); continue; }
+    if (xml.startsWith('<?', open)) { at = skipTo('?>', open + 2); continue; }
+    // A DOCTYPE is refused before counting; any other `<!` is not markup a part can hold.
+    if (xml.startsWith('<!', open)) { at = skipTo('>', open + 2); continue; }
+    if (xml.charCodeAt(open + 1) === 0x2f) {
+      const frame = frames.pop();
+      if (frame) unwind(frame);
+      at = skipTo('>', open + 2);
+      continue;
     }
+    // Start tag: the name runs to whitespace, `/` or `>`.
+    let index = open + 1;
+    while (index < xml.length) {
+      const code = xml.charCodeAt(index);
+      if (isXmlWhitespace(code) || code === 0x2f || code === 0x3e) break;
+      index += 1;
+    }
+    const name = xml.slice(open + 1, index);
+    const declared: Array<[string, string]> = [];
+    let selfClosing = false;
+    let closed = false;
+    while (index < xml.length) {
+      const code = xml.charCodeAt(index);
+      if (isXmlWhitespace(code)) { index += 1; continue; }
+      if (code === 0x3e) { index += 1; closed = true; break; }
+      if (code === 0x2f && xml.charCodeAt(index + 1) === 0x3e) { index += 2; closed = selfClosing = true; break; }
+      const attributeStart = index;
+      while (index < xml.length) {
+        const c = xml.charCodeAt(index);
+        if (isXmlWhitespace(c) || c === 0x3d || c === 0x2f || c === 0x3e) break;
+        index += 1;
+      }
+      const attribute = xml.slice(attributeStart, index);
+      while (index < xml.length && isXmlWhitespace(xml.charCodeAt(index))) index += 1;
+      if (attribute === '' || xml.charCodeAt(index) !== 0x3d) { index += 1; continue; }
+      index += 1;
+      while (index < xml.length && isXmlWhitespace(xml.charCodeAt(index))) index += 1;
+      const quote = xml[index];
+      if (quote !== '"' && quote !== "'") continue;
+      const valueEnd = xml.indexOf(quote, index + 1);
+      if (valueEnd === -1) { index = xml.length; break; }
+      if (attribute === 'xmlns') declared.push(['', xml.slice(index + 1, valueEnd)]);
+      else if (attribute.startsWith('xmlns:')) declared.push([attribute.slice(6), xml.slice(index + 1, valueEnd)]);
+      index = valueEnd + 1;
+    }
+    at = index;
+    if (!closed) continue;
+    const frame: string[] = [];
+    for (const [prefix, raw] of declared) {
+      let stack = bindings.get(prefix);
+      if (!stack) bindings.set(prefix, stack = []);
+      stack.push(attributeValue(raw));
+      frame.push(prefix);
+    }
+    const colon = name.indexOf(':');
+    const prefix = colon === -1 ? '' : name.slice(0, colon);
+    const local = colon === -1 ? name : name.slice(colon + 1);
+    if (local === 'p' && resolve(prefix) === WORDPROCESSINGML_NS) count += 1;
+    if (selfClosing) unwind(frame);
+    else frames.push(frame);
   }
   return count;
 }
@@ -292,12 +387,13 @@ export async function admitComparisonInput(
   for (const entry of entries) {
     if (!/\.(?:xml|rels)$/iu.test(entry.name)) continue;
     const xml = await entry.async('string');
-    if (entry.name === 'word/document.xml') paragraphs = countWordprocessingParagraphs(xml);
     if (prologDeclaresDoctype(xml)) {
       throw new ComparisonInputError('XML_DOCTYPE_REFUSED',
         `The ${side} document's ${entry.name} part declares a DOCTYPE, which is refused.`,
         { detail: { side, part: entry.name } });
     }
+    // Counted only once the part is known to declare no DOCTYPE.
+    if (entry.name === 'word/document.xml') paragraphs = countWordprocessingParagraphs(xml);
   }
 
   for (const required of ['[Content_Types].xml', 'word/document.xml']) {
