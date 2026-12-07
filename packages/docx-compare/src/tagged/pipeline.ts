@@ -62,7 +62,7 @@ import {
   type NumberingIntegrationOptions,
   DEFAULT_NUMBERING_OPTIONS,
 } from './numberingIntegration.js';
-import { trackStyleDefinitionChanges } from './styleDefinitionRevisions.js';
+import { trackStyleDefinitionChanges, unrepresentedStyleChanges } from './styleDefinitionRevisions.js';
 import { checkTimeBudget } from '../timeBudget.js';
 import { trackNumberingDefinitionChanges } from './numberingDefinitionRevisions.js';
 export {
@@ -2522,7 +2522,11 @@ async function runTaggedComparison(
       result.document = await trackStyleDefinitionChanges(normalized.original, result.document, recordOptions);
       const numbering = await trackNumberingDefinitionChanges(normalized.original, result.document, recordOptions);
       result.document = numbering.document;
-      numberingChanges = numbering.unrepresentedChanges;
+      // What no style revision record can carry is listed instead (#1593).
+      numberingChanges = [
+        ...numbering.unrepresentedChanges,
+        ...await unrepresentedStyleChanges(normalized.original, result.document),
+      ];
     }
     const reported = result.unrepresentedChanges && normalized.slots.length > 0
       ? { ...result, unrepresentedChanges: reportSlotChangesAgainstInputs(result.unrepresentedChanges, normalized.slots) }

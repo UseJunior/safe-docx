@@ -57,6 +57,12 @@ function describeScope(change: UnrepresentedChange): string {
     const level = numbering.ilvl !== undefined ? `, level ${numbering.ilvl}` : '';
     return `${definition}${level} (${numbering.elements.join(', ')}) in ${numbering.partPath}`;
   }
+  if (change.scope === 'style') {
+    const style = change.style;
+    if (!style) return 'style definition';
+    const detail = change.kind === 'changed' ? ` (${style.elements.join(', ')})` : '';
+    return `${style.type} style ${style.styleId}${detail} in ${style.partPath}`;
+  }
   return change.role ? `${change.role} ${change.scope}` : change.scope;
 }
 
@@ -84,12 +90,16 @@ export function formatUnrepresentedChangeWarnings(
       `(sectionIndex ${change.sectionIndex}): the redline tracks its content, but the container itself takes no ` +
       `revision, so ${change.kind === 'added' ? 'Reject All' : 'Accept All'} leaves it empty. Review that part manually.`
     :
-    `Unrepresented change: ${change.kind} ${describeScope(change)} in section ${change.sectionIndex + 1} ` +
-    `(sectionIndex ${change.sectionIndex}) has no tracked-change markup in the redline; ` +
+    `Unrepresented change: ${change.kind} ${describeScope(change)}` +
+    // A style applies wherever it is referenced, not in one section.
+    (change.scope === 'style' ? ' ' : ` in section ${change.sectionIndex + 1} (sectionIndex ${change.sectionIndex}) `) +
+    'has no tracked-change markup in the redline; ' +
     (change.scope === 'drawing'
       ? 'the redline shows the revised shape, which Reject All keeps. Review that part manually.'
       : change.scope === 'numbering'
         ? 'the redline carries the revised list definition for it, which Reject All keeps. Review that part manually.'
+      : change.scope === 'style'
+        ? 'the redline carries the revised styles for it, which Reject All keeps. Review that part manually.'
       : change.scope === 'table'
         ? `no revision can mark a table without rows, so the redline leaves it out and ` +
           `${change.kind === 'added' ? 'Accept All' : 'Reject All'} lacks it. It holds no text. Review that part manually.`

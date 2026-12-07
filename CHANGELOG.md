@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `compareDocuments` lists style-definition differences it cannot track in
+  `unrepresentedChanges` with scope `style`: a style defined in one document
+  only, and a changed `w:basedOn`, `w:next` or table-style property. These
+  were previously neither tracked nor listed (#1593).
 - `docx-markdoc create` gives `{% paragraph-layout %}` a `tabs` attribute: tab
   stops written as `w:tabs`, separated by commas, each a position in inches
   from the margin (`0.25` to `7.5` in steps of `0.25`), an alignment (`left`,
