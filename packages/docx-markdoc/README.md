@@ -745,7 +745,9 @@ package, determinism, read-back and brownfield-import checks:
   controls. A paragraph in a named profile style carries its `w:pStyle` in
   the same comparison.
 - **Named styles.** When the style profile defines `paragraphStyles` (or
-  styles.xml holds a style `create` does not declare for itself), every
+  styles.xml holds a style `create` does not declare for itself; the header
+  style counts as its own only when the source declares a header, and the
+  table of contents styles only with a `{% toc /%}`), every
   named style is read back from styles.xml and compared with the profile:
   its name, the style it is based on, and exactly the alignment, indents,
   spacing and keep flags the profile gives it, nothing more. Body Text and

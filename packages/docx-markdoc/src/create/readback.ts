@@ -361,7 +361,8 @@ export function documentDefaultsReadback(styles: Document): string | null {
 
 /** Every style of word/styles.xml, by ID ({@link CreationReadback.styles}). */
 function readStyleDefinitions(document: Document): Record<string, string> {
-  const out: Record<string, string> = {};
+  // Keyed by XML style IDs, so no inherited key (`__proto__`) may swallow one.
+  const out: Record<string, string> = Object.create(null) as Record<string, string>;
   for (const style of Array.from(document.getElementsByTagNameNS(W, 'style'))) {
     out[style.getAttributeNS(W, 'styleId') || style.getAttribute('w:styleId') || ''] = namedStyleReadback(style);
   }

@@ -377,6 +377,15 @@ describe('Traceability: named paragraph styles in created documents', () => {
       // A style the profile does not define, added to styles.xml, fails too.
       const extra = await certificateOf((lowering) => ({ ...lowering, spec: { ...lowering.spec, styles: [...lowering.spec.styles!, { styleId: 'Stray', name: 'Stray', type: 'paragraph' }] } }));
       expect(extra.checks.styles?.mismatches).toEqual([{ style: 'Stray', expected: null, actual: 'type=paragraph name="Stray"' }]);
+      // So does a house style the source does not call for (a header style without a header), and an ID that names an
+      // inherited object key.
+      for (const styleId of ['Header', 'TOC1', '__proto__']) {
+        const added = await certificateOf((lowering) => ({ ...lowering, spec: { ...lowering.spec, styles: [...lowering.spec.styles!, { styleId, name: styleId, type: 'paragraph' }] } }));
+        expect(added.checks.styles?.mismatches, styleId).toEqual([{ style: styleId, expected: null, actual: `type=paragraph name="${styleId}"` }]);
+      }
+      // With a header and a table of contents in the source, their styles are create's own.
+      const featured = await createDocumentFromMarkdoc(['---', 'header: Sample Services Agreement', '---', '', AGREEMENT, '{% toc /%}', '', '## Performance', '', 'The Supplier shall act diligently.', ''].join('\n'), { profile: PROFILE });
+      expect(featured.certificate.checks.styles).toMatchObject({ passed: true, mismatches: [] });
     },
   );
 

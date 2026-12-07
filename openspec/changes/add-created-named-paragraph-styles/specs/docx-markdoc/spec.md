@@ -49,9 +49,15 @@ carry only what `create` gives them), the document defaults (the profile's
 font, size and spacing) and every style `create` does not declare for
 itself, and compare them with the profile, failing on a missing,
 changed or extra style, with a negative control that must be detected.
+The styles `create` declares for itself SHALL be read from the source,
+not the lowering: the header style only when the source declares a
+header, and the table of contents styles only with a `{% toc /%}`.
 `pull` SHALL report `PULL_STYLE_CHANGED` when a reader changes a named
-style's type, name, next style, linked style, default flag or alignment as
-written (`distribute` is not `both`), as for its other properties. The
+style's type, name, next style, linked style, default flag or alignment,
+as for its other properties. Alignment is compared as `create` would
+rebuild it: an explicit alignment equal to the inherited one is no change,
+but a style's own `distribute` is not `both`, for any compared style,
+Body Text included. The
 named-style check SHALL read each style's default flag, next style and
 linked style too. `pull` SHALL write an added paragraph in a
 named profile style as `{% paragraph-layout style="<name>" %}`, with its
@@ -85,13 +91,14 @@ by its words SHALL keep its source tag.
 - **THEN** each SHALL fail with `INVALID_CREATION_PROFILE`
 
 #### Scenario: [SDX-MDOC-PARASTYLE-05] verification fails when a named style is lost or changed
-- **GIVEN** a lowering that writes a styled paragraph in Body Text, one that drops the hanging indent from the style's definition, one that adds an indent to Body Text, which a named style is based on, one that enlarges the default font size, one that switches a style's keep-with-next off on its paragraph, and one that declares a style the profile does not define
+- **GIVEN** a lowering that writes a styled paragraph in Body Text, one that drops the hanging indent from the style's definition, one that adds an indent to Body Text, which a named style is based on, one that enlarges the default font size, one that switches a style's keep-with-next off on its paragraph, one that declares a style the profile does not define, and one that declares the header style, a table of contents style or a style with the ID `__proto__` in a source with no header and no `{% toc /%}`
 - **WHEN** each is created
 - **THEN** the build SHALL fail with `CREATION_VERIFICATION_FAILED`: the styled paragraph in Body Text in the read-back and round-trip layout comparisons, the switched-off keep in the round-trip layout comparison, the others in the named-style check, each naming what it expected
+- **AND** the same profile with a header and a `{% toc /%}` in the source SHALL pass the named-style check
 
 #### Scenario: [SDX-MDOC-PARASTYLE-06] pull keeps a named style
 - **GIVEN** a created document with definitions in `{% paragraph-layout style="Definition" %}`, edited in Word by changing a word of one definition, retyping another, and adding a paragraph in the Definition style
 - **WHEN** the edits are pulled with the build's profile
 - **THEN** the pulled source SHALL keep the tag around the edited definition, write the retyped and the added paragraph as `{% paragraph-layout style="Definition" %}`, and the pull SHALL be complete
 - **AND** the pulled source SHALL build under the same profile with every check passing
-- **AND** a change to the Definition style's type, name, next style, linked style or default flag SHALL be reported as `PULL_STYLE_CHANGED`, while Word's style metadata (`w:customStyle`, `w:uiPriority`, `w:rsid`) and a next style naming the style itself SHALL not
+- **AND** a change to the Definition style's type, name, next style, linked style or default flag, and Body Text's justification changed to `distribute`, SHALL be reported as `PULL_STYLE_CHANGED`, while Word's style metadata (`w:customStyle`, `w:uiPriority`, `w:rsid`), a next style naming the style itself and an explicit left alignment equal to the inherited one SHALL not

@@ -7,7 +7,7 @@ import { requireMarkdoc } from '../markdoc.js';
 import { ORACLE_NORMALIZATION, compareParagraphs, normalizeOracleText, projectSourceText, sourceCrossReferenceForm, type PageNumeral, type SequenceComparison, type SourceCrossReference, type SourceProjection } from './oracle.js';
 import { CREATION_EPOCH_ISO, lowerCreationMarkdoc, type CreationLowering, type CreationProjection, type FirstPageProjection, type FooterProjection } from './lower.js';
 import { readCreatedDocx, type CreationReadback } from './readback.js';
-import { HOUSE_PARAGRAPH_STYLE_IDS, TOC_STYLES, resolveCreationProfile, type CreationProfile } from './profile.js';
+import { CREATION_STYLE, HOUSE_PARAGRAPH_STYLE_IDS, TOC_STYLES, resolveCreationProfile, type CreationProfile } from './profile.js';
 import { creationTimestamp, parseCreationFrontmatter, type CreationFrontmatter } from './validate.js';
 
 export type CreationCheck = { passed: boolean; detail?: string };
@@ -805,6 +805,21 @@ function expectedDocumentDefaults(profile: CreationProfile): string {
 const GENERATED_STYLE_IDS: ReadonlySet<string> = new Set(['FootnoteText', 'FootnoteReference']);
 
 /**
+ * The style IDs create may declare without a profile, given what the source
+ * declares: its house styles, the header style only with a header, the
+ * table of contents styles only with a `{% toc /%}`, and docx-core's
+ * footnote styles. Read from the source projection, never from the
+ * lowering, so a lowering that declares a style the source does not call
+ * for fails the styles check.
+ */
+function allowedHouseStyleIds(source: Pick<SourceProjection, 'headers' | 'tableOfContents'>): Set<string> {
+  const allowed = new Set([...HOUSE_PARAGRAPH_STYLE_IDS, ...GENERATED_STYLE_IDS]);
+  if (source.headers === undefined) allowed.delete(CREATION_STYLE.header);
+  if (!source.tableOfContents) for (const styleId of TOC_STYLES) allowed.delete(styleId);
+  return allowed;
+}
+
+/**
  * Each named style the style profile defines, as the read-back's token
  * ({@link namedStyleReadback}) should read it, by style ID (the name without
  * its spaces), and each style one is based on: Normal, the default paragraph
@@ -814,7 +829,7 @@ const GENERATED_STYLE_IDS: ReadonlySet<string> = new Set(['FootnoteText', 'Footn
  * never from the lowering's style definitions.
  */
 function expectedNamedStyles(profile: CreationProfile): Record<string, string> {
-  const out: Record<string, string> = {};
+  const out: Record<string, string> = Object.create(null) as Record<string, string>;
   const parents: Readonly<Record<string, string>> = {
     Normal: 'type=paragraph name="Normal" default',
     BodyText: `type=paragraph name="Body Text" basedOn=Normal jc=${profile.justify ? 'both' : 'left'}`,
@@ -853,12 +868,13 @@ function namedStyleMismatches(expected: Readonly<Record<string, string>>, actual
  * Undefined when neither side has one. The negative control gives the first
  * expected style one more property and must be detected.
  */
-function namedStylesCheck(profile: CreationProfile, readback: CreationReadback): NamedStylesCheck | undefined {
+function namedStylesCheck(profile: CreationProfile, readback: CreationReadback, source: SourceProjection): NamedStylesCheck | undefined {
   const expected = expectedNamedStyles(profile);
-  const actual = Object.fromEntries([
-    ...Object.entries(readback.styles).filter(([id]) => id in expected || !(HOUSE_PARAGRAPH_STYLE_IDS.has(id) || GENERATED_STYLE_IDS.has(id))),
-    ...(DOCUMENT_DEFAULTS in expected && readback.documentDefaults !== null ? [[DOCUMENT_DEFAULTS, readback.documentDefaults] as const] : []),
-  ]);
+  const allowed = allowedHouseStyleIds(source);
+  const actual: Record<string, string> = Object.assign(Object.create(null) as Record<string, string>, Object.fromEntries([
+    ...Object.entries(readback.styles).filter(([id]) => Object.hasOwn(expected, id) || !allowed.has(id)),
+    ...(Object.hasOwn(expected, DOCUMENT_DEFAULTS) && readback.documentDefaults !== null ? [[DOCUMENT_DEFAULTS, readback.documentDefaults] as const] : []),
+  ]));
   if (Object.keys(expected).length === 0 && Object.keys(actual).length === 0) return undefined;
   const mismatches = namedStyleMismatches(expected, actual);
   const first = Object.keys(profile.paragraphStyles ?? {}).map((name) => name.replace(/ /gu, ''))[0];
@@ -1002,7 +1018,7 @@ export async function createDocumentFromMarkdoc(source: string, options: CreateD
   const crossReferences = crossReferenceCheck(sourceProjection, readback);
   const pageNumbering = pageNumberingCheck(sourceProjection, readback);
   const tableOfContents = tableOfContentsCheck(readback);
-  const styles = namedStylesCheck(resolveCreationProfile(options.profile), readback);
+  const styles = namedStylesCheck(resolveCreationProfile(options.profile), readback, sourceProjection);
   const placedReferences = readback.footnoteReferences.length;
   const referenceMismatches = footnoteReferenceMismatches(sourceProjection, placedReferences);
   const referenceControl = (sourceProjection.footnoteReferenceInventory?.length ?? 0) === 0

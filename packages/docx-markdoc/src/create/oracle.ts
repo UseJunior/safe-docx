@@ -203,6 +203,8 @@ export type SourceProjection = {
    * footer (null when the section has none). Absent when no section has one.
    */
   firstPage?: Array<{ header: string[] | null; footer: string[] | null } | null>;
+  /** Present when the source has a `{% toc /%}`, which declares the table of contents styles (an empty one included). */
+  tableOfContents?: true;
   /** Footnotes in the order of their references in `body`; the note numbered n is entry n - 1. */
   footnotes?: SourceFootnote[];
   /**
@@ -696,6 +698,7 @@ export function projectSourceText(source: string, options: { reader?: Projection
   const footerFirsts: Array<string[] | undefined> = [variant(frontmatter.footerFirst, (text) => footerOf(text, frontmatter.pageNumbers, frontmatter.pageNumberFormat, frontmatter.footerLayout))];
   let section = 0;
   let tables = 0;
+  let hasTableOfContents = false;
   const references: string[] = [];
   const notes = new Map<string, ScannedText[]>();
   const bodyXrefs: SourceCrossReference[] = [];
@@ -783,6 +786,7 @@ export function projectSourceText(source: string, options: { reader?: Projection
         return;
       }
       case 'toc':
+        hasTableOfContents = true;
         for (const entry of tableOfContentsEntries(ast, headings, runIn)) push(entry, node, { tableOfContents: true });
         return;
       case 'section': {
@@ -847,6 +851,7 @@ export function projectSourceText(source: string, options: { reader?: Projection
     ...(numberings.some((entry) => entry.numeral !== 'decimal' || entry.start !== undefined) ? { pageNumbering: numberings } : {}),
     ...(headers.some((header) => header !== null) ? { headers } : {}),
     ...(firstPage.some((entry) => entry !== null) ? { firstPage } : {}),
+    ...(hasTableOfContents ? { tableOfContents: true as const } : {}),
     ...(footnotes.length ? { footnotes } : {}),
     ...(footnoteInventory.length ? { footnoteReferenceInventory: footnoteInventory } : {}),
     ...(xrefs.length || inventory.length ? { crossReferences: xrefs, crossReferenceTargets: targets, crossReferenceInventory: inventory } : {}),
