@@ -16,6 +16,7 @@ import {
 } from './cli-options.js';
 import { compileMarkdoc, validateMarkdocAgainstSource } from './compile.js';
 import { lintCreationSource, runCreateCommand } from './create/cli-create.js';
+import { NOTES_MODES, type NotesMode } from './create/notes.js';
 import { runPullCommand } from './create/cli-pull.js';
 import { CliUsageError, DocxMarkdocError } from './errors.js';
 import { exportEditPairs } from './export.js';
@@ -91,7 +92,7 @@ async function dispatch(command: string | undefined, args: string[], io: CliIo):
 
   if (command === 'validate') {
     const parsed = parseCommandArgs(
-      { command, positionalNames: '<document.mdoc> [anchored.docx]', minPositional: 1, maxPositional: 2, booleans: ['--create'], values: ['--style-profile'] },
+      { command, positionalNames: '<document.mdoc> [anchored.docx]', minPositional: 1, maxPositional: 2, booleans: ['--create'], values: ['--style-profile', '--notes'] },
       args,
     );
     const [markdocPath, sourcePath] = parsed.positional;
@@ -100,11 +101,14 @@ async function dispatch(command: string | undefined, args: string[], io: CliIo):
       // every existing file keeps exactly the result it had.
       if (sourcePath) throw new CliUsageError('validate --create takes one Markdoc file; an anchored source applies only to brownfield Markdoc.', command);
       const profilePath = parsed.values.get('--style-profile');
-      const result = await lintCreationSource(markdocPath!, profilePath === undefined ? {} : { profilePath });
+      const notes = parsed.values.get('--notes');
+      if (notes !== undefined && !(NOTES_MODES as readonly string[]).includes(notes)) throw new CliUsageError(`--notes requires ${NOTES_MODES.join(', ')}.`, command);
+      const result = await lintCreationSource(markdocPath!, { ...(profilePath === undefined ? {} : { profilePath }), ...(notes === undefined ? {} : { notes: { mode: notes as NotesMode } }) });
       io.stdout(`${JSON.stringify(result, null, 2)}\n`);
       return 0;
     }
     if (parsed.values.has('--style-profile')) throw new CliUsageError('--style-profile applies only with --create.', command);
+    if (parsed.values.has('--notes')) throw new CliUsageError('--notes applies only with --create.', command);
     const markdoc = await readFile(markdocPath!, 'utf8');
     const result = sourcePath
       ? await validateMarkdocAgainstSource(await readFile(sourcePath), markdoc, { onWarning: writeWarning })

@@ -5,6 +5,7 @@ import { lowerCreationMarkdoc, NUMPAGES_FIELD_TOKEN, PAGE_FIELD_TOKEN, type Crea
 import { CREATION_STYLE, paragraphStyleId } from './profile.js';
 import { keptWithNextBeforeStyle } from './keep-next-rules.js';
 import { readPullDocx, type PullDocx, type PullParagraph, type PullStory } from './pull-docx.js';
+import { sourceHasNotes } from './notes.js';
 import { buildSourceMap, lineStartsOf, type SourceHolder, type SourceMap, type SourceParagraph, type SourcePiece } from './pull-source.js';
 import { PARAGRAPH_LAYOUT_FIRST_LINE_INDENTS, PARAGRAPH_LAYOUT_HANGING_INDENTS, PARAGRAPH_LAYOUT_LEFT_INDENTS, RUNNING_TEXT_KEYS } from './validate.js';
 
@@ -1088,6 +1089,7 @@ const quote = (text: string, limit = 80) => JSON.stringify(text.length > limit ?
  */
 export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
   const { source, profile } = input;
+  assertPullableSource(source);
   // The named paragraph styles of the profile the build used, by style ID.
   const profileStyles = new Map(Object.keys(input.base.lowering.profile.paragraphStyles ?? {}).map((name) => [paragraphStyleId(name), name]));
   // Profile styles with their own spacing before, which create leaves to the style after a table too.
@@ -1870,3 +1872,20 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
 }
 
 export { pairParagraphs, slideCuts, wordDiff };
+
+/**
+ * Pull does not carry notes to draft (#1708): an edited comment or footnote
+ * that came from a `{% rationale %}` has no place in the source pull writes,
+ * and comments mode builds differ with the options a build was run with. A
+ * source holding `{% ntd %}` or `{% rationale %}` is refused before the
+ * certificate or the edited DOCX is read and before anything is written, so
+ * the notes in it are never lost or rewritten.
+ */
+export function assertPullableSource(source: string): void {
+  if (sourceHasNotes(Markdoc.parse(source))) {
+    throw new DocxMarkdocError(
+      'PULL_NOTES_UNSUPPORTED',
+      'The source holds notes to draft ({% ntd %} or {% rationale %}); pull does not carry edits back into a source with notes, so neither the certificate nor the edited DOCX was read and nothing was written. Make the edits in the .mdoc and build again.',
+    );
+  }
+}
