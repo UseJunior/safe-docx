@@ -643,6 +643,56 @@ Markdoc from `import` and does not detect creation sources, so its results
 are unchanged; a creation source fails it with `tag-undefined` and
 `MISSING_SOURCE`.
 
+Both `validate --create` and `create` warn about section references typed as
+plain text, which do not follow renumbering the way an `{% xref %}` does
+(#1711):
+
+```text
+warning XREF_BARE_TEXT: "Section 1.01" is plain text and will not follow renumbering; did you mean {% xref to="sec-delivery" /%}? (line 10)
+```
+
+The warning names the `{% #id %}` heading, list item or run-in paragraph whose
+number the text matches now, as create computes the number for the xref's
+cached result, and the markup to paste over it: the whole reference
+(`{% xref to="sec-delivery" /%}`) when the number already reads
+"Section 1.01" or "ARTICLE II", or the typed word followed by the xref
+(`Section {% xref to="price-adjustment" /%}`) when it is a bare number such as
+`2(b)` or a run-in `2.01`. Nothing is rewritten, the outputs are those of the
+same build without the warning, and the exit code stays 0; `validate --create`
+also lists the warnings in a `warnings` array of its JSON. With
+`--fail-on-bare-xref`, each becomes an `ERROR XREF_BARE_TEXT` line and the
+command exits 1; `create` then stops before it makes the output directory.
+
+- Always reported: `Section` with a dotted number and optional clause parts
+  (`Section 1.01`, `Section 2.04(b)(ii)`, `Section 1.01(a)(A)`,
+  `Section 14.8.1`) and `Article` with an upper-case
+  Roman numeral (`Article IV`), whether or not a target has that number; one
+  with no target says so. The word may be `Section`, `section` or `SECTION`
+  (likewise Article), not ending another word, followed by a space or a
+  no-break space.
+- Reported only when a target has that number: `Section` with an undotted
+  number (`Section 2(b)` for a list item) and `Article` with a decimal
+  (`Article 2` for a run-in article), which elsewhere usually name a statute
+  or another document.
+- Scanned: headings, paragraphs, list items, quotes, table cells and
+  footnotes, read through bold, italic, `{% u %}`, `{% smallcaps %}` and
+  note-to-draft anchors. Not scanned: the content of `{% xref %}`,
+  `{% literal %}`, `{% fill %}`, `{% tc %}` and `{% esign-anchor %}`,
+  `{% rationale %}` notes, attribute values and frontmatter (running headers
+  and footers). Wrap a reference to another document in `{% literal %}`
+  (`{% literal %}Section 2.01 of the Credit Agreement{% /literal %}`) to keep
+  it as text without a warning.
+- In a note-to-draft anchor, a heading listed by `{% toc /%}`, or a heading
+  or list item that a `{% xref show="text" /%}` shows, an xref is refused, so
+  the warning names the target and says why, with no markup to paste.
+- Not matched: plural and range forms (`Sections 1.01 and 1.02`,
+  `Section 1.01–1.02`), `§ 1.01`, `subsection 1.01`, and numbers that run on
+  into a letter, a digit, `(`, a hyphen (ASCII, Unicode or non-breaking), an
+  en dash or a minus sign (`Section 409A`, the Treasury Regulations citation
+  `Section 1.704-1(b)(2)`), and the first end of a range through a dash of
+  any kind, spaced or not (`Section 1.01 – 1.03`, `Article IV—VI`), or,
+  after a clause suffix, to another clause (`Section 1.01(a) – (c)`).
+
 `create` writes four files:
 
 - `consent.docx`;
@@ -991,6 +1041,8 @@ such as an unclosed tag, and headings below `###`.
   anyone updates fields. An xref must name a numbered list item or, with
   `heading-numbers: legal` (below), a numbered heading. An xref may sit in body text, a list item, a quote, a
   table cell or a footnote, but not inside `{% fill %}` or `{% literal %}`.
+  A reference typed as plain text instead ("Section 2(b)") is reported as
+  `warning XREF_BARE_TEXT`; see `validate --create` above.
   Errors are `XREF_UNKNOWN_ID` (naming the missing id),
   `XREF_TARGET_NOT_NUMBERED`, `INVALID_CROSS_REFERENCE`, `INVALID_ID`,
   `ID_PLACEMENT`, `DUPLICATE_ID` and `ID_COLLISION`, each with its line.
