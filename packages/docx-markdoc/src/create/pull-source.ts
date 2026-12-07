@@ -41,7 +41,7 @@ export type SourcePiece = {
   rawEnd?: number;
 };
 
-export type SourceParagraphKind = 'title' | 'heading' | 'body' | 'quote' | 'list-item' | 'centered' | 'legend' | 'laid-out' | 'signer' | 'table-cell' | 'generated';
+export type SourceParagraphKind = 'title' | 'heading' | 'body' | 'quote' | 'list-item' | 'centered' | 'legend' | 'laid-out' | 'front-list-entry' | 'signer' | 'table-cell' | 'generated';
 
 /** Where one read-back paragraph comes from in the creation source. */
 export type SourceParagraph = {
@@ -172,11 +172,32 @@ type ParagraphUnit = {
   ownLines?: [number, number];
   listItem?: { item: MarkdocNode; list: MarkdocNode };
   quote?: MarkdocNode;
-  /** A `center`, `legend` or `paragraph-layout` tag written on one line: its text sits between the tags. */
+  /** A `center`, `legend`, `paragraph-layout` or `front-list` tag written on one line: its text sits between the tags. */
   inlineTag?: boolean;
 };
 
-/** The paragraphs a block tag renders, in order (`center`, `legend`, `paragraph-layout`, `signer`, `table`). */
+/**
+ * The entries of a `{% front-list %}` in block form, one per source line: the
+ * inline nodes between soft breaks, and the 0-based [line, line + 1) each
+ * sits on (a soft break is exactly one newline, so a paragraph's k-th line
+ * is its first line plus k).
+ */
+function frontListUnits(tag: MarkdocNode): ParagraphUnit[] {
+  return tag.children.filter((child) => child.type === 'paragraph').flatMap((paragraph) => {
+    const first = nodeLines(paragraph)?.[0];
+    const lines: MarkdocNode[][] = [[]];
+    for (const child of paragraph.children.flatMap((inner) => (inner.type === 'inline' ? inner.children : [inner]))) {
+      if (child.type === 'softbreak') lines.push([]);
+      else lines.at(-1)!.push(child);
+    }
+    return lines.map((children, index): ParagraphUnit => {
+      const own: [number, number] | undefined = first === undefined ? undefined : [first + index, first + index + 1];
+      return { kind: 'front-list-entry', children, lines: own, ...(own ? { ownLines: own } : {}) };
+    });
+  });
+}
+
+/** The paragraphs a block tag renders, in order (`center`, `legend`, `paragraph-layout`, `front-list`, `signer`, `table`). */
 function tagUnits(tag: MarkdocNode, outer: MarkdocNode): ParagraphUnit[] | undefined {
   const outerLines = nodeLines(outer);
   switch (tag.tag) {
@@ -188,6 +209,10 @@ function tagUnits(tag: MarkdocNode, outer: MarkdocNode): ParagraphUnit[] | undef
       if (paragraphs.length === 0) return [{ kind, children: tag.children, lines: outerLines, inlineTag: true }];
       return paragraphs.map((paragraph) => ({ kind, children: paragraph.children, lines: nodeLines(paragraph), ownLines: nodeLines(paragraph) }));
     }
+    case 'front-list':
+      // One-line form: one entry between the tags. Block form: one entry per source line, each deletable on its own.
+      if (!tag.children.some((child) => child.type === 'paragraph')) return [{ kind: 'front-list-entry', children: tag.children, lines: outerLines, inlineTag: true }];
+      return frontListUnits(tag);
     case 'signer':
       return [{ kind: 'signer', children: [], lines: outerLines, signer: tag }];
     case 'table': {

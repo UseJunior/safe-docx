@@ -12,7 +12,7 @@ export type CreationReadback = {
   paragraphs: string[];
   /** Parallel to `paragraphs`: whether each paragraph sits in a table cell. */
   inTableCell: boolean[];
-  /** Parallel to `paragraphs`: each paragraph's direct `w:jc` and `w:ind` as a token ({@link paragraphLayoutReadback}), or null without either. */
+  /** Parallel to `paragraphs`: each paragraph's direct `w:jc`, `w:ind` and `w:tabs` as a token ({@link paragraphLayoutReadback}), or null without any. */
   layouts: Array<string | null>;
   /** Per section: the default footer's paragraph texts, or null without a footer reference. */
   footers: FooterProjection[];
@@ -238,11 +238,15 @@ export function paragraphReadbackText(
 const IND_ATTRIBUTE_ORDER = ['left', 'start', 'right', 'end', 'firstLine', 'hanging'];
 
 /**
- * A paragraph's direct alignment and indents, read from its own `w:pPr`
+ * A paragraph's direct alignment, indents and tab stops, read from its own `w:pPr`
  * (style formatting is not included): `jc=<val>`, then `ind.<attribute>=<value>`
- * for every attribute of `w:ind`, then `keepNext` and `keepLines` when on,
- * such as `jc=left ind.left=720 ind.hanging=720 keepNext`. Null when the paragraph has none.
+ * for every attribute of `w:ind`, then `tab.<w:val>=<w:pos>` for every tab stop of `w:tabs` in document order
+ * (`/<w:leader>` after it when the stop has a leader other than `none`), then `keepNext` and `keepLines` when on,
+ * such as `jc=left ind.left=720 ind.hanging=720 keepNext` or `jc=left ind.left=2160 ind.hanging=2160 tab.left=2160`.
+ * Null when the paragraph has none.
  *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.38
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.37
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.12
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.13
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.14
@@ -264,6 +268,12 @@ export function paragraphLayoutReadback(paragraph: Element): string | null {
         return rank(a) - rank(b) || a.localeCompare(b);
       });
     for (const [name, value] of attributes) parts.push(`ind.${name}=${value}`);
+  }
+  const tabs = elementChildren(pPr).find((child) => isW(child, 'tabs'));
+  for (const stop of tabs ? elementChildren(tabs).filter((child) => isW(child, 'tab')) : []) {
+    const value = (name: string) => stop.getAttributeNS(W, name) || stop.getAttribute(`w:${name}`) || '';
+    const leader = value('leader');
+    parts.push(`tab.${value('val')}=${value('pos')}${leader && leader !== 'none' ? `/${leader}` : ''}`);
   }
   // On/off properties: present and not switched off (ST_OnOff), as Word reads them.
   for (const name of ['keepNext', 'keepLines']) {

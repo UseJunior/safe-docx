@@ -70,9 +70,9 @@ export type FootnoteReferencePosition = { paragraph: number; offset: number };
 export type CreationProjection = {
   paragraphs: string[];
   /**
-   * Parallel to `paragraphs`: each body paragraph's direct alignment and
-   * indents as written in its `w:pPr` (see {@link paragraphLayoutToken}), or
-   * null when it has neither. Only a `{% paragraph-layout %}` paragraph has one.
+   * Parallel to `paragraphs`: each body paragraph's direct alignment,
+   * indents and tab stops as written in its `w:pPr` (see {@link paragraphLayoutToken}), or
+   * null when it has none. Only a `{% paragraph-layout %}` paragraph and a `{% front-list %}` entry have one.
    */
   layouts: Array<string | null>;
   footers: FooterProjection[];
@@ -86,12 +86,13 @@ export type CreationProjection = {
 const JC_VALUES: Readonly<Record<NonNullable<ParagraphSpec['alignment']>, string>> = { left: 'left', center: 'center', right: 'right', justify: 'both' };
 
 /**
- * A paragraph's direct alignment and indents as one token, in the form the
+ * A paragraph's direct alignment, indents and tab stops as one token, in the form the
  * read-back writes from `w:pPr`: `jc=<val>` then `ind.<attribute>=<twips>`
- * for each indent, then `keepNext` and `keepLines` when set, such as
- * `jc=left ind.left=720 ind.hanging=720 keepNext`; null when the paragraph sets none.
+ * for each indent, then `tab.<alignment>=<twips>` for each tab stop, then `keepNext` and `keepLines` when set, such as
+ * `jc=left ind.left=720 ind.hanging=720 keepNext` or `jc=left ind.left=2160 ind.hanging=2160 tab.left=2160`; null when
+ * the paragraph sets none.
  */
-export function paragraphLayoutToken(paragraph: Pick<ParagraphSpec, 'alignment' | 'indent' | 'keepNext' | 'keepLines'>): string | null {
+export function paragraphLayoutToken(paragraph: Pick<ParagraphSpec, 'alignment' | 'indent' | 'tabs' | 'keepNext' | 'keepLines'>): string | null {
   const parts: string[] = [];
   if (paragraph.alignment) parts.push(`jc=${JC_VALUES[paragraph.alignment]}`);
   const indent = paragraph.indent ?? {};
@@ -99,6 +100,7 @@ export function paragraphLayoutToken(paragraph: Pick<ParagraphSpec, 'alignment' 
   if (indent.rightTwips !== undefined) parts.push(`ind.right=${indent.rightTwips}`);
   if (indent.firstLineTwips !== undefined) parts.push(`ind.firstLine=${indent.firstLineTwips}`);
   if (indent.hangingTwips !== undefined) parts.push(`ind.hanging=${indent.hangingTwips}`);
+  for (const stop of paragraph.tabs ?? []) parts.push(`tab.${stop.align}=${stop.posTwips}${stop.leader && stop.leader !== 'none' ? `/${stop.leader}` : ''}`);
   if (paragraph.keepNext) parts.push('keepNext');
   if (paragraph.keepLines) parts.push('keepLines');
   return parts.length > 0 ? parts.join(' ') : null;
@@ -149,6 +151,8 @@ type SectionState = { entries: Entry[]; footer?: FooterDeclaration; header?: Hea
  * lenient handling of soft breaks is left untouched for other consumers.
  */
 function normalizeSoftBreaks(node: MarkdocNode): void {
+  // In a front-list a soft break ends an entry: each source line is its own paragraph.
+  if (node.type === 'tag' && node.tag === 'front-list') return;
   node.children = node.children.map((child) => (child.type === 'softbreak' ? new Markdoc.Ast.Node('text', { content: ' ' }) : child));
   node.children.forEach(normalizeSoftBreaks);
 }

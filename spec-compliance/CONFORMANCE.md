@@ -64,10 +64,12 @@ Allure labels via `testAllure.conformance({…})`; source code carries
 | `ECMA-PART1-17-6-11` | w:pgMar page margin emission | 5 | 1 | 17.6.11 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:pgMar` | packages/docx-core/src/primitives/sections.ts; packages/docx-core/src/generation/emit/section.ts |
 | `ECMA-PART1-17-3-1-24` | w:pBdr paragraph border collection | 5 | 1 | 17.3.1.24 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:pBdr` | packages/docx-core/src/generation/emit/borders.ts; packages/docx-core/src/generation/generation-paragraph-borders.test.ts |
 | `ECMA-PART1-17-3-1-26` | w:pPr child-element ordering | 5 | 1 | 17.3.1.26 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:pPr` | packages/docx-core/src/generation/ordering.ts; packages/docx-core/src/generation/emit/properties.ts; packages/docx-core/src/generation/ordering-schema.test.ts; packages/docx-core/src/generation/generation-styles-formatting.test.ts |
-| `ECMA-PART1-17-3-1-12` | w:ind paragraph indentation | 5 | 1 | 17.3.1.12 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:ind` | packages/docx-core/src/generation/emit/properties.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/paragraph-layout.test.ts; packages/docx-markdoc/src/create/paragraph-first-line-indent.test.ts |
+| `ECMA-PART1-17-3-1-12` | w:ind paragraph indentation | 5 | 1 | 17.3.1.12 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:ind` | packages/docx-core/src/generation/emit/properties.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/paragraph-layout.test.ts; packages/docx-markdoc/src/create/paragraph-first-line-indent.test.ts; packages/docx-markdoc/src/create/front-list.test.ts |
 | `ECMA-PART1-17-3-1-13` | w:jc paragraph alignment | 5 | 1 | 17.3.1.13 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:jc` | packages/docx-core/src/primitives/layout.ts; packages/docx-mcp/src/tools/format_layout_paragraph_properties.test.ts |
 | `ECMA-PART1-17-3-1-14` | w:keepLines keep paragraph lines together | 5 | 1 | 17.3.1.14 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:keepLines` | packages/docx-core/src/primitives/layout.ts; packages/docx-mcp/src/tools/format_layout_paragraph_properties.test.ts |
 | `ECMA-PART1-17-3-1-15` | w:keepNext keep paragraph with next | 5 | 1 | 17.3.1.15 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:keepNext` | packages/docx-core/src/primitives/layout.ts; packages/docx-mcp/src/tools/format_layout_paragraph_properties.test.ts |
+| `ECMA-PART1-17-3-1-37` | w:tab custom tab stop | 5 | 1 | 17.3.1.37 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:CT_TabStop` | packages/docx-core/src/generation/emit/properties.ts; packages/docx-markdoc/src/create/theme.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/front-list.test.ts |
+| `ECMA-PART1-17-3-1-38` | w:tabs set of custom tab stops | 5 | 1 | 17.3.1.38 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tabs` | packages/docx-core/src/generation/emit/properties.ts; packages/docx-markdoc/src/create/theme.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/front-list.test.ts |
 | `ECMA-PART1-17-3-1-23` | w:pageBreakBefore start paragraph on next page | 5 | 1 | 17.3.1.23 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:pageBreakBefore` | packages/docx-core/src/primitives/layout.ts; packages/docx-mcp/src/tools/format_layout_paragraph_properties.test.ts |
 | `ECMA-PART1-17-3-1-20` | w:outlineLvl paragraph outline level | 5 | 1 | 17.3.1.20 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:outlineLvl` | packages/docx-core/src/primitives/styles.ts; packages/docx-core/test-primitives/heading_provenance.traceability.test.ts |
 | `ECMA-PART1-17-3-2-28` | w:rPr direct-property uniqueness | 5 | 1 | 17.3.2.28 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:rPr` | packages/docx-core/src/generation/ordering.ts; packages/docx-core/src/generation/emit/properties.ts; packages/docx-core/src/primitives/text.ts; packages/docx-core/src/generation/ordering-schema.test.ts; packages/docx-core/src/generation/generation-styles-formatting.test.ts; packages/docx-core/test-primitives/text.test.ts; packages/docx-markdoc/src/retained-format.test.ts |
@@ -179,7 +181,7 @@ Allure labels via `testAllure.conformance({…})`; source code carries
 | `ECMA-PART1-17-13-5-36` | Table-cell-property revisions (w:tcPrChange) | 5 | 1 | 17.13.5.36 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tcPrChange` | packages/docx-core/src/primitives/track-changes-emitter.ts; packages/docx-core/src/primitives/accept_changes.ts; packages/docx-core/src/primitives/reject_changes.ts; packages/docx-core/src/integration/advanced-revision-classification.test.ts |
 | `ECMA-PART1-17-13-5-37` | Table-row-property revisions (w:trPrChange) | 5 | 1 | 17.13.5.37 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:trPrChange` | packages/docx-compare/src/tagged/tableLevelProperties.ts; packages/docx-compare/src/tagged/tableGridComparison.test.ts; packages/docx-core/src/primitives/track-changes-emitter.ts; packages/docx-core/src/primitives/accept_changes.ts; packages/docx-core/src/primitives/reject_changes.ts; packages/docx-core/src/integration/advanced-revision-classification.test.ts |
 | `ECMA-PART1-17-3-3-30` | Symbol character run content (w:sym) | 5 | 1 | 17.3.3.30 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:CT_Sym` | packages/docx-core/src/primitives/symbol_run_content.ts; packages/docx-compare/src/fieldComparisonSemantics.ts; packages/docx-compare/src/tagged/trackChangesAcceptorAst.ts; packages/docx-core/src/primitives/symbol_run_content.test.ts; packages/docx-compare/src/symbolCharacterProjection.test.ts |
-| `ECMA-PART1-17-3-3-32` | Tab character run content (w:tab) | 5 | 1 | 17.3.3.32 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tab` | packages/docx-compare/src/fieldComparisonSemantics.ts; packages/docx-compare/src/tagged/trackChangesAcceptorAst.ts; packages/docx-compare/src/tagged/pipeline.ts; packages/docx-compare/src/tagged/taggedTreeSerializer.ts; packages/docx-compare/src/tagged/publicationGateLayoutTopology.test.ts |
+| `ECMA-PART1-17-3-3-32` | Tab character run content (w:tab) | 5 | 1 | 17.3.3.32 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tab` | packages/docx-compare/src/fieldComparisonSemantics.ts; packages/docx-compare/src/tagged/trackChangesAcceptorAst.ts; packages/docx-compare/src/tagged/pipeline.ts; packages/docx-compare/src/tagged/taggedTreeSerializer.ts; packages/docx-compare/src/tagged/publicationGateLayoutTopology.test.ts; packages/docx-markdoc/src/create/theme.ts; packages/docx-markdoc/src/create/front-list.test.ts |
 | `ECMA-PART1-17-3-3-1` | Break run content (w:br) | 5 | 1 | 17.3.3.1 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:br` | packages/docx-compare/src/fieldComparisonSemantics.ts; packages/docx-compare/src/tagged/trackChangesAcceptorAst.ts; packages/docx-compare/src/tagged/pipeline.ts; packages/docx-compare/src/tagged/publicationGateLayoutTopology.test.ts |
 | `ECMA-PART1-17-3-3-4` | Carriage return run content (w:cr) | 5 | 1 | 17.3.3.4 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:cr` | packages/docx-compare/src/fieldComparisonSemantics.ts; packages/docx-compare/src/tagged/trackChangesAcceptorAst.ts; packages/docx-compare/src/tagged/pipeline.ts; packages/docx-compare/src/tagged/publicationGateLayoutTopology.test.ts |
 | `ECMA-PART1-17-3-3-18` | Non-breaking hyphen run content (w:noBreakHyphen) | 5 | 1 | 17.3.3.18 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:noBreakHyphen` | packages/docx-compare/src/fieldComparisonSemantics.ts; packages/docx-compare/src/tagged/trackChangesAcceptorAst.ts; packages/docx-compare/src/tagged/pipeline.ts; packages/docx-compare/src/tagged/publicationGateLayoutTopology.test.ts |
@@ -1103,7 +1105,7 @@ decision.
 - **Part / Section:** Part 1 § 17.3.1.12
 - **Canonical URL:** https://ecma-international.org/publications-and-standards/standards/ecma-376/
 - **Schema reference:** `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:ind`
-- **Verified by:** packages/docx-core/src/generation/emit/properties.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/paragraph-layout.test.ts; packages/docx-markdoc/src/create/paragraph-first-line-indent.test.ts
+- **Verified by:** packages/docx-core/src/generation/emit/properties.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/paragraph-layout.test.ts; packages/docx-markdoc/src/create/paragraph-first-line-indent.test.ts; packages/docx-markdoc/src/create/front-list.test.ts
 
 `w:ind` sets a paragraph's indentation. A `docx-markdoc create`
 `{% paragraph-layout %}` paragraph carries `w:left`, `w:firstLine` and
@@ -1113,7 +1115,8 @@ exclusive (if both are present, `w:firstLine` is ignored), so `create`
 rejects a tag that asks for both, and `pull` writes no tag for an added or
 retyped paragraph that sets both (it reports the formatting instead). The
 read-back reads every attribute of a body paragraph's direct `w:ind`, and the
-build compares it with the source. Style-level indents, `w:start`/`w:end` and
+build compares it with the source. A `{% front-list %}` entry carries
+`w:left` and `w:hanging` of one size, the title column. Style-level indents, `w:start`/`w:end` and
 the character-unit attributes are not written by `create`.
 
 ### ECMA-PART1-17-3-1-13 — w:jc paragraph alignment
@@ -1155,6 +1158,41 @@ element that is already explicitly off is left alone.
 `w:keepNext` is a `CT_OnOff` property that keeps a paragraph on the same page
 as the next paragraph. `format_layout` sets or removes the direct element with
 the same on/off rules as `w:keepLines`.
+
+### ECMA-PART1-17-3-1-37 — w:tab custom tab stop
+
+- **Edition:** ECMA-376 5
+- **Part / Section:** Part 1 § 17.3.1.37
+- **Canonical URL:** https://ecma-international.org/publications-and-standards/standards/ecma-376/
+- **Schema reference:** `spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:CT_TabStop`
+- **Verified by:** packages/docx-core/src/generation/emit/properties.ts; packages/docx-markdoc/src/create/theme.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/front-list.test.ts
+
+A `w:tab` inside `w:pPr/w:tabs` defines one custom tab stop: its alignment
+(`w:val`), its position (`w:pos`, in twips measured from the page margin) and
+an optional leader. Each `docx-markdoc create` `{% front-list %}` entry
+carries one left tab stop at the title column, `w:pos` equal to the entry's
+left indent. The read-back reads every direct tab stop of a body paragraph as
+`tab.<w:val>=<w:pos>` in its layout token, and the build compares it with the
+source. Tab stops in styles, `clear` stops and leaders are not written by
+`create`.
+
+### ECMA-PART1-17-3-1-38 — w:tabs set of custom tab stops
+
+- **Edition:** ECMA-376 5
+- **Part / Section:** Part 1 § 17.3.1.38
+- **Canonical URL:** https://ecma-international.org/publications-and-standards/standards/ecma-376/
+- **Schema reference:** `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tabs`
+- **Verified by:** packages/docx-core/src/generation/emit/properties.ts; packages/docx-markdoc/src/create/theme.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/front-list.test.ts
+
+`w:tabs` holds the custom tab stops a paragraph's tab characters use; stops
+from the style hierarchy add to it, and a hanging indent (`w:ind w:hanging`)
+implicitly creates a stop at its position. A `docx-markdoc create`
+`{% front-list %}` entry is a label, a tab character and a title in one
+paragraph whose `w:ind` `w:left` and `w:hanging` and whose one explicit left
+stop are all at the title column, so the title starts at the stop and a
+wrapped title continues under it. The explicit stop repeats the implicit
+one for readers that do not apply the hanging-indent rule. `pull` writes a
+paragraph added in Word with that layout back as a front-list entry.
 
 ### ECMA-PART1-17-3-1-23 — w:pageBreakBefore start paragraph on next page
 
@@ -2770,7 +2808,7 @@ characters with the same appearance.
 - **Part / Section:** Part 1 § 17.3.3.32
 - **Canonical URL:** https://ecma-international.org/publications-and-standards/standards/ecma-376/
 - **Schema reference:** `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tab`
-- **Verified by:** packages/docx-compare/src/fieldComparisonSemantics.ts; packages/docx-compare/src/tagged/trackChangesAcceptorAst.ts; packages/docx-compare/src/tagged/pipeline.ts; packages/docx-compare/src/tagged/taggedTreeSerializer.ts; packages/docx-compare/src/tagged/publicationGateLayoutTopology.test.ts
+- **Verified by:** packages/docx-compare/src/fieldComparisonSemantics.ts; packages/docx-compare/src/tagged/trackChangesAcceptorAst.ts; packages/docx-compare/src/tagged/pipeline.ts; packages/docx-compare/src/tagged/taggedTreeSerializer.ts; packages/docx-compare/src/tagged/publicationGateLayoutTopology.test.ts; packages/docx-markdoc/src/create/theme.ts; packages/docx-markdoc/src/create/front-list.test.ts
 
 Part 1 §17.3.3.32 defines run-content `w:tab` as a tab character. The tagged
 publication gate projects it to U+0009, the character a literal tab inside
@@ -2783,6 +2821,10 @@ removed tab at its own text offset rather than carrying the revised tabs into
 both projections.
 The claim is bounded to the comparison publication gate's text projection: it says a dropped or
 added element changes the projection, not how the character is laid out or rendered.
+
+`docx-markdoc create` writes the TAB between a `{% front-list %}` entry's
+label and title as a `w:tab` run, and its read-back reads it back as U+0009,
+compared exactly with the source.
 
 ### ECMA-PART1-17-3-3-1 — Break run content (w:br)
 

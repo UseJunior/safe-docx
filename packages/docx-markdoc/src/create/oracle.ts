@@ -67,7 +67,12 @@ import { parseCreationFrontmatter } from './validate.js';
  *   indents as `w:ind` in twips (1440 to the inch): `indent-left` as
  *   `w:left`, `indent-first` as `w:firstLine`, `indent-hanging` as `w:hanging`
  *   (see {@link SourceBodyEntry.layout});
- *   no other body paragraph sets either directly.
+ * - each source line of a `{% front-list %}` is one body paragraph: its text
+ *   as written, the TAB between label and title read back as a tab, and in its
+ *   own `w:pPr` `w:jc` `left`, `w:ind` `w:left` and `w:hanging` both at the
+ *   tag's `tab` (1.5 inches when the tag gives none) in twips, and one left tab
+ *   stop there (`jc=left ind.left=2160 ind.hanging=2160 tab.left=2160`);
+ *   no other body paragraph sets alignment, indents or tab stops directly.
  */
 
 /** The only normalization applied before comparing; anything wider could hide an omission. */
@@ -132,7 +137,8 @@ export type SourceBodyEntry = {
    * token, `jc=<val>` then `ind.left=<twips>`, `ind.firstLine=<twips>` and `ind.hanging=<twips>`, then
    * `keepNext` and `keepLines` for `keep-with-next` and `keep-lines`
    * (`jc=left ind.left=720 ind.hanging=720 keepNext`), in the form the read-back
-   * writes. Absent on every other paragraph.
+   * writes. For a `{% front-list %}` entry, its alignment, indents and tab stop
+   * (`jc=left ind.left=2160 ind.hanging=2160 tab.left=2160`). Absent on every other paragraph.
    */
   layout?: string;
   /**
@@ -155,6 +161,33 @@ const LAYOUT_JC: Readonly<Record<string, string>> = { left: 'left', center: 'cen
  * refused a tag that gives both spellings.
  */
 const LAYOUT_FLAG_ALIASES = { 'keep-with-next': 'keepNext', 'keep-lines': 'keepLines' } as const;
+
+/** The title column of a `{% front-list %}` without `tab`, in inches: a contract constant, duplicated on purpose from the grammar. */
+const FRONT_LIST_TAB_INCHES = '1.5';
+
+/** The layout token of every entry of a `{% front-list %}`, read straight from the source. */
+function sourceFrontListLayout(node: MarkdocNode): string {
+  const twips = Math.round(Number(layoutWord(node.attributes.tab) ?? FRONT_LIST_TAB_INCHES) * 1440);
+  return `jc=left ind.left=${twips} ind.hanging=${twips} tab.left=${twips}`;
+}
+
+/** Each source line of a `{% front-list %}` as its own inline node: a soft break ends an entry. */
+function frontListEntries(node: MarkdocNode): MarkdocNode[] {
+  const paragraphs = node.children.filter((child) => child.type === 'paragraph');
+  if (paragraphs.length === 0) return [node];
+  return paragraphs.flatMap((paragraph) => {
+    const lines: MarkdocNode[][] = [[]];
+    for (const child of paragraph.children.flatMap((inner) => (inner.type === 'inline' ? inner.children : [inner]))) {
+      if (child.type === 'softbreak') lines.push([]);
+      else lines.at(-1)!.push(child);
+    }
+    return lines.map((children, index) => {
+      const line = new Markdoc.Ast.Node('inline', {}, children);
+      line.lines = paragraph.lines.length > 0 ? [paragraph.lines[0]! + index, paragraph.lines[0]! + index + 1] : [];
+      return line;
+    });
+  });
+}
 
 /** A `{% paragraph-layout %}` attribute's text: a number (`indent-left=0.5`) reads as its decimal text. */
 function layoutWord(value: unknown): string | undefined {
@@ -609,7 +642,7 @@ function inlineText(node: MarkdocNode, references: CrossReferenceTexts = new Map
  * `{% smallcaps %}Certain Definitions{% /smallcaps %}` is still a body
  * paragraph with that text.
  */
-const BLOCK_TAGS: ReadonlySet<string> = new Set(['center', 'legend', 'paragraph-layout', 'signer', 'table', 'section', 'page-break', 'footnote', 'run-in-paragraph', 'toc']);
+const BLOCK_TAGS: ReadonlySet<string> = new Set(['center', 'legend', 'paragraph-layout', 'front-list', 'signer', 'table', 'section', 'page-break', 'footnote', 'run-in-paragraph', 'toc']);
 
 /** The one block tag a paragraph stands for when that tag is its only content. */
 function soleTag(paragraph: MarkdocNode): MarkdocNode | undefined {
@@ -742,6 +775,11 @@ export function projectSourceText(source: string, options: { reader?: Projection
       case 'paragraph-layout': {
         const layout = sourceParagraphLayout(node);
         for (const paragraph of paragraphsOfTag(node)) push(paragraph === node ? node.children.map(textOf).join('') : textOf(paragraph), paragraph, { layout });
+        return;
+      }
+      case 'front-list': {
+        const layout = sourceFrontListLayout(node);
+        for (const entry of frontListEntries(node)) push(entry === node ? node.children.map(textOf).join('') : textOf(entry), entry, { layout });
         return;
       }
       case 'signer': {

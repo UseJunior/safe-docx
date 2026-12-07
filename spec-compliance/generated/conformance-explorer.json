@@ -2484,7 +2484,7 @@
       },
       "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
       "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:ind",
-      "claimRationale": "`w:ind` sets a paragraph's indentation. A `docx-markdoc create`\n`{% paragraph-layout %}` paragraph carries `w:left`, `w:firstLine` and\n`w:hanging` in twips (`w:hanging` never larger than `w:left`, so the first\nline stays inside the text area). `w:firstLine` and `w:hanging` are mutually\nexclusive (if both are present, `w:firstLine` is ignored), so `create`\nrejects a tag that asks for both, and `pull` writes no tag for an added or\nretyped paragraph that sets both (it reports the formatting instead). The\nread-back reads every attribute of a body paragraph's direct `w:ind`, and the\nbuild compares it with the source. Style-level indents, `w:start`/`w:end` and\nthe character-unit attributes are not written by `create`.",
+      "claimRationale": "`w:ind` sets a paragraph's indentation. A `docx-markdoc create`\n`{% paragraph-layout %}` paragraph carries `w:left`, `w:firstLine` and\n`w:hanging` in twips (`w:hanging` never larger than `w:left`, so the first\nline stays inside the text area). `w:firstLine` and `w:hanging` are mutually\nexclusive (if both are present, `w:firstLine` is ignored), so `create`\nrejects a tag that asks for both, and `pull` writes no tag for an added or\nretyped paragraph that sets both (it reports the formatting instead). The\nread-back reads every attribute of a body paragraph's direct `w:ind`, and the\nbuild compares it with the source. A `{% front-list %}` entry carries\n`w:left` and `w:hanging` of one size, the title column. Style-level indents, `w:start`/`w:end` and\nthe character-unit attributes are not written by `create`.",
       "evidence": [
         {
           "kind": "source",
@@ -2501,6 +2501,10 @@
         {
           "kind": "test",
           "path": "packages/docx-markdoc/src/create/paragraph-first-line-indent.test.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-markdoc/src/create/front-list.test.ts"
         }
       ]
     },
@@ -2733,6 +2737,70 @@
         {
           "kind": "test",
           "path": "packages/docx-markdoc/src/greenfield.test.ts"
+        }
+      ]
+    },
+    {
+      "id": "ECMA-PART1-17-3-1-37",
+      "title": "w:tab custom tab stop",
+      "classification": "targeted",
+      "citation": {
+        "standard": "ECMA-376",
+        "edition": 5,
+        "part": 1,
+        "section": "17.3.1.37"
+      },
+      "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
+      "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:CT_TabStop",
+      "claimRationale": "A `w:tab` inside `w:pPr/w:tabs` defines one custom tab stop: its alignment\n(`w:val`), its position (`w:pos`, in twips measured from the page margin) and\nan optional leader. Each `docx-markdoc create` `{% front-list %}` entry\ncarries one left tab stop at the title column, `w:pos` equal to the entry's\nleft indent. The read-back reads every direct tab stop of a body paragraph as\n`tab.<w:val>=<w:pos>` in its layout token, and the build compares it with the\nsource. Tab stops in styles, `clear` stops and leaders are not written by\n`create`.",
+      "evidence": [
+        {
+          "kind": "source",
+          "path": "packages/docx-core/src/generation/emit/properties.ts"
+        },
+        {
+          "kind": "source",
+          "path": "packages/docx-markdoc/src/create/theme.ts"
+        },
+        {
+          "kind": "source",
+          "path": "packages/docx-markdoc/src/create/readback.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-markdoc/src/create/front-list.test.ts"
+        }
+      ]
+    },
+    {
+      "id": "ECMA-PART1-17-3-1-38",
+      "title": "w:tabs set of custom tab stops",
+      "classification": "targeted",
+      "citation": {
+        "standard": "ECMA-376",
+        "edition": 5,
+        "part": 1,
+        "section": "17.3.1.38"
+      },
+      "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
+      "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tabs",
+      "claimRationale": "`w:tabs` holds the custom tab stops a paragraph's tab characters use; stops\nfrom the style hierarchy add to it, and a hanging indent (`w:ind w:hanging`)\nimplicitly creates a stop at its position. A `docx-markdoc create`\n`{% front-list %}` entry is a label, a tab character and a title in one\nparagraph whose `w:ind` `w:left` and `w:hanging` and whose one explicit left\nstop are all at the title column, so the title starts at the stop and a\nwrapped title continues under it. The explicit stop repeats the implicit\none for readers that do not apply the hanging-indent rule. `pull` writes a\nparagraph added in Word with that layout back as a front-list entry.",
+      "evidence": [
+        {
+          "kind": "source",
+          "path": "packages/docx-core/src/generation/emit/properties.ts"
+        },
+        {
+          "kind": "source",
+          "path": "packages/docx-markdoc/src/create/theme.ts"
+        },
+        {
+          "kind": "source",
+          "path": "packages/docx-markdoc/src/create/readback.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-markdoc/src/create/front-list.test.ts"
         }
       ]
     },
@@ -3196,7 +3264,7 @@
       },
       "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
       "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tab",
-      "claimRationale": "Part 1 §17.3.3.32 defines run-content `w:tab` as a tab character. The tagged\npublication gate projects it to U+0009, the character a literal tab inside\n`w:t` also projects to, and compares with a normalization that keeps tabs\nrather than folding them into spaces, so a comparison output that drops or adds\na tab fails `acceptText` and `rejectText`. `w:tab` inside `w:pPr/w:tabs` is a\ntab-stop definition, not a character, and projects nothing. When a run's text\nis unchanged and only its tabs differ, the serializer redlines each added or\nremoved tab at its own text offset rather than carrying the revised tabs into\nboth projections.\nThe claim is bounded to the comparison publication gate's text projection: it says a dropped or\nadded element changes the projection, not how the character is laid out or rendered.",
+      "claimRationale": "Part 1 §17.3.3.32 defines run-content `w:tab` as a tab character. The tagged\npublication gate projects it to U+0009, the character a literal tab inside\n`w:t` also projects to, and compares with a normalization that keeps tabs\nrather than folding them into spaces, so a comparison output that drops or adds\na tab fails `acceptText` and `rejectText`. `w:tab` inside `w:pPr/w:tabs` is a\ntab-stop definition, not a character, and projects nothing. When a run's text\nis unchanged and only its tabs differ, the serializer redlines each added or\nremoved tab at its own text offset rather than carrying the revised tabs into\nboth projections.\nThe claim is bounded to the comparison publication gate's text projection: it says a dropped or\nadded element changes the projection, not how the character is laid out or rendered.\n\n`docx-markdoc create` writes the TAB between a `{% front-list %}` entry's\nlabel and title as a `w:tab` run, and its read-back reads it back as U+0009,\ncompared exactly with the source.",
       "evidence": [
         {
           "kind": "source",
@@ -3217,6 +3285,14 @@
         {
           "kind": "test",
           "path": "packages/docx-compare/src/tagged/publicationGateLayoutTopology.test.ts"
+        },
+        {
+          "kind": "source",
+          "path": "packages/docx-markdoc/src/create/theme.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-markdoc/src/create/front-list.test.ts"
         }
       ]
     },
@@ -6934,6 +7010,21 @@
       ]
     },
     {
+      "id": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tabs",
+      "schemaPath": "spec-compliance/ecma-376/schemas/transitional/wml.xsd",
+      "conformanceClass": "transitional",
+      "targetNamespace": "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+      "kind": "element",
+      "name": "tabs",
+      "occurrences": [
+        {
+          "contextPath": "schema/type:CT_PPrBase/sequence/element:tabs",
+          "declaredType": "CT_Tabs",
+          "minOccurs": "0"
+        }
+      ]
+    },
+    {
       "id": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tbl",
       "schemaPath": "spec-compliance/ecma-376/schemas/transitional/wml.xsd",
       "conformanceClass": "transitional",
@@ -7556,6 +7647,19 @@
       "occurrences": [
         {
           "contextPath": "schema/type:CT_Sym"
+        }
+      ]
+    },
+    {
+      "id": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:CT_TabStop",
+      "schemaPath": "spec-compliance/ecma-376/schemas/transitional/wml.xsd",
+      "conformanceClass": "transitional",
+      "targetNamespace": "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+      "kind": "type",
+      "name": "CT_TabStop",
+      "occurrences": [
+        {
+          "contextPath": "schema/type:CT_TabStop"
         }
       ]
     },

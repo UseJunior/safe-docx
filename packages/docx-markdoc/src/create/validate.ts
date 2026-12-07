@@ -186,6 +186,31 @@ export const PARAGRAPH_LAYOUT_ATTRIBUTE_SPECS: readonly CreationAttributeSpec[] 
 ];
 
 /**
+ * `{% front-list tab=… %}` values, in inches from the left margin: where the
+ * title column of every entry starts. The entry's paragraph gets a left tab
+ * stop there and a hanging indent of the same size, so a title that wraps
+ * continues under the title column, not under the label (#1710).
+ */
+export const FRONT_LIST_TABS = ['0.5', '0.75', '1', '1.25', '1.5', '1.75', '2', '2.25', '2.5', '2.75', '3'] as const;
+/** The `{% front-list %}` tab position when the tag gives none: wide enough for "Exhibit A" or "Schedule 1.01". */
+export const FRONT_LIST_DEFAULT_TAB = '1.5';
+
+/**
+ * The attributes of `{% front-list %}`: `tab`, the title column's position in
+ * inches. Not an alias of `w:tab/@w:pos`, which is in twips; that name gets a
+ * hint and a twips reading instead.
+ */
+export const FRONT_LIST_ATTRIBUTE_SPECS: readonly CreationAttributeSpec[] = [
+  {
+    name: 'tab',
+    values: FRONT_LIST_TABS,
+    ooxmlNames: ['pos', 'tabs'],
+    hint: `tab is where the title column starts, in inches from the left margin, one of 0.5–3 in steps of 0.25 (default ${FRONT_LIST_DEFAULT_TAB}); not twips like w:tab/@w:pos`,
+    ooxmlValue: inchesFromTwips('tab', FRONT_LIST_TABS),
+  },
+];
+
+/**
  * Creation tags whose attributes are described one by one, with the code a
  * malformed one fails with. The shared checks accept each alias, rename it to
  * its canonical name, and give near misses and out-of-list values the
@@ -193,6 +218,7 @@ export const PARAGRAPH_LAYOUT_ATTRIBUTE_SPECS: readonly CreationAttributeSpec[] 
  */
 export const CREATION_ATTRIBUTE_SPECS: Readonly<Record<string, { readonly invalidCode: string; readonly attributes: readonly CreationAttributeSpec[] }>> = {
   'paragraph-layout': { invalidCode: 'INVALID_PARAGRAPH_LAYOUT', attributes: PARAGRAPH_LAYOUT_ATTRIBUTE_SPECS },
+  'front-list': { invalidCode: 'INVALID_FRONT_LIST', attributes: FRONT_LIST_ATTRIBUTE_SPECS },
 };
 
 /** A `{% paragraph-layout %}` attribute value as written: a number (`indent-left=0.5`) reads as its decimal text. */
@@ -206,6 +232,7 @@ export const CREATION_BLOCK_TAGS: Record<string, ReadonlySet<string>> = {
   center: new Set(),
   legend: new Set(),
   'paragraph-layout': new Set(PARAGRAPH_LAYOUT_ATTRIBUTE_SPECS.map((spec) => spec.name)),
+  'front-list': new Set(FRONT_LIST_ATTRIBUTE_SPECS.map((spec) => spec.name)),
   signer: new Set(['name', 'date']),
   'page-break': new Set(),
   section: new Set([...RUNNING_TEXT_KEYS, 'page-number-start']),
@@ -873,6 +900,9 @@ function checkBlockTag(node: MarkdocNode, topLevel: boolean, line: number | unde
     case 'legend':
       checkTextBlockContent(node, line);
       return;
+    case 'front-list':
+      checkFrontList(node, line);
+      return;
     case 'signer': {
       // The name is either name="…" (plain text) or the tag's inline content, which may hold {% fill %}.
       const { name, date } = node.attributes;
@@ -996,6 +1026,104 @@ function checkTextBlockContent(node: MarkdocNode, line: number | undefined): voi
   const other = node.children.find((child) => child.type !== 'paragraph');
   if (other) creationError('UNSUPPORTED_CREATION_SYNTAX', `{% ${node.tag} %} may contain only paragraphs, not '${other.type}'.`, other);
   for (const paragraph of paragraphs) checkInline(paragraph.children, lineOf(paragraph), highlight);
+}
+
+/** One entry of a `{% front-list %}`: the inline nodes of one source line, and that line (1-based) when known. */
+export type FrontListLine = { children: MarkdocNode[]; line?: number };
+
+/**
+ * The entries of a `{% front-list %}`, one per source line of its content, in
+ * order. In block form each content paragraph's lines are entries (its soft
+ * breaks separate them, and a blank line between paragraphs adds none); in
+ * one-line form (`{% front-list %}A<TAB>B{% /front-list %}`, an inline tag)
+ * the content is one entry. Nodes other than paragraphs are left to validation.
+ */
+export function frontListLines(node: MarkdocNode): FrontListLine[] {
+  if (node.inline) {
+    const at = lineOf(node);
+    return node.children.length === 0 ? [] : [{ children: node.children, ...(at === undefined ? {} : { line: at }) }];
+  }
+  return node.children.filter((child) => child.type === 'paragraph').flatMap((paragraph) => {
+    const inline = paragraph.children.flatMap((child) => (child.type === 'inline' ? child.children : [child]));
+    const lines: MarkdocNode[][] = [[]];
+    for (const child of inline) {
+      if (child.type === 'softbreak') lines.push([]);
+      else lines.at(-1)!.push(child);
+    }
+    const first = lineOf(paragraph);
+    return lines.map((children, index) => ({ children, ...(first === undefined ? {} : { line: first + index }) }));
+  });
+}
+
+/**
+ * A `{% front-list %}` entry split at its TAB into the label before it and the
+ * title after it, or undefined when no text node directly in the line holds a
+ * TAB (none at all, or only inside bold, italics or a tag). Only the first TAB
+ * splits; validation requires exactly one.
+ */
+export function splitFrontListLine(children: readonly MarkdocNode[]): { label: MarkdocNode[]; title: MarkdocNode[] } | undefined {
+  const at = children.findIndex((child) => child.type === 'text' && String(child.attributes.content ?? '').includes('\t'));
+  if (at === -1) return undefined;
+  const holder = children[at]!;
+  const content = String(holder.attributes.content);
+  const cut = content.indexOf('\t');
+  const text = (value: string) => ({ type: 'text', attributes: { content: value }, children: [], lines: holder.lines } as unknown as MarkdocNode);
+  const before = content.slice(0, cut);
+  const after = content.slice(cut + 1);
+  return {
+    label: [...children.slice(0, at), ...(before ? [text(before)] : [])],
+    title: [...(after ? [text(after)] : []), ...children.slice(at + 1)],
+  };
+}
+
+/**
+ * A `{% front-list %}` (#1710): an optional `tab` from its closed list, and
+ * one or more entries, each one source line of a label, one TAB character and
+ * a title. The TAB sits directly in the line, outside bold, italics and
+ * tags, so it is never formatted; the label and the title each hold text and
+ * may hold the inline markup a paragraph may. An entry is one line: a line
+ * break in it fails, since a long title wraps under the title column by
+ * itself. The content is lines of text and nothing else (a line that starts
+ * with a list marker such as `1.` reads as a list and fails).
+ */
+function checkFrontList(node: MarkdocNode, line: number | undefined): void {
+  const raw = node.attributes.tab;
+  if (raw !== undefined) {
+    const value = paragraphLayoutValue(raw);
+    const spec = FRONT_LIST_ATTRIBUTE_SPECS[0]!;
+    if (value === undefined || !(FRONT_LIST_TABS as readonly string[]).includes(value)) {
+      const reading = value === undefined ? undefined : spec.ooxmlValue?.(value);
+      creationError('INVALID_FRONT_LIST', `front-list tab must be ${orList(FRONT_LIST_TABS.map((word) => `"${word}"`))}, got ${JSON.stringify(raw)}; ${spec.hint}${reading ? `; ${reading}` : ''}.`, node, line);
+    }
+  }
+  const example = 'such as {% front-list %} then one line per entry, "Exhibit A", a TAB and "Form of Note", then {% /front-list %}';
+  if (node.children.length === 0) creationError('INVALID_FRONT_LIST', `{% front-list %} needs entries, ${example}.`, node, line);
+  // Block form holds paragraphs of entries only; a line that Markdown reads as a list or a heading is not an entry.
+  const other = node.inline ? undefined : node.children.find((child) => child.type !== 'paragraph');
+  if (other) {
+    const what = other.type === 'tag' ? `{% ${other.tag} %}` : `'${other.type}'`;
+    creationError('INVALID_FRONT_LIST', `{% front-list %} may contain only lines of a label, a TAB and a title, not ${what}; a line that starts with a list marker such as "1." or "-" reads as a list, so escape it ("1\\.").`, other, lineOf(other) ?? line);
+  }
+  for (const entry of frontListLines(node)) {
+    const at = entry.line ?? line;
+    const text = entry.children.map((child) => inlineText(child)).join('');
+    const quoted = JSON.stringify(text.length > 60 ? `${text.slice(0, 59)}…` : text);
+    const hardbreak = (child: MarkdocNode): boolean => child.type === 'hardbreak' || child.children.some(hardbreak);
+    if (entry.children.some(hardbreak)) {
+      creationError('INVALID_FRONT_LIST', `front-list entry ${quoted} holds a line break; an entry is one line, and a long title wraps under the title column by itself.`, undefined, at);
+    }
+    const tabs = [...text].filter((char) => char === '\t').length;
+    if (tabs === 0) {
+      creationError('INVALID_FRONT_LIST', `front-list entry ${quoted} has no TAB between its label and its title; separate them with one TAB character, not spaces (an editor that turns tabs into spaces drops it).`, undefined, at);
+    }
+    if (tabs > 1) creationError('INVALID_FRONT_LIST', `front-list entry ${quoted} has ${tabs} TABs; an entry takes exactly one, between its label and its title.`, undefined, at);
+    const split = splitFrontListLine(entry.children);
+    if (!split) creationError('INVALID_FRONT_LIST', `front-list entry ${quoted} has its TAB inside bold, italics or a tag; put the TAB between them, as plain text.`, undefined, at);
+    const side = (nodes: MarkdocNode[]) => nodes.map((child) => inlineText(child)).join('').trim();
+    if (!side(split.label)) creationError('INVALID_FRONT_LIST', `front-list entry ${quoted} has no label before its TAB.`, undefined, at);
+    if (!side(split.title)) creationError('INVALID_FRONT_LIST', `front-list entry ${quoted} has no title after its TAB.`, undefined, at);
+    checkInline(entry.children, at, true);
+  }
 }
 
 /**

@@ -734,8 +734,8 @@ package, determinism, read-back and brownfield-import checks:
   controls. Each mismatch is recorded with its source line and the missing
   and extra words.
 - **Paragraph layout.** When the source or the DOCX has a `{% paragraph-layout %}`
-  paragraph, the read-back compares every body paragraph's direct `w:jc` and
-  `w:ind` with what the build meant to write, and the round trip compares
+  paragraph or a `{% front-list %}` entry, the read-back compares every body paragraph's direct `w:jc`,
+  `w:ind` and `w:tabs` with what the build meant to write, and the round trip compares
   each tagged paragraph's text and the layout its attributes call for, read
   straight from the source, with the layout each DOCX paragraph sets
   directly, position by position over the non-empty body paragraphs. A layout
@@ -1059,6 +1059,41 @@ such as an unclosed tag, and headings below `###`.
   `firstLine`, `hanging`, `jc`) or a near miss of an attribute's name
   (`keepnext`, `keep_with_next`, `indent_left`), the error names the attribute
   meant and repeats its hint.
+- `{% front-list tab=… %}…{% /front-list %}` writes an index of exhibits or
+  schedules, the "Exhibit A — Form of Note" lines of front matter, with the
+  titles aligned in a second column and no table borders. Each line of its
+  content is one entry: a label, one TAB character and a title. `tab` is
+  where the title column starts, in inches from the left margin: `0.5`,
+  `0.75`, `1`, `1.25`, `1.5` (the default), `1.75`, `2`, `2.25`, `2.5`,
+  `2.75` or `3`. Each entry becomes one left-aligned body paragraph with a
+  left tab stop at `tab` and a hanging indent of the same size (`w:ind
+  w:left` and `w:hanging`), so the label starts at the margin, the title
+  starts at the tab stop, and a title too long for one line wraps under the
+  title column, not under the label:
+
+  ```markdoc
+  ## Exhibits
+
+  {% front-list tab=1.25 %}
+  Exhibit A	Form of Statement of Work
+  Exhibit B	Form of Acceptance Certificate
+  Schedule 1	Fees, Expenses and the Invoicing, Payment and Late-Payment Terms That Apply to Every Statement of Work
+  {% /front-list %}
+  ```
+
+  The separator is a literal TAB character in the `.mdoc`, typed as it is:
+  Markdoc keeps it, and there is no escape (`\t` is a backslash and a `t`).
+  An editor that turns tabs into spaces drops it, and the entry then fails.
+  The label and the title may hold bold, italics, `{% u %}`, `{% smallcaps %}`
+  and `{% fill %}`, but the TAB itself sits between them, outside any markup.
+  A blank line inside the tag adds no entry and no space. A label wider than
+  the title column pushes its title to the next default tab stop, as in Word,
+  so pick a `tab` wider than the longest label. A line without a TAB, with
+  more than one, with its TAB inside markup, with no label or no title, or
+  with a line break, a `tab` outside its list, and anything but lines of text
+  (a line starting `1.` or `-` reads as a list; escape it as `1\.`) fail
+  with `INVALID_FRONT_LIST`. The build verifies every entry's text, TAB
+  included, and its alignment, indents and tab stop against the source.
 - `{% run-in-paragraph level="…" heading="…" %}…{% /run-in-paragraph %}` writes a
   paragraph in the run-in house style, its live number and heading running into
   the body text: `level` is `article` ("2."), `section` ("2.01", zero-padded,
@@ -1234,7 +1269,12 @@ How it works:
   item of a numbered list gives its number to the next item. New text is escaped so Markdown reads it as text. Added
   paragraphs take their markup from their Word style (`#`, `##`, `###`,
   `>`, `{% center %}`, `{% legend %}`, list items, body text) and their bold,
-  italic, underline and small caps. A one-line header or footer text and page numbers
+  italic, underline and small caps. In a `{% front-list %}`, a word edit in a
+  label or a title is made in place (the entry must keep exactly one TAB),
+  a deleted entry deletes its line, and a paragraph added in Word with an
+  entry's layout (Enter at the end of an entry copies it) becomes a new line
+  of that list, or of a new `{% front-list %}` when no list with its tab
+  stop is beside it. A one-line header or footer text and page numbers
   map to the [running-text keys](#running-headers-footers-and-first-pages).
 - Every change is applied on its own and kept only when the source still
   builds and reads back as expected; then the whole pulled source must pass
@@ -1263,7 +1303,7 @@ dropped without a line:
 | `PULL_NUMBERING_CHANGED`, `PULL_TABLE_STRUCTURE` | list numbering (a start value, a restart, a format, the label's look) or table structure and layout (merged cells, column widths, borders, captions) |
 | `PULL_HEADER_UNMAPPED`, `PULL_FOOTER_UNMAPPED` | running text the keys cannot express: several lines, fields (or a page number given a switch such as `\* roman`), formatting, even-page headers and footers |
 | `PULL_COMMENTS`, `PULL_FOOTNOTES_CHANGED`, `PULL_FIELD_CHANGED`, `PULL_BOOKMARKS_CHANGED`, `PULL_UNSUPPORTED_CONTENT` | comments, footnote edits or moved or reformatted footnote marks, new or changed fields, bookmarks (anchors) added, removed or moved, or a cross-referenced one resized (Word's hidden `_…` bookmarks are not compared), images, hyperlinks, content controls |
-| `PULL_UNEXPRESSIBLE_TEXT` | text creation Markdoc cannot write, such as a tab |
+| `PULL_UNEXPRESSIBLE_TEXT` | text creation Markdoc cannot write, such as a tab outside a front-list entry, or a front-list entry left without its one TAB |
 | `PULL_PARAGRAPH_NOT_MAPPED`, `PULL_UNMAPPED_DELETION`, `PULL_UNMAPPED_INSERTION` | a paragraph, deletion or insertion pull could not place in the source |
 | `PULL_EDIT_NOT_VERIFIED`, `PULL_REBUILD_DIFFERS` | a planned change that did not read back as the edited DOCX |
 

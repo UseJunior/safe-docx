@@ -11,7 +11,7 @@ import {
 } from './profile.js';
 import { runInKeepsWithNext } from './keep-next-rules.js';
 import { CreationListNumbering, type HeadingNumberScheme, type RunInLevel } from './list-numbering.js';
-import { RUN_IN_TOC_LEVEL, paragraphLayoutValue, type ParagraphLayoutAlignment } from './validate.js';
+import { FRONT_LIST_DEFAULT_TAB, RUN_IN_TOC_LEVEL, frontListLines, paragraphLayoutValue, splitFrontListLine, type ParagraphLayoutAlignment } from './validate.js';
 
 type TextRun = Extract<InlineSpec, { kind: 'text' }>;
 type TableOfContentsEntryRun = Extract<InlineSpec, { kind: 'tableOfContentsEntry' }>;
@@ -321,6 +321,39 @@ export function paragraphLayoutOf(attributes: Record<string, unknown>): Pick<Par
   };
 }
 
+/**
+ * The paragraph properties of a `{% front-list %}` entry (#1710) whose title
+ * column starts `tab` inches from the left margin (1.5 when the tag gives
+ * none): left-aligned, a left tab stop at the title column (`w:tabs`, its
+ * `w:pos` measured from the margin), and a left indent with a hanging indent
+ * of the same size (`w:ind`). The label starts at the margin, the TAB after it
+ * moves to the title column, and a title that wraps continues under the title
+ * column. A hanging indent implies a tab stop at its position on its own; the
+ * explicit stop states it for readers that do not apply that rule.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.38
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.37
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.12
+ */
+export function frontListLayout(attributes: Record<string, unknown>): Pick<ParagraphSpec, 'alignment' | 'indent' | 'tabs'> {
+  const twips = twipsFromIn(Number(paragraphLayoutValue(attributes.tab) ?? FRONT_LIST_DEFAULT_TAB));
+  return { alignment: 'left', indent: { leftTwips: twips, hangingTwips: twips }, tabs: [{ posTwips: twips, align: 'left' }] };
+}
+
+/**
+ * The runs of one `{% front-list %}` entry: its label, a tab character
+ * (`w:tab` run content) and its title. Validation has already split every
+ * entry at exactly one TAB outside any markup.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.3.32
+ */
+export function frontListRuns(children: readonly MarkdocNode[], render: (inline: MarkdocNode) => InlineSpec[]): InlineSpec[] {
+  const split = splitFrontListLine(children);
+  if (!split) throw new Error('a front-list entry reached rendering without its TAB');
+  const inline = (nodes: MarkdocNode[]) => ({ type: 'inline', attributes: {}, children: nodes } as unknown as MarkdocNode);
+  return [...render(inline(split.label)), { kind: 'tab' }, ...render(inline(split.title))];
+}
+
 function columnWidths(raw: unknown, columns: number, total: number): number[] {
   const parts = typeof raw === 'string' ? raw.split(',').map((part) => Number(part.trim())) : Array.from({ length: columns }, () => 1);
   const sum = parts.reduce((a, b) => a + b, 0);
@@ -352,6 +385,13 @@ export function creationPlugins(
       tag: 'paragraph-layout',
       renderBlock: (node, api) => contentParagraphs(node).map((paragraph) =>
         theme.bodyParagraph(api.renderInlineChildren(paragraph, {}), paragraphLayoutOf(node.attributes))),
+    },
+    {
+      // An index of exhibits or schedules (#1710): one paragraph per source line, its label, a tab and its title,
+      // with the title column at the tag's tab stop.
+      tag: 'front-list',
+      renderBlock: (node, api) => frontListLines(node).map((entry) =>
+        theme.bodyParagraph(frontListRuns(entry.children, (inline) => api.renderInlineChildren(inline, {})), frontListLayout(node.attributes))),
     },
     {
       tag: 'legend',
