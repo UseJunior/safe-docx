@@ -656,8 +656,8 @@ const FOOTNOTE_STYLE_IDS: ReadonlySet<string> = new Set(['FootnoteText', 'Footno
 /**
  * What a reader can change about a style the style profile names, beyond its
  * properties: its type, its name, its next style (none and itself are the
- * same, since a style without `w:next` continues itself), its linked style
- * and whether it is the default style of its type. Compared only for
+ * same, since a style without `w:next` continues itself), its linked style,
+ * whether it is the default style of its type, and its alignment as written. Compared only for
  * styles create does not declare for itself, whose names are the profile's.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
@@ -669,7 +669,9 @@ function profileStyleIdentity(style: Element, id: string): string {
   const link = child(style, 'link');
   // w:default (ST_OnOff): whether paragraphs with no w:pStyle take this style.
   const isDefault = ['1', 'true', 'on'].includes(attr(style, 'default') ?? '');
-  return `type=${attr(style, 'type') ?? ''};name=${name ? attr(name, 'val') ?? '' : ''};next=${nextId === null || nextId === id ? '' : nextId};link=${link ? attr(link, 'val') ?? '' : ''};default=${isDefault}`;
+  // w:jc as written: the property signature reads `distribute` as `both`, which create would rebuild as plain justification.
+  const jc = child(child(style, 'pPr'), 'jc');
+  return `type=${attr(style, 'type') ?? ''};name=${name ? attr(name, 'val') ?? '' : ''};next=${nextId === null || nextId === id ? '' : nextId};link=${link ? attr(link, 'val') ?? '' : ''};default=${isDefault};jc=${jc ? attr(jc, 'val') ?? '' : ''}`;
 }
 
 /** A detached run holding `rPr`, so a style's run properties read like a run's. */

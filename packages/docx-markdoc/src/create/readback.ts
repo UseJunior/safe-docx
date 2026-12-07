@@ -297,10 +297,11 @@ export function paragraphLayoutReadback(paragraph: Element): string | null {
 const NAMED_STYLE_PPR = new Set(['jc', 'ind', 'keepNext', 'keepLines', 'spacing']);
 
 /**
- * A style's definition as one token: `type=<type> name="<name>"
- * basedOn=<id>`, then its paragraph layout as {@link paragraphLayoutReadback}
- * reads it from the style's `w:pPr`, then `spacing.<attribute>=<value>` for
- * each attribute of its `w:spacing`, then `next=<id>`, `other=<names>` for
+ * A style's definition as one token: `type=<type> name="<name>"`, `default`
+ * when it is the default style of its type, `basedOn=<id>`, then its paragraph
+ * layout as {@link paragraphLayoutReadback} reads it from the style's `w:pPr`,
+ * then `spacing.<attribute>=<value>` for each attribute of its `w:spacing`,
+ * then `next=<id>`, `link=<id>`, `other=<names>` for
  * every other `w:pPr` child and `rPr` when it has run properties, so
  * anything the build did not mean to write shows.
  *
@@ -310,6 +311,8 @@ export function namedStyleReadback(style: Element): string {
   const value = (element: Element | undefined) => (element ? element.getAttributeNS(W, 'val') || element.getAttribute('w:val') || '' : undefined);
   const own = (name: string) => elementChildren(style).find((child) => isW(child, name));
   const parts = [`type=${style.getAttributeNS(W, 'type') || style.getAttribute('w:type') || ''}`, `name=${JSON.stringify(value(own('name')) ?? '')}`];
+  // w:default (ST_OnOff): the style paragraphs without w:pStyle take.
+  if (['1', 'true', 'on'].includes(style.getAttributeNS(W, 'default') || style.getAttribute('w:default') || '')) parts.push('default');
   const basedOn = value(own('basedOn'));
   if (basedOn !== undefined) parts.push(`basedOn=${basedOn}`);
   const layout = paragraphLayoutReadback(style);
@@ -323,6 +326,8 @@ export function namedStyleReadback(style: Element): string {
   }
   const next = value(own('next'));
   if (next !== undefined) parts.push(`next=${next}`);
+  const link = value(own('link'));
+  if (link !== undefined) parts.push(`link=${link}`);
   const other = pPr ? elementChildren(pPr).filter((child) => !NAMED_STYLE_PPR.has(child.localName)).map((child) => child.localName) : [];
   if (other.length > 0) parts.push(`other=${other.join(',')}`);
   if (own('rPr')) parts.push('rPr');

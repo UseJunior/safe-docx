@@ -10,6 +10,7 @@ import { lintCreationSource, runCreateCommand } from './cli-create.js';
 import { createDocumentFromMarkdoc, type CreationCertificate } from './create.js';
 import { lowerCreationMarkdoc, type CreationLowering } from './lower.js';
 import { projectSourceText } from './oracle.js';
+import { namedStyleReadback } from './readback.js';
 import { pullCreationEdits } from './pull.js';
 
 const TEST_FEATURE = 'add-created-named-paragraph-styles';
@@ -365,6 +366,14 @@ describe('Traceability: named paragraph styles in created documents', () => {
         actual: expect.stringMatching(/^pStyle=Caption keepNext=off \| If to the Buyer:/u),
       });
 
+      // A next style the profile does not give fails; so would a link or the default flag, which the token reads too.
+      const withNext = await certificateOf((lowering) => ({ ...lowering, spec: { ...lowering.spec, styles: lowering.spec.styles!.map((style) => (style.styleId === 'Definition' ? { ...style, next: 'BodyText' } : style)) } }));
+      expect(withNext.checks.styles?.mismatches).toEqual([expect.objectContaining({ style: 'Definition', actual: expect.stringContaining('next=BodyText') })]);
+      const styleElement = (xml: string) => parseXml(`<w:styles xmlns:w="${W}">${xml}</w:styles>`).getElementsByTagNameNS(W, 'style')[0]!;
+      expect(namedStyleReadback(styleElement('<w:style w:type="paragraph" w:default="1" w:styleId="Definition"><w:name w:val="Definition"/><w:link w:val="DefinitionChar"/></w:style>')))
+        .toBe('type=paragraph name="Definition" default link=DefinitionChar');
+      expect(namedStyleReadback(styleElement('<w:style w:type="paragraph" w:default="0" w:styleId="Definition"><w:name w:val="Definition"/></w:style>'))).toBe('type=paragraph name="Definition"');
+
       // A style the profile does not define, added to styles.xml, fails too.
       const extra = await certificateOf((lowering) => ({ ...lowering, spec: { ...lowering.spec, styles: [...lowering.spec.styles!, { styleId: 'Stray', name: 'Stray', type: 'paragraph' }] } }));
       expect(extra.checks.styles?.mismatches).toEqual([{ style: 'Stray', expected: null, actual: 'type=paragraph name="Stray"' }]);
@@ -424,6 +433,8 @@ describe('Traceability: named paragraph styles in created documents', () => {
         (xml: string) => xml.replace(definition, `${definition}<w:next w:val="BodyText"/>`),
         (xml: string) => xml.replace(definition, `${definition}<w:link w:val="DefinitionChar"/>`),
         (xml: string) => xml.replace(definition, '<w:style w:type="paragraph" w:styleId="Definition" w:default="1"><w:name w:val="Definition"/>'),
+        // Distributed is not justified, though the property signature reads both alike.
+        (xml: string) => xml.replace('<w:ind w:left="720" w:hanging="720"/></w:pPr></w:style>', '<w:ind w:left="720" w:hanging="720"/><w:jc w:val="distribute"/></w:pPr></w:style>'),
       ]) {
         const result = await restyled(change);
         expect(result.complete).toBe(false);

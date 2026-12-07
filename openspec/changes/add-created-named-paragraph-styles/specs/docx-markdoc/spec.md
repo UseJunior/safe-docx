@@ -50,8 +50,10 @@ font, size and spacing) and every style `create` does not declare for
 itself, and compare them with the profile, failing on a missing,
 changed or extra style, with a negative control that must be detected.
 `pull` SHALL report `PULL_STYLE_CHANGED` when a reader changes a named
-style's type, name, next style, linked style or default flag, as for its
-properties. `pull` SHALL write an added paragraph in a
+style's type, name, next style, linked style, default flag or alignment as
+written (`distribute` is not `both`), as for its other properties. The
+named-style check SHALL read each style's default flag, next style and
+linked style too. `pull` SHALL write an added paragraph in a
 named profile style as `{% paragraph-layout style="<name>" %}`, with its
 direct layout as further attributes; a paragraph pull matches to its source
 by its words SHALL keep its source tag.

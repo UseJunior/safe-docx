@@ -807,8 +807,8 @@ const GENERATED_STYLE_IDS: ReadonlySet<string> = new Set(['FootnoteText', 'Footn
 /**
  * Each named style the style profile defines, as the read-back's token
  * ({@link namedStyleReadback}) should read it, by style ID (the name without
- * its spaces), and each style one is based on: Normal, which carries no
- * properties, and Body Text, which carries only the profile's body alignment,
+ * its spaces), and each style one is based on: Normal, the default paragraph
+ * style, which carries no properties, and Body Text, which carries only the profile's body alignment,
  * and the document defaults under them all. A named style shows what it
  * inherits, so a parent that changes changes it. Computed from the profile,
  * never from the lowering's style definitions.
@@ -816,7 +816,7 @@ const GENERATED_STYLE_IDS: ReadonlySet<string> = new Set(['FootnoteText', 'Footn
 function expectedNamedStyles(profile: CreationProfile): Record<string, string> {
   const out: Record<string, string> = {};
   const parents: Readonly<Record<string, string>> = {
-    Normal: 'type=paragraph name="Normal"',
+    Normal: 'type=paragraph name="Normal" default',
     BodyText: `type=paragraph name="Body Text" basedOn=Normal jc=${profile.justify ? 'both' : 'left'}`,
   };
   for (const [name, style] of Object.entries(profile.paragraphStyles ?? {})) {
