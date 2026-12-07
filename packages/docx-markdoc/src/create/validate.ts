@@ -651,23 +651,35 @@ let bracketFillIns = false;
 let profileParagraphStyles: Readonly<Record<string, CreationParagraphStyle>> = {};
 /** True while validating the paragraphs of a `{% footnote %}` body. */
 let inFootnoteBody = false;
+/** The source while it is validated, when the caller passes it: checks that need the raw text read it. */
+let sourceText: string | undefined;
+/** Memo of {@link frontListReferenceTabLines} for the source being validated. */
+let referenceTabLines: Set<number> | undefined;
+
 /**
- * Whether a source line's text holds a TAB that no literal TAB on the line accounts for (one Markdown decoded from a
- * character reference such as `&#9;` or `&Tab;`): the line is parsed again with its literal TABs swapped for a
- * private-use character, so the parser itself decides what is a reference, what is escaped and what sits in an
- * attribute or a tag.
+ * The source lines of `{% front-list %}` entries whose text holds a TAB that no typed TAB accounts for (one Markdown
+ * decoded from a character reference such as `&#9;` or `&Tab;`). The whole source is parsed again with every TAB that
+ * follows other text on its line swapped for a private-use character (a TAB that indents a line is kept, so the
+ * blocks stay as they were), so the parser itself decides, in context, what is a reference, what is escaped and what
+ * sits in an attribute or a tag.
  */
-function decodesTabFromReference(line: string): boolean {
-  const texts: string[] = [];
-  const walk = (node: MarkdocNode): void => {
-    if (node.type === 'text') texts.push(String(node.attributes.content ?? ''));
-    node.children.forEach(walk);
-  };
-  walk(Markdoc.parse(line.trimStart().replaceAll('\t', '\uE000')));
-  return texts.some((text) => text.includes('\t'));
+function frontListReferenceTabLines(): Set<number> {
+  if (referenceTabLines) return referenceTabLines;
+  const lines = new Set<number>();
+  if (sourceText !== undefined) {
+    const walk = (node: MarkdocNode): void => {
+      if (node.type === 'tag' && node.tag === 'front-list') {
+        for (const entry of frontListLines(node)) {
+          if (entry.line !== undefined && entry.children.map((child) => inlineText(child)).join('').includes('\t')) lines.add(entry.line);
+        }
+      }
+      node.children.forEach(walk);
+    };
+    walk(Markdoc.parse(sourceText.replace(/(?<=\S[^\r\n]*)\t/gu, '\uE000')));
+  }
+  referenceTabLines = lines;
+  return lines;
 }
-/** The source's lines while it is validated, when the caller passes the source: checks that need the raw text read them. */
-let sourceLines: string[] | undefined;
 
 /** The id of a `{% fnref %}` or `{% footnote %}`: a non-empty string, else INVALID_FOOTNOTE. */
 function footnoteId(node: MarkdocNode, line: number | undefined): string {
@@ -1145,8 +1157,7 @@ function checkFrontList(node: MarkdocNode, line: number | undefined): void {
     }
     // The TAB is typed: a character reference such as &#9; decodes to one, but pull finds no TAB in the source to write
     // back to.
-    const raw = at === undefined ? undefined : sourceLines?.[at - 1];
-    if (tabs === 1 && raw !== undefined && decodesTabFromReference(raw)) {
+    if (tabs === 1 && at !== undefined && frontListReferenceTabLines().has(at)) {
       creationError('INVALID_FRONT_LIST', `front-list entry ${quoted} writes its TAB as a character reference such as &#9;; type a TAB character instead.`, undefined, at);
     }
     if (tabs > 1) creationError('INVALID_FRONT_LIST', `front-list entry ${quoted} has ${tabs} TABs; an entry takes exactly one, between its label and its title.`, undefined, at);
@@ -1335,8 +1346,8 @@ export function validateCreationAst(
 ): void {
   bracketFillIns = options.fillIns === 'brackets';
   profileParagraphStyles = options.paragraphStyles ?? {};
-  // Lines as Markdown counts them: CRLF, CR and LF each end one.
-  sourceLines = options.source?.split(/\r\n?|\n/u);
+  sourceText = options.source;
+  referenceTabLines = undefined;
   try {
     validateBlocks(children);
     if (options.headingNumbers) checkHeadingNumbering(children);
@@ -1347,7 +1358,8 @@ export function validateCreationAst(
   } finally {
     bracketFillIns = false;
     inFootnoteBody = false;
-    sourceLines = undefined;
+    sourceText = undefined;
+    referenceTabLines = undefined;
     profileParagraphStyles = {};
   }
 }

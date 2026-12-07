@@ -303,6 +303,9 @@ describe('Traceability: tabbed front-matter lists in created documents', () => {
         // Two backslashes escape each other, not the reference; a CR alone ends a line as LF does.
         [list('Exhibit A\\\\&#9;Form of Note'), /writes its TAB as a character reference/u],
         ['# Index\r\r{% front-list %}\rExhibit A&#9;Form of Note\r{% /front-list %}\r', /writes its TAB as a character reference .* \(line 4\)/u],
+        // A line that alone would read as a link definition or a code fence is an entry in context, and checked as one.
+        [list(`Exhibit A${TAB}Form of Note`, '[x]: /a&#9;Title'), /writes its TAB as a character reference .* \(line 5\)/u],
+        [list(`Exhibit A${TAB}Form of Note`, '    ```B&#9;Title'), /writes its TAB as a character reference .* \(line 5\)/u],
         ['{% front-list %}{% /front-list %}\n', /needs entries/u],
         [`{% front-list tab="0.3" %}A${TAB}B{% /front-list %}\n`, /front-list tab must be "0\.5", .* got "0\.3"; tab is where the title column starts, in inches/u],
         [`{% front-list tab=4 %}A${TAB}B{% /front-list %}\n`, /front-list tab must be .* got 4/u],
