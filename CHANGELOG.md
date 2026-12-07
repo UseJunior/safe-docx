@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- `docx-markdoc create` can write an index of exhibits or schedules with the
+  titles aligned in a second column. Each line of
+  `{% front-list tab=1.5 %}…{% /front-list %}` is a label, one TAB character
+  and a title ("Exhibit A", TAB, "Form of Note"); it becomes a left-aligned
+  paragraph with a left tab stop at `tab` inches (default 1.5) and a hanging
+  indent of the same size, so a long title wraps under the title column. A
+  line without exactly one TAB, outside any markup, fails with
+  `INVALID_FRONT_LIST`. The build verifies each entry's TAB, tab stop and
+  indents against the source, and `pull` writes Word edits back: reworded
+  titles in place, deleted entries, and entries added by pressing Enter at
+  the end of an entry. Front matter could not be recreated before, since a
+  table always draws borders and a paragraph had no tab stop. (#1710)
+
 ## 0.27.0
 
 **Breaking for `@usejunior/docx-compare` callers.** The package is pre-1.0,
@@ -71,18 +86,6 @@ docx-markdoc:
 
 Also in this release:
 
-- `docx-markdoc create` can write an index of exhibits or schedules with the
-  titles aligned in a second column. Each line of
-  `{% front-list tab=1.5 %}…{% /front-list %}` is a label, one TAB character
-  and a title ("Exhibit A", TAB, "Form of Note"); it becomes a left-aligned
-  paragraph with a left tab stop at `tab` inches (default 1.5) and a hanging
-  indent of the same size, so a long title wraps under the title column. A
-  line without exactly one TAB, outside any markup, fails with
-  `INVALID_FRONT_LIST`. The build verifies each entry's TAB, tab stop and
-  indents against the source, and `pull` writes Word edits back: reworded
-  titles in place, deleted entries, and entries added by pressing Enter at
-  the end of an entry. Front matter could not be recreated before, since a
-  table always draws borders and a paragraph had no tab stop. (#1710)
 - `compareDocuments` tracks a header or footer that holds a simple field
   (`w:fldSimple`, such as Word's `Page <PAGE>` footer) when the header or
   footer is attached, dropped, or comes or goes with a section break. Before,
