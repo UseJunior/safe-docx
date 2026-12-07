@@ -152,6 +152,27 @@ describe('Signature page recipe (issue 1709)', () => {
     }
   });
 
+  test('pull writes a filled-in name back as plain text, and reports text typed inside the highlighted fill-in', async () => {
+    const base = await createDocumentFromMarkdoc(STACKED_DOCUMENT);
+    const xml = await (await JSZip.loadAsync(base.docx)).file('word/document.xml')!.async('string');
+    const fillRun = '<w:r><w:rPr><w:highlight w:val="yellow"/></w:rPr><w:t xml:space="preserve">[Name]</w:t></w:r>';
+    expect(xml.split(fillRun)).toHaveLength(3);
+    const editFirst = async (replacement: string) => {
+      const zip = await JSZip.loadAsync(base.docx);
+      zip.file('word/document.xml', xml.replace(fillRun, replacement));
+      return pullCreationEdits({ source: STACKED_DOCUMENT, base, edited: await zip.generateAsync({ type: 'nodebuffer' }) });
+    };
+    const firstName = 'Name: {% fill %}Name{% /fill %}';
+    // A reviewer replaces the provider's fill-in with the signer's name: the fill-in becomes plain text.
+    const filled = await editFirst('<w:r><w:t xml:space="preserve">Jane Doe</w:t></w:r>');
+    expect(filled).toMatchObject({ complete: true, diagnostics: [], pulledSource: STACKED_DOCUMENT.replace(firstName, 'Name: Jane Doe') });
+    // Typed inside the fill-in, the name keeps the highlight: pull writes it as plain text and reports the highlight it drops.
+    const typed = await editFirst('<w:r><w:rPr><w:highlight w:val="yellow"/></w:rPr><w:t xml:space="preserve">Jane Doe</w:t></w:r>');
+    expect(typed.complete).toBe(false);
+    expect(typed.pulledSource).toBe(STACKED_DOCUMENT.replace(firstName, 'Name: Jane Doe'));
+    expect(typed.diagnostics.map((diagnostic) => diagnostic.code)).toContain('PULL_DIRECT_FORMATTING');
+  });
+
   test('rendered: the blocks pass --require-pdf, the second column starts at 3.5 inches, and keep-lines holds a block on one page', async () => {
     if (!pdfToolsAvailable) return;
     const dir = await mkdtemp(path.join(os.tmpdir(), 'sdx-signature-page-'));
