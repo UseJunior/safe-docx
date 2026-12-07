@@ -309,7 +309,8 @@ const NAMED_STYLE_PPR = new Set(['jc', 'ind', 'keepNext', 'keepLines', 'spacing'
  * when it is the default style of its type, `basedOn=<id>`, then its paragraph
  * layout as {@link paragraphLayoutReadback} reads it from the style's `w:pPr`,
  * then `spacing.<attribute>=<value>` for each attribute of its `w:spacing`,
- * then `next=<id>`, `link=<id>`, `other=<names>` for
+ * then `next=<id>`, `link=<id>`, `hidden` and `locked` when set (a hidden
+ * style leaves Word's style lists, a locked one cannot be applied), `other=<names>` for
  * every other `w:pPr` child and `rPr` when it has run properties, so
  * anything the build did not mean to write shows.
  *
@@ -336,6 +337,11 @@ export function namedStyleReadback(style: Element): string {
   if (next !== undefined) parts.push(`next=${next}`);
   const link = value(own('link'));
   if (link !== undefined) parts.push(`link=${link}`);
+  // w:hidden and w:locked (ST_OnOff, on when present without w:val).
+  for (const flag of ['hidden', 'locked']) {
+    const set = value(own(flag));
+    if (set !== undefined && !['false', '0', 'off'].includes(set)) parts.push(flag);
+  }
   const other = pPr ? elementChildren(pPr).filter((child) => !NAMED_STYLE_PPR.has(child.localName)).map((child) => child.localName) : [];
   if (other.length > 0) parts.push(`other=${other.join(',')}`);
   if (own('rPr')) parts.push('rPr');

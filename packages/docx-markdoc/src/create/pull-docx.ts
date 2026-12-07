@@ -663,8 +663,9 @@ const FOOTNOTE_STYLE_IDS: ReadonlySet<string> = new Set(['FootnoteText', 'Footno
 /**
  * What a reader can change about a style the style profile names, beyond its
  * properties: its type, its name, its next style (none and itself are the
- * same, since a style without `w:next` continues itself), its linked style
- * and whether it is the default style of its type. Compared only for
+ * same, since a style without `w:next` continues itself), its linked style,
+ * whether it is the default style of its type, and whether it is hidden or
+ * locked. Compared only for
  * styles create does not declare for itself, whose names are the profile's.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
@@ -676,7 +677,13 @@ function profileStyleIdentity(style: Element, id: string): string {
   const link = child(style, 'link');
   // w:default (ST_OnOff): whether paragraphs with no w:pStyle take this style.
   const isDefault = ['1', 'true', 'on'].includes(attr(style, 'default') ?? '');
-  return `type=${attr(style, 'type') ?? ''};name=${name ? attr(name, 'val') ?? '' : ''};next=${nextId === null || nextId === id ? '' : nextId};link=${link ? attr(link, 'val') ?? '' : ''};default=${isDefault}`;
+  // w:hidden and w:locked (ST_OnOff, on when present without w:val): a hidden style leaves Word's style lists, a locked
+  // one cannot be applied, and a rebuild from the profile would clear either.
+  const flag = (localName: string) => {
+    const element = child(style, localName);
+    return element !== undefined && !['false', '0', 'off'].includes(attr(element, 'val') ?? '');
+  };
+  return `type=${attr(style, 'type') ?? ''};name=${name ? attr(name, 'val') ?? '' : ''};next=${nextId === null || nextId === id ? '' : nextId};link=${link ? attr(link, 'val') ?? '' : ''};default=${isDefault};hidden=${flag('hidden')};locked=${flag('locked')}`;
 }
 
 /** A detached run holding `rPr`, so a style's run properties read like a run's. */
