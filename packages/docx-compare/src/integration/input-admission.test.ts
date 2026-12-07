@@ -359,17 +359,33 @@ describe('input admission', () => {
       ['a mismatched end tag', `<w:document xmlns:w="${W}"><w:body><w:p></w:r><w:p/></w:body></w:document>`],
       ['an element left open', `<w:document xmlns:w="${W}"><w:body><w:p/><w:p>`],
       ['an unterminated comment', `<w:document xmlns:w="${W}"><w:p/><!-- <w:p/>`],
+      // Characters the parser's tag scanner treats as space (U+0080 and
+      // controls) or normalizes to a line feed (U+0085, U+2028, U+2029).
+      ['U+0080 after the name, quoted binding', `<w:document xmlns:w="${W}"><w:body><w:p\u0080/><w:p\u0080/></w:body></w:document>`],
+      ['U+0080 after the name, fallback forced', `<w:document xmlns:w="${W}"><w:body w:flag><w:p\u0080/><w:p\u0080/></w:body></w:document>`],
+      ['U+0085, U+2028 and U+2029 after the name', `<w:document xmlns:w="${W}"><w:p\u0085/><w:p\u2028/><w:p\u2029/></w:document>`],
+      ['a control character after the name', `<w:document xmlns:w="${W}"><w:p\u0001/><w:p\u001f/></w:document>`],
     ];
     for (const [label, xml] of cases) {
       expect(countWordprocessingParagraphs(xml), label).toBeGreaterThanOrEqual(lenientDomCount(xml));
       expect(countWordprocessingParagraphs(xml), label).toBeGreaterThanOrEqual(2);
     }
+    // U+FEFF may end an XML name: a well-formed part must not fall back and
+    // count tag-shaped text in a comment.
+    const feff = `<w:document xmlns:w="${W}"><x\uFEFF><w:p/><!-- <w:p/><w:p/> --></x\uFEFF></w:document>`;
+    expect(lenientDomCount(feff)).toBe(1);
+    expect(countWordprocessingParagraphs(feff)).toBe(1);
     // End to end: the recovered paragraphs are not admitted past the limit.
     const unquoted = await rezip(await validDocx(), async (zip) => {
       zip.file('word/document.xml', `<w:document xmlns:w="${W}"><w:body xmlns:x=${W}>` +
         '<x:p><x:r><x:t>One.</x:t></x:r></x:p><x:p><x:r><x:t>Two.</x:t></x:r></x:p></w:body></w:document>');
     });
     expect((await refusal(unquoted, { maxParagraphs: 1 })).info?.code).toBe('DOCUMENT_TOO_LARGE');
+    const separated = await rezip(await validDocx(), async (zip) => {
+      zip.file('word/document.xml', `<w:document xmlns:w="${W}"><w:body>` +
+        '<w:p\u0080><w:r><w:t>One.</w:t></w:r></w:p><w:p\u0080><w:r><w:t>Two.</w:t></w:r></w:p></w:body></w:document>');
+    });
+    expect((await refusal(separated, { maxParagraphs: 1 })).info?.code).toBe('DOCUMENT_TOO_LARGE');
   });
 
   test('the paragraph count is linear in the part, however many prefixes it declares', () => {

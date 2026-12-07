@@ -61,7 +61,7 @@ const PREDEFINED_ENTITIES: Readonly<Record<string, string>> = { amp: '&', lt: '<
 
 /** An attribute value as an XML parser reports it: literal whitespace normalized, references expanded. */
 function attributeValue(raw: string): string {
-  return raw.replace(/[\t\n\r]/gu, ' ').replace(/&(#x[0-9A-Fa-f]+|#[0-9]+|[A-Za-z]+);/gu, (reference, body: string) => {
+  return raw.replace(/[\t\n\r\u0085\u2028\u2029]/gu, ' ').replace(/&(#x[0-9A-Fa-f]+|#[0-9]+|[A-Za-z]+);/gu, (reference, body: string) => {
     if (body.startsWith('#')) {
       const code = body[1] === 'x' ? Number.parseInt(body.slice(2), 16) : Number.parseInt(body.slice(1), 10);
       return code <= 0x10ffff ? String.fromCodePoint(code) : reference;
@@ -70,8 +70,15 @@ function attributeValue(raw: string): string {
   });
 }
 
-function isXmlWhitespace(code: number): boolean {
-  return code === 0x20 || code === 0x09 || code === 0x0a || code === 0x0d;
+/**
+ * A character that ends a name inside a tag, as the comparison's parser
+ * (xmldom 0.9) reads it: XML whitespace, but also every other control
+ * character up to U+0020 and U+0080, which its tag scanner treats as space,
+ * and U+0085, U+2028 and U+2029, which it normalizes to a line feed first.
+ * Matching it, not the XML grammar, keeps a parser-recovered `w:p` counted.
+ */
+function isTagSeparator(code: number): boolean {
+  return code <= 0x20 || code === 0x80 || code === 0x85 || code === 0x2028 || code === 0x2029;
 }
 
 /**
@@ -86,7 +93,7 @@ function countLocalNameParagraphTags(xml: string): number {
     let end = open + 1;
     while (end < xml.length) {
       const code = xml.charCodeAt(end);
-      if (isXmlWhitespace(code) || code === 0x2f || code === 0x3e || code === 0x3c) break;
+      if (isTagSeparator(code) || code === 0x2f || code === 0x3e || code === 0x3c) break;
       end += 1;
     }
     const name = xml.slice(open + 1, end);
@@ -156,18 +163,24 @@ export function countWordprocessingParagraphs(xml: string): number {
     // A DOCTYPE is refused before counting; any other `<!` is not markup a part can hold.
     if (xml.startsWith('<!', open)) { at = skipTo('>', open + 2); continue; }
     if (xml.charCodeAt(open + 1) === 0x2f) {
-      const end = skipTo('>', open + 2);
+      let index = open + 2;
+      while (index < xml.length && !isTagSeparator(xml.charCodeAt(index)) && xml.charCodeAt(index) !== 0x3e) index += 1;
+      const name = xml.slice(open + 2, index);
+      while (index < xml.length && isTagSeparator(xml.charCodeAt(index))) index += 1;
       const frame = frames.pop();
-      if (!frame || xml.slice(open + 2, end - 1).trimEnd() !== frame.name) malformed = true;
-      else unwind(frame.prefixes);
-      at = end;
+      if (xml.charCodeAt(index) !== 0x3e || !frame || name !== frame.name) {
+        malformed = true;
+        break;
+      }
+      unwind(frame.prefixes);
+      at = index + 1;
       continue;
     }
-    // Start tag: the name runs to whitespace, `/` or `>`.
+    // Start tag: the name runs to a separator, `/`, `>` or `<`.
     let index = open + 1;
     while (index < xml.length) {
       const code = xml.charCodeAt(index);
-      if (isXmlWhitespace(code) || code === 0x2f || code === 0x3e || code === 0x3c) break;
+      if (isTagSeparator(code) || code === 0x2f || code === 0x3e || code === 0x3c) break;
       index += 1;
     }
     const name = xml.slice(open + 1, index);
@@ -176,20 +189,20 @@ export function countWordprocessingParagraphs(xml: string): number {
     let closed = false;
     while (index < xml.length && !malformed) {
       const code = xml.charCodeAt(index);
-      if (isXmlWhitespace(code)) { index += 1; continue; }
+      if (isTagSeparator(code)) { index += 1; continue; }
       if (code === 0x3e) { index += 1; closed = true; break; }
       if (code === 0x2f && xml.charCodeAt(index + 1) === 0x3e) { index += 2; closed = selfClosing = true; break; }
       const attributeStart = index;
       while (index < xml.length) {
         const c = xml.charCodeAt(index);
-        if (isXmlWhitespace(c) || c === 0x3d || c === 0x2f || c === 0x3e || c === 0x3c) break;
+        if (isTagSeparator(c) || c === 0x3d || c === 0x2f || c === 0x3e || c === 0x3c) break;
         index += 1;
       }
       const attribute = xml.slice(attributeStart, index);
-      while (index < xml.length && isXmlWhitespace(xml.charCodeAt(index))) index += 1;
+      while (index < xml.length && isTagSeparator(xml.charCodeAt(index))) index += 1;
       if (attribute === '' || xml.charCodeAt(index) !== 0x3d) { malformed = true; break; }
       index += 1;
-      while (index < xml.length && isXmlWhitespace(xml.charCodeAt(index))) index += 1;
+      while (index < xml.length && isTagSeparator(xml.charCodeAt(index))) index += 1;
       const quote = xml[index];
       if (quote !== '"' && quote !== "'") { malformed = true; break; }
       const valueEnd = xml.indexOf(quote, index + 1);
