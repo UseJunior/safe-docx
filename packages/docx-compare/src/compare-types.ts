@@ -217,9 +217,11 @@ export interface CompareStats {
    * run-property container of a list level whose formatting (such as its
    * indent) differs between the documents, counted like
    * styleDefinitionChanges. Other list-definition differences have no
-   * revision record; those in a definition a paragraph or numbering style
-   * uses are reported in `unrepresentedChanges` (scope `numbering`) instead.
-   * Zero when format detection is off.
+   * revision record. Those in a list instance (`w:num`), or in an abstract
+   * definition that an instance binds or a numbering style links to
+   * (`w:styleLink`), are reported in `unrepresentedChanges` (scope
+   * `numbering`) instead; those in an abstract definition nothing binds are
+   * not. Zero when format detection is off.
    */
   numberingLevelChanges: number;
 }
