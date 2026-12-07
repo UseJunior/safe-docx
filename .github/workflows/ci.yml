@@ -597,6 +597,9 @@ jobs:
           SAFE_DOCX_REAL_CORPUS_DIR: ${{ runner.temp }}/open-agreements-cache
           SAFE_DOCX_REAL_CORPUS_REQUIRED: "1"
           SAFE_DOCX_STRATEGY_DIFFERENTIAL_REQUIRED: "1"
+          # The GOV.UK MSC schedules pair (~12,600 paragraphs) peaks at ~3.9 GB of
+          # heap on its own; Node 20's default limit on the runner is ~4 GB.
+          NODE_OPTIONS: --max-old-space-size=8192
         run: npm run test:real-corpus -w @usejunior/docx-compare
 
   mcpb-bundle:
