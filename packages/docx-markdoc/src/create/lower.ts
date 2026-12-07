@@ -78,7 +78,8 @@ export type CreationProjection = {
    * Parallel to `paragraphs`: each body paragraph's profile style, direct
    * alignment and indents as written in its `w:pPr` (see
    * {@link paragraphLayoutToken}), or null when it has none. Only a
-   * `{% paragraph-layout %}` paragraph has one.
+   * `{% paragraph-layout %}` paragraph has one. It names its tab stops and
+   * counts its tab runs.
    */
   layouts: Array<string | null>;
   footers: FooterProjection[];
@@ -92,14 +93,18 @@ export type CreationProjection = {
 const JC_VALUES: Readonly<Record<NonNullable<ParagraphSpec['alignment']>, string>> = { left: 'left', center: 'center', right: 'right', justify: 'both' };
 
 /**
- * A paragraph's direct alignment and indents as one token, in the form the
- * read-back writes from `w:pPr`: `pStyle=<id>` when the paragraph is in a
- * profile style (not one of {@link HOUSE_PARAGRAPH_STYLE_IDS}), then
- * `jc=<val>`, `ind.<attribute>=<twips>` for each indent, then `keepNext` and
- * `keepLines` when set, such as `pStyle=Definition jc=left ind.left=720
- * ind.hanging=720 keepNext`; null when the paragraph sets none.
+ * A paragraph's direct alignment, indents and tab stops as one token, in the
+ * form the read-back writes from `w:pPr`: `pStyle=<id>` when the paragraph is
+ * in a profile style (not one of {@link HOUSE_PARAGRAPH_STYLE_IDS}), then
+ * `jc=<val>`, `ind.<attribute>=<twips>` for each indent,
+ * `tab.<align>=<twips>` for each tab stop (`/<leader>` after it when it has
+ * one), then `keepNext` and `keepLines` when set, such as `pStyle=Definition
+ * jc=left ind.left=720 ind.hanging=720 keepNext`; null when the paragraph sets
+ * none. A paragraph that sets any of them and has tab runs ends with
+ * `tabRuns=<count>`: a TAB character inside `w:t` reads back as the same text
+ * as a `w:tab` run, so the count is what tells them apart.
  */
-export function paragraphLayoutToken(paragraph: Pick<ParagraphSpec, 'styleId' | 'alignment' | 'indent' | 'keepNext' | 'keepLines'>): string | null {
+export function paragraphLayoutToken(paragraph: Pick<ParagraphSpec, 'styleId' | 'alignment' | 'indent' | 'tabs' | 'keepNext' | 'keepLines'> & { runs?: readonly InlineSpec[] }): string | null {
   const parts: string[] = [];
   if (paragraph.styleId !== undefined && !HOUSE_PARAGRAPH_STYLE_IDS.has(paragraph.styleId)) parts.push(`pStyle=${paragraph.styleId}`);
   if (paragraph.alignment) parts.push(`jc=${JC_VALUES[paragraph.alignment]}`);
@@ -108,9 +113,12 @@ export function paragraphLayoutToken(paragraph: Pick<ParagraphSpec, 'styleId' | 
   if (indent.rightTwips !== undefined) parts.push(`ind.right=${indent.rightTwips}`);
   if (indent.firstLineTwips !== undefined) parts.push(`ind.firstLine=${indent.firstLineTwips}`);
   if (indent.hangingTwips !== undefined) parts.push(`ind.hanging=${indent.hangingTwips}`);
+  for (const stop of paragraph.tabs ?? []) parts.push(`tab.${stop.align}=${stop.posTwips}${stop.leader && stop.leader !== 'none' ? `/${stop.leader}` : ''}`);
   // An explicit false is written as w:val="0", which cancels a keep flag the paragraph's style sets.
   if (paragraph.keepNext !== undefined) parts.push(paragraph.keepNext ? 'keepNext' : 'keepNext=off');
   if (paragraph.keepLines !== undefined) parts.push(paragraph.keepLines ? 'keepLines' : 'keepLines=off');
+  const tabRuns = (paragraph.runs ?? []).filter((run) => run.kind === 'tab').length;
+  if (parts.length > 0 && tabRuns > 0) parts.push(`tabRuns=${tabRuns}`);
   return parts.length > 0 ? parts.join(' ') : null;
 }
 
@@ -715,6 +723,7 @@ export function lowerCreationMarkdoc(source: string, profileInput?: unknown, not
   const originalIndex = new Map<MarkdocNode, number>();
   const notes = applyCreationNotes(ast, notesOptions, profile, originalIndex);
   validateCreationAst(ast.children, {
+    source,
     fillIns: frontmatter.fillIns ?? 'markup',
     ...(frontmatter.headingNumbers ? { headingNumbers: frontmatter.headingNumbers } : {}),
     ...(profile.paragraphStyles ? { paragraphStyles: profile.paragraphStyles } : {}),

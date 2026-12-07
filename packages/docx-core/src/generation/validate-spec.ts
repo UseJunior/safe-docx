@@ -62,8 +62,8 @@ const LVL_JC_SET: ReadonlySet<string> = new Set(NUMBERING_LEVEL_JUSTIFICATIONS);
 const THEME_COLOR_SLOT_SET: ReadonlySet<string> = new Set(THEME_COLOR_SLOTS);
 const ALIGNMENTS = new Set(['left', 'center', 'right', 'justify']);
 const UNDERLINES = new Set(['single', 'double', 'none']);
-const TAB_ALIGNMENTS = new Set(['left', 'center', 'right']);
-const TAB_LEADERS = new Set(['none', 'dot', 'underscore']);
+const TAB_ALIGNMENTS = new Set(['left', 'center', 'right', 'decimal']);
+const TAB_LEADERS = new Set(['none', 'dot', 'hyphen', 'underscore']);
 const LINE_RULES = new Set(['auto', 'exact', 'atLeast']);
 const TABLE_LAYOUTS = new Set(['fixed', 'autofit']);
 const BORDER_STYLES = new Set(['single', 'double', 'none']);
@@ -158,7 +158,7 @@ export function validateSpec(spec: DocumentSpec): void {
 }
 
 /**
- * A run's `characterStyleId` (a text run's, or a number cross-reference's)
+ * A run's `characterStyleId` (a text or tab run's, or a number cross-reference's)
  * names a character style the spec declares: `w:rStyle` must name a
  * character style, and a paragraph style there would be ignored by readers.
  *
@@ -168,7 +168,7 @@ function validateCharacterStyleReferences(spec: DocumentSpec): void {
   const characterStyles = new Set((spec.styles ?? []).filter((style) => style.type === 'character').map((style) => style.styleId));
   walkDocumentParagraphs(spec, (paragraph, path) => {
     paragraph.runs.forEach((run, runIndex) => {
-      if (run.kind !== 'text' && run.kind !== 'crossReference') return;
+      if (run.kind !== 'text' && run.kind !== 'crossReference' && run.kind !== 'tab') return;
       const styleId = run.characterStyleId;
       if (styleId === undefined) return;
       if (typeof styleId !== 'string' || !characterStyles.has(styleId)) {
@@ -1241,7 +1241,11 @@ function validateInline(
   if (run.kind === 'break' && run.breakType === 'page' && story === 'footnote') {
     throw new GenerationSpecError('invalid_value', `${path}/breakType`, 'A footnote cannot contain a page break');
   }
-  if (run.kind === 'tab' || run.kind === 'break') return;
+  if (run.kind === 'break') return;
+  if (run.kind === 'tab') {
+    validateRunProps(run, path);
+    return;
+  }
   if (run.kind === 'field') {
     if (typeof run.cachedResult !== 'string' || run.cachedResult.length === 0) {
       throw new GenerationSpecError(

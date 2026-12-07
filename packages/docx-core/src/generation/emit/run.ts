@@ -201,8 +201,11 @@ export function buildInlineRuns(doc: Document, inline: InlineSpec, ctx?: BlockEm
       return buildCrossReferenceRuns(doc, inline, ctx);
     case 'tableOfContentsEntry':
       return buildTableOfContentsEntryRuns(doc, inline);
-    case 'tab':
-      return [makeRun(doc, {}, ctx, createWmlElement(doc, W.tab))];
+    case 'tab': {
+      const { kind: _kind, characterStyleId, ...props } = inline;
+      void _kind;
+      return [makeStyledRun(doc, props, characterStyleId, ctx, createWmlElement(doc, W.tab))];
+    }
     case 'break': {
       const attrs = inline.breakType === 'page' ? { 'w:type': 'page' } : undefined;
       return [makeRun(doc, {}, ctx, createWmlElement(doc, W.br, attrs))];

@@ -103,7 +103,7 @@ describe('Traceability: first-line indent on created paragraph layout', () => {
       expect((await bodyLayouts(unquoted.docx))[0]).toEqual({ text: 'Text.', ind: { firstLine: '360' }, indCount: 1 });
 
       const help = creationGrammarHelp().join('\n');
-      expect(help).toContain('paragraph-layout (align, indent-left, indent-first, indent-hanging, keep-with-next, keep-lines, style)');
+      expect(help).toContain('paragraph-layout (align, indent-left, indent-first, indent-hanging, tabs, keep-with-next, keep-lines, style)');
       expect(help).toContain('indent-first=0.25 | 0.5 | 0.75 | 1 | 1.25 | 1.5 | 1.75 | 2 (inches, first line only, not with indent-hanging)');
     },
   );

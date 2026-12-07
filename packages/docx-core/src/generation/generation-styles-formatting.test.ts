@@ -365,6 +365,28 @@ describe('Traceability: styles and run/paragraph formatting emission', () => {
     },
   );
 
+  test('a tab run carries the run formatting and character style of the text it sits in', async () => {
+    const spec: DocumentSpec = {
+      styles: [{ styleId: 'Strong', type: 'character', name: 'Strong', run: { bold: true } }],
+      sections: [{ blocks: [{ kind: 'paragraph', tabs: [{ posTwips: 5040, align: 'left' }], runs: [
+        { kind: 'text', text: 'By:' },
+        { kind: 'tab', underline: 'single' },
+        { kind: 'tab', characterStyleId: 'Strong' },
+        { kind: 'tab' },
+      ] }] }],
+    };
+    const xml = parseXml((await readZipText(Buffer.from(await generateDocx(spec)), 'word/document.xml'))!);
+    const tabRuns = Array.from(xml.getElementsByTagNameNS(OOXML.W_NS, 'tab')).filter((tab) => (tab.parentNode as Element).localName === 'r').map((tab) => tab.parentNode as Element);
+    expect(tabRuns.map((run) => childElements(getDirectChildrenByName(run, 'rPr')[0] ?? run).filter((child) => child.localName !== 'tab').map((child) => `${child.localName}=${child.getAttribute('w:val')}`))).toEqual([
+      ['u=single'],
+      ['rStyle=Strong'],
+      [],
+    ]);
+    // The tab run's formatting is checked as a text run's is, and its character style must be declared.
+    await expect(generateDocx({ sections: [{ blocks: [{ kind: 'paragraph', runs: [{ kind: 'tab', font: ' ' }] }] }] })).rejects.toMatchObject({ code: 'invalid_value', path: '/sections/0/blocks/0/runs/0/font' });
+    await expect(generateDocx({ sections: [{ blocks: [{ kind: 'paragraph', runs: [{ kind: 'tab', characterStyleId: 'Missing' }] }] }] })).rejects.toMatchObject({ code: 'dangling_style_reference' });
+  });
+
   test('phase 2 styled artifact loads through the document façade with formatting intact', async () => {
     const buffer = await generateDocx(styledSpec());
     const doc = await DocxDocument.load(buffer);

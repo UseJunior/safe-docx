@@ -399,7 +399,14 @@ export const CROSS_REFERENCE_NUMBERS = ['fullContext', 'paragraph', 'relative'] 
 
 export type CrossReferenceNumber = (typeof CROSS_REFERENCE_NUMBERS)[number];
 
-export type TabSpec = { kind: 'tab' };
+/**
+ * A tab run (`w:r/w:tab`), with the run formatting and character style of the
+ * text it sits in, as Word writes a TAB typed in bold or underlined text: an
+ * underline then runs across the tab's gap.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.3.32
+ */
+export type TabSpec = { kind: 'tab'; characterStyleId?: string } & RunProps;
 
 export type BreakSpec = { kind: 'break'; breakType?: 'line' | 'page' };
 
@@ -519,11 +526,17 @@ export const NUMBERING_LEVEL_FORMATS = [
 
 export type NumberingLevelFormat = (typeof NUMBERING_LEVEL_FORMATS)[number];
 
-/** A tab stop, as authored on a paragraph, a style, or a numbering level. */
+/**
+ * A tab stop, as authored on a paragraph, a style, or a numbering level:
+ * `w:tab` with its position, alignment (a subset of ST_TabJc) and leader (a
+ * subset of ST_TabTlc).
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.37
+ */
 export type TabStopSpec = {
   posTwips: number;
-  align: 'left' | 'center' | 'right';
-  leader?: 'none' | 'dot' | 'underscore';
+  align: 'left' | 'center' | 'right' | 'decimal';
+  leader?: 'none' | 'dot' | 'hyphen' | 'underscore';
 };
 
 /** One level (`w:lvl`) of an abstract numbering definition. */

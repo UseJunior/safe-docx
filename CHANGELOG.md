@@ -12,6 +12,26 @@
   reading the stats concluded that nothing changed. `formatChanges` still
   counts direct formatting in the stories only, and every other field keeps
   its meaning. The fields are additive. (#1703)
+- `docx-markdoc create` gives `{% paragraph-layout %}` a `tabs` attribute: tab
+  stops written as `w:tabs`, separated by commas, each a position in inches
+  from the margin (`0.25` to `7.5` in steps of `0.25`), an alignment (`left`,
+  `center`, `right`, `decimal`) and an optional leader (`none`, `dot`,
+  `hyphen`, `underscore`), as in `tabs="0.5 left, 6.5 right dot"`. In a
+  paragraph-layout paragraph a typed TAB becomes a `w:tab` run. A TAB at the
+  start or end of a source line, which Markdown would drop, fails with
+  `INVALID_PARAGRAPH_LAYOUT`. A style profile's named paragraph style takes
+  `tabs` too, and a paragraph's own stops are added to its style's. The
+  read-back, the source round trip and the named-style check compare tab
+  stops and the count of tab runs, each with negative controls. `pull` writes
+  TABs in paragraph-layout paragraphs, and writes an added paragraph with tab
+  stops as a `{% paragraph-layout tabs="…" %}`. The PDF word check reads a
+  leader drawn into the words around a TAB. The README has recipes built only
+  from these attributes: an exhibit index, a table-of-contents line with dot
+  leaders and a right-aligned page number, and a signature line. docx-core's
+  tab stops gain the `decimal` alignment and the `hyphen` leader, and a tab
+  run may carry run formatting and a character style, so a TAB inside bold or
+  underlined text keeps that formatting. (#1710)
+
 - `docx-markdoc validate --create` and `create` warn about section references
   typed as plain text. Each `Section 1.01`-style or `Article IV`-style
   reference outside an `{% xref %}` prints
