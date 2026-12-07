@@ -175,6 +175,10 @@ describe('Traceability: tabbed front-matter lists in created documents', () => {
         [`Schedule 1.01(a)${TAB}Fees and Expenses`, 'jc=left ind.left=2880 ind.hanging=2880 tab.left=2880 tabRuns=1', 17],
       ]);
 
+      // An escaped tag opener before the TAB, and an escaped character reference, are text: the TAB typed after them separates.
+      const escaped = await createDocumentFromMarkdoc(['{% front-list %}', `A \\{%${TAB}{% u %}B{% /u %}`, `C \\&#9;${TAB}D`, '{% /front-list %}', ''].join('\n'));
+      expect((await bodyParagraphs(escaped.docx)).map((paragraph) => paragraph.text)).toEqual([`A {%${TAB}B`, `C &#9;${TAB}D`]);
+
       // One-line form and a quoted value; a blank line between content paragraphs adds no entry.
       const inline = await createDocumentFromMarkdoc(`{% front-list tab="1.25" %}Annex I${TAB}Security Measures{% /front-list %}\n`);
       expect((await bodyParagraphs(inline.docx))[0]).toMatchObject({ text: `Annex I${TAB}Security Measures`, ind: { left: '1800', hanging: '1800' }, tabs: [{ val: 'left', pos: '1800' }] });
@@ -292,6 +296,9 @@ describe('Traceability: tabbed front-matter lists in created documents', () => {
         // A TAB in a tag's braces or in the line's indentation is not the separator.
         [list(`Exhibit A&#9;{%${TAB}u %}Form{% /u %} of Note`), /writes its TAB as a character reference/u],
         [list(`Exhibit A${TAB}Form of Note`, `${TAB}Exhibit B&#9;Form of Certificate`), /writes its TAB as a character reference .* \(line 5\)/u],
+        // A trailing TAB, which Markdown drops, does not stand in for the separator either, in either form.
+        [list(`Exhibit A&#x9;Form of Note${TAB}`), /writes its TAB as a character reference/u],
+        [`{% front-list %}Exhibit A&Tab;Form of Note{% /front-list %}${TAB}\n`, /writes its TAB as a character reference/u],
         ['{% front-list %}{% /front-list %}\n', /needs entries/u],
         [`{% front-list tab="0.3" %}A${TAB}B{% /front-list %}\n`, /front-list tab must be "0\.5", .* got "0\.3"; tab is where the title column starts, in inches/u],
         [`{% front-list tab=4 %}A${TAB}B{% /front-list %}\n`, /front-list tab must be .* got 4/u],

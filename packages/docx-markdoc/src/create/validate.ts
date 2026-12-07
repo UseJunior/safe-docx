@@ -651,6 +651,8 @@ let bracketFillIns = false;
 let profileParagraphStyles: Readonly<Record<string, CreationParagraphStyle>> = {};
 /** True while validating the paragraphs of a `{% footnote %}` body. */
 let inFootnoteBody = false;
+/** A character reference Markdown decodes to a TAB (`&#9;`, `&#x9;`, `&Tab;`), not escaped with a backslash. */
+const TAB_CHARACTER_REFERENCE = /(?<!\\)&(?:#0*9;|#[xX]0*9;|Tab;)/u;
 /** The source's lines while it is validated, when the caller passes the source: checks that need the raw text read them. */
 let sourceLines: string[] | undefined;
 
@@ -1129,9 +1131,9 @@ function checkFrontList(node: MarkdocNode, line: number | undefined): void {
       creationError('INVALID_FRONT_LIST', `front-list entry ${quoted} has no TAB between its label and its title; separate them with one TAB character, not spaces (an editor that turns tabs into spaces drops it).`, undefined, at);
     }
     // The TAB is typed: a character reference such as &#9; decodes to one, but pull finds no TAB in the source to write
-    // back to. Only a TAB in the line's text counts, not one in its indentation or inside a tag's braces.
-    const raw = at === undefined ? undefined : sourceLines?.[at - 1]?.replace(/\{%[^]*?%\}/gu, '\uFFFC').trimStart();
-    if (tabs === 1 && raw !== undefined && !raw.includes('\t')) {
+    // back to. With one TAB in the entry, an unescaped TAB reference on its source line is that TAB.
+    const raw = at === undefined ? undefined : sourceLines?.[at - 1];
+    if (tabs === 1 && raw !== undefined && TAB_CHARACTER_REFERENCE.test(raw)) {
       creationError('INVALID_FRONT_LIST', `front-list entry ${quoted} writes its TAB as a character reference such as &#9;; type a TAB character instead.`, undefined, at);
     }
     if (tabs > 1) creationError('INVALID_FRONT_LIST', `front-list entry ${quoted} has ${tabs} TABs; an entry takes exactly one, between its label and its title.`, undefined, at);
