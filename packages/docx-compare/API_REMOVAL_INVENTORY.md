@@ -6,8 +6,8 @@ This inventory adjudicates every package-root export before the tagged-spine bre
 “Deprecated” means retained for one release; “breaking removal” means intentionally absent now.
 
 - Stable compatibility surface: 92
-- Deprecated for one release: 23
-- Documented breaking removals: 58
+- Deprecated for one release: 0
+- Documented breaking removals: 81
 
 | Symbol | Kind | Source | Present | Disposition |
 | --- | --- | --- | --- | --- |
@@ -15,7 +15,7 @@ This inventory adjudicates every package-root export before the tagged-spine bre
 | `alignComparisonSequences` | function | `src/textAlignment.ts` | yes | stable compatibility |
 | `allocateMoveIds` | function | `src/move-detection.ts` | no | breaking removal |
 | `AncillaryBindingLocator` | interface | `src/compare-types.ts` | yes | stable compatibility |
-| `AncillaryFallbackDiagnostics` | interface | `src/compare-types.ts` | yes | deprecate one release |
+| `AncillaryFallbackDiagnostics` | type | `src/compare-types.ts` | no | breaking removal |
 | `AncillaryFieldEvidence` | interface | `src/compare-types.ts` | yes | stable compatibility |
 | `AncillaryFieldInstructionKind` | type | `src/compare-types.ts` | yes | stable compatibility |
 | `AncillaryFieldLocator` | interface | `src/compare-types.ts` | yes | stable compatibility |
@@ -46,7 +46,7 @@ This inventory adjudicates every package-root export before the tagged-spine bre
 | `collectPreservedMoveNames` | function | `src/move-detection.ts` | no | breaking removal |
 | `COMPARE_REVISION_GROUPINGS` | value | `src/compare-types.ts` | yes | stable compatibility |
 | `compareDocuments` | function | `src/index.ts` | yes | stable compatibility |
-| `compareDocumentsAtomizer` | function | `src/tagged/pipeline.ts` | yes | deprecate one release |
+| `compareDocumentsAtomizer` | function | `src/tagged/pipeline.ts` | no | breaking removal |
 | `compareFormattingFidelity` | function | `src/tagged/formattingFidelity.ts` | yes | stable compatibility |
 | `CompareOptions` | interface | `src/compare-types.ts` | yes | stable compatibility |
 | `compareProjectedFormattingFidelity` | function | `src/tagged/formattingFidelity.ts` | yes | stable compatibility |
@@ -68,13 +68,13 @@ This inventory adjudicates every package-root export before the tagged-spine bre
 | `ComparisonInputError` | class | `src/errors.ts` | yes | stable compatibility |
 | `ComparisonInternalError` | class | `src/errors.ts` | yes | stable compatibility |
 | `ComparisonLimits` | interface | `src/compare-types.ts` | yes | stable compatibility |
-| `ComparisonStrategy` | type | `src/compare-types.ts` | yes | deprecate one release |
-| `ComparisonStrategyFallbackReason` | type | `src/compare-types.ts` | yes | deprecate one release |
+| `ComparisonStrategy` | type | `src/compare-types.ts` | no | breaking removal |
+| `ComparisonStrategyFallbackReason` | type | `src/compare-types.ts` | no | breaking removal |
 | `ComparisonTimeoutError` | class | `src/errors.ts` | yes | stable compatibility |
 | `ComparisonUnit` | interface | `@usejunior/docx-core` | no | breaking removal |
 | `ComparisonUnitAtom` | interface | `@usejunior/docx-core` | no | breaking removal |
 | `computeAtomLcs` | function | `src/baselines/atomizer/atomLcs.ts` | no | breaking removal |
-| `countWords` | function | `src/textSimilarity.ts` | yes | deprecate one release |
+| `countWords` | function | `src/textSimilarity.ts` | no | breaking removal |
 | `CreateAtomOptions` | interface | `src/atomizer.ts` | no | breaking removal |
 | `createComparisonUnitAtom` | function | `src/atomizer.ts` | no | breaking removal |
 | `createRevisionIdState` | function | `src/move-detection.ts` | no | breaking removal |
@@ -112,7 +112,7 @@ This inventory adjudicates every package-root export before the tagged-spine bre
 | `getStatusFromRevisionTracking` | function | `src/atomizer.ts` | no | breaking removal |
 | `groupElementsByTagNameNS` | function | `src/markupCompatibility.ts` | yes | stable compatibility |
 | `groupIntoBlocks` | function | `src/move-detection.ts` | no | breaking removal |
-| `hasFldCharInsideDel` | function | `@usejunior/docx-core` | yes | deprecate one release |
+| `hasFldCharInsideDel` | function | `@usejunior/docx-core` | no | breaking removal |
 | `hashElement` | function | `src/atomizer.ts` | no | breaking removal |
 | `IdentityInterner` | class | `src/atomizer.ts` | no | breaking removal |
 | `isLeafNode` | function | `src/atomizer.ts` | no | breaking removal |
@@ -141,22 +141,22 @@ This inventory adjudicates every package-root export before the tagged-spine bre
 | `parseCompareRevisionGrouping` | function | `src/compare-types.ts` | yes | stable compatibility |
 | `parseDocumentXml` | function | `src/tagged/xmlToWmlElement.ts` | yes | stable compatibility |
 | `ProjectedFormattingFidelity` | interface | `src/tagged/formattingFidelity.ts` | yes | stable compatibility |
-| `ReconstructionAttemptDiagnostics` | interface | `src/compare-types.ts` | yes | deprecate one release |
-| `ReconstructionBookmarkMismatchDetails` | interface | `src/compare-types.ts` | yes | deprecate one release |
-| `ReconstructionBookmarkMismatchSummary` | interface | `src/compare-types.ts` | yes | deprecate one release |
-| `ReconstructionFallbackDiagnostics` | interface | `src/compare-types.ts` | yes | deprecate one release |
-| `ReconstructionFallbackReason` | type | `src/compare-types.ts` | yes | deprecate one release |
-| `ReconstructionIdDelta` | interface | `src/compare-types.ts` | yes | deprecate one release |
-| `ReconstructionIdDeltaSummary` | interface | `src/compare-types.ts` | yes | deprecate one release |
-| `ReconstructionInplaceSuccessDiagnostics` | interface | `src/compare-types.ts` | yes | deprecate one release |
-| `ReconstructionMode` | type | `src/compare-types.ts` | yes | deprecate one release |
-| `ReconstructionRebuildSafetyDiagnostics` | interface | `src/compare-types.ts` | yes | deprecate one release |
-| `ReconstructionSafetyCheckName` | type | `src/compare-types.ts` | yes | deprecate one release |
-| `ReconstructionSafetyChecks` | interface | `src/compare-types.ts` | yes | deprecate one release |
-| `ReconstructionSafetyFailureDetails` | interface | `src/compare-types.ts` | yes | deprecate one release |
-| `ReconstructionSafetyFailureSummary` | interface | `src/compare-types.ts` | yes | deprecate one release |
-| `ReconstructionTextMismatchDetails` | interface | `src/compare-types.ts` | yes | deprecate one release |
-| `ReconstructionTextMismatchSummary` | interface | `src/compare-types.ts` | yes | deprecate one release |
+| `ReconstructionAttemptDiagnostics` | type | `src/compare-types.ts` | no | breaking removal |
+| `ReconstructionBookmarkMismatchDetails` | type | `src/compare-types.ts` | no | breaking removal |
+| `ReconstructionBookmarkMismatchSummary` | type | `src/compare-types.ts` | no | breaking removal |
+| `ReconstructionFallbackDiagnostics` | type | `src/compare-types.ts` | no | breaking removal |
+| `ReconstructionFallbackReason` | type | `src/compare-types.ts` | no | breaking removal |
+| `ReconstructionIdDelta` | type | `src/compare-types.ts` | no | breaking removal |
+| `ReconstructionIdDeltaSummary` | type | `src/compare-types.ts` | no | breaking removal |
+| `ReconstructionInplaceSuccessDiagnostics` | type | `src/compare-types.ts` | no | breaking removal |
+| `ReconstructionMode` | type | `src/compare-types.ts` | no | breaking removal |
+| `ReconstructionRebuildSafetyDiagnostics` | type | `src/compare-types.ts` | no | breaking removal |
+| `ReconstructionSafetyCheckName` | type | `src/compare-types.ts` | no | breaking removal |
+| `ReconstructionSafetyChecks` | type | `src/compare-types.ts` | no | breaking removal |
+| `ReconstructionSafetyFailureDetails` | type | `src/compare-types.ts` | no | breaking removal |
+| `ReconstructionSafetyFailureSummary` | type | `src/compare-types.ts` | no | breaking removal |
+| `ReconstructionTextMismatchDetails` | type | `src/compare-types.ts` | no | breaking removal |
+| `ReconstructionTextMismatchSummary` | type | `src/compare-types.ts` | no | breaking removal |
 | `rejectAllChanges` | function | `src/tagged/trackChangesAcceptorAst.ts` | yes | stable compatibility |
 | `RequiredNamespace` | interface | `src/markupCompatibility.ts` | yes | stable compatibility |
 | `RevisionIdState` | interface | `src/move-detection.ts` | no | breaking removal |
@@ -168,7 +168,7 @@ This inventory adjudicates every package-root export before the tagged-spine bre
 | `TaggedPublicationSafetyCheckName` | type | `src/compare-types.ts` | yes | stable compatibility |
 | `TaggedPublicationSafetyChecks` | interface | `src/compare-types.ts` | yes | stable compatibility |
 | `TaggedPublicationSafetyError` | class | `src/tagged/pipeline.ts` | yes | stable compatibility |
-| `TaggedTreeFallbackDiagnostics` | interface | `src/compare-types.ts` | yes | deprecate one release |
+| `TaggedTreeFallbackDiagnostics` | type | `src/compare-types.ts` | no | breaking removal |
 | `TextBoxRevisionChange` | interface | `src/tagged/textBoxRevisionSafety.ts` | yes | stable compatibility |
 | `tokenizeComparisonText` | function | `src/textAlignment.ts` | yes | stable compatibility |
 | `UnrepresentedChange` | interface | `src/compare-types.ts` | yes | stable compatibility |

@@ -14,7 +14,7 @@ import {
   parseXml,
 } from '@usejunior/docx-core';
 import { describe, expect } from 'vitest';
-import { compareDocumentsAtomizer } from '../index.js';
+import { compareDocumentsAtomizer } from '../tagged/pipeline.js';
 import { testAllure } from '../testing/allure-test.js';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';

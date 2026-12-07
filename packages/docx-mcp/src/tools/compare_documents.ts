@@ -150,6 +150,8 @@ export async function compareDocuments_tool(
       detectMoves: params.compare_moves,
       revisionGrouping,
       ...(revisionDate === undefined ? {} : { date: revisionDate }),
+      // The MCP client compares the user's own files: return the full error.
+      errorDetail: 'full',
     });
 
     // Validate and write output

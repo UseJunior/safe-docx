@@ -1,7 +1,7 @@
 /**
  * Integration Tests — Cross-story field-closure check at the pipeline level (#212)
  *
- * Verifies that `compareDocumentsAtomizer`'s round-trip safety evaluation
+ * Verifies that `compareDocuments`'s round-trip safety evaluation
  * runs `validateFieldStructure` per ECMA-376 story (document body + each
  * footnote/endnote entry) using sidecars from BOTH archives. A cross-story
  * unbalanced field — one whose `fldChar begin`/`end` markers straddle the
@@ -12,7 +12,10 @@
 import { describe, expect } from 'vitest';
 import JSZip from 'jszip';
 import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
-import { AncillaryStorySafetyError, compareDocumentsAtomizer as compareDocuments } from '@usejunior/docx-compare';
+import { AncillaryStorySafetyError, compareDocuments } from '@usejunior/docx-compare';
+
+// Comparisons here pass errorDetail: 'full' because the tests read failure
+// details, which the default 'redacted' removes.
 
 const TEST_FEATURE = 'Cross-story Field Closure (#212)';
 const test = testAllure
@@ -152,6 +155,7 @@ describe('Cross-story field-closure check (issue #212) — pipeline-level', () =
 
       await when('compared in inplace mode', async () => {
         rejection = compareDocuments(original, revised, {
+        errorDetail: 'full',
         });
       });
 
@@ -210,6 +214,7 @@ describe('Cross-story field-closure check (issue #212) — pipeline-level', () =
 
       await when('compared in inplace mode', async () => {
         rejection = compareDocuments(original, revised, {
+        errorDetail: 'full',
         });
       });
 
@@ -259,6 +264,7 @@ describe('Cross-story field-closure check (issue #212) — pipeline-level', () =
 
       await when('compared in inplace mode', async () => {
         result = await compareDocuments(original, revised, {
+        errorDetail: 'full',
         });
         await attachPrettyJson('comparison-metadata.json', {
           engine: result.engine,

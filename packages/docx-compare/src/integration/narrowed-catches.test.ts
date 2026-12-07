@@ -11,10 +11,16 @@
 
 import { afterEach, describe, expect, vi } from 'vitest';
 import { buildSyntheticDocx, DocxArchive, XmlPartParseError } from '@usejunior/docx-core';
-import { compareDocuments, ComparisonInternalError, NoteDefinitionComparisonDeclinedError } from '../index.js';
+import { compareDocuments as compareDocumentsRedacted, ComparisonInternalError, NoteDefinitionComparisonDeclinedError } from '../index.js';
 import { AncillaryStorySafetyError, evaluateAncillaryFieldSafety } from '../tagged/ancillaryFieldSafety.js';
 import { normalizeExplicitStorySlots } from '../tagged/storySlotNormalization.js';
 import { testAllure } from '../testing/allure-test.js';
+
+// These tests read refusal details, which the default errorDetail
+// ('redacted') removes; ask for them explicitly.
+const compareDocuments: typeof compareDocumentsRedacted = (original, revised, options = {}) =>
+  compareDocumentsRedacted(original, revised, { errorDetail: 'full', ...options });
+
 
 const TEST_FEATURE = 'add-docx-compare-v1-contract';
 

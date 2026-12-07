@@ -15,13 +15,16 @@
 import { describe, expect } from 'vitest';
 import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { compareDocumentsAtomizer as compareDocuments } from '@usejunior/docx-compare';
+import { compareDocuments } from '@usejunior/docx-compare';
 import { DocxArchive } from '../shared/docx/DocxArchive.js';
 import {
   acceptAllChanges,
   extractTextWithParagraphs,
   rejectAllChanges,
 } from '@usejunior/docx-compare';
+
+// Comparisons here pass errorDetail: 'full' because the tests read failure
+// details, which the default 'redacted' removes.
 
 // =============================================================================
 // Fixture: Dedicated-run PAGEREF field (field chars in separate runs)
@@ -161,6 +164,7 @@ describe('Collapsed field inplace reconstruction', () => {
       let result: Awaited<ReturnType<typeof compareDocuments>>;
       await when('compared in inplace mode', async () => {
         result = await compareDocuments(original, revised, {
+        errorDetail: 'full',
         });
         const archive = await DocxArchive.load(result.document);
         resultXml = await archive.getDocumentXml();
@@ -205,6 +209,7 @@ describe('Collapsed field inplace reconstruction', () => {
           buildDocxFromBodyXml(DEDICATED_RUN_FIELD_REVISED),
         ]);
         const result = await compareDocuments(original, revised, {
+        errorDetail: 'full',
         });
         const archive = await DocxArchive.load(result.document);
         xml = await archive.getDocumentXml();
@@ -228,6 +233,7 @@ describe('Collapsed field inplace reconstruction', () => {
           buildDocxFromBodyXml(DEDICATED_RUN_FIELD_REVISED),
         ]);
         const result = await compareDocuments(original, revised, {
+        errorDetail: 'full',
         });
         const archive = await DocxArchive.load(result.document);
         xml = await archive.getDocumentXml();
@@ -245,6 +251,7 @@ describe('Collapsed field inplace reconstruction', () => {
           buildDocxFromBodyXml(DEDICATED_RUN_FIELD_REVISED),
         ]);
         const result = await compareDocuments(original, revised, {
+        errorDetail: 'full',
         });
         const archive = await DocxArchive.load(result.document);
         xml = await archive.getDocumentXml();
@@ -264,6 +271,7 @@ describe('Collapsed field inplace reconstruction', () => {
           buildDocxFromBodyXml(DEDICATED_RUN_FIELD_REVISED),
         ]);
         const result = await compareDocuments(original, revised, {
+        errorDetail: 'full',
         });
         const archive = await DocxArchive.load(result.document);
         xml = await archive.getDocumentXml();
@@ -283,6 +291,7 @@ describe('Collapsed field inplace reconstruction', () => {
           buildDocxFromBodyXml(DEDICATED_RUN_FIELD_REVISED),
         ]);
         result = await compareDocuments(original, revised, {
+        errorDetail: 'full',
         });
       });
       await then('the result names the sole tagged engine', async () => {
@@ -306,6 +315,7 @@ describe('Collapsed field inplace reconstruction', () => {
           buildDocxFromBodyXml(MIXED_RUN_FIELD_REVISED),
         ]);
         const result = await compareDocuments(original, revised, {
+        errorDetail: 'full',
         });
         const archive = await DocxArchive.load(result.document);
         xml = await archive.getDocumentXml();
@@ -332,6 +342,7 @@ describe('Collapsed field inplace reconstruction', () => {
           buildDocxFromBodyXml(MIXED_RUN_FIELD_REVISED),
         ]);
         const result = await compareDocuments(original, revised, {
+        errorDetail: 'full',
         });
         const archive = await DocxArchive.load(result.document);
         xml = await archive.getDocumentXml();
@@ -351,6 +362,7 @@ describe('Collapsed field inplace reconstruction', () => {
           buildDocxFromBodyXml(MIXED_RUN_FIELD_REVISED),
         ]);
         const result = await compareDocuments(original, revised, {
+        errorDetail: 'full',
         });
         const archive = await DocxArchive.load(result.document);
         xml = await archive.getDocumentXml();
@@ -370,6 +382,7 @@ describe('Collapsed field inplace reconstruction', () => {
           buildDocxFromBodyXml(MIXED_RUN_FIELD_REVISED),
         ]);
         const result = await compareDocuments(original, revised, {
+        errorDetail: 'full',
         });
         const archive = await DocxArchive.load(result.document);
         xml = await archive.getDocumentXml();
@@ -395,6 +408,7 @@ describe('Collapsed field inplace reconstruction', () => {
           buildDocxFromBodyXml(DEDICATED_RUN_FIELD_REVISED),
         ]);
         const result = await compareDocuments(original, revised, {
+        errorDetail: 'full',
         });
         const archive = await DocxArchive.load(result.document);
         xml = await archive.getDocumentXml();
@@ -436,6 +450,7 @@ describe('Collapsed field inplace reconstruction', () => {
         ]);
 
         const result = await compareDocuments(original, revised, {
+        errorDetail: 'full',
         });
 
         const archive = await DocxArchive.load(result.document);

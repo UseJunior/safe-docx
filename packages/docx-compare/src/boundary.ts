@@ -27,7 +27,7 @@ export interface ComparisonBoundaryOptions {
 
 export async function atComparisonBoundary<T>(
   run: () => Promise<T>,
-  { errorDetail = 'full', limits, timeBudgetMs }: ComparisonBoundaryOptions = {},
+  { errorDetail = 'redacted', limits, timeBudgetMs }: ComparisonBoundaryOptions = {},
 ): Promise<T> {
   try {
     // Validated here, not only in compareDocuments, so every public entry
