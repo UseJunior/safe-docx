@@ -2484,7 +2484,7 @@
       },
       "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
       "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:ind",
-      "claimRationale": "`w:ind` sets a paragraph's indentation. A `docx-markdoc create`\n`{% paragraph-layout %}` paragraph carries `w:left`, `w:firstLine` and\n`w:hanging` in twips (`w:hanging` never larger than `w:left`, so the first\nline stays inside the text area). `w:firstLine` and `w:hanging` are mutually\nexclusive (if both are present, `w:firstLine` is ignored), so `create`\nrejects a tag that asks for both, and `pull` writes no tag for an added or\nretyped paragraph that sets both (it reports the formatting instead). The\nread-back reads every attribute of a body paragraph's direct `w:ind`, and the\nbuild compares it with the source. A `{% front-list %}` entry carries\n`w:left` and `w:hanging` of one size, the title column. Style-level indents, `w:start`/`w:end` and\nthe character-unit attributes are not written by `create`.",
+      "claimRationale": "`w:ind` sets a paragraph's indentation. A `docx-markdoc create`\n`{% paragraph-layout %}` paragraph carries `w:left`, `w:firstLine` and\n`w:hanging` in twips (`w:hanging` never larger than `w:left`, so the first\nline stays inside the text area). `w:firstLine` and `w:hanging` are mutually\nexclusive (if both are present, `w:firstLine` is ignored), so `create`\nrejects a tag that asks for both, and `pull` writes no tag for an added or\nretyped paragraph that sets both (it reports the formatting instead). The\nread-back reads every attribute of a body paragraph's direct `w:ind`, and the\nbuild compares it with the source. A named paragraph style of the style\nprofile carries its `w:left`, `w:firstLine` or `w:hanging` in its own\n`w:pPr`, under the same rules, and a tag's direct indents over the style's\nare held to them as a whole. A `{% front-list %}` entry carries\n`w:left` and `w:hanging` of one size, the title column. `w:start`/`w:end` and the character-unit\nattributes are not written by `create`.",
       "evidence": [
         {
           "kind": "source",
@@ -2728,7 +2728,7 @@
       },
       "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
       "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:pStyle",
-      "claimRationale": "Part 1 §17.3.1.27 defines `w:pStyle` as a paragraph's referenced style. The\ngreenfield compiler resolves each canonical body role to an explicit style ID,\nrequires that ID in the template style table, emits it under `w:pPr`, and\nreloads the package to verify the resolved body/style projection.",
+      "claimRationale": "Part 1 §17.3.1.27 defines `w:pStyle` as a paragraph's referenced style. The\ngreenfield compiler resolves each canonical body role to an explicit style ID,\nrequires that ID in the template style table, emits it under `w:pPr`, and\nreloads the package to verify the resolved body/style projection.\n`docx-markdoc create` writes a `{% paragraph-layout style=\"…\" %}` paragraph\nwith `w:pStyle` naming a named paragraph style of the style profile, which it\ndeclares in styles.xml; a name the profile does not define fails before any\noutput. The read-back reads a body paragraph's `w:pStyle` when it is not one\nof create's own styles, and the build compares it with the source.",
       "evidence": [
         {
           "kind": "source",
@@ -2737,6 +2737,14 @@
         {
           "kind": "test",
           "path": "packages/docx-markdoc/src/greenfield.test.ts"
+        },
+        {
+          "kind": "source",
+          "path": "packages/docx-markdoc/src/create/readback.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-markdoc/src/create/named-paragraph-styles.test.ts"
         }
       ]
     },
@@ -4244,7 +4252,7 @@
       },
       "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
       "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:style",
-      "claimRationale": "Each declared `StyleSpec` becomes a `w:style` carrying `w:type`,\n`w:styleId`, `w:name`, optional `w:basedOn`/`w:next` links, and `w:pPr` /\n`w:rPr` built by the same shared property builders the body emitters use —\nso a style definition and direct formatting can never serialize a property\ndifferently. Dangling `basedOn`/`next`/paragraph references are rejected\nat spec validation, before any XML is built.",
+      "claimRationale": "Each declared `StyleSpec` becomes a `w:style` carrying `w:type`,\n`w:styleId`, `w:name`, optional `w:basedOn`/`w:next` links, and `w:pPr` /\n`w:rPr` built by the same shared property builders the body emitters use —\nso a style definition and direct formatting can never serialize a property\ndifferently. Dangling `basedOn`/`next`/paragraph references are rejected\nat spec validation, before any XML is built. `docx-markdoc create` declares\neach named paragraph style of its style profile this way, based on Body Text\nor Normal and naming no next style, and reads every style it does not\ndeclare for itself back from styles.xml against the profile.",
       "evidence": [
         {
           "kind": "source",
@@ -4257,6 +4265,10 @@
         {
           "kind": "source",
           "path": "packages/docx-core/src/generation/validate-spec.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-markdoc/src/create/named-paragraph-styles.test.ts"
         }
       ]
     },

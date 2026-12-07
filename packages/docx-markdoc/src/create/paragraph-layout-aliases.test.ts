@@ -154,7 +154,7 @@ describe('Traceability: OOXML aliases and descriptive attribute errors on create
       const unrelated = await failure(layout('id="x"'));
       expect(unrelated?.code).toBe('UNSUPPORTED_CREATION_ATTRIBUTE');
       expect(unrelated?.message).not.toMatch(/did you mean/u);
-      expect(unrelated?.message).toMatch(/it admits align, indent-left, indent-first, indent-hanging, keep-with-next \(or keepNext\) and keep-lines \(or keepLines\)/u);
+      expect(unrelated?.message).toMatch(/it admits align, indent-left, indent-first, indent-hanging, keep-with-next \(or keepNext\), keep-lines \(or keepLines\) and style/u);
       // An unknown name far from every attribute gets the list too.
       expect((await failure(layout('indent-right="0.5"')))?.message).toMatch(/does not admit attribute 'indent-right'; it admits align/u);
     },

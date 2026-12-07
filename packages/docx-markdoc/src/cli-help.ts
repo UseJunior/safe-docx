@@ -161,7 +161,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       ['<output-dir>', 'Directory for the outputs; created when missing.'],
     ],
     options: [
-      ['--style-profile <profile.json>', 'Override font, sizePt, spacingAfterPt, lineSpacing, marginsIn, titleSizePt, signatureTabIn or justify.'],
+      ['--style-profile <profile.json>', 'Override font, sizePt, spacingAfterPt, lineSpacing, marginsIn, titleSizePt, signatureTabIn or justify, and define named paragraphStyles for {% paragraph-layout style="..." %}.'],
       ['--no-pdf', 'Skip the PDF render and its word check.'],
       ['--require-pdf', 'Fail when LibreOffice or pdftotext is missing instead of skipping the PDF.'],
       ['--replace', 'Rebuild over existing outputs, only when <stem>.docx is the DOCX the last build certified.'],
@@ -309,7 +309,7 @@ const CREATION_TAG_HELP: Readonly<Record<string, string>> = {
   'esign-anchor': '{% esign-anchor %}{{sig:Alice}}{% /esign-anchor %}: place a white 1-point text marker for e-signature field placement on a white page',
   center: '{% center %}...{% /center %}: a centred paragraph',
   legend: '{% legend %}...{% /legend %}: a legend, such as a signature-page notice, kept with the block before it',
-  'paragraph-layout': `{% paragraph-layout ... %}...{% /paragraph-layout %}: body paragraphs with their own layout; align=${either(PARAGRAPH_LAYOUT_ALIGNMENTS)}, indent-left=${either(PARAGRAPH_LAYOUT_LEFT_INDENTS)} (inches), indent-first=${either(PARAGRAPH_LAYOUT_FIRST_LINE_INDENTS)} (inches, first line only, not with indent-hanging), indent-hanging=${either(PARAGRAPH_LAYOUT_HANGING_INDENTS)} (inches, at most indent-left), keep-with-next=true (stay on the page of the next paragraph), keep-lines=true (keep all lines on one page); OOXML aliases ${PARAGRAPH_LAYOUT_ATTRIBUTE_SPECS.flatMap((spec) => (spec.aliases ?? []).map((alias) => `${alias}=true for ${spec.name}`)).join(', ')} (not both spellings on one tag); indents are inches, never twips (w:ind 720 is 0.5), and align=justify is w:jc both`,
+  'paragraph-layout': `{% paragraph-layout ... %}...{% /paragraph-layout %}: body paragraphs with their own layout; align=${either(PARAGRAPH_LAYOUT_ALIGNMENTS)}, indent-left=${either(PARAGRAPH_LAYOUT_LEFT_INDENTS)} (inches), indent-first=${either(PARAGRAPH_LAYOUT_FIRST_LINE_INDENTS)} (inches, first line only, not with indent-hanging), indent-hanging=${either(PARAGRAPH_LAYOUT_HANGING_INDENTS)} (inches, at most indent-left), keep-with-next=true (stay on the page of the next paragraph), keep-lines=true (keep all lines on one page), style="<name>" (a paragraph style the style profile defines under paragraphStyles, written as w:pStyle; the other attributes override it); OOXML aliases ${PARAGRAPH_LAYOUT_ATTRIBUTE_SPECS.flatMap((spec) => (spec.aliases ?? []).map((alias) => `${alias}=true for ${spec.name}`)).join(', ')} (not both spellings on one tag); indents are inches, never twips (w:ind 720 is 0.5), and align=justify is w:jc both`,
   'front-list': `{% front-list tab=... %}...{% /front-list %}: an index of exhibits or schedules, one entry per line written as a label, one TAB character and a title ("Exhibit A<TAB>Form of Note"); the title column starts at tab=${either(FRONT_LIST_TABS)} (inches from the margin, default ${FRONT_LIST_DEFAULT_TAB}, never twips) and a long title wraps under it; type a real TAB (no escape), outside bold and tags`,
   signer: '{% signer name="..." date="..." /%}: a signature block',
   'page-break': '{% page-break /%}: start the next block on a new page',
