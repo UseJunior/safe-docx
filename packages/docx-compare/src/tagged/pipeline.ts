@@ -177,7 +177,13 @@ import {
 import { atComparisonBoundary } from '../boundary.js';
 import { choosePlaceholderRevisionDate, finalizePlaceholderRevisionDates } from '../revisionDateOmission.js';
 import { admitComparisonInputs, enforceParagraphLimit, type AdmittedComparisonInputs } from '../admission.js';
-import { documentWideKeyPartPaths, documentWideKeys, planUnchangedRunElision, restoreElidedRuns } from './unchangedRunElision.js';
+import {
+  documentWideKeyPartPaths,
+  documentWideKeys,
+  planUnchangedRunElision,
+  restoreElidedRuns,
+  restoredBlocksMentionBookmarks,
+} from './unchangedRunElision.js';
 import type { ComparisonLimits } from '../compare-types.js';
 import { inDegradationStory, recordDegradation, recordDegradations } from '../degradations.js';
 import { isReservedNoteEntry } from './reservedNoteEntry.js';
@@ -2540,19 +2546,32 @@ export async function compareAdmittedDocuments(
   // Every story stamps the placeholder, which marks this comparison's own
   // revisions until it becomes finalDate at the end.
   const placeholder = await choosePlaceholderRevisionDate([original, revised]);
-  const compare = (left: Buffer, right: Buffer) => recordDegradations(
+  const compare = (left: Buffer, right: Buffer, overrides: Partial<AtomizerOptions> = {}) => recordDegradations(
     'word/document.xml',
-    () => runTaggedComparison(left, right, { ...options, date: placeholder }),
+    () => runTaggedComparison(left, right, { ...options, date: placeholder, ...overrides }),
   );
   const plan = await planElision(original, revised, options);
   let compared: Awaited<ReturnType<typeof compare>> | undefined;
   if (plan) {
     countOperation('elision.elidedBlocks', plan.elidedBlocks);
     enforceParagraphLimit(admitted, plan.paragraphs);
-    const reduced = await compare(plan.original, plan.revised);
-    const document = await restoreUnchangedRuns(reduced.result.document, plan);
-    if (document) compared = { ...reduced, result: { ...reduced.result, document } };
-    else countOperation('elision.restoreFallback');
+    // Bookmark renames are held until this attempt is kept: a rename whose
+    // old name a restored field or anchor mentions would have been rewritten
+    // there by the full comparison, so that attempt is discarded.
+    const renames: Array<ReadonlyMap<string, string>> = [];
+    const reduced = await compare(plan.original, plan.revised, {
+      onOriginalBookmarkRenames: (map) => { renames.push(map); },
+    });
+    const renamedNames = renames.flatMap((map) => [...map.keys()]);
+    const document = restoredBlocksMentionBookmarks(plan, renamedNames)
+      ? undefined
+      : await restoreUnchangedRuns(reduced.result.document, plan);
+    if (document) {
+      compared = { ...reduced, result: { ...reduced.result, document } };
+      for (const map of renames) options.onOriginalBookmarkRenames?.(map);
+    } else {
+      countOperation('elision.restoreFallback');
+    }
   }
   if (!compared) {
     enforceParagraphLimit(admitted);

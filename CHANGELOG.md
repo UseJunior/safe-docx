@@ -9,10 +9,12 @@
   both sides by a placeholder, the reduced pair is compared once (moves between
   changed passages are still found), and the revised blocks are put back. Only
   self-contained blocks are set aside: no section properties, note or comment
-  references, relationship references, drawings, text boxes, data bindings,
-  input revisions, fields, bookmarks or comment ranges crossing the block, or
-  paragraph ids, bookmark ids or names, or comment range ids held elsewhere;
-  markup the planner cannot read plainly is compared in full. Redlines and
+  references, comment ranges, relationship references, drawings, text boxes,
+  data bindings, input revisions, fields or bookmarks crossing the block,
+  bookmark ids that are not plain decimals, or paragraph ids or bookmark ids
+  or names held elsewhere; markup the planner cannot read plainly is compared
+  in full, and so is a pair where the comparison renames a bookmark that a
+  set-aside block refers to. Redlines and
   statistics equal the full comparison's apart from revision-identifier
   numbering; on every pair of the real-document corpus they do. The GOV.UK
   schedules with three words changed compare 4,031 of 12,634 paragraphs: under

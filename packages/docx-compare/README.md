@@ -317,17 +317,20 @@ still covers every change. Each placeholder in the redline is then replaced
 by the revised document's blocks.
 
 Only a self-contained block is set aside: none holding section properties,
-a footnote, endnote or comment reference, a relationship reference
-(hyperlink, picture), a drawing, text box, embedded object or data binding,
-a revision already in the input, a field, bookmark or comment range that
-opens, separates or closes outside it, or a paragraph id, bookmark id or
-name, or comment range id found elsewhere in either document. A block is also compared when its markup is not written
+a footnote, endnote or comment reference, a comment range, a relationship
+reference (hyperlink, picture), a drawing, text box, embedded object or data
+binding, a revision already in the input, a field or bookmark that opens,
+separates or closes outside it, a bookmark id written other than as a plain
+decimal, or a paragraph id or bookmark id or name found elsewhere in either
+document. A block is also compared when its markup is not written
 the plain way Word writes it (a namespace declared inside it,
 single-quoted or entity-bearing attribute values), or when a prefix it
 uses names different namespaces in the two documents. Documents whose main
 part holds a comment, CDATA section, processing instruction or document
 type declaration, or declares a namespace on the body, are compared in
-full. If a placeholder does not
+full. When the comparison renames a bookmark that a set-aside field or
+internal link refers to, it compares the full documents, so that the
+reference is renamed with it. If a placeholder does not
 come back exactly once and unchanged, the full documents are compared
 instead; if the full documents are over the paragraph limit, that refusal
 comes after the reduced comparison.

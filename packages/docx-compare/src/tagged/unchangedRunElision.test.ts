@@ -19,7 +19,7 @@ import {
 } from '@usejunior/docx-core';
 import { compareDocuments, DocumentTooLargeError } from '../index.js';
 import { compareDocumentsAtomizer } from './pipeline.js';
-import { isSelfContainedBlock, patienceAnchors, planUnchangedRunElision } from './unchangedRunElision.js';
+import { documentWideKeys, isSelfContainedBlock, patienceAnchors, planUnchangedRunElision } from './unchangedRunElision.js';
 import { testAllure } from '../testing/allure-test.js';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 
@@ -157,6 +157,9 @@ describe('unchanged-run elision', () => {
         ['comment inside the block', p('<!-- note -->')],
         ['data-bound content', p('<w:sdt><w:sdtPr><w:dataBinding w:xpath="/a"/></w:sdtPr><w:sdtContent/></w:sdt>')],
         ['> inside an attribute value', p('<w:bookmarkStart w:name="a>b" w:id="7"/>')],
+        ['comment range held whole, its reference elsewhere', p('<w:commentRangeStart w:id="1"/><w:r><w:t>x</w:t></w:r><w:commentRangeEnd w:id="1"/>')],
+        ['signed bookmark id', p('<w:bookmarkStart w:id="+2" w:name="a"/><w:bookmarkEnd w:id="+2"/>')],
+        ['zero-padded bookmark id', p('<w:bookmarkStart w:id="02" w:name="a"/><w:bookmarkEnd w:id="02"/>')],
       ] as const) {
         expect(isSelfContainedBlock(xml, 'w:p'), label).toBe(false);
       }
@@ -337,6 +340,40 @@ describe('unchanged-run elision', () => {
     const { elided, full, operations } = await compareBothWays(validOriginal, validRevised);
     expect(operations['elision.elidedBlocks']).toBeGreaterThan(0);
     expect(operations['elision.restoreFallback']).toBeUndefined();
+    expect(elided.stats).toEqual(full.stats);
+    expect(withCanonicalRevisionIds(await documentXml(elided.document)))
+      .toBe(withCanonicalRevisionIds(await documentXml(full.document)));
+  }, 120_000);
+
+  test('identifiers are counted as the comparison reads them: decimal ids by value, names after whitespace normalization', () => {
+    expect(documentWideKeys('<w:bookmarkStart w:id="+2" w:name="A\tB"/><w:bookmarkStart w:id="02" w:name="c&#9;d"/>'))
+      .toEqual(['b:2', 'n:A B', 'b:2', 'n:C\tD']);
+  });
+
+  test('a field in a set-aside block that names a bookmark the comparison renames sends the pair to the full comparison', async () => {
+    const reference = '<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r>' +
+      '<w:r><w:instrText xml:space="preserve"> REF StraddlingRange \\h </w:instrText></w:r>' +
+      '<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>clause</w:t></w:r>' +
+      '<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>';
+    const withReference = (index: number) => (index === 15 ? reference : undefined);
+    const original = await buildDocxFromBodyXml(
+      '<w:p><w:r><w:t xml:space="preserve">doomed paragraph </w:t></w:r>' +
+        '<w:bookmarkStart w:id="1" w:name="StraddlingRange"/><w:r><w:t>more doomed</w:t></w:r></w:p>' +
+        '<w:p><w:r><w:t xml:space="preserve">surviving </w:t></w:r><w:r><w:t xml:space="preserve">text </w:t></w:r>' +
+        '<w:bookmarkEnd w:id="1"/><w:r><w:t>tail</w:t></w:r></w:p>' + body(30, withReference));
+    const revised = await buildDocxFromBodyXml(
+      '<w:p><w:r><w:t xml:space="preserve">surviving </w:t></w:r><w:bookmarkStart w:id="1" w:name="StraddlingRange"/>' +
+        '<w:r><w:t xml:space="preserve">text </w:t></w:r><w:bookmarkEnd w:id="1"/><w:r><w:t>tail</w:t></w:r></w:p>' +
+        body(30, withReference));
+    const renames: Array<ReadonlyMap<string, string>> = [];
+    startOperationCounting();
+    const elided = await compareDocumentsAtomizer(original, revised, { date: DATE, onOriginalBookmarkRenames: (map) => { renames.push(map); } });
+    const operations = stopOperationCounting();
+    const full = await compareDocumentsAtomizer(original, revised, { date: DATE, elideUnchangedRuns: false });
+    expect(operations['elision.elidedBlocks']).toBeGreaterThan(0);
+    expect(operations['elision.restoreFallback']).toBe(1);
+    // Only the kept attempt's renames reach the caller.
+    expect(renames).toHaveLength(1);
     expect(elided.stats).toEqual(full.stats);
     expect(withCanonicalRevisionIds(await documentXml(elided.document)))
       .toBe(withCanonicalRevisionIds(await documentXml(full.document)));
