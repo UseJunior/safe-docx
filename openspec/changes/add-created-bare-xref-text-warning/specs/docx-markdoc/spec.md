@@ -2,14 +2,14 @@
 
 ### Requirement: Plain-text section references in creation sources
 
-`create` and `validate --create` SHALL, with `--strict` or `--fail-on-bare-xref`,
+`create` and `validate --create` SHALL, with `--warn-on-bare-xref` or `--fail-on-bare-xref`,
 report each section or article reference typed as plain text in a
 creation source as an `XREF_BARE_TEXT` warning with its source line. Without
 either flag they SHALL NOT scan for such references: no warning is printed,
 the `validate --create` JSON has no `warnings` key, and stdout, stderr and the
 exit code are those of the same command on a build without the scan. The
 library SHALL follow the same rule: `createDocumentFromMarkdoc` and
-`lintCreationSource` scan only with their `strict` or `failOnBareXref`
+`lintCreationSource` scan only with their `warnOnBareXref` or `failOnBareXref`
 option, and `lowerCreationMarkdoc` only with `scanBareReferences`, leaving
 `bareReferences` empty otherwise. An `{% xref %}` naming no target SHALL
 remain an `XREF_UNKNOWN_ID` error in every mode. A reference is the word `Section` or `Article`
@@ -45,25 +45,25 @@ name the target and say why, and SHALL offer no markup.
 
 Warnings SHALL NOT change any output: no text is rewritten, `create` exits 0
 and writes the outputs of the same build without the check, and the
-certificate does not record them. With `--strict`, `validate --create` SHALL print one
+certificate does not record them. With `--warn-on-bare-xref`, `validate --create` SHALL print one
 `warning XREF_BARE_TEXT: <message> (line N)` line per reference on stderr and
 add the warnings to its JSON only when there is one; `create` SHALL print the
 same lines on stderr. With `--fail-on-bare-xref`, each reference SHALL
 instead be an `ERROR XREF_BARE_TEXT` line, the command SHALL exit 1, and
 `create` SHALL fail before it makes the output directory, writing nothing.
-`--strict` and `--fail-on-bare-xref` without `--create` SHALL each be a
+`--warn-on-bare-xref` and `--fail-on-bare-xref` without `--create` SHALL each be a
 usage error for `validate`.
 
 #### Scenario: [SDX-MDOC-BAREXREF-01] the issue repro warns once and names sec-delivery
 - **GIVEN** the issue's source: `heading-numbers: legal`, `## Services {% #art-services %}`, `### Delivery {% #sec-delivery %}` and `As set out in Section 1.01, and see {% xref to="sec-delivery" /%}.`
-- **WHEN** `validate --create --strict` runs on it
+- **WHEN** `validate --create --warn-on-bare-xref` runs on it
 - **THEN** it SHALL exit 0 with exactly one `warning XREF_BARE_TEXT` line, for "Section 1.01" at line 10, suggesting `{% xref to="sec-delivery" /%}`
 - **AND** the xref'd reference SHALL NOT be reported
 - **AND** the JSON SHALL hold that one warning, and the source with the suggestion pasted in SHALL report nothing and carry no `warnings` key
 
 #### Scenario: [SDX-MDOC-BAREXREF-02] create warns on stderr and the outputs are unchanged by the warning
 - **GIVEN** the issue's source
-- **WHEN** `create --no-pdf --strict` builds it
+- **WHEN** `create --no-pdf --warn-on-bare-xref` builds it
 - **THEN** it SHALL exit 0 and print the same warning line on stderr
 - **AND** the DOCX SHALL keep "Section 1.01" as text beside one REF field, be byte-identical to the library build of the same source, and the certificate SHALL NOT record the warning
 
@@ -94,17 +94,18 @@ usage error for `validate`.
 
 #### Scenario: [SDX-MDOC-BAREXREF-06] by default nothing is scanned and nothing is reported
 - **GIVEN** the issue's source, which types "Section 1.01" as plain text
-- **WHEN** `validate --create` and `create --no-pdf` run on it without `--strict` or `--fail-on-bare-xref`
+- **WHEN** `validate --create` and `create --no-pdf` run on it without `--warn-on-bare-xref` or `--fail-on-bare-xref`
 - **THEN** each SHALL exit 0 with nothing on stderr
 - **AND** the `validate --create` JSON SHALL carry no `warnings` key
 - **AND** the lowering and the library build SHALL report no `bareReferences`, and `lintCreationSource` SHALL return no `warnings`
-- **AND** the DOCX SHALL be byte-identical to the one `create --strict` writes
+- **AND** the DOCX SHALL be byte-identical to the one `create --warn-on-bare-xref` writes
 - **AND** an `{% xref %}` naming a missing id SHALL still fail with `XREF_UNKNOWN_ID`
 
-#### Scenario: [SDX-MDOC-BAREXREF-07] --strict reports the warnings and exits 0
+#### Scenario: [SDX-MDOC-BAREXREF-07] --warn-on-bare-xref reports the warnings and exits 0
 - **GIVEN** a source with two plain-text references, one matching a target and one naming another document
-- **WHEN** `validate --create --strict` and `create --no-pdf --strict` run on it, and the library runs with `strict`
+- **WHEN** `validate --create --warn-on-bare-xref` and `create --no-pdf --warn-on-bare-xref` run on it, and the library runs with `warnOnBareXref`
 - **THEN** each command SHALL exit 0 with one `warning XREF_BARE_TEXT` line per reference
 - **AND** the JSON and the library results SHALL list the same two warnings
 - **AND** the same reference wrapped in `{% literal %}` SHALL no longer be reported
-- **AND** `validate --strict` without `--create` SHALL be a usage error, and both commands' help SHALL document `--strict`
+- **AND** `validate --warn-on-bare-xref` without `--create` SHALL be a usage error, and both commands' help SHALL document `--warn-on-bare-xref`
+- **AND** `--strict` SHALL be an unknown option on both commands

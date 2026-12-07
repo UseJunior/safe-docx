@@ -650,12 +650,12 @@ exit code, and a reference to another document ("Section 2.01 of the Credit
 Agreement") needs no tag. An `{% xref %}` naming a missing id is still an
 error (`XREF_UNKNOWN_ID`) in every mode.
 
-With `--strict`, both `validate --create` and `create` report each typed
+With `--warn-on-bare-xref`, both `validate --create` and `create` report each typed
 reference, which does not follow renumbering the way an `{% xref %}` does
 (#1711, #1741):
 
 ```bash
-docx-markdoc validate --create consent.mdoc --strict
+docx-markdoc validate --create consent.mdoc --warn-on-bare-xref
 ```
 
 ```text
@@ -691,7 +691,7 @@ before it makes the output directory. The rules below apply to both flags.
   note-to-draft anchors. Not scanned: the content of `{% xref %}`,
   `{% literal %}`, `{% fill %}`, `{% tc %}` and `{% esign-anchor %}`,
   `{% rationale %}` notes, attribute values and frontmatter (running headers
-  and footers). Under `--strict`, one way to silence the warning for a
+  and footers). Under `--warn-on-bare-xref`, one way to silence the warning for a
   reference to another document is to wrap it in `{% literal %}`
   (`{% literal %}Section 2.01 of the Credit Agreement{% /literal %}`).
 - In a note-to-draft anchor, a heading listed by `{% toc /%}`, or a heading
@@ -1070,7 +1070,7 @@ such as an unclosed tag, and headings below `###`.
   `heading-numbers: legal` (below), a numbered heading. An xref may sit in body text, a list item, a quote, a
   table cell or a footnote, but not inside `{% fill %}` or `{% literal %}`.
   A reference may also be typed as plain text ("Section 2(b)"); only
-  `--strict` reports it, as `warning XREF_BARE_TEXT` (see `validate --create`
+  `--warn-on-bare-xref` reports it, as `warning XREF_BARE_TEXT` (see `validate --create`
   above).
   Errors are `XREF_UNKNOWN_ID` (naming the missing id),
   `XREF_TARGET_NOT_NUMBERED`, `INVALID_CROSS_REFERENCE`, `INVALID_ID`,

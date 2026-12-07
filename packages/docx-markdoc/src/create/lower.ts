@@ -153,7 +153,7 @@ export type CreationLowering = {
    * `XREF_BARE_TEXT` warnings (#1711): each section or article reference typed
    * as plain text instead of an `{% xref %}`, with the `{% #id %}` targets whose
    * number it matches. They never change the document; see `bare-references.ts`.
-   * Empty unless the lowering ran with `scanBareReferences` (strict mode, #1741).
+   * Empty unless the lowering ran with `scanBareReferences` (`--warn-on-bare-xref` or `--fail-on-bare-xref`, #1741).
    */
   bareReferences: BareCrossReference[];
 };
@@ -161,7 +161,7 @@ export type CreationLowering = {
 /** Options of {@link lowerCreationMarkdoc} that change what it reports, never what it renders. */
 export type CreationLoweringOptions = {
   /**
-   * Strict mode (#1741): scan the source for section and article references
+   * `--warn-on-bare-xref` and `--fail-on-bare-xref` (#1741): scan the source for section and article references
    * typed as plain text and report them in `bareReferences`. Off by default,
    * so a source that types its references, as most agreements do, is not
    * reported on.
@@ -730,7 +730,7 @@ export function lowerCreationMarkdoc(source: string, profileInput?: unknown, not
   const ast = Markdoc.parse(source);
   const frontmatter = parseCreationFrontmatter(ast.attributes.frontmatter as string | undefined);
   // Read before notes resolution rewrites the tree: rationale blocks are skipped, anchors read through.
-  // Only in strict mode (#1741): by default typed references are the author's choice and are not scanned.
+  // Only on request (--warn-on-bare-xref, --fail-on-bare-xref; #1741): by default typed references are the author's choice and are not scanned.
   const bareText = options.scanBareReferences ? findBareReferenceText(ast, source) : [];
   // Notes to draft resolve first, so the rest of the grammar sees footnotes, anchors or plain text (#1708).
   const originalIndex = new Map<MarkdocNode, number>();

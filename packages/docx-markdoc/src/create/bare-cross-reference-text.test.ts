@@ -34,7 +34,7 @@ const REPRO = [
 /** The repro with its plain-text reference replaced by the markup the warning suggests. */
 const FIXED = REPRO.replace('Section 1.01,', '{% xref to="sec-delivery" /%},');
 
-/** The bare-reference warnings of a source, lowered with the scan on as strict mode runs it (#1741). */
+/** The bare-reference warnings of a source, lowered with the scan on, as --warn-on-bare-xref runs it (#1741). */
 function scanned(source: string) {
   return lowerCreationMarkdoc(source, undefined, {}, { scanBareReferences: true }).bareReferences;
 }
@@ -96,7 +96,7 @@ describe('Traceability: warning on section references typed as plain text', () =
     'Scenario: the issue repro warns once and names sec-delivery',
     async () => {
       const file = await sourceFile(REPRO);
-      const linted = await run(['validate', '--create', file, '--strict']);
+      const linted = await run(['validate', '--create', file, '--warn-on-bare-xref']);
       expect(linted.code).toBe(0);
       expect(linted.stderr).toBe('warning XREF_BARE_TEXT: "Section 1.01" is plain text and will not follow renumbering; did you mean {% xref to="sec-delivery" /%}? (line 10)\n');
       const result = JSON.parse(linted.stdout) as { valid: boolean; warnings: unknown[] };
@@ -111,7 +111,7 @@ describe('Traceability: warning on section references typed as plain text', () =
       }]);
 
       // The suggestion, pasted in, leaves nothing to report, and the JSON has no warnings key.
-      const fixed = await run(['validate', '--create', await sourceFile(FIXED), '--strict']);
+      const fixed = await run(['validate', '--create', await sourceFile(FIXED), '--warn-on-bare-xref']);
       expect(fixed).toMatchObject({ code: 0, stderr: '' });
       expect(JSON.parse(fixed.stdout)).not.toHaveProperty('warnings');
     },
@@ -122,7 +122,7 @@ describe('Traceability: warning on section references typed as plain text', () =
     async () => {
       const file = await sourceFile(REPRO);
       const outputDir = path.join(path.dirname(file), 'out');
-      const created = await run(['create', file, outputDir, '--no-pdf', '--strict']);
+      const created = await run(['create', file, outputDir, '--no-pdf', '--warn-on-bare-xref']);
       expect(created.code).toBe(0);
       expect(created.stderr).toBe('warning XREF_BARE_TEXT: "Section 1.01" is plain text and will not follow renumbering; did you mean {% xref to="sec-delivery" /%}? (line 10)\n');
       expect(created.stdout).toMatch(/^created agreement\.docx: /u);
@@ -366,24 +366,24 @@ describe('Traceability: warning on section references typed as plain text', () =
     async () => {
       const file = await sourceFile(REPRO);
 
-      // validate --create: exit 0, nothing on stderr, and the JSON is the strict JSON without its warnings key.
+      // validate --create: exit 0, nothing on stderr, and the JSON is the --warn-on-bare-xref JSON without its warnings key.
       const linted = await run(['validate', '--create', file]);
       expect(linted).toMatchObject({ code: 0, stderr: '' });
       const result = JSON.parse(linted.stdout) as Record<string, unknown>;
       expect(result).not.toHaveProperty('warnings');
-      const strictResult = JSON.parse((await run(['validate', '--create', file, '--strict'])).stdout) as Record<string, unknown>;
-      expect(strictResult.warnings).toHaveLength(1);
-      delete strictResult.warnings;
-      expect(result).toEqual(strictResult);
+      const warnedResult = JSON.parse((await run(['validate', '--create', file, '--warn-on-bare-xref'])).stdout) as Record<string, unknown>;
+      expect(warnedResult.warnings).toHaveLength(1);
+      delete warnedResult.warnings;
+      expect(result).toEqual(warnedResult);
 
-      // create: exit 0, nothing on stderr, and the same DOCX bytes as under --strict.
+      // create: exit 0, nothing on stderr, and the same DOCX bytes as under --warn-on-bare-xref.
       const plain = await run(['create', file, path.join(path.dirname(file), 'plain'), '--no-pdf']);
-      const strict = await run(['create', file, path.join(path.dirname(file), 'strict'), '--no-pdf', '--strict']);
+      const warned = await run(['create', file, path.join(path.dirname(file), 'warned'), '--no-pdf', '--warn-on-bare-xref']);
       expect(plain).toMatchObject({ code: 0, stderr: '' });
-      expect(strict.code).toBe(0);
-      expect(strict.stderr).toContain('warning XREF_BARE_TEXT');
+      expect(warned.code).toBe(0);
+      expect(warned.stderr).toContain('warning XREF_BARE_TEXT');
       const bytes = async (directory: string) => readFile(path.join(path.dirname(file), directory, 'agreement.docx'));
-      expect((await bytes('plain')).equals(await bytes('strict'))).toBe(true);
+      expect((await bytes('plain')).equals(await bytes('warned'))).toBe(true);
 
       // The library scans nothing either unless asked.
       expect(lowerCreationMarkdoc(REPRO).bareReferences).toEqual([]);
@@ -392,7 +392,7 @@ describe('Traceability: warning on section references typed as plain text', () =
 
       // An xref naming no target is an error in every mode.
       const unknown = await sourceFile(REPRO.replace('to="sec-delivery"', 'to="nope"'), 'unknown.mdoc');
-      for (const flags of [[], ['--strict']]) {
+      for (const flags of [[], ['--warn-on-bare-xref']]) {
         const failed = await run(['validate', '--create', unknown, ...flags]);
         expect(failed.code).toBe(1);
         expect(failed.stderr).toContain('ERROR XREF_UNKNOWN_ID: {% xref to="nope" /%} names no {% #nope %} target.');
@@ -401,8 +401,8 @@ describe('Traceability: warning on section references typed as plain text', () =
     90_000,
   );
 
-  test.openspec('[SDX-MDOC-BAREXREF-07] --strict reports the warnings and exits 0')(
-    'Scenario: --strict reports the warnings and exits 0',
+  test.openspec('[SDX-MDOC-BAREXREF-07] --warn-on-bare-xref reports the warnings and exits 0')(
+    'Scenario: --warn-on-bare-xref reports the warnings and exits 0',
     async () => {
       const source = legal('As set out in Section 1.01 and Section 2.01 of the Credit Agreement.');
       const file = await sourceFile(source);
@@ -412,30 +412,36 @@ describe('Traceability: warning on section references typed as plain text', () =
         '',
       ].join('\n');
 
-      const linted = await run(['validate', '--create', file, '--strict']);
+      const linted = await run(['validate', '--create', file, '--warn-on-bare-xref']);
       expect(linted).toMatchObject({ code: 0, stderr: expected });
       const warnings = (JSON.parse(linted.stdout) as { warnings: Array<{ text: string }> }).warnings;
       expect(warnings.map((warning) => warning.text)).toEqual(['Section 1.01', 'Section 2.01']);
 
-      const created = await run(['create', file, path.join(path.dirname(file), 'out'), '--no-pdf', '--strict']);
+      const created = await run(['create', file, path.join(path.dirname(file), 'out'), '--no-pdf', '--warn-on-bare-xref']);
       expect(created).toMatchObject({ code: 0, stderr: expected });
 
       // The library options report the same warnings.
-      expect((await createDocumentFromMarkdoc(source, { strict: true })).lowering.bareReferences).toEqual(warnings);
-      expect((await lintCreationSource(file, { strict: true })).warnings).toEqual(warnings);
+      expect((await createDocumentFromMarkdoc(source, { warnOnBareXref: true })).lowering.bareReferences).toEqual(warnings);
+      expect((await lintCreationSource(file, { warnOnBareXref: true })).warnings).toEqual(warnings);
 
-      // In strict mode, literal is one way to silence a reference to another document.
+      // With the warnings on, literal is one way to silence a reference to another document.
       const literal = await sourceFile(source.replace('Section 2.01 of the Credit Agreement', '{% literal %}Section 2.01 of the Credit Agreement{% /literal %}'), 'literal.mdoc');
-      const silenced = await run(['validate', '--create', literal, '--strict']);
+      const silenced = await run(['validate', '--create', literal, '--warn-on-bare-xref']);
       expect(silenced.code).toBe(0);
       expect(silenced.stderr.trimEnd().split('\n')).toEqual([expected.split('\n')[0]]);
 
-      // --strict belongs to creation sources only, and both commands document it.
-      const brownfield = await run(['validate', file, '--strict']);
+      // --warn-on-bare-xref belongs to creation sources only, and both commands document it.
+      const brownfield = await run(['validate', file, '--warn-on-bare-xref']);
       expect(brownfield.code).toBe(1);
-      expect(brownfield.stderr).toContain('--strict applies only with --create.');
-      expect(commandHelp('validate')).toContain('--strict');
-      expect(commandHelp('create')).toContain('--strict');
+      expect(brownfield.stderr).toContain('--warn-on-bare-xref applies only with --create.');
+      expect(commandHelp('validate')).toContain('--warn-on-bare-xref');
+      expect(commandHelp('create')).toContain('--warn-on-bare-xref');
+      // The opt-in is named for what it does; there is no general --strict flag.
+      for (const argv of [['validate', '--create', file, '--strict'], ['create', file, path.join(path.dirname(file), 'never'), '--strict']]) {
+        const refused = await run(argv);
+        expect(refused.code).toBe(1);
+        expect(refused.stderr).toContain('Unknown option --strict.');
+      }
     },
     90_000,
   );

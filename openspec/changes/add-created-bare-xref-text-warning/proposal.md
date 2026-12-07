@@ -1,4 +1,4 @@
-# Change: Warn on section references typed as plain text in creation sources, in strict mode
+# Change: Warn on section references typed as plain text in creation sources, on request
 
 ## Why
 `{% xref %}` writes a REF field whose cached number follows renumbering, but a
@@ -10,14 +10,14 @@ Typed references are also how most agreements are written, and safe-docx
 does not push authors to turn them into fields. Run by default, the scan was
 noise on real agreements: 48 warnings on the NVCA stock purchase agreement,
 303 (about 90 KB) on the ILPA model LPA, with false positives on regulation
-citations. So it is opt-in, behind `--strict` (issue #1741).
+citations. So it is opt-in, behind `--warn-on-bare-xref` (issue #1741).
 
 ## What Changes
 - By default `validate --create` and `create` do not scan: no warning, no
-  `warnings` key, and output and exit codes as without the scan. `--strict`
+  `warnings` key, and output and exit codes as without the scan. `--warn-on-bare-xref`
   on either command runs the scan and prints the warnings, exit code 0;
-  `--fail-on-bare-xref` implies the scan and fails. `--strict` without
-  `--create` is a usage error for `validate`. The library takes `strict` in
+  `--fail-on-bare-xref` implies the scan and fails. `--warn-on-bare-xref` without
+  `--create` is a usage error for `validate`. The library takes `warnOnBareXref` in
   `createDocumentFromMarkdoc` and `lintCreationSource`, and
   `lowerCreationMarkdoc` takes `{ scanBareReferences }`. `XREF_UNKNOWN_ID`
   is unchanged.
@@ -47,9 +47,9 @@ citations. So it is opt-in, behind `--strict` (issue #1741).
 - Where the grammar refuses an xref (a note-to-draft anchor, a heading listed
   by `{% toc /%}`, the heading or list item a `show="text"` xref shows), the
   warning names the target and says why, with no markup to paste.
-- With `--strict`, `validate --create` prints one
+- With `--warn-on-bare-xref`, `validate --create` prints one
   `warning XREF_BARE_TEXT: … (line N)` line per reference on stderr and adds a `warnings` array to its JSON when there is
-  one; `create --strict` prints the same lines on stderr. Warnings never change the
+  one; `create --warn-on-bare-xref` prints the same lines on stderr. Warnings never change the
   outputs: nothing is rewritten, and the DOCX, text mirror and certificate are
   those of the same build without the check. Exit code stays 0.
 - `--fail-on-bare-xref` on either command makes each reference an `ERROR

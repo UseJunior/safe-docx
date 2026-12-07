@@ -7,7 +7,7 @@ import { lineOf } from './validate.js';
  *
  * `{% xref %}` writes a REF field that follows renumbering; a reference typed
  * as text ("Section 1.01") does not, and goes stale silently when an Article
- * or Section is inserted above it. In strict mode only (`--strict`,
+ * or Section is inserted above it. Only on request (`--warn-on-bare-xref`,
  * `--fail-on-bare-xref`, #1741) the lowering finds such text and reports
  * each one as an `XREF_BARE_TEXT` warning, naming the `{% #id %}` whose
  * number it currently matches when there is one. By default nothing is
@@ -20,7 +20,7 @@ import { lineOf } from './validate.js';
  * table cell and footnote, with bold, italic, `{% u %}`, `{% smallcaps %}`
  * and note-to-draft anchors read through, so `**Section** 1.01` is one
  * reference. Not scanned: the text inside `{% xref %}`, `{% literal %}`
- * (in strict mode, one way to silence the warning for a reference to
+ * (with the scan on, one way to silence the warning for a reference to
  * another document),
  * `{% fill %}`, `{% tc %}` and `{% esign-anchor %}`, which cannot hold an
  * xref; `{% rationale %}` notes; attribute values; frontmatter (running

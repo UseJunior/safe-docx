@@ -22,7 +22,7 @@
   run may carry run formatting and a character style, so a TAB inside bold or
   underlined text keeps that formatting. (#1710)
 
-- `docx-markdoc validate --create` and `create` take a new `--strict` flag
+- `docx-markdoc validate --create` and `create` take a new `--warn-on-bare-xref` flag
   that reports section references typed as plain text. Each
   `Section 1.01`-style or `Article IV`-style reference outside an
   `{% xref %}` prints `warning XREF_BARE_TEXT: … (line N)` on stderr, naming
@@ -38,9 +38,9 @@
   Typed references are how most agreements are written (an NVCA stock
   purchase agreement drew 48 warnings, the ILPA model LPA 303, some on
   regulation citations), so a reference to another document needs no tag;
-  under `--strict`, `{% literal %}` is one way to silence a warning.
-  `--strict` without `--create` is a usage error for `validate`. The library
-  takes `strict` in `createDocumentFromMarkdoc` and `lintCreationSource`, and
+  under `--warn-on-bare-xref`, `{% literal %}` is one way to silence a warning.
+  `--warn-on-bare-xref` without `--create` is a usage error for `validate`. The library
+  takes `warnOnBareXref` in `createDocumentFromMarkdoc` and `lintCreationSource`, and
   `lowerCreationMarkdoc` takes `{ scanBareReferences }`; `bareReferences` is
   empty without them. An `{% xref %}` naming a missing id is still
   `XREF_UNKNOWN_ID` in every mode. (#1711, #1741)
