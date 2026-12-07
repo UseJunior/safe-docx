@@ -601,6 +601,9 @@ export function consumeTaggedPublicationStatistics(
     movedParagraphs: treeStats.movedParagraphs,
     moveFromRanges: serializedRangeStats.moveFromRanges,
     moveToRanges: serializedRangeStats.moveToRanges,
+    // Definition records are written once per package, after the stories.
+    styleDefinitionChanges: 0,
+    numberingLevelChanges: 0,
   };
   return { xml: new XMLSerializer().serializeToString(document), stats, serializedRangeStats };
 }

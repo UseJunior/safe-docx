@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- `compareDocuments` statistics gain two fields, `styleDefinitionChanges`
+  and `numberingLevelChanges`, which the MCP `compare_documents` tool and the
+  `compare-two` CLI report too. Each counts the formatting-change records
+  (`w:pPrChange` / `w:rPrChange`) the comparison writes into style
+  definitions and the document defaults, or into list levels (such as a
+  changed indent). Before, a redline whose only difference was a style, for
+  example `Normal`'s font size, reported every count as 0, so a caller
+  reading the stats concluded that nothing changed. `formatChanges` still
+  counts direct formatting in the stories only, and every other field keeps
+  its meaning. The fields are additive. (#1703)
 - `compareDocuments` tracks a header or footer that holds a simple field
   (`w:fldSimple`, such as Word's `Page <PAGE>` footer) when the header or
   footer is attached, dropped, or comes or goes with a section break. Before,

@@ -198,6 +198,25 @@ export interface CompareStats {
   moveFromRanges: number;
   /** Comparison-generated move-destination revision ranges; see moveFromRanges. */
   moveToRanges: number;
+  /**
+   * Property-change records (`w:pPrChange` / `w:rPrChange`) the comparison
+   * writes into the styles part, one per paragraph- or run-property container
+   * of a style definition or of the document defaults (`w:docDefaults`) whose
+   * formatting differs between the documents. These changes sit outside the
+   * stories, so a style-only redline reports them here with every story count
+   * at zero; formatChanges counts direct formatting in the stories only.
+   * Zero when format detection is off.
+   */
+  styleDefinitionChanges: number;
+  /**
+   * Property-change records (`w:pPrChange` / `w:rPrChange`) the comparison
+   * writes into the numbering part, one per paragraph- or number-text
+   * run-property container of a list level whose formatting (such as its
+   * indent) differs between the documents. Other list-definition differences
+   * have no revision record and are reported in `unrepresentedChanges`
+   * (scope `numbering`) instead. Zero when format detection is off.
+   */
+  numberingLevelChanges: number;
 }
 
 /** @deprecated Comparison no longer has reconstruction modes. */

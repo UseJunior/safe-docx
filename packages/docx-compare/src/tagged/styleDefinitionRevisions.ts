@@ -336,6 +336,12 @@ export async function highestRevisionId(
   return maximum;
 }
 
+export interface StyleDefinitionRevisionResult {
+  document: Buffer;
+  /** Property-change records written into the styles part. */
+  recordCount: number;
+}
+
 /**
  * Track the formatting a style definition or the document defaults change
  * between the two documents. The redline is built on the revised package, so
@@ -366,19 +372,20 @@ export async function trackStyleDefinitionChanges(
   original: Buffer,
   compared: Buffer,
   options: StyleDefinitionRevisionOptions,
-): Promise<Buffer> {
+): Promise<StyleDefinitionRevisionResult> {
+  const unchanged = { document: compared, recordCount: 0 };
   const originalArchive = await DocxArchive.load(original);
   const comparedArchive = await DocxArchive.load(compared);
   const originalPath = await stylesPartPath(originalArchive);
   const comparedPath = await stylesPartPath(comparedArchive);
-  if (!originalPath || !comparedPath) return compared;
+  if (!originalPath || !comparedPath) return unchanged;
   const originalXml = await originalArchive.getFile(originalPath);
   const comparedXml = await comparedArchive.getFile(comparedPath);
-  if (originalXml === null || comparedXml === null) return compared;
+  if (originalXml === null || comparedXml === null) return unchanged;
   const originalRoot = parseXml(originalXml).documentElement;
   const comparedDocument = parseXml(comparedXml);
   const comparedRoot = comparedDocument.documentElement;
-  if (originalRoot.namespaceURI !== W || comparedRoot.namespaceURI !== W) return compared;
+  if (originalRoot.namespaceURI !== W || comparedRoot.namespaceURI !== W) return unchanged;
 
   const originalHosts = definitionHosts(originalRoot);
   const comparedHosts = definitionHosts(comparedRoot);
@@ -396,7 +403,7 @@ export async function trackStyleDefinitionChanges(
       pending.push({ host: comparedHost, slot, record });
     }
   }
-  if (pending.length === 0) return compared;
+  if (pending.length === 0) return unchanged;
   adoptMarkupCompatibility(originalRoot, comparedRoot, pending.map(({ record }) => record));
 
   let maximum = await highestRevisionId(
@@ -414,5 +421,5 @@ export async function trackStyleDefinitionChanges(
   }
   const serialized = serializeXml(comparedDocument);
   comparedArchive.setFile(comparedPath, serialized.startsWith('<?xml') ? serialized : XML_DECLARATION + serialized);
-  return comparedArchive.save();
+  return { document: await comparedArchive.save(), recordCount: pending.length };
 }

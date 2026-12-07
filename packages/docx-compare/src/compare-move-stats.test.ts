@@ -48,6 +48,8 @@ describe('public comparison statistics report detected moves (#940)', () => {
         movedParagraphs: 1,
         moveFromRanges: 2,
         moveToRanges: 2,
+        styleDefinitionChanges: 0,
+        numberingLevelChanges: 0,
       });
     },
   );

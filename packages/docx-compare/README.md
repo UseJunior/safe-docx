@@ -352,6 +352,8 @@ publishes. Revisions already present in either input are never counted.
 | `insertedTableRows` / `deletedTableRows` | Whole table rows the comparison marks as inserted or deleted, nested tables included. |
 | `moves` / `movedParagraphs` | Detected moves, one per source/destination pair, and those whose source is a whole paragraph. Moved content is never also counted as inserted or deleted: a pure move reports `moves > 0` with every insertion and deletion field at 0. |
 | `moveFromRanges` / `moveToRanges` | Move-source and move-destination revision ranges; one whole-paragraph move usually yields more than one of each. |
+| `styleDefinitionChanges` | Formatting changes recorded in style definitions and the document defaults: one per `w:pPrChange` / `w:rPrChange` written into the styles part. A redline whose only difference is a style (for example `Normal`'s font size) reports this above 0 with every story count, `formatChanges` included, at 0. |
+| `numberingLevelChanges` | Formatting changes recorded in list levels, such as an indent: one per `w:pPrChange` / `w:rPrChange` written into the numbering part. Other list-definition differences have no revision record and are listed in `unrepresentedChanges` instead. |
 
 Known limitation: when moved content matches unmoved inserted or deleted
 text in the same paragraph, `insertedAtoms` and `deletedAtoms` can undercount

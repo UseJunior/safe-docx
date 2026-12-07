@@ -2262,6 +2262,10 @@ async function compareDocumentsTagged(
       movedParagraphs: combined.movedParagraphs + result.stats.movedParagraphs,
       moveFromRanges: combined.moveFromRanges + result.stats.moveFromRanges,
       moveToRanges: combined.moveToRanges + result.stats.moveToRanges,
+      styleDefinitionChanges:
+        combined.styleDefinitionChanges + result.stats.styleDefinitionChanges,
+      numberingLevelChanges:
+        combined.numberingLevelChanges + result.stats.numberingLevelChanges,
     }),
     {
       atomMetricVersion: 'tagged-token-v1',
@@ -2281,6 +2285,8 @@ async function compareDocumentsTagged(
       movedParagraphs: 0,
       moveFromRanges: 0,
       moveToRanges: 0,
+      styleDefinitionChanges: 0,
+      numberingLevelChanges: 0,
     },
   );
   // Section-aligned header/footer entries are not dropped here by section
@@ -2519,9 +2525,14 @@ async function runTaggedComparison(
     let numberingChanges: UnrepresentedChange[] = [];
     if (options.formatDetection?.detectFormatChanges !== false) {
       const recordOptions = { author: options.author ?? 'Comparison', date: options.date ?? new Date() };
-      result.document = await trackStyleDefinitionChanges(normalized.original, result.document, recordOptions);
-      const numbering = await trackNumberingDefinitionChanges(normalized.original, result.document, recordOptions);
+      const styles = await trackStyleDefinitionChanges(normalized.original, result.document, recordOptions);
+      const numbering = await trackNumberingDefinitionChanges(normalized.original, styles.document, recordOptions);
       result.document = numbering.document;
+      result.stats = {
+        ...result.stats,
+        styleDefinitionChanges: styles.recordCount,
+        numberingLevelChanges: numbering.recordCount,
+      };
       numberingChanges = numbering.unrepresentedChanges;
     }
     const reported = result.unrepresentedChanges && normalized.slots.length > 0

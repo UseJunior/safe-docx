@@ -36,6 +36,8 @@ const ABSTRACT_UNTRACKED_ORDER = ['styleLink', 'numStyleLink'];
 export interface NumberingDefinitionRevisionResult {
   document: Buffer;
   unrepresentedChanges: UnrepresentedChange[];
+  /** Property-change records written into the numbering part's list levels. */
+  recordCount: number;
 }
 
 /** Elements of `parent` named `localName`, keyed by `attribute`; a duplicated key maps to null. */
@@ -243,7 +245,7 @@ export async function trackNumberingDefinitionChanges(
   compared: Buffer,
   options: StyleDefinitionRevisionOptions,
 ): Promise<NumberingDefinitionRevisionResult> {
-  const unchanged = { document: compared, unrepresentedChanges: [] };
+  const unchanged = { document: compared, unrepresentedChanges: [], recordCount: 0 };
   const originalArchive = await DocxArchive.load(original);
   const comparedArchive = await DocxArchive.load(compared);
   const originalPath = await mainStoryRelatedPartPath(originalArchive, NUMBERING_RELATIONSHIP_TYPE);
@@ -396,6 +398,7 @@ export async function trackNumberingDefinitionChanges(
   };
   return {
     document,
+    recordCount: pending.length,
     unrepresentedChanges: findings.map(({ kind, detail }) => ({
       scope: 'numbering',
       kind,
