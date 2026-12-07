@@ -7,6 +7,8 @@ import {
   DocxZip,
   TRACKED_CHANGE_ELEMENT_NAME_SET,
   parseXml,
+  posix,
+  resolveDocxPartPaths,
 } from '@usejunior/docx-core';
 import { mergeSessionResolutionMetadata, resolveSessionForTool } from './session_resolution.js';
 import { getAiRevisionBaseline, splitIntroducedDiagnostics } from './ai_revision_guard.js';
@@ -53,6 +55,26 @@ function getWordAttr(element: Element, localName: string): string | null {
   );
 }
 
+/**
+ * The XML parts whose revision markup the save report counts: every XML part
+ * in the main document part's directory (`word/` in a conventional package),
+ * plus the comments, notes and other parts the main document relates to
+ * wherever they are. The main document is located through the package
+ * relationship rather than assumed at `word/document.xml` (#1704), so a
+ * package with another layout is counted too.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 11.3.10
+ */
+async function revisionSummaryPartPaths(zip: DocxZip): Promise<string[]> {
+  const paths = await resolveDocxPartPaths(zip);
+  const directory = posix.dirname(paths.document);
+  const prefix = directory === '.' || directory === '/' ? '' : `${directory}/`;
+  // Every resolved part except the Relationships part, which holds no markup.
+  const relatedPaths = new Set(Object.values(paths).filter((path) => path !== paths.documentRels));
+  return zip.listFiles().filter((fileName) =>
+    relatedPaths.has(fileName) || (fileName.startsWith(prefix) && fileName.endsWith('.xml')));
+}
+
 async function collectAiRevisionSummary(
   buffer: Buffer,
   author: string | null,
@@ -63,8 +85,7 @@ async function collectAiRevisionSummary(
   const revisionIds = new Set<number>();
   let count = 0;
 
-  for (const fileName of zip.listFiles()) {
-    if (!fileName.startsWith('word/') || !fileName.endsWith('.xml')) continue;
+  for (const fileName of await revisionSummaryPartPaths(zip)) {
     const xml = await zip.readTextOrNull(fileName);
     if (!xml) continue;
 
@@ -103,8 +124,7 @@ async function collectAiRevisionSummary(
 async function collectTrackedStats(buffer: Buffer, author: string | null): Promise<TrackedChangesStats> {
   const zip = await DocxZip.load(buffer);
   const stats: TrackedChangesStats = { insertions: 0, deletions: 0, modifications: 0 };
-  for (const fileName of zip.listFiles()) {
-    if (!fileName.startsWith('word/') || !fileName.endsWith('.xml')) continue;
+  for (const fileName of await revisionSummaryPartPaths(zip)) {
     const xml = await zip.readTextOrNull(fileName);
     if (!xml) continue;
     const doc = parseXml(xml);

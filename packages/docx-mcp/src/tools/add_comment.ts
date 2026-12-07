@@ -4,37 +4,23 @@ import { resolveSessionForTool, mergeSessionResolutionMetadata } from './session
 import { ok, err, type ToolResponse } from './types.js';
 import { DocxDocument, findUniqueSubstringMatch, type RevisionContext } from '@usejunior/docx-core';
 import { preflightAiRevisionMutation } from './ai_revision_guard.js';
+import { commentTouchedContext, replyCommentNonRevisionParts, rootCommentNonRevisionParts } from './touched_parts.js';
 
-const COMMENT_TOUCHED_CONTEXT = {
-  relationshipParts: ['word/_rels/document.xml.rels'],
-  sideParts: ['word/comments.xml', 'word/commentsExtended.xml', 'word/people.xml'],
-};
-
+// Part lists come from the document's resolved part names (#1704), read
+// after the edit so a comments part the edit created is named as created.
+//
 // Non-revision parts a *root* comment can mutate without a tracked-change
 // wrapper. Unlike the body-story w:commentReference run (which is wrapped in
-// w:ins, Table A), the w:commentRangeStart/End milestones are written to
-// word/document.xml as structural markers and are NOT revision-wrapped (Word's
-// own behavior; see SUPPORT.md Table A note), so document.xml belongs here. The
-// content-types and relationship parts are touched only when comment
-// infrastructure is bootstrapped; they are declared conservatively so the
-// manifest never under-reports a package mutation.
-const ROOT_COMMENT_NON_REVISION_PARTS = [
-  'word/document.xml',
-  'word/comments.xml',
-  'word/commentsExtended.xml',
-  'word/people.xml',
-  '[Content_Types].xml',
-  'word/_rels/document.xml.rels',
-];
-
+// w:ins, Table A), the w:commentRangeStart/End milestones are written to the
+// main document part as structural markers and are NOT revision-wrapped
+// (Word's own behavior; see SUPPORT.md Table A note), so the main document
+// belongs in the list. The content-types and relationship parts are touched
+// only when comment infrastructure is bootstrapped; they are declared
+// conservatively so the manifest never under-reports a package mutation.
+//
 // A threaded reply has no body anchor at all: the entire write is side-part
-// metadata (comments.xml text + commentsExtended.xml graph + people.xml), so no
-// tracked-change marker is emitted and document.xml is untouched.
-const REPLY_COMMENT_NON_REVISION_PARTS = [
-  'word/comments.xml',
-  'word/commentsExtended.xml',
-  'word/people.xml',
-];
+// metadata (comments text + commentsExtended graph + people), so no
+// tracked-change marker is emitted and the main document is untouched.
 
 export async function addComment(
   manager: SessionManager,
@@ -69,7 +55,7 @@ export async function addComment(
           session,
           ctx,
           async (doc, activeCtx) => { await mutate(doc, activeCtx); },
-          COMMENT_TOUCHED_CONTEXT,
+          commentTouchedContext,
         );
         if (revisionPreflight.blocked) return revisionPreflight.blocked;
 
@@ -79,8 +65,8 @@ export async function addComment(
         // side-part metadata (#122): record it in the non-revision manifest.
         manager.recordNonRevisionChange(session, {
           tool: 'add_comment',
-          parts: REPLY_COMMENT_NON_REVISION_PARTS,
-          description: `Threaded reply to comment ${parentCommentId} written to comment side-story parts (comments.xml, commentsExtended.xml, people.xml). Reply mode is package-mutation only: it has no body anchor, so no tracked-change marker is emitted and word/document.xml is untouched.`,
+          parts: replyCommentNonRevisionParts(session.doc),
+          description: `Threaded reply to comment ${parentCommentId} written to comment side-story parts (comments.xml, commentsExtended.xml, people.xml). Reply mode is package-mutation only: it has no body anchor, so no tracked-change marker is emitted and ${session.doc.getPartPaths().document} is untouched.`,
         });
         return ok(mergeSessionResolutionMetadata({
           comment_id: result.commentId,
@@ -154,7 +140,7 @@ export async function addComment(
         session,
         ctx,
         async (doc, activeCtx) => { await mutate(doc, activeCtx); },
-        COMMENT_TOUCHED_CONTEXT,
+        commentTouchedContext,
       );
       if (revisionPreflight.blocked) return revisionPreflight.blocked;
 
@@ -167,8 +153,8 @@ export async function addComment(
       // (#122): record them in the non-revision manifest.
       manager.recordNonRevisionChange(session, {
         tool: 'add_comment',
-        parts: ROOT_COMMENT_NON_REVISION_PARTS,
-        description: `Comment ${result.commentId}: body text and author metadata written to comment side parts (comments.xml, people.xml), and w:commentRangeStart/End milestones written to word/document.xml as structural markers (not revision-wrapped). Comment infrastructure and its content-type/relationship registration are created when the package lacked them. The body-story w:commentReference run is tracked separately as a w:ins revision.`,
+        parts: rootCommentNonRevisionParts(session.doc),
+        description: `Comment ${result.commentId}: body text and author metadata written to comment side parts (comments.xml, people.xml), and w:commentRangeStart/End milestones written to ${session.doc.getPartPaths().document} as structural markers (not revision-wrapped). Comment infrastructure and its content-type/relationship registration are created when the package lacked them. The body-story w:commentReference run is tracked separately as a w:ins revision.`,
       });
       return ok(mergeSessionResolutionMetadata({
         comment_id: result.commentId,
