@@ -25,7 +25,7 @@ import {
   ROUND_TRIP_LAYOUT_CHARACTERS,
 } from '../fieldComparisonSemantics.js';
 import {
-  compareDocumentsAtomizer,
+  compareDocumentsAtomizer as compareDocumentsAtomizerRedacted,
   compareParagraphTopology,
   evaluateSafetyChecks,
   finalParagraphMarkResolvesAway,
@@ -37,6 +37,12 @@ import {
   normalizeLayoutPreservingText,
   rejectAllChanges,
 } from './trackChangesAcceptorAst.js';
+
+// These tests read refusal details, which the default errorDetail
+// ('redacted') removes; ask for them explicitly.
+const compareDocumentsAtomizer: typeof compareDocumentsAtomizerRedacted = (original, revised, options = {}) =>
+  compareDocumentsAtomizerRedacted(original, revised, { errorDetail: 'full', ...options });
+
 
 const TEST_FEATURE = 'add-publication-gate-layout-topology-checks';
 const OPTIONS = { author: 'Gate Fault Injection', date: new Date('2026-11-15T00:00:00Z') };

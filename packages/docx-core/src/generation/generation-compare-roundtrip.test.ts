@@ -18,7 +18,7 @@
 import { describe, expect } from 'vitest';
 import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { generateDocx } from './compile.js';
-import { compareDocuments } from '@usejunior/docx-compare';
+import { compareDocuments as compareDocumentsRedacted } from '@usejunior/docx-compare';
 import type { CompareResult } from '@usejunior/docx-compare';
 import { DocxArchive } from '../shared/docx/DocxArchive.js';
 import {
@@ -28,6 +28,12 @@ import {
   compareTexts,
 } from '@usejunior/docx-compare';
 import type { BlockSpec, BorderSpec, DocumentSpec, HeaderFooterSpec, TableSpec } from './types.js';
+
+// These tests read refusal details, which the default errorDetail
+// ('redacted') removes; ask for them explicitly.
+const compareDocuments: typeof compareDocumentsRedacted = (original, revised, options = {}) =>
+  compareDocumentsRedacted(original, revised, { errorDetail: 'full', ...options });
+
 
 /** Plain two-column label/value table (no agreement-domain recipe). */
 function labelValueTable(rows: Array<{ label: string; value: string }>): TableSpec {

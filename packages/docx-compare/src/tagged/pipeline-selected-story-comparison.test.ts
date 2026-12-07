@@ -5,8 +5,14 @@ import { DocxArchive, OOXML, parseXml } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 import { testAllure } from '../testing/allure-test.js';
 import { extractRoundTripComparisonText } from '../fieldComparisonSemantics.js';
-import { compareDocumentsAtomizer, TaggedPublicationSafetyError } from './pipeline.js';
+import { compareDocumentsAtomizer as compareDocumentsAtomizerRedacted, TaggedPublicationSafetyError } from './pipeline.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
+
+// These tests read refusal details, which the default errorDetail
+// ('redacted') removes; ask for them explicitly.
+const compareDocumentsAtomizer: typeof compareDocumentsAtomizerRedacted = (original, revised, options = {}) =>
+  compareDocumentsAtomizerRedacted(original, revised, { errorDetail: 'full', ...options });
+
 
 const HEADER_RELATIONSHIP =
   'http://schemas.openxmlformats.org/officeDocument/2006/relationships/header';

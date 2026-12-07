@@ -1,8 +1,14 @@
 import JSZip from 'jszip';
 import { describe, expect } from 'vitest';
-import { compareDocumentsAtomizer } from './pipeline.js';
+import { compareDocumentsAtomizer as compareDocumentsAtomizerRedacted } from './pipeline.js';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
+
+// These tests read refusal details, which the default errorDetail
+// ('redacted') removes; ask for them explicitly.
+const compareDocumentsAtomizer: typeof compareDocumentsAtomizerRedacted = (original, revised, options = {}) =>
+  compareDocumentsAtomizerRedacted(original, revised, { errorDetail: 'full', ...options });
+
 
 const test = testAllure
   .epic('Document Comparison')
