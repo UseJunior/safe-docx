@@ -10,11 +10,17 @@ A header or footer edit SHALL rewrite that block's running-text keys and
 SHALL NOT add a second frontmatter block; one pull cannot express SHALL be
 reported as a diagnostic and not written. The pulled source SHALL keep the
 source's line endings: a source with one kind of ending SHALL get it on every
-line, and in a mixed source each line the pulled edits leave alone SHALL
-keep its own ending, however far apart the edits are, a line written in
-place of another (a paragraph or list item retyped from scratch included)
-SHALL take the ending of the line it replaces, and a running-text key
-written again SHALL keep the ending of the declaration that sets it. Where a kept lone CR would come right
+line. In a mixed source every newline pull copies from the source SHALL keep
+its own ending, however far apart the edits are. Each changed region (the
+source text pull replaces between two copied runs, against everything
+written there) SHALL be aligned on its lines of text: a line of text written
+unchanged SHALL keep its ending; between two such lines, the written lines of
+text SHALL take the endings of the removed lines of text in order (so a
+paragraph or list item retyped from scratch takes its old line's ending),
+and the written blank lines those of the removed blank lines in order; any
+other written line SHALL take the ending of the line before it. A
+running-text key written again SHALL keep the ending of the declaration that
+sets it, its last. Where a kept lone CR would come right
 before an empty line ending in LF, which would read as one CRLF break, that
 empty line SHALL be written with CRLF. The written source SHALL always read
 back, line endings aside, as exactly the pulled text; when it cannot, pull
@@ -58,7 +64,7 @@ An LF source SHALL pull exactly as before.
 - **AND** the second pull SHALL exit 0 with no changes
 
 #### Scenario: [SDX-MDOC-PULLEOL-07] untouched lines keep their endings however far apart the edits are
-- **GIVEN** 2,001 and 50,000 lines alternating CRLF and LF, each pulled with lines added at the top (1 and 1,999) and the last line replaced, a CRLF/LF source whose first word is changed in Word into a copy of the next line, an LF paragraph and an LF list item after CRLF lines retyped from scratch, an LF paragraph retyped right before a `{% section %}` tag (alone and with the section's header rewritten), a line deleted by one batch of splices and written again in its place by a later one, and 500 random sources in CRLF, lone CR and LF under random splices, insertions sharing a start with another splice included, checked against an oracle that tracks each original newline
+- **GIVEN** 2,001 and 50,000 lines alternating CRLF and LF, each pulled with lines added at the top (1 and 1,999) and the last line replaced, a CRLF/LF source whose first word is changed in Word into a copy of the next line, an LF paragraph and an LF list item after CRLF lines retyped from scratch, an LF paragraph retyped right before a `{% section %}` tag (alone and with the section's header rewritten), an LF and a CRLF paragraph retyped together before such a tag, a line deleted by one batch of splices and written again in its place by a later one, and 500 random sources in CRLF, lone CR and LF under random splices, insertions sharing a start with another splice included, checked against an oracle that tracks each original newline
 - **WHEN** the pulled source is written in the source's endings
 - **THEN** every line outside the edits SHALL keep its own ending, an added line SHALL take the ending of the line before it and a replacing line the ending of the line it replaces, the changed line SHALL keep its own ending rather than its twin's, the retyped paragraphs and list item and the line written again SHALL keep the endings of the lines they replace, a blank separator pull writes taking a blank line's ending, and every written text SHALL read back as exactly the pulled text
 - **AND** an unchanged text SHALL be written back byte for byte

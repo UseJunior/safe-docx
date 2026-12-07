@@ -1247,11 +1247,12 @@ function newlinesBefore(newlines: readonly number[], offset: number): number {
  * (LF text and endings). A newline copied from the original keeps its
  * ending, however far it is from the edits. Each changed region (the
  * original text between two copied runs, and what was written there, over
- * every batch of splices) is aligned by lines: a line written unchanged keeps
- * its ending, a line written in place of another takes the ending of the line
- * it replaces (lines of text pairing with lines of text and blank lines with
- * blank lines, in order), and any other new line takes the ending of the
- * newline before it (the file's first ending, at the top). A written piece that names its
+ * every batch of splices) is aligned on its lines of text: a line of text
+ * written unchanged keeps its ending; between two such lines, written lines
+ * of text take the endings of the removed lines of text in order, and blank
+ * lines those of the removed blank lines in order; any other written line
+ * takes the ending of the newline before it (the file's first ending, at the
+ * top). A written piece that names its
  * sources (the frontmatter rewrite, which gathers the running-text keys) says
  * instead which original line each written line rewrites.
  */
@@ -1278,8 +1279,10 @@ function pieceLineEndings(pieces: readonly Piece[], original: LineEndings, newli
       const assigned: Array<string | undefined> = new Array(after.length - 1);
       let deleted: number[] = [];
       let inserted: number[] = [];
-      // A run of replaced lines: written lines of text take, in order, the endings of the removed lines of text, and
-      // blank lines (the separators pull writes around a block) those of the removed blank lines.
+      // A run of replaced lines between two unchanged lines of text: written lines of text take, in order, the endings
+      // of the removed lines of text, and blank lines (the separators pull writes around a block) those of the removed
+      // blank lines. Blank lines never anchor the alignment, so a separator kept between two retyped paragraphs does not
+      // split the run.
       const flush = () => {
         for (const blank of [false, true]) {
           const removed = deleted.filter((line) => (before[line]!.trim() === '') === blank);
@@ -1290,7 +1293,7 @@ function pieceLineEndings(pieces: readonly Piece[], original: LineEndings, newli
         deleted = [];
         inserted = [];
       };
-      for (const op of align(before, after, (x, y) => x === y)) {
+      for (const op of align(before, after, (x, y) => x === y && x.trim() !== '')) {
         for (let k = 0; k < op.count; k += 1) {
           if (op.kind === 'equal') {
             flush();

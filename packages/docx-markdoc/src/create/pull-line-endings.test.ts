@@ -332,6 +332,15 @@ describe('Traceability: pull keeps header and footer edits and the source line e
         expect(retagged).toBe(`Intro.\r\n\r\n\r\nEntirely fresh sentence.\n\n{% section header="${header ?? 'Second'}" /%}\r\n\nLater.\r\n`);
       }
 
+      // Two adjacent paragraphs retyped before the tag keep their own endings, the blank line between them included.
+      const pair = 'Intro.\r\n\r\nOld wording here.\n\r\nFollowing paragraph.\r\n{% section header="Second" /%}\r\n\nLater.\r\n';
+      const pairBase = await createDocumentFromMarkdoc(pair);
+      const pairZip = await JSZip.loadAsync(pairBase.docx);
+      pairZip.file('word/document.xml', (await pairZip.file('word/document.xml')!.async('string')).replace('Old wording here.', 'Entirely fresh sentence.').replace('Following paragraph.', 'Another brand new line.'));
+      const repaired = expectComplete(await pullCreationEdits({ source: pair, base: pairBase, edited: await pairZip.generateAsync({ type: 'nodebuffer' }) }));
+      // Blank lines take the removed blank lines' endings in order: the separator written first takes the CRLF.
+      expect(repaired).toBe('Intro.\r\n\r\n\r\nEntirely fresh sentence.\n\nAnother brand new line.\r\n\r\n{% section header="Second" /%}\r\n\nLater.\r\n');
+
       // Unchanged text comes back byte for byte.
       const original = alternating(7);
       expect(writeLineEndings(original.text, spliceLineEndings(original.text, original.endings, []))).toBe(joined(Array.from({ length: 7 }, (_, k) => `line ${k}`), (k) => (k % 2 ? '\n' : '\r\n')));
