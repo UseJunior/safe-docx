@@ -313,10 +313,11 @@ function resolveCrossReferenceStyle(input: unknown, taken: Set<string>): Creatio
       throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `crossReference has unknown key '${key}'; it admits ${CROSS_REFERENCE_KEYS.join(', ')}.`);
     }
   }
-  const styleName = definition.styleName ?? DEFAULT_CROSS_REFERENCE_STYLE_NAME;
+  // An omitted key takes its default; an explicit null is a value, and is refused below.
+  const styleName = 'styleName' in definition ? definition.styleName : DEFAULT_CROSS_REFERENCE_STYLE_NAME;
   if (typeof styleName !== 'string') throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `crossReference.styleName must be a style name, got ${JSON.stringify(styleName)}.`);
   checkProfileStyleName(styleName, 'crossReference.styleName', taken);
-  const underline = definition.underline ?? 'single';
+  const underline = 'underline' in definition ? definition.underline : 'single';
   if (typeof underline !== 'string' || !(CROSS_REFERENCE_UNDERLINES as readonly string[]).includes(underline)) {
     throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `crossReference.underline must be ${CROSS_REFERENCE_UNDERLINES.map((value) => JSON.stringify(value)).join(' or ')}, got ${JSON.stringify(underline)}.`);
   }

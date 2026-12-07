@@ -8,7 +8,8 @@ and follow the name rules of `paragraphStyles` (its style ID the name without
 its spaces); a name or ID that is reserved, or that equals a profile
 paragraph style's name or ID apart from case and spaces, SHALL fail with
 `INVALID_CREATION_PROFILE`. `underline` SHALL be `"single"` (the default) or
-`"none"`; any other key or value SHALL fail with `INVALID_CREATION_PROFILE`.
+`"none"`; any other key or value, an explicit `null` included, SHALL fail
+with `INVALID_CREATION_PROFILE`.
 
 When the profile defines `crossReference`, styles.xml SHALL hold a character
 style with that ID and name, no `w:basedOn`, and in its own `w:rPr` exactly
@@ -33,8 +34,9 @@ SHALL count the characters of body and note text carrying the profile's
 style. A `crossReferenceStyles` check SHALL compare them with the source and
 the profile, never the lowering: each styled reference's field (and its
 "Section ") in the style, every other REF field in none, the styled
-characters exactly those of the styled references, and the style applied in
-no header, footer or endnote; with negative controls that expect a styled
+characters exactly those of the styled references, no body or note run
+showing no text (such as a footnote reference mark) in the style outside a
+REF field, and the style applied in no header, footer or endnote; with negative controls that expect a styled
 reference unstyled and an unstyled one styled. The named-style check SHALL
 compare the character style's run properties property by property. The check
 SHALL be present when the profile defines `crossReference` or a REF field
@@ -66,7 +68,7 @@ cross-reference style's type, name or underline as `PULL_STYLE_CHANGED`.
 - **THEN** each profile SHALL fail with `INVALID_CREATION_PROFILE` and each source with `INVALID_CROSS_REFERENCE`, with no output written
 
 #### Scenario: [SDX-MDOC-XREFSTYLE-04] verification fails when the cross-reference style is lost, leaks or changes
-- **GIVEN** a lowering that drops the style from a reference, one that styles the `style="none"` reference, one that styles plain text, one that styles a header run, a DOCX whose field begin run lost its `w:rStyle`, and a lowering that underlines the style twice
+- **GIVEN** a lowering that drops the style from a reference, one that styles the `style="none"` reference, one that styles plain text, one that styles a header run, a DOCX whose field begin run lost its `w:rStyle`, a DOCX whose footnote reference mark or an empty run takes the style, and a lowering that underlines the style twice
 - **WHEN** each is created or read back
 - **THEN** the build SHALL fail with `CREATION_VERIFICATION_FAILED`: the style changes in the `crossReferenceStyles` check (the partly styled field read as `mixed`), the double underline in the named-style check, each naming what it expected
 

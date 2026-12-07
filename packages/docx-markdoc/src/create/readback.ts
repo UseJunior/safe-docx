@@ -55,6 +55,12 @@ export type CreationReadback = {
   crossReferenceRunStyles: CrossReferenceRunStyle[];
   /** For each character style (`w:rStyle`) of a text run in a body or note paragraph, how many characters carry it; a field's result counts with the style of its runs. */
   characterStyleCharacters: Record<string, number>;
+  /**
+   * For each character style (`w:rStyle`), how many runs of body or note
+   * paragraphs carry it without showing read-back text and outside every
+   * read field: an empty run, or one holding only a footnote reference mark.
+   */
+  textlessRunStyles: Record<string, number>;
   /** Every character style a header, footer or endnote part applies (`w:rStyle`), sorted and unique. */
   storyRunStyles: string[];
   /** Every body bookmark start, in document order, with the paragraph (index into `paragraphs`) it opens in. Absent when there are none. */
@@ -165,7 +171,7 @@ export type BookmarkSite = { name: string; paragraph: number; text?: string };
 export type CrossReferenceRunStyle = { field: string | null; prefix: string | null };
 
 /** Where the character styles of body and note paragraphs are collected. */
-type RunStyleSink = { sites: CrossReferenceRunStyle[]; characters: Record<string, number> };
+type RunStyleSink = { sites: CrossReferenceRunStyle[]; characters: Record<string, number>; textless: Record<string, number> };
 
 /**
  * A run's character style: its `w:rPr/w:rStyle`, or null.
@@ -503,6 +509,8 @@ function blockParagraphs(
       // The character style of each read-back character, and where each REF field's result sits.
       const characterStyles: Array<string | null> = [];
       const fields: Array<{ offset: number; length: number }> = [];
+      // The runs that showed read-back text, alone or as one of a field's runs.
+      const shown = new Set<Element>();
       const text = paragraphReadbackText(
         child,
         (offset, id) => references.push({ paragraph, offset, id }),
@@ -521,6 +529,7 @@ function blockParagraphs(
           opened.delete(id);
         },
         (start, end, run, fieldRuns) => {
+          for (const shownRun of fieldRuns ?? (run ? [run] : [])) shown.add(shownRun);
           const style = fieldRuns ? uniformStyle(fieldRuns.map(runStyleOf)) : runStyleOf(run);
           for (let at = start; at < end; at += 1) characterStyles[at] = style;
         },
@@ -538,6 +547,11 @@ function blockParagraphs(
         }
         for (const style of characterStyles) {
           if (style !== null && style !== undefined) runStyles.characters[style] = (runStyles.characters[style] ?? 0) + 1;
+        }
+        // A styled run that shows no text has no character to count, so it is counted as a run.
+        for (const run of Array.from(child.getElementsByTagNameNS(W, 'r'))) {
+          const style = shown.has(run) ? null : runStyleOf(run);
+          if (style !== null) runStyles.textless[style] = (runStyles.textless[style] ?? 0) + 1;
         }
       }
       out.push(text);
@@ -630,7 +644,7 @@ export async function readCreatedDocx(buffer: Buffer): Promise<CreationReadback>
   const bookmarks: BookmarkSite[] = [];
   const layouts: Array<string | null> = [];
   // Null-prototype: keyed by style IDs, so no inherited key (`__proto__`) may swallow one.
-  const runStyles: RunStyleSink = { sites: [], characters: Object.create(null) as Record<string, number> };
+  const runStyles: RunStyleSink = { sites: [], characters: Object.create(null) as Record<string, number>, textless: Object.create(null) as Record<string, number> };
   const commentSites: CommentSite[] = [];
   blockParagraphs(body, paragraphs, inTableCell, false, references, crossReferences, bookmarks, layouts, commentSites, runStyles);
   const comments = await readComments(read, zip.file('word/comments.xml') !== null, commentSites, paragraphs);
@@ -706,6 +720,7 @@ export async function readCreatedDocx(buffer: Buffer): Promise<CreationReadback>
     storyParagraphStyles: [...storyParagraphStyles].sort(),
     crossReferenceRunStyles: runStyles.sites,
     characterStyleCharacters: runStyles.characters,
+    textlessRunStyles: runStyles.textless,
     storyRunStyles: [...storyRunStyles].sort(),
     duplicateStyleIds: stylesPart ? duplicateStyleIds(stylesPart) : [],
   };

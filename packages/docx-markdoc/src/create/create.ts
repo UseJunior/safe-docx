@@ -380,7 +380,7 @@ function expectedStyledCharacters(xrefs: readonly SourceCrossReference[], styleI
 function crossReferenceStyleMismatches(
   xrefs: readonly SourceCrossReference[],
   styleId: string | undefined,
-  readback: Pick<CreationReadback, 'crossReferenceRunStyles' | 'characterStyleCharacters' | 'storyRunStyles'>,
+  readback: Pick<CreationReadback, 'crossReferenceRunStyles' | 'characterStyleCharacters' | 'textlessRunStyles' | 'storyRunStyles'>,
 ): CrossReferenceStyleCheck['mismatches'] {
   const mismatches: CrossReferenceStyleCheck['mismatches'] = [];
   const sites = readback.crossReferenceRunStyles;
@@ -401,6 +401,9 @@ function crossReferenceStyleMismatches(
     const expected = expectedStyledCharacters(xrefs, styleId);
     const actual = readback.characterStyleCharacters[styleId] ?? 0;
     if (actual !== expected) mismatches.push({ reference: null, expected: `${expected} character(s) in ${styleId}`, actual: `${actual} character(s) in ${styleId}` });
+    // Nor does a run that shows no text, such as a footnote reference mark.
+    const textless = readback.textlessRunStyles[styleId] ?? 0;
+    if (textless > 0) mismatches.push({ reference: null, expected: `no run outside a reference in ${styleId}`, actual: `${textless} run(s) showing no text in ${styleId}` });
     if (readback.storyRunStyles.includes(styleId)) mismatches.push({ reference: null, expected: `${styleId} in body and note text only`, actual: `${styleId} applied in a header, footer or endnote` });
   }
   return mismatches;

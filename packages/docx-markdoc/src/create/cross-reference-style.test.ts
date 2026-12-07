@@ -232,6 +232,8 @@ describe('Traceability: cross-reference character style in created documents', (
         { crossReference: { styleName: 'heading 1' } },
         { crossReference: { styleName: 'Cross  Reference' } },
         { crossReference: { styleName: 7 } },
+        { crossReference: { styleName: null } },
+        { crossReference: { underline: null } },
         { paragraphStyles: { 'Cross Reference': {} }, crossReference: {} },
         { paragraphStyles: { CrossReference: {} }, crossReference: { styleName: 'cross reference' } },
       ];
@@ -313,6 +315,25 @@ describe('Traceability: cross-reference character style in created documents', (
       const check = crossReferenceStyleCheck(resolveCreationProfile(PROFILE), projectSourceText(AGREEMENT), edited);
       expect(check?.passed).toBe(false);
       expect(check?.mismatches[0]).toEqual({ reference: 1, expected: 'field style CrossReference', actual: 'field style mixed(-,CrossReference)' });
+      // A styled run that shows no text is no reference either: a footnote mark, or an empty run.
+      const textless = async (change: (xml: string) => string) => {
+        const tampered = await JSZip.loadAsync(created.docx);
+        const xml = await tampered.file('word/document.xml')!.async('string');
+        const changed = change(xml);
+        expect(changed).not.toBe(xml);
+        tampered.file('word/document.xml', changed);
+        return readCreatedDocx(await tampered.generateAsync({ type: 'nodebuffer' }));
+      };
+      for (const readback of [
+        await textless((xml) => xml.replace('<w:rStyle w:val="FootnoteReference"/>', '<w:rStyle w:val="CrossReference"/>')),
+        await textless((xml) => xml.replace('</w:p>', '<w:r><w:rPr><w:rStyle w:val="CrossReference"/></w:rPr></w:r></w:p>')),
+      ]) {
+        expect(readback.textlessRunStyles.CrossReference).toBe(1);
+        const textlessCheck = crossReferenceStyleCheck(resolveCreationProfile(PROFILE), projectSourceText(AGREEMENT), readback);
+        expect(textlessCheck?.passed).toBe(false);
+        expect(textlessCheck?.mismatches).toEqual([{ reference: null, expected: 'no run outside a reference in CrossReference', actual: '1 run(s) showing no text in CrossReference' }]);
+      }
+      expect(created.readback.textlessRunStyles.CrossReference).toBeUndefined();
       // The same document under no profile still finds the styled fields.
       expect(crossReferenceStyleCheck(resolveCreationProfile(undefined), projectSourceText(AGREEMENT), created.readback)?.passed).toBe(false);
     },
@@ -365,9 +386,9 @@ describe('Traceability: cross-reference character style in created documents', (
 
     test.openspec('[SDX-MDOC-XREFSTYLE-06] the style survives a field update')(
       'Scenario: the style survives a field update',
-      async (context) => {
+      async () => {
         if (!usable) {
-          context.skip();
+          console.warn('[SDX-MDOC-XREFSTYLE-06] soffice missing or unusable: skipping the LibreOffice field update.');
           return;
         }
         const created = await createDocumentFromMarkdoc(AGREEMENT, { profile: PROFILE });
