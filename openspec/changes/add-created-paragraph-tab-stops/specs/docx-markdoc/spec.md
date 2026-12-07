@@ -52,14 +52,15 @@ A tab stop or tab run lost, changed or added SHALL fail the build with
 `CREATION_VERIFICATION_FAILED`.
 
 When a PDF is rendered, the required text SHALL take each side of a TAB in
-the first and last paragraphs on its own. Where a TAB of a paragraph-layout
-paragraph reaches a stop with a leader (the n-th TAB its n-th stop, counting
-the stop a hanging indent implies), the word check SHALL expect a run of the
-leader's character joined to the words around the TAB, and on both sides
-SHALL read a run of two or more of such a character as one length. It SHALL
-not split or drop any word, so a changed word beside a leader, a missing or
-extra leader, and punctuation added to or dropped from any other paragraph
-SHALL fail. The certificate's normalization SHALL say so.
+the first and last paragraphs on its own. The word check SHALL read a PDF
+word as the words either side of a TAB only when the word is exactly those
+words joined by a run of one or more leader characters of the paragraph.
+The paragraph SHALL be a paragraph-layout paragraph that writes the TAB
+itself and has a stop with a leader. It SHALL compare every other PDF word,
+and all source text, as it is: a changed word beside a leader, a leader of
+another character, and punctuation added to, dropped from or lengthened in
+any other paragraph SHALL fail. The certificate's normalization SHALL say
+so.
 
 The source oracle SHALL count as tab runs only the TABs a paragraph's own
 inline text holds, not those a text cross-reference copies from its target.
@@ -87,7 +88,7 @@ changed tab stop, or a stop aligned `start` or `end`, as
 - **THEN** the title SHALL start 1.5 inches right of the label, and its second line SHALL start under the title
 - **AND** the page number SHALL end at the 6.5-inch right stop
 - **AND** the signature line SHALL draw an underscore leader to the 3.5-inch stop, with the name and title on the lines below and the paragraph kept with the next
-- **AND** the PDF checks SHALL pass: the required text SHALL take each side of a TAB on its own, and the word check SHALL expect each leader where its TAB reaches the stop, failing for a changed word beside it, a leader before a stop without one, a leader of another character, a missing leader, and punctuation added to or dropped from an ordinary paragraph
+- **AND** the PDF checks SHALL pass: the required text SHALL take each side of a TAB on its own, and the word check SHALL read a leader joined to the words around a TAB whichever stop the TAB reaches, at a paragraph's end too, failing for a changed word beside it, a leader of another character, a leader drawn where a cross-reference copied a TAB, and punctuation added to, dropped from or lengthened in an ordinary paragraph
 
 #### Scenario: [SDX-MDOC-PARATABS-03] verification fails when a tab stop or tab run is lost
 - **GIVEN** a lowering whose paragraph spec loses its tab stops, changes a leader, turns its tab run into a space, or turns it into a TAB character inside `w:t`

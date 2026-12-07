@@ -814,13 +814,14 @@ package, determinism, read-back and brownfield-import checks:
   from the foot of the page (a long note may continue at the foot of the
   next); a note must start on the page that holds its reference. A tab
   leader is drawn as a run of its character joined to the words around the
-  TAB (`Definitions.....17`). Such a run is expected where a TAB reaches a
-  stop with a leader (the n-th TAB of a paragraph is taken to reach its n-th
-  stop, counting a stop that a hanging indent implies), and on both sides a
-  run of two or more of the character reads as one length. No word is split
-  or dropped, so a changed word beside a leader, a missing or extra leader,
-  and punctuation lost from any other paragraph still fail. The
-  certificate's normalization says when this applied. LibreOffice
+  TAB (`Definitions.....17`). A PDF word is read as the words either side of
+  a TAB only when it is exactly those words, from a paragraph that writes
+  the TAB itself and has a stop with a leader, joined by a run of a leader
+  character of that paragraph. Which stop the TAB reaches is left to the
+  layout checks. Every other word, and all source text, is compared as it
+  is, so a changed word beside a leader, a leader of another character, and
+  punctuation changed in any other paragraph still fail. The certificate's
+  normalization says when this applied. LibreOffice
   sometimes exports a justified line without spaces, so the raw text layer
   reads it as one long token. Such a token is split back into words only when
   it spells a run of consecutive source words exactly and the page's

@@ -151,10 +151,10 @@ export type SourceBodyEntry = {
    */
   generatedKeepNext?: true;
   /**
-   * For a `{% paragraph-layout %}` paragraph whose stops have a leader: for each TAB of `text` in order, the character
-   * the leader of the stop it reaches draws (`.`, `-` or `_`), or null for a stop without one.
+   * For a `{% paragraph-layout %}` paragraph whose stops have a leader: the offsets in `text` of the TABs its own text
+   * holds (not those a cross-reference copies), and the characters its stops' leaders draw (`.`, `-`, `_`).
    */
-  tabLeaders?: Array<string | null>;
+  leaderTabs?: { offsets: number[]; leaders: string };
   /** A signature block's paragraph (a following signer is not a first signer). */
   signer?: true;
 };
@@ -204,28 +204,42 @@ function authoredTabCount(node: MarkdocNode): number {
 }
 
 /**
- * The tab stops a `{% paragraph-layout %}` paragraph lays out on, left to right, each with the character its
- * leader draws (null for none): the style's stops, then the tag's own over them (one at the same position replaces
- * the style's), and the stop a hanging indent implies at the left indent (ECMA-376 Part 1 § 17.3.1.38).
+ * The characters the leaders of a `{% paragraph-layout %}` paragraph's tab stops draw (`.` for `dot`, `-` for
+ * `hyphen`, `_` for `underscore`), from its named style's stops and its own: which stop a TAB reaches depends on
+ * how far the text before it runs, so any of them may be drawn at any TAB.
  */
-function sourceStopLeaders(node: MarkdocNode, styleStops: readonly { position: string; leader: string }[], style: { indentLeftIn?: number; indentHangingIn?: number } | undefined): Array<string | null> {
-  const stops = new Map<number, string | null>();
-  const leaderOf = (leader: string | undefined) => (leader !== undefined && LEADER_CHARACTERS[leader]) || null;
-  for (const stop of styleStops) stops.set(Math.round(Number(stop.position) * 1440), leaderOf(stop.leader));
-  if (typeof node.attributes.tabs === 'string') {
-    for (const stop of node.attributes.tabs.split(',')) {
-      const [position = '', , leader] = stop.trim().split(/\s+/u);
-      stops.set(Math.round(Number(position) * 1440), leaderOf(leader));
-    }
+function sourceLeaderCharacters(node: MarkdocNode, styleStops: readonly { leader: string }[]): string {
+  const leaders = new Set<string>();
+  const add = (leader: string | undefined) => {
+    if (leader !== undefined && LEADER_CHARACTERS[leader]) leaders.add(LEADER_CHARACTERS[leader]);
+  };
+  for (const stop of styleStops) add(stop.leader);
+  if (typeof node.attributes.tabs === 'string') for (const stop of node.attributes.tabs.split(',')) add(stop.trim().split(/\s+/u)[2]);
+  return [...leaders].join('');
+}
+
+/** Stands in for a TAB the paragraph's own text holds while its offsets are read (creation refuses U+0008). */
+const AUTHORED_TAB = '\u0008';
+
+/**
+ * The offsets, in the scanned text of `raw`, of the TABs a paragraph's own text holds: a TAB inside a
+ * cross-reference's result is copied from its target, and the lowering writes it there, not as a tab of this
+ * paragraph. Undefined if the offsets cannot be read, so no leader is expected and the PDF check fails rather
+ * than guesses.
+ */
+function authoredTabOffsets(raw: string): number[] | undefined {
+  let inReference = false;
+  let marked = '';
+  for (const char of raw) {
+    if (char === XREF_OPEN) inReference = true;
+    else if (char === XREF_CLOSE) inReference = false;
+    marked += char === '\t' && !inReference ? AUTHORED_TAB : char;
   }
-  const inches = (key: string, styled: number | undefined) => layoutWord(node.attributes[key]) ?? (styled === undefined ? undefined : String(styled));
-  const hanging = inches('indent-hanging', style?.indentHangingIn);
-  const left = inches('indent-left', style?.indentLeftIn);
-  if (hanging !== undefined && left !== undefined) {
-    const implied = Math.round(Number(left) * 1440);
-    if (!stops.has(implied)) stops.set(implied, null);
-  }
-  return [...stops.entries()].sort(([a], [b]) => a - b).map(([, leader]) => leader);
+  const scanned = scanMarks(marked).text;
+  if (scanned.length !== scanMarks(raw).text.length) return undefined;
+  const offsets: number[] = [];
+  for (let at = scanned.indexOf(AUTHORED_TAB); at !== -1; at = scanned.indexOf(AUTHORED_TAB, at + 1)) offsets.push(at);
+  return offsets;
 }
 
 /**
@@ -276,8 +290,9 @@ export type SourceProjection = {
   /** Present when the source has a `{% toc /%}`, which declares the table of contents styles (an empty one included). */
   tableOfContents?: true;
   /**
-   * The characters the tab leaders of the source draw (`.` for `dot`, `-` for `hyphen`, `_` for `underscore`): each
-   * leader a TAB of some paragraph reaches (see {@link SourceBodyEntry.tabLeaders}). Absent when none does.
+   * The characters the tab leaders of the source draw (`.` for `dot`, `-` for `hyphen`, `_` for `underscore`), from
+   * each paragraph with a TAB of its own and a stop with a leader (see {@link SourceBodyEntry.leaderTabs}). Absent
+   * when there is none.
    */
   tabLeaders?: string[];
   /** Footnotes in the order of their references in `body`; the note numbered n is entry n - 1. */
@@ -862,15 +877,13 @@ export function projectSourceText(source: string, options: { reader?: Projection
         return;
       case 'paragraph-layout': {
         const style = typeof node.attributes.style === 'string' && Object.hasOwn(profile.paragraphStyles ?? {}, node.attributes.style) ? profile.paragraphStyles![node.attributes.style] : undefined;
-        const stops = sourceStopLeaders(node, style?.tabs ?? [], style);
+        const leaders = sourceLeaderCharacters(node, style?.tabs ?? []);
         for (const paragraph of paragraphsOfTag(node)) {
           const text = paragraph === node ? node.children.map(textOf).join('') : textOf(paragraph);
           const own = paragraph === node ? node.children.reduce((sum, child) => sum + authoredTabCount(child), 0) : authoredTabCount(paragraph);
-          // The PDF shows a leader where a TAB reaches a stop that has one: the n-th TAB of the text is taken to reach
-          // the n-th stop, as when no text runs past a stop (otherwise the PDF check fails rather than guesses).
-          const leaders = Array.from({ length: text.split('\t').length - 1 }, (_, index) => stops[index] ?? null);
-          for (const leader of leaders) if (leader) tabLeaders.add(leader);
-          push(text, paragraph, { layout: sourceParagraphLayout(node, own), ...(leaders.some(Boolean) ? { tabLeaders: leaders } : {}) });
+          const offsets = leaders ? authoredTabOffsets(text) : undefined;
+          if (offsets?.length) for (const leader of leaders) tabLeaders.add(leader);
+          push(text, paragraph, { layout: sourceParagraphLayout(node, own), ...(offsets?.length ? { leaderTabs: { offsets, leaders } } : {}) });
         }
         return;
       }
@@ -1250,7 +1263,7 @@ export const PDF_WORD_LIMITATIONS =
 
 /** Added to the normalization when the source has a tab leader. */
 export const PDF_LEADER_NORMALIZATION =
-  'With a tab leader in the source, each TAB that reaches a stop with a leader is expected as a run of the leader\'s character (. for dot, - for hyphen, _ for underscore) joined to the words around it, as LibreOffice draws it; the n-th TAB of a paragraph is taken to reach its n-th stop. On both sides, every run of two or more of such a character reads as three of it, so a run\'s length is not compared, but no word is split or dropped.';
+  'With a tab leader in the source, a PDF word that is exactly the words either side of a TAB the paragraph writes itself, joined by a run of one of its stops\' leader characters (. for dot, - for hyphen, _ for underscore), is read as those words apart: LibreOffice draws a leader joined to the words around the TAB. Any other word, and all source text, is compared as it is.';
 
 /** Added to the limitations when the source has a header or a first-page variant. */
 export const PDF_HEADER_LIMITATIONS =
@@ -1271,21 +1284,56 @@ type PdfPiece = PdfToken & { token: number; piece?: { at: number; of: number } }
  * page's footer region, and repeated table header rows.
  */
 export function comparePdfWords(source: SourceProjection, pageTexts: readonly string[], layoutTexts?: readonly string[]): PdfWordComparison {
-  // A tab leader is drawn as a run of its character, of any length, joined to the words either side
-  // ("Definitions.....17"). The source writes each TAB that reaches a leader as two of its characters, and on both
-  // sides every run of two or more of a leader's character reads as three: the words stay whole, so a word or a
-  // character added or dropped beside a leader, or in any other text, still fails.
-  const leaderRun = source.tabLeaders?.length ? new RegExp(source.tabLeaders.map((char) => `${char === '.' ? '\\.' : char}{2,}`).join('|'), 'gu') : undefined;
-  const words = (text: string) => {
-    const normalized = text.normalize('NFKC');
-    return (leaderRun ? normalized.replace(leaderRun, (run) => run[0]!.repeat(3)) : normalized).split(/[\s\u00a0]+/u).filter(Boolean);
+  const words = (text: string) => text.normalize('NFKC').split(/[\s\u00a0]+/u).filter(Boolean);
+  // A tab leader is drawn as a run of its character, of any length, joined to the words either side of the TAB
+  // ("Definitions.....17"). Each source word that holds a paragraph's own TAB, in a paragraph whose stops have a
+  // leader, gives a join: its pieces either side of each TAB and the leader characters. A PDF token is split back
+  // into pieces only when it is exactly a run of consecutive pieces of a join with one or more leader characters
+  // between each two; every other token, and all source text, is read as it is.
+  const leaderJoins = new Map<string, { pattern: RegExp; pieces: string[] }[]>();
+  const joinsOf = (pieces: readonly string[], leaders: string) => {
+    const run = `[${leaders.replace(/[-\\\]^]/gu, '\\$&')}]+`;
+    const escaped = pieces.map((piece) => piece.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'));
+    for (let first = 0; first < pieces.length; first += 1) {
+      for (let last = first + 1; last < pieces.length; last += 1) {
+        const span = pieces.slice(first, last + 1);
+        const key = span.join('');
+        const joins = leaderJoins.get(key) ?? [];
+        joins.push({ pattern: new RegExp(`^${escaped.slice(first, last + 1).join(run)}$`, 'u'), pieces: span.filter(Boolean) });
+        leaderJoins.set(key, joins);
+      }
+    }
   };
-  const withLeaders = (text: string, leaders: ReadonlyArray<string | null> | undefined) => {
-    if (!leaders) return text;
-    let index = 0;
-    return text.replace(/\t/gu, (tab) => {
-      const leader = leaders[index++];
-      return leader ? leader.repeat(2) : tab;
+  const leaderSplit = (token: string): string[] => {
+    if (leaderJoins.size === 0) return [token];
+    const key = token.replace(/[._-]+/gu, '');
+    for (const [joined, joins] of leaderJoins) {
+      if (joined.replace(/[._-]+/gu, '') !== key) continue;
+      const join = joins.find((candidate) => candidate.pattern.test(token));
+      if (join) return join.pieces;
+    }
+    return [token];
+  };
+  /** A PDF text's words, with each leader join split back into the words either side of its TABs. */
+  const pageWords = (text: string) => words(text).flatMap(leaderSplit);
+  // The words of a body entry: a TAB of its own with a leader stands in while the words are split, and the words
+  // either side of it are expected apart.
+  const entryText = (entry: SourceBodyEntry, first: number): string[] => {
+    const { leaderTabs } = entry;
+    if (!leaderTabs) return words(withFootnoteMarks(entry.text, entry.footnoteMarks, first));
+    const chars = [...entry.text];
+    let text = '';
+    let at = 0;
+    const offsets = new Set(leaderTabs.offsets);
+    for (const char of chars) {
+      text += offsets.has(at) ? AUTHORED_TAB : char;
+      at += char.length;
+    }
+    return words(withFootnoteMarks(text, entry.footnoteMarks, first)).flatMap((word) => {
+      if (!word.includes(AUTHORED_TAB)) return [word];
+      const pieces = word.split(AUTHORED_TAB);
+      joinsOf(pieces.map((piece) => piece.replace(/\uE000(\d+)\uE001/gu, '$1')), leaderTabs.leaders);
+      return pieces.filter(Boolean);
     });
   };
   const expected: ExpectedToken[] = [];
@@ -1296,7 +1344,7 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
   // mark in a split cell is expected there too.
   let nextNote = 1;
   const entryWords = source.body.map((entry) => {
-    const marked = words(withLeaders(withFootnoteMarks(entry.text, entry.footnoteMarks, nextNote), entry.tabLeaders));
+    const marked = entryText(entry, nextNote);
     nextNote += entry.footnoteMarks?.length ?? 0;
     return marked;
   });
@@ -1391,7 +1439,7 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
    */
   const pageNumberSequenceMismatches = (pageSections: ReadonlyArray<number | undefined>): PdfWordComparison['footerMismatches'] => {
     if (!numbering || pageTexts.length === 0) return [];
-    const tokens = pageTexts.map((text) => words(text));
+    const tokens = pageTexts.map((text) => pageWords(text));
     const printed = (section: number, page: number, opens: boolean): string | null | undefined => {
       const slot = regionWords(section, page, opens).findIndex((word) => word.startsWith(NUMERAL_SLOT));
       return slot === -1 ? null : tokens[page]![slot];
@@ -1421,7 +1469,7 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
     if ([...reachable].some((state) => state.startsWith(`${effective.length - 1}:`))) return [];
     return [{ page: 0, section: null, expected: 'page numbers in each section\'s numerals, restarting where page-number-start says', found: tokens.map((page, index) => `${index + 1}:${page.slice(0, 3).join(' ')}`).join(' | '), reason: 'no assignment of pages to sections explains the printed page numbers' }];
   };
-  const regionFor = (section: number, page: number, opens = false): string[] => resolveRegion(regionWords(section, page, opens), pageTexts[page] === undefined ? [] : words(pageTexts[page]!));
+  const regionFor = (section: number, page: number, opens = false): string[] => resolveRegion(regionWords(section, page, opens), pageTexts[page] === undefined ? [] : pageWords(pageTexts[page]!));
   const headers = new Map<number, string[]>();
   // A repeated header row is a copy LibreOffice draws without footnote numbers (observed: "Holder1" on the
   // first page, "Holder" on the pages after), so its words carry none.
@@ -1430,7 +1478,7 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
   });
 
   const notes = source.footnotes ?? [];
-  const footnoteAreas = stripFootnoteAreas(pageTexts.map(words), notes, words);
+  const footnoteAreas = stripFootnoteAreas(pageTexts.map(pageWords), notes, words);
   const pages = footnoteAreas.bodies;
   // Footer region at each page head: the longest candidate region that matches; checked by the break model.
   const candidates = (page: number) => [...new Set(effective.flatMap((_, section) => [regionFor(section, page).join('\u0001'), regionFor(section, page, true).join('\u0001')]))].map((key) => (key ? key.split('\u0001') : []))
@@ -1548,7 +1596,7 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
     const unexplainedExtra = groupSpans(extraIdx, pdf.map((token) => token.word), pdf.map((token) => (token.piece?.at ?? 0) > 0));
     const result: PdfWordComparison = {
       passed: ops !== null && missingSpans.length === 0 && unexplainedExtra.length === 0 && footerMismatches.length === 0 && unverifiedTableHeaders.length === 0 && footnoteMismatches.length === 0,
-      normalization: leaderRun ? `${PDF_WORD_NORMALIZATION} ${PDF_LEADER_NORMALIZATION}` : PDF_WORD_NORMALIZATION,
+      normalization: leaderJoins.size ? `${PDF_WORD_NORMALIZATION} ${PDF_LEADER_NORMALIZATION}` : PDF_WORD_NORMALIZATION,
       alignment: ops ? 'complete' : 'over-budget',
       expectedWords: sourceWords,
       pdfWords: read.length,
@@ -1576,8 +1624,8 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
   // glyph baselines, so a line end there is where the PDF breaks the line. If a page's lines do not tokenize to its
   // words, no word on it counts as ending a line.
   const bodyLineEnds = pageTexts.map((text, page) => {
-    const ends = text.normalize('NFKC').split('\n').flatMap((line) => words(line).map((_, at, all) => at === all.length - 1));
-    if (ends.length !== words(text).length) return bodies[page]!.map(() => false);
+    const ends = text.normalize('NFKC').split('\n').flatMap((line) => pageWords(line).map((_, at, all) => at === all.length - 1));
+    if (ends.length !== pageWords(text).length) return bodies[page]!.map(() => false);
     const offset = regions[page]!.length + headRuns[page]!.length;
     return ends.slice(offset, offset + bodies[page]!.length);
   });
@@ -1602,7 +1650,7 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
     const unsplit = reading.evaluation;
     const joinable = (unsplit.ops ? unsplit.extraIdx.map((index) => unsplit.pdf[index]!) : unsplit.pdf)
       .filter((token) => token.origin >= 0 && !token.piece);
-    const splits = splitJoinedTokens(joinable, expected.map((token) => token.word), reading.bodies, pageTexts.map((text) => asPieces(words(text))), layout.map((text) => asPieces(words(text))));
+    const splits = splitJoinedTokens(joinable, expected.map((token) => token.word), reading.bodies, pageTexts.map((text) => asPieces(pageWords(text))), layout.map((text) => asPieces(pageWords(text))));
     if (splits.size > 0) {
       // Split the page bodies as read; only the last word of a split token can end its line.
       const resplit = reading.bodies.map((tokens, page) => tokens.flatMap((word, index) => splits.get(`${page}:${index}`) ?? [word]));

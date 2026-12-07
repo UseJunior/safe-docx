@@ -255,42 +255,59 @@ describe('Traceability: tab stops on created paragraph layout', () => {
       expect(created.readback.layouts.find((layout) => layout?.includes('underscore'))).toBe('jc=left tab.left=5040/underscore keepNext tabRuns=1');
       // A TAB renders as space or a leader, never as text: the PDF check requires each side of one on its own.
       expect(requiredPdfText(created)).toEqual(['Schedule 1', LONG_TITLE, 'Date: 1 January 2027']);
-      // LibreOffice draws a leader as a run of its character joined to the words around the TAB. The word check expects
-      // that run where a TAB reaches a stop with a leader (the second TAB here: the first reaches the 0.5 left stop),
-      // reads any run of two or more of the character as one length, and splits and drops nothing.
+      // LibreOffice draws a leader as a run of its character joined to the words around the TAB. The word check reads a
+      // PDF word back as the words either side of a TAB only when it is exactly those words joined by a run of one of
+      // the paragraph's leader characters; which stop a TAB reaches is left to the layout checks.
       const contents = [`{% paragraph-layout tabs="0.5 left, 6.5 right dot" %}1.${TAB}Definitions${TAB}17{% /paragraph-layout %}`, '', 'See Alpha...Beta here.', ''].join('\n');
       const projected = projectSourceText(contents, { reader: 'libreoffice' });
       expect(projected.tabLeaders).toEqual(['.']);
-      expect(projected.body[0]!.tabLeaders).toEqual([null, '.']);
+      expect(projected.body[0]!.leaderTabs).toEqual({ offsets: [2, 14], leaders: '.' });
       const page = (contentsLine: string, other: string) => [`${contentsLine}\n${other}\n`];
-      expect(comparePdfWords(projected, page('1. Definitions..........17', 'See Alpha...Beta here.'))).toMatchObject({ passed: true, normalization: expect.stringContaining('tab leader') });
-      expect(comparePdfWords(projected, page('1. Definitions..17', 'See Alpha.....Beta here.')).passed).toBe(true);
-      // A changed word beside the leader, a leader where the source has none, or one of another character fails.
-      expect(comparePdfWords(projected, page('1. Definitions..........18', 'See Alpha...Beta here.'))).toMatchObject({ passed: false, missing: [{ words: 'Definitions...17' }], unexplainedExtra: [{ words: 'Definitions...18' }] });
-      expect(comparePdfWords(projected, page('1.......Definitions..........17', 'See Alpha...Beta here.')).passed).toBe(false);
-      expect(comparePdfWords(projected, page('1. Definitions__________17', 'See Alpha...Beta here.')).passed).toBe(false);
-      expect(comparePdfWords(projected, page('1. Definitions 17', 'See Alpha...Beta here.')).passed).toBe(false);
-      // Punctuation dropped from, or added to, an ordinary paragraph still fails: nothing is split out of a word.
-      expect(comparePdfWords(projected, page('1. Definitions..........17', 'See Alpha Beta here.')).passed).toBe(false);
-      expect(comparePdfWords(projected, page('1. Definitions..........17', 'See AlphaBeta here.')).passed).toBe(false);
-      expect(comparePdfWords(projected, page('1. Definitions..........17', 'See Alpha...Beta here...')).passed).toBe(false);
-      const plainOther = projectSourceText(contents.replace('Alpha...Beta', 'Alpha Beta'), { reader: 'libreoffice' });
-      expect(comparePdfWords(plainOther, page('1. Definitions..........17', 'See Alpha...Beta here.')).passed).toBe(false);
+      const ordinary = 'See Alpha...Beta here.';
+      expect(comparePdfWords(projected, page('1. Definitions..........17', ordinary))).toMatchObject({ passed: true, normalization: expect.stringContaining('tab leader') });
+      // Text that runs past the first stop reaches the dotted one; with no leader drawn the words stand apart.
+      expect(comparePdfWords(projected, page('1.......Definitions..17', ordinary)).passed).toBe(true);
+      expect(comparePdfWords(projected, page('1. Definitions 17', ordinary)).passed).toBe(true);
+      // A changed word beside the leader, or a leader of another character, fails.
+      expect(comparePdfWords(projected, page('1. Definitions..........18', ordinary))).toMatchObject({ passed: false, unexplainedExtra: [{ words: 'Definitions..........18' }] });
+      expect(comparePdfWords(projected, page('1. Definitions__________17', ordinary)).passed).toBe(false);
+      // Punctuation in an ordinary paragraph is compared as it is: dropped, added or lengthened, it fails.
+      for (const other of ['See Alpha Beta here.', 'See AlphaBeta here.', 'See Alpha.....Beta here.', 'See Alpha...Beta here...']) {
+        expect(comparePdfWords(projected, page('1. Definitions..........17', other)).passed, other).toBe(false);
+      }
+      for (const [written, drawn] of [['Alpha Beta', 'Alpha...Beta'], ['Alpha..Beta', 'Alpha...Beta']] as const) {
+        const other = projectSourceText(contents.replace('Alpha...Beta', written), { reader: 'libreoffice' });
+        expect(comparePdfWords(other, page('1. Definitions..........17', `See ${drawn} here.`)).passed, written).toBe(false);
+      }
       for (const leader of ['hyphen', 'underscore'] as const) {
         const char = leader === 'hyphen' ? '-' : '_';
         const other = projectSourceText(contents.replace(' dot', ` ${leader}`).replace('Alpha...Beta', `Alpha${char.repeat(3)}Beta`), { reader: 'libreoffice' });
         expect(comparePdfWords(other, page(`1. Definitions${char.repeat(9)}17`, `See Alpha${char.repeat(3)}Beta here.`)).passed, leader).toBe(true);
         expect(comparePdfWords(other, page(`1. Definitions${char.repeat(9)}17`, 'See Alpha Beta here.')).passed, leader).toBe(false);
+        expect(comparePdfWords(other, page(`1. Definitions${char.repeat(9)}17`, `See Alpha${char.repeat(2)}Beta here.`)).passed, leader).toBe(false);
       }
-      // A source with a leader no TAB reaches, or with no leader, expects no leader.
+      // A TAB that ends a paragraph draws its leader after the last word.
+      const byLine = projectSourceText(`{% paragraph-layout tabs="3.5 left underscore" %}By:${TAB}{% /paragraph-layout %}\n`, { reader: 'libreoffice' });
+      expect(comparePdfWords(byLine, ['By:______________\n']).passed).toBe(true);
+      expect(comparePdfWords(byLine, ['By______________\n']).passed).toBe(false);
+      // A TAB a text cross-reference copies from its target is no TAB of the paragraph's: it expects no leader.
+      const heading = `## A${TAB}B {% #ab %}\n\n`;
+      const referenced = projectSourceText(`${heading}{% paragraph-layout tabs="3 left dot" %}See {% xref to="ab" show="text" /%}.{% /paragraph-layout %}\n`, { reader: 'libreoffice' });
+      expect(referenced.body[1]!.leaderTabs).toBeUndefined();
+      expect(comparePdfWords(referenced, ['A B\nSee A B.\n']).passed).toBe(true);
+      expect(comparePdfWords(referenced, ['A B\nSee A...B.\n']).passed).toBe(false);
+      const followed = projectSourceText(`${heading}{% paragraph-layout tabs="3 left dot" %}See {% xref to="ab" show="text" /%}${TAB}9{% /paragraph-layout %}\n`, { reader: 'libreoffice' });
+      expect(followed.body[1]!.leaderTabs).toEqual({ offsets: [7], leaders: '.' });
+      expect(comparePdfWords(followed, ['A B\nSee A B.......9\n']).passed).toBe(true);
+      expect(comparePdfWords(followed, ['A B\nSee A.....B 9\n']).passed).toBe(false);
+      // A source with a leader no TAB of its own reaches, or with no leader, expects no leader.
       const unreached = projectSourceText(`{% paragraph-layout tabs="6.5 right dot" %}No tab here.{% /paragraph-layout %}\n`, { reader: 'libreoffice' });
       expect(unreached.tabLeaders).toBeUndefined();
       const unleadered = projectSourceText(contents.replace(' dot', ''), { reader: 'libreoffice' });
       expect(unleadered.tabLeaders).toBeUndefined();
-      expect(comparePdfWords(unleadered, page('1. Definitions..........17', 'See Alpha...Beta here.')).passed).toBe(false);
-      // A profile style's leader counts when a paragraph names the style, and a hanging indent implies a stop.
-      expect(projectSourceText(`{% paragraph-layout style="Contents Line" %}A${TAB}B${TAB}1{% /paragraph-layout %}\n`, { reader: 'libreoffice', profile: STYLE_PROFILE }).body[0]!.tabLeaders).toEqual([null, '.']);
-      expect(projectSourceText(`{% paragraph-layout indent-left="1" indent-hanging="1" tabs="6.5 right dot" %}A${TAB}B${TAB}1{% /paragraph-layout %}\n`, { reader: 'libreoffice' }).body[0]!.tabLeaders).toEqual([null, '.']);
+      expect(comparePdfWords(unleadered, page('1. Definitions..........17', ordinary)).passed).toBe(false);
+      // A profile style's leader counts when a paragraph names the style.
+      expect(projectSourceText(`{% paragraph-layout style="Contents Line" %}A${TAB}B${TAB}1{% /paragraph-layout %}\n`, { reader: 'libreoffice', profile: STYLE_PROFILE }).body[0]!.leaderTabs).toEqual({ offsets: [1, 3], leaders: '.' });
       if (!pdfToolsAvailable) return;
       const dir = await mkdtemp(path.join(os.tmpdir(), 'sdx-tab-stops-'));
       try {
