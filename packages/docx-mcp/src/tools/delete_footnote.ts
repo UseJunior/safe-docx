@@ -4,11 +4,7 @@ import { resolveSessionForTool, mergeSessionResolutionMetadata } from './session
 import { ok, err, type ToolResponse } from './types.js';
 import { DocxDocument, type RevisionContext } from '@usejunior/docx-core';
 import { preflightAiRevisionMutation } from './ai_revision_guard.js';
-
-const FOOTNOTE_TOUCHED_CONTEXT = {
-  relationshipParts: ['word/_rels/document.xml.rels'],
-  sideParts: ['word/footnotes.xml'],
-};
+import { footnoteTouchedContext } from './touched_parts.js';
 
 export async function deleteFootnote(
   manager: SessionManager,
@@ -31,7 +27,7 @@ export async function deleteFootnote(
       const mutate = (doc: DocxDocument, activeCtx: RevisionContext | undefined) =>
         doc.deleteFootnote({ noteId: params.note_id! }, activeCtx);
 
-      const revisionPreflight = await preflightAiRevisionMutation(session, ctx, mutate, FOOTNOTE_TOUCHED_CONTEXT);
+      const revisionPreflight = await preflightAiRevisionMutation(session, ctx, mutate, footnoteTouchedContext);
       if (revisionPreflight.blocked) return revisionPreflight.blocked;
 
       await mutate(session.doc, ctx);
@@ -46,7 +42,9 @@ export async function deleteFootnote(
       if (msg.includes('reserved')) {
         return err('RESERVED_TYPE', msg, 'Reserved footnotes (separator, continuationSeparator) cannot be deleted.');
       }
-      if (msg.includes('Missing file in .docx: word/footnotes.xml')) {
+      // A package with no footnotes part has no footnote to delete; the part
+      // is wherever the main document's footnotes relationship points (#1704).
+      if (msg.includes(`Missing file in .docx: ${session.doc.getPartPaths().footnotes}`)) {
         return err('NOTE_NOT_FOUND', `Footnote ID ${params.note_id} not found`, 'Use get_footnotes to list available footnotes.');
       }
       if (msg.includes('not found')) {

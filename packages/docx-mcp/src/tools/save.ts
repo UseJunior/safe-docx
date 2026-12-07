@@ -7,6 +7,8 @@ import {
   DocxZip,
   TRACKED_CHANGE_ELEMENT_NAME_SET,
   parseXml,
+  enumerateSelectedRevisionStoryPartPaths,
+  resolveDocxPartPaths,
 } from '@usejunior/docx-core';
 import { mergeSessionResolutionMetadata, resolveSessionForTool } from './session_resolution.js';
 import { getAiRevisionBaseline, splitIntroducedDiagnostics } from './ai_revision_guard.js';
@@ -53,6 +55,34 @@ function getWordAttr(element: Element, localName: string): string | null {
   );
 }
 
+/**
+ * The parts whose revision markup the save report counts (the revisions
+ * summary, the tracked stats and the selective-revision discard guard).
+ *
+ * The main document, the revision stories accept/reject resolve (notes,
+ * comments, glossary and the header/footer parts a section selects) and the
+ * style and numbering definitions, at the names the package's relationships
+ * give them (#1704), so a package that keeps them outside `word/` is counted
+ * too. Beside them, the `word/*.xml` sweep this report has always made,
+ * kept unchanged so a conventional package reports exactly what it did. The
+ * sweep is not widened to a relocated main document's directory: that would
+ * also reach parts no accept/reject visits (customXml items, for one), whose
+ * markup a clean export keeps, and falsely trip the discard guard.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 11.3.10
+ */
+async function revisionSummaryPartPaths(zip: DocxZip): Promise<string[]> {
+  const paths = await resolveDocxPartPaths(zip);
+  const resolved = new Set([
+    paths.document,
+    paths.styles,
+    paths.numbering,
+    ...await enumerateSelectedRevisionStoryPartPaths(zip),
+  ]);
+  return zip.listFiles().filter((fileName) =>
+    resolved.has(fileName) || (fileName.startsWith('word/') && fileName.endsWith('.xml')));
+}
+
 async function collectAiRevisionSummary(
   buffer: Buffer,
   author: string | null,
@@ -63,8 +93,7 @@ async function collectAiRevisionSummary(
   const revisionIds = new Set<number>();
   let count = 0;
 
-  for (const fileName of zip.listFiles()) {
-    if (!fileName.startsWith('word/') || !fileName.endsWith('.xml')) continue;
+  for (const fileName of await revisionSummaryPartPaths(zip)) {
     const xml = await zip.readTextOrNull(fileName);
     if (!xml) continue;
 
@@ -103,8 +132,7 @@ async function collectAiRevisionSummary(
 async function collectTrackedStats(buffer: Buffer, author: string | null): Promise<TrackedChangesStats> {
   const zip = await DocxZip.load(buffer);
   const stats: TrackedChangesStats = { insertions: 0, deletions: 0, modifications: 0 };
-  for (const fileName of zip.listFiles()) {
-    if (!fileName.startsWith('word/') || !fileName.endsWith('.xml')) continue;
+  for (const fileName of await revisionSummaryPartPaths(zip)) {
     const xml = await zip.readTextOrNull(fileName);
     if (!xml) continue;
     const doc = parseXml(xml);
