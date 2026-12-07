@@ -37,7 +37,7 @@ export const RUNNING_TEXT_KEYS = [
 ] as const;
 
 /** Every frontmatter key the creation grammar admits, in the order diagnostics list them. */
-export const CREATION_FRONTMATTER_KEYS: ReadonlySet<string> = new Set(['title', 'author', 'date', 'modified', 'last-modified-by', 'application', ...RUNNING_TEXT_KEYS, 'fill-ins', 'heading-numbers']);
+export const CREATION_FRONTMATTER_KEYS: ReadonlySet<string> = new Set(['title', 'author', 'date', 'modified', 'last-modified-by', 'application', ...RUNNING_TEXT_KEYS, 'fill-ins', 'heading-numbers', 'notes']);
 
 /** `header-align`, `footer-align` and `page-number-align` values. */
 export const RUNNING_TEXT_ALIGNMENTS = ['left', 'center', 'right'] as const;
@@ -69,6 +69,16 @@ export const FIRST_PAGE_NONE = 'none';
  */
 export const FILL_IN_MODES = ['markup', 'brackets'] as const;
 export type FillInMode = (typeof FILL_IN_MODES)[number];
+/**
+ * `notes` values: what notes to draft (`{% ntd %}` anchors and their
+ * `{% rationale %}` blocks) become. `comments` (the default) makes each
+ * selected note a Word comment over its anchor, `footnotes` makes each
+ * external-facing note a footnote at the end of its anchor, and `none` drops
+ * them all. Internal notes never reach the DOCX unless create is run with
+ * `--dangerously-include-internal-comments` in comments mode.
+ */
+export const NOTES_MODES = ['comments', 'footnotes', 'none'] as const;
+export type NotesMode = (typeof NOTES_MODES)[number];
 
 export {
   PARAGRAPH_LAYOUT_ALIGNMENTS,
@@ -276,6 +286,7 @@ export const CREATION_INLINE_TAGS: Record<string, ReadonlySet<string>> = {
   fnref: new Set(['id']),
   xref: new Set(['to', 'show', 'number', 'format']),
   tc: new Set(['level']),
+  ntd: new Set(['id']),
 };
 /**
  * `{% xref show="…" %}` values: the target's number (a REF field with a number
@@ -346,6 +357,8 @@ export type CreationFrontmatter = {
    * `(A)`. Absent, headings are not numbered.
    */
   headingNumbers?: HeadingNumberScheme;
+  /** What notes to draft become; see {@link NOTES_MODES}. Absent, a caller's mode or comments. */
+  notes?: NotesMode;
 };
 
 export function lineOf(node: MarkdocNode | undefined): number | undefined {
@@ -376,6 +389,11 @@ export function parseCreationFrontmatter(raw: string | undefined): CreationFront
         throw new DocxMarkdocError('UNSUPPORTED_CREATION_FRONTMATTER', `fill-ins must be ${orList(FILL_IN_MODES)}, got '${value}'.`);
       }
       result.fillIns = value as FillInMode;
+    } else if (key === 'notes') {
+      if (!(NOTES_MODES as readonly string[]).includes(value)) {
+        throw new DocxMarkdocError('UNSUPPORTED_CREATION_FRONTMATTER', `notes must be ${orList(NOTES_MODES)}, got '${value}'.`);
+      }
+      result.notes = value as NotesMode;
     } else if (key === 'heading-numbers') {
       if (!(HEADING_NUMBER_SCHEMES as readonly string[]).includes(value)) {
         throw new DocxMarkdocError('UNSUPPORTED_CREATION_FRONTMATTER', `heading-numbers must be ${HEADING_NUMBER_SCHEMES.join(' or ')}, got '${value}'.`);
@@ -781,6 +799,12 @@ function checkInline(children: MarkdocNode[], line: number | undefined, highligh
               || !/^[^\s<>]+$/u.test(marker)) {
             creationError('INVALID_ESIGN_ANCHOR', '{% esign-anchor %} requires one plain-text marker without spaces, outside inline formatting and fill-ins.', node, line);
           }
+          return;
+        }
+        if (node.tag === 'ntd') {
+          // Notes resolution checked the anchor (#1708); only comments mode leaves it in the tree.
+          if (literal || fillDepth > 0 || inFootnoteBody) creationError('INVALID_NTD', `{% ntd %} cannot appear inside ${inFootnoteBody ? 'a footnote' : `{% ${literal ? 'literal' : 'fill'} %}`}.`, node, line);
+          node.children.forEach((child) => visit(child, literal));
           return;
         }
         if (node.tag === 'u' || node.tag === 'smallcaps') {
@@ -1319,8 +1343,13 @@ function checkFootnotePairs(children: MarkdocNode[]): void {
   }
 }
 
-/** Markdoc's own parse errors (for example an unclosed tag) fail before anything else. */
-function checkParseErrors(node: MarkdocNode): void {
+/**
+ * Markdoc's own parse errors (for example an unclosed tag, or a duplicate
+ * attribute, where Markdoc keeps the last value) fail before anything else.
+ * Notes to draft run this on the source tree before rewriting it, so a
+ * malformed rationale cannot be removed or reclassified first (#1708).
+ */
+export function checkParseErrors(node: MarkdocNode): void {
   const error = node.errors?.[0];
   if (error) creationError('INVALID_CREATION_MARKDOC', `Markdoc error: ${error.message}.`, node);
   node.children.forEach(checkParseErrors);

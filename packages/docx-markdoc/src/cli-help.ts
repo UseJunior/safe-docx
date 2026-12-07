@@ -5,6 +5,7 @@ import {
   CREATION_FRONTMATTER_KEYS,
   CREATION_INLINE_TAGS,
   FILL_IN_MODES,
+  NOTES_MODES,
   FIRST_PAGE_NONE,
   FOOTER_LAYOUTS,
   FRONT_LIST_DEFAULT_TAB,
@@ -58,7 +59,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     ],
   },
   validate: {
-    synopsis: ['validate <document.mdoc> [anchored.docx]', 'validate --create <document.mdoc> [--style-profile profile.json]'],
+    synopsis: ['validate <document.mdoc> [anchored.docx]', 'validate --create <document.mdoc> [--style-profile profile.json] [--notes comments|footnotes|none]'],
     summary: 'Lint a Markdoc file without writing anything. By default the file is brownfield Markdoc from import; with --create it is a creation source for create.',
     arguments: [
       ['<document.mdoc>', 'The Markdoc file to lint.'],
@@ -67,6 +68,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     options: [
       ['--create', 'Lint a creation source with the checks create runs before it renders: the frontmatter, the closed tag grammar and the section structure. Nothing is generated or written.'],
       ['--style-profile <profile.json>', 'With --create: check the source under this style profile, as create would.'],
+      ['--notes <mode>', 'With --create: check the source in this notes mode, as create --notes would.'],
       HELP_OPTION,
     ],
     outputs: [
@@ -154,14 +156,16 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     ],
   },
   create: {
-    synopsis: ['create <document.mdoc> <output-dir> [--style-profile profile.json] [--no-pdf] [--require-pdf] [--replace | --dangerously-overwrite-edited-docx]'],
+    synopsis: ['create <document.mdoc> <output-dir> [--style-profile profile.json] [--notes comments|footnotes|none] [--dangerously-include-internal-comments] [--no-pdf] [--require-pdf] [--replace | --dangerously-overwrite-edited-docx]'],
     summary: 'Build a new Word document from creation Markdoc, with no template, and verify it before publishing anything. Lint a source first with validate --create.',
     arguments: [
       ['<document.mdoc>', 'The creation source; its file name (without .mdoc) is the <stem> of the outputs.'],
       ['<output-dir>', 'Directory for the outputs; created when missing.'],
     ],
     options: [
-      ['--style-profile <profile.json>', 'Override font, sizePt, spacingAfterPt, lineSpacing, marginsIn, titleSizePt, signatureTabIn or justify, and define named paragraphStyles for {% paragraph-layout style="..." %}.'],
+      ['--style-profile <profile.json>', 'Override font, sizePt, spacingAfterPt, lineSpacing, marginsIn, titleSizePt, signatureTabIn, justify, noteLeadIn or noteLeadInStyle, and define named paragraphStyles for {% paragraph-layout style="..." %}.'],
+      ['--notes <mode>', 'What notes to draft become: comments (default), footnotes or none; overrides the notes: frontmatter key.'],
+      ['--dangerously-include-internal-comments', 'Comments mode only: also write internal notes as comments; every output is named <stem> - INTERNAL COMMENTS INCLUDED.'],
       ['--no-pdf', 'Skip the PDF render and its word check.'],
       ['--require-pdf', 'Fail when LibreOffice or pdftotext is missing instead of skipping the PDF.'],
       ['--replace', 'Rebuild over existing outputs, only when <stem>.docx is the DOCX the last build certified.'],
@@ -302,6 +306,7 @@ const CREATION_KEY_VALUES: Readonly<Record<string, string>> = {
   'page-number-format': `${either(PAGE_NUMBER_FORMATS)} (default ${PAGE_NUMBER_FORMATS[0]}): "1", "- 1 -", "Page 1 of N", "i" or "I"; needs page-numbers`,
   'fill-ins': `${either(FILL_IN_MODES)} (default ${FILL_IN_MODES[0]}): only {% fill %} is a fill-in, or every [...] is`,
   'heading-numbers': `${either(HEADING_NUMBER_SCHEMES)}: ## is ARTICLE I, ### is Section 1.01`,
+  notes: `${either(NOTES_MODES)} (default ${NOTES_MODES[0]}): notes to draft become comments over their anchor, footnotes after it (external-facing only), or nothing; create --notes overrides it`,
 };
 
 /** What each creation tag does and, where one is closed, the values of its attributes. */
@@ -323,6 +328,7 @@ const CREATION_TAG_HELP: Readonly<Record<string, string>> = {
   u: '{% u %}...{% /u %}: underlined text',
   smallcaps: '{% smallcaps %}...{% /smallcaps %}: text in small capitals',
   fnref: '{% fnref id="..." /%}: a footnote reference mark',
+  ntd: '{% ntd id="..." %}...{% /ntd %}: a note-to-draft anchor; its text stays in the body and the {% rationale for="..." %} blocks with its id attach notes to it',
   tc: `{% tc level=${TOC_ENTRY_LEVELS.join(' | ')} %}...{% /tc %}: text that also lists in the table of contents at that level`,
   xref: `{% xref to="..." /%}: a cross-reference to a {% #id %} heading, list item or run-in paragraph; show=${either([...XREF_SHOWS])}, number=${either([...XREF_NUMBERS])}, format=${either([...XREF_FORMATS])}`,
 };
@@ -351,6 +357,8 @@ export function creationGrammarHelp(): string[] {
     '',
     'Inline tags:',
     ...Object.entries(CREATION_INLINE_TAGS).map(([tag, allowed]) => tagLine(tag, allowed)),
+    '',
+    'Notes to draft: {% rationale for="<ntd id>" visibility="internal|external-facing" %}...{% /rationale %} at the top level attaches a note to the {% ntd %} with that id; visibility is required and exact-case, other attributes (such as precedent="...") are metadata, never rendered. Internal notes are never rendered unless create runs with --dangerously-include-internal-comments in comments mode.',
     '',
     'Also: # ## ### headings, paragraphs, **bold**, *italic*, ordered and bullet lists, > quotes, and {% #id %} targets. See the README for the full grammar.',
   ];

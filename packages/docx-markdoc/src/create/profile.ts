@@ -26,6 +26,10 @@ export type CreationProfile = {
   signatureTabIn: number;
   /** Justify body, quote and list text. */
   justify: boolean;
+  /** Footnote notes mode: the text that opens each note to draft's footnote; empty for none. */
+  noteLeadIn: string;
+  /** Footnote notes mode: how the lead-in is set (bold, italic, bold-italic or plain). */
+  noteLeadInStyle: 'bold' | 'italic' | 'bold-italic' | 'plain';
   /**
    * Named paragraph styles the document declares in styles.xml, by style
    * name: `{% paragraph-layout style="Definition" %}` applies one through
@@ -68,6 +72,8 @@ export const DEFAULT_CREATION_PROFILE: Readonly<CreationProfile> = Object.freeze
   titleSizePt: 14,
   signatureTabIn: 4.25,
   justify: true,
+  noteLeadIn: 'Note to Draft:',
+  noteLeadInStyle: 'bold',
 });
 
 /** US Letter width in twips; created documents use Letter portrait. */
@@ -113,6 +119,12 @@ export function resolveCreationProfile(input?: unknown): CreationProfile {
     }
   }
   if (typeof profile.justify !== 'boolean') throw new DocxMarkdocError('INVALID_CREATION_PROFILE', 'justify must be a boolean.');
+  if (typeof profile.noteLeadIn !== 'string' || /[\u0000-\u001f]/u.test(profile.noteLeadIn) || profile.noteLeadIn !== profile.noteLeadIn.trim()) {
+    throw new DocxMarkdocError('INVALID_CREATION_PROFILE', 'noteLeadIn must be one line of text without leading or trailing spaces (empty for no lead-in).');
+  }
+  if (!['bold', 'italic', 'bold-italic', 'plain'].includes(profile.noteLeadInStyle)) {
+    throw new DocxMarkdocError('INVALID_CREATION_PROFILE', 'noteLeadInStyle must be bold, italic, bold-italic or plain.');
+  }
   if (2 * twipsFromIn(profile.marginsIn) >= PAGE_WIDTH_TWIPS) {
     throw new DocxMarkdocError('INVALID_CREATION_PROFILE', 'marginsIn leaves no text width on a Letter page.');
   }
