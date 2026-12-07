@@ -8,6 +8,9 @@
 import JSZip from 'jszip';
 import { isXmlPartPath, stripXmlLeadingNoise } from '../../primitives/xml.js';
 import { countOperation } from '../diagnostics/operationCounters.js';
+import { assertSafeZipEntryNames, isSafeArchiveEntryName } from './zipEntryNames.js';
+
+export { isSafeArchiveEntryName };
 
 /**
  * The timestamp a part written without an explicit date gets: the DOS epoch
@@ -56,6 +59,8 @@ export class DocxArchive {
     countOperation('archive.load');
     countOperation('archive.loadBytes', buffer.byteLength);
     const zip = await JSZip.loadAsync(buffer);
+
+    assertSafeZipEntryNames(buffer, Object.keys(zip.files));
 
     // Verify this is a valid DOCX
     if (!zip.file(DOCX_PATHS.DOCUMENT)) {
@@ -184,7 +189,9 @@ export class DocxArchive {
   listFiles(): string[] {
     const files: string[] = [];
     this.zip.forEach((relativePath) => {
-      files.push(relativePath);
+      // load() refuses unsafe names; this keeps every caller of listFiles safe
+      // to join a name onto a folder even for an archive built in memory.
+      if (isSafeArchiveEntryName(relativePath)) files.push(relativePath);
     });
     return files;
   }
