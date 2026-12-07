@@ -132,7 +132,7 @@ describe('input admission', () => {
 
   test('an entry name that is not a relative package path is INPUT_UNSAFE_ENTRY_NAME', async () => {
     const valid = await validDocx();
-    for (const name of ['../evil.xml', '/evil.xml', 'C:/evil.xml', '..\\evil.xml']) {
+    for (const name of ['../evil.xml', '/evil.xml', 'C:/evil.xml', '..\\evil.xml', '/duplicate entry path.xml']) {
       const crafted = await rezip(valid, (zip) => { zip.file(name, '<x/>', { createFolders: false }); });
       expect(await refusal(crafted), name).toEqual({ info: { code: 'INPUT_UNSAFE_ENTRY_NAME', family: 'ComparisonInputError' }, side: 'revised' });
     }

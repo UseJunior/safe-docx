@@ -407,11 +407,13 @@ export async function admitComparisonInput(
   try {
     assertSafeZipEntryNames(input, Object.keys(zip.files));
   } catch (error) {
+    // Matched on the fixed prefix: the entry name quoted after it is the
+    // archive's own text and may contain either phrase.
     const reason = error instanceof Error ? error.message : String(error);
-    if (reason.includes('duplicate entry path')) {
+    if (reason.startsWith('Invalid DOCX: duplicate entry path ')) {
       throw inputError(side, 'INPUT_DUPLICATE_ENTRY', 'holds two or more zip entries that load under the same name.', {}, error);
     }
-    if (reason.includes('unsafe entry path')) {
+    if (reason.startsWith('Invalid DOCX: unsafe entry path ')) {
       throw inputError(side, 'INPUT_UNSAFE_ENTRY_NAME',
         `holds a zip entry whose name is not a relative package path (${reason.replace('Invalid DOCX: ', '')}).`, {}, error);
     }
