@@ -1,6 +1,7 @@
 import JSZip from 'jszip';
 import { OOXML, parseXml } from '@usejunior/docx-core';
 import { DocxMarkdocError } from '../errors.js';
+import { HOUSE_PARAGRAPH_STYLE_IDS } from './profile.js';
 import { paragraphReadbackText } from './readback.js';
 
 const W = OOXML.W_NS;
@@ -649,6 +650,24 @@ function equivalentStyleParts(style: Element, inheritedAlignment: string | undef
   return parts;
 }
 
+/** The footnote styles docx-core declares; like the house styles, their identity is Word's own. */
+const FOOTNOTE_STYLE_IDS: ReadonlySet<string> = new Set(['FootnoteText', 'FootnoteReference']);
+
+/**
+ * What a reader can change about a style the style profile names, beyond its
+ * properties: its type, its name, and its next style (none and itself are the
+ * same, since a style without `w:next` continues itself). Compared only for
+ * styles create does not declare for itself, whose names are the profile's.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+ */
+function profileStyleIdentity(style: Element, id: string): string {
+  const name = child(style, 'name');
+  const next = child(style, 'next');
+  const nextId = next ? attr(next, 'val') : null;
+  return `type=${attr(style, 'type') ?? ''};name=${name ? attr(name, 'val') ?? '' : ''};next=${nextId === null || nextId === id ? '' : nextId}`;
+}
+
 /** A detached run holding `rPr`, so a style's run properties read like a run's. */
 function wrapRunProperties(rPr: Element): Element {
   const run = rPr.ownerDocument!.createElementNS(W, 'w:r');
@@ -695,7 +714,8 @@ function readStyles(xml: string | null): { styles: Record<string, string>; style
     const id = attr(style, 'styleId') ?? '';
     const basedOn = child(style, 'basedOn');
     const parent = basedOn ? attr(basedOn, 'val') : null;
-    out[id] = styleSignature(child(style, 'rPr'), child(style, 'pPr'), parent, equivalentStyleParts(style, parent ? styleAlignments[parent] : undefined));
+    const signature = styleSignature(child(style, 'rPr'), child(style, 'pPr'), parent, equivalentStyleParts(style, parent ? styleAlignments[parent] : undefined));
+    out[id] = HOUSE_PARAGRAPH_STYLE_IDS.has(id) || FOOTNOTE_STYLE_IDS.has(id) ? signature : `${signature};${profileStyleIdentity(style, id)}`;
   }
   return { styles: out, styleAlignments };
 }

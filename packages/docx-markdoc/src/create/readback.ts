@@ -16,11 +16,12 @@ export type CreationReadback = {
   /** Parallel to `paragraphs`: each paragraph's profile style, direct `w:jc` and `w:ind` as a token ({@link paragraphLayoutReadback}), or null without any. */
   layouts: Array<string | null>;
   /**
-   * Every style of word/styles.xml that `create` does not declare for itself
-   * (not a house style, Normal or a footnote style), by style ID, as a token
-   * ({@link namedStyleReadback}). Absent when there is none.
+   * Every style of word/styles.xml, house styles included, by style ID, as a
+   * token ({@link namedStyleReadback}). The named-style check compares the
+   * profile's styles, the styles they are based on, and any style `create`
+   * does not declare for itself.
    */
-  styles?: Record<string, string>;
+  styles: Record<string, string>;
   /** Per section: the default footer's paragraph texts, or null without a footer reference. */
   footers: FooterProjection[];
   /** Per section: the default header's paragraph texts, or null without a header reference. */
@@ -288,8 +289,6 @@ export function paragraphLayoutReadback(paragraph: Element): string | null {
   return parts.length > 0 ? parts.join(' ') : null;
 }
 
-/** Style IDs `create` and docx-core declare beyond the house paragraph styles: the footnote styles. */
-const GENERATED_STYLE_IDS: ReadonlySet<string> = new Set(['FootnoteText', 'FootnoteReference']);
 /** The `w:pPr` children {@link namedStyleReadback} reads by name; any other is listed as `other=`. */
 const NAMED_STYLE_PPR = new Set(['jc', 'ind', 'keepNext', 'keepLines', 'spacing']);
 
@@ -326,13 +325,11 @@ export function namedStyleReadback(style: Element): string {
   return parts.join(' ');
 }
 
-/** Every style of word/styles.xml that `create` does not declare for itself, by ID ({@link CreationReadback.styles}). */
-function readNamedStyles(xml: string): Record<string, string> {
+/** Every style of word/styles.xml, by ID ({@link CreationReadback.styles}). */
+function readStyleDefinitions(xml: string): Record<string, string> {
   const out: Record<string, string> = {};
   for (const style of Array.from(parseXml(xml).getElementsByTagNameNS(W, 'style'))) {
-    const id = style.getAttributeNS(W, 'styleId') || style.getAttribute('w:styleId') || '';
-    if (HOUSE_PARAGRAPH_STYLE_IDS.has(id) || GENERATED_STYLE_IDS.has(id)) continue;
-    out[id] = namedStyleReadback(style);
+    out[style.getAttributeNS(W, 'styleId') || style.getAttribute('w:styleId') || ''] = namedStyleReadback(style);
   }
   return out;
 }
@@ -424,7 +421,7 @@ export async function readCreatedDocx(buffer: Buffer): Promise<CreationReadback>
   const layouts: Array<string | null> = [];
   blockParagraphs(body, paragraphs, inTableCell, false, references, crossReferences, bookmarks, layouts);
   const tableOfContents = readTableOfContents(body);
-  const styles = zip.file('word/styles.xml') ? readNamedStyles(await read('word/styles.xml')) : {};
+  const styles = zip.file('word/styles.xml') ? readStyleDefinitions(await read('word/styles.xml')) : {};
   const footnoteCrossReferences: Array<CrossReferenceSite & { note: number }> = [];
   const footnotes = await readFootnotes(read, zip.file('word/footnotes.xml') !== null, references, footnoteCrossReferences);
 
@@ -474,6 +471,6 @@ export async function readCreatedDocx(buffer: Buffer): Promise<CreationReadback>
     ...(bookmarks.length ? { bookmarks } : {}),
     pageNumbering,
     ...(tableOfContents ? { tableOfContents } : {}),
-    ...(Object.keys(styles).length > 0 ? { styles } : {}),
+    styles,
   };
 }

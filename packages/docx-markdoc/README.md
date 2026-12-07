@@ -748,9 +748,10 @@ package, determinism, read-back and brownfield-import checks:
   styles.xml holds a style `create` does not declare for itself), every
   named style is read back from styles.xml and compared with the profile:
   its name, the style it is based on, and exactly the alignment, indents,
-  spacing and keep flags the profile gives it, nothing more. A missing,
-  changed or extra style fails; the negative control adds a property to one
-  expected style.
+  spacing and keep flags the profile gives it, nothing more. Body Text and
+  Normal, which named styles inherit from, must carry only what `create`
+  gives them. A missing, changed or extra style fails; the negative control
+  adds a property to one expected style.
 - **PDF words.** When a PDF is rendered, its text layer (`pdftotext -raw`)
   must match the source word for word. Generated text is worked out from the
   source, not guessed from its shape: list labels (`1.`, `(a)`, `(i)`,
@@ -1161,7 +1162,9 @@ define fails with `UNKNOWN_PARAGRAPH_STYLE` before anything is written, in
 `create` and in `validate --create` alike (pass the same `--style-profile`
 to both). `pull` writes a paragraph a reader adds in a named style as a
 `{% paragraph-layout style="..." %}` tag, and a wording edit inside a styled
-paragraph keeps its tag.
+paragraph keeps its tag. A change to a named style itself in Word (its
+properties, type, name or next style) is reported as `PULL_STYLE_CHANGED`,
+since the next build takes the style from the profile again.
 
 ### Running headers, footers and first pages
 

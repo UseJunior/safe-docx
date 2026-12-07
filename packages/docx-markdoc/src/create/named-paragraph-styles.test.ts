@@ -143,7 +143,8 @@ describe('Traceability: named paragraph styles in created documents', () => {
         mismatches: [],
         negativeControls: { changedLayout: true, droppedParagraph: true, movedLayout: true },
       });
-      expect(created.certificate.checks.styles).toEqual({ passed: true, styles: 2, mismatches: [], negativeControlDetected: true });
+      // Both named styles, and Normal and Body Text, which they are based on.
+      expect(created.certificate.checks.styles).toEqual({ passed: true, styles: 4, mismatches: [], negativeControlDetected: true });
       // The source oracle reads the style name straight from the tag.
       expect(projectSourceText(AGREEMENT).body.map((entry) => entry.layout ?? null)).toEqual([null, 'pStyle=Definition', 'pStyle=Definition', null]);
       expect(created.certificate.profile.paragraphStyles).toEqual(PROFILE.paragraphStyles);
@@ -322,6 +323,15 @@ describe('Traceability: named paragraph styles in created documents', () => {
       });
       expect(changed.checks.styles?.detail).toContain('style Definition: expected');
 
+      // A parent a named style inherits from is compared too: an indent added to Body Text fails.
+      const parent = await certificateOf((lowering) => {
+        const spec = structuredClone(lowering.spec);
+        const body = spec.styles!.find((candidate) => candidate.styleId === 'BodyText')!;
+        body.paragraph = { ...body.paragraph, indent: { leftTwips: 360 } };
+        return { ...lowering, spec };
+      });
+      expect(parent.checks.styles?.mismatches).toEqual([{ style: 'BodyText', expected: 'type=paragraph name="Body Text" basedOn=Normal jc=both', actual: 'type=paragraph name="Body Text" basedOn=Normal jc=both ind.left=360' }]);
+
       // A style the profile does not define, added to styles.xml, fails too.
       const extra = await certificateOf((lowering) => ({ ...lowering, spec: { ...lowering.spec, styles: [...lowering.spec.styles!, { styleId: 'Stray', name: 'Stray', type: 'paragraph' }] } }));
       expect(extra.checks.styles?.mismatches).toEqual([{ style: 'Stray', expected: null, actual: 'type=paragraph name="Stray"' }]);
@@ -364,6 +374,32 @@ describe('Traceability: named paragraph styles in created documents', () => {
       const rebuilt = await createDocumentFromMarkdoc(pulled.pulledSource!, { profile: PROFILE });
       expect(rebuilt.certificate.passed).toBe(true);
       expect((await bodyParagraphs(rebuilt.docx)).map((paragraph) => paragraph.style)).toEqual((await bodyParagraphs(edited)).map((paragraph) => paragraph.style));
+
+      // A reader's change to the style itself: its type, name or next style is reported; Word's metadata is not.
+      const restyled = async (change: (xml: string) => string) => {
+        const zip = await JSZip.loadAsync(base.docx);
+        const xml = await zip.file('word/styles.xml')!.async('string');
+        const changed = change(xml);
+        expect(changed).not.toBe(xml);
+        zip.file('word/styles.xml', changed);
+        return pullCreationEdits({ source, profile: PROFILE, base, edited: await zip.generateAsync({ type: 'nodebuffer' }) });
+      };
+      const definition = '<w:style w:type="paragraph" w:styleId="Definition"><w:name w:val="Definition"/>';
+      for (const change of [
+        (xml: string) => xml.replace(definition, '<w:style w:type="character" w:styleId="Definition"><w:name w:val="Definition"/>'),
+        (xml: string) => xml.replace(definition, '<w:style w:type="paragraph" w:styleId="Definition"><w:name w:val="Defined Term"/>'),
+        (xml: string) => xml.replace(definition, `${definition}<w:next w:val="BodyText"/>`),
+      ]) {
+        const result = await restyled(change);
+        expect(result.complete).toBe(false);
+        expect(result.diagnostics).toEqual([expect.objectContaining({ code: 'PULL_STYLE_CHANGED', message: expect.stringContaining('style Definition changed') })]);
+      }
+      for (const change of [
+        (xml: string) => xml.replace(definition, '<w:style w:type="paragraph" w:customStyle="1" w:styleId="Definition"><w:name w:val="Definition"/><w:uiPriority w:val="1"/><w:rsid w:val="00A1B2C3"/>'),
+        (xml: string) => xml.replace(definition, `${definition}<w:next w:val="Definition"/>`),
+      ]) {
+        expect(await restyled(change)).toMatchObject({ complete: true, diagnostics: [] });
+      }
     },
   );
 });

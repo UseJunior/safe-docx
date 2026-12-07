@@ -7,7 +7,7 @@ import { requireMarkdoc } from '../markdoc.js';
 import { ORACLE_NORMALIZATION, compareParagraphs, normalizeOracleText, projectSourceText, sourceCrossReferenceForm, type PageNumeral, type SequenceComparison, type SourceCrossReference, type SourceProjection } from './oracle.js';
 import { CREATION_EPOCH_ISO, lowerCreationMarkdoc, type CreationLowering, type CreationProjection, type FirstPageProjection, type FooterProjection } from './lower.js';
 import { readCreatedDocx, type CreationReadback } from './readback.js';
-import { TOC_STYLES, resolveCreationProfile, type CreationProfile } from './profile.js';
+import { HOUSE_PARAGRAPH_STYLE_IDS, TOC_STYLES, resolveCreationProfile, type CreationProfile } from './profile.js';
 import { creationTimestamp, parseCreationFrontmatter, type CreationFrontmatter } from './validate.js';
 
 export type CreationCheck = { passed: boolean; detail?: string };
@@ -181,8 +181,9 @@ export type CreationCertificate = {
 export type PageNumberingCheck = CreationCheck & { sections: Array<{ format?: string; start?: number } | null>; negativeControlDetected: boolean };
 
 /**
- * The style profile's named styles against word/styles.xml: see
- * {@link namedStylesCheck}. `styles` counts the styles read back.
+ * The style profile's named styles, and the styles they are based on, against
+ * word/styles.xml: see {@link namedStylesCheck}. `styles` counts the styles
+ * compared.
  */
 export type NamedStylesCheck = CreationCheck & { styles: number; mismatches: Array<{ style: string; expected: string | null; actual: string | null }>; negativeControlDetected: boolean };
 
@@ -783,15 +784,26 @@ const STYLE_JC: Readonly<Record<string, string>> = { left: 'left', center: 'cent
 /** The style ID each profile `basedOn` name stands for, duplicated on purpose from the profile. */
 const STYLE_PARENT_IDS: Readonly<Record<string, string>> = { 'Body Text': 'BodyText', Normal: 'Normal' };
 
+/** Style IDs docx-core declares beyond create's own: the footnote styles. */
+const GENERATED_STYLE_IDS: ReadonlySet<string> = new Set(['FootnoteText', 'FootnoteReference']);
+
 /**
  * Each named style the style profile defines, as the read-back's token
  * ({@link namedStyleReadback}) should read it, by style ID (the name without
- * its spaces): computed from the profile, never from the lowering's style
- * definitions.
+ * its spaces), and each style one is based on: Normal, which carries no
+ * properties, and Body Text, which carries only the profile's body alignment.
+ * A named style shows what it inherits, so a parent that changes changes it.
+ * Computed from the profile, never from the lowering's style definitions.
  */
 function expectedNamedStyles(profile: CreationProfile): Record<string, string> {
   const out: Record<string, string> = {};
+  const parents: Readonly<Record<string, string>> = {
+    Normal: 'type=paragraph name="Normal"',
+    BodyText: `type=paragraph name="Body Text" basedOn=Normal jc=${profile.justify ? 'both' : 'left'}`,
+  };
   for (const [name, style] of Object.entries(profile.paragraphStyles ?? {})) {
+    // Body Text is itself based on Normal, so both are compared for a style based on it.
+    for (const parent of style.basedOn === 'Normal' ? ['Normal'] : ['BodyText', 'Normal']) out[parent] = parents[parent]!;
     const parts = ['type=paragraph', `name=${JSON.stringify(name)}`, `basedOn=${STYLE_PARENT_IDS[style.basedOn ?? 'Body Text']}`];
     if (style.align) parts.push(`jc=${STYLE_JC[style.align]}`);
     if (style.indentLeftIn !== undefined) parts.push(`ind.left=${Math.round(style.indentLeftIn * 1440)}`);
@@ -816,17 +828,18 @@ function namedStyleMismatches(expected: Readonly<Record<string, string>>, actual
 /**
  * Every named style the style profile defines, read back from styles.xml:
  * each must be there with its name, its parent and exactly the paragraph
- * properties the profile gives it, and styles.xml must hold no other style
- * beyond create's own. Undefined when neither side has one. The negative
- * control gives the first expected style one more property and must be
- * detected.
+ * properties the profile gives it, its parents must carry only what create
+ * gives them, and styles.xml must hold no other style beyond create's own.
+ * Undefined when neither side has one. The negative control gives the first
+ * expected style one more property and must be detected.
  */
 function namedStylesCheck(profile: CreationProfile, readback: CreationReadback): NamedStylesCheck | undefined {
   const expected = expectedNamedStyles(profile);
-  const actual = readback.styles ?? {};
+  const actual = Object.fromEntries(Object.entries(readback.styles)
+    .filter(([id]) => id in expected || !(HOUSE_PARAGRAPH_STYLE_IDS.has(id) || GENERATED_STYLE_IDS.has(id))));
   if (Object.keys(expected).length === 0 && Object.keys(actual).length === 0) return undefined;
   const mismatches = namedStyleMismatches(expected, actual);
-  const first = Object.keys(expected)[0];
+  const first = Object.keys(profile.paragraphStyles ?? {}).map((name) => name.replace(/ /gu, ''))[0];
   const negativeControlDetected = namedStyleMismatches(first === undefined ? { '': '' } : { ...expected, [first]: `${expected[first]} keepLines` }, actual).length > 0;
   const passed = mismatches.length === 0 && negativeControlDetected;
   return {
