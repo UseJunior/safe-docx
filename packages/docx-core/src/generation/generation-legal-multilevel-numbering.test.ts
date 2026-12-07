@@ -438,9 +438,9 @@ describe('Traceability: legal multilevel numbering', () => {
           withNumbering([{ numId: 'n', levels: [{ ilvl: 0, numFmt: 'decimal', lvlText: '%1.', ...overrides } as never] }]);
         expectSpecError(level({ indentTwips: { firstLine: 720, hanging: 360 } }), 'invalid_value', '/numbering/0/levels/0/indentTwips', /mutually exclusive/);
         expectSpecError(level({ indentTwips: { firstLine: -1 } }), 'invalid_value', '/numbering/0/levels/0/indentTwips/firstLine');
-        expectSpecError(level({ tabs: [{ posTwips: 720, align: 'decimal' }] }), 'invalid_value', '/numbering/0/levels/0/tabs/0/align');
+        expectSpecError(level({ tabs: [{ posTwips: 720, align: 'bar' }] }), 'invalid_value', '/numbering/0/levels/0/tabs/0/align');
         expectSpecError(level({ tabs: [{ posTwips: -5, align: 'left' }] }), 'invalid_value', '/numbering/0/levels/0/tabs/0/posTwips');
-        expectSpecError(level({ tabs: [{ posTwips: 720, align: 'left', leader: 'hyphen' }] }), 'invalid_value', '/numbering/0/levels/0/tabs/0/leader');
+        expectSpecError(level({ tabs: [{ posTwips: 720, align: 'left', leader: 'middleDot' }] }), 'invalid_value', '/numbering/0/levels/0/tabs/0/leader');
         expectSpecError(level({ tabs: { posTwips: 720 } }), 'invalid_value', '/numbering/0/levels/0/tabs');
         expectSpecError(level({ tabs: [null] }), 'invalid_value', '/numbering/0/levels/0/tabs/0', /must be objects/);
       });

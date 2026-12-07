@@ -810,15 +810,19 @@ package, determinism, read-back and brownfield-import checks:
   controls. Each mismatch is recorded with its source line and the missing
   and extra words.
 - **Paragraph layout.** When the source or the DOCX has a `{% paragraph-layout %}`
-  paragraph, the read-back compares every body paragraph's direct `w:jc` and
-  `w:ind` with what the build meant to write, and the round trip compares
+  paragraph, the read-back compares every body paragraph's direct `w:jc`,
+  `w:ind` and `w:tabs` with what the build meant to write. For a paragraph
+  that sets any of these, it also compares how many `w:tab` runs the
+  paragraph has, because a TAB character inside `w:t` reads back as the
+  same text. The round trip compares
   each tagged paragraph's text and the layout its attributes call for, read
   straight from the source, with the layout each DOCX paragraph sets
   directly, position by position over the non-empty body paragraphs. A layout
   lost, changed, moved to another paragraph (even one with the same text) or
   added where the source has none fails; each comparison has its own negative
   controls. A paragraph in a named profile style carries its `w:pStyle` in
-  the same comparison.
+  the same comparison. The source's count of a tagged paragraph's TABs is
+  compared as well, so a TAB written as a character, not as a tab, fails.
 - **Named styles.** When the style profile defines `paragraphStyles` (or
   styles.xml holds a style `create` does not declare for itself; the header
   style counts as its own only when the source declares a header, the
@@ -826,7 +830,7 @@ package, determinism, read-back and brownfield-import checks:
   styles only with a footnote), every
   named style is read back from styles.xml and compared with the profile:
   its name, the style it is based on, and exactly the alignment, indents,
-  spacing and keep flags the profile gives it, nothing more. The styles a
+  tab stops, spacing and keep flags the profile gives it, nothing more. The styles a
   named style inherits from (Normal always, Body Text when one is based on
   it) must carry only what `create` gives them, and so must the document
   defaults (the font, size and spacing from the profile). A missing,
@@ -858,7 +862,19 @@ package, determinism, read-back and brownfield-import checks:
   trailing rows followed by a table with the same header. Each footnote
   number is expected where its reference sits, and each note's text is read
   from the foot of the page (a long note may continue at the foot of the
-  next); a note must start on the page that holds its reference. LibreOffice
+  next); a note must start on the page that holds its reference. A tab
+  leader is drawn as a run of its character joined to the words around the
+  TAB (`Definitions.....17`) or on its own, and the text layer may break the
+  line beside it. After the words are aligned, a stretch where the PDF
+  differs is accepted only when the source words there spell the PDF text
+  with a leader run allowed at the TABs their paragraph writes itself (not
+  a TAB a cross-reference copies), from that paragraph's leaders; a leader
+  at a paragraph's start or end stays on its own paragraph's side and page,
+  apart from the neighbouring paragraph's words. Which stop
+  the TAB reaches is left to the layout checks. Every other word is compared
+  as it is, so a changed word beside a leader, a leader of another
+  character, and punctuation changed in any other paragraph still fail. The
+  certificate's normalization says when this applied. LibreOffice
   sometimes exports a justified line without spaces, so the raw text layer
   reads it as one long token. Such a token is split back into words only when
   it spells a run of consecutive source words exactly and the page's
@@ -1197,8 +1213,78 @@ such as an unclosed tag, and headings below `###`.
   that the style profile defines, in place of direct formatting; the other
   attributes then override it.
 
-  A tag without an attribute or text, a value outside its list, a flag set to
-  anything but `true`, a hanging indent larger than the left indent, or both
+  `tabs="..."` sets the paragraph's tab stops (`w:tabs`). Stops are separated
+  by commas, and each is a position, an alignment and an optional leader:
+
+  - the position is in inches from the left margin, `0.25` to `7.5` in steps
+    of `0.25`, never twips (`w:tab w:pos="9360"` is `6.5`), and the stops are
+    listed from left to right, one per position;
+  - the alignment is `left` (text after the TAB starts at the stop), `center`
+    (it is centred on the stop), `right` (it ends at the stop) or `decimal`
+    (its decimal point sits on the stop);
+  - the leader is `none` (the default), `dot`, `hyphen` or `underscore`: the
+    character that fills the space the TAB spans.
+
+  Inside a `{% paragraph-layout %}`, a TAB character typed in the text
+  becomes a tab (`w:tab`) that moves to the next stop, with the formatting
+  of the text it sits in: inside `{% u %}` its gap is underlined, as in
+  `By: {% u %}<TAB>{% /u %}`. There is no escape for it, and `&#9;` means
+  the same. Outside the tag a TAB stays text, as
+  before. Markdown drops the whitespace at the start and end of a line, so
+  a TAB there fails with `INVALID_PARAGRAPH_LAYOUT` and its line rather than
+  vanishing (lines end at LF, CRLF or a lone CR). A TAB that ends a
+  paragraph, as on a signature line, goes before the closing tag on the same
+  line or before a line break (`\`), and `&#9;` is kept anywhere. Whitespace
+  beside a tag standing alone on its line is not text, and a line holding
+  only whitespace is a blank line between paragraphs. A
+  paragraph in a [named style](#named-paragraph-styles) that has `tabs`
+  keeps those stops, and the paragraph's own `tabs` are added to them; a
+  stop at the same position replaces the style's, as Word reads them.
+  `tab` and `tabStops` (the WordprocessingML names) are named in the error
+  as meaning `tabs` but not accepted.
+
+  These recipes use only `{% paragraph-layout %}` attributes. `<TAB>` marks a
+  TAB character.
+
+  An exhibit index. The hanging indent and the stop are both at 1.5 inches,
+  so each title starts at the stop, and a long title wraps under the title
+  rather than under the label:
+
+  ```markdoc
+  {% paragraph-layout align="left" indent-left="1.5" indent-hanging="1.5" tabs="1.5 left" %}
+  Exhibit A<TAB>Form of Statement of Work
+
+  Exhibit B<TAB>Form of Acceptance Certificate
+  {% /paragraph-layout %}
+  ```
+
+  A table-of-contents line, written by hand. The number sits at the margin,
+  the title at a left stop, and the page number at a right stop on the
+  6.5-inch right margin (Letter with 1-inch margins), with dot leaders up to
+  it. A `{% toc /%}` builds the same lines from the headings, with field
+  page numbers.
+
+  ```markdoc
+  {% paragraph-layout align="left" tabs="0.5 left, 6.5 right dot" %}1.<TAB>Definitions<TAB>1{% /paragraph-layout %}
+  ```
+
+  A signature line. The TAB after `By:` draws an underscore leader to the
+  stop at 3.5 inches, and the line break keeps it at the end of the line:
+
+  ```markdoc
+  {% paragraph-layout align="left" tabs="3.5 left underscore" keep-with-next=true %}By:<TAB>\
+  Name: Jane Doe\
+  Title: Chief Executive Officer{% /paragraph-layout %}
+  ```
+
+  To use one layout many times, define a named style with `tabs` in the
+  style profile, such as `"Exhibit Index": {"align": "left", "indentLeftIn":
+  1.5, "indentHangingIn": 1.5, "tabs": "1.5 left"}`. Each entry is then
+  `{% paragraph-layout style="Exhibit Index" %}`.
+
+  A tag without an attribute or text, a value outside its list, a `tabs` value
+  that does not parse, a flag set to anything but `true`, a hanging indent
+  larger than the left indent, or both
   spellings of one flag (`keepNext=true keep-with-next=true`) fails with
   `INVALID_PARAGRAPH_LAYOUT`. A value outside its list is reported with what
   the attribute means and its unit, and with its inch value when it reads as
@@ -1277,6 +1363,8 @@ paragraph-layout vocabulary in the profile's units: `align` (`left`,
 `center`, `right`, `justify`), `indentLeftIn`, `indentFirstIn` and
 `indentHangingIn` (the same `0.25` to `2` inch values, under the same rules:
 a hanging indent at most the left indent, never with a first-line indent),
+`tabs` (a string in the tag's `tabs` syntax, such as `"0.5 left, 6.5 right
+dot"`),
 `spacingBeforePt` and `spacingAfterPt` (0 to 72 points; a style's space
 before also stands above a paragraph that follows a table, in place of the
 house spacing there), and `keepWithNext`
@@ -1481,7 +1569,11 @@ How it works:
   item of a numbered list gives its number to the next item. New text is escaped so Markdown reads it as text. Added
   paragraphs take their markup from their Word style (`#`, `##`, `###`,
   `>`, `{% center %}`, `{% legend %}`, list items, body text, a named
-  profile style as `{% paragraph-layout style="..." %}`; a paragraph added
+  profile style as `{% paragraph-layout style="..." %}`, a body paragraph with
+  its own alignment, indents or tab stops as a `{% paragraph-layout %}` with
+  those attributes, its TABs typed as TABs, and a TAB that would start or
+  end a source line, or sits just inside a `**` or `*` delimiter, as `&#9;`; a stop aligned `start` or `end` is reported
+  as formatting; a paragraph added
   between two paragraphs of one block tag is not written, and is reported
   as `PULL_UNMAPPED_INSERTION`) and their bold,
   italic, underline and small caps. A one-line header or footer text and page numbers
@@ -1513,7 +1605,7 @@ dropped without a line:
 | `PULL_NUMBERING_CHANGED`, `PULL_TABLE_STRUCTURE` | list numbering (a start value, a restart, a format, the label's look) or table structure and layout (merged cells, column widths, borders, captions) |
 | `PULL_HEADER_UNMAPPED`, `PULL_FOOTER_UNMAPPED` | running text the keys cannot express: several lines, fields (or a page number given a switch such as `\* roman`), formatting, even-page headers and footers |
 | `PULL_COMMENTS`, `PULL_FOOTNOTES_CHANGED`, `PULL_FIELD_CHANGED`, `PULL_BOOKMARKS_CHANGED`, `PULL_UNSUPPORTED_CONTENT` | comments, footnote edits or moved or reformatted footnote marks, new or changed fields, bookmarks (anchors) added, removed or moved, or a cross-referenced one resized (Word's hidden `_…` bookmarks are not compared), images, hyperlinks, content controls |
-| `PULL_UNEXPRESSIBLE_TEXT` | text creation Markdoc cannot write, such as a tab |
+| `PULL_UNEXPRESSIBLE_TEXT` | text creation Markdoc cannot write, such as a tab outside a `{% paragraph-layout %}` paragraph |
 | `PULL_PARAGRAPH_NOT_MAPPED`, `PULL_UNMAPPED_DELETION`, `PULL_UNMAPPED_INSERTION` | a paragraph, deletion or insertion pull could not place in the source |
 | `PULL_EDIT_NOT_VERIFIED`, `PULL_REBUILD_DIFFERS` | a planned change that did not read back as the edited DOCX |
 

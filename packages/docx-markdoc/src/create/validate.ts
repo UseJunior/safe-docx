@@ -7,6 +7,9 @@ import {
   PARAGRAPH_LAYOUT_FIRST_LINE_INDENTS,
   PARAGRAPH_LAYOUT_HANGING_INDENTS,
   PARAGRAPH_LAYOUT_LEFT_INDENTS,
+  PARAGRAPH_LAYOUT_TAB_ALIGNMENTS,
+  PARAGRAPH_LAYOUT_TAB_LEADERS,
+  parseParagraphLayoutTabs,
   type ParagraphLayoutAlignment,
 } from './layout-vocabulary.js';
 import type { CreationParagraphStyle } from './profile.js';
@@ -101,7 +104,13 @@ export {
   PARAGRAPH_LAYOUT_FIRST_LINE_INDENTS,
   PARAGRAPH_LAYOUT_HANGING_INDENTS,
   PARAGRAPH_LAYOUT_LEFT_INDENTS,
+  PARAGRAPH_LAYOUT_TAB_ALIGNMENTS,
+  PARAGRAPH_LAYOUT_TAB_LEADERS,
+  PARAGRAPH_LAYOUT_TAB_POSITIONS,
+  formatParagraphLayoutTabs,
+  parseParagraphLayoutTabs,
   type ParagraphLayoutAlignment,
+  type ParagraphLayoutTabStop,
 } from './layout-vocabulary.js';
 
 /**
@@ -116,10 +125,12 @@ export type CreationAttributeSpec = {
   readonly name: string;
   /**
    * Its closed list of values, `'true-only'` for a flag written only as
-   * `name=true`, or `'profile-style'` for the name of a style the style
-   * profile defines (`style`), which only the profile closes.
+   * `name=true`, `'profile-style'` for the name of a style the style
+   * profile defines (`style`), which only the profile closes, or
+   * `'tab-stops'` for a list of tab stops (`tabs`, see
+   * {@link parseParagraphLayoutTabs}).
    */
-  readonly values: readonly string[] | 'true-only' | 'profile-style';
+  readonly values: readonly string[] | 'true-only' | 'profile-style' | 'tab-stops';
   /**
    * OOXML local names (without the `w:` prefix, which Markdoc's tag grammar
    * cannot hold) accepted as a second spelling and renamed to `name` before
@@ -192,6 +203,12 @@ export const PARAGRAPH_LAYOUT_ATTRIBUTE_SPECS: readonly CreationAttributeSpec[] 
     ooxmlNames: ['hanging'],
     hint: 'indent-hanging is in inches the first line starts left of the others, one of 0.25–2 in steps of 0.25, at most indent-left; not twips like w:ind/@w:hanging',
     ooxmlValue: inchesFromTwips('indent-hanging', PARAGRAPH_LAYOUT_HANGING_INDENTS),
+  },
+  {
+    name: 'tabs',
+    values: 'tab-stops',
+    ooxmlNames: ['tab', 'tabStops'],
+    hint: `tabs is the paragraph's tab stops (w:tabs), separated by commas, each a position in inches from the left margin (0.25 to 7.5 in steps of 0.25, left to right; not twips like w:tab/@w:pos), an alignment (${PARAGRAPH_LAYOUT_TAB_ALIGNMENTS.join(', ')}) and an optional leader (${PARAGRAPH_LAYOUT_TAB_LEADERS.join(', ')}), such as tabs="3 center, 6.5 right dot"; a TAB character in the text moves to the next stop`,
   },
   {
     name: 'keep-with-next',
@@ -721,6 +738,8 @@ let bracketFillIns = false;
 let profileParagraphStyles: Readonly<Record<string, CreationParagraphStyle>> = {};
 /** True while validating the paragraphs of a `{% footnote %}` body. */
 let inFootnoteBody = false;
+/** The source's lines while a source is validated, when the caller passes the source. */
+let sourceLines: readonly string[] = [];
 
 /** The id of a `{% fnref %}` or `{% footnote %}`: a non-empty string, else INVALID_FOOTNOTE. */
 function footnoteId(node: MarkdocNode, line: number | undefined): string {
@@ -982,6 +1001,7 @@ function checkBlockTag(node: MarkdocNode, topLevel: boolean, line: number | unde
       checkParagraphLayoutAttributes(node, line);
       if (node.children.length === 0) creationError('INVALID_PARAGRAPH_LAYOUT', '{% paragraph-layout %} needs text, such as {% paragraph-layout align="left" %}Notice address{% /paragraph-layout %}.', node, line);
       checkTextBlockContent(node, line);
+      checkLineEdgeTabs(node);
       return;
     case 'center':
     case 'legend':
@@ -1113,6 +1133,64 @@ function checkTextBlockContent(node: MarkdocNode, line: number | undefined): voi
 }
 
 /**
+ * The text a `{% paragraph-layout %}` holds, line by line: no TAB may start a
+ * line of it (after other indentation) or end one (before trailing
+ * whitespace). Markdown strips a paragraph line's leading and trailing
+ * whitespace, so such a TAB would vanish without a trace, and the round trip,
+ * which reads the same parsed text, could not see it go. Only text counts:
+ * what follows the opening tag on its line and what precedes the closing tag
+ * on its line, so a TAB right after the opening tag (`%}<TAB>By:`) or right
+ * before the closing tag (`By:<TAB>{% /paragraph-layout %}`) is kept, and one
+ * beside a tag that stands alone on its line is no text at all. A TAB before
+ * a hard break (`By:<TAB>\`) is kept too. A line holding only whitespace is
+ * a blank line, which separates paragraphs whatever it holds. Lines end at
+ * LF, CRLF or a lone CR, as Markdown reads them.
+ */
+function checkLineEdgeTabs(node: MarkdocNode): void {
+  const lines = node.lines ?? [];
+  if (lines.length === 0 || sourceLines.length === 0) return;
+  // Markdoc gives a block's lines as [start, end) pairs: the opening tag starts the first, the closing tag ends the last.
+  const first = Math.min(...lines);
+  const last = Math.max(first, Math.max(...lines) - 1);
+  for (let index = first; index <= last && index < sourceLines.length; index += 1) {
+    let text = sourceLines[index]!;
+    let keepsStart = false;
+    let keepsEnd = false;
+    if (index === first) {
+      // The text after the opening tag on its line starts right at the tag, which Markdown does not trim.
+      const opening = /^[ \t]*\{%-?[\s\S]*?-?%\}/u.exec(text);
+      if (opening) {
+        text = text.slice(opening[0].length);
+        keepsStart = true;
+      }
+    }
+    if (index === last) {
+      // The text before the closing tag on its line ends right at the tag.
+      const closing = /\{%-?\s*\/paragraph-layout\s*-?%\}[ \t]*$/u.exec(text);
+      if (closing) {
+        text = text.slice(0, closing.index);
+        keepsEnd = true;
+      }
+    }
+    if (text.trim() === '') continue;
+    // The spaces and TABs at each end of the line, found by a linear scan.
+    let lead = 0;
+    while (lead < text.length && (text[lead] === ' ' || text[lead] === '\t')) lead += 1;
+    let trail = text.length;
+    while (trail > lead && (text[trail - 1] === ' ' || text[trail - 1] === '\t')) trail -= 1;
+    const atStart = !keepsStart && text.slice(0, lead).includes('\t');
+    const atEnd = !keepsEnd && text.slice(trail).includes('\t');
+    if (!atStart && !atEnd) continue;
+    creationError(
+      'INVALID_PARAGRAPH_LAYOUT',
+      `a TAB at the ${atStart ? 'start' : 'end'} of a line in {% paragraph-layout %} would be dropped, since Markdown strips the whitespace around a line; indent with spaces, write the TAB as &#9;, or put a TAB that ends a paragraph before the closing tag on the same line ({% paragraph-layout tabs="3.5 left underscore" %}By:<TAB>{% /paragraph-layout %}) or before a line break (By:<TAB>\\).`,
+      node,
+      index + 1,
+    );
+  }
+}
+
+/**
  * `{% paragraph-layout %}` attributes (`PARAGRAPH_LAYOUT_ATTRIBUTE_SPECS`), aliases
  * already renamed: at least one, each from its closed list or a flag set to
  * `true`, and a `style` the style profile defines. The paragraph's indents,
@@ -1140,6 +1218,11 @@ function checkParagraphLayoutAttributes(node: MarkdocNode, line: number | undefi
     }
     if (spec.values === 'profile-style') {
       style = profileParagraphStyle(raw, spec, node, line);
+      continue;
+    }
+    if (spec.values === 'tab-stops') {
+      const stops = typeof raw === 'string' ? parseParagraphLayoutTabs(raw) : 'it is not a quoted list';
+      if (typeof stops === 'string') creationError('INVALID_PARAGRAPH_LAYOUT', `paragraph-layout ${name}=${JSON.stringify(raw)} is not a list of tab stops: ${stops}; ${spec.hint}.`, node, line);
       continue;
     }
     const value = paragraphLayoutValue(raw);
@@ -1289,9 +1372,10 @@ export function checkCreationSourceCharacters(source: string): void {
 
 export function validateCreationAst(
   children: MarkdocNode[],
-  options: { fillIns?: 'markup' | 'brackets'; headingNumbers?: HeadingNumberScheme; paragraphStyles?: Readonly<Record<string, CreationParagraphStyle>> } = {},
+  options: { source?: string; fillIns?: 'markup' | 'brackets'; headingNumbers?: HeadingNumberScheme; paragraphStyles?: Readonly<Record<string, CreationParagraphStyle>> } = {},
 ): void {
   bracketFillIns = options.fillIns === 'brackets';
+  sourceLines = options.source?.split(/\r\n|\r|\n/u) ?? [];
   profileParagraphStyles = options.paragraphStyles ?? {};
   try {
     validateBlocks(children);
@@ -1304,6 +1388,7 @@ export function validateCreationAst(
     bracketFillIns = false;
     inFootnoteBody = false;
     profileParagraphStyles = {};
+    sourceLines = [];
   }
 }
 
