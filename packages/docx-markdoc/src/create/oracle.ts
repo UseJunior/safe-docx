@@ -168,7 +168,8 @@ const FRONT_LIST_TAB_INCHES = '1.5';
 /** The layout token of every entry of a `{% front-list %}`, read straight from the source. */
 function sourceFrontListLayout(node: MarkdocNode): string {
   const twips = Math.round(Number(layoutWord(node.attributes.tab) ?? FRONT_LIST_TAB_INCHES) * 1440);
-  return `jc=left ind.left=${twips} ind.hanging=${twips} tab.left=${twips}`;
+  // One entry, one TAB, written as a `w:tab` run.
+  return `jc=left ind.left=${twips} ind.hanging=${twips} tab.left=${twips} tabRuns=1`;
 }
 
 /** Each source line of a `{% front-list %}` as its own inline node: a soft break ends an entry. */

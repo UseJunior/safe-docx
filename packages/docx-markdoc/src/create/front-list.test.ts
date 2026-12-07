@@ -169,9 +169,9 @@ describe('Traceability: tabbed front-matter lists in created documents', () => {
       // The source oracle reads each entry and its layout straight from the tag.
       const oracle = projectSourceText(AGREEMENT).body.filter((paragraph) => paragraph.layout !== undefined);
       expect(oracle.map((paragraph) => [paragraph.text, paragraph.layout, paragraph.line])).toEqual([
-        [`Exhibit A${TAB}Form of Statement of Work`, 'jc=left ind.left=2160 ind.hanging=2160 tab.left=2160', 10],
-        [`Exhibit B${TAB}Form of Acceptance Certificate`, 'jc=left ind.left=2160 ind.hanging=2160 tab.left=2160', 11],
-        [`Schedule 1.01(a)${TAB}Fees and Expenses`, 'jc=left ind.left=2880 ind.hanging=2880 tab.left=2880', 17],
+        [`Exhibit A${TAB}Form of Statement of Work`, 'jc=left ind.left=2160 ind.hanging=2160 tab.left=2160 tabRuns=1', 10],
+        [`Exhibit B${TAB}Form of Acceptance Certificate`, 'jc=left ind.left=2160 ind.hanging=2160 tab.left=2160 tabRuns=1', 11],
+        [`Schedule 1.01(a)${TAB}Fees and Expenses`, 'jc=left ind.left=2880 ind.hanging=2880 tab.left=2880 tabRuns=1', 17],
       ]);
 
       // One-line form and a quoted value; a blank line between content paragraphs adds no entry.
@@ -230,10 +230,10 @@ describe('Traceability: tabbed front-matter lists in created documents', () => {
       expect(lostStop?.code).toBe('CREATION_VERIFICATION_FAILED');
       const stop = lostStop!.details as CreationCertificate;
       expect(stop.checks.readback.passed).toBe(false);
-      expect(stop.checks.readback.detail).toContain('layout: expected "jc=left ind.left=2160 ind.hanging=2160 tab.left=2160", read "jc=left ind.left=2160 ind.hanging=2160"');
+      expect(stop.checks.readback.detail).toContain('layout: expected "jc=left ind.left=2160 ind.hanging=2160 tab.left=2160 tabRuns=1", read "jc=left ind.left=2160 ind.hanging=2160"');
       expect(stop.checks.roundTrip.paragraphLayout?.passed).toBe(false);
       expect(stop.checks.roundTrip.paragraphLayout?.mismatches[0]).toMatchObject({
-        expected: expect.stringMatching(/^jc=left ind\.left=2160 ind\.hanging=2160 tab\.left=2160 \| Exhibit A Form of Statement of Work$/u),
+        expected: expect.stringMatching(/^jc=left ind\.left=2160 ind\.hanging=2160 tab\.left=2160 tabRuns=1 \| Exhibit A Form of Statement of Work$/u),
         actual: expect.stringMatching(/^jc=left ind\.left=2160 ind\.hanging=2160 \| Exhibit A/u),
       });
 
@@ -246,6 +246,22 @@ describe('Traceability: tabbed front-matter lists in created documents', () => {
       }).then(() => undefined, (caught: { code?: string; details?: unknown }) => caught);
       expect(lostTab?.code).toBe('CREATION_VERIFICATION_FAILED');
       expect((lostTab!.details as CreationCertificate).checks.readback.passed).toBe(false);
+
+      // The tab run becomes a TAB character in w:t: the text reads back the same, but the entry has no w:tab run.
+      const tabAsText = await createDocumentFromMarkdoc(AGREEMENT, {
+        transformLowering: rewriteFirstEntry((paragraph) => {
+          const at = paragraph.runs.findIndex((run) => run.kind === 'tab');
+          paragraph.runs.splice(at, 1, { kind: 'text', text: TAB });
+        }),
+      }).then(() => undefined, (caught: { code?: string; details?: unknown }) => caught);
+      expect(tabAsText?.code).toBe('CREATION_VERIFICATION_FAILED');
+      const asText = tabAsText!.details as CreationCertificate;
+      // The lowering itself has no tab run now, so the source oracle, which expects one per entry, is what catches it.
+      expect(asText.checks.roundTrip.paragraphLayout?.passed).toBe(false);
+      expect(asText.checks.roundTrip.paragraphLayout?.mismatches[0]).toMatchObject({
+        expected: expect.stringMatching(/^jc=left ind\.left=2160 ind\.hanging=2160 tab\.left=2160 tabRuns=1 \| Exhibit A/u),
+        actual: expect.stringMatching(/^jc=left ind\.left=2160 ind\.hanging=2160 tab\.left=2160 tabRuns=0 \| Exhibit A/u),
+      });
     },
   );
 
@@ -263,6 +279,10 @@ describe('Traceability: tabbed front-matter lists in created documents', () => {
         [list(`Exhibit A${TAB}`, `Exhibit B${TAB}Form of Note`), /front-list entry "Exhibit A\\t" has no title after its TAB/u],
         [list(`Exhibit A${TAB}Form of \\`, 'Note'), /holds a line break; an entry is one line/u],
         [list(`1.${TAB}Form of Note`), /may contain only lines of a label, a TAB and a title, not 'list'.*escape it/u],
+        // A soft break inside bold, or in the one-line form, would shift the source line of every later entry.
+        [list(`Exhibit A${TAB}**Form of`, 'Note**', `Exhibit B${TAB}Form of Certificate`), /front-list entry "Exhibit A\\tForm of Note" runs onto a second source line; .* \(line 4\)/u],
+        [`{% front-list %}Exhibit A${TAB}Form\nof Note{% /front-list %}\n`, /runs onto a second source line/u],
+        [list('Exhibit A&#9;Form of Note'), /writes its TAB as a character reference such as &#9;; type a TAB character instead\. \(line 4\)/u],
         ['{% front-list %}{% /front-list %}\n', /needs entries/u],
         [`{% front-list tab="0.3" %}A${TAB}B{% /front-list %}\n`, /front-list tab must be "0\.5", .* got "0\.3"; tab is where the title column starts, in inches/u],
         [`{% front-list tab=4 %}A${TAB}B{% /front-list %}\n`, /front-list tab must be .* got 4/u],
@@ -347,6 +367,35 @@ describe('Traceability: tabbed front-matter lists in created documents', () => {
       expect(emptied).toMatchObject({ complete: true, diagnostics: [] });
       expect(emptied.pulledSource).not.toContain('Exhibit A');
       expect(emptied.pulledSource!.match(/\{% front-list/gu)).toHaveLength(1);
+
+      // Every entry retyped as one new entry: the list is replaced whole, not left as a bare line.
+      const short = ['{% front-list %}', `Alpha${TAB}First title`, `Beta${TAB}Second title`, '{% /front-list %}', 'Tail.', ''].join('\n');
+      const shortBase = await createDocumentFromMarkdoc(short);
+      const retyped = (xml: string) => {
+        const alpha = paragraphHolding(xml, 'Alpha');
+        return once(once(xml, paragraphHolding(xml, 'Beta'), ''), alpha, alpha.replace('Alpha', 'Gamma').replace('First title', 'Third title, retyped from scratch'));
+      };
+      const replaced = await pullCreationEdits({ source: short, base: shortBase, edited: await editDocument(shortBase.docx, retyped) });
+      expect(replaced).toMatchObject({ complete: true, diagnostics: [] });
+      expect(replaced.pulledSource).toContain(`{% front-list %}\nGamma${TAB}Third title, retyped from scratch\n{% /front-list %}`);
+      expect(replaced.pulledSource).not.toMatch(/Alpha|Beta/u);
+      const replacedAgain = await createDocumentFromMarkdoc(replaced.pulledSource!);
+      expect(await layoutsOf(replacedAgain.docx)).toEqual(await layoutsOf(await editDocument(shortBase.docx, retyped)));
+
+      // An entry with another tab copied between two entries splits their list around a front-list of its own.
+      const between = (xml: string) => {
+        const first = paragraphHolding(xml, 'Exhibit A');
+        const schedule = paragraphHolding(xml, 'Schedule 1.01(a)');
+        return once(xml, first, first + schedule.replace('Schedule 1.01(a)', 'Annex 1').replace('Fees and Expenses', 'Data Processing Terms'));
+      };
+      const split = await pullCreationEdits({ source: AGREEMENT, base, edited: await editDocument(base.docx, between) });
+      expect(split).toMatchObject({
+        complete: true,
+        diagnostics: [],
+        pulledSource: AGREEMENT.replace(`Form of Statement of Work\n`, `Form of Statement of Work\n{% /front-list %}\n{% front-list tab="2" %}\nAnnex 1${TAB}Data Processing Terms\n{% /front-list %}\n{% front-list %}\n`),
+      });
+      const splitAgain = await createDocumentFromMarkdoc(split.pulledSource!);
+      expect(await layoutsOf(splitAgain.docx)).toEqual(await layoutsOf(await editDocument(base.docx, between)));
 
       // A tab in a paragraph not laid out as an entry is still refused.
       const plainTab = '<w:p><w:pPr><w:pStyle w:val="BodyText"/></w:pPr><w:r><w:t>Alpha</w:t></w:r><w:r><w:tab/></w:r><w:r><w:t>Beta</w:t></w:r></w:p>';

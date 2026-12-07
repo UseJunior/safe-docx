@@ -647,6 +647,8 @@ function inlineText(node: MarkdocNode, skipLiteral = false): string {
 let bracketFillIns = false;
 /** True while validating the paragraphs of a `{% footnote %}` body. */
 let inFootnoteBody = false;
+/** The source's lines while it is validated, when the caller passes the source: checks that need the raw text read them. */
+let sourceLines: string[] | undefined;
 
 /** The id of a `{% fnref %}` or `{% footnote %}`: a non-empty string, else INVALID_FOOTNOTE. */
 function footnoteId(node: MarkdocNode, line: number | undefined): string {
@@ -1112,9 +1114,20 @@ function checkFrontList(node: MarkdocNode, line: number | undefined): void {
     if (entry.children.some(hardbreak)) {
       creationError('INVALID_FRONT_LIST', `front-list entry ${quoted} holds a line break; an entry is one line, and a long title wraps under the title column by itself.`, undefined, at);
     }
+    // A soft break left in an entry (inside bold or a tag, or in the one-line form) would put the entries after it
+    // one source line further down than their position says, which is where pull writes edits back.
+    const softbreak = (child: MarkdocNode): boolean => child.type === 'softbreak' || child.children.some(softbreak);
+    if (entry.children.some(softbreak)) {
+      creationError('INVALID_FRONT_LIST', `front-list entry ${quoted} runs onto a second source line; keep each entry on one line (bold, italics and tags included), and a long title wraps under the title column by itself.`, undefined, at);
+    }
     const tabs = [...text].filter((char) => char === '\t').length;
     if (tabs === 0) {
       creationError('INVALID_FRONT_LIST', `front-list entry ${quoted} has no TAB between its label and its title; separate them with one TAB character, not spaces (an editor that turns tabs into spaces drops it).`, undefined, at);
+    }
+    // The TAB is typed: a character reference such as &#9; decodes to one, but pull finds no TAB in the source to write back to.
+    const raw = at === undefined ? undefined : sourceLines?.[at - 1];
+    if (tabs === 1 && raw !== undefined && !raw.includes('\t')) {
+      creationError('INVALID_FRONT_LIST', `front-list entry ${quoted} writes its TAB as a character reference such as &#9;; type a TAB character instead.`, undefined, at);
     }
     if (tabs > 1) creationError('INVALID_FRONT_LIST', `front-list entry ${quoted} has ${tabs} TABs; an entry takes exactly one, between its label and its title.`, undefined, at);
     const split = splitFrontListLine(entry.children);
@@ -1264,8 +1277,9 @@ export function checkCreationSourceCharacters(source: string): void {
   creationError('INVALID_CHARACTER', `The source holds control character U+${code}, which a Word document cannot hold.`, undefined, line);
 }
 
-export function validateCreationAst(children: MarkdocNode[], options: { fillIns?: 'markup' | 'brackets'; headingNumbers?: HeadingNumberScheme } = {}): void {
+export function validateCreationAst(children: MarkdocNode[], options: { fillIns?: 'markup' | 'brackets'; headingNumbers?: HeadingNumberScheme; source?: string } = {}): void {
   bracketFillIns = options.fillIns === 'brackets';
+  sourceLines = options.source?.split('\n');
   try {
     validateBlocks(children);
     if (options.headingNumbers) checkHeadingNumbering(children);
@@ -1276,6 +1290,7 @@ export function validateCreationAst(children: MarkdocNode[], options: { fillIns?
   } finally {
     bracketFillIns = false;
     inFootnoteBody = false;
+    sourceLines = undefined;
   }
 }
 

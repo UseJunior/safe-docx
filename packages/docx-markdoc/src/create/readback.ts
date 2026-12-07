@@ -241,12 +241,14 @@ const IND_ATTRIBUTE_ORDER = ['left', 'start', 'right', 'end', 'firstLine', 'hang
  * A paragraph's direct alignment, indents and tab stops, read from its own `w:pPr`
  * (style formatting is not included): `jc=<val>`, then `ind.<attribute>=<value>`
  * for every attribute of `w:ind`, then `tab.<w:val>=<w:pos>` for every tab stop of `w:tabs` in document order
- * (`/<w:leader>` after it when the stop has a leader other than `none`), then `keepNext` and `keepLines` when on,
- * such as `jc=left ind.left=720 ind.hanging=720 keepNext` or `jc=left ind.left=2160 ind.hanging=2160 tab.left=2160`.
+ * (`/<w:leader>` after it when the stop has a leader other than `none`), then, when it has tab stops, `tabRuns=<count>`
+ * of the `w:tab` elements in its runs (§17.3.3.32), then `keepNext` and `keepLines` when on,
+ * such as `jc=left ind.left=720 ind.hanging=720 keepNext` or `jc=left ind.left=2160 ind.hanging=2160 tab.left=2160 tabRuns=1`.
  * Null when the paragraph has none.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.38
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.37
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.3.32
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.12
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.13
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.14
@@ -270,11 +272,14 @@ export function paragraphLayoutReadback(paragraph: Element): string | null {
     for (const [name, value] of attributes) parts.push(`ind.${name}=${value}`);
   }
   const tabs = elementChildren(pPr).find((child) => isW(child, 'tabs'));
-  for (const stop of tabs ? elementChildren(tabs).filter((child) => isW(child, 'tab')) : []) {
+  const stops = tabs ? elementChildren(tabs).filter((child) => isW(child, 'tab')) : [];
+  for (const stop of stops) {
     const value = (name: string) => stop.getAttributeNS(W, name) || stop.getAttribute(`w:${name}`) || '';
     const leader = value('leader');
     parts.push(`tab.${value('val')}=${value('pos')}${leader && leader !== 'none' ? `/${leader}` : ''}`);
   }
+  // A TAB character inside `w:t` reads back as the same text as a `w:tab` run: the count of runs' `w:tab` tells them apart.
+  if (stops.length > 0) parts.push(`tabRuns=${Array.from(paragraph.getElementsByTagNameNS(W, 'tab')).filter((tab) => (tab.parentNode as Element | null)?.localName === 'r').length}`);
   // On/off properties: present and not switched off (ST_OnOff), as Word reads them.
   for (const name of ['keepNext', 'keepLines']) {
     const element = elementChildren(pPr).find((child) => isW(child, name));

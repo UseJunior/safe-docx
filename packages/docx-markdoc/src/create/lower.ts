@@ -89,10 +89,12 @@ const JC_VALUES: Readonly<Record<NonNullable<ParagraphSpec['alignment']>, string
  * A paragraph's direct alignment, indents and tab stops as one token, in the form the
  * read-back writes from `w:pPr`: `jc=<val>` then `ind.<attribute>=<twips>`
  * for each indent, then `tab.<alignment>=<twips>` for each tab stop, then `keepNext` and `keepLines` when set, such as
- * `jc=left ind.left=720 ind.hanging=720 keepNext` or `jc=left ind.left=2160 ind.hanging=2160 tab.left=2160`; null when
- * the paragraph sets none.
+ * `jc=left ind.left=720 ind.hanging=720 keepNext` or `jc=left ind.left=2160 ind.hanging=2160 tab.left=2160 tabRuns=1`; null when
+ * the paragraph sets none. A paragraph with tab stops also gets `tabRuns=<count>`, the number of its `tab` runs: a TAB
+ * that reaches the document as a character inside `w:t` reads back as the same text, so the count is what tells it
+ * from a `w:tab` run (#1710).
  */
-export function paragraphLayoutToken(paragraph: Pick<ParagraphSpec, 'alignment' | 'indent' | 'tabs' | 'keepNext' | 'keepLines'>): string | null {
+export function paragraphLayoutToken(paragraph: Pick<ParagraphSpec, 'alignment' | 'indent' | 'tabs' | 'keepNext' | 'keepLines'> & { runs?: readonly InlineSpec[] }): string | null {
   const parts: string[] = [];
   if (paragraph.alignment) parts.push(`jc=${JC_VALUES[paragraph.alignment]}`);
   const indent = paragraph.indent ?? {};
@@ -101,6 +103,7 @@ export function paragraphLayoutToken(paragraph: Pick<ParagraphSpec, 'alignment' 
   if (indent.firstLineTwips !== undefined) parts.push(`ind.firstLine=${indent.firstLineTwips}`);
   if (indent.hangingTwips !== undefined) parts.push(`ind.hanging=${indent.hangingTwips}`);
   for (const stop of paragraph.tabs ?? []) parts.push(`tab.${stop.align}=${stop.posTwips}${stop.leader && stop.leader !== 'none' ? `/${stop.leader}` : ''}`);
+  if (paragraph.tabs?.length) parts.push(`tabRuns=${(paragraph.runs ?? []).filter((run) => run.kind === 'tab').length}`);
   if (paragraph.keepNext) parts.push('keepNext');
   if (paragraph.keepLines) parts.push('keepLines');
   return parts.length > 0 ? parts.join(' ') : null;
@@ -685,7 +688,7 @@ export function lowerCreationMarkdoc(source: string, profileInput?: unknown): Cr
   checkCreationSourceCharacters(source);
   const ast = Markdoc.parse(source);
   const frontmatter = parseCreationFrontmatter(ast.attributes.frontmatter as string | undefined);
-  validateCreationAst(ast.children, { fillIns: frontmatter.fillIns ?? 'markup', ...(frontmatter.headingNumbers ? { headingNumbers: frontmatter.headingNumbers } : {}) });
+  validateCreationAst(ast.children, { source, fillIns: frontmatter.fillIns ?? 'markup', ...(frontmatter.headingNumbers ? { headingNumbers: frontmatter.headingNumbers } : {}) });
   normalizeSoftBreaks(ast);
   trimAnnotationSpace(ast);
 

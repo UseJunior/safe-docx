@@ -1500,6 +1500,18 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
     }
     const kind = blocks[0]!.kind;
     const sameBlock = (x: SourceParagraph | undefined, y: SourceParagraph | undefined) => x !== undefined && y !== undefined && x.entry === y.entry && x.entry !== -1;
+    // A block-form front-list entry with `tab` that added entries can join: its list keeps an entry the edit does not
+    // delete (a list whose every entry goes is deleted whole, and a line added inside it would be left bare).
+    const joinsFrontList = (neighbour: SourceParagraph | undefined, tab: string) => neighbour?.kind === 'front-list-entry' && neighbour.ownLines !== undefined
+      && frontListTabOfEntry(map, neighbour) === tab
+      && map.paragraphs.some((other) => other.entry === neighbour.entry && other.kind === 'front-list-entry' && !deletedSet.has(other.index));
+    // The opening tag line of a block-form front-list entry's list, end of line included, when it stands alone on its line.
+    const openingLineOf = (entry: SourceParagraph): string | undefined => {
+      const first = map.entryLines[entry.entry]?.[0];
+      if (first === undefined) return undefined;
+      const text = source.slice(starts[first]!, starts[first + 1] ?? source.length);
+      return /^\{%-?\s*front-list\b[^%]*%\}\r?\n$/u.test(text) ? text : undefined;
+    };
     let splice: Splice | undefined;
     // The list item behind a deleted bridge, when the added items carry its numbering.
     const behindIndex = kind === 'list' ? listItemBehind(run.after, run.paragraphs[0]!) : undefined;
@@ -1536,14 +1548,21 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
     } else if (kind === 'front-list' && new Set(blocks.map((block) => (block.kind === 'front-list' ? block.tab : ''))).size > 1) {
       fail('PULL_UNMAPPED_INSERTION', 'the added front-list entries have different tab stops');
       continue;
-    } else if (kind === 'front-list' && [prev, nextParagraph].some((neighbour) => neighbour?.kind === 'front-list-entry' && neighbour.ownLines && frontListTabOfEntry(map, neighbour) === (blocks[0] as { tab: string }).tab)) {
+    } else if (kind === 'front-list' && [prev, nextParagraph].some((neighbour) => joinsFrontList(neighbour, (blocks[0] as { tab: string }).tab))) {
       // Entries added next to an entry of a block-form front-list with the same tab join it as lines of their own:
       // after the entry before them, or before the entry after them.
-      const joinsPrevious = prev?.kind === 'front-list-entry' && prev.ownLines !== undefined && frontListTabOfEntry(map, prev) === (blocks[0] as { tab: string }).tab;
+      const joinsPrevious = joinsFrontList(prev, (blocks[0] as { tab: string }).tab);
       const line = joinsPrevious ? prev!.ownLines![1] : nextParagraph!.ownLines![0];
       const at = starts[line] ?? source.length;
       const text = blocks.map((block) => `${block.markdown}\n`).join('');
       splice = { start: at, end: at, text: at === source.length && !source.endsWith('\n') ? `\n${text}` : text };
+    } else if (kind === 'front-list' && sameBlock(prev, nextParagraph) && prev!.kind === 'front-list-entry' && nextParagraph!.kind === 'front-list-entry' && prev!.ownLines && openingLineOf(prev!) !== undefined) {
+      // Entries with another tab added between two entries of one front-list split it: the list closes after the
+      // entry before them, they form a front-list of their own, and the list reopens with its own opening tag.
+      const tab = (blocks[0] as { tab: string }).tab;
+      const at = starts[prev!.ownLines[1]] ?? source.length;
+      const text = `{% /front-list %}\n{% front-list${tab === FRONT_LIST_DEFAULT_TAB ? '' : ` tab="${tab}"`} %}\n${blocks.map((block) => `${block.markdown}\n`).join('')}{% /front-list %}\n${openingLineOf(prev!)}`;
+      splice = { start: at, end: at, text };
     } else if (kind === 'quote' && prev?.quote && prev.ownLines) {
       const line = prev.ownLines[1];
       const text = blocks.map((block) => `>\n> ${block.markdown.replaceAll('\\\n', '\\\n> ')}\n`).join('');

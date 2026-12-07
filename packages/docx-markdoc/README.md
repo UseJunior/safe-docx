@@ -735,7 +735,8 @@ package, determinism, read-back and brownfield-import checks:
   and extra words.
 - **Paragraph layout.** When the source or the DOCX has a `{% paragraph-layout %}`
   paragraph or a `{% front-list %}` entry, the read-back compares every body paragraph's direct `w:jc`,
-  `w:ind` and `w:tabs` with what the build meant to write, and the round trip compares
+  `w:ind` and `w:tabs` (and, for a paragraph with tab stops, how many `w:tab` runs it
+  has: a TAB character inside `w:t` reads as the same text) with what the build meant to write, and the round trip compares
   each tagged paragraph's text and the layout its attributes call for, read
   straight from the source, with the layout each DOCX paragraph sets
   directly, position by position over the non-empty body paragraphs. A layout
@@ -1082,8 +1083,10 @@ such as an unclosed tag, and headings below `###`.
   ```
 
   The separator is a literal TAB character in the `.mdoc`, typed as it is:
-  Markdoc keeps it, and there is no escape (`\t` is a backslash and a `t`).
-  An editor that turns tabs into spaces drops it, and the entry then fails.
+  Markdoc keeps it, and there is no escape (`\t` is a backslash and a `t`;
+  `&#9;` fails). An editor that turns tabs into spaces drops it, and the
+  entry then fails. Each entry stays on one source line, inside bold and
+  tags too.
   The label and the title may hold bold, italics, `{% u %}`, `{% smallcaps %}`
   and `{% fill %}`, but the TAB itself sits between them, outside any markup.
   A blank line inside the tag adds no entry and no space. A label wider than
@@ -1274,7 +1277,8 @@ How it works:
   a deleted entry deletes its line, and a paragraph added in Word with an
   entry's layout (Enter at the end of an entry copies it) becomes a new line
   of that list, or of a new `{% front-list %}` when no list with its tab
-  stop is beside it. A one-line header or footer text and page numbers
+  stop is beside it; an entry with another tab added inside a list splits
+  the list around a front-list of its own. A one-line header or footer text and page numbers
   map to the [running-text keys](#running-headers-footers-and-first-pages).
 - Every change is applied on its own and kept only when the source still
   builds and reads back as expected; then the whole pulled source must pass
