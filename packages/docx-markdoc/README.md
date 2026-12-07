@@ -723,6 +723,27 @@ with the frontmatter, with a negative control. To change the properties of a
 document that already exists, use the Safe-DOCX MCP tool
 `set_document_properties`.
 
+Every other frontmatter key fails with `UNSUPPORTED_CREATION_FRONTMATTER`, so a
+misspelled key (`titel:`) cannot be dropped silently; the error names the key
+it most likely means. For bookkeeping that should travel with the source but
+never reach the document, such as a revision number or a one-line note, start
+the key with `x-`:
+
+```markdoc
+---
+title: Sample Services Agreement
+x-version: 3
+x-description: Placeholder agreement for testing
+---
+```
+
+An `x-` key is `x-` followed by a letter or digit, then letters, digits, `-`
+or `_`. Its value is any text on the same line. It is never rendered, never
+checked and never written to the document properties, so the DOCX is
+byte-identical to the build without it; `validate --create` admits it the same
+way, and `pull` keeps the line when it rewrites the frontmatter. There is no
+nested `meta:` map: the frontmatter is flat `key: value` lines, one per key.
+
 Before anything is published, every build checks its own output. Besides the
 package, determinism, read-back and brownfield-import checks:
 
@@ -1378,7 +1399,7 @@ discard those edits; `docx-markdoc pull` brings them back into the `.mdoc`.
 | `## 1. Heading` with a literal number, `(a) text` | `## Heading` plus an ordered list (real numbering) |
 | `<u>Purchase Price</u>` | `{% u %}Purchase Price{% /u %}` |
 | `[Effective Date]` as a highlighted blank | `{% fill %}Effective Date{% /fill %}` (or frontmatter `fill-ins: brackets`) |
-| `document_id:` frontmatter | `title:` / `author:` / `date:` |
+| `document_id:` frontmatter | `title:` / `author:` / `date:`, or `x-document-id:` to keep it as unrendered metadata |
 
 Leftover pseudo-HTML fails with `LEGACY_MARKUP`, and the error names the tag
 to use instead.
