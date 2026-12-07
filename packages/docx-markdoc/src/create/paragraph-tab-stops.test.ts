@@ -97,6 +97,23 @@ const LEADER_EDGES = [
   '',
 ].join('\n');
 
+// Leaders on two pages with no unchanged word between them: TABs inside paragraphs, and a TAB that ends the last
+// paragraph of a page next to one that starts the first paragraph of the next.
+const PAGE_EDGES = [
+  `{% paragraph-layout tabs="3 left dot" %}Alpha${TAB}Beta{% /paragraph-layout %}`,
+  '',
+  '{% page-break /%}',
+  '',
+  `{% paragraph-layout tabs="3 left dot" %}Gamma${TAB}Delta{% /paragraph-layout %}`,
+  '',
+  `{% paragraph-layout tabs="3 left dot" %}Eta&#9;{% /paragraph-layout %}`,
+  '',
+  '{% page-break /%}',
+  '',
+  `{% paragraph-layout tabs="3 left underscore" %}&#9;Theta{% /paragraph-layout %}`,
+  '',
+].join('\n');
+
 type BodyParagraph = { text: string; style?: string; jc?: string; ind?: Record<string, string>; tabs: Array<Record<string, string>>; runs: string[] };
 
 const attributesOf = (element: Element) => Object.fromEntries(Array.from(element.attributes).map((attribute) => [attribute.localName, attribute.value]));
@@ -358,10 +375,23 @@ describe('Traceability: tab stops on created paragraph layout', () => {
       const leading = projectSourceText(`Alpha\n\n{% paragraph-layout tabs="3 left dot" %}&#9;Beta{% /paragraph-layout %}\n`, { reader: 'libreoffice' });
       expect(comparePdfWords(leading, ['Alpha\n.....Beta\n']).passed).toBe(true);
       for (const drawn of ['Alpha.....Beta', 'Alpha..... Beta']) expect(comparePdfWords(leading, [`${drawn}\n`]).passed, drawn).toBe(false);
+      // Two paragraph-edge TABs side by side: each leader keeps its own paragraph's character, order and page.
+      const adjacent = projectSourceText(`{% paragraph-layout tabs="3 left dot" %}Alpha&#9;{% /paragraph-layout %}\n\n{% paragraph-layout tabs="3 left underscore" %}&#9;Beta{% /paragraph-layout %}\n`, { reader: 'libreoffice' });
+      expect(comparePdfWords(adjacent, ['Alpha .....\n_____ Beta\n']).passed).toBe(true);
+      expect(comparePdfWords(adjacent, ['Alpha .....\n', '_____ Beta\n']).passed).toBe(true);
+      expect(comparePdfWords(adjacent, ['Alpha .....\n', 'Beta\n']).passed).toBe(true);
+      for (const drawn of [['Alpha ....._____ Beta\n'], ['Alpha _____ ..... Beta\n'], ['Alpha\n', '..... Beta\n'], ['Alpha _____\n', 'Beta\n']]) {
+        expect(comparePdfWords(adjacent, drawn).passed, drawn.join('|')).toBe(false);
+      }
+      // Leaders recovered on two pages with no unchanged word between them.
+      const twoPages = projectSourceText(`{% paragraph-layout tabs="3 left dot" %}Alpha${TAB}Beta{% /paragraph-layout %}\n\n{% paragraph-layout tabs="3 left dot" %}Gamma${TAB}Delta{% /paragraph-layout %}\n`, { reader: 'libreoffice' });
+      expect(comparePdfWords(twoPages, ['Alpha.....Beta\n', 'Gamma.....Delta\n']).passed).toBe(true);
+      expect(comparePdfWords(twoPages, ['Alpha.....Beta\n', 'Gamma.....Delt\n']).passed).toBe(false);
       // A footnote number beside a leader is placed on the page of the PDF word that holds it.
       const noted = projectSourceText(`{% paragraph-layout tabs="3 left dot" %}Alpha${TAB}{% fnref id="one" /%}Beta{% /paragraph-layout %}\n\n{% footnote id="one" %}Note body.{% /footnote %}\n`, { reader: 'libreoffice' });
       expect(comparePdfWords(noted, ['Alpha.....1\nBeta\n1 Note body.\n']).passed).toBe(true);
       expect(comparePdfWords(noted, ['Alpha.....1\n', 'Beta\n1 Note body.\n']).passed).toBe(false);
+      expect(comparePdfWords(noted, ['Alpha.....1\n1 Note body.\n', 'Beta\n']).passed).toBe(true);
       // A word with no footnote number is still printed whole beside a leader's run.
       const whole = projectSourceText(`{% paragraph-layout tabs="3 left dot" %}Alpha${TAB}Beta{% /paragraph-layout %}\n\n1Gamma {% fnref id="one" /%}Gamma\n\n{% footnote id="one" %}Note body.{% /footnote %}\n`, { reader: 'libreoffice' });
       expect(comparePdfWords(whole, ['Alpha.....Beta 1Gamma 1Gamma\n1 Note body.\n']).passed).toBe(true);
@@ -412,6 +442,10 @@ describe('Traceability: tab stops on created paragraph layout', () => {
         await writeFile(edges, LEADER_EDGES);
         const edgeResult = await runCreateCommand([edges, path.join(dir, 'edges-out'), '--require-pdf']);
         expect(edgeResult.pdf).toMatchObject({ status: 'passed' });
+        const pages = path.join(dir, 'pages.mdoc');
+        await writeFile(pages, PAGE_EDGES);
+        const pageResult = await runCreateCommand([pages, path.join(dir, 'pages-out'), '--require-pdf']);
+        expect(pageResult.pdf).toMatchObject({ status: 'passed' });
       } finally {
         await rm(dir, { recursive: true, force: true });
       }
