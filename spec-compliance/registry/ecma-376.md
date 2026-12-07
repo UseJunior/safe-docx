@@ -37,13 +37,18 @@ part: 1
 section: "17.3.1.27"
 url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
 schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:pStyle
-verifiedBy: packages/docx-markdoc/src/greenfield.ts; packages/docx-markdoc/src/greenfield.test.ts
+verifiedBy: packages/docx-markdoc/src/greenfield.ts; packages/docx-markdoc/src/greenfield.test.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/named-paragraph-styles.test.ts
 ```
 
 Part 1 §17.3.1.27 defines `w:pStyle` as a paragraph's referenced style. The
 greenfield compiler resolves each canonical body role to an explicit style ID,
 requires that ID in the template style table, emits it under `w:pPr`, and
 reloads the package to verify the resolved body/style projection.
+`docx-markdoc create` writes a `{% paragraph-layout style="…" %}` paragraph
+with `w:pStyle` naming a named paragraph style of the style profile, which it
+declares in styles.xml; a name the profile does not define fails before any
+output. The read-back reads a body paragraph's `w:pStyle` when it is not one
+of create's own styles, and the build compares it with the source.
 
 ## [ECMA-PART1-17-3-2-25] w:r run content model excludes revision wrappers
 
@@ -1110,8 +1115,11 @@ exclusive (if both are present, `w:firstLine` is ignored), so `create`
 rejects a tag that asks for both, and `pull` writes no tag for an added or
 retyped paragraph that sets both (it reports the formatting instead). The
 read-back reads every attribute of a body paragraph's direct `w:ind`, and the
-build compares it with the source. Style-level indents, `w:start`/`w:end` and
-the character-unit attributes are not written by `create`.
+build compares it with the source. A named paragraph style of the style
+profile carries its `w:left`, `w:firstLine` or `w:hanging` in its own
+`w:pPr`, under the same rules, and a tag's direct indents over the style's
+are held to them as a whole. `w:start`/`w:end` and the character-unit
+attributes are not written by `create`.
 
 ## [ECMA-PART1-17-3-1-13] w:jc paragraph alignment
 
@@ -1333,7 +1341,7 @@ part: 1
 section: "17.7.4.17"
 url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
 schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:style
-verifiedBy: packages/docx-core/src/generation/schema-enum-domains.ts; packages/docx-core/src/generation/emit/styles-part.ts; packages/docx-core/src/generation/validate-spec.ts
+verifiedBy: packages/docx-core/src/generation/schema-enum-domains.ts; packages/docx-core/src/generation/emit/styles-part.ts; packages/docx-core/src/generation/validate-spec.ts; packages/docx-markdoc/src/create/named-paragraph-styles.test.ts
 ```
 
 Each declared `StyleSpec` becomes a `w:style` carrying `w:type`,
@@ -1341,7 +1349,10 @@ Each declared `StyleSpec` becomes a `w:style` carrying `w:type`,
 `w:rPr` built by the same shared property builders the body emitters use —
 so a style definition and direct formatting can never serialize a property
 differently. Dangling `basedOn`/`next`/paragraph references are rejected
-at spec validation, before any XML is built.
+at spec validation, before any XML is built. `docx-markdoc create` declares
+each named paragraph style of its style profile this way, based on Body Text
+or Normal and naming no next style, and reads every style it does not
+declare for itself back from styles.xml against the profile.
 
 ## [ECMA-PART1-17-7-5-1] w:docDefaults document-default properties
 

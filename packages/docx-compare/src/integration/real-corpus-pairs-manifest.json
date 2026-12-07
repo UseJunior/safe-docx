@@ -364,5 +364,204 @@
       "sha256": "fb96495b334dee60aaedde4f053b18e994055fecfc545a03cd06e10df2cced72"
     },
     "expected": "success"
+  },
+  {
+    "id": "seriesseedfi-sha-small-investors-2020-to-2021",
+    "licence": "SeriesSeed.fi templates, Creative Commons Attribution 3.0 (README.txt at commit 17bc8e35); fetched, not redistributed",
+    "structure": "~398 paragraphs, 7 tables, 3 header/footer parts, 111 field instructions, comments",
+    "original": {
+      "urls": [
+        "https://web.archive.org/web/20261207032047id_/https://raw.githubusercontent.com/seriesseedfi/seriesseedfi_documents/363609b09c17dab451cedca970ba5942f8f65b80/StartupTools%20FI%20-%20Shareholders'%20Agreement%20(only%20small%20investors)%202020-11-10.docx",
+        "https://raw.githubusercontent.com/seriesseedfi/seriesseedfi_documents/363609b09c17dab451cedca970ba5942f8f65b80/StartupTools%20FI%20-%20Shareholders'%20Agreement%20(only%20small%20investors)%202020-11-10.docx"
+      ],
+      "sha256": "e51a160ad82183d98fa5a1b55d13199942015c78ead3a0d55efeff8784bca6c0"
+    },
+    "revised": {
+      "urls": [
+        "https://web.archive.org/web/20261207032127id_/https://raw.githubusercontent.com/seriesseedfi/seriesseedfi_documents/17bc8e35b987f17eab083ec69903fccb81c62d43/seriesseed.fi%20StartupTools%20FI%20-%20Shareholders'%20Agreement%20(only%20small%20investors)%202021-03-09.docx",
+        "https://raw.githubusercontent.com/seriesseedfi/seriesseedfi_documents/17bc8e35b987f17eab083ec69903fccb81c62d43/seriesseed.fi%20StartupTools%20FI%20-%20Shareholders'%20Agreement%20(only%20small%20investors)%202021-03-09.docx"
+      ],
+      "sha256": "90c08659e19ec1a3a473311bfcc6d0d374ca4a645d878e80af26afc52cc22c90"
+    },
+    "expected": "success"
+  },
+  {
+    "id": "seriesseedfi-sha-vc-lead-2020-to-2021",
+    "licence": "SeriesSeed.fi templates, Creative Commons Attribution 3.0 (README.txt at commit 17bc8e35); fetched, not redistributed",
+    "structure": "~418 paragraphs, 7 tables, 3 header/footer parts, 111 field instructions, comments",
+    "original": {
+      "urls": [
+        "https://web.archive.org/web/20261207032217id_/https://raw.githubusercontent.com/seriesseedfi/seriesseedfi_documents/363609b09c17dab451cedca970ba5942f8f65b80/StartupTools%20FI%20-%20Shareholders'%20Agreement%20(with%20vc%20lead%20investor)%202020-11-10.docx",
+        "https://raw.githubusercontent.com/seriesseedfi/seriesseedfi_documents/363609b09c17dab451cedca970ba5942f8f65b80/StartupTools%20FI%20-%20Shareholders'%20Agreement%20(with%20vc%20lead%20investor)%202020-11-10.docx"
+      ],
+      "sha256": "ad605632c38bd8769fee3a288f13c3c7734298b410b9eaf339ff0fd964351f98"
+    },
+    "revised": {
+      "urls": [
+        "https://web.archive.org/web/20261207032230id_/https://raw.githubusercontent.com/seriesseedfi/seriesseedfi_documents/17bc8e35b987f17eab083ec69903fccb81c62d43/seriesseed.fi%20StartupTools%20FI%20-%20Shareholders'%20Agreement%20(with%20vc%20lead%20investor)%202021-03-09.docx",
+        "https://raw.githubusercontent.com/seriesseedfi/seriesseedfi_documents/17bc8e35b987f17eab083ec69903fccb81c62d43/seriesseed.fi%20StartupTools%20FI%20-%20Shareholders'%20Agreement%20(with%20vc%20lead%20investor)%202021-03-09.docx"
+      ],
+      "sha256": "2cf76cb992276e41f4014e2f010f0b2dddaaa645cdd6c23187144cc3446cfc38"
+    },
+    "expected": "success"
+  },
+  {
+    "id": "seriesseedfi-sha-no-investors-2020-to-2021",
+    "licence": "SeriesSeed.fi templates, Creative Commons Attribution 3.0 (README.txt at commit 17bc8e35); fetched, not redistributed",
+    "structure": "~361 paragraphs, 5 tables, 3 header/footer parts, 104 field instructions, comments",
+    "original": {
+      "urls": [
+        "https://web.archive.org/web/20261207032245id_/https://raw.githubusercontent.com/seriesseedfi/seriesseedfi_documents/363609b09c17dab451cedca970ba5942f8f65b80/StartupTools%20FI%20-%20Shareholders'%20Agreement%20(without%20investors)%202020-11-10.docx",
+        "https://raw.githubusercontent.com/seriesseedfi/seriesseedfi_documents/363609b09c17dab451cedca970ba5942f8f65b80/StartupTools%20FI%20-%20Shareholders'%20Agreement%20(without%20investors)%202020-11-10.docx"
+      ],
+      "sha256": "07ec778d9f1ac5db05287d91f0cf3e20a2a8dd4fefaee7b0c26eb034d24e7fe9"
+    },
+    "revised": {
+      "urls": [
+        "https://web.archive.org/web/20261207032409id_/https://raw.githubusercontent.com/seriesseedfi/seriesseedfi_documents/17bc8e35b987f17eab083ec69903fccb81c62d43/seriesseed.fi%20StartupTools%20FI%20-%20Shareholders'%20Agreement%20(without%20investors)%202021-03-09.docx",
+        "https://raw.githubusercontent.com/seriesseedfi/seriesseedfi_documents/17bc8e35b987f17eab083ec69903fccb81c62d43/seriesseed.fi%20StartupTools%20FI%20-%20Shareholders'%20Agreement%20(without%20investors)%202021-03-09.docx"
+      ],
+      "sha256": "a3edb3f57f97e9e88dc0028e04b5e05ef5ec60b2fda915c2b53bc2c86d24b5a8"
+    },
+    "expected": "proofFailure:acceptText,formattingFidelity"
+  },
+  {
+    "id": "nhs-subcontract-full-2024-to-2025",
+    "licence": "NHS England, Open Government Licence v3.0 (england.nhs.uk terms and conditions); fetched, not redistributed",
+    "structure": "~1124 paragraphs, 39 tables, 6 header/footer parts, 17 field instructions",
+    "original": {
+      "urls": [
+        "https://web.archive.org/web/20250217120540id_/https://www.england.nhs.uk/wp-content/uploads/2024/02/13-NHS-template-sub-contract-for-the-provision-of-clinical-services-for-use-with-the-NHSSC-2024-to-2025-full-l.docx",
+        "https://www.england.nhs.uk/wp-content/uploads/2024/02/13-NHS-template-sub-contract-for-the-provision-of-clinical-services-for-use-with-the-NHSSC-2024-to-2025-full-l.docx"
+      ],
+      "sha256": "0cae073d7aac5781a012cc0b5fd33886c0f870c8a7259cf5f667120861115b8f"
+    },
+    "revised": {
+      "urls": [
+        "https://web.archive.org/web/20250501212921id_/https://www.england.nhs.uk/wp-content/uploads/2025/04/013-nhssc-fl-sub-con-fl-2526.docx",
+        "https://www.england.nhs.uk/wp-content/uploads/2025/04/013-nhssc-fl-sub-con-fl-2526.docx"
+      ],
+      "sha256": "69e0ed70e224e12b579ae5a9774f13ecf09a741123dfbfadd1a19771f87aedbc"
+    },
+    "expected": "error:ComparisonProofFailure:ANCILLARY_STORY_UNSAFE"
+  },
+  {
+    "id": "nhs-subcontract-multi-head-2024-to-2025",
+    "licence": "NHS England, Open Government Licence v3.0 (england.nhs.uk terms and conditions); fetched, not redistributed",
+    "structure": "~1156 paragraphs, 40 tables, 4 header/footer parts, 27 field instructions",
+    "original": {
+      "urls": [
+        "https://web.archive.org/web/20250217143854id_/https://www.england.nhs.uk/wp-content/uploads/2024/02/17-NHS-template-sub-contract-for-the-provision-of-clinical-services-for-use-with-the-NHSSC-2024-to-2025-full-l.docx",
+        "https://www.england.nhs.uk/wp-content/uploads/2024/02/17-NHS-template-sub-contract-for-the-provision-of-clinical-services-for-use-with-the-NHSSC-2024-to-2025-full-l.docx"
+      ],
+      "sha256": "af7125545a39b7ef8a183302a5e94fb817e6ac93d826dfed4b367240d6d13ff4"
+    },
+    "revised": {
+      "urls": [
+        "https://web.archive.org/web/20250501212639id_/https://www.england.nhs.uk/wp-content/uploads/2025/04/017-nhssc-fl-sub-con-mult-head-providers-2526.docx",
+        "https://www.england.nhs.uk/wp-content/uploads/2025/04/017-nhssc-fl-sub-con-mult-head-providers-2526.docx"
+      ],
+      "sha256": "73be660b38fb71a5ccfb0b34717b1daacec2bb3a11a20752bd97bef13f5a8d96"
+    },
+    "expected": "proofFailure:formattingFidelity"
+  },
+  {
+    "id": "nhs-subcontract-shorter-2024-to-2025",
+    "licence": "NHS England, Open Government Licence v3.0 (england.nhs.uk terms and conditions); fetched, not redistributed",
+    "structure": "~535 paragraphs, 26 tables, 12 header/footer parts, 2 field instructions",
+    "original": {
+      "urls": [
+        "https://web.archive.org/web/20250217120436id_/https://www.england.nhs.uk/wp-content/uploads/2024/02/14-NHS-template-sub-contract-for-the-provision-of-clinical-services-for-use-with-the-NHSSC-2024-to-2025-shorte-1.docx",
+        "https://www.england.nhs.uk/wp-content/uploads/2024/02/14-NHS-template-sub-contract-for-the-provision-of-clinical-services-for-use-with-the-NHSSC-2024-to-2025-shorte-1.docx"
+      ],
+      "sha256": "b2ff3b39465df4b60aad66ba8ebefeaf2dbd46178eff30197bb35675494e20ad"
+    },
+    "revised": {
+      "urls": [
+        "https://web.archive.org/web/20250501212657id_/https://www.england.nhs.uk/wp-content/uploads/2025/04/014-nhssc-sf-sub-con-2526.docx",
+        "https://www.england.nhs.uk/wp-content/uploads/2025/04/014-nhssc-sf-sub-con-2526.docx"
+      ],
+      "sha256": "a70ad03263db5cc0cf4ecaa00a968d020dad862c93967929d31e7cabb297f418"
+    },
+    "expected": "proofFailure:formattingFidelity"
+  },
+  {
+    "id": "nhs-standard-contract-particulars-full-2024-to-2025",
+    "licence": "NHS England, Open Government Licence v3.0 (england.nhs.uk terms and conditions); fetched, not redistributed",
+    "structure": "~1579 paragraphs, 45 tables, 11 header/footer parts, 48 field instructions",
+    "original": {
+      "urls": [
+        "https://web.archive.org/web/20260311104915id_/https://www.england.nhs.uk/wp-content/uploads/2024/02/02-NHS-Standard-Contract-2024-to-2025-Particulars-full-length-version-2-April-2024.docx",
+        "https://www.england.nhs.uk/wp-content/uploads/2024/02/02-NHS-Standard-Contract-2024-to-2025-Particulars-full-length-version-2-April-2024.docx"
+      ],
+      "sha256": "ea721543e8c135fdfe5cf0ba1cc41cbc0f0345c62d28c5de5b80a220530299d7"
+    },
+    "revised": {
+      "urls": [
+        "https://web.archive.org/web/20250720145414id_/https://www.england.nhs.uk/wp-content/uploads/2025/05/02-nhssc-2526-full-length-particulars-final.docx",
+        "https://www.england.nhs.uk/wp-content/uploads/2025/05/02-nhssc-2526-full-length-particulars-final.docx"
+      ],
+      "sha256": "69f1ab342247d1ea64ed6f223dd9d1161e59d9b2038a7017de81e083a889beb9"
+    },
+    "expected": "error:ComparisonProofFailure:ANCILLARY_STORY_UNSAFE"
+  },
+  {
+    "id": "nhs-standard-contract-particulars-shorter-2024-to-2025",
+    "licence": "NHS England, Open Government Licence v3.0 (england.nhs.uk terms and conditions); fetched, not redistributed",
+    "structure": "~766 paragraphs, 21 tables, 8 header/footer parts, 3 field instructions",
+    "original": {
+      "urls": [
+        "https://web.archive.org/web/20240606142805id_/https://www.england.nhs.uk/wp-content/uploads/2024/02/05-NHS-Standard-Contract-2024-to-2025-Particulars-shorter-form--version-1--February-2024.docx",
+        "https://www.england.nhs.uk/wp-content/uploads/2024/02/05-NHS-Standard-Contract-2024-to-2025-Particulars-shorter-form--version-1--February-2024.docx"
+      ],
+      "sha256": "9f2f25f1552518c8838263985cdc575eef5ec26d51f2958c4ee092299d82a6c5"
+    },
+    "revised": {
+      "urls": [
+        "https://web.archive.org/web/20250721201511id_/https://www.england.nhs.uk/wp-content/uploads/2025/04/05-nhssc-2526-shorter-form-particulars-v2.docx",
+        "https://www.england.nhs.uk/wp-content/uploads/2025/04/05-nhssc-2526-shorter-form-particulars-v2.docx"
+      ],
+      "sha256": "cd86d7defd7e98d5a9391a564f3034050a3273065f501f2688f59ecb9b0800bd"
+    },
+    "expected": "proofFailure:formattingFidelity"
+  },
+  {
+    "id": "nhs-subcontract-schedule-6e-2024-to-2025",
+    "licence": "NHS England, Open Government Licence v3.0 (england.nhs.uk terms and conditions); fetched, not redistributed",
+    "structure": "~247 paragraphs, 2 tables, 2 header/footer parts",
+    "original": {
+      "urls": [
+        "https://web.archive.org/web/20250217120932id_/https://www.england.nhs.uk/wp-content/uploads/2024/02/15-NHS-template-sub-contract-for-use-with-the-NHSSC-2024-2025-shorter-form-schedule-6E.docx",
+        "https://www.england.nhs.uk/wp-content/uploads/2024/02/15-NHS-template-sub-contract-for-use-with-the-NHSSC-2024-2025-shorter-form-schedule-6E.docx"
+      ],
+      "sha256": "82185999eee75d22f7ddbc499415a42c986badc7111073232389c7dff6a1fa9f"
+    },
+    "revised": {
+      "urls": [
+        "https://web.archive.org/web/20250501212654id_/https://www.england.nhs.uk/wp-content/uploads/2025/04/015-nhssc-sf-sub-con-sched-6e-2526.docx",
+        "https://www.england.nhs.uk/wp-content/uploads/2025/04/015-nhssc-sf-sub-con-sched-6e-2526.docx"
+      ],
+      "sha256": "0d9bcbea001e20f00612a18e2fa2edcaaed1512188e02fd3426c693cd09414fe"
+    },
+    "expected": "proofFailure:formattingFidelity"
+  },
+  {
+    "id": "ukgov-msc-schedules-ew-v2.2-to-v2.2A",
+    "licence": "GOV.UK Crown copyright, Open Government Licence v3.0; fetched, not redistributed",
+    "structure": "~12634 paragraphs, 127 tables, 115 header/footer parts, 2854 field instructions",
+    "original": {
+      "urls": [
+        "https://web.archive.org/web/20250420205654id_/https://assets.publishing.service.gov.uk/media/67b486404a80c6718b55bec5/MSC_-_Consolidated_Schedules_-_E_W_-_Word_v2.2_2025.docx"
+      ],
+      "sha256": "b29bcab415ed6154c2d1b3813f1664cb348eff9771c42d2e44ef876dc8971483"
+    },
+    "revised": {
+      "urls": [
+        "https://web.archive.org/web/20261207032532id_/https://assets.publishing.service.gov.uk/media/68af2675960e2d135b4c8eb6/MSC_-_Consolidated_Schedules_-_E_W_-_Word_v2.2A_2025.docx",
+        "https://assets.publishing.service.gov.uk/media/68af2675960e2d135b4c8eb6/MSC_-_Consolidated_Schedules_-_E_W_-_Word_v2.2A_2025.docx"
+      ],
+      "sha256": "49f6edd53f0d7987bb21c403c750004c5515fcafb5eeed093acaab559ba3fb17"
+    },
+    "expected": "success"
   }
 ]

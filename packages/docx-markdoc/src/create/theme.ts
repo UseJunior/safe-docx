@@ -4,6 +4,7 @@ import type { BlockTagPlugin, InlineStyle, InlineTagPlugin, RenderApi, Theme } f
 import {
   CREATION_STYLE,
   SIGNATURE_LINE,
+  paragraphStyleId,
   textWidthTwips,
   twipsFromIn,
   twipsFromPt,
@@ -348,11 +349,18 @@ export function creationPlugins(
         theme.styledParagraph(CREATION_STYLE.centered, api.renderInlineChildren(paragraph, {}))),
     },
     {
-      // A body paragraph with its own alignment and indents (#1424): one
-      // paragraph per content paragraph, each with the same layout.
+      // A body paragraph with its own alignment and indents (#1424), or in a
+      // named profile style: one paragraph per content paragraph, each with
+      // the same layout.
       tag: 'paragraph-layout',
-      renderBlock: (node, api) => contentParagraphs(node).map((paragraph) =>
-        theme.bodyParagraph(api.renderInlineChildren(paragraph, {}), paragraphLayoutOf(node.attributes))),
+      renderBlock: (node, api) => contentParagraphs(node).map((paragraph) => {
+        const runs = api.renderInlineChildren(paragraph, {});
+        const layout = paragraphLayoutOf(node.attributes);
+        // A profile style (#1712) replaces Body Text; the tag's other attributes stay direct, as overrides.
+        return typeof node.attributes.style === 'string'
+          ? theme.styledParagraph(paragraphStyleId(node.attributes.style), runs, layout)
+          : theme.bodyParagraph(runs, layout);
+      }),
     },
     {
       tag: 'legend',

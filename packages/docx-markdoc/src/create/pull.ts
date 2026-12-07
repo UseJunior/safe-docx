@@ -2,7 +2,7 @@ import Markdoc, { type Node as MarkdocNode } from '@markdoc/markdoc';
 import { DocxMarkdocError } from '../errors.js';
 import { createDocumentFromMarkdoc, type CreatedDocument } from './create.js';
 import { lowerCreationMarkdoc, NUMPAGES_FIELD_TOKEN, PAGE_FIELD_TOKEN, type CreationProjection } from './lower.js';
-import { CREATION_STYLE } from './profile.js';
+import { CREATION_STYLE, paragraphStyleId } from './profile.js';
 import { keptWithNextBeforeStyle } from './keep-next-rules.js';
 import { readPullDocx, type PullDocx, type PullParagraph, type PullStory } from './pull-docx.js';
 import { sourceHasNotes } from './notes.js';
@@ -968,8 +968,13 @@ function paragraphLayoutAttributes(paragraph: PullParagraph, generatedKeep = fal
 
 type AddedBlock = { kind: 'plain' | 'list' | 'quote'; markdown: string };
 
-/** The creation markup for one added paragraph, by its paragraph style. */
-function addedBlock(paragraph: PullParagraph, notes: PullDiagnostic[], where: string, next?: PullParagraph): AddedBlock | PlanProblem {
+/**
+ * The creation markup for one added paragraph, by its paragraph style.
+ * `profileStyles` maps each style ID of the style profile's named paragraph
+ * styles to its name: a paragraph in one is written in a
+ * `{% paragraph-layout style="…" %}` tag, with its own layout as overrides.
+ */
+function addedBlock(paragraph: PullParagraph, notes: PullDiagnostic[], where: string, next: PullParagraph | undefined, profileStyles: ReadonlyMap<string, string>): AddedBlock | PlanProblem {
   if (!paragraph.text.trim()) return new PlanProblem('PULL_UNMAPPED_INSERTION', 'an empty paragraph cannot be written in creation Markdoc');
   if (paragraph.text.includes('\t')) return new PlanProblem('PULL_UNEXPRESSIBLE_TEXT', 'the paragraph holds a tab, which creation Markdoc cannot write');
   if (paragraph.text !== paragraph.text.trim()) return new PlanProblem('PULL_UNEXPRESSIBLE_TEXT', 'the paragraph starts or ends with spaces, which creation Markdoc cannot write');
@@ -997,9 +1002,16 @@ function addedBlock(paragraph: PullParagraph, notes: PullDiagnostic[], where: st
       const layout = paragraphLayoutAttributes(paragraph, keptWithNextBeforeStyle(next?.style));
       return { kind: 'plain', markdown: layout ? `{% paragraph-layout ${layout} %}${inline}{% /paragraph-layout %}` : inline };
     }
-    default:
+    default: {
+      const name = profileStyles.get(style);
+      if (name !== undefined) {
+        // A paragraph in a named profile style (#1712), such as one a reader adds after a definition in Word.
+        const layout = paragraphLayoutAttributes(paragraph, keptWithNextBeforeStyle(next?.style));
+        return { kind: 'plain', markdown: `{% paragraph-layout style=${JSON.stringify(name)}${layout ? ` ${layout}` : ''} %}${inline}{% /paragraph-layout %}` };
+      }
       notes.push({ code: 'PULL_ADDED_PARAGRAPH_STYLE', message: `${where} has paragraph style '${style}', which create does not express; it is written as a body paragraph` });
       return { kind: 'plain', markdown: inline };
+    }
   }
 }
 
@@ -1078,6 +1090,11 @@ const quote = (text: string, limit = 80) => JSON.stringify(text.length > limit ?
 export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
   const { source, profile } = input;
   assertPullableSource(source);
+  // The named paragraph styles of the profile the build used, by style ID.
+  const profileStyles = new Map(Object.keys(input.base.lowering.profile.paragraphStyles ?? {}).map((name) => [paragraphStyleId(name), name]));
+  // Profile styles with their own spacing before, which create leaves to the style after a table too.
+  const spacedProfileStyles = new Set(Object.entries(input.base.lowering.profile.paragraphStyles ?? {})
+    .filter(([, style]) => style.spacingBeforePt !== undefined).map(([name]) => paragraphStyleId(name)));
   const built = await readPullDocx(input.base.docx);
   const edited = await readPullDocx(input.edited);
   const tracked = Object.entries(edited.trackedChanges);
@@ -1433,7 +1450,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
     const blocks: AddedBlock[] = [];
     let problem: PlanProblem | undefined;
     for (const index of run.paragraphs) {
-      const block = addedBlock(E[index]!, notes, `the added paragraph ${quote(E[index]!.text, 40)}`, E[index + 1]);
+      const block = addedBlock(E[index]!, notes, `the added paragraph ${quote(E[index]!.text, 40)}`, E[index + 1], profileStyles);
       if (block instanceof PlanProblem) {
         problem = block;
         break;
@@ -1577,8 +1594,11 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
     const was = built.pageSetup[section];
     if (was !== undefined && was !== setup) diagnostics.push({ code: 'PULL_PAGE_SETUP', message: `section ${section + 1}: its page setup changed (${was} to ${setup}); create sets page size and margins from the style profile`, section: section + 1 });
   });
+  if (built.documentDefaults !== null && edited.documentDefaults !== built.documentDefaults) {
+    diagnostics.push({ code: 'PULL_STYLE_CHANGED', message: `the document defaults changed (${built.documentDefaults} to ${edited.documentDefaults ?? 'none'}); create sets them from the style profile` });
+  }
   for (const [style, signature] of Object.entries(built.styles)) {
-    const now = edited.styles[style];
+    const now = Object.hasOwn(edited.styles, style) ? edited.styles[style] : undefined;
     if (now === undefined) diagnostics.push({ code: 'PULL_STYLE_CHANGED', message: `style ${style} was deleted; create sets its styles from the style profile, so a rebuild would restore it` });
     else if (now !== signature) diagnostics.push({ code: 'PULL_STYLE_CHANGED', message: `style ${style} changed (${signature} to ${now}); create sets its styles from the style profile` });
   }
@@ -1830,7 +1850,10 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
       if (editedPart === undefined || without(editedListed[k]!, editedPart) !== rebuiltListed[k]) return false;
       const built = builtOf.get(k);
       if (built !== undefined) return afterTable(O, built) && O[built]!.properties.split(';').includes(editedPart);
-      // An added paragraph Word split from one that has it (Enter at its end) carries it too.
+      // An added paragraph Word split from one that has it (Enter at its end) carries it too, unless its style sets its
+      // own spacing before: create then writes none after a table, so the direct spacing is the reader's and a rebuild
+      // would lose it.
+      if (E[k]!.style !== undefined && spacedProfileStyles.has(E[k]!.style)) return false;
       const neighbourHas = [E[k - 1], E[k + 1]].some((neighbour) => neighbour?.properties.split(';').includes(editedPart));
       return neighbourHas && generatedSpacing.has(editedPart);
     };
