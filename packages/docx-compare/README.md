@@ -331,11 +331,19 @@ type declaration, or declares a namespace on the body, are compared in
 full. When the comparison renames a bookmark (a range that neither
 document's name can carry in both Accept All and Reject All), it compares
 the full documents if a set-aside block names that bookmark in a field or
-link, so that reference is renamed too, or holds a bookmark already named
-like a generated one (`_safe_docx_original_…`). If a placeholder does not
-come back exactly once and unchanged, the full documents are compared
-instead; if the full documents are over the paragraph limit, that refusal
-comes after the reduced comparison.
+link, so that reference is renamed too, if a set-aside block holds a
+bookmark already named like a generated one (`_safe_docx_original_…`), or
+if renaming changed the key of any kept block (a kept `REF` field naming
+the bookmark does). If a placeholder does not come back exactly once and
+unchanged, the full documents are compared instead; if the full documents
+are over the paragraph limit, that refusal comes after the reduced
+comparison.
+
+Because a reduced comparison that cannot be restored is followed by the
+full one, a plan is used only when the reduced pair keeps at most half of
+the paragraphs, or when the full documents exceed the paragraph limit.
+Otherwise the full documents are compared from the start, and a fallback
+costs at most about one and a half full comparisons.
 
 The comparison aligns top-level blocks by a key that leaves out most
 formatting: a paragraph with text is keyed by its text, its list and the

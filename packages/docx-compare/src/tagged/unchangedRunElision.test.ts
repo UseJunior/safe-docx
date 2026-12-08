@@ -198,13 +198,13 @@ describe('unchanged-run elision', () => {
   );
 
   test('a hyperlink whose relationship id is written with spaces is compared, so its target change survives', async () => {
-    const link = (index: number) => index === 12
+    const link = (index: number) => index === 30
       ? '<w:p><w:hyperlink r:id = "rId27"><w:r><w:t>Schedule link</w:t></w:r></w:hyperlink></w:p>'
       : undefined;
     const namespaces = { namespaces: { r: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships' } };
-    const original = await buildDocxFromBodyXml(body(24, link), [{ id: 'rId27', target: 'https://example.org/original' }], namespaces);
+    const original = await buildDocxFromBodyXml(body(60, link), [{ id: 'rId27', target: 'https://example.org/original' }], namespaces);
     const revised = await buildDocxFromBodyXml(
-      body(24, (index) => link(index) ?? (index === 23 ? clause(23, 'Clause 23 is new.') : undefined)),
+      body(60, (index) => link(index) ?? (index === 59 ? clause(59, 'Clause 59 is new.') : undefined)),
       [{ id: 'rId27', target: 'https://example.org/revised' }],
       namespaces,
     );
@@ -868,6 +868,18 @@ describe('the paragraph limit counts what is compared', () => {
     },
     120_000,
   );
+
+  test('within the limit, a plan that would keep more than half the paragraphs is not used, so a fallback cannot nearly double the work', async () => {
+    const original = await buildDocxFromBodyXml(body(30));
+    const revised = await buildDocxFromBodyXml(body(30, (index) => index === 7 || index === 22 ? clause(index, `Clause ${index} changes.`) : undefined));
+    const plan = await planUnchangedRunElision(original, revised);
+    expect(plan!.elidedBlocks).toBeGreaterThan(0);
+    expect(plan!.paragraphs.original).toBeGreaterThan(15);
+    const { elided, full, operations } = await compareBothWays(original, revised);
+    expect(operations['elision.notWorthwhile']).toBe(1);
+    expect(operations['elision.elidedBlocks']).toBeUndefined();
+    expect(await documentXml(elided.document)).toBe(await documentXml(full.document));
+  }, 120_000);
 
   test('edits spread through the document still count: the refusal carries compared and document counts', async () => {
     const original = await buildDocxFromBodyXml(body(60));

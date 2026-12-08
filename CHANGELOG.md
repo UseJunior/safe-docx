@@ -14,7 +14,10 @@
   bookmark ids that are not plain decimals below 2^53, or paragraph ids or bookmark ids
   or names held elsewhere; markup the planner cannot read plainly is compared
   in full, and so is a pair where the comparison renames a bookmark that a
-  set-aside field or link names. A block is
+  set-aside field or link names or a kept field's key holds. A plan is used
+  only when the reduced pair keeps at most half the paragraphs, or the full
+  documents exceed the paragraph limit, so a fallback to the full comparison
+  costs at most about one and a half comparisons. A block is
   set aside only when every longest alignment of the two bodies, by the keys
   the comparison aligns blocks by, pairs it with its copy, so look-alike
   blocks (same text, different formatting) and list-label tie-breaks are

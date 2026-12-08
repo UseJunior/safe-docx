@@ -2514,6 +2514,33 @@ async function restoreUnchangedRuns(
   return [...restoredKeys].every((key) => counts.get(key) === 1) ? restored : undefined;
 }
 
+/**
+ * The largest share of the documents' paragraphs a reduced pair may keep and
+ * still be compared reduced. A reduced comparison that cannot be restored is
+ * followed by the full one, so a plan that saves little could nearly double
+ * the work; with at most half kept, that case costs at most about one and a
+ * half full comparisons (#1740).
+ */
+const ELISION_MAX_KEPT_SHARE = 0.5;
+
+/**
+ * The plan, if setting the runs aside is worth it: the full documents exceed
+ * the paragraph limit (the reduced pair then fits it, or is refused with the
+ * counts that still need comparing), or the reduced pair keeps at most
+ * {@link ELISION_MAX_KEPT_SHARE} of the paragraphs.
+ */
+function worthEliding(
+  plan: Awaited<ReturnType<typeof planElision>>,
+  admitted: AdmittedComparisonInputs,
+): Awaited<ReturnType<typeof planElision>> {
+  if (!plan) return undefined;
+  const kept = Math.max(plan.paragraphs.original, plan.paragraphs.revised);
+  const whole = Math.max(admitted.paragraphs.original, admitted.paragraphs.revised);
+  if (whole > admitted.maxParagraphs || kept <= whole * ELISION_MAX_KEPT_SHARE) return plan;
+  countOperation('elision.notWorthwhile');
+  return undefined;
+}
+
 /** Whether two reports of a body pair's alignment keys are the same. */
 function sameAlignmentKeys(
   left: readonly [readonly string[], readonly string[]] | undefined,
@@ -2573,7 +2600,7 @@ export async function compareAdmittedDocuments(
     'word/document.xml',
     () => runTaggedComparison(left, right, { ...options, date: placeholder, ...overrides }),
   );
-  const plan = await planElision(original, revised, options);
+  const plan = worthEliding(await planElision(original, revised, options), admitted);
   let compared: Awaited<ReturnType<typeof compare>> | undefined;
   if (plan) {
     countOperation('elision.elidedBlocks', plan.elidedBlocks);
