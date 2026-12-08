@@ -15,11 +15,11 @@
   `CONTENT_CONTROL_EDIT_UNSUPPORTED`, naming the control's alias and tag, in
   compile and in `validate`. Where the tracked comparison rewrites a
   control's markup without changing its text, compile restores the source
-  control, and the certificate fails with
-  `CONTENT_CONTROL_PROJECTION_FAILED` if the clean or tracked document still
-  does not keep every control byte for byte. The tracked check covers both
-  the accept-all and reject-all views, so `delete-table-row` and
-  `insert-table-column` keep working beside controls. A control nested in another inline element
+  control. The certificate fails with `CONTENT_CONTROL_PROJECTION_FAILED`
+  unless the clean document and the tracked document's live and inserted
+  controls keep each control byte for byte, and each control the tracked
+  document shows deleted keeps its source `w:sdtPr` and text, so
+  `delete-table-row` and `insert-table-column` keep working beside controls. A control nested in another inline element
   keeps its paragraph read-only. `ImportResult.contentControls` and new CLI
   lines list the protected controls and read-only paragraphs, so import and
   compile agree on what is editable. Block-level controls work as before.

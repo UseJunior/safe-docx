@@ -236,11 +236,13 @@ The tracked comparison can rewrite a control's markup without changing what
 it says (it drops an empty `w:t`, for example), even in a paragraph compile
 never edited; where a tracked control holds the same text and revisions as
 the source control, compile puts the source control back. The certificate
-then checks the clean and tracked documents hold every source control byte
-for byte, in order, and fails with `CONTENT_CONTROL_PROJECTION_FAILED`
-otherwise. In the tracked document it checks both views: accepting every
-change must leave the clean document's controls, and rejecting every change
-the source's. `delete-table-row` removes the controls in its row, so the
+then checks, in order, and fails with `CONTENT_CONTROL_PROJECTION_FAILED`
+otherwise: the clean document holds every control it keeps byte for byte;
+in the tracked document, the live and inserted controls (the accept-all
+view) match the clean document's byte for byte, and the live and deleted
+controls (the reject-all view) match the source's, a live one byte for byte
+and a deleted one, whose text is `w:delText`, by its `w:sdtPr` and text.
+`delete-table-row` removes the controls in its row, so the
 clean document drops them and the tracked document shows each one deleted
 with its source properties and text (if the comparison matches the deleted
 row to another row holding the same text, compile refuses). A row the
