@@ -2979,7 +2979,9 @@ Part 1 §22.1.2.87 defines `m:r` as a run of mathematical text. Its CT_R content
 model (§A.6.1) is a sequence: the math run properties `m:rPr`, then the
 WordprocessingML run properties `w:EG_RPr`, then the run content. `m:r` shares
 the local name `r` with `w:r`, so the comparator tells the two apart by
-namespace and writes `m:rPr` first in every math run it emits, changed or not.
+namespace. It preserves `m:rPr` before `w:rPr` in correctly ordered input,
+in changed and unchanged equations alike, instead of hoisting `w:rPr` first
+as it does for a WordprocessingML run.
 
 ## Non-Goals
 

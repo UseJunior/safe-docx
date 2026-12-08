@@ -4916,7 +4916,7 @@
       },
       "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
       "schemaRef": "spec-compliance/ecma-376/schemas/transitional/shared-math.xsd#type:CT_R",
-      "claimRationale": "Part 1 §22.1.2.87 defines `m:r` as a run of mathematical text. Its CT_R content\nmodel (§A.6.1) is a sequence: the math run properties `m:rPr`, then the\nWordprocessingML run properties `w:EG_RPr`, then the run content. `m:r` shares\nthe local name `r` with `w:r`, so the comparator tells the two apart by\nnamespace and writes `m:rPr` first in every math run it emits, changed or not.",
+      "claimRationale": "Part 1 §22.1.2.87 defines `m:r` as a run of mathematical text. Its CT_R content\nmodel (§A.6.1) is a sequence: the math run properties `m:rPr`, then the\nWordprocessingML run properties `w:EG_RPr`, then the run content. `m:r` shares\nthe local name `r` with `w:r`, so the comparator tells the two apart by\nnamespace. It preserves `m:rPr` before `w:rPr` in correctly ordered input,\nin changed and unchanged equations alike, instead of hoisting `w:rPr` first\nas it does for a WordprocessingML run.",
       "evidence": [
         {
           "kind": "source",
