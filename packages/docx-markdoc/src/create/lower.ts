@@ -153,8 +153,20 @@ export type CreationLowering = {
    * `XREF_BARE_TEXT` warnings (#1711): each section or article reference typed
    * as plain text instead of an `{% xref %}`, with the `{% #id %}` targets whose
    * number it matches. They never change the document; see `bare-references.ts`.
+   * Empty unless the lowering ran with `scanBareReferences` (`--warn-on-bare-xref` or `--fail-on-bare-xref`, #1741).
    */
   bareReferences: BareCrossReference[];
+};
+
+/** Options of {@link lowerCreationMarkdoc} that change what it reports, never what it renders. */
+export type CreationLoweringOptions = {
+  /**
+   * `--warn-on-bare-xref` and `--fail-on-bare-xref` (#1741): scan the source for section and article references
+   * typed as plain text and report them in `bareReferences`. Off by default,
+   * so a source that types its references, as most agreements do, is not
+   * reported on.
+   */
+  scanBareReferences?: boolean;
 };
 
 type FooterDeclaration = {
@@ -712,13 +724,14 @@ function applyNeighbourRules(section: SectionState, profile: CreationProfile): v
  *
  * @see https://github.com/UseJunior/safe-docx/issues/1162
  */
-export function lowerCreationMarkdoc(source: string, profileInput?: unknown, notesOptions: CreationNotesOptions = {}): CreationLowering {
+export function lowerCreationMarkdoc(source: string, profileInput?: unknown, notesOptions: CreationNotesOptions = {}, options: CreationLoweringOptions = {}): CreationLowering {
   const profile = resolveCreationProfile(profileInput);
   checkCreationSourceCharacters(source);
   const ast = Markdoc.parse(source);
   const frontmatter = parseCreationFrontmatter(ast.attributes.frontmatter as string | undefined);
   // Read before notes resolution rewrites the tree: rationale blocks are skipped, anchors read through.
-  const bareText = findBareReferenceText(ast, source);
+  // Only on request (--warn-on-bare-xref, --fail-on-bare-xref; #1741): by default typed references are the author's choice and are not scanned.
+  const bareText = options.scanBareReferences ? findBareReferenceText(ast, source) : [];
   // Notes to draft resolve first, so the rest of the grammar sees footnotes, anchors or plain text (#1708).
   const originalIndex = new Map<MarkdocNode, number>();
   const notes = applyCreationNotes(ast, notesOptions, profile, originalIndex);
@@ -846,7 +859,7 @@ export function lowerCreationMarkdoc(source: string, profileInput?: unknown, not
   });
   const references = referenceTexts(specSections, theme.numbering);
   // The numbers xref would show, from the same computation that writes each REF field's cached result.
-  const numberedTargets = [...references.texts].flatMap(([bookmark, text]) => (text.full === undefined ? [] : [{ id: targetIds.get(bookmark) ?? bookmark, full: text.full }]));
+  const numberedTargets = bareText.length === 0 ? [] : [...references.texts].flatMap(([bookmark, text]) => (text.full === undefined ? [] : [{ id: targetIds.get(bookmark) ?? bookmark, full: text.full }]));
   const bareReferences = resolveBareReferences(bareText, numberedTargets);
   const toc = fillTableOfContents(specSections, theme, references);
   if (toc) {

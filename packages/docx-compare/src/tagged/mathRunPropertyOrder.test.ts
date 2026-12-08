@@ -16,7 +16,10 @@ import { testAllure } from '../testing/allure-test.js';
 import { compareDocuments } from '../index.js';
 
 const TEST_FEATURE = 'Office Math Run Properties';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: TEST_FEATURE });
+const test = testAllure
+  .epic('Document Comparison')
+  .withLabels({ feature: TEST_FEATURE })
+  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '22.1.2.87' });
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const M = 'http://schemas.openxmlformats.org/officeDocument/2006/math';
 const NS = `xmlns:w="${W}" xmlns:m="${M}"`;

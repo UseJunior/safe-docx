@@ -7,17 +7,21 @@ import { lineOf } from './validate.js';
  *
  * `{% xref %}` writes a REF field that follows renumbering; a reference typed
  * as text ("Section 1.01") does not, and goes stale silently when an Article
- * or Section is inserted above it. The lowering finds such text and reports
+ * or Section is inserted above it. Only on request (`--warn-on-bare-xref`,
+ * `--fail-on-bare-xref`, #1741) the lowering finds such text and reports
  * each one as an `XREF_BARE_TEXT` warning, naming the `{% #id %}` whose
- * number it currently matches when there is one. Nothing is rewritten: the
- * text may name another document ("Section 2.01 of the Credit Agreement"),
- * so only the author can decide.
+ * number it currently matches when there is one. By default nothing is
+ * scanned: typed references are how most agreements are written, and an
+ * author need not turn them into fields. Nothing is rewritten: the text may
+ * name another document ("Section 2.01 of the Credit Agreement"), so only
+ * the author can decide.
  *
  * What is scanned: the text of every heading, paragraph, list item, quote,
  * table cell and footnote, with bold, italic, `{% u %}`, `{% smallcaps %}`
  * and note-to-draft anchors read through, so `**Section** 1.01` is one
  * reference. Not scanned: the text inside `{% xref %}`, `{% literal %}`
- * (the author's way to keep a reference to another document as text),
+ * (with the scan on, one way to silence the warning for a reference to
+ * another document),
  * `{% fill %}`, `{% tc %}` and `{% esign-anchor %}`, which cannot hold an
  * xref; `{% rationale %}` notes; attribute values; frontmatter (running
  * headers and footers); code. Another tag between the word and the number
@@ -302,7 +306,7 @@ export function resolveBareReferences(references: readonly BareReferenceText[], 
       ? hostile
         ? `"${reference.text}" is plain text and will not follow renumbering; it is the number of ${matched.map((target) => `{% #${target.id} %}`).join(' or ')}, but ${hostile}.`
         : `"${reference.text}" is plain text and will not follow renumbering; did you mean ${matched.map((target) => markup(target.id)).join(' or ')}?`
-      : `"${reference.text}" is plain text and will not follow renumbering, and no heading, list item or run-in paragraph with a {% #id %} has that number; mark the one it means with {% #id %} and use {% xref %}, or, if it names another document, wrap it in {% literal %}.`;
+      : `"${reference.text}" is plain text and will not follow renumbering, and no heading, list item or run-in paragraph with a {% #id %} has that number. If it names another document, it can stay as typed ({% literal %} silences this warning); if it means a part of this document, mark that part with {% #id %} and use {% xref %}.`;
     return [{
       code: BARE_XREF_CODE,
       message,
