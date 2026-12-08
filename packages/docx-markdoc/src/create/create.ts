@@ -711,8 +711,9 @@ export async function notesCheck(
   }));
   // Footnotes in reference order, read from the fresh parse: null for one of the source's own, else the index of the
   // note footnote, which follows its anchor. A note footnote is then matched by number, never by its text.
+  // Walked children first, so a nested anchor's notes (#1755) come before those of the anchor holding it.
   const sequence: Array<number | null> = [];
-  let noteFootnotes = 0;
+  const footnoteSlot = new Map(rendered.filter((note) => note.as === 'footnote').map(({ rationale }, index) => [rationale, index]));
   const walk = (node: typeof ast): void => {
     if (node.type === 'tag' && (node.tag === 'footnote' || node.tag === 'rationale')) return;
     if (node.type === 'tag' && node.tag === 'fnref') {
@@ -722,7 +723,7 @@ export async function notesCheck(
     node.children.forEach(walk);
     const anchor = node.type === 'tag' && node.tag === 'ntd' ? notes.anchors.find((candidate) => candidate.node === node) : undefined;
     for (const rationale of anchor?.rationales ?? []) {
-      if (noteRendering(rationale, settings) === 'footnote') sequence.push(noteFootnotes++);
+      if (noteRendering(rationale, settings) === 'footnote') sequence.push(footnoteSlot.get(rationale)!);
     }
   };
   walk(ast);

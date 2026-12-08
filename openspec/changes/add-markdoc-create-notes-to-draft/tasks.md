@@ -23,6 +23,9 @@
 - [x] 3.4 Keep the whitespace at an anchor's edges in the body, outside the
       comment range, with the footnote reference placed before it (`-12`,
       #1756).
+- [x] 3.5 Allow an anchor inside another anchor, at any depth and on the same
+      boundaries, with overlapping comment ranges and each footnote at the
+      end of its own anchor (`-13`, #1755).
 
 ## 4. Documentation and validation
 

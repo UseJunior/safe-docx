@@ -337,7 +337,7 @@ const CREATION_TAG_HELP: Readonly<Record<string, string>> = {
   u: '{% u %}...{% /u %}: underlined text',
   smallcaps: '{% smallcaps %}...{% /smallcaps %}: text in small capitals',
   fnref: '{% fnref id="..." /%}: a footnote reference mark',
-  ntd: '{% ntd id="..." %}...{% /ntd %}: a note-to-draft anchor; its text stays in the body and the {% rationale for="..." %} blocks with its id attach notes to it',
+  ntd: '{% ntd id="..." %}...{% /ntd %}: a note-to-draft anchor; its text stays in the body and the {% rationale for="..." %} blocks with its id attach notes to it; an anchor may sit inside another, giving overlapping comments or a footnote at the end of each anchor',
   tc: `{% tc level=${TOC_ENTRY_LEVELS.join(' | ')} %}...{% /tc %}: text that also lists in the table of contents at that level`,
   xref: `{% xref to="..." /%}: a cross-reference to a {% #id %} heading, list item or run-in paragraph; show=${either([...XREF_SHOWS])}, number=${either([...XREF_NUMBERS])}, format=${either([...XREF_FORMATS])}, style=${either([...XREF_STYLES])} (keeps the style profile's crossReference character style off a number reference; a text reference never takes it); a reference may also be typed as plain text, which --warn-on-bare-xref reports as warning XREF_BARE_TEXT ({% literal %} silences it)`,
 };

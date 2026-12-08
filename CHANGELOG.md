@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- `docx-markdoc create` allows a `{% ntd %}` anchor inside another anchor,
+  such as a note on a whole party description and a narrower note on
+  `[Delaware]` within it. It failed with `INVALID_NTD: {% ntd %} may hold only
+  text, bold, italic, underline and small caps, not {% ntd %}`. In comments
+  mode the comment ranges overlap, the outer comment covering the whole
+  phrase and the inner one only its own words; in footnotes mode each
+  footnote follows the end of its own anchor. Nesting may go any depth, and
+  anchors may share boundaries. Each range leaves out the whitespace at its
+  own anchor's edges, which stays in the body. `pull` still refuses a source with notes. (#1755)
+
 - `docx-markdoc create` formats legal headings and their numbering labels
   from the style profile. `headingFormats` sets, for level `"1"` (`##`,
   "ARTICLE I") and `"2"` (`###`, "Section 1.01"), `bold`, `italic`, `caps`,
