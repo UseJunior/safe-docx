@@ -214,7 +214,10 @@ typed at the control's edge goes outside it and takes the formatting of the
 plain text beside it, never the control's (in a paragraph with no other text,
 the paragraph mark's). The diff treats the control as one unit, so a word it
 shares with the plain text beside it, or a repeat of its text nearby, does
-not stop an edit to that plain text. A paragraph inserted after one
+not stop an edit to that plain text. When that sharing forces compile to
+place each control itself, and a control's text repeats so often in the
+paragraph that its placements exceed a fixed bound, compile refuses with
+`FORMATTING_ALIGNMENT_TOO_COMPLEX`; make that edit in Word. A paragraph inserted after one
 takes its run formatting from text outside the control too, so a paragraph
 whose only text is in a control needs a `style-source` elsewhere, and a
 `format-source` must name text outside every control. Block-level controls
@@ -229,10 +232,13 @@ alias and tag, for an edit that:
 - deletes the paragraph that holds it (`delete-paragraph`);
 - uses `retain-format` on text inside it (`retain-format`).
 
-The certificate then checks the clean and tracked documents hold every
-source control byte for byte, in order, and fails with
-`CONTENT_CONTROL_PROJECTION_FAILED` otherwise (for example, the tracked
-comparison drops an empty `w:t` inside a control).
+The tracked comparison can rewrite a control's markup without changing what
+it says (it drops an empty `w:t`, for example), even in a paragraph compile
+never edited; where a tracked control holds the same text and revisions as
+the source control, compile puts the source control back. The certificate
+then checks the clean and tracked documents hold every source control byte
+for byte, in order, and fails with `CONTENT_CONTROL_PROJECTION_FAILED`
+otherwise.
 
 Change the text inside a control, or delete it, in Word.
 

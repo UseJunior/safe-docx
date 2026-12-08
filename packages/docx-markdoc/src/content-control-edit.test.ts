@@ -177,10 +177,11 @@ describe('editing beside inline content controls', () => {
       // An empty control between two others sits where its neighbours put it.
       const empty = '<w:sdt><w:sdtPr><w:alias w:val="Middle"/><w:tag w:val="middle"/><w:id w:val="3535353"/></w:sdtPr><w:sdtContent/></w:sdt>';
       await compileBeside('<w:p>' + inlineControl('Acme', '3434343') + empty + inlineControl('Holdings', '3636363', 'Suffix', 'suffix') + '</w:p>', 'AcmeHoldings', 'ByAcmeHoldings');
-      // The certificate's negative control: the tracked comparison drops an empty w:t inside a control, so compile refuses that output.
-      const emptyText = await importDocxToMarkdoc(await buildDocxFromBodyXml('<w:p>' + inlineControl('Acme', '3838383') + inlineControl('', '3939393', 'Middle', 'middle') + run(' signs.') + '</w:p>'));
-      await expect(compileMarkdoc(emptyText.anchoredSource, change(emptyText.markdoc, 'Acme signs.', 'Acme signed.')))
-        .rejects.toMatchObject({ code: 'CONTENT_CONTROL_PROJECTION_FAILED', details: { projection: 'tracked', controlIndex: 1 } });
+      // The tracked comparison drops an empty w:t inside a control; compile puts the source control back, in the edited
+      // paragraph and in one it never touched.
+      const emptyText = inlineControl('', '3939393', 'Middle', 'middle');
+      await compileBeside('<w:p>' + inlineControl('Acme', '3838383') + emptyText + run(' signs.') + '</w:p>', 'Acme signs.', 'Acme signed.');
+      await compileBeside('<w:p>' + run('First paragraph.') + '</w:p><w:p>' + inlineControl('Acme', '4040404') + emptyText + run(' signs.') + '</w:p>', 'First paragraph.', 'Revised paragraph.');
       // A control whose text repeats often in the paragraph does not exhaust the alignment.
       const repeated = `${'a '.repeat(1024)}pre `;
       await compileBeside('<w:p>' + run(repeated) + inlineControl('a', '3737373') + run(' post.') + '</w:p>', `${repeated}a post.`, `${repeated.replace('pre ', 'new ')}a post.`);

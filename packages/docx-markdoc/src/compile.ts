@@ -70,16 +70,72 @@ import type {
 
 const FORMATTING_DIAGNOSTIC_LIMIT = 8;
 
+/** Every inline content control (a paragraph's `w:sdt` child) in a parsed main document part, in document order. */
+function inlineContentControlElements(document: Document): Element[] {
+  return (Array.from(document.getElementsByTagNameNS(OOXML.W_NS, 'sdt')) as Element[])
+    .filter((sdt) => {
+      const parent = sdt.parentNode as Element | null;
+      return parent?.namespaceURI === OOXML.W_NS && parent.localName === W.p;
+    });
+}
+
 /** Every inline content control in the main document part, serialized in document order. */
 async function inlineContentControlXml(buffer: Buffer): Promise<string[]> {
   const xml = await (await JSZip.loadAsync(buffer)).file('word/document.xml')?.async('string');
   if (!xml) return [];
-  return (Array.from(parseXml(xml).getElementsByTagNameNS(OOXML.W_NS, 'sdt')) as Element[])
-    .filter((sdt) => {
-      const parent = sdt.parentNode as Element | null;
-      return parent?.namespaceURI === OOXML.W_NS && parent.localName === W.p;
-    })
-    .map((sdt) => sdt.toString());
+  return inlineContentControlElements(parseXml(xml)).map((sdt) => sdt.toString());
+}
+
+const CONTROL_REVISION_ELEMENTS = ['ins', 'del', 'moveFrom', 'moveTo', 'rPrChange', 'pPrChange', 'sectPrChange', 'tblPrChange', 'trPrChange', 'tcPrChange', 'numberingChange'];
+
+/** What a control says and which revisions it carries: two controls that agree on this differ only in markup. */
+function controlTextAndRevisions(sdt: Element): string {
+  // Adjacent text of one kind merges, so splitting a run or dropping an empty one changes nothing here.
+  const parts: string[] = [];
+  for (const element of Array.from(sdt.getElementsByTagNameNS(OOXML.W_NS, '*')) as Element[]) {
+    if (element.localName === 't' || element.localName === 'delText') {
+      const text = element.textContent ?? '';
+      if (!text) continue;
+      const kind = `${element.localName}:`;
+      const last = parts.length - 1;
+      if (last >= 0 && parts[last]!.startsWith(kind)) parts[last] += text;
+      else parts.push(kind + text);
+    } else if (CONTROL_REVISION_ELEMENTS.includes(element.localName)) parts.push(`<${element.localName}>`);
+  }
+  return JSON.stringify(parts);
+}
+
+/**
+ * The tracked comparison rebuilds every paragraph, and in doing so it can
+ * rewrite a control's markup without changing what it says (it drops an
+ * empty `w:t`, for example), even in a paragraph compile never edited.
+ * Compile never changes a control, so where the tracked control holds the
+ * same text and revisions as the source control at the same position, the
+ * source control's XML is put back. Any other difference is left for
+ * `verifyContentControlsPreserved` to refuse.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.5.2.31
+ * @see https://github.com/UseJunior/safe-docx/issues/1748
+ */
+async function restoreContentControls(source: Buffer, tracked: Buffer): Promise<Buffer> {
+  const sourceXml = await (await DocxZip.load(source)).readTextOrNull('word/document.xml');
+  const trackedZip = await DocxZip.load(tracked);
+  const trackedXml = await trackedZip.readTextOrNull('word/document.xml');
+  if (!sourceXml || !trackedXml) return tracked;
+  const expected = inlineContentControlElements(parseXml(sourceXml));
+  const trackedDocument = parseXml(trackedXml);
+  const actual = inlineContentControlElements(trackedDocument);
+  if (expected.length === 0 || actual.length !== expected.length) return tracked;
+  let restored = false;
+  actual.forEach((control, index) => {
+    const original = expected[index]!;
+    if (control.toString() === original.toString() || controlTextAndRevisions(control) !== controlTextAndRevisions(original)) return;
+    control.parentNode!.replaceChild(trackedDocument.importNode(original, true), control);
+    restored = true;
+  });
+  if (!restored) return tracked;
+  trackedZip.writeText('word/document.xml', serializeXml(trackedDocument));
+  return trackedZip.toBuffer();
 }
 
 /**
@@ -2872,7 +2928,10 @@ export async function compileMarkdoc(
   // A no-operation replay has no comparison to represent. Preserve the exact
   // source package instead of needlessly reassembling relationship IDs and
   // turning package-normalization noise into a false formatting failure.
-  if (comparison) await verifyContentControlsPreserved(sourceBuffer, clean, comparison.document);
+  if (comparison) {
+    comparison = { ...comparison, document: await restoreContentControls(sourceBuffer, comparison.document) };
+    await verifyContentControlsPreserved(sourceBuffer, clean, comparison.document);
+  }
   let tracked = comparison?.document ?? sourceBuffer;
   if (materializations.length > 0) {
     const identity = resolvedCompilation.commentIdentity!;

@@ -28,7 +28,9 @@ editable.
 - **THEN** the certificate SHALL pass, and the clean and tracked outputs SHALL hold the source's inline control byte for byte with no revision inside it
 - **AND** the clean output and the accept-all projection SHALL hold the revised text, and the reject-all projection the source text
 - **AND** an edit of plain text that shares a word with the control, or that repeats the control's text before or after it, or beside an empty control placed by its neighbours, SHALL compile the same way
-- **AND** a tracked output that loses a byte of a control SHALL fail with `CONTENT_CONTROL_PROJECTION_FAILED`
+- **AND** where a control's text repeats so often that placing the controls exceeds a fixed bound, compile and validate SHALL both refuse with `FORMATTING_ALIGNMENT_TOO_COMPLEX`
+- **AND** where the tracked comparison rewrites a control's markup without changing its text or revisions, in an edited paragraph or an untouched one, the tracked output SHALL hold the source control instead
+- **AND** a tracked output whose control differs from the source control in any other way SHALL fail with `CONTENT_CONTROL_PROJECTION_FAILED`
 
 #### Scenario: [SDX-MDOC-SDT-02] an insertion at either edge of an inline control is written outside the control
 - **GIVEN** the imported paragraph, and a signature line "By: " whose control ends the paragraph and is its longest run
