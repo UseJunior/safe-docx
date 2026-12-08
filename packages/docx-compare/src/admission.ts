@@ -15,7 +15,7 @@
  */
 
 import JSZip from 'jszip';
-import { countOperation, parseXml } from '@usejunior/docx-core';
+import { assertSafeZipEntryNames, countOperation, parseXml } from '@usejunior/docx-core';
 import type { ComparisonLimits } from './compare-types.js';
 import { ComparisonError, ComparisonInputError, DocumentTooLargeError, comparisonOptionError } from './errors.js';
 
@@ -399,6 +399,25 @@ export async function admitComparisonInput(
     // would use is not defined, so the package is refused.
     throw inputError(side, 'INPUT_DUPLICATE_ENTRY', 'holds two or more zip entries with the same name.',
       { declaredEntries: records, uniqueNames: unique });
+  }
+  // Names as the archive stores them, before any entry is inflated or read:
+  // JSZip drops `..` segments, so `../word/document.xml` loads as the main
+  // part. DocxArchive.load refuses the same names later; refusing here keeps
+  // admission from reading such parts and reports an input error.
+  try {
+    assertSafeZipEntryNames(input, Object.keys(zip.files));
+  } catch (error) {
+    // Matched on the fixed prefix: the entry name quoted after it is the
+    // archive's own text and may contain either phrase.
+    const reason = error instanceof Error ? error.message : String(error);
+    if (reason.startsWith('Invalid DOCX: duplicate entry path ')) {
+      throw inputError(side, 'INPUT_DUPLICATE_ENTRY', 'holds two or more zip entries that load under the same name.', {}, error);
+    }
+    if (reason.startsWith('Invalid DOCX: unsafe entry path ')) {
+      throw inputError(side, 'INPUT_UNSAFE_ENTRY_NAME',
+        `holds a zip entry whose name is not a relative package path (${reason.replace('Invalid DOCX: ', '')}).`, {}, error);
+    }
+    throw inputError(side, 'INPUT_ZIP_CORRUPT', 'is a damaged zip archive.', {}, error);
   }
 
   let total = 0;
