@@ -36,10 +36,10 @@ of a borderless table's cells as it does for any table.
 - **AND** `border` SHALL fail with `UNSUPPORTED_CREATION_ATTRIBUTE`
 
 #### Scenario: [SDX-MDOC-TABLEBORDERS-03] pull keeps borders on a borderless table and writes cell edits back
-- **GIVEN** two signature blocks side by side in a `borders="none"` table, pulled unchanged, saved as Word saves it (the borders dropped, a default Normal Table style with no border added), saved so with a default table style that draws a border, and edited to draw a line
+- **GIVEN** two signature blocks side by side in a `borders="none"` table, pulled unchanged, saved as Word saves it (the borders dropped, a default Normal Table style with no border added), saved so with a default table style that draws a border, edited to draw a line, and given a table style of its own
 - **WHEN** each is pulled
 - **THEN** the unchanged and the Word-saved documents SHALL pull complete with no change
-- **AND** the other two SHALL be reported with `PULL_TABLE_STRUCTURE`
+- **AND** the other three SHALL be reported with `PULL_TABLE_STRUCTURE`
 - **AND** a signer's name edited in one cell of the Word-saved document SHALL be written into that cell's source line only, the pull complete and the source keeping `borders="none"`
 
 #### Scenario: [SDX-MDOC-TABLEBORDERS-04] a rendered page draws the lines borders asks for and no others

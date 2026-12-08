@@ -232,6 +232,14 @@ describe('Traceability: borders on created tables', () => {
         top.setAttributeNS(W, 'w:sz', '4');
       });
       expect((await pullCreationEdits({ source, base, edited: lined })).diagnostics.map((diagnostic) => diagnostic.code)).toEqual(['PULL_TABLE_STRUCTURE']);
+      // So is a table style applied in Word, which keeps the edges as written.
+      const restyled = await edit(saved, (document) => {
+        const tblPr = document.getElementsByTagNameNS(W, 'tblPr').item(0)!;
+        const style = document.createElementNS(W, 'w:tblStyle');
+        style.setAttributeNS(W, 'w:val', 'TableGrid');
+        tblPr.insertBefore(style, tblPr.firstChild);
+      });
+      expect((await pullCreationEdits({ source, base, edited: restyled })).diagnostics.map((diagnostic) => diagnostic.code)).toEqual(['PULL_TABLE_STRUCTURE']);
 
       // A name edited in one party's cell of the Word-saved table is written into that cell's line only.
       const renamed = await edit(saved, (document) => {
