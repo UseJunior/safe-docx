@@ -1943,6 +1943,22 @@ Declared table borders emit as a `w:tblBorders` collection whose edges
 appear in the `CT_TblBorders` sequence (top, left, bottom, right, insideH,
 insideV) with explicit size/space/color on every edge.
 
+## [ECMA-PART1-17-4-60] w:tblPrEx table-level property exceptions
+
+```yaml
+edition: 5
+part: 1
+section: "17.4.60"
+url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
+schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tblPrEx
+verifiedBy: packages/docx-markdoc/src/create/pull-docx.ts; packages/docx-markdoc/src/create/table-borders.test.ts
+```
+
+A row's `w:tblPrEx` overrides the table's properties for that row, borders
+and cell margins among them, so docx-markdoc pull compares each row's
+exceptions with the base and reports a changed one as a table-structure
+edit rather than writing it back.
+
 ## [ECMA-PART1-17-4-48] w:tblGrid table grid emission
 
 ```yaml

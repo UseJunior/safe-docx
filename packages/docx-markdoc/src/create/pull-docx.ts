@@ -516,7 +516,10 @@ function tableBordersSignature(tblPr: Element | undefined, style: DefaultTableSt
  * properties (span, merge, width, borders, shading,
  * alignment), nested tables included. A row's table-property exceptions
  * (`w:tblPrEx`, borders among them) are kept with the row, as they override
- * the table's properties for it (ECMA-376 Part 1 § 17.4.60).
+ * the table's properties for it; only `w:tblLook`, display metadata, is
+ * left out of them.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.4.60
  */
 function tableSignature(table: Element, defaultStyle: DefaultTableStyleBorders): string {
   const grid = child(table, 'tblGrid');
@@ -544,8 +547,8 @@ function tableSignature(table: Element, defaultStyle: DefaultTableStyleBorders):
       const rest = properties(tcPr, ['gridSpan', 'vMerge', 'hMerge']);
       return `${span ? attr(span, 'val') : '1'}${vMerge ? `v${attr(vMerge, 'val') ?? 'continue'}` : ''}${hMerge ? `h${attr(hMerge, 'val') ?? 'continue'}` : ''}${rest ? `{${rest}}` : ''}${nested.length ? `[${nested.join(',')}]` : ''}`;
     });
-    // A row's table-property exceptions (w:tblPrEx) override the table's own, borders included, for that row (ECMA-376 Part 1 § 17.4.60).
-    const exceptions = properties(child(row, 'tblPrEx'), ['tblLook', 'tblCellMar']);
+    // A row's table-property exceptions (w:tblPrEx) override the table's own for that row, borders and cell margins included.
+    const exceptions = properties(child(row, 'tblPrEx'), ['tblLook']);
     rows.push(`${exceptions ? `ex{${exceptions}}` : ''}${properties(child(row, 'trPr'))}<${cells.join(' ')}>`);
   }
   return `${tableProperties}|${columns}|${rows.join('/')}`;

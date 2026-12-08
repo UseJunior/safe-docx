@@ -3625,6 +3625,30 @@
       ]
     },
     {
+      "id": "ECMA-PART1-17-4-60",
+      "title": "w:tblPrEx table-level property exceptions",
+      "classification": "targeted",
+      "citation": {
+        "standard": "ECMA-376",
+        "edition": 5,
+        "part": 1,
+        "section": "17.4.60"
+      },
+      "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
+      "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tblPrEx",
+      "claimRationale": "A row's `w:tblPrEx` overrides the table's properties for that row, borders\nand cell margins among them, so docx-markdoc pull compares each row's\nexceptions with the base and reports a changed one as a table-structure\nedit rather than writing it back.",
+      "evidence": [
+        {
+          "kind": "source",
+          "path": "packages/docx-markdoc/src/create/pull-docx.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-markdoc/src/create/table-borders.test.ts"
+        }
+      ]
+    },
+    {
       "id": "ECMA-PART1-17-4-63",
       "title": "w:tblW preferred-width consistency",
       "classification": "targeted",
@@ -7265,6 +7289,27 @@
           "contextPath": "schema/type:CT_TblPr/complexContent/extension/sequence/element:tblPrChange",
           "declaredType": "CT_TblPrChange",
           "minOccurs": "0"
+        }
+      ]
+    },
+    {
+      "id": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tblPrEx",
+      "schemaPath": "spec-compliance/ecma-376/schemas/transitional/wml.xsd",
+      "conformanceClass": "transitional",
+      "targetNamespace": "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+      "kind": "element",
+      "name": "tblPrEx",
+      "occurrences": [
+        {
+          "contextPath": "schema/type:CT_Row/sequence/element:tblPrEx",
+          "declaredType": "CT_TblPrEx",
+          "minOccurs": "0",
+          "maxOccurs": "1"
+        },
+        {
+          "contextPath": "schema/type:CT_TblPrExChange/complexContent/extension/sequence/element:tblPrEx",
+          "declaredType": "CT_TblPrExBase",
+          "minOccurs": "1"
         }
       ]
     },
