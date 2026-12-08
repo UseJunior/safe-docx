@@ -467,13 +467,17 @@ export function crossReferenceSummary(check: CrossReferenceCheck): string {
 
 /**
  * The notes entry of the CLI summary (#1708): the mode, what was rendered and
- * dropped, and the leak check. Internal notes included are a WARNING.
+ * dropped (and how many dropped notes only quote text the document shows, so
+ * the leak check has nothing of theirs to search), and the leak check.
+ * Internal notes included are a WARNING.
  */
 export function notesSummary(check: NotesCheck): string {
   const { notes, leak } = check;
   const rendered = check.mode === 'footnotes' ? 'as footnotes' : check.mode === 'comments' ? 'as comments' : '';
   return [
     `notes ok (${check.mode}: ${plural(check.anchors, 'anchor')}, ${notes.rendered} rendered${rendered ? ` ${rendered}` : ''}, ${notes.dropped} dropped`,
+    // A dropped note that only quotes text the document shows has nothing left for the leak check to search (#1747).
+    ...(leak.fullyShownNotes > 0 ? [` (${leak.fullyShownNotes} only quoting text the document shows, nothing to check)`] : []),
     `; ${controlsSummary({ placement: check.placed.negativeControlDetected, 'internal text absent': leak.negativeControlDetected })})`,
     ...(check.internalIncluded ? ['; WARNING: internal notes are included as comments'] : []),
   ].join('');
