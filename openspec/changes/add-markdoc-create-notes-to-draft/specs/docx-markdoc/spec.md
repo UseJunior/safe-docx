@@ -53,7 +53,7 @@ not rendered, so a note may quote it.
 - **AND** the opt-in SHALL fail with `--notes footnotes`, `--notes none` and frontmatter `notes: footnotes`
 
 #### Scenario: [SDX-MDOC-NTD-06] malformed notes fail closed
-- **GIVEN** sources with a rationale whose `for` names no anchor, two anchors with one id, an anchor without a rationale, a rationale without `visibility`, with `visibility="Internal"`, with a misspelt `visibilty=` attribute, an anchor inside another anchor, an anchor inside a fill-in and inside a footnote, an anchor holding a cross-reference, an anchor without text, a rationale inside a list item, an anchor with an attribute other than `id`, a transposed `fro=` attribute, a duplicate `visibility` (in either order) or `for` attribute, and an unclosed rationale (external-facing or internal)
+- **GIVEN** sources with a rationale whose `for` names no anchor, two anchors with one id, an anchor without a rationale, a rationale without `visibility`, with `visibility="Internal"`, with a misspelt `visibilty=` attribute, an anchor inside a fill-in and inside a footnote, an anchor holding a cross-reference, an anchor without text, a rationale inside a list item, an anchor with an attribute other than `id`, a transposed `fro=` attribute, a duplicate `visibility` (in either order) or `for` attribute, and an unclosed rationale (external-facing or internal)
 - **WHEN** each is created, in each notes mode
 - **THEN** creation SHALL fail before writing any output with `ORPHAN_RATIONALE`, `DUPLICATE_NTD_ID`, `NTD_WITHOUT_RATIONALE`, `INVALID_RATIONALE` (three times), `INVALID_NTD` (four times), `INVALID_RATIONALE`, `INVALID_NTD` and `INVALID_RATIONALE` respectively, and `INVALID_CREATION_MARKDOC` for the duplicate attributes and unclosed rationales, whose parser diagnostics are read before any note is classified or removed
 - **AND** `create` on the command line SHALL refuse a duplicate `visibility` without printing the note and without writing any file
@@ -89,6 +89,26 @@ not rendered, so a note may quote it.
 - **AND** one dropped note that is only the clause beside another with internal text SHALL run the leak negative controls
 - **AND** an internal note whose first paragraph is only the clause and whose second is internal text SHALL pass with its leak negative controls detected
 - **AND** an internal note quoting an external-facing note SHALL leave the quote out in comments and footnotes modes, and search it in none mode, where the external note is dropped too
+
+#### Scenario: [SDX-MDOC-NTD-12] edge whitespace of an anchor stays in the body outside the note range
+- **GIVEN** "The Buyer shall pay the Purchase Price, in cash." with "the Purchase Price," anchored with a trailing space, with a leading space, and with both, and an external-facing rationale "Confirm the amount."
+- **WHEN** each is created in comments, footnotes and none modes
+- **THEN** each build SHALL pass and the body paragraph SHALL read "The Buyer shall pay the Purchase Price, in cash."
+- **AND** in comments mode the one comment's body SHALL be "Confirm the amount." and its range SHALL start right after "The Buyer shall pay " and end right after "the Purchase Price,", the comment reference following the range end, and the source projection SHALL place the anchor on the same span
+- **AND** in footnotes mode the note footnote's reference SHALL follow "the Purchase Price," directly, before the space
+- **AND** edge whitespace inside underline or bold formatting, and a soft break, SHALL stay in the body with their formatting outside the range
+- **AND** an anchor whose trailing space ends a heading or list item with a `{% #id %}` annotation SHALL read, in every mode, as the same heading or item without notes does, the space before the annotation dropped
+- **AND** a comment range widened over the space SHALL still fail the placement check
+
+#### Scenario: [SDX-MDOC-NTD-13] an anchor nested inside another anchor gets its own note range
+- **GIVEN** "The Provider is Sample Provider LLC, a [Delaware] limited liability company." with "Sample Provider LLC, a [Delaware] limited liability company" anchored as `outer`, "[Delaware]" anchored inside it as `inner`, and an external-facing rationale on each
+- **WHEN** it is created in comments, footnotes and none modes
+- **THEN** each build SHALL pass and the body paragraph SHALL read as the source without notes
+- **AND** in comments mode the outer comment SHALL cover the whole phrase and the inner comment exactly "[Delaware]", the ranges overlapping, each reference following its own range end, and the source projection SHALL place both anchors on the same spans
+- **AND** in footnotes mode the inner note's reference SHALL follow "[Delaware]" and the outer note's reference SHALL follow "limited liability company"
+- **AND** anchors nested three deep, anchors sharing both boundaries, and edge whitespace at the start or end of either anchor SHALL build with each range on its own trimmed text
+- **AND** a source with nested anchors SHALL still be refused by `pull`
+- **AND** the outer comment expected over only the inner text SHALL fail the placement check
 
 #### Scenario: [SDX-MDOC-NTD-09] pull refuses a source with notes and leaves it untouched
 - **GIVEN** a created document whose source holds notes, edited in Word

@@ -66,6 +66,8 @@ export interface TaggedTreeShadowInput {
   revisionGrouping?: RevisionGroupingPolicy;
   /** @internal Keep private markers through downstream publication transforms. */
   retainStatisticsMarkers?: boolean;
+  /** @internal See `TaggedTreeConstructionOptions.onBodyAlignmentKeys`. */
+  onBodyAlignmentKeys?: (original: readonly string[], revised: readonly string[]) => void;
   /** @internal First package-wide ID available to generated comparison revisions. */
   minimumRevisionId?: number;
   /** @internal Main-body table-topology guard; nested stories try it first (#1393). */
@@ -627,6 +629,7 @@ export function buildTaggedTreePublication(
     revisedStylesXml: input.revisedStylesXml,
     revisionAttributionRanges: input.revisionAttributionRanges,
     minimumRevisionId: input.minimumRevisionId,
+    onBodyAlignmentKeys: input.onBodyAlignmentKeys,
   });
   const leftOutTables: UnrepresentedChange[] = [];
   if (input.guardTableTopology) {

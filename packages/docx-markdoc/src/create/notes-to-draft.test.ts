@@ -300,7 +300,6 @@ describe('Traceability: notes to draft in created documents', () => {
         ['missing visibility', `Text {% ntd id="a" %}x{% /ntd %}.\n\n{% rationale for="a" %}Note.{% /rationale %}\n`, 'INVALID_RATIONALE'],
         ['miscased visibility', `Text {% ntd id="a" %}x{% /ntd %}.\n\n${note('a', 'Internal')}\n`, 'INVALID_RATIONALE'],
         ['misspelt attribute', `Text {% ntd id="a" %}x{% /ntd %}.\n\n{% rationale for="a" visibilty="internal" visibility="internal" %}Note.{% /rationale %}\n`, 'INVALID_RATIONALE'],
-        ['nested anchor', `Text {% ntd id="a" %}x {% ntd id="b" %}y{% /ntd %}{% /ntd %}.\n\n${note()}\n\n${note('b')}\n`, 'INVALID_NTD'],
         ['anchor in fill', `Text {% fill %}{% ntd id="a" %}x{% /ntd %}{% /fill %}.\n\n${note()}\n`, 'INVALID_NTD'],
         ['anchor in footnote', `Text{% fnref id="f" /%}.\n\n{% footnote id="f" %}See {% ntd id="a" %}x{% /ntd %}.{% /footnote %}\n\n${note()}\n`, 'INVALID_NTD'],
         ['anchor holding an xref', `## Term {% #term %}\n\nText {% ntd id="a" %}see {% xref to="term" /%}{% /ntd %}.\n\n${note()}\n`, 'INVALID_NTD'],
@@ -722,6 +721,279 @@ describe('Traceability: notes to draft in created documents', () => {
       }
       // In none mode the external note is dropped too, so the quote of it is searched like the rest.
       expect((await createDocumentFromMarkdoc(quotesExternal, { notes: { mode: 'none' } })).certificate.checks.notes).toMatchObject({ passed: true, leak: { shownTexts: 0 } });
+    },
+  );
+});
+
+// Issue 1756: the body sentence, its anchor with leading, trailing or two-sided whitespace, and the note on it.
+const PRICE_SENTENCE = 'The Buyer shall pay the Purchase Price, in cash.';
+const PRICE_BEFORE = 'The Buyer shall pay ';
+const PRICE_ANCHOR = 'the Purchase Price,';
+const PRICE_NOTE = 'Confirm the amount.';
+const priced = (clause: string) => `${clause}\n\n{% rationale for="x" visibility="external-facing" %}${PRICE_NOTE}{% /rationale %}\n`;
+const PRICE_SOURCES = {
+  trailing: priced('The Buyer shall pay {% ntd id="x" %}the Purchase Price, {% /ntd %}in cash.'),
+  leading: priced('The Buyer shall pay{% ntd id="x" %} the Purchase Price,{% /ntd %} in cash.'),
+  both: priced('The Buyer shall pay{% ntd id="x" %} the Purchase Price, {% /ntd %}in cash.'),
+};
+
+describe('Traceability: edge whitespace of note-to-draft anchors', () => {
+  for (const [edge, source] of Object.entries(PRICE_SOURCES)) {
+    conforming.openspec('[SDX-MDOC-NTD-12] edge whitespace of an anchor stays in the body outside the note range')(
+      `Scenario: ${edge} edge whitespace of an anchor stays in the body outside the note range`,
+      async () => {
+        const created = await createDocumentFromMarkdoc(source);
+        expect(created.certificate.passed, edge).toBe(true);
+        expect(created.readback.paragraphs, edge).toEqual([PRICE_SENTENCE]);
+        expect(await comments(created.docx), edge).toEqual([{ text: PRICE_ANCHOR, body: PRICE_NOTE }]);
+        const [comment] = created.readback.comments;
+        expect(comment, edge).toMatchObject({
+          start: { paragraph: 0, offset: PRICE_BEFORE.length },
+          end: { paragraph: 0, offset: PRICE_BEFORE.length + PRICE_ANCHOR.length },
+          text: PRICE_ANCHOR,
+          body: [PRICE_NOTE],
+          reference: { paragraph: 0, offset: PRICE_BEFORE.length + PRICE_ANCHOR.length },
+        });
+        expect(created.certificate.checks.notes?.placed, edge).toMatchObject({ expected: 1, actual: 1, mismatches: [], negativeControlDetected: true });
+        // The source oracle places the anchor on the same trimmed span.
+        expect(projectSourceText(source).body.map((entry) => [entry.text, entry.noteAnchors]), edge)
+          .toEqual([[PRICE_SENTENCE, [{ id: 'x', start: PRICE_BEFORE.length, end: PRICE_BEFORE.length + PRICE_ANCHOR.length }]]]);
+
+        const footnoted = await createDocumentFromMarkdoc(source, { notes: { mode: 'footnotes' } });
+        expect(footnoted.certificate.passed, edge).toBe(true);
+        expect(footnoted.readback.paragraphs, edge).toEqual([PRICE_SENTENCE]);
+        expect(footnoted.readback.footnoteReferences, edge).toEqual([{ paragraph: 0, offset: (PRICE_BEFORE + PRICE_ANCHOR).length }]);
+        expect(await footnotes(footnoted.docx), edge).toEqual([[{ text: 'Note to Draft:', b: true }, { text: ` ${PRICE_NOTE}` }]]);
+
+        const none = await createDocumentFromMarkdoc(source, { notes: { mode: 'none' } });
+        expect(none.certificate.passed, edge).toBe(true);
+        expect(none.readback.paragraphs, edge).toEqual([PRICE_SENTENCE]);
+      },
+    );
+  }
+
+  conforming.openspec('[SDX-MDOC-NTD-12] edge whitespace of an anchor stays in the body outside the note range')(
+    'Scenario: formatted edge whitespace and soft breaks leave the range with their formatting',
+    async () => {
+      // Edge whitespace inside underline and bold, and a soft break, leave the range with their formatting.
+      const formatted = await createDocumentFromMarkdoc([
+        'Deliver {% ntd id="u" %}{% u %}the Shares {% /u %}{% /ntd %}at Closing.',
+        '',
+        'Deliver {% ntd id="b" %}**the Shares**, {% /ntd %}at Closing.',
+        '',
+        'The term ends {% ntd id="s" %}on the',
+        'Outside Date{% /ntd %} unless extended.',
+        '',
+        '{% rationale for="u" visibility="external-facing" %}Underlined.{% /rationale %}',
+        '',
+        '{% rationale for="b" visibility="external-facing" %}Bold.{% /rationale %}',
+        '',
+        '{% rationale for="s" visibility="external-facing" %}Soft.{% /rationale %}',
+        '',
+      ].join('\n'));
+      expect(formatted.certificate.passed).toBe(true);
+      expect(formatted.readback.paragraphs).toEqual(['Deliver the Shares at Closing.', 'Deliver the Shares, at Closing.', 'The term ends on the Outside Date unless extended.']);
+      expect(await comments(formatted.docx)).toEqual([
+        { text: 'the Shares', body: 'Underlined.' },
+        { text: 'the Shares,', body: 'Bold.' },
+        { text: 'on the Outside Date', body: 'Soft.' },
+      ]);
+      // The underlined space after the range is still underlined.
+      const document = parseXml((await parts(formatted.docx)).get('word/document.xml')!);
+      const firstParagraph = document.getElementsByTagNameNS(W, 'p').item(0)!;
+      const spaceRun = Array.from(firstParagraph.getElementsByTagNameNS(W, 'r'))
+        .find((run) => Array.from(run.getElementsByTagNameNS(W, 't')).some((t) => t.textContent === ' '));
+      expect(spaceRun?.getElementsByTagNameNS(W, 'u').length).toBe(1);
+      const softSource = 'The term ends {% ntd id="s" %}on the Outside Date\n{% /ntd %}unless extended.\n\n{% rationale for="s" visibility="external-facing" %}Soft.{% /rationale %}\n';
+      const soft = await createDocumentFromMarkdoc(softSource);
+      expect(soft.certificate.passed).toBe(true);
+      expect(await comments(soft.docx)).toEqual([{ text: 'on the Outside Date', body: 'Soft.' }]);
+    },
+  );
+
+  // An anchor whose trailing space ends an annotated heading or list item: that space is the annotation's padding,
+  // which the heading or item drops without notes, so every mode reads as the plain source does.
+  for (const marker of ['#', '-']) {
+    conforming.openspec('[SDX-MDOC-NTD-12] edge whitespace of an anchor stays in the body outside the note range')(
+      `Scenario: an anchor ending an annotated ${marker === '#' ? 'heading' : 'list item'} reads as the plain source`,
+      async () => {
+        const plain = await createDocumentFromMarkdoc(`${marker} Purchase Agreement {% #top %}\n`);
+        expect(plain.readback.paragraphs, marker).toEqual(['Purchase Agreement']);
+        const annotated = `${marker} Purchase {% ntd id="x" %}Agreement {% /ntd %}{% #top %}\n\n{% rationale for="x" visibility="external-facing" %}${PRICE_NOTE}{% /rationale %}\n`;
+        const built = new Map<string, Awaited<ReturnType<typeof createDocumentFromMarkdoc>>>();
+        for (const mode of ['comments', 'footnotes', 'none'] as const) {
+          built.set(mode, await createDocumentFromMarkdoc(annotated, { notes: { mode } }));
+          expect(built.get(mode)!.certificate.passed, `${marker} ${mode}`).toBe(true);
+          expect(built.get(mode)!.readback.paragraphs, `${marker} ${mode}`).toEqual(plain.readback.paragraphs);
+        }
+        expect(await comments(built.get('comments')!.docx), marker).toEqual([{ text: 'Agreement', body: PRICE_NOTE }]);
+        expect(built.get('footnotes')!.readback.footnoteReferences, marker).toEqual([{ paragraph: 0, offset: 'Purchase Agreement'.length }]);
+      },
+    );
+  }
+
+  conforming.openspec('[SDX-MDOC-NTD-12] edge whitespace of an anchor stays in the body outside the note range')(
+    'Scenario: a comment range widened over the edge space fails the placement check',
+    async () => {
+      // A comment range widened back over the space still fails the placement check.
+      const widen = (lowering: CreationLowering): CreationLowering => {
+        const spec = structuredClone(lowering.spec);
+        const paragraph = spec.sections[0]!.blocks[0] as Extract<(typeof spec.sections)[number]['blocks'][number], { kind: 'paragraph' }>;
+        const [start, end] = paragraph.runs.filter((run) => run.kind === 'commentRange');
+        paragraph.runs = [{ kind: 'text', text: PRICE_BEFORE }, start!, { kind: 'text', text: `${PRICE_ANCHOR} ` }, end!, { kind: 'text', text: 'in cash.' }];
+        return { ...lowering, spec };
+      };
+      const widened = await failure(createDocumentFromMarkdoc(PRICE_SOURCES.trailing, { transformLowering: widen }));
+      expect(widened?.code).toBe('CREATION_VERIFICATION_FAILED');
+      expect((widened!.details as CreationCertificate).checks.notes!.placed.mismatches).toContain(`comment 1 covers space outside its anchor ${JSON.stringify(PRICE_ANCHOR)}`);
+    },
+  );
+
+  // Issue 1755: an anchor nested inside another anchor.
+  const NESTED_BEFORE = 'The Provider is ';
+  const NESTED_OUTER = 'Sample Provider LLC, a [Delaware] limited liability company';
+  const NESTED_INNER = '[Delaware]';
+  const NESTED_INNER_AT = NESTED_BEFORE.length + 'Sample Provider LLC, a '.length;
+  const NESTED_SENTENCE = `${NESTED_BEFORE}${NESTED_OUTER}.`;
+  const NESTED_SOURCE = [
+    'The Provider is {% ntd id="outer" %}Sample Provider LLC, a {% ntd id="inner" %}[Delaware]{% /ntd %} limited liability company{% /ntd %}.',
+    '',
+    '{% rationale for="outer" visibility="external-facing" %}Confirm the legal name.{% /rationale %}',
+    '',
+    '{% rationale for="inner" visibility="external-facing" %}Confirm the state.{% /rationale %}',
+    '',
+  ].join('\n');
+
+  conforming.openspec('[SDX-MDOC-NTD-13] an anchor nested inside another anchor gets its own note range')(
+    'Scenario: nested anchors give overlapping comments in comments mode',
+    async () => {
+      const created = await createDocumentFromMarkdoc(NESTED_SOURCE);
+      expect(created.certificate.passed).toBe(true);
+      expect(created.readback.paragraphs).toEqual([NESTED_SENTENCE]);
+      expect(await comments(created.docx)).toEqual([
+        { text: NESTED_OUTER, body: 'Confirm the legal name.' },
+        { text: NESTED_INNER, body: 'Confirm the state.' },
+      ]);
+      const outerEnd = NESTED_BEFORE.length + NESTED_OUTER.length;
+      const innerEnd = NESTED_INNER_AT + NESTED_INNER.length;
+      expect(created.readback.comments).toMatchObject([
+        { start: { paragraph: 0, offset: NESTED_BEFORE.length }, end: { paragraph: 0, offset: outerEnd }, text: NESTED_OUTER, body: ['Confirm the legal name.'], reference: { paragraph: 0, offset: outerEnd } },
+        { start: { paragraph: 0, offset: NESTED_INNER_AT }, end: { paragraph: 0, offset: innerEnd }, text: NESTED_INNER, body: ['Confirm the state.'], reference: { paragraph: 0, offset: innerEnd } },
+      ]);
+      expect(created.certificate.checks.notes?.placed).toMatchObject({ expected: 2, actual: 2, mismatches: [], negativeControlDetected: true });
+      expect(projectSourceText(NESTED_SOURCE).body.map((entry) => [entry.text, entry.noteAnchors])).toEqual([[NESTED_SENTENCE, [
+        { id: 'inner', start: NESTED_INNER_AT, end: innerEnd },
+        { id: 'outer', start: NESTED_BEFORE.length, end: outerEnd },
+      ]]]);
+      // The ranges overlap in the XML: outer start, inner start, inner end, outer end.
+      const document = parseXml((await parts(created.docx)).get('word/document.xml')!);
+      const marks = Array.from(document.getElementsByTagNameNS(W, '*'))
+        .filter((node) => node.localName === 'commentRangeStart' || node.localName === 'commentRangeEnd')
+        .map((node) => `${node.localName === 'commentRangeStart' ? 'start' : 'end'}:${node.getAttribute('w:id')}`);
+      expect(marks).toEqual(['start:1', 'start:2', 'end:2', 'end:1']);
+    },
+  );
+
+  conforming.openspec('[SDX-MDOC-NTD-13] an anchor nested inside another anchor gets its own note range')(
+    'Scenario: nested anchors put each footnote at the end of its own anchor, and none mode drops both',
+    async () => {
+      const footnoted = await createDocumentFromMarkdoc(NESTED_SOURCE, { notes: { mode: 'footnotes' } });
+      expect(footnoted.certificate.passed).toBe(true);
+      expect(footnoted.readback.paragraphs).toEqual([NESTED_SENTENCE]);
+      expect(footnoted.readback.footnoteReferences).toEqual([
+        { paragraph: 0, offset: NESTED_INNER_AT + NESTED_INNER.length },
+        { paragraph: 0, offset: NESTED_BEFORE.length + NESTED_OUTER.length },
+      ]);
+      expect(await footnotes(footnoted.docx)).toEqual([
+        [{ text: 'Note to Draft:', b: true }, { text: ' Confirm the state.' }],
+        [{ text: 'Note to Draft:', b: true }, { text: ' Confirm the legal name.' }],
+      ]);
+      const none = await createDocumentFromMarkdoc(NESTED_SOURCE, { notes: { mode: 'none' } });
+      expect(none.certificate.passed).toBe(true);
+      expect(none.readback.paragraphs).toEqual([NESTED_SENTENCE]);
+      expect(none.readback.comments).toEqual([]);
+    },
+  );
+
+  conforming.openspec('[SDX-MDOC-NTD-13] an anchor nested inside another anchor gets its own note range')(
+    'Scenario: same-boundary, three-deep and edge-whitespace and mixed-visibility nested anchors put each range on its own trimmed text',
+    async () => {
+      const note = (id: string, visibility = 'external-facing') => `{% rationale for="${id}" visibility="${visibility}" %}Note ${id}.{% /rationale %}`;
+      const cases: Array<{ name: string; source: string; sentence: string; ranges: Array<[string, string]>; refs: number[] }> = [
+        {
+          name: 'same boundaries',
+          source: `Pay {% ntd id="a" %}{% ntd id="b" %}the Price{% /ntd %}{% /ntd %} now.\n\n${note('a')}\n\n${note('b')}\n`,
+          sentence: 'Pay the Price now.',
+          ranges: [['the Price', 'Note a.'], ['the Price', 'Note b.']],
+          refs: ['Pay the Price'.length, 'Pay the Price'.length],
+        },
+        {
+          name: 'inner edge spaces at the outer start',
+          source: `Pay{% ntd id="o" %}{% ntd id="i" %} in cash {% /ntd %}or by wire {% /ntd %}today.\n\n${note('o')}\n\n${note('i')}\n`,
+          sentence: 'Pay in cash or by wire today.',
+          ranges: [['in cash or by wire', 'Note o.'], ['in cash', 'Note i.']],
+          refs: ['Pay in cash'.length, 'Pay in cash or by wire'.length],
+        },
+        {
+          name: 'outer edge spaces around an inner anchor at its end',
+          source: `Pay {% ntd id="o" %} by wire or {% ntd id="i" %}in cash {% /ntd %}{% /ntd %}today.\n\n${note('o')}\n\n${note('i')}\n`,
+          sentence: 'Pay  by wire or in cash today.',
+          ranges: [['by wire or in cash', 'Note o.'], ['in cash', 'Note i.']],
+          refs: ['Pay  by wire or in cash'.length, 'Pay  by wire or in cash'.length],
+        },
+        {
+          name: 'three deep',
+          source: `X {% ntd id="a" %}one {% ntd id="b" %}two {% ntd id="c" %}three{% /ntd %} four{% /ntd %} five{% /ntd %} Y.\n\n${note('a')}\n\n${note('b')}\n\n${note('c')}\n`,
+          sentence: 'X one two three four five Y.',
+          ranges: [['one two three four five', 'Note a.'], ['two three four', 'Note b.'], ['three', 'Note c.']],
+          refs: ['X one two three'.length, 'X one two three four'.length, 'X one two three four five'.length],
+        },
+        {
+          name: 'internal outer note dropped around a rendered inner note',
+          source: `Pay {% ntd id="o" %}a {% ntd id="i" %}b{% /ntd %} c{% /ntd %} now.\n\n${note('o', 'internal')}\n\n${note('i')}\n`,
+          sentence: 'Pay a b c now.',
+          ranges: [['b', 'Note i.']],
+          refs: ['Pay a b'.length],
+        },
+        {
+          name: 'internal inner note dropped inside a rendered outer note',
+          source: `Pay {% ntd id="o" %}a {% ntd id="i" %}b{% /ntd %} c{% /ntd %} now.\n\n${note('o')}\n\n${note('i', 'internal')}\n`,
+          sentence: 'Pay a b c now.',
+          ranges: [['a b c', 'Note o.']],
+          refs: ['Pay a b c'.length],
+        },
+      ];
+      for (const { name, source, sentence, ranges, refs } of cases) {
+        const created = await createDocumentFromMarkdoc(source);
+        expect(created.certificate.passed, name).toBe(true);
+        expect(created.readback.paragraphs, name).toEqual([sentence]);
+        expect(await comments(created.docx), name).toEqual(ranges.map(([text, body]) => ({ text, body })));
+        const footnoted = await createDocumentFromMarkdoc(source, { notes: { mode: 'footnotes' } });
+        expect(footnoted.certificate.passed, name).toBe(true);
+        expect(footnoted.readback.paragraphs, name).toEqual([sentence]);
+        expect(footnoted.readback.footnoteReferences.map((reference) => reference.offset), name).toEqual(refs);
+      }
+    },
+  );
+
+  conforming.openspec('[SDX-MDOC-NTD-13] an anchor nested inside another anchor gets its own note range')(
+    'Scenario: an outer comment shrunk to the inner text fails the placement check, and pull refuses nested notes',
+    async () => {
+      const shrink = (lowering: CreationLowering): CreationLowering => {
+        const spec = structuredClone(lowering.spec);
+        const paragraph = spec.sections[0]!.blocks[0] as Extract<(typeof spec.sections)[number]['blocks'][number], { kind: 'paragraph' }>;
+        const ends = paragraph.runs.map((run, index) => [run, index] as const).filter(([run]) => run.kind === 'commentRange' && run.edge === 'end');
+        const [, innerEnd] = ends[0]!;
+        const [outer, outerEnd] = ends[1]!;
+        paragraph.runs.splice(outerEnd, 1);
+        paragraph.runs.splice(innerEnd + 1, 0, outer);
+        return { ...lowering, spec };
+      };
+      const shrunk = await failure(createDocumentFromMarkdoc(NESTED_SOURCE, { transformLowering: shrink }));
+      expect(shrunk?.code).toBe('CREATION_VERIFICATION_FAILED');
+      expect((shrunk!.details as CreationCertificate).checks.notes!.placed.mismatches).toContain(`comment 1 does not cover exactly its anchor ${JSON.stringify(NESTED_OUTER)}`);
+      const created = await createDocumentFromMarkdoc(NESTED_SOURCE);
+      expect((await failure(pullCreationEdits({ source: NESTED_SOURCE, base: created, edited: created.docx })))?.code).toBe('PULL_NOTES_UNSUPPORTED');
     },
   );
 });

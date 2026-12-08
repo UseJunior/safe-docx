@@ -1,4 +1,4 @@
-import type { DocumentDefaultsSpec, ParagraphSpec, StyleSpec } from '@usejunior/docx-core';
+import type { DocumentDefaultsSpec, ParagraphSpec, RunProps, StyleSpec } from '@usejunior/docx-core';
 import { DocxMarkdocError } from '../errors.js';
 import {
   PARAGRAPH_LAYOUT_ALIGNMENTS,
@@ -46,7 +46,48 @@ export type CreationProfile = {
    * {@link CreationCrossReferenceStyle}.
    */
   crossReference?: CreationCrossReferenceStyle;
+  /**
+   * The formatting of the `##` (level 1) and `###` (level 2) headings, by
+   * level: bold, italic, capitals, underline (of the heading text, of its
+   * `heading-numbers: legal` label, or both) and alignment. Absent when the
+   * profile sets none, and the headings then keep the house formatting. See
+   * {@link CreationHeadingFormat}.
+   */
+  headingFormats?: CreationHeadingFormats;
 };
+
+/** The heading levels a profile's `headingFormats` admits: `"1"` is a `##` heading (an Article), `"2"` a `###` (a Section). */
+export const HEADING_FORMAT_LEVELS = ['1', '2'] as const;
+export type HeadingFormatLevel = (typeof HEADING_FORMAT_LEVELS)[number];
+
+/**
+ * Where a heading level's underline falls: on the heading text only
+ * (`"text"`), on its numbering label only (`"label"`, the live "Section
+ * 1.01" of `heading-numbers: legal`), on both, or on neither (`"none"`, the
+ * house default).
+ */
+export const HEADING_FORMAT_UNDERLINES = ['none', 'text', 'label', 'both'] as const;
+export type HeadingFormatUnderline = (typeof HEADING_FORMAT_UNDERLINES)[number];
+
+/**
+ * One heading level of a profile's `headingFormats`. `bold`, `italic` and
+ * `caps` (shown in capitals, `w:caps`) are flags of the heading's paragraph
+ * style, so the numbering label shows them too; an omitted flag keeps the
+ * house value (level 1 bold, level 2 bold italic, neither in capitals).
+ * `underline` places a single underline ({@link HeadingFormatUnderline}):
+ * on the text through the style, and on or off the label through the
+ * numbering level's own run properties, which Word applies over the
+ * paragraph style's. `align` takes the words of `{% paragraph-layout %}`.
+ */
+export type CreationHeadingFormat = {
+  bold?: boolean;
+  italic?: boolean;
+  caps?: boolean;
+  underline?: HeadingFormatUnderline;
+  align?: ParagraphLayoutAlignment;
+};
+
+export type CreationHeadingFormats = Readonly<Partial<Record<HeadingFormatLevel, CreationHeadingFormat>>>;
 
 /**
  * The character style a profile's `crossReference` defines: written to
@@ -122,7 +163,7 @@ export const QUOTE_INDENT_TWIPS = 720;
 
 const POSITIVE_KEYS = ['sizePt', 'lineSpacing', 'titleSizePt'] as const;
 /** Profile keys that are not scalars of the house style, so they have no default. */
-const OPTIONAL_KEYS = ['paragraphStyles', 'crossReference'] as const;
+const OPTIONAL_KEYS = ['paragraphStyles', 'crossReference', 'headingFormats'] as const;
 const NON_NEGATIVE_KEYS = ['spacingAfterPt', 'marginsIn', 'signatureTabIn'] as const;
 
 export const twipsFromPt = (pt: number): number => Math.round(pt * 20);
@@ -170,6 +211,11 @@ export function resolveCreationProfile(input?: unknown): CreationProfile {
     else profile.paragraphStyles = paragraphStyles;
   }
   if ('crossReference' in profile) profile.crossReference = resolveCrossReferenceStyle(profile.crossReference, taken);
+  if ('headingFormats' in profile) {
+    const headingFormats = resolveHeadingFormats(profile.headingFormats);
+    if (headingFormats === undefined) delete profile.headingFormats;
+    else profile.headingFormats = headingFormats;
+  }
   return profile;
 }
 
@@ -229,16 +275,16 @@ export function creationStyles(profile: CreationProfile, options: { header?: boo
       paragraph: { alignment: 'center', keepNext: true },
       run: { bold: true, sizePt: profile.titleSizePt },
     }),
-    style(CREATION_STYLE.heading1, 'heading 1', {
+    style(CREATION_STYLE.heading1, 'heading 1', headingStyleFormatting(profile, '1', {
       next: CREATION_STYLE.body,
       paragraph: { keepNext: true, spacing: { beforeTwips: twipsFromPt(HEADING_BEFORE_PT) } },
       run: { bold: true },
-    }),
-    style(CREATION_STYLE.heading2, 'heading 2', {
+    })),
+    style(CREATION_STYLE.heading2, 'heading 2', headingStyleFormatting(profile, '2', {
       next: CREATION_STYLE.body,
       paragraph: { keepNext: true },
       run: { bold: true, italic: true },
-    }),
+    })),
     style(CREATION_STYLE.body, 'Body Text', { paragraph: { alignment: prose } }),
     style(CREATION_STYLE.quote, 'Quote', {
       paragraph: { alignment: prose, indent: { leftTwips: QUOTE_INDENT_TWIPS, rightTwips: QUOTE_INDENT_TWIPS } },
@@ -525,6 +571,136 @@ function paragraphStyleSpec(name: string, style: CreationParagraphStyle): StyleS
  */
 export function tabStopSpecs(stops: readonly ParagraphLayoutTabStop[]): NonNullable<ParagraphSpec['tabs']> {
   return stops.map((stop) => ({ posTwips: twipsFromIn(Number(stop.position)), align: stop.align, ...(stop.leader === 'none' ? {} : { leader: stop.leader }) }));
+}
+
+/** The house run formatting of each heading level, which a profile's `headingFormats` overrides flag by flag. */
+export const HOUSE_HEADING_RUN: Readonly<Record<HeadingFormatLevel, Readonly<{ bold: boolean; italic: boolean }>>> = {
+  1: { bold: true, italic: false },
+  2: { bold: true, italic: true },
+};
+
+/** The keys one level of `headingFormats` admits, in the order diagnostics list them. */
+const HEADING_FORMAT_KEYS = ['bold', 'italic', 'caps', 'underline', 'align'] as const;
+
+/**
+ * Validate a profile's `headingFormats`: an object keyed by heading level
+ * (`"1"`, `"2"`), each an object of {@link CreationHeadingFormat} keys:
+ * `bold`, `italic` and `caps` true or false, `underline` one of
+ * {@link HEADING_FORMAT_UNDERLINES} and `align` one of the
+ * `{% paragraph-layout %}` alignments. Any other key or value, an explicit
+ * `null` included, fails. Undefined when no level sets anything.
+ */
+function resolveHeadingFormats(input: unknown): CreationHeadingFormats | undefined {
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) {
+    throw new DocxMarkdocError('INVALID_CREATION_PROFILE', 'headingFormats must be an object keyed by heading level, such as {"2": {"underline": "text", "bold": false, "italic": false}}.');
+  }
+  const out: Partial<Record<HeadingFormatLevel, CreationHeadingFormat>> = {};
+  for (const [level, raw] of Object.entries(input)) {
+    if (!(HEADING_FORMAT_LEVELS as readonly string[]).includes(level)) {
+      throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `headingFormats has unknown heading level '${level}'; it admits "1" (a ## heading) and "2" (a ### heading).`);
+    }
+    const where = `headingFormats.${level}`;
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `${where} must be an object.`);
+    const definition = raw as Record<string, unknown>;
+    for (const key of Object.keys(definition)) {
+      if (!(HEADING_FORMAT_KEYS as readonly string[]).includes(key)) {
+        throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `${where} has unknown key '${key}'; a heading level admits ${HEADING_FORMAT_KEYS.join(', ')}.`);
+      }
+    }
+    const format: CreationHeadingFormat = {};
+    for (const key of ['bold', 'italic', 'caps'] as const) {
+      if (!(key in definition)) continue;
+      const value = definition[key];
+      if (typeof value !== 'boolean') throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `${where}.${key} must be true or false, got ${JSON.stringify(value)}.`);
+      format[key] = value;
+    }
+    if ('underline' in definition) {
+      const value = definition.underline;
+      if (typeof value !== 'string' || !(HEADING_FORMAT_UNDERLINES as readonly string[]).includes(value)) {
+        throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `${where}.underline must be ${HEADING_FORMAT_UNDERLINES.map((underline) => JSON.stringify(underline)).join(', ')}, got ${JSON.stringify(value)}.`);
+      }
+      format.underline = value as HeadingFormatUnderline;
+    }
+    if ('align' in definition) {
+      const value = definition.align;
+      if (typeof value !== 'string' || !(PARAGRAPH_LAYOUT_ALIGNMENTS as readonly string[]).includes(value)) {
+        throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `${where}.align must be one of ${PARAGRAPH_LAYOUT_ALIGNMENTS.join(', ')}, got ${JSON.stringify(value)}.`);
+      }
+      format.align = value as ParagraphLayoutAlignment;
+    }
+    if (Object.keys(format).length > 0) out[level as HeadingFormatLevel] = format;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+/**
+ * The effective run formatting of one heading level's text and of its
+ * numbering label, as the profile asks for them: the house flags with the
+ * profile's over them, and the underline split between text and label.
+ */
+export function headingLevelFormatting(profile: Pick<CreationProfile, 'headingFormats'>, level: HeadingFormatLevel): {
+  text: { bold: boolean; italic: boolean; caps: boolean; underline: boolean };
+  label: { bold: boolean; italic: boolean; caps: boolean; underline: boolean };
+  align: ParagraphLayoutAlignment;
+} {
+  const format = profile.headingFormats?.[level] ?? {};
+  const underline = format.underline ?? 'none';
+  const flags = {
+    bold: format.bold ?? HOUSE_HEADING_RUN[level].bold,
+    italic: format.italic ?? HOUSE_HEADING_RUN[level].italic,
+    caps: format.caps ?? false,
+  };
+  return {
+    text: { ...flags, underline: underline === 'text' || underline === 'both' },
+    label: { ...flags, underline: underline === 'label' || underline === 'both' },
+    align: format.align ?? 'left',
+  };
+}
+
+/**
+ * A heading style's definition with the profile's `headingFormats` for its
+ * level over the house one: the run flags it sets true written in the
+ * style's `w:rPr` (a false flag is left out, since Normal sets none), a
+ * single underline when the text is underlined, and the alignment as `w:jc`.
+ * Without a format for the level the house definition is returned as is, so
+ * the styles part is unchanged.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+ */
+function headingStyleFormatting(profile: CreationProfile, level: HeadingFormatLevel, house: Partial<StyleSpec>): Partial<StyleSpec> {
+  const format = profile.headingFormats?.[level];
+  if (!format) return house;
+  const { text } = headingLevelFormatting(profile, level);
+  const run: RunProps = {
+    ...(text.bold ? { bold: true } : {}),
+    ...(text.italic ? { italic: true } : {}),
+    ...(text.caps ? { caps: true } : {}),
+    ...(text.underline ? { underline: 'single' as const } : {}),
+  };
+  const { run: _houseRun, paragraph, ...rest } = house;
+  void _houseRun;
+  return {
+    ...rest,
+    paragraph: { ...paragraph, ...(format.align ? { alignment: format.align } : {}) },
+    ...(Object.keys(run).length > 0 ? { run } : {}),
+  };
+}
+
+/**
+ * The run properties of one heading level's numbering label (`w:lvl/w:rPr`)
+ * under the profile's `headingFormats`: a single underline when the label is
+ * underlined and the text is not, or an explicit `w:u w:val="none"` when the
+ * text is underlined and the label is not, so the label does not take the
+ * underline from the paragraph style. Undefined when the label follows the
+ * style, so the numbering part is unchanged.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.9.24
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.2.40
+ */
+export function headingLabelRunProps(profile: Pick<CreationProfile, 'headingFormats'>, level: HeadingFormatLevel): RunProps | undefined {
+  const { text, label } = headingLevelFormatting(profile, level);
+  if (text.underline === label.underline) return undefined;
+  return { underline: label.underline ? 'single' : 'none' };
 }
 
 /**

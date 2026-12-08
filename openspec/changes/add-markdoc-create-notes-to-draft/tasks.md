@@ -20,6 +20,12 @@
 - [x] 3.2 Refuse notes sources in `pull` (`-09`).
 - [x] 3.3 Leave text the source renders anyway out of the leak search, so a
       dropped note may quote it, and record what was left out (`-11`, #1747).
+- [x] 3.4 Keep the whitespace at an anchor's edges in the body, outside the
+      comment range, with the footnote reference placed before it (`-12`,
+      #1756).
+- [x] 3.5 Allow an anchor inside another anchor, at any depth and on the same
+      boundaries, with overlapping comment ranges and each footnote at the
+      end of its own anchor (`-13`, #1755).
 
 ## 4. Documentation and validation
 

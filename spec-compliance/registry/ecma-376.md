@@ -1936,12 +1936,28 @@ part: 1
 section: "17.4.38"
 url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
 schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tblBorders
-verifiedBy: packages/docx-core/src/generation/emit/table.ts
+verifiedBy: packages/docx-core/src/generation/emit/table.ts; packages/docx-markdoc/src/create/theme.ts; packages/docx-markdoc/src/create/table-borders.test.ts
 ```
 
 Declared table borders emit as a `w:tblBorders` collection whose edges
 appear in the `CT_TblBorders` sequence (top, left, bottom, right, insideH,
 insideV) with explicit size/space/color on every edge.
+
+## [ECMA-PART1-17-4-60] w:tblPrEx table-level property exceptions
+
+```yaml
+edition: 5
+part: 1
+section: "17.4.60"
+url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
+schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tblPrEx
+verifiedBy: packages/docx-markdoc/src/create/pull-docx.ts; packages/docx-markdoc/src/create/table-borders.test.ts
+```
+
+A row's `w:tblPrEx` overrides the table's properties for that row, borders
+and cell margins among them, so docx-markdoc pull compares each row's
+exceptions with the base and reports a changed one as a table-structure
+edit rather than writing it back.
 
 ## [ECMA-PART1-17-4-48] w:tblGrid table grid emission
 
@@ -2320,6 +2336,43 @@ numbered at that level. Label resolution honors a style-derived number only
 when this link agrees with the paragraph's nearest numbered style; a level
 `w:pStyle` without the style's own `w:numPr` numbers nothing.
 
+## [ECMA-PART1-17-9-24] w:rPr numbering-level run properties
+
+```yaml
+edition: 5
+part: 1
+section: "17.9.24"
+url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
+schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:CT_Lvl
+verifiedBy: packages/docx-core/src/generation/emit/numbering-part.ts; packages/docx-markdoc/src/create/profile.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/heading-formats.test.ts
+```
+
+A level's `w:rPr` formats its numbering symbol (the label), over the run
+properties the label otherwise takes from its paragraph (the paragraph
+style and the paragraph mark). Generation writes a level's run properties
+through the shared rPr builder. `docx-markdoc create` writes `w:u
+w:val="none"` there to keep a legal heading's label plain under a heading
+style that underlines its text, or a single underline to underline the label
+alone, and reads the label's effective formatting back as the level's run
+properties over the heading style's.
+
+## [ECMA-PART1-17-3-2-40] w:u run underline
+
+```yaml
+edition: 5
+part: 1
+section: "17.3.2.40"
+url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
+schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:u
+verifiedBy: packages/docx-core/src/generation/emit/properties.ts; packages/docx-markdoc/src/create/profile.ts; packages/docx-markdoc/src/create/heading-formats.test.ts
+```
+
+Part 1 §17.3.2.40 defines `w:u` as the underline of a run, with `w:val`
+naming its pattern; `none` means no underline. Being no toggle property, the
+nearest declaration replaces the value. Generation writes `single`,
+`double` or `none`; `docx-markdoc create` uses `none` on a numbering level to
+take a heading style's underline off its label.
+
 ## [ECMA-PART1-17-9-22] w:pPr numbering-level paragraph properties
 
 ```yaml
@@ -2447,6 +2500,24 @@ Word 16.114 instead shows no number for such a level, and a REF field to it
 shows `0` (recorded in `scripts/oracle/word/evidence/issue-1236-word-16.114.json`,
 `deeperLevelPlaceholders`), so generated cross-references to such a level are
 refused (`resolveReferenceNumber` in `packages/docx-core/src/primitives/numbering.ts`).
+
+## [ECMA-PART1-17-18-2] ST_Border no-line border values
+
+```yaml
+edition: 5
+part: 1
+section: "17.18.2"
+url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
+schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:ST_Border
+verifiedBy: packages/docx-markdoc/src/create/theme.ts; packages/docx-markdoc/src/create/pull-docx.ts; packages/docx-markdoc/src/create/table-borders.test.ts
+```
+
+The type lists two values that draw no line, `nil` and `none` (both "No
+Border"). A created table with `borders="outer"` or `borders="none"` writes
+each edge without a line as `w:val="none"` instead of leaving the edge out,
+because an omitted `w:tblBorders` edge takes the table style's border
+(17.4.38). `pull` reads `nil` and `none` alike, and an omitted edge as no
+line only when no default table style declares a border (#1197).
 
 ## [ECMA-PART1-17-18-33] ST_FtnEdn special footnote and endnote types
 

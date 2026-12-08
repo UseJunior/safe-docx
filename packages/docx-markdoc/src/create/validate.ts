@@ -254,11 +254,18 @@ export const CREATION_BLOCK_TAGS: Record<string, ReadonlySet<string>> = {
   signer: new Set(['name', 'date']),
   'page-break': new Set(),
   section: new Set([...RUNNING_TEXT_KEYS, 'page-number-start']),
-  table: new Set(['widths']),
+  table: new Set(['widths', 'borders']),
   footnote: new Set(['id']),
   'run-in-paragraph': new Set(['level', 'heading', 'id']),
   toc: new Set(),
 };
+/**
+ * The values of `{% table borders=… %}`, the default first: `all` draws every
+ * edge and the rules between rows and columns, `outer` only the four edges,
+ * and `none` no line, for a layout table such as side-by-side signature blocks.
+ */
+export const TABLE_BORDERS = ['all', 'outer', 'none'] as const;
+export type TableBordersValue = (typeof TABLE_BORDERS)[number];
 /** The largest `{% section page-number-start=… %}`: where a section's page numbers restart. */
 export const PAGE_NUMBER_START_MAX = 9999;
 /** The levels a `{% tc level=… %}` entry, and so a table of contents, may take. */
@@ -992,6 +999,12 @@ function checkTable(node: MarkdocNode): void {
     if (parts.length !== columns || parts.some((part) => !Number.isFinite(part) || part <= 0)) {
       creationError('INVALID_TABLE_WIDTHS', `widths must list ${columns} positive numbers, such as "30,70".`, node);
     }
+  }
+  const borders = node.attributes.borders;
+  if (borders !== undefined && !(TABLE_BORDERS as readonly unknown[]).includes(borders)) {
+    // w:val="nil" and "none" are the OOXML words for an edge with no line; both mean borders="none" here.
+    const hint = borders === 'nil' ? ' (w:val="nil" is borders="none")' : '';
+    creationError('INVALID_TABLE_BORDERS', `borders must be "all" (every edge and the rules between cells, the default), "outer" (the four edges only) or "none" (no lines); got ${JSON.stringify(borders)}${hint}.`, node);
   }
 }
 

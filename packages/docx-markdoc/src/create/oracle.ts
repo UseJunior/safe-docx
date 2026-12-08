@@ -2,7 +2,7 @@ import Markdoc, { type Node as MarkdocNode } from '@markdoc/markdoc';
 import { keepsPreviousWithNext, runInKeepsWithNext } from './keep-next-rules.js';
 import { parseCreationFrontmatter } from './validate.js';
 import { applyCreationNotes, type CreationNotesOptions } from './notes.js';
-import { resolveCreationProfile } from './profile.js';
+import { HEADING_FORMAT_LEVELS, resolveCreationProfile } from './profile.js';
 
 /**
  * Independent round-trip oracle for `docx-markdoc create` (#1185).
@@ -161,6 +161,12 @@ export type SourceBodyEntry = {
   leaderTabs?: { offsets: number[]; leaders: string };
   /** A signature block's paragraph (a following signer is not a first signer). */
   signer?: true;
+  /**
+   * A `##` or `###` heading whose level the style profile's `headingFormats`
+   * shows in capitals (`w:caps`): the text stays as written, and a rendered
+   * PDF shows it, and its label, upper-cased (#1758).
+   */
+  caps?: true;
 };
 
 /** The character each tab leader draws, as LibreOffice exports it to a PDF text layer. */
@@ -966,7 +972,9 @@ export function projectSourceText(source: string, options: { reader?: Projection
       reach(node);
       const text = textOf(node);
       if (node.type === 'heading' && node.attributes.id !== undefined) targets[String(node.attributes.id)] = scanMarks(text).text;
-      push(text, node, label === undefined ? {} : { marker: label });
+      const level = node.type === 'heading' ? HEADING_FORMAT_LEVELS[Number(node.attributes.level) - 2] : undefined;
+      const caps = level !== undefined && profile.headingFormats?.[level]?.caps === true;
+      push(text, node, { ...(label === undefined ? {} : { marker: label }), ...(caps ? { caps: true as const } : {}) });
     }
   }
   const footnotes = references.map((id) => ({ id, paragraphs: (notes.get(id) ?? []).map((paragraph) => paragraph.text) }));
@@ -1294,6 +1302,21 @@ type PdfPiece = PdfToken & { token: number; piece?: { at: number; of: number } }
  * every piece of generated text modelled from the source: list labels, each
  * page's footer region, and repeated table header rows.
  */
+/**
+ * Text as a heading in capitals (`w:caps`) shows it: each character in its
+ * capital form when that is one character, else as written. A letter with
+ * no one-letter capital (`ß`, whose capital is "SS") is kept, since a
+ * renderer draws a glyph of its own for it (LibreOffice 26.2 draws `ẞ`, which
+ * pdftotext extracts out of order), so the PDF checks cannot verify it and
+ * fail closed. The PDF word check and the PDF's required text both use this.
+ */
+export function capitalsAsShown(text: string): string {
+  return Array.from(text, (char) => {
+    const capital = char.toUpperCase();
+    return Array.from(capital).length === 1 ? capital : char;
+  }).join('');
+}
+
 export function comparePdfWords(source: SourceProjection, pageTexts: readonly string[], layoutTexts?: readonly string[]): PdfWordComparison {
   const words = (text: string) => text.normalize('NFKC').split(/[\s\u00a0]+/u).filter(Boolean);
   // A tab leader is drawn as a run of its character joined to the words around the TAB ("Definitions.....17"),
@@ -1304,7 +1327,8 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
   // extra PDF text.
   const entryText = (entry: SourceBodyEntry, first: number): { words: string[]; after: Array<string | undefined>; before?: string } => {
     const { leaderTabs } = entry;
-    if (!leaderTabs) return { words: words(withFootnoteMarks(entry.text, entry.footnoteMarks, first)), after: [] };
+    // A heading in capitals shows its words upper-cased; the footnote mark sentinels and digits are unchanged.
+    if (!leaderTabs) return { words: words(withFootnoteMarks(entry.text, entry.footnoteMarks, first)).map((word) => (entry.caps ? capitalsAsShown(word) : word)), after: [] };
     let text = '';
     let at = 0;
     const offsets = new Set(leaderTabs.offsets);
@@ -1373,7 +1397,8 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
   source.body.forEach((entry, index) => {
     if (entry.marker) {
       // A heading label is two words ("ARTICLE II", "Section 2.04").
-      for (const marker of words(entry.marker)) pushWord(spellings.get(marker) ?? [marker], index, false);
+      // A heading in capitals shows its label in capitals too ("SECTION 1.01").
+      for (const marker of words(entry.caps ? capitalsAsShown(entry.marker) : entry.marker)) pushWord(spellings.get(marker) ?? [marker], index, false);
       listMarkers += 1;
     }
     entryWords[index]!.forEach((word, wordIndex) => {
@@ -1872,12 +1897,13 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
 }
 
 /**
- * A source word holding a dash ("re-evaluate", "1990–2000"), or an opening parenthesis after its first character
- * ("1.02(b)(i)", a cross-reference number), can wrap right after the dash or right before the parenthesis: LibreOffice ends one
+ * A source word holding a dash ("re-evaluate", "1990–2000"), or an opening parenthesis or bracket after its first
+ * character ("1.02(b)(i)", a cross-reference number; "[Sample Seller][the Company]", adjacent bracketed alternatives),
+ * can wrap right after the dash or right before the parenthesis or bracket: LibreOffice ends one
  * line with "re-" and starts the next with "evaluate", and `pdftotext -raw` reads two tokens. The raw text alone
  * cannot tell that wrap from a stray dash, so a rejoin needs both of these: the tokens are consecutive on one page
  * in the body as read (never in a rejoined table row, never compared as pieces), every token but the last is the last word of its
- * raw line and ends in a dash (Unicode Pd) or is followed by a token starting with "("; and, within one maximal run of alignment operations
+ * raw line and ends in a dash (Unicode Pd) or is followed by a token starting with "(" or "["; and, within one maximal run of alignment operations
  * that are not matches (a run at the start or end of the text included), the alignment left every one of them
  * unplaced and left a source word missing that is, character for character, their concatenation. Each missing
  * source word is used once. A fragment the alignment matched to a neighbouring source word spelled the same is
@@ -1897,8 +1923,9 @@ function wrappedDashJoins(
     return token && !token.piece && token.origin >= 0 ? token : undefined;
   };
   // A token that continues onto the next line: it ends its raw line and ends in a dash, or the next line starts
-  // with "(", where LibreOffice also breaks a word ("1.02(b)" then "(i)" for the cross-reference "1.02(b)(i)").
-  const wraps = (token: PdfPiece, next: PdfPiece) => lineEnds[token.page]?.[token.origin] === true && (/\p{Pd}$/u.test(token.word) || /^\(/u.test(next.word));
+  // with "(" or "[", where LibreOffice also breaks a word ("1.02(b)" then "(i)" for the cross-reference "1.02(b)(i)";
+  // "Seller]" then "[the" for the adjacent alternatives "[Sample Seller][the Company]").
+  const wraps = (token: PdfPiece, next: PdfPiece) => lineEnds[token.page]?.[token.origin] === true && (/\p{Pd}$/u.test(token.word) || next.word.startsWith('(') || next.word.startsWith('['));
   for (let start = 0; start < ops.length;) {
     if (ops[start]!.kind === 'equal') {
       start += 1;

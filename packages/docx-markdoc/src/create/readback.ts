@@ -1,8 +1,8 @@
 import JSZip from 'jszip';
-import { OOXML, parseXml } from '@usejunior/docx-core';
+import { OOXML, parseNumberingXml, parseStylesXml, parseXml, resolveParagraphNumbering } from '@usejunior/docx-core';
 import { DocxMarkdocError } from '../errors.js';
 import { PAGE_FIELD_TOKEN, type FirstPageProjection, type FooterProjection, type FootnoteReferencePosition } from './lower.js';
-import { HOUSE_PARAGRAPH_STYLE_IDS } from './profile.js';
+import { CREATION_STYLE, HOUSE_PARAGRAPH_STYLE_IDS } from './profile.js';
 
 const W = OOXML.W_NS;
 const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -32,6 +32,15 @@ export type CreationReadback = {
   storyParagraphStyles: string[];
   /** Every style ID styles.xml defines more than once, sorted; the named-style check fails on any, house styles included. */
   duplicateStyleIds: string[];
+  /**
+   * The heading styles (Heading1, Heading2) styles.xml defines, by style ID:
+   * the effective formatting of heading text in the style and of the
+   * numbering label a level linked to the style shows
+   * ({@link headingFormattingReadback}).
+   */
+  headingFormatting: Record<string, HeadingFormattingReadback>;
+  /** Parallel to `paragraphs`: each body paragraph's own paragraph style (`w:pStyle`), or null without one. */
+  paragraphStyleIds: Array<string | null>;
   /** Per section: the default footer's paragraph texts, or null without a footer reference. */
   footers: FooterProjection[];
   /** Per section: the default header's paragraph texts, or null without a header reference. */
@@ -457,6 +466,121 @@ export function namedStyleReadback(style: Element): string {
   return parts.join(' ');
 }
 
+/** The run formatting the heading check compares, each as Word resolves it. */
+export type HeadingRunReadback = { bold: boolean; italic: boolean; caps: boolean; underline: boolean };
+
+/**
+ * One heading style read back: its text's effective run formatting and
+ * alignment, and its numbering label's effective run formatting, or null when
+ * no numbering level links to the style.
+ */
+export type HeadingFormattingReadback = { text: HeadingRunReadback; label: HeadingRunReadback | null; align: string };
+
+/** The heading styles {@link headingFormattingReadback} reads. */
+const HEADING_STYLE_IDS = [CREATION_STYLE.heading1, CREATION_STYLE.heading2] as const;
+
+/** An ST_OnOff toggle property's value: on when present without `w:val` or with a true value. */
+function onOff(element: Element): boolean {
+  const value = element.getAttributeNS(W, 'val') || element.getAttribute('w:val');
+  return value === null || value === '' || !['0', 'false', 'off'].includes(value);
+}
+
+/** The toggle properties a heading's run formatting reads (ST_OnOff), by the field they set. */
+const HEADING_TOGGLES = { bold: 'b', italic: 'i', caps: 'caps' } as const;
+
+/** A `w:u`'s effect: underlined unless its value is `none`, or undefined when `rPr` has none. */
+function underlineOf(rPr: Element | undefined): boolean | undefined {
+  const u = rPr ? elementChildren(rPr).find((child) => isW(child, 'u')) : undefined;
+  return u ? (u.getAttributeNS(W, 'val') || u.getAttribute('w:val') || 'single') !== 'none' : undefined;
+}
+
+/**
+ * Lay one `w:rPr` over `format`: each of `w:b`, `w:i` and `w:caps` (ST_OnOff)
+ * and `w:u` that it declares replaces the value, so the nearest layer that
+ * declares a property decides it.
+ */
+function layRunProperties(format: HeadingRunReadback, rPr: Element | undefined): HeadingRunReadback {
+  if (!rPr) return format;
+  const out = { ...format };
+  for (const [field, localName] of Object.entries(HEADING_TOGGLES) as Array<[keyof typeof HEADING_TOGGLES, string]>) {
+    const element = elementChildren(rPr).find((child) => isW(child, localName));
+    if (element) out[field] = onOff(element);
+  }
+  const underline = underlineOf(rPr);
+  if (underline !== undefined) out.underline = underline;
+  return out;
+}
+
+/**
+ * The heading styles' effective formatting, resolved as Word resolves it
+ * (#1758). Heading text in the style takes the document defaults, then each
+ * style of its `w:basedOn` chain from the root down, the nearest declaration
+ * of each property winning: Word inverts no toggle property within one
+ * chain (measured with Word 16.111 against the run-formatting oracle in
+ * scripts/oracle/word/). Its alignment is the nearest `w:jc` (`both` reads
+ * as `justify`, none as `left`). The numbering level a paragraph in the
+ * style shows (docx-core's `resolveParagraphNumbering`: the style chain's
+ * `w:numPr`, honoured only when the level links back to the style through
+ * `w:pStyle`, as Word requires) shows its label with the level's own `w:rPr` over the
+ * paragraph's formatting, which is the style's (create writes no direct
+ * paragraph-mark formatting on a heading). The two are read independently,
+ * so a label that keeps the text's underline, or loses it, shows.
+ *
+ * @conformance-gap ECMA-376 edition 5, Part 1 § 17.7.3 — follows Word: a toggle property declared on in two styles of one basedOn chain stays on
+ * @conformance ECMA-376 edition 5, Part 1 § 17.9.24
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.2.40
+ */
+export function headingFormattingReadback(styles: Document, numbering: Document | undefined): Record<string, HeadingFormattingReadback> {
+  const byId = new Map<string, Element>();
+  for (const style of Array.from(styles.getElementsByTagNameNS(W, 'style'))) {
+    const id = style.getAttributeNS(W, 'styleId') || style.getAttribute('w:styleId') || '';
+    if (!byId.has(id)) byId.set(id, style);
+  }
+  const own = (element: Element | undefined, localName: string) => (element ? elementChildren(element).find((child) => isW(child, localName)) : undefined);
+  const value = (element: Element | undefined) => (element ? element.getAttributeNS(W, 'val') || element.getAttribute('w:val') || '' : undefined);
+  const defaults = styles.getElementsByTagNameNS(W, 'docDefaults').item(0) ?? undefined;
+  // The numbering level a paragraph in the style shows, as docx-core resolves it for Word: the style chain's
+  // w:numPr, honoured only when that level links back to the style. Its w:lvl is the instance's override, else the
+  // abstract definition's.
+  const stylesModel = parseStylesXml(styles);
+  const numberingModel = parseNumberingXml(numbering ?? null);
+  const root = numbering?.documentElement ?? undefined;
+  const children = (parent: Element | undefined, localName: string) => (parent ? elementChildren(parent).filter((child) => isW(child, localName)) : []);
+  const levelOf = (styleId: string): Element | undefined => {
+    const paragraph = styles.createElementNS(W, 'w:p');
+    const pPr = paragraph.appendChild(styles.createElementNS(W, 'w:pPr'));
+    pPr.appendChild(styles.createElementNS(W, 'w:pStyle')).setAttributeNS(W, 'w:val', styleId);
+    const resolved = resolveParagraphNumbering(paragraph, stylesModel, numberingModel);
+    if (!resolved) return undefined;
+    const num = children(root, 'num').find((candidate) => (candidate.getAttributeNS(W, 'numId') || candidate.getAttribute('w:numId')) === resolved.numId);
+    const ilvlOf = (element: Element) => element.getAttributeNS(W, 'ilvl') || element.getAttribute('w:ilvl');
+    const override = children(num, 'lvlOverride').find((candidate) => ilvlOf(candidate) === String(resolved.ilvl));
+    const overridden = override ? own(override, 'lvl') : undefined;
+    if (overridden) return overridden;
+    const abstractId = value(own(num, 'abstractNumId'));
+    const abstract = children(root, 'abstractNum').find((candidate) => (candidate.getAttributeNS(W, 'abstractNumId') || candidate.getAttribute('w:abstractNumId')) === abstractId);
+    return children(abstract, 'lvl').find((candidate) => ilvlOf(candidate) === String(resolved.ilvl));
+  };
+  const out: Record<string, HeadingFormattingReadback> = Object.create(null) as Record<string, HeadingFormattingReadback>;
+  for (const styleId of HEADING_STYLE_IDS) {
+    if (!byId.has(styleId)) continue;
+    // The basedOn chain, root first.
+    const chain: Element[] = [];
+    for (let id: string | undefined = styleId; id !== undefined && byId.has(id) && !chain.includes(byId.get(id)!); id = value(own(byId.get(id), 'basedOn'))) chain.unshift(byId.get(id)!);
+    let text = layRunProperties({ bold: false, italic: false, caps: false, underline: false }, own(own(defaults, 'rPrDefault'), 'rPr'));
+    for (const style of chain) text = layRunProperties(text, own(style, 'rPr'));
+    const jc = [...chain].reverse().map((style) => value(own(own(style, 'pPr'), 'jc'))).find((candidate) => candidate !== undefined)
+      ?? value(own(own(own(defaults, 'pPrDefault'), 'pPr'), 'jc'));
+    const lvl = levelOf(styleId);
+    out[styleId] = {
+      text,
+      label: lvl ? layRunProperties(text, own(lvl, 'rPr')) : null,
+      align: jc === undefined || jc === '' || jc === 'start' ? 'left' : jc === 'both' ? 'justify' : jc === 'end' ? 'right' : jc,
+    };
+  }
+  return out;
+}
+
 /** An element's `w:` attributes, sorted by name, as `name=value` pairs. */
 function wAttributes(element: Element): string {
   return Array.from(element.attributes).filter((attribute) => attribute.namespaceURI === W)
@@ -519,6 +643,7 @@ function blockParagraphs(
   layouts: Array<string | null> = [],
   comments: CommentSite[] = [],
   runStyles?: RunStyleSink,
+  styleIds: Array<string | null> = [],
 ): void {
   for (const child of elementChildren(container)) {
     if (isW(child, 'p')) {
@@ -590,9 +715,12 @@ function blockParagraphs(
       out.push(text);
       cells.push(inCell);
       layouts.push(paragraphLayoutReadback(child));
+      const pPr = elementChildren(child).find((node) => isW(node, 'pPr'));
+      const pStyle = pPr ? elementChildren(pPr).find((node) => isW(node, 'pStyle')) : undefined;
+      styleIds.push(pStyle ? pStyle.getAttributeNS(W, 'val') || pStyle.getAttribute('w:val') || null : null);
     } else if (isW(child, 'tbl')) {
       for (const row of elementChildren(child).filter((node) => isW(node, 'tr'))) {
-        for (const cell of elementChildren(row).filter((node) => isW(node, 'tc'))) blockParagraphs(cell, out, cells, true, references, crossReferences, bookmarks, layouts, comments, runStyles);
+        for (const cell of elementChildren(row).filter((node) => isW(node, 'tc'))) blockParagraphs(cell, out, cells, true, references, crossReferences, bookmarks, layouts, comments, runStyles, styleIds);
       }
     }
   }
@@ -679,12 +807,15 @@ export async function readCreatedDocx(buffer: Buffer): Promise<CreationReadback>
   // Null-prototype: keyed by style IDs, so no inherited key (`__proto__`) may swallow one.
   const runStyles: RunStyleSink = { sites: [], characters: Object.create(null) as Record<string, number>, textless: Object.create(null) as Record<string, number> };
   const commentSites: CommentSite[] = [];
-  blockParagraphs(body, paragraphs, inTableCell, false, references, crossReferences, bookmarks, layouts, commentSites, runStyles);
+  const paragraphStyleIds: Array<string | null> = [];
+  blockParagraphs(body, paragraphs, inTableCell, false, references, crossReferences, bookmarks, layouts, commentSites, runStyles, paragraphStyleIds);
   const comments = await readComments(read, zip.file('word/comments.xml') !== null, commentSites, paragraphs);
   const tableOfContents = readTableOfContents(body);
   const stylesPart = zip.file('word/styles.xml') ? parseXml(await read('word/styles.xml')) : undefined;
   const styles = stylesPart ? readStyleDefinitions(stylesPart) : {};
   const documentDefaults = stylesPart ? documentDefaultsReadback(stylesPart) : null;
+  const numberingPart = zip.file('word/numbering.xml') ? parseXml(await read('word/numbering.xml')) : undefined;
+  const headingFormatting = stylesPart ? headingFormattingReadback(stylesPart, numberingPart) : {};
   const storyParagraphStyles = new Set<string>();
   const storyRunStyles = new Set<string>();
   for (const path of Object.keys(zip.files).filter((name) => /^word\/(?:header\d*|footer\d*|footnotes|endnotes)\.xml$/u.test(name)).sort()) {
@@ -756,5 +887,7 @@ export async function readCreatedDocx(buffer: Buffer): Promise<CreationReadback>
     textlessRunStyles: runStyles.textless,
     storyRunStyles: [...storyRunStyles].sort(),
     duplicateStyleIds: stylesPart ? duplicateStyleIds(stylesPart) : [],
+    headingFormatting,
+    paragraphStyleIds,
   };
 }

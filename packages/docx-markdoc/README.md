@@ -816,8 +816,9 @@ symlinked directory or a hard link, is refused. Use `--no-pdf` to skip the PDF, 
 house.json` overrides any of `font`, `sizePt`, `spacingAfterPt`,
 `lineSpacing`, `marginsIn`, `titleSizePt`, `signatureTabIn` and `justify`,
 and may define [named paragraph styles](#named-paragraph-styles) under
-`paragraphStyles` and a [cross-reference style](#cross-reference-style) under
-`crossReference`. The default is Times New Roman 11pt on all four font
+`paragraphStyles`, a [cross-reference style](#cross-reference-style) under
+`crossReference` and [heading formats](#heading-formats) under
+`headingFormats`. The default is Times New Roman 11pt on all four font
 channels, 8pt after, 1.15 lines and 1" margins.
 
 The frontmatter also sets the document properties a reader sees in Word's
@@ -928,6 +929,19 @@ package, determinism, read-back and brownfield-import checks:
   reference mark, a run of another field) may carry it, and no header, footer or endnote may apply it. A field whose runs disagree reads as `mixed`.
   The negative controls expect one styled reference unstyled and one
   unstyled reference styled.
+- **Heading formats.** When the style profile sets `headingFormats`, a
+  heading's numbering label reads back formatted unlike its text, or a
+  label is missing where the source numbers its headings (or present where
+  it does not), the
+  `headingFormats` check resolves, for Heading1 and Heading2, the effective
+  bold, italic, capitals and underline of text in the style (through its
+  `w:basedOn` chain and the document defaults) and its alignment, and,
+  for the numbering level a paragraph in the style shows (the style's
+  `w:numPr`, honoured only when the level links back to the style), the
+  label's (the level's own `w:rPr` over the style's), each on its own, and
+  compares them with the profile. A source that numbers its headings needs a
+  label at both levels, and one that does not may have none. The negative control expects the Article text underlined the
+  other way.
 - **PDF words.** When a PDF is rendered, its text layer (`pdftotext -raw`)
   must match the source word for word. Generated text is worked out from the
   source, not guessed from its shape: list labels (`1.`, `(a)`, `(i)`,
@@ -1103,9 +1117,24 @@ such as an unclosed tag, and headings below `###`.
     `italic`, `bold-italic` or `plain`). Internal notes are dropped.
   - `none`: every note is dropped.
 
+  Spaces at the start or end of an anchor stay in the body as typed, but the
+  note does not cover them: `pay {% ntd id="x" %}the Purchase Price, {% /ntd %}in cash.`
+  reads "pay the Purchase Price, in cash." with the comment over
+  "the Purchase Price," alone, or the footnote reference right after the
+  comma, before the space. (As without notes, the space before a heading's or
+  list item's `{% #id %}` annotation is dropped.)
+
+  An anchor may sit inside another anchor, at any depth and even on the same
+  boundaries:
+  `{% ntd id="outer" %}Sample Provider LLC, a {% ntd id="inner" %}[Delaware]{% /ntd %} limited liability company{% /ntd %}`.
+  In comments mode the comments overlap: the outer one covers the whole
+  phrase and the inner one "[Delaware]". In footnotes mode each footnote
+  follows its own anchor, so the inner reference comes right after
+  "[Delaware]" and the outer one after "company".
+
   An anchor holds text, bold, italic, `{% u %}` and `{% smallcaps %}`, and
   may sit in a heading, list item, quote or table cell, but not in a footnote,
-  fill-in, literal text, TC entry or signer, nor in another anchor. A comment
+  fill-in, literal text, TC entry or signer; it may also sit in another anchor. A comment
   body is the note's paragraphs as plain text joined by spaces; a footnote
   keeps their bold and italic. Errors are `ORPHAN_RATIONALE` (a `for` with no
   anchor), `DUPLICATE_NTD_ID`, `NTD_WITHOUT_RATIONALE`, `INVALID_RATIONALE`,
@@ -1351,8 +1380,9 @@ such as an unclosed tag, and headings below `###`.
   `tab` and `tabStops` (the WordprocessingML names) are named in the error
   as meaning `tabs` but not accepted.
 
-  These recipes use only `{% paragraph-layout %}` attributes. `<TAB>` marks a
-  TAB character.
+  These recipes use only `{% paragraph-layout %}` attributes, except the
+  last signature page, a borderless `{% table %}`. `<TAB>` marks a TAB
+  character.
 
   An exhibit index. The hanging indent and the stop are both at 1.5 inches,
   so each title starts at the stop, and a long title wraps under the title
@@ -1432,7 +1462,42 @@ such as an unclosed tag, and headings below `###`.
   reaches the first stop pushes its TABs to later stops, and a line that wraps
   moves the rest of the row. The paragraph reads back row by row (both party
   names, then both By lines), not one party after the other. For long names,
-  use stacked blocks.
+  use stacked blocks or a borderless table.
+
+  Side by side in a borderless table, each party's block is one cell, so a
+  long name wraps inside its own column and each block reads back, and pulls,
+  one party at a time: an edit to one party's name is written into that
+  cell's lines only. `borders="none"` draws no line, and the table starts
+  with `---`, so it has no header row (which would be bold and repeat). A cell
+  is one paragraph: `\` line breaks separate the party label, the party name,
+  a blank line, the By line, the name and the title, in plain capitals with
+  no bold or shading. A cell has no tab stops, so the signature rule is typed
+  underscores, 30 of them, which fit a column half of a 6.5-inch text width.
+  The page starts with `{% page-break /%}` and the IN WITNESS WHEREOF line,
+  with a half-inch first-line indent and kept with the table (a page break
+  cannot come right before a table):
+
+  ```markdoc
+  {% page-break /%}
+
+  {% paragraph-layout indent-first="0.5" keep-with-next=true %}IN WITNESS WHEREOF, the parties have executed this Agreement as of the date first written above.{% /paragraph-layout %}
+
+  {% table borders="none" %}
+  ---
+  * BUYER:\
+    ACME MANUFACTURING, INC.\
+    \
+    By: ______________________________\
+    Name: Jane Doe\
+    Title: Chief Executive Officer
+  * SELLER:\
+    NORTHEAST LOGISTICS LLC, a Delaware limited liability company\
+    \
+    By: ______________________________\
+    Name: John Smith\
+    Title: Manager
+  {% /table %}
+  ```
 
   `{% signer %}` stays the one-line form, a name and a date. When a reviewer
   fills in a block in Word, `pull` writes a fill-in replaced with plain text
@@ -1485,6 +1550,21 @@ such as an unclosed tag, and headings below `###`.
   do not mix with `heading-numbers` (`RUN_IN_WITH_HEADING_NUMBERS`), and a text
   or relative xref to one fails with `XREF_RUN_IN_FORM_UNSUPPORTED`. `pull`
   does not yet map edits inside run-in paragraphs; it reports them unmapped.
+- `{% table widths="50,50" borders="none" %}` holds one Markdoc table, each
+  cell one paragraph. `widths` sets the relative column widths, one positive
+  number per column (equal columns by default). `borders` is `all` (the
+  default: every edge and the rules between rows and columns, a single
+  half-point black line), `outer` (the four edges only) or `none` (no line,
+  for a layout table such as signature blocks side by side). An edge without
+  a line is written as `w:val="none"` rather than left out, so a table
+  style's table borders cannot draw it; `create` writes no table style and no
+  cell borders. Rows before the first `---` are the header row, bold and
+  repeated on each page; a table that starts with `---` has none. Any other
+  `borders` value fails with `INVALID_TABLE_BORDERS`. `pull` writes edits to
+  the cells' text but not table layout: widths or borders changed in Word are
+  reported (`PULL_TABLE_STRUCTURE`). Word drops a borderless table's `none`
+  edges on save; when the default table style, with the styles it is based
+  on, draws no table or cell border, that reads as the same table.
 - `{% toc /%}` writes a table of contents: a TOC field (`TOC \f \l "1-3" \n`,
   no page numbers) whose entries are already written, so it reads right before
   anyone updates fields. It lists each `##` and `###` heading (with its number
@@ -1599,6 +1679,52 @@ restores each `{% xref %}` without a `style` attribute; inside a footnote,
 the imported annotation run keeps the character style as it keeps any run
 style. `pull` keeps a tag's `style="none"` when it rewrites the words around
 it, and reports a change to the style in Word as `PULL_STYLE_CHANGED`.
+
+#### Heading formats
+
+Under `heading-numbers: legal` a `##` heading is numbered "ARTICLE I" and a
+`###` heading "Section 1.01", and the label takes its heading's formatting:
+bold Articles, bold italic Sections. `headingFormats` in the style profile
+sets each level's formatting, level `"1"` for `##` and `"2"` for `###`:
+
+```json
+{
+  "headingFormats": {
+    "1": { "align": "center", "caps": true },
+    "2": { "underline": "text", "bold": false, "italic": false }
+  }
+}
+```
+
+| Key | Values | Default |
+| --- | --- | --- |
+| `bold` | `true`, `false` | level 1 and 2 bold |
+| `italic` | `true`, `false` | level 2 italic |
+| `caps` | `true`, `false` (shown in capitals, `w:caps`; the text stays as written) | `false` |
+| `underline` | `"none"`, `"text"` (the heading text only), `"label"` (the numbering label only), `"both"` | `"none"` |
+| `align` | `left`, `center`, `right`, `justify` | `left` |
+
+Every key is optional. `bold`, `italic`, `caps` and `align` go on the
+heading style (Heading1, Heading2), so the label shows them too. The
+underline is placed apart: an underlined heading text is underlined by its
+style, and a label that should not be underlined with it gets its own
+`w:u w:val="none"` in the numbering level's run properties, which Word
+applies over the style's; a label underlined alone gets a single underline
+there. So with the profile above, "Section 1.01" is plain and only "Tax
+Matters." is underlined, and each Article is centered with its heading in
+capitals. The numbers stay live and `{% xref %}` to a formatted heading
+works as before. Capitals change only how the heading shows: the text
+mirror keeps it as written, and the PDF word check expects its words in
+capitals. A letter with no one-letter capital, such as `ß`, cannot be
+verified in a rendered PDF (LibreOffice draws a capital `ẞ` that its text
+layer gives out of order), so such a heading in capitals fails the PDF check;
+build it with `--no-pdf`. Without heading numbering there is no label, and the
+heading text alone takes the format. Any other level, key or value fails
+with `INVALID_CREATION_PROFILE`, and without `headingFormats` the styles and
+numbering are unchanged. Run-in paragraphs keep their own formatting. `pull`
+reports a change to a heading style in Word as `PULL_STYLE_CHANGED` and a
+change to a heading's label, its formatting included, as
+`PULL_NUMBERING_CHANGED`, since the next build takes both from the profile.
 
 ### Running headers, footers and first pages
 
