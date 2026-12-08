@@ -301,6 +301,10 @@ describe('Traceability: pull keeps header and footer edits and the source line e
       const at = midline.text.indexOf('tail');
       expect(writeLineEndings('lead\nprefix different\ntail\nlast\n', spliceLineEndings(midline.text, midline.endings, [[{ start: at, end: at + 'tail\n'.length, text: 'different\ntail\n' }]]))).toBe('lead\r\nprefix different\ntail\nlast\r\n');
 
+      // The written side's line start is the line as written: an earlier splice on the same line changed it.
+      const prefixed = readLineEndings('lead\r\nOLD tail\nNEW different\r\nlast\n');
+      expect(writeLineEndings('lead\nNEW different\nend\nlast\n', spliceLineEndings(prefixed.text, prefixed.endings, [[{ start: 5, end: 8, text: 'NEW' }, { start: 9, end: 28, text: 'different\nend\n' }]]))).toBe('lead\r\nNEW different\r\nend\r\nlast\n');
+
       // A region past the alignment bound still anchors on the unchanged line of text that ends it.
       for (const count of [20, 2002]) {
         const old = Array.from({ length: count }, (_, k) => `old ${k}\r\n`).join('');

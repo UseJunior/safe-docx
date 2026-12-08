@@ -1268,6 +1268,12 @@ function pieceLineEndings(pieces: readonly Piece[], original: LineEndings, newli
   };
   let copiedTo = 0;
   let written: Piece[] = [];
+  // The text written so far since its last newline: the start of the line a region begins on, as written.
+  let writtenLine = '';
+  const extend = (text: string) => {
+    const end = text.lastIndexOf('\n');
+    writtenLine = end < 0 ? writtenLine + text : text.slice(end + 1);
+  };
   const region = (removedTo: number) => {
     const removedFrom = copiedTo;
     const firstRemoved = newlinesBefore(newlines, removedFrom);
@@ -1277,11 +1283,11 @@ function pieceLineEndings(pieces: readonly Piece[], original: LineEndings, newli
     if (only) {
       for (const source of only) push(source === undefined ? undefined : original.endings[source]);
     } else if (texts.some((text) => text.includes('\n'))) {
-      // Lines are compared whole: a region starting mid-line gets the copied start of that line on both sides.
+      // Lines are compared whole: a region starting mid-line gets the start of that line, as the source has it on the
+      // removed side and as written so far on the written side (an earlier region may have changed it).
       const lineStart = original.text.lastIndexOf('\n', removedFrom - 1) + 1;
-      const lead = original.text.slice(lineStart, removedFrom);
-      const before = (lead + original.text.slice(removedFrom, removedTo)).split('\n');
-      const after = (lead + texts.join('')).split('\n');
+      const before = (original.text.slice(lineStart, removedFrom) + original.text.slice(removedFrom, removedTo)).split('\n');
+      const after = (writtenLine + texts.join('')).split('\n');
       const assigned: Array<string | undefined> = new Array(after.length - 1);
       let deleted: number[] = [];
       let inserted: number[] = [];
@@ -1313,6 +1319,7 @@ function pieceLineEndings(pieces: readonly Piece[], original: LineEndings, newli
       flush();
       for (let line = 0; line < after.length - 1; line += 1) push(assigned[line]);
     }
+    extend(texts.join(''));
     written = [];
   };
   for (const piece of pieces) {
@@ -1324,6 +1331,8 @@ function pieceLineEndings(pieces: readonly Piece[], original: LineEndings, newli
     const first = newlinesBefore(newlines, piece.from);
     const last = newlinesBefore(newlines, piece.to);
     for (let index = first; index < last; index += 1) push(original.endings[index]);
+    const end = original.text.lastIndexOf('\n', piece.to - 1);
+    writtenLine = end >= piece.from ? original.text.slice(end + 1, piece.to) : writtenLine + original.text.slice(piece.from, piece.to);
     copiedTo = piece.to;
   }
   region(original.text.length);
