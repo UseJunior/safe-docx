@@ -435,29 +435,36 @@ describe('unchanged-run elision', () => {
   }, 240_000);
 
   test('blocks inside a complex field that opens in an earlier block are not set aside, so a renamed target split across them fails as in the full comparison', async () => {
-    const run = (text: string) => `<w:r><w:t>${text}</w:t></w:r>`;
-    const fieldChar = (type: string) => `<w:r><w:fldChar w:fldCharType="${type}"/></w:r>`;
-    const instruction = (text: string) => `<w:r><w:instrText xml:space="preserve">${text}</w:instrText></w:r>`;
-    const filler = (prefix: string, count: number) => Array.from({ length: count }, (_, index) => `<w:p>${run(`${prefix} ${index}`)}</w:p>`).join('');
-    // The HYPERLINK's local target is \l, a space held by its own paragraph, then the bookmark name.
-    const field = `<w:p>${fieldChar('begin')}${instruction(' HYPERLINK \\l')}</w:p>` + filler('before', 12) +
-      `<w:p>${instruction(' ')}</w:p>` + filler('after', 12) +
-      `<w:p>${instruction('StraddlingRange')}${fieldChar('separate')}${run('Field result')}${fieldChar('end')}</w:p>` +
-      filler('ordinary', 48);
-    const [original, revised] = await straddlingPair(() => undefined);
-    const withField = async (bytes: Buffer) => {
-      const archive = await DocxArchive.load(bytes);
-      const xml = await archive.getDocumentXml();
-      archive.setDocumentXml(xml.replace('<w:sectPr', `${field}<w:sectPr`));
-      return archive.save();
-    };
-    const [left, right] = [await withField(original), await withField(revised)];
-    const plan = await planUnchangedRunElision(left, right);
-    expect(plan!.elidedBlocks).toBeGreaterThan(0);
-    expect(await documentXml(plan!.original)).toContain('> </w:instrText>');
-    const outcome = (options: Parameters<typeof compareDocumentsAtomizer>[2]) => compareDocumentsAtomizer(left, right, { date: DATE, ...options })
-      .then(async (result) => withCanonicalRevisionIds(await documentXml(result.document)), (error: { code?: string; failedChecks?: unknown }) => [error.code, error.failedChecks]);
-    expect(await outcome({})).toEqual(await outcome({ elideUnchangedRuns: false }));
+    // The field characters are read as the parser reads them, however their type is spelled.
+    for (const spell of [
+      (type: string) => `w:fldCharType="${type}"`,
+      (type: string) => `w:fldCharType='${type}'`,
+      (type: string) => `w:fldCharType="${type.replace(/^(.)(.)/u, (_, first: string, second: string) => `${first}&#${second.charCodeAt(0)};`)}"`,
+    ]) {
+      const run = (text: string) => `<w:r><w:t>${text}</w:t></w:r>`;
+      const fieldChar = (type: string) => `<w:r><w:fldChar ${spell(type)}/></w:r>`;
+      const instruction = (text: string) => `<w:r><w:instrText xml:space="preserve">${text}</w:instrText></w:r>`;
+      const filler = (prefix: string, count: number) => Array.from({ length: count }, (_, index) => `<w:p>${run(`${prefix} ${index}`)}</w:p>`).join('');
+      // The HYPERLINK's local target is \l, a space held by its own paragraph, then the bookmark name.
+      const field = `<w:p>${fieldChar('begin')}${instruction(' HYPERLINK \\l')}</w:p>` + filler('before', 12) +
+        `<w:p>${instruction(' ')}</w:p>` + filler('after', 12) +
+        `<w:p>${instruction('StraddlingRange')}${fieldChar('separate')}${run('Field result')}${fieldChar('end')}</w:p>` +
+        filler('ordinary', 48);
+      const [original, revised] = await straddlingPair(() => undefined);
+      const withField = async (bytes: Buffer) => {
+        const archive = await DocxArchive.load(bytes);
+        const xml = await archive.getDocumentXml();
+        archive.setDocumentXml(xml.replace('<w:sectPr', `${field}<w:sectPr`));
+        return archive.save();
+      };
+      const [left, right] = [await withField(original), await withField(revised)];
+      const plan = await planUnchangedRunElision(left, right);
+      expect(plan!.elidedBlocks).toBeGreaterThan(0);
+      expect(await documentXml(plan!.original)).toContain('> </w:instrText>');
+      const outcome = (options: Parameters<typeof compareDocumentsAtomizer>[2]) => compareDocumentsAtomizer(left, right, { date: DATE, ...options })
+        .then(async (result) => withCanonicalRevisionIds(await documentXml(result.document)), (error: { code?: string; failedChecks?: unknown }) => [error.code, error.failedChecks]);
+      expect(await outcome({})).toEqual(await outcome({ elideUnchangedRuns: false }));
+    }
   }, 240_000);
 
   test('a renamed bookmark that no set-aside block names keeps the reduced comparison, and its renames reach the caller', async () => {

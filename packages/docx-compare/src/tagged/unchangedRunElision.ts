@@ -285,23 +285,22 @@ export function isSelfContainedBlock(xml: string, name: string): boolean {
 }
 
 /**
- * Whether each top-level block starts outside every complex field. A block
- * inside a field that opens in an earlier block is part of that field even
- * when it holds no field character of its own (an instruction-only
- * paragraph, a TOC entry), so it is not self-contained. Unbalanced field
- * characters leave every later block inside.
+ * Whether each top-level block starts outside every complex field, from the
+ * `w:fldChar` types the story scan read in document order (parsed and decoded
+ * as the comparison and its bookmark rewriter read them). A block inside a
+ * field that opens in an earlier block is part of that field even when it
+ * holds no field character of its own (an instruction-only paragraph, a TOC
+ * entry), so it is not self-contained. Unbalanced field characters leave
+ * every later block inside.
  */
-function outsideComplexFields(blocks: readonly string[]): boolean[] {
+function outsideComplexFields(fieldCharacters: ReadonlyArray<readonly string[]>): boolean[] {
   let depth = 0;
-  return blocks.map((xml) => {
+  return fieldCharacters.map((types) => {
     const outside = depth === 0;
-    if (depth >= 0) {
-      for (const match of xml.matchAll(/<(?:[\w.-]+:)?fldChar\b[^>]*/gu)) {
-        const type = match[0].match(/\sw:fldCharType="([^"]*)"/u)?.[1];
-        if (type === 'begin') depth += 1;
-        else if (type === 'end') depth -= 1;
-        if (depth < 0) break;
-      }
+    for (const type of types) {
+      if (depth < 0) break;
+      if (type === 'begin') depth += 1;
+      else if (type === 'end') depth -= 1;
     }
     return outside;
   });
@@ -1220,7 +1219,11 @@ async function alignmentView(
   w14Stamps: boolean,
   bookmarkIdsAsWritten: boolean,
   numberingEnabled: boolean,
-): Promise<{ keys(setAside: ReadonlyArray<[number, number]>): AlignmentKeys | undefined } | undefined> {
+): Promise<{
+  /** Whether each top-level block starts outside every complex field. */
+  outsideFields: boolean[];
+  keys(setAside: ReadonlyArray<[number, number]>): AlignmentKeys | undefined;
+} | undefined> {
   // One prefix for the WordprocessingML namespace, so `w:` names every element the scan reads.
   if (xml.split(W_NS + '"').length !== 2 || xml.split('xmlns:w=').length !== 2) return undefined;
   const rootOpen = xml.search(/<w:document[\s>]/u);
@@ -1243,6 +1246,7 @@ async function alignmentView(
   const fullFields = fieldContexts(scan.blocks);
   const fullKey = (block: number): string => JSON.stringify([fullFields.get(block) ?? null, full.alignment[block]]);
   return {
+    outsideFields: outsideComplexFields(scan.blocks.map((block) => block.fieldCharacters)),
     keys(setAside) {
       if (setAside.length === 0) {
         return {
@@ -1342,12 +1346,10 @@ export async function planUnchangedRunElision(
   if (!originalFull || !revisedFull) return undefined;
   const partners = longestAlignments(originalFull.keys, revisedFull.keys)?.forced;
   if (!partners) return undefined;
-  const originalOutside = outsideComplexFields(originalBlocks);
-  const revisedOutside = outsideComplexFields(revisedBlocks);
   const originalSelfContained = originalBlocks.map((xml, index) =>
-    originalOutside[index]! && isSelfContainedBlock(xml, originalBody.blocks[index]!.name));
+    originalView.outsideFields[index]! && isSelfContainedBlock(xml, originalBody.blocks[index]!.name));
   const revisedSelfContained = revisedBlocks.map((xml, index) =>
-    revisedOutside[index]! && isSelfContainedBlock(xml, revisedBody.blocks[index]!.name));
+    revisedView.outsideFields[index]! && isSelfContainedBlock(xml, revisedBody.blocks[index]!.name));
   const holdsKeys = (xml: string) => /paraId|bookmarkStart|commentRangeStart/u.test(xml);
   let censuses: [Map<string, number>, Map<string, number>] | undefined;
   if (revisedBlocks.some(holdsKeys) || originalBlocks.some(holdsKeys)) {
