@@ -243,6 +243,33 @@ describe('editing beside inline content controls', () => {
       await compileBeside(TABLE_BODY, cell, cell.replace('Name: ', 'Legal name: '));
       const inside = await refusal(TABLE_BODY, (markdoc) => change(markdoc, cell, cell.replace('Acme', 'Beta')));
       expect(inside).toMatchObject({ code: 'CONTENT_CONTROL_EDIT_UNSUPPORTED', details: { reason: 'inside' } });
+      // Deleting a row removes its control: the clean document drops it, the tracked document shows it deleted, and
+      // the kept row's controls stay byte for byte (one holds an empty w:t the tracked comparison would drop).
+      const rows = '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid>'
+        + '<w:tr><w:tc><w:p>' + run('Buyer: ') + inlineControl('Acme', '5151515', 'Buyer', 'buyer') + inlineControl('', '5252525', 'Buyer Note', 'buyer_note') + '</w:p></w:tc></w:tr>'
+        + '<w:tr><w:tc><w:p>' + run('Seller: ') + inlineControl('Beta', '5353535', 'Seller', 'seller') + '</w:p></w:tc></w:tr></w:tbl>';
+      const table = await importDocxToMarkdoc(await buildDocxFromBodyXml('<w:p>' + run('Parties.') + '</w:p>' + rows));
+      const sellerRow = paragraphBlock(table.markdoc, 'Seller: Beta').id;
+      const removedRow = await compileMarkdoc(table.anchoredSource, `${table.markdoc}\n{% delete-table-row anchor="${sellerRow}" edit="remove-row" /%}\n`);
+      expect(removedRow.certificate.passed).toBe(true);
+      const [buyer, buyerNote, seller] = await inlineControls(table.anchoredSource);
+      expect(await inlineControls(removedRow.clean)).toEqual([buyer, buyerNote]);
+      expect(await inlineControls(removedRow.tracked)).toEqual([buyer, buyerNote]);
+      const deleted = elements(await documentOf(removedRow.tracked), 'sdt').filter((sdt) => (sdt.parentNode as Element | null)?.localName === 'del');
+      expect(deleted).toHaveLength(1);
+      expect(elements(deleted[0]!, 'sdtPr')[0]!.toString()).toBe(elements(parseXml(seller!).documentElement as unknown as Element, 'sdtPr')[0]!.toString());
+      expect(elements(deleted[0]!, 'delText').map((text) => text.textContent).join('')).toBe('Beta');
+      expect(await paragraphTexts(removedRow.tracked, 'reject')).toContain('Seller: Beta');
+      expect(await paragraphTexts(removedRow.tracked, 'accept')).not.toContain('Seller: Beta');
+      // Two rows holding the same text: today the tracked comparison deletes the second row's control in place of the
+      // first's, so the reject projection would lose the first control. Compile refuses that output.
+      const twins = '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid>'
+        + '<w:tr><w:tc><w:p>' + inlineControl('Acme', '5454545', 'Buyer', 'buyer') + '</w:p></w:tc></w:tr>'
+        + '<w:tr><w:tc><w:p>' + inlineControl('Acme', '5555555', 'Seller', 'seller') + '</w:p></w:tc></w:tr></w:tbl>';
+      const twinTable = await importDocxToMarkdoc(await buildDocxFromBodyXml('<w:p>' + run('Parties.') + '</w:p>' + twins));
+      const buyerRow = requireMarkdoc(twinTable.markdoc).scaffold.filter((paragraph) => paragraph.originalText === 'Acme')[0]!.id;
+      await expect(compileMarkdoc(twinTable.anchoredSource, `${twinTable.markdoc}\n{% delete-table-row anchor="${buyerRow}" edit="remove-row" /%}\n`))
+        .rejects.toMatchObject({ code: 'CONTENT_CONTROL_PROJECTION_FAILED', details: { projection: 'tracked' } });
       // Block controls in a cell and in the body were already editable.
       await compileBeside(TABLE_BODY, '100 Main Street, Wilmington, Delaware', '100 Main Street, Dover, Delaware');
       const imported = await importDocxToMarkdoc(await buildDocxFromBodyXml(BLOCK_BODY));

@@ -49,6 +49,8 @@ editable.
 - **WHEN** text before and after the cell's control is edited, its text is edited, and text inside each block control is edited
 - **THEN** the edits beside the inline control and inside the block controls SHALL compile with every control's properties preserved
 - **AND** the edit of the inline control's text SHALL fail with `CONTENT_CONTROL_EDIT_UNSUPPORTED`
+- **AND** deleting a table row whose cell holds an inline control SHALL compile: the clean output SHALL drop that control, the tracked output SHALL show it deleted with its source properties and text, and every other control SHALL stay byte for byte in both outputs
+- **AND** a tracked output that shows a different control deleted SHALL fail with `CONTENT_CONTROL_PROJECTION_FAILED`
 
 #### Scenario: [SDX-MDOC-SDT-05] a paragraph inserted beside a paragraph with an inline control takes formatting from text outside the control
 - **GIVEN** the imported paragraph and the signature line

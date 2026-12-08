@@ -238,7 +238,10 @@ never edited; where a tracked control holds the same text and revisions as
 the source control, compile puts the source control back. The certificate
 then checks the clean and tracked documents hold every source control byte
 for byte, in order, and fails with `CONTENT_CONTROL_PROJECTION_FAILED`
-otherwise.
+otherwise. `delete-table-row` removes the controls in its row: the clean
+document drops them, and the tracked document must show each one deleted
+with its source properties and text (if the comparison matches the deleted
+row to another row holding the same text, compile refuses).
 
 Change the text inside a control, or delete it, in Word.
 

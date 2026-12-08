@@ -70,20 +70,29 @@ import type {
 
 const FORMATTING_DIAGNOSTIC_LIMIT = 8;
 
-/** Every inline content control (a paragraph's `w:sdt` child) in a parsed main document part, in document order. */
-function inlineContentControlElements(document: Document): Element[] {
-  return (Array.from(document.getElementsByTagNameNS(OOXML.W_NS, 'sdt')) as Element[])
-    .filter((sdt) => {
-      const parent = sdt.parentNode as Element | null;
-      return parent?.namespaceURI === OOXML.W_NS && parent.localName === W.p;
-    });
-}
+const CONTROL_WRAPPERS = ['ins', 'del', 'moveFrom', 'moveTo'];
 
-/** Every inline content control in the main document part, serialized in document order. */
-async function inlineContentControlXml(buffer: Buffer): Promise<string[]> {
-  const xml = await (await JSZip.loadAsync(buffer)).file('word/document.xml')?.async('string');
-  if (!xml) return [];
-  return inlineContentControlElements(parseXml(xml)).map((sdt) => sdt.toString());
+/** An inline content control, the anchored paragraph that holds it, and whether a revision deletes it. */
+type InlineControlEntry = { element: Element; paragraphId?: string; deleted: boolean };
+
+/**
+ * Every inline content control in a parsed main document part, in document
+ * order: a paragraph's `w:sdt` child, or one a revision wraps (a control in a
+ * deleted table row sits inside the row paragraph's `w:del`).
+ */
+function inlineContentControlEntries(document: Document): InlineControlEntry[] {
+  const entries: InlineControlEntry[] = [];
+  for (const sdt of Array.from(document.getElementsByTagNameNS(OOXML.W_NS, 'sdt')) as Element[]) {
+    let parent = sdt.parentNode as Element | null;
+    let deleted = false;
+    while (parent?.namespaceURI === OOXML.W_NS && CONTROL_WRAPPERS.includes(parent.localName)) {
+      deleted ||= parent.localName === 'del' || parent.localName === 'moveFrom';
+      parent = parent.parentNode as Element | null;
+    }
+    if (parent?.namespaceURI !== OOXML.W_NS || parent.localName !== W.p) continue;
+    entries.push({ element: sdt, paragraphId: getParagraphBookmarkId(parent) ?? undefined, deleted });
+  }
+  return entries;
 }
 
 const CONTROL_REVISION_ELEMENTS = ['ins', 'del', 'moveFrom', 'moveTo', 'rPrChange', 'pPrChange', 'sectPrChange', 'tblPrChange', 'trPrChange', 'tcPrChange', 'numberingChange'];
@@ -105,61 +114,105 @@ function controlTextAndRevisions(sdt: Element): string {
   return JSON.stringify(parts);
 }
 
-/**
- * The tracked comparison rebuilds every paragraph, and in doing so it can
- * rewrite a control's markup without changing what it says (it drops an
- * empty `w:t`, for example), even in a paragraph compile never edited.
- * Compile never changes a control, so where the tracked control holds the
- * same text and revisions as the source control at the same position, the
- * source control's XML is put back. Any other difference is left for
- * `verifyContentControlsPreserved` to refuse.
- *
- * @conformance ECMA-376 edition 5, Part 1 § 17.5.2.31
- * @see https://github.com/UseJunior/safe-docx/issues/1748
- */
-async function restoreContentControls(source: Buffer, tracked: Buffer): Promise<Buffer> {
-  const sourceXml = await (await DocxZip.load(source)).readTextOrNull('word/document.xml');
-  const trackedZip = await DocxZip.load(tracked);
-  const trackedXml = await trackedZip.readTextOrNull('word/document.xml');
-  if (!sourceXml || !trackedXml) return tracked;
-  const expected = inlineContentControlElements(parseXml(sourceXml));
-  const trackedDocument = parseXml(trackedXml);
-  const actual = inlineContentControlElements(trackedDocument);
-  if (expected.length === 0 || actual.length !== expected.length) return tracked;
-  let restored = false;
-  actual.forEach((control, index) => {
-    const original = expected[index]!;
-    if (control.toString() === original.toString() || controlTextAndRevisions(control) !== controlTextAndRevisions(original)) return;
-    control.parentNode!.replaceChild(trackedDocument.importNode(original, true), control);
-    restored = true;
-  });
-  if (!restored) return tracked;
-  trackedZip.writeText('word/document.xml', serializeXml(trackedDocument));
-  return trackedZip.toBuffer();
+/** A control's text, live or deleted. */
+function controlText(sdt: Element): string {
+  return (Array.from(sdt.getElementsByTagNameNS(OOXML.W_NS, '*')) as Element[])
+    .filter((element) => element.localName === 't' || element.localName === 'delText')
+    .map((element) => element.textContent ?? '')
+    .join('');
+}
+
+function controlProperties(sdt: Element): string {
+  const properties = (Array.from(sdt.childNodes) as Node[]).find((node) => node.nodeType === 1 && (node as Element).localName === 'sdtPr');
+  return properties ? (properties as Element).toString() : '';
 }
 
 /**
- * Compile never adds, removes or changes an inline content control, so the
- * clean and tracked documents hold the source's controls byte for byte, in
- * order. Checked before annotations are projected (a comment may anchor
- * inside a control).
+ * Compile never adds or changes an inline content control, and removes one
+ * only with the table row that holds it (`delete-table-row`; deleting the
+ * paragraph is refused). So the clean document holds every control whose
+ * paragraph it keeps, byte for byte and in order; the tracked document holds
+ * those the same way, and shows each removed control with its source
+ * properties and text, deleted.
+ *
+ * The tracked comparison rebuilds every paragraph, and in doing so it can
+ * rewrite a kept control's markup without changing what it says (it drops an
+ * empty `w:t`, for example), even in a paragraph compile never edited. Where
+ * a kept tracked control holds the same text and revisions as its source
+ * control, the source control's XML is put back before the check. Any other
+ * difference fails with `CONTENT_CONTROL_PROJECTION_FAILED`.
+ *
+ * Checked before annotations are projected (a comment may anchor inside a
+ * control). Returns the tracked package, restored where needed.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.5.2.31
  * @see https://github.com/UseJunior/safe-docx/issues/1748
  */
-async function verifyContentControlsPreserved(source: Buffer, clean: Buffer, tracked: Buffer): Promise<void> {
-  const expected = await inlineContentControlXml(source);
-  for (const [projection, buffer] of [['clean', clean], ['tracked', tracked]] as const) {
-    const actual = await inlineContentControlXml(buffer);
-    const index = actual.length === expected.length ? actual.findIndex((xml, position) => xml !== expected[position]) : Math.min(actual.length, expected.length);
-    if (index >= 0) {
-      throw new DocxMarkdocError(
-        'CONTENT_CONTROL_PROJECTION_FAILED',
-        `The ${projection} document does not keep the source's inline content controls byte for byte (control ${index + 1} of ${expected.length}).`,
-        { projection, controlIndex: index, sourceControls: expected.length, outputControls: actual.length },
-      );
-    }
+async function projectContentControls(source: Buffer, clean: Buffer, tracked: Buffer): Promise<Buffer> {
+  const [sourceXml, cleanXml] = await Promise.all([source, clean].map(async (buffer) => (await DocxZip.load(buffer)).readTextOrNull('word/document.xml')));
+  const trackedZip = await DocxZip.load(tracked);
+  const trackedXml = await trackedZip.readTextOrNull('word/document.xml');
+  if (!sourceXml || !cleanXml || !trackedXml) return tracked;
+  const expected = inlineContentControlEntries(parseXml(sourceXml));
+  const cleanDocument = parseXml(cleanXml);
+  const trackedDocument = parseXml(trackedXml);
+  if (expected.length === 0 && inlineContentControlEntries(cleanDocument).length === 0 && inlineContentControlEntries(trackedDocument).length === 0) return tracked;
+
+  const keptParagraphs = new Set(
+    (Array.from(cleanDocument.getElementsByTagNameNS(OOXML.W_NS, W.p)) as Element[])
+      .map((paragraph) => getParagraphBookmarkId(paragraph))
+      .filter((id): id is string => Boolean(id)),
+  );
+  const removed = (entry: InlineControlEntry) => entry.paragraphId !== undefined && !keptParagraphs.has(entry.paragraphId);
+  const kept = expected.filter((entry) => !removed(entry));
+  const gone = expected.filter(removed);
+  const fail = (projection: string, index: number, actual: number, expectedCount: number, removedControl = false): never => {
+    throw new DocxMarkdocError(
+      'CONTENT_CONTROL_PROJECTION_FAILED',
+      removedControl
+        ? `The tracked document does not show the source's removed inline content control ${index + 1} of ${expectedCount} as deleted with its properties and text (the tracked comparison may have matched the deleted row to another row holding the same text).`
+        : `The ${projection} document does not keep the source's inline content controls byte for byte (control ${index + 1} of ${expectedCount}).`,
+      { projection, controlIndex: index, sourceControls: expectedCount, outputControls: actual, ...(removedControl ? { removed: true } : {}) },
+    );
+  };
+  const firstMismatch = (actual: Element[], wanted: InlineControlEntry[]) => (actual.length === wanted.length
+    ? actual.findIndex((element, index) => element.toString() !== wanted[index]!.element.toString())
+    : Math.min(actual.length, wanted.length));
+
+  const cleanControls = inlineContentControlEntries(cleanDocument).map((entry) => entry.element);
+  const cleanIndex = firstMismatch(cleanControls, kept);
+  if (cleanIndex >= 0) fail('clean', cleanIndex, cleanControls.length, kept.length);
+
+  const trackedEntries = inlineContentControlEntries(trackedDocument);
+  // The tracked comparison may move a paragraph's anchor bookmark out of the paragraph, so a tracked control is
+  // matched by whether a revision deletes it, not by its paragraph.
+  const trackedKept = trackedEntries.filter((entry) => !entry.deleted).map((entry) => entry.element);
+  const trackedGone = trackedEntries.filter((entry) => entry.deleted).map((entry) => entry.element);
+  let restored = false;
+  if (trackedKept.length === kept.length) {
+    trackedKept.forEach((control, index) => {
+      const original = kept[index]!.element;
+      if (control.toString() === original.toString() || controlTextAndRevisions(control) !== controlTextAndRevisions(original)) return;
+      const replacement = trackedDocument.importNode(original, true) as Element;
+      control.parentNode!.replaceChild(replacement, control);
+      trackedKept[index] = replacement;
+      restored = true;
+    });
   }
+  const trackedIndex = firstMismatch(trackedKept, kept);
+  if (trackedIndex >= 0) fail('tracked', trackedIndex, trackedKept.length, kept.length);
+  if (trackedGone.length !== gone.length) fail('tracked', Math.min(trackedGone.length, gone.length), trackedGone.length, gone.length, true);
+  gone.forEach(({ element }, index) => {
+    const control = trackedGone[index]!;
+    const deleted = (Array.from(control.getElementsByTagNameNS(OOXML.W_NS, 't')) as Element[]).every((text) => !text.textContent);
+    if (!deleted || controlProperties(control) !== controlProperties(element) || controlText(control) !== controlText(element)) {
+      fail('tracked', index, trackedGone.length, gone.length, true);
+    }
+  });
+
+  if (!restored) return tracked;
+  trackedZip.writeText('word/document.xml', serializeXml(trackedDocument));
+  return trackedZip.toBuffer();
 }
 
 async function documentXml(buffer: Buffer): Promise<string> {
@@ -2928,10 +2981,7 @@ export async function compileMarkdoc(
   // A no-operation replay has no comparison to represent. Preserve the exact
   // source package instead of needlessly reassembling relationship IDs and
   // turning package-normalization noise into a false formatting failure.
-  if (comparison) {
-    comparison = { ...comparison, document: await restoreContentControls(sourceBuffer, comparison.document) };
-    await verifyContentControlsPreserved(sourceBuffer, clean, comparison.document);
-  }
+  if (comparison) comparison = { ...comparison, document: await projectContentControls(sourceBuffer, clean, comparison.document) };
   let tracked = comparison?.document ?? sourceBuffer;
   if (materializations.length > 0) {
     const identity = resolvedCompilation.commentIdentity!;
