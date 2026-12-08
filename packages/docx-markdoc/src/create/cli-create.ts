@@ -808,7 +808,7 @@ async function createLocked(
       }
       const substitutionRecord: PdfRenderCopyRecord | undefined = renderCopy.substitutedBareReferenceFields === 0 ? undefined : {
         substitutedBareReferenceFields: renderCopy.substitutedBareReferenceFields,
-        note: `${plural(renderCopy.substitutedBareReferenceFields, 'bare reference field')} (REF \\t) ${renderCopy.substitutedBareReferenceFields === 1 ? 'was' : 'were'} replaced by their cached text in the copy rendered to PDF, because LibreOffice ignores \\t; the PDF does not independently render those fields, and the delivered DOCX keeps them live.`,
+        note: `${plural(renderCopy.substitutedBareReferenceFields, 'bare reference field')} (REF \\t) ${renderCopy.substitutedBareReferenceFields === 1 ? 'was' : 'were'} replaced by their cached text in the copy of the DOCX handed to LibreOffice for the PDF, because LibreOffice ignores \\t; a PDF made from that copy does not independently render those fields, and the DOCX create writes keeps them as live fields.`,
       };
       const verdict = await renderPlainPdf({
         docxPath: renderInput,
