@@ -6,7 +6,7 @@ Every export of the package root and of each subpath, with its full
 signature or members. A change to this file is a change to the public
 surface: review it as one.
 
-Exports: 94
+Exports: 95
 
 ## `AncillaryBindingLocator` (interface)
 
@@ -402,7 +402,7 @@ unalignedExpectedParagraphs: number
 ## `FormattingScope` (type)
 
 ```ts
-"section" | "table" | "run" | "paragraph"
+"section" | "table" | "paragraph" | "run"
 ```
 
 ## `MC_NAMESPACE` (value)
@@ -541,6 +541,7 @@ picture?: UnrepresentedPictureChange | undefined
 role?: "default" | "first" | "even" | undefined
 scope: UnrepresentedChangeScope
 sectionIndex: number
+style?: UnrepresentedStyleChange | undefined
 table?: UnrepresentedTableChange | undefined
 ```
 
@@ -553,7 +554,7 @@ table?: UnrepresentedTableChange | undefined
 ## `UnrepresentedChangeScope` (type)
 
 ```ts
-"header" | "footer" | "section" | "contentControl" | "picture" | "drawing" | "table" | "numbering"
+"header" | "footer" | "section" | "contentControl" | "picture" | "drawing" | "table" | "numbering" | "style"
 ```
 
 ## `UnrepresentedContentControlChange` (interface)
@@ -603,6 +604,15 @@ projection: "accept" | "reject"
 relationshipId: string
 story: "header" | "footer" | "footnote" | "endnote" | "body"
 target?: string | undefined
+```
+
+## `UnrepresentedStyleChange` (interface)
+
+```ts
+elements: Array<string>
+partPath: string
+styleId: string
+type: "table" | "numbering" | "paragraph" | "character"
 ```
 
 ## `UnrepresentedTableChange` (interface)

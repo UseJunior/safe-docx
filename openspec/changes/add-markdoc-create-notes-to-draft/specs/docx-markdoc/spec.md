@@ -13,6 +13,8 @@ mode. An internal note SHALL reach the DOCX only in comments mode with the
 SHALL then end in ` - INTERNAL COMMENTS INCLUDED`. The certificate SHALL
 verify the rendered notes and that the text of every note that is not
 rendered appears in no part of the package, each with a negative control.
+Text the source renders anyway SHALL not count as the text of a note that is
+not rendered, so a note may quote it.
 
 #### Scenario: [SDX-MDOC-NTD-01] comments mode puts one comment over exactly the anchor and no internal text in the package
 - **GIVEN** the issue repro: "The Provider will deliver the {% ntd id="term" %}Services within 30 days{% /ntd %}." with an external-facing rationale "Confirm the delivery period." and an internal rationale "Market range is 30 to 60 days."
@@ -74,7 +76,19 @@ rendered appears in no part of the package, each with a negative control.
 - **AND** a comment range moved, with its reference, to an identical span in another paragraph SHALL fail the placement check
 - **AND** one sentence of a two-sentence internal note leaked into the body, and an internal sentence leaked into an attribute value written with a character reference, SHALL each be named as a leak
 - **AND** an author footnote with the same text as a note footnote SHALL not be taken for the note
-- **AND** a dropped note whose text the body also shows SHALL fail the notes check as unverifiable
+
+#### Scenario: [SDX-MDOC-NTD-11] a dropped note may quote text the source renders and the rest of it is still searched
+- **GIVEN** the clause "The Provider will perform the {% ntd id="term" %}Services within 30 days{% /ntd %} of the Effective Date." and an internal rationale "Client asked about this line: The Provider will perform the Services within 30 days of the Effective Date. Push for 45."
+- **WHEN** it is created in comments, footnotes and none modes
+- **THEN** each build SHALL pass, the notes check leaving the quoted sentence out of the leak search (`shownTexts` 1) and still searching the whole note and "Client asked about this line:" (`checkedTexts` 2), with its leak negative controls detected
+- **AND** an internal note "<the clause> Push for 45 days and walk away at 60." whose unquoted sentence, or whole text, a lowering transform appends to the body SHALL fail with `CREATION_VERIFICATION_FAILED`, the notes check naming `word/document.xml`, and neither the error nor the certificate SHALL contain that sentence
+- **AND** an internal note that is only the clause SHALL build, the certificate recording nothing searched (`checkedTexts` 0, `fullyShownNotes` 1) and its leak negative control as not applicable, and the CLI summary SHALL say that the note only quotes text the document shows
+- **AND** a sentence that wraps the clause in internal words, and the clause in other letter case, SHALL be searched and found when leaked, while the clause typed with doubled spaces SHALL count as the clause
+- **AND** a note quoting the frontmatter `title` or `header` SHALL count as quoting rendered text, while a note "legal" under `heading-numbers: legal`, a setting never written as text, SHALL be searched and found when leaked, as SHALL a note "PAGE of" under a `page-of-total` footer, whose page fields the DOCX shows as numbers
+- **AND** a note quoting a body sentence without its author footnote's reference mark SHALL count as quoting rendered text
+- **AND** one dropped note that is only the clause beside another with internal text SHALL run the leak negative controls
+- **AND** an internal note whose first paragraph is only the clause and whose second is internal text SHALL pass with its leak negative controls detected
+- **AND** an internal note quoting an external-facing note SHALL leave the quote out in comments and footnotes modes, and search it in none mode, where the external note is dropped too
 
 #### Scenario: [SDX-MDOC-NTD-09] pull refuses a source with notes and leaves it untouched
 - **GIVEN** a created document whose source holds notes, edited in Word

@@ -7,7 +7,16 @@ import { keptWithNextBeforeStyle } from './keep-next-rules.js';
 import { readPullDocx, type PullDocx, type PullParagraph, type PullStory } from './pull-docx.js';
 import { sourceHasNotes } from './notes.js';
 import { buildSourceMap, lineStartsOf, type SourceHolder, type SourceMap, type SourceParagraph, type SourcePiece } from './pull-source.js';
-import { PARAGRAPH_LAYOUT_FIRST_LINE_INDENTS, PARAGRAPH_LAYOUT_HANGING_INDENTS, PARAGRAPH_LAYOUT_LEFT_INDENTS, RUNNING_TEXT_KEYS } from './validate.js';
+import {
+  PARAGRAPH_LAYOUT_FIRST_LINE_INDENTS,
+  PARAGRAPH_LAYOUT_HANGING_INDENTS,
+  PARAGRAPH_LAYOUT_LEFT_INDENTS,
+  PARAGRAPH_LAYOUT_TAB_LEADERS,
+  PARAGRAPH_LAYOUT_TAB_POSITIONS,
+  RUNNING_TEXT_KEYS,
+  formatParagraphLayoutTabs,
+  type ParagraphLayoutTabStop,
+} from './validate.js';
 
 /**
  * Something in the edited DOCX that `pull` reports but does not write into
@@ -399,6 +408,30 @@ export function escapeInline(text: string, atLineStart: boolean): string {
   return lines.join('\\\n');
 }
 
+/**
+ * Escaped new text for a `{% paragraph-layout %}` paragraph with each TAB that
+ * would start or end a source line written as `&#9;`, which Markdoc reads as
+ * a TAB: Markdown strips a raw TAB there, and create refuses one. The text
+ * goes between `at` and `end` in `source`; a TAB after one of its own line
+ * breaks starts a line too. A TAB right inside an emphasis delimiter
+ * (`**Beta<TAB>**`) is written as `&#9;` as well: whitespace there would stop
+ * the delimiter closing, and an entity does not.
+ */
+function tabsAtLineEdges(escaped: string, source: string, at: number, end: number): string {
+  const lineStart = source.lastIndexOf('\n', at - 1) + 1;
+  const lineEnd = source.indexOf('\n', end);
+  const startsLine = /^[ \t]*$/u.test(source.slice(lineStart, at)) || /[*_]$/u.test(source.slice(lineStart, at));
+  const endsLine = /^[ \t]*\r?$/u.test(source.slice(end, lineEnd === -1 ? source.length : lineEnd)) || /^[*_]/u.test(source.slice(end));
+  let out = escaped.replace(/(\\\n)(\t+)/gu, (_, br: string, tabs: string) => br + '&#9;'.repeat(tabs.length));
+  if (startsLine) out = out.replace(/^\t+/u, (tabs) => '&#9;'.repeat(tabs.length));
+  if (endsLine) {
+    let trail = out.length;
+    while (trail > 0 && out[trail - 1] === '\t') trail -= 1;
+    out = out.slice(0, trail) + '&#9;'.repeat(out.length - trail);
+  }
+  return out;
+}
+
 /** Text as a Markdoc attribute string's content. */
 function escapeAttribute(text: string): string {
   return text.replace(/[\\"]/gu, (char) => `\\${char}`);
@@ -750,7 +783,8 @@ function planHunk(
   const inserted = edited.text.slice(hunk.eStart, hunk.eEnd);
   const insertedFormats = edited.formats.slice(hunk.eStart, hunk.eEnd);
   const wanted = inserted ? leadingFormat(insertedFormats, inserted) : undefined;
-  if (inserted.includes('\t')) return new PlanProblem('PULL_UNEXPRESSIBLE_TEXT', 'the new text holds a tab, which creation Markdoc cannot write');
+  // A `{% paragraph-layout %}` paragraph writes a TAB as typed (it lowers to a tab run); no other paragraph can.
+  if (inserted.includes('\t') && paragraph.kind !== 'laid-out') return new PlanProblem('PULL_UNEXPRESSIBLE_TEXT', 'the new text holds a tab, which creation Markdoc writes only in a {% paragraph-layout %} paragraph');
   const mixed = () => {
     if (new Set(insertedFormats.filter((_, index) => inserted[index]!.trim())).size > 1) {
       notes.push({ code: 'PULL_DIRECT_FORMATTING', message: `the new text "${inserted}" mixes formatting (${[...new Set(insertedFormats)].map(describeFormat).join('; ')}); it is written with the formatting of the text around it` });
@@ -763,7 +797,11 @@ function planHunk(
     return out;
   };
   const depth = (id: number) => chain(id).length;
-  const escape = (holder: number, at: number, text: string) => (holderById.get(holder)?.kind === 'attribute' ? escapeAttribute(text) : escapeInline(text, atLineStart(source, at)));
+  const escape = (holder: number, at: number, text: string, end = at) => {
+    if (holderById.get(holder)?.kind === 'attribute') return escapeAttribute(text);
+    const escaped = escapeInline(text, atLineStart(source, at));
+    return paragraph.kind === 'laid-out' ? tabsAtLineEdges(escaped, source, at, end) : escaped;
+  };
   const notFormatted = (holder: number) => {
     const format = holderFormat(paragraph, built, holder);
     if (wanted !== undefined && format !== undefined && format !== wanted) {
@@ -882,7 +920,7 @@ function planHunk(
   const splices = groups.map((group) => {
     const start = group[0]!.rawStart;
     const end = group.at(-1)!.rawEnd;
-    return { start, end, text: group === target ? escape(group[0]!.parent, start, inserted) : '' };
+    return { start, end, text: group === target ? escape(group[0]!.parent, start, inserted, end) : '' };
   });
   // Replacing a whole container or cross-reference removes its markup on purpose; the skeleton check then does not apply.
   const removesMarkup = units.some((unit) => unit.holder !== undefined || unit.crossReference);
@@ -924,8 +962,40 @@ function addedInline(paragraph: PullParagraph, notes: PullDiagnostic[], where: s
 const LAYOUT_ALIGN: Record<string, string> = { left: 'left', start: 'left', center: 'center', right: 'right', end: 'right', both: 'justify' };
 
 /**
+ * `w:tab w:val` values a `tabs` alignment writes. `start` and `end` are left
+ * out: they depend on the paragraph's direction and would rebuild as `left`
+ * and `right`, which the formatting check reads as a change, so a paragraph
+ * with one is left to that check.
+ */
+const LAYOUT_TAB_ALIGN: Record<string, ParagraphLayoutTabStop['align']> = { left: 'left', center: 'center', right: 'right', decimal: 'decimal' };
+
+/**
+ * A paragraph's own tab stops as a `tabs` value, from the properties
+ * signature's `tabs(tab(leader=… pos=… val=…) …)`; undefined when it has none
+ * or has one the tag cannot write (a bar, clear, start or end stop, another
+ * leader, a position off the tag's list, or stops out of order).
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.37
+ */
+function paragraphLayoutTabs(tabs: string): string | undefined {
+  const stops: ParagraphLayoutTabStop[] = [];
+  for (const [, inner = ''] of tabs.matchAll(/tab\(([^()]*)\)/gu)) {
+    const attributes = new Map(inner.split(' ').filter(Boolean).map((pair) => pair.split('=') as [string, string]));
+    const position = String(Number(attributes.get('pos') ?? '') / 1440);
+    const align = LAYOUT_TAB_ALIGN[attributes.get('val') ?? ''];
+    const leader = attributes.get('leader') ?? 'none';
+    if (!/^\d+$/u.test(attributes.get('pos') ?? '') || !PARAGRAPH_LAYOUT_TAB_POSITIONS.includes(position) || !align) return undefined;
+    if (!(PARAGRAPH_LAYOUT_TAB_LEADERS as readonly string[]).includes(leader)) return undefined;
+    if ([...attributes.keys()].some((name) => !['pos', 'val', 'leader'].includes(name))) return undefined;
+    if (stops.length > 0 && Number(stops.at(-1)!.position) >= Number(position)) return undefined;
+    stops.push({ position, align, leader: leader as ParagraphLayoutTabStop['leader'] });
+  }
+  return stops.length > 0 ? formatParagraphLayoutTabs(stops) : undefined;
+}
+
+/**
  * The `{% paragraph-layout %}` attributes that write a body paragraph's own
- * alignment, left/first-line/hanging indent and keep-with-next/keep-lines, or undefined when it sets none or sets a
+ * alignment, left/first-line/hanging indent, tab stops and keep-with-next/keep-lines, or undefined when it sets none or sets a
  * value the tag's closed vocabulary cannot write (left to the formatting check).
  */
 function paragraphLayoutAttributes(paragraph: PullParagraph, generatedKeep = false): string | undefined {
@@ -933,10 +1003,13 @@ function paragraphLayoutAttributes(paragraph: PullParagraph, generatedKeep = fal
   // The raw value: the signature reads `distribute` as `both`, which the tag would rebuild as plain justification.
   const jc = paragraph.alignmentValue;
   const ind = parts.find((part) => part.startsWith('ind(') && part.endsWith(')'))?.slice(4, -1);
+  const tabsPart = parts.find((part) => part.startsWith('tabs(') && part.endsWith(')'))?.slice(5, -1);
+  const tabs = tabsPart === undefined ? undefined : paragraphLayoutTabs(tabsPart);
+  if (tabsPart !== undefined && tabs === undefined) return undefined;
   // Before a legend or a signature block create sets keep-with-next itself; the tag would only repeat it.
   const keepNext = parts.includes('keepNext=true') && !generatedKeep;
   const keepLines = parts.includes('keepLines=true');
-  if (jc === undefined && ind === undefined && !keepNext && !keepLines) return undefined;
+  if (jc === undefined && ind === undefined && tabs === undefined && !keepNext && !keepLines) return undefined;
   const attributes: string[] = [];
   if (jc !== undefined) {
     if (!LAYOUT_ALIGN[jc]) return undefined;
@@ -961,6 +1034,7 @@ function paragraphLayoutAttributes(paragraph: PullParagraph, generatedKeep = fal
     if (firstLine !== undefined) attributes.push(`indent-first="${firstLine}"`);
     if (hanging !== undefined) attributes.push(`indent-hanging="${hanging}"`);
   }
+  if (tabs !== undefined) attributes.push(`tabs="${tabs}"`);
   if (keepNext) attributes.push('keep-with-next=true');
   if (keepLines) attributes.push('keep-lines=true');
   return attributes.length > 0 ? attributes.join(' ') : undefined;
@@ -976,12 +1050,15 @@ type AddedBlock = { kind: 'plain' | 'list' | 'quote'; markdown: string };
  */
 function addedBlock(paragraph: PullParagraph, notes: PullDiagnostic[], where: string, next: PullParagraph | undefined, profileStyles: ReadonlyMap<string, string>): AddedBlock | PlanProblem {
   if (!paragraph.text.trim()) return new PlanProblem('PULL_UNMAPPED_INSERTION', 'an empty paragraph cannot be written in creation Markdoc');
-  if (paragraph.text.includes('\t')) return new PlanProblem('PULL_UNEXPRESSIBLE_TEXT', 'the paragraph holds a tab, which creation Markdoc cannot write');
-  if (paragraph.text !== paragraph.text.trim()) return new PlanProblem('PULL_UNEXPRESSIBLE_TEXT', 'the paragraph starts or ends with spaces, which creation Markdoc cannot write');
+  // A TAB may start or end it: the one-line `{% paragraph-layout %}` it is written in keeps it (checked below).
+  const core = paragraph.text.replace(/^\t+|\t+$/gu, '');
+  if (core !== core.trim()) return new PlanProblem('PULL_UNEXPRESSIBLE_TEXT', 'the paragraph starts or ends with spaces, which creation Markdoc cannot write');
   if (paragraph.fields.length > 0 || paragraph.crossReferences.length > 0) return new PlanProblem('PULL_FIELD_CHANGED', `the paragraph holds fields (${[...paragraph.fields, ...paragraph.crossReferences.map(() => 'REF')].join(', ')}), which pull does not write`);
   if (paragraph.footnoteReferences.length > 0) return new PlanProblem('PULL_FOOTNOTES_CHANGED', 'the paragraph holds a footnote reference, which pull does not write');
   const inline = addedInline(paragraph, notes, where);
   const style = paragraph.style;
+  const tabOutsideLayout = () => new PlanProblem('PULL_UNEXPRESSIBLE_TEXT', 'the paragraph holds a tab, which creation Markdoc writes only in a {% paragraph-layout %} paragraph (a body paragraph with its own layout or tab stops, or one in a profile style)');
+  if (paragraph.text.includes('\t') && (paragraph.numbered || (style !== undefined && style !== CREATION_STYLE.body && !profileStyles.has(style)))) return tabOutsideLayout();
   if (paragraph.numbered || style === CREATION_STYLE.list) return { kind: 'list', markdown: inline };
   switch (style) {
     case CREATION_STYLE.title:
@@ -1000,6 +1077,8 @@ function addedBlock(paragraph: PullParagraph, notes: PullDiagnostic[], where: st
     case CREATION_STYLE.body: {
       // A body paragraph with its own alignment or indent, as a retyped `{% paragraph-layout %}` paragraph keeps.
       const layout = paragraphLayoutAttributes(paragraph, keptWithNextBeforeStyle(next?.style));
+      // A TAB is written as typed only inside a `{% paragraph-layout %}`, where it lowers to a tab run.
+      if (!layout && paragraph.text.includes('\t')) return tabOutsideLayout();
       return { kind: 'plain', markdown: layout ? `{% paragraph-layout ${layout} %}${inline}{% /paragraph-layout %}` : inline };
     }
     default: {
@@ -1009,6 +1088,7 @@ function addedBlock(paragraph: PullParagraph, notes: PullDiagnostic[], where: st
         const layout = paragraphLayoutAttributes(paragraph, keptWithNextBeforeStyle(next?.style));
         return { kind: 'plain', markdown: `{% paragraph-layout style=${JSON.stringify(name)}${layout ? ` ${layout}` : ''} %}${inline}{% /paragraph-layout %}` };
       }
+      if (paragraph.text.includes('\t')) return tabOutsideLayout();
       notes.push({ code: 'PULL_ADDED_PARAGRAPH_STYLE', message: `${where} has paragraph style '${style}', which create does not express; it is written as a body paragraph` });
       return { kind: 'plain', markdown: inline };
     }

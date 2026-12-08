@@ -60,6 +60,7 @@ export type {
   UnrepresentedPictureChange,
   UnrepresentedTableChange,
   UnrepresentedNumberingChange,
+  UnrepresentedStyleChange,
   TaggedPublicationSafetyCheckName,
   TaggedPublicationSafetyChecks,
 } from './compare-types.js';

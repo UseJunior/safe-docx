@@ -21,6 +21,7 @@ import {
 import { keepsPreviousWithNext, type KeepNextBlockKind } from './keep-next-rules.js';
 import { HEADING_CLAUSE_ILVL, RUN_IN_NUM_ID_PREFIX } from './list-numbering.js';
 import { CreationTheme, creationPlugins } from './theme.js';
+import { findBareReferenceText, resolveBareReferences, type BareCrossReference } from './bare-references.js';
 import { applyCreationNotes, noteRendering, type CreationNotesOptions, type CreationNotesSettings } from './notes.js';
 import {
   FIRST_PAGE_NONE,
@@ -77,7 +78,8 @@ export type CreationProjection = {
    * Parallel to `paragraphs`: each body paragraph's profile style, direct
    * alignment and indents as written in its `w:pPr` (see
    * {@link paragraphLayoutToken}), or null when it has none. Only a
-   * `{% paragraph-layout %}` paragraph has one.
+   * `{% paragraph-layout %}` paragraph has one. It names its tab stops and
+   * counts its tab runs.
    */
   layouts: Array<string | null>;
   footers: FooterProjection[];
@@ -91,14 +93,18 @@ export type CreationProjection = {
 const JC_VALUES: Readonly<Record<NonNullable<ParagraphSpec['alignment']>, string>> = { left: 'left', center: 'center', right: 'right', justify: 'both' };
 
 /**
- * A paragraph's direct alignment and indents as one token, in the form the
- * read-back writes from `w:pPr`: `pStyle=<id>` when the paragraph is in a
- * profile style (not one of {@link HOUSE_PARAGRAPH_STYLE_IDS}), then
- * `jc=<val>`, `ind.<attribute>=<twips>` for each indent, then `keepNext` and
- * `keepLines` when set, such as `pStyle=Definition jc=left ind.left=720
- * ind.hanging=720 keepNext`; null when the paragraph sets none.
+ * A paragraph's direct alignment, indents and tab stops as one token, in the
+ * form the read-back writes from `w:pPr`: `pStyle=<id>` when the paragraph is
+ * in a profile style (not one of {@link HOUSE_PARAGRAPH_STYLE_IDS}), then
+ * `jc=<val>`, `ind.<attribute>=<twips>` for each indent,
+ * `tab.<align>=<twips>` for each tab stop (`/<leader>` after it when it has
+ * one), then `keepNext` and `keepLines` when set, such as `pStyle=Definition
+ * jc=left ind.left=720 ind.hanging=720 keepNext`; null when the paragraph sets
+ * none. A paragraph that sets any of them and has tab runs ends with
+ * `tabRuns=<count>`: a TAB character inside `w:t` reads back as the same text
+ * as a `w:tab` run, so the count is what tells them apart.
  */
-export function paragraphLayoutToken(paragraph: Pick<ParagraphSpec, 'styleId' | 'alignment' | 'indent' | 'keepNext' | 'keepLines'>): string | null {
+export function paragraphLayoutToken(paragraph: Pick<ParagraphSpec, 'styleId' | 'alignment' | 'indent' | 'tabs' | 'keepNext' | 'keepLines'> & { runs?: readonly InlineSpec[] }): string | null {
   const parts: string[] = [];
   if (paragraph.styleId !== undefined && !HOUSE_PARAGRAPH_STYLE_IDS.has(paragraph.styleId)) parts.push(`pStyle=${paragraph.styleId}`);
   if (paragraph.alignment) parts.push(`jc=${JC_VALUES[paragraph.alignment]}`);
@@ -107,9 +113,12 @@ export function paragraphLayoutToken(paragraph: Pick<ParagraphSpec, 'styleId' | 
   if (indent.rightTwips !== undefined) parts.push(`ind.right=${indent.rightTwips}`);
   if (indent.firstLineTwips !== undefined) parts.push(`ind.firstLine=${indent.firstLineTwips}`);
   if (indent.hangingTwips !== undefined) parts.push(`ind.hanging=${indent.hangingTwips}`);
+  for (const stop of paragraph.tabs ?? []) parts.push(`tab.${stop.align}=${stop.posTwips}${stop.leader && stop.leader !== 'none' ? `/${stop.leader}` : ''}`);
   // An explicit false is written as w:val="0", which cancels a keep flag the paragraph's style sets.
   if (paragraph.keepNext !== undefined) parts.push(paragraph.keepNext ? 'keepNext' : 'keepNext=off');
   if (paragraph.keepLines !== undefined) parts.push(paragraph.keepLines ? 'keepLines' : 'keepLines=off');
+  const tabRuns = (paragraph.runs ?? []).filter((run) => run.kind === 'tab').length;
+  if (parts.length > 0 && tabRuns > 0) parts.push(`tabRuns=${tabRuns}`);
   return parts.length > 0 ? parts.join(' ') : null;
 }
 
@@ -140,6 +149,24 @@ export type CreationLowering = {
    * text is recorded here.
    */
   notes: { settings: CreationNotesSettings; anchors: Array<{ id: string; text: string; notes: Array<{ visibility: 'internal' | 'external-facing'; rendered: 'comment' | 'footnote' | null; metadata: string[] }> }> };
+  /**
+   * `XREF_BARE_TEXT` warnings (#1711): each section or article reference typed
+   * as plain text instead of an `{% xref %}`, with the `{% #id %}` targets whose
+   * number it matches. They never change the document; see `bare-references.ts`.
+   * Empty unless the lowering ran with `scanBareReferences` (`--warn-on-bare-xref` or `--fail-on-bare-xref`, #1741).
+   */
+  bareReferences: BareCrossReference[];
+};
+
+/** Options of {@link lowerCreationMarkdoc} that change what it reports, never what it renders. */
+export type CreationLoweringOptions = {
+  /**
+   * `--warn-on-bare-xref` and `--fail-on-bare-xref` (#1741): scan the source for section and article references
+   * typed as plain text and report them in `bareReferences`. Off by default,
+   * so a source that types its references, as most agreements do, is not
+   * reported on.
+   */
+  scanBareReferences?: boolean;
 };
 
 type FooterDeclaration = {
@@ -430,11 +457,12 @@ function listItems(list: MarkdocNode): MarkdocNode[] {
 }
 
 /** Put each `{% #id %}` on the paragraph its heading or list item rendered to, as a bookmark. */
-function bookmarkTargets(node: MarkdocNode, blocks: BlockSpec[]): void {
+function bookmarkTargets(node: MarkdocNode, blocks: BlockSpec[], ids: Map<string, string>): void {
   const mark = (target: MarkdocNode, block: BlockSpec | undefined) => {
     if (target.attributes.id === undefined) return;
     if (block?.kind !== 'paragraph') throw new Error(`id '${String(target.attributes.id)}' did not render to a paragraph`);
     block.bookmark = bookmarkNameForSlug(String(target.attributes.id));
+    ids.set(block.bookmark, String(target.attributes.id));
   };
   if (node.type === 'heading') mark(node, blocks[0]);
   const tag = node.type === 'tag' ? node : soleInlineTag(node);
@@ -696,15 +724,19 @@ function applyNeighbourRules(section: SectionState, profile: CreationProfile): v
  *
  * @see https://github.com/UseJunior/safe-docx/issues/1162
  */
-export function lowerCreationMarkdoc(source: string, profileInput?: unknown, notesOptions: CreationNotesOptions = {}): CreationLowering {
+export function lowerCreationMarkdoc(source: string, profileInput?: unknown, notesOptions: CreationNotesOptions = {}, options: CreationLoweringOptions = {}): CreationLowering {
   const profile = resolveCreationProfile(profileInput);
   checkCreationSourceCharacters(source);
   const ast = Markdoc.parse(source);
   const frontmatter = parseCreationFrontmatter(ast.attributes.frontmatter as string | undefined);
+  // Read before notes resolution rewrites the tree: rationale blocks are skipped, anchors read through.
+  // Only on request (--warn-on-bare-xref, --fail-on-bare-xref; #1741): by default typed references are the author's choice and are not scanned.
+  const bareText = options.scanBareReferences ? findBareReferenceText(ast, source) : [];
   // Notes to draft resolve first, so the rest of the grammar sees footnotes, anchors or plain text (#1708).
   const originalIndex = new Map<MarkdocNode, number>();
   const notes = applyCreationNotes(ast, notesOptions, profile, originalIndex);
   validateCreationAst(ast.children, {
+    source,
     fillIns: frontmatter.fillIns ?? 'markup',
     ...(frontmatter.headingNumbers ? { headingNumbers: frontmatter.headingNumbers } : {}),
     ...(profile.paragraphStyles ? { paragraphStyles: profile.paragraphStyles } : {}),
@@ -749,6 +781,8 @@ export function lowerCreationMarkdoc(source: string, profileInput?: unknown, not
   const sections: SectionState[] = [{ entries: [], ...(firstFooter ? { footer: firstFooter } : {}), ...(firstHeader ? { header: firstHeader } : {}) }];
   let pendingPageBreak: MarkdocNode | null = null;
   let titleBlocks: BlockSpec[] | undefined;
+  // Each target's id by its bookmark name.
+  const targetIds = new Map<string, string>();
   for (const [position, node] of ast.children.entries()) {
     const nodeIndex = originalIndex.get(node) ?? position;
     const tag = node.type === 'tag' ? node : soleInlineTag(node);
@@ -771,7 +805,7 @@ export function lowerCreationMarkdoc(source: string, profileInput?: unknown, not
       continue;
     }
     const blocks = api.renderBlocks([node], { listDepth: 0 });
-    bookmarkTargets(node, blocks);
+    bookmarkTargets(node, blocks, targetIds);
     const kind = kindOf(node);
     if (kind === 'title' && titleBlocks === undefined) titleBlocks = blocks;
     current.entries.push({ kind, ...(lineOf(node) === undefined ? {} : { line: lineOf(node)! }), blocks, pageBreakBefore: pendingPageBreak !== null, node: nodeIndex });
@@ -824,6 +858,9 @@ export function lowerCreationMarkdoc(source: string, profileInput?: unknown, not
     };
   });
   const references = referenceTexts(specSections, theme.numbering);
+  // The numbers xref would show, from the same computation that writes each REF field's cached result.
+  const numberedTargets = bareText.length === 0 ? [] : [...references.texts].flatMap(([bookmark, text]) => (text.full === undefined ? [] : [{ id: targetIds.get(bookmark) ?? bookmark, full: text.full }]));
+  const bareReferences = resolveBareReferences(bareText, numberedTargets);
   const toc = fillTableOfContents(specSections, theme, references);
   if (toc) {
     // The entry that rendered the placeholder holds its paragraphs too, for `paragraphEntries`.
@@ -906,5 +943,6 @@ export function lowerCreationMarkdoc(source: string, profileInput?: unknown, not
         notes: anchor.rationales.map((rationale) => ({ visibility: rationale.visibility, rendered: noteRendering(rationale, notes.settings), metadata: Object.keys(rationale.metadata) })),
       })),
     },
+    bareReferences,
   };
 }

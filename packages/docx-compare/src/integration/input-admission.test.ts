@@ -130,6 +130,24 @@ describe('input admission', () => {
     60_000,
   );
 
+  test('an entry name that is not a relative package path is INPUT_UNSAFE_ENTRY_NAME', async () => {
+    const valid = await validDocx();
+    for (const name of ['../evil.xml', '/evil.xml', 'C:/evil.xml', '..\\evil.xml', '/duplicate entry path.xml']) {
+      const crafted = await rezip(valid, (zip) => { zip.file(name, '<x/>', { createFolders: false }); });
+      expect(await refusal(crafted), name).toEqual({ info: { code: 'INPUT_UNSAFE_ENTRY_NAME', family: 'ComparisonInputError' }, side: 'revised' });
+    }
+    // A ../word/document.xml stored ahead of the real part loads under the
+    // same name, so it is refused as a duplicate before any part is read.
+    const source = await JSZip.loadAsync(valid);
+    const shadowed = new JSZip();
+    shadowed.file('../word/document.xml', '<w:document/>', { createFolders: false });
+    for (const file of Object.values(source.files)) {
+      if (!file.dir) shadowed.file(file.name, await file.async('uint8array'), { createFolders: false });
+    }
+    const shadow = await shadowed.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+    expect((await refusal(shadow)).info?.code).toBe('INPUT_DUPLICATE_ENTRY');
+  });
+
   test('an entry whose size header lies is stopped on the inflate stream', async () => {
     const payload = Buffer.alloc(3 * 1024 * 1024, 0x41);
     const honest = await rezip(await validDocx(), (zip) => { zip.file('word/media/lie.bin', payload); });

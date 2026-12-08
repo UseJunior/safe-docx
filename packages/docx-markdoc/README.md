@@ -202,6 +202,69 @@ fixed date, so importing the same `source.docx` again reproduces the same
 anchored copy, so later compilation is stateless and never needs an editing
 session. The caller's original bytes remain untouched.
 
+### Content controls in imported documents
+
+A content control inside a paragraph (an inline `w:sdt`, such as a company
+name bound to a custom XML part) imports as its text, and its paragraph is
+editable. Compile treats the control as one unit it never changes: an edit
+may change any text before or after it, including words typed right at its
+edge, and the control's `w:sdtPr` (alias, tag, placeholder, data binding)
+and content stay byte for byte in the clean and tracked documents. Text
+typed at the control's edge goes outside it and takes the formatting of the
+plain text beside it, never the control's (in a paragraph with no other text,
+the paragraph mark's). The diff treats the control as one unit, so a word it
+shares with the plain text beside it, or a repeat of its text nearby, does
+not stop an edit to that plain text. When that sharing forces compile to
+place each control itself, and a control's text repeats so often in the
+paragraph that its placements exceed a fixed bound, compile refuses with
+`FORMATTING_ALIGNMENT_TOO_COMPLEX`; make that edit in Word. A paragraph inserted after one
+takes its run formatting from text outside the control too, so a paragraph
+whose only text is in a control needs a `style-source` elsewhere, and a
+`format-source` must name text outside every control. Block-level controls
+around whole paragraphs, in the body or a table cell, work as before.
+
+Compile, and `validate` with the anchored source, fail before writing
+anything with `CONTENT_CONTROL_EDIT_UNSUPPORTED`, naming the control by its
+alias and tag, for an edit that:
+
+- changes the control's text or inserts inside it (reason `inside`);
+- removes text on both sides of its edge (`crosses-edge`);
+- deletes the paragraph that holds it (`delete-paragraph`);
+- uses `retain-format` on text inside it (`retain-format`).
+
+The tracked comparison can rewrite a control's markup without changing what
+it says (it drops an empty `w:t`, for example), even in a paragraph compile
+never edited; where a tracked control holds the same text and revisions as
+the source control, compile puts the source control back. The certificate
+then checks, in order, and fails with `CONTENT_CONTROL_PROJECTION_FAILED`
+otherwise: the clean document holds every control it keeps byte for byte;
+in the tracked document, the live and inserted controls (the accept-all
+view) match the clean document's byte for byte, and the live and deleted
+controls (the reject-all view) match the source's, a live one byte for byte
+and a deleted one, whose text is `w:delText`, by its `w:sdtPr` and text.
+`delete-table-row` removes the controls in its row, so the
+clean document drops them and the tracked document shows each one deleted
+with its source properties and text (if the comparison matches the deleted
+row to another row holding the same text, compile refuses). A row the
+comparison replaces whole, as it does for `insert-table-column`, shows its
+controls deleted and inserted, which satisfies both views.
+
+Change the text inside a control, or delete it, in Word.
+
+A control nested inside another inline element (a tracked change, smart tag
+or custom XML element) has no edge compile can write beside, so its
+paragraph is read-only and an edit of it fails with
+`CONTENT_CONTROL_EDIT_UNSUPPORTED` (reason `nested-content-control`). A
+control in a paragraph with a cross-reference, a complex field (`w:fldChar`)
+or a hyperlink keeps that paragraph read-only, as those structures already
+do; a simple field (`w:fldSimple`) beside a control follows the same rules as
+anywhere else.
+
+`ImportResult.contentControls` lists each `protected` control (paragraph,
+offsets in its text, text, alias, tag) and each `readOnly` paragraph with
+its reason; the CLI prints a `note CONTENT_CONTROL_PROTECTED` or
+`warning CONTENT_CONTROL_READ_ONLY` line for each.
+
 ## Existing headers and footers
 
 Import also inventories each relationship-selected physical header or footer
@@ -241,9 +304,11 @@ preserved; ordinary text beside them can be edited.
 This is bounded paragraph authoring, not header/footer creation or structural
 editing. Markdoc cannot add, remove, rebind, or partly alias a story; change
 section selectors, tables, drawings, fields, content controls, or nested text
-boxes; or materialize Word comments on side-story edits. Paragraphs containing
-relationship-backed or unsupported content are read-only and have no operative
-Markdoc anchor; an attempted edit on an existing anchor there reports
+boxes; or materialize Word comments on side-story edits. Header and footer
+paragraphs containing relationship-backed or unsupported content, content
+controls included, are read-only and have no operative Markdoc anchor (body
+paragraphs with an inline content control are editable around it; see
+[Content controls in imported documents](#content-controls-in-imported-documents)); an attempted edit on an existing anchor there reports
 `UNSUPPORTED_STORY_CONTENT`. Unselected orphan parts remain untouched. Internal rationale
 may still accompany an edit without becoming a Word comment.
 
@@ -394,7 +459,7 @@ not silently overridden and therefore remains a deterministic no-op.
 
 Retained formatting is supported by ordinary admitted paragraph edits,
 including paragraphs in existing physical table cells. It does not broaden
-table topology or cross fields, hyperlinks, content controls, embedded objects,
+table topology or cross fields, hyperlinks, embedded objects, text inside content controls,
 or other unsupported run containers. Tracked output uses native `w:rPrChange`;
 the certificate reports declared spans, changed properties, physical property
 ranges, complete character coverage, exact interval text, the declared clean
@@ -643,6 +708,68 @@ Markdoc from `import` and does not detect creation sources, so its results
 are unchanged; a creation source fails it with `tag-undefined` and
 `MISSING_SOURCE`.
 
+Section references may be typed as plain text ("as set out in Section
+1.01"), as most agreements are written. By default neither command checks
+them: there is no warning, no `warnings` key in the JSON and no change to the
+exit code, and a reference to another document ("Section 2.01 of the Credit
+Agreement") needs no tag. An `{% xref %}` naming a missing id is still an
+error (`XREF_UNKNOWN_ID`) in every mode.
+
+With `--warn-on-bare-xref`, both `validate --create` and `create` report each typed
+reference, which does not follow renumbering the way an `{% xref %}` does
+(#1711, #1741):
+
+```bash
+docx-markdoc validate --create consent.mdoc --warn-on-bare-xref
+```
+
+```text
+warning XREF_BARE_TEXT: "Section 1.01" is plain text and will not follow renumbering; did you mean {% xref to="sec-delivery" /%}? (line 10)
+```
+
+The warning names the `{% #id %}` heading, list item or run-in paragraph whose
+number the text matches now, as create computes the number for the xref's
+cached result, and the markup to paste over it: the whole reference
+(`{% xref to="sec-delivery" /%}`) when the number already reads
+"Section 1.01" or "ARTICLE II", or the typed word followed by the xref
+(`Section {% xref to="price-adjustment" /%}`) when it is a bare number such as
+`2(b)` or a run-in `2.01`. Nothing is rewritten, the outputs are those of the
+same build without the warning, and the exit code stays 0; `validate --create`
+also lists the warnings in a `warnings` array of its JSON. With
+`--fail-on-bare-xref` (which implies the scan), each becomes an
+`ERROR XREF_BARE_TEXT` line and the command exits 1; `create` then stops
+before it makes the output directory. The rules below apply to both flags.
+
+- Always reported: `Section` with a dotted number and optional clause parts
+  (`Section 1.01`, `Section 2.04(b)(ii)`, `Section 1.01(a)(A)`,
+  `Section 14.8.1`) and `Article` with an upper-case
+  Roman numeral (`Article IV`), whether or not a target has that number; one
+  with no target says so. The word may be `Section`, `section` or `SECTION`
+  (likewise Article), not ending another word, followed by a space or a
+  no-break space.
+- Reported only when a target has that number: `Section` with an undotted
+  number (`Section 2(b)` for a list item) and `Article` with a decimal
+  (`Article 2` for a run-in article), which elsewhere usually name a statute
+  or another document.
+- Scanned: headings, paragraphs, list items, quotes, table cells and
+  footnotes, read through bold, italic, `{% u %}`, `{% smallcaps %}` and
+  note-to-draft anchors. Not scanned: the content of `{% xref %}`,
+  `{% literal %}`, `{% fill %}`, `{% tc %}` and `{% esign-anchor %}`,
+  `{% rationale %}` notes, attribute values and frontmatter (running headers
+  and footers). Under `--warn-on-bare-xref`, one way to silence the warning for a
+  reference to another document is to wrap it in `{% literal %}`
+  (`{% literal %}Section 2.01 of the Credit Agreement{% /literal %}`).
+- In a note-to-draft anchor, a heading listed by `{% toc /%}`, or a heading
+  or list item that a `{% xref show="text" /%}` shows, an xref is refused, so
+  the warning names the target and says why, with no markup to paste.
+- Not matched: plural and range forms (`Sections 1.01 and 1.02`,
+  `Section 1.01–1.02`), `§ 1.01`, `subsection 1.01`, and numbers that run on
+  into a letter, a digit, `(`, a hyphen (ASCII, Unicode or non-breaking), an
+  en dash or a minus sign (`Section 409A`, the Treasury Regulations citation
+  `Section 1.704-1(b)(2)`), and the first end of a range through a dash of
+  any kind, spaced or not (`Section 1.01 – 1.03`, `Article IV—VI`), or,
+  after a clause suffix, to another clause (`Section 1.01(a) – (c)`).
+
 `create` writes four files:
 
 - `consent.docx`;
@@ -760,15 +887,19 @@ package, determinism, read-back and brownfield-import checks:
   controls. Each mismatch is recorded with its source line and the missing
   and extra words.
 - **Paragraph layout.** When the source or the DOCX has a `{% paragraph-layout %}`
-  paragraph, the read-back compares every body paragraph's direct `w:jc` and
-  `w:ind` with what the build meant to write, and the round trip compares
+  paragraph, the read-back compares every body paragraph's direct `w:jc`,
+  `w:ind` and `w:tabs` with what the build meant to write. For a paragraph
+  that sets any of these, it also compares how many `w:tab` runs the
+  paragraph has, because a TAB character inside `w:t` reads back as the
+  same text. The round trip compares
   each tagged paragraph's text and the layout its attributes call for, read
   straight from the source, with the layout each DOCX paragraph sets
   directly, position by position over the non-empty body paragraphs. A layout
   lost, changed, moved to another paragraph (even one with the same text) or
   added where the source has none fails; each comparison has its own negative
   controls. A paragraph in a named profile style carries its `w:pStyle` in
-  the same comparison.
+  the same comparison. The source's count of a tagged paragraph's TABs is
+  compared as well, so a TAB written as a character, not as a tab, fails.
 - **Named styles.** When the style profile defines `paragraphStyles` (or
   styles.xml holds a style `create` does not declare for itself; the header
   style counts as its own only when the source declares a header, the
@@ -776,7 +907,7 @@ package, determinism, read-back and brownfield-import checks:
   styles only with a footnote), every
   named style is read back from styles.xml and compared with the profile:
   its name, the style it is based on, and exactly the alignment, indents,
-  spacing and keep flags the profile gives it, nothing more. The styles a
+  tab stops, spacing and keep flags the profile gives it, nothing more. The styles a
   named style inherits from (Normal always, Body Text when one is based on
   it) must carry only what `create` gives them, and so must the document
   defaults (the font, size and spacing from the profile). A missing,
@@ -808,7 +939,19 @@ package, determinism, read-back and brownfield-import checks:
   trailing rows followed by a table with the same header. Each footnote
   number is expected where its reference sits, and each note's text is read
   from the foot of the page (a long note may continue at the foot of the
-  next); a note must start on the page that holds its reference. LibreOffice
+  next); a note must start on the page that holds its reference. A tab
+  leader is drawn as a run of its character joined to the words around the
+  TAB (`Definitions.....17`) or on its own, and the text layer may break the
+  line beside it. After the words are aligned, a stretch where the PDF
+  differs is accepted only when the source words there spell the PDF text
+  with a leader run allowed at the TABs their paragraph writes itself (not
+  a TAB a cross-reference copies), from that paragraph's leaders; a leader
+  at a paragraph's start or end stays on its own paragraph's side and page,
+  apart from the neighbouring paragraph's words. Which stop
+  the TAB reaches is left to the layout checks. Every other word is compared
+  as it is, so a changed word beside a leader, a leader of another
+  character, and punctuation changed in any other paragraph still fail. The
+  certificate's normalization says when this applied. LibreOffice
   sometimes exports a justified line without spaces, so the raw text layer
   reads it as one long token. Such a token is split back into words only when
   it spells a run of consecutive source words exactly and the page's
@@ -970,8 +1113,20 @@ such as an unclosed tag, and headings below `###`.
   confirms each rendered note's placement and that the text of every note
   that is not rendered appears in no part of the package (body, footnotes,
   comments, headers, footers, docProps and every other part), each with a
-  negative control. A dropped note whose text the document shows anyway
-  cannot be told apart and fails the check. `pull` refuses a source with
+  negative control. Text the source renders anyway (body, footnotes,
+  headers, footers, rendered notes, and the document properties the
+  frontmatter writes, such as `title` and `author`, but not settings such as
+  `heading-numbers`) is not secret, so an internal
+  note may quote the clause it discusses: a note paragraph, or a sentence of
+  at least 16 characters, that is part of rendered text is left out of the search,
+  after whitespace is collapsed and with letter case kept, and the rest of the
+  note, including the whole paragraph when it holds more than the quote, is
+  still searched. The check's `leak.checkedTexts` counts the texts searched,
+  `leak.shownTexts` those left out as rendered text, and
+  `leak.fullyShownNotes` the dropped notes with nothing left to search (the
+  summary line counts them as `only quoting text the document shows`). The
+  leak negative controls run whenever anything is searched, and are
+  `not applicable` only when no dropped note has anything left to search. `pull` refuses a source with
   notes (`PULL_NOTES_UNSUPPORTED`) before reading the certificate or the
   edited DOCX, and writes nothing. In comments mode an anchor cannot sit in a
   heading or list item that a text cross-reference (`show="text"`) shows.
@@ -991,6 +1146,9 @@ such as an unclosed tag, and headings below `###`.
   anyone updates fields. An xref must name a numbered list item or, with
   `heading-numbers: legal` (below), a numbered heading. An xref may sit in body text, a list item, a quote, a
   table cell or a footnote, but not inside `{% fill %}` or `{% literal %}`.
+  A reference may also be typed as plain text ("Section 2(b)"); only
+  `--warn-on-bare-xref` reports it, as `warning XREF_BARE_TEXT` (see `validate --create`
+  above).
   Errors are `XREF_UNKNOWN_ID` (naming the missing id),
   `XREF_TARGET_NOT_NUMBERED`, `INVALID_CROSS_REFERENCE`, `INVALID_ID`,
   `ID_PLACEMENT`, `DUPLICATE_ID` and `ID_COLLISION`, each with its line.
@@ -1145,8 +1303,136 @@ such as an unclosed tag, and headings below `###`.
   that the style profile defines, in place of direct formatting; the other
   attributes then override it.
 
-  A tag without an attribute or text, a value outside its list, a flag set to
-  anything but `true`, a hanging indent larger than the left indent, or both
+  `tabs="..."` sets the paragraph's tab stops (`w:tabs`). Stops are separated
+  by commas, and each is a position, an alignment and an optional leader:
+
+  - the position is in inches from the left margin, `0.25` to `7.5` in steps
+    of `0.25`, never twips (`w:tab w:pos="9360"` is `6.5`), and the stops are
+    listed from left to right, one per position;
+  - the alignment is `left` (text after the TAB starts at the stop), `center`
+    (it is centred on the stop), `right` (it ends at the stop) or `decimal`
+    (its decimal point sits on the stop);
+  - the leader is `none` (the default), `dot`, `hyphen` or `underscore`: the
+    character that fills the space the TAB spans.
+
+  Inside a `{% paragraph-layout %}`, a TAB character typed in the text
+  becomes a tab (`w:tab`) that moves to the next stop, with the formatting
+  of the text it sits in: inside `{% u %}` its gap is underlined, as in
+  `By: {% u %}<TAB>{% /u %}`. There is no escape for it, and `&#9;` means
+  the same. Outside the tag a TAB stays text, as
+  before. Markdown drops the whitespace at the start and end of a line, so
+  a TAB there fails with `INVALID_PARAGRAPH_LAYOUT` and its line rather than
+  vanishing (lines end at LF, CRLF or a lone CR). A TAB that ends a
+  paragraph, as on a signature line, goes before the closing tag on the same
+  line or before a line break (`\`), and `&#9;` is kept anywhere. Whitespace
+  beside a tag standing alone on its line is not text, and a line holding
+  only whitespace is a blank line between paragraphs. A
+  paragraph in a [named style](#named-paragraph-styles) that has `tabs`
+  keeps those stops, and the paragraph's own `tabs` are added to them; a
+  stop at the same position replaces the style's, as Word reads them.
+  `tab` and `tabStops` (the WordprocessingML names) are named in the error
+  as meaning `tabs` but not accepted.
+
+  These recipes use only `{% paragraph-layout %}` attributes. `<TAB>` marks a
+  TAB character.
+
+  An exhibit index. The hanging indent and the stop are both at 1.5 inches,
+  so each title starts at the stop, and a long title wraps under the title
+  rather than under the label:
+
+  ```markdoc
+  {% paragraph-layout align="left" indent-left="1.5" indent-hanging="1.5" tabs="1.5 left" %}
+  Exhibit A<TAB>Form of Statement of Work
+
+  Exhibit B<TAB>Form of Acceptance Certificate
+  {% /paragraph-layout %}
+  ```
+
+  A table-of-contents line, written by hand. The number sits at the margin,
+  the title at a left stop, and the page number at a right stop on the
+  6.5-inch right margin (Letter with 1-inch margins), with dot leaders up to
+  it. A `{% toc /%}` builds the same lines from the headings, with field
+  page numbers.
+
+  ```markdoc
+  {% paragraph-layout align="left" tabs="0.5 left, 6.5 right dot" %}1.<TAB>Definitions<TAB>1{% /paragraph-layout %}
+  ```
+
+  A signature line. The TAB after `By:` draws an underscore leader to the
+  stop at 3.5 inches, and the line break keeps it at the end of the line:
+
+  ```markdoc
+  {% paragraph-layout align="left" tabs="3.5 left underscore" keep-with-next=true %}By:<TAB>\
+  Name: Jane Doe\
+  Title: Chief Executive Officer{% /paragraph-layout %}
+  ```
+
+  A signature page. `{% page-break /%}` starts the page, and each party's
+  block is one paragraph: `\` line breaks separate the party name, the By
+  line, the name and the title, so the block reads back in that order.
+  `keep-lines=true` keeps a block on one page, which works for a block that
+  fits on a page. `keep-with-next=true` keeps it on the page of the block
+  after it; set it only on blocks that fit on one page together. A TAB inside
+  `{% u %}` draws the signature rule, underlined up to the stop at 3.5 inches.
+  An entity that signs through another adds a `By:` line for it, as the
+  second block does, and a `Date:` line is added the same way:
+
+  ```markdoc
+  {% legend %}[Signature page follows.]{% /legend %}
+
+  {% page-break /%}
+
+  {% paragraph-layout tabs="3.5 left" keep-lines=true keep-with-next=true %}**SAMPLE PROVIDER LLC**\
+  By: {% u %}<TAB>{% /u %}\
+  Name: {% fill %}Name{% /fill %}\
+  Title: {% fill %}Title{% /fill %}{% /paragraph-layout %}
+
+  {% paragraph-layout tabs="3.5 left" keep-lines=true %}**SAMPLE CUSTOMER INC.**\
+  By: Sample Parent LP, its Manager\
+  By: {% u %}<TAB>{% /u %}\
+  Name: {% fill %}Name{% /fill %}\
+  Title: {% fill %}Title{% /fill %}{% /paragraph-layout %}
+  ```
+
+  Two blocks side by side are one paragraph with three stops. The first
+  party's rule ends at 3 inches, and the second party's lines start at 3.5
+  inches, with its rule ending at 6.5. On a line with a rule, one more TAB
+  after the underlined TAB reaches the second column; a line without a rule
+  needs two TABs. Nothing is drawn but the rules, so there are no borders. The
+  stops suit Letter with 1-inch margins, where the text is 6.5 inches wide;
+  with other margins, move them so the last stop is at the right margin
+  (`2.5 left, 3 left, 5.5 left` for 1.5-inch margins):
+
+  ```markdoc
+  {% paragraph-layout tabs="3 left, 3.5 left, 6.5 left" keep-lines=true %}**SAMPLE PROVIDER LLC**<TAB><TAB>**SAMPLE CUSTOMER INC.**\
+  By: {% u %}<TAB>{% /u %}<TAB>By: {% u %}<TAB>{% /u %}\
+  Name: {% fill %}Name{% /fill %}<TAB><TAB>Name: {% fill %}Name{% /fill %}\
+  Title: {% fill %}Title{% /fill %}<TAB><TAB>Title: {% fill %}Title{% /fill %}{% /paragraph-layout %}
+  ```
+
+  Each line of each column must fit its column: a first-column line that
+  reaches the first stop pushes its TABs to later stops, and a line that wraps
+  moves the rest of the row. The paragraph reads back row by row (both party
+  names, then both By lines), not one party after the other. For long names,
+  use stacked blocks.
+
+  `{% signer %}` stays the one-line form, a name and a date. When a reviewer
+  fills in a block in Word, `pull` writes a fill-in replaced with plain text
+  back into the source. When text typed inside the highlighted fill-in keeps
+  the highlight, `pull` writes the text as plain text and reports the
+  highlight it drops (`PULL_DIRECT_FORMATTING`), so the pull is incomplete.
+  Add or copy a party in the source, not in Word: `pull` writes a block copied
+  in Word only in part (without the underlined rule, its fill-ins as plain
+  bracketed text) and reports the difference, leaving the pull incomplete.
+
+  To use one layout many times, define a named style with `tabs` in the
+  style profile, such as `"Exhibit Index": {"align": "left", "indentLeftIn":
+  1.5, "indentHangingIn": 1.5, "tabs": "1.5 left"}`. Each entry is then
+  `{% paragraph-layout style="Exhibit Index" %}`.
+
+  A tag without an attribute or text, a value outside its list, a `tabs` value
+  that does not parse, a flag set to anything but `true`, a hanging indent
+  larger than the left indent, or both
   spellings of one flag (`keepNext=true keep-with-next=true`) fails with
   `INVALID_PARAGRAPH_LAYOUT`. A value outside its list is reported with what
   the attribute means and its unit, and with its inch value when it reads as
@@ -1225,6 +1511,8 @@ paragraph-layout vocabulary in the profile's units: `align` (`left`,
 `center`, `right`, `justify`), `indentLeftIn`, `indentFirstIn` and
 `indentHangingIn` (the same `0.25` to `2` inch values, under the same rules:
 a hanging indent at most the left indent, never with a first-line indent),
+`tabs` (a string in the tag's `tabs` syntax, such as `"0.5 left, 6.5 right
+dot"`),
 `spacingBeforePt` and `spacingAfterPt` (0 to 72 points; a style's space
 before also stands above a paragraph that follows a table, in place of the
 house spacing there), and `keepWithNext`
@@ -1429,7 +1717,11 @@ How it works:
   item of a numbered list gives its number to the next item. New text is escaped so Markdown reads it as text. Added
   paragraphs take their markup from their Word style (`#`, `##`, `###`,
   `>`, `{% center %}`, `{% legend %}`, list items, body text, a named
-  profile style as `{% paragraph-layout style="..." %}`; a paragraph added
+  profile style as `{% paragraph-layout style="..." %}`, a body paragraph with
+  its own alignment, indents or tab stops as a `{% paragraph-layout %}` with
+  those attributes, its TABs typed as TABs, and a TAB that would start or
+  end a source line, or sits just inside a `**` or `*` delimiter, as `&#9;`; a stop aligned `start` or `end` is reported
+  as formatting; a paragraph added
   between two paragraphs of one block tag is not written, and is reported
   as `PULL_UNMAPPED_INSERTION`) and their bold,
   italic, underline and small caps. A one-line header or footer text and page numbers
@@ -1461,7 +1753,7 @@ dropped without a line:
 | `PULL_NUMBERING_CHANGED`, `PULL_TABLE_STRUCTURE` | list numbering (a start value, a restart, a format, the label's look) or table structure and layout (merged cells, column widths, borders, captions) |
 | `PULL_HEADER_UNMAPPED`, `PULL_FOOTER_UNMAPPED` | running text the keys cannot express: several lines, fields (or a page number given a switch such as `\* roman`), formatting, even-page headers and footers |
 | `PULL_COMMENTS`, `PULL_FOOTNOTES_CHANGED`, `PULL_FIELD_CHANGED`, `PULL_BOOKMARKS_CHANGED`, `PULL_UNSUPPORTED_CONTENT` | comments, footnote edits or moved or reformatted footnote marks, new or changed fields, bookmarks (anchors) added, removed or moved, or a cross-referenced one resized (Word's hidden `_…` bookmarks are not compared), images, hyperlinks, content controls |
-| `PULL_UNEXPRESSIBLE_TEXT` | text creation Markdoc cannot write, such as a tab |
+| `PULL_UNEXPRESSIBLE_TEXT` | text creation Markdoc cannot write, such as a tab outside a `{% paragraph-layout %}` paragraph |
 | `PULL_PARAGRAPH_NOT_MAPPED`, `PULL_UNMAPPED_DELETION`, `PULL_UNMAPPED_INSERTION` | a paragraph, deletion or insertion pull could not place in the source |
 | `PULL_EDIT_NOT_VERIFIED`, `PULL_REBUILD_DIFFERS` | a planned change that did not read back as the edited DOCX |
 

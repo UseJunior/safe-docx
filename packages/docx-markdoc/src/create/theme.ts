@@ -6,6 +6,7 @@ import {
   SIGNATURE_LINE,
   crossReferenceStyleId,
   paragraphStyleId,
+  tabStopSpecs,
   textWidthTwips,
   twipsFromIn,
   twipsFromPt,
@@ -13,7 +14,7 @@ import {
 } from './profile.js';
 import { runInKeepsWithNext } from './keep-next-rules.js';
 import { CreationListNumbering, type HeadingNumberScheme, type RunInLevel } from './list-numbering.js';
-import { RUN_IN_TOC_LEVEL, paragraphLayoutValue, type ParagraphLayoutAlignment } from './validate.js';
+import { RUN_IN_TOC_LEVEL, paragraphLayoutValue, parseParagraphLayoutTabs, type ParagraphLayoutAlignment } from './validate.js';
 
 type TextRun = Extract<InlineSpec, { kind: 'text' }>;
 type TableOfContentsEntryRun = Extract<InlineSpec, { kind: 'tableOfContentsEntry' }>;
@@ -303,10 +304,12 @@ function contentParagraphs(node: MarkdocNode): MarkdocNode[] {
 
 /**
  * The direct paragraph properties of a `{% paragraph-layout %}`: its alignment, its
- * left, first-line and hanging indents in twips, and its keep-with-next and keep-lines flags. Validation has already held each value
- * to its closed list.
+ * left, first-line and hanging indents in twips, its tab stops (`w:tabs`, added to any its style sets) and its keep-with-next
+ * and keep-lines flags. Validation has already held each value to its closed list.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.38
  */
-export function paragraphLayoutOf(attributes: Record<string, unknown>): Pick<ParagraphSpec, 'alignment' | 'indent' | 'keepNext' | 'keepLines'> {
+export function paragraphLayoutOf(attributes: Record<string, unknown>): Pick<ParagraphSpec, 'alignment' | 'indent' | 'tabs' | 'keepNext' | 'keepLines'> {
   const align = paragraphLayoutValue(attributes.align) as ParagraphLayoutAlignment | undefined;
   const left = paragraphLayoutValue(attributes['indent-left']);
   const firstLine = paragraphLayoutValue(attributes['indent-first']);
@@ -316,9 +319,11 @@ export function paragraphLayoutOf(attributes: Record<string, unknown>): Pick<Par
     ...(firstLine === undefined ? {} : { firstLineTwips: twipsFromIn(Number(firstLine)) }),
     ...(hanging === undefined ? {} : { hangingTwips: twipsFromIn(Number(hanging)) }),
   };
+  const tabs = typeof attributes.tabs === 'string' ? parseParagraphLayoutTabs(attributes.tabs) : undefined;
   return {
     ...(align ? { alignment: align } : {}),
     ...(Object.keys(indent).length > 0 ? { indent } : {}),
+    ...(Array.isArray(tabs) ? { tabs: tabStopSpecs(tabs) } : {}),
     ...(attributes['keep-with-next'] === true ? { keepNext: true } : {}),
     ...(attributes['keep-lines'] === true ? { keepLines: true } : {}),
   };
@@ -330,6 +335,25 @@ function columnWidths(raw: unknown, columns: number, total: number): number[] {
   const widths = parts.map((part) => Math.floor((part / sum) * total));
   widths[widths.length - 1]! += total - widths.reduce((a, b) => a + b, 0);
   return widths;
+}
+
+/**
+ * A `{% paragraph-layout %}` paragraph's runs with each TAB character of its
+ * text as a tab run (`w:tab`, which moves to the paragraph's next tab stop)
+ * instead of a character inside `w:t`. The tab run and the text either side keep
+ * the run's formatting.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.3.32
+ */
+export function withTabRuns(runs: readonly InlineSpec[]): InlineSpec[] {
+  return runs.flatMap((run): InlineSpec[] => {
+    if (run.kind !== 'text' || !run.text.includes('\t')) return [run];
+    const { kind: _kind, text: _text, ...formatting } = run;
+    return run.text.split('\t').flatMap((text, index): InlineSpec[] => [
+      ...(index > 0 ? [{ kind: 'tab', ...formatting } as InlineSpec] : []),
+      ...(text === '' ? [] : [{ ...run, text }]),
+    ]);
+  });
 }
 
 /**
@@ -356,7 +380,8 @@ export function creationPlugins(
       // the same layout.
       tag: 'paragraph-layout',
       renderBlock: (node, api) => contentParagraphs(node).map((paragraph) => {
-        const runs = api.renderInlineChildren(paragraph, {});
+        // A TAB the source types moves to the next tab stop, the paragraph's own (`tabs`), its style's or the default ones.
+        const runs = withTabRuns(api.renderInlineChildren(paragraph, {}));
         const layout = paragraphLayoutOf(node.attributes);
         // A profile style (#1712) replaces Body Text; the tag's other attributes stay direct, as overrides.
         return typeof node.attributes.style === 'string'

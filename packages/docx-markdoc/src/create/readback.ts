@@ -13,7 +13,7 @@ export type CreationReadback = {
   paragraphs: string[];
   /** Parallel to `paragraphs`: whether each paragraph sits in a table cell. */
   inTableCell: boolean[];
-  /** Parallel to `paragraphs`: each paragraph's profile style, direct `w:jc` and `w:ind` as a token ({@link paragraphLayoutReadback}), or null without any. */
+  /** Parallel to `paragraphs`: each paragraph's profile style, direct `w:jc`, `w:ind` and `w:tabs` (and its count of tab runs) as a token ({@link paragraphLayoutReadback}), or null without any. */
   layouts: Array<string | null>;
   /**
    * Every style of word/styles.xml, house styles included, by style ID, as a
@@ -332,16 +332,23 @@ export function paragraphReadbackText(
 const IND_ATTRIBUTE_ORDER = ['left', 'start', 'right', 'end', 'firstLine', 'hanging'];
 
 /**
- * A paragraph's direct alignment and indents, read from its own `w:pPr`
+ * A paragraph's direct alignment, indents and tab stops, read from its own `w:pPr`
  * (style formatting is not included): `pStyle=<id>` when its `w:pStyle` names
  * a style `create` does not declare for itself (a profile style), then
  * `jc=<val>`, then `ind.<attribute>=<value>` for every attribute of `w:ind`,
+ * then `tab.<w:val>=<w:pos>` for every tab stop of `w:tabs` in document order
+ * (`/<w:leader>` after it when the stop has a leader other than `none`),
  * then `keepNext` and `keepLines` when on (`keepNext=off` and `keepLines=off`
  * when written switched off, which cancels a style's flag), such as
- * `pStyle=Definition jc=left ind.left=720 ind.hanging=720 keepNext`. Null when the paragraph has none.
- * The same reading applies to a `w:style`, whose `w:pPr` holds no `w:pStyle`.
+ * `pStyle=Definition jc=left ind.left=720 ind.hanging=720 keepNext`, and last, when the paragraph sets any of
+ * these and its runs hold `w:tab` elements, `tabRuns=<count>`: a TAB character inside `w:t` reads back as the same
+ * text, so the count tells it from a tab run. Null when the paragraph has none.
+ * The same reading applies to a `w:style`, whose `w:pPr` holds no `w:pStyle` and which has no runs.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.27
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.38
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.37
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.3.32
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.12
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.13
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.14
@@ -367,6 +374,12 @@ export function paragraphLayoutReadback(paragraph: Element): string | null {
       });
     for (const [name, value] of attributes) parts.push(`ind.${name}=${value}`);
   }
+  const tabs = elementChildren(pPr).find((child) => isW(child, 'tabs'));
+  for (const stop of tabs ? elementChildren(tabs).filter((child) => isW(child, 'tab')) : []) {
+    const value = (name: string) => stop.getAttributeNS(W, name) || stop.getAttribute(`w:${name}`) || '';
+    const leader = value('leader');
+    parts.push(`tab.${value('val')}=${value('pos')}${leader && leader !== 'none' ? `/${leader}` : ''}`);
+  }
   // On/off properties: present and not switched off (ST_OnOff), as Word reads them.
   for (const name of ['keepNext', 'keepLines']) {
     const element = elementChildren(pPr).find((child) => isW(child, name));
@@ -374,6 +387,11 @@ export function paragraphLayoutReadback(paragraph: Element): string | null {
     // An explicit off is written as such: it cancels a keep flag the paragraph's style sets.
     if (value !== undefined) parts.push(['false', '0', 'off'].includes(value) ? `${name}=off` : name);
   }
+  const tabRuns = Array.from(paragraph.getElementsByTagNameNS(W, 'tab')).filter((tab) => {
+    const parent = tab.parentNode as Element | null;
+    return parent?.namespaceURI === W && parent.localName === 'r';
+  }).length;
+  if (parts.length > 0 && tabRuns > 0) parts.push(`tabRuns=${tabRuns}`);
   return parts.length > 0 ? parts.join(' ') : null;
 }
 
@@ -386,7 +404,7 @@ export function paragraphLayoutReadback(paragraph: Element): string | null {
 const NAMED_STYLE_CHILDREN = new Set(['name', 'basedOn', 'next', 'link', 'hidden', 'semiHidden', 'locked', 'pPr', 'rPr', 'uiPriority', 'unhideWhenUsed', 'qFormat', 'rsid']);
 
 /** The `w:pPr` children {@link namedStyleReadback} reads by name; any other is listed as `other=`. */
-const NAMED_STYLE_PPR = new Set(['jc', 'ind', 'keepNext', 'keepLines', 'spacing']);
+const NAMED_STYLE_PPR = new Set(['jc', 'ind', 'tabs', 'keepNext', 'keepLines', 'spacing']);
 
 /**
  * A style's definition as one token: `type=<type> name="<name>"`, `default`

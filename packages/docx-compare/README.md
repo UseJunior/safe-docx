@@ -32,8 +32,7 @@ Reject All the original, compared on text, paragraph structure and
 properties, bookmarks, fields and formatting. A redline that fails is never
 returned; the call throws a `ComparisonProofFailure` (see Errors). The check
 uses this package's acceptor, not Word. Two kinds of difference fall outside
-it: those listed in `unrepresentedChanges`, and the style gaps under What it
-compares.
+it: those listed in `unrepresentedChanges`.
 
 ## Options
 
@@ -81,14 +80,17 @@ A difference it cannot represent as a revision is either refused with an
 `UnsupportedContent` code (see Errors) or listed in
 `result.unrepresentedChanges`. A non-empty `unrepresentedChanges` means the
 redline omits real differences: each entry names the scope (`section`,
-`header`, `footer`, `contentControl`, `picture`, `drawing` or `table`), the
-kind (`added`, `removed` or `changed`) and the section, and the redline
-carries the revised side's version of that content untracked.
+`header`, `footer`, `contentControl`, `picture`, `drawing`, `table`,
+`numbering` or `style`), the kind (`added`, `removed` or `changed`) and the
+section, and the redline carries the revised side's version of that content
+untracked.
 
-Known gap, neither tracked nor listed: styles added or removed on one side
-only, `w:basedOn`/`w:next` changes and table-style properties
-([#1593](https://github.com/UseJunior/safe-docx/issues/1593)). The redline
-keeps the revised side's styles, so Reject All does not restore them.
+Style definitions: paragraph and run properties inside a style are tracked,
+so Reject All restores them. A style defined in one document only, and a
+changed `w:basedOn`, `w:next` or table-style property, have no revision
+record in WordprocessingML; they are listed with scope `style` and the
+redline keeps the revised styles for them
+([#1593](https://github.com/UseJunior/safe-docx/issues/1593)).
 
 ## Revision grouping
 
@@ -174,7 +176,7 @@ try {
 
 | Family | Meaning | Codes |
 |---|---|---|
-| `ComparisonInputError` | The input is not a readable DOCX within limits. | `INPUT_TYPE_INVALID`, `INPUT_TOO_LARGE`, `INPUT_IS_CFB` (a legacy `.doc` or an encrypted package), `INPUT_NOT_ZIP`, `INPUT_ZIP_CORRUPT`, `INPUT_TOO_MANY_ENTRIES`, `INPUT_DUPLICATE_ENTRY`, `INPUT_ENTRY_TOO_LARGE`, `INPUT_TOTAL_TOO_LARGE`, `INPUT_COMPRESSION_RATIO_EXCEEDED`, `DOCUMENT_TOO_LARGE` (see Document size and memory), `INPUT_MISSING_PART`, `DOCUMENT_BODY_MISSING`, `XML_PART_UNPARSEABLE`, `XML_NAMESPACE_REDECLARED`, `XML_DOCTYPE_REFUSED`, `XML_DEPTH_EXCEEDED` |
+| `ComparisonInputError` | The input is not a readable DOCX within limits. | `INPUT_TYPE_INVALID`, `INPUT_TOO_LARGE`, `INPUT_IS_CFB` (a legacy `.doc` or an encrypted package), `INPUT_NOT_ZIP`, `INPUT_ZIP_CORRUPT`, `INPUT_TOO_MANY_ENTRIES`, `INPUT_DUPLICATE_ENTRY`, `INPUT_UNSAFE_ENTRY_NAME` (an entry name with a `..` segment, an absolute or drive path, or a backslash), `INPUT_ENTRY_TOO_LARGE`, `INPUT_TOTAL_TOO_LARGE`, `INPUT_COMPRESSION_RATIO_EXCEEDED`, `DOCUMENT_TOO_LARGE` (see Document size and memory), `INPUT_MISSING_PART`, `DOCUMENT_BODY_MISSING`, `XML_PART_UNPARSEABLE`, `XML_NAMESPACE_REDECLARED`, `XML_DOCTYPE_REFUSED`, `XML_DEPTH_EXCEEDED` |
 | `UnsupportedContent` | The documents hold a change the engine cannot yet represent; it refuses rather than publish a wrong redline. | `UNSUPPORTED_TEXT_BOX_REVISION`, `UNSUPPORTED_BLOCK_CONTAINER_REVISION`, `UNSUPPORTED_TABLE_TOPOLOGY`, `UNSUPPORTED_CONFORMANCE_CLASS`, `MAIN_PART_RELOCATED`, `REVISION_ATTRIBUTION_UNAVAILABLE` (only from the `./markdoc` subpath, docx-markdoc's attribution comparison) |
 | `ComparisonProofFailure` | The redline was built but failed a check it must pass before it is returned (Accept All must give the revised document, Reject All the original). No redline is returned. It is a library defect: fail the request and report the `code` and the redacted `detail` at https://github.com/UseJunior/safe-docx/issues. | `PUBLICATION_PROOF_FAILED`, `PROJECTION_CONTRACT_VIOLATION`, `ANCILLARY_STORY_UNSAFE`, `TABLE_PROJECTION_MISMATCH`, `TABLE_OCCUPANCY_UNRESOLVED`, `REVISION_FIDELITY_VIOLATION` |
 | `ComparisonTimeout` | The comparison ran past `timeBudgetMs`. | `COMPARISON_TIME_BUDGET_EXCEEDED` |
