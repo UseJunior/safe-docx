@@ -27,7 +27,8 @@ for them with the same alarming opt-in compile uses (#1708).
   rationale comments. No mode, and no frontmatter key, renders an internal
   note:
   - `comments`: each external-facing note becomes a native Word comment whose
-    range is exactly the anchor text (one comment per note; several notes on
+    range is exactly the anchor text, without whitespace at its edges, which
+    stays in the body beside it (one comment per note; several notes on
     one anchor give overlapping comments over the same text). Internal notes
     are added only with `--dangerously-include-internal-comments`, which only
     comments mode takes, and then every output's name gains
@@ -36,8 +37,8 @@ for them with the same alarming opt-in compile uses (#1708).
     date the frontmatter `date` (else the creation epoch), so builds stay
     byte-deterministic.
   - `footnotes`: internal notes are dropped; each external-facing note
-    becomes a footnote whose reference sits right after the anchor text,
-    opened by a lead-in. The style profile sets the lead-in text
+    becomes a footnote whose reference sits right after the anchor text
+    (before any whitespace that ends the anchor), opened by a lead-in. The style profile sets the lead-in text
     (`noteLeadIn`, default `Note to Draft:`, empty for none) and its style
     (`noteLeadInStyle`: `bold` (default), `italic`, `bold-italic`, `plain`).
     This reuses the `{% footnote %}`/`{% fnref /%}` path: the notes are
