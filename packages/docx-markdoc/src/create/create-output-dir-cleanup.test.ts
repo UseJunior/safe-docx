@@ -73,36 +73,36 @@ describe('create removes the output directories a failed run created (#1627)', (
 
   it('keeps directories that existed before the run, empty or not', async () => {
     await withDir(async (dir) => {
-      const source = path.join(dir, 'bad.mdoc');
-      await writeFile(source, UNKNOWN_TAG);
+      const source = path.join(dir, 'doc.mdoc');
+      await writeFile(source, VALID);
       const existing = path.join(dir, 'existing');
       await mkdir(existing);
-      await failure(runCreateCommand([source, existing, '--no-pdf']));
+      expect((await failure(runCreateCommand([source, existing, '--no-pdf'], { fileOps: { open: failingLock } }))).code).toBe('ELOCKTEST');
       expect(await readdir(existing)).toEqual([]);
 
       // Only the levels this run created go: the pre-existing parent stays.
-      await failure(runCreateCommand([source, path.join(existing, 'new', 'deep'), '--no-pdf']));
+      expect((await failure(runCreateCommand([source, path.join(existing, 'new', 'deep'), '--no-pdf'], { fileOps: { open: failingLock } }))).code).toBe('ELOCKTEST');
       expect(await readdir(existing)).toEqual([]);
     });
   });
 
   it('removes only the created levels below a symlinked parent', async () => {
     await withDir(async (dir) => {
-      const source = path.join(dir, 'bad.mdoc');
-      await writeFile(source, UNKNOWN_TAG);
+      const source = path.join(dir, 'doc.mdoc');
+      await writeFile(source, VALID);
       const real = path.join(dir, 'real');
       await mkdir(real);
       await symlink(real, path.join(dir, 'link'));
-      await failure(runCreateCommand([source, path.join(dir, 'link', 'new', 'deep'), '--no-pdf']));
+      expect((await failure(runCreateCommand([source, path.join(dir, 'link', 'new', 'deep'), '--no-pdf'], { fileOps: { open: failingLock } }))).code).toBe('ELOCKTEST');
       expect(await readdir(real)).toEqual([]);
-      expect((await readdir(dir)).sort()).toEqual(['bad.mdoc', 'link', 'real']);
+      expect((await readdir(dir)).sort()).toEqual(['doc.mdoc', 'link', 'real']);
 
       // `..` after a symlink resolves physically: lexical/.. is real, not dir. Cleanup removes the directories mkdir
       // really created (real/new/deep), and a pre-existing empty dir/new/deep that a lexical path would name stays.
       await mkdir(path.join(real, 'sub'));
       await symlink(path.join(real, 'sub'), path.join(dir, 'lexical'));
       await mkdir(path.join(dir, 'new', 'deep'), { recursive: true });
-      await failure(runCreateCommand([source, `${dir}/lexical/../new/deep`, '--no-pdf']));
+      expect((await failure(runCreateCommand([source, `${dir}/lexical/../new/deep`, '--no-pdf'], { fileOps: { open: failingLock } }))).code).toBe('ELOCKTEST');
       expect(await readdir(real)).toEqual(['sub']);
       expect(await readdir(path.join(dir, 'new'))).toEqual(['deep']);
     });

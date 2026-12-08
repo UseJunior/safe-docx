@@ -248,6 +248,14 @@ describe('creation validation reports every error in one run', () => {
       // A footnote reference refused where it sits is not paired; the ordinary one still is.
       expect(codes(loweringError('# A\n\nText{% fnref id="gone" /%} and {% literal %}x{% fnref id="inside" /%}{% /literal %}.\n')))
         .toEqual([['INVALID_FOOTNOTE', 3], ['FOOTNOTE_REFERENCE_WITHOUT_BODY', 3]]);
+      // A footnote body whose one reference was refused where it sits is not also reported as never referenced.
+      expect(codes(loweringError('# A\n\nText {% literal %}x{% fnref id="inside" /%}{% /literal %}.\n\n{% footnote id="inside" %}\nNote.\n{% /footnote %}\n')))
+        .toEqual([['INVALID_FOOTNOTE', 3]]);
+      // A bracket count missing a failed text run judges no later bracket: one HTML error, no unmatched ']'.
+      expect(codes(loweringError('---\nfill-ins: brackets\n---\n# A\n\n<b> [**label**]\n'))).toEqual([['UNSUPPORTED_HTML', 6]]);
+      // A lone page break is one problem: dangling, not also an empty document.
+      expect(codes(loweringError('{% page-break /%}\n'))).toEqual([['DANGLING_PAGE_BREAK', 1]]);
+      expect(codes(loweringError(''))).toEqual([['EMPTY_CREATION_DOCUMENT', undefined]]);
       // A frontmatter footer that failed is not reported again as missing by footer-align.
       expect(codes(loweringError('---\nfooter:\nfooter-align: left\n---\n# A\n'))).toEqual([['UNSUPPORTED_CREATION_FRONTMATTER', undefined]]);
       // A running-text rule is skipped only for the keys it reads: a bad header-align leaves footer-align's need checked.
@@ -364,6 +372,13 @@ describe('creation validation reports every error in one run', () => {
       ]);
       const withoutFlag = await run(['validate', '--create', broken]);
       expect(lines(withoutFlag.stderr)).toEqual([expect.stringMatching(/^ERROR UNSUPPORTED_HTML: .* \(line 12\)$/u)]);
+      // create prints the same lines as validate --create, the note included, for either flag.
+      const out = path.join(await scratchDir(), 'out');
+      const created = await run(['create', broken, out, '--no-pdf', '--warn-on-bare-xref']);
+      const validated = await run(['validate', '--create', broken, '--warn-on-bare-xref']);
+      expect(created.code).toBe(1);
+      expect(created.stderr).toBe(validated.stderr);
+      expect(lines(created.stderr)[1]).toMatch(/^NOTE CREATION_CHECKS_NOT_RUN: The plain-text reference scan/u);
     },
     30_000,
   );

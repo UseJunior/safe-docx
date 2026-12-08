@@ -623,8 +623,9 @@ export async function runCreateCommand(
   const stem = `${path.basename(options.markdocPath, path.extname(options.markdocPath))}${options.includeInternalComments ? INTERNAL_NOTES_STEM_SUFFIX : ''}`;
   // The source's checks run before the output directory is made or the stem lock taken, so a failing source
   // reports every error it has and writes nothing (#1746), and an output-path problem cannot hide them;
-  // --fail-on-bare-xref fails here too (#1711). The build checks again on the source it reads.
-  await lintCreationSource(options.markdocPath, { ...(options.profilePath ? { profilePath: options.profilePath } : {}), notes: notesOptionsOf(options), failOnBareXref: options.failOnBareXref });
+  // --fail-on-bare-xref fails here too (#1711), and either bare-xref flag on a failing source says the scan did not
+  // run, as validate --create does. The build checks again on the source it reads, and reports the warnings.
+  await lintCreationSource(options.markdocPath, { ...(options.profilePath ? { profilePath: options.profilePath } : {}), notes: notesOptionsOf(options), warnOnBareXref: options.warnOnBareXref, failOnBareXref: options.failOnBareXref });
   // A failed run publishes nothing, so it also takes back the directories it
   // created for the output directory, when they are still empty (#1627).
   const created = await makeOutputDirectory(options.outputDir);

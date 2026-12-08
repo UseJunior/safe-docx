@@ -79,7 +79,7 @@ behave as before.
 - **AND** a `NOTE CREATION_CHECKS_NOT_RUN` line SHALL say the grammar checks did not run, and with the bare-reference scan asked for, another SHALL say the scan did not run
 
 #### Scenario: [SDX-MDOC-ALLERR-05] a check that depends on an earlier one stops and one bad thing gives one error
-- **GIVEN** an xref with a bad `show` naming a missing id, an xref with a malformed id, an xref to an id on a paragraph, a footnote without an id, a run-in paragraph with a bad level before an article and a section, a `####` heading under heading numbers, a text run with two HTML tags, an empty fill-in alone in a paragraph, a footnote reference inside literal text, and a frontmatter `footer-align` beside an empty `footer`
+- **GIVEN** an xref with a bad `show` naming a missing id, an xref with a malformed id, an xref to an id on a paragraph, a footnote without an id, a run-in paragraph with a bad level before an article and a section, a `####` heading under heading numbers, a text run with two HTML tags, an empty fill-in alone in a paragraph, a footnote reference inside literal text (with and without its body), HTML before a balanced bracket fill-in, a lone page break, and a frontmatter `footer-align` beside an empty `footer`
 - **WHEN** the creation checks run on each
 - **THEN** each SHALL report exactly one error for its one problem
 - **AND** two paragraphs with HTML SHALL report one error each, two bad xrefs in one paragraph SHALL each be reported, an ordinary footnote reference without a body beside the refused one SHALL still be reported, and a bad `header-align` SHALL NOT keep `footer-align`'s need for footer text from being reported

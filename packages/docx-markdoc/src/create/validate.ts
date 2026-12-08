@@ -886,7 +886,9 @@ function checkInline(children: MarkdocNode[], line: number | undefined, highligh
           const hint = /^<\/?u\s*>$/i.test(html) ? 'use {% u %}…{% /u %} to underline' : 'use Markdoc';
           creationError('UNSUPPORTED_HTML', `HTML is not supported in created documents ('${html}'); ${hint}, or wrap literal text in {% literal %}.`, undefined, line);
         }
-        if (literal || !highlight || !bracketFillIns) return;
+        // After a node of this run failed, the bracket count is missing what that node held, so no later bracket is
+        // judged against it; the run's other checks go on.
+        if (literal || !highlight || !bracketFillIns || failed) return;
         for (const char of String(node.attributes.content ?? '')) {
           if (char === '[') depth += 1;
           if (char === ']') {
@@ -1423,13 +1425,20 @@ function checkFootnoteBlock(node: MarkdocNode, line: number | undefined): void {
 
 type FootnoteSite = { id: string; line?: number };
 
-/** Every `{% fnref %}` under `node`, in document order, with the line of its nearest block. */
-function collectReferences(node: MarkdocNode, line: number | undefined, out: FootnoteSite[]): void {
+/**
+ * Every `{% fnref %}` under `node`, in document order, with the line of its
+ * nearest block. A reference refused where it sits (an id that is not a
+ * non-empty string, inside literal text or a fill-in) is reported there once
+ * and pairs with nothing; its id goes in `refused`, so its body is not
+ * reported again as never referenced (#1746).
+ */
+function collectReferences(node: MarkdocNode, line: number | undefined, out: FootnoteSite[], refused: Set<string>): void {
   const here = lineOf(node) ?? line;
-  // A reference refused where it sits (an id that is not a non-empty string, inside literal text or a fill-in) is
-  // reported there once and pairs with nothing.
-  if (node.type === 'tag' && node.tag === 'fnref' && hasFootnoteId(node) && inlineTagChecks.get(node) !== false) out.push({ id: String(node.attributes.id), ...(here === undefined ? {} : { line: here }) });
-  for (const child of node.children) collectReferences(child, here, out);
+  if (node.type === 'tag' && node.tag === 'fnref' && hasFootnoteId(node)) {
+    if (inlineTagChecks.get(node) === false) refused.add(String(node.attributes.id));
+    else out.push({ id: String(node.attributes.id), ...(here === undefined ? {} : { line: here }) });
+  }
+  for (const child of node.children) collectReferences(child, here, out, refused);
 }
 
 /**
@@ -1445,6 +1454,7 @@ function hasFootnoteId(node: MarkdocNode): boolean {
 function checkFootnotePairs(children: MarkdocNode[]): void {
   const bodies = new Map<string, FootnoteSite>();
   const references: FootnoteSite[] = [];
+  const refused = new Set<string>();
   for (const node of children) {
     const tag = node.type === 'tag' ? node : soleInlineTag(node);
     if (tag?.tag === 'footnote') {
@@ -1455,7 +1465,7 @@ function checkFootnotePairs(children: MarkdocNode[]): void {
       if (bodies.has(id)) independently(() => creationError('DUPLICATE_FOOTNOTE_ID', `Footnote id="${id}" is defined twice (first at line ${bodies.get(id)!.line ?? '?'}).`, undefined, at));
       else bodies.set(id, { id, ...(at === undefined ? {} : { line: at }) });
     } else {
-      collectReferences(node, undefined, references);
+      collectReferences(node, undefined, references, refused);
     }
   }
   const referenced = new Map<string, FootnoteSite>();
@@ -1471,7 +1481,7 @@ function checkFootnotePairs(children: MarkdocNode[]): void {
     });
   }
   for (const body of bodies.values()) {
-    if (!referenced.has(body.id)) {
+    if (!referenced.has(body.id) && !refused.has(body.id)) {
       independently(() => creationError('FOOTNOTE_BODY_WITHOUT_REFERENCE', `{% footnote id="${body.id}" %} is never referenced; add {% fnref id="${body.id}" /%} where its mark belongs.`, undefined, body.line));
     }
   }

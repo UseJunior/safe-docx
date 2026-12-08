@@ -740,30 +740,37 @@ function collectBlockSequenceErrors(children: MarkdocNode[], errors: CreationErr
   let pendingPageBreak: MarkdocNode | null = null;
   let sectionBlocks = 0;
   let blocks = 0;
+  let reported = false;
+  const report = (run: () => void): void => {
+    if (!errors.check(run)) reported = true;
+  };
   for (const node of children) {
     const tag = node.type === 'tag' ? node : soleInlineTag(node);
     if (tag?.tag === 'footnote') continue;
     if (tag?.tag === 'page-break') {
-      if (pendingPageBreak) errors.check(() => creationError('DUPLICATE_PAGE_BREAK', 'Two consecutive {% page-break /%} tags.', node));
+      if (pendingPageBreak) report(() => creationError('DUPLICATE_PAGE_BREAK', 'Two consecutive {% page-break /%} tags.', node));
       pendingPageBreak = node;
       continue;
     }
     if (tag?.tag === 'section') {
-      if (pendingPageBreak) errors.check(() => creationError('PAGE_BREAK_BEFORE_SECTION', '{% page-break /%} directly before {% section /%} is redundant; a section starts a new page.', node));
-      if (sectionBlocks === 0) errors.check(() => creationError('EMPTY_CREATION_SECTION', '{% section /%} must follow at least one block.', node));
+      if (pendingPageBreak) report(() => creationError('PAGE_BREAK_BEFORE_SECTION', '{% page-break /%} directly before {% section /%} is redundant; a section starts a new page.', node));
+      if (sectionBlocks === 0) report(() => creationError('EMPTY_CREATION_SECTION', '{% section /%} must follow at least one block.', node));
       pendingPageBreak = null;
       sectionBlocks = 0;
       continue;
     }
     // A table renders as a table, which cannot carry the page break; the rendered check in applyNeighbourRules backs this up.
-    if (pendingPageBreak && tag?.tag === 'table') errors.check(() => creationError('PAGE_BREAK_BEFORE_TABLE', '{% page-break /%} cannot precede a table; put a paragraph first.', undefined, lineOf(node)));
+    if (pendingPageBreak && tag?.tag === 'table') report(() => creationError('PAGE_BREAK_BEFORE_TABLE', '{% page-break /%} cannot precede a table; put a paragraph first.', undefined, lineOf(node)));
     pendingPageBreak = null;
     sectionBlocks += 1;
     blocks += 1;
   }
-  if (pendingPageBreak) errors.check(() => creationError('DANGLING_PAGE_BREAK', '{% page-break /%} must be followed by a block.', pendingPageBreak!));
-  if (blocks === 0) errors.check(() => creationError('EMPTY_CREATION_DOCUMENT', 'The source contains no blocks.'));
-  else if (sectionBlocks === 0) errors.check(() => creationError('EMPTY_CREATION_SECTION', 'The last {% section /%} is followed by no blocks.'));
+  if (pendingPageBreak) report(() => creationError('DANGLING_PAGE_BREAK', '{% page-break /%} must be followed by a block.', pendingPageBreak!));
+  // A source with no blocks is reported as such only when no break or section above was: a lone page break or
+  // section is one problem, already reported.
+  if (blocks === 0) {
+    if (!reported) report(() => creationError('EMPTY_CREATION_DOCUMENT', 'The source contains no blocks.'));
+  } else if (sectionBlocks === 0) report(() => creationError('EMPTY_CREATION_SECTION', 'The last {% section /%} is followed by no blocks.'));
 }
 
 /**
