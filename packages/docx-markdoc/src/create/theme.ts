@@ -344,9 +344,10 @@ function columnWidths(raw: unknown, columns: number, total: number): number[] {
  * (`insideH`, `insideV`); `none` draws no line. An edge without a line is
  * still written, as `w:val="none"` ("no border"), rather than left out: an
  * omitted `w:tblBorders` or edge takes the borders of the table's style, so
- * only an explicit one keeps a style a reader or a later edit applies from
- * drawing it. `w:val="nil"` means the same; `none` is the value docx-core
- * writes.
+ * only an explicit one keeps a style's table borders from drawing it. Cell
+ * borders win over table borders, so a table style's `w:tcBorders` could
+ * still draw one; the created table has no style and no cell borders.
+ * `w:val="nil"` means the same as `none`, the value docx-core writes.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.4.38
  * @conformance ECMA-376 edition 5, Part 1 § 17.18.2

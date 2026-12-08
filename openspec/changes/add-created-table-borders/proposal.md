@@ -25,9 +25,9 @@ recipe.
   message listing the values (and reading `nil` as `none`).
 - `pull` reads a table's borders as what each edge draws, so a table whose
   all-`none` borders Word dropped on save, with no table style drawing a
-  border, is the same table; a border drawn in Word, or one a default table
-  style would draw over the dropped edges, is still reported
-  (`PULL_TABLE_STRUCTURE`). `pull` still writes no table layout.
+  border, is the same table; a border drawn in Word, or one the default table
+  style (with the styles it is based on) would draw over the dropped edges or
+  as cell borders, is still reported (`PULL_TABLE_STRUCTURE`). `pull` still writes no table layout.
 - `create --help`, the README's grammar list, and a borderless-table variant
   of the README's signature-page recipe.
 - `inner` (rules between cells, no frame) is left out: it has no common use

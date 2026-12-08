@@ -1496,14 +1496,15 @@ such as an unclosed tag, and headings below `###`.
   default: every edge and the rules between rows and columns, a single
   half-point black line), `outer` (the four edges only) or `none` (no line,
   for a layout table such as signature blocks side by side). An edge without
-  a line is written as `w:val="none"` rather than left out, so no table style
-  can draw it. Rows before the first `---` are the header row, bold and
+  a line is written as `w:val="none"` rather than left out, so a table
+  style's table borders cannot draw it; `create` writes no table style and no
+  cell borders. Rows before the first `---` are the header row, bold and
   repeated on each page; a table that starts with `---` has none. Any other
   `borders` value fails with `INVALID_TABLE_BORDERS`. `pull` writes edits to
   the cells' text but not table layout: widths or borders changed in Word are
   reported (`PULL_TABLE_STRUCTURE`). Word drops a borderless table's `none`
-  edges on save when no table style draws a border; that reads as the same
-  table.
+  edges on save; when the default table style, with the styles it is based
+  on, draws no table or cell border, that reads as the same table.
 - `{% toc /%}` writes a table of contents: a TOC field (`TOC \f \l "1-3" \n`,
   no page numbers) whose entries are already written, so it reads right before
   anyone updates fields. It lists each `##` and `###` heading (with its number

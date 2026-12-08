@@ -9,17 +9,21 @@ black line, exactly as a table without the attribute; `outer` SHALL draw the
 top, left, bottom and right edges and no rule between cells; `none` SHALL draw
 no line. Each value SHALL be written as a `w:tblBorders` holding all six
 edges in schema order, an edge without a line written with `w:val="none"`
-rather than left out, so that no table style can draw it. No other table
+rather than left out, so that a table style's table borders cannot draw it,
+and the table SHALL have no table style and no cell borders. No other table
 property SHALL change with the value. Any other value SHALL fail with
 `INVALID_TABLE_BORDERS` before any output, the message listing the values.
 
 `pull` SHALL read a table's borders as what each edge draws: an edge whose
-`w:val` is `none` or `nil` draws no line, and an edge left out draws what the
-default table style draws, which is no line when that style declares no
-border. A borderless table whose edges Word dropped on save SHALL therefore
-pull as unchanged, and the pulled source SHALL keep `borders="none"`, while a
-line drawn in Word, or a dropped edge a default table style would draw, SHALL
-be reported with `PULL_TABLE_STRUCTURE`. `pull` SHALL write edits to the text
+`w:val` is `none` or `nil` draws no line, `w:start` and `w:end` are
+`w:left` and `w:right`, and an edge left out draws what the default table
+style draws, read with every style it is `w:basedOn`, which is no line when
+that hierarchy declares no border that draws one. A borderless table whose
+edges Word dropped on save SHALL therefore pull as unchanged, and the pulled
+source SHALL keep `borders="none"`, while a line drawn in Word, a dropped edge
+the default table style hierarchy would draw, cell borders that hierarchy
+draws, and an edge written under both its names with different lines SHALL be
+reported with `PULL_TABLE_STRUCTURE`. `pull` SHALL write edits to the text
 of a borderless table's cells as it does for any table.
 
 #### Scenario: [SDX-MDOC-TABLEBORDERS-01] borders writes every table edge, with or without a line
@@ -37,9 +41,11 @@ of a borderless table's cells as it does for any table.
 
 #### Scenario: [SDX-MDOC-TABLEBORDERS-03] pull keeps borders on a borderless table and writes cell edits back
 - **GIVEN** two signature blocks side by side in a `borders="none"` table, pulled unchanged, saved as Word saves it (the borders dropped, a default Normal Table style with no border added), saved so with a default table style that draws a border, edited to draw a line, and given a table style of its own
+- **AND** the borders dropped under a default table style based on a style that draws a table border, or a cell border, or in a cycle of styles whose borders draw no line; the `none` edges kept under a default table style that draws cell borders; and a line drawn as `w:start`, or added beside a `none` `w:left`
+- **AND** the same table built with `borders="all"`, its `w:left` and `w:right` written as `w:start` and `w:end`
 - **WHEN** each is pulled
-- **THEN** the unchanged and the Word-saved documents SHALL pull complete with no change
-- **AND** the other three SHALL be reported with `PULL_TABLE_STRUCTURE`
+- **THEN** the unchanged and the Word-saved documents, the cycle of borderless styles and the renamed `all` edges SHALL pull complete with no change
+- **AND** the others SHALL be reported with `PULL_TABLE_STRUCTURE`
 - **AND** a signer's name edited in one cell of the Word-saved document SHALL be written into that cell's source line only, the pull complete and the source keeping `borders="none"`
 
 #### Scenario: [SDX-MDOC-TABLEBORDERS-04] a rendered page draws the lines borders asks for and no others

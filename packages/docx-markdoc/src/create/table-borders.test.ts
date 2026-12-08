@@ -108,27 +108,61 @@ async function edit(docx: Buffer, change: (document: Document) => void, styles?:
 function wordSave(document: Document): void {
   for (const borders of Array.from(document.getElementsByTagNameNS(W, 'tblBorders'))) borders.parentNode!.removeChild(borders);
 }
-function addDefaultTableStyle(withBorders: boolean): (styles: Document) => void {
+/** A border collection (`w:tblBorders` or `w:tcBorders`) whose top edge draws a single line, or none. */
+function borderCollection(styles: Document, name: 'tblBorders' | 'tcBorders', val: 'single' | 'none'): Element {
+  const borders = styles.createElementNS(W, `w:${name}`);
+  const top = styles.createElementNS(W, 'w:top');
+  top.setAttributeNS(W, 'w:val', val);
+  top.setAttributeNS(W, 'w:sz', val === 'none' ? '0' : '4');
+  borders.appendChild(top);
+  return borders;
+}
+type TableStyle = { id: string; isDefault?: boolean; basedOn?: string; tblBorders?: 'single' | 'none'; tcBorders?: 'single' | 'none' };
+/** Table styles appended to the styles part: each with its id, `w:default`, `w:basedOn` and border collections as given. */
+function addTableStyles(...definitions: TableStyle[]): (styles: Document) => void {
   return (styles) => {
-    const style = styles.createElementNS(W, 'w:style');
-    style.setAttributeNS(W, 'w:type', 'table');
-    style.setAttributeNS(W, 'w:default', '1');
-    style.setAttributeNS(W, 'w:styleId', 'TableNormal');
-    const name = styles.createElementNS(W, 'w:name');
-    name.setAttributeNS(W, 'w:val', 'Normal Table');
-    style.appendChild(name);
-    const tblPr = styles.createElementNS(W, 'w:tblPr');
-    if (withBorders) {
-      const borders = styles.createElementNS(W, 'w:tblBorders');
-      const top = styles.createElementNS(W, 'w:top');
-      top.setAttributeNS(W, 'w:val', 'single');
-      top.setAttributeNS(W, 'w:sz', '4');
-      borders.appendChild(top);
-      tblPr.appendChild(borders);
+    for (const definition of definitions) {
+      const style = styles.createElementNS(W, 'w:style');
+      style.setAttributeNS(W, 'w:type', 'table');
+      if (definition.isDefault) style.setAttributeNS(W, 'w:default', '1');
+      style.setAttributeNS(W, 'w:styleId', definition.id);
+      const name = styles.createElementNS(W, 'w:name');
+      name.setAttributeNS(W, 'w:val', definition.id);
+      style.appendChild(name);
+      if (definition.basedOn) {
+        const basedOn = styles.createElementNS(W, 'w:basedOn');
+        basedOn.setAttributeNS(W, 'w:val', definition.basedOn);
+        style.appendChild(basedOn);
+      }
+      const tblPr = styles.createElementNS(W, 'w:tblPr');
+      if (definition.tblBorders) tblPr.appendChild(borderCollection(styles, 'tblBorders', definition.tblBorders));
+      style.appendChild(tblPr);
+      if (definition.tcBorders) {
+        const tcPr = styles.createElementNS(W, 'w:tcPr');
+        tcPr.appendChild(borderCollection(styles, 'tcBorders', definition.tcBorders));
+        style.appendChild(tcPr);
+      }
+      styles.documentElement!.appendChild(style);
     }
-    style.appendChild(tblPr);
-    styles.documentElement!.appendChild(style);
   };
+}
+/** Word's borderless default Normal Table style, or one that draws a top table border. */
+function addDefaultTableStyle(withBorders: boolean): (styles: Document) => void {
+  return addTableStyles({ id: 'TableNormal', isDefault: true, ...(withBorders ? { tblBorders: 'single' as const } : {}) });
+}
+/** The first table's `w:tblBorders` edges changed in place: each named edge renamed, given a line, or a second edge added under another name. */
+function changeEdges(change: (borders: Element, document: Document) => void): (document: Document) => void {
+  return (document) => change(document.getElementsByTagNameNS(W, 'tblBorders').item(0)!, document);
+}
+function renameEdge(document: Document, borders: Element, from: string, to: string, val?: string): void {
+  const edge = borders.getElementsByTagNameNS(W, from).item(0)!;
+  const renamed = document.createElementNS(W, `w:${to}`);
+  for (const attribute of Array.from(edge.attributes)) renamed.setAttributeNS(attribute.namespaceURI, attribute.name, attribute.value);
+  if (val) {
+    renamed.setAttributeNS(W, 'w:val', val);
+    renamed.setAttributeNS(W, 'w:sz', '4');
+  }
+  borders.replaceChild(renamed, edge);
 }
 
 const tools = defaultPdfRenderTools();
@@ -240,6 +274,32 @@ describe('Traceability: borders on created tables', () => {
         tblPr.insertBefore(style, tblPr.firstChild);
       });
       expect((await pullCreationEdits({ source, base, edited: restyled })).diagnostics.map((diagnostic) => diagnostic.code)).toEqual(['PULL_TABLE_STRUCTURE']);
+
+      // The default table style is read over its basedOn hierarchy, a cycle ending the walk: a border a parent style
+      // draws over the dropped edges is reported, and a borderless hierarchy, or one whose borders draw no line, is not.
+      const codesOf = async (edited: Buffer) => (await pullCreationEdits({ source, base, edited })).diagnostics.map((diagnostic) => diagnostic.code);
+      expect(await codesOf(await edit(base.docx, wordSave, addTableStyles({ id: 'TableNormal', isDefault: true, basedOn: 'Grid' }, { id: 'Grid', tblBorders: 'single' })))).toEqual(['PULL_TABLE_STRUCTURE']);
+      expect(await codesOf(await edit(base.docx, wordSave, addTableStyles({ id: 'TableNormal', isDefault: true, basedOn: 'Grid' }, { id: 'Grid', tcBorders: 'single' })))).toEqual(['PULL_TABLE_STRUCTURE']);
+      expect(await codesOf(await edit(base.docx, wordSave, addTableStyles({ id: 'TableNormal', isDefault: true, basedOn: 'Plain' }, { id: 'Plain', basedOn: 'TableNormal', tblBorders: 'none', tcBorders: 'none' })))).toEqual([]);
+      // Cell borders a default table style draws win over the table's own none edges (at zero cell spacing): reported.
+      expect(await codesOf(await edit(base.docx, () => undefined, addTableStyles({ id: 'TableNormal', isDefault: true, tcBorders: 'single' })))).toEqual(['PULL_TABLE_STRUCTURE']);
+
+      // w:start and w:end are w:left and w:right: the same line under the other name is the same table; a line drawn
+      // under it, or an edge written under both names with different lines, is reported.
+      const ruled = SIGNATURE_TABLE.replace('borders="none"', 'borders="all"');
+      const ruledBase = await createDocumentFromMarkdoc(ruled);
+      const aliased = await edit(ruledBase.docx, changeEdges((borders, document) => {
+        renameEdge(document, borders, 'left', 'start');
+        renameEdge(document, borders, 'right', 'end');
+      }));
+      expect(await pullCreationEdits({ source: ruled, base: ruledBase, edited: aliased })).toMatchObject({ complete: true, changes: [], diagnostics: [] });
+      expect(await codesOf(await edit(base.docx, changeEdges((borders, document) => renameEdge(document, borders, 'left', 'start', 'single'))))).toEqual(['PULL_TABLE_STRUCTURE']);
+      expect(await codesOf(await edit(base.docx, changeEdges((borders, document) => {
+        const start = document.createElementNS(W, 'w:start');
+        start.setAttributeNS(W, 'w:val', 'single');
+        start.setAttributeNS(W, 'w:sz', '4');
+        borders.insertBefore(start, borders.getElementsByTagNameNS(W, 'bottom').item(0));
+      })))).toEqual(['PULL_TABLE_STRUCTURE']);
 
       // A name edited in one party's cell of the Word-saved table is written into that cell's line only.
       const renamed = await edit(saved, (document) => {

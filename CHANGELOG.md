@@ -6,11 +6,14 @@
   `all` (the default, unchanged byte for byte) draws every edge and the rules
   between cells, `outer` only the four edges, and `none` no line, for layout
   tables such as signature blocks side by side. Every edge is written in
-  `w:tblBorders`, an edge without a line as `w:val="none"`, so no table style
-  can draw it; any other value fails with `INVALID_TABLE_BORDERS`. `pull` reads
-  a table's borders as what each edge draws, so a borderless table whose
+  `w:tblBorders`, an edge without a line as `w:val="none"`, so a table
+  style's table borders cannot draw it; `create` writes no table style and
+  no cell borders. Any other value fails with `INVALID_TABLE_BORDERS`. `pull`
+  reads a table's borders as what each edge draws, so a borderless table whose
   `none` edges Word drops on save pulls as unchanged instead of being refused
-  with `PULL_TABLE_STRUCTURE`. The README's signature-page recipes gain a
+  with `PULL_TABLE_STRUCTURE`, while a border the default table style (with
+  the styles it is based on) would draw, as a table or a cell border, is
+  reported. The README's signature-page recipes gain a
   borderless-table variant, one cell per party, in which a long party name
   wraps inside its own column and each block pulls one party at a time.
 
