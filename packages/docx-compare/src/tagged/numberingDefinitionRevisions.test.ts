@@ -300,6 +300,8 @@ describe('list definitions that differ between the two documents (#1644)', () =>
       const record = wChild(wChild(level0(await numberingOf(result.document), '0'), 'pPr'), 'pPrChange')!;
       expect(record.getAttributeNS(W, 'author')).toBe('Prior Editor');
       expect(props(wChild(record, 'pPr'))).toContain('ind[hanging=360,left=720]');
+      // The carried-over record is written into the output, so it is counted.
+      expect(result.stats).toMatchObject({ numberingLevelChanges: 1, styleDefinitionChanges: 0, formatChanges: 0 });
       expect(levelProperties(await project(result.document, 'reject'))).toEqual(levelProperties(await project(original, 'reject')));
     },
   );

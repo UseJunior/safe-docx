@@ -17,7 +17,10 @@ import { NOTES_MODES, checkParseErrors, creationError, lineOf, parseCreationFron
  *   notes are always dropped.
  * - `none`: every note is dropped.
  *
- * In every mode the anchor text stays in the body as ordinary text. Attributes
+ * In every mode the anchor text stays in the body as ordinary text, spaces
+ * included. Whitespace at the start or end of an anchor is not part of what
+ * the note covers (#1756): a comment's range and a footnote's reference sit on
+ * the anchor text without it, and the whitespace stays beside them. Attributes
  * of a rationale other than `for` and `visibility` are metadata: kept in the
  * source, never rendered.
  *
@@ -367,9 +370,13 @@ export function applyCreationNotes(
     }
     if (settings.mode === 'comments' && rendered.length > 0) {
       comments.set(anchor.id, rendered.map((rationale) => rationale.paragraphs.join(' ')));
+      // The comment covers the anchor text without its edge whitespace, which stays in the body beside it (#1756).
+      const { leading, trailing } = trimAnchorEdges(anchor.node);
+      if (leading.length > 0 || trailing.length > 0) replaceInParent(ast, anchor.node, [...leading, anchor.node, ...trailing]);
       continue;
     }
-    // Footnote mode puts one reference mark per note right after the anchor text; otherwise the text stands alone.
+    // Footnote mode puts one reference mark per note right after the anchor text, before any whitespace that ends
+    // the anchor (#1756); otherwise the text stands alone.
     const marks = settings.mode === 'footnotes'
       ? rendered.map((rationale, index) => {
         const id = noteFootnoteId(anchor.id, index);
@@ -378,7 +385,12 @@ export function applyCreationNotes(
         return node('tag', { id }, [], anchor.node.lines, 'fnref');
       })
       : [];
-    replaceInParent(ast, anchor.node, [...anchor.node.children, ...marks]);
+    if (marks.length === 0) {
+      replaceInParent(ast, anchor.node, [...anchor.node.children]);
+      continue;
+    }
+    const { leading, trailing } = trimAnchorEdges(anchor.node);
+    replaceInParent(ast, anchor.node, [...leading, ...anchor.node.children, ...marks, ...trailing]);
   }
   const children: MarkdocNode[] = [];
   ast.children.forEach((child, index) => {
@@ -413,4 +425,62 @@ function replaceInParent(root: MarkdocNode, target: MarkdocNode, replacement: Ma
     return current.children.some(visit);
   };
   if (!visit(root)) throw new Error('a {% ntd %} anchor was not found in its tree');
+}
+
+/** Formatting an anchor may hold, which an edge's whitespace is split out of with the formatting it has. */
+function isFormattingWrapper(current: MarkdocNode): boolean {
+  return current.type === 'strong' || current.type === 'em' || (current.type === 'tag' && ANCHOR_FORMATTING_TAGS.has(current.tag ?? ''));
+}
+
+/** Whether an inline node shows only whitespace (a soft break shows as a space), as `String.prototype.trim` reads it. */
+function isBlank(current: MarkdocNode): boolean {
+  return (current.type === 'text' || current.type === 'softbreak' || isFormattingWrapper(current)) && !plainText(current).trim();
+}
+
+/**
+ * Move the whitespace at the start of `children` out of them, in place, and
+ * return it as nodes of its own: blank text, soft breaks and blank formatting
+ * whole; a text node's leading spaces split from its text; and, inside the
+ * first formatting node, its own leading whitespace under a copy of that
+ * formatting. The node holding the rest keeps its identity. `end` reads from
+ * the end instead, returning the trailing whitespace in document order.
+ */
+function takeEdgeWhitespace(children: MarkdocNode[], end: 'start' | 'end'): MarkdocNode[] {
+  const taken: MarkdocNode[] = [];
+  const keep = (nodes: MarkdocNode[]) => (end === 'start' ? taken.push(...nodes) : taken.unshift(...nodes));
+  while (children.length > 0) {
+    const edge = end === 'start' ? 0 : children.length - 1;
+    const current = children[edge]!;
+    if (isBlank(current)) {
+      children.splice(edge, 1);
+      keep([current]);
+      continue;
+    }
+    if (current.type === 'text') {
+      const content = String(current.attributes.content ?? '');
+      const space = (end === 'start' ? /^\s+/u : /\s+$/u).exec(content)?.[0] ?? '';
+      if (space) {
+        current.attributes.content = end === 'start' ? content.slice(space.length) : content.slice(0, content.length - space.length);
+        keep([node('text', { ...current.attributes, content: space }, [], current.lines)]);
+      }
+    } else if (isFormattingWrapper(current)) {
+      const inner = takeEdgeWhitespace(current.children, end);
+      if (inner.length > 0) keep([node(current.type, { ...current.attributes }, inner, current.lines, current.tag)]);
+    }
+    break;
+  }
+  return taken;
+}
+
+/**
+ * Trim an anchor to its text without edge whitespace (#1756), in place: the
+ * anchor node keeps its identity and its trimmed content, and the whitespace
+ * that led and ended it is returned to stand in the body beside it, so the
+ * body text is unchanged while a comment range or footnote reference sits on
+ * the trimmed text. Each anchor is trimmed on its own.
+ */
+function trimAnchorEdges(anchor: MarkdocNode): { leading: MarkdocNode[]; trailing: MarkdocNode[] } {
+  const leading = takeEdgeWhitespace(anchor.children, 'start');
+  const trailing = takeEdgeWhitespace(anchor.children, 'end');
+  return { leading, trailing };
 }

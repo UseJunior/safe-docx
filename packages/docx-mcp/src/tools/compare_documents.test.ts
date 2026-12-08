@@ -128,6 +128,57 @@ describe('compare_documents tool', () => {
   );
 
   test(
+    'Two-file mode: a style-only redline reports styleDefinitionChanges with zero story counts (#1703)',
+    async ({ when, then, attachPrettyJson }: AllureBddContext) => {
+      const mgr = createTestSessionManager();
+      const dir = await createTrackedTempDir();
+      const writeStyled = async (name: string, normalRunProperties: string): Promise<string> => {
+        const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+        const buf = await createZipBuffer({
+          '[Content_Types].xml': CONTENT_TYPES_XML.replace('</Types>',
+            '  <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>\n</Types>'),
+          '_rels/.rels': RELS_XML,
+          'word/_rels/document.xml.rels': '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+            '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' +
+            '</Relationships>',
+          'word/document.xml': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="${W}"><w:body>` +
+            '<w:p><w:r><w:t>Body text in the Normal style</w:t></w:r></w:p></w:body></w:document>',
+          'word/styles.xml': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="${W}">` +
+            `<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/>${normalRunProperties}</w:style></w:styles>`,
+        });
+        const p = path.join(dir, name);
+        await fs.writeFile(p, new Uint8Array(buf));
+        return p;
+      };
+      const originalPath = await writeStyled('original.docx', '<w:rPr><w:sz w:val="22"/></w:rPr>');
+      const revisedPath = await writeStyled('revised.docx', '<w:rPr><w:sz w:val="28"/></w:rPr>');
+
+      const result = await when('Compare documents whose only difference is the Normal font size', () =>
+        compareDocuments_tool(mgr, {
+          original_file_path: originalPath,
+          revised_file_path: revisedPath,
+          save_to_local_path: path.join(dir, 'style-redline.docx'),
+        }),
+      );
+      assertSuccess(result, 'compare_documents');
+      await attachPrettyJson('style-only stats', result.stats);
+
+      await then('the style record is counted and every story count stays zero', () => {
+        expect(result.stats).toMatchObject({
+          styleDefinitionChanges: 1,
+          numberingLevelChanges: 0,
+          insertions: 0,
+          deletions: 0,
+          modifiedParagraphs: 0,
+          formatChanges: 0,
+          moves: 0,
+        });
+      });
+    },
+  );
+
+  test(
     'Two-file mode: compares two DOCX files and writes redline',
     async ({ given, when, then, attachPrettyJson }: AllureBddContext) => {
       const mgr = createTestSessionManager();

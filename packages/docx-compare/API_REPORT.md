@@ -206,6 +206,8 @@ moveFromRanges: number
 moveToRanges: number
 movedParagraphs: number
 moves: number
+numberingLevelChanges: number
+styleDefinitionChanges: number
 ```
 
 ## `ComparisonDegradation` (interface)
@@ -345,12 +347,13 @@ Readonly<ComparisonLimits>
 
 ```ts
 extends ComparisonInputError
-constructor(paragraphs: ComparisonParagraphCounts, limit: number): DocumentTooLargeError
+constructor(paragraphs: ComparisonParagraphCounts, limit: number, documentParagraphs?: ComparisonParagraphCounts): DocumentTooLargeError
 cause?: unknown
 message: string
 name: string
 readonly code: string
 readonly detail?: unknown
+readonly documentParagraphs: ComparisonParagraphCounts
 readonly family: ComparisonErrorFamily
 readonly hint?: string | undefined
 readonly limit: number

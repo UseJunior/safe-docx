@@ -3,7 +3,8 @@ import { DocxArchive, parseXml } from '@usejunior/docx-core';
 import { maxOf } from '@usejunior/docx-core';
 
 const MAX_BOOKMARK_NAME_LENGTH = 40;
-const GENERATED_NAME_PREFIX = '_safe_docx_original_';
+/** The prefix of the names the comparison gives original-side bookmarks it renames. */
+export const GENERATED_NAME_PREFIX = '_safe_docx_original_';
 const XML_NS = 'http://www.w3.org/XML/1998/namespace';
 
 function bookmarkNames(document: Document): string[] {

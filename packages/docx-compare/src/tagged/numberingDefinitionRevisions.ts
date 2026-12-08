@@ -36,6 +36,8 @@ const ABSTRACT_UNTRACKED_ORDER = ['styleLink', 'numStyleLink'];
 export interface NumberingDefinitionRevisionResult {
   document: Buffer;
   unrepresentedChanges: UnrepresentedChange[];
+  /** Property-change records written into the numbering part's list levels. */
+  recordCount: number;
 }
 
 /** Elements of `parent` named `localName`, keyed by `attribute`; a duplicated key maps to null. */
@@ -211,6 +213,55 @@ function compareLevelSets(
 }
 
 /**
+ * Locate a finding at the first body paragraph that applies one of its
+ * instances directly (section 0 when none does).
+ */
+function numberingFindingLocator(
+  nums: ReadonlyMap<string, Element | null>,
+  documentXml: string,
+): (detail: Finding['detail']) => number {
+  const instancesOf = (detail: Finding['detail']): Set<string> => {
+    if (detail.definition === 'num') return new Set([detail.numId!]);
+    const ids = new Set<string>();
+    for (const [numId, num] of nums) {
+      if (num && childValue(num, 'abstractNumId') === detail.abstractNumId) ids.add(numId);
+    }
+    return ids;
+  };
+  const paragraphs = Array.from(parseXml(documentXml).getElementsByTagNameNS(W, 'numId'))
+    .filter((numId) => {
+      const numPr = numId.parentNode as Element | null;
+      return numPr?.localName === 'numPr' && (numPr.parentNode as Element | null)?.localName === 'pPr' &&
+        (numPr.parentNode!.parentNode as Element | null)?.localName === 'p';
+    });
+  return (detail) => {
+    const instances = instancesOf(detail);
+    const first = paragraphs.find((numId) => instances.has((numId.getAttributeNS(W, 'val') ?? '').trim()));
+    return first ? sectionIndexOf(first.parentNode!.parentNode!.parentNode as Element) : 0;
+  };
+}
+
+/**
+ * Locate numbering findings again against `document`, for a redline whose
+ * body changed after they were found (blocks restored after a reduced
+ * comparison). Other changes are returned as they are.
+ */
+export async function relocateNumberingChanges(
+  document: Buffer,
+  changes: readonly UnrepresentedChange[],
+): Promise<UnrepresentedChange[]> {
+  if (!changes.some((change) => change.scope === 'numbering' && change.numbering)) return [...changes];
+  const archive = await DocxArchive.load(document);
+  const path = await mainStoryRelatedPartPath(archive, NUMBERING_RELATIONSHIP_TYPE);
+  const xml = path ? await archive.getFile(path) : null;
+  if (xml === null) return [...changes];
+  const sectionIndexFor = numberingFindingLocator(keyed(parseXml(xml).documentElement, 'num', 'numId'), await archive.getDocumentXml());
+  return changes.map((change) => change.scope === 'numbering' && change.numbering
+    ? { ...change, sectionIndex: sectionIndexFor(change.numbering as Finding['detail']) }
+    : change);
+}
+
+/**
  * Track the list formatting a numbering definition changes between the two
  * documents, and list what cannot be tracked. The redline is built on the
  * revised package, so its numbering part holds the revised definitions; a
@@ -243,7 +294,7 @@ export async function trackNumberingDefinitionChanges(
   compared: Buffer,
   options: StyleDefinitionRevisionOptions,
 ): Promise<NumberingDefinitionRevisionResult> {
-  const unchanged = { document: compared, unrepresentedChanges: [] };
+  const unchanged = { document: compared, unrepresentedChanges: [], recordCount: 0 };
   const originalArchive = await DocxArchive.load(original);
   const comparedArchive = await DocxArchive.load(compared);
   const originalPath = await mainStoryRelatedPartPath(originalArchive, NUMBERING_RELATIONSHIP_TYPE);
@@ -374,28 +425,10 @@ export async function trackNumberingDefinitionChanges(
     document = await comparedArchive.save();
   }
 
-  // Locate each finding at the first paragraph that applies an affected instance directly.
-  const instancesOf = (detail: Finding['detail']): Set<string> => {
-    if (detail.definition === 'num') return new Set([detail.numId!]);
-    const ids = new Set<string>();
-    for (const [numId, num] of comparedNums) {
-      if (num && childValue(num, 'abstractNumId') === detail.abstractNumId) ids.add(numId);
-    }
-    return ids;
-  };
-  const paragraphs = Array.from(parseXml(await comparedArchive.getDocumentXml()).getElementsByTagNameNS(W, 'numId'))
-    .filter((numId) => {
-      const numPr = numId.parentNode as Element | null;
-      return numPr?.localName === 'numPr' && (numPr.parentNode as Element | null)?.localName === 'pPr' &&
-        (numPr.parentNode!.parentNode as Element | null)?.localName === 'p';
-    });
-  const sectionIndexFor = (detail: Finding['detail']): number => {
-    const instances = instancesOf(detail);
-    const first = paragraphs.find((numId) => instances.has((numId.getAttributeNS(W, 'val') ?? '').trim()));
-    return first ? sectionIndexOf(first.parentNode!.parentNode!.parentNode as Element) : 0;
-  };
+  const sectionIndexFor = numberingFindingLocator(comparedNums, await comparedArchive.getDocumentXml());
   return {
     document,
+    recordCount: pending.length,
     unrepresentedChanges: findings.map(({ kind, detail }) => ({
       scope: 'numbering',
       kind,

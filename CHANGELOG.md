@@ -25,6 +25,63 @@
   so the heading's paragraph mark takes the last paragraph's mark formatting
   on Accept All.
   (#1664)
+
+- docx-compare sets aside long runs of unchanged paragraphs before comparing,
+  so memory and time follow the size of the changes rather than of the
+  documents. Unchanged top-level paragraphs and tables are paired by their XML
+  (ignoring `w:rsid*` and `w14:paraId`/`textId`), each long run is replaced on
+  both sides by a placeholder, the reduced pair is compared once (moves between
+  changed passages are still found), and the revised blocks are put back. Only
+  self-contained blocks are set aside: no section properties, note or comment
+  references, comment ranges, relationship references, drawings, text boxes,
+  data bindings, input revisions, fields or bookmarks crossing the block, a
+  place inside a field that opens in an earlier block,
+  bookmark ids that are not plain decimals below 2^53, or paragraph ids or bookmark ids
+  or names held elsewhere; markup the planner cannot read plainly is compared
+  in full, and so is a pair where the comparison renames a bookmark that a
+  set-aside field or link names or a kept field's key holds. A plan is used
+  only when the reduced pair keeps at most half the paragraphs, or the full
+  documents exceed the paragraph limit, so a fallback to the full comparison
+  costs at most about one and a half comparisons. A block is
+  set aside only when every longest alignment of the two bodies, by the keys
+  the comparison aligns blocks by, pairs it with its copy, so look-alike
+  blocks (same text, different formatting) and list-label tie-breaks are
+  described as the full comparison describes them; the comparison checks it
+  aligned the reduced bodies by the planned keys. Accept All and Reject All
+  reproduce the two documents, and redlines and statistics equal the full
+  comparison's apart from revision-identifier numbering. The GOV.UK
+  schedules with three words changed compare 4,133 of 12,634 paragraphs: 0.57 GB
+  of live heap instead of 1.13–1.76 GB, about 53 s instead of 126–131 s.
+  `limits.maxParagraphs` now counts the paragraphs each side would compare, so
+  a long document with local edits is admitted; `DocumentTooLargeError` adds
+  `documentParagraphs` (each document's own count), which the docx-comparison
+  CLI, the safe-docx `compare_documents` tool and `safe-docx compare` report
+  too. (#1740)
+- `docx-markdoc create --notes comments` builds a `{% ntd %}` anchor whose
+  text starts or ends with a space, such as
+  `pay {% ntd id="x" %}the Purchase Price, {% /ntd %}in cash.` The comment
+  range took in the space, so verification failed with `comment 1 covers
+  space outside its anchor`. The body keeps the spaces as it does without
+  notes, and the comment now covers the anchor text without the whitespace at
+  its edges, formatted whitespace and soft breaks included. In footnotes mode the
+  reference now follows the trimmed anchor text, before the space, instead of
+  after it. (#1756)
+
+- `docx-markdoc create` gives `{% table %}` a `borders` attribute (#1197):
+  `all` (the default, unchanged byte for byte) draws every edge and the rules
+  between cells, `outer` only the four edges, and `none` no line, for layout
+  tables such as signature blocks side by side. Every edge is written in
+  `w:tblBorders`, an edge without a line as `w:val="none"`, so a table
+  style's table borders cannot draw it; `create` writes no table style and
+  no cell borders. Any other value fails with `INVALID_TABLE_BORDERS`. `pull`
+  reads a table's borders as what each edge draws, so a borderless table whose
+  `none` edges Word drops on save pulls as unchanged instead of being refused
+  with `PULL_TABLE_STRUCTURE`, while a border the default table style (with
+  the styles it is based on) would draw, as a table or a cell border, is
+  reported, as is a border or cell margin a row's `w:tblPrEx` changes. The README's signature-page recipes gain a
+  borderless-table variant, one cell per party, in which a long party name
+  wraps inside its own column and each block pulls one party at a time.
+
 - `docx-markdoc pull` maps header and footer edits back into a creation source
   saved with Windows (CRLF) line endings. It looked for the frontmatter
   fences as `---` followed by LF only, so in a CRLF source a header or footer
@@ -205,6 +262,16 @@
   longer hand these readers a different body than the one the authoring
   application shows. `@usejunior/docx-core` exports
   `assertSafeZipEntryNames`. (#1738)
+- `compareDocuments` statistics gain two fields, `styleDefinitionChanges`
+  and `numberingLevelChanges`, which the MCP `compare_documents` tool and the
+  `compare-two` CLI report too. Each counts the formatting-change records
+  (`w:pPrChange` / `w:rPrChange`) the comparison writes into style
+  definitions and the document defaults, or into list levels (such as a
+  changed indent). Before, a redline whose only difference was a style, for
+  example `Normal`'s font size, reported every count as 0, so a caller
+  reading the stats concluded that nothing changed. `formatChanges` still
+  counts direct formatting in the stories only, and every other field keeps
+  its meaning. The fields are additive. (#1703)
 
 ## 0.27.0
 
