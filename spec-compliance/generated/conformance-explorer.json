@@ -2405,6 +2405,34 @@
       ]
     },
     {
+      "id": "ECMA-PART1-17-18-2",
+      "title": "ST_Border no-line border values",
+      "classification": "targeted",
+      "citation": {
+        "standard": "ECMA-376",
+        "edition": 5,
+        "part": 1,
+        "section": "17.18.2"
+      },
+      "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
+      "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:ST_Border",
+      "claimRationale": "The type lists two values that draw no line, `nil` and `none` (both \"No\nBorder\"). A created table with `borders=\"outer\"` or `borders=\"none\"` writes\neach edge without a line as `w:val=\"none\"` instead of leaving the edge out,\nbecause an omitted `w:tblBorders` edge takes the table style's border\n(17.4.38). `pull` reads `nil` and `none` alike, and an omitted edge as no\nline only when no default table style declares a border (#1197).",
+      "evidence": [
+        {
+          "kind": "source",
+          "path": "packages/docx-markdoc/src/create/theme.ts"
+        },
+        {
+          "kind": "source",
+          "path": "packages/docx-markdoc/src/create/pull-docx.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-markdoc/src/create/table-borders.test.ts"
+        }
+      ]
+    },
+    {
       "id": "ECMA-PART1-17-18-33",
       "title": "ST_FtnEdn special footnote and endnote types",
       "classification": "targeted",
@@ -3497,6 +3525,14 @@
         {
           "kind": "source",
           "path": "packages/docx-core/src/generation/emit/table.ts"
+        },
+        {
+          "kind": "source",
+          "path": "packages/docx-markdoc/src/create/theme.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-markdoc/src/create/table-borders.test.ts"
         }
       ]
     },
@@ -3585,6 +3621,30 @@
         {
           "kind": "source",
           "path": "packages/docx-core/src/generation/emit/table.ts"
+        }
+      ]
+    },
+    {
+      "id": "ECMA-PART1-17-4-60",
+      "title": "w:tblPrEx table-level property exceptions",
+      "classification": "targeted",
+      "citation": {
+        "standard": "ECMA-376",
+        "edition": 5,
+        "part": 1,
+        "section": "17.4.60"
+      },
+      "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
+      "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tblPrEx",
+      "claimRationale": "A row's `w:tblPrEx` overrides the table's properties for that row, borders\nand cell margins among them, so docx-markdoc pull compares each row's\nexceptions with the base and reports a changed one as a table-structure\nedit rather than writing it back.",
+      "evidence": [
+        {
+          "kind": "source",
+          "path": "packages/docx-markdoc/src/create/pull-docx.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-markdoc/src/create/table-borders.test.ts"
         }
       ]
     },
@@ -7274,6 +7334,27 @@
       ]
     },
     {
+      "id": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tblPrEx",
+      "schemaPath": "spec-compliance/ecma-376/schemas/transitional/wml.xsd",
+      "conformanceClass": "transitional",
+      "targetNamespace": "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+      "kind": "element",
+      "name": "tblPrEx",
+      "occurrences": [
+        {
+          "contextPath": "schema/type:CT_Row/sequence/element:tblPrEx",
+          "declaredType": "CT_TblPrEx",
+          "minOccurs": "0",
+          "maxOccurs": "1"
+        },
+        {
+          "contextPath": "schema/type:CT_TblPrExChange/complexContent/extension/sequence/element:tblPrEx",
+          "declaredType": "CT_TblPrExBase",
+          "minOccurs": "1"
+        }
+      ]
+    },
+    {
       "id": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tblPrExChange",
       "schemaPath": "spec-compliance/ecma-376/schemas/transitional/wml.xsd",
       "conformanceClass": "transitional",
@@ -7783,6 +7864,19 @@
       "occurrences": [
         {
           "contextPath": "schema/type:CT_TextScale"
+        }
+      ]
+    },
+    {
+      "id": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:ST_Border",
+      "schemaPath": "spec-compliance/ecma-376/schemas/transitional/wml.xsd",
+      "conformanceClass": "transitional",
+      "targetNamespace": "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+      "kind": "type",
+      "name": "ST_Border",
+      "occurrences": [
+        {
+          "contextPath": "schema/type:ST_Border"
         }
       ]
     },
