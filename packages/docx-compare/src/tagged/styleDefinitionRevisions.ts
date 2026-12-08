@@ -339,6 +339,14 @@ export async function highestRevisionId(
   return maximum;
 }
 
+export interface StyleDefinitionRevisionResult {
+  document: Buffer;
+  /** What no style revision record can carry (#1593). */
+  unrepresentedChanges: UnrepresentedChange[];
+  /** Property-change records written into the styles part. */
+  recordCount: number;
+}
+
 /**
  * Track the formatting a style definition or the document defaults change
  * between the two documents. The redline is built on the revised package, so
@@ -376,14 +384,14 @@ export async function trackStyleDefinitionChanges(
 /**
  * {@link trackStyleDefinitionChanges}, which also lists what no style
  * revision record can carry ({@link unrepresentedStyleChanges}), from the
- * same loaded packages.
+ * same loaded packages, and counts the records it writes.
  */
 export async function styleDefinitionPass(
   original: Buffer,
   compared: Buffer,
   options: StyleDefinitionRevisionOptions,
-): Promise<{ document: Buffer; unrepresentedChanges: UnrepresentedChange[] }> {
-  const untouched = { document: compared, unrepresentedChanges: [] };
+): Promise<StyleDefinitionRevisionResult> {
+  const untouched = { document: compared, unrepresentedChanges: [], recordCount: 0 };
   const originalArchive = await DocxArchive.load(original);
   const comparedArchive = await DocxArchive.load(compared);
   const originalPath = await stylesPartPath(originalArchive);
@@ -415,7 +423,7 @@ export async function styleDefinitionPass(
       pending.push({ host: comparedHost, slot, record });
     }
   }
-  if (pending.length === 0) return { document: compared, unrepresentedChanges };
+  if (pending.length === 0) return { document: compared, unrepresentedChanges, recordCount: 0 };
   adoptMarkupCompatibility(originalRoot, comparedRoot, pending.map(({ record }) => record));
 
   let maximum = await highestRevisionId(
@@ -433,7 +441,7 @@ export async function styleDefinitionPass(
   }
   const serialized = serializeXml(comparedDocument);
   comparedArchive.setFile(comparedPath, serialized.startsWith('<?xml') ? serialized : XML_DECLARATION + serialized);
-  return { document: await comparedArchive.save(), unrepresentedChanges };
+  return { document: await comparedArchive.save(), unrepresentedChanges, recordCount: pending.length };
 }
 
 /**

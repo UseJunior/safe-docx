@@ -91,6 +91,8 @@ function mockCompareResult(): CompareResult {
       movedParagraphs: 0,
       moveFromRanges: 0,
       moveToRanges: 0,
+      styleDefinitionChanges: 0,
+      numberingLevelChanges: 0,
     },
   };
 }

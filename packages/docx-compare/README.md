@@ -409,7 +409,10 @@ does not track (see What it compares).
 ## Statistics
 
 `result.stats` (`CompareStats`) describes the redline the comparison
-publishes. Revisions already present in either input are never counted.
+publishes. Revisions already present in either input are never counted,
+with one exception: `styleDefinitionChanges` and `numberingLevelChanges`
+count an original's own definition record when the comparison writes it into
+the output, so that Reject All still shows the original.
 
 | Field | Meaning |
 |---|---|
@@ -421,6 +424,8 @@ publishes. Revisions already present in either input are never counted.
 | `insertedTableRows` / `deletedTableRows` | Whole table rows the comparison marks as inserted or deleted, nested tables included. |
 | `moves` / `movedParagraphs` | Detected moves, one per source/destination pair, and those whose source is a whole paragraph. Moved content is never also counted as inserted or deleted: a pure move reports `moves > 0` with every insertion and deletion field at 0. |
 | `moveFromRanges` / `moveToRanges` | Move-source and move-destination revision ranges; one whole-paragraph move usually yields more than one of each. |
+| `styleDefinitionChanges` | Formatting changes recorded in style definitions and the document defaults: one per `w:pPrChange` / `w:rPrChange` the comparison writes into the styles part, an original's own record carried over included. A record already in the revised document that the comparison leaves alone is not counted. Style differences no record can carry (a style in one document only, or a changed `w:basedOn`, `w:next` or table-style property) are listed in `unrepresentedChanges` with scope `style` instead. A redline whose only difference is a style's paragraph or run formatting (for example `Normal`'s font size) reports this above 0 with every story count, `formatChanges` included, at 0. |
+| `numberingLevelChanges` | Formatting changes recorded in list levels, such as an indent: one per `w:pPrChange` / `w:rPrChange` the comparison writes into the numbering part, counted like `styleDefinitionChanges`. Other list-definition differences have no revision record. Those in a list instance (`w:num`), or in an abstract definition that an instance binds or a numbering style links to (`w:styleLink`), are listed in `unrepresentedChanges` instead. For abstract definitions, reporting requires a `w:num` binding or a `w:styleLink` in the revised numbering part. |
 
 Known limitation: when moved content matches unmoved inserted or deleted
 text in the same paragraph, `insertedAtoms` and `deletedAtoms` can undercount

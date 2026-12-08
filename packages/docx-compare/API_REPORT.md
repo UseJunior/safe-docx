@@ -206,6 +206,8 @@ moveFromRanges: number
 moveToRanges: number
 movedParagraphs: number
 moves: number
+numberingLevelChanges: number
+styleDefinitionChanges: number
 ```
 
 ## `ComparisonDegradation` (interface)
