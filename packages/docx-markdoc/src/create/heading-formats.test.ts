@@ -375,6 +375,15 @@ describe('Traceability: heading formats in created documents', () => {
         { level: '1', part: 'label', expected: 'no label', actual: 'bold' },
         { level: '2', part: 'label', expected: 'no label', actual: 'bold italic' },
       ]);
+      // A numbered source whose Heading2 style is missing altogether fails too, even when no Section is written.
+      const articleOnly = '---\nheading-numbers: legal\n---\n## Representations\n\nThe parties agree.\n';
+      const noSectionStyle = await failure(articleOnly, { transformLowering: (lowering) => {
+        lowering.spec.styles = lowering.spec.styles!.filter((style) => style.styleId !== 'Heading2');
+        for (const definition of lowering.spec.numbering!) definition.levels = definition.levels.filter((level) => level.pStyle !== 'Heading2');
+        return lowering;
+      } });
+      expect(noSectionStyle?.code).toBe('CREATION_VERIFICATION_FAILED');
+      expect(noSectionStyle?.message).toMatch(/headingFormats \(heading level 2 text: expected "bold italic", read null\)/u);
       // A Section level linked to another style is not shown by Heading2 in Word, so the Sections lose their label.
       const retargeted = await withPart(plain.docx, 'word/numbering.xml', (numbering) => {
         first(sectionLevel(numbering), 'pStyle')!.setAttributeNS(W, 'w:val', 'OtherHeading');

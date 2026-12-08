@@ -1377,7 +1377,8 @@ function headingFormatMismatches(expected: HeadingExpectation, readback: Creatio
  * what the profile's `headingFormats` (over the house formatting) asks for.
  * Both levels must read a label when the source numbers its headings
  * (`numbered`: `heading-numbers: legal` and a `##` or `###` heading), and
- * neither may otherwise, so a lost label binding, a label that keeps the text's underline, or a text that loses it, fails.
+ * neither may otherwise, so a lost label binding (a heading style missing
+ * altogether included), a label that keeps the text's underline, or a text that loses it, fails.
  * Computed from the profile and the source, never from the lowering.
  * Undefined when the profile sets no `headingFormats`, every label reads as
  * its text and the labels are where the source numbers its headings. The
@@ -1388,7 +1389,8 @@ export function headingFormatsCheck(profile: CreationProfile, readback: Creation
   const read = Object.values(readback.headingFormatting);
   const labelDiffers = read.some((entry) => entry.label !== null && headingRunToken(entry.label) !== headingRunToken(entry.text));
   // A numbered source whose heading lost its label, or an unnumbered one whose heading has one, is checked too.
-  const labelBinding = read.some((entry) => (entry.label === null) === numbered);
+  // Both heading styles are checked by ID, so a numbered source whose heading style is missing altogether fails too.
+  const labelBinding = [CREATION_STYLE.heading1, CREATION_STYLE.heading2].some((styleId) => ((readback.headingFormatting[styleId]?.label ?? null) === null) === numbered);
   if (profile.headingFormats === undefined && !labelDiffers && !labelBinding) return undefined;
   const expected: HeadingExpectation = {};
   for (const level of HEADING_FORMAT_LEVELS) {

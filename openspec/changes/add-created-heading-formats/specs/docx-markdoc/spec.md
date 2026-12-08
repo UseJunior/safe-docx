@@ -81,7 +81,7 @@ reported as `PULL_NUMBERING_CHANGED`.
 - **GIVEN** lowerings that drop the Section label's run properties, drop the Section style's underline, left-align the centered Article, make the Article label italic or unlink the Section level from its style
 - **WHEN** each is created
 - **THEN** it SHALL fail with `CREATION_VERIFICATION_FAILED` naming the heading level, the part (text, label or align) and the expected and read formatting
-- **AND** a document built without the profile whose Section label is underlined in numbering.xml, whose Section level no longer links to its style, or whose Heading2 style lost its `w:numPr`, SHALL fail the `headingFormats` check, as SHALL labels read where the source numbers no heading
+- **AND** a document built without the profile whose Section label is underlined in numbering.xml, whose Section level no longer links to its style, whose Heading2 style lost its `w:numPr`, or (for a numbered Article-only source) whose Heading2 style is missing, SHALL fail the `headingFormats` check, as SHALL labels read where the source numbers no heading
 
 #### Scenario: [SDX-MDOC-HEADFMT-06] pull keeps heading formats and reports a change to them
 - **GIVEN** a document created under heading formats
