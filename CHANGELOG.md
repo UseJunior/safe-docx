@@ -2,16 +2,28 @@
 
 ## Unreleased
 
-- `compareDocuments` statistics gain two fields, `styleDefinitionChanges`
-  and `numberingLevelChanges`, which the MCP `compare_documents` tool and the
-  `compare-two` CLI report too. Each counts the formatting-change records
-  (`w:pPrChange` / `w:rPrChange`) the comparison writes into style
-  definitions and the document defaults, or into list levels (such as a
-  changed indent). Before, a redline whose only difference was a style, for
-  example `Normal`'s font size, reported every count as 0, so a caller
-  reading the stats concluded that nothing changed. `formatChanges` still
-  counts direct formatting in the stories only, and every other field keeps
-  its meaning. The fields are additive. (#1703)
+- `docx-markdoc compile` edits the text beside an inline content control
+  (#1748). A paragraph holding a `w:sdt`, such as a company name bound to a
+  custom XML part, was refused whole with `UNSUPPORTED_EDIT_STRUCTURE`, even
+  for an edit away from the control, though import gave it an ordinary
+  anchor. Compile now keeps each inline control as one unit, byte for byte
+  (`w:sdtPr`, alias, tag, placeholder, data binding and content), changes the
+  text around it, writes text typed at its edge outside it with the
+  formatting of the plain text beside it, and takes an inserted paragraph's
+  formatting from text outside it. An edit inside a control, across its
+  edge, deleting its paragraph or retaining formatting inside it fails with
+  `CONTENT_CONTROL_EDIT_UNSUPPORTED`, naming the control's alias and tag, in
+  compile and in `validate`. Where the tracked comparison rewrites a
+  control's markup without changing its text, compile restores the source
+  control. The certificate fails with `CONTENT_CONTROL_PROJECTION_FAILED`
+  unless the clean document and the tracked document's live and inserted
+  controls keep each control byte for byte, and each control the tracked
+  document shows deleted keeps its source `w:sdtPr` and text, so
+  `delete-table-row` and `insert-table-column` keep working beside controls. A control nested in another inline element
+  keeps its paragraph read-only. `ImportResult.contentControls` and new CLI
+  lines list the protected controls and read-only paragraphs, so import and
+  compile agree on what is editable. Block-level controls work as before.
+
 - `compareDocuments` lists style-definition differences it cannot track in
   `unrepresentedChanges` with scope `style`: a style defined in one document
   only, and a changed `w:basedOn`, `w:next` or table-style property. These
@@ -146,6 +158,16 @@
   longer hand these readers a different body than the one the authoring
   application shows. `@usejunior/docx-core` exports
   `assertSafeZipEntryNames`. (#1738)
+- `compareDocuments` statistics gain two fields, `styleDefinitionChanges`
+  and `numberingLevelChanges`, which the MCP `compare_documents` tool and the
+  `compare-two` CLI report too. Each counts the formatting-change records
+  (`w:pPrChange` / `w:rPrChange`) the comparison writes into style
+  definitions and the document defaults, or into list levels (such as a
+  changed indent). Before, a redline whose only difference was a style, for
+  example `Normal`'s font size, reported every count as 0, so a caller
+  reading the stats concluded that nothing changed. `formatChanges` still
+  counts direct formatting in the stories only, and every other field keeps
+  its meaning. The fields are additive. (#1703)
 
 ## 0.27.0
 

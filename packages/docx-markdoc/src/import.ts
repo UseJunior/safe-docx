@@ -19,7 +19,8 @@ import JSZip from 'jszip';
 import { sha256 } from './hash.js';
 import { DocxMarkdocError } from './errors.js';
 import { anchorSelectedStories, selectedStories } from './story-inventory.js';
-import type { AnnotationAnchor, AnnotationParagraph, AnnotationRun, AnnotationRunStyle, CanonicalAnnotation, ImportResult } from './types.js';
+import type { AnnotationAnchor, AnnotationParagraph, AnnotationRun, AnnotationRunStyle, CanonicalAnnotation, ImportedContentControls, ImportResult } from './types.js';
+import { contentControlDetail, hasContentControl, paragraphContentControls } from './content-controls.js';
 import { crossReferenceAttributes, documentBookmarkTargets, paragraphCrossReferences, type BookmarkTarget, type ParagraphCrossReference } from './xref.js';
 import type { ImportedCrossReferences } from './types.js';
 
@@ -563,6 +564,25 @@ function annotationMarkdoc(annotation: CanonicalAnnotation): string[] {
   return lines;
 }
 
+/**
+ * Report a body paragraph's inline content controls the way compile will
+ * treat them, so import and compile agree on what is editable: a control
+ * compile can edit beside is `protected`; a paragraph it refuses to edit
+ * (a nested control, one beside a cross-reference, or a field or hyperlink in
+ * the paragraph) is `readOnly`.
+ *
+ * @see https://github.com/UseJunior/safe-docx/issues/1748
+ */
+function recordContentControls(report: ImportedContentControls, location: string, paragraph: Element, crossReferences: number): void {
+  const scan = paragraphContentControls(paragraph);
+  const fieldOrHyperlink = ['fldChar', 'instrText', 'hyperlink'].some((name) => paragraph.getElementsByTagNameNS(OOXML.W_NS, name).length > 0);
+  // The order compile checks them in: the cross-reference path, then fields and hyperlinks, then nesting.
+  if (crossReferences > 0) report.readOnly.push({ location, reason: 'beside-cross-reference' });
+  else if (fieldOrHyperlink) report.readOnly.push({ location, reason: 'field-or-hyperlink' });
+  else if (scan.unsupported) report.readOnly.push({ location, reason: scan.unsupported });
+  else for (const control of scan.controls) report.protected.push({ location, ...contentControlDetail(control) });
+}
+
 export async function importDocxToMarkdoc(source: Buffer): Promise<ImportResult> {
   const document = await DocxDocument.load(source);
   const attachmentId = sha256(source).slice(0, 16);
@@ -578,6 +598,7 @@ export async function importDocxToMarkdoc(source: Buffer): Promise<ImportResult>
   const lines = [`{% source sha256="${descriptor.sha256}" paragraphs=${nodes.length} /%}`, ''];
   const bookmarks = documentBookmarkTargets(anchored.getDocumentXmlClone());
   const report: ImportedCrossReferences = { restored: 0, keptAsText: [] };
+  const controlReport: ImportedContentControls = { protected: [], readOnly: [] };
   for (const node of nodes) {
     const text = node.raw_text ?? node.text;
     const element = anchored.getParagraphElementById(node.id);
@@ -590,6 +611,7 @@ export async function importDocxToMarkdoc(source: Buffer): Promise<ImportResult>
       references = [];
     }
     report.restored += references.length;
+    if (element && hasContentControl(element)) recordContentControls(controlReport, node.id, element, references.length);
     lines.push(
       `{% para id="${escapeAttribute(node.id)}" fingerprint="${computeContentFingerprint(text)}" style="${escapeAttribute(node.paragraph_style_id ?? node.style)}" %}`,
       textWithCrossReferences(text, references),
@@ -704,5 +726,5 @@ export async function importDocxToMarkdoc(source: Buffer): Promise<ImportResult>
     });
   }
   for (const annotation of annotations) lines.push(...annotationMarkdoc(annotation));
-  return { anchoredSource, markdoc: `${lines.join('\n').trimEnd()}\n`, source: descriptor, annotations, crossReferences: report };
+  return { anchoredSource, markdoc: `${lines.join('\n').trimEnd()}\n`, source: descriptor, annotations, crossReferences: report, contentControls: controlReport };
 }
