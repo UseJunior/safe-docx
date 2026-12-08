@@ -209,6 +209,36 @@ export interface CompareStats {
   moveFromRanges: number;
   /** Comparison-generated move-destination revision ranges; see moveFromRanges. */
   moveToRanges: number;
+  /**
+   * Property-change records (`w:pPrChange` / `w:rPrChange`) the comparison
+   * writes into the styles part, one per paragraph- or run-property container
+   * of a style definition or of the document defaults (`w:docDefaults`) whose
+   * Reject All projection differs between the documents. An original's own
+   * record that the comparison carries over (with its author) so that Reject
+   * still shows the original counts; a record already in the revised
+   * document that the comparison leaves alone does not. These changes sit
+   * outside the stories, so a style-only redline reports them here with every
+   * story count at zero; formatChanges counts direct formatting in the
+   * stories only. Style differences no record can carry (a style in one
+   * document only, or a changed `w:basedOn`, `w:next` or table-style
+   * property) are reported in `unrepresentedChanges` (scope `style`)
+   * instead. Zero when format detection is off.
+   */
+  styleDefinitionChanges: number;
+  /**
+   * Property-change records (`w:pPrChange` / `w:rPrChange`) the comparison
+   * writes into the numbering part, one per paragraph- or number-text
+   * run-property container of a list level whose formatting (such as its
+   * indent) differs between the documents, counted like
+   * styleDefinitionChanges. Other list-definition differences have no
+   * revision record. Those in a list instance (`w:num`), or in an abstract
+   * definition that an instance binds or a numbering style links to
+   * (`w:styleLink`), are reported in `unrepresentedChanges` (scope
+   * `numbering`) instead. For abstract definitions, reporting requires a
+   * `w:num` binding or a `w:styleLink` in the revised numbering part. Zero
+   * when format detection is off.
+   */
+  numberingLevelChanges: number;
 }
 
 /** @deprecated Comparison no longer has reconstruction modes. */
