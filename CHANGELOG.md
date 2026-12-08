@@ -21,9 +21,9 @@
   deletion still moves to the heading's mark and the deleted paragraph's
   mark records its own formatting in a formatting revision. At the end of
   the document it also still moves there, without that revision: Word
-  cannot accept or
-  reject any revision on a document's last paragraph mark, so the heading's
-  paragraph mark takes the last paragraph's mark formatting on Accept All.
+  cannot accept or reject any revision on a document's last paragraph mark,
+  so the heading's paragraph mark takes the last paragraph's mark formatting
+  on Accept All.
   (#1664)
 - `docx-markdoc compile` edits the text beside an inline content control
   (#1748). A paragraph holding a `w:sdt`, such as a company name bound to a
