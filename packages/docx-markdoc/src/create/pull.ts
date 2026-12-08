@@ -67,8 +67,12 @@ export type PullInput = {
   edited: Buffer;
 };
 
-/** A source edit; `block` is the Markdown of whole paragraphs it inserts, when it inserts only that. */
-type Splice = { start: number; end: number; text: string; block?: string };
+/**
+ * A source edit; `block` is the Markdown of whole paragraphs it inserts, when it inserts only that. `lineSources`, when
+ * given, names for each line `text` ends with a break the line of the replaced text it rewrites (by index), or
+ * undefined for a new line, so the rewritten line keeps that line's ending (see {@link spliceLineEndings}).
+ */
+type Splice = { start: number; end: number; text: string; block?: string; lineSources?: ReadonlyArray<number | undefined> };
 
 /** The paragraphs a pulled source must read back as: each build paragraph (or null once deleted) with what was added after it. */
 /** Paragraphs added after a slot, each with its index in the edited document: they read back in that order. */
@@ -719,13 +723,22 @@ function sectionAttribute(key: string, value: string | boolean): string {
   return typeof value === 'boolean' ? `${key}=${value}` : `${key}="${escapeAttribute(value)}"`;
 }
 
-/** Frontmatter extent: [start, end) of the lines between the fences, or undefined without frontmatter. */
+/**
+ * Frontmatter extent, found the way Markdoc's tokenizer finds it: the first
+ * line trimmed is `---`, and the block closes at the first later line that
+ * trimmed is `---`. `bodyStart` and `bodyEnd` bound the lines between the
+ * fences; undefined without frontmatter. Takes the LF text pull plans on
+ * (see {@link readLineEndings}), so a CRLF fence is found too.
+ */
 function frontmatterRange(source: string): { open: number; bodyStart: number; bodyEnd: number; close: number } | undefined {
-  const match = /^---[ \t]*\n([\s\S]*?\n)?---[ \t]*(?:\n|$)/u.exec(source);
-  if (!match) return undefined;
-  const bodyStart = source.indexOf('\n') + 1;
-  const bodyEnd = bodyStart + (match[1]?.length ?? 0);
-  return { open: 0, bodyStart, bodyEnd, close: match[0].length };
+  const starts = lineStartsOf(source);
+  const lineAt = (line: number) => source.slice(starts[line], starts[line + 1]).replace(/\n$/u, '');
+  const count = starts.length - 1;
+  if (count < 2 || lineAt(0).trim() !== '---') return undefined;
+  for (let line = 1; line < count; line += 1) {
+    if (lineAt(line).trim() === '---') return { open: 0, bodyStart: starts[1]!, bodyEnd: starts[line]!, close: starts[line + 1]! };
+  }
+  return undefined;
 }
 
 /** The splice that sets section 0's running-text keys in the frontmatter, keeping every other line. */
@@ -737,19 +750,32 @@ function frontmatterSplice(source: string, keys: RunningKeys): Splice {
     return { start: 0, end: 0, text: added.length ? `---\n${added.join('\n')}\n---\n\n` : '' };
   }
   const lines = source.slice(range.bodyStart, range.bodyEnd).split('\n').slice(0, -1);
+  const keyOf = (line: string) => /^([a-z-]+):/u.exec(line.trim())?.[1];
+  // A running-text key written again rewrites its own line, wherever the keys are gathered: the last declaration of a
+  // key, the one that sets it.
+  const own = new Map(lines.map((line, index) => [keyOf(line), index] as const).filter(([key]) => key !== undefined && running.has(key)));
+  const addedSources = Object.keys(keys).map((key) => own.get(key));
   const out: string[] = [];
+  const sources: Array<number | undefined> = [];
   let placed = false;
-  for (const line of lines) {
-    const key = /^([a-z-]+):/u.exec(line.trim())?.[1];
+  for (const [index, line] of lines.entries()) {
+    const key = keyOf(line);
     if (key && running.has(key)) {
-      if (!placed) out.push(...added);
+      if (!placed) {
+        out.push(...added);
+        sources.push(...addedSources);
+      }
       placed = true;
       continue;
     }
     out.push(line);
+    sources.push(index);
   }
-  if (!placed) out.push(...added);
-  return { start: range.bodyStart, end: range.bodyEnd, text: out.length ? `${out.join('\n')}\n` : '' };
+  if (!placed) {
+    out.push(...added);
+    sources.push(...addedSources);
+  }
+  return { start: range.bodyStart, end: range.bodyEnd, text: out.length ? `${out.join('\n')}\n` : '', lineSources: sources };
 }
 
 // ---------------------------------------------------------------------------
@@ -1137,6 +1163,216 @@ function skeleton(source: string): string {
   return `${String(ast.attributes.frontmatter ?? '')}\n${walk(ast)}`;
 }
 
+/** A source's lines as Markdoc reads them, LF only, with each line's own ending. */
+type LineEndings = { text: string; endings: string[] };
+
+/**
+ * The source as Markdoc reads it: markdown-it turns every CRLF and lone CR
+ * into LF before it numbers lines, so pull plans on that LF text, where its
+ * offsets, line numbers and fences agree with the parse. `endings[k]` is the
+ * ending line `k` had (`\r\n`, `\r` or `\n`); the last line, ending the file
+ * without a break, has none.
+ */
+function readLineEndings(source: string): LineEndings {
+  const endings = source.match(/\r\n|\r|\n/gu) ?? [];
+  return { text: endings.some((ending) => ending !== '\n') ? source.replace(/\r\n?/gu, '\n') : source, endings };
+}
+
+/**
+ * Where the text pull is writing came from: in order, runs of the original
+ * (LF) source, `[from, to)`, and text splices wrote. A written piece may name,
+ * for each line it ends with a break, the original newline it rewrites (from
+ * a splice's `lineSources`).
+ */
+type Piece = { from: number; to: number } | { text: string; sources?: ReadonlyArray<number | undefined> };
+
+const pieceLength = (piece: Piece) => ('text' in piece ? piece.text.length : piece.to - piece.from);
+
+/** The pieces once `splices`, in the current text's offsets as {@link applySplices} takes them, are applied. */
+function splicePieces(pieces: readonly Piece[], splices: readonly Splice[], newlines: readonly number[]): Piece[] {
+  let out = [...pieces];
+  for (const splice of [...splices].sort((x, y) => y.start - x.start || y.end - x.end)) {
+    const before: Piece[] = [];
+    const covered: Piece[] = [];
+    const after: Piece[] = [];
+    let at = 0;
+    for (const piece of out) {
+      const length = pieceLength(piece);
+      if (at + length <= splice.start) before.push(piece);
+      else if (at >= splice.end) after.push(piece);
+      else {
+        // A piece the splice cuts: the parts either side keep their text or original run.
+        const cut = (from: number, to: number): Piece | undefined => {
+          if (to <= from) return undefined;
+          return 'text' in piece ? { text: piece.text.slice(from, to) } : { from: piece.from + from, to: piece.from + to };
+        };
+        const head = cut(0, Math.max(0, splice.start - at));
+        const middle = cut(Math.max(0, splice.start - at), Math.min(length, splice.end - at));
+        const tail = cut(Math.min(length, Math.max(0, splice.end - at)), length);
+        if (head) before.push(head);
+        if (middle) covered.push(middle);
+        if (tail) after.push(tail);
+      }
+      at += length;
+    }
+    // A splice that rewrites only original lines carries its line sources as original newline indexes.
+    let sources: Array<number | undefined> | undefined;
+    if (splice.lineSources && covered.every((piece) => !('text' in piece))) {
+      const from = covered.length > 0 ? (covered[0] as { from: number }).from : undefined;
+      const contiguous = covered.every((piece, k) => k === 0 || (piece as { from: number }).from === (covered[k - 1] as { to: number }).to);
+      if (from !== undefined && contiguous) {
+        const first = newlinesBefore(newlines, from);
+        sources = splice.lineSources.map((line) => (line === undefined ? undefined : first + line));
+      }
+    }
+    out = [...before, ...(splice.text ? [sources ? { text: splice.text, sources } : { text: splice.text }] : []), ...after];
+  }
+  return out;
+}
+
+/** How many of the sorted `newlines` offsets lie before `offset`. */
+function newlinesBefore(newlines: readonly number[], offset: number): number {
+  let low = 0;
+  let high = newlines.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (newlines[middle]! < offset) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
+/**
+ * The ending of each newline of the text `pieces` spell, given the original
+ * (LF text and endings). A newline copied from the original keeps its
+ * ending, however far it is from the edits. Each changed region (the
+ * original text between two copied runs, and what was written there, over
+ * every batch of splices) is aligned on its lines of text: a line of text
+ * written unchanged keeps its ending; between two such lines, written lines
+ * of text take the endings of the removed lines of text in order, and blank
+ * lines those of the removed blank lines in order; any other written line
+ * takes the ending of the newline before it (the file's first ending, at the
+ * top). The alignment is {@link align}'s, so in a region where the removed
+ * and written lines left after trimming the unchanged lines at both ends
+ * multiply past 4,000,000, only those end lines anchor it, and the lines
+ * between pair by class in order. A written piece that names its
+ * sources (the frontmatter rewrite, which gathers the running-text keys) says
+ * instead which original line each written line rewrites.
+ */
+function pieceLineEndings(pieces: readonly Piece[], original: LineEndings, newlines: readonly number[]): string[] {
+  const out: string[] = [];
+  let previous: string | undefined;
+  const push = (ending: string | undefined) => {
+    previous = ending ?? previous ?? original.endings[0] ?? '\n';
+    out.push(previous);
+  };
+  let copiedTo = 0;
+  let written: Piece[] = [];
+  // The text written so far since its last newline: the start of the line a region begins on, as written.
+  let writtenLine = '';
+  const extend = (text: string) => {
+    const end = text.lastIndexOf('\n');
+    writtenLine = end < 0 ? writtenLine + text : text.slice(end + 1);
+  };
+  const region = (removedTo: number) => {
+    const removedFrom = copiedTo;
+    const firstRemoved = newlinesBefore(newlines, removedFrom);
+    const removedEndings = original.endings.slice(firstRemoved, newlinesBefore(newlines, removedTo));
+    const texts = written.map((piece) => (piece as { text: string }).text);
+    const only = written.length === 1 ? (written[0] as { sources?: ReadonlyArray<number | undefined> }).sources : undefined;
+    if (only) {
+      for (const source of only) push(source === undefined ? undefined : original.endings[source]);
+    } else if (texts.some((text) => text.includes('\n'))) {
+      // Lines are compared whole: a region starting mid-line gets the start of that line, as the source has it on the
+      // removed side and as written so far on the written side (an earlier region may have changed it).
+      const lineStart = original.text.lastIndexOf('\n', removedFrom - 1) + 1;
+      const before = (original.text.slice(lineStart, removedFrom) + original.text.slice(removedFrom, removedTo)).split('\n');
+      const after = (writtenLine + texts.join('')).split('\n');
+      const assigned: Array<string | undefined> = new Array(after.length - 1);
+      let deleted: number[] = [];
+      let inserted: number[] = [];
+      // A run of replaced lines between two unchanged lines of text: written lines of text take, in order, the endings
+      // of the removed lines of text, and blank lines (the separators pull writes around a block) those of the removed
+      // blank lines. Blank lines never anchor the alignment, so a separator kept between two retyped paragraphs does not
+      // split the run.
+      const flush = () => {
+        for (const blank of [false, true]) {
+          const removed = deleted.filter((line) => (before[line]!.trim() === '') === blank);
+          inserted.filter((line) => (after[line]!.trim() === '') === blank).forEach((line, k) => {
+            if (k < removed.length) assigned[line] = removedEndings[removed[k]!];
+          });
+        }
+        deleted = [];
+        inserted = [];
+      };
+      // Only lines that end inside the region carry an ending; the fragment after its last newline (empty when the
+      // region ends at one) is left out, so it cannot stop the common-suffix scan short of an unchanged trailing line.
+      for (const op of align(before.slice(0, -1), after.slice(0, -1), (x, y) => x === y && x.trim() !== '')) {
+        for (let k = 0; k < op.count; k += 1) {
+          if (op.kind === 'equal') {
+            flush();
+            assigned[op.b + k] = removedEndings[op.a + k];
+          } else if (op.kind === 'delete') deleted.push(op.a + k);
+          else inserted.push(op.b + k);
+        }
+      }
+      flush();
+      for (let line = 0; line < after.length - 1; line += 1) push(assigned[line]);
+    }
+    extend(texts.join(''));
+    written = [];
+  };
+  for (const piece of pieces) {
+    if ('text' in piece) {
+      written.push(piece);
+      continue;
+    }
+    region(piece.from);
+    const first = newlinesBefore(newlines, piece.from);
+    const last = newlinesBefore(newlines, piece.to);
+    for (let index = first; index < last; index += 1) push(original.endings[index]);
+    const end = original.text.lastIndexOf('\n', piece.to - 1);
+    writtenLine = end >= piece.from ? original.text.slice(end + 1, piece.to) : writtenLine + original.text.slice(piece.from, piece.to);
+    copiedTo = piece.to;
+  }
+  region(original.text.length);
+  return out;
+}
+
+/**
+ * The line endings `source`'s newlines have once each batch of `batches` (in
+ * turn, each in the offsets of the text before it, as {@link applySplices}
+ * takes them) is applied, given `endings`, one per newline of `source`. See
+ * {@link pieceLineEndings} for the rules.
+ */
+function spliceLineEndings(source: string, endings: readonly string[], batches: ReadonlyArray<readonly Splice[]>): string[] {
+  const newlines = [...source.matchAll(/\n/gu)].map((match) => match.index);
+  let pieces: Piece[] = [{ from: 0, to: source.length }];
+  for (const batch of batches) pieces = splicePieces(pieces, batch, newlines);
+  return pieceLineEndings(pieces, { text: source, endings: [...endings] }, newlines);
+}
+
+/**
+ * The pulled LF text with `endings[k]` on its k-th newline (see
+ * {@link spliceLineEndings}). A lone CR before an empty line ending in LF
+ * would read as one CRLF break, so that empty line is written with CRLF
+ * instead. The result always reads back as exactly the pulled text.
+ */
+function writeLineEndings(pulled: string, endings: readonly string[]): string {
+  const lines = pulled.split('\n');
+  const kinds = new Set(endings);
+  if (kinds.size === 1 && kinds.has('\n') && lines.length - 1 === endings.length) return pulled;
+  const out = [...endings];
+  for (let line = 1; line < out.length; line += 1) {
+    if (out[line - 1] === '\r' && lines[line] === '' && out[line] === '\n') out[line] = '\r\n';
+  }
+  const written = lines.map((line, k) => line + (k < lines.length - 1 ? out[k] ?? '\n' : '')).join('');
+  if (lines.length - 1 !== endings.length || readLineEndings(written).text !== pulled) {
+    throw new DocxMarkdocError('PULL_LINE_ENDINGS', 'The pulled source could not be written in the source\'s own line endings without changing its lines; nothing was written. Convert the source to one kind of line ending and pull again.');
+  }
+  return written;
+}
+
 function applySplices(source: string, splices: readonly Splice[]): string {
   let out = source;
   for (const splice of [...splices].sort((x, y) => y.start - x.start || y.end - x.end)) out = out.slice(0, splice.start) + splice.text + out.slice(splice.end);
@@ -1163,12 +1399,18 @@ const quote = (text: string, limit = 80) => JSON.stringify(text.length > limit ?
  * built in full with `create`'s checks and read back against the edited
  * DOCX.
  *
+ * The source may end its lines with CRLF, CR or LF, or a mix: pull plans on
+ * the LF text Markdoc parses and writes the pulled source back with each
+ * line's own ending, so a CRLF file stays CRLF.
+ *
  * Tracked changes are refused: `pull` reads neither the accepted nor the
  * rejected view, since either would write a choice the reviewer has not
  * made. Accept or reject them in Word first.
  */
 export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
-  const { source, profile } = input;
+  const { profile } = input;
+  const lineEndings = readLineEndings(input.source);
+  const source = lineEndings.text;
   assertPullableSource(source);
   // The named paragraph styles of the profile the build used, by style ID.
   const profileStyles = new Map(Object.keys(input.base.lowering.profile.paragraphStyles ?? {}).map((name) => [paragraphStyleId(name), name]));
@@ -1688,6 +1930,9 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
 
   // Apply and verify each body plan, last in the source first.
   let current = source;
+  // Where each part of `current` came from, carried through every splice written to it, for its line endings.
+  const newlines = [...source.matchAll(/\n/gu)].map((match) => match.index);
+  let pieces: Piece[] = [{ from: 0, to: source.length }];
   let slots: Slots = { before: [], items: O.map((paragraph) => ({ text: paragraph.text, after: [] })) };
   const builtStories = docStories(built);
   const editedStories = docStories(edited);
@@ -1724,7 +1969,8 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
       diagnostics.push({ code: 'PULL_EDIT_NOT_VERIFIED', message: `${plan.where.paragraph ? `paragraph ${plan.where.paragraph}` : 'an added paragraph'}: it overlaps another edit written to the same source lines; the change is not written`, line: plan.where.line || undefined, ...(plan.where.paragraph ? { paragraph: plan.where.paragraph } : {}) });
       continue;
     }
-    const candidate = applySplices(current, plan.splices.map((splice) => ({ ...splice, start: moved(splice.start), end: moved(splice.end) })));
+    const placed = plan.splices.map((splice) => ({ ...splice, start: moved(splice.start), end: moved(splice.end) }));
+    const candidate = applySplices(current, placed);
     const expected = cloneSlots(slots);
     plan.apply(expected);
     const problem = verify(candidate, expected, storiesExpected, plan);
@@ -1732,6 +1978,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
       diagnostics.push({ code: 'PULL_EDIT_NOT_VERIFIED', message: `${plan.where.paragraph ? `paragraph ${plan.where.paragraph}` : 'an added paragraph'}: ${problem}; the change is not written`, line: plan.where.line || undefined, ...(plan.where.paragraph ? { paragraph: plan.where.paragraph } : {}) });
       continue;
     }
+    pieces = splicePieces(pieces, placed, newlines);
     current = candidate;
     slots = expected;
     applied.push(...plan.splices);
@@ -1804,6 +2051,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
       failed('the keys that express it do not reproduce it');
       continue;
     }
+    pieces = splicePieces(pieces, [splice], newlines);
     current = candidate;
     storiesExpected = nextStories;
     for (const report of reports) report.applied = true;
@@ -1878,10 +2126,16 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
     return { changes, diagnostics, complete: changes.length === 0 && diagnostics.length === 0 };
   }
 
-  // The pulled source must build with every create check, and read back as the edited DOCX.
+  // The pulled source, in the source's own line endings, must build with every create check, and read back as the
+  // edited DOCX.
+  const uniform = lineEndings.endings.every((ending) => ending === '\n');
+  if (!uniform && pieces.map((piece) => ('text' in piece ? piece.text : source.slice(piece.from, piece.to))).join('') !== current) {
+    throw new DocxMarkdocError('PULL_LINE_ENDINGS', 'The pulled source lost track of which lines it rewrote, so it could not be written in the source\'s own line endings; nothing was written. Convert the source to one kind of line ending and pull again.');
+  }
+  const pulledSource = uniform ? current : writeLineEndings(current, pieceLineEndings(pieces, lineEndings, newlines));
   let rebuilt: CreatedDocument;
   try {
-    rebuilt = await createDocumentFromMarkdoc(current, profile === undefined ? {} : { profile });
+    rebuilt = await createDocumentFromMarkdoc(pulledSource, profile === undefined ? {} : { profile });
   } catch (error) {
     throw new DocxMarkdocError('PULL_REBUILD_FAILED', `The pulled source does not pass create's checks: ${error instanceof Error ? error.message : String(error)}`, error instanceof DocxMarkdocError ? error.details : undefined);
   }
@@ -1948,10 +2202,10 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
   }
   if (!differs) diagnostics.push(...structureDiagnostics(rebuiltDoc));
   if (differs && allApplied && diagnostics.length === 0) diagnostics.push({ code: 'PULL_REBUILD_DIFFERS', message: `${differs}; create --replace will not accept the rebuild over the edited DOCX` });
-  return { changes, diagnostics, pulledSource: current, complete: allApplied && diagnostics.length === 0 && differs === undefined };
+  return { changes, diagnostics, pulledSource, complete: allApplied && diagnostics.length === 0 && differs === undefined };
 }
 
-export { pairParagraphs, slideCuts, wordDiff };
+export { pairParagraphs, readLineEndings, slideCuts, spliceLineEndings, wordDiff, writeLineEndings };
 
 /**
  * Pull does not carry notes to draft (#1708): an edited comment or footnote

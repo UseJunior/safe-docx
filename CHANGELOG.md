@@ -25,6 +25,19 @@
   so the heading's paragraph mark takes the last paragraph's mark formatting
   on Accept All.
   (#1664)
+- `docx-markdoc pull` maps header and footer edits back into a creation source
+  saved with Windows (CRLF) line endings. It looked for the frontmatter
+  fences as `---` followed by LF only, so in a CRLF source a header or footer
+  edit was reported as `PULL_HEADER_UNMAPPED` with a misleading reason
+  (`Unsupported block syntax 'hr'`), and the pull stayed incomplete. Pull now
+  plans on the source as Markdoc reads it (CRLF and lone CR read as LF) and
+  finds the frontmatter as Markdoc does, a byte-order mark or whitespace
+  around a fence included. It writes the pulled source in the source's own
+  line endings: a CRLF file stays CRLF, and in a mixed file each kept line
+  keeps its ending, however far apart the edits are, and a rewritten line
+  takes the ending of the line it replaces. Body edits and added paragraphs in a CRLF source no longer
+  introduce LF lines either. (#1742)
+
 - `docx-markdoc compile` edits the text beside an inline content control
   (#1748). A paragraph holding a `w:sdt`, such as a company name bound to a
   custom XML part, was refused whole with `UNSUPPORTED_EDIT_STRUCTURE`, even
@@ -78,17 +91,28 @@
   run may carry run formatting and a character style, so a TAB inside bold or
   underlined text keeps that formatting. (#1710)
 
-- `docx-markdoc validate --create` and `create` warn about section references
-  typed as plain text. Each `Section 1.01`-style or `Article IV`-style
-  reference outside an `{% xref %}` prints
-  `warning XREF_BARE_TEXT: … (line N)` on stderr, naming the `{% #id %}` whose
-  number it matches now (computed as for the xref's cached result) and the
-  markup to paste over it; `validate --create` also lists the warnings in its
-  JSON. Undotted forms (`Section 2(b)`) are reported only when a target has
-  that number; where an xref cannot stand (a note anchor, a heading listed by
-  `{% toc /%}`) the warning names the target without markup. Nothing is rewritten and the outputs are unchanged;
-  `--fail-on-bare-xref` makes each one an error and writes nothing. Text in
-  `{% literal %}` is not scanned, for references to other documents. (#1711)
+- `docx-markdoc validate --create` and `create` take a new `--warn-on-bare-xref` flag
+  that reports section references typed as plain text. Each
+  `Section 1.01`-style or `Article IV`-style reference outside an
+  `{% xref %}` prints `warning XREF_BARE_TEXT: … (line N)` on stderr, naming
+  the `{% #id %}` whose number it matches now (computed as for the xref's
+  cached result) and the markup to paste over it; `validate --create` also
+  lists the warnings in its JSON. Undotted forms (`Section 2(b)`) are reported
+  only when a target has that number; where an xref cannot stand (a note
+  anchor, a heading listed by `{% toc /%}`) the warning names the target
+  without markup. Nothing is rewritten, the outputs are unchanged and the exit
+  code stays 0; `--fail-on-bare-xref` implies the scan, makes each one an
+  error and writes nothing. Without either flag nothing is scanned: no
+  warning, no `warnings` key, and the same output and exit code as before.
+  Typed references are how most agreements are written (an NVCA stock
+  purchase agreement drew 48 warnings, the ILPA model LPA 303, some on
+  regulation citations), so a reference to another document needs no tag;
+  under `--warn-on-bare-xref`, `{% literal %}` is one way to silence a warning.
+  `--warn-on-bare-xref` without `--create` is a usage error for `validate`. The library
+  takes `warnOnBareXref` in `createDocumentFromMarkdoc` and `lintCreationSource`, and
+  `lowerCreationMarkdoc` takes `{ scanBareReferences }`; `bareReferences` is
+  empty without them. An `{% xref %}` naming a missing id is still
+  `XREF_UNKNOWN_ID` in every mode. (#1711, #1741)
 - docx-compare refuses a document far too large for the heap instead of
   letting Node run out of memory. Each input's paragraphs are counted at admission;
   past the new `limits.maxParagraphs` (default 5,000) the comparison throws a

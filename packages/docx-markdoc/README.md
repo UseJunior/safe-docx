@@ -708,9 +708,20 @@ Markdoc from `import` and does not detect creation sources, so its results
 are unchanged; a creation source fails it with `tag-undefined` and
 `MISSING_SOURCE`.
 
-Both `validate --create` and `create` warn about section references typed as
-plain text, which do not follow renumbering the way an `{% xref %}` does
-(#1711):
+Section references may be typed as plain text ("as set out in Section
+1.01"), as most agreements are written. By default neither command checks
+them: there is no warning, no `warnings` key in the JSON and no change to the
+exit code, and a reference to another document ("Section 2.01 of the Credit
+Agreement") needs no tag. An `{% xref %}` naming a missing id is still an
+error (`XREF_UNKNOWN_ID`) in every mode.
+
+With `--warn-on-bare-xref`, both `validate --create` and `create` report each typed
+reference, which does not follow renumbering the way an `{% xref %}` does
+(#1711, #1741):
+
+```bash
+docx-markdoc validate --create consent.mdoc --warn-on-bare-xref
+```
 
 ```text
 warning XREF_BARE_TEXT: "Section 1.01" is plain text and will not follow renumbering; did you mean {% xref to="sec-delivery" /%}? (line 10)
@@ -725,8 +736,9 @@ cached result, and the markup to paste over it: the whole reference
 `2(b)` or a run-in `2.01`. Nothing is rewritten, the outputs are those of the
 same build without the warning, and the exit code stays 0; `validate --create`
 also lists the warnings in a `warnings` array of its JSON. With
-`--fail-on-bare-xref`, each becomes an `ERROR XREF_BARE_TEXT` line and the
-command exits 1; `create` then stops before it makes the output directory.
+`--fail-on-bare-xref` (which implies the scan), each becomes an
+`ERROR XREF_BARE_TEXT` line and the command exits 1; `create` then stops
+before it makes the output directory. The rules below apply to both flags.
 
 - Always reported: `Section` with a dotted number and optional clause parts
   (`Section 1.01`, `Section 2.04(b)(ii)`, `Section 1.01(a)(A)`,
@@ -744,9 +756,9 @@ command exits 1; `create` then stops before it makes the output directory.
   note-to-draft anchors. Not scanned: the content of `{% xref %}`,
   `{% literal %}`, `{% fill %}`, `{% tc %}` and `{% esign-anchor %}`,
   `{% rationale %}` notes, attribute values and frontmatter (running headers
-  and footers). Wrap a reference to another document in `{% literal %}`
-  (`{% literal %}Section 2.01 of the Credit Agreement{% /literal %}`) to keep
-  it as text without a warning.
+  and footers). Under `--warn-on-bare-xref`, one way to silence the warning for a
+  reference to another document is to wrap it in `{% literal %}`
+  (`{% literal %}Section 2.01 of the Credit Agreement{% /literal %}`).
 - In a note-to-draft anchor, a heading listed by `{% toc /%}`, or a heading
   or list item that a `{% xref show="text" /%}` shows, an xref is refused, so
   the warning names the target and says why, with no markup to paste.
@@ -1134,8 +1146,9 @@ such as an unclosed tag, and headings below `###`.
   anyone updates fields. An xref must name a numbered list item or, with
   `heading-numbers: legal` (below), a numbered heading. An xref may sit in body text, a list item, a quote, a
   table cell or a footnote, but not inside `{% fill %}` or `{% literal %}`.
-  A reference typed as plain text instead ("Section 2(b)") is reported as
-  `warning XREF_BARE_TEXT`; see `validate --create` above.
+  A reference may also be typed as plain text ("Section 2(b)"); only
+  `--warn-on-bare-xref` reports it, as `warning XREF_BARE_TEXT` (see `validate --create`
+  above).
   Errors are `XREF_UNKNOWN_ID` (naming the missing id),
   `XREF_TARGET_NOT_NUMBERED`, `INVALID_CROSS_REFERENCE`, `INVALID_ID`,
   `ID_PLACEMENT`, `DUPLICATE_ID` and `ID_COLLISION`, each with its line.
@@ -1713,6 +1726,15 @@ How it works:
   as `PULL_UNMAPPED_INSERTION`) and their bold,
   italic, underline and small caps. A one-line header or footer text and page numbers
   map to the [running-text keys](#running-headers-footers-and-first-pages).
+- The pulled source keeps the source's line endings: a file saved with
+  Windows (CRLF) endings is written in CRLF, and in a file with mixed
+  endings each kept line keeps its own and a rewritten line (a changed
+  `header:` key, say) takes the ending of the line it replaces (a blank line
+  that would follow a lone CR is written with CRLF, so the two do not read
+  as one break). The
+  frontmatter is found as Markdoc finds it (the first line `---`, whitespace
+  and a byte-order mark aside, closed by the next `---` line), so a header or
+  footer edit rewrites that block and never adds a second one.
 - Every change is applied on its own and kept only when the source still
   builds and reads back as expected; then the whole pulled source must pass
   every `create` check and reproduce the edited body text, character

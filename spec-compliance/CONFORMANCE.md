@@ -190,6 +190,7 @@ Allure labels via `testAllure.conformance({…})`; source code carries
 | `ECMA-PART1-17-13-5-1` | Table cell deletion (w:cellDel) | 5 | 1 | 17.13.5.1 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:cellDel` | packages/docx-core/src/primitives/table_cell_revisions.ts; packages/docx-core/src/primitives/accept_changes.ts; packages/docx-core/src/primitives/reject_changes.ts; packages/docx-core/src/primitives/table_cell_revisions.test.ts; packages/docx-core/src/integration/advanced-revision-classification.test.ts |
 | `ECMA-PART1-17-13-5-2` | Table cell insertion (w:cellIns) | 5 | 1 | 17.13.5.2 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:cellIns` | packages/docx-core/src/primitives/table_cell_revisions.ts; packages/docx-core/src/primitives/accept_changes.ts; packages/docx-core/src/primitives/reject_changes.ts; packages/docx-core/src/primitives/table_cell_revisions.test.ts; packages/docx-core/src/integration/advanced-revision-classification.test.ts |
 | `ECMA-PART1-17-13-5-3` | Vertically merged or split table cells (w:cellMerge) | 5 | 1 | 17.13.5.3 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:cellMerge` | packages/docx-core/src/primitives/table_cell_revisions.ts; packages/docx-core/src/primitives/accept_changes.ts; packages/docx-core/src/primitives/reject_changes.ts; packages/docx-core/src/primitives/table_cell_revisions.test.ts; packages/docx-core/src/integration/advanced-revision-classification.test.ts |
+| `ECMA-PART1-22-1-2-87` | Office Math run (m:r) keeps m:rPr before w:rPr | 5 | 1 | 22.1.2.87 | `spec-compliance/ecma-376/schemas/transitional/shared-math.xsd#type:CT_R` | packages/docx-compare/src/tagged/taggedTreeConstruction.ts; packages/docx-compare/src/tagged/taggedTreeSerializer.ts; packages/docx-compare/src/tagged/mathRunPropertyOrder.test.ts |
 
 ### ECMA-PART1-17-2-2 — Main document body
 
@@ -2965,6 +2966,22 @@ Accept keeps an inserted cell and drops the marker. Reject removes it with the s
 - **Verified by:** packages/docx-core/src/primitives/table_cell_revisions.ts; packages/docx-core/src/primitives/accept_changes.ts; packages/docx-core/src/primitives/reject_changes.ts; packages/docx-core/src/primitives/table_cell_revisions.test.ts; packages/docx-core/src/integration/advanced-revision-classification.test.ts
 
 Accept selects `vMerge`; reject selects `vMergeOrig`. The annotation values map to live vertical-merge states; an absent state removes the merge.
+
+### ECMA-PART1-22-1-2-87 — Office Math run (m:r) keeps m:rPr before w:rPr
+
+- **Edition:** ECMA-376 5
+- **Part / Section:** Part 1 § 22.1.2.87
+- **Canonical URL:** https://ecma-international.org/publications-and-standards/standards/ecma-376/
+- **Schema reference:** `spec-compliance/ecma-376/schemas/transitional/shared-math.xsd#type:CT_R`
+- **Verified by:** packages/docx-compare/src/tagged/taggedTreeConstruction.ts; packages/docx-compare/src/tagged/taggedTreeSerializer.ts; packages/docx-compare/src/tagged/mathRunPropertyOrder.test.ts
+
+Part 1 §22.1.2.87 defines `m:r` as a run of mathematical text. Its CT_R content
+model (§A.6.1) is a sequence: the math run properties `m:rPr`, then the
+WordprocessingML run properties `w:EG_RPr`, then the run content. `m:r` shares
+the local name `r` with `w:r`, so the comparator tells the two apart by
+namespace. It preserves `m:rPr` before `w:rPr` in correctly ordered input,
+in changed and unchanged equations alike, instead of hoisting `w:rPr` first
+as it does for a WordprocessingML run.
 
 ## Non-Goals
 
