@@ -17,9 +17,9 @@
   control's markup without changing its text, compile restores the source
   control, and the certificate fails with
   `CONTENT_CONTROL_PROJECTION_FAILED` if the clean or tracked document still
-  does not keep every control byte for byte (a control in a row that
-  `delete-table-row` removes must show as deleted with its source properties
-  and text). A control nested in another inline element
+  does not keep every control byte for byte. The tracked check covers both
+  the accept-all and reject-all views, so `delete-table-row` and
+  `insert-table-column` keep working beside controls. A control nested in another inline element
   keeps its paragraph read-only. `ImportResult.contentControls` and new CLI
   lines list the protected controls and read-only paragraphs, so import and
   compile agree on what is editable. Block-level controls work as before.

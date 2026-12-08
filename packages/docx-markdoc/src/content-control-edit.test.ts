@@ -130,6 +130,17 @@ async function paragraphTexts(buffer: Buffer, projection: 'clean' | 'accept' | '
   return document.getParagraphs().map((paragraph) => getParagraphRuns(paragraph).map((item) => item.text).join(''));
 }
 
+/** Each inline control's properties and text after accepting or rejecting every tracked change. */
+async function projectedControls(buffer: Buffer, projection: 'accept' | 'reject'): Promise<Array<{ properties: string; text: string }>> {
+  const document = await DocxDocument.load(buffer);
+  if (projection === 'accept') await document.acceptChanges();
+  else await document.rejectChanges();
+  const projected = await documentOf((await document.toBuffer({ cleanBookmarks: false })).buffer);
+  return elements(projected, 'sdt')
+    .filter((sdt) => (sdt.parentNode as Element | null)?.localName === 'p')
+    .map((sdt) => ({ properties: elements(sdt, 'sdtPr')[0]!.toString(), text: elements(sdt, 't').map((text) => text.textContent).join('') }));
+}
+
 /** Compile, then prove the controls survive byte for byte in every output and the projections hold both states. */
 async function compileBeside(body: string, before: string, after: string): Promise<{ clean: Buffer; tracked: Buffer }> {
   const imported = await importDocxToMarkdoc(await buildDocxFromBodyXml(body));
@@ -269,7 +280,21 @@ describe('editing beside inline content controls', () => {
       const twinTable = await importDocxToMarkdoc(await buildDocxFromBodyXml('<w:p>' + run('Parties.') + '</w:p>' + twins));
       const buyerRow = requireMarkdoc(twinTable.markdoc).scaffold.filter((paragraph) => paragraph.originalText === 'Acme')[0]!.id;
       await expect(compileMarkdoc(twinTable.anchoredSource, `${twinTable.markdoc}\n{% delete-table-row anchor="${buyerRow}" edit="remove-row" /%}\n`))
-        .rejects.toMatchObject({ code: 'CONTENT_CONTROL_PROJECTION_FAILED', details: { projection: 'tracked' } });
+        .rejects.toMatchObject({ code: 'CONTENT_CONTROL_PROJECTION_FAILED', details: { projection: 'tracked-reject' } });
+      // A new column makes the comparison replace each row, so each control shows deleted and inserted; both views keep it.
+      const columns = await importDocxToMarkdoc(await buildDocxFromBodyXml('<w:p>' + run('Parties.') + '</w:p>'
+        + '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2400"/></w:tblGrid>'
+        + '<w:tr><w:tc><w:p>' + inlineControl('Acme', '5656565', 'Buyer', 'buyer') + '</w:p></w:tc></w:tr>'
+        + '<w:tr><w:tc><w:p>' + inlineControl('Beta', '5757575', 'Seller', 'seller') + '</w:p></w:tc></w:tr></w:tbl>'));
+      const firstCell = paragraphBlock(columns.markdoc, 'Acme').id;
+      const widened = await compileMarkdoc(columns.anchoredSource, `${columns.markdoc}\n{% insert-table-column anchor="${firstCell}" width-twips=1200 edit="add-column" %}\n{% column-cell text="One" /%}\n{% column-cell text="Two" /%}\n{% /insert-table-column %}\n`);
+      expect(widened.certificate.passed).toBe(true);
+      const columnControls = await inlineControls(columns.anchoredSource);
+      expect(await inlineControls(widened.clean)).toEqual(columnControls);
+      const sourceViews = await projectedControls(columns.anchoredSource, 'accept');
+      expect(sourceViews.map((control) => control.text)).toEqual(['Acme', 'Beta']);
+      expect(await projectedControls(widened.tracked, 'accept')).toEqual(sourceViews);
+      expect(await projectedControls(widened.tracked, 'reject')).toEqual(sourceViews);
       // Block controls in a cell and in the body were already editable.
       await compileBeside(TABLE_BODY, '100 Main Street, Wilmington, Delaware', '100 Main Street, Dover, Delaware');
       const imported = await importDocxToMarkdoc(await buildDocxFromBodyXml(BLOCK_BODY));

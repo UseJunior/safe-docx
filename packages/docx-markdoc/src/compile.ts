@@ -72,25 +72,28 @@ const FORMATTING_DIAGNOSTIC_LIMIT = 8;
 
 const CONTROL_WRAPPERS = ['ins', 'del', 'moveFrom', 'moveTo'];
 
-/** An inline content control, the anchored paragraph that holds it, and whether a revision deletes it. */
-type InlineControlEntry = { element: Element; paragraphId?: string; deleted: boolean };
+/** An inline content control, the anchored paragraph that holds it, and whether a revision inserts or deletes it. */
+type InlineControlEntry = { element: Element; paragraphId?: string; inserted: boolean; deleted: boolean };
 
 /**
  * Every inline content control in a parsed main document part, in document
  * order: a paragraph's `w:sdt` child, or one a revision wraps (a control in a
- * deleted table row sits inside the row paragraph's `w:del`).
+ * deleted table row sits inside the row paragraph's `w:del`, and one in a
+ * row the comparison replaces appears twice, deleted and inserted).
  */
 function inlineContentControlEntries(document: Document): InlineControlEntry[] {
   const entries: InlineControlEntry[] = [];
   for (const sdt of Array.from(document.getElementsByTagNameNS(OOXML.W_NS, 'sdt')) as Element[]) {
     let parent = sdt.parentNode as Element | null;
+    let inserted = false;
     let deleted = false;
     while (parent?.namespaceURI === OOXML.W_NS && CONTROL_WRAPPERS.includes(parent.localName)) {
+      inserted ||= parent.localName === 'ins' || parent.localName === 'moveTo';
       deleted ||= parent.localName === 'del' || parent.localName === 'moveFrom';
       parent = parent.parentNode as Element | null;
     }
     if (parent?.namespaceURI !== OOXML.W_NS || parent.localName !== W.p) continue;
-    entries.push({ element: sdt, paragraphId: getParagraphBookmarkId(parent) ?? undefined, deleted });
+    entries.push({ element: sdt, paragraphId: getParagraphBookmarkId(parent) ?? undefined, inserted, deleted });
   }
   return entries;
 }
@@ -130,17 +133,22 @@ function controlProperties(sdt: Element): string {
 /**
  * Compile never adds or changes an inline content control, and removes one
  * only with the table row that holds it (`delete-table-row`; deleting the
- * paragraph is refused). So the clean document holds every control whose
- * paragraph it keeps, byte for byte and in order; the tracked document holds
- * those the same way, and shows each removed control with its source
- * properties and text, deleted.
+ * paragraph is refused). So the clean document holds, byte for byte and in
+ * order, every source control whose paragraph it keeps. In the tracked
+ * document, the controls of the accept-all view (live and inserted) are those
+ * same controls byte for byte, and the controls of the reject-all view (live
+ * and deleted) are every source control: a live one byte for byte, a deleted
+ * one with its source properties and text. A row the comparison replaces
+ * (as it does for a new table column) shows each of its controls twice,
+ * deleted and inserted, and satisfies both.
  *
  * The tracked comparison rebuilds every paragraph, and in doing so it can
- * rewrite a kept control's markup without changing what it says (it drops an
+ * rewrite a control's markup without changing what it says (it drops an
  * empty `w:t`, for example), even in a paragraph compile never edited. Where
- * a kept tracked control holds the same text and revisions as its source
- * control, the source control's XML is put back before the check. Any other
- * difference fails with `CONTENT_CONTROL_PROJECTION_FAILED`.
+ * a live or inserted tracked control holds the same text and revisions as
+ * the source control it stands for, the source control's XML is put back
+ * before the check. Any other difference fails with
+ * `CONTENT_CONTROL_PROJECTION_FAILED`.
  *
  * Checked before annotations are projected (a comment may anchor inside a
  * control). Returns the tracked package, restored where needed.
@@ -156,23 +164,24 @@ async function projectContentControls(source: Buffer, clean: Buffer, tracked: Bu
   const expected = inlineContentControlEntries(parseXml(sourceXml));
   const cleanDocument = parseXml(cleanXml);
   const trackedDocument = parseXml(trackedXml);
-  if (expected.length === 0 && inlineContentControlEntries(cleanDocument).length === 0 && inlineContentControlEntries(trackedDocument).length === 0) return tracked;
+  const trackedEntries = inlineContentControlEntries(trackedDocument);
+  if (expected.length === 0 && inlineContentControlEntries(cleanDocument).length === 0 && trackedEntries.length === 0) return tracked;
 
   const keptParagraphs = new Set(
     (Array.from(cleanDocument.getElementsByTagNameNS(OOXML.W_NS, W.p)) as Element[])
       .map((paragraph) => getParagraphBookmarkId(paragraph))
       .filter((id): id is string => Boolean(id)),
   );
-  const removed = (entry: InlineControlEntry) => entry.paragraphId !== undefined && !keptParagraphs.has(entry.paragraphId);
-  const kept = expected.filter((entry) => !removed(entry));
-  const gone = expected.filter(removed);
-  const fail = (projection: string, index: number, actual: number, expectedCount: number, removedControl = false): never => {
+  const kept = expected.filter((entry) => entry.paragraphId === undefined || keptParagraphs.has(entry.paragraphId));
+  const fail = (projection: 'clean' | 'tracked' | 'tracked-reject', index: number, actual: number, expectedCount: number): never => {
+    const view = projection === 'clean' ? 'clean document' : projection === 'tracked' ? 'tracked document (accept all)' : 'tracked document (reject all)';
     throw new DocxMarkdocError(
       'CONTENT_CONTROL_PROJECTION_FAILED',
-      removedControl
-        ? `The tracked document does not show the source's removed inline content control ${index + 1} of ${expectedCount} as deleted with its properties and text (the tracked comparison may have matched the deleted row to another row holding the same text).`
-        : `The ${projection} document does not keep the source's inline content controls byte for byte (control ${index + 1} of ${expectedCount}).`,
-      { projection, controlIndex: index, sourceControls: expectedCount, outputControls: actual, ...(removedControl ? { removed: true } : {}) },
+      `The ${view} does not keep the source's inline content controls (control ${index + 1} of ${expectedCount}): `
+        + (projection === 'tracked-reject'
+          ? 'a deleted control must carry its source properties and text, and the tracked comparison may have matched a deleted row to another row holding the same text.'
+          : 'each must match its source control byte for byte.'),
+      { projection, controlIndex: index, sourceControls: expectedCount, outputControls: actual },
     );
   };
   const firstMismatch = (actual: Element[], wanted: InlineControlEntry[]) => (actual.length === wanted.length
@@ -183,30 +192,33 @@ async function projectContentControls(source: Buffer, clean: Buffer, tracked: Bu
   const cleanIndex = firstMismatch(cleanControls, kept);
   if (cleanIndex >= 0) fail('clean', cleanIndex, cleanControls.length, kept.length);
 
-  const trackedEntries = inlineContentControlEntries(trackedDocument);
-  // The tracked comparison may move a paragraph's anchor bookmark out of the paragraph, so a tracked control is
-  // matched by whether a revision deletes it, not by its paragraph.
-  const trackedKept = trackedEntries.filter((entry) => !entry.deleted).map((entry) => entry.element);
-  const trackedGone = trackedEntries.filter((entry) => entry.deleted).map((entry) => entry.element);
+  // The tracked comparison may move a paragraph's anchor bookmark out of the paragraph, so tracked controls are
+  // sorted into the two views by the revisions around them, not by their paragraph.
+  const accepted = trackedEntries.filter((entry) => !entry.deleted);
+  const rejected = trackedEntries.filter((entry) => !entry.inserted);
   let restored = false;
-  if (trackedKept.length === kept.length) {
-    trackedKept.forEach((control, index) => {
+  if (accepted.length === kept.length) {
+    accepted.forEach((entry, index) => {
       const original = kept[index]!.element;
-      if (control.toString() === original.toString() || controlTextAndRevisions(control) !== controlTextAndRevisions(original)) return;
+      if (entry.element.toString() === original.toString() || controlTextAndRevisions(entry.element) !== controlTextAndRevisions(original)) return;
       const replacement = trackedDocument.importNode(original, true) as Element;
-      control.parentNode!.replaceChild(replacement, control);
-      trackedKept[index] = replacement;
+      entry.element.parentNode!.replaceChild(replacement, entry.element);
+      entry.element = replacement;
       restored = true;
     });
   }
-  const trackedIndex = firstMismatch(trackedKept, kept);
-  if (trackedIndex >= 0) fail('tracked', trackedIndex, trackedKept.length, kept.length);
-  if (trackedGone.length !== gone.length) fail('tracked', Math.min(trackedGone.length, gone.length), trackedGone.length, gone.length, true);
-  gone.forEach(({ element }, index) => {
-    const control = trackedGone[index]!;
-    const deleted = (Array.from(control.getElementsByTagNameNS(OOXML.W_NS, 't')) as Element[]).every((text) => !text.textContent);
-    if (!deleted || controlProperties(control) !== controlProperties(element) || controlText(control) !== controlText(element)) {
-      fail('tracked', index, trackedGone.length, gone.length, true);
+  const acceptIndex = firstMismatch(accepted.map((entry) => entry.element), kept);
+  if (acceptIndex >= 0) fail('tracked', acceptIndex, accepted.length, kept.length);
+  if (rejected.length !== expected.length) fail('tracked-reject', Math.min(rejected.length, expected.length), rejected.length, expected.length);
+  rejected.forEach((entry, index) => {
+    const original = expected[index]!.element;
+    if (!entry.deleted) {
+      if (entry.element.toString() !== original.toString()) fail('tracked-reject', index, rejected.length, expected.length);
+      return;
+    }
+    const hasLiveText = (Array.from(entry.element.getElementsByTagNameNS(OOXML.W_NS, 't')) as Element[]).some((text) => Boolean(text.textContent));
+    if (hasLiveText || controlProperties(entry.element) !== controlProperties(original) || controlText(entry.element) !== controlText(original)) {
+      fail('tracked-reject', index, rejected.length, expected.length);
     }
   });
 
