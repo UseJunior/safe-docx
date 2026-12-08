@@ -35,13 +35,18 @@ const HEAP_GUIDANCE = 'NODE_OPTIONS=--max-old-space-size=<MB> (about 0.4 MB of h
  */
 export function documentTooLargeResponse(error: unknown, surface: 'server' | 'cli'): ToolResponse | null {
   if (errorCode(error) !== DOCUMENT_TOO_LARGE) return null;
-  const { paragraphs, limit } = error as { paragraphs?: unknown; limit?: unknown };
+  const { paragraphs, documentParagraphs, limit } = error as {
+    paragraphs?: unknown;
+    documentParagraphs?: unknown;
+    limit?: unknown;
+  };
   const hint = surface === 'cli'
     ? `Pass --max-paragraphs <n> above the larger count and raise the heap with ${HEAP_GUIDANCE}.`
     : `Restart the server with ${COMPARE_MAX_PARAGRAPHS_ENV}=<n> above the larger count and ${HEAP_GUIDANCE}.`;
   return {
     ...err(DOCUMENT_TOO_LARGE, errorMessage(error), hint),
     ...(paragraphs === undefined ? {} : { paragraphs }),
+    ...(documentParagraphs === undefined ? {} : { documentParagraphs }),
     ...(limit === undefined ? {} : { limit }),
   };
 }

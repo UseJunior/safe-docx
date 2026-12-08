@@ -130,7 +130,7 @@ function alignmentSubtreeSignature(element: WmlElement): string {
   ]);
 }
 
-function alignmentKey(
+export function alignmentKey(
   element: WmlElement,
   numberingIdentities: ReadonlyMap<WmlElement, string>,
 ): string {
@@ -600,6 +600,52 @@ function textConsistentRunAnchors(
   };
 }
 
+/** The instruction of the complex field that spans each sibling, by index. */
+function fieldContexts(elements: readonly WmlElement[]): Map<number, string> {
+  const contexts = new Map<number, string>();
+  const stack: Array<{ start: number; instruction: string[]; separated: boolean }> = [];
+  for (let index = 0; index < elements.length; index++) {
+    const element = elements[index]!;
+    for (const instruction of Array.from(element.getElementsByTagNameNS(
+      'http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'instrText',
+    ))) {
+      const active = stack[stack.length - 1];
+      if (active && !active.separated) active.instruction.push(instruction.textContent ?? '');
+    }
+    for (const field of Array.from(element.getElementsByTagNameNS(
+      'http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'fldChar',
+    ))) {
+      const type = field.getAttributeNS(
+        'http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'fldCharType',
+      );
+      if (type === 'begin') stack.push({ start: index, instruction: [], separated: false });
+      else if (type === 'separate' && stack.length > 0) stack[stack.length - 1]!.separated = true;
+      else if (type === 'end' && stack.length > 0) {
+        const completed = stack.pop()!;
+        const identity = completed.instruction.join('').trim().replace(/\s+/gu, ' ');
+        if (identity) for (let member = completed.start; member <= index; member++) {
+          contexts.set(member, identity);
+        }
+      }
+    }
+  }
+  return contexts;
+}
+
+/**
+ * The key each sibling is aligned by: its {@link alignmentKey} and the
+ * instruction of a complex field that spans it. Unchanged-run elision reads
+ * the body's keys through this, so both use one definition (#1740).
+ */
+export function siblingAlignmentKeys(
+  elements: readonly WmlElement[],
+  numberingIdentities: ReadonlyMap<WmlElement, string>,
+): string[] {
+  const fields = fieldContexts(elements);
+  return elements.map((element, index) =>
+    JSON.stringify([fields.get(index) ?? null, alignmentKey(element, numberingIdentities)]));
+}
+
 function lcsPairs(
   original: readonly WmlElement[],
   revised: readonly WmlElement[],
@@ -607,36 +653,6 @@ function lcsPairs(
   revisedNumberingIdentities: ReadonlyMap<WmlElement, string>,
   cellKeys?: { original: ReadonlyMap<WmlElement, string>; revised: ReadonlyMap<WmlElement, string> },
 ): Array<[number, number]> {
-  const fieldContexts = (elements: readonly WmlElement[]): Map<number, string> => {
-    const contexts = new Map<number, string>();
-    const stack: Array<{ start: number; instruction: string[]; separated: boolean }> = [];
-    for (let index = 0; index < elements.length; index++) {
-      const element = elements[index]!;
-      for (const instruction of Array.from(element.getElementsByTagNameNS(
-        'http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'instrText',
-      ))) {
-        const active = stack[stack.length - 1];
-        if (active && !active.separated) active.instruction.push(instruction.textContent ?? '');
-      }
-      for (const field of Array.from(element.getElementsByTagNameNS(
-        'http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'fldChar',
-      ))) {
-        const type = field.getAttributeNS(
-          'http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'fldCharType',
-        );
-        if (type === 'begin') stack.push({ start: index, instruction: [], separated: false });
-        else if (type === 'separate' && stack.length > 0) stack[stack.length - 1]!.separated = true;
-        else if (type === 'end' && stack.length > 0) {
-          const completed = stack.pop()!;
-          const identity = completed.instruction.join('').trim().replace(/\s+/gu, ' ');
-          if (identity) for (let member = completed.start; member <= index; member++) {
-            contexts.set(member, identity);
-          }
-        }
-      }
-    }
-    return contexts;
-  };
   const originalFields = fieldContexts(original);
   const revisedFields = fieldContexts(revised);
   const key = (
@@ -1058,6 +1074,12 @@ function similarParagraphPairs(
 }
 
 export interface TaggedTreeConstructionOptions {
+  /**
+   * @internal Receives the keys the body's children are aligned by, on each
+   * side. Unchanged-run elision checks them against the keys it planned
+   * with (#1740).
+   */
+  onBodyAlignmentKeys?: (original: readonly string[], revised: readonly string[]) => void;
   /** Emit direct-formatting revisions. Default: true. */
   detectFormatChanges?: boolean;
   /** Classify equal-content side-only nodes as moves. Default: true. */
@@ -1095,7 +1117,7 @@ type ResolvedTaggedTreeConstructionOptions = Required<Pick<
   | 'caseInsensitiveMove'
   | 'revisionAttributionRanges'
   | 'maxFuzzyMoveAssignmentCells'
->>;
+>> & Pick<TaggedTreeConstructionOptions, 'onBodyAlignmentKeys'>;
 
 function constructBoth(
   original: WmlElement,
@@ -1125,6 +1147,12 @@ function constructBoth(
       rowProfile(original).shape === rowProfile(revised).shape
     ? { original: cellGridIntervalKeys(original), revised: cellGridIntervalKeys(revised) }
     : undefined;
+  if (options.onBodyAlignmentKeys && original.namespaceURI === WML_NAMESPACE && original.localName === 'body') {
+    options.onBodyAlignmentKeys(
+      siblingAlignmentKeys(originalChildren, originalNumberingIdentities),
+      siblingAlignmentKeys(revisedChildren, revisedNumberingIdentities),
+    );
+  }
   const pairs = lcsPairs(
     originalChildren,
     revisedChildren,
@@ -1827,6 +1855,7 @@ export function constructTaggedTree(
       options.caseInsensitiveMove ?? DEFAULT_MOVE_DETECTION_SETTINGS.caseInsensitiveMove,
     revisionAttributionRanges: options.revisionAttributionRanges ?? [],
     maxFuzzyMoveAssignmentCells: options.maxFuzzyMoveAssignmentCells ?? MAX_FUZZY_MOVE_ASSIGNMENT_CELLS,
+    onBodyAlignmentKeys: options.onBodyAlignmentKeys,
   };
   const numberingEnabled = options.numberingEnabled ?? true;
   const originalNumberingIdentities = computeNumberingIdentities(

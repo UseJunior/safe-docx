@@ -2,6 +2,37 @@
 
 ## Unreleased
 
+- docx-compare sets aside long runs of unchanged paragraphs before comparing,
+  so memory and time follow the size of the changes rather than of the
+  documents. Unchanged top-level paragraphs and tables are paired by their XML
+  (ignoring `w:rsid*` and `w14:paraId`/`textId`), each long run is replaced on
+  both sides by a placeholder, the reduced pair is compared once (moves between
+  changed passages are still found), and the revised blocks are put back. Only
+  self-contained blocks are set aside: no section properties, note or comment
+  references, comment ranges, relationship references, drawings, text boxes,
+  data bindings, input revisions, fields or bookmarks crossing the block, a
+  place inside a field that opens in an earlier block,
+  bookmark ids that are not plain decimals below 2^53, or paragraph ids or bookmark ids
+  or names held elsewhere; markup the planner cannot read plainly is compared
+  in full, and so is a pair where the comparison renames a bookmark that a
+  set-aside field or link names or a kept field's key holds. A plan is used
+  only when the reduced pair keeps at most half the paragraphs, or the full
+  documents exceed the paragraph limit, so a fallback to the full comparison
+  costs at most about one and a half comparisons. A block is
+  set aside only when every longest alignment of the two bodies, by the keys
+  the comparison aligns blocks by, pairs it with its copy, so look-alike
+  blocks (same text, different formatting) and list-label tie-breaks are
+  described as the full comparison describes them; the comparison checks it
+  aligned the reduced bodies by the planned keys. Accept All and Reject All
+  reproduce the two documents, and redlines and statistics equal the full
+  comparison's apart from revision-identifier numbering. The GOV.UK
+  schedules with three words changed compare 4,133 of 12,634 paragraphs: 0.57 GB
+  of live heap instead of 1.13–1.76 GB, about 53 s instead of 126–131 s.
+  `limits.maxParagraphs` now counts the paragraphs each side would compare, so
+  a long document with local edits is admitted; `DocumentTooLargeError` adds
+  `documentParagraphs` (each document's own count), which the docx-comparison
+  CLI, the safe-docx `compare_documents` tool and `safe-docx compare` report
+  too. (#1740)
 - `docx-markdoc create --notes comments` builds a `{% ntd %}` anchor whose
   text starts or ends with a space, such as
   `pay {% ntd id="x" %}the Purchase Price, {% /ntd %}in cash.` The comment

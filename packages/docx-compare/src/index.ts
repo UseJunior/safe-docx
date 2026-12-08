@@ -118,7 +118,7 @@ async function runCompareDocuments(
   if (date !== undefined && date !== null && !(date instanceof Date && !Number.isNaN(date.getTime()))) {
     throw comparisonOptionError('Unsupported date: expected a valid Date, null (omit w:date) or undefined (now).');
   }
-  await admitComparisonInputs(original, revised, limits);
+  const admitted = await admitComparisonInputs(original, revised, limits);
   const originalBookmarkNames = revisionFidelity === true ? new Map<string, string>() : undefined;
   const tagged = await compareAdmittedDocuments(original as Buffer, revised as Buffer, {
     author,
@@ -135,7 +135,7 @@ async function runCompareDocuments(
         ? undefined
         : { detectMoves },
     revisionGrouping,
-  }, date === null);
+  }, date === null, admitted);
 
   const document = tagged.document;
   if (originalBookmarkNames) {
