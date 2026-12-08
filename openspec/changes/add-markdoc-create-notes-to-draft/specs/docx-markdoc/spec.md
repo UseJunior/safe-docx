@@ -97,6 +97,7 @@ not rendered, so a note may quote it.
 - **AND** in comments mode the one comment's body SHALL be "Confirm the amount." and its range SHALL start right after "The Buyer shall pay " and end right after "the Purchase Price,", the comment reference following the range end, and the source projection SHALL place the anchor on the same span
 - **AND** in footnotes mode the note footnote's reference SHALL follow "the Purchase Price," directly, before the space
 - **AND** edge whitespace inside underline or bold formatting, and a soft break, SHALL stay in the body with their formatting outside the range
+- **AND** an anchor whose trailing space ends a heading or list item with a `{% #id %}` annotation SHALL read, in every mode, as the same heading or item without notes does, the space before the annotation dropped
 - **AND** a comment range widened over the space SHALL still fail the placement check
 
 #### Scenario: [SDX-MDOC-NTD-09] pull refuses a source with notes and leaves it untouched

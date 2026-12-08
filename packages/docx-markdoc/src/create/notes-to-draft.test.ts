@@ -801,6 +801,23 @@ describe('Traceability: notes to draft in created documents', () => {
       expect(soft.certificate.passed).toBe(true);
       expect(await comments(soft.docx)).toEqual([{ text: 'on the Outside Date', body: 'Soft.' }]);
 
+      // An anchor whose trailing space ends an annotated heading or list item: that space is the annotation's
+      // padding, which the heading or item drops without notes, so every mode reads as the plain source does.
+      for (const marker of ['#', '-']) {
+        const plain = await createDocumentFromMarkdoc(`${marker} Purchase Agreement {% #top %}\n`);
+        expect(plain.readback.paragraphs, marker).toEqual(['Purchase Agreement']);
+        const annotated = `${marker} Purchase {% ntd id="x" %}Agreement {% /ntd %}{% #top %}\n\n{% rationale for="x" visibility="external-facing" %}${NOTE}{% /rationale %}\n`;
+        for (const mode of ['comments', 'footnotes', 'none'] as const) {
+          const built = await createDocumentFromMarkdoc(annotated, { notes: { mode } });
+          expect(built.certificate.passed, `${marker} ${mode}`).toBe(true);
+          expect(built.readback.paragraphs, `${marker} ${mode}`).toEqual(plain.readback.paragraphs);
+        }
+        const commented = await createDocumentFromMarkdoc(annotated);
+        expect(await comments(commented.docx), marker).toEqual([{ text: 'Agreement', body: NOTE }]);
+        const footnoted = await createDocumentFromMarkdoc(annotated, { notes: { mode: 'footnotes' } });
+        expect(footnoted.readback.footnoteReferences, marker).toEqual([{ paragraph: 0, offset: 'Purchase Agreement'.length }]);
+      }
+
       // A comment range widened back over the space still fails the placement check.
       const widen = (lowering: CreationLowering): CreationLowering => {
         const spec = structuredClone(lowering.spec);
