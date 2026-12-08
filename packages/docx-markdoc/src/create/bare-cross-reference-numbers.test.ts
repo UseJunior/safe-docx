@@ -277,7 +277,7 @@ describe('Traceability: bare cross-reference numbers in created documents', () =
       await expect(runCreateCommand([sourcePath, failedOut], { renderTools: failing })).rejects.toBeTruthy();
       const report = await readFile(path.join(failedOut, 'render-copy.failed-verification.json'), 'utf8');
       expect(report).toContain('"substitutedBareReferenceFields": 2');
-      expect(report).toContain('handed to LibreOffice for the PDF');
+      expect(report).toContain('prepared for the PDF render');
       expect(report).not.toContain('rendered to PDF');
       expect(report).not.toContain('delivered DOCX');
       const real = defaultPdfRenderTools();
