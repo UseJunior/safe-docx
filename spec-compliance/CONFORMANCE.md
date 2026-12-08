@@ -133,6 +133,8 @@ Allure labels via `testAllure.conformance({…})`; source code carries
 | `ECMA-PART1-17-9-3` | w:ilvl numbering level reference | 5 | 1 | 17.9.3 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:ilvl` | packages/docx-core/src/primitives/paragraph_numbering.ts; packages/docx-core/src/primitives/paragraph_numbering.test.ts |
 | `ECMA-PART1-17-9-6` | w:lvl numbering level definition | 5 | 1 | 17.9.6 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:lvl` | packages/docx-core/src/primitives/numbering.ts; packages/docx-core/src/generation/emit/numbering-part.ts |
 | `ECMA-PART1-17-9-23` | w:pStyle numbering-level paragraph style | 5 | 1 | 17.9.23 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:pStyle` | packages/docx-core/src/primitives/numbering.ts; packages/docx-core/test-primitives/heading_provenance.traceability.test.ts; packages/docx-core/src/generation/emit/numbering-part.ts; packages/docx-core/src/generation/emit/styles-part.ts; packages/docx-core/src/primitives/paragraph_list_numbering.ts |
+| `ECMA-PART1-17-9-24` | w:rPr numbering-level run properties | 5 | 1 | 17.9.24 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:CT_Lvl` | packages/docx-core/src/generation/emit/numbering-part.ts; packages/docx-markdoc/src/create/profile.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/heading-formats.test.ts |
+| `ECMA-PART1-17-3-2-40` | w:u run underline | 5 | 1 | 17.3.2.40 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:u` | packages/docx-core/src/generation/emit/properties.ts; packages/docx-markdoc/src/create/profile.ts; packages/docx-markdoc/src/create/heading-formats.test.ts |
 | `ECMA-PART1-17-9-22` | w:pPr numbering-level paragraph properties | 5 | 1 | 17.9.22 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:pPr` | packages/docx-core/src/generation/emit/numbering-part.ts |
 | `ECMA-PART1-17-9-4` | w:isLgl legal numbering | 5 | 1 | 17.9.4 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:isLgl` | packages/docx-core/src/generation/emit/numbering-part.ts; packages/docx-core/src/primitives/numbering.ts |
 | `ECMA-PART1-17-9-10` | w:lvlRestart numbering level restart threshold | 5 | 1 | 17.9.10 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:lvlRestart` | packages/docx-core/src/generation/emit/numbering-part.ts; packages/docx-core/src/generation/validate-spec.ts; packages/docx-core/src/primitives/numbering.ts |
@@ -2139,6 +2141,37 @@ level) into that style's `w:pPr`, so a paragraph that only applies the style is
 numbered at that level. Label resolution honors a style-derived number only
 when this link agrees with the paragraph's nearest numbered style; a level
 `w:pStyle` without the style's own `w:numPr` numbers nothing.
+
+### ECMA-PART1-17-9-24 — w:rPr numbering-level run properties
+
+- **Edition:** ECMA-376 5
+- **Part / Section:** Part 1 § 17.9.24
+- **Canonical URL:** https://ecma-international.org/publications-and-standards/standards/ecma-376/
+- **Schema reference:** `spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:CT_Lvl`
+- **Verified by:** packages/docx-core/src/generation/emit/numbering-part.ts; packages/docx-markdoc/src/create/profile.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/heading-formats.test.ts
+
+A level's `w:rPr` formats its numbering symbol (the label), over the run
+properties the label otherwise takes from its paragraph (the paragraph
+style and the paragraph mark). Generation writes a level's run properties
+through the shared rPr builder. `docx-markdoc create` writes `w:u
+w:val="none"` there to keep a legal heading's label plain under a heading
+style that underlines its text, or a single underline to underline the label
+alone, and reads the label's effective formatting back as the level's run
+properties over the heading style's.
+
+### ECMA-PART1-17-3-2-40 — w:u run underline
+
+- **Edition:** ECMA-376 5
+- **Part / Section:** Part 1 § 17.3.2.40
+- **Canonical URL:** https://ecma-international.org/publications-and-standards/standards/ecma-376/
+- **Schema reference:** `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:u`
+- **Verified by:** packages/docx-core/src/generation/emit/properties.ts; packages/docx-markdoc/src/create/profile.ts; packages/docx-markdoc/src/create/heading-formats.test.ts
+
+Part 1 §17.3.2.40 defines `w:u` as the underline of a run, with `w:val`
+naming its pattern; `none` means no underline. Being no toggle property, the
+nearest declaration replaces the value. Generation writes `single`,
+`double` or `none`; `docx-markdoc create` uses `none` on a numbering level to
+take a heading style's underline off its label.
 
 ### ECMA-PART1-17-9-22 — w:pPr numbering-level paragraph properties
 

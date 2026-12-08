@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- `docx-markdoc create` formats legal headings and their numbering labels
+  from the style profile. `headingFormats` sets, for level `"1"` (`##`,
+  "ARTICLE I") and `"2"` (`###`, "Section 1.01"), `bold`, `italic`, `caps`,
+  `align` and `underline`: `"text"` underlines the heading text and keeps the
+  live label plain, `"label"` the label alone, `"both"` or `"none"`. For
+  example `{"headingFormats": {"2": {"underline": "text", "bold": false,
+  "italic": false}}}` gives a plain "Section 1.01" and an underlined "Tax
+  Matters.", and `{"headingFormats": {"1": {"align": "center", "caps":
+  true}}}` a centered Article in capitals. The formats go on the heading styles, and a label
+  underline that differs from the text's on the numbering level's own run
+  properties. A new `headingFormats` certificate check resolves the text's
+  and the label's effective formatting from the DOCX independently and
+  compares them with the profile. Without the key the output is unchanged.
+  `pull` now resolves each paragraph's numbering with docx-core's resolver
+  (its own `w:numPr`, else its style chain's), so a change to a heading's
+  label in Word is reported as `PULL_NUMBERING_CHANGED`. (#1758)
+
+
 - docx-compare sets aside long runs of unchanged paragraphs before comparing,
   so memory and time follow the size of the changes rather than of the
   documents. Unchanged top-level paragraphs and tables are paired by their XML

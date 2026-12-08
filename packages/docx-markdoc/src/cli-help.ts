@@ -170,7 +170,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       ['<output-dir>', 'Directory for the outputs; created when missing.'],
     ],
     options: [
-      ['--style-profile <profile.json>', 'Override font, sizePt, spacingAfterPt, lineSpacing, marginsIn, titleSizePt, signatureTabIn, justify, noteLeadIn or noteLeadInStyle, define named paragraphStyles for {% paragraph-layout style="..." %}, and a crossReference character style ({"styleName": "Cross Reference", "underline": "single"|"none"}) for every number {% xref %}.'],
+      ['--style-profile <profile.json>', 'Override font, sizePt, spacingAfterPt, lineSpacing, marginsIn, titleSizePt, signatureTabIn, justify, noteLeadIn or noteLeadInStyle, define named paragraphStyles for {% paragraph-layout style="..." %}, a crossReference character style ({"styleName": "Cross Reference", "underline": "single"|"none"}) for every number {% xref %}, and headingFormats for ## (level "1") and ### (level "2") headings ({"2": {"bold": false, "italic": false, "caps": false, "underline": "none"|"text"|"label"|"both", "align": "left"|"center"|"right"|"justify"}}; underline "text" leaves the heading-numbers label plain).'],
       ['--notes <mode>', 'What notes to draft become: comments (default), footnotes or none; overrides the notes: frontmatter key.'],
       ['--dangerously-include-internal-comments', 'Comments mode only: also write internal notes as comments; every output is named <stem> - INTERNAL COMMENTS INCLUDED.'],
       ['--no-pdf', 'Skip the PDF render and its word check.'],

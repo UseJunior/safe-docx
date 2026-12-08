@@ -5,6 +5,7 @@ import {
   CREATION_STYLE,
   SIGNATURE_LINE,
   crossReferenceStyleId,
+  headingLabelRunProps,
   paragraphStyleId,
   tabStopSpecs,
   textWidthTwips,
@@ -90,7 +91,9 @@ export class CreationTheme implements Theme {
    * headings are numbered, or undefined for unnumbered headings.
    */
   constructor(readonly profile: CreationProfile, readonly fillIns: 'markup' | 'brackets' = 'markup', headingNumbers?: HeadingNumberScheme) {
-    this.lists = new CreationListNumbering(headingNumbers);
+    const label1 = headingLabelRunProps(profile, '1');
+    const label2 = headingLabelRunProps(profile, '2');
+    this.lists = new CreationListNumbering(headingNumbers, { ...(label1 ? { 1: label1 } : {}), ...(label2 ? { 2: label2 } : {}) });
   }
 
   /**
