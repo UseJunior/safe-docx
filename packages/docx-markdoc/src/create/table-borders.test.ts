@@ -327,8 +327,19 @@ describe('Traceability: borders on created tables', () => {
       };
       expect(await codesOf(await edit(base.docx, rowException('tblBorders', { top: { val: 'single', sz: '4' } })))).toEqual(['PULL_TABLE_STRUCTURE']);
       expect(await codesOf(await edit(base.docx, rowException('tblCellMar', { top: { w: '480', type: 'dxa' } })))).toEqual(['PULL_TABLE_STRUCTURE']);
-      // Word for Mac 16 writes a row's top and bottom margins on save of an unedited table, at the margins the table
-      // already has (here none, from its Normal Table style): the same table.
+      // A margin set on the table and the row together is reported too: the table's own margin is not what a row is read against.
+      expect(await codesOf(await edit(base.docx, (document) => {
+        rowException('tblCellMar', { top: { w: '480', type: 'dxa' } })(document);
+        const tblPr = document.getElementsByTagNameNS(W, 'tblPr').item(0)!;
+        let margins = tblPr.getElementsByTagNameNS(W, 'tblCellMar').item(0);
+        if (!margins) { margins = document.createElementNS(W, 'w:tblCellMar'); tblPr.appendChild(margins); }
+        const top = document.createElementNS(W, 'w:top');
+        top.setAttributeNS(W, 'w:w', '480');
+        top.setAttributeNS(W, 'w:type', 'dxa');
+        margins.insertBefore(top, margins.firstChild);
+      }))).toEqual(['PULL_TABLE_STRUCTURE']);
+      // Word for Mac 16 writes a row's top and bottom margins on save of an unedited table, at the margins its Normal
+      // Table style gives (none): the same table.
       const zeroMargins = { top: { w: '0', type: 'dxa' }, bottom: { w: '0', type: 'dxa' } };
       expect(await codesOf(await edit(base.docx, rowException('tblCellMar', zeroMargins)))).toEqual([]);
       expect(await codesOf(await edit(base.docx, (document) => { wordSave(document); rowException('tblCellMar', zeroMargins)(document); }, addTableStyles({ id: 'TableNormal', isDefault: true, margins: true })))).toEqual([]);

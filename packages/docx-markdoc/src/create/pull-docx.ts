@@ -535,10 +535,12 @@ function tableBordersSignature(tblPr: Element | undefined, style: DefaultTableSt
  * alignment), nested tables included. A row's table-property exceptions
  * (`w:tblPrEx`, borders among them) are kept with the row, as they override
  * the table's properties for it; `w:tblLook`, display metadata, is left out,
- * and of its cell margins only those that differ from the margin the table
- * already has (its own, else the default table style's): Word for Mac 16
- * writes a row's top and bottom margins on save of an unedited table, at the
- * values the table has.
+ * and of its cell margins only those that differ from the margin the default
+ * table style gives (else none): Word for Mac 16 writes a row's top and
+ * bottom margins on save of an unedited table, at the Normal Table style's
+ * values. A row margin is not matched against the table's own
+ * `w:tblCellMar`, which the signature leaves out, so a margin edited on the
+ * table and the row together is still read.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.4.60
  */
@@ -552,11 +554,9 @@ function tableSignature(table: Element, defaultStyle: DefaultTableStyleBorders):
   // Word for Mac 16 writes w:tblCellMar on save of an unedited create table, and w:tblLook is display metadata: neither is an edit.
   const tblPr = child(table, 'tblPr');
   const tableProperties = `${properties(tblPr, ['tblLook', 'tblCellMar', 'tblBorders'])};borders(${tableBordersSignature(tblPr, defaultStyle)})`;
-  // The margin a cell of this table has on an edge: the table's own, else the default table style's, else none.
-  const tableMargin = (edge: string): string => {
-    const own = childrenOf(child(tblPr, 'tblCellMar')).find((node) => canonicalEdge(node.localName) === edge);
-    return own ? cellMarginValue(own) : defaultStyle.cellMargins.get(edge) ?? '0';
-  };
+  // The margin the default table style gives a cell on an edge, else none. The table's own w:tblCellMar is left out of
+  // the signature (Word writes it on save), so a row margin that only matched it could hide an edit made at both levels.
+  const styleMargin = (edge: string): string => defaultStyle.cellMargins.get(edge) ?? '0';
   const rows: string[] = [];
   const rowsOf = (container: Element): Element[] => elementChildren(container).flatMap((node: Element): Element[] => {
     if (node.namespaceURI !== W) return [];
@@ -576,7 +576,7 @@ function tableSignature(table: Element, defaultStyle: DefaultTableStyleBorders):
     // A row's table-property exceptions (w:tblPrEx) override the table's own for that row, borders and cell margins included.
     const tblPrEx = child(row, 'tblPrEx');
     const rowMargins = childrenOf(child(tblPrEx, 'tblCellMar'))
-      .filter((edge) => cellMarginValue(edge) !== tableMargin(canonicalEdge(edge.localName)))
+      .filter((edge) => cellMarginValue(edge) !== styleMargin(canonicalEdge(edge.localName)))
       .map((edge) => `${canonicalEdge(edge.localName)}(${cellMarginValue(edge)})`);
     const exceptions = [properties(tblPrEx, ['tblLook', 'tblCellMar']), ...(rowMargins.length ? [`tblCellMar(${rowMargins.join(' ')})`] : [])].filter(Boolean).join(';');
     rows.push(`${exceptions ? `ex{${exceptions}}` : ''}${properties(child(row, 'trPr'))}<${cells.join(' ')}>`);
