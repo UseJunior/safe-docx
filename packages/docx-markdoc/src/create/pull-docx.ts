@@ -915,7 +915,6 @@ export async function readPullDocx(buffer: Buffer): Promise<PullDocx> {
   const defaultStyle = defaultTableStyleBorders(stylesXml);
   const tables = tableElements.map((table) => tableSignature(table, defaultStyle));
   const numberingXml = await readOptional('word/numbering.xml');
-  const stylesXml = await readOptional('word/styles.xml');
   labelParagraphs(bodyElements, paragraphs, readNumbering(numberingXml), {
     styles: parseStylesXml(stylesXml === null ? null : parseXml(stylesXml)),
     numbering: parseNumberingXml(numberingXml === null ? null : parseXml(numberingXml)),
