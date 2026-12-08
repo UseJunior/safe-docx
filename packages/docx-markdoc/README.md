@@ -705,9 +705,8 @@ the first (#1746): one `ERROR <code>: <message> (line N)` line per error, in
 source order (frontmatter errors first), the same lines `create` prints, and
 exits 1; or it prints a JSON summary (sections, blocks and the parsed
 frontmatter) and exits 0. It writes nothing: no DOCX, no output directory, no
-lock. `create` runs the same checks before it renders anything and, on any
-error, prints the same lines, publishes nothing and removes the output
-directory it made.
+lock. `create` runs the same checks before it makes its output directory or
+takes its lock and, on any error, prints the same lines and writes nothing.
 
 ```text
 ERROR XREF_UNKNOWN_ID: {% xref to="missing-clause" /%} names no {% #missing-clause %} target. (line 8)
@@ -715,9 +714,11 @@ ERROR UNSUPPORTED_HTML: HTML is not supported in created documents ('<b>'); use 
 ERROR UNSUPPORTED_CREATION_SYNTAX: Unsupported inline syntax 'image'. (line 12)
 ```
 
-Each block, list item, table cell and frontmatter line is checked on its own,
-and so is each cross-reference and footnote pairing, so one problem gives one
-error: within a block the first problem ends that block's checks, and a
+Each block, list item, table cell, inline text run or tag and frontmatter line
+is checked on its own, and so is each cross-reference and footnote pairing, so
+one problem gives one error: within one of them the first problem ends its
+checks (a tag's content is not checked once the tag is refused), a check of a
+whole paragraph (an empty block) runs only when its parts passed, and a
 cross-reference to an id already refused is not reported again. Where an error
 leaves nothing reliable for a later check to read, that check does not run and
 a `NOTE CREATION_CHECKS_NOT_RUN: <message>` line after the errors says which: a

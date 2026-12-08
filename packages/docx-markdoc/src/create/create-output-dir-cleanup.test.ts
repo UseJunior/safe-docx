@@ -9,6 +9,13 @@ import { runCreateCommand } from './cli-create.js';
 const UNKNOWN_TAG = '---\ntitle: T\n---\n{% bogus %}\nHello.\n{% /bogus %}\n';
 const VALID = '# CONSENT\n\nThe Board approves the plan.\n\nThe officers may act.';
 
+/**
+ * A lock open that fails after the output directory is made. A source that
+ * fails its checks fails before then and makes nothing (#1746), so the tests of
+ * what a failed run takes back fail it here instead.
+ */
+const failingLock = (async () => { throw Object.assign(new Error('lock refused'), { code: 'ELOCKTEST' }); }) as unknown as typeof open;
+
 async function exists(target: string): Promise<boolean> {
   return stat(target).then(() => true, () => false);
 }
@@ -103,39 +110,44 @@ describe('create removes the output directories a failed run created (#1627)', (
 
   it('removes a created level that a later `..` steps back out of, and keeps one that existed', async () => {
     await withDir(async (dir) => {
-      const source = path.join(dir, 'bad.mdoc');
-      await writeFile(source, UNKNOWN_TAG);
+      const source = path.join(dir, 'doc.mdoc');
+      await writeFile(source, VALID);
       // mkdir -p of new/../sibling/deep creates new as well as sibling and sibling/deep.
-      const error = await failure(runCreateCommand([source, `${dir}/new/../sibling/deep`, '--no-pdf']));
-      expect(error.code).toBe('UNSUPPORTED_CREATION_TAG');
-      expect(await readdir(dir)).toEqual(['bad.mdoc']);
+      const error = await failure(runCreateCommand([source, `${dir}/new/../sibling/deep`, '--no-pdf'], { fileOps: { open: failingLock } }));
+      expect(error.code).toBe('ELOCKTEST');
+      expect(await readdir(dir)).toEqual(['doc.mdoc']);
 
       // A kept branch does not stop the cleanup: new goes even though sibling/deep holds another writer's file.
-      const occupy = (async (file: string, flags: string) => {
+      const occupy = (async (file: string) => {
         await writeFile(path.join(path.dirname(file), 'other.txt'), 'theirs');
-        return open(file, flags);
+        throw Object.assign(new Error('lock refused'), { code: 'ELOCKTEST' });
       }) as unknown as typeof open;
       await failure(runCreateCommand([source, `${dir}/new/../sibling/deep`, '--no-pdf'], { fileOps: { open: occupy } }));
-      expect((await readdir(dir)).sort()).toEqual(['bad.mdoc', 'sibling']);
+      expect((await readdir(dir)).sort()).toEqual(['doc.mdoc', 'sibling']);
       expect(await readdir(path.join(dir, 'sibling', 'deep'))).toEqual(['other.txt']);
       await rm(path.join(dir, 'sibling'), { recursive: true });
 
       await mkdir(path.join(dir, 'new'));
-      await failure(runCreateCommand([source, `${dir}/new/../sibling/deep`, '--no-pdf']));
-      expect((await readdir(dir)).sort()).toEqual(['bad.mdoc', 'new']);
+      await failure(runCreateCommand([source, `${dir}/new/../sibling/deep`, '--no-pdf'], { fileOps: { open: failingLock } }));
+      expect((await readdir(dir)).sort()).toEqual(['doc.mdoc', 'new']);
       expect(await readdir(path.join(dir, 'new'))).toEqual([]);
     });
   });
 
   it('removes the levels it created when creating the output directory itself fails', async () => {
     await withDir(async (dir) => {
-      const source = path.join(dir, 'bad.mdoc');
-      await writeFile(source, UNKNOWN_TAG);
+      const source = path.join(dir, 'doc.mdoc');
+      await writeFile(source, VALID);
       await writeFile(path.join(dir, 'afile'), 'not a directory');
       // new is created, then afile/deep cannot be: the mkdir error is reported and new is taken back.
       const error = await failure(runCreateCommand([source, `${dir}/new/../afile/deep`, '--no-pdf']));
       expect(error.code).toMatch(/^(ENOTDIR|EEXIST)$/u);
-      expect((await readdir(dir)).sort()).toEqual(['afile', 'bad.mdoc']);
+      expect((await readdir(dir)).sort()).toEqual(['afile', 'doc.mdoc']);
+
+      // A source that fails its checks reports them, not the output path's problem (#1746).
+      const bad = path.join(dir, 'bad.mdoc');
+      await writeFile(bad, UNKNOWN_TAG);
+      expect((await failure(runCreateCommand([bad, path.join(dir, 'afile'), '--no-pdf']))).code).toBe('UNSUPPORTED_CREATION_TAG');
     });
   });
 
@@ -165,12 +177,12 @@ describe('create removes the output directories a failed run created (#1627)', (
   it('keeps a created directory another run is publishing to', async () => {
     await withDir(async (dir) => {
       const source = path.join(dir, 'doc.mdoc');
-      await writeFile(source, UNKNOWN_TAG);
+      await writeFile(source, VALID);
       const out = path.join(dir, 'out', 'deep');
       // Another writer drops a file into the new directory while this run is failing.
-      const openAndOccupy = (async (file: string, flags: string) => {
+      const openAndOccupy = (async (file: string) => {
         await writeFile(path.join(path.dirname(file), 'other.txt'), 'theirs');
-        return open(file, flags);
+        throw Object.assign(new Error('lock refused'), { code: 'ELOCKTEST' });
       }) as unknown as typeof open;
       await failure(runCreateCommand([source, out, '--no-pdf'], { fileOps: { open: openAndOccupy } }));
       expect(await readdir(out)).toEqual(['other.txt']);
@@ -197,17 +209,17 @@ describe('create removes the output directories a failed run created (#1627)', (
 
   itWithPermissions('reports the original error when a created directory cannot be removed', async () => {
     await withDir(async (dir) => {
-      const source = path.join(dir, 'bad.mdoc');
-      await writeFile(source, UNKNOWN_TAG);
+      const source = path.join(dir, 'doc.mdoc');
+      await writeFile(source, VALID);
       const out = path.join(dir, 'out', 'deep');
       // A read-only parent makes rmdir of out/deep fail with EACCES.
-      const lockThenLockParent = (async (file: string, flags: string) => {
+      const lockThenLockParent = (async () => {
         await chmod(path.join(dir, 'out'), 0o555);
-        return open(file, flags);
+        throw Object.assign(new Error('lock refused'), { code: 'ELOCKTEST' });
       }) as unknown as typeof open;
       try {
         const error = await failure(runCreateCommand([source, out, '--no-pdf'], { fileOps: { open: lockThenLockParent } }));
-        expect(error.code).toBe('UNSUPPORTED_CREATION_TAG');
+        expect(error.code).toBe('ELOCKTEST');
         expect(await readdir(out)).toEqual([]);
       } finally {
         await chmod(path.join(dir, 'out'), 0o755);

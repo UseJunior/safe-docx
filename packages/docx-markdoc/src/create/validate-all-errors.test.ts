@@ -235,10 +235,27 @@ describe('creation validation reports every error in one run', () => {
         .toEqual([['INVALID_RUN_IN_PARAGRAPH', 3]]);
       // A heading level past ### is refused once, under heading numbers too.
       expect(codes(loweringError('---\nheading-numbers: legal\n---\n# A\n\n## One\n\n#### Deep\n'))).toEqual([['UNSUPPORTED_HEADING_LEVEL', 8]]);
-      // Within one paragraph the first error ends its checks; the next paragraph is checked on its own.
+      // One text run with HTML in it is one error; the next paragraph is checked on its own.
       expect(codes(loweringError('# A\n\nSome <b>bold</b> and <i>italic</i>.\n\nMore <u>text</u>.\n'))).toEqual([['UNSUPPORTED_HTML', 3], ['UNSUPPORTED_HTML', 5]]);
+      // Sibling tags in one paragraph are checked on their own: each bad xref is reported.
+      const twoXrefs = loweringError('# A\n\n1. Item {% #item %}\n\nSee {% xref to="item" show="wrong" /%} and {% xref to="item" format="wrong" /%}.\n');
+      expect(twoXrefs!.issues.map((issue) => issue.message)).toEqual([
+        expect.stringMatching(/show must be "number" or "text", got "wrong"/u),
+        expect.stringMatching(/format must be "section", got "wrong"/u),
+      ]);
+      // An empty fill-in is one error, not also an empty block; a bad tag's text is not checked again.
+      expect(codes(loweringError('# A\n\n{% fill %}{% /fill %}\n'))).toEqual([['INVALID_FILL_IN', 3]]);
+      // A footnote reference refused where it sits is not paired; the ordinary one still is.
+      expect(codes(loweringError('# A\n\nText{% fnref id="gone" /%} and {% literal %}x{% fnref id="inside" /%}{% /literal %}.\n')))
+        .toEqual([['INVALID_FOOTNOTE', 3], ['FOOTNOTE_REFERENCE_WITHOUT_BODY', 3]]);
       // A frontmatter footer that failed is not reported again as missing by footer-align.
       expect(codes(loweringError('---\nfooter:\nfooter-align: left\n---\n# A\n'))).toEqual([['UNSUPPORTED_CREATION_FRONTMATTER', undefined]]);
+      // A running-text rule is skipped only for the keys it reads: a bad header-align leaves footer-align's need checked.
+      const running = loweringError('---\nheader-align: nowhere\nfooter-align: right\n---\n# A\n');
+      expect(running!.issues.map((issue) => issue.message)).toEqual([
+        expect.stringMatching(/^header-align must be left, center or right, got 'nowhere'\./u),
+        expect.stringMatching(/^footer-align needs footer text/u),
+      ]);
     },
   );
 
@@ -304,6 +321,9 @@ describe('creation validation reports every error in one run', () => {
       expect(codes(error)).toEqual([['ORPHAN_RATIONALE', 5], ['UNSUPPORTED_HTML', 7], ['XREF_UNKNOWN_ID', 9]]);
       expect(error!.code).toBe('ORPHAN_RATIONALE');
       expect(error!.notRun.map((entry) => entry.message)).toEqual([expect.stringMatching(/^The notes to draft stopped at their first error/u)]);
+      // An anchor without text is one error: its paragraph is not reported again as empty once the notes are set aside.
+      expect(codes(loweringError('# A\n\n{% ntd id="empty" %}{% /ntd %}\n\n{% rationale for="empty" visibility="external-facing" %}Note.{% /rationale %}\n')))
+        .toEqual([['INVALID_NTD', 3]]);
     },
   );
 

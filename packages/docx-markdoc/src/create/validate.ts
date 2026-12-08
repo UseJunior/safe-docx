@@ -442,23 +442,27 @@ export function readCreationFrontmatter(raw: string | undefined, errors: Creatio
       }
     }, end);
   }
-  if (!RUNNING_TEXT_KEYS.some((key) => failedKeys.has(key))) {
-    errors.check(() => {
-      const problem = checkRunningTextKeys({
-        header: result.header,
-        'header-align': result.headerAlign,
-        'header-first': result.headerFirst,
-        footer: result.footer,
-        'footer-align': result.footerAlign,
-        'footer-italic': result.footerItalic,
-        'footer-layout': result.footerLayout,
-        'footer-first': result.footerFirst,
-        'page-numbers': result.pageNumbers,
-        'page-number-align': result.pageNumberAlign,
-        'page-number-format': result.pageNumberFormat,
-      }, { pageNumbers: 'page-numbers: true', footer: 'footer: …', header: 'header: …' }, 'frontmatter');
-      if (problem) throw new DocxMarkdocError('UNSUPPORTED_CREATION_FRONTMATTER', `${problem}.`);
-    }, end);
+  // Each running-text rule whose keys all parsed: a key that failed would show up again as missing.
+  {
+    const problems = runningTextKeyProblems({
+      header: result.header,
+      'header-align': result.headerAlign,
+      'header-first': result.headerFirst,
+      footer: result.footer,
+      'footer-align': result.footerAlign,
+      'footer-italic': result.footerItalic,
+      'footer-layout': result.footerLayout,
+      'footer-first': result.footerFirst,
+      'page-numbers': result.pageNumbers,
+      'page-number-align': result.pageNumberAlign,
+      'page-number-format': result.pageNumberFormat,
+    }, { pageNumbers: 'page-numbers: true', footer: 'footer: …', header: 'header: …' }, 'frontmatter');
+    for (const { problem, reads } of problems) {
+      if (reads.some((key) => failedKeys.has(key))) continue;
+      errors.check(() => {
+        throw new DocxMarkdocError('UNSUPPORTED_CREATION_FRONTMATTER', `${problem}.`);
+      }, end);
+    }
   }
   return { frontmatter: result, failedKeys };
 }
@@ -587,28 +591,54 @@ export function checkRunningTextKeys(
   spell: { pageNumbers: string; footer: string; header: string },
   where: 'frontmatter' | 'section' = 'section',
 ): string | undefined {
+  return runningTextKeyProblems(keys, spell, where)[0]?.problem;
+}
+
+/** One unmet need among the running-text keys, with the keys the rule reads. */
+export type RunningTextKeyProblem = { problem: string; reads: readonly (typeof RUNNING_TEXT_KEYS)[number][] };
+
+/**
+ * Every unmet need {@link checkRunningTextKeys} looks for, in the order it
+ * looks, each with the keys its rule reads, so the frontmatter can report
+ * each rule whose keys all parsed (#1746). Within a rule only the first key
+ * is reported (one missing footer gives one error, not one per key that
+ * needs it), and the one-line footer's placement rule applies only once it
+ * has both footer text and page numbers.
+ */
+export function runningTextKeyProblems(
+  keys: Partial<Record<(typeof RUNNING_TEXT_KEYS)[number], unknown>>,
+  spell: { pageNumbers: string; footer: string; header: string },
+  where: 'frontmatter' | 'section' = 'section',
+): RunningTextKeyProblem[] {
+  const problems: RunningTextKeyProblem[] = [];
   const hasHeader = typeof keys.header === 'string' && keys.header.trim() !== '';
   const hasFooter = typeof keys.footer === 'string' && keys.footer.trim() !== '';
   const hasPageNumbers = keys['page-numbers'] === true;
   const declaresHeader = hasHeader || (where === 'section' && keys.header === false);
   const declaresFooter = hasFooter || hasPageNumbers || (where === 'section' && keys['page-numbers'] === false);
   const firstText = (key: 'header-first' | 'footer-first') => typeof keys[key] === 'string' && keys[key] !== FIRST_PAGE_NONE;
-  if (keys['header-align'] !== undefined && !hasHeader && !firstText('header-first')) return `header-align needs header text (${spell.header} or header-first) in the same place`;
-  if (keys['header-first'] === FIRST_PAGE_NONE && !declaresHeader) return `header-first: none needs a header (${spell.header}) in the same place`;
-  if (keys['footer-first'] === FIRST_PAGE_NONE && !declaresFooter) return `footer-first: none needs a footer (${spell.footer} or ${spell.pageNumbers}) in the same place`;
-  for (const key of ['footer-align', 'footer-italic'] as const) {
-    if (keys[key] !== undefined && !hasFooter && !firstText('footer-first')) return `${key} needs footer text (${spell.footer} or footer-first) in the same place`;
+  if (keys['header-align'] !== undefined && !hasHeader && !firstText('header-first')) {
+    problems.push({ problem: `header-align needs header text (${spell.header} or header-first) in the same place`, reads: ['header-align', 'header', 'header-first'] });
   }
-  for (const key of ['page-number-align', 'page-number-format'] as const) {
-    if (keys[key] !== undefined && !hasPageNumbers) return `${key} needs ${spell.pageNumbers} in the same place`;
+  if (keys['header-first'] === FIRST_PAGE_NONE && !declaresHeader) {
+    problems.push({ problem: `header-first: none needs a header (${spell.header}) in the same place`, reads: ['header-first', 'header'] });
   }
+  if (keys['footer-first'] === FIRST_PAGE_NONE && !declaresFooter) {
+    problems.push({ problem: `footer-first: none needs a footer (${spell.footer} or ${spell.pageNumbers}) in the same place`, reads: ['footer-first', 'footer', 'page-numbers'] });
+  }
+  const footerKey = (['footer-align', 'footer-italic'] as const).find((key) => keys[key] !== undefined && !hasFooter && !firstText('footer-first'));
+  if (footerKey) problems.push({ problem: `${footerKey} needs footer text (${spell.footer} or footer-first) in the same place`, reads: [footerKey, 'footer', 'footer-first'] });
+  const pageNumberKey = (['page-number-align', 'page-number-format'] as const).find((key) => keys[key] !== undefined && !hasPageNumbers);
+  if (pageNumberKey) problems.push({ problem: `${pageNumberKey} needs ${spell.pageNumbers} in the same place`, reads: [pageNumberKey, 'page-numbers'] });
   if (keys['footer-layout'] === 'one-line') {
-    if (!hasFooter || !hasPageNumbers) return `footer-layout one-line puts footer text and the page number on one line, so it needs both ${spell.footer} and ${spell.pageNumbers}`;
-    for (const key of ['footer-align', 'page-number-align'] as const) {
-      if (keys[key] !== undefined) return `footer-layout one-line sets the text at the left margin and the number at the right, so it takes no ${key}`;
+    if (!hasFooter || !hasPageNumbers) {
+      problems.push({ problem: `footer-layout one-line puts footer text and the page number on one line, so it needs both ${spell.footer} and ${spell.pageNumbers}`, reads: ['footer-layout', 'footer', 'page-numbers'] });
+    } else {
+      const placed = (['footer-align', 'page-number-align'] as const).find((key) => keys[key] !== undefined);
+      if (placed) problems.push({ problem: `footer-layout one-line sets the text at the left margin and the number at the right, so it takes no ${placed}`, reads: ['footer-layout', placed, 'footer', 'page-numbers'] });
     }
   }
-  return undefined;
+  return problems;
 }
 
 /** The block tag a paragraph stands for when its only content is one tag (`{% center %}x{% /center %}` on one line). */
@@ -806,6 +836,12 @@ function footnoteId(node: MarkdocNode, line: number | undefined): string {
  * fill-ins. `highlight` is false where nothing may be highlighted (a legend).
  * Bare brackets are literal text unless the document opts into bracket
  * fill-ins, in which case they must balance.
+ *
+ * Each inline node is checked on its own (#1746): an error in one text run or
+ * tag ends that node's checks, children included, and its siblings are still
+ * checked. The checks of the whole run (an empty block, an unclosed bracket)
+ * run only when every node passed, since a node that failed may be what they
+ * would report again. Legacy markup is a whole-run problem and ends the run.
  */
 function checkInline(children: MarkdocNode[], line: number | undefined, highlight: boolean): void {
   // Whole-paragraph legacy pseudo-HTML first: it gets a migration hint rather than a generic HTML error.
@@ -819,15 +855,23 @@ function checkInline(children: MarkdocNode[], line: number | undefined, highligh
   let fillDepth = 0;
   // Bold, italic, underline or small caps around the current node.
   let formatted = 0;
+  let failed = false;
+  // Each child is checked on its own; the counters above stay balanced, since a node's own checks throw before it
+  // counts itself and its children's errors are caught here.
+  const visitEach = (nodes: MarkdocNode[], literal: boolean): void => {
+    for (const child of nodes) {
+      if (!independently(() => visit(child, literal))) failed = true;
+    }
+  };
   const visit = (node: MarkdocNode, literal: boolean): void => {
     switch (node.type) {
       case 'inline':
-        node.children.forEach((child) => visit(child, literal));
+        visitEach(node.children, literal);
         return;
       case 'strong':
       case 'em':
         formatted += 1;
-        node.children.forEach((child) => visit(child, literal));
+        visitEach(node.children, literal);
         formatted -= 1;
         return;
       case 'softbreak':
@@ -853,6 +897,8 @@ function checkInline(children: MarkdocNode[], line: number | undefined, highligh
         return;
       }
       case 'tag': {
+        // Refused until its checks pass, so the document-wide pairing and target checks skip it (#1746).
+        if (node.tag === 'xref' || node.tag === 'fnref') inlineTagChecks.set(node, false);
         if (inFootnoteBody && (node.tag === 'fnref' || node.tag === 'footnote')) {
           creationError('NESTED_FOOTNOTE', 'A footnote cannot contain another footnote or a footnote reference.', node, line);
         }
@@ -863,6 +909,7 @@ function checkInline(children: MarkdocNode[], line: number | undefined, highligh
           footnoteId(node, line);
           if (node.children.length > 0) creationError('INVALID_FOOTNOTE', '{% fnref /%} is self-closing; put the note text in a {% footnote %} block.', node, line);
           if (literal || fillDepth > 0) creationError('INVALID_FOOTNOTE', `{% fnref /%} cannot appear inside {% ${literal ? 'literal' : 'fill'} %}.`, node, line);
+          inlineTagChecks.set(node, true);
           return;
         }
         if (node.tag === 'xref') {
@@ -878,7 +925,7 @@ function checkInline(children: MarkdocNode[], line: number | undefined, highligh
           if (!highlight) creationError('INVALID_FILL_IN', '{% fill %} cannot appear in a legend, which is never highlighted.', node, line);
           if (!node.children.map((child) => inlineText(child)).join('').trim()) creationError('INVALID_FILL_IN', '{% fill %} needs text, such as {% fill %}Effective Date{% /fill %}.', node, line);
           fillDepth += 1;
-          node.children.forEach((child) => visit(child, false));
+          visitEach(node.children, false);
           fillDepth -= 1;
           return;
         }
@@ -894,24 +941,25 @@ function checkInline(children: MarkdocNode[], line: number | undefined, highligh
         if (node.tag === 'ntd') {
           // Notes resolution checked the anchor (#1708); only comments mode leaves it in the tree.
           if (literal || fillDepth > 0 || inFootnoteBody) creationError('INVALID_NTD', `{% ntd %} cannot appear inside ${inFootnoteBody ? 'a footnote' : `{% ${literal ? 'literal' : 'fill'} %}`}.`, node, line);
-          node.children.forEach((child) => visit(child, literal));
+          visitEach(node.children, literal);
           return;
         }
         if (node.tag === 'u' || node.tag === 'smallcaps') {
           checkFormattingTag(node, line);
           formatted += 1;
-          node.children.forEach((child) => visit(child, literal));
+          visitEach(node.children, literal);
           formatted -= 1;
           return;
         }
-        node.children.forEach((child) => visit(child, true));
+        visitEach(node.children, true);
         return;
       }
       default:
         creationError('UNSUPPORTED_CREATION_SYNTAX', `Unsupported inline syntax '${node.type}'.`, node, line);
     }
   };
-  children.forEach((child) => visit(child, false));
+  visitEach(children, false);
+  if (failed) return;
   if (!text) creationError('EMPTY_CREATION_BLOCK', 'Empty block.', undefined, line);
   if (depth > 0) creationError('UNBALANCED_FILL_IN', `Unclosed '[' in fill-in text (fill-ins: brackets); wrap literal brackets in {% literal %}.`, undefined, line);
 }
@@ -930,18 +978,19 @@ function checkFormattingTag(node: MarkdocNode, line: number | undefined): void {
 }
 
 /**
- * Each `{% xref /%}` whose own check ({@link checkCrossReferenceTag}) passed
- * or failed while a source is validated, so the document-wide target checks
- * neither report a second error for a tag already reported nor trust options
- * no check has read (#1746).
+ * Each `{% xref /%}` and `{% fnref /%}` whose own checks in the text it sits
+ * in passed (true) or failed (false) while a source is validated, so the
+ * document-wide target and footnote-pairing checks neither report a second
+ * error for a tag already reported nor trust options no check has read
+ * (#1746). A tag missing here was never reached.
  */
-let xrefTagChecks = new WeakMap<MarkdocNode, boolean>();
+let inlineTagChecks = new WeakMap<MarkdocNode, boolean>();
 
 /** One `{% xref /%}`: self-closing, outside literal text and fill-ins, with a well-formed id and options. */
 function checkCrossReferenceTag(node: MarkdocNode, line: number | undefined, inside: 'literal' | 'fill' | null, formatted = false): void {
-  xrefTagChecks.set(node, false);
+  inlineTagChecks.set(node, false);
   checkCrossReferenceTagOptions(node, line, inside, formatted);
-  xrefTagChecks.set(node, true);
+  inlineTagChecks.set(node, true);
 }
 
 function checkCrossReferenceTagOptions(node: MarkdocNode, line: number | undefined, inside: 'literal' | 'fill' | null, formatted: boolean): void {
@@ -1377,8 +1426,9 @@ type FootnoteSite = { id: string; line?: number };
 /** Every `{% fnref %}` under `node`, in document order, with the line of its nearest block. */
 function collectReferences(node: MarkdocNode, line: number | undefined, out: FootnoteSite[]): void {
   const here = lineOf(node) ?? line;
-  // An id that is not a non-empty string is refused where the tag is checked (INVALID_FOOTNOTE) and pairs with nothing.
-  if (node.type === 'tag' && node.tag === 'fnref' && hasFootnoteId(node)) out.push({ id: String(node.attributes.id), ...(here === undefined ? {} : { line: here }) });
+  // A reference refused where it sits (an id that is not a non-empty string, inside literal text or a fill-in) is
+  // reported there once and pairs with nothing.
+  if (node.type === 'tag' && node.tag === 'fnref' && hasFootnoteId(node) && inlineTagChecks.get(node) !== false) out.push({ id: String(node.attributes.id), ...(here === undefined ? {} : { line: here }) });
   for (const child of node.children) collectReferences(child, here, out);
 }
 
@@ -1511,7 +1561,7 @@ export function collectCreationAstErrors(children: MarkdocNode[], options: Creat
     bracketFillIns = options.fillIns === 'brackets';
     sourceLines = options.source?.split(/\r\n|\r|\n/u) ?? [];
     profileParagraphStyles = options.paragraphStyles ?? {};
-    xrefTagChecks = new WeakMap();
+    inlineTagChecks = new WeakMap();
     try {
       validateBlocks(children);
       if (options.headingNumbersUnread) errors.notRun(HEADING_NUMBERS_NOT_RUN);
@@ -1525,7 +1575,7 @@ export function collectCreationAstErrors(children: MarkdocNode[], options: Creat
       inFootnoteBody = false;
       profileParagraphStyles = {};
       sourceLines = [];
-      xrefTagChecks = new WeakMap();
+      inlineTagChecks = new WeakMap();
     }
   });
 }
@@ -2004,7 +2054,7 @@ function checkCrossReferenceTargets(children: MarkdocNode[], headingNumbers = fa
   const sites = relativeSites(children, headingNumbers);
   for (const reference of references) {
     // A tag its own check refused is reported once, there; one with a malformed id names no target to look up.
-    const tagCheck = xrefTagChecks.get(reference.node);
+    const tagCheck = inlineTagChecks.get(reference.node);
     if (tagCheck === false || !TARGET_ID_RE.test(reference.to) || refused.has(reference.to)) continue;
     independently(() => checkCrossReference(reference, targets.get(reference.to), sites, tagCheck === true, headingNumbersUnread));
   }

@@ -4,17 +4,19 @@
 
 `validate --create` and `create` SHALL report every error a creation source's
 checks find in one run, rather than stopping at the first. Each top-level
-block, list item, table cell, quoted or footnote paragraph, frontmatter line,
-footnote pairing, id and cross-reference SHALL be checked on its own, so an
-error in one never keeps another from being reported. Within one of them, the
+block, list item, table cell, quoted or footnote paragraph, inline text run
+or tag, frontmatter line, footnote pairing, id and cross-reference SHALL be
+checked on its own, so an error in one never keeps another from being
+reported; a check of a whole paragraph (an empty block, an unclosed bracket)
+SHALL run only when its parts passed. Within one of them, the
 first error SHALL end its checks, so a check that depends on an earlier one
 never reports a consequence of the earlier error, and one problem SHALL give
 one error: a cross-reference whose own options were refused, or that names an
 id refused for its place or spelling, SHALL NOT also be reported as naming no
-target, and a footnote without a valid id SHALL NOT also be reported as
-unpaired. The heading-numbering and run-in outline rules SHALL each stop at
-their first error. The frontmatter's checks across keys SHALL run only when
-the lines they read parsed. The page-break and section placement rules SHALL
+target, and a footnote reference without a valid id or refused where it
+sits SHALL NOT also be reported as unpaired. The heading-numbering and run-in outline rules SHALL each stop at
+their first error. Each of the frontmatter's checks across keys SHALL run
+only when the lines it reads parsed. The page-break and section placement rules SHALL
 be reported with the grammar's errors. No check SHALL be added or changed, and
 each error's code, message and line SHALL be those the check reported when it
 was the only error.
@@ -25,8 +27,8 @@ errors by the line they sit on, errors with a line by that line, and
 document-wide errors without a line last; errors on one line keep the order
 they were found in, and an identical error SHALL be printed once. It SHALL
 then exit 1. `create` SHALL print the same lines as `validate --create`
-before it renders anything, SHALL publish nothing, and SHALL leave no output
-directory it made.
+before it makes its output directory or takes its lock, and SHALL write
+nothing.
 
 Where an error leaves nothing reliable for a later check to read, that check
 SHALL NOT run on a guess, and the command SHALL print one
@@ -77,10 +79,10 @@ behave as before.
 - **AND** a `NOTE CREATION_CHECKS_NOT_RUN` line SHALL say the grammar checks did not run, and with the bare-reference scan asked for, another SHALL say the scan did not run
 
 #### Scenario: [SDX-MDOC-ALLERR-05] a check that depends on an earlier one stops and one bad thing gives one error
-- **GIVEN** an xref with a bad `show` naming a missing id, an xref with a malformed id, an xref to an id on a paragraph, a footnote without an id, a run-in paragraph with a bad level before an article and a section, a `####` heading under heading numbers, a paragraph with two HTML tags, and a frontmatter `footer-align` beside an empty `footer`
+- **GIVEN** an xref with a bad `show` naming a missing id, an xref with a malformed id, an xref to an id on a paragraph, a footnote without an id, a run-in paragraph with a bad level before an article and a section, a `####` heading under heading numbers, a text run with two HTML tags, an empty fill-in alone in a paragraph, a footnote reference inside literal text, and a frontmatter `footer-align` beside an empty `footer`
 - **WHEN** the creation checks run on each
 - **THEN** each SHALL report exactly one error for its one problem
-- **AND** two paragraphs with HTML SHALL report one error each
+- **AND** two paragraphs with HTML SHALL report one error each, two bad xrefs in one paragraph SHALL each be reported, an ordinary footnote reference without a body beside the refused one SHALL still be reported, and a bad `header-align` SHALL NOT keep `footer-align`'s need for footer text from being reported
 
 #### Scenario: [SDX-MDOC-ALLERR-06] a frontmatter value later checks depend on stops them and says so
 - **GIVEN** a source whose `heading-numbers` value is misspelt (or whose key is), with an xref to a heading, an xref to a missing id and HTML
@@ -93,6 +95,7 @@ behave as before.
 - **WHEN** its creation checks run
 - **THEN** the orphan rationale, the HTML and the missing id SHALL all be reported, with the orphan rationale as the error's code
 - **AND** a note SHALL say the remaining notes were not checked
+- **AND** an anchor without text SHALL be one error, its paragraph not reported again as empty
 
 #### Scenario: [SDX-MDOC-ALLERR-08] bare-reference flags keep their behaviour and say when the scan did not run
 - **GIVEN** a clean source with a typed section reference, and the same source with HTML added

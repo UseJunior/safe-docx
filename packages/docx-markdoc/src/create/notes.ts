@@ -409,6 +409,9 @@ export function applyCreationNotes(
  * would: each anchor's text stays where it stands and every rationale leaves
  * the tree. Used only to go on checking the rest of a source after its notes
  * failed to resolve, so the grammar is checked on the body text alone (#1746).
+ * The tree is never rendered. An anchor without text (itself a notes error)
+ * leaves the word "anchor" in its place, so the block it stood in is not
+ * reported again as empty.
  */
 export function stripCreationNotes(ast: MarkdocNode): void {
   ast.children = ast.children.filter((child) => !rationaleTag(child));
@@ -416,7 +419,8 @@ export function stripCreationNotes(ast: MarkdocNode): void {
     current.children = current.children.flatMap((child) => {
       if (child.type === 'tag' && child.tag === 'rationale') return [];
       strip(child);
-      return child.type === 'tag' && child.tag === 'ntd' ? child.children : [child];
+      if (child.type !== 'tag' || child.tag !== 'ntd') return [child];
+      return plainText(child).trim() ? child.children : [node('text', { content: 'anchor' }, [], child.lines)];
     });
   };
   strip(ast);

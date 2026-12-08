@@ -187,7 +187,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       '<output-dir>/<stem>.verification.json: the certificate of every check.',
       '<output-dir>/<stem>.failed-verification.json: written instead when a check fails; nothing is published.',
       'stdout: a one-line summary of the checks.',
-      'stderr: on a source that fails its checks, every error at once, as validate --create prints them; nothing is published and an output directory create made is removed; exit code 1.',
+      'stderr: on a source that fails its checks, every error at once, as validate --create prints them, before the output directory is made; nothing is written; exit code 1.',
       'stderr (--warn-on-bare-xref): one warning XREF_BARE_TEXT: <message> (line N) line per "Section 1.01" or "Article II" typed as plain text instead of an {% xref %}, naming the {% #id %} whose number it matches. Warnings never change the outputs.',
     ],
     more: creationGrammarHelp,

@@ -5,13 +5,14 @@
 - `docx-markdoc validate --create` and `create` report every error a creation
   source has in one run, not only the first (#1746). Each prints one
   `ERROR <code>: <message> (line N)` line per error, in source order
-  (frontmatter first), then exits 1; `create` prints the same lines before it
-  renders anything and, as before, publishes nothing and removes any output
-  directory it made.
-  Each block, list item, table cell, frontmatter line, footnote pairing, id and
-  cross-reference is checked on its own; within one the first problem still
-  ends its checks, so one problem gives one error (an xref to an id refused for
-  its place is not also `XREF_UNKNOWN_ID`). The page-break and section
+  (frontmatter first), then exits 1; `create` runs the checks before it makes
+  the output directory or takes its lock, so a failing source writes nothing
+  and an output-path problem no longer hides its errors.
+  Each block, list item, table cell, inline text run or tag, frontmatter line
+  and running-text rule, footnote pairing, id and cross-reference is checked on
+  its own; within one the first problem still ends its checks, so one problem
+  gives one error (an xref to an id refused for its place is not also
+  `XREF_UNKNOWN_ID`, an empty fill-in is not also an empty block). The page-break and section
   placement checks now run with the grammar's, before rendering. Where an error
   leaves nothing reliable to check, the later checks do not run and a
   `NOTE CREATION_CHECKS_NOT_RUN: <message>` line says so: after a Markdoc parse

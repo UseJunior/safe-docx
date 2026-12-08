@@ -9,9 +9,10 @@ find in one run.
 
 ## What Changes
 - The creation checks collect errors instead of stopping at the first. Each
-  top-level block, list item, table cell, quoted or footnote paragraph,
-  frontmatter line, footnote pairing, id and cross-reference is checked on its
-  own. Within one, the first problem still ends its checks, so a later step
+  top-level block, list item, table cell, quoted or footnote paragraph, inline
+  text run or tag, frontmatter line, running-text rule, footnote pairing, id
+  and cross-reference is checked on its own; a check of a whole paragraph (an
+  empty block, an unclosed bracket) runs only when its parts passed. Within one, the first problem still ends its checks, so a later step
   that depends on an earlier one never reports a consequence of it, and one
   problem gives one error. The document-wide heading-numbering and run-in
   outline rules each stop at their first error, since what follows depends on
@@ -19,9 +20,9 @@ find in one run.
 - `validate --create` and `create` print one `ERROR <code>: <message> (line N)`
   line per error, in source order (frontmatter errors, which name no line,
   first, sorted by the line they sit on; document-wide errors without a line
-  last), and exit 1. `create` prints the same lines before it renders
-  anything, publishes nothing, and (as since #1627) removes the output
-  directory it made.
+  last), and exit 1. `create` runs the checks before it makes the output
+  directory or takes its lock, so a failing source writes nothing and an
+  output-path problem cannot hide its errors.
 - The page-break and section placement rules of the lowering are read off the
   tree before rendering, so they are reported with the grammar's errors.
 - Where an error leaves nothing reliable to check, the later checks do not run
