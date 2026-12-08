@@ -700,10 +700,34 @@ docx-markdoc validate --create consent.mdoc --style-profile house.json
 
 It runs the checks `create` runs before rendering anything: the source
 characters, the frontmatter, the closed tag grammar, the running-text keys and
-the section structure. It prints the same `ERROR <code>: <message> (line N)`
-lines `create` would and exits 1 on any problem, or prints a JSON summary
-(sections, blocks and the parsed frontmatter) and exits 0. It writes nothing:
-no DOCX, no output directory, no lock. Plain `validate` reads only brownfield
+the section structure. It reports every error it finds in one run, not only
+the first (#1746): one `ERROR <code>: <message> (line N)` line per error, in
+source order (frontmatter errors first), the same lines `create` prints, and
+exits 1; or it prints a JSON summary (sections, blocks and the parsed
+frontmatter) and exits 0. It writes nothing: no DOCX, no output directory, no
+lock. `create` runs the same checks before it renders anything and, on any
+error, prints the same lines, publishes nothing and removes the output
+directory it made.
+
+```text
+ERROR XREF_UNKNOWN_ID: {% xref to="missing-clause" /%} names no {% #missing-clause %} target. (line 8)
+ERROR UNSUPPORTED_HTML: HTML is not supported in created documents ('<b>'); use Markdoc, or wrap literal text in {% literal %}. (line 10)
+ERROR UNSUPPORTED_CREATION_SYNTAX: Unsupported inline syntax 'image'. (line 12)
+```
+
+Each block, list item, table cell and frontmatter line is checked on its own,
+and so is each cross-reference and footnote pairing, so one problem gives one
+error: within a block the first problem ends that block's checks, and a
+cross-reference to an id already refused is not reported again. Where an error
+leaves nothing reliable for a later check to read, that check does not run and
+a `NOTE CREATION_CHECKS_NOT_RUN: <message>` line after the errors says which: a
+Markdoc parse error (an unclosed tag) stops the grammar checks; a
+`heading-numbers`, `fill-ins` or `notes` line that fails stops the checks that
+depend on its value; notes to draft that fail stop at their first error, and
+the rest of the source is checked with them set aside; and the
+`--warn-on-bare-xref` or `--fail-on-bare-xref` scan reads the rendered numbers,
+so it runs only on a source without errors. Fix what is reported and validate
+again to see any errors those checks find. Plain `validate` reads only brownfield
 Markdoc from `import` and does not detect creation sources, so its results
 are unchanged; a creation source fails it with `tag-undefined` and
 `MISSING_SOURCE`.

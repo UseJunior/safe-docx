@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+- `docx-markdoc validate --create` and `create` report every error a creation
+  source has in one run, not only the first (#1746). Each prints one
+  `ERROR <code>: <message> (line N)` line per error, in source order
+  (frontmatter first), then exits 1; `create` prints the same lines before it
+  renders anything and, as before, publishes nothing and removes any output
+  directory it made.
+  Each block, list item, table cell, frontmatter line, footnote pairing, id and
+  cross-reference is checked on its own; within one the first problem still
+  ends its checks, so one problem gives one error (an xref to an id refused for
+  its place is not also `XREF_UNKNOWN_ID`). The page-break and section
+  placement checks now run with the grammar's, before rendering. Where an error
+  leaves nothing reliable to check, the later checks do not run and a
+  `NOTE CREATION_CHECKS_NOT_RUN: <message>` line says so: after a Markdoc parse
+  error, a failed `heading-numbers`, `fill-ins` or `notes` line, notes to draft
+  that fail (the rest of the source is still checked, with the notes set
+  aside), and for the `--warn-on-bare-xref` / `--fail-on-bare-xref` scan, which
+  needs a source without errors. On a source without errors, and with either
+  flag, output is unchanged. No check was added or changed. Library: the
+  creation checks (`lowerCreationMarkdoc`, `createDocumentFromMarkdoc`,
+  `lintCreationSource`, `parseCreationFrontmatter`) throw a new
+  `CreationValidationError`, a `DocxMarkdocError` whose `code`, `message` and
+  `details` are the first error found, exactly as before, whose `issues` lists
+  every error in source order (message without the line suffix, `line` apart),
+  and whose `notRun` lists the checks that did not run. `DocxMarkdocError`'s
+  constructor takes an optional fourth `issues` argument, and
+  `applyCreationNotes` an optional fifth `frontmatter` argument.
+
 - `docx-markdoc compile` edits the text beside an inline content control
   (#1748). A paragraph holding a `w:sdt`, such as a company name bound to a
   custom XML part, was refused whole with `UNSUPPORTED_EDIT_STRUCTURE`, even
