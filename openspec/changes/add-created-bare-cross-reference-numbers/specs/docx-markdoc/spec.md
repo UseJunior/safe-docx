@@ -66,3 +66,4 @@ around a reference.
 - **WHEN** the render copy is made, and the command renders the PDF
 - **THEN** the copy SHALL hold only the two REF fields without `\t` and read back as the DOCX does, and a DOCX without bare references SHALL be handed over unchanged
 - **AND** the delivered DOCX SHALL keep both bare fields live while the document LibreOffice renders holds none, the PDF check SHALL pass with "Sections 1.01 and 1.02", and the verification record and summary SHALL state that 2 bare reference fields were replaced by their cached text
+- **AND** a source named after the copy SHALL still render the copy, and without the PDF tools the record and summary SHALL claim no substitution

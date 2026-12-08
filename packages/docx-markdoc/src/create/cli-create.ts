@@ -798,9 +798,15 @@ async function createLocked(
     if (options.pdf) {
       // LibreOffice ignores REF's \t, so the PDF is rendered from a copy whose bare reference fields hold their cached text.
       const renderCopy = await bareReferenceRenderCopy(created.docx);
-      const renderInput = renderCopy.substitutedBareReferenceFields === 0 ? staged(outputs.docx) : path.join(staging, 'pdf-render-copy.docx');
-      if (renderInput !== staged(outputs.docx)) await writeFile(renderInput, renderCopy.docx, { flag: 'wx' });
-      const renderCopyRecord: PdfRenderCopyRecord | undefined = renderCopy.substitutedBareReferenceFields === 0 ? undefined : {
+      let renderInput = staged(outputs.docx);
+      if (renderCopy.substitutedBareReferenceFields > 0) {
+        // Its own subdirectory, so no output name (the stem comes from the source file) can coincide with it.
+        const renderDirectory = path.join(staging, 'pdf-render');
+        await mkdir(renderDirectory);
+        renderInput = path.join(renderDirectory, 'render-copy.docx');
+        await writeFile(renderInput, renderCopy.docx, { flag: 'wx' });
+      }
+      const substitutionRecord: PdfRenderCopyRecord | undefined = renderCopy.substitutedBareReferenceFields === 0 ? undefined : {
         substitutedBareReferenceFields: renderCopy.substitutedBareReferenceFields,
         note: `${plural(renderCopy.substitutedBareReferenceFields, 'bare reference field')} (REF \\t) ${renderCopy.substitutedBareReferenceFields === 1 ? 'was' : 'were'} replaced by their cached text in the copy rendered to PDF, because LibreOffice ignores \\t; the PDF does not independently render those fields, and the delivered DOCX keeps them live.`,
       };
@@ -810,6 +816,8 @@ async function createLocked(
         requiredText: requiredPdfText(created),
         ...(deps.renderTools ? { tools: deps.renderTools } : {}),
       });
+      // Recorded only when LibreOffice actually received the copy, not when the PDF tools are missing.
+      const renderCopyRecord = verdict.status === 'not_run' ? undefined : substitutionRecord;
       if (verdict.status === 'failed' || (verdict.status === 'not_run' && options.requirePdf)) {
         throw new DocxMarkdocError('CREATION_PDF_FAILED', `PDF check ${verdict.status}: ${verdict.reason ?? 'unknown'}${verdict.missingText ? ` (missing: ${verdict.missingText.join(' | ')})` : ''}.`, recordedPdf(verdict, undefined, renderCopyRecord));
       }

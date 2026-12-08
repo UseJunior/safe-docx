@@ -263,8 +263,14 @@ describe('Traceability: bare cross-reference numbers in created documents', () =
       // The create command renders that copy: LibreOffice receives no \t field, the delivered DOCX keeps them, and the record says so.
       const directory = await mkdtemp(path.join(tmpdir(), 'xref-bare-pdf-'));
       directories.push(directory);
-      const sourcePath = path.join(directory, 'agreement.mdoc');
+      // A source whose stem matches the copy's file name still renders the copy (the copy has its own subdirectory).
+      const sourcePath = path.join(directory, 'render-copy.mdoc');
       await writeFile(sourcePath, REPRO);
+      // Without the PDF tools nothing is rendered, so nothing claims a substitution.
+      const missing: PdfRenderTools = { resolve: () => null, run: async () => ({ code: 1, stdout: '', stderr: '' }) };
+      const unrendered = await runCreateCommand([sourcePath, path.join(directory, 'no-pdf-tools')], { renderTools: missing });
+      expect(unrendered.pdf).toEqual({ status: 'not_run', reason: expect.any(String) });
+      expect(unrendered.summary).not.toContain('replaced by cached text');
       const real = defaultPdfRenderTools();
       const rendered: string[] = [];
       const tools: PdfRenderTools = {
