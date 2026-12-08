@@ -1,7 +1,7 @@
 /**
  * An Office Math run (`m:r`) has the local name `r`, like a WordprocessingML
  * run, and carries its own `m:rPr` before the `w:rPr` it may also hold
- * (ECMA-376 shared-math.xsd, CT_R: `m:rPr`, then the WordprocessingML run
+ * (the shared-math.xsd schema, CT_R: `m:rPr`, then the WordprocessingML run
  * properties `w:EG_RPr`, then content). The comparison used to look the container up by
  * local name alone, so it treated `m:r` as a `w:r` and emitted its `w:rPr`
  * first. Every redline of a document with an equation then failed schema
