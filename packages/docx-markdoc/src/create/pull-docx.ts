@@ -129,6 +129,8 @@ const elementChildren = (node: Node): Element[] => Array.from(node.childNodes).f
 const isW = (node: Node, localName: string): node is Element =>
   node.nodeType === 1 && (node as Element).namespaceURI === W && (node as Element).localName === localName;
 const attr = (element: Element, name: string): string | null => (element.hasAttributeNS(W, name) ? element.getAttributeNS(W, name) : element.getAttribute(`w:${name}`));
+/** The element children of an element that may be absent. */
+const childrenOf = (element: Element | undefined): Element[] => (element ? elementChildren(element) : []);
 const child = (element: Element | undefined, localName: string): Element | undefined =>
   element ? elementChildren(element).find((node) => isW(node, localName)) : undefined;
 
@@ -438,8 +440,22 @@ function readBlocks(container: Element, out: PullParagraph[], inTableCell = fals
 }
 
 /** Counts of each named element under `root`, kept when non-zero. */
-/** What the default table style can draw: table edges (`w:tblBorders`) and cell borders (`w:tcBorders`). */
-type DefaultTableStyleBorders = { tableEdges: boolean; cellBorders: boolean };
+/**
+ * What the default table style can draw: table edges (`w:tblBorders`) and cell
+ * borders (`w:tcBorders`); and the cell margins it sets (`w:tblCellMar`), by
+ * edge, the nearest style in its hierarchy winning.
+ */
+type DefaultTableStyleBorders = { tableEdges: boolean; cellBorders: boolean; cellMargins: Map<string, string> };
+
+/** `w:start` and `w:end` are the transitional schema's other names for `w:left` and `w:right`. */
+const canonicalEdge = (name: string): string => (name === 'start' ? 'left' : name === 'end' ? 'right' : name);
+
+/** A cell margin (`CT_TblWidth`) as one comparable value: any zero width reads `0`, a width otherwise keeps its unit. */
+const cellMarginValue = (edge: Element): string => {
+  const type = attr(edge, 'type') ?? 'dxa';
+  const width = attr(edge, 'w') ?? '0';
+  return type === 'nil' || Number(width) === 0 ? '0' : `${width}${type}`;
+};
 
 /** Whether a border collection draws a line: an edge whose `w:val` is neither `none` nor `nil`. */
 const collectionDraws = (collection: Element): boolean =>
@@ -458,7 +474,7 @@ const collectionDraws = (collection: Element): boolean =>
  * @conformance ECMA-376 edition 5, Part 1 § 17.7.2
  */
 function defaultTableStyleBorders(stylesXml: string | null): DefaultTableStyleBorders {
-  const found: DefaultTableStyleBorders = { tableEdges: false, cellBorders: false };
+  const found: DefaultTableStyleBorders = { tableEdges: false, cellBorders: false, cellMargins: new Map() };
   if (stylesXml === null) return found;
   const tableStyles = Array.from(parseXml(stylesXml).getElementsByTagNameNS(W, 'style')).filter((style) => attr(style, 'type') === 'table');
   const byId = new Map(tableStyles.map((style) => [attr(style, 'styleId') ?? '', style]));
@@ -468,6 +484,9 @@ function defaultTableStyleBorders(stylesXml: string | null): DefaultTableStyleBo
     seen.add(style);
     if (Array.from(style.getElementsByTagNameNS(W, 'tblBorders')).some(collectionDraws)) found.tableEdges = true;
     if (Array.from(style.getElementsByTagNameNS(W, 'tcBorders')).some(collectionDraws)) found.cellBorders = true;
+    for (const edge of childrenOf(child(child(style, 'tblPr'), 'tblCellMar'))) {
+      if (!found.cellMargins.has(canonicalEdge(edge.localName))) found.cellMargins.set(canonicalEdge(edge.localName), cellMarginValue(edge));
+    }
     const basedOn = child(style, 'basedOn');
     style = basedOn ? byId.get(attr(basedOn, 'val') ?? '') : undefined;
   }
@@ -498,8 +517,7 @@ const TABLE_EDGES: ReadonlyArray<readonly [string, string | undefined]> = [
  */
 function tableBordersSignature(tblPr: Element | undefined, style: DefaultTableStyleBorders): string {
   const borders = child(tblPr, 'tblBorders');
-  const canonical = (name: string) => (name === 'start' ? 'left' : name === 'end' ? 'right' : name);
-  if (child(tblPr, 'tblStyle')) return borders ? elementChildren(borders).map((edge) => `${canonical(edge.localName)}(${attributeSignature(edge)})`).join(' ') : '';
+  if (child(tblPr, 'tblStyle')) return borders ? elementChildren(borders).map((edge) => `${canonicalEdge(edge.localName)}(${attributeSignature(edge)})`).join(' ') : '';
   const edges = TABLE_EDGES.map(([name, alias]) => {
     const written = [child(borders, name), alias ? child(borders, alias) : undefined].filter((edge): edge is Element => edge !== undefined);
     if (written.length === 0) return `${name}(${style.tableEdges ? 'style' : 'none'})`;
@@ -516,8 +534,11 @@ function tableBordersSignature(tblPr: Element | undefined, style: DefaultTableSt
  * properties (span, merge, width, borders, shading,
  * alignment), nested tables included. A row's table-property exceptions
  * (`w:tblPrEx`, borders among them) are kept with the row, as they override
- * the table's properties for it; only `w:tblLook`, display metadata, is
- * left out of them.
+ * the table's properties for it; `w:tblLook`, display metadata, is left out,
+ * and of its cell margins only those that differ from the margin the table
+ * already has (its own, else the default table style's): Word for Mac 16
+ * writes a row's top and bottom margins on save of an unedited table, at the
+ * values the table has.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.4.60
  */
@@ -531,6 +552,11 @@ function tableSignature(table: Element, defaultStyle: DefaultTableStyleBorders):
   // Word for Mac 16 writes w:tblCellMar on save of an unedited create table, and w:tblLook is display metadata: neither is an edit.
   const tblPr = child(table, 'tblPr');
   const tableProperties = `${properties(tblPr, ['tblLook', 'tblCellMar', 'tblBorders'])};borders(${tableBordersSignature(tblPr, defaultStyle)})`;
+  // The margin a cell of this table has on an edge: the table's own, else the default table style's, else none.
+  const tableMargin = (edge: string): string => {
+    const own = childrenOf(child(tblPr, 'tblCellMar')).find((node) => canonicalEdge(node.localName) === edge);
+    return own ? cellMarginValue(own) : defaultStyle.cellMargins.get(edge) ?? '0';
+  };
   const rows: string[] = [];
   const rowsOf = (container: Element): Element[] => elementChildren(container).flatMap((node: Element): Element[] => {
     if (node.namespaceURI !== W) return [];
@@ -548,7 +574,11 @@ function tableSignature(table: Element, defaultStyle: DefaultTableStyleBorders):
       return `${span ? attr(span, 'val') : '1'}${vMerge ? `v${attr(vMerge, 'val') ?? 'continue'}` : ''}${hMerge ? `h${attr(hMerge, 'val') ?? 'continue'}` : ''}${rest ? `{${rest}}` : ''}${nested.length ? `[${nested.join(',')}]` : ''}`;
     });
     // A row's table-property exceptions (w:tblPrEx) override the table's own for that row, borders and cell margins included.
-    const exceptions = properties(child(row, 'tblPrEx'), ['tblLook']);
+    const tblPrEx = child(row, 'tblPrEx');
+    const rowMargins = childrenOf(child(tblPrEx, 'tblCellMar'))
+      .filter((edge) => cellMarginValue(edge) !== tableMargin(canonicalEdge(edge.localName)))
+      .map((edge) => `${canonicalEdge(edge.localName)}(${cellMarginValue(edge)})`);
+    const exceptions = [properties(tblPrEx, ['tblLook', 'tblCellMar']), ...(rowMargins.length ? [`tblCellMar(${rowMargins.join(' ')})`] : [])].filter(Boolean).join(';');
     rows.push(`${exceptions ? `ex{${exceptions}}` : ''}${properties(child(row, 'trPr'))}<${cells.join(' ')}>`);
   }
   return `${tableProperties}|${columns}|${rows.join('/')}`;

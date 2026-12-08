@@ -117,8 +117,8 @@ function borderCollection(styles: Document, name: 'tblBorders' | 'tcBorders', va
   borders.appendChild(top);
   return borders;
 }
-type TableStyle = { id: string; isDefault?: boolean; basedOn?: string; tblBorders?: 'single' | 'none'; tcBorders?: 'single' | 'none' };
-/** Table styles appended to the styles part: each with its id, `w:default`, `w:basedOn` and border collections as given. */
+type TableStyle = { id: string; isDefault?: boolean; basedOn?: string; tblBorders?: 'single' | 'none'; tcBorders?: 'single' | 'none'; margins?: boolean };
+/** Table styles appended to the styles part: each with its id, `w:default`, `w:basedOn`, border collections and Word's Normal Table cell margins as given. */
 function addTableStyles(...definitions: TableStyle[]): (styles: Document) => void {
   return (styles) => {
     for (const definition of definitions) {
@@ -136,6 +136,16 @@ function addTableStyles(...definitions: TableStyle[]): (styles: Document) => voi
       }
       const tblPr = styles.createElementNS(W, 'w:tblPr');
       if (definition.tblBorders) tblPr.appendChild(borderCollection(styles, 'tblBorders', definition.tblBorders));
+      if (definition.margins) {
+        const margins = styles.createElementNS(W, 'w:tblCellMar');
+        for (const [edge, width] of [['top', '0'], ['left', '108'], ['bottom', '0'], ['right', '108']]) {
+          const margin = styles.createElementNS(W, `w:${edge}`);
+          margin.setAttributeNS(W, 'w:w', width);
+          margin.setAttributeNS(W, 'w:type', 'dxa');
+          margins.appendChild(margin);
+        }
+        tblPr.appendChild(margins);
+      }
       style.appendChild(tblPr);
       if (definition.tcBorders) {
         const tcPr = styles.createElementNS(W, 'w:tcPr');
@@ -303,18 +313,25 @@ describe('Traceability: borders on created tables', () => {
 
       // A row's table-property exceptions override the table's for that row: a line drawn there, or a cell margin
       // that moves the row's text, is reported.
-      const rowException = (collection: 'tblBorders' | 'tblCellMar', edge: string, attributes: Record<string, string>) => (document: Document) => {
+      const rowException = (collection: 'tblBorders' | 'tblCellMar', edges: Record<string, Record<string, string>>) => (document: Document) => {
         const row = document.getElementsByTagNameNS(W, 'tr').item(0)!;
         const exceptions = document.createElementNS(W, 'w:tblPrEx');
         const container = document.createElementNS(W, `w:${collection}`);
-        const element = document.createElementNS(W, `w:${edge}`);
-        for (const [name, value] of Object.entries(attributes)) element.setAttributeNS(W, `w:${name}`, value);
-        container.appendChild(element);
+        for (const [edge, attributes] of Object.entries(edges)) {
+          const element = document.createElementNS(W, `w:${edge}`);
+          for (const [name, value] of Object.entries(attributes)) element.setAttributeNS(W, `w:${name}`, value);
+          container.appendChild(element);
+        }
         exceptions.appendChild(container);
         row.insertBefore(exceptions, row.firstChild);
       };
-      expect(await codesOf(await edit(base.docx, rowException('tblBorders', 'top', { val: 'single', sz: '4' })))).toEqual(['PULL_TABLE_STRUCTURE']);
-      expect(await codesOf(await edit(base.docx, rowException('tblCellMar', 'top', { w: '480', type: 'dxa' })))).toEqual(['PULL_TABLE_STRUCTURE']);
+      expect(await codesOf(await edit(base.docx, rowException('tblBorders', { top: { val: 'single', sz: '4' } })))).toEqual(['PULL_TABLE_STRUCTURE']);
+      expect(await codesOf(await edit(base.docx, rowException('tblCellMar', { top: { w: '480', type: 'dxa' } })))).toEqual(['PULL_TABLE_STRUCTURE']);
+      // Word for Mac 16 writes a row's top and bottom margins on save of an unedited table, at the margins the table
+      // already has (here none, from its Normal Table style): the same table.
+      const zeroMargins = { top: { w: '0', type: 'dxa' }, bottom: { w: '0', type: 'dxa' } };
+      expect(await codesOf(await edit(base.docx, rowException('tblCellMar', zeroMargins)))).toEqual([]);
+      expect(await codesOf(await edit(base.docx, (document) => { wordSave(document); rowException('tblCellMar', zeroMargins)(document); }, addTableStyles({ id: 'TableNormal', isDefault: true, margins: true })))).toEqual([]);
 
       // A name edited in one party's cell of the Word-saved table is written into that cell's line only.
       const renamed = await edit(saved, (document) => {
