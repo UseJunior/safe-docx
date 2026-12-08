@@ -153,7 +153,9 @@
           "moves": 0,
           "movedParagraphs": 0,
           "moveFromRanges": 0,
-          "moveToRanges": 0
+          "moveToRanges": 0,
+          "styleDefinitionChanges": 0,
+          "numberingLevelChanges": 0
         },
         "authority": {
           "comparisonStrategyUsed": "tagged-tree"
@@ -302,7 +304,9 @@
           "moves": 0,
           "movedParagraphs": 0,
           "moveFromRanges": 0,
-          "moveToRanges": 0
+          "moveToRanges": 0,
+          "styleDefinitionChanges": 0,
+          "numberingLevelChanges": 0
         },
         "authority": {
           "comparisonStrategyUsed": "tagged-tree"
@@ -737,7 +741,9 @@
           "moves": 2,
           "movedParagraphs": 0,
           "moveFromRanges": 2,
-          "moveToRanges": 2
+          "moveToRanges": 2,
+          "styleDefinitionChanges": 0,
+          "numberingLevelChanges": 0
         },
         "authority": {
           "comparisonStrategyUsed": "tagged-tree"
@@ -1077,7 +1083,9 @@
           "moves": 0,
           "movedParagraphs": 0,
           "moveFromRanges": 0,
-          "moveToRanges": 0
+          "moveToRanges": 0,
+          "styleDefinitionChanges": 0,
+          "numberingLevelChanges": 0
         },
         "authority": {
           "comparisonStrategyUsed": "tagged-tree"
@@ -1226,7 +1234,9 @@
           "moves": 0,
           "movedParagraphs": 0,
           "moveFromRanges": 0,
-          "moveToRanges": 0
+          "moveToRanges": 0,
+          "styleDefinitionChanges": 0,
+          "numberingLevelChanges": 0
         },
         "authority": {
           "comparisonStrategyUsed": "tagged-tree"
@@ -1385,7 +1395,9 @@
           "moves": 0,
           "movedParagraphs": 0,
           "moveFromRanges": 0,
-          "moveToRanges": 0
+          "moveToRanges": 0,
+          "styleDefinitionChanges": 0,
+          "numberingLevelChanges": 0
         },
         "authority": {
           "comparisonStrategyUsed": "tagged-tree"
@@ -1579,7 +1591,9 @@
           "moves": 0,
           "movedParagraphs": 0,
           "moveFromRanges": 0,
-          "moveToRanges": 0
+          "moveToRanges": 0,
+          "styleDefinitionChanges": 0,
+          "numberingLevelChanges": 0
         },
         "authority": {
           "comparisonStrategyUsed": "tagged-tree"
@@ -1794,7 +1808,9 @@
           "moves": 0,
           "movedParagraphs": 0,
           "moveFromRanges": 0,
-          "moveToRanges": 0
+          "moveToRanges": 0,
+          "styleDefinitionChanges": 0,
+          "numberingLevelChanges": 0
         },
         "authority": {
           "comparisonStrategyUsed": "tagged-tree"
@@ -1943,7 +1959,9 @@
           "moves": 0,
           "movedParagraphs": 0,
           "moveFromRanges": 0,
-          "moveToRanges": 0
+          "moveToRanges": 0,
+          "styleDefinitionChanges": 0,
+          "numberingLevelChanges": 0
         },
         "authority": {
           "comparisonStrategyUsed": "tagged-tree"
@@ -2092,7 +2110,9 @@
           "moves": 0,
           "movedParagraphs": 0,
           "moveFromRanges": 0,
-          "moveToRanges": 0
+          "moveToRanges": 0,
+          "styleDefinitionChanges": 0,
+          "numberingLevelChanges": 0
         },
         "authority": {
           "comparisonStrategyUsed": "tagged-tree"
@@ -2292,7 +2312,9 @@
           "moves": 0,
           "movedParagraphs": 0,
           "moveFromRanges": 0,
-          "moveToRanges": 0
+          "moveToRanges": 0,
+          "styleDefinitionChanges": 0,
+          "numberingLevelChanges": 0
         },
         "authority": {
           "comparisonStrategyUsed": "tagged-tree"
@@ -2441,7 +2463,9 @@
           "moves": 0,
           "movedParagraphs": 0,
           "moveFromRanges": 0,
-          "moveToRanges": 0
+          "moveToRanges": 0,
+          "styleDefinitionChanges": 0,
+          "numberingLevelChanges": 0
         },
         "authority": {
           "comparisonStrategyUsed": "tagged-tree"
@@ -2590,7 +2614,9 @@
           "moves": 0,
           "movedParagraphs": 0,
           "moveFromRanges": 0,
-          "moveToRanges": 0
+          "moveToRanges": 0,
+          "styleDefinitionChanges": 0,
+          "numberingLevelChanges": 0
         },
         "authority": {
           "comparisonStrategyUsed": "tagged-tree"
@@ -2989,7 +3015,9 @@
           "moves": 0,
           "movedParagraphs": 0,
           "moveFromRanges": 0,
-          "moveToRanges": 0
+          "moveToRanges": 0,
+          "styleDefinitionChanges": 0,
+          "numberingLevelChanges": 0
         },
         "authority": {
           "comparisonStrategyUsed": "tagged-tree"
@@ -3308,7 +3336,9 @@
           "moves": 0,
           "movedParagraphs": 0,
           "moveFromRanges": 0,
-          "moveToRanges": 0
+          "moveToRanges": 0,
+          "styleDefinitionChanges": 0,
+          "numberingLevelChanges": 0
         },
         "authority": {
           "comparisonStrategyUsed": "tagged-tree"
@@ -3693,7 +3723,9 @@
           "moves": 0,
           "movedParagraphs": 0,
           "moveFromRanges": 0,
-          "moveToRanges": 0
+          "moveToRanges": 0,
+          "styleDefinitionChanges": 0,
+          "numberingLevelChanges": 0
         },
         "authority": {
           "comparisonStrategyUsed": "tagged-tree"
@@ -3925,7 +3957,9 @@
           "moves": 0,
           "movedParagraphs": 0,
           "moveFromRanges": 0,
-          "moveToRanges": 0
+          "moveToRanges": 0,
+          "styleDefinitionChanges": 0,
+          "numberingLevelChanges": 0
         },
         "authority": {
           "comparisonStrategyUsed": "tagged-tree"
@@ -4289,7 +4323,9 @@
           "moves": 0,
           "movedParagraphs": 0,
           "moveFromRanges": 0,
-          "moveToRanges": 0
+          "moveToRanges": 0,
+          "styleDefinitionChanges": 0,
+          "numberingLevelChanges": 0
         },
         "authority": {
           "comparisonStrategyUsed": "tagged-tree"
@@ -4597,7 +4633,9 @@
           "moves": 0,
           "movedParagraphs": 0,
           "moveFromRanges": 0,
-          "moveToRanges": 0
+          "moveToRanges": 0,
+          "styleDefinitionChanges": 0,
+          "numberingLevelChanges": 0
         },
         "authority": {
           "comparisonStrategyUsed": "tagged-tree"
@@ -4940,7 +4978,9 @@
           "moves": 0,
           "movedParagraphs": 0,
           "moveFromRanges": 0,
-          "moveToRanges": 0
+          "moveToRanges": 0,
+          "styleDefinitionChanges": 0,
+          "numberingLevelChanges": 0
         },
         "authority": {
           "comparisonStrategyUsed": "tagged-tree"
@@ -5092,7 +5132,9 @@
           "moves": 0,
           "movedParagraphs": 0,
           "moveFromRanges": 0,
-          "moveToRanges": 0
+          "moveToRanges": 0,
+          "styleDefinitionChanges": 0,
+          "numberingLevelChanges": 0
         },
         "authority": {
           "comparisonStrategyUsed": "tagged-tree"
@@ -5200,7 +5242,9 @@
           "moves": 1,
           "movedParagraphs": 1,
           "moveFromRanges": 2,
-          "moveToRanges": 2
+          "moveToRanges": 2,
+          "styleDefinitionChanges": 0,
+          "numberingLevelChanges": 0
         },
         "authority": {
           "comparisonStrategyUsed": "tagged-tree"
@@ -5308,7 +5352,9 @@
           "moves": 0,
           "movedParagraphs": 0,
           "moveFromRanges": 0,
-          "moveToRanges": 0
+          "moveToRanges": 0,
+          "styleDefinitionChanges": 0,
+          "numberingLevelChanges": 0
         },
         "authority": {
           "comparisonStrategyUsed": "tagged-tree"

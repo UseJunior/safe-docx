@@ -154,6 +154,8 @@ describe('style references that resolve to different definitions on each side (#
     const records = parseXml(styles).getElementsByTagNameNS(W, 'pPrChange');
     expect(records).toHaveLength(1);
     expect(records[0]!.getAttributeNS(W, 'author')).toBe('Prior Editor');
+    // The carried-over record is written into the output, so it is counted.
+    expect(result.stats.styleDefinitionChanges).toBe(1);
   });
 
   test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.29' })('records the original Reject projection when the original style has a prior record', async () => {

@@ -33,6 +33,44 @@
   `documentParagraphs` (each document's own count), which the docx-comparison
   CLI, the safe-docx `compare_documents` tool and `safe-docx compare` report
   too. (#1740)
+- `docx-markdoc create --notes comments` builds a `{% ntd %}` anchor whose
+  text starts or ends with a space, such as
+  `pay {% ntd id="x" %}the Purchase Price, {% /ntd %}in cash.` The comment
+  range took in the space, so verification failed with `comment 1 covers
+  space outside its anchor`. The body keeps the spaces as it does without
+  notes, and the comment now covers the anchor text without the whitespace at
+  its edges, formatted whitespace and soft breaks included. In footnotes mode the
+  reference now follows the trimmed anchor text, before the space, instead of
+  after it. (#1756)
+
+- `docx-markdoc create` gives `{% table %}` a `borders` attribute (#1197):
+  `all` (the default, unchanged byte for byte) draws every edge and the rules
+  between cells, `outer` only the four edges, and `none` no line, for layout
+  tables such as signature blocks side by side. Every edge is written in
+  `w:tblBorders`, an edge without a line as `w:val="none"`, so a table
+  style's table borders cannot draw it; `create` writes no table style and
+  no cell borders. Any other value fails with `INVALID_TABLE_BORDERS`. `pull`
+  reads a table's borders as what each edge draws, so a borderless table whose
+  `none` edges Word drops on save pulls as unchanged instead of being refused
+  with `PULL_TABLE_STRUCTURE`, while a border the default table style (with
+  the styles it is based on) would draw, as a table or a cell border, is
+  reported, as is a border or cell margin a row's `w:tblPrEx` changes. The README's signature-page recipes gain a
+  borderless-table variant, one cell per party, in which a long party name
+  wraps inside its own column and each block pulls one party at a time.
+
+- `docx-markdoc pull` maps header and footer edits back into a creation source
+  saved with Windows (CRLF) line endings. It looked for the frontmatter
+  fences as `---` followed by LF only, so in a CRLF source a header or footer
+  edit was reported as `PULL_HEADER_UNMAPPED` with a misleading reason
+  (`Unsupported block syntax 'hr'`), and the pull stayed incomplete. Pull now
+  plans on the source as Markdoc reads it (CRLF and lone CR read as LF) and
+  finds the frontmatter as Markdoc does, a byte-order mark or whitespace
+  around a fence included. It writes the pulled source in the source's own
+  line endings: a CRLF file stays CRLF, and in a mixed file each kept line
+  keeps its ending, however far apart the edits are, and a rewritten line
+  takes the ending of the line it replaces. Body edits and added paragraphs in a CRLF source no longer
+  introduce LF lines either. (#1742)
+
 - `docx-markdoc compile` edits the text beside an inline content control
   (#1748). A paragraph holding a `w:sdt`, such as a company name bound to a
   custom XML part, was refused whole with `UNSUPPORTED_EDIT_STRUCTURE`, even
@@ -200,6 +238,16 @@
   longer hand these readers a different body than the one the authoring
   application shows. `@usejunior/docx-core` exports
   `assertSafeZipEntryNames`. (#1738)
+- `compareDocuments` statistics gain two fields, `styleDefinitionChanges`
+  and `numberingLevelChanges`, which the MCP `compare_documents` tool and the
+  `compare-two` CLI report too. Each counts the formatting-change records
+  (`w:pPrChange` / `w:rPrChange`) the comparison writes into style
+  definitions and the document defaults, or into list levels (such as a
+  changed indent). Before, a redline whose only difference was a style, for
+  example `Normal`'s font size, reported every count as 0, so a caller
+  reading the stats concluded that nothing changed. `formatChanges` still
+  counts direct formatting in the stories only, and every other field keeps
+  its meaning. The fields are additive. (#1703)
 
 ## 0.27.0
 

@@ -1936,12 +1936,28 @@ part: 1
 section: "17.4.38"
 url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
 schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tblBorders
-verifiedBy: packages/docx-core/src/generation/emit/table.ts
+verifiedBy: packages/docx-core/src/generation/emit/table.ts; packages/docx-markdoc/src/create/theme.ts; packages/docx-markdoc/src/create/table-borders.test.ts
 ```
 
 Declared table borders emit as a `w:tblBorders` collection whose edges
 appear in the `CT_TblBorders` sequence (top, left, bottom, right, insideH,
 insideV) with explicit size/space/color on every edge.
+
+## [ECMA-PART1-17-4-60] w:tblPrEx table-level property exceptions
+
+```yaml
+edition: 5
+part: 1
+section: "17.4.60"
+url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
+schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tblPrEx
+verifiedBy: packages/docx-markdoc/src/create/pull-docx.ts; packages/docx-markdoc/src/create/table-borders.test.ts
+```
+
+A row's `w:tblPrEx` overrides the table's properties for that row, borders
+and cell margins among them, so docx-markdoc pull compares each row's
+exceptions with the base and reports a changed one as a table-structure
+edit rather than writing it back.
 
 ## [ECMA-PART1-17-4-48] w:tblGrid table grid emission
 
@@ -2447,6 +2463,24 @@ Word 16.114 instead shows no number for such a level, and a REF field to it
 shows `0` (recorded in `scripts/oracle/word/evidence/issue-1236-word-16.114.json`,
 `deeperLevelPlaceholders`), so generated cross-references to such a level are
 refused (`resolveReferenceNumber` in `packages/docx-core/src/primitives/numbering.ts`).
+
+## [ECMA-PART1-17-18-2] ST_Border no-line border values
+
+```yaml
+edition: 5
+part: 1
+section: "17.18.2"
+url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
+schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:ST_Border
+verifiedBy: packages/docx-markdoc/src/create/theme.ts; packages/docx-markdoc/src/create/pull-docx.ts; packages/docx-markdoc/src/create/table-borders.test.ts
+```
+
+The type lists two values that draw no line, `nil` and `none` (both "No
+Border"). A created table with `borders="outer"` or `borders="none"` writes
+each edge without a line as `w:val="none"` instead of leaving the edge out,
+because an omitted `w:tblBorders` edge takes the table style's border
+(17.4.38). `pull` reads `nil` and `none` alike, and an omitted edge as no
+line only when no default table style declares a border (#1197).
 
 ## [ECMA-PART1-17-18-33] ST_FtnEdn special footnote and endnote types
 
@@ -3335,6 +3369,26 @@ verifiedBy: packages/docx-core/src/primitives/table_cell_revisions.ts; packages/
 ```
 
 Accept selects `vMerge`; reject selects `vMergeOrig`. The annotation values map to live vertical-merge states; an absent state removes the merge.
+
+## [ECMA-PART1-22-1-2-87] Office Math run (m:r) keeps m:rPr before w:rPr
+
+```yaml
+edition: 5
+part: 1
+section: "22.1.2.87"
+url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
+schemaRef: spec-compliance/ecma-376/schemas/transitional/shared-math.xsd#type:CT_R
+verifiedBy: packages/docx-compare/src/tagged/taggedTreeConstruction.ts; packages/docx-compare/src/tagged/taggedTreeSerializer.ts; packages/docx-compare/src/tagged/mathRunPropertyOrder.test.ts
+```
+
+Part 1 §22.1.2.87 defines `m:r` as a run of mathematical text. Its CT_R content
+model (§A.6.1) is a sequence: the math run properties `m:rPr`, then the
+WordprocessingML run properties `w:EG_RPr`, then the run content. `m:r` shares
+the local name `r` with `w:r`, so the comparator tells the two apart by
+namespace. It preserves `m:rPr` before `w:rPr` in correctly ordered input,
+in changed and unchanged equations alike, instead of hoisting `w:rPr` first
+as it does for a WordprocessingML run.
+
 ## Non-Goals
 
 Sections explicitly **out of scope** for safe-docx. Each entry below carries the

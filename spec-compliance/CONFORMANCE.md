@@ -107,7 +107,8 @@ Allure labels via `testAllure.conformance({…})`; source code carries
 | `ECMA-PART1-17-4-59` | w:tblPr table-properties emission | 5 | 1 | 17.4.59 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tblPr` | packages/docx-core/src/generation/emit/table.ts |
 | `ECMA-PART1-17-4-63` | w:tblW preferred-width consistency | 5 | 1 | 17.4.63 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tblW` | packages/docx-core/src/generation/emit/table.ts |
 | `ECMA-PART1-17-4-52` | w:tblLayout explicit layout algorithm | 5 | 1 | 17.4.52 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tblLayout` | packages/docx-core/src/generation/schema-enum-domains.ts; packages/docx-core/src/generation/emit/table.ts |
-| `ECMA-PART1-17-4-38` | w:tblBorders table border collection | 5 | 1 | 17.4.38 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tblBorders` | packages/docx-core/src/generation/emit/table.ts |
+| `ECMA-PART1-17-4-38` | w:tblBorders table border collection | 5 | 1 | 17.4.38 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tblBorders` | packages/docx-core/src/generation/emit/table.ts; packages/docx-markdoc/src/create/theme.ts; packages/docx-markdoc/src/create/table-borders.test.ts |
+| `ECMA-PART1-17-4-60` | w:tblPrEx table-level property exceptions | 5 | 1 | 17.4.60 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tblPrEx` | packages/docx-markdoc/src/create/pull-docx.ts; packages/docx-markdoc/src/create/table-borders.test.ts |
 | `ECMA-PART1-17-4-48` | w:tblGrid table grid emission | 5 | 1 | 17.4.48 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tblGrid` | packages/docx-core/src/generation/emit/table.ts; packages/docx-core/src/generation/validate-spec.ts |
 | `ECMA-PART1-17-4-16` | w:gridCol grid-column definition | 5 | 1 | 17.4.16 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:gridCol` | packages/docx-core/src/generation/emit/table.ts |
 | `ECMA-PART1-17-4-78` | w:tr table-row emission | 5 | 1 | 17.4.78 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tr` | packages/docx-core/src/generation/emit/table.ts; packages/docx-compare/src/tagged/taggedTreeSerializer.ts; packages/docx-compare/src/tagged/taggedTreeSerializer.test.ts |
@@ -139,6 +140,7 @@ Allure labels via `testAllure.conformance({…})`; source code carries
 | `ECMA-PART1-17-9-26` | w:startOverride numbering level start override | 5 | 1 | 17.9.26 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:startOverride` | packages/docx-core/src/generation/emit/numbering-part.ts; packages/docx-core/src/primitives/numbering.ts; packages/docx-core/test-primitives/numbering.test.ts |
 | `ECMA-PART1-17-9-17` | w:numFmt numbering format | 5 | 1 | 17.9.17 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:numFmt` | packages/docx-core/src/generation/schema-enum-domains.ts; packages/docx-core/src/generation/emit/numbering-part.ts; packages/docx-core/src/generation/validate-spec.ts |
 | `ECMA-PART1-17-9-11` | w:lvlText numbering level text | 5 | 1 | 17.9.11 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:lvlText` | packages/docx-core/src/generation/emit/numbering-part.ts |
+| `ECMA-PART1-17-18-2` | ST_Border no-line border values | 5 | 1 | 17.18.2 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:ST_Border` | packages/docx-markdoc/src/create/theme.ts; packages/docx-markdoc/src/create/pull-docx.ts; packages/docx-markdoc/src/create/table-borders.test.ts |
 | `ECMA-PART1-17-18-33` | ST_FtnEdn special footnote and endnote types | 5 | 1 | 17.18.33 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:ST_FtnEdn` | packages/docx-core/src/primitives/footnotes.ts; packages/docx-core/src/primitives/reserved_footnote_types.test.ts |
 | `ECMA-PART1-17-18-59` | ST_NumberFormat alphabetic list numbers | 5 | 1 | 17.18.59 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:ST_NumberFormat` | packages/docx-core/src/primitives/numbering.ts; packages/docx-core/src/generation/generation-cross-references.test.ts |
 | `ECMA-PART1-17-9-25` | w:start numbering level starting value | 5 | 1 | 17.9.25 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:start` | packages/docx-core/src/generation/emit/numbering-part.ts |
@@ -190,6 +192,7 @@ Allure labels via `testAllure.conformance({…})`; source code carries
 | `ECMA-PART1-17-13-5-1` | Table cell deletion (w:cellDel) | 5 | 1 | 17.13.5.1 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:cellDel` | packages/docx-core/src/primitives/table_cell_revisions.ts; packages/docx-core/src/primitives/accept_changes.ts; packages/docx-core/src/primitives/reject_changes.ts; packages/docx-core/src/primitives/table_cell_revisions.test.ts; packages/docx-core/src/integration/advanced-revision-classification.test.ts |
 | `ECMA-PART1-17-13-5-2` | Table cell insertion (w:cellIns) | 5 | 1 | 17.13.5.2 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:cellIns` | packages/docx-core/src/primitives/table_cell_revisions.ts; packages/docx-core/src/primitives/accept_changes.ts; packages/docx-core/src/primitives/reject_changes.ts; packages/docx-core/src/primitives/table_cell_revisions.test.ts; packages/docx-core/src/integration/advanced-revision-classification.test.ts |
 | `ECMA-PART1-17-13-5-3` | Vertically merged or split table cells (w:cellMerge) | 5 | 1 | 17.13.5.3 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:cellMerge` | packages/docx-core/src/primitives/table_cell_revisions.ts; packages/docx-core/src/primitives/accept_changes.ts; packages/docx-core/src/primitives/reject_changes.ts; packages/docx-core/src/primitives/table_cell_revisions.test.ts; packages/docx-core/src/integration/advanced-revision-classification.test.ts |
+| `ECMA-PART1-22-1-2-87` | Office Math run (m:r) keeps m:rPr before w:rPr | 5 | 1 | 22.1.2.87 | `spec-compliance/ecma-376/schemas/transitional/shared-math.xsd#type:CT_R` | packages/docx-compare/src/tagged/taggedTreeConstruction.ts; packages/docx-compare/src/tagged/taggedTreeSerializer.ts; packages/docx-compare/src/tagged/mathRunPropertyOrder.test.ts |
 
 ### ECMA-PART1-17-2-2 — Main document body
 
@@ -1813,11 +1816,24 @@ silently reflows fixed designs.
 - **Part / Section:** Part 1 § 17.4.38
 - **Canonical URL:** https://ecma-international.org/publications-and-standards/standards/ecma-376/
 - **Schema reference:** `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tblBorders`
-- **Verified by:** packages/docx-core/src/generation/emit/table.ts
+- **Verified by:** packages/docx-core/src/generation/emit/table.ts; packages/docx-markdoc/src/create/theme.ts; packages/docx-markdoc/src/create/table-borders.test.ts
 
 Declared table borders emit as a `w:tblBorders` collection whose edges
 appear in the `CT_TblBorders` sequence (top, left, bottom, right, insideH,
 insideV) with explicit size/space/color on every edge.
+
+### ECMA-PART1-17-4-60 — w:tblPrEx table-level property exceptions
+
+- **Edition:** ECMA-376 5
+- **Part / Section:** Part 1 § 17.4.60
+- **Canonical URL:** https://ecma-international.org/publications-and-standards/standards/ecma-376/
+- **Schema reference:** `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tblPrEx`
+- **Verified by:** packages/docx-markdoc/src/create/pull-docx.ts; packages/docx-markdoc/src/create/table-borders.test.ts
+
+A row's `w:tblPrEx` overrides the table's properties for that row, borders
+and cell margins among them, so docx-markdoc pull compares each row's
+exceptions with the base and reports a changed one as a table-structure
+edit rather than writing it back.
 
 ### ECMA-PART1-17-4-48 — w:tblGrid table grid emission
 
@@ -2230,6 +2246,21 @@ Word 16.114 instead shows no number for such a level, and a REF field to it
 shows `0` (recorded in `scripts/oracle/word/evidence/issue-1236-word-16.114.json`,
 `deeperLevelPlaceholders`), so generated cross-references to such a level are
 refused (`resolveReferenceNumber` in `packages/docx-core/src/primitives/numbering.ts`).
+
+### ECMA-PART1-17-18-2 — ST_Border no-line border values
+
+- **Edition:** ECMA-376 5
+- **Part / Section:** Part 1 § 17.18.2
+- **Canonical URL:** https://ecma-international.org/publications-and-standards/standards/ecma-376/
+- **Schema reference:** `spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:ST_Border`
+- **Verified by:** packages/docx-markdoc/src/create/theme.ts; packages/docx-markdoc/src/create/pull-docx.ts; packages/docx-markdoc/src/create/table-borders.test.ts
+
+The type lists two values that draw no line, `nil` and `none` (both "No
+Border"). A created table with `borders="outer"` or `borders="none"` writes
+each edge without a line as `w:val="none"` instead of leaving the edge out,
+because an omitted `w:tblBorders` edge takes the table style's border
+(17.4.38). `pull` reads `nil` and `none` alike, and an omitted edge as no
+line only when no default table style declares a border (#1197).
 
 ### ECMA-PART1-17-18-33 — ST_FtnEdn special footnote and endnote types
 
@@ -2965,6 +2996,22 @@ Accept keeps an inserted cell and drops the marker. Reject removes it with the s
 - **Verified by:** packages/docx-core/src/primitives/table_cell_revisions.ts; packages/docx-core/src/primitives/accept_changes.ts; packages/docx-core/src/primitives/reject_changes.ts; packages/docx-core/src/primitives/table_cell_revisions.test.ts; packages/docx-core/src/integration/advanced-revision-classification.test.ts
 
 Accept selects `vMerge`; reject selects `vMergeOrig`. The annotation values map to live vertical-merge states; an absent state removes the merge.
+
+### ECMA-PART1-22-1-2-87 — Office Math run (m:r) keeps m:rPr before w:rPr
+
+- **Edition:** ECMA-376 5
+- **Part / Section:** Part 1 § 22.1.2.87
+- **Canonical URL:** https://ecma-international.org/publications-and-standards/standards/ecma-376/
+- **Schema reference:** `spec-compliance/ecma-376/schemas/transitional/shared-math.xsd#type:CT_R`
+- **Verified by:** packages/docx-compare/src/tagged/taggedTreeConstruction.ts; packages/docx-compare/src/tagged/taggedTreeSerializer.ts; packages/docx-compare/src/tagged/mathRunPropertyOrder.test.ts
+
+Part 1 §22.1.2.87 defines `m:r` as a run of mathematical text. Its CT_R content
+model (§A.6.1) is a sequence: the math run properties `m:rPr`, then the
+WordprocessingML run properties `w:EG_RPr`, then the run content. `m:r` shares
+the local name `r` with `w:r`, so the comparator tells the two apart by
+namespace. It preserves `m:rPr` before `w:rPr` in correctly ordered input,
+in changed and unchanged equations alike, instead of hoisting `w:rPr` first
+as it does for a WordprocessingML run.
 
 ## Non-Goals
 
