@@ -177,7 +177,8 @@ function literalPieces(line: string): string[] {
 }
 
 /**
- * Text a rendered PDF must contain: the first and last paragraphs (each side of a TAB on its own) and the
+ * Text a rendered PDF must contain: the first and last paragraphs (each side of a TAB on its own; a heading
+ * whose style shows capitals upper-cased) and the
  * header and footer text each section is sure to show. A section without
  * `w:titlePg` shows its own header and footer on every page; a section with
  * it shows its first-page slots on its first page, and its other header and
@@ -185,7 +186,11 @@ function literalPieces(line: string): string[] {
  * page-aware word check holds those to each continuation page.
  */
 export function requiredPdfText(created: CreatedDocument): string[] {
-  const paragraphs = paragraphsAsLibreOfficeRenders(created.readback).filter((paragraph) => paragraph.trim());
+  // A paragraph in a heading style the style profile shows in capitals renders upper-cased (#1758).
+  const { headingFormatting = {}, paragraphStyleIds = [] } = created.readback;
+  const paragraphs = paragraphsAsLibreOfficeRenders(created.readback)
+    .map((paragraph, index) => (headingFormatting[paragraphStyleIds[index] ?? '']?.text.caps ? paragraph.toUpperCase() : paragraph))
+    .filter((paragraph) => paragraph.trim());
   const title = paragraphs[0];
   const last = paragraphs.at(-1) ?? '';
   const lastNeedle = last.length > 120 ? last.slice(0, 80) : last;

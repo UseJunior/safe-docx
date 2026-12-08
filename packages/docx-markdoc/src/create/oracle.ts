@@ -160,7 +160,7 @@ export type SourceBodyEntry = {
   /**
    * A `##` or `###` heading whose level the style profile's `headingFormats`
    * shows in capitals (`w:caps`): the text stays as written, and a rendered
-   * PDF shows it upper-cased (#1758).
+   * PDF shows it, and its label, upper-cased (#1758).
    */
   caps?: true;
 };
@@ -1371,7 +1371,8 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
   source.body.forEach((entry, index) => {
     if (entry.marker) {
       // A heading label is two words ("ARTICLE II", "Section 2.04").
-      for (const marker of words(entry.marker)) pushWord(spellings.get(marker) ?? [marker], index, false);
+      // A heading in capitals shows its label in capitals too ("SECTION 1.01").
+      for (const marker of words(entry.caps ? entry.marker.toUpperCase() : entry.marker)) pushWord(spellings.get(marker) ?? [marker], index, false);
       listMarkers += 1;
     }
     entryWords[index]!.forEach((word, wordIndex) => {

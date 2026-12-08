@@ -1,5 +1,5 @@
 import JSZip from 'jszip';
-import { OOXML, assertSafeZipEntryNames, parseXml } from '@usejunior/docx-core';
+import { OOXML, assertSafeZipEntryNames, parseNumberingXml, parseStylesXml, parseXml, resolveParagraphNumbering, type NumberingModel, type StylesModel } from '@usejunior/docx-core';
 import { DocxMarkdocError } from '../errors.js';
 import { HOUSE_PARAGRAPH_STYLE_IDS } from './profile.js';
 import { paragraphReadbackText } from './readback.js';
@@ -554,21 +554,28 @@ function formatNumber(value: number, format: string): string {
  * abstract definition, a `w:startOverride` restarting it where its `w:num` is
  * first used, and a level restarting after a higher one. A model, not Word
  * itself, but it reads every input that shapes a label, so two documents
- * with the same labels have the same numbering inputs where they show. A
- * paragraph without its own `w:numPr` is numbered by its paragraph style's
- * (`styles`), as a `heading-numbers: legal` heading is, so a change to a
- * heading's label (its text or formatting) shows too (#1758).
+ * with the same labels have the same numbering inputs where they show. Which
+ * level a paragraph shows is docx-core's resolution (its own `w:numPr`, else
+ * its paragraph style chain's, linked back to the style as Word requires),
+ * so a heading numbered by its style, as a `heading-numbers: legal` heading
+ * is, is labelled too and a change to its label (its text or formatting)
+ * shows (#1758). A paragraph's own `w:numPr` that resolves to nothing keeps
+ * an empty label (`w:numId` 0) or an unresolved one.
  */
-function labelParagraphs(paragraphs: readonly Element[], read: PullParagraph[], numbering: ReturnType<typeof readNumbering>, styles: ReadonlyMap<string, Element> = new Map()): void {
+function labelParagraphs(paragraphs: readonly Element[], read: PullParagraph[], numbering: ReturnType<typeof readNumbering>, models: { styles: StylesModel; numbering: NumberingModel }): void {
   const counters = new Map<string, number[]>();
   const started = new Set<string>();
   for (const [index, paragraph] of paragraphs.entries()) {
-    const pPr = child(paragraph, 'pPr');
-    const pStyle = child(pPr, 'pStyle');
-    const numPr = child(pPr, 'numPr') ?? (pStyle ? styles.get(attr(pStyle, 'val') ?? '') : undefined);
-    if (!numPr) continue;
-    const numId = child(numPr, 'numId') ? attr(child(numPr, 'numId')!, 'val') ?? '' : '';
-    const ilvl = Number(child(numPr, 'ilvl') ? attr(child(numPr, 'ilvl')!, 'val') ?? '0' : '0');
+    const direct = child(child(paragraph, 'pPr'), 'numPr');
+    const resolved = resolveParagraphNumbering(paragraph, models.styles, models.numbering);
+    if (!resolved) {
+      if (direct) {
+        const directId = child(direct, 'numId') ? attr(child(direct, 'numId')!, 'val') ?? '' : '';
+        read[index]!.label = directId === '0' ? '' : `?num${directId}`;
+      }
+      continue;
+    }
+    const { numId, ilvl } = resolved;
     const num = numbering.get(numId);
     if (numId === '0' || !num) {
       read[index]!.label = numId === '0' ? '' : `?num${numId}`;
@@ -595,18 +602,6 @@ function labelParagraphs(paragraphs: readonly Element[], read: PullParagraph[], 
     const text = level.text.replace(/%([1-9])/gu, (_, n: string) => formatNumber(counter[Number(n) - 1] ?? 0, legalFormat(level.legal, levels.get(Number(n) - 1)?.format ?? 'decimal')));
     read[index]!.label = `${level.format === 'bullet' ? `bullet(${level.text})` : text}|${level.shape}`;
   }
-}
-
-/** The `w:numPr` of each paragraph style that has one, by style ID: a paragraph in the style is numbered by it. */
-function styleNumbering(xml: string | null): Map<string, Element> {
-  const out = new Map<string, Element>();
-  if (xml === null) return out;
-  for (const style of Array.from(parseXml(xml).getElementsByTagNameNS(W, 'style'))) {
-    const id = attr(style, 'styleId') ?? '';
-    const numPr = child(child(style, 'pPr'), 'numPr');
-    if (attr(style, 'type') === 'paragraph' && numPr && !out.has(id)) out.set(id, numPr);
-  }
-  return out;
 }
 
 function countElements(roots: readonly Element[], names: readonly string[], into: Record<string, number>): void {
@@ -807,7 +802,11 @@ export async function readPullDocx(buffer: Buffer): Promise<PullDocx> {
   const tables: string[] = [];
   const paragraphs = readBlocks(body, [], false, bodyElements, tables);
   const numberingXml = await readOptional('word/numbering.xml');
-  labelParagraphs(bodyElements, paragraphs, readNumbering(numberingXml), styleNumbering(await readOptional('word/styles.xml')));
+  const stylesXml = await readOptional('word/styles.xml');
+  labelParagraphs(bodyElements, paragraphs, readNumbering(numberingXml), {
+    styles: parseStylesXml(stylesXml === null ? null : parseXml(stylesXml)),
+    numbering: parseNumberingXml(numberingXml === null ? null : parseXml(numberingXml)),
+  });
 
   const relsXml = await readOptional('word/_rels/document.xml.rels');
   const targets = new Map(relsXml === null ? [] : Array.from(parseXml(relsXml).getElementsByTagName('Relationship'))

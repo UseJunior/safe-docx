@@ -30,17 +30,23 @@ its words upper-cased, as a rendered PDF shows them.
 
 The build SHALL read back, for each heading style, the effective run
 formatting of text in the style (the nearest style in its `w:basedOn` chain
-that sets each property, then the document defaults) and its alignment, and,
+that declares each property, as Word resolves one chain without inverting
+toggle properties, then the document defaults) and its alignment, and,
 when a numbering level links to the style, the effective run formatting of
 the label (the level's own `w:rPr` over the style's), each independently. A
-`headingFormats` check SHALL compare them with the profile, never the
-lowering, with a negative control that expects the first level's text
-underlined the other way; it SHALL be present when the profile sets
-`headingFormats` or a label reads back formatted unlike its text.
+`headingFormats` check SHALL compare them with the profile and the source,
+never the lowering: when the source numbers its headings (`heading-numbers:
+legal` and a `##` or `###` heading) both levels SHALL read a label, and
+otherwise neither, with a negative control that expects the first level's
+text underlined the other way. It SHALL be present when the profile sets
+`headingFormats`, a label reads back formatted unlike its text, or a label
+is missing or present against the source.
 
 `pull` SHALL report a change to a heading style as `PULL_STYLE_CHANGED`, and
-a change to the label of a paragraph numbered by its paragraph style, such as
-its formatting, as `PULL_NUMBERING_CHANGED`.
+SHALL resolve each paragraph's numbering as docx-core does (its own
+`w:numPr`, else its style chain's, linked back to the style), so a change to
+a style-numbered heading's label, its formatting included, or its loss is
+reported as `PULL_NUMBERING_CHANGED`.
 
 #### Scenario: [SDX-MDOC-HEADFMT-01] a Section label stays plain while only its heading text is underlined
 - **GIVEN** the issue's source (`heading-numbers: legal`, `## Representations`, `### Tax Matters.`) and the profile `{"headingFormats": {"2": {"underline": "text", "bold": false, "italic": false}}}`
@@ -53,7 +59,7 @@ its formatting, as `PULL_NUMBERING_CHANGED`.
 - **GIVEN** a profile that centers level 1 with `caps: true`, and profiles that set level 2's `underline` to `"label"`, `"both"` and `"none"` with `align: "justify"`
 - **WHEN** each is created
 - **THEN** each Article SHALL be centered, its text and label bold in capitals, with the source text unchanged in the text mirror and the round trip
-- **AND** the PDF word check SHALL expect the Articles' words in capitals, as a rendered PDF shows them, and fail on them as written
+- **AND** the PDF word check SHALL expect a capitalised heading's words and label in capitals, as a rendered PDF shows them, and fail on them as written, and the text the PDF must contain SHALL take a capitalised first heading in capitals
 - **AND** level 2's label SHALL be underlined exactly for `"label"` and `"both"` and its text exactly for `"both"`, justified
 - **AND** without heading numbering the headings SHALL take the formats with no label read
 
@@ -69,13 +75,13 @@ its formatting, as `PULL_NUMBERING_CHANGED`.
 - **THEN** it SHALL fail with `INVALID_CREATION_PROFILE` naming the key, and `create` SHALL write no output directory
 
 #### Scenario: [SDX-MDOC-HEADFMT-05] verification fails when a heading label or text loses its format
-- **GIVEN** lowerings that drop the Section label's run properties, drop the Section style's underline, left-align the centered Article or make the Article label italic
+- **GIVEN** lowerings that drop the Section label's run properties, drop the Section style's underline, left-align the centered Article, make the Article label italic or unlink the Section level from its style
 - **WHEN** each is created
 - **THEN** it SHALL fail with `CREATION_VERIFICATION_FAILED` naming the heading level, the part (text, label or align) and the expected and read formatting
-- **AND** a document built without the profile whose Section label is underlined in numbering.xml SHALL fail the `headingFormats` check
+- **AND** a document built without the profile whose Section label is underlined in numbering.xml, or whose Section level no longer links to its style, SHALL fail the `headingFormats` check, as SHALL labels read where the source numbers no heading
 
 #### Scenario: [SDX-MDOC-HEADFMT-06] pull keeps heading formats and reports a change to them
 - **GIVEN** a document created under heading formats
-- **WHEN** it is pulled unedited, with a wording edit, with the underline taken off the Section style, and with the Section label underlined in numbering.xml
+- **WHEN** it is pulled unedited, with a wording edit, with the underline taken off the Section style, with the Section label underlined in numbering.xml, and with the Section level linked to another style
 - **THEN** the unedited and reworded pulls SHALL be complete without diagnostics and the pulled source SHALL build under the profile
-- **AND** the style change SHALL be reported as `PULL_STYLE_CHANGED` and the label change as `PULL_NUMBERING_CHANGED`
+- **AND** the style change SHALL be reported as `PULL_STYLE_CHANGED`, and the label change and the lost label as `PULL_NUMBERING_CHANGED`

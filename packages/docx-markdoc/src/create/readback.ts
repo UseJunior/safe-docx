@@ -39,6 +39,8 @@ export type CreationReadback = {
    * ({@link headingFormattingReadback}).
    */
   headingFormatting: Record<string, HeadingFormattingReadback>;
+  /** Parallel to `paragraphs`: each body paragraph's own paragraph style (`w:pStyle`), or null without one. */
+  paragraphStyleIds: Array<string | null>;
   /** Per section: the default footer's paragraph texts, or null without a footer reference. */
   footers: FooterProjection[];
   /** Per section: the default header's paragraph texts, or null without a header reference. */
@@ -493,23 +495,16 @@ function underlineOf(rPr: Element | undefined): boolean | undefined {
 }
 
 /**
- * Lay one `w:rPr` over `format`. `direct` (document defaults, a numbering
- * level's own run properties) sets each property it names; a style in the
- * hierarchy inverts a toggle property it turns on and leaves one it turns
- * off (ECMA-376 §17.7.3), while its underline, no toggle, replaces the
- * value.
- *
- * @conformance ECMA-376 edition 5, Part 1 § 17.7.3
- * @conformance ECMA-376 edition 5, Part 1 § 17.3.2.40
+ * Lay one `w:rPr` over `format`: each of `w:b`, `w:i` and `w:caps` (ST_OnOff)
+ * and `w:u` that it declares replaces the value, so the nearest layer that
+ * declares a property decides it.
  */
-function layRunProperties(format: HeadingRunReadback, rPr: Element | undefined, direct: boolean): HeadingRunReadback {
+function layRunProperties(format: HeadingRunReadback, rPr: Element | undefined): HeadingRunReadback {
   if (!rPr) return format;
   const out = { ...format };
   for (const [field, localName] of Object.entries(HEADING_TOGGLES) as Array<[keyof typeof HEADING_TOGGLES, string]>) {
     const element = elementChildren(rPr).find((child) => isW(child, localName));
-    if (!element) continue;
-    if (direct) out[field] = onOff(element);
-    else if (onOff(element)) out[field] = !out[field];
+    if (element) out[field] = onOff(element);
   }
   const underline = underlineOf(rPr);
   if (underline !== undefined) out.underline = underline;
@@ -519,17 +514,19 @@ function layRunProperties(format: HeadingRunReadback, rPr: Element | undefined, 
 /**
  * The heading styles' effective formatting, resolved as Word resolves it
  * (#1758). Heading text in the style takes the document defaults, then each
- * style of its `w:basedOn` chain from the root down (a toggle property a
- * style turns on inverts, ECMA-376 §17.7.3); its alignment is the nearest
- * `w:jc` (`both` reads as `justify`, none as `left`). A numbering level
- * linked to the style through `w:pStyle` shows its label with the level's
- * own `w:rPr` over the paragraph's formatting, which is the style's (create
- * writes no direct paragraph-mark formatting on a heading). The two are read
- * independently, so a label that keeps the text's underline, or loses it,
- * shows.
+ * style of its `w:basedOn` chain from the root down, the nearest declaration
+ * of each property winning: Word inverts no toggle property within one
+ * chain (measured with Word 16.111 against the run-formatting oracle in
+ * scripts/oracle/word/). Its alignment is the nearest `w:jc` (`both` reads
+ * as `justify`, none as `left`). A numbering level linked to the style
+ * through `w:pStyle` shows its label with the level's own `w:rPr` over the
+ * paragraph's formatting, which is the style's (create writes no direct
+ * paragraph-mark formatting on a heading). The two are read independently,
+ * so a label that keeps the text's underline, or loses it, shows.
  *
- * @conformance ECMA-376 edition 5, Part 1 § 17.7.3
+ * @conformance-gap ECMA-376 edition 5, Part 1 § 17.7.3 — follows Word: a toggle property declared on in two styles of one basedOn chain stays on
  * @conformance ECMA-376 edition 5, Part 1 § 17.9.24
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.2.40
  */
 export function headingFormattingReadback(styles: Document, numbering: Document | undefined): Record<string, HeadingFormattingReadback> {
   const byId = new Map<string, Element>();
@@ -551,14 +548,14 @@ export function headingFormattingReadback(styles: Document, numbering: Document 
     // The basedOn chain, root first.
     const chain: Element[] = [];
     for (let id: string | undefined = styleId; id !== undefined && byId.has(id) && !chain.includes(byId.get(id)!); id = value(own(byId.get(id), 'basedOn'))) chain.unshift(byId.get(id)!);
-    let text = layRunProperties({ bold: false, italic: false, caps: false, underline: false }, own(own(defaults, 'rPrDefault'), 'rPr'), true);
-    for (const style of chain) text = layRunProperties(text, own(style, 'rPr'), false);
+    let text = layRunProperties({ bold: false, italic: false, caps: false, underline: false }, own(own(defaults, 'rPrDefault'), 'rPr'));
+    for (const style of chain) text = layRunProperties(text, own(style, 'rPr'));
     const jc = [...chain].reverse().map((style) => value(own(own(style, 'pPr'), 'jc'))).find((candidate) => candidate !== undefined)
       ?? value(own(own(own(defaults, 'pPrDefault'), 'pPr'), 'jc'));
     const lvl = levels.get(styleId);
     out[styleId] = {
       text,
-      label: lvl ? layRunProperties(text, own(lvl, 'rPr'), true) : null,
+      label: lvl ? layRunProperties(text, own(lvl, 'rPr')) : null,
       align: jc === undefined || jc === '' || jc === 'start' ? 'left' : jc === 'both' ? 'justify' : jc === 'end' ? 'right' : jc,
     };
   }
@@ -627,6 +624,7 @@ function blockParagraphs(
   layouts: Array<string | null> = [],
   comments: CommentSite[] = [],
   runStyles?: RunStyleSink,
+  styleIds: Array<string | null> = [],
 ): void {
   for (const child of elementChildren(container)) {
     if (isW(child, 'p')) {
@@ -698,9 +696,12 @@ function blockParagraphs(
       out.push(text);
       cells.push(inCell);
       layouts.push(paragraphLayoutReadback(child));
+      const pPr = elementChildren(child).find((node) => isW(node, 'pPr'));
+      const pStyle = pPr ? elementChildren(pPr).find((node) => isW(node, 'pStyle')) : undefined;
+      styleIds.push(pStyle ? pStyle.getAttributeNS(W, 'val') || pStyle.getAttribute('w:val') || null : null);
     } else if (isW(child, 'tbl')) {
       for (const row of elementChildren(child).filter((node) => isW(node, 'tr'))) {
-        for (const cell of elementChildren(row).filter((node) => isW(node, 'tc'))) blockParagraphs(cell, out, cells, true, references, crossReferences, bookmarks, layouts, comments, runStyles);
+        for (const cell of elementChildren(row).filter((node) => isW(node, 'tc'))) blockParagraphs(cell, out, cells, true, references, crossReferences, bookmarks, layouts, comments, runStyles, styleIds);
       }
     }
   }
@@ -787,7 +788,8 @@ export async function readCreatedDocx(buffer: Buffer): Promise<CreationReadback>
   // Null-prototype: keyed by style IDs, so no inherited key (`__proto__`) may swallow one.
   const runStyles: RunStyleSink = { sites: [], characters: Object.create(null) as Record<string, number>, textless: Object.create(null) as Record<string, number> };
   const commentSites: CommentSite[] = [];
-  blockParagraphs(body, paragraphs, inTableCell, false, references, crossReferences, bookmarks, layouts, commentSites, runStyles);
+  const paragraphStyleIds: Array<string | null> = [];
+  blockParagraphs(body, paragraphs, inTableCell, false, references, crossReferences, bookmarks, layouts, commentSites, runStyles, paragraphStyleIds);
   const comments = await readComments(read, zip.file('word/comments.xml') !== null, commentSites, paragraphs);
   const tableOfContents = readTableOfContents(body);
   const stylesPart = zip.file('word/styles.xml') ? parseXml(await read('word/styles.xml')) : undefined;
@@ -867,5 +869,6 @@ export async function readCreatedDocx(buffer: Buffer): Promise<CreationReadback>
     storyRunStyles: [...storyRunStyles].sort(),
     duplicateStyleIds: stylesPart ? duplicateStyleIds(stylesPart) : [],
     headingFormatting,
+    paragraphStyleIds,
   };
 }

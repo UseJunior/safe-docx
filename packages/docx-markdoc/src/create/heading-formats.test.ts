@@ -6,7 +6,7 @@ import { afterEach, describe, expect } from 'vitest';
 import { parseXml, serializeXml } from '@usejunior/docx-core';
 import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
 import { commandHelp } from '../cli-help.js';
-import { lintCreationSource, runCreateCommand } from './cli-create.js';
+import { lintCreationSource, requiredPdfText, runCreateCommand } from './cli-create.js';
 import { createDocumentFromMarkdoc, headingFormatsCheck, type CreationCertificate } from './create.js';
 import type { CreationLowering } from './lower.js';
 import { comparePdfWords, projectSourceText } from './oracle.js';
@@ -23,7 +23,7 @@ const test = testAllure
     severity: 'critical',
   })
   .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.9.24' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.7.3' });
+  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.3.2.40' });
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -67,18 +67,15 @@ const val = (element: Element | undefined): string | undefined => (element ? (el
 
 /**
  * Lay one w:rPr over `run`: w:b, w:i, w:caps (ST_OnOff) and w:u (none or any
- * underline), where the rPr sets them. In a style (`style`), a toggle turned
- * on inverts the value and one turned off leaves it (ECMA-376 §17.7.3);
- * elsewhere it sets it.
+ * underline), where the rPr sets them. Word takes the nearest declaration,
+ * within a style chain too (no toggle inversion inside one basedOn chain).
  */
-function over(run: Run, rPr: Element | undefined, style = false): Run {
+function over(run: Run, rPr: Element | undefined): Run {
   const out = { ...run };
   const onOff = (element: Element | undefined) => (element === undefined ? undefined : !['0', 'false', 'off'].includes(val(element) ?? ''));
   const set = (field: 'bold' | 'italic' | 'caps', name: string) => {
     const value = onOff(first(rPr, name));
-    if (value === undefined) return;
-    if (!style) out[field] = value;
-    else if (value) out[field] = !out[field];
+    if (value !== undefined) out[field] = value;
   };
   set('bold', 'b');
   set('italic', 'i');
@@ -117,7 +114,7 @@ async function headings(docx: Buffer): Promise<HeadingShape[]> {
     const pPr = first(paragraph, 'pPr');
     const styleId = val(first(pPr, 'pStyle'));
     if (styleId !== 'Heading1' && styleId !== 'Heading2') continue;
-    const styled = chain(styleId).reduce((run, definition) => over(run, first(definition, 'rPr'), true), base);
+    const styled = chain(styleId).reduce((run, definition) => over(run, first(definition, 'rPr')), base);
     const runs = elements(paragraph, 'r').filter((run) => elements(run, 't').length > 0);
     const lvl = lvlFor(styleId);
     const alignment = [...chain(styleId)].reverse().map((definition) => val(first(first(definition, 'pPr'), 'jc'))).find((jc) => jc !== undefined);
@@ -214,6 +211,16 @@ describe('Traceability: heading formats in created documents', () => {
       expect(comparePdfWords(projection, ['ARTICLE I REPRESENTATIONS\nSection 1.01 Tax Matters.\n']).passed).toBe(true);
       expect(comparePdfWords(projection, ['ARTICLE I Representations\nSection 1.01 Tax Matters.\n']).passed).toBe(false);
       expect(projectSourceText(REPRO, { reader: 'libreoffice' }).body.some((entry) => entry.caps)).toBe(false);
+      // A Section in capitals shows its label in capitals too.
+      const bothCaps = projectSourceText(REPRO, { reader: 'libreoffice', profile: { headingFormats: { 1: { caps: true }, 2: { caps: true } } } });
+      expect(comparePdfWords(bothCaps, ['ARTICLE I REPRESENTATIONS\nSECTION 1.01 TAX MATTERS.\n']).passed).toBe(true);
+      expect(comparePdfWords(bothCaps, ['ARTICLE I REPRESENTATIONS\nSection 1.01 TAX MATTERS.\n']).passed).toBe(false);
+      // The text a rendered PDF must contain takes a capitalised heading in capitals, and a plain one as written.
+      const firstHeading = '---\nheading-numbers: legal\n---\n## Café.\n\nThe parties agree.\n\n### Tax Matters.\n';
+      const capsRequired = requiredPdfText(await createDocumentFromMarkdoc(firstHeading, { profile: ARTICLE_PROFILE }));
+      expect(capsRequired).toContain('CAFÉ.');
+      expect(capsRequired).toContain('Tax Matters.');
+      expect(requiredPdfText(await createDocumentFromMarkdoc(firstHeading))).toContain('Café.');
 
       for (const [underline, text, label] of [['label', false, true], ['both', true, true], ['none', false, false]] as const) {
         const created = await createDocumentFromMarkdoc(REPRO, { profile: { headingFormats: { 2: { underline, align: 'justify' } } } });
@@ -337,6 +344,14 @@ describe('Traceability: heading formats in created documents', () => {
         expect(error?.message, label).toMatch(message);
       }
 
+      // A Section level that no longer links to Heading2 leaves the numbered Sections without a label.
+      const unbound = await failure(REPRO, { profile: PROFILE, transformLowering: (lowering) => {
+        delete sectionLvl(lowering).pStyle;
+        return lowering;
+      } });
+      expect(unbound?.code).toBe('CREATION_VERIFICATION_FAILED');
+      expect(unbound?.message).toMatch(/headingFormats \(heading level 2 label: expected "plain", read null\)/u);
+
       // Without headingFormats the check appears only when a label reads unlike its text, and then fails.
       const plain = await createDocumentFromMarkdoc(REPRO);
       const tampered = await withPart(plain.docx, 'word/numbering.xml', (numbering) => {
@@ -347,13 +362,23 @@ describe('Traceability: heading formats in created documents', () => {
         rPr.appendChild(u);
         lvl.appendChild(rPr);
       });
-      const check = headingFormatsCheck(resolveCreationProfile(undefined), await readCreatedDocx(tampered));
+      const check = headingFormatsCheck(resolveCreationProfile(undefined), await readCreatedDocx(tampered), true);
       expect(check).toMatchObject({ passed: false, negativeControlDetected: true, mismatches: [{ level: '2', part: 'label', expected: 'bold italic', actual: 'bold italic underline' }] });
-      expect(headingFormatsCheck(resolveCreationProfile(undefined), plain.readback)).toBeUndefined();
+      expect(headingFormatsCheck(resolveCreationProfile(undefined), plain.readback, true)).toBeUndefined();
+      // Labels where the source numbers no heading fail too, and so does a numbered source whose label is gone.
+      expect(headingFormatsCheck(resolveCreationProfile(undefined), plain.readback, false)?.mismatches).toEqual([
+        { level: '1', part: 'label', expected: 'no label', actual: 'bold' },
+        { level: '2', part: 'label', expected: 'no label', actual: 'bold italic' },
+      ]);
+      const unlinked = await withPart(plain.docx, 'word/numbering.xml', (numbering) => {
+        const lvl = sectionLevel(numbering);
+        lvl.removeChild(first(lvl, 'pStyle')!);
+      });
+      expect(headingFormatsCheck(resolveCreationProfile(undefined), await readCreatedDocx(unlinked), true)?.mismatches).toEqual([{ level: '2', part: 'label', expected: 'bold italic', actual: null }]);
       // The created document read under its own profile passes; under another it fails on the text and the label.
       const created = await createDocumentFromMarkdoc(REPRO, { profile: PROFILE });
-      expect(headingFormatsCheck(resolveCreationProfile(PROFILE), created.readback)?.passed).toBe(true);
-      expect(headingFormatsCheck(resolveCreationProfile({ headingFormats: { 2: { underline: 'label', bold: false, italic: false } } }), created.readback)?.mismatches).toEqual([
+      expect(headingFormatsCheck(resolveCreationProfile(PROFILE), created.readback, true)?.passed).toBe(true);
+      expect(headingFormatsCheck(resolveCreationProfile({ headingFormats: { 2: { underline: 'label', bold: false, italic: false } } }), created.readback, true)?.mismatches).toEqual([
         { level: '2', part: 'text', expected: 'plain', actual: 'underline' },
         { level: '2', part: 'label', expected: 'underline', actual: 'plain' },
       ]);
@@ -397,6 +422,14 @@ describe('Traceability: heading formats in created documents', () => {
       const pulledLabel = await pullCreationEdits({ source: AGREEMENT, profile: ARTICLE_PROFILE, base, edited: relabelled });
       expect(pulledLabel.complete).toBe(false);
       expect(pulledLabel.diagnostics).toEqual([expect.objectContaining({ code: 'PULL_NUMBERING_CHANGED', message: expect.stringContaining('is numbered "Section 1.01" in the edited DOCX') })]);
+
+      // A Section level linked to another style numbers no Heading2 paragraph in Word, so the heading loses its label.
+      const retargeted = await withPart(base.docx, 'word/numbering.xml', (numbering) => {
+        first(sectionLevel(numbering), 'pStyle')!.setAttributeNS(W, 'w:val', 'OtherHeading');
+      });
+      const pulledRetarget = await pullCreationEdits({ source: AGREEMENT, profile: ARTICLE_PROFILE, base, edited: retargeted });
+      expect(pulledRetarget.complete).toBe(false);
+      expect(pulledRetarget.diagnostics).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'PULL_NUMBERING_CHANGED', message: expect.stringContaining('in the edited DOCX and "Section 1.01" in the rebuild') })]));
     },
   );
 });

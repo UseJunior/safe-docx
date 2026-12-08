@@ -1351,14 +1351,18 @@ function headingRunToken(format: HeadingRunReadback): string {
 
 type HeadingExpectation = Record<string, { text: string; label: string; align: string }>;
 
+/** What a heading level's label must read as when the source does not number its headings: no label at all. */
+const NO_LABEL = 'no label';
+
 function headingFormatMismatches(expected: HeadingExpectation, readback: CreationReadback): HeadingFormatsCheck['mismatches'] {
   return Object.entries(expected).flatMap(([level, want]) => {
     const read = readback.headingFormatting[level === '1' ? CREATION_STYLE.heading1 : CREATION_STYLE.heading2];
     const out: HeadingFormatsCheck['mismatches'] = [];
     const text = read ? headingRunToken(read.text) : null;
     if (text !== want.text) out.push({ level, part: 'text', expected: want.text, actual: text });
-    // A label is read only where a numbering level links to the style (`heading-numbers: legal`).
-    if (read?.label && headingRunToken(read.label) !== want.label) out.push({ level, part: 'label', expected: want.label, actual: headingRunToken(read.label) });
+    // A label is read where a numbering level links to the style; the source decides whether one must.
+    const label = read?.label ? headingRunToken(read.label) : want.label === NO_LABEL ? NO_LABEL : null;
+    if (label !== want.label) out.push({ level, part: 'label', expected: want.label, actual: label });
     if ((read?.align ?? null) !== want.align) out.push({ level, part: 'align', expected: want.align, actual: read?.align ?? null });
     return out;
   });
@@ -1370,21 +1374,26 @@ function headingFormatMismatches(expected: HeadingExpectation, readback: Creatio
  * and its alignment, and, when a numbering level links to the style, the
  * effective run formatting of its label, each resolved from the DOCX as Word
  * resolves it ({@link CreationReadback.headingFormatting}) and compared with
- * what the profile's `headingFormats` (over the house formatting) asks for,
- * so a label that keeps the text's underline, or a text that loses it, fails.
- * Computed from the profile, never from the lowering. Undefined when the
- * profile sets no `headingFormats` and every label reads as its text. The
+ * what the profile's `headingFormats` (over the house formatting) asks for.
+ * Both levels must read a label when the source numbers its headings
+ * (`numbered`: `heading-numbers: legal` and a `##` or `###` heading), and
+ * neither may otherwise, so a lost label binding, a label that keeps the text's underline, or a text that loses it, fails.
+ * Computed from the profile and the source, never from the lowering.
+ * Undefined when the profile sets no `headingFormats`, every label reads as
+ * its text and the labels are where the source numbers its headings. The
  * negative control expects the first level's text underlined the other way,
  * and must be detected.
  */
-export function headingFormatsCheck(profile: CreationProfile, readback: CreationReadback): HeadingFormatsCheck | undefined {
+export function headingFormatsCheck(profile: CreationProfile, readback: CreationReadback, numbered: boolean): HeadingFormatsCheck | undefined {
   const read = Object.values(readback.headingFormatting);
   const labelDiffers = read.some((entry) => entry.label !== null && headingRunToken(entry.label) !== headingRunToken(entry.text));
-  if (profile.headingFormats === undefined && !labelDiffers) return undefined;
+  // A numbered source whose heading lost its label, or an unnumbered one whose heading has one, is checked too.
+  const labelBinding = read.some((entry) => (entry.label === null) === numbered);
+  if (profile.headingFormats === undefined && !labelDiffers && !labelBinding) return undefined;
   const expected: HeadingExpectation = {};
   for (const level of HEADING_FORMAT_LEVELS) {
     const { text, label, align } = headingLevelFormatting(profile, level);
-    expected[level] = { text: headingRunToken(text), label: headingRunToken(label), align };
+    expected[level] = { text: headingRunToken(text), label: numbered ? headingRunToken(label) : NO_LABEL, align };
   }
   const mismatches = headingFormatMismatches(expected, readback);
   const { text: firstText } = headingLevelFormatting(profile, '1');
@@ -1538,7 +1547,11 @@ export async function createDocumentFromMarkdoc(source: string, options: CreateD
   const resolvedProfile = resolveCreationProfile(options.profile);
   const styles = namedStylesCheck(resolvedProfile, readback, sourceProjection);
   const crossReferenceStyles = crossReferenceStyleCheck(resolvedProfile, sourceProjection, readback);
-  const headingFormats = headingFormatsCheck(resolvedProfile, readback);
+  // The source alone decides whether headings are numbered: its frontmatter and a `##` or `###` heading.
+  const sourceAst = Markdoc.parse(source);
+  const headingsNumbered = parseCreationFrontmatter(sourceAst.attributes.frontmatter as string | undefined).headingNumbers === 'legal'
+    && sourceAst.children.some((node) => node.type === 'heading' && (node.attributes.level === 2 || node.attributes.level === 3));
+  const headingFormats = headingFormatsCheck(resolvedProfile, readback, headingsNumbered);
   const placedReferences = readback.footnoteReferences.length;
   const referenceMismatches = footnoteReferenceMismatches(sourceProjection, placedReferences);
   const referenceControl = (sourceProjection.footnoteReferenceInventory?.length ?? 0) === 0
