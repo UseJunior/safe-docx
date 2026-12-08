@@ -1,6 +1,7 @@
 import {
   DocxDocument,
   OOXML,
+  assertSafeZipEntryNames,
   buildParagraphIndex,
   W,
   ZIP_EPOCH,
@@ -493,7 +494,9 @@ function assertAdmittedAnnotationElement(
  * resolves comment and footnote run colours and fonts.
  */
 async function documentTheme(source: Buffer): Promise<ThemeModel> {
-  const themeXml = await (await JSZip.loadAsync(source)).file('word/theme/theme1.xml')?.async('string');
+  const zip = await JSZip.loadAsync(source);
+  assertSafeZipEntryNames(source, Object.keys(zip.files));
+  const themeXml = await zip.file('word/theme/theme1.xml')?.async('string');
   return parseThemeXml(themeXml ? parseXml(themeXml) : null);
 }
 
