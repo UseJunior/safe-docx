@@ -407,6 +407,35 @@ describe('Traceability: independent round-trip oracle for created documents', ()
     },
   );
 
+  test.openspec('[SDX-MDOC-CREATE-12] adjacent bracketed alternatives wrapped between the brackets still match, and a changed alternative still fails')(
+    'Scenario: adjacent bracketed alternatives wrapped between the brackets still match, and a changed alternative still fails',
+    async () => {
+      // Shape captured from LibreOffice 26.2 and pdftotext 26.04 for the #1757 repro: "[Sample Seller][the Company]."
+      // wrapped between "]" and "[", so the raw text ends one line with "Seller]" and starts the next with "[the".
+      const items = 'Item '.repeat(17).trim();
+      const alternatives: SourceProjection = { body: [{ text: 'Start.' }, { text: `${items} [Sample Seller][the Company].` }, { text: 'End.' }], footers: [null] };
+      const page = (line: string) => `Start.\n${line}\nEnd.\n`;
+      const wrapped = comparePdfWords(alternatives, [page(`${items} [Sample Seller]\n[the Company].`)]);
+      expect(wrapped).toMatchObject({ passed: true, missing: [], unexplainedExtra: [], knownGenerated: { wrappedHyphens: [{ page: 1, words: 'Seller] [the' }] } });
+      // On one line the alternatives match as they are.
+      expect(comparePdfWords(alternatives, [page(`${items} [Sample Seller][the Company].`)])).toMatchObject({ passed: true, knownGenerated: { wrappedHyphens: [] } });
+      // A word deleted from either alternative still fails.
+      expect(comparePdfWords(alternatives, [page(`${items} [Sample Seller]\n[Company].`)])).toMatchObject({ passed: false, knownGenerated: { wrappedHyphens: [] } });
+      expect(comparePdfWords(alternatives, [page(`${items} [Seller]\n[the Company].`)])).toMatchObject({ passed: false, knownGenerated: { wrappedHyphens: [] } });
+      // A changed alternative does not spell the source word, so it still fails.
+      const changed = comparePdfWords(alternatives, [page(`${items} [Sample Buyer]\n[the Company].`)]);
+      expect(changed).toMatchObject({ passed: false, missing: [{ words: 'Seller][the' }], knownGenerated: { wrappedHyphens: [] } });
+      // The pieces apart by a space on one line are a visible gap, not a wrap.
+      expect(comparePdfWords(alternatives, [page(`${items} [Sample Seller] [the Company].`)])).toMatchObject({ passed: false, missing: [{ words: 'Seller][the' }], unexplainedExtra: [{ words: 'Seller] [the' }], knownGenerated: { wrappedHyphens: [] } });
+      // Control: alternatives the source spaces apart match on one line and wrapped, with nothing rejoined.
+      const spaced: SourceProjection = { body: [{ text: 'Start.' }, { text: `${items} [Sample Seller] [the Company].` }, { text: 'End.' }], footers: [null] };
+      expect(comparePdfWords(spaced, [page(`${items} [Sample Seller] [the Company].`)])).toMatchObject({ passed: true, knownGenerated: { wrappedHyphens: [] } });
+      expect(comparePdfWords(spaced, [page(`${items} [Sample Seller]\n[the Company].`)])).toMatchObject({ passed: true, knownGenerated: { wrappedHyphens: [] } });
+      // ...and the source's spaced form is not satisfied by the PDF joining them.
+      expect(comparePdfWords(spaced, [page(`${items} [Sample Seller][the Company].`)]).passed).toBe(false);
+    },
+  );
+
   test.openspec('[SDX-MDOC-CREATE-12] each page carries the footer of its own section, and only a continuing table repeats its header')(
     'Scenario: each page carries the footer of its own section, and only a continuing table repeats its header',
     async () => {

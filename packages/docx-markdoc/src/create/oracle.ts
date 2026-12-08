@@ -1886,12 +1886,13 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
 }
 
 /**
- * A source word holding a dash ("re-evaluate", "1990–2000"), or an opening parenthesis after its first character
- * ("1.02(b)(i)", a cross-reference number), can wrap right after the dash or right before the parenthesis: LibreOffice ends one
+ * A source word holding a dash ("re-evaluate", "1990–2000"), or an opening parenthesis or bracket after its first
+ * character ("1.02(b)(i)", a cross-reference number; "[Sample Seller][the Company]", adjacent bracketed alternatives),
+ * can wrap right after the dash or right before the parenthesis or bracket: LibreOffice ends one
  * line with "re-" and starts the next with "evaluate", and `pdftotext -raw` reads two tokens. The raw text alone
  * cannot tell that wrap from a stray dash, so a rejoin needs both of these: the tokens are consecutive on one page
  * in the body as read (never in a rejoined table row, never compared as pieces), every token but the last is the last word of its
- * raw line and ends in a dash (Unicode Pd) or is followed by a token starting with "("; and, within one maximal run of alignment operations
+ * raw line and ends in a dash (Unicode Pd) or is followed by a token starting with "(" or "["; and, within one maximal run of alignment operations
  * that are not matches (a run at the start or end of the text included), the alignment left every one of them
  * unplaced and left a source word missing that is, character for character, their concatenation. Each missing
  * source word is used once. A fragment the alignment matched to a neighbouring source word spelled the same is
@@ -1911,8 +1912,9 @@ function wrappedDashJoins(
     return token && !token.piece && token.origin >= 0 ? token : undefined;
   };
   // A token that continues onto the next line: it ends its raw line and ends in a dash, or the next line starts
-  // with "(", where LibreOffice also breaks a word ("1.02(b)" then "(i)" for the cross-reference "1.02(b)(i)").
-  const wraps = (token: PdfPiece, next: PdfPiece) => lineEnds[token.page]?.[token.origin] === true && (/\p{Pd}$/u.test(token.word) || /^\(/u.test(next.word));
+  // with "(" or "[", where LibreOffice also breaks a word ("1.02(b)" then "(i)" for the cross-reference "1.02(b)(i)";
+  // "Seller]" then "[the" for the adjacent alternatives "[Sample Seller][the Company]").
+  const wraps = (token: PdfPiece, next: PdfPiece) => lineEnds[token.page]?.[token.origin] === true && (/\p{Pd}$/u.test(token.word) || next.word.startsWith('(') || next.word.startsWith('['));
   for (let start = 0; start < ops.length;) {
     if (ops[start]!.kind === 'equal') {
       start += 1;
