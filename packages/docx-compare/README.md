@@ -330,7 +330,9 @@ part holds a comment, CDATA section, processing instruction or document
 type declaration, or declares a namespace on the body, are compared in
 full. When the comparison renames a bookmark (a range that neither
 document's name can carry in both Accept All and Reject All), it compares
-the full documents, so that every field and link naming it is renamed too. If a placeholder does not
+the full documents if a set-aside block names that bookmark in a field or
+link, so that reference is renamed too, or holds a bookmark already named
+like a generated one (`_safe_docx_original_…`). If a placeholder does not
 come back exactly once and unchanged, the full documents are compared
 instead; if the full documents are over the paragraph limit, that refusal
 comes after the reduced comparison.

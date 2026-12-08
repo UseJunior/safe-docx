@@ -41,6 +41,7 @@ import { XMLSerializer } from '@xmldom/xmldom';
 import { countWordprocessingParagraphs } from '../admission.js';
 import { checkTimeBudget, currentTimeBudget } from '../timeBudget.js';
 import { MAX_WEIGHTED_CELLS } from '../weightedAlignment.js';
+import { GENERATED_NAME_PREFIX, renameBookmarkTargetsInXml } from './bookmarkProjectionCompatibility.js';
 import { numberingListMembership } from './numberingIntegration.js';
 import { revisionStoryPartPaths } from './revisionMarkup.js';
 import { alignmentKey } from './taggedTreeConstruction.js';
@@ -89,6 +90,8 @@ export interface ElisionPlan {
   alignment: { original: string[]; revised: string[]; exact: { original: boolean[]; revised: boolean[] } };
   /** The revised blocks each marker stands for, re-serialized, by marker index. */
   restore: string[];
+  /** The revised document's root start tag, which binds the prefixes `restore` uses. */
+  restoreRoot: string;
 }
 
 /** Index just past the `>` that ends the tag starting at `open`, honouring quoted values; -1 if unterminated. */
@@ -493,15 +496,19 @@ function prefixesUsed(xml: string): Set<string> {
   return prefixes;
 }
 
+/** The document element's start tag. */
+function rootStartTag(xml: string): string {
+  const rootOpen = xml.search(/<w:document[\s>]/u);
+  return xml.slice(rootOpen, tagEnd(xml, rootOpen));
+}
+
 /**
  * Re-serialize revised blocks as the comparison's publication serializes an
  * unchanged block: parsed under the revised root's namespace declarations
  * and written back by xmldom, so attribute and empty-element spelling match.
  */
 function reserializeBlocks(revisedXml: string, blockXml: string): string {
-  const rootOpen = revisedXml.search(/<w:document[\s>]/u);
-  const rootStartTag = revisedXml.slice(rootOpen, tagEnd(revisedXml, rootOpen));
-  const wrapped = `${rootStartTag}<w:body>${blockXml}</w:body></w:document>`;
+  const wrapped = `${rootStartTag(revisedXml)}<w:body>${blockXml}</w:body></w:document>`;
   const serialized = new XMLSerializer().serializeToString(parseXml(wrapped));
   const open = serialized.indexOf('<w:body>');
   const close = serialized.lastIndexOf('</w:body>');
@@ -1402,7 +1409,27 @@ export async function planUnchangedRunElision(
     elidedBlocks: runs.reduce((sum, run) => sum + run.revised[1] - run.revised[0], 0),
     alignment,
     restore,
+    restoreRoot: rootStartTag(revisedXml),
   };
+}
+
+/**
+ * Whether the comparison's original-side bookmark renames leave the set-aside
+ * blocks as the full comparison would. The full comparison rewrites every
+ * bookmark, field instruction and hyperlink anchor naming a renamed bookmark
+ * (checked here with its own rewriter, so a field split across instruction
+ * runs counts), and picks the generated names around every name in either
+ * package, which the reduced comparison cannot see for set-aside blocks.
+ */
+export function setAsideUntouchedByRenames(plan: ElisionPlan, renames: ReadonlyMap<string, string>): boolean {
+  if (renames.size === 0) return true;
+  const xml = `${plan.restoreRoot}<w:body>${plan.restore.join('')}</w:body></w:document>`;
+  const rewritten = renameBookmarkTargetsInXml(xml, renames);
+  if (rewritten.renamedBookmarks + rewritten.rewrittenFields + rewritten.rewrittenHyperlinks > 0) return false;
+  for (const start of Array.from(parseXml(xml).getElementsByTagName('w:bookmarkStart'))) {
+    if ((start.getAttribute('w:name') ?? '').startsWith(GENERATED_NAME_PREFIX)) return false;
+  }
+  return true;
 }
 
 /**

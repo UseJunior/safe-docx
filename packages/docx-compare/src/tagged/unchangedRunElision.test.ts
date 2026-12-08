@@ -383,41 +383,72 @@ describe('unchanged-run elision', () => {
       .toEqual(['b:3', 'n:A B C D E']);
   });
 
-  test('a renamed bookmark sends the pair to the full comparison, so a set-aside field naming it, in one instruction run or split across several, is renamed too', async () => {
-    for (const instruction of [
-      '<w:r><w:instrText xml:space="preserve"> REF StraddlingRange \\h </w:instrText></w:r>',
-      '<w:r><w:instrText xml:space="preserve"> REF Stradd</w:instrText></w:r><w:r><w:instrText xml:space="preserve">lingRange \\h </w:instrText></w:r>',
+  // The comparison renames the original's copy of a bookmark whose range
+  // neither side's name can carry in both projections: here StraddlingRange.
+  const straddlingPair = async (withBlock: (index: number) => string | undefined) => [
+    await buildDocxFromBodyXml(
+      '<w:p><w:r><w:t xml:space="preserve">doomed paragraph </w:t></w:r>' +
+        '<w:bookmarkStart w:id="1" w:name="StraddlingRange"/><w:r><w:t>more doomed</w:t></w:r></w:p>' +
+        '<w:p><w:r><w:t xml:space="preserve">surviving </w:t></w:r><w:r><w:t xml:space="preserve">text </w:t></w:r>' +
+        '<w:bookmarkEnd w:id="1"/><w:r><w:t>tail</w:t></w:r></w:p>' + body(30, withBlock)),
+    await buildDocxFromBodyXml(
+      '<w:p><w:r><w:t xml:space="preserve">surviving </w:t></w:r><w:bookmarkStart w:id="1" w:name="StraddlingRange"/>' +
+        '<w:r><w:t xml:space="preserve">text </w:t></w:r><w:bookmarkEnd w:id="1"/><w:r><w:t>tail</w:t></w:r></w:p>' +
+        body(30, withBlock)),
+  ] as const;
+
+  async function compareWithRenames(original: Buffer, revised: Buffer) {
+    const renames: Array<ReadonlyMap<string, string>> = [];
+    startOperationCounting();
+    const elided = await compareDocumentsAtomizer(original, revised, { date: DATE, onOriginalBookmarkRenames: (map) => { renames.push(map); } });
+    const operations = stopOperationCounting();
+    const full = await compareDocumentsAtomizer(original, revised, { date: DATE, elideUnchangedRuns: false });
+    expect(operations['elision.elidedBlocks']).toBeGreaterThan(0);
+    // Only the kept attempt's renames reach the caller.
+    expect(renames).toHaveLength(1);
+    expect([...renames[0]!.keys()]).toEqual(['StraddlingRange']);
+    expect(elided.stats).toEqual(full.stats);
+    expect(withCanonicalRevisionIds(await documentXml(elided.document)))
+      .toBe(withCanonicalRevisionIds(await documentXml(full.document)));
+    return { elided, operations };
+  }
+
+  test('a renamed bookmark that a set-aside field or link names, in one instruction run or split across several, sends the pair to the full comparison, which renames that reference too', async () => {
+    const field = (instruction: string) => '<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r>' + instruction +
+      '<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>clause</w:t></w:r>' +
+      '<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>';
+    for (const reference of [
+      field('<w:r><w:instrText xml:space="preserve"> REF StraddlingRange \\h </w:instrText></w:r>'),
+      field('<w:r><w:instrText xml:space="preserve"> REF Stradd</w:instrText></w:r><w:r><w:instrText xml:space="preserve">lingRange \\h </w:instrText></w:r>'),
+      '<w:p><w:hyperlink w:anchor="StraddlingRange"><w:r><w:t>clause</w:t></w:r></w:hyperlink></w:p>',
     ]) {
-      const reference = '<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r>' + instruction +
-        '<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>clause</w:t></w:r>' +
-        '<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>';
-      const withReference = (index: number) => (index === 15 ? reference : undefined);
-      const original = await buildDocxFromBodyXml(
-        '<w:p><w:r><w:t xml:space="preserve">doomed paragraph </w:t></w:r>' +
-          '<w:bookmarkStart w:id="1" w:name="StraddlingRange"/><w:r><w:t>more doomed</w:t></w:r></w:p>' +
-          '<w:p><w:r><w:t xml:space="preserve">surviving </w:t></w:r><w:r><w:t xml:space="preserve">text </w:t></w:r>' +
-          '<w:bookmarkEnd w:id="1"/><w:r><w:t>tail</w:t></w:r></w:p>' + body(30, withReference));
-      const revised = await buildDocxFromBodyXml(
-        '<w:p><w:r><w:t xml:space="preserve">surviving </w:t></w:r><w:bookmarkStart w:id="1" w:name="StraddlingRange"/>' +
-          '<w:r><w:t xml:space="preserve">text </w:t></w:r><w:bookmarkEnd w:id="1"/><w:r><w:t>tail</w:t></w:r></w:p>' +
-          body(30, withReference));
-      const renames: Array<ReadonlyMap<string, string>> = [];
-      startOperationCounting();
-      const elided = await compareDocumentsAtomizer(original, revised, { date: DATE, onOriginalBookmarkRenames: (map) => { renames.push(map); } });
-      const operations = stopOperationCounting();
-      const full = await compareDocumentsAtomizer(original, revised, { date: DATE, elideUnchangedRuns: false });
-      expect(operations['elision.elidedBlocks']).toBeGreaterThan(0);
+      const [original, revised] = await straddlingPair((index) => (index === 15 ? reference : undefined));
+      const { elided, operations } = await compareWithRenames(original, revised);
+      expect(operations['elision.renameMismatch']).toBe(1);
       expect(operations['elision.restoreFallback']).toBe(1);
-      // Only the kept attempt's renames reach the caller.
-      expect(renames).toHaveLength(1);
-      const xmlOut = await documentXml(elided.document);
-      const rejected = parseXml(xmlOut);
+      const rejected = parseXml(await documentXml(elided.document));
       rejectChanges(rejected);
-      expect(fieldInstructions(rejected).join('|')).toMatch(/REF _safe_docx_original_\d+/u);
-      expect(elided.stats).toEqual(full.stats);
-      expect(withCanonicalRevisionIds(await documentXml(elided.document)))
-        .toBe(withCanonicalRevisionIds(await documentXml(full.document)));
+      const references = [...fieldInstructions(rejected),
+        ...Array.from(rejected.getElementsByTagName('w:hyperlink')).map((link) => link.getAttribute('w:anchor') ?? '')];
+      expect(references.join('|')).toMatch(/_safe_docx_original_\d+/u);
     }
+  }, 240_000);
+
+  test('a renamed bookmark that no set-aside block names keeps the reduced comparison, and its renames reach the caller', async () => {
+    const [original, revised] = await straddlingPair(() => undefined);
+    const { operations } = await compareWithRenames(original, revised);
+    expect(operations['elision.renameMismatch']).toBeUndefined();
+    expect(operations['elision.restoreFallback']).toBeUndefined();
+  }, 240_000);
+
+  test('a set-aside bookmark already named like a generated one sends a renaming pair to the full comparison, which picks the generated names around it', async () => {
+    const [original, revised] = await straddlingPair((index) => (index === 15
+      ? '<w:p><w:bookmarkStart w:id="40" w:name="_safe_docx_original_1"/><w:r><w:t>Clause 15 carries a taken name.</w:t></w:r><w:bookmarkEnd w:id="40"/></w:p>'
+      : undefined));
+    const { elided, operations } = await compareWithRenames(original, revised);
+    expect(operations['elision.renameMismatch']).toBe(1);
+    expect(operations['elision.restoreFallback']).toBe(1);
+    expect(await documentXml(elided.document)).toContain('_safe_docx_original_2');
   }, 240_000);
 
   test('a numbering change is located at the first paragraph applying the list, even when that paragraph was set aside', async () => {

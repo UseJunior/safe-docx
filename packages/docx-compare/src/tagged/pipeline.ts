@@ -184,6 +184,7 @@ import {
   alignsAsPlanned,
   planUnchangedRunElision,
   restoreElidedRuns,
+  setAsideUntouchedByRenames,
 } from './unchangedRunElision.js';
 import { relocateNumberingChanges } from './numberingDefinitionRevisions.js';
 import type { ComparisonLimits } from '../compare-types.js';
@@ -2513,6 +2514,16 @@ async function restoreUnchangedRuns(
   return [...restoredKeys].every((key) => counts.get(key) === 1) ? restored : undefined;
 }
 
+/** Whether two reports of a body pair's alignment keys are the same. */
+function sameAlignmentKeys(
+  left: readonly [readonly string[], readonly string[]] | undefined,
+  right: readonly [readonly string[], readonly string[]] | undefined,
+): boolean {
+  if (!left || !right) return false;
+  return [0, 1].every((side) => left[side]!.length === right[side]!.length &&
+    left[side]!.every((key, index) => key === right[side]![index]));
+}
+
 /**
  * The elision plan, or undefined. A plan that cannot be made is not a
  * refusal: the full comparison then admits or refuses the inputs itself.
@@ -2567,23 +2578,37 @@ export async function compareAdmittedDocuments(
   if (plan) {
     countOperation('elision.elidedBlocks', plan.elidedBlocks);
     enforceParagraphLimit(admitted, plan.paragraphs);
-    // When the comparison renames a bookmark, it also rewrites the fields
-    // and links that name it, set-aside ones included; the reduced attempt
-    // cannot, so it is discarded (renames are rare: a range neither side's
-    // name can publish).
-    let renamed = false;
     // The plan holds only if the comparison aligns the reduced bodies by the
     // keys the plan read from the source text; the first report is the main
     // story's.
-    let bodyKeys: [readonly string[], readonly string[]] | undefined;
+    const bodyKeys: Array<[readonly string[], readonly string[]]> = [];
+    // When the output would carry a bookmark name twice, the comparison
+    // renames the original's copy, rewrites what names it, and publishes the
+    // main story again. The reduced attempt stands only if the set-aside
+    // blocks name none of the renamed bookmarks and the second publication
+    // aligned the bodies by the same keys.
+    const renames: Array<ReadonlyMap<string, string>> = [];
+    let renamedAt: number | undefined;
     const reduced = await compare(plan.original, plan.revised, {
-      onOriginalBookmarkRenames: (map) => { if (map.size > 0) renamed = true; },
-      onBodyAlignmentKeys: (left, right) => { bodyKeys ??= [left, right]; },
+      onOriginalBookmarkRenames: (map) => {
+        if (map.size === 0) return;
+        renamedAt ??= bodyKeys.length;
+        renames.push(map);
+      },
+      onBodyAlignmentKeys: (left, right) => { bodyKeys.push([left, right]); },
     });
-    const asPlanned = bodyKeys !== undefined && alignsAsPlanned(plan, bodyKeys[0], bodyKeys[1]);
+    const first = bodyKeys[0];
+    const asPlanned = first !== undefined && alignsAsPlanned(plan, first[0], first[1]);
     if (!asPlanned) countOperation('elision.alignmentKeyMismatch');
-    const document = renamed || !asPlanned ? undefined : await restoreUnchangedRuns(reduced.result.document, plan);
+    const renameHolds = renames.length === 0 || (
+      renames.length === 1 &&
+      sameAlignmentKeys(bodyKeys[renamedAt!], first) &&
+      setAsideUntouchedByRenames(plan, renames[0]!)
+    );
+    if (!renameHolds) countOperation('elision.renameMismatch');
+    const document = !renameHolds || !asPlanned ? undefined : await restoreUnchangedRuns(reduced.result.document, plan);
     if (document) {
+      for (const map of renames) options.onOriginalBookmarkRenames?.(map);
       // A numbering finding is located at the first paragraph applying its
       // list, which may have been set aside.
       const changes = reduced.result.unrepresentedChanges;
