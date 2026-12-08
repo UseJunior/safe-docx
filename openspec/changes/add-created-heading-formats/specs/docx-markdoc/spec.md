@@ -25,15 +25,18 @@ Word applies to the label over the paragraph style. When the profile sets no
 `headingFormats`, or only empty levels, styles.xml and numbering.xml SHALL be
 unchanged. Automatic numbering and cross-references to the headings SHALL
 keep working. Capitals SHALL be display formatting only: the text mirror
-and round trip keep the heading as written, while the PDF word check expects
-its words upper-cased, as a rendered PDF shows them.
+and round trip keep the heading as written, while the PDF word check and the
+PDF's required text expect its words and label in capitals, each character
+in its one-character capital form; a letter without one (such as `ß`) is
+expected as written, and its heading fails the PDF check closed.
 
 The build SHALL read back, for each heading style, the effective run
 formatting of text in the style (the nearest style in its `w:basedOn` chain
 that declares each property, as Word resolves one chain without inverting
-toggle properties, then the document defaults) and its alignment, and,
-when a numbering level links to the style, the effective run formatting of
-the label (the level's own `w:rPr` over the style's), each independently. A
+toggle properties, then the document defaults) and its alignment, and, for
+the numbering level a paragraph in the style shows (the style chain's
+`w:numPr`, honoured only when that level links back to the style), the
+effective run formatting of the label (the level's own `w:rPr` over the style's), each independently. A
 `headingFormats` check SHALL compare them with the profile and the source,
 never the lowering: when the source numbers its headings (`heading-numbers:
 legal` and a `##` or `###` heading) both levels SHALL read a label, and
@@ -78,7 +81,7 @@ reported as `PULL_NUMBERING_CHANGED`.
 - **GIVEN** lowerings that drop the Section label's run properties, drop the Section style's underline, left-align the centered Article, make the Article label italic or unlink the Section level from its style
 - **WHEN** each is created
 - **THEN** it SHALL fail with `CREATION_VERIFICATION_FAILED` naming the heading level, the part (text, label or align) and the expected and read formatting
-- **AND** a document built without the profile whose Section label is underlined in numbering.xml, or whose Section level no longer links to its style, SHALL fail the `headingFormats` check, as SHALL labels read where the source numbers no heading
+- **AND** a document built without the profile whose Section label is underlined in numbering.xml, whose Section level no longer links to its style, or whose Heading2 style lost its `w:numPr`, SHALL fail the `headingFormats` check, as SHALL labels read where the source numbers no heading
 
 #### Scenario: [SDX-MDOC-HEADFMT-06] pull keeps heading formats and reports a change to them
 - **GIVEN** a document created under heading formats

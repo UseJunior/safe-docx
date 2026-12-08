@@ -7,7 +7,7 @@ import { CliUsageError, DocxMarkdocError } from '../errors.js';
 import { isOption } from '../cli-options.js';
 import { createDocumentFromMarkdoc, type CreatedDocument, type CrossReferenceCheck } from './create.js';
 import { lowerCreationMarkdoc, NUMPAGES_FIELD_TOKEN, PAGE_FIELD_TOKEN, type CreationLowering } from './lower.js';
-import { comparePdfWords, projectSourceText, type PdfWordComparison } from './oracle.js';
+import { capitalsAsShown, comparePdfWords, projectSourceText, type PdfWordComparison } from './oracle.js';
 import type { NotesCheck } from './create.js';
 import { bareCrossReferenceError, type BareCrossReference } from './bare-references.js';
 import { NOTES_MODES, type CreationNotesOptions, type NotesMode } from './notes.js';
@@ -189,7 +189,7 @@ export function requiredPdfText(created: CreatedDocument): string[] {
   // A paragraph in a heading style the style profile shows in capitals renders upper-cased (#1758).
   const { headingFormatting = {}, paragraphStyleIds = [] } = created.readback;
   const paragraphs = paragraphsAsLibreOfficeRenders(created.readback)
-    .map((paragraph, index) => (headingFormatting[paragraphStyleIds[index] ?? '']?.text.caps ? paragraph.toUpperCase() : paragraph))
+    .map((paragraph, index) => (headingFormatting[paragraphStyleIds[index] ?? '']?.text.caps ? capitalsAsShown(paragraph) : paragraph))
     .filter((paragraph) => paragraph.trim());
   const title = paragraphs[0];
   const last = paragraphs.at(-1) ?? '';

@@ -929,14 +929,18 @@ package, determinism, read-back and brownfield-import checks:
   reference mark, a run of another field) may carry it, and no header, footer or endnote may apply it. A field whose runs disagree reads as `mixed`.
   The negative controls expect one styled reference unstyled and one
   unstyled reference styled.
-- **Heading formats.** When the style profile sets `headingFormats` (or a
-  heading's numbering label reads back formatted unlike its text), the
+- **Heading formats.** When the style profile sets `headingFormats`, a
+  heading's numbering label reads back formatted unlike its text, or a
+  label is missing where the source numbers its headings (or present where
+  it does not), the
   `headingFormats` check resolves, for Heading1 and Heading2, the effective
   bold, italic, capitals and underline of text in the style (through its
   `w:basedOn` chain and the document defaults) and its alignment, and,
-  where a numbering level links to the style, the label's (the level's own
-  `w:rPr` over the style's), each on its own, and compares them with the
-  profile. The negative control expects the Article text underlined the
+  for the numbering level a paragraph in the style shows (the style's
+  `w:numPr`, honoured only when the level links back to the style), the
+  label's (the level's own `w:rPr` over the style's), each on its own, and
+  compares them with the profile. A source that numbers its headings needs a
+  label at both levels, and one that does not may have none. The negative control expects the Article text underlined the
   other way.
 - **PDF words.** When a PDF is rendered, its text layer (`pdftotext -raw`)
   must match the source word for word. Generated text is worked out from the
@@ -1627,7 +1631,10 @@ Matters." is underlined, and each Article is centered with its heading in
 capitals. The numbers stay live and `{% xref %}` to a formatted heading
 works as before. Capitals change only how the heading shows: the text
 mirror keeps it as written, and the PDF word check expects its words in
-capitals. Without heading numbering there is no label, and the
+capitals. A letter with no one-letter capital, such as `ß`, cannot be
+verified in a rendered PDF (LibreOffice draws a capital `ẞ` that its text
+layer gives out of order), so such a heading in capitals fails the PDF check;
+build it with `--no-pdf`. Without heading numbering there is no label, and the
 heading text alone takes the format. Any other level, key or value fails
 with `INVALID_CREATION_PROFILE`, and without `headingFormats` the styles and
 numbering are unchanged. Run-in paragraphs keep their own formatting. `pull`

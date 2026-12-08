@@ -1,5 +1,5 @@
 import JSZip from 'jszip';
-import { OOXML, parseXml } from '@usejunior/docx-core';
+import { OOXML, parseNumberingXml, parseStylesXml, parseXml, resolveParagraphNumbering } from '@usejunior/docx-core';
 import { DocxMarkdocError } from '../errors.js';
 import { PAGE_FIELD_TOKEN, type FirstPageProjection, type FooterProjection, type FootnoteReferencePosition } from './lower.js';
 import { CREATION_STYLE, HOUSE_PARAGRAPH_STYLE_IDS } from './profile.js';
@@ -518,8 +518,10 @@ function layRunProperties(format: HeadingRunReadback, rPr: Element | undefined):
  * of each property winning: Word inverts no toggle property within one
  * chain (measured with Word 16.111 against the run-formatting oracle in
  * scripts/oracle/word/). Its alignment is the nearest `w:jc` (`both` reads
- * as `justify`, none as `left`). A numbering level linked to the style
- * through `w:pStyle` shows its label with the level's own `w:rPr` over the
+ * as `justify`, none as `left`). The numbering level a paragraph in the
+ * style shows (docx-core's `resolveParagraphNumbering`: the style chain's
+ * `w:numPr`, honoured only when the level links back to the style through
+ * `w:pStyle`, as Word requires) shows its label with the level's own `w:rPr` over the
  * paragraph's formatting, which is the style's (create writes no direct
  * paragraph-mark formatting on a heading). The two are read independently,
  * so a label that keeps the text's underline, or loses it, shows.
@@ -537,11 +539,28 @@ export function headingFormattingReadback(styles: Document, numbering: Document 
   const own = (element: Element | undefined, localName: string) => (element ? elementChildren(element).find((child) => isW(child, localName)) : undefined);
   const value = (element: Element | undefined) => (element ? element.getAttributeNS(W, 'val') || element.getAttribute('w:val') || '' : undefined);
   const defaults = styles.getElementsByTagNameNS(W, 'docDefaults').item(0) ?? undefined;
-  const levels = new Map<string, Element>();
-  for (const lvl of numbering ? Array.from(numbering.getElementsByTagNameNS(W, 'lvl')) : []) {
-    const pStyle = value(own(lvl, 'pStyle'));
-    if (pStyle && !levels.has(pStyle)) levels.set(pStyle, lvl);
-  }
+  // The numbering level a paragraph in the style shows, as docx-core resolves it for Word: the style chain's
+  // w:numPr, honoured only when that level links back to the style. Its w:lvl is the instance's override, else the
+  // abstract definition's.
+  const stylesModel = parseStylesXml(styles);
+  const numberingModel = parseNumberingXml(numbering ?? null);
+  const root = numbering?.documentElement ?? undefined;
+  const children = (parent: Element | undefined, localName: string) => (parent ? elementChildren(parent).filter((child) => isW(child, localName)) : []);
+  const levelOf = (styleId: string): Element | undefined => {
+    const paragraph = styles.createElementNS(W, 'w:p');
+    const pPr = paragraph.appendChild(styles.createElementNS(W, 'w:pPr'));
+    pPr.appendChild(styles.createElementNS(W, 'w:pStyle')).setAttributeNS(W, 'w:val', styleId);
+    const resolved = resolveParagraphNumbering(paragraph, stylesModel, numberingModel);
+    if (!resolved) return undefined;
+    const num = children(root, 'num').find((candidate) => (candidate.getAttributeNS(W, 'numId') || candidate.getAttribute('w:numId')) === resolved.numId);
+    const ilvlOf = (element: Element) => element.getAttributeNS(W, 'ilvl') || element.getAttribute('w:ilvl');
+    const override = children(num, 'lvlOverride').find((candidate) => ilvlOf(candidate) === String(resolved.ilvl));
+    const overridden = override ? own(override, 'lvl') : undefined;
+    if (overridden) return overridden;
+    const abstractId = value(own(num, 'abstractNumId'));
+    const abstract = children(root, 'abstractNum').find((candidate) => (candidate.getAttributeNS(W, 'abstractNumId') || candidate.getAttribute('w:abstractNumId')) === abstractId);
+    return children(abstract, 'lvl').find((candidate) => ilvlOf(candidate) === String(resolved.ilvl));
+  };
   const out: Record<string, HeadingFormattingReadback> = Object.create(null) as Record<string, HeadingFormattingReadback>;
   for (const styleId of HEADING_STYLE_IDS) {
     if (!byId.has(styleId)) continue;
@@ -552,7 +571,7 @@ export function headingFormattingReadback(styles: Document, numbering: Document 
     for (const style of chain) text = layRunProperties(text, own(style, 'rPr'));
     const jc = [...chain].reverse().map((style) => value(own(own(style, 'pPr'), 'jc'))).find((candidate) => candidate !== undefined)
       ?? value(own(own(own(defaults, 'pPrDefault'), 'pPr'), 'jc'));
-    const lvl = levels.get(styleId);
+    const lvl = levelOf(styleId);
     out[styleId] = {
       text,
       label: lvl ? layRunProperties(text, own(lvl, 'rPr')) : null,

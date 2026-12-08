@@ -1291,6 +1291,21 @@ type PdfPiece = PdfToken & { token: number; piece?: { at: number; of: number } }
  * every piece of generated text modelled from the source: list labels, each
  * page's footer region, and repeated table header rows.
  */
+/**
+ * Text as a heading in capitals (`w:caps`) shows it: each character in its
+ * capital form when that is one character, else as written. A letter with
+ * no one-letter capital (`ß`, whose capital is "SS") is kept, since a
+ * renderer draws a glyph of its own for it (LibreOffice 26.2 draws `ẞ`, which
+ * pdftotext extracts out of order), so the PDF checks cannot verify it and
+ * fail closed. The PDF word check and the PDF's required text both use this.
+ */
+export function capitalsAsShown(text: string): string {
+  return Array.from(text, (char) => {
+    const capital = char.toUpperCase();
+    return Array.from(capital).length === 1 ? capital : char;
+  }).join('');
+}
+
 export function comparePdfWords(source: SourceProjection, pageTexts: readonly string[], layoutTexts?: readonly string[]): PdfWordComparison {
   const words = (text: string) => text.normalize('NFKC').split(/[\s\u00a0]+/u).filter(Boolean);
   // A tab leader is drawn as a run of its character joined to the words around the TAB ("Definitions.....17"),
@@ -1302,7 +1317,7 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
   const entryText = (entry: SourceBodyEntry, first: number): { words: string[]; after: Array<string | undefined>; before?: string } => {
     const { leaderTabs } = entry;
     // A heading in capitals shows its words upper-cased; the footnote mark sentinels and digits are unchanged.
-    if (!leaderTabs) return { words: words(withFootnoteMarks(entry.text, entry.footnoteMarks, first)).map((word) => (entry.caps ? word.toUpperCase() : word)), after: [] };
+    if (!leaderTabs) return { words: words(withFootnoteMarks(entry.text, entry.footnoteMarks, first)).map((word) => (entry.caps ? capitalsAsShown(word) : word)), after: [] };
     let text = '';
     let at = 0;
     const offsets = new Set(leaderTabs.offsets);
@@ -1372,7 +1387,7 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
     if (entry.marker) {
       // A heading label is two words ("ARTICLE II", "Section 2.04").
       // A heading in capitals shows its label in capitals too ("SECTION 1.01").
-      for (const marker of words(entry.caps ? entry.marker.toUpperCase() : entry.marker)) pushWord(spellings.get(marker) ?? [marker], index, false);
+      for (const marker of words(entry.caps ? capitalsAsShown(entry.marker) : entry.marker)) pushWord(spellings.get(marker) ?? [marker], index, false);
       listMarkers += 1;
     }
     entryWords[index]!.forEach((word, wordIndex) => {

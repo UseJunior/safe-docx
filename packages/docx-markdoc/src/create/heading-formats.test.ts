@@ -9,7 +9,7 @@ import { commandHelp } from '../cli-help.js';
 import { lintCreationSource, requiredPdfText, runCreateCommand } from './cli-create.js';
 import { createDocumentFromMarkdoc, headingFormatsCheck, type CreationCertificate } from './create.js';
 import type { CreationLowering } from './lower.js';
-import { comparePdfWords, projectSourceText } from './oracle.js';
+import { capitalsAsShown, comparePdfWords, projectSourceText } from './oracle.js';
 import { resolveCreationProfile } from './profile.js';
 import { readCreatedDocx } from './readback.js';
 import { pullCreationEdits } from './pull.js';
@@ -221,6 +221,11 @@ describe('Traceability: heading formats in created documents', () => {
       expect(capsRequired).toContain('CAFÉ.');
       expect(capsRequired).toContain('Tax Matters.');
       expect(requiredPdfText(await createDocumentFromMarkdoc(firstHeading))).toContain('Café.');
+      // Both PDF checks expect the same capitals; a letter with no one-letter capital stays as written.
+      expect(capitalsAsShown('Straße 1.01 café')).toBe('STRAßE 1.01 CAFÉ');
+      const sharp = firstHeading.replace('Café.', 'Straße.');
+      expect(requiredPdfText(await createDocumentFromMarkdoc(sharp, { profile: ARTICLE_PROFILE }))).toContain('STRAßE.');
+      expect(comparePdfWords(projectSourceText(sharp, { reader: 'libreoffice', profile: ARTICLE_PROFILE }), ['ARTICLE I STRAßE.\nThe parties agree.\nSection 1.01 Tax Matters.\n']).passed).toBe(true);
 
       for (const [underline, text, label] of [['label', false, true], ['both', true, true], ['none', false, false]] as const) {
         const created = await createDocumentFromMarkdoc(REPRO, { profile: { headingFormats: { 2: { underline, align: 'justify' } } } });
@@ -370,11 +375,24 @@ describe('Traceability: heading formats in created documents', () => {
         { level: '1', part: 'label', expected: 'no label', actual: 'bold' },
         { level: '2', part: 'label', expected: 'no label', actual: 'bold italic' },
       ]);
+      // A Section level linked to another style is not shown by Heading2 in Word, so the Sections lose their label.
+      const retargeted = await withPart(plain.docx, 'word/numbering.xml', (numbering) => {
+        first(sectionLevel(numbering), 'pStyle')!.setAttributeNS(W, 'w:val', 'OtherHeading');
+      });
+      expect(headingFormatsCheck(resolveCreationProfile(undefined), await readCreatedDocx(retargeted), true)?.mismatches).toEqual([{ level: '2', part: 'label', expected: 'bold italic', actual: null }]);
+      // A level that names no style is still shown by a style whose w:numPr names it, as Word does: the label stays.
       const unlinked = await withPart(plain.docx, 'word/numbering.xml', (numbering) => {
         const lvl = sectionLevel(numbering);
         lvl.removeChild(first(lvl, 'pStyle')!);
       });
-      expect(headingFormatsCheck(resolveCreationProfile(undefined), await readCreatedDocx(unlinked), true)?.mismatches).toEqual([{ level: '2', part: 'label', expected: 'bold italic', actual: null }]);
+      expect((await readCreatedDocx(unlinked)).headingFormatting.Heading2?.label).toEqual(run({ bold: true, italic: true }));
+      // So does a Heading2 style that no longer carries the w:numPr linking it to its level, though the level still names it.
+      const unnumberedStyle = await withPart(plain.docx, 'word/styles.xml', (styles) => {
+        const pPr = first(styleElement(styles, 'Heading2'), 'pPr')!;
+        pPr.removeChild(first(pPr, 'numPr')!);
+      });
+      expect((await readCreatedDocx(unnumberedStyle)).headingFormatting.Heading2?.label).toBeNull();
+      expect(headingFormatsCheck(resolveCreationProfile(undefined), await readCreatedDocx(unnumberedStyle), true)?.mismatches).toEqual([{ level: '2', part: 'label', expected: 'bold italic', actual: null }]);
       // The created document read under its own profile passes; under another it fails on the text and the label.
       const created = await createDocumentFromMarkdoc(REPRO, { profile: PROFILE });
       expect(headingFormatsCheck(resolveCreationProfile(PROFILE), created.readback, true)?.passed).toBe(true);
