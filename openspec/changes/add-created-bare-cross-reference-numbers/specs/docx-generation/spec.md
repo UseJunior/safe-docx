@@ -14,7 +14,7 @@ level it shows is numbered in a format other than digits, letters or Roman
 numerals. A spec without bare cross-references SHALL compile to the same
 bytes as before.
 
-#### Scenario: [SDX-GEN-138] bare cross-references emit REF fields with the \t switch whose cached results drop the label words
+#### Scenario: [SDX-GEN-138] bare cross-references emit REF fields with the bare-number switch whose cached results drop the label words
 - **GIVEN** a legal heading definition (`ARTICLE %1`, `Section %1.%2`, `(%3)`, `(%4)`) with bare references to an Article, two Sections, a clause and a sub-clause, beside a full reference
 - **WHEN** the spec is generated
 - **THEN** each bare field SHALL have the instruction ` REF <name> \w \t \h ` and the cached results `2.01`, `2.02`, `2.02(b)(iii)`, `2.02(b)` and `II`, the full one ` REF <name> \w \h ` and `Section 2.03`

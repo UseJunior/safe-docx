@@ -18,17 +18,22 @@ label for a heading, and typing the numbers as text loses the live field
   style like any number reference.
 - Validation: a bare xref to a target without a label word (a list item, a
   run-in paragraph) fails with `XREF_BARE_WITHOUT_LABEL_WORD`; `number="bare"`
-  takes no `format` (`INVALID_CROSS_REFERENCE`); a bare xref to a clause
-  fails with `XREF_BARE_CLAUSE_UNSUPPORTED`. The issue asks for a clause's
-  bare number ("1.02(b)(iii)") to be checked in Word after a field update
-  before it is offered, and that check has not run: Word was unavailable
-  when this change was built. docx-core already computes it
-  (`2.02(b)(iii)`), so offering it later is a validation change.
+  takes no `format` (`INVALID_CROSS_REFERENCE`). A clause under a Section
+  is admitted ("1.02(b)(iii)"): Word 16.115 gives the bare number for
+  Articles, Sections, clauses and sub-clauses both as cached and after a
+  field update that renumbers them
+  (`scripts/oracle/word/evidence/issue-1759-word-16.115.json`). A clause
+  directly under an Article, which that check did not cover, fails with
+  `XREF_BARE_CLAUSE_UNSUPPORTED`.
 - Verification: the oracle projects the bare number from the source alone;
   the cross-reference check expects the `\w \t` instruction and the bare
-  cached result. LibreOffice ignores `\t` and shows the full number, so the
-  LibreOffice projection and the PDF's required text expect "Section 1.01"
-  there. `pull` keeps `number="bare"` when it rewrites the words around a
+  cached result. LibreOffice ignores `\t` and recalculates REF fields on
+  open, so `create` renders the PDF from a copy of the DOCX in which each
+  REF field carrying `\t` is replaced by its cached result runs; no other
+  field changes, and the delivered DOCX keeps every field live. The PDF's
+  required text and word check expect the bare number, and the verification
+  record (`pdf.renderCopy`) and summary say how many fields were replaced,
+  so the PDF is not read as LibreOffice's own rendering of them. `pull` keeps `number="bare"` when it rewrites the words around a
   reference. Brownfield import keeps such a field as its text and reports it
   (`unknown-switch`), as for any switch it cannot carry.
 - docx-core: `CROSS_REFERENCE_NUMBERS` gains `'bare'` (`\w \t`), and
@@ -39,6 +44,6 @@ label for a heading, and typing the numbers as text loses the live field
 
 ## Impact
 - Affected specs: docx-markdoc, docx-generation
-- Affected code: `packages/docx-markdoc/src/create/{validate,theme,lower,oracle,create,cli-create}.ts`,
+- Affected code: `packages/docx-markdoc/src/create/{validate,theme,lower,oracle,create,cli-create,render-copy}.ts`,
   `packages/docx-markdoc/src/cli-help.ts`, README; `packages/docx-core/src/generation/{types,emit/run,emit/emit-context}.ts`,
   `packages/docx-core/src/primitives/numbering.ts`

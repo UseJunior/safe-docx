@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
@@ -11,6 +11,8 @@ import { lintCreationSource, runCreateCommand } from './cli-create.js';
 import { createDocumentFromMarkdoc, crossReferenceCheck } from './create.js';
 import { projectSourceText } from './oracle.js';
 import { readCreatedDocx } from './readback.js';
+import { bareReferenceRenderCopy } from './render-copy.js';
+import { defaultPdfRenderTools, type PdfRenderTools } from '../pdf/tools.js';
 import { pullCreationEdits } from './pull.js';
 
 const TEST_FEATURE = 'add-created-bare-cross-reference-numbers';
@@ -128,10 +130,10 @@ describe('Traceability: bare cross-reference numbers in created documents', () =
       expect(checks.readback.passed).toBe(true);
       expect(checks.roundTrip.passed).toBe(true);
 
-      // LibreOffice, which renders the PDF, ignores \t and shows the full number; Word shows the bare one.
+      // The PDF is rendered from a copy whose bare fields hold their cached text, so LibreOffice's projection reads the bare number too.
       const last = (reader: 'word' | 'libreoffice') => projectSourceText(REPRO, { reader }).body.at(-1)?.text;
       expect(last('word')).toBe('The representations in Sections 1.01 and 1.02 survive.');
-      expect(last('libreoffice')).toBe('The representations in Sections Section 1.01 and Section 1.02 survive.');
+      expect(last('libreoffice')).toBe('The representations in Sections 1.01 and 1.02 survive.');
 
       const xrefHelp = creationGrammarHelp().find((line) => line.trimStart().startsWith('xref'));
       expect(xrefHelp).toContain('number=bare shows');
@@ -162,8 +164,8 @@ describe('Traceability: bare cross-reference numbers in created documents', () =
     },
   );
 
-  test.openspec('[SDX-MDOC-XREFBARE-03] a bare reference to a list item, run-in paragraph or clause, or with a format, fails before any output')(
-    'Scenario: a bare reference to a list item, run-in paragraph or clause, or with a format, fails before any output',
+  test.openspec('[SDX-MDOC-XREFBARE-03] a bare reference to a list item, run-in paragraph or Article clause, or with a format, fails before any output')(
+    'Scenario: a bare reference to a list item, run-in paragraph or Article clause, or with a format, fails before any output',
     async () => {
       const directory = await mkdtemp(path.join(tmpdir(), 'xref-bare-'));
       directories.push(directory);
@@ -171,8 +173,7 @@ describe('Traceability: bare cross-reference numbers in created documents', () =
         ['1. One. {% #one %}\n2. Two.\n\nSee {% xref to="one" number="bare" /%}.\n', 'XREF_BARE_WITHOUT_LABEL_WORD', /names a list item/u],
         ['# T\n\n{% run-in-paragraph level="article" heading="A" #a /%}\n\nSee {% xref to="a" number="bare" /%}.\n', 'XREF_BARE_WITHOUT_LABEL_WORD', /names a run-in paragraph/u],
         [REPRO.replace('{% xref to="s-org" number="bare" /%}', '{% xref to="s-org" number="bare" format="section" /%}'), 'INVALID_CROSS_REFERENCE', /takes no format/u],
-        [AGREEMENT.replace('{% xref to="c-lenders" /%}', '{% xref to="c-lenders" number="bare" /%}'), 'XREF_BARE_CLAUSE_UNSUPPORTED', /names a clause/u],
-        ['---\nheading-numbers: legal\n---\n## Terms\n\n1. A clause. {% #c-a %}\n\nSee {% xref to="c-a" number="bare" /%}.\n', 'XREF_BARE_CLAUSE_UNSUPPORTED', /not yet verified/u],
+        ['---\nheading-numbers: legal\n---\n## Terms\n\n1. A clause. {% #c-a %}\n\nSee {% xref to="c-a" number="bare" /%}.\n', 'XREF_BARE_CLAUSE_UNSUPPORTED', /names a clause directly under an Article/u],
         [REPRO.replace('number="bare"', 'number="naked"'), 'INVALID_CROSS_REFERENCE', /"relative" or "bare"/u],
       ];
       for (const [source, code, message] of cases) {
@@ -222,6 +223,68 @@ describe('Traceability: bare cross-reference numbers in created documents', () =
       const rebuilt = await createDocumentFromMarkdoc(pulled.pulledSource!);
       expect(rebuilt.certificate.passed).toBe(true);
       expect(refFields(await documentXml(rebuilt.docx)).map((field) => field.instruction)).toEqual([' REF s_org \\w \\t \\h ', ' REF s_auth \\w \\t \\h ']);
+    },
+  );
+
+  test.openspec('[SDX-MDOC-XREFBARE-06] bare references to clauses under a Section read the number without the word')(
+    'Scenario: bare references to clauses under a Section read the number without the word',
+    async () => {
+      const source = AGREEMENT.replace('including {% xref to="c-lenders" /%}', 'including clauses {% xref to="c-action" number="bare" /%} and {% xref to="c-lenders" number="bare" /%}');
+      const created = await createDocumentFromMarkdoc(source);
+      expect(created.certificate.passed).toBe(true);
+      expect(refFields(await documentXml(created.docx)).slice(2, 4).map(({ instruction, result }) => [instruction, result])).toEqual([
+        [' REF c_action \\w \\t \\h ', '2.02(b)'],
+        [' REF c_lenders \\w \\t \\h ', '2.02(b)(iii)'],
+      ]);
+      expect(created.readback.paragraphs.at(-1)).toContain('including clauses 2.02(b) and 2.02(b)(iii), as Section 2.03');
+      const inserted = source.replace('### Organization {% #s-org %}', '### Capitalization\n\nThe Seller\'s capital is as stated.\n\n### Organization {% #s-org %}');
+      const rebuilt = await createDocumentFromMarkdoc(inserted);
+      expect(rebuilt.certificate.passed).toBe(true);
+      expect(refFields(await documentXml(rebuilt.docx)).slice(2, 4).map((field) => field.result)).toEqual(['2.03(b)', '2.03(b)(iii)']);
+    },
+  );
+
+  test.openspec('[SDX-MDOC-XREFBARE-07] the PDF is rendered from a copy whose bare reference fields hold their cached text')(
+    'Scenario: the PDF is rendered from a copy whose bare reference fields hold their cached text',
+    async () => {
+      const created = await createDocumentFromMarkdoc(AGREEMENT);
+      const copy = await bareReferenceRenderCopy(created.docx);
+      expect(copy.substitutedBareReferenceFields).toBe(4);
+      // The delivered DOCX keeps every field live; the copy keeps only the REFs without \t.
+      expect(refFields(await documentXml(created.docx))).toHaveLength(6);
+      const copyXml = await documentXml(copy.docx);
+      expect(refFields(copyXml).map((field) => field.instruction)).toEqual([' REF c_lenders \\w \\h ', ' REF s_survival \\w \\h ']);
+      expect((await readCreatedDocx(copy.docx)).paragraphs.at(-1)).toBe(created.readback.paragraphs.at(-1));
+      // A document without bare references is handed over unchanged.
+      const plain = await createDocumentFromMarkdoc(AGREEMENT.replaceAll(' number="bare"', ''));
+      const untouched = await bareReferenceRenderCopy(plain.docx);
+      expect(untouched).toEqual({ docx: plain.docx, substitutedBareReferenceFields: 0 });
+
+      // The create command renders that copy: LibreOffice receives no \t field, the delivered DOCX keeps them, and the record says so.
+      const directory = await mkdtemp(path.join(tmpdir(), 'xref-bare-pdf-'));
+      directories.push(directory);
+      const sourcePath = path.join(directory, 'agreement.mdoc');
+      await writeFile(sourcePath, REPRO);
+      const real = defaultPdfRenderTools();
+      const rendered: string[] = [];
+      const tools: PdfRenderTools = {
+        resolve: (name) => real.resolve(name),
+        async run(command, args) {
+          if (command.endsWith('soffice')) rendered.push(await documentXml(await readFile(args.at(-1)!)));
+          return real.run(command, args);
+        },
+      };
+      const haveLibreOffice = Boolean(real.resolve('soffice') && real.resolve('pdftotext'));
+      const result = await runCreateCommand([sourcePath, path.join(directory, 'out'), ...(haveLibreOffice ? ['--require-pdf'] : [])], { renderTools: tools });
+      expect(refFields(await documentXml(await readFile(result.outputs.docx))).map((field) => field.instruction)).toEqual([' REF s_org \\w \\t \\h ', ' REF s_auth \\w \\t \\h ']);
+      if (!haveLibreOffice) return;
+      expect(rendered).toHaveLength(1);
+      expect(refFields(rendered[0]!)).toEqual([]);
+      expect(rendered[0]).toContain('>1.01</w:t>');
+      expect(result.pdf).toMatchObject({ status: 'passed', renderCopy: { substitutedBareReferenceFields: 2, note: expect.stringContaining('does not independently render those fields') } });
+      expect(result.summary).toContain('pdf rendered from a copy with 2 bare reference fields replaced by cached text');
+      const certificate = JSON.parse(await readFile(result.outputs.certificate, 'utf8'));
+      expect(certificate.pdf.renderCopy.substitutedBareReferenceFields).toBe(2);
     },
   );
 });

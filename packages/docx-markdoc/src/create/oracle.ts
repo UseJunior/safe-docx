@@ -48,10 +48,11 @@ import { HEADING_FORMAT_LEVELS, resolveCreationProfile } from './profile.js';
  *   always kept, and in a footnote the number is shown in full (`(b)` from
  *   inside `2(a)`, `(ii)` from `2(b)(i)` or from the target itself, `2(b)`
  *   from `3(a)` or after a restarted list); `number="bare"` shows the full
- *   number of a numbered heading without the word of its label (Word's
- *   `\w \t`: `1.01` for `Section 1.01`, `II` for `ARTICLE II`; validation
- *   admits it only for numbered headings), and LibreOffice, which ignores
- *   `\t`, shows the full number. An ordered list continues the
+ *   number of a numbered heading, or of a clause under a Section, without
+ *   the word of its label (Word's `\w \t`: `1.01` for `Section 1.01`, `II`
+ *   for `ARTICLE II`, `1.02(b)` for `Section 1.02(b)`). LibreOffice ignores
+ *   `\t`, so create renders the PDF from a copy whose bare fields hold their
+ *   cached text, and both readers show the bare number. An ordered list continues the
  *   ordered list before it as one Word list when its first marker is that
  *   list's next number; under numbered headings the headings and their
  *   clauses are one list;
@@ -569,7 +570,7 @@ type ListPlace = { list: string; values: number[] };
  * each form when it has one, and its text. A numbered target also has its
  * place and the parts of its full number, each with the level it stands for
  * ("Section 2.03" for level 1, "(b)" for 2), so a relative number can drop
- * the leading ones. `bare` is the full number as a bare reference shows it, for a numbered heading.
+ * the leading ones. `bare` is the full number as a bare reference shows it, for a numbered heading or a clause under a Section.
  */
 type CrossReferenceText = { full?: string; paragraph?: string; bare?: string; text: string; place?: ListPlace; parts?: Array<{ level: number; text: string }>; plainList?: boolean };
 
@@ -674,7 +675,9 @@ function crossReferenceTexts(ast: MarkdocNode, reader: ProjectionReader): { text
       // LibreOffice keeps the period of `1.` before `(`; Word drops it.
       const full = joinParts(parts, reader, context === undefined);
       const paragraph = parts.at(-1)!.text;
-      if (item.attributes.id !== undefined) texts.set(String(item.attributes.id), { full, paragraph, text: targetText(item), place, parts, plainList: context === undefined });
+      // A clause under a Section has a bare number too: Word's `\t` drops the label word, "Section 2.03(b)" reads "2.03(b)".
+      const bare = context !== undefined && context.level === 1 ? withoutLabelWord(full) : undefined;
+      if (item.attributes.id !== undefined) texts.set(String(item.attributes.id), { full, paragraph, ...(bare === undefined ? {} : { bare }), text: targetText(item), place, parts, plainList: context === undefined });
       for (const child of item.children) if (child.type === 'list') visit(child, values, context, chain);
       n += 1;
     }
@@ -698,7 +701,7 @@ function crossReferenceTexts(ast: MarkdocNode, reader: ProjectionReader): { text
     if (heading) places.set(node, { list: 'headings', values: heading.values });
     if (node.type === 'heading' && node.attributes.id !== undefined) {
       texts.set(String(node.attributes.id), {
-        ...(heading === undefined ? {} : { full: heading.label, paragraph: heading.label, bare: reader === 'libreoffice' ? heading.label : withoutLabelWord(heading.label), place: { list: 'headings', values: heading.values }, parts: [{ level: heading.level, text: heading.label }] }),
+        ...(heading === undefined ? {} : { full: heading.label, paragraph: heading.label, bare: withoutLabelWord(heading.label), place: { list: 'headings', values: heading.values }, parts: [{ level: heading.level, text: heading.label }] }),
         text: targetText(node),
       });
     }

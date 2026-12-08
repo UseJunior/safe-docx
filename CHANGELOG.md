@@ -10,12 +10,15 @@
   live ` REF <name> \w \t \h ` field in the cross-reference character
   style; an Article reads `II`. A bare xref to a list item or run-in
   paragraph, whose number has no word, fails with
-  `XREF_BARE_WITHOUT_LABEL_WORD`, and one to a clause with
-  `XREF_BARE_CLAUSE_UNSUPPORTED` until Word's updated result for clauses is
-  verified.
-  LibreOffice ignores `\t`, so it and the PDF `create` renders show
-  "Section 1.01" there. docx-core's `CrossReferenceSpec` gains
-  `number: 'bare'`.
+  `XREF_BARE_WITHOUT_LABEL_WORD`. A clause under a Section reads
+  `1.02(b)(iii)`; Word 16.115 gives the same numbers after a field update
+  that renumbers them. A bare xref to a clause directly under an Article,
+  which Word was not checked for, fails with `XREF_BARE_CLAUSE_UNSUPPORTED`.
+  LibreOffice ignores `\t`, so `create` renders the PDF from a copy in which
+  each bare REF field is replaced by its cached text, and the PDF reads
+  "Sections 1.01 and 1.02"; the delivered DOCX keeps the live fields, and
+  the verification record (`pdf.renderCopy`) and summary give how many fields
+  were replaced. docx-core's `CrossReferenceSpec` gains `number: 'bare'`.
 
 - `docx-markdoc create` allows a `{% ntd %}` anchor inside another anchor,
   such as a note on a whole party description and a narrower note on

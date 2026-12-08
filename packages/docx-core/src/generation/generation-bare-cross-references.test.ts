@@ -92,8 +92,8 @@ function probe(references: InlineSpec[]): DocumentSpec {
 }
 
 describe('Traceability: generated bare cross-references', () => {
-  refConforming.openspec('[SDX-GEN-138] bare cross-references emit REF fields with the \\t switch whose cached results drop the label words')(
-    'Scenario: bare cross-references emit REF fields with the \\t switch whose cached results drop the label words',
+  refConforming.openspec('[SDX-GEN-138] bare cross-references emit REF fields with the bare-number switch whose cached results drop the label words')(
+    'Scenario: bare cross-references emit REF fields with the bare-number switch whose cached results drop the label words',
     async () => {
       const spec = probe([
         text('Sections '), bare('s201'), text(' and '), bare('s202'), text(' survive; see '), bare('c202biii'), text(', '),

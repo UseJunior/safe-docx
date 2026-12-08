@@ -284,8 +284,8 @@ export const TOC_ENTRY_UNSUPPORTED_TEXT = /["\\\u0000-\u001f]/u;
  * it names (`to`). It shows the target's number (`show="number"`, the
  * default): its full number (`number="full"`, the default), its own level's
  * number (`number="paragraph"`), its number relative to where the xref sits
- * (`number="relative"`) or, for an Article or Section, its full number without
- * the word of its label (`number="bare"`: "1.01" for "Section 1.01"), the first two optionally preceded by the word
+ * (`number="relative"`) or, for an Article, a Section or a clause under a Section, its full number without
+ * the word of its label (`number="bare"`: "1.01" for "Section 1.01", "1.01(b)" for "Section 1.01(b)"), the first two optionally preceded by the word
  * "Section " (`format="section"`). Or it shows the target's text (`show="text"`), which
  * takes neither `number` nor `format`. `style="none"` keeps the style
  * profile's cross-reference character style off a number reference. A new inline tag needs an entry here, a branch in `visit()` below, a renderer
@@ -1891,16 +1891,16 @@ function checkCrossReferenceTargets(children: MarkdocNode[], headingNumbers = fa
       // Only a heading label ("Section 1.01", "ARTICLE II") has a word for `\t` to drop.
       creationError(
         'XREF_BARE_WITHOUT_LABEL_WORD',
-        `{% xref to="${reference.to}" number="bare" /%} names ${target.runIn ? 'a run-in paragraph' : 'a list item'} (line ${target.line ?? '?'}), whose number ("2(b)", "2.01") has no word for number="bare" to drop; use number="full". number="bare" is for Articles and Sections numbered by heading-numbers: legal ("1.01" for "Section 1.01").`,
+        `{% xref to="${reference.to}" number="bare" /%} names ${target.runIn ? 'a run-in paragraph' : 'a list item'} (line ${target.line ?? '?'}), whose number ("2(b)", "2.01") has no word for number="bare" to drop; use number="full". number="bare" is for Articles, Sections and clauses under a Section numbered by heading-numbers: legal ("1.01" for "Section 1.01").`,
         undefined,
         reference.line,
       );
     }
-    if (reference.number === 'bare' && target.kind === 'numbered') {
-      // What Word shows for a clause's bare number after a field update is not yet measured (#1759).
+    if (reference.number === 'bare' && target.articleClause) {
+      // Word was checked for clauses under a Section ("1.02(b)", #1759), not for a clause directly under an Article.
       creationError(
         'XREF_BARE_CLAUSE_UNSUPPORTED',
-        `{% xref to="${reference.to}" number="bare" /%} names a clause (line ${target.line ?? '?'}); number="bare" is for Articles and Sections ("1.01" for "Section 1.01"), since what Word shows for a clause's bare number after a field update is not yet verified. Use number="full" ("Section 1.02(b)") or number="paragraph" ("(b)").`,
+        `{% xref to="${reference.to}" number="bare" /%} names a clause directly under an Article, before any Section (line ${target.line ?? '?'}); number="bare" is for Articles, Sections and clauses under a Section ("1.02(b)" for "Section 1.02(b)"), since Word's result for a clause under an Article is not verified. Use number="full" or number="paragraph".`,
         undefined,
         reference.line,
       );
