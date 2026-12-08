@@ -776,7 +776,10 @@ function scanStory(xml: string, blocks: readonly Block[]): { blocks: ScannedBloc
         const attributes = startTagAttributes(xml.slice(tagOpen, end));
         if (!attributes) return undefined;
         const type = attributes.find(([attribute]) => attribute === 'w:fldCharType')?.[1];
-        if (current >= 0) scanned[current]!.fieldCharacters.push(type === undefined ? '' : decodedAttributeValue(type));
+        // A field character outside the body's blocks (in a root child before the body) can open a field
+        // that runs into them; the comparison reads it in document order, so this plan does not model it.
+        if (current < 0) return undefined;
+        scanned[current]!.fieldCharacters.push(type === undefined ? '' : decodedAttributeValue(type));
       } else if (name === 'w:instrText' && !selfClosing) {
         instructionStart = end;
       }

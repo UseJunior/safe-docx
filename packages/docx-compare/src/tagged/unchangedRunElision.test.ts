@@ -467,6 +467,29 @@ describe('unchanged-run elision', () => {
     }
   }, 240_000);
 
+  test('a field character before the body leaves the documents whole, since the field it opens can run into the body', async () => {
+    const run = (text: string) => `<w:r><w:t>${text}</w:t></w:r>`;
+    const fieldChar = (type: string) => `<w:r><w:fldChar w:fldCharType="${type}"/></w:r>`;
+    const instruction = (text: string) => `<w:r><w:instrText xml:space="preserve">${text}</w:instrText></w:r>`;
+    const filler = (prefix: string, count: number) => Array.from({ length: count }, (_, index) => `<w:p>${run(`${prefix} ${index}`)}</w:p>`).join('');
+    const tail = filler('before', 55) + `<w:p>${instruction(' ')}</w:p>` + filler('after', 55) +
+      `<w:p>${instruction('StraddlingRange')}${fieldChar('separate')}${run('Field result')}${fieldChar('end')}</w:p>`;
+    const [original, revised] = await straddlingPair(() => undefined);
+    const withField = async (bytes: Buffer) => {
+      const archive = await DocxArchive.load(bytes);
+      const xml = await archive.getDocumentXml();
+      archive.setDocumentXml(xml
+        .replace('<w:body>', `<w:background>${fieldChar('begin')}${instruction(' HYPERLINK \\l')}</w:background><w:body>`)
+        .replace('<w:sectPr', `${tail}<w:sectPr`));
+      return archive.save();
+    };
+    const [left, right] = [await withField(original), await withField(revised)];
+    expect(await planUnchangedRunElision(left, right)).toBeUndefined();
+    const outcome = (options: Parameters<typeof compareDocumentsAtomizer>[2]) => compareDocumentsAtomizer(left, right, { date: DATE, ...options })
+      .then(async (result) => withCanonicalRevisionIds(await documentXml(result.document)), (error: { code?: string; failedChecks?: unknown }) => [error.code, error.failedChecks]);
+    expect(await outcome({})).toEqual(await outcome({ elideUnchangedRuns: false }));
+  }, 240_000);
+
   test('a renamed bookmark that no set-aside block names keeps the reduced comparison, and its renames reach the caller', async () => {
     const [original, revised] = await straddlingPair(() => undefined);
     const { operations } = await compareWithRenames(original, revised);

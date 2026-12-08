@@ -328,8 +328,8 @@ the plain way Word writes it (a namespace declared inside it,
 single-quoted or entity-bearing attribute values), or when a prefix it
 uses names different namespaces in the two documents. Documents whose main
 part holds a comment, CDATA section, processing instruction or document
-type declaration, or declares a namespace on the body, are compared in
-full. When the comparison renames a bookmark (a range that neither
+type declaration, or a field character outside the body's blocks, or
+declares a namespace on the body, are compared in full. When the comparison renames a bookmark (a range that neither
 document's name can carry in both Accept All and Reject All), it compares
 the full documents if a set-aside block names that bookmark in a field or
 link, so that reference is renamed too, if a set-aside block holds a
