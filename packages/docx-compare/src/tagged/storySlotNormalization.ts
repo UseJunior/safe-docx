@@ -195,7 +195,7 @@ function blankStoryXml(kind: StoryKind, counterpartXml: string | null): string {
       const root = document.documentElement;
       if (root && isW(root, STORY_ROOT[kind])) {
         while (root.firstChild) root.removeChild(root.firstChild);
-        const prefix = root.lookupPrefix(OOXML.W_NS) ?? 'w';
+        const prefix = root.lookupPrefix(OOXML.W_NS) || 'w';
         root.appendChild(document.createElementNS(OOXML.W_NS, `${prefix}:p`));
         return serializer.serializeToString(document);
       }
@@ -238,7 +238,7 @@ function insertStoryReference(
   relationshipId: string,
 ): void {
   const document = sectPr.ownerDocument!;
-  const prefix = sectPr.lookupPrefix(OOXML.W_NS) ?? 'w';
+  const prefix = sectPr.lookupPrefix(OOXML.W_NS) || 'w';
   const reference = document.createElementNS(OOXML.W_NS, `${prefix}:${STORY_REFERENCE[kind]}`);
   reference.setAttributeNS(OOXML.W_NS, `${prefix}:type`, role);
   const relationshipPrefix = sectPr.lookupPrefix(R_NS);
