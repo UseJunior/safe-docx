@@ -301,6 +301,19 @@ describe('Traceability: borders on created tables', () => {
         borders.insertBefore(start, borders.getElementsByTagNameNS(W, 'bottom').item(0));
       })))).toEqual(['PULL_TABLE_STRUCTURE']);
 
+      // A row's table-property exceptions override the table's borders for that row: a line drawn there is reported.
+      expect(await codesOf(await edit(base.docx, (document) => {
+        const row = document.getElementsByTagNameNS(W, 'tr').item(0)!;
+        const exceptions = document.createElementNS(W, 'w:tblPrEx');
+        const borders = document.createElementNS(W, 'w:tblBorders');
+        const top = document.createElementNS(W, 'w:top');
+        top.setAttributeNS(W, 'w:val', 'single');
+        top.setAttributeNS(W, 'w:sz', '4');
+        borders.appendChild(top);
+        exceptions.appendChild(borders);
+        row.insertBefore(exceptions, row.firstChild);
+      }))).toEqual(['PULL_TABLE_STRUCTURE']);
+
       // A name edited in one party's cell of the Word-saved table is written into that cell's line only.
       const renamed = await edit(saved, (document) => {
         const text = Array.from(document.getElementsByTagNameNS(W, 't')).find((node) => node.textContent === 'Name: John Smith')!;
