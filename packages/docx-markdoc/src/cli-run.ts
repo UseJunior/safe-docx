@@ -88,6 +88,14 @@ async function dispatch(command: string | undefined, args: string[], io: CliIo):
     for (const kept of result.crossReferences.keptAsText) {
       io.stderr(`warning XREF_KEPT_AS_TEXT: ${kept.location}: REF field "${kept.instruction}" imported as its cached text (${kept.reason}); compile leaves it untouched and refuses edits that would rewrite it.\n`);
     }
+    // Inline content controls import as plain text; say which text compile protects (#1748).
+    for (const control of result.contentControls.protected) {
+      const name = [control.alias && `"${control.alias}"`, control.tag && `tag "${control.tag}"`].filter(Boolean).join(', ');
+      io.stderr(`note CONTENT_CONTROL_PROTECTED: ${control.location}: content control${name ? ` ${name}` : ''} holds "${control.text}"; compile keeps it as it is, edits the text around it and refuses edits inside it.\n`);
+    }
+    for (const paragraph of result.contentControls.readOnly) {
+      io.stderr(`warning CONTENT_CONTROL_READ_ONLY: ${paragraph.location}: paragraph holds a content control compile cannot edit beside (${paragraph.reason}); compile refuses edits to it.\n`);
+    }
     return 0;
   }
 
