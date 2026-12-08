@@ -15,6 +15,10 @@
   takes the ending of the line it replaces. Body edits and added paragraphs in a CRLF source no longer
   introduce LF lines either. (#1742)
 
+- `compareDocuments` lists style-definition differences it cannot track in
+  `unrepresentedChanges` with scope `style`: a style defined in one document
+  only, and a changed `w:basedOn`, `w:next` or table-style property. These
+  were previously neither tracked nor listed (#1593).
 - The `docx-markdoc` README gains signature-page recipes built from existing
   primitives (#1709): a page break after a legend, one `paragraph-layout`
   paragraph per party with `\` line breaks and `keep-lines=true`, a signature
@@ -22,7 +26,6 @@
   signs through another, and two blocks side by side on three tab stops with
   no table. No tag is added; `{% signer %}` is unchanged. A test builds both
   recipes from the README and renders them.
-
 - `docx-markdoc create` gives `{% paragraph-layout %}` a `tabs` attribute: tab
   stops written as `w:tabs`, separated by commas, each a position in inches
   from the margin (`0.25` to `7.5` in steps of `0.25`), an alignment (`left`,
@@ -86,6 +89,10 @@
   dropped note's text appears in any part of the package, with negative
   controls; `pull` refuses sources with notes. docx-core generation gains a
   `commentRange` inline for comments over a span of a paragraph. (#1708)
+  Text the source renders anyway is left out of that leak search, so an
+  internal note may quote the clause it discusses without failing the build;
+  the rest of the note is still searched, and the certificate's
+  `leak.shownTexts` and `leak.fullyShownNotes` replace `leak.ambiguous`. (#1747)
 - `docx-markdoc create` can declare named paragraph styles. A style profile's
   `paragraphStyles` (for example `{"Definition": {"basedOn": "Normal",
   "indentLeftIn": 0.5, "indentHangingIn": 0.5}}`) are written to styles.xml,
@@ -132,6 +139,16 @@
   (loading the document and serializing XML are outside that bound). Two
   linear-time rewrites remove polynomial backtracking from creation
   frontmatter parsing and plain-text export.
+- Security: the same ZIP entry-name check now runs in `docx-markdoc pull`
+  (refused with `PULL_UNREADABLE_DOCX`), the `docx-markdoc import` theme
+  read, docx-compare input admission (refused with the new
+  `INPUT_UNSAFE_ENTRY_NAME`, or `INPUT_DUPLICATE_ENTRY`, before any entry
+  is read) and odf-core's `OdfArchive.load` and `validateOdfArchiveSafety`
+  (`Invalid ODF: unsafe entry path …`, `INVALID_ODF_ARCHIVE` from the
+  safety check). A crafted `../word/document.xml` or `../content.xml` can no
+  longer hand these readers a different body than the one the authoring
+  application shows. `@usejunior/docx-core` exports
+  `assertSafeZipEntryNames`. (#1738)
 
 ## 0.27.0
 

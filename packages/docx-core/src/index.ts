@@ -4,6 +4,7 @@ export * from './generated/ecma-376-vocabulary.js';
 export { inventoryTableOccupancy, TableOccupancyError } from './primitives/table_occupancy.js';
 export * from './shared/ooxml/types.js';
 export * from './shared/docx/DocxArchive.js';
+export { assertSafeZipEntryNames } from './shared/docx/zipEntryNames.js';
 export {
   countOperation,
   isCountingOperations,

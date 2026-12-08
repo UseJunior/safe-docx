@@ -13,7 +13,8 @@
  * - a self-compare adds no revision and keeps every prior revision's kind,
  *   author, date and content.
  *
- * Small by default for PR CI. Nightly: SAFE_DOCX_FUZZ_RUNS=500, and set
+ * Small by default for PR CI. The on-demand oracles workflow sets
+ * SAFE_DOCX_FUZZ_RUNS (default 2000); set
  * SAFE_DOCX_FUZZ_SEED to explore beyond the pinned seed. A failure prints the
  * shrunk model and edits; pin it as a named regression case.
  * Production-hardening plan item 0.6.

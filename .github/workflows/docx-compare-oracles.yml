@@ -1,13 +1,16 @@
-name: docx-compare nightly oracles
+name: docx-compare oracles
 
 # Production-hardening plan Step 6: the checks too slow or too dependent on
 # an installed reader for every pull request. Each step fails the job; a
 # reader suite that cannot find LibreOffice fails rather than skips, because
 # every *_READER_REQUIRED switch is set.
+#
+# Run on demand, not on a schedule: the comparison engine changes in bursts,
+# and a daily run on unchanged code spends runner time for nothing. Run it
+# after a change to the comparison engine, and before a release:
+#   gh workflow run docx-compare-oracles.yml --ref <branch>
 
 on:
-  schedule:
-    - cron: "17 6 * * *"
   workflow_dispatch:
     inputs:
       fuzz_runs:
@@ -19,7 +22,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: docx-compare-nightly
+  group: docx-compare-oracles
   cancel-in-progress: false
 
 jobs:
@@ -108,7 +111,7 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=8192
         run: npm run test:real-corpus -w @usejunior/docx-compare
 
-      # A fresh seed each night; the seed is printed so a failure reproduces
+      # A fresh seed each run; the seed is printed so a failure reproduces
       # locally with SAFE_DOCX_FUZZ_SEED=<seed> SAFE_DOCX_FUZZ_RUNS=<runs>.
       - name: Large structural fuzz
         working-directory: packages/docx-compare

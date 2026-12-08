@@ -6,7 +6,7 @@ import { describe, expect } from 'vitest';
 import { parseXml } from '@usejunior/docx-core';
 import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
 import { runCli } from '../cli-run.js';
-import { runCreateCommand } from './cli-create.js';
+import { notesSummary, runCreateCommand } from './cli-create.js';
 import { createDocumentFromMarkdoc, notesCheck, type CreationCertificate } from './create.js';
 import type { CreationLowering } from './lower.js';
 import { projectSourceText } from './oracle.js';
@@ -135,7 +135,7 @@ describe('Traceability: notes to draft in created documents', () => {
         anchors: 1,
         notes: { external: 1, internal: 1, rendered: 1, dropped: 1 },
         placed: { expected: 1, actual: 1, mismatches: [], negativeControlDetected: true },
-        leak: { checkedTexts: 1, leakedParts: [], ambiguous: 0, negativeControlDetected: true },
+        leak: { checkedTexts: 1, shownTexts: 0, fullyShownNotes: 0, leakedParts: [], negativeControlDetected: true },
       });
       // The certificate never records note text.
       expect(JSON.stringify(created.certificate)).not.toContain(INTERNAL);
@@ -545,15 +545,6 @@ describe('Traceability: notes to draft in created documents', () => {
       ].join('\n'), { notes: { mode: 'footnotes' } });
       expect(lookalike.certificate.passed).toBe(true);
 
-      // A dropped note the body also shows cannot be told apart from a leak.
-      const ambiguous = await failure(createDocumentFromMarkdoc([
-        'Prices are firm. The {% ntd id="p" %}price{% /ntd %} holds.',
-        '',
-        '{% rationale for="p" visibility="internal" %}Prices are firm.{% /rationale %}',
-        '',
-      ].join('\n')));
-      expect(ambiguous?.code).toBe('CREATION_VERIFICATION_FAILED');
-      expect((ambiguous!.details as CreationCertificate).checks.notes).toMatchObject({ passed: false, leak: { ambiguous: 1 } });
     },
   );
 
@@ -618,6 +609,119 @@ describe('Traceability: notes to draft in created documents', () => {
       const dated = await createDocumentFromMarkdoc(repro(['author: Jane Doe', 'date: 2026-12-06']));
       const comment = parseXml((await parts(dated.docx)).get('word/comments.xml')!).getElementsByTagNameNS(W, 'comment').item(0)!;
       expect([comment.getAttribute('w:author'), comment.getAttribute('w:date')]).toEqual(['Jane Doe', '2026-12-06T00:00:00Z']);
+    },
+  );
+  test.openspec('[SDX-MDOC-NTD-11] a dropped note may quote text the source renders and the rest of it is still searched')(
+    'Scenario: a dropped note may quote text the source renders and the rest of it is still searched',
+    async () => {
+      const CLAUSE = 'The Provider will perform the Services within 30 days of the Effective Date.';
+      const quoting = (note: string, extra: string[] = []): string => [
+        'The Provider will perform the {% ntd id="term" %}Services within 30 days{% /ntd %} of the Effective Date.',
+        '',
+        ...extra,
+        `{% rationale for="term" visibility="internal" %}${note}{% /rationale %}`,
+        '',
+      ].join('\n');
+      /** A lowering that appends `text` to the body as a new paragraph, the read-back expectation with it. */
+      const plant = (text: string) => (lowering: CreationLowering): CreationLowering => {
+        const spec = structuredClone(lowering.spec);
+        spec.sections[0]!.blocks.push({ kind: 'paragraph', runs: [{ kind: 'text', text }] });
+        return { ...lowering, spec, projection: { ...lowering.projection, paragraphs: [...lowering.projection.paragraphs, text], layouts: [...lowering.projection.layouts, null] } };
+      };
+
+      /** The parts the notes check names as leaked when `text` is planted in the body of `source`. */
+      const leakedBy = async (source: string, text: string): Promise<string[] | undefined> => {
+        const leak = await failure(createDocumentFromMarkdoc(source, { transformLowering: plant(text) }));
+        expect(leak?.code).toBe('CREATION_VERIFICATION_FAILED');
+        return (leak?.details as CreationCertificate | undefined)?.checks.notes?.leak.leakedParts;
+      };
+
+      // The issue repro builds in every mode. The quoted clause is left out; the whole note and its unquoted sentence
+      // ("Push for 45." is too short to be certified alone) are still searched, with the negative controls detected.
+      const issue = quoting(`Client asked about this line: ${CLAUSE} Push for 45.`);
+      for (const mode of ['comments', 'footnotes', 'none'] as const) {
+        const created = await createDocumentFromMarkdoc(issue, { notes: { mode } });
+        expect(created.certificate.passed, mode).toBe(true);
+        expect(created.certificate.checks.notes, mode).toMatchObject({ passed: true, leak: { checkedTexts: 2, shownTexts: 1, fullyShownNotes: 0, leakedParts: [], negativeControlDetected: true } });
+        expect(await partsHolding(created.docx, 'Push for 45')).toEqual([]);
+      }
+
+      // A real leak of the note's own text still fails: its unquoted sentence, and the whole note.
+      const SECRET = 'Push for 45 days and walk away at 60.';
+      const withSecret = quoting(`${CLAUSE} ${SECRET}`);
+      expect((await createDocumentFromMarkdoc(withSecret)).certificate.checks.notes).toMatchObject({ passed: true, leak: { checkedTexts: 2, shownTexts: 1, negativeControlDetected: true } });
+      for (const leaked of [SECRET, `${CLAUSE} ${SECRET}`]) {
+        const leak = await failure(createDocumentFromMarkdoc(withSecret, { transformLowering: plant(leaked) }));
+        expect(leak?.code, leaked).toBe('CREATION_VERIFICATION_FAILED');
+        expect((leak!.details as CreationCertificate).checks.notes!.leak.leakedParts, leaked).toEqual(['word/document.xml']);
+        expect(leak!.message, leaked).not.toContain(SECRET);
+        expect(JSON.stringify(leak!.details), leaked).not.toContain(SECRET);
+      }
+
+      // A note made up only of quoted text has nothing left to search: it builds, and the certificate says so.
+      const onlyQuote = await createDocumentFromMarkdoc(quoting(CLAUSE));
+      expect(onlyQuote.certificate.passed).toBe(true);
+      expect(onlyQuote.certificate.checks.notes).toMatchObject({ passed: true, notes: { dropped: 1 }, leak: { checkedTexts: 0, shownTexts: 1, fullyShownNotes: 1, leakedParts: [], negativeControlDetected: 'not applicable' } });
+      expect(notesSummary(onlyQuote.certificate.checks.notes!)).toBe('notes ok (comments: 1 anchor, 0 rendered as comments, 1 dropped (1 only quoting text the document shows, nothing to check); negative controls ok, except internal text absent: not applicable)');
+
+      // Of the frontmatter, only the document properties it writes count as rendered text: a quote of the title is left
+      // out, while a note that matches a setting (never written as text) is searched and caught when leaked.
+      const titled = ['---', 'title: Master Services Agreement', '---', '', quoting('Master Services Agreement')].join('\n');
+      expect((await createDocumentFromMarkdoc(titled)).certificate.checks.notes).toMatchObject({ passed: true, leak: { checkedTexts: 0, shownTexts: 1, fullyShownNotes: 1 } });
+      const setting = ['---', 'heading-numbers: legal', '---', '', quoting('legal')].join('\n');
+      expect((await createDocumentFromMarkdoc(setting)).certificate.checks.notes).toMatchObject({ passed: true, leak: { checkedTexts: 1, shownTexts: 0, fullyShownNotes: 0, negativeControlDetected: true } });
+      expect(await leakedBy(setting, 'legal')).toEqual(['word/document.xml']);
+      // Running header text is rendered text too.
+      const headed = ['---', 'header: Confidential Draft for Discussion', '---', '', quoting('Confidential Draft for Discussion')].join('\n');
+      expect((await createDocumentFromMarkdoc(headed)).certificate.checks.notes).toMatchObject({ passed: true, leak: { checkedTexts: 0, fullyShownNotes: 1 } });
+
+      // A page-of-total footer's field names are not shown text (the DOCX shows numbers), so a note "PAGE of" is
+      // searched and caught when leaked.
+      const paged = ['---', 'page-numbers: true', 'page-number-format: page-of-total', '---', '', quoting('PAGE of')].join('\n');
+      expect((await createDocumentFromMarkdoc(paged)).certificate.checks.notes).toMatchObject({ passed: true, leak: { checkedTexts: 1, shownTexts: 0, fullyShownNotes: 0, negativeControlDetected: true } });
+      expect(await leakedBy(paged, 'PAGE of')).toEqual(['word/document.xml']);
+
+      // A quote typed from the page leaves out an author footnote's reference mark, and is still a quote of shown text.
+      const footnoted = [
+        'The Provider shall act in good faith{% fnref id="gf" /%} at all times. The {% ntd id="term" %}term{% /ntd %} applies.',
+        '',
+        '{% footnote id="gf" %}As defined in the Master Agreement.{% /footnote %}',
+        '',
+        '{% rationale for="term" visibility="internal" %}The Provider shall act in good faith at all times.{% /rationale %}',
+        '',
+      ].join('\n');
+      expect((await createDocumentFromMarkdoc(footnoted)).certificate.checks.notes).toMatchObject({ passed: true, leak: { checkedTexts: 0, shownTexts: 1, fullyShownNotes: 1 } });
+
+      // A sentence that wraps the quote in internal words is not itself shown, so it is searched (and found when leaked).
+      const WRAPPED = `Client said ${CLAUSE.slice(0, -1)} is too short and wants 45.`;
+      const wrapped = quoting(WRAPPED);
+      expect((await createDocumentFromMarkdoc(wrapped)).certificate.checks.notes).toMatchObject({ passed: true, leak: { checkedTexts: 1, shownTexts: 0, negativeControlDetected: true } });
+      expect(await leakedBy(wrapped, WRAPPED)).toEqual(['word/document.xml']);
+
+      // Whitespace is collapsed before matching, so a quote typed with doubled spaces is still the clause; a quote in
+      // other letter case is not the rendered text, so it is searched, and a leak of it is found.
+      const spaced = await createDocumentFromMarkdoc(quoting(CLAUSE.replaceAll(' ', '  ')));
+      expect(spaced.certificate.checks.notes).toMatchObject({ passed: true, leak: { checkedTexts: 0, fullyShownNotes: 1 } });
+      const upper = quoting(CLAUSE.toUpperCase());
+      expect((await createDocumentFromMarkdoc(upper)).certificate.checks.notes).toMatchObject({ passed: true, leak: { checkedTexts: 1, shownTexts: 0, negativeControlDetected: true } });
+      expect(await leakedBy(upper, CLAUSE.toUpperCase())).toEqual(['word/document.xml']);
+
+      // A note whose first paragraph is only the quote: the negative controls plant the paragraph still searched.
+      const twoParagraphs = quoting(`\n${CLAUSE}\n\n${SECRET}\n`);
+      expect((await createDocumentFromMarkdoc(twoParagraphs)).certificate.checks.notes).toMatchObject({ passed: true, leak: { checkedTexts: 1, shownTexts: 1, fullyShownNotes: 0, negativeControlDetected: true } });
+
+      // One note only quoting and another with internal text: the controls run, as anything is left to search.
+      const mixed = quoting(CLAUSE, [`{% rationale for="term" visibility="internal" %}${SECRET}{% /rationale %}`, '']);
+      expect((await createDocumentFromMarkdoc(mixed)).certificate.checks.notes).toMatchObject({ passed: true, leak: { checkedTexts: 1, shownTexts: 1, fullyShownNotes: 1, negativeControlDetected: true } });
+
+      // Quoting a rendered note is quoting rendered text: the external note's comment body, or its footnote.
+      const EXTERNAL_NOTE = 'Please confirm the delivery period before signing.';
+      const quotesExternal = quoting(`Our reply: ${EXTERNAL_NOTE}`, [`{% rationale for="term" visibility="external-facing" %}${EXTERNAL_NOTE}{% /rationale %}`, '']);
+      for (const mode of ['comments', 'footnotes'] as const) {
+        expect((await createDocumentFromMarkdoc(quotesExternal, { notes: { mode } })).certificate.checks.notes, mode).toMatchObject({ passed: true, leak: { checkedTexts: 1, shownTexts: 1 } });
+      }
+      // In none mode the external note is dropped too, so the quote of it is searched like the rest.
+      expect((await createDocumentFromMarkdoc(quotesExternal, { notes: { mode: 'none' } })).certificate.checks.notes).toMatchObject({ passed: true, leak: { shownTexts: 0 } });
     },
   );
 });

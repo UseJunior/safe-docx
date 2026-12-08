@@ -1036,8 +1036,20 @@ such as an unclosed tag, and headings below `###`.
   confirms each rendered note's placement and that the text of every note
   that is not rendered appears in no part of the package (body, footnotes,
   comments, headers, footers, docProps and every other part), each with a
-  negative control. A dropped note whose text the document shows anyway
-  cannot be told apart and fails the check. `pull` refuses a source with
+  negative control. Text the source renders anyway (body, footnotes,
+  headers, footers, rendered notes, and the document properties the
+  frontmatter writes, such as `title` and `author`, but not settings such as
+  `heading-numbers`) is not secret, so an internal
+  note may quote the clause it discusses: a note paragraph, or a sentence of
+  at least 16 characters, that is part of rendered text is left out of the search,
+  after whitespace is collapsed and with letter case kept, and the rest of the
+  note, including the whole paragraph when it holds more than the quote, is
+  still searched. The check's `leak.checkedTexts` counts the texts searched,
+  `leak.shownTexts` those left out as rendered text, and
+  `leak.fullyShownNotes` the dropped notes with nothing left to search (the
+  summary line counts them as `only quoting text the document shows`). The
+  leak negative controls run whenever anything is searched, and are
+  `not applicable` only when no dropped note has anything left to search. `pull` refuses a source with
   notes (`PULL_NOTES_UNSUPPORTED`) before reading the certificate or the
   edited DOCX, and writes nothing. In comments mode an anchor cannot sit in a
   heading or list item that a text cross-reference (`show="text"`) shows.
