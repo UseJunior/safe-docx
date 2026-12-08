@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- `docx-markdoc create --notes comments` builds a `{% ntd %}` anchor whose
+  text starts or ends with a space, such as
+  `pay {% ntd id="x" %}the Purchase Price, {% /ntd %}in cash.` The comment
+  range took in the space, so verification failed with `comment 1 covers
+  space outside its anchor`. The body keeps the spaces as it does without
+  notes, and the comment now covers the anchor text without the whitespace at
+  its edges, formatted whitespace and soft breaks included. In footnotes mode the
+  reference now follows the trimmed anchor text, before the space, instead of
+  after it. (#1756)
+
 - `docx-markdoc create` gives `{% table %}` a `borders` attribute (#1197):
   `all` (the default, unchanged byte for byte) draws every edge and the rules
   between cells, `outer` only the four edges, and `none` no line, for layout
@@ -16,6 +26,7 @@
   reported, as is a border or cell margin a row's `w:tblPrEx` changes. The README's signature-page recipes gain a
   borderless-table variant, one cell per party, in which a long party name
   wraps inside its own column and each block pulls one party at a time.
+
 - `docx-markdoc pull` maps header and footer edits back into a creation source
   saved with Windows (CRLF) line endings. It looked for the frontmatter
   fences as `---` followed by LF only, so in a CRLF source a header or footer
