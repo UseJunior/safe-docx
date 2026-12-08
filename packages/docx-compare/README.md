@@ -374,12 +374,13 @@ them, so an empty element the full comparison would drop (`<w:t/>`)
 stays.
 
 Measured on the same contract set, the
-v2.2A schedules against themselves with three words changed:
+v2.2A schedules against themselves with three words changed (live heap
+after garbage collection; ranges span separate runs on a shared machine):
 
 | | Paragraphs compared | Live heap | Resident memory | Time |
 |---|---|---|---|---|
-| Full documents | 12,634 | 1.76 GB | 5.4 GB | 126 s |
-| Unchanged runs set aside | 4,031 | 0.44–0.68 GB | 2.1–3.1 GB | 49–51 s |
+| Full documents | 12,634 | 1.13–1.76 GB | 5.0–5.4 GB | 126–131 s |
+| Unchanged runs set aside | 4,133 | 0.57 GB | 2.6 GB | 53 s |
 
 ## Time budget
 

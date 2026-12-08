@@ -26,8 +26,8 @@
   aligned the reduced bodies by the planned keys. Accept All and Reject All
   reproduce the two documents, and redlines and statistics equal the full
   comparison's apart from revision-identifier numbering. The GOV.UK
-  schedules with three words changed compare 4,031 of 12,634 paragraphs: under
-  0.7 GB of live heap instead of 1.76 GB, about 50 s instead of 126 s.
+  schedules with three words changed compare 4,133 of 12,634 paragraphs: 0.57 GB
+  of live heap instead of 1.13–1.76 GB, about 53 s instead of 126–131 s.
   `limits.maxParagraphs` now counts the paragraphs each side would compare, so
   a long document with local edits is admitted; `DocumentTooLargeError` adds
   `documentParagraphs` (each document's own count), which the docx-comparison
