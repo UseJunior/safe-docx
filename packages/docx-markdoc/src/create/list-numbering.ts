@@ -1,4 +1,4 @@
-import type { NumberingLevelSpec, NumberingSpec } from '@usejunior/docx-core';
+import type { NumberingLevelSpec, NumberingSpec, RunProps } from '@usejunior/docx-core';
 import { CREATION_STYLE } from './profile.js';
 
 /**
@@ -34,6 +34,9 @@ export type ListNumberingDecision =
 export const HEADING_NUMBER_SCHEMES = ['legal'] as const;
 export type HeadingNumberScheme = (typeof HEADING_NUMBER_SCHEMES)[number];
 
+/** The run properties of the `ARTICLE` (1) and `Section` (2) labels, where they differ from their heading style's. */
+export type HeadingLabelRunProps = { 1?: RunProps; 2?: RunProps };
+
 /** First clause level of the heading definition: `(a)` sits below `Section %1.%2`. */
 export const HEADING_CLAUSE_ILVL = 2;
 
@@ -61,15 +64,18 @@ function listLevels(ordered: boolean, start: number): NumberingLevelSpec[] {
  * next Section. No level text ends with a period, so Word and LibreOffice
  * show the same full-context cross-reference ("Section 2.06(b)"; evidence:
  * scripts/oracle/word/evidence/issue-1236-word-16.114.json and
- * issue-1250-word-16.114.json).
+ * issue-1250-word-16.114.json). `labels` gives the heading levels' own run
+ * properties (`w:rPr`), which Word applies to the label over the paragraph
+ * style's: the style profile's `headingFormats` underline the text without
+ * the label, or the label without the text (#1758).
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.9.23
  * @conformance ECMA-376 edition 5, Part 1 § 17.9.4
  * @conformance ECMA-376 edition 5, Part 1 § 17.9.10
  * @see https://github.com/UseJunior/safe-docx/issues/1250
  */
-function legalHeadingLevels(): NumberingLevelSpec[] {
-  const heading = (ilvl: number, numFmt: 'upperRoman' | 'decimalZero', lvlText: string, pStyle: string): NumberingLevelSpec => ({
+function legalHeadingLevels(labels: HeadingLabelRunProps = {}): NumberingLevelSpec[] {
+  const heading = (ilvl: number, numFmt: 'upperRoman' | 'decimalZero', lvlText: string, pStyle: string, runProps: RunProps | undefined): NumberingLevelSpec => ({
     ilvl,
     numFmt,
     lvlText,
@@ -77,6 +83,7 @@ function legalHeadingLevels(): NumberingLevelSpec[] {
     ...(ilvl === 1 ? { isLgl: true } : {}),
     suff: 'space',
     indentTwips: { left: 0, firstLine: 0 },
+    ...(runProps ? { runProps } : {}),
   });
   const clauses = ([['lowerLetter', '(%3)'], ['lowerRoman', '(%4)'], ['upperLetter', '(%5)']] as const).map(([numFmt, lvlText], depth): NumberingLevelSpec => ({
     ilvl: HEADING_CLAUSE_ILVL + depth,
@@ -86,8 +93,8 @@ function legalHeadingLevels(): NumberingLevelSpec[] {
     indentTwips: { left: 720 * (depth + 1), hanging: 720 },
   }));
   return [
-    heading(0, 'upperRoman', 'ARTICLE %1', CREATION_STYLE.heading1),
-    heading(1, 'decimalZero', 'Section %1.%2', CREATION_STYLE.heading2),
+    heading(0, 'upperRoman', 'ARTICLE %1', CREATION_STYLE.heading1, labels[1]),
+    heading(1, 'decimalZero', 'Section %1.%2', CREATION_STYLE.heading2, labels[2]),
     ...clauses,
   ];
 }
@@ -179,8 +186,11 @@ export class CreationListNumbering {
     return { numId: this.runIn.numId, ilvl: RUN_IN_LEVELS.indexOf(level) };
   }
 
-  /** @param headingNumbers the frontmatter `heading-numbers` scheme, or undefined when headings are not numbered. */
-  constructor(private readonly headingNumbers?: HeadingNumberScheme) {}
+  /**
+   * @param headingNumbers the frontmatter `heading-numbers` scheme, or undefined when headings are not numbered.
+   * @param headingLabels the heading labels' own run properties, from the style profile's `headingFormats`.
+   */
+  constructor(private readonly headingNumbers?: HeadingNumberScheme, private readonly headingLabels: HeadingLabelRunProps = {}) {}
 
   /** The heading definition's handle, or undefined while no heading is numbered. */
   get headingNumId(): string | undefined {
@@ -197,7 +207,7 @@ export class CreationListNumbering {
   placeHeading(): void {
     if (!this.headingNumbers) return;
     if (!this.heading) {
-      this.heading = { numId: `headings-${this.definitions.length + 1}`, levels: legalHeadingLevels() };
+      this.heading = { numId: `headings-${this.definitions.length + 1}`, levels: legalHeadingLevels(this.headingLabels) };
       this.definitions.push(this.heading);
     }
     this.clauseNext = 1;

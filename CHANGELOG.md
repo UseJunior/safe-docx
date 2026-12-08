@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- `docx-markdoc create` formats legal headings and their numbering labels
+  from the style profile. `headingFormats` sets, for level `"1"` (`##`,
+  "ARTICLE I") and `"2"` (`###`, "Section 1.01"), `bold`, `italic`, `caps`,
+  `align` and `underline`: `"text"` underlines the heading text and keeps the
+  live label plain, `"label"` the label alone, `"both"` or `"none"`. For
+  example `{"headingFormats": {"2": {"underline": "text", "bold": false,
+  "italic": false}}}` gives a plain "Section 1.01" and an underlined "Tax
+  Matters.", and `{"1": {"align": "center", "caps": true}}` a centered
+  Article in capitals. The formats go on the heading styles, and a label
+  underline that differs from the text's on the numbering level's own run
+  properties. A new `headingFormats` certificate check resolves the text's
+  and the label's effective formatting from the DOCX independently and
+  compares them with the profile. Without the key the output is unchanged.
+  `pull` now reads the label of a heading numbered by its style, so a change
+  to it in Word is reported as `PULL_NUMBERING_CHANGED`. (#1758)
+
 - `docx-markdoc pull` maps header and footer edits back into a creation source
   saved with Windows (CRLF) line endings. It looked for the frontmatter
   fences as `---` followed by LF only, so in a CRLF source a header or footer

@@ -8,8 +8,8 @@ import { requireMarkdoc } from '../markdoc.js';
 import { ORACLE_NORMALIZATION, PAGE_COUNT_FIELD, PAGE_NUMBER_FIELD, compareParagraphs, normalizeOracleText, projectSourceText, sourceCrossReferenceForm, type PageNumeral, type SequenceComparison, type SourceCrossReference, type SourceProjection } from './oracle.js';
 import { bareCrossReferenceError } from './bare-references.js';
 import { CREATION_EPOCH_ISO, FOOTNOTE_MARK_SPACE, lowerCreationMarkdoc, type CreationLowering, type CreationProjection, type FirstPageProjection, type FooterProjection } from './lower.js';
-import { readCreatedDocx, type CreationReadback } from './readback.js';
-import { CREATION_STYLE, HOUSE_PARAGRAPH_STYLE_IDS, TOC_STYLES, crossReferenceStyleId, profileStyleIds, resolveCreationProfile, type CreationProfile } from './profile.js';
+import { readCreatedDocx, type CreationReadback, type HeadingRunReadback } from './readback.js';
+import { CREATION_STYLE, HEADING_FORMAT_LEVELS, HOUSE_PARAGRAPH_STYLE_IDS, TOC_STYLES, crossReferenceStyleId, headingLevelFormatting, profileStyleIds, resolveCreationProfile, type CreationProfile } from './profile.js';
 import { creationTimestamp, parseCreationFrontmatter, type CreationFrontmatter } from './validate.js';
 import { noteRendering, readSourceNotes, resolveNotesSettings, type CreationNotesOptions, type CreationNotesSettings, type NotesMode } from './notes.js';
 
@@ -116,6 +116,12 @@ export type CreationCertificate = {
     notes?: NotesCheck;
     /** Present when the style profile or the DOCX has a named style beyond create's own (#1712). */
     styles?: NamedStylesCheck;
+    /**
+     * Present when the style profile sets `headingFormats` or a heading's
+     * numbering label reads back formatted unlike its text (#1758): see
+     * {@link headingFormatsCheck}.
+     */
+    headingFormats?: HeadingFormatsCheck;
     /**
      * Independent round trip (#1185): the created DOCX re-imported through
      * `docx-markdoc import`, compared with plain text read straight from the
@@ -231,6 +237,18 @@ export type PageNumberingCheck = CreationCheck & { sections: Array<{ format?: st
  * compared.
  */
 export type NamedStylesCheck = CreationCheck & { styles: number; mismatches: Array<{ style: string; expected: string | null; actual: string | null }>; negativeControlDetected: boolean };
+
+/**
+ * The heading styles' text and label formatting against the style profile's
+ * `headingFormats`: see {@link headingFormatsCheck}. `levels` counts the
+ * heading styles compared, `labels` those with a numbering label.
+ */
+export type HeadingFormatsCheck = CreationCheck & {
+  levels: number;
+  labels: number;
+  mismatches: Array<{ level: string; part: 'text' | 'label' | 'align'; expected: string; actual: string | null }>;
+  negativeControlDetected: boolean;
+};
 
 /** The cached table of contents against the document's TC entries: see {@link tableOfContentsCheck}. */
 export type TableOfContentsCheck = CreationCheck & { entries: number; tcEntries: number; negativeControlDetected: boolean };
@@ -1325,6 +1343,64 @@ function namedStylesCheck(profile: CreationProfile, readback: CreationReadback, 
   };
 }
 
+/** A heading's run formatting as one word list, such as "bold underline", or "plain". */
+function headingRunToken(format: HeadingRunReadback): string {
+  const flags = (['bold', 'italic', 'caps', 'underline'] as const).filter((flag) => format[flag]);
+  return flags.length > 0 ? flags.join(' ') : 'plain';
+}
+
+type HeadingExpectation = Record<string, { text: string; label: string; align: string }>;
+
+function headingFormatMismatches(expected: HeadingExpectation, readback: CreationReadback): HeadingFormatsCheck['mismatches'] {
+  return Object.entries(expected).flatMap(([level, want]) => {
+    const read = readback.headingFormatting[level === '1' ? CREATION_STYLE.heading1 : CREATION_STYLE.heading2];
+    const out: HeadingFormatsCheck['mismatches'] = [];
+    const text = read ? headingRunToken(read.text) : null;
+    if (text !== want.text) out.push({ level, part: 'text', expected: want.text, actual: text });
+    // A label is read only where a numbering level links to the style (`heading-numbers: legal`).
+    if (read?.label && headingRunToken(read.label) !== want.label) out.push({ level, part: 'label', expected: want.label, actual: headingRunToken(read.label) });
+    if ((read?.align ?? null) !== want.align) out.push({ level, part: 'align', expected: want.align, actual: read?.align ?? null });
+    return out;
+  });
+}
+
+/**
+ * The heading styles read back against the style profile (#1758): for each
+ * heading level, the effective run formatting of heading text in its style
+ * and its alignment, and, when a numbering level links to the style, the
+ * effective run formatting of its label, each resolved from the DOCX as Word
+ * resolves it ({@link CreationReadback.headingFormatting}) and compared with
+ * what the profile's `headingFormats` (over the house formatting) asks for,
+ * so a label that keeps the text's underline, or a text that loses it, fails.
+ * Computed from the profile, never from the lowering. Undefined when the
+ * profile sets no `headingFormats` and every label reads as its text. The
+ * negative control expects the first level's text underlined the other way,
+ * and must be detected.
+ */
+export function headingFormatsCheck(profile: CreationProfile, readback: CreationReadback): HeadingFormatsCheck | undefined {
+  const read = Object.values(readback.headingFormatting);
+  const labelDiffers = read.some((entry) => entry.label !== null && headingRunToken(entry.label) !== headingRunToken(entry.text));
+  if (profile.headingFormats === undefined && !labelDiffers) return undefined;
+  const expected: HeadingExpectation = {};
+  for (const level of HEADING_FORMAT_LEVELS) {
+    const { text, label, align } = headingLevelFormatting(profile, level);
+    expected[level] = { text: headingRunToken(text), label: headingRunToken(label), align };
+  }
+  const mismatches = headingFormatMismatches(expected, readback);
+  const { text: firstText } = headingLevelFormatting(profile, '1');
+  const control: HeadingExpectation = { ...expected, 1: { ...expected[1]!, text: headingRunToken({ ...firstText, underline: !firstText.underline }) } };
+  const negativeControlDetected = headingFormatMismatches(control, readback).length > 0;
+  const passed = mismatches.length === 0 && negativeControlDetected;
+  return {
+    passed,
+    levels: read.length,
+    labels: read.filter((entry) => entry.label !== null).length,
+    mismatches,
+    negativeControlDetected,
+    ...(passed ? {} : { detail: mismatches.length > 0 ? `heading level ${mismatches[0]!.level} ${mismatches[0]!.part}: expected ${JSON.stringify(mismatches[0]!.expected)}, read ${JSON.stringify(mismatches[0]!.actual)}` : 'a negative control was not detected' }),
+  };
+}
+
 /** First index where two layout lists differ, or -1 when they are equal. */
 function firstLayoutMismatch(expected: ReadonlyArray<string | null>, actual: ReadonlyArray<string | null>): number {
   const length = Math.max(expected.length, actual.length);
@@ -1462,6 +1538,7 @@ export async function createDocumentFromMarkdoc(source: string, options: CreateD
   const resolvedProfile = resolveCreationProfile(options.profile);
   const styles = namedStylesCheck(resolvedProfile, readback, sourceProjection);
   const crossReferenceStyles = crossReferenceStyleCheck(resolvedProfile, sourceProjection, readback);
+  const headingFormats = headingFormatsCheck(resolvedProfile, readback);
   const placedReferences = readback.footnoteReferences.length;
   const referenceMismatches = footnoteReferenceMismatches(sourceProjection, placedReferences);
   const referenceControl = (sourceProjection.footnoteReferenceInventory?.length ?? 0) === 0
@@ -1539,6 +1616,7 @@ export async function createDocumentFromMarkdoc(source: string, options: CreateD
     ...(tableOfContents ? { tableOfContents } : {}),
     ...(notes ? { notes } : {}),
     ...(styles ? { styles } : {}),
+    ...(headingFormats ? { headingFormats } : {}),
   };
   const certificate: CreationCertificate = {
     version: 1,

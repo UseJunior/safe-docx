@@ -816,8 +816,9 @@ symlinked directory or a hard link, is refused. Use `--no-pdf` to skip the PDF, 
 house.json` overrides any of `font`, `sizePt`, `spacingAfterPt`,
 `lineSpacing`, `marginsIn`, `titleSizePt`, `signatureTabIn` and `justify`,
 and may define [named paragraph styles](#named-paragraph-styles) under
-`paragraphStyles` and a [cross-reference style](#cross-reference-style) under
-`crossReference`. The default is Times New Roman 11pt on all four font
+`paragraphStyles`, a [cross-reference style](#cross-reference-style) under
+`crossReference` and [heading formats](#heading-formats) under
+`headingFormats`. The default is Times New Roman 11pt on all four font
 channels, 8pt after, 1.15 lines and 1" margins.
 
 The frontmatter also sets the document properties a reader sees in Word's
@@ -928,6 +929,15 @@ package, determinism, read-back and brownfield-import checks:
   reference mark, a run of another field) may carry it, and no header, footer or endnote may apply it. A field whose runs disagree reads as `mixed`.
   The negative controls expect one styled reference unstyled and one
   unstyled reference styled.
+- **Heading formats.** When the style profile sets `headingFormats` (or a
+  heading's numbering label reads back formatted unlike its text), the
+  `headingFormats` check resolves, for Heading1 and Heading2, the effective
+  bold, italic, capitals and underline of text in the style (through its
+  `w:basedOn` chain and the document defaults) and its alignment, and,
+  where a numbering level links to the style, the label's (the level's own
+  `w:rPr` over the style's), each on its own, and compares them with the
+  profile. The negative control expects the Article text underlined the
+  other way.
 - **PDF words.** When a PDF is rendered, its text layer (`pdftotext -raw`)
   must match the source word for word. Generated text is worked out from the
   source, not guessed from its shape: list labels (`1.`, `(a)`, `(i)`,
@@ -1581,6 +1591,49 @@ restores each `{% xref %}` without a `style` attribute; inside a footnote,
 the imported annotation run keeps the character style as it keeps any run
 style. `pull` keeps a tag's `style="none"` when it rewrites the words around
 it, and reports a change to the style in Word as `PULL_STYLE_CHANGED`.
+
+#### Heading formats
+
+Under `heading-numbers: legal` a `##` heading is numbered "ARTICLE I" and a
+`###` heading "Section 1.01", and the label takes its heading's formatting:
+bold Articles, bold italic Sections. `headingFormats` in the style profile
+sets each level's formatting, level `"1"` for `##` and `"2"` for `###`:
+
+```json
+{
+  "headingFormats": {
+    "1": { "align": "center", "caps": true },
+    "2": { "underline": "text", "bold": false, "italic": false }
+  }
+}
+```
+
+| Key | Values | Default |
+| --- | --- | --- |
+| `bold` | `true`, `false` | level 1 and 2 bold |
+| `italic` | `true`, `false` | level 2 italic |
+| `caps` | `true`, `false` (shown in capitals, `w:caps`; the text stays as written) | `false` |
+| `underline` | `"none"`, `"text"` (the heading text only), `"label"` (the numbering label only), `"both"` | `"none"` |
+| `align` | `left`, `center`, `right`, `justify` | `left` |
+
+Every key is optional. `bold`, `italic`, `caps` and `align` go on the
+heading style (Heading1, Heading2), so the label shows them too. The
+underline is placed apart: an underlined heading text is underlined by its
+style, and a label that should not be underlined with it gets its own
+`w:u w:val="none"` in the numbering level's run properties, which Word
+applies over the style's; a label underlined alone gets a single underline
+there. So with the profile above, "Section 1.01" is plain and only "Tax
+Matters." is underlined, and each Article is centered with its heading in
+capitals. The numbers stay live and `{% xref %}` to a formatted heading
+works as before. Capitals change only how the heading shows: the text
+mirror keeps it as written, and the PDF word check expects its words in
+capitals. Without heading numbering there is no label, and the
+heading text alone takes the format. Any other level, key or value fails
+with `INVALID_CREATION_PROFILE`, and without `headingFormats` the styles and
+numbering are unchanged. Run-in paragraphs keep their own formatting. `pull`
+reports a change to a heading style in Word as `PULL_STYLE_CHANGED` and a
+change to a heading's label, its formatting included, as
+`PULL_NUMBERING_CHANGED`, since the next build takes both from the profile.
 
 ### Running headers, footers and first pages
 

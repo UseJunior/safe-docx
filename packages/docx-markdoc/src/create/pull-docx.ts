@@ -519,6 +519,15 @@ function readNumbering(xml: string | null): Map<string, { abstract: string; leve
   return out;
 }
 
+/**
+ * The format a level placeholder shows in: under legal numbering (`w:isLgl`)
+ * Arabic numerals, which keep a zero-padded level's padding, as Word shows
+ * "Section 1.01" under an upper-Roman Article.
+ */
+function legalFormat(legal: boolean, format: string): string {
+  return legal && format !== 'decimalZero' ? 'decimal' : format;
+}
+
 function formatNumber(value: number, format: string): string {
   const letters = (n: number) => { let out = ''; for (let k = n; k > 0; k = Math.floor((k - 1) / 26)) out = String.fromCharCode(97 + ((k - 1) % 26)) + out; return out; };
   const roman = (n: number) => {
@@ -545,13 +554,18 @@ function formatNumber(value: number, format: string): string {
  * abstract definition, a `w:startOverride` restarting it where its `w:num` is
  * first used, and a level restarting after a higher one. A model, not Word
  * itself, but it reads every input that shapes a label, so two documents
- * with the same labels have the same numbering inputs where they show.
+ * with the same labels have the same numbering inputs where they show. A
+ * paragraph without its own `w:numPr` is numbered by its paragraph style's
+ * (`styles`), as a `heading-numbers: legal` heading is, so a change to a
+ * heading's label (its text or formatting) shows too (#1758).
  */
-function labelParagraphs(paragraphs: readonly Element[], read: PullParagraph[], numbering: ReturnType<typeof readNumbering>): void {
+function labelParagraphs(paragraphs: readonly Element[], read: PullParagraph[], numbering: ReturnType<typeof readNumbering>, styles: ReadonlyMap<string, Element> = new Map()): void {
   const counters = new Map<string, number[]>();
   const started = new Set<string>();
   for (const [index, paragraph] of paragraphs.entries()) {
-    const numPr = child(child(paragraph, 'pPr'), 'numPr');
+    const pPr = child(paragraph, 'pPr');
+    const pStyle = child(pPr, 'pStyle');
+    const numPr = child(pPr, 'numPr') ?? (pStyle ? styles.get(attr(pStyle, 'val') ?? '') : undefined);
     if (!numPr) continue;
     const numId = child(numPr, 'numId') ? attr(child(numPr, 'numId')!, 'val') ?? '' : '';
     const ilvl = Number(child(numPr, 'ilvl') ? attr(child(numPr, 'ilvl')!, 'val') ?? '0' : '0');
@@ -578,9 +592,21 @@ function labelParagraphs(paragraphs: readonly Element[], read: PullParagraph[], 
       read[index]!.label = `?lvl${ilvl}`;
       continue;
     }
-    const text = level.text.replace(/%([1-9])/gu, (_, n: string) => formatNumber(counter[Number(n) - 1] ?? 0, level.legal ? 'decimal' : levels.get(Number(n) - 1)?.format ?? 'decimal'));
+    const text = level.text.replace(/%([1-9])/gu, (_, n: string) => formatNumber(counter[Number(n) - 1] ?? 0, legalFormat(level.legal, levels.get(Number(n) - 1)?.format ?? 'decimal')));
     read[index]!.label = `${level.format === 'bullet' ? `bullet(${level.text})` : text}|${level.shape}`;
   }
+}
+
+/** The `w:numPr` of each paragraph style that has one, by style ID: a paragraph in the style is numbered by it. */
+function styleNumbering(xml: string | null): Map<string, Element> {
+  const out = new Map<string, Element>();
+  if (xml === null) return out;
+  for (const style of Array.from(parseXml(xml).getElementsByTagNameNS(W, 'style'))) {
+    const id = attr(style, 'styleId') ?? '';
+    const numPr = child(child(style, 'pPr'), 'numPr');
+    if (attr(style, 'type') === 'paragraph' && numPr && !out.has(id)) out.set(id, numPr);
+  }
+  return out;
 }
 
 function countElements(roots: readonly Element[], names: readonly string[], into: Record<string, number>): void {
@@ -781,7 +807,7 @@ export async function readPullDocx(buffer: Buffer): Promise<PullDocx> {
   const tables: string[] = [];
   const paragraphs = readBlocks(body, [], false, bodyElements, tables);
   const numberingXml = await readOptional('word/numbering.xml');
-  labelParagraphs(bodyElements, paragraphs, readNumbering(numberingXml));
+  labelParagraphs(bodyElements, paragraphs, readNumbering(numberingXml), styleNumbering(await readOptional('word/styles.xml')));
 
   const relsXml = await readOptional('word/_rels/document.xml.rels');
   const targets = new Map(relsXml === null ? [] : Array.from(parseXml(relsXml).getElementsByTagName('Relationship'))

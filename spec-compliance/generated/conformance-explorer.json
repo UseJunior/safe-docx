@@ -3113,6 +3113,34 @@
       ]
     },
     {
+      "id": "ECMA-PART1-17-3-2-40",
+      "title": "w:u run underline",
+      "classification": "targeted",
+      "citation": {
+        "standard": "ECMA-376",
+        "edition": 5,
+        "part": 1,
+        "section": "17.3.2.40"
+      },
+      "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
+      "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:u",
+      "claimRationale": "Part 1 §17.3.2.40 defines `w:u` as the underline of a run, with `w:val`\nnaming its pattern; `none` means no underline. Being no toggle property, the\nnearest declaration replaces the value. Generation writes `single`,\n`double` or `none`; `docx-markdoc create` uses `none` on a numbering level to\ntake a heading style's underline off its label.",
+      "evidence": [
+        {
+          "kind": "source",
+          "path": "packages/docx-core/src/generation/emit/properties.ts"
+        },
+        {
+          "kind": "source",
+          "path": "packages/docx-markdoc/src/create/profile.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-markdoc/src/create/heading-formats.test.ts"
+        }
+      ]
+    },
+    {
       "id": "ECMA-PART1-17-3-2-43",
       "title": "Run character scale",
       "classification": "targeted",
@@ -4653,6 +4681,38 @@
         {
           "kind": "source",
           "path": "packages/docx-core/src/primitives/paragraph_list_numbering.ts"
+        }
+      ]
+    },
+    {
+      "id": "ECMA-PART1-17-9-24",
+      "title": "w:rPr numbering-level run properties",
+      "classification": "targeted",
+      "citation": {
+        "standard": "ECMA-376",
+        "edition": 5,
+        "part": 1,
+        "section": "17.9.24"
+      },
+      "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
+      "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:CT_Lvl",
+      "claimRationale": "A level's `w:rPr` formats its numbering symbol (the label), over the run\nproperties the label otherwise takes from its paragraph (the paragraph\nstyle and the paragraph mark). Generation writes a level's run properties\nthrough the shared rPr builder. `docx-markdoc create` writes `w:u\nw:val=\"none\"` there to keep a legal heading's label plain under a heading\nstyle that underlines its text, or a single underline to underline the label\nalone, and reads the label's effective formatting back as the level's run\nproperties over the heading style's.",
+      "evidence": [
+        {
+          "kind": "source",
+          "path": "packages/docx-core/src/generation/emit/numbering-part.ts"
+        },
+        {
+          "kind": "source",
+          "path": "packages/docx-markdoc/src/create/profile.ts"
+        },
+        {
+          "kind": "source",
+          "path": "packages/docx-markdoc/src/create/readback.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-markdoc/src/create/heading-formats.test.ts"
         }
       ]
     },
@@ -7531,6 +7591,20 @@
       ]
     },
     {
+      "id": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:u",
+      "schemaPath": "spec-compliance/ecma-376/schemas/transitional/wml.xsd",
+      "conformanceClass": "transitional",
+      "targetNamespace": "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+      "kind": "element",
+      "name": "u",
+      "occurrences": [
+        {
+          "contextPath": "schema/group:EG_RPrBase/choice/element:u",
+          "declaredType": "CT_Underline"
+        }
+      ]
+    },
+    {
       "id": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:vAlign",
       "schemaPath": "spec-compliance/ecma-376/schemas/transitional/wml.xsd",
       "conformanceClass": "transitional",
@@ -7588,6 +7662,19 @@
       "occurrences": [
         {
           "contextPath": "schema/type:CT_Fonts"
+        }
+      ]
+    },
+    {
+      "id": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:CT_Lvl",
+      "schemaPath": "spec-compliance/ecma-376/schemas/transitional/wml.xsd",
+      "conformanceClass": "transitional",
+      "targetNamespace": "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+      "kind": "type",
+      "name": "CT_Lvl",
+      "occurrences": [
+        {
+          "contextPath": "schema/type:CT_Lvl"
         }
       ]
     },

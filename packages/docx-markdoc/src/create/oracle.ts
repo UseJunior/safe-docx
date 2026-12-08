@@ -2,7 +2,7 @@ import Markdoc, { type Node as MarkdocNode } from '@markdoc/markdoc';
 import { keepsPreviousWithNext, runInKeepsWithNext } from './keep-next-rules.js';
 import { parseCreationFrontmatter } from './validate.js';
 import { applyCreationNotes, type CreationNotesOptions } from './notes.js';
-import { resolveCreationProfile } from './profile.js';
+import { HEADING_FORMAT_LEVELS, resolveCreationProfile } from './profile.js';
 
 /**
  * Independent round-trip oracle for `docx-markdoc create` (#1185).
@@ -157,6 +157,12 @@ export type SourceBodyEntry = {
   leaderTabs?: { offsets: number[]; leaders: string };
   /** A signature block's paragraph (a following signer is not a first signer). */
   signer?: true;
+  /**
+   * A `##` or `###` heading whose level the style profile's `headingFormats`
+   * shows in capitals (`w:caps`): the text stays as written, and a rendered
+   * PDF shows it upper-cased (#1758).
+   */
+  caps?: true;
 };
 
 /** The character each tab leader draws, as LibreOffice exports it to a PDF text layer. */
@@ -955,7 +961,9 @@ export function projectSourceText(source: string, options: { reader?: Projection
       reach(node);
       const text = textOf(node);
       if (node.type === 'heading' && node.attributes.id !== undefined) targets[String(node.attributes.id)] = scanMarks(text).text;
-      push(text, node, label === undefined ? {} : { marker: label });
+      const level = node.type === 'heading' ? HEADING_FORMAT_LEVELS[Number(node.attributes.level) - 2] : undefined;
+      const caps = level !== undefined && profile.headingFormats?.[level]?.caps === true;
+      push(text, node, { ...(label === undefined ? {} : { marker: label }), ...(caps ? { caps: true as const } : {}) });
     }
   }
   const footnotes = references.map((id) => ({ id, paragraphs: (notes.get(id) ?? []).map((paragraph) => paragraph.text) }));
@@ -1293,7 +1301,8 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
   // extra PDF text.
   const entryText = (entry: SourceBodyEntry, first: number): { words: string[]; after: Array<string | undefined>; before?: string } => {
     const { leaderTabs } = entry;
-    if (!leaderTabs) return { words: words(withFootnoteMarks(entry.text, entry.footnoteMarks, first)), after: [] };
+    // A heading in capitals shows its words upper-cased; the footnote mark sentinels and digits are unchanged.
+    if (!leaderTabs) return { words: words(withFootnoteMarks(entry.text, entry.footnoteMarks, first)).map((word) => (entry.caps ? word.toUpperCase() : word)), after: [] };
     let text = '';
     let at = 0;
     const offsets = new Set(leaderTabs.offsets);
