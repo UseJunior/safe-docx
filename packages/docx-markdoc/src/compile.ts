@@ -70,6 +70,42 @@ import type {
 
 const FORMATTING_DIAGNOSTIC_LIMIT = 8;
 
+/** Every inline content control in the main document part, serialized in document order. */
+async function inlineContentControlXml(buffer: Buffer): Promise<string[]> {
+  const xml = await (await JSZip.loadAsync(buffer)).file('word/document.xml')?.async('string');
+  if (!xml) return [];
+  return (Array.from(parseXml(xml).getElementsByTagNameNS(OOXML.W_NS, 'sdt')) as Element[])
+    .filter((sdt) => {
+      const parent = sdt.parentNode as Element | null;
+      return parent?.namespaceURI === OOXML.W_NS && parent.localName === W.p;
+    })
+    .map((sdt) => sdt.toString());
+}
+
+/**
+ * Compile never adds, removes or changes an inline content control, so the
+ * clean and tracked documents hold the source's controls byte for byte, in
+ * order. Checked before annotations are projected (a comment may anchor
+ * inside a control).
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.5.2.31
+ * @see https://github.com/UseJunior/safe-docx/issues/1748
+ */
+async function verifyContentControlsPreserved(source: Buffer, clean: Buffer, tracked: Buffer): Promise<void> {
+  const expected = await inlineContentControlXml(source);
+  for (const [projection, buffer] of [['clean', clean], ['tracked', tracked]] as const) {
+    const actual = await inlineContentControlXml(buffer);
+    const index = actual.length === expected.length ? actual.findIndex((xml, position) => xml !== expected[position]) : Math.min(actual.length, expected.length);
+    if (index >= 0) {
+      throw new DocxMarkdocError(
+        'CONTENT_CONTROL_PROJECTION_FAILED',
+        `The ${projection} document does not keep the source's inline content controls byte for byte (control ${index + 1} of ${expected.length}).`,
+        { projection, controlIndex: index, sourceControls: expected.length, outputControls: actual.length },
+      );
+    }
+  }
+}
+
 async function documentXml(buffer: Buffer): Promise<string> {
   const zip = await JSZip.loadAsync(buffer);
   const xml = await zip.file('word/document.xml')?.async('string');
@@ -586,14 +622,7 @@ function assertContentControlHunks(
 ): void {
   for (const hunk of hunks) {
     for (const control of controls) {
-      if (hunk.start === hunk.end) {
-        if (hunk.start > control.start && hunk.start < control.end) throw contentControlError('inside', operationId, paragraphId, control);
-        continue;
-      }
-      const overlaps = control.start === control.end
-        ? hunk.start < control.start && hunk.end > control.start
-        : hunk.start < control.end && hunk.end > control.start;
-      if (!overlaps) continue;
+      if (!hunkTouchesControl(hunk, control)) continue;
       const inside = hunk.start >= control.start && hunk.end <= control.end;
       throw contentControlError(inside ? 'inside' : 'crosses-edge', operationId, paragraphId, control);
     }
@@ -721,6 +750,14 @@ function changedRetainedProperties(run: Element, format: RetainedFormat): Array<
   return changed.sort();
 }
 
+/** The source interval a retain-format span over common text maps back to. */
+function retainedSourceRange(span: Pick<RetainedFormatSpan, 'start' | 'end'>, hunks: readonly TextHunk[]): { sourceStart: number; sourceEnd: number } {
+  const delta = hunks
+    .filter((hunk) => hunk.revisedEnd <= span.start)
+    .reduce((sum, hunk) => sum + hunk.replacement.length - (hunk.end - hunk.start), 0);
+  return { sourceStart: span.start - delta, sourceEnd: span.end - delta };
+}
+
 function mapRetainedSpan(
   operationId: string,
   paragraphId: string,
@@ -738,11 +775,7 @@ function mapRetainedSpan(
   if (overlapsChange) {
     throw new DocxMarkdocError('NON_COMMON_RETAINED_SCOPE', `Operation ${operationId} retain-format span overlaps changed text.`);
   }
-  const delta = hunks
-    .filter((hunk) => hunk.revisedEnd <= span.start)
-    .reduce((sum, hunk) => sum + hunk.replacement.length - (hunk.end - hunk.start), 0);
-  const sourceStart = span.start - delta;
-  const sourceEnd = span.end - delta;
+  const { sourceStart, sourceEnd } = retainedSourceRange(span, hunks);
   const touched = sourceSpans.filter((candidate) => candidate.start < sourceEnd && candidate.end > sourceStart);
   if (touched.length === 0 || sourceStart < 0 || sourceEnd <= sourceStart) {
     throw new DocxMarkdocError('NON_COMMON_RETAINED_SCOPE', `Operation ${operationId} retain-format span cannot be mapped to source text.`);
@@ -921,11 +954,23 @@ export function placeInsertionHunks(hunks: TextHunk[], spans: RunSpan[], source:
 function bodyTextHunks(before: string, after: string, paragraph: Element, declaresFormatting: boolean): TextHunk[] {
   const scan = paragraphContentControls(paragraph);
   const controls = scan.unsupported ? [] : scan.controls;
-  const hunks = (controls.length > 0 ? controlAlignedHunks(before, after, controls) : undefined) ?? textHunks(before, after);
+  let hunks = textHunks(before, after);
+  // The plain diff stands unless it reaches into a control; only then align each control as a unit.
+  if (controls.length > 0 && hunks.some((hunk) => controls.some((control) => hunkTouchesControl(hunk, control)))) {
+    hunks = controlAlignedHunks(before, after, controls) ?? hunks;
+  }
   if (declaresFormatting) return hunks;
   // A content control's edges are markers too: an insertion never slides into or across a control.
   const controlEdges = controls.flatMap((control) => [control.start, control.end]);
   return placeInsertionHunks(hunks, runSpans(paragraph), before, [...rangeMarkerOffsets(paragraph), ...controlEdges]);
+}
+
+/** Whether a hunk changes a control: the overlap rule `assertContentControlHunks` refuses. */
+function hunkTouchesControl(hunk: Pick<TextHunk, 'start' | 'end'>, control: Pick<InlineContentControl, 'start' | 'end'>): boolean {
+  if (hunk.start === hunk.end) return hunk.start > control.start && hunk.start < control.end;
+  return control.start === control.end
+    ? hunk.start < control.start && hunk.end > control.start
+    : hunk.start < control.end && hunk.end > control.start;
 }
 
 /** Bound on segment alignments tried while placing content controls in the after state. */
@@ -986,16 +1031,21 @@ function controlAlignedHunks(before: string, after: string, controls: readonly I
     if (evaluations > CONTROL_ALIGNMENT_LIMIT) {
       throw new DocxMarkdocError(
         'FORMATTING_ALIGNMENT_TOO_COMPLEX',
-        `Paragraph alignment around content controls needs more than ${CONTROL_ALIGNMENT_LIMIT} placements; split the change into smaller source units.`,
+        `Paragraph alignment around content controls needs more than ${CONTROL_ALIGNMENT_LIMIT} placements because a control's text repeats too often in the paragraph; make the edit in Word.`,
       );
     }
     return shiftHunks(textHunks(before.slice(sourceStart, sourceStop), after.slice(revisedStart, revisedStop)), sourceStart, revisedStart);
   };
-  for (const control of controls) {
+  for (const [index, control] of controls.entries()) {
     let candidates: number[];
     if (control.text.length === 0) {
+      // Where the whole-text diff puts it, right after the previous control's
+      // placement, or right before an occurrence of the next control's text.
       whole ??= textHunks(before, after);
-      candidates = emptyControlCandidates(control.start, whole);
+      const following = controls.slice(index + 1).find((candidate) => candidate.text.length > 0);
+      const beforeNext: number[] = [];
+      for (let at = following ? after.indexOf(following.text) : -1; at >= 0; at = after.indexOf(following!.text, at + 1)) beforeNext.push(at);
+      candidates = [...new Set([...emptyControlCandidates(control.start, whole), ...states.keys(), ...beforeNext])].sort((left, right) => left - right);
     } else {
       candidates = [];
       for (let index = after.indexOf(control.text); index >= 0; index = after.indexOf(control.text, index + 1)) candidates.push(index);
@@ -1038,7 +1088,8 @@ function paragraphMarkTemplate(paragraph: Element): Element {
   if (markProperties) {
     const rPr = markProperties.cloneNode(true) as Element;
     for (const child of Array.from(rPr.childNodes)) {
-      if (child.nodeType === 1 && ['ins', 'del', 'moveFrom', 'moveTo', 'rPrChange'].includes((child as Element).localName)) rPr.removeChild(child);
+      // Revision markers, and the mark-only hidden/math flags (a style separator's vanish would hide the typed text).
+      if (child.nodeType === 1 && ['ins', 'del', 'moveFrom', 'moveTo', 'rPrChange', 'vanish', 'specVanish', 'oMath'].includes((child as Element).localName)) rPr.removeChild(child);
     }
     run.appendChild(rPr);
   }
@@ -2023,6 +2074,11 @@ function assertContentControlEdits(operations: readonly EditOperation[], source:
     const original = source.getParagraphTextById(operation.id) ?? '';
     const hunks = bodyTextHunks(original, operation.revisedText, paragraph, declaresFormatting(bodyFormatDeclaration(operation)));
     assertContentControlHunks(operation.operationId, operation.id, hunks, controls);
+    for (const span of operation.retainedFormatSpans ?? []) {
+      const { sourceStart, sourceEnd } = retainedSourceRange(span, hunks);
+      const control = controls.find((candidate) => sourceStart < candidate.end && sourceEnd > candidate.start);
+      if (control) throw contentControlError('retain-format', operation.operationId, operation.id, control);
+    }
   }
 }
 
@@ -2816,6 +2872,7 @@ export async function compileMarkdoc(
   // A no-operation replay has no comparison to represent. Preserve the exact
   // source package instead of needlessly reassembling relationship IDs and
   // turning package-normalization noise into a false formatting failure.
+  if (comparison) await verifyContentControlsPreserved(sourceBuffer, clean, comparison.document);
   let tracked = comparison?.document ?? sourceBuffer;
   if (materializations.length > 0) {
     const identity = resolvedCompilation.commentIdentity!;

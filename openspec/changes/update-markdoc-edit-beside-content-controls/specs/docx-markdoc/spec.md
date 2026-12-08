@@ -7,8 +7,9 @@ inline content controls (`w:sdt` children of the paragraph) when no hunk of
 the edit reaches inside a control. Each such control SHALL be kept as one
 opaque atom: its `w:sdt` element, including `w:sdtPr` (alias, tag,
 placeholder and data binding) and its content, SHALL be byte-identical in the
-clean output and the tracked output, and no revision SHALL be written inside
-it. A pure insertion at a control's edge SHALL be written outside the
+clean output and the tracked output, which compile SHALL verify, failing
+with `CONTENT_CONTROL_PROJECTION_FAILED` otherwise, and no revision SHALL be
+written inside it. A pure insertion at a control's edge SHALL be written outside the
 control, and the diff SHALL align each control as one unit rather than
 by its tokens. Generated text SHALL take its run formatting from runs
 outside every control, or from the paragraph mark when the paragraph has no
@@ -26,7 +27,8 @@ editable.
 - **WHEN** canonical Markdoc changes words before the control, after it, or removes the whole run before it
 - **THEN** the certificate SHALL pass, and the clean and tracked outputs SHALL hold the source's inline control byte for byte with no revision inside it
 - **AND** the clean output and the accept-all projection SHALL hold the revised text, and the reject-all projection the source text
-- **AND** an edit of plain text that shares a word with the control, or that repeats the control's text before or after it, SHALL compile the same way
+- **AND** an edit of plain text that shares a word with the control, or that repeats the control's text before or after it, or beside an empty control placed by its neighbours, SHALL compile the same way
+- **AND** a tracked output that loses a byte of a control SHALL fail with `CONTENT_CONTROL_PROJECTION_FAILED`
 
 #### Scenario: [SDX-MDOC-SDT-02] an insertion at either edge of an inline control is written outside the control
 - **GIVEN** the imported paragraph, and a signature line "By: " whose control ends the paragraph and is its longest run
@@ -36,8 +38,8 @@ editable.
 
 #### Scenario: [SDX-MDOC-SDT-03] an edit inside an inline control or across its edge is refused naming the control
 - **GIVEN** the imported paragraph
-- **WHEN** an edit replaces the control's text, inserts a word inside it, removes text spanning its edge, or deletes the paragraph
-- **THEN** compile and validation SHALL fail with `CONTENT_CONTROL_EDIT_UNSUPPORTED` and reason `inside`, `crosses-edge` or `delete-paragraph`
+- **WHEN** an edit replaces the control's text, inserts a word inside it, removes text spanning its edge, retains formatting inside it, or deletes the paragraph
+- **THEN** compile and validation SHALL fail with `CONTENT_CONTROL_EDIT_UNSUPPORTED` and reason `inside`, `crosses-edge`, `retain-format` or `delete-paragraph`
 - **AND** the diagnostic SHALL name the control as "Company Name" with tag "company_name" and carry its text
 
 #### Scenario: [SDX-MDOC-SDT-04] an inline control in a table cell is kept while the text beside it changes, and block controls stay editable

@@ -229,14 +229,21 @@ alias and tag, for an edit that:
 - deletes the paragraph that holds it (`delete-paragraph`);
 - uses `retain-format` on text inside it (`retain-format`).
 
+The certificate then checks the clean and tracked documents hold every
+source control byte for byte, in order, and fails with
+`CONTENT_CONTROL_PROJECTION_FAILED` otherwise (for example, the tracked
+comparison drops an empty `w:t` inside a control).
+
 Change the text inside a control, or delete it, in Word.
 
 A control nested inside another inline element (a tracked change, smart tag
 or custom XML element) has no edge compile can write beside, so its
 paragraph is read-only and an edit of it fails with
 `CONTENT_CONTROL_EDIT_UNSUPPORTED` (reason `nested-content-control`). A
-control in a paragraph with a cross-reference, another field or a hyperlink
-keeps that paragraph read-only, as those structures already do.
+control in a paragraph with a cross-reference, a complex field (`w:fldChar`)
+or a hyperlink keeps that paragraph read-only, as those structures already
+do; a simple field (`w:fldSimple`) beside a control follows the same rules as
+anywhere else.
 
 `ImportResult.contentControls` lists each `protected` control (paragraph,
 offsets in its text, text, alias, tag) and each `readOnly` paragraph with

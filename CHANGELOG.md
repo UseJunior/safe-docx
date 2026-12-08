@@ -13,7 +13,9 @@
   formatting from text outside it. An edit inside a control, across its
   edge, deleting its paragraph or retaining formatting inside it fails with
   `CONTENT_CONTROL_EDIT_UNSUPPORTED`, naming the control's alias and tag, in
-  compile and in `validate`. A control nested in another inline element
+  compile and in `validate`, and the certificate fails with
+  `CONTENT_CONTROL_PROJECTION_FAILED` if the clean or tracked document does
+  not keep every control byte for byte. A control nested in another inline element
   keeps its paragraph read-only. `ImportResult.contentControls` and new CLI
   lines list the protected controls and read-only paragraphs, so import and
   compile agree on what is editable. Block-level controls work as before.

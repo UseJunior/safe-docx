@@ -174,6 +174,16 @@ describe('editing beside inline content controls', () => {
       await compileBeside('<w:p>' + run('pre') + inlineControl('Acme', '1111111') + run(' signs.') + '</w:p>', 'preAcme signs.', 'postAcme signs.');
       await compileBeside('<w:p>' + run('Acme ') + inlineControl('Acme', '2222222') + run(' signs.') + '</w:p>', 'Acme Acme signs.', 'Acme signs.');
       await compileBeside('<w:p>' + inlineControl('Acme', '3333333') + run(' Acme signs.') + '</w:p>', 'Acme Acme signs.', 'Acme signs.');
+      // An empty control between two others sits where its neighbours put it.
+      const empty = '<w:sdt><w:sdtPr><w:alias w:val="Middle"/><w:tag w:val="middle"/><w:id w:val="3535353"/></w:sdtPr><w:sdtContent/></w:sdt>';
+      await compileBeside('<w:p>' + inlineControl('Acme', '3434343') + empty + inlineControl('Holdings', '3636363', 'Suffix', 'suffix') + '</w:p>', 'AcmeHoldings', 'ByAcmeHoldings');
+      // The certificate's negative control: the tracked comparison drops an empty w:t inside a control, so compile refuses that output.
+      const emptyText = await importDocxToMarkdoc(await buildDocxFromBodyXml('<w:p>' + inlineControl('Acme', '3838383') + inlineControl('', '3939393', 'Middle', 'middle') + run(' signs.') + '</w:p>'));
+      await expect(compileMarkdoc(emptyText.anchoredSource, change(emptyText.markdoc, 'Acme signs.', 'Acme signed.')))
+        .rejects.toMatchObject({ code: 'CONTENT_CONTROL_PROJECTION_FAILED', details: { projection: 'tracked', controlIndex: 1 } });
+      // A control whose text repeats often in the paragraph does not exhaust the alignment.
+      const repeated = `${'a '.repeat(1024)}pre `;
+      await compileBeside('<w:p>' + run(repeated) + inlineControl('a', '3737373') + run(' post.') + '</w:p>', `${repeated}a post.`, `${repeated.replace('pre ', 'new ')}a post.`);
     },
     TIMEOUT_MS,
   );
@@ -215,6 +225,9 @@ describe('editing beside inline content controls', () => {
       expect(insertion).toMatchObject({ code: 'CONTENT_CONTROL_EDIT_UNSUPPORTED', details: { reason: 'inside' } });
       const across = await refusal(INLINE_BODY, (markdoc) => change(markdoc, BODY_SENTENCE, BODY_SENTENCE.replace(' by Acme Holdings, Inc.', '')));
       expect(across).toMatchObject({ code: 'CONTENT_CONTROL_EDIT_UNSUPPORTED', details: { reason: 'crosses-edge' } });
+      const reformatted = await refusal('<w:p>' + run('pre') + inlineControl('Acme', '5656565') + run(' terms draft.') + '</w:p>',
+        (markdoc) => change(markdoc, 'preAcme terms draft.', 'post{% retain-format underline="single" %}Acme{% /retain-format %} terms final.'));
+      expect(reformatted).toMatchObject({ code: 'CONTENT_CONTROL_EDIT_UNSUPPORTED', details: { reason: 'retain-format' } });
       const deleted = await refusal(INLINE_BODY, (markdoc) => deleteParagraph(markdoc, BODY_SENTENCE));
       expect(deleted).toMatchObject({ code: 'CONTENT_CONTROL_EDIT_UNSUPPORTED', details: { reason: 'delete-paragraph' } });
     },
