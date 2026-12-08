@@ -38,6 +38,8 @@ import { DEFAULT_COMPARE_REVISION_GROUPING } from '../compare-types.js';
 import { compareDocumentsAtomizer } from '../tagged/pipeline.js';
 import { renameBookmarkTargetsInXml } from '../tagged/bookmarkProjectionCompatibility.js';
 import { resolveEffectiveStoryBindings } from '../tagged/effectiveStoryBindings.js';
+import { alignEvenAndOddHeaders } from '../tagged/evenAndOddHeadersAlignment.js';
+import { settingsXmlFromParts } from '../tagged/settingsPart.js';
 import { normalizeVolatilePagerefCachesForComparison } from '../fieldComparisonSemantics.js';
 import {
   acceptAllChanges,
@@ -173,7 +175,7 @@ function storyBindings(documentXml: string, parts: RevisionFidelityParts) {
   return resolveEffectiveStoryBindings({
     documentXml,
     relationshipsXml: parts['word/_rels/document.xml.rels'],
-    settingsXml: parts['word/settings.xml'],
+    settingsXml: settingsXmlFromParts(parts),
   }).slots.flatMap((slot) => (slot.targetPath ? [{ ...slot, targetPath: slot.targetPath }] : []));
 }
 
@@ -217,9 +219,12 @@ export async function finalPackageProofFailures(
 ): Promise<FinalPackageProofFailure[]> {
   const acceptors = options.acceptors ?? ['comparison', 'core'];
   const failures: FinalPackageProofFailure[] = [];
+  // The redline carries w:evenAndOddHeaders on when either input has it on
+  // (#1665), so each projection is held to its source read under that switch.
+  const aligned = await alignEvenAndOddHeaders(Buffer.from(original), Buffer.from(revised));
   const [source, intended, result] = await Promise.all([
-    readRevisionFidelityParts(original),
-    readRevisionFidelityParts(revised),
+    readRevisionFidelityParts(aligned.original),
+    readRevisionFidelityParts(aligned.revised),
     readRevisionFidelityParts(output),
   ]);
   const permitted = unrepresentedSlotKeys(options.unrepresentedChanges, result);
