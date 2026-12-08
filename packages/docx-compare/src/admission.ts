@@ -17,7 +17,13 @@
 import JSZip from 'jszip';
 import { assertSafeZipEntryNames, countOperation, parseXml } from '@usejunior/docx-core';
 import type { ComparisonLimits } from './compare-types.js';
-import { ComparisonError, ComparisonInputError, DocumentTooLargeError, comparisonOptionError } from './errors.js';
+import {
+  ComparisonError,
+  ComparisonInputError,
+  DocumentTooLargeError,
+  comparisonOptionError,
+  type ComparisonParagraphCounts,
+} from './errors.js';
 
 export type { ComparisonLimits };
 
@@ -497,23 +503,42 @@ export async function admitComparisonInput(
   return paragraphs;
 }
 
+/** What admission learned about a pair: each main part's paragraph count and the limit that applies. */
+export interface AdmittedComparisonInputs {
+  paragraphs: ComparisonParagraphCounts;
+  maxParagraphs: number;
+}
+
 /**
- * Admit both inputs, original first, then refuse the pair as
- * `DOCUMENT_TOO_LARGE` when either main document part holds more than
- * `maxParagraphs` paragraphs. The size check runs after both inputs pass
- * the archive checks, so the error carries both counts.
+ * Admit both inputs, original first, and count each main document part's
+ * paragraphs. The size limit is applied by {@link enforceParagraphLimit}
+ * once the comparison knows how many paragraphs it will actually compare:
+ * unchanged runs set aside before comparing do not count (#1740).
  */
 export async function admitComparisonInputs(
   original: unknown,
   revised: unknown,
   overrides: Partial<ComparisonLimits> | undefined,
-): Promise<void> {
+): Promise<AdmittedComparisonInputs> {
   const limits = resolveComparisonLimits(overrides);
   const paragraphs = {
     original: await admitComparisonInput(original, 'original', limits),
     revised: await admitComparisonInput(revised, 'revised', limits),
   };
-  if (Math.max(paragraphs.original, paragraphs.revised) > limits.maxParagraphs) {
-    throw new DocumentTooLargeError(paragraphs, limits.maxParagraphs);
+  return { paragraphs, maxParagraphs: limits.maxParagraphs };
+}
+
+/**
+ * Refuse the pair as `DOCUMENT_TOO_LARGE` when either side would compare
+ * more than the limit: `compared` when unchanged runs were set aside,
+ * otherwise each document's own count. Runs before any comparison work.
+ */
+export function enforceParagraphLimit(
+  admitted: AdmittedComparisonInputs,
+  compared?: ComparisonParagraphCounts,
+): void {
+  const counts = compared ?? admitted.paragraphs;
+  if (Math.max(counts.original, counts.revised) > admitted.maxParagraphs) {
+    throw new DocumentTooLargeError(counts, admitted.maxParagraphs, admitted.paragraphs);
   }
 }

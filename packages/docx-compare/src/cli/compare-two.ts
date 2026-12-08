@@ -27,7 +27,8 @@ const USAGE =
   'revisions already in the inputs keep their dates\n' +
   '  --ignore-formatting  Do not track formatting-only differences\n' +
   '  --revision-fidelity  Also verify every story of the final package against both inputs before writing it\n' +
-  '  --max-paragraphs <n>  Refuse either document past n paragraphs (DOCUMENT_TOO_LARGE; default ' +
+  '  --max-paragraphs <n>  Refuse when either side would compare more than n paragraphs, unchanged runs aside ' +
+  '(DOCUMENT_TOO_LARGE; default ' +
   DEFAULT_COMPARISON_LIMITS.maxParagraphs + '). Raise it together with the heap: ' +
   'NODE_OPTIONS=--max-old-space-size=<MB>\n' +
   '  --force            Overwrite the output file if it exists (refused by default)\n' +
@@ -90,8 +91,12 @@ export interface CompareCliErrorReport {
       family?: ComparisonErrorFamily;
       message: string;
       hint?: string;
-      /** `DOCUMENT_TOO_LARGE` only: both inputs' paragraph counts and the limit applied. */
+      /**
+       * `DOCUMENT_TOO_LARGE` only: the paragraphs each side would compare,
+       * each document's own count, and the limit applied.
+       */
       paragraphs?: { original: number; revised: number };
+      documentParagraphs?: { original: number; revised: number };
       limit?: number;
     };
   };
@@ -126,6 +131,9 @@ export function compareCliErrorReport(error: unknown): CompareCliErrorReport {
     const sizes = tooLarge
       ? {
           paragraphs: (error as { paragraphs: { original: number; revised: number } }).paragraphs,
+          ...((error as { documentParagraphs?: unknown }).documentParagraphs === undefined
+            ? {}
+            : { documentParagraphs: (error as { documentParagraphs: { original: number; revised: number } }).documentParagraphs }),
           limit: (error as { limit: number }).limit,
         }
       : {};
