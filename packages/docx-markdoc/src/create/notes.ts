@@ -20,7 +20,9 @@ import { NOTES_MODES, checkParseErrors, creationError, lineOf, parseCreationFron
  * In every mode the anchor text stays in the body as ordinary text, spaces
  * included. Whitespace at the start or end of an anchor is not part of what
  * the note covers (#1756): a comment's range and a footnote's reference sit on
- * the anchor text without it, and the whitespace stays beside them. Attributes
+ * the anchor text without it, and the whitespace stays beside them. An anchor
+ * may sit inside another (#1755), at any depth and on the same boundaries:
+ * comment ranges then overlap, and each footnote follows its own anchor. Attributes
  * of a rationale other than `for` and `visibility` are metadata: kept in the
  * source, never rendered.
  *
@@ -140,10 +142,15 @@ function misspelt(name: string, known: readonly string[]): string | undefined {
     || (candidate.length >= 4 && distance(fold(candidate), fold(name)) <= Math.min(2, Math.floor(candidate.length / 4))));
 }
 
-/** Check an anchor's content: text and soft breaks under bold, italic, underline or small caps, and some text. */
+/**
+ * Check an anchor's content: text and soft breaks under bold, italic, underline
+ * or small caps, and some text. A nested `{% ntd %}` (#1755) is checked as an
+ * anchor of its own when the walk reaches it.
+ */
 function checkAnchorContent(anchor: MarkdocNode): void {
   const visit = (node: MarkdocNode): void => {
     if (node.type === 'text' || node.type === 'softbreak') return;
+    if (node.type === 'tag' && node.tag === 'ntd') return;
     if (node.type === 'strong' || node.type === 'em' || (node.type === 'tag' && ANCHOR_FORMATTING_TAGS.has(node.tag ?? ''))) {
       node.children.forEach(visit);
       return;
@@ -183,8 +190,8 @@ function rationaleParagraphs(tag: MarkdocNode): MarkdocNode[][] {
 
 /**
  * Read and check a source's notes to draft without changing the tree. Fails
- * closed on an anchor without an id, a duplicate id, an anchor inside another
- * anchor or outside plain body text, a rationale away from the top level, a
+ * closed on an anchor without an id, a duplicate id, an anchor outside plain
+ * body text (an anchor inside another anchor is allowed, #1755), a rationale away from the top level, a
  * rationale whose `for` names no anchor, an anchor no rationale attaches to,
  * and a missing, misspelt or wrongly cased `for` or `visibility` (validated
  * against compile's rationale schema).
@@ -201,13 +208,12 @@ export function readSourceNotes(ast: MarkdocNode): SourceNotes {
     const tag = rationaleTag(node);
     if (tag) topLevelRationales.add(tag);
   }
-  const visit = (node: MarkdocNode, blocked: string | null, inAnchor: boolean, target: string | null = null): void => {
+  const visit = (node: MarkdocNode, blocked: string | null, target: string | null = null): void => {
     if (node.type === 'tag' && node.tag === 'rationale') {
       if (!topLevelRationales.has(node)) creationError('INVALID_RATIONALE', '{% rationale %} must stand at the top level, as a block of its own.', node);
       return;
     }
     if (node.type === 'tag' && node.tag === 'ntd') {
-      if (inAnchor) creationError('INVALID_NTD', '{% ntd %} cannot contain another {% ntd %}.', node);
       if (blocked) creationError('INVALID_NTD', `{% ntd %} cannot appear inside {% ${blocked} %}.`, node);
       const id = node.attributes.id;
       if (typeof id !== 'string' || !ID_RE.test(id)) creationError('INVALID_NTD', '{% ntd %} requires id="…": letters, digits, ".", "_" or "-", such as id="delivery-term".', node);
@@ -217,15 +223,15 @@ export function readSourceNotes(ast: MarkdocNode): SourceNotes {
       if (anchors.some((anchor) => anchor.id === id)) creationError('DUPLICATE_NTD_ID', `{% ntd id="${id}" %} is used more than once; each anchor needs its own id.`, node);
       checkAnchorContent(node);
       anchors.push({ id, text: plainText(node), ...(lineOf(node) === undefined ? {} : { line: lineOf(node)! }), node, ...(target === null ? {} : { target }), rationales: [] });
-      node.children.forEach((child) => visit(child, blocked, true, target));
+      node.children.forEach((child) => visit(child, blocked, target));
       return;
     }
     const nowBlocked = node.type === 'tag' && NO_ANCHOR_INSIDE.has(node.tag ?? '') ? node.tag! : blocked;
     // Each heading and list item is its own bookmark target (or none): a nested item does not inherit its parent's.
     const nowTarget = node.type === 'heading' || node.type === 'item' ? (typeof node.attributes.id === 'string' ? node.attributes.id : null) : target;
-    node.children.forEach((child) => visit(child, nowBlocked, inAnchor, nowTarget));
+    node.children.forEach((child) => visit(child, nowBlocked, nowTarget));
   };
-  ast.children.forEach((node) => visit(node, null, false));
+  ast.children.forEach((node) => visit(node, null));
 
   for (const node of ast.children) {
     const tag = rationaleTag(node);
@@ -359,7 +365,14 @@ export function applyCreationNotes(
     current.children.forEach(collectTargets);
   };
   collectTargets(ast);
+  // Comment texts in document order, whatever order the anchors are rewritten in.
   for (const anchor of notes.anchors) {
+    const rendered = anchor.rationales.filter((rationale) => noteRendering(rationale, settings) === 'comment');
+    if (rendered.length > 0) comments.set(anchor.id, rendered.map((rationale) => rationale.paragraphs.join(' ')));
+  }
+  // Innermost anchors first (#1755): a nested anchor is trimmed or unwrapped before the anchor holding it, so the
+  // whitespace it moves out of itself is still inside the outer anchor and the outer trim moves it out in turn.
+  for (const anchor of [...notes.anchors].reverse()) {
     const rendered = anchor.rationales.filter((rationale) => noteRendering(rationale, settings) !== null);
     if (settings.mode === 'comments' && rendered.length > 0 && anchor.target !== undefined && textTargets.has(anchor.target)) {
       creationError(
@@ -369,7 +382,6 @@ export function applyCreationNotes(
       );
     }
     if (settings.mode === 'comments' && rendered.length > 0) {
-      comments.set(anchor.id, rendered.map((rationale) => rationale.paragraphs.join(' ')));
       // The comment covers the anchor text without its edge whitespace, which stays in the body beside it (#1756).
       const { leading, trailing } = trimAnchorEdges(anchor.node);
       if (leading.length > 0 || trailing.length > 0) replaceInParent(ast, anchor.node, [...leading, anchor.node, ...trailing]);

@@ -64,7 +64,7 @@ for them with the same alarming opt-in compile uses (#1708).
   anchor is almost always a mistyped id and create has no warning channel), a
   malformed rationale (`INVALID_RATIONALE`: missing or miscased attribute,
   misspelt attribute, non-text content, not at the top level), a malformed or
-  misplaced anchor (`INVALID_NTD`: nested anchors, an anchor inside a
+  misplaced anchor (`INVALID_NTD`: an anchor inside a
   footnote, fill-in, literal text, TC entry or signer, content other than text,
   bold, italic, underline and small caps), and the opt-in outside comments
   mode (`INVALID_NOTES_MODE`).

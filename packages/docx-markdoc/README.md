@@ -1124,6 +1124,14 @@ such as an unclosed tag, and headings below `###`.
   comma, before the space. (As without notes, the space before a heading's or
   list item's `{% #id %}` annotation is dropped.)
 
+  An anchor may sit inside another anchor, at any depth and even on the same
+  boundaries:
+  `{% ntd id="outer" %}Sample Provider LLC, a {% ntd id="inner" %}[Delaware]{% /ntd %} limited liability company{% /ntd %}`.
+  In comments mode the comments overlap: the outer one covers the whole
+  phrase and the inner one "[Delaware]". In footnotes mode each footnote
+  follows its own anchor, so the inner reference comes right after
+  "[Delaware]" and the outer one after "company".
+
   An anchor holds text, bold, italic, `{% u %}` and `{% smallcaps %}`, and
   may sit in a heading, list item, quote or table cell, but not in a footnote,
   fill-in, literal text, TC entry or signer, nor in another anchor. A comment

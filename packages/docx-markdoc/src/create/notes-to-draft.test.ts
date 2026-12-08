@@ -300,7 +300,6 @@ describe('Traceability: notes to draft in created documents', () => {
         ['missing visibility', `Text {% ntd id="a" %}x{% /ntd %}.\n\n{% rationale for="a" %}Note.{% /rationale %}\n`, 'INVALID_RATIONALE'],
         ['miscased visibility', `Text {% ntd id="a" %}x{% /ntd %}.\n\n${note('a', 'Internal')}\n`, 'INVALID_RATIONALE'],
         ['misspelt attribute', `Text {% ntd id="a" %}x{% /ntd %}.\n\n{% rationale for="a" visibilty="internal" visibility="internal" %}Note.{% /rationale %}\n`, 'INVALID_RATIONALE'],
-        ['nested anchor', `Text {% ntd id="a" %}x {% ntd id="b" %}y{% /ntd %}{% /ntd %}.\n\n${note()}\n\n${note('b')}\n`, 'INVALID_NTD'],
         ['anchor in fill', `Text {% fill %}{% ntd id="a" %}x{% /ntd %}{% /fill %}.\n\n${note()}\n`, 'INVALID_NTD'],
         ['anchor in footnote', `Text{% fnref id="f" /%}.\n\n{% footnote id="f" %}See {% ntd id="a" %}x{% /ntd %}.{% /footnote %}\n\n${note()}\n`, 'INVALID_NTD'],
         ['anchor holding an xref', `## Term {% #term %}\n\nText {% ntd id="a" %}see {% xref to="term" /%}{% /ntd %}.\n\n${note()}\n`, 'INVALID_NTD'],
@@ -847,6 +846,140 @@ describe('Traceability: edge whitespace of note-to-draft anchors', () => {
       const widened = await failure(createDocumentFromMarkdoc(PRICE_SOURCES.trailing, { transformLowering: widen }));
       expect(widened?.code).toBe('CREATION_VERIFICATION_FAILED');
       expect((widened!.details as CreationCertificate).checks.notes!.placed.mismatches).toContain(`comment 1 covers space outside its anchor ${JSON.stringify(PRICE_ANCHOR)}`);
+    },
+  );
+
+  // Issue 1755: an anchor nested inside another anchor.
+  const NESTED_BEFORE = 'The Provider is ';
+  const NESTED_OUTER = 'Sample Provider LLC, a [Delaware] limited liability company';
+  const NESTED_INNER = '[Delaware]';
+  const NESTED_INNER_AT = NESTED_BEFORE.length + 'Sample Provider LLC, a '.length;
+  const NESTED_SENTENCE = `${NESTED_BEFORE}${NESTED_OUTER}.`;
+  const NESTED_SOURCE = [
+    'The Provider is {% ntd id="outer" %}Sample Provider LLC, a {% ntd id="inner" %}[Delaware]{% /ntd %} limited liability company{% /ntd %}.',
+    '',
+    '{% rationale for="outer" visibility="external-facing" %}Confirm the legal name.{% /rationale %}',
+    '',
+    '{% rationale for="inner" visibility="external-facing" %}Confirm the state.{% /rationale %}',
+    '',
+  ].join('\n');
+
+  conforming.openspec('[SDX-MDOC-NTD-13] an anchor nested inside another anchor gets its own note range')(
+    'Scenario: nested anchors give overlapping comments in comments mode',
+    async () => {
+      const created = await createDocumentFromMarkdoc(NESTED_SOURCE);
+      expect(created.certificate.passed).toBe(true);
+      expect(created.readback.paragraphs).toEqual([NESTED_SENTENCE]);
+      expect(await comments(created.docx)).toEqual([
+        { text: NESTED_OUTER, body: 'Confirm the legal name.' },
+        { text: NESTED_INNER, body: 'Confirm the state.' },
+      ]);
+      const outerEnd = NESTED_BEFORE.length + NESTED_OUTER.length;
+      const innerEnd = NESTED_INNER_AT + NESTED_INNER.length;
+      expect(created.readback.comments).toMatchObject([
+        { start: { paragraph: 0, offset: NESTED_BEFORE.length }, end: { paragraph: 0, offset: outerEnd }, text: NESTED_OUTER, body: ['Confirm the legal name.'], reference: { paragraph: 0, offset: outerEnd } },
+        { start: { paragraph: 0, offset: NESTED_INNER_AT }, end: { paragraph: 0, offset: innerEnd }, text: NESTED_INNER, body: ['Confirm the state.'], reference: { paragraph: 0, offset: innerEnd } },
+      ]);
+      expect(created.certificate.checks.notes?.placed).toMatchObject({ expected: 2, actual: 2, mismatches: [], negativeControlDetected: true });
+      expect(projectSourceText(NESTED_SOURCE).body.map((entry) => [entry.text, entry.noteAnchors])).toEqual([[NESTED_SENTENCE, [
+        { id: 'inner', start: NESTED_INNER_AT, end: innerEnd },
+        { id: 'outer', start: NESTED_BEFORE.length, end: outerEnd },
+      ]]]);
+      // The ranges overlap in the XML: outer start, inner start, inner end, outer end.
+      const document = parseXml((await parts(created.docx)).get('word/document.xml')!);
+      const marks = Array.from(document.getElementsByTagNameNS(W, '*'))
+        .filter((node) => node.localName === 'commentRangeStart' || node.localName === 'commentRangeEnd')
+        .map((node) => `${node.localName === 'commentRangeStart' ? 'start' : 'end'}:${node.getAttribute('w:id')}`);
+      expect(marks).toEqual(['start:1', 'start:2', 'end:2', 'end:1']);
+    },
+  );
+
+  conforming.openspec('[SDX-MDOC-NTD-13] an anchor nested inside another anchor gets its own note range')(
+    'Scenario: nested anchors put each footnote at the end of its own anchor, and none mode drops both',
+    async () => {
+      const footnoted = await createDocumentFromMarkdoc(NESTED_SOURCE, { notes: { mode: 'footnotes' } });
+      expect(footnoted.certificate.passed).toBe(true);
+      expect(footnoted.readback.paragraphs).toEqual([NESTED_SENTENCE]);
+      expect(footnoted.readback.footnoteReferences).toEqual([
+        { paragraph: 0, offset: NESTED_INNER_AT + NESTED_INNER.length },
+        { paragraph: 0, offset: NESTED_BEFORE.length + NESTED_OUTER.length },
+      ]);
+      expect(await footnotes(footnoted.docx)).toEqual([
+        [{ text: 'Note to Draft:', b: true }, { text: ' Confirm the state.' }],
+        [{ text: 'Note to Draft:', b: true }, { text: ' Confirm the legal name.' }],
+      ]);
+      const none = await createDocumentFromMarkdoc(NESTED_SOURCE, { notes: { mode: 'none' } });
+      expect(none.certificate.passed).toBe(true);
+      expect(none.readback.paragraphs).toEqual([NESTED_SENTENCE]);
+      expect(none.readback.comments).toEqual([]);
+    },
+  );
+
+  conforming.openspec('[SDX-MDOC-NTD-13] an anchor nested inside another anchor gets its own note range')(
+    'Scenario: same-boundary, three-deep and edge-whitespace nested anchors put each range on its own trimmed text',
+    async () => {
+      const note = (id: string, visibility = 'external-facing') => `{% rationale for="${id}" visibility="${visibility}" %}Note ${id}.{% /rationale %}`;
+      const cases: Array<{ name: string; source: string; sentence: string; ranges: Array<[string, string]>; refs: number[] }> = [
+        {
+          name: 'same boundaries',
+          source: `Pay {% ntd id="a" %}{% ntd id="b" %}the Price{% /ntd %}{% /ntd %} now.\n\n${note('a')}\n\n${note('b')}\n`,
+          sentence: 'Pay the Price now.',
+          ranges: [['the Price', 'Note a.'], ['the Price', 'Note b.']],
+          refs: ['Pay the Price'.length, 'Pay the Price'.length],
+        },
+        {
+          name: 'inner edge spaces at the outer start',
+          source: `Pay{% ntd id="o" %}{% ntd id="i" %} in cash {% /ntd %}or by wire {% /ntd %}today.\n\n${note('o')}\n\n${note('i')}\n`,
+          sentence: 'Pay in cash or by wire today.',
+          ranges: [['in cash or by wire', 'Note o.'], ['in cash', 'Note i.']],
+          refs: ['Pay in cash'.length, 'Pay in cash or by wire'.length],
+        },
+        {
+          name: 'outer edge spaces around an inner anchor at its end',
+          source: `Pay {% ntd id="o" %} by wire or {% ntd id="i" %}in cash {% /ntd %}{% /ntd %}today.\n\n${note('o')}\n\n${note('i')}\n`,
+          sentence: 'Pay  by wire or in cash today.',
+          ranges: [['by wire or in cash', 'Note o.'], ['in cash', 'Note i.']],
+          refs: ['Pay  by wire or in cash'.length, 'Pay  by wire or in cash'.length],
+        },
+        {
+          name: 'three deep with an internal note dropped',
+          source: `X {% ntd id="a" %}one {% ntd id="b" %}two {% ntd id="c" %}three{% /ntd %} four{% /ntd %} five{% /ntd %} Y.\n\n${note('a')}\n\n${note('b')}\n\n${note('c')}\n`,
+          sentence: 'X one two three four five Y.',
+          ranges: [['one two three four five', 'Note a.'], ['two three four', 'Note b.'], ['three', 'Note c.']],
+          refs: ['X one two three'.length, 'X one two three four'.length, 'X one two three four five'.length],
+        },
+      ];
+      for (const { name, source, sentence, ranges, refs } of cases) {
+        const created = await createDocumentFromMarkdoc(source);
+        expect(created.certificate.passed, name).toBe(true);
+        expect(created.readback.paragraphs, name).toEqual([sentence]);
+        expect(await comments(created.docx), name).toEqual(ranges.map(([text, body]) => ({ text, body })));
+        const footnoted = await createDocumentFromMarkdoc(source, { notes: { mode: 'footnotes' } });
+        expect(footnoted.certificate.passed, name).toBe(true);
+        expect(footnoted.readback.paragraphs, name).toEqual([sentence]);
+        expect(footnoted.readback.footnoteReferences.map((reference) => reference.offset), name).toEqual(refs);
+      }
+    },
+  );
+
+  conforming.openspec('[SDX-MDOC-NTD-13] an anchor nested inside another anchor gets its own note range')(
+    'Scenario: an outer comment shrunk to the inner text fails the placement check, and pull refuses nested notes',
+    async () => {
+      const shrink = (lowering: CreationLowering): CreationLowering => {
+        const spec = structuredClone(lowering.spec);
+        const paragraph = spec.sections[0]!.blocks[0] as Extract<(typeof spec.sections)[number]['blocks'][number], { kind: 'paragraph' }>;
+        const ends = paragraph.runs.map((run, index) => [run, index] as const).filter(([run]) => run.kind === 'commentRange' && run.edge === 'end');
+        const [, innerEnd] = ends[0]!;
+        const [outer, outerEnd] = ends[1]!;
+        paragraph.runs.splice(outerEnd, 1);
+        paragraph.runs.splice(innerEnd + 1, 0, outer);
+        return { ...lowering, spec };
+      };
+      const shrunk = await failure(createDocumentFromMarkdoc(NESTED_SOURCE, { transformLowering: shrink }));
+      expect(shrunk?.code).toBe('CREATION_VERIFICATION_FAILED');
+      expect((shrunk!.details as CreationCertificate).checks.notes!.placed.mismatches).toContain(`comment 1 does not cover exactly its anchor ${JSON.stringify(NESTED_OUTER)}`);
+      const created = await createDocumentFromMarkdoc(NESTED_SOURCE);
+      expect((await failure(pullCreationEdits({ source: NESTED_SOURCE, base: created, edited: created.docx })))?.code).toBe('PULL_NOTES_UNSUPPORTED');
     },
   );
 });
