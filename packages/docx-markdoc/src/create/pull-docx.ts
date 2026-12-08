@@ -412,14 +412,14 @@ function readParagraph(paragraph: Element, inTableCell: boolean): PullParagraph 
  * content controls and custom XML, which Word writes around page-number
  * footers and which `create` never writes.
  */
-function readBlocks(container: Element, out: PullParagraph[], inTableCell = false, elements: Element[] = [], tables: string[] = []): PullParagraph[] {
+function readBlocks(container: Element, out: PullParagraph[], inTableCell = false, elements: Element[] = [], tables: Element[] = []): PullParagraph[] {
   for (const node of elementChildren(container)) {
     if (isW(node, 'p')) {
       out.push(readParagraph(node, inTableCell));
       elements.push(node);
     }
     else if (isW(node, 'tbl')) {
-      if (!inTableCell) tables.push(tableSignature(node));
+      if (!inTableCell) tables.push(node);
       for (const row of elementChildren(node)) {
         const wrapped = row.namespaceURI === W && (row.localName === 'sdt' || row.localName === 'customXml');
         const rows: Element[] = isW(row, 'tr') ? [row] : wrapped ? Array.from((row as Element).getElementsByTagNameNS(W, 'tr')) : [];
@@ -439,12 +439,50 @@ function readBlocks(container: Element, out: PullParagraph[], inTableCell = fals
 
 /** Counts of each named element under `root`, kept when non-zero. */
 /**
+ * Whether a table style can draw table borders: the default table style
+ * (`w:default` on a `w:type="table"` style) declares a table or cell border
+ * collection anywhere in its definition. A table that names a style of its own
+ * (`w:tblStyle`) is judged by that element instead, as its signature keeps it.
+ */
+function defaultTableStyleDrawsBorders(stylesXml: string | null): boolean {
+  if (stylesXml === null) return false;
+  const style = Array.from(parseXml(stylesXml).getElementsByTagNameNS(W, 'style'))
+    .find((candidate) => attr(candidate, 'type') === 'table' && ['1', 'true', 'on'].includes(attr(candidate, 'default') ?? ''));
+  return style !== undefined && (style.getElementsByTagNameNS(W, 'tblBorders').length > 0 || style.getElementsByTagNameNS(W, 'tcBorders').length > 0);
+}
+
+/**
+ * What each edge of a table's `w:tblBorders` draws, in schema order: its line,
+ * `none` for an edge with no line (`w:val` `none` or `nil`), and for an edge
+ * left out, what the table style draws there (`style`), or `none` when no
+ * table style draws a border. An omitted edge takes the table style's border
+ * and an explicit "no border" overrides it, so the two read the same only when
+ * no style supplies one: then Word, which drops a created table's all-`none`
+ * borders on save, has not changed the table. A table that names its own style
+ * (`w:tblStyle`) keeps its borders as written.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.4.38
+ * @conformance ECMA-376 edition 5, Part 1 § 17.18.2
+ */
+function tableBordersSignature(tblPr: Element | undefined, styleDrawsBorders: boolean): string {
+  const borders = child(tblPr, 'tblBorders');
+  const written = (edge: Element) => `${edge.localName}(${attributeSignature(edge)})`;
+  if (child(tblPr, 'tblStyle')) return borders ? elementChildren(borders).map(written).join(' ') : '';
+  return ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map((name) => {
+    const edge = child(borders, name) ?? (name === 'left' ? child(borders, 'start') : name === 'right' ? child(borders, 'end') : undefined);
+    if (!edge) return `${name}(${styleDrawsBorders ? 'style' : 'none'})`;
+    return ['none', 'nil'].includes(attr(edge, 'val') ?? '') ? `${name}(none)` : written(edge);
+  }).join(' ');
+}
+
+/**
  * A table's structure and layout: its properties (but the cell margins Word
- * adds on save), its grid with the column widths, and per row its properties
- * and each cell's properties (span, merge, width, borders, shading,
+ * adds on save, and its borders read as what each edge draws), its grid
+ * with the column widths, and per row its properties and each cell's
+ * properties (span, merge, width, borders, shading,
  * alignment), nested tables included.
  */
-function tableSignature(table: Element): string {
+function tableSignature(table: Element, styleDrawsBorders: boolean): string {
   const grid = child(table, 'tblGrid');
   const columns = grid ? elementChildren(grid).filter((node) => isW(node, 'gridCol')).map((column) => attr(column, 'w') ?? '').join(',') : '';
   const properties = (element: Element | undefined, skip: readonly string[] = []): string => (element
@@ -452,7 +490,8 @@ function tableSignature(table: Element): string {
       .map((node) => `${node.localName}(${[attributeSignature(node), ...elementChildren(node).map((inner) => `${inner.localName}(${attributeSignature(inner)})`)].filter(Boolean).join(' ')})`).join(';')
     : '');
   // Word for Mac 16 writes w:tblCellMar on save of an unedited create table, and w:tblLook is display metadata: neither is an edit.
-  const tableProperties = properties(child(table, 'tblPr'), ['tblLook', 'tblCellMar']);
+  const tblPr = child(table, 'tblPr');
+  const tableProperties = `${properties(tblPr, ['tblLook', 'tblCellMar', 'tblBorders'])};borders(${tableBordersSignature(tblPr, styleDrawsBorders)})`;
   const rows: string[] = [];
   const rowsOf = (container: Element): Element[] => elementChildren(container).flatMap((node: Element): Element[] => {
     if (node.namespaceURI !== W) return [];
@@ -465,7 +504,7 @@ function tableSignature(table: Element): string {
       const span = child(tcPr, 'gridSpan');
       const vMerge = child(tcPr, 'vMerge');
       const hMerge = child(tcPr, 'hMerge');
-      const nested = elementChildren(cell).filter((node) => isW(node, 'tbl')).map(tableSignature);
+      const nested = elementChildren(cell).filter((node) => isW(node, 'tbl')).map((node) => tableSignature(node, styleDrawsBorders));
       const rest = properties(tcPr, ['gridSpan', 'vMerge', 'hMerge']);
       return `${span ? attr(span, 'val') : '1'}${vMerge ? `v${attr(vMerge, 'val') ?? 'continue'}` : ''}${hMerge ? `h${attr(hMerge, 'val') ?? 'continue'}` : ''}${rest ? `{${rest}}` : ''}${nested.length ? `[${nested.join(',')}]` : ''}`;
     });
@@ -778,8 +817,11 @@ export async function readPullDocx(buffer: Buffer): Promise<PullDocx> {
   const body = document.getElementsByTagNameNS(W, 'body').item(0);
   if (!body) throw new DocxMarkdocError('PULL_UNREADABLE_DOCX', 'The DOCX has no w:body.');
   const bodyElements: Element[] = [];
-  const tables: string[] = [];
-  const paragraphs = readBlocks(body, [], false, bodyElements, tables);
+  const tableElements: Element[] = [];
+  const paragraphs = readBlocks(body, [], false, bodyElements, tableElements);
+  const stylesXml = await readOptional('word/styles.xml');
+  const styleDrawsBorders = defaultTableStyleDrawsBorders(stylesXml);
+  const tables = tableElements.map((table) => tableSignature(table, styleDrawsBorders));
   const numberingXml = await readOptional('word/numbering.xml');
   labelParagraphs(bodyElements, paragraphs, readNumbering(numberingXml));
 
@@ -876,7 +918,7 @@ export async function readPullDocx(buffer: Buffer): Promise<PullDocx> {
     unsupported,
     footnotes,
     referenceTargets,
-    ...readStyles(await readOptional('word/styles.xml')),
+    ...readStyles(stylesXml),
     tables,
     evenPageStories,
     evenAndOddHeaders,

@@ -1,0 +1,284 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import JSZip from 'jszip';
+import { describe, expect } from 'vitest';
+import { parseXml, serializeXml } from '@usejunior/docx-core';
+import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
+import { creationGrammarHelp } from '../cli-help.js';
+import { defaultPdfRenderTools } from '../pdf/tools.js';
+import { runCreateCommand } from './cli-create.js';
+import { createDocumentFromMarkdoc } from './create.js';
+import { pullCreationEdits } from './pull.js';
+
+const TEST_FEATURE = 'add-created-table-borders';
+const test = testAllure
+  .epic('DOCX Markdoc')
+  .withLabels({
+    feature: TEST_FEATURE,
+    story: 'Issue 1197 borders on created tables',
+    severity: 'critical',
+  })
+  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.4.38' });
+
+const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+const EDGES = ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'] as const;
+
+/** A two-party notice table with a header row, and the same table with `borders` set. */
+function noticeTable(borders?: string): string {
+  return [
+    '# Notice Addresses',
+    '',
+    `{% table widths="40,60"${borders === undefined ? '' : ` borders="${borders}"`} %}`,
+    '* Party',
+    '* Address',
+    '---',
+    '* Acme Manufacturing, Inc.',
+    '* Attention: Jane Doe',
+    '---',
+    '* Northeast Logistics LLC',
+    '* Attention: John Smith',
+    '{% /table %}',
+    '',
+    'Notices are effective on receipt.',
+  ].join('\n');
+}
+
+/** Two signature blocks side by side, one cell per party, with a party name long enough to wrap in its column. */
+const SIGNATURE_TABLE = [
+  '# Stock Purchase Agreement',
+  '',
+  'IN WITNESS WHEREOF, the parties have executed this Agreement as of the date first written above.',
+  '',
+  '{% table borders="none" %}',
+  '---',
+  '* BUYER:\\',
+  '  ACME MANUFACTURING, INC.\\',
+  '  \\',
+  '  By: ______________________________\\',
+  '  Name: Jane Doe\\',
+  '  Title: Chief Executive Officer',
+  '* SELLER:\\',
+  '  NORTHEAST LOGISTICS LLC, a Delaware limited liability company\\',
+  '  \\',
+  '  By: ______________________________\\',
+  '  Name: John Smith\\',
+  '  Title: Manager',
+  '{% /table %}',
+  '',
+].join('\n');
+
+async function documentXml(docx: Buffer): Promise<Document> {
+  return parseXml(await (await JSZip.loadAsync(docx)).file('word/document.xml')!.async('string'));
+}
+
+/** Each `w:tblBorders` edge of the first table as `val/sz/color`, in document order. */
+async function tableEdges(docx: Buffer): Promise<Record<string, string>> {
+  const document = await documentXml(docx);
+  const borders = document.getElementsByTagNameNS(W, 'tblBorders').item(0)!;
+  expect(borders).toBeTruthy();
+  const edges = Array.from(borders.childNodes).filter((node): node is Element => node.nodeType === 1);
+  // The edges follow the CT_TblBorders sequence.
+  expect(edges.map((edge) => edge.localName)).toEqual([...EDGES]);
+  return Object.fromEntries(edges.map((edge) => [edge.localName, `${edge.getAttributeNS(W, 'val')}/${edge.getAttributeNS(W, 'sz')}/${edge.getAttributeNS(W, 'color')}`]));
+}
+
+async function expectCode(source: string, code: string, text?: RegExp): Promise<void> {
+  const error = await createDocumentFromMarkdoc(source).then(() => null, (caught: unknown) => caught as { code?: string; message?: string });
+  expect(error?.code, source).toBe(code);
+  if (text) expect(error?.message, source).toMatch(text);
+}
+
+/** The DOCX with its document part (and optionally its styles part) changed through the DOM. */
+async function edit(docx: Buffer, change: (document: Document) => void, styles?: (styles: Document) => void): Promise<Buffer> {
+  const zip = await JSZip.loadAsync(docx);
+  const document = parseXml(await zip.file('word/document.xml')!.async('string'));
+  change(document);
+  zip.file('word/document.xml', serializeXml(document));
+  if (styles) {
+    const part = parseXml(await zip.file('word/styles.xml')!.async('string'));
+    styles(part);
+    zip.file('word/styles.xml', serializeXml(part));
+  }
+  return zip.generateAsync({ type: 'nodebuffer' });
+}
+
+/** Word's own save of a created borderless table: the all-`none` w:tblBorders is gone and a default Normal Table style is added. */
+function wordSave(document: Document): void {
+  for (const borders of Array.from(document.getElementsByTagNameNS(W, 'tblBorders'))) borders.parentNode!.removeChild(borders);
+}
+function addDefaultTableStyle(withBorders: boolean): (styles: Document) => void {
+  return (styles) => {
+    const style = styles.createElementNS(W, 'w:style');
+    style.setAttributeNS(W, 'w:type', 'table');
+    style.setAttributeNS(W, 'w:default', '1');
+    style.setAttributeNS(W, 'w:styleId', 'TableNormal');
+    const name = styles.createElementNS(W, 'w:name');
+    name.setAttributeNS(W, 'w:val', 'Normal Table');
+    style.appendChild(name);
+    const tblPr = styles.createElementNS(W, 'w:tblPr');
+    if (withBorders) {
+      const borders = styles.createElementNS(W, 'w:tblBorders');
+      const top = styles.createElementNS(W, 'w:top');
+      top.setAttributeNS(W, 'w:val', 'single');
+      top.setAttributeNS(W, 'w:sz', '4');
+      borders.appendChild(top);
+      tblPr.appendChild(borders);
+    }
+    style.appendChild(tblPr);
+    styles.documentElement!.appendChild(style);
+  };
+}
+
+const tools = defaultPdfRenderTools();
+const pdftotext = tools.resolve('pdftotext');
+const pdftoppm = pdftotext ? path.join(path.dirname(pdftotext), 'pdftoppm') : null;
+const pdfToolsAvailable = Boolean(tools.resolve('soffice') && pdftotext && existsSync(pdftotext) && pdftoppm && existsSync(pdftoppm));
+
+/**
+ * The longest run of dark pixels in any row and in any column of a PDF's first
+ * page, rendered in grey at 144 dpi (2 pixels a point). A table rule is a long
+ * straight run; text gives only short ones, except a typed underscore rule,
+ * which is horizontal and no wider than its column.
+ */
+async function longestDarkRuns(pdf: string, dir: string): Promise<{ horizontal: number; vertical: number }> {
+  const stem = path.join(dir, path.basename(pdf, '.pdf'));
+  const result = await tools.run(pdftoppm!, ['-gray', '-r', '144', '-f', '1', '-l', '1', '-singlefile', pdf, stem]);
+  expect(result.code, result.stderr).toBe(0);
+  const bytes = readFileSync(`${stem}.pgm`);
+  const header = bytes.subarray(0, 64).toString('latin1').match(/^P5\s+(\d+)\s+(\d+)\s+(\d+)\s/u)!;
+  const [width, height] = [Number(header[1]), Number(header[2])];
+  const pixels = bytes.subarray(header[0].length);
+  const dark = (x: number, y: number) => pixels[y * width + x]! < 160;
+  let horizontal = 0;
+  let vertical = 0;
+  for (let y = 0; y < height; y++) for (let x = 0, run = 0; x < width; x++) horizontal = Math.max(horizontal, run = dark(x, y) ? run + 1 : 0);
+  for (let x = 0; x < width; x++) for (let y = 0, run = 0; y < height; y++) vertical = Math.max(vertical, run = dark(x, y) ? run + 1 : 0);
+  return { horizontal, vertical };
+}
+
+/** Every word of a PDF with its page (from 0) and box, from pdftotext -bbox. */
+async function pdfWords(pdf: string): Promise<Array<{ page: number; xMin: number; yMin: number; text: string }>> {
+  const result = await tools.run(pdftotext!, ['-bbox', pdf, '-']);
+  expect(result.code, result.stderr).toBe(0);
+  return result.stdout.split('<page ').slice(1).flatMap((page, index) => [...page.matchAll(/<word xMin="([^"]+)" yMin="([^"]+)" xMax="[^"]+" yMax="[^"]+">([^<]+)<\/word>/gu)]
+    .map(([, xMin, yMin, text]) => ({ page: index, xMin: Number(xMin), yMin: Number(yMin), text: text! })));
+}
+
+describe('Traceability: borders on created tables', () => {
+  test.openspec('[SDX-MDOC-TABLEBORDERS-01] borders writes every table edge, with or without a line')(
+    'Scenario: borders writes every table edge, with or without a line',
+    async () => {
+      const line = 'single/4/000000';
+      const none = 'none/0/auto';
+      const omitted = await createDocumentFromMarkdoc(noticeTable());
+      const all = await createDocumentFromMarkdoc(noticeTable('all'));
+      expect(await tableEdges(omitted.docx)).toEqual(Object.fromEntries(EDGES.map((edge) => [edge, line])));
+      // borders="all" is the default: the document part is the same as with no attribute.
+      expect(serializeXml(await documentXml(all.docx))).toBe(serializeXml(await documentXml(omitted.docx)));
+
+      const outer = await createDocumentFromMarkdoc(noticeTable('outer'));
+      expect(await tableEdges(outer.docx)).toEqual({ top: line, left: line, bottom: line, right: line, insideH: none, insideV: none });
+
+      const borderless = await createDocumentFromMarkdoc(noticeTable('none'));
+      expect(await tableEdges(borderless.docx)).toEqual(Object.fromEntries(EDGES.map((edge) => [edge, none])));
+      // No cell border and no table style can draw a line either.
+      const document = await documentXml(borderless.docx);
+      expect(document.getElementsByTagNameNS(W, 'tcBorders')).toHaveLength(0);
+      expect(document.getElementsByTagNameNS(W, 'tblStyle')).toHaveLength(0);
+      // The rest of the table is unchanged: the header row repeats, and the text reads back the same.
+      expect(document.getElementsByTagNameNS(W, 'tblHeader')).toHaveLength(1);
+      expect(borderless.readback.paragraphs).toEqual(omitted.readback.paragraphs);
+
+      const help = creationGrammarHelp().join('\n');
+      expect(help).toContain('table (widths, borders)');
+      expect(help).toContain('borders=all | outer | none (default all)');
+    },
+  );
+
+  test.openspec('[SDX-MDOC-TABLEBORDERS-02] a borders value outside its list fails closed')(
+    'Scenario: a borders value outside its list fails closed',
+    async () => {
+      await expectCode(noticeTable('nil'), 'INVALID_TABLE_BORDERS', /"all".*"outer".*"none".*got "nil" \(w:val="nil" is borders="none"\)/u);
+      await expectCode(noticeTable('inner'), 'INVALID_TABLE_BORDERS', /got "inner"/u);
+      await expectCode(noticeTable('None'), 'INVALID_TABLE_BORDERS');
+      await expectCode(noticeTable().replace('widths="40,60"', 'borders=false'), 'INVALID_TABLE_BORDERS', /got false/u);
+      await expectCode(noticeTable().replace('widths="40,60"', 'border="none"'), 'UNSUPPORTED_CREATION_ATTRIBUTE');
+    },
+  );
+
+  test.openspec('[SDX-MDOC-TABLEBORDERS-03] pull keeps borders on a borderless table and writes cell edits back')(
+    'Scenario: pull keeps borders on a borderless table and writes cell edits back',
+    async () => {
+      const source = SIGNATURE_TABLE;
+      const base = await createDocumentFromMarkdoc(source);
+      expect(await pullCreationEdits({ source, base, edited: base.docx })).toMatchObject({ complete: true, changes: [], diagnostics: [] });
+
+      // Word drops the all-none borders on save and adds a Normal Table style that draws none: the same table.
+      const saved = await edit(base.docx, wordSave, addDefaultTableStyle(false));
+      expect(await pullCreationEdits({ source, base, edited: saved })).toMatchObject({ complete: true, changes: [], diagnostics: [] });
+
+      // Where the default table style draws a border, the dropped edges would show it: reported, not ignored.
+      const styled = await edit(base.docx, wordSave, addDefaultTableStyle(true));
+      const styledPull = await pullCreationEdits({ source, base, edited: styled });
+      expect(styledPull.complete).toBe(false);
+      expect(styledPull.diagnostics.map((diagnostic) => diagnostic.code)).toEqual(['PULL_TABLE_STRUCTURE']);
+
+      // A reviewer who draws a line is reported too: pull does not write table layout.
+      const lined = await edit(base.docx, (document) => {
+        const top = document.getElementsByTagNameNS(W, 'tblBorders').item(0)!.getElementsByTagNameNS(W, 'top').item(0)!;
+        top.setAttributeNS(W, 'w:val', 'single');
+        top.setAttributeNS(W, 'w:sz', '4');
+      });
+      expect((await pullCreationEdits({ source, base, edited: lined })).diagnostics.map((diagnostic) => diagnostic.code)).toEqual(['PULL_TABLE_STRUCTURE']);
+
+      // A name edited in one party's cell of the Word-saved table is written into that cell's line only.
+      const renamed = await edit(saved, (document) => {
+        const text = Array.from(document.getElementsByTagNameNS(W, 't')).find((node) => node.textContent === 'Name: John Smith')!;
+        text.textContent = 'Name: John Q. Smith';
+      });
+      const pulled = await pullCreationEdits({ source, base, edited: renamed });
+      expect(pulled).toMatchObject({ complete: true, diagnostics: [], pulledSource: source.replace('Name: John Smith', 'Name: John Q. Smith') });
+      expect(pulled.pulledSource).toContain('{% table borders="none" %}');
+    },
+  );
+
+  test.openspec('[SDX-MDOC-TABLEBORDERS-04] a rendered page draws the lines borders asks for and no others')(
+    'Scenario: a rendered page draws the lines borders asks for and no others',
+    async () => {
+      if (!pdfToolsAvailable) return;
+      const dir = await mkdtemp(path.join(os.tmpdir(), 'sdx-table-borders-'));
+      try {
+        const build = async (name: string, source: string) => {
+          await writeFile(path.join(dir, `${name}.mdoc`), source);
+          const result = await runCreateCommand([path.join(dir, `${name}.mdoc`), path.join(dir, `${name}-out`), '--require-pdf']);
+          expect(result.pdf).toMatchObject({ status: 'passed' });
+          return { runs: await longestDarkRuns(result.outputs.pdf!, dir), words: await pdfWords(result.outputs.pdf!) };
+        };
+        // At 144 dpi the 6.5-inch table is 936 pixels wide; its two columns are 468 each, and the table is taller than 100.
+        const borderless = await build('none', SIGNATURE_TABLE);
+        expect(borderless.runs.vertical).toBeLessThan(40);
+        expect(borderless.runs.horizontal).toBeLessThan(468);
+        // The same table with lines: the edges span the table, so the check sees them.
+        for (const borders of ['outer', 'all']) {
+          const lined = await build(borders, SIGNATURE_TABLE.replace('borders="none"', `borders="${borders}"`));
+          expect(lined.runs.vertical).toBeGreaterThan(100);
+          expect(lined.runs.horizontal).toBeGreaterThan(900);
+        }
+
+        // Two columns: the seller's block starts at the second column (1-inch margin plus 3.25 inches, 306 pt), and
+        // the long name wraps inside it, so its second line starts there too, below the first.
+        const at = (text: string) => borderless.words.find((word) => word.text === text)!;
+        expect(at('BUYER:').xMin).toBeLessThan(80);
+        expect(Math.abs(at('SELLER:').xMin - 306)).toBeLessThan(12);
+        expect(Math.abs(at('SELLER:').yMin - at('BUYER:').yMin)).toBeLessThan(1);
+        expect(at('company').xMin).toBeGreaterThan(at('SELLER:').xMin - 2);
+        expect(at('company').yMin).toBeGreaterThan(at('NORTHEAST').yMin + 5);
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    },
+    300_000,
+  );
+});

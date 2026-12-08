@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- `docx-markdoc create` gives `{% table %}` a `borders` attribute (#1197):
+  `all` (the default, unchanged byte for byte) draws every edge and the rules
+  between cells, `outer` only the four edges, and `none` no line, for layout
+  tables such as signature blocks side by side. Every edge is written in
+  `w:tblBorders`, an edge without a line as `w:val="none"`, so no table style
+  can draw it; any other value fails with `INVALID_TABLE_BORDERS`. `pull` reads
+  a table's borders as what each edge draws, so a borderless table whose
+  `none` edges Word drops on save pulls as unchanged instead of being refused
+  with `PULL_TABLE_STRUCTURE`. The README's signature-page recipes gain a
+  borderless-table variant, one cell per party, in which a long party name
+  wraps inside its own column and each block pulls one party at a time.
+
 - `docx-markdoc compile` edits the text beside an inline content control
   (#1748). A paragraph holding a `w:sdt`, such as a company name bound to a
   custom XML part, was refused whole with `UNSUPPORTED_EDIT_STRUCTURE`, even

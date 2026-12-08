@@ -1320,8 +1320,9 @@ such as an unclosed tag, and headings below `###`.
   `tab` and `tabStops` (the WordprocessingML names) are named in the error
   as meaning `tabs` but not accepted.
 
-  These recipes use only `{% paragraph-layout %}` attributes. `<TAB>` marks a
-  TAB character.
+  These recipes use only `{% paragraph-layout %}` attributes, except the
+  last signature page, a borderless `{% table %}`. `<TAB>` marks a TAB
+  character.
 
   An exhibit index. The hanging indent and the stop are both at 1.5 inches,
   so each title starts at the stop, and a long title wraps under the title
@@ -1401,7 +1402,42 @@ such as an unclosed tag, and headings below `###`.
   reaches the first stop pushes its TABs to later stops, and a line that wraps
   moves the rest of the row. The paragraph reads back row by row (both party
   names, then both By lines), not one party after the other. For long names,
-  use stacked blocks.
+  use stacked blocks or a borderless table.
+
+  Side by side in a borderless table, each party's block is one cell, so a
+  long name wraps inside its own column and each block reads back, and pulls,
+  one party at a time: an edit to one party's name is written into that
+  cell's lines only. `borders="none"` draws no line, and the table starts
+  with `---`, so it has no header row (which would be bold and repeat). A cell
+  is one paragraph: `\` line breaks separate the party label, the party name,
+  a blank line, the By line, the name and the title, in plain capitals with
+  no bold or shading. A cell has no tab stops, so the signature rule is typed
+  underscores, 30 of them, which fit a column half of a 6.5-inch text width.
+  The page starts with `{% page-break /%}` and the IN WITNESS WHEREOF line,
+  with a half-inch first-line indent and kept with the table (a page break
+  cannot come right before a table):
+
+  ```markdoc
+  {% page-break /%}
+
+  {% paragraph-layout indent-first="0.5" keep-with-next=true %}IN WITNESS WHEREOF, the parties have executed this Agreement as of the date first written above.{% /paragraph-layout %}
+
+  {% table borders="none" %}
+  ---
+  * BUYER:\
+    ACME MANUFACTURING, INC.\
+    \
+    By: ______________________________\
+    Name: Jane Doe\
+    Title: Chief Executive Officer
+  * SELLER:\
+    NORTHEAST LOGISTICS LLC, a Delaware limited liability company\
+    \
+    By: ______________________________\
+    Name: John Smith\
+    Title: Manager
+  {% /table %}
+  ```
 
   `{% signer %}` stays the one-line form, a name and a date. When a reviewer
   fills in a block in Word, `pull` writes a fill-in replaced with plain text
@@ -1454,6 +1490,20 @@ such as an unclosed tag, and headings below `###`.
   do not mix with `heading-numbers` (`RUN_IN_WITH_HEADING_NUMBERS`), and a text
   or relative xref to one fails with `XREF_RUN_IN_FORM_UNSUPPORTED`. `pull`
   does not yet map edits inside run-in paragraphs; it reports them unmapped.
+- `{% table widths="50,50" borders="none" %}` holds one Markdoc table, each
+  cell one paragraph. `widths` sets the relative column widths, one positive
+  number per column (equal columns by default). `borders` is `all` (the
+  default: every edge and the rules between rows and columns, a single
+  half-point black line), `outer` (the four edges only) or `none` (no line,
+  for a layout table such as signature blocks side by side). An edge without
+  a line is written as `w:val="none"` rather than left out, so no table style
+  can draw it. Rows before the first `---` are the header row, bold and
+  repeated on each page; a table that starts with `---` has none. Any other
+  `borders` value fails with `INVALID_TABLE_BORDERS`. `pull` writes edits to
+  the cells' text but not table layout: widths or borders changed in Word are
+  reported (`PULL_TABLE_STRUCTURE`). Word drops a borderless table's `none`
+  edges on save when no table style draws a border; that reads as the same
+  table.
 - `{% toc /%}` writes a table of contents: a TOC field (`TOC \f \l "1-3" \n`,
   no page numbers) whose entries are already written, so it reads right before
   anyone updates fields. It lists each `##` and `###` heading (with its number

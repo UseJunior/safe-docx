@@ -1,5 +1,5 @@
 import type { Node as MarkdocNode } from '@markdoc/markdoc';
-import { bookmarkNameForSlug, type CrossReferenceNumber, type DraftingNoteSpec, type InlineSpec, type NumberingSpec, type ParagraphSpec, type TableSpec } from '@usejunior/docx-core';
+import { bookmarkNameForSlug, type CrossReferenceNumber, type DraftingNoteSpec, type InlineSpec, type NumberingSpec, type ParagraphSpec, type TableBorders, type TableSpec } from '@usejunior/docx-core';
 import type { BlockTagPlugin, InlineStyle, InlineTagPlugin, RenderApi, Theme } from '../markdocx/engine.js';
 import {
   CREATION_STYLE,
@@ -14,7 +14,7 @@ import {
 } from './profile.js';
 import { runInKeepsWithNext } from './keep-next-rules.js';
 import { CreationListNumbering, type HeadingNumberScheme, type RunInLevel } from './list-numbering.js';
-import { RUN_IN_TOC_LEVEL, paragraphLayoutValue, parseParagraphLayoutTabs, type ParagraphLayoutAlignment } from './validate.js';
+import { RUN_IN_TOC_LEVEL, paragraphLayoutValue, parseParagraphLayoutTabs, type ParagraphLayoutAlignment, type TableBordersValue } from './validate.js';
 
 type TextRun = Extract<InlineSpec, { kind: 'text' }>;
 type TableOfContentsEntryRun = Extract<InlineSpec, { kind: 'tableOfContentsEntry' }>;
@@ -338,6 +338,28 @@ function columnWidths(raw: unknown, columns: number, total: number): number[] {
 }
 
 /**
+ * The `w:tblBorders` of a `{% table borders=… %}`. `all` (the default) draws
+ * all six edges as a single half-point black line; `outer` draws the top,
+ * left, bottom and right edges and no rule between rows or columns
+ * (`insideH`, `insideV`); `none` draws no line. An edge without a line is
+ * still written, as `w:val="none"` ("no border"), rather than left out: an
+ * omitted `w:tblBorders` or edge takes the borders of the table's style, so
+ * only an explicit one keeps a style a reader or a later edit applies from
+ * drawing it. `w:val="nil"` means the same; `none` is the value docx-core
+ * writes.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.4.38
+ * @conformance ECMA-376 edition 5, Part 1 § 17.18.2
+ */
+export function tableBordersOf(value: TableBordersValue | undefined): TableBorders {
+  const line = { style: 'single' as const, sizeEighthPt: 4, colorHex: '000000' };
+  const none = { style: 'none' as const };
+  const edge = value === 'none' ? none : line;
+  const inside = value === 'outer' || value === 'none' ? none : line;
+  return { top: edge, bottom: edge, left: edge, right: edge, insideH: inside, insideV: inside };
+}
+
+/**
  * A `{% paragraph-layout %}` paragraph's runs with each TAB character of its
  * text as a tab run (`w:tab`, which moves to the paragraph's next tab stop)
  * instead of a character inside `w:t`. The tab run and the text either side keep
@@ -416,12 +438,11 @@ export function creationPlugins(
       renderBlock: (node, api) => {
         const grid = node.children.find((child) => child.type === 'table')!;
         const rows = grid.children.flatMap((group) => group.children.map((row) => ({ header: group.type === 'thead', cells: row.children })));
-        const border = { style: 'single' as const, sizeEighthPt: 4, colorHex: '000000' };
         const table: TableSpec = {
           kind: 'table',
           layout: 'fixed',
           columnWidthsTwips: columnWidths(node.attributes.widths, rows[0]!.cells.length, textWidthTwips(theme.profile)),
-          borders: { top: border, bottom: border, left: border, right: border, insideH: border, insideV: border },
+          borders: tableBordersOf(node.attributes.borders as TableBordersValue | undefined),
           rows: rows.map((row) => ({
             ...(row.header ? { header: true } : {}),
             cells: row.cells.map((cell) => {
