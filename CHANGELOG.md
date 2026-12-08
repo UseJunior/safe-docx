@@ -9,8 +9,8 @@
   mode the comment ranges overlap, the outer comment covering the whole
   phrase and the inner one only its own words; in footnotes mode each
   footnote follows the end of its own anchor. Nesting may go any depth, and
-  anchors may share boundaries. Edge whitespace in either anchor stays in the
-  body outside both ranges. `pull` still refuses a source with notes. (#1755)
+  anchors may share boundaries. Each range leaves out the whitespace at its
+  own anchor's edges, which stays in the body. `pull` still refuses a source with notes. (#1755)
 
 - `docx-markdoc create` formats legal headings and their numbering labels
   from the style profile. `headingFormats` sets, for level `"1"` (`##`,

@@ -916,7 +916,7 @@ describe('Traceability: edge whitespace of note-to-draft anchors', () => {
   );
 
   conforming.openspec('[SDX-MDOC-NTD-13] an anchor nested inside another anchor gets its own note range')(
-    'Scenario: same-boundary, three-deep and edge-whitespace nested anchors put each range on its own trimmed text',
+    'Scenario: same-boundary, three-deep and edge-whitespace and mixed-visibility nested anchors put each range on its own trimmed text',
     async () => {
       const note = (id: string, visibility = 'external-facing') => `{% rationale for="${id}" visibility="${visibility}" %}Note ${id}.{% /rationale %}`;
       const cases: Array<{ name: string; source: string; sentence: string; ranges: Array<[string, string]>; refs: number[] }> = [
@@ -942,11 +942,25 @@ describe('Traceability: edge whitespace of note-to-draft anchors', () => {
           refs: ['Pay  by wire or in cash'.length, 'Pay  by wire or in cash'.length],
         },
         {
-          name: 'three deep with an internal note dropped',
+          name: 'three deep',
           source: `X {% ntd id="a" %}one {% ntd id="b" %}two {% ntd id="c" %}three{% /ntd %} four{% /ntd %} five{% /ntd %} Y.\n\n${note('a')}\n\n${note('b')}\n\n${note('c')}\n`,
           sentence: 'X one two three four five Y.',
           ranges: [['one two three four five', 'Note a.'], ['two three four', 'Note b.'], ['three', 'Note c.']],
           refs: ['X one two three'.length, 'X one two three four'.length, 'X one two three four five'.length],
+        },
+        {
+          name: 'internal outer note dropped around a rendered inner note',
+          source: `Pay {% ntd id="o" %}a {% ntd id="i" %}b{% /ntd %} c{% /ntd %} now.\n\n${note('o', 'internal')}\n\n${note('i')}\n`,
+          sentence: 'Pay a b c now.',
+          ranges: [['b', 'Note i.']],
+          refs: ['Pay a b'.length],
+        },
+        {
+          name: 'internal inner note dropped inside a rendered outer note',
+          source: `Pay {% ntd id="o" %}a {% ntd id="i" %}b{% /ntd %} c{% /ntd %} now.\n\n${note('o')}\n\n${note('i', 'internal')}\n`,
+          sentence: 'Pay a b c now.',
+          ranges: [['a b c', 'Note o.']],
+          refs: ['Pay a b c'.length],
         },
       ];
       for (const { name, source, sentence, ranges, refs } of cases) {

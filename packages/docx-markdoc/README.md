@@ -1134,7 +1134,7 @@ such as an unclosed tag, and headings below `###`.
 
   An anchor holds text, bold, italic, `{% u %}` and `{% smallcaps %}`, and
   may sit in a heading, list item, quote or table cell, but not in a footnote,
-  fill-in, literal text, TC entry or signer, nor in another anchor. A comment
+  fill-in, literal text, TC entry or signer; it may also sit in another anchor. A comment
   body is the note's paragraphs as plain text joined by spaces; a footnote
   keeps their bold and italic. Errors are `ORPHAN_RATIONALE` (a `for` with no
   anchor), `DUPLICATE_NTD_ID`, `NTD_WITHOUT_RATIONALE`, `INVALID_RATIONALE`,
