@@ -62,6 +62,8 @@ const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationship
 const PKG_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
 // Each case compares, applies twice per applier and runs the schema gate.
 const LOAD_SENSITIVE_TIMEOUT_MS = 30_000;
+// The refusal tests read the refusal reason, which the default errorDetail
+// ('redacted') leaves out of the message.
 const COMPARE_OPTIONS = { author: 'Comparison', date: new Date('2026-12-06T00:00:00.000Z') };
 const PAGE_SETUP =
   '<w:pgSz w:w="12240" w:h="15840"/>' +
@@ -734,7 +736,7 @@ describe('header/footer redlines when even pages are turned on or off (#1665)', 
       });
       for (const [original, revised] of pairs) {
         await when('the pair is compared, the comparison refuses with the settings diagnostic', async () => {
-          await expect(compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS)).rejects.toThrow(
+          await expect(compareDocumentsAtomizer(original, revised, { ...COMPARE_OPTIONS, errorDetail: 'full' })).rejects.toThrow(
             /w:evenAndOddHeaders inside mc:AlternateContent/u,
           );
         });
@@ -803,7 +805,7 @@ describe('header/footer redlines when even pages are turned on or off (#1665)', 
       });
       for (const [original, revised, message] of cases) {
         await when('the pair is compared, the comparison refuses with the settings diagnostic', async () => {
-          await expect(compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS)).rejects.toThrow(message);
+          await expect(compareDocumentsAtomizer(original, revised, { ...COMPARE_OPTIONS, errorDetail: 'full' })).rejects.toThrow(message);
         });
       }
     },
