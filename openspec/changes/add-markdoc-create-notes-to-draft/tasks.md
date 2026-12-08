@@ -18,6 +18,8 @@
 - [x] 3.1 Read comments back and add the certificate's notes check with its
       placement and leak negative controls (`-01` to `-03`, `-08`).
 - [x] 3.2 Refuse notes sources in `pull` (`-09`).
+- [x] 3.3 Leave text the source renders anyway out of the leak search, so a
+      dropped note may quote it, and record what was left out (`-11`, #1747).
 
 ## 4. Documentation and validation
 
