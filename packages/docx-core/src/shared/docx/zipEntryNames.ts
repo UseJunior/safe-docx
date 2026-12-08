@@ -52,23 +52,24 @@ export function isSafeArchiveEntryName(name: string): boolean {
  * unique, and `loadedNames` (the keys JSZip kept) are checked again.
  *
  * Call it after JSZip has loaded `bytes`, so a malformed archive still fails
- * with JSZip's own error.
+ * with JSZip's own error. `format` names the package in the error message
+ * (`Invalid ODF: …` for an OpenDocument package).
  */
-export function assertSafeZipEntryNames(bytes: Uint8Array, loadedNames: Iterable<string>): void {
+export function assertSafeZipEntryNames(bytes: Uint8Array, loadedNames: Iterable<string>, format = 'DOCX'): void {
   const recorded = readZipEntryNames(bytes);
-  if (!recorded) throw new Error('Invalid DOCX: unreadable ZIP entry records');
+  if (!recorded) throw new Error(`Invalid ${format}: unreadable ZIP entry records`);
   const seen = new Set<string>();
   for (const { central, local, unicodePath, effective } of recorded) {
     for (const name of [central, local, unicodePath]) {
       if (name !== undefined && !isSafeArchiveEntryName(name)) {
-        throw new Error(`Invalid DOCX: unsafe entry path ${JSON.stringify(name)}`);
+        throw new Error(`Invalid ${format}: unsafe entry path ${JSON.stringify(name)}`);
       }
     }
-    if (seen.has(effective)) throw new Error(`Invalid DOCX: duplicate entry path ${JSON.stringify(effective)}`);
+    if (seen.has(effective)) throw new Error(`Invalid ${format}: duplicate entry path ${JSON.stringify(effective)}`);
     seen.add(effective);
   }
   for (const name of loadedNames) {
-    if (!isSafeArchiveEntryName(name)) throw new Error(`Invalid DOCX: unsafe entry path ${JSON.stringify(name)}`);
+    if (!isSafeArchiveEntryName(name)) throw new Error(`Invalid ${format}: unsafe entry path ${JSON.stringify(name)}`);
   }
 }
 

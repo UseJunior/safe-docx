@@ -1,5 +1,5 @@
 import JSZip from 'jszip';
-import { OOXML, parseXml } from '@usejunior/docx-core';
+import { OOXML, assertSafeZipEntryNames, parseXml } from '@usejunior/docx-core';
 import { DocxMarkdocError } from '../errors.js';
 import { HOUSE_PARAGRAPH_STYLE_IDS } from './profile.js';
 import { paragraphReadbackText } from './readback.js';
@@ -762,6 +762,9 @@ export async function readPullDocx(buffer: Buffer): Promise<PullDocx> {
   let zip: JSZip;
   try {
     zip = await JSZip.loadAsync(buffer);
+    // JSZip drops `..` segments, so a crafted `../word/document.xml` loads
+    // under the real body's name; refuse unsafe or duplicate entry names.
+    assertSafeZipEntryNames(buffer, Object.keys(zip.files));
   } catch (error) {
     throw new DocxMarkdocError('PULL_UNREADABLE_DOCX', `The DOCX cannot be opened: ${error instanceof Error ? error.message : String(error)}.`);
   }
