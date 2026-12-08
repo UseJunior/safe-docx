@@ -3335,6 +3335,26 @@ verifiedBy: packages/docx-core/src/primitives/table_cell_revisions.ts; packages/
 ```
 
 Accept selects `vMerge`; reject selects `vMergeOrig`. The annotation values map to live vertical-merge states; an absent state removes the merge.
+
+## [ECMA-PART1-22-1-2-87] Office Math run (m:r) keeps m:rPr before w:rPr
+
+```yaml
+edition: 5
+part: 1
+section: "22.1.2.87"
+url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
+schemaRef: spec-compliance/ecma-376/schemas/transitional/shared-math.xsd#type:CT_R
+verifiedBy: packages/docx-compare/src/tagged/taggedTreeConstruction.ts; packages/docx-compare/src/tagged/taggedTreeSerializer.ts; packages/docx-compare/src/tagged/mathRunPropertyOrder.test.ts
+```
+
+Part 1 §22.1.2.87 defines `m:r` as a run of mathematical text. Its CT_R content
+model (§A.6.1) is a sequence: the math run properties `m:rPr`, then the
+WordprocessingML run properties `w:EG_RPr`, then the run content. `m:r` shares
+the local name `r` with `w:r`, so the comparator tells the two apart by
+namespace. It preserves `m:rPr` before `w:rPr` in correctly ordered input,
+in changed and unchanged equations alike, instead of hoisting `w:rPr` first
+as it does for a WordprocessingML run.
+
 ## Non-Goals
 
 Sections explicitly **out of scope** for safe-docx. Each entry below carries the
