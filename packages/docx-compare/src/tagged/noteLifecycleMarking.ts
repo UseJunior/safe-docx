@@ -3,6 +3,7 @@ import { DocxArchive, OOXML, parseXml } from '@usejunior/docx-core';
 import { AncillaryStorySafetyError, canonicalNoteId } from './ancillaryFieldSafety.js';
 import { separateRepeatedNoteReferences } from './noteReferenceIdentity.js';
 import { createRevisionIdState, formatDate, wrapRunWithTrackChange } from './revisionMarkup.js';
+import { recordDegradation } from '../degradations.js';
 
 const serializer = new XMLSerializer();
 const RESERVED_NOTE_TYPES = new Set(['separator', 'continuationSeparator', 'continuationNotice']);
@@ -104,6 +105,7 @@ export async function separateNoteReferencesInLifecycleOrder(
     return await separateRepeatedNoteReferences(archive, documentXml, sourceIds, new Set([...stabilizedKinds, ...lifecycleKinds]));
   } catch (error) {
     if (!(error instanceof AncillaryStorySafetyError)) throw error;
+    for (const kind of lifecycleKinds) recordDegradation('noteLifecycleRerun', `word/${kind}s.xml`);
     parts.forEach((part, index) => {
       const saved = savedParts[index];
       if (saved !== null && saved !== undefined) archive.setFile(part, saved);

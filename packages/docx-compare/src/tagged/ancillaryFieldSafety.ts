@@ -25,6 +25,9 @@ import {
   type SupportedComplexField,
 } from './opaquePassthrough.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
+import { ComparisonError, rethrowIfAborting } from '../errors.js';
+import { compareCodeUnits } from '@usejunior/docx-core';
+import { appendAll, isUnattributedXmlParseError, XmlPartParseError } from '@usejunior/docx-core';
 
 const serializer = new XMLSerializer();
 const NOTE_PARTS = [
@@ -43,14 +46,21 @@ const NOTE_PARTS = [
 ] as const;
 const IGNORED_STRICT_ISSUES = new Set([
   'TEXT_INSIDE_DELETION',
+  'INSTRUCTION_TEXT_INSIDE_DELETION',
   'DELETED_TEXT_OUTSIDE_DELETION',
 ]);
 
-export class AncillaryStorySafetyError extends Error {
+export class AncillaryStorySafetyError extends ComparisonError {
   readonly issues: AncillaryStorySafetyIssue[];
 
-  constructor(issues: AncillaryStorySafetyIssue[]) {
-    super(`Ancillary story safety check failed with ${issues.length} issue(s)`);
+  constructor(issues: AncillaryStorySafetyIssue[], cause?: unknown) {
+    // The per-issue codes stay in `issues`; the error as a whole is the
+    // ancillary-story gate refusing to publish.
+    super(`Ancillary story safety check failed with ${issues.length} issue(s)`, {
+      code: 'ANCILLARY_STORY_UNSAFE',
+      family: 'ComparisonProofFailure',
+      cause,
+    });
     this.name = 'AncillaryStorySafetyError';
     this.issues = issues;
   }
@@ -189,7 +199,7 @@ function inspectNotePart(
     else seen.add(id);
     entries.push({ id, element });
   }
-  issues.push(...[...duplicates].sort((a, b) => {
+  appendAll(issues, [...duplicates].sort((a, b) => {
     const left = BigInt(a);
     const right = BigInt(b);
     return left < right ? -1 : left > right ? 1 : 0;
@@ -222,6 +232,7 @@ function strictIssues(
         locator,
       }));
   } catch (error) {
+    rethrowIfAborting(error);
     return [{
       category: 'strict_field_structure',
       code: 'STORY_XML_INVALID',
@@ -484,7 +495,7 @@ async function evaluateAncillaryFieldSafetyUnsafe(
     else bindingsByTarget.set(binding.targetPath, [binding]);
   }
 
-  for (const [targetPath, targetBindings] of [...bindingsByTarget].sort(([a], [b]) => a.localeCompare(b))) {
+  for (const [targetPath, targetBindings] of [...bindingsByTarget].sort(([a], [b]) => compareCodeUnits(a, b))) {
     const finalXml = resultParts.get(targetPath)!;
     const baseXml = await input.baseArchive.getFile(targetPath);
     const importedXml = baseXml === null
@@ -499,7 +510,7 @@ async function evaluateAncillaryFieldSafetyUnsafe(
       selectingBindings: targetBindings.map(publicBindingLocator),
     };
     const storyStrictIssues = strictIssues(finalXml, targetPath, locator);
-    issues.push(...storyStrictIssues);
+    appendAll(issues, storyStrictIssues);
     if (storyStrictIssues.length > 0) continue;
     if (sourceXml === null) {
       issues.push({
@@ -517,8 +528,8 @@ async function evaluateAncillaryFieldSafetyUnsafe(
       sourceSide,
       provenance,
     );
-    issues.push(...comparison.issues);
-    ranges.push(...comparison.ranges);
+    appendAll(issues, comparison.issues);
+    appendAll(ranges, comparison.ranges);
     stories.push({
       storyKind: targetBindings[0]!.kind,
       normalizedPartPath: targetPath,
@@ -554,7 +565,7 @@ async function evaluateAncillaryFieldSafetyUnsafe(
           note.entry,
           input.baseSide,
         );
-        issues.push(...baseInspection.issues);
+        appendAll(issues, baseInspection.issues);
       }
       if (sourceContributes && sourceXml !== null) {
         sourceInspection = inspectNotePart(
@@ -564,10 +575,10 @@ async function evaluateAncillaryFieldSafetyUnsafe(
           note.entry,
           input.mergeSourceSide,
         );
-        issues.push(...sourceInspection.issues);
+        appendAll(issues, sourceInspection.issues);
       }
       finalInspection = inspectNotePart(finalXml, note.path, note.root, note.entry);
-      issues.push(...finalInspection.issues);
+      appendAll(issues, finalInspection.issues);
     } catch (error) {
       issues.push({
         category: 'strict_field_structure',
@@ -608,7 +619,7 @@ async function evaluateAncillaryFieldSafetyUnsafe(
         `${note.path}:${entry.id}`,
         locator,
       );
-      issues.push(...entryStrictIssues);
+      appendAll(issues, entryStrictIssues);
       if (entryStrictIssues.length > 0) continue;
       if (
         !sourceEntry ||
@@ -664,8 +675,8 @@ async function evaluateAncillaryFieldSafetyUnsafe(
             },
         ];
         for (const comparison of sideComparisons) {
-          issues.push(...comparison.issues);
-          ranges.push(...comparison.ranges);
+          appendAll(issues, comparison.issues);
+          appendAll(ranges, comparison.ranges);
         }
         stories.push({
           storyKind: note.storyKind,
@@ -693,8 +704,8 @@ async function evaluateAncillaryFieldSafetyUnsafe(
         sourceSide,
         provenance,
       );
-      issues.push(...comparison.issues);
-      ranges.push(...comparison.ranges);
+      appendAll(issues, comparison.issues);
+      appendAll(ranges, comparison.ranges);
       stories.push({
         storyKind: note.storyKind,
         normalizedPartPath: note.path,
@@ -721,12 +732,14 @@ export async function evaluateAncillaryFieldSafety(
   try {
     return await evaluateAncillaryFieldSafetyUnsafe(input);
   } catch (error) {
-    if (error instanceof AncillaryStorySafetyError) throw error;
+    // Only XML that does not parse is a safety refusal. Its own refusals, a
+    // refused input and any other error (a defect) propagate as they are.
+    if (!(error instanceof XmlPartParseError) && !isUnattributedXmlParseError(error)) throw error;
     throw new AncillaryStorySafetyError([{
       category: 'strict_field_structure',
       code: 'ANCILLARY_PACKAGE_XML_INVALID',
       detail: error instanceof Error ? error.message : String(error),
       locator: packageLocator('word/document.xml'),
-    }]);
+    }], error);
   }
 }

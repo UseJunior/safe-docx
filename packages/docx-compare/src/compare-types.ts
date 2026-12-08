@@ -1,6 +1,56 @@
+/** Input admission limits; see DEFAULT_COMPARISON_LIMITS for the defaults. */
+export interface ComparisonLimits {
+  /** Largest input file, in bytes. */
+  maxInputBytes: number;
+  /** Most entries in one archive. */
+  maxEntries: number;
+  /** Largest inflated entry, in bytes. */
+  maxEntryBytes: number;
+  /** Largest total inflated size of one archive, in bytes. */
+  maxTotalBytes: number;
+  /** Highest inflated-to-compressed ratio for an entry larger than 1 MiB. */
+  maxCompressionRatio: number;
+  /**
+   * Deepest element nesting in any XML part (the root element is depth 1).
+   * Deeper input is refused as `XML_DEPTH_EXCEEDED` instead of exhausting
+   * the call stack.
+   */
+  maxXmlDepth: number;
+  /**
+   * Most paragraphs (`w:p` elements, table cells and text boxes included) in
+   * either input's main document part. Comparison memory grows with
+   * document size, so a larger input is refused as `DOCUMENT_TOO_LARGE`
+   * (a {@link DocumentTooLargeError}) before any comparison work. A
+   * heuristic calibrated on long contracts, not a memory bound: dense
+   * paragraphs or large uncounted stories can still exhaust a small heap.
+   * Raise it together with Node's heap limit (`--max-old-space-size`) to
+   * compare larger documents.
+   */
+  maxParagraphs: number;
+}
+
 export interface CompareOptions {
   /** Fail closed on accept/reject projection mismatch when enabled. Default false. */
   revisionFidelity?: boolean;
+  /**
+   * Input admission limits. Each input is checked once before parsing;
+   * the defaults (DEFAULT_COMPARISON_LIMITS) sit far above real documents.
+   */
+  limits?: Partial<ComparisonLimits>;
+  /**
+   * `'redacted'`: an error this call raises carries no document text (its
+   * class, code, family, hint and structural fields only). Default
+   * `'redacted'`; `'full'` keeps the message, details and cause.
+   */
+  errorDetail?: 'redacted' | 'full';
+  /**
+   * Milliseconds the comparison may take, admission included. Checked at
+   * every stage and once per row of each alignment; past it the comparison
+   * raises a ComparisonTimeoutError (`COMPARISON_TIME_BUDGET_EXCEEDED`).
+   * Bounds time, not memory, and is enforced only where an async context
+   * exists (Node). No budget by default.
+   */
+  timeBudgetMs?: number;
   /** Author name for revision tracking. Default: "Comparison" */
   author?: string;
   /**
@@ -93,22 +143,29 @@ export interface CompareStats {
    */
   atomMetricVersion: 'tagged-token-v1';
   /**
-   * Human-facing inserted change ranges. This counts contiguous inserted atom
-   * runs in the tagged main-story alignment, before ancillary reconciliation.
-   * A note edit may subsequently move into its definition without a second
-   * count; this is not a final-package w:ins element inventory.
+   * Human-facing inserted change ranges: the contiguous stretches of content
+   * the comparison marks as inserted in the published story, counted before
+   * ancillary (note) reconciliation, so a note edit that moves into its
+   * definition is not counted twice. Revisions already in the inputs are
+   * not counted. This is not a final-package w:ins element inventory.
    */
   insertions: number;
   /**
-   * Human-facing deleted change ranges. This counts contiguous deleted atom
-   * runs in the tagged main-story alignment, before ancillary reconciliation.
-   * A note edit may subsequently move into its definition without a second
-   * count; this is not a final-package w:del element inventory.
+   * Human-facing deleted change ranges: the contiguous stretches of content
+   * the comparison marks as deleted in the published story, counted before
+   * ancillary (note) reconciliation, so a note edit that moves into its
+   * definition is not counted twice. Revisions already in the inputs are
+   * not counted. This is not a final-package w:del element inventory.
    */
   deletions: number;
   /**
-   * Paragraphs containing both inserted and deleted content. Format-only
-   * changes are reported separately in formatChanges.
+   * Paragraphs present in both documents whose text the redline changes:
+   * the main story's paragraphs holding comparison-inserted or -deleted
+   * content alongside unchanged content or the other kind. A whole inserted
+   * or deleted paragraph, a move, a paragraph split or merge (its mark and
+   * joining whitespace), and runs that were only re-segmented do not count.
+   * Counted on the published redline. Format-only changes are reported
+   * separately in formatChanges.
    */
   modifications: number;
   /** Same value as insertions, exposed with explicit range-level semantics. */
@@ -121,7 +178,13 @@ export interface CompareStats {
   deletedAtoms: number;
   /** Same value as modifications, exposed without overloading the term. */
   modifiedParagraphs: number;
-  /** Contiguous format-only change ranges. */
+  /**
+   * Contiguous format-only change ranges: text whose direct formatting the
+   * redline changes without changing the text. When one run's text and
+   * formatting both change, its retained text counts here once per
+   * contiguous stretch, however many runs it is split into; its inserted
+   * and deleted text counts in insertions and deletions.
+   */
   formatChanges: number;
   /** Format-only `tagged-token-v1` units for granular/benchmark consumers. */
   formatChangeAtoms: number;
@@ -164,7 +227,9 @@ export type UnrepresentedChangeScope =
   | 'contentControl'
   | 'picture'
   | 'drawing'
-  | 'table';
+  | 'table'
+  | 'numbering'
+  | 'style';
 export type UnrepresentedChangeKind = 'added' | 'removed' | 'changed';
 
 /**
@@ -293,6 +358,85 @@ export interface UnrepresentedTableChange {
 }
 
 /**
+ * A list definition in the numbering part that changed in a way no revision
+ * record can carry (`numbering` scope). A numbering level's paragraph and
+ * number-text run properties (`w:lvl/w:pPr`, `w:lvl/w:rPr`) take a
+ * `w:pPrChange` / `w:rPrChange` and are tracked, but the rest of a level
+ * (`w:start`, `w:numFmt`, `w:lvlRestart`, `w:pStyle`, `w:isLgl`, `w:suff`,
+ * `w:lvlText`, `w:lvlPicBulletId`, `w:legacy`, `w:lvlJc`), an abstract
+ * definition's `w:styleLink` / `w:numStyleLink`, a numbering instance's
+ * binding to its abstract definition (`w:num/w:abstractNumId`) and its level
+ * overrides (`w:lvlOverride`, `w:startOverride`) have no revision record in
+ * CT_Lvl, CT_AbstractNum or CT_Num. The redline carries the revised
+ * definition for them: Accept All shows the revised list, and Reject All
+ * shows the revised number format, level text and start values as well.
+ *
+ * An abstract definition is matched across the two documents by its
+ * `w:nsid` (the list identity Word keeps while it renumbers
+ * `w:abstractNumId`), or by `w:abstractNumId` when neither side has one; a
+ * numbering instance by `w:numId`. A definition that cannot be matched gets
+ * no record, and an instance bound to it is listed as a changed
+ * `w:abstractNumId`. Definitions present in one document only, and abstract
+ * definitions no instance or numbering style uses, are not listed: a
+ * paragraph that starts or stops using a list is tracked through its own
+ * numbering properties. `abstractNumId` names the definition as the redline
+ * holds it. The entry's `sectionIndex` is the section of the
+ * first main-story paragraph in the redline whose own `w:numPr` names an
+ * affected instance, or 0 when no paragraph names one directly (a list
+ * applied only through a paragraph style, or an unused definition).
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.9.6
+ * @see https://github.com/UseJunior/safe-docx/issues/1644
+ */
+export interface UnrepresentedNumberingChange {
+  /** The output package part holding the definitions, e.g. `word/numbering.xml`. */
+  partPath: string;
+  /** Whether the change is in an abstract definition (`w:abstractNum`) or a numbering instance (`w:num`). */
+  definition: 'abstractNum' | 'num';
+  /** `w:abstractNumId` of the abstract definition, when `definition` is `abstractNum`. */
+  abstractNumId?: string;
+  /** `w:numId` of the numbering instance, when `definition` is `num`. */
+  numId?: string;
+  /** `w:ilvl` of the level (or level override) that differs, when the change is level-specific. */
+  ilvl?: string;
+  /**
+   * The qualified names of the differing elements, in schema order, for
+   * example `['w:lvlText']`. A level or level override present in one
+   * document only is listed as `['w:lvl']` / `['w:lvlOverride']` with kind
+   * `added` or `removed`.
+   */
+  elements: string[];
+}
+
+/**
+ * A style definition that differs in a way no revision record can carry
+ * (`style` scope). A style's paragraph and run properties take a
+ * `w:pPrChange` / `w:rPrChange` and are tracked, but a style defined in one
+ * document only (kind `added` or `removed`, `elements` `['w:style']`) and,
+ * for a style on both sides, a changed `w:basedOn`, `w:next` or table-style
+ * properties (`w:tblPr`, `w:trPr`, `w:tcPr`, `w:tblStylePr`; kind `changed`)
+ * have no revision record in CT_Style. The redline carries the revised
+ * styles part: Accept All shows the revised definitions, and Reject All
+ * keeps them as well. A paragraph whose style reference Reject All restores
+ * to a style the revised document removed resolves to the default paragraph
+ * style. A style is matched across the documents by its type and
+ * `w:styleId`; the entry's `sectionIndex` is 0.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+ * @see https://github.com/UseJunior/safe-docx/issues/1593
+ */
+export interface UnrepresentedStyleChange {
+  /** The output package part holding the styles, e.g. `word/styles.xml`. */
+  partPath: string;
+  /** The style's `w:type`. */
+  type: 'paragraph' | 'character' | 'table' | 'numbering';
+  /** The style's `w:styleId`. */
+  styleId: string;
+  /** The qualified names of the differing elements, in schema order, for example `['w:basedOn']`. */
+  elements: string[];
+}
+
+/**
  * A package-level input difference not expressed by emitted tracked-change
  * markup. Revision counts intentionally remain text-oriented.
  */
@@ -311,6 +455,10 @@ export interface UnrepresentedChange {
   drawing?: UnrepresentedDrawingChange;
   /** The table left out of the redline when scope is `table`. */
   table?: UnrepresentedTableChange;
+  /** The list definition when scope is `numbering`. */
+  numbering?: UnrepresentedNumberingChange;
+  /** The style definition when scope is `style`. */
+  style?: UnrepresentedStyleChange;
 }
 
 /** @deprecated Tagged publication throws instead of falling back to reconstruction. */
@@ -677,6 +825,50 @@ export interface AncillaryFieldEvidence {
   ranges: AncillaryFieldRangeEvidence[];
 }
 
+/**
+ * Deliberate fallbacks a comparison took. Each still yields a correct
+ * redline (Accept gives the revised document, Reject the original), but a
+ * coarser one, or one with a part left uncompared.
+ */
+export type ComparisonDegradationKind =
+  /** A paragraph's run-anchor alignment exceeded its cell cap; its run anchors kept text-only identity. */
+  | 'runAnchorAlignmentCapped'
+  /** A gap was too large to search for paragraph joins and splits. */
+  | 'paragraphJoinGapCapped'
+  /** The join and split search spent its alignment budget; later candidates were not examined. */
+  | 'paragraphJoinBudgetExhausted'
+  /** A note definition kept the separate-definition redline instead of an in-place comparison. */
+  | 'noteDefinitionFallback'
+  /** A header or footer part was left uncompared (it is also listed in unrepresentedChanges). */
+  | 'storyPartLeftUncompared'
+  /** A nested story the table-topology guard refused was compared again without the guard. */
+  | 'tableGuardRetried'
+  /** Note reference separation in lifecycle order was refused and rerun without it. */
+  | 'noteLifecycleRerun'
+  /** A numbering or styles part did not parse; list paragraphs compared without numbering identity. */
+  | 'numberingPartUnreadable'
+  /** An alignment passed its cell cap; only elements unique to both sides were paired. */
+  | 'alignmentCellCapExceeded'
+  /** A preference-weighted alignment passed its cell cap; the longest alignment was kept without the preference. */
+  | 'alignmentPreferenceCapped'
+  /** The statistics alignment of a paragraph passed its cell cap; its counts come from an unweighted alignment. */
+  | 'statisticsAlignmentCapped'
+  /** Too many unpaired paragraphs to search for similar moved text; only exact moves were detected. */
+  | 'fuzzyMoveCandidatesCapped';
+
+export interface ComparisonDegradation {
+  kind: ComparisonDegradationKind;
+  /** Package path of the story or part the fallback applied to. */
+  story: string;
+  /** How many times the fallback was taken there. */
+  count: number;
+}
+
+export interface ComparisonDiagnostics {
+  /** Every deliberate fallback, sorted by story then kind; empty for a full comparison. */
+  degradations: ComparisonDegradation[];
+}
+
 export interface CompareResult {
   /** The resulting DOCX with track changes */
   document: Buffer;
@@ -694,4 +886,9 @@ export interface CompareResult {
    * ancillary stories. Absence means unavailable evidence, not a pass.
    */
   ancillaryFieldEvidence?: AncillaryFieldEvidence;
+  /**
+   * The deliberate fallbacks the comparison took. Absent where they could not
+   * be recorded (a runtime without an async context); absence is not "none".
+   */
+  diagnostics?: ComparisonDiagnostics;
 }

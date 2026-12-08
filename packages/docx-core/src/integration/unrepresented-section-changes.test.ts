@@ -1,5 +1,5 @@
 import { describe, expect } from 'vitest';
-import { compareDocumentsAtomizer as compareDocuments } from '@usejunior/docx-compare';
+import { compareDocuments } from '@usejunior/docx-compare';
 import { DocxArchive } from '../shared/docx/DocxArchive.js';
 import { auditSectPr } from '../primitives/sectPrAudit.js';
 import {

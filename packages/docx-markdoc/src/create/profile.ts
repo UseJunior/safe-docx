@@ -1,5 +1,14 @@
-import type { DocumentDefaultsSpec, StyleSpec } from '@usejunior/docx-core';
+import type { DocumentDefaultsSpec, ParagraphSpec, StyleSpec } from '@usejunior/docx-core';
 import { DocxMarkdocError } from '../errors.js';
+import {
+  PARAGRAPH_LAYOUT_ALIGNMENTS,
+  PARAGRAPH_LAYOUT_FIRST_LINE_INDENTS,
+  PARAGRAPH_LAYOUT_HANGING_INDENTS,
+  PARAGRAPH_LAYOUT_LEFT_INDENTS,
+  type ParagraphLayoutAlignment,
+  parseParagraphLayoutTabs,
+  type ParagraphLayoutTabStop,
+} from './layout-vocabulary.js';
 
 /**
  * House style for created documents. Plain JSON; every field is optional and
@@ -19,6 +28,73 @@ export type CreationProfile = {
   signatureTabIn: number;
   /** Justify body, quote and list text. */
   justify: boolean;
+  /** Footnote notes mode: the text that opens each note to draft's footnote; empty for none. */
+  noteLeadIn: string;
+  /** Footnote notes mode: how the lead-in is set (bold, italic, bold-italic or plain). */
+  noteLeadInStyle: 'bold' | 'italic' | 'bold-italic' | 'plain';
+  /**
+   * Named paragraph styles the document declares in styles.xml, by style
+   * name: `{% paragraph-layout style="Definition" %}` applies one through
+   * `w:pStyle`, and a reader can apply it in Word. Absent when the profile
+   * defines none. See {@link CreationParagraphStyle}.
+   */
+  paragraphStyles?: Readonly<Record<string, CreationParagraphStyle>>;
+  /**
+   * The character style of every number cross-reference: its name (default
+   * "Cross Reference") and its underline. Absent when the profile defines
+   * none, and the cross-references then carry no style. See
+   * {@link CreationCrossReferenceStyle}.
+   */
+  crossReference?: CreationCrossReferenceStyle;
+};
+
+/**
+ * The character style a profile's `crossReference` defines: written to
+ * styles.xml under `styleName` (style ID: the name without its spaces), with
+ * a single underline (`underline: "single"`, the default) or none
+ * (`"none"`: the style carries no run properties, so a reader can still
+ * restyle every cross-reference at once in Word). Applied through
+ * `w:rStyle` to every run of each number `{% xref %}`'s REF field and to the
+ * "Section " a `format="section"` reference writes before it, in the body
+ * and in footnotes, unless the tag says `style="none"`.
+ */
+export type CreationCrossReferenceStyle = {
+  styleName: string;
+  underline: CrossReferenceUnderline;
+};
+
+/** The underline a profile's cross-reference style takes. */
+export const CROSS_REFERENCE_UNDERLINES = ['single', 'none'] as const;
+export type CrossReferenceUnderline = (typeof CROSS_REFERENCE_UNDERLINES)[number];
+
+/** The name of a profile's cross-reference style when `crossReference` gives no `styleName`. */
+export const DEFAULT_CROSS_REFERENCE_STYLE_NAME = 'Cross Reference';
+
+/**
+ * One named paragraph style of a style profile, in the vocabulary of
+ * `{% paragraph-layout %}`: `align` takes its words, and the indents its
+ * closed lists of inches (`indentLeftIn` is `indent-left`, `indentFirstIn`
+ * `indent-first`, `indentHangingIn` `indent-hanging`), under the same rules
+ * (a hanging indent at most the left indent, never with a first-line
+ * indent). `tabs` takes the tag's list of tab stops (`"6.5 right dot"`), and a
+ * paragraph's own `tabs` add to it. `keepWithNext` and `keepLines` are its flags. Spacing before and
+ * after is in points, as `spacingAfterPt` is for the whole document.
+ * `basedOn` is `"Body Text"` (the default: the house body style, so the
+ * style keeps the body's alignment and spacing unless it sets its own) or
+ * `"Normal"`.
+ */
+export type CreationParagraphStyle = {
+  basedOn?: ParagraphStyleParent;
+  align?: ParagraphLayoutAlignment;
+  indentLeftIn?: number;
+  indentFirstIn?: number;
+  indentHangingIn?: number;
+  /** Its tab stops, parsed from the profile's `tabs` string. */
+  tabs?: readonly ParagraphLayoutTabStop[];
+  spacingBeforePt?: number;
+  spacingAfterPt?: number;
+  keepWithNext?: boolean;
+  keepLines?: boolean;
 };
 
 export const DEFAULT_CREATION_PROFILE: Readonly<CreationProfile> = Object.freeze({
@@ -30,6 +106,8 @@ export const DEFAULT_CREATION_PROFILE: Readonly<CreationProfile> = Object.freeze
   titleSizePt: 14,
   signatureTabIn: 4.25,
   justify: true,
+  noteLeadIn: 'Note to Draft:',
+  noteLeadInStyle: 'bold',
 });
 
 /** US Letter width in twips; created documents use Letter portrait. */
@@ -43,6 +121,8 @@ export const HEADING_BEFORE_PT = 10;
 export const QUOTE_INDENT_TWIPS = 720;
 
 const POSITIVE_KEYS = ['sizePt', 'lineSpacing', 'titleSizePt'] as const;
+/** Profile keys that are not scalars of the house style, so they have no default. */
+const OPTIONAL_KEYS = ['paragraphStyles', 'crossReference'] as const;
 const NON_NEGATIVE_KEYS = ['spacingAfterPt', 'marginsIn', 'signatureTabIn'] as const;
 
 export const twipsFromPt = (pt: number): number => Math.round(pt * 20);
@@ -54,7 +134,7 @@ export function resolveCreationProfile(input?: unknown): CreationProfile {
   if (typeof input !== 'object' || input === null || Array.isArray(input)) {
     throw new DocxMarkdocError('INVALID_CREATION_PROFILE', 'Creation profile must be a JSON object.');
   }
-  const known = new Set(Object.keys(DEFAULT_CREATION_PROFILE));
+  const known = new Set<string>([...Object.keys(DEFAULT_CREATION_PROFILE), ...OPTIONAL_KEYS]);
   for (const key of Object.keys(input)) {
     if (!known.has(key)) throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `Unknown creation profile key '${key}'.`);
   }
@@ -73,9 +153,23 @@ export function resolveCreationProfile(input?: unknown): CreationProfile {
     }
   }
   if (typeof profile.justify !== 'boolean') throw new DocxMarkdocError('INVALID_CREATION_PROFILE', 'justify must be a boolean.');
+  if (typeof profile.noteLeadIn !== 'string' || /[\u0000-\u001f]/u.test(profile.noteLeadIn) || profile.noteLeadIn !== profile.noteLeadIn.trim()) {
+    throw new DocxMarkdocError('INVALID_CREATION_PROFILE', 'noteLeadIn must be one line of text without leading or trailing spaces (empty for no lead-in).');
+  }
+  if (!['bold', 'italic', 'bold-italic', 'plain'].includes(profile.noteLeadInStyle)) {
+    throw new DocxMarkdocError('INVALID_CREATION_PROFILE', 'noteLeadInStyle must be bold, italic, bold-italic or plain.');
+  }
   if (2 * twipsFromIn(profile.marginsIn) >= PAGE_WIDTH_TWIPS) {
     throw new DocxMarkdocError('INVALID_CREATION_PROFILE', 'marginsIn leaves no text width on a Letter page.');
   }
+  // Style names and IDs share one namespace across paragraph and character styles.
+  const taken = new Set<string>();
+  if ('paragraphStyles' in profile) {
+    const paragraphStyles = resolveParagraphStyles(profile.paragraphStyles, taken);
+    if (paragraphStyles === undefined) delete profile.paragraphStyles;
+    else profile.paragraphStyles = paragraphStyles;
+  }
+  if ('crossReference' in profile) profile.crossReference = resolveCrossReferenceStyle(profile.crossReference, taken);
   return profile;
 }
 
@@ -174,5 +268,282 @@ export function creationStyles(profile: CreationProfile, options: { header?: boo
         paragraph: { alignment: 'left', spacing: { afterTwips: 0 }, indent: { leftTwips: 360 * level } },
       }))
       : []),
+    // The profile's own named styles come last, each declared whether or not the source uses it, so a reader can
+    // apply one in Word to a paragraph the author adds there.
+    ...profileStyles(profile),
   ];
+}
+
+/**
+ * Every style the profile itself names, as style definitions: its
+ * `paragraphStyles`, then the character style of its `crossReference`, each
+ * name checked against the same reserved set (see {@link checkProfileStyleName}).
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+ */
+export function profileStyles(profile: CreationProfile): StyleSpec[] {
+  return [
+    ...Object.entries(profile.paragraphStyles ?? {}).map(([name, style]) => paragraphStyleSpec(name, style)),
+    ...(profile.crossReference ? [crossReferenceStyleSpec(profile.crossReference)] : []),
+  ];
+}
+
+/** The style ID of the profile's cross-reference style, or undefined when it defines none. */
+export function crossReferenceStyleId(profile: Pick<CreationProfile, 'crossReference'>): string | undefined {
+  return profile.crossReference ? paragraphStyleId(profile.crossReference.styleName) : undefined;
+}
+
+/** Every style ID the profile defines: its paragraph styles, then its cross-reference style. */
+export function profileStyleIds(profile: Pick<CreationProfile, 'paragraphStyles' | 'crossReference'>): string[] {
+  const crossReference = crossReferenceStyleId(profile);
+  return [...Object.keys(profile.paragraphStyles ?? {}).map(paragraphStyleId), ...(crossReference ? [crossReference] : [])];
+}
+
+/** The keys a profile's `crossReference` admits. */
+const CROSS_REFERENCE_KEYS = ['styleName', 'underline'] as const;
+
+/**
+ * Validate a profile's `crossReference`: an object with an optional
+ * `styleName` (default "Cross Reference"), under the rules of every profile
+ * style name and distinct from the paragraph styles' names and IDs (`taken`),
+ * and an optional `underline`, `"single"` (the default) or `"none"`.
+ */
+function resolveCrossReferenceStyle(input: unknown, taken: Set<string>): CreationCrossReferenceStyle {
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) {
+    throw new DocxMarkdocError('INVALID_CREATION_PROFILE', 'crossReference must be an object, such as {"styleName": "Cross Reference", "underline": "single"}.');
+  }
+  const definition = input as Record<string, unknown>;
+  for (const key of Object.keys(definition)) {
+    if (!(CROSS_REFERENCE_KEYS as readonly string[]).includes(key)) {
+      throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `crossReference has unknown key '${key}'; it admits ${CROSS_REFERENCE_KEYS.join(', ')}.`);
+    }
+  }
+  // An omitted key takes its default; an explicit null is a value, and is refused below.
+  const styleName = 'styleName' in definition ? definition.styleName : DEFAULT_CROSS_REFERENCE_STYLE_NAME;
+  if (typeof styleName !== 'string') throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `crossReference.styleName must be a style name, got ${JSON.stringify(styleName)}.`);
+  checkProfileStyleName(styleName, 'crossReference.styleName', taken);
+  const underline = 'underline' in definition ? definition.underline : 'single';
+  if (typeof underline !== 'string' || !(CROSS_REFERENCE_UNDERLINES as readonly string[]).includes(underline)) {
+    throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `crossReference.underline must be ${CROSS_REFERENCE_UNDERLINES.map((value) => JSON.stringify(value)).join(' or ')}, got ${JSON.stringify(underline)}.`);
+  }
+  return { styleName, underline: underline as CrossReferenceUnderline };
+}
+
+/**
+ * A profile's cross-reference style as a character style definition: its
+ * name and, for `underline: "single"`, a single underline in its own
+ * `w:rPr`; for `"none"`, no run properties.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+ */
+function crossReferenceStyleSpec(style: CreationCrossReferenceStyle): StyleSpec {
+  return {
+    styleId: paragraphStyleId(style.styleName),
+    name: style.styleName,
+    type: 'character',
+    ...(style.underline === 'single' ? { run: { underline: 'single' } } : {}),
+  };
+}
+
+/** The style `basedOn` names, by the name a profile writes; `"Body Text"` is the default. */
+export const PARAGRAPH_STYLE_PARENTS = { 'Body Text': CREATION_STYLE.body, Normal: 'Normal' } as const;
+export type ParagraphStyleParent = keyof typeof PARAGRAPH_STYLE_PARENTS;
+
+/** The keys a named paragraph style admits, in the order diagnostics list them. */
+const PARAGRAPH_STYLE_KEYS = ['basedOn', 'align', 'indentLeftIn', 'indentFirstIn', 'indentHangingIn', 'tabs', 'spacingBeforePt', 'spacingAfterPt', 'keepWithNext', 'keepLines'] as const;
+
+/** The largest `spacingBeforePt` or `spacingAfterPt` of a named style, in points. */
+export const PARAGRAPH_STYLE_SPACING_MAX_PT = 72;
+
+/**
+ * A style name a profile may use: a letter, then letters and digits, with
+ * single spaces between words ("Definition", "Recital Text"), at most 40
+ * characters. Its style ID is the name without its spaces
+ * ({@link paragraphStyleId}).
+ */
+const PROFILE_STYLE_NAME = /^[A-Za-z][A-Za-z0-9]*(?: [A-Za-z0-9]+)*$/u;
+const PROFILE_STYLE_NAME_MAX = 40;
+
+/**
+ * Style names and IDs a profile style may not take, compared without case:
+ * every style `create` declares itself, Normal, the footnote styles docx-core
+ * adds, and Word's built-in heading and table-of-contents names, which Word
+ * would read as its own built-in styles.
+ */
+const RESERVED_STYLE_NAMES: ReadonlySet<string> = new Set([
+  'normal', 'title', 'body text', 'quote', 'centered', 'legend', 'signature', 'list paragraph', 'table text', 'footer', 'header',
+  'footnote text', 'footnote reference', 'footnotetext', 'footnotereference',
+  ...Object.values(CREATION_STYLE).map((id) => id.toLowerCase()),
+]);
+const RESERVED_STYLE_PATTERN = /^(?:heading|toc) ?[1-9]$/iu;
+
+/** The style ID of a profile style name: the name without its spaces (`Recital Text` is `RecitalText`). */
+export function paragraphStyleId(name: string): string {
+  return name.replace(/ /gu, '');
+}
+
+/**
+ * Check one profile style name against the name rules, the reserved names
+ * and the names (and IDs) already taken, lower-cased, then take it. Shared by
+ * every profile key that names a style, since Word keeps one namespace of
+ * style names and IDs across paragraph and character styles.
+ */
+export function checkProfileStyleName(name: string, where: string, taken: Set<string>): void {
+  if (!PROFILE_STYLE_NAME.test(name) || name.length > PROFILE_STYLE_NAME_MAX) {
+    throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `${where} name ${JSON.stringify(name)} must be letters and digits, starting with a letter, with single spaces between words, at most ${PROFILE_STYLE_NAME_MAX} characters.`);
+  }
+  for (const key of new Set([name.toLowerCase(), paragraphStyleId(name).toLowerCase()])) {
+    if (RESERVED_STYLE_NAMES.has(key) || RESERVED_STYLE_PATTERN.test(key)) {
+      throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `${where} name ${JSON.stringify(name)} is a style create or Word already defines; choose another name.`);
+    }
+    if (taken.has(key)) throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `${where} name ${JSON.stringify(name)} is the same style name or ID as another profile style, apart from case and spaces.`);
+  }
+  taken.add(name.toLowerCase());
+  taken.add(paragraphStyleId(name).toLowerCase());
+}
+
+/** An inch value from its closed list, as the list writes it ("0.5"), or a profile error. */
+function profileInches(value: unknown, where: string, list: readonly string[]): number {
+  if (typeof value !== 'number' || !list.includes(String(value))) {
+    throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `${where} must be one of ${list.join(', ')} (inches), got ${JSON.stringify(value)}.`);
+  }
+  return value;
+}
+
+/**
+ * Validate a profile's `paragraphStyles`: an object of named styles, each an
+ * object of {@link CreationParagraphStyle} keys with values from their closed
+ * lists, under the indent rules `{% paragraph-layout %}` applies. Undefined
+ * for an empty object.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.12
+ */
+function resolveParagraphStyles(input: unknown, taken: Set<string>): Record<string, CreationParagraphStyle> | undefined {
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) {
+    throw new DocxMarkdocError('INVALID_CREATION_PROFILE', 'paragraphStyles must be an object of named paragraph styles, such as {"Definition": {"indentLeftIn": 0.5, "indentHangingIn": 0.5}}.');
+  }
+  const out: Record<string, CreationParagraphStyle> = {};
+  for (const [name, raw] of Object.entries(input)) {
+    const where = `paragraphStyles.${name}`;
+    checkProfileStyleName(name, 'paragraphStyles', taken);
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `${where} must be an object.`);
+    const definition = raw as Record<string, unknown>;
+    for (const key of Object.keys(definition)) {
+      if (!(PARAGRAPH_STYLE_KEYS as readonly string[]).includes(key)) {
+        throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `${where} has unknown key '${key}'; a paragraph style admits ${PARAGRAPH_STYLE_KEYS.join(', ')}.`);
+      }
+    }
+    const style: CreationParagraphStyle = {};
+    if (definition.basedOn !== undefined) {
+      if (typeof definition.basedOn !== 'string' || !Object.hasOwn(PARAGRAPH_STYLE_PARENTS, definition.basedOn)) {
+        throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `${where}.basedOn must be ${Object.keys(PARAGRAPH_STYLE_PARENTS).map((parent) => JSON.stringify(parent)).join(' or ')}, got ${JSON.stringify(definition.basedOn)}.`);
+      }
+      style.basedOn = definition.basedOn as ParagraphStyleParent;
+    }
+    if (definition.align !== undefined) {
+      if (typeof definition.align !== 'string' || !(PARAGRAPH_LAYOUT_ALIGNMENTS as readonly string[]).includes(definition.align)) {
+        throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `${where}.align must be one of ${PARAGRAPH_LAYOUT_ALIGNMENTS.join(', ')}, got ${JSON.stringify(definition.align)}.`);
+      }
+      style.align = definition.align as ParagraphLayoutAlignment;
+    }
+    if (definition.indentLeftIn !== undefined) style.indentLeftIn = profileInches(definition.indentLeftIn, `${where}.indentLeftIn`, PARAGRAPH_LAYOUT_LEFT_INDENTS);
+    if (definition.indentFirstIn !== undefined) style.indentFirstIn = profileInches(definition.indentFirstIn, `${where}.indentFirstIn`, PARAGRAPH_LAYOUT_FIRST_LINE_INDENTS);
+    if (definition.indentHangingIn !== undefined) style.indentHangingIn = profileInches(definition.indentHangingIn, `${where}.indentHangingIn`, PARAGRAPH_LAYOUT_HANGING_INDENTS);
+    if (definition.tabs !== undefined) {
+      const stops = typeof definition.tabs === 'string' ? parseParagraphLayoutTabs(definition.tabs) : 'it is not a string';
+      if (typeof stops === 'string') {
+        throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `${where}.tabs ${JSON.stringify(definition.tabs)} is not a list of tab stops: ${stops}; write it as {% paragraph-layout tabs="…" %} takes it, such as "3 center, 6.5 right dot".`);
+      }
+      style.tabs = stops;
+    }
+    for (const key of ['spacingBeforePt', 'spacingAfterPt'] as const) {
+      const value = definition[key];
+      if (value === undefined) continue;
+      if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > PARAGRAPH_STYLE_SPACING_MAX_PT) {
+        throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `${where}.${key} must be a number of points from 0 to ${PARAGRAPH_STYLE_SPACING_MAX_PT}, got ${JSON.stringify(value)}.`);
+      }
+      style[key] = value;
+    }
+    for (const key of ['keepWithNext', 'keepLines'] as const) {
+      const value = definition[key];
+      if (value === undefined) continue;
+      if (typeof value !== 'boolean') throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `${where}.${key} must be true or false, got ${JSON.stringify(value)}.`);
+      if (value) style[key] = true;
+    }
+    // w:ind's firstLine and hanging are mutually exclusive, and a hanging first line never starts in the margin.
+    if (style.indentFirstIn !== undefined && style.indentHangingIn !== undefined) {
+      throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `${where} cannot combine indentFirstIn and indentHangingIn: the first line is indented one way or the other, not both.`);
+    }
+    if (style.indentHangingIn !== undefined && (style.indentLeftIn ?? 0) < style.indentHangingIn) {
+      throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `${where}.indentHangingIn ${style.indentHangingIn} needs an indentLeftIn of at least ${style.indentHangingIn}, so the first line does not start in the margin.`);
+    }
+    out[name] = style;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+/**
+ * A profile paragraph style as a style definition: its alignment, indents in
+ * twips, spacing and keep flags in its own `w:pPr`, based on Body Text or
+ * Normal. It names no next style, so a paragraph a reader adds after one in
+ * Word takes the same style.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+ */
+function paragraphStyleSpec(name: string, style: CreationParagraphStyle): StyleSpec {
+  const indent = {
+    ...(style.indentLeftIn === undefined ? {} : { leftTwips: twipsFromIn(style.indentLeftIn) }),
+    ...(style.indentFirstIn === undefined ? {} : { firstLineTwips: twipsFromIn(style.indentFirstIn) }),
+    ...(style.indentHangingIn === undefined ? {} : { hangingTwips: twipsFromIn(style.indentHangingIn) }),
+  };
+  const spacing = {
+    ...(style.spacingBeforePt === undefined ? {} : { beforeTwips: twipsFromPt(style.spacingBeforePt) }),
+    ...(style.spacingAfterPt === undefined ? {} : { afterTwips: twipsFromPt(style.spacingAfterPt) }),
+  };
+  const paragraph: NonNullable<StyleSpec['paragraph']> = {
+    ...(style.align ? { alignment: style.align } : {}),
+    ...(Object.keys(indent).length > 0 ? { indent } : {}),
+    ...(style.tabs ? { tabs: tabStopSpecs(style.tabs) } : {}),
+    ...(Object.keys(spacing).length > 0 ? { spacing } : {}),
+    ...(style.keepWithNext ? { keepNext: true } : {}),
+    ...(style.keepLines ? { keepLines: true } : {}),
+  };
+  return {
+    styleId: paragraphStyleId(name),
+    name,
+    type: 'paragraph',
+    basedOn: PARAGRAPH_STYLE_PARENTS[style.basedOn ?? 'Body Text'],
+    ...(Object.keys(paragraph).length > 0 ? { paragraph } : {}),
+  };
+}
+
+/**
+ * Tab stops in docx-core's terms: each position in twips (`w:pos`, from the
+ * margin), its alignment as `w:val` and its leader as `w:leader`.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.37
+ */
+export function tabStopSpecs(stops: readonly ParagraphLayoutTabStop[]): NonNullable<ParagraphSpec['tabs']> {
+  return stops.map((stop) => ({ posTwips: twipsFromIn(Number(stop.position)), align: stop.align, ...(stop.leader === 'none' ? {} : { leader: stop.leader }) }));
+}
+
+/**
+ * Paragraph style IDs `create` declares itself (and Normal). A body
+ * paragraph in any other style is in a profile style, which the read-back and
+ * the layout projection name in its layout token.
+ */
+export const HOUSE_PARAGRAPH_STYLE_IDS: ReadonlySet<string> = new Set(['Normal', ...Object.values(CREATION_STYLE)]);
+
+/**
+ * A paragraph style's alignment through its `basedOn` chain among `styles`,
+ * or undefined when none in the chain sets one (Normal: left).
+ */
+export function styleAlignment(styles: readonly StyleSpec[], styleId: string | undefined): ParagraphSpec['alignment'] {
+  const seen = new Set<string>();
+  for (let id = styleId; id !== undefined && !seen.has(id); id = styles.find((style) => style.styleId === id)?.basedOn) {
+    seen.add(id);
+    const alignment = styles.find((style) => style.styleId === id)?.paragraph?.alignment;
+    if (alignment) return alignment;
+  }
+  return undefined;
 }

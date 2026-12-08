@@ -31,8 +31,13 @@ const FIELD_INSTRUCTION_TEXT: Record<FieldSpec['field'], string> = {
 };
 
 function makeRun(doc: Document, props: RunProps, ctx: BlockEmitContext | undefined, ...children: Element[]): Element {
+  return makeStyledRun(doc, props, undefined, ctx, ...children);
+}
+
+/** A run with run properties and, when given, a character style (`w:rStyle`). */
+function makeStyledRun(doc: Document, props: RunProps, characterStyleId: string | undefined, ctx: BlockEmitContext | undefined, ...children: Element[]): Element {
   const run = createWmlElement(doc, W.r);
-  const rPr = buildRunPropsElement(doc, props, { themeColorValues: ctx?.themeColorValues });
+  const rPr = buildRunPropsElement(doc, props, { themeColorValues: ctx?.themeColorValues, ...(characterStyleId === undefined ? {} : { characterStyleId }) });
   if (rPr) run.appendChild(rPr);
   for (const child of children) run.appendChild(child);
   return run;
@@ -85,27 +90,31 @@ export function crossReferenceInstruction(reference: Pick<CrossReferenceSpec, 'b
  * A cross-reference: the same complex field over the REF instruction of
  * {@link crossReferenceInstruction}. The resolver supplies the result with
  * what Word shows after updating fields: one run holding the target's
- * number, or a copy of each text run the target's bookmark encloses.
+ * number, or a copy of each text run the target's bookmark encloses. A
+ * character style goes on every run of the field, as its direct formatting
+ * does, so the formatting stays when a reader rebuilds the result.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
  * @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.2.29
  */
 function buildCrossReferenceRuns(doc: Document, reference: CrossReferenceSpec, ctx?: BlockEmitContext): Element[] {
   if (!ctx?.crossReferences) {
     throw new GenerationInternalError('A cross-reference reached the run emitter in a story that cannot carry one');
   }
-  const { kind: _kind, bookmark, show, number, ...props } = reference;
+  const { kind: _kind, bookmark, show, number, characterStyleId, ...props } = reference;
   void _kind;
   const target = { bookmark, ...(show === undefined ? {} : { show }), ...(number === undefined ? {} : { number }) };
   const instr = createWmlElement(doc, W.instrText);
   instr.setAttribute('xml:space', 'preserve');
   instr.appendChild(doc.createTextNode(crossReferenceInstruction(target)));
+  const run = (...children: Element[]) => makeStyledRun(doc, props, characterStyleId, ctx, ...children);
   return [
-    makeRun(doc, props, ctx, createWmlElement(doc, W.fldChar, { 'w:fldCharType': 'begin' })),
-    makeRun(doc, props, ctx, instr),
-    makeRun(doc, props, ctx, createWmlElement(doc, W.fldChar, { 'w:fldCharType': 'separate' })),
-    ...ctx.crossReferences.result(makeRun(doc, props, ctx), target),
-    makeRun(doc, props, ctx, createWmlElement(doc, W.fldChar, { 'w:fldCharType': 'end' })),
+    run(createWmlElement(doc, W.fldChar, { 'w:fldCharType': 'begin' })),
+    run(instr),
+    run(createWmlElement(doc, W.fldChar, { 'w:fldCharType': 'separate' })),
+    ...ctx.crossReferences.result(run(), target),
+    run(createWmlElement(doc, W.fldChar, { 'w:fldCharType': 'end' })),
   ];
 }
 
@@ -171,15 +180,20 @@ function buildTableOfContentsEntryRuns(doc: Document, entry: TableOfContentsEntr
   ];
 }
 
-/** Build the w:r element(s) for one inline spec node. */
+/**
+ * Build the w:r element(s) for one inline spec node. A span-level drafting
+ * note's edges write comment range markers and the comment reference run.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.4.4
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.4.3
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
+ */
 export function buildInlineRuns(doc: Document, inline: InlineSpec, ctx?: BlockEmitContext): Element[] {
   switch (inline.kind) {
     case 'text': {
-      const run = createWmlElement(doc, W.r);
-      const rPr = buildRunPropsElement(doc, inline, { themeColorValues: ctx?.themeColorValues });
-      if (rPr) run.appendChild(rPr);
-      run.appendChild(createWmlTextElement(doc, inline.text));
-      return [run];
+      const { kind: _kind, text, characterStyleId, ...props } = inline;
+      void _kind;
+      return [makeStyledRun(doc, props, characterStyleId, ctx, createWmlTextElement(doc, text))];
     }
     case 'field':
       return buildFieldRuns(doc, inline, ctx);
@@ -187,8 +201,11 @@ export function buildInlineRuns(doc: Document, inline: InlineSpec, ctx?: BlockEm
       return buildCrossReferenceRuns(doc, inline, ctx);
     case 'tableOfContentsEntry':
       return buildTableOfContentsEntryRuns(doc, inline);
-    case 'tab':
-      return [makeRun(doc, {}, ctx, createWmlElement(doc, W.tab))];
+    case 'tab': {
+      const { kind: _kind, characterStyleId, ...props } = inline;
+      void _kind;
+      return [makeStyledRun(doc, props, characterStyleId, ctx, createWmlElement(doc, W.tab))];
+    }
     case 'break': {
       const attrs = inline.breakType === 'page' ? { 'w:type': 'page' } : undefined;
       return [makeRun(doc, {}, ctx, createWmlElement(doc, W.br, attrs))];
@@ -200,6 +217,25 @@ export function buildInlineRuns(doc: Document, inline: InlineSpec, ctx?: BlockEm
         throw new GenerationInternalError('A footnote reached the run emitter in a story that cannot carry footnotes');
       }
       return [buildFootnoteReferenceRun(doc, ctx.footnotes.allocate(inline))];
+    }
+    case 'commentRange': {
+      // A span-level drafting note (§ 17.13.4.4 / .3 / .5): the range start
+      // markers open where the span starts; at its end each range closes and
+      // its reference run follows. Absent a collector (notes disabled) the
+      // span writes nothing, as a paragraph-level note does.
+      if (!ctx?.notes) return [];
+      if (inline.edge === 'start') {
+        return ctx.notes.openRange(inline.key, inline.notes ?? []).map((id) => createWmlElement(doc, W.commentRangeStart, { 'w:id': String(id) }));
+      }
+      const ids = ctx.notes.closeRange(inline.key);
+      return [
+        ...ids.map((id) => createWmlElement(doc, W.commentRangeEnd, { 'w:id': String(id) })),
+        ...ids.map((id) => {
+          const reference = createWmlElement(doc, W.r);
+          reference.appendChild(createWmlElement(doc, W.commentReference, { 'w:id': String(id) }));
+          return reference;
+        }),
+      ];
     }
     default:
       throw new GenerationInternalError(

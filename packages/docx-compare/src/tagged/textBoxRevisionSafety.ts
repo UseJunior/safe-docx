@@ -51,6 +51,9 @@ import { importRelationshipTarget } from './relationshipIdCollision.js';
 import { rowShape } from './tableTopologyGuard.js';
 import { PayloadFingerprints, resolvePartPath, sectionIndexOf } from './picturePayload.js';
 import type { UnrepresentedChange, UnrepresentedDrawingChange } from '../compare-types.js';
+import { ComparisonError } from '../errors.js';
+import { compareCodeUnits } from '@usejunior/docx-core';
+import { appendAll, maxOf } from '@usejunior/docx-core';
 
 const WORD_2010_NS = 'http://schemas.microsoft.com/office/word/2010/wordml';
 const VML_NS = 'urn:schemas-microsoft-com:vml';
@@ -79,7 +82,7 @@ export interface TextBoxRevisionChange {
   container?: string;
 }
 
-export class UnsupportedTextBoxRevisionError extends Error {
+export class UnsupportedTextBoxRevisionError extends ComparisonError {
   readonly changes: TextBoxRevisionChange[];
 
   constructor(changes: TextBoxRevisionChange[]) {
@@ -103,6 +106,7 @@ export class UnsupportedTextBoxRevisionError extends Error {
     super(
       `The requested ${subject} change is outside the comparison engine's ` +
         `supported Word-readable story subset. Changed container(s): ${locations}`,
+      { code: 'UNSUPPORTED_TEXT_BOX_REVISION', family: 'UnsupportedContent' },
     );
     this.name = 'UnsupportedTextBoxRevisionError';
     this.changes = changes;
@@ -1992,7 +1996,7 @@ async function selectedAncillaryState(
 
   const stories: SelectedAncillaryStory[] = [];
   for (const [targetPath, bindings] of [...bindingsByTarget].sort(
-    ([left], [right]) => left.localeCompare(right),
+    ([left], [right]) => compareCodeUnits(left, right),
   )) {
     const xml = parts.get(targetPath)!;
     const root = parseXml(xml).documentElement;
@@ -2038,7 +2042,7 @@ function bucketStories(
     else buckets.set(key, [story]);
   }
   for (const bucket of buckets.values()) {
-    bucket.sort((left, right) => left.targetPath.localeCompare(right.targetPath));
+    bucket.sort((left, right) => compareCodeUnits(left.targetPath, right.targetPath));
   }
   return buckets;
 }
@@ -2477,7 +2481,7 @@ function ordinarySectionTopologyFingerprints(documentXml: string): string[] {
         for (const reference of references) reference.parentNode?.removeChild(reference);
         const key = (reference: Element): string =>
           `${reference.localName}:${reference.getAttributeNS(OOXML.W_NS, 'type') ?? reference.getAttribute('w:type') ?? ''}`;
-        for (const reference of references.sort((left, right) => key(left).localeCompare(key(right)))) {
+        for (const reference of references.sort((left, right) => compareCodeUnits(key(left), key(right)))) {
           clone.insertBefore(reference, placeholder);
         }
         clone.removeChild(placeholder);
@@ -2513,7 +2517,7 @@ function sectionSignatures(
     const bindings = state.auditBindings
       .filter((binding) => binding.sectionOrdinal === sectionOrdinal)
       .sort((left, right) =>
-        `${left.kind}:${left.role}`.localeCompare(`${right.kind}:${right.role}`),
+        compareCodeUnits(`${left.kind}:${left.role}`, `${right.kind}:${right.role}`),
       );
     const slots = bindings.map((binding) => {
       const selected = state.stories.find(
@@ -3260,7 +3264,7 @@ async function ancillaryStoryInputs(
     );
     if (slotLifecycle) {
       stories.push(slotLifecycle);
-      representedChanges.push(...pair.revised.bindings.map((binding) => ({
+      appendAll(representedChanges, pair.revised.bindings.map((binding) => ({
         scope: binding.kind,
         kind: 'changed' as const,
         sectionIndex: binding.sectionOrdinal,
@@ -3278,9 +3282,9 @@ async function ancillaryStoryInputs(
       revisedDocumentXml,
     );
     if (lifecycle) {
-      stories.push(...lifecycle);
+      appendAll(stories, lifecycle);
       lifecyclePartPaths.push(pair.revised.targetPath);
-      representedChanges.push(...pair.revised.bindings.map((binding) => ({
+      appendAll(representedChanges, pair.revised.bindings.map((binding) => ({
         scope: binding.kind,
         kind: 'changed' as const,
         sectionIndex: binding.sectionOrdinal,
@@ -3381,7 +3385,7 @@ async function ancillaryStoryInputs(
           revised: await storyRevisedArchive.save(),
         });
         if (drawingsDescribeOnlyTheirBoxes) {
-          representedChanges.push(...pair.revised.bindings.map((binding) => ({
+          appendAll(representedChanges, pair.revised.bindings.map((binding) => ({
             scope: binding.kind,
             kind: 'changed' as const,
             sectionIndex: binding.sectionOrdinal,
@@ -3534,7 +3538,7 @@ async function ancillaryStoryInputs(
           ) === pair.revised.canonical
         ) {
           drawingAccountedPartPaths.push(pair.revised.targetPath);
-          representedChanges.push(...pair.revised.bindings.map((binding) => ({
+          appendAll(representedChanges, pair.revised.bindings.map((binding) => ({
             scope: binding.kind,
             kind: 'changed' as const,
             sectionIndex: binding.sectionOrdinal,
@@ -5037,6 +5041,11 @@ export interface LifecycleMarkingOptions {
    */
   allocatedDrawingIds?: Set<number>;
   /**
+   * VML `o:spid` numbers (`_x0000_s<n>`) already given to displaced-story
+   * copies in this comparison, shared for the same reason (#1594).
+   */
+  allocatedShapeIds?: Set<number>;
+  /**
    * The story's part stays selected on the side without the story (a slot
    * lifecycle, #1394), so its last paragraph, which neither Accept All nor
    * Reject All removes, must read as the blank story there: its paragraph
@@ -5272,21 +5281,41 @@ function stripDisplayNeutralMarkup(root: Element, options: { finalParagraphAfter
   }
 }
 
+const VML_SHAPE_ID = /^_x0000_s(\d+)$/u;
+
 /**
  * Give each copied DrawingML drawing a `wp:docPr/@id` of its own: the id
  * keeps drawings unique across the document, so a copy beside its source
- * takes the next unused one. A VML shape keeps its ids, which the package
- * projection check compares as shown content.
+ * takes the next unused one. A copied VML shape likewise takes the next
+ * unused `o:spid`, so the copy in one part and its source in another do not
+ * share a shape id (#1594). The VML shape `id` (its name) is kept.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
  * @see https://github.com/UseJunior/safe-docx/issues/1500
+ * @see https://github.com/UseJunior/safe-docx/issues/1594
  */
 function renumberCopiedDrawings(
   copies: readonly Element[],
   packageRoots: readonly Element[],
   allocated: Set<number> = new Set(),
+  allocatedShapes: Set<number> = new Set(),
 ): void {
-  let nextDocPrId = Math.max(0, ...allocated) + 1;
+  let nextShapeId = Math.max(1025, maxOf(0, allocatedShapes) + 1);
+  for (const root of packageRoots) {
+    for (const element of Array.from(root.getElementsByTagName('*'))) {
+      const match = VML_SHAPE_ID.exec(element.getAttributeNS(OFFICE_VML_NS, 'spid') ?? '');
+      if (match && Number(match[1]) >= nextShapeId) nextShapeId = Number(match[1]) + 1;
+    }
+  }
+  for (const copy of copies) {
+    for (const element of [copy, ...Array.from(copy.getElementsByTagName('*'))]) {
+      if (!element.hasAttributeNS(OFFICE_VML_NS, 'spid')) continue;
+      element.setAttributeNS(OFFICE_VML_NS, element.getAttributeNodeNS(OFFICE_VML_NS, 'spid')!.name, `_x0000_s${nextShapeId}`);
+      allocatedShapes.add(nextShapeId);
+      nextShapeId += 1;
+    }
+  }
+  let nextDocPrId = maxOf(0, allocated) + 1;
   for (const root of packageRoots) {
     for (const docPr of Array.from(root.getElementsByTagNameNS(WORDPROCESSING_DRAWING_NS, 'docPr'))) {
       const id = Number.parseInt(docPr.getAttribute('id') ?? '', 10);
@@ -5633,7 +5662,7 @@ async function markLifecycleAncillaryStoryParagraphs(
     : copyableDisplacedBlocks(options.displacedStoryXml);
   if (displacedBlocks && displacedBlocks.length > 0) {
     const imported = displacedBlocks.map((block) => document.importNode(block, true) as Element);
-    renumberCopiedDrawings(imported, preservedRoots, options.allocatedDrawingIds);
+    renumberCopiedDrawings(imported, preservedRoots, options.allocatedDrawingIds, options.allocatedShapeIds);
     // A half's last block may be a container; its last paragraph is the one
     // that closes the story.
     const closing = (half: readonly Element[]): Element | undefined => {
@@ -5830,6 +5859,11 @@ function projectedStoryContent(
   if (displayOnly) {
     const document = parseXml(projectedXml);
     stripDisplayNeutralMarkup(document.documentElement, { finalParagraphAfterTable: true });
+    // A VML shape's `o:spid` only keeps shapes unique in the package; a
+    // displaced copy takes a fresh one (`renumberCopiedDrawings`, #1594).
+    for (const element of Array.from(document.getElementsByTagName('*'))) {
+      element.removeAttributeNS(OFFICE_VML_NS, 'spid');
+    }
     projectedXml = serializer.serializeToString(document);
   }
   projectedXml = withEquivalentFieldAndBookmarkForms(projectedXml);

@@ -55,11 +55,11 @@ const schemaScript = fileURLToPath(
   new URL('../../../../scripts/check_emitted_document_schema.mjs', import.meta.url),
 );
 
-const prior = (id: number): string =>
+const prior = (id: number | string): string =>
   `<w:rPrChange w:id="${id}" w:author="Prior" w:date="2026-11-01T00:00:00Z"><w:rPr><w:i/></w:rPr></w:rPrChange>`;
 const run = (text: string, rPr = ''): string => `<w:r>${rPr}<w:t xml:space="preserve">${text}</w:t></w:r>`;
 const paragraph = (content: string): string => `<w:p>${content}</w:p>`;
-const pendingRun = (text: string, id = 71, live = '<w:b/>'): string => run(text, `<w:rPr>${live}${prior(id)}</w:rPr>`);
+const pendingRun = (text: string, id: number | string = 71, live = '<w:b/>'): string => run(text, `<w:rPr>${live}${prior(id)}</w:rPr>`);
 
 const isW = (node: Node | null | undefined, name: string): boolean =>
   !!node && node.nodeType === 1 && (node as Element).namespaceURI === W_NS && (node as Element).localName === name;
@@ -327,6 +327,26 @@ describe('revision identifiers stay unique when the comparison splits or combine
         .map(({ name, id }) => `${name}#${id}`)).toEqual(['ins#71']);
       expect(revisionIdOccurrences((await partXml(output, 'word/document.xml'))!)
         .map(({ name, id }) => `${name}#${id}`)).not.toContain('rPrChange#71');
+    });
+  });
+
+  test('still renumbers when another revision holds an identifier past 2^53', async ({ given, when, then }: AllureBddContext) => {
+    const huge = '9007199254740993';
+    const input = await given('the same duplicate, plus a main-story pending record numbered past 2^53', () =>
+      buildWithFooter(
+        paragraph(pendingRun('Body text')) + paragraph(pendingRun('Large identifier', huge)),
+        paragraph(`<w:ins w:id="71" w:author="${COMPARE_OPTIONS.author}" w:date="2026-11-14T00:00:00Z">${run('Footer')}</w:ins>`),
+        'footer-custom.xml',
+      ));
+    const output = await when('identifiers are made unique across the parts', () =>
+      renumberDuplicateRevisionIdsAcrossParts(input, (element) => element.getAttributeNS(W_NS, 'author') === COMPARE_OPTIONS.author));
+    await then('the duplicate is renumbered, and the large identifier is kept exactly', async () => {
+      expect(await duplicateRevisionIdsInPackage(output)).toEqual([]);
+      const body = revisionIdOccurrences((await partXml(output, 'word/document.xml'))!).map(({ id }) => id);
+      expect(body).toContain(huge);
+      expect(body).not.toContain('71');
+      // The fresh identifier is an ordinary one, above the largest exact identifier (71).
+      expect(body.filter((id) => id !== huge).every((id) => Number(id) > 71 && Number.isSafeInteger(Number(id)))).toBe(true);
     });
   });
 });

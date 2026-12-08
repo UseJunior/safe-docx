@@ -2,6 +2,17 @@ import type { Node as MarkdocNode } from '@markdoc/markdoc';
 import { BookmarkNameError, bookmarkNamesForSlugs } from '@usejunior/docx-core';
 import { DocxMarkdocError } from '../errors.js';
 import { HEADING_NUMBER_SCHEMES, RUN_IN_LEVELS, type HeadingNumberScheme, type RunInLevel } from './list-numbering.js';
+import {
+  PARAGRAPH_LAYOUT_ALIGNMENTS,
+  PARAGRAPH_LAYOUT_FIRST_LINE_INDENTS,
+  PARAGRAPH_LAYOUT_HANGING_INDENTS,
+  PARAGRAPH_LAYOUT_LEFT_INDENTS,
+  PARAGRAPH_LAYOUT_TAB_ALIGNMENTS,
+  PARAGRAPH_LAYOUT_TAB_LEADERS,
+  parseParagraphLayoutTabs,
+  type ParagraphLayoutAlignment,
+} from './layout-vocabulary.js';
+import type { CreationParagraphStyle } from './profile.js';
 
 /**
  * The closed creation grammar, checked before any rendering so every
@@ -29,7 +40,23 @@ export const RUNNING_TEXT_KEYS = [
 ] as const;
 
 /** Every frontmatter key the creation grammar admits, in the order diagnostics list them. */
-export const CREATION_FRONTMATTER_KEYS: ReadonlySet<string> = new Set(['title', 'author', 'date', 'modified', 'last-modified-by', 'application', ...RUNNING_TEXT_KEYS, 'fill-ins', 'heading-numbers']);
+export const CREATION_FRONTMATTER_KEYS: ReadonlySet<string> = new Set(['title', 'author', 'date', 'modified', 'last-modified-by', 'application', ...RUNNING_TEXT_KEYS, 'fill-ins', 'heading-numbers', 'notes']);
+
+/**
+ * A frontmatter line in the reserved metadata namespace: a key that starts
+ * `x-` (either case) followed by an ASCII letter or digit, then ASCII letters,
+ * digits, `-` or `_` (`x-version: 3`, `x-description: …`). Such a line is the
+ * author's own bookkeeping: any one-line value is accepted, and it is never
+ * rendered, validated as a key or carried into the parsed frontmatter, so a
+ * source builds the same bytes with or without it. Like every line of the
+ * source, it is still subject to the source-wide character check
+ * ({@link checkCreationSourceCharacters}), which runs before parsing. The
+ * prefix keeps typo protection for the real keys: `titel:` is still an error,
+ * because it does not start `x-`.
+ *
+ * @see https://github.com/UseJunior/safe-docx/issues/1707
+ */
+export const CREATION_METADATA_KEY_RE = /^[xX]-[A-Za-z0-9][A-Za-z0-9_-]*:/u;
 
 /** `header-align`, `footer-align` and `page-number-align` values. */
 export const RUNNING_TEXT_ALIGNMENTS = ['left', 'center', 'right'] as const;
@@ -61,31 +88,31 @@ export const FIRST_PAGE_NONE = 'none';
  */
 export const FILL_IN_MODES = ['markup', 'brackets'] as const;
 export type FillInMode = (typeof FILL_IN_MODES)[number];
+/**
+ * `notes` values: what notes to draft (`{% ntd %}` anchors and their
+ * `{% rationale %}` blocks) become. `comments` (the default) makes each
+ * selected note a Word comment over its anchor, `footnotes` makes each
+ * external-facing note a footnote at the end of its anchor, and `none` drops
+ * them all. Internal notes never reach the DOCX unless create is run with
+ * `--dangerously-include-internal-comments` in comments mode.
+ */
+export const NOTES_MODES = ['comments', 'footnotes', 'none'] as const;
+export type NotesMode = (typeof NOTES_MODES)[number];
 
-/**
- * `{% paragraph-layout align="…" %}` values: the paragraph's own alignment, in place of
- * the profile's body alignment (justified by default).
- */
-export const PARAGRAPH_LAYOUT_ALIGNMENTS = ['left', 'center', 'right', 'justify'] as const;
-export type ParagraphLayoutAlignment = (typeof PARAGRAPH_LAYOUT_ALIGNMENTS)[number];
-/**
- * `{% paragraph-layout indent-left="…" %}` values, in inches from the left margin: where
- * every line of the paragraph starts (with `indent-hanging`, every line but
- * the first).
- */
-export const PARAGRAPH_LAYOUT_LEFT_INDENTS = ['0.25', '0.5', '0.75', '1', '1.25', '1.5', '1.75', '2'] as const;
-/**
- * `{% paragraph-layout indent-first="…" %}` values, in inches: how far the first line
- * starts to the right of the others (`w:ind w:firstLine`), the usual first-line
- * indent of a legal body paragraph. It cannot be combined with `indent-hanging`.
- */
-export const PARAGRAPH_LAYOUT_FIRST_LINE_INDENTS = ['0.25', '0.5', '0.75', '1', '1.25', '1.5', '1.75', '2'] as const;
-/**
- * `{% paragraph-layout indent-hanging="…" %}` values, in inches: how far the first line
- * starts to the left of the others. It needs an `indent-left` at least as
- * large, so the first line never starts in the margin.
- */
-export const PARAGRAPH_LAYOUT_HANGING_INDENTS = ['0.25', '0.5', '0.75', '1', '1.25', '1.5', '1.75', '2'] as const;
+export {
+  PARAGRAPH_LAYOUT_ALIGNMENTS,
+  PARAGRAPH_LAYOUT_FIRST_LINE_INDENTS,
+  PARAGRAPH_LAYOUT_HANGING_INDENTS,
+  PARAGRAPH_LAYOUT_LEFT_INDENTS,
+  PARAGRAPH_LAYOUT_TAB_ALIGNMENTS,
+  PARAGRAPH_LAYOUT_TAB_LEADERS,
+  PARAGRAPH_LAYOUT_TAB_POSITIONS,
+  formatParagraphLayoutTabs,
+  parseParagraphLayoutTabs,
+  type ParagraphLayoutAlignment,
+  type ParagraphLayoutTabStop,
+} from './layout-vocabulary.js';
+
 /**
  * One attribute of a creation tag, with everything the grammar knows about it
  * in one place: the shared checks read its aliases and its hint from here
@@ -96,8 +123,14 @@ export const PARAGRAPH_LAYOUT_HANGING_INDENTS = ['0.25', '0.5', '0.75', '1', '1.
 export type CreationAttributeSpec = {
   /** The canonical name: the only spelling `pull` and `--help` write. */
   readonly name: string;
-  /** Its closed list of values, or `'true-only'` for a flag written only as `name=true`. */
-  readonly values: readonly string[] | 'true-only';
+  /**
+   * Its closed list of values, `'true-only'` for a flag written only as
+   * `name=true`, `'profile-style'` for the name of a style the style
+   * profile defines (`style`), which only the profile closes, or
+   * `'tab-stops'` for a list of tab stops (`tabs`, see
+   * {@link parseParagraphLayoutTabs}).
+   */
+  readonly values: readonly string[] | 'true-only' | 'profile-style' | 'tab-stops';
   /**
    * OOXML local names (without the `w:` prefix, which Markdoc's tag grammar
    * cannot hold) accepted as a second spelling and renamed to `name` before
@@ -172,6 +205,12 @@ export const PARAGRAPH_LAYOUT_ATTRIBUTE_SPECS: readonly CreationAttributeSpec[] 
     ooxmlValue: inchesFromTwips('indent-hanging', PARAGRAPH_LAYOUT_HANGING_INDENTS),
   },
   {
+    name: 'tabs',
+    values: 'tab-stops',
+    ooxmlNames: ['tab', 'tabStops'],
+    hint: `tabs is the paragraph's tab stops (w:tabs), separated by commas, each a position in inches from the left margin (0.25 to 7.5 in steps of 0.25, left to right; not twips like w:tab/@w:pos), an alignment (${PARAGRAPH_LAYOUT_TAB_ALIGNMENTS.join(', ')}) and an optional leader (${PARAGRAPH_LAYOUT_TAB_LEADERS.join(', ')}), such as tabs="3 center, 6.5 right dot"; a TAB character in the text moves to the next stop`,
+  },
+  {
     name: 'keep-with-next',
     values: 'true-only',
     aliases: ['keepNext'],
@@ -182,6 +221,12 @@ export const PARAGRAPH_LAYOUT_ATTRIBUTE_SPECS: readonly CreationAttributeSpec[] 
     values: 'true-only',
     aliases: ['keepLines'],
     hint: 'keep-lines (or keepLines) is a flag written keep-lines=true, unquoted, and left out rather than set to false; it keeps all the paragraph\'s lines on one page (w:keepLines)',
+  },
+  {
+    name: 'style',
+    values: 'profile-style',
+    ooxmlNames: ['pStyle'],
+    hint: 'style is the name of a paragraph style the style profile defines under paragraphStyles, such as style="Definition" (w:pStyle); the other attributes override it',
   },
 ];
 
@@ -234,7 +279,8 @@ export const TOC_ENTRY_UNSUPPORTED_TEXT = /["\\\u0000-\u001f]/u;
  * number (`number="paragraph"`) or its number relative to where the xref sits
  * (`number="relative"`), the first two optionally preceded by the word
  * "Section " (`format="section"`). Or it shows the target's text (`show="text"`), which
- * takes neither `number` nor `format`. A new inline tag needs an entry here, a branch in `visit()` below, a renderer
+ * takes neither `number` nor `format`. `style="none"` keeps the style
+ * profile's cross-reference character style off a number reference. A new inline tag needs an entry here, a branch in `visit()` below, a renderer
  * (an engine branch or a creation theme plugin) and, when it changes the text,
  * a case in the round-trip oracle.
  */
@@ -245,8 +291,9 @@ export const CREATION_INLINE_TAGS: Record<string, ReadonlySet<string>> = {
   smallcaps: new Set(),
   'esign-anchor': new Set(),
   fnref: new Set(['id']),
-  xref: new Set(['to', 'show', 'number', 'format']),
+  xref: new Set(['to', 'show', 'number', 'format', 'style']),
   tc: new Set(['level']),
+  ntd: new Set(['id']),
 };
 /**
  * `{% xref show="…" %}` values: the target's number (a REF field with a number
@@ -263,6 +310,11 @@ export const XREF_SHOWS: ReadonlySet<string> = new Set(['number', 'text']);
 export const XREF_NUMBERS: ReadonlySet<string> = new Set(['full', 'paragraph', 'relative']);
 /** `{% xref format="…" %}` values: "section" puts the word "Section " before the number. */
 export const XREF_FORMATS: ReadonlySet<string> = new Set(['section']);
+/**
+ * `{% xref style="…" %}` values: "none" keeps the style profile's
+ * cross-reference character style off this reference.
+ */
+export const XREF_STYLES: ReadonlySet<string> = new Set(['none']);
 /** A target id: lowercase kebab-case starting with a letter, such as `purchase-price-adjustment`. */
 const TARGET_ID_RE = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 /** Tags that structure the document and may appear only at the top level. */
@@ -317,6 +369,8 @@ export type CreationFrontmatter = {
    * `(A)`. Absent, headings are not numbered.
    */
   headingNumbers?: HeadingNumberScheme;
+  /** What notes to draft become; see {@link NOTES_MODES}. Absent, a caller's mode or comments. */
+  notes?: NotesMode;
 };
 
 export function lineOf(node: MarkdocNode | undefined): number | undefined {
@@ -335,18 +389,29 @@ export function parseCreationFrontmatter(raw: string | undefined): CreationFront
   if (!raw) return result;
   for (const [index, line] of raw.split('\n').entries()) {
     if (!line.trim()) continue;
-    const match = /^([a-z-]+):\s*(.*)$/.exec(line.trim());
-    if (!match || !CREATION_FRONTMATTER_KEYS.has(match[1]!)) {
-      throw new DocxMarkdocError('UNSUPPORTED_CREATION_FRONTMATTER', `Unsupported frontmatter line ${index + 2}: '${line.trim()}'. Allowed keys: ${[...CREATION_FRONTMATTER_KEYS].join(', ')}.`);
+    if (CREATION_METADATA_KEY_RE.test(line.trim())) continue;
+    // One quantifier per side of the colon keeps this linear: the former
+    // `:\s*(.*)$` backtracked quadratically over a long whitespace run. The
+    // value may not hold a line terminator after its leading whitespace, as
+    // before, because `.` never matched one.
+    const match = /^([a-z-]+):([^]*)$/.exec(line.trim());
+    const rawValue = match?.[2]!.trimStart() ?? '';
+    if (!match || !CREATION_FRONTMATTER_KEYS.has(match[1]!) || /[\n\r\u2028\u2029]/u.test(rawValue)) {
+      throw new DocxMarkdocError('UNSUPPORTED_CREATION_FRONTMATTER', unsupportedFrontmatterMessage(line.trim(), index + 2));
     }
     const key = match[1]!;
-    let value = match[2]!.trim();
+    let value = rawValue.trim();
     if (/^(["']).*\1$/.test(value)) value = value.slice(1, -1);
     if (key === 'fill-ins') {
       if (!(FILL_IN_MODES as readonly string[]).includes(value)) {
         throw new DocxMarkdocError('UNSUPPORTED_CREATION_FRONTMATTER', `fill-ins must be ${orList(FILL_IN_MODES)}, got '${value}'.`);
       }
       result.fillIns = value as FillInMode;
+    } else if (key === 'notes') {
+      if (!(NOTES_MODES as readonly string[]).includes(value)) {
+        throw new DocxMarkdocError('UNSUPPORTED_CREATION_FRONTMATTER', `notes must be ${orList(NOTES_MODES)}, got '${value}'.`);
+      }
+      result.notes = value as NotesMode;
     } else if (key === 'heading-numbers') {
       if (!(HEADING_NUMBER_SCHEMES as readonly string[]).includes(value)) {
         throw new DocxMarkdocError('UNSUPPORTED_CREATION_FRONTMATTER', `heading-numbers must be ${HEADING_NUMBER_SCHEMES.join(' or ')}, got '${value}'.`);
@@ -549,17 +614,68 @@ function attributeKey(name: string): string {
   return name.toLowerCase().replace(/[-_]/gu, '');
 }
 
-/** Levenshtein distance between two short attribute keys. */
-function editDistance(a: string, b: string): number {
+/**
+ * Levenshtein distance between two short keys. With `transpositions`, two
+ * swapped neighbouring letters count as one edit (optimal string alignment),
+ * so `titel` is one edit from `title`.
+ */
+function editDistance(a: string, b: string, transpositions = false): number {
+  let before: number[] = [];
   let previous = Array.from({ length: b.length + 1 }, (_, index) => index);
   for (let i = 1; i <= a.length; i++) {
     const current = [i];
     for (let j = 1; j <= b.length; j++) {
       current[j] = Math.min(previous[j]! + 1, current[j - 1]! + 1, previous[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (transpositions && i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+        current[j] = Math.min(current[j]!, before[j - 2]! + 1);
+      }
     }
+    before = previous;
     previous = current;
   }
   return previous[b.length]!;
+}
+
+/**
+ * The frontmatter key an unknown one most likely means: one it equals once
+ * case, `-` and `_` are set aside (`Title`, `last_modified_by`), or misses by
+ * one edit (keys of 4 to 7 characters) or two (8 or more), a swap of two
+ * neighbouring letters counting as one (`titel`). Keys under 4 characters
+ * must match exactly. The first closest key in list order wins.
+ */
+function nearestFrontmatterKey(key: string): string | undefined {
+  const typed = attributeKey(key);
+  let best: { key: string; distance: number } | undefined;
+  for (const candidate of CREATION_FRONTMATTER_KEYS) {
+    const name = attributeKey(candidate);
+    const tolerance = name.length >= 8 ? 2 : name.length >= 4 ? 1 : 0;
+    const distance = editDistance(typed, name, true);
+    if (distance <= tolerance && (best === undefined || distance < best.distance)) best = { key: candidate, distance };
+  }
+  return best?.key;
+}
+
+/**
+ * The message for a frontmatter line that is neither an admitted key nor an
+ * `x-` metadata key: the line, the key it most likely means when there is
+ * one, the admitted keys, and how to keep the line as unrendered metadata.
+ * A near miss is not offered the `x-` spelling, since it is most likely a
+ * misspelled real key whose value would then be dropped silently, and the
+ * `x-` spelling is offered only when it is itself a metadata key (`_owner`
+ * gets the general rule, not `x-_owner`), as the whole rewritten line
+ * (`version : 3` is told `x-version: 3`), so it can be pasted as is.
+ */
+function unsupportedFrontmatterMessage(line: string, lineNumber: number): string {
+  // The key through the first colon; the value is sliced, not matched, since `.` would stop at U+2028 / U+2029.
+  const parsed = /^([A-Za-z0-9_-]+)\s*:/u.exec(line);
+  const key = parsed?.[1];
+  const meant = key === undefined ? undefined : nearestFrontmatterKey(key);
+  const head = `Unsupported frontmatter line ${lineNumber}: '${line}'.${meant ? ` Did you mean '${meant}'?` : ''}`;
+  const allowed = `Allowed keys: ${[...CREATION_FRONTMATTER_KEYS].join(', ')}.`;
+  const metadata = !meant && key !== undefined && !/^x-/iu.test(key) && CREATION_METADATA_KEY_RE.test(`x-${key}:`)
+    ? `To keep it as metadata that is never rendered, write it as 'x-${key}: ${line.slice(parsed![0].length).trim()}'.`
+    : 'Keys starting x- and an ASCII letter or digit (x-version: 3) are metadata that is never rendered.';
+  return `${head} ${allowed} ${metadata}`;
 }
 
 /**
@@ -618,8 +734,12 @@ function inlineText(node: MarkdocNode, skipLiteral = false): string {
 
 /** True while validating a document whose frontmatter opts into bracket fill-ins (v0.24 behaviour). */
 let bracketFillIns = false;
+/** The style profile's named paragraph styles while a source is validated, by name. */
+let profileParagraphStyles: Readonly<Record<string, CreationParagraphStyle>> = {};
 /** True while validating the paragraphs of a `{% footnote %}` body. */
 let inFootnoteBody = false;
+/** The source's lines while a source is validated, when the caller passes the source. */
+let sourceLines: readonly string[] = [];
 
 /** The id of a `{% fnref %}` or `{% footnote %}`: a non-empty string, else INVALID_FOOTNOTE. */
 function footnoteId(node: MarkdocNode, line: number | undefined): string {
@@ -720,6 +840,12 @@ function checkInline(children: MarkdocNode[], line: number | undefined, highligh
           }
           return;
         }
+        if (node.tag === 'ntd') {
+          // Notes resolution checked the anchor (#1708); only comments mode leaves it in the tree.
+          if (literal || fillDepth > 0 || inFootnoteBody) creationError('INVALID_NTD', `{% ntd %} cannot appear inside ${inFootnoteBody ? 'a footnote' : `{% ${literal ? 'literal' : 'fill'} %}`}.`, node, line);
+          node.children.forEach((child) => visit(child, literal));
+          return;
+        }
         if (node.tag === 'u' || node.tag === 'smallcaps') {
           checkFormattingTag(node, line);
           formatted += 1;
@@ -756,7 +882,7 @@ function checkFormattingTag(node: MarkdocNode, line: number | undefined): void {
 function checkCrossReferenceTag(node: MarkdocNode, line: number | undefined, inside: 'literal' | 'fill' | null, formatted = false): void {
   if (node.children.length > 0) creationError('INVALID_CROSS_REFERENCE', '{% xref /%} is self-closing; its text is the target\'s number.', node, line);
   if (inside) creationError('INVALID_CROSS_REFERENCE', `{% xref /%} cannot appear inside {% ${inside} %}.`, node, line);
-  const { to, show, number, format } = node.attributes;
+  const { to, show, number, format, style } = node.attributes;
   if (typeof to !== 'string' || !TARGET_ID_RE.test(to)) {
     creationError('INVALID_CROSS_REFERENCE', `{% xref /%} needs to="…" naming a kebab-case id, such as to="purchase-price-adjustment"; got ${JSON.stringify(to ?? null)}.`, node, line);
   }
@@ -779,6 +905,13 @@ function checkCrossReferenceTag(node: MarkdocNode, line: number | undefined, ins
   }
   if (format !== undefined && (typeof format !== 'string' || !XREF_FORMATS.has(format))) {
     creationError('INVALID_CROSS_REFERENCE', `{% xref /%} format must be "section", got ${JSON.stringify(format)}.`, node, line);
+  }
+  if (style !== undefined && (typeof style !== 'string' || !XREF_STYLES.has(style))) {
+    creationError('INVALID_CROSS_REFERENCE', `{% xref /%} style must be "none", which keeps the style profile's cross-reference style off it; got ${JSON.stringify(style)}.`, node, line);
+  }
+  if (show === 'text' && style !== undefined) {
+    // Word writes a text reference's result with the target's formatting, so it never takes the cross-reference style.
+    creationError('INVALID_CROSS_REFERENCE', '{% xref show="text" /%} shows the target\'s text with the target\'s formatting and never takes the cross-reference style, so it takes no style; drop it.', node, line);
   }
 }
 
@@ -868,6 +1001,7 @@ function checkBlockTag(node: MarkdocNode, topLevel: boolean, line: number | unde
       checkParagraphLayoutAttributes(node, line);
       if (node.children.length === 0) creationError('INVALID_PARAGRAPH_LAYOUT', '{% paragraph-layout %} needs text, such as {% paragraph-layout align="left" %}Notice address{% /paragraph-layout %}.', node, line);
       checkTextBlockContent(node, line);
+      checkLineEdgeTabs(node);
       return;
     case 'center':
     case 'legend':
@@ -999,18 +1133,79 @@ function checkTextBlockContent(node: MarkdocNode, line: number | undefined): voi
 }
 
 /**
+ * The text a `{% paragraph-layout %}` holds, line by line: no TAB may start a
+ * line of it (after other indentation) or end one (before trailing
+ * whitespace). Markdown strips a paragraph line's leading and trailing
+ * whitespace, so such a TAB would vanish without a trace, and the round trip,
+ * which reads the same parsed text, could not see it go. Only text counts:
+ * what follows the opening tag on its line and what precedes the closing tag
+ * on its line, so a TAB right after the opening tag (`%}<TAB>By:`) or right
+ * before the closing tag (`By:<TAB>{% /paragraph-layout %}`) is kept, and one
+ * beside a tag that stands alone on its line is no text at all. A TAB before
+ * a hard break (`By:<TAB>\`) is kept too. A line holding only whitespace is
+ * a blank line, which separates paragraphs whatever it holds. Lines end at
+ * LF, CRLF or a lone CR, as Markdown reads them.
+ */
+function checkLineEdgeTabs(node: MarkdocNode): void {
+  const lines = node.lines ?? [];
+  if (lines.length === 0 || sourceLines.length === 0) return;
+  // Markdoc gives a block's lines as [start, end) pairs: the opening tag starts the first, the closing tag ends the last.
+  const first = Math.min(...lines);
+  const last = Math.max(first, Math.max(...lines) - 1);
+  for (let index = first; index <= last && index < sourceLines.length; index += 1) {
+    let text = sourceLines[index]!;
+    let keepsStart = false;
+    let keepsEnd = false;
+    if (index === first) {
+      // The text after the opening tag on its line starts right at the tag, which Markdown does not trim.
+      const opening = /^[ \t]*\{%-?[\s\S]*?-?%\}/u.exec(text);
+      if (opening) {
+        text = text.slice(opening[0].length);
+        keepsStart = true;
+      }
+    }
+    if (index === last) {
+      // The text before the closing tag on its line ends right at the tag.
+      const closing = /\{%-?\s*\/paragraph-layout\s*-?%\}[ \t]*$/u.exec(text);
+      if (closing) {
+        text = text.slice(0, closing.index);
+        keepsEnd = true;
+      }
+    }
+    if (text.trim() === '') continue;
+    // The spaces and TABs at each end of the line, found by a linear scan.
+    let lead = 0;
+    while (lead < text.length && (text[lead] === ' ' || text[lead] === '\t')) lead += 1;
+    let trail = text.length;
+    while (trail > lead && (text[trail - 1] === ' ' || text[trail - 1] === '\t')) trail -= 1;
+    const atStart = !keepsStart && text.slice(0, lead).includes('\t');
+    const atEnd = !keepsEnd && text.slice(trail).includes('\t');
+    if (!atStart && !atEnd) continue;
+    creationError(
+      'INVALID_PARAGRAPH_LAYOUT',
+      `a TAB at the ${atStart ? 'start' : 'end'} of a line in {% paragraph-layout %} would be dropped, since Markdown strips the whitespace around a line; indent with spaces, write the TAB as &#9;, or put a TAB that ends a paragraph before the closing tag on the same line ({% paragraph-layout tabs="3.5 left underscore" %}By:<TAB>{% /paragraph-layout %}) or before a line break (By:<TAB>\\).`,
+      node,
+      index + 1,
+    );
+  }
+}
+
+/**
  * `{% paragraph-layout %}` attributes (`PARAGRAPH_LAYOUT_ATTRIBUTE_SPECS`), aliases
  * already renamed: at least one, each from its closed list or a flag set to
- * `true`, never both `indent-first` and `indent-hanging`, and an
- * `indent-hanging` no larger than its `indent-left`, so the first line never
- * starts in the left margin. A value outside its list fails with the
+ * `true`, and a `style` the style profile defines. The paragraph's indents,
+ * its own over its style's, never combine a first-line and a hanging indent,
+ * and a hanging indent is no larger than the left indent, so the first line
+ * never starts in the left margin. A value outside its list fails with the
  * attribute's hint, and with its reading as OOXML where it has one.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.12
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.27
  */
 function checkParagraphLayoutAttributes(node: MarkdocNode, line: number | undefined): void {
   const given = PARAGRAPH_LAYOUT_ATTRIBUTE_SPECS.filter((spec) => node.attributes[spec.name] !== undefined);
   if (given.length === 0) creationError('INVALID_PARAGRAPH_LAYOUT', `{% paragraph-layout %} needs at least one of ${orList(PARAGRAPH_LAYOUT_ATTRIBUTE_SPECS.map((spec) => spec.name))}.`, node, line);
+  let style: CreationParagraphStyle | undefined;
   for (const spec of given) {
     const raw = node.attributes[spec.name];
     const name = writtenName(node, spec.name);
@@ -1021,23 +1216,57 @@ function checkParagraphLayoutAttributes(node: MarkdocNode, line: number | undefi
       }
       continue;
     }
+    if (spec.values === 'profile-style') {
+      style = profileParagraphStyle(raw, spec, node, line);
+      continue;
+    }
+    if (spec.values === 'tab-stops') {
+      const stops = typeof raw === 'string' ? parseParagraphLayoutTabs(raw) : 'it is not a quoted list';
+      if (typeof stops === 'string') creationError('INVALID_PARAGRAPH_LAYOUT', `paragraph-layout ${name}=${JSON.stringify(raw)} is not a list of tab stops: ${stops}; ${spec.hint}.`, node, line);
+      continue;
+    }
     const value = paragraphLayoutValue(raw);
     if (value === undefined || !spec.values.includes(value)) {
       const reading = value === undefined ? undefined : spec.ooxmlValue?.(value);
       creationError('INVALID_PARAGRAPH_LAYOUT', `paragraph-layout ${name} must be ${orList(spec.values.map((word) => `"${word}"`))}, got ${JSON.stringify(raw)}; ${spec.hint}${reading ? `; ${reading}` : ''}.`, node, line);
     }
   }
-  const hanging = paragraphLayoutValue(node.attributes['indent-hanging']);
+  const own = (attribute: string) => paragraphLayoutValue(node.attributes[attribute]);
+  const styled = (inches: number | undefined) => (inches === undefined ? undefined : String(inches));
+  const left = own('indent-left') ?? styled(style?.indentLeftIn);
+  const firstLine = own('indent-first') ?? styled(style?.indentFirstIn);
+  const hanging = own('indent-hanging') ?? styled(style?.indentHangingIn);
+  const from = (attribute: string) => (own(attribute) === undefined ? ` (from style "${String(node.attributes.style)}")` : '');
   // w:ind's firstLine and hanging are mutually exclusive: one paragraph's first line moves one way or the other.
-  if (hanging !== undefined && paragraphLayoutValue(node.attributes['indent-first']) !== undefined) {
-    creationError('INVALID_PARAGRAPH_LAYOUT', `paragraph-layout cannot combine indent-first and indent-hanging: the first line is indented one way or the other, not both.`, node, line);
+  if (hanging !== undefined && firstLine !== undefined) {
+    creationError('INVALID_PARAGRAPH_LAYOUT', `paragraph-layout cannot combine indent-first${from('indent-first')} and indent-hanging${from('indent-hanging')}: the first line is indented one way or the other, not both.`, node, line);
   }
-  if (hanging !== undefined) {
-    const left = paragraphLayoutValue(node.attributes['indent-left']);
-    if (left === undefined || Number(left) < Number(hanging)) {
-      creationError('INVALID_PARAGRAPH_LAYOUT', `paragraph-layout indent-hanging="${hanging}" needs an indent-left of at least "${hanging}", so the first line does not start in the margin.`, node, line);
-    }
+  if (hanging !== undefined && (left === undefined || Number(left) < Number(hanging))) {
+    creationError('INVALID_PARAGRAPH_LAYOUT', `paragraph-layout indent-hanging="${hanging}"${from('indent-hanging')} needs an indent-left of at least "${hanging}"${left === undefined ? '' : `, not "${left}"${from('indent-left')}`}, so the first line does not start in the margin.`, node, line);
   }
+}
+
+/**
+ * The profile paragraph style a `style` attribute names: a string naming one
+ * of the style profile's `paragraphStyles`, exactly as the profile spells it.
+ * A name the profile does not define fails with `UNKNOWN_PARAGRAPH_STYLE`,
+ * naming the styles it does define (and the one meant, when only case
+ * differs), before anything is built.
+ */
+function profileParagraphStyle(raw: unknown, spec: CreationAttributeSpec, node: MarkdocNode, line: number | undefined): CreationParagraphStyle {
+  if (typeof raw !== 'string' || raw === '') creationError('INVALID_PARAGRAPH_LAYOUT', `paragraph-layout style must be a quoted style name, got ${JSON.stringify(raw)}; ${spec.hint}.`, node, line);
+  const style = Object.hasOwn(profileParagraphStyles, raw) ? profileParagraphStyles[raw] : undefined;
+  if (style) return style;
+  const names = Object.keys(profileParagraphStyles);
+  const meant = names.find((name) => name.toLowerCase() === raw.toLowerCase() || name.replace(/ /gu, '').toLowerCase() === raw.replace(/ /gu, '').toLowerCase());
+  creationError(
+    'UNKNOWN_PARAGRAPH_STYLE',
+    names.length === 0
+      ? `paragraph-layout style="${raw}" names no style: the style profile defines no paragraphStyles. Define it in the profile passed with --style-profile, such as {"paragraphStyles": {"${raw}": {"indentLeftIn": 0.5, "indentHangingIn": 0.5}}}.`
+      : `paragraph-layout style="${raw}" is not a paragraph style the style profile defines${meant ? `; did you mean "${meant}"?` : ''}; it defines ${andList(names.map((name) => `"${name}"`))}.`,
+    node,
+    line,
+  );
 }
 
 /**
@@ -1112,8 +1341,13 @@ function checkFootnotePairs(children: MarkdocNode[]): void {
   }
 }
 
-/** Markdoc's own parse errors (for example an unclosed tag) fail before anything else. */
-function checkParseErrors(node: MarkdocNode): void {
+/**
+ * Markdoc's own parse errors (for example an unclosed tag, or a duplicate
+ * attribute, where Markdoc keeps the last value) fail before anything else.
+ * Notes to draft run this on the source tree before rewriting it, so a
+ * malformed rationale cannot be removed or reclassified first (#1708).
+ */
+export function checkParseErrors(node: MarkdocNode): void {
   const error = node.errors?.[0];
   if (error) creationError('INVALID_CREATION_MARKDOC', `Markdoc error: ${error.message}.`, node);
   node.children.forEach(checkParseErrors);
@@ -1136,8 +1370,13 @@ export function checkCreationSourceCharacters(source: string): void {
   creationError('INVALID_CHARACTER', `The source holds control character U+${code}, which a Word document cannot hold.`, undefined, line);
 }
 
-export function validateCreationAst(children: MarkdocNode[], options: { fillIns?: 'markup' | 'brackets'; headingNumbers?: HeadingNumberScheme } = {}): void {
+export function validateCreationAst(
+  children: MarkdocNode[],
+  options: { source?: string; fillIns?: 'markup' | 'brackets'; headingNumbers?: HeadingNumberScheme; paragraphStyles?: Readonly<Record<string, CreationParagraphStyle>> } = {},
+): void {
   bracketFillIns = options.fillIns === 'brackets';
+  sourceLines = options.source?.split(/\r\n|\r|\n/u) ?? [];
+  profileParagraphStyles = options.paragraphStyles ?? {};
   try {
     validateBlocks(children);
     if (options.headingNumbers) checkHeadingNumbering(children);
@@ -1148,6 +1387,8 @@ export function validateCreationAst(children: MarkdocNode[], options: { fillIns?
   } finally {
     bracketFillIns = false;
     inFootnoteBody = false;
+    profileParagraphStyles = {};
+    sourceLines = [];
   }
 }
 

@@ -13,7 +13,7 @@ SafeDocX runs **locally only** — no data leaves the machine. All document read
 - **read_file** — Read document content with stable paragraph IDs (`_bk_*`). Supports `toon`, `json`, and `simple` output formats. Use `offset`/`limit` for pagination.
 - **grep** — Regex search across paragraphs. Returns paragraph anchors with match context. Use `dedupe_by_paragraph` (default true) to get one result per paragraph.
 - **get_session_status** — Get session metadata including edit count and normalization stats.
-- **has_tracked_changes** — Check whether the document contains tracked-change markers (insertions, deletions, moves, property changes). Read-only.
+- **has_tracked_changes** — Check whether the document contains tracked-change markers (insertions, deletions, moves, property changes) in any story accept/reject resolves (body, section-selected headers and footers, notes, comments, glossary). Style and numbering definition changes only with `include_definition_changes`; otherwise the skipped count is reported. Read-only.
 
 ### Batch Editing
 
@@ -43,7 +43,7 @@ SafeDocX runs **locally only** — no data leaves the machine. All document read
 
 - **save** — Save edited document as clean output, tracked-changes redline, or both. Default is both.
 - **compare_documents** — Compare two DOCX files and produce a redline with track changes.
-- **extract_revisions** — Extract tracked changes as structured JSON with before/after text per paragraph. Supports pagination.
+- **extract_revisions** — Extract tracked changes as structured JSON with before/after text per paragraph, each record naming its part and story (body, header, footer, footnote, endnote, comment, glossary). Style and numbering definition changes only with `include_definition_changes`. Supports pagination.
 
 ### Session Management
 

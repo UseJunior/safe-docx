@@ -1,6 +1,7 @@
 import { XMLSerializer } from '@xmldom/xmldom';
 import { type DocxArchive, parseXml } from '@usejunior/docx-core';
 import { AncillaryStorySafetyError, canonicalNoteId } from './ancillaryFieldSafety.js';
+import { rethrowIfAborting } from '../errors.js';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const W14 = 'http://schemas.microsoft.com/office/word/2010/wordml';
@@ -15,7 +16,7 @@ export async function canonicalizeNoteArchiveIds(archive: DocxArchive): Promise<
     const xml = await archive.getFile(path);
     if (!xml || !/footnote|endnote/.test(xml)) continue;
     let document: Document;
-    try { document = parseXml(xml); } catch { continue; } // Publication diagnoses contributing malformed parts.
+    try { document = parseXml(xml); } catch (error) { rethrowIfAborting(error); continue; } // Publication diagnoses contributing malformed parts.
     let changed = false;
     for (const local of ['footnote', 'endnote', 'footnoteReference', 'endnoteReference']) {
       for (const element of Array.from(document.getElementsByTagNameNS(W, local))) {
@@ -73,7 +74,7 @@ export async function separateRepeatedNoteReferences(archive: DocxArchive, xml: 
       }]);
     };
     const parse = (source: string): Document => {
-      try { return parseXml(source); } catch { return fail('malformed note or referencing story XML'); }
+      try { return parseXml(source); } catch (error) { rethrowIfAborting(error); return fail('malformed note or referencing story XML'); }
     };
     const referenceName = `${kind}Reference`;
     const refs = Array.from(document.getElementsByTagNameNS(W, referenceName));

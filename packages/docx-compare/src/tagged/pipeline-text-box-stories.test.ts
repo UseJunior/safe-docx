@@ -24,7 +24,7 @@ import {
 import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { groupElementsByTagNameNS } from '../markupCompatibility.js';
 import {
-  compareDocumentsAtomizer,
+  compareDocumentsAtomizer as compareDocumentsAtomizerRedacted,
 } from './pipeline.js';
 import {
   UnsupportedTextBoxRevisionError,
@@ -33,6 +33,12 @@ import {
   acceptAllChanges,
   rejectAllChanges,
 } from './trackChangesAcceptorAst.js';
+
+// These tests read refusal details, which the default errorDetail
+// ('redacted') removes; ask for them explicitly.
+const compareDocumentsAtomizer: typeof compareDocumentsAtomizerRedacted = (original, revised, options = {}) =>
+  compareDocumentsAtomizerRedacted(original, revised, { errorDetail: 'full', ...options });
+
 
 const test = testAllure
   .epic('Document Comparison')

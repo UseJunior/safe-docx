@@ -1,6 +1,6 @@
 {
   "name": "@usejunior/docx-compare",
-  "version": "0.26.1",
+  "version": "0.27.0",
   "description": "DOCX comparison and redline generation for Safe DOCX.",
   "type": "module",
   "main": "dist/index.js",
@@ -15,12 +15,15 @@
     "test:coverage": "npm run build -w @usejunior/docx-core && node ../../node_modules/vitest/vitest.mjs run --coverage --coverage.reporter=text-summary --coverage.reporter=json-summary --coverage.reporter=lcov",
     "check:api-removal-inventory": "node scripts/generate-api-removal-inventory.mjs --check",
     "generate:api-removal-inventory": "node scripts/generate-api-removal-inventory.mjs --write",
-    "lint": "tsc --noEmit && npm run check:api-removal-inventory",
+    "check:api-report": "node scripts/generate-api-report.mjs --check",
+    "generate:api-report": "node scripts/generate-api-report.mjs --write",
+    "check:packed-consumers": "node scripts/check-packed-consumers.mjs",
+    "lint": "tsc --noEmit && npm run check:api-removal-inventory && npm run check:api-report",
     "benchmark": "tsx src/benchmark/runner.ts",
     "cli": "node dist/cli/index.js"
   },
   "dependencies": {
-    "@usejunior/docx-core": "^0.26.1",
+    "@usejunior/docx-core": "^0.27.0",
     "@xmldom/xmldom": "^0.9.12",
     "jszip": "^3.10.1"
   },
@@ -35,7 +38,7 @@
     "vitest": "^4.1.11"
   },
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=20.16.0"
   },
   "repository": {
     "type": "git",
@@ -80,7 +83,10 @@
       "types": "./dist/node.d.ts",
       "default": "./dist/node.js"
     },
-    "./dist/*": "./dist/*",
+    "./markdoc": {
+      "types": "./dist/markdoc.d.ts",
+      "default": "./dist/markdoc.js"
+    },
     "./package.json": "./package.json"
   }
 }

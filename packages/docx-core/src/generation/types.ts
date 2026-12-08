@@ -212,7 +212,26 @@ export type ParagraphSpec = {
   note?: DraftingNoteSpec;
 };
 
-export type InlineSpec = RunSpec | FieldSpec | TabSpec | BreakSpec | FootnoteSpec | CrossReferenceSpec | TableOfContentsEntrySpec;
+export type InlineSpec = RunSpec | FieldSpec | TabSpec | BreakSpec | FootnoteSpec | CrossReferenceSpec | TableOfContentsEntrySpec | CommentRangeSpec;
+
+/**
+ * One edge of a span-level drafting note: a comment whose range is the
+ * inlines between a `start` and the `end` with the same `key`, in the same
+ * body paragraph (table cells included). The start carries the notes: each
+ * becomes one comment over that range, its `w:commentRangeStart` written at
+ * the start, its `w:commentRangeEnd` and its `w:commentReference` run at the
+ * end. Comment ids come from the same sequence as paragraph-level drafting
+ * notes and bookmarks. With drafting notes disabled both edges write nothing.
+ * Either edge shows no text.
+ */
+export type CommentRangeSpec = {
+  kind: 'commentRange';
+  edge: 'start' | 'end';
+  /** Pairs a start with its end; unique among the paragraph's ranges. */
+  key: string;
+  /** On the start edge only: the notes over the range, at least one. */
+  notes?: DraftingNoteSpec[];
+};
 
 /**
  * A table of contents: a TOC field built from TC entries
@@ -292,7 +311,12 @@ export type RunProps = {
   smallCaps?: boolean;
 };
 
-export type RunSpec = { kind: 'text'; text: string } & RunProps;
+/**
+ * A text run. `characterStyleId` names a declared character style
+ * (`StyleSpec.type: 'character'`), written as the run's `w:rStyle`, beneath
+ * its direct formatting.
+ */
+export type RunSpec = { kind: 'text'; text: string; characterStyleId?: string } & RunProps;
 
 export type FieldSpec = {
   kind: 'field';
@@ -350,6 +374,15 @@ export type CrossReferenceSpec = {
   show?: CrossReferenceShow;
   /** For `show: 'number'`: defaults to 'fullContext' (`\w`); 'paragraph' is `\n`, 'relative' is `\r`. */
   number?: CrossReferenceNumber;
+  /**
+   * For `show: 'number'`: a declared character style, written as `w:rStyle`
+   * on every run of the field (begin, instruction, separator, result, end),
+   * like its direct formatting. A reader that rebuilds the result on a field
+   * update takes its formatting from the field's own runs, so the style stays
+   * on the new result (LibreOffice anchors the field at its begin run).
+   * A text reference takes none, as it takes no run formatting.
+   */
+  characterStyleId?: string;
 } & RunProps;
 
 /**
@@ -366,7 +399,14 @@ export const CROSS_REFERENCE_NUMBERS = ['fullContext', 'paragraph', 'relative'] 
 
 export type CrossReferenceNumber = (typeof CROSS_REFERENCE_NUMBERS)[number];
 
-export type TabSpec = { kind: 'tab' };
+/**
+ * A tab run (`w:r/w:tab`), with the run formatting and character style of the
+ * text it sits in, as Word writes a TAB typed in bold or underlined text: an
+ * underline then runs across the tab's gap.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.3.32
+ */
+export type TabSpec = { kind: 'tab'; characterStyleId?: string } & RunProps;
 
 export type BreakSpec = { kind: 'break'; breakType?: 'line' | 'page' };
 
@@ -486,11 +526,17 @@ export const NUMBERING_LEVEL_FORMATS = [
 
 export type NumberingLevelFormat = (typeof NUMBERING_LEVEL_FORMATS)[number];
 
-/** A tab stop, as authored on a paragraph, a style, or a numbering level. */
+/**
+ * A tab stop, as authored on a paragraph, a style, or a numbering level:
+ * `w:tab` with its position, alignment (a subset of ST_TabJc) and leader (a
+ * subset of ST_TabTlc).
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.37
+ */
 export type TabStopSpec = {
   posTwips: number;
-  align: 'left' | 'center' | 'right';
-  leader?: 'none' | 'dot' | 'underscore';
+  align: 'left' | 'center' | 'right' | 'decimal';
+  leader?: 'none' | 'dot' | 'hyphen' | 'underscore';
 };
 
 /** One level (`w:lvl`) of an abstract numbering definition. */

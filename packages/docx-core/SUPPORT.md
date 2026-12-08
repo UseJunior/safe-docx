@@ -120,8 +120,12 @@ selected header/footer parts resolved through section relationships, `footnotes.
 `endnotes.xml`, `comments.xml`, and `glossary/document.xml`. In `styles.xml` it resolves only the
 property changes (`w:pPrChange`/`w:rPrChange`/`w:trPrChange`/`w:tcPrChange`) under a style
 definition, a table-style conditional override, or the document defaults, which is how comparison
-records a changed style definition. Unselected orphan header/footer parts remain
-preservation-only, as do `numbering.xml`, relationships, and content types. Markdoc authors bounded ordinary paragraph edits in existing selected stories but does
+records a changed style definition. In `numbering.xml` it resolves only the `w:pPrChange`/`w:rPrChange`
+in a numbering level's `w:pPr`/`w:rPr` (a level of an abstract definition or of a level override),
+which is how comparison records a changed list-level indent or number-text formatting; the rest of a
+list definition has no revision record, and comparison lists such changes in `unrepresentedChanges`
+(scope `numbering`). Unselected orphan header/footer parts remain
+preservation-only, as do relationships and content types. Markdoc authors bounded ordinary paragraph edits in existing selected stories but does
 not create or rebind their package parts.
 Comparison authors ordinary insertion/deletion and detected move wrappers in both in-place and rebuild
 modes. Equal pre-existing advanced records have a separate reconstruction posture: sampled wrappers and

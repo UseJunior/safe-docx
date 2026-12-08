@@ -32,6 +32,7 @@ import { DocumentPropertiesError, validateDocumentPropertyValue } from '../primi
 import type {
   BlockSpec,
   BorderSpec,
+  CommentRangeSpec,
   DocumentSpec,
   FootnoteSpec,
   InlineSpec,
@@ -61,8 +62,8 @@ const LVL_JC_SET: ReadonlySet<string> = new Set(NUMBERING_LEVEL_JUSTIFICATIONS);
 const THEME_COLOR_SLOT_SET: ReadonlySet<string> = new Set(THEME_COLOR_SLOTS);
 const ALIGNMENTS = new Set(['left', 'center', 'right', 'justify']);
 const UNDERLINES = new Set(['single', 'double', 'none']);
-const TAB_ALIGNMENTS = new Set(['left', 'center', 'right']);
-const TAB_LEADERS = new Set(['none', 'dot', 'underscore']);
+const TAB_ALIGNMENTS = new Set(['left', 'center', 'right', 'decimal']);
+const TAB_LEADERS = new Set(['none', 'dot', 'hyphen', 'underscore']);
 const LINE_RULES = new Set(['auto', 'exact', 'atLeast']);
 const TABLE_LAYOUTS = new Set(['fixed', 'autofit']);
 const BORDER_STYLES = new Set(['single', 'double', 'none']);
@@ -153,6 +154,32 @@ export function validateSpec(spec: DocumentSpec): void {
     validateBreakPlacement(section, `/sections/${sectionIndex}`, sectionIndex === spec.sections.length - 1);
   });
   validateCrossReferences(spec);
+  validateCharacterStyleReferences(spec);
+}
+
+/**
+ * A run's `characterStyleId` (a text or tab run's, or a number cross-reference's)
+ * names a character style the spec declares: `w:rStyle` must name a
+ * character style, and a paragraph style there would be ignored by readers.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.2.29
+ */
+function validateCharacterStyleReferences(spec: DocumentSpec): void {
+  const characterStyles = new Set((spec.styles ?? []).filter((style) => style.type === 'character').map((style) => style.styleId));
+  walkDocumentParagraphs(spec, (paragraph, path) => {
+    paragraph.runs.forEach((run, runIndex) => {
+      if (run.kind !== 'text' && run.kind !== 'crossReference' && run.kind !== 'tab') return;
+      const styleId = run.characterStyleId;
+      if (styleId === undefined) return;
+      if (typeof styleId !== 'string' || !characterStyles.has(styleId)) {
+        throw new GenerationSpecError(
+          'dangling_style_reference',
+          `${path}/runs/${runIndex}/characterStyleId`,
+          `Run references '${String(styleId)}', which is not a declared character style`,
+        );
+      }
+    });
+  });
 }
 
 type ParagraphVisitor = (paragraph: ParagraphSpec, path: string, story: StoryContext) => void;
@@ -1098,6 +1125,7 @@ function validateParagraph(
   if (paragraph.tableOfContents !== undefined && story !== 'body') {
     throw new GenerationSpecError('invalid_value', `${path}/tableOfContents`, 'A table of contents sits in top-level body paragraphs, not in a header, footer or footnote');
   }
+  validateCommentRangePairs(paragraph, path);
   const firstEntry = paragraph.runs.findIndex((run) => run.kind === 'tableOfContentsEntry');
   if (firstEntry >= 0 && paragraph.runs.slice(firstEntry).some((run) => run.kind !== 'tableOfContentsEntry')) {
     throw new GenerationSpecError('invalid_value', `${path}/runs/${firstEntry}`, 'Table of contents entries follow every other inline of their paragraph');
@@ -1160,8 +1188,12 @@ function validateInline(
   numbering: Map<string, Set<number>>,
   story: StoryContext,
 ): void {
-  if (run.kind !== 'tab' && run.kind !== 'break' && run.kind !== 'field' && run.kind !== 'text' && run.kind !== 'footnote' && run.kind !== 'crossReference' && run.kind !== 'tableOfContentsEntry') {
+  if (run.kind !== 'tab' && run.kind !== 'break' && run.kind !== 'field' && run.kind !== 'text' && run.kind !== 'footnote' && run.kind !== 'crossReference' && run.kind !== 'tableOfContentsEntry' && run.kind !== 'commentRange') {
     unsupported(path, `inline kind '${(run as { kind: string }).kind}'`);
+  }
+  if (run.kind === 'commentRange') {
+    validateCommentRangeEdge(run, path, story);
+    return;
   }
   if (run.kind === 'tableOfContentsEntry') {
     if (story !== 'body') {
@@ -1209,7 +1241,11 @@ function validateInline(
   if (run.kind === 'break' && run.breakType === 'page' && story === 'footnote') {
     throw new GenerationSpecError('invalid_value', `${path}/breakType`, 'A footnote cannot contain a page break');
   }
-  if (run.kind === 'tab' || run.kind === 'break') return;
+  if (run.kind === 'break') return;
+  if (run.kind === 'tab') {
+    validateRunProps(run, path);
+    return;
+  }
   if (run.kind === 'field') {
     if (typeof run.cachedResult !== 'string' || run.cachedResult.length === 0) {
       throw new GenerationSpecError(
@@ -1226,6 +1262,61 @@ function validateInline(
     throw new GenerationSpecError('invalid_value', `${path}/text`, 'Text runs must carry a string');
   }
   validateRunProps(run, path);
+}
+
+/** One edge of a span-level drafting note: body story only, a key, and notes with text on the start edge alone. */
+function validateCommentRangeEdge(run: CommentRangeSpec, path: string, story: StoryContext): void {
+  if (story !== 'body') {
+    throw new GenerationSpecError(
+      'invalid_value',
+      path,
+      story === 'footnote'
+        ? 'Drafting notes anchor as document-story comments and cannot live in footnotes'
+        : 'Drafting notes anchor as document-story comments and cannot live in headers or footers',
+    );
+  }
+  if (run.edge !== 'start' && run.edge !== 'end') {
+    throw new GenerationSpecError('invalid_value', `${path}/edge`, `A comment range edge is start or end, got '${String(run.edge)}'`);
+  }
+  if (typeof run.key !== 'string' || run.key.length === 0) {
+    throw new GenerationSpecError('invalid_value', `${path}/key`, 'A comment range edge needs a non-empty key');
+  }
+  if (run.edge === 'end') {
+    if (run.notes !== undefined) throw new GenerationSpecError('invalid_value', `${path}/notes`, 'Notes sit on the start edge of a comment range, not its end');
+    return;
+  }
+  if (!Array.isArray(run.notes) || run.notes.length === 0) {
+    throw new GenerationSpecError('invalid_value', `${path}/notes`, 'A comment range start needs at least one note');
+  }
+  run.notes.forEach((note, index) => {
+    if (typeof note?.text !== 'string' || note.text.length === 0) {
+      throw new GenerationSpecError('invalid_value', `${path}/notes/${index}/text`, 'Drafting notes require non-empty text');
+    }
+  });
+}
+
+/** Each comment range opens once and closes once, later, in the same paragraph. */
+function validateCommentRangePairs(paragraph: ParagraphSpec, path: string): void {
+  const open = new Map<string, number>();
+  const closed = new Set<string>();
+  paragraph.runs.forEach((run, index) => {
+    if (run.kind !== 'commentRange') return;
+    if (run.edge === 'start') {
+      if (open.has(run.key) || closed.has(run.key)) {
+        throw new GenerationSpecError('invalid_value', `${path}/runs/${index}/key`, `Comment range '${run.key}' opens more than once in its paragraph`);
+      }
+      open.set(run.key, index);
+    } else {
+      if (!open.has(run.key)) {
+        throw new GenerationSpecError('invalid_value', `${path}/runs/${index}/key`, `Comment range '${run.key}' closes without opening earlier in its paragraph`);
+      }
+      open.delete(run.key);
+      closed.add(run.key);
+    }
+  });
+  for (const [key, index] of open) {
+    throw new GenerationSpecError('invalid_value', `${path}/runs/${index}/key`, `Comment range '${key}' opens without closing in its paragraph`);
+  }
 }
 
 function validateRunProps(props: RunProps, path: string): void {

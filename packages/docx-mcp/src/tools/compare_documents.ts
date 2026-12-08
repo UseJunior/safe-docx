@@ -17,6 +17,7 @@ import {
 } from './session_resolution.js';
 import { enforceWritePathPolicy, resolvesToSamePath } from './path_policy.js';
 import { conformanceRefusalResponse } from './conformance_refusal.js';
+import { COMPARE_MAX_PARAGRAPHS_ENV, compareMaxParagraphsFromEnv, documentTooLargeResponse } from './document_size_refusal.js';
 
 /**
  * Re-exported from `@usejunior/docx-compare` so the tool, both compare CLIs
@@ -128,6 +129,14 @@ export async function compareDocuments_tool(
     // (expensive) comparison so we fail fast, and compare via realpath so a symlinked save path can't
     // mask a clobber of a source through the link.
     const savePath = expandPath(params.save_to_local_path);
+    const maxParagraphs = compareMaxParagraphsFromEnv();
+    if (maxParagraphs === 'invalid') {
+      return err(
+        'INVALID_CONFIGURATION',
+        `${COMPARE_MAX_PARAGRAPHS_ENV} must be a positive whole number, got ${JSON.stringify(process.env[COMPARE_MAX_PARAGRAPHS_ENV])}.`,
+        `Fix or unset ${COMPARE_MAX_PARAGRAPHS_ENV} in the server environment.`,
+      );
+    }
     for (const source of [originalFilePath, revisedFilePath]) {
       if (source && (await resolvesToSamePath(savePath, source))) {
         return err(
@@ -150,6 +159,9 @@ export async function compareDocuments_tool(
       detectMoves: params.compare_moves,
       revisionGrouping,
       ...(revisionDate === undefined ? {} : { date: revisionDate }),
+      ...(maxParagraphs === undefined ? {} : { limits: { maxParagraphs } }),
+      // The MCP client compares the user's own files: return the full error.
+      errorDetail: 'full',
     });
 
     // Validate and write output
@@ -202,7 +214,7 @@ export async function compareDocuments_tool(
         diagnostics: e.failures,
       };
     }
-    const refusal = conformanceRefusalResponse(e);
+    const refusal = conformanceRefusalResponse(e) ?? documentTooLargeResponse(e, 'server');
     if (refusal) return refusal;
     const msg = errorMessage(e);
     if (String(errorCode(e) ?? '').toUpperCase() === 'EACCES') {

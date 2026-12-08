@@ -499,7 +499,6 @@ export function enforceConsumerCompatibility(
       // Missing an end tag. Insert a fake one immediately after.
       const doc = root.ownerDocument;
       if (doc) {
-        console.warn(`[Consumer Compatibility] Warning: Orphaned bookmarkStart name=${start.getAttribute('w:name')}. Inserting synthetic end.`);
         const newEnd = doc.createElementNS(W_NS, 'w:bookmarkEnd');
         newEnd.setAttribute('w:id', newId);
         if (start.nextSibling) {
@@ -522,7 +521,6 @@ export function enforceConsumerCompatibility(
       }
       seenIds.add(newId);
 
-      console.warn(`[Consumer Compatibility] Warning: Orphaned bookmarkEnd id=${oldId}. Inserting synthetic start.`);
       const newStart = doc.createElementNS(W_NS, 'w:bookmarkStart');
       newStart.setAttribute('w:id', newId);
       newStart.setAttribute('w:name', `_Recovered_${newId}`);

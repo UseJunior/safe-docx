@@ -2,6 +2,7 @@ import JSZip from 'jszip';
 import { OOXML, parseXml } from '@usejunior/docx-core';
 import { DocxMarkdocError } from '../errors.js';
 import { PAGE_FIELD_TOKEN, type FirstPageProjection, type FooterProjection, type FootnoteReferencePosition } from './lower.js';
+import { HOUSE_PARAGRAPH_STYLE_IDS } from './profile.js';
 
 const W = OOXML.W_NS;
 const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -12,8 +13,25 @@ export type CreationReadback = {
   paragraphs: string[];
   /** Parallel to `paragraphs`: whether each paragraph sits in a table cell. */
   inTableCell: boolean[];
-  /** Parallel to `paragraphs`: each paragraph's direct `w:jc` and `w:ind` as a token ({@link paragraphLayoutReadback}), or null without either. */
+  /** Parallel to `paragraphs`: each paragraph's profile style, direct `w:jc`, `w:ind` and `w:tabs` (and its count of tab runs) as a token ({@link paragraphLayoutReadback}), or null without any. */
   layouts: Array<string | null>;
+  /**
+   * Every style of word/styles.xml, house styles included, by style ID, as a
+   * token ({@link namedStyleReadback}). The named-style check compares the
+   * profile's styles, the styles they are based on, and any style `create`
+   * does not declare for itself.
+   */
+  styles: Record<string, string>;
+  /** The document defaults of word/styles.xml as a token ({@link documentDefaultsReadback}), or null without any. */
+  documentDefaults: string | null;
+  /**
+   * Every paragraph style a header, footer, footnote or endnote part
+   * applies (`w:pStyle`), sorted and unique: the source applies a profile
+   * style only to body paragraphs, so the named-style check rejects one here.
+   */
+  storyParagraphStyles: string[];
+  /** Every style ID styles.xml defines more than once, sorted; the named-style check fails on any, house styles included. */
+  duplicateStyleIds: string[];
   /** Per section: the default footer's paragraph texts, or null without a footer reference. */
   footers: FooterProjection[];
   /** Per section: the default header's paragraph texts, or null without a header reference. */
@@ -28,12 +46,52 @@ export type CreationReadback = {
   crossReferences?: CrossReferenceSite[];
   /** Every REF field in the notes, note by note in reference order; `paragraph` counts within its note. Absent when there are none. */
   footnoteCrossReferences?: Array<CrossReferenceSite & { note: number }>;
+  /**
+   * Parallel to the body REF fields then the note REF fields
+   * (`crossReferences`, then `footnoteCrossReferences`): the character
+   * style of each field's runs and of the eight characters before it
+   * ({@link CrossReferenceRunStyle}).
+   */
+  crossReferenceRunStyles: CrossReferenceRunStyle[];
+  /** For each character style (`w:rStyle`) of a text run in a body or note paragraph, how many characters carry it; a REF field's result counts with the style of its runs (`mixed(...)` when they differ), and no other field's token counts. */
+  characterStyleCharacters: Record<string, number>;
+  /**
+   * For each character style (`w:rStyle`), how many runs of body or note
+   * paragraphs carry it outside every REF field without showing read-back
+   * text: an empty run, a footnote reference mark, or any run of another
+   * field (PAGE, TOC, TC).
+   */
+  textlessRunStyles: Record<string, number>;
+  /** Every character style a header, footer or endnote part applies (`w:rStyle`), sorted and unique. */
+  storyRunStyles: string[];
   /** Every body bookmark start, in document order, with the paragraph (index into `paragraphs`) it opens in. Absent when there are none. */
   bookmarks?: BookmarkSite[];
   /** Per section: its `w:pgNumType` format and start, or null without one. */
   pageNumbering: Array<{ format?: string; start?: number } | null>;
   /** The body's table of contents and TC entries, when it has either. */
   tableOfContents?: TableOfContentsReadback;
+  /**
+   * Every comment of word/comments.xml, in the order of its range start in
+   * the body: the text its range covers (paragraph and offsets in the
+   * read-back, joined across paragraphs with a newline), and its body's
+   * paragraph texts. A range that does not start or end in the body reads as
+   * null there. Empty without comments.
+   */
+  comments: CommentReadback[];
+};
+
+/** One comment: where its range starts and ends in the body, the text it covers and its body. */
+export type CommentReadback = {
+  id: string;
+  start: { paragraph: number; offset: number } | null;
+  end: { paragraph: number; offset: number } | null;
+  /** The read-back text between the range's start and end, or null when either is missing. */
+  text: string | null;
+  /** Whether the body holds a `w:commentReference` to it. */
+  referenced: boolean;
+  /** Where its `w:commentReference` sits in the body, or null. */
+  reference: { paragraph: number; offset: number } | null;
+  body: string[];
 };
 
 /**
@@ -104,6 +162,36 @@ function readTableOfContents(body: Element): TableOfContentsReadback | undefined
  */
 export type BookmarkSite = { name: string; paragraph: number; text?: string };
 
+/**
+ * The character style of a REF field: `field` is the `w:rStyle` every run
+ * of the field carries (begin, instruction, separator, result and end), null
+ * when none carries one and `mixed(<ids>)` when they differ; `prefix` reads
+ * the eight characters before the field the same way (where a
+ * `format="section"` reference writes "Section "), null when there are fewer.
+ */
+export type CrossReferenceRunStyle = { field: string | null; prefix: string | null };
+
+/** Where the character styles of body and note paragraphs are collected. */
+type RunStyleSink = { sites: CrossReferenceRunStyle[]; characters: Record<string, number>; textless: Record<string, number> };
+
+/**
+ * A run's character style: its `w:rPr/w:rStyle`, or null.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.2.29
+ */
+function runStyleOf(run: Element | null): string | null {
+  const rPr = run ? elementChildren(run).find((child) => isW(child, 'rPr')) : undefined;
+  const rStyle = rPr ? elementChildren(rPr).find((child) => isW(child, 'rStyle')) : undefined;
+  return rStyle ? rStyle.getAttributeNS(W, 'val') || rStyle.getAttribute('w:val') || '' : null;
+}
+
+/** One style for a set of read styles: the style all share (null for none), else `mixed(<ids>)`. */
+function uniformStyle(styles: ReadonlyArray<string | null>): string | null {
+  const distinct = [...new Set(styles)];
+  if (distinct.length <= 1) return distinct[0] ?? null;
+  return `mixed(${distinct.map((style) => style ?? '-').sort().join(',')})`;
+}
+
 /** Where a cross-reference's cached result sits in the read-back text, and the field's instruction. */
 export type CrossReferenceSite = { paragraph: number; offset: number; text: string; instruction: string };
 
@@ -134,11 +222,12 @@ function elementChildren(node: Node): Element[] {
 export function paragraphReadbackText(
   paragraph: Element,
   onFootnoteReference?: (offset: number, id: string) => void,
-  onCrossReference?: (offset: number, text: string, instruction: string) => void,
+  onCrossReference?: (offset: number, text: string, instruction: string, runs: readonly Element[]) => void,
   onBookmark?: (name: string, id: string, offset: number) => void,
   onBookmarkEnd?: (id: string, offset: number) => void,
   onRunText?: (start: number, end: number, run: Element | null, fieldRuns?: readonly Element[]) => void,
-  onField?: (offset: number, instruction: string) => void,
+  onField?: (offset: number, instruction: string, runs: readonly Element[]) => void,
+  onComment?: (kind: 'start' | 'end' | 'reference', id: string, offset: number) => void,
 ): string {
   let text = '';
   let field: { instruction: string; inResult: boolean; result: string; runs: Element[] } | null = null;
@@ -163,18 +252,18 @@ export function paragraphReadbackText(
             // A table of contents spans paragraphs: its cached result is the
             // entries' own paragraphs, which read as their text. Its end, in
             // the last of them, finds no open field and reads as nothing.
-            onField?.(text.length, field.instruction);
+            onField?.(text.length, field.instruction, field.runs);
             field = null;
           } else if (type === 'separate' && field) field.inResult = true;
           else if (type === 'end' && field) {
             const name = fieldName(field.instruction);
-            onField?.(text.length, field.instruction);
+            onField?.(text.length, field.instruction, field.runs);
             // A TC entry shows nothing: it only feeds a table of contents.
             if (name === 'TC') {
               field = null;
               break;
             }
-            if (name === 'REF') onCrossReference?.(text.length, field.result, field.instruction);
+            if (name === 'REF') onCrossReference?.(text.length, field.result, field.instruction, field.runs);
             const runs = field.runs;
             append(name === 'PAGE' ? PAGE_FIELD_TOKEN : name === 'REF' ? field.result : `<${name}>`, run, runs);
             field = null;
@@ -190,8 +279,8 @@ export function paragraphReadbackText(
           const name = instruction.trim().split(/\s+/)[0] ?? '';
           const result = Array.from(child.getElementsByTagNameNS(W, 't')).map((t) => t.textContent ?? '').join('');
           const runs = Array.from(child.getElementsByTagNameNS(W, 'r'));
-          onField?.(text.length, instruction);
-          if (name === 'REF') onCrossReference?.(text.length, result, instruction);
+          onField?.(text.length, instruction, runs);
+          if (name === 'REF') onCrossReference?.(text.length, result, instruction, runs);
           append(name === 'PAGE' ? PAGE_FIELD_TOKEN : name === 'REF' ? result : `<${name}>`, runs[0] ?? null, runs);
           break;
         }
@@ -217,6 +306,11 @@ export function paragraphReadbackText(
         case 'footnoteReference':
           onFootnoteReference?.(text.length, child.getAttributeNS(W, 'id') || child.getAttribute('w:id') || '');
           break;
+        case 'commentRangeStart':
+        case 'commentRangeEnd':
+        case 'commentReference':
+          onComment?.(child.localName === 'commentRangeStart' ? 'start' : child.localName === 'commentRangeEnd' ? 'end' : 'reference', child.getAttributeNS(W, 'id') || child.getAttribute('w:id') || '', text.length);
+          break;
         case 'r': {
           const outer = run;
           run = child;
@@ -238,11 +332,23 @@ export function paragraphReadbackText(
 const IND_ATTRIBUTE_ORDER = ['left', 'start', 'right', 'end', 'firstLine', 'hanging'];
 
 /**
- * A paragraph's direct alignment and indents, read from its own `w:pPr`
- * (style formatting is not included): `jc=<val>`, then `ind.<attribute>=<value>`
- * for every attribute of `w:ind`, then `keepNext` and `keepLines` when on,
- * such as `jc=left ind.left=720 ind.hanging=720 keepNext`. Null when the paragraph has none.
+ * A paragraph's direct alignment, indents and tab stops, read from its own `w:pPr`
+ * (style formatting is not included): `pStyle=<id>` when its `w:pStyle` names
+ * a style `create` does not declare for itself (a profile style), then
+ * `jc=<val>`, then `ind.<attribute>=<value>` for every attribute of `w:ind`,
+ * then `tab.<w:val>=<w:pos>` for every tab stop of `w:tabs` in document order
+ * (`/<w:leader>` after it when the stop has a leader other than `none`),
+ * then `keepNext` and `keepLines` when on (`keepNext=off` and `keepLines=off`
+ * when written switched off, which cancels a style's flag), such as
+ * `pStyle=Definition jc=left ind.left=720 ind.hanging=720 keepNext`, and last, when the paragraph sets any of
+ * these and its runs hold `w:tab` elements, `tabRuns=<count>`: a TAB character inside `w:t` reads back as the same
+ * text, so the count tells it from a tab run. Null when the paragraph has none.
+ * The same reading applies to a `w:style`, whose `w:pPr` holds no `w:pStyle` and which has no runs.
  *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.27
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.38
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.37
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.3.32
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.12
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.13
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.14
@@ -252,6 +358,9 @@ export function paragraphLayoutReadback(paragraph: Element): string | null {
   const pPr = elementChildren(paragraph).find((child) => isW(child, 'pPr'));
   if (!pPr) return null;
   const parts: string[] = [];
+  const pStyle = elementChildren(pPr).find((child) => isW(child, 'pStyle'));
+  const styleId = pStyle ? pStyle.getAttributeNS(W, 'val') || pStyle.getAttribute('w:val') || '' : undefined;
+  if (styleId !== undefined && !HOUSE_PARAGRAPH_STYLE_IDS.has(styleId)) parts.push(`pStyle=${styleId}`);
   const jc = elementChildren(pPr).find((child) => isW(child, 'jc'));
   if (jc) parts.push(`jc=${jc.getAttributeNS(W, 'val') || jc.getAttribute('w:val') || ''}`);
   const ind = elementChildren(pPr).find((child) => isW(child, 'ind'));
@@ -265,13 +374,136 @@ export function paragraphLayoutReadback(paragraph: Element): string | null {
       });
     for (const [name, value] of attributes) parts.push(`ind.${name}=${value}`);
   }
+  const tabs = elementChildren(pPr).find((child) => isW(child, 'tabs'));
+  for (const stop of tabs ? elementChildren(tabs).filter((child) => isW(child, 'tab')) : []) {
+    const value = (name: string) => stop.getAttributeNS(W, name) || stop.getAttribute(`w:${name}`) || '';
+    const leader = value('leader');
+    parts.push(`tab.${value('val')}=${value('pos')}${leader && leader !== 'none' ? `/${leader}` : ''}`);
+  }
   // On/off properties: present and not switched off (ST_OnOff), as Word reads them.
   for (const name of ['keepNext', 'keepLines']) {
     const element = elementChildren(pPr).find((child) => isW(child, name));
     const value = element ? element.getAttributeNS(W, 'val') || element.getAttribute('w:val') || '' : undefined;
-    if (value !== undefined && !['false', '0', 'off'].includes(value)) parts.push(name);
+    // An explicit off is written as such: it cancels a keep flag the paragraph's style sets.
+    if (value !== undefined) parts.push(['false', '0', 'off'].includes(value) ? `${name}=off` : name);
   }
+  const tabRuns = Array.from(paragraph.getElementsByTagNameNS(W, 'tab')).filter((tab) => {
+    const parent = tab.parentNode as Element | null;
+    return parent?.namespaceURI === W && parent.localName === 'r';
+  }).length;
+  if (parts.length > 0 && tabRuns > 0) parts.push(`tabRuns=${tabRuns}`);
   return parts.length > 0 ? parts.join(' ') : null;
+}
+
+/**
+ * The `w:style` children {@link namedStyleReadback} reads by name, and Word's
+ * style-list metadata (priority, gallery membership, revision IDs), which it
+ * ignores; any other child (`w:aliases`, `w:autoRedefine`, `w:tblPr` and the
+ * like) is listed as `style.other=`.
+ */
+const NAMED_STYLE_CHILDREN = new Set(['name', 'basedOn', 'next', 'link', 'hidden', 'semiHidden', 'locked', 'pPr', 'rPr', 'uiPriority', 'unhideWhenUsed', 'qFormat', 'rsid']);
+
+/** The `w:pPr` children {@link namedStyleReadback} reads by name; any other is listed as `other=`. */
+const NAMED_STYLE_PPR = new Set(['jc', 'ind', 'tabs', 'keepNext', 'keepLines', 'spacing']);
+
+/**
+ * A style's definition as one token: `type=<type> name="<name>"`, `default`
+ * when it is the default style of its type, `basedOn=<id>`, then its paragraph
+ * layout as {@link paragraphLayoutReadback} reads it from the style's `w:pPr`,
+ * then `spacing.<attribute>=<value>` for each attribute of its `w:spacing`,
+ * then `next=<id>`, `link=<id>`, `hidden`, `semiHidden` and `locked` when
+ * set (a hidden or semi-hidden style leaves Word's style lists, a locked one
+ * cannot be applied), `style.other=<names>` for any other `w:style` child
+ * but Word's style-list metadata, `other=<names>` for
+ * every other `w:pPr` child and `rPr(...)` with each run property and its
+ * attributes when it has run properties, so anything the build did not mean
+ * to write shows.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+ */
+export function namedStyleReadback(style: Element): string {
+  const value = (element: Element | undefined) => (element ? element.getAttributeNS(W, 'val') || element.getAttribute('w:val') || '' : undefined);
+  const own = (name: string) => elementChildren(style).find((child) => isW(child, name));
+  const parts = [`type=${style.getAttributeNS(W, 'type') || style.getAttribute('w:type') || ''}`, `name=${JSON.stringify(value(own('name')) ?? '')}`];
+  // w:default (ST_OnOff): the style paragraphs without w:pStyle take.
+  if (['1', 'true', 'on'].includes(style.getAttributeNS(W, 'default') || style.getAttribute('w:default') || '')) parts.push('default');
+  const basedOn = value(own('basedOn'));
+  if (basedOn !== undefined) parts.push(`basedOn=${basedOn}`);
+  const layout = paragraphLayoutReadback(style);
+  if (layout) parts.push(layout);
+  const pPr = own('pPr');
+  const spacing = pPr ? elementChildren(pPr).find((child) => isW(child, 'spacing')) : undefined;
+  if (spacing) {
+    for (const attribute of Array.from(spacing.attributes).filter((candidate) => candidate.namespaceURI === W).sort((a, b) => a.localName.localeCompare(b.localName))) {
+      parts.push(`spacing.${attribute.localName}=${attribute.value}`);
+    }
+  }
+  const next = value(own('next'));
+  if (next !== undefined) parts.push(`next=${next}`);
+  const link = value(own('link'));
+  if (link !== undefined) parts.push(`link=${link}`);
+  // w:hidden, w:semiHidden and w:locked (ST_OnOff, on when present without w:val).
+  for (const flag of ['hidden', 'semiHidden', 'locked']) {
+    const set = value(own(flag));
+    if (set !== undefined && !['false', '0', 'off'].includes(set)) parts.push(flag);
+  }
+  const other = pPr ? elementChildren(pPr).filter((child) => !NAMED_STYLE_PPR.has(child.localName)).map((child) => child.localName) : [];
+  if (other.length > 0) parts.push(`other=${other.join(',')}`);
+  const styleOther = elementChildren(style).filter((child) => !NAMED_STYLE_CHILDREN.has(child.localName)).map((child) => child.localName);
+  if (styleOther.length > 0) parts.push(`style.other=${styleOther.join(',')}`);
+  // Run properties at property level, every attribute read: `rPr(u(val=single))`.
+  const rPr = own('rPr');
+  if (rPr) parts.push(`rPr(${elementChildren(rPr).map((child) => `${child.localName}(${wAttributes(child)})`).join(' ')})`);
+  return parts.join(' ');
+}
+
+/** An element's `w:` attributes, sorted by name, as `name=value` pairs. */
+function wAttributes(element: Element): string {
+  return Array.from(element.attributes).filter((attribute) => attribute.namespaceURI === W)
+    .map((attribute) => `${attribute.localName}=${attribute.value}`).sort().join(' ');
+}
+
+/**
+ * The document defaults as one token: `rPr(...)` with each child of
+ * `w:rPrDefault/w:rPr` as `name(attributes)`, then `pPr(...)` likewise for
+ * `w:pPrDefault/w:pPr`, every attribute read, so any default the build did
+ * not mean to write shows. Null without `w:docDefaults`.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.7.5.1
+ */
+export function documentDefaultsReadback(styles: Document): string | null {
+  const defaults = styles.getElementsByTagNameNS(W, 'docDefaults').item(0);
+  if (!defaults) return null;
+  const listed = (holder: string, properties: string) => {
+    const outer = elementChildren(defaults).find((child) => isW(child, holder));
+    const inner = outer ? elementChildren(outer).find((child) => isW(child, properties)) : undefined;
+    return `${properties}(${inner ? elementChildren(inner).map((child) => `${child.localName}(${wAttributes(child)})`).join(' ') : ''})`;
+  };
+  return `${listed('rPrDefault', 'rPr')} ${listed('pPrDefault', 'pPr')}`;
+}
+
+/** Every style of word/styles.xml, by ID ({@link CreationReadback.styles}). */
+/** Each style ID defined more than once in word/styles.xml ({@link CreationReadback.duplicateStyleIds}). */
+function duplicateStyleIds(document: Document): string[] {
+  const seen = new Set<string>();
+  const duplicates = new Set<string>();
+  for (const style of Array.from(document.getElementsByTagNameNS(W, 'style'))) {
+    const id = style.getAttributeNS(W, 'styleId') || style.getAttribute('w:styleId') || '';
+    if (seen.has(id)) duplicates.add(id);
+    seen.add(id);
+  }
+  return [...duplicates].sort();
+}
+
+function readStyleDefinitions(document: Document): Record<string, string> {
+  // Keyed by XML style IDs, so no inherited key (`__proto__`) may swallow one.
+  const out: Record<string, string> = Object.create(null) as Record<string, string>;
+  for (const style of Array.from(document.getElementsByTagNameNS(W, 'style'))) {
+    const id = style.getAttributeNS(W, 'styleId') || style.getAttribute('w:styleId') || '';
+    // A second definition with the same ID stays in the token, so it reads as a mismatch rather than replacing the first.
+    out[id] = Object.hasOwn(out, id) ? `${out[id]} | ${namedStyleReadback(style)}` : namedStyleReadback(style);
+  }
+  return out;
 }
 
 type FootnoteReferenceSite = FootnoteReferencePosition & { id: string };
@@ -285,16 +517,32 @@ function blockParagraphs(
   crossReferences: CrossReferenceSite[] = [],
   bookmarks: BookmarkSite[] = [],
   layouts: Array<string | null> = [],
+  comments: CommentSite[] = [],
+  runStyles?: RunStyleSink,
 ): void {
   for (const child of elementChildren(container)) {
     if (isW(child, 'p')) {
       const paragraph = out.length;
       const opened = new Map<string, { site: BookmarkSite; start: number }>();
       const closed: Array<{ site: BookmarkSite; start: number; end: number }> = [];
+      // The character style of each read-back character, and where each REF field's result sits.
+      const characterStyles: Array<string | null> = [];
+      const fields: Array<{ offset: number; runs: readonly Element[] }> = [];
+      // The runs of every REF field, the runs of every other field (and each such field's
+      // run list), and the runs outside any field that showed read-back text. A run can
+      // hold the end of one field and the begin of the next, so the sets may overlap.
+      const referenceRuns = new Set<Element>();
+      const otherFieldRuns = new Set<Element>();
+      const otherFields = new Set<readonly Element[]>();
+      const shown = new Set<Element>();
       const text = paragraphReadbackText(
         child,
         (offset, id) => references.push({ paragraph, offset, id }),
-        (offset, result, instruction) => crossReferences.push({ paragraph, offset, text: result, instruction }),
+        (offset, result, instruction, runs) => {
+          crossReferences.push({ paragraph, offset, text: result, instruction });
+          fields.push({ offset, runs });
+          for (const run of runs) referenceRuns.add(run);
+        },
         (name, id, offset) => {
           const site: BookmarkSite = { name, paragraph };
           bookmarks.push(site);
@@ -305,17 +553,85 @@ function blockParagraphs(
           if (start) closed.push({ ...start, end: offset });
           opened.delete(id);
         },
+        (start, end, run, fieldRuns) => {
+          // A REF result reads as one piece in the style of all the field's runs. Any
+          // other field's token (`<PAGE>`) is no text of the document: its runs count below.
+          if (fieldRuns && otherFields.has(fieldRuns)) return;
+          if (!fieldRuns && run) shown.add(run);
+          const style = fieldRuns ? uniformStyle(fieldRuns.map(runStyleOf)) : runStyleOf(run);
+          for (let at = start; at < end; at += 1) characterStyles[at] = style;
+        },
+        (_offset, instruction, runs) => {
+          if (fieldName(instruction) === 'REF') return;
+          otherFields.add(runs);
+          for (const run of runs) otherFieldRuns.add(run);
+        },
+        (kind, id, offset) => comments.push({ kind, id, paragraph, offset }),
       );
       for (const { site, start, end } of closed) site.text = text.slice(start, end);
+      if (runStyles) {
+        for (const { offset, runs } of fields) {
+          runStyles.sites.push({
+            // Read from the field's runs themselves, so a field with an empty result still has a style.
+            field: uniformStyle(runs.map(runStyleOf)),
+            prefix: offset < 8 ? null : uniformStyle(characterStyles.slice(offset - 8, offset).map((style) => style ?? null)),
+          });
+        }
+        for (const style of characterStyles) {
+          if (style !== null && style !== undefined) runStyles.characters[style] = (runStyles.characters[style] ?? 0) + 1;
+        }
+        // A styled run outside every REF field that shows no text (an empty run, a footnote
+        // mark, a run of another field) has no character to count, so it is counted as a run.
+        for (const run of Array.from(child.getElementsByTagNameNS(W, 'r'))) {
+          const style = otherFieldRuns.has(run) || !(shown.has(run) || referenceRuns.has(run)) ? runStyleOf(run) : null;
+          if (style !== null) runStyles.textless[style] = (runStyles.textless[style] ?? 0) + 1;
+        }
+      }
       out.push(text);
       cells.push(inCell);
       layouts.push(paragraphLayoutReadback(child));
     } else if (isW(child, 'tbl')) {
       for (const row of elementChildren(child).filter((node) => isW(node, 'tr'))) {
-        for (const cell of elementChildren(row).filter((node) => isW(node, 'tc'))) blockParagraphs(cell, out, cells, true, references, crossReferences, bookmarks, layouts);
+        for (const cell of elementChildren(row).filter((node) => isW(node, 'tc'))) blockParagraphs(cell, out, cells, true, references, crossReferences, bookmarks, layouts, comments, runStyles);
       }
     }
   }
+}
+
+/** A comment range marker or reference met in the body: which, whose, and where. */
+type CommentSite = { kind: 'start' | 'end' | 'reference'; id: string; paragraph: number; offset: number };
+
+/** The comments of word/comments.xml, ordered by where their ranges start in the body, with the text each range covers. */
+async function readComments(read: (path: string) => Promise<string>, hasPart: boolean, sites: readonly CommentSite[], paragraphs: readonly string[]): Promise<CommentReadback[]> {
+  if (!hasPart) {
+    if (sites.length > 0) throw new DocxMarkdocError('CREATION_READBACK_FAILED', 'The document marks comment ranges but has no word/comments.xml.');
+    return [];
+  }
+  const bodies = new Map<string, string[]>();
+  for (const comment of Array.from(parseXml(await read('word/comments.xml')).getElementsByTagNameNS(W, 'comment'))) {
+    const lines: string[] = [];
+    blockParagraphs(comment, lines);
+    bodies.set(comment.getAttributeNS(W, 'id') || comment.getAttribute('w:id') || '', lines);
+  }
+  const place = (kind: CommentSite['kind'], id: string) => {
+    const site = sites.find((candidate) => candidate.kind === kind && candidate.id === id);
+    return site ? { paragraph: site.paragraph, offset: site.offset } : null;
+  };
+  const order = (id: string) => {
+    const start = place('start', id);
+    return start ? start.paragraph * 1e9 + start.offset : Number.MAX_SAFE_INTEGER;
+  };
+  return [...bodies.keys()].sort((a, b) => order(a) - order(b) || Number(a) - Number(b)).map((id) => {
+    const start = place('start', id);
+    const end = place('end', id);
+    const text = start && end && (end.paragraph > start.paragraph || (end.paragraph === start.paragraph && end.offset >= start.offset))
+      ? (start.paragraph === end.paragraph
+        ? paragraphs[start.paragraph]!.slice(start.offset, end.offset)
+        : [paragraphs[start.paragraph]!.slice(start.offset), ...paragraphs.slice(start.paragraph + 1, end.paragraph), paragraphs[end.paragraph]!.slice(0, end.offset)].join('\n'))
+      : null;
+    const reference = place('reference', id);
+    return { id, start, end, text, referenced: reference !== null, reference, body: bodies.get(id)! };
+  });
 }
 
 /** The note each reference names, read from word/footnotes.xml. */
@@ -324,6 +640,7 @@ async function readFootnotes(
   hasPart: boolean,
   references: readonly FootnoteReferenceSite[],
   crossReferences: Array<CrossReferenceSite & { note: number }> = [],
+  runStyles?: RunStyleSink,
 ): Promise<string[][]> {
   if (references.length === 0) return [];
   if (!hasPart) throw new DocxMarkdocError('CREATION_READBACK_FAILED', 'The document references footnotes but has no word/footnotes.xml.');
@@ -336,7 +653,7 @@ async function readFootnotes(
     if (!note) throw new DocxMarkdocError('CREATION_READBACK_FAILED', `Footnote reference ${id} does not resolve.`);
     const lines: string[] = [];
     const sites: CrossReferenceSite[] = [];
-    blockParagraphs(note, lines, [], false, [], sites);
+    blockParagraphs(note, lines, [], false, [], sites, [], [], [], runStyles);
     crossReferences.push(...sites.map((site) => ({ ...site, note: index + 1 })));
     return lines;
   });
@@ -359,10 +676,30 @@ export async function readCreatedDocx(buffer: Buffer): Promise<CreationReadback>
   const crossReferences: CrossReferenceSite[] = [];
   const bookmarks: BookmarkSite[] = [];
   const layouts: Array<string | null> = [];
-  blockParagraphs(body, paragraphs, inTableCell, false, references, crossReferences, bookmarks, layouts);
+  // Null-prototype: keyed by style IDs, so no inherited key (`__proto__`) may swallow one.
+  const runStyles: RunStyleSink = { sites: [], characters: Object.create(null) as Record<string, number>, textless: Object.create(null) as Record<string, number> };
+  const commentSites: CommentSite[] = [];
+  blockParagraphs(body, paragraphs, inTableCell, false, references, crossReferences, bookmarks, layouts, commentSites, runStyles);
+  const comments = await readComments(read, zip.file('word/comments.xml') !== null, commentSites, paragraphs);
   const tableOfContents = readTableOfContents(body);
+  const stylesPart = zip.file('word/styles.xml') ? parseXml(await read('word/styles.xml')) : undefined;
+  const styles = stylesPart ? readStyleDefinitions(stylesPart) : {};
+  const documentDefaults = stylesPart ? documentDefaultsReadback(stylesPart) : null;
+  const storyParagraphStyles = new Set<string>();
+  const storyRunStyles = new Set<string>();
+  for (const path of Object.keys(zip.files).filter((name) => /^word\/(?:header\d*|footer\d*|footnotes|endnotes)\.xml$/u.test(name)).sort()) {
+    const part = parseXml(await read(path));
+    for (const pStyle of Array.from(part.getElementsByTagNameNS(W, 'pStyle'))) {
+      storyParagraphStyles.add(pStyle.getAttributeNS(W, 'val') || pStyle.getAttribute('w:val') || '');
+    }
+    // Note runs are read paragraph by paragraph with the body; headers, footers and endnotes are listed whole.
+    if (path === 'word/footnotes.xml') continue;
+    for (const rStyle of Array.from(part.getElementsByTagNameNS(W, 'rStyle'))) {
+      storyRunStyles.add(rStyle.getAttributeNS(W, 'val') || rStyle.getAttribute('w:val') || '');
+    }
+  }
   const footnoteCrossReferences: Array<CrossReferenceSite & { note: number }> = [];
-  const footnotes = await readFootnotes(read, zip.file('word/footnotes.xml') !== null, references, footnoteCrossReferences);
+  const footnotes = await readFootnotes(read, zip.file('word/footnotes.xml') !== null, references, footnoteCrossReferences, runStyles);
 
   const rels = parseXml(await read('word/_rels/document.xml.rels'));
   const targets = new Map(Array.from(rels.getElementsByTagName('Relationship'))
@@ -410,5 +747,14 @@ export async function readCreatedDocx(buffer: Buffer): Promise<CreationReadback>
     ...(bookmarks.length ? { bookmarks } : {}),
     pageNumbering,
     ...(tableOfContents ? { tableOfContents } : {}),
+    comments,
+    styles,
+    documentDefaults,
+    storyParagraphStyles: [...storyParagraphStyles].sort(),
+    crossReferenceRunStyles: runStyles.sites,
+    characterStyleCharacters: runStyles.characters,
+    textlessRunStyles: runStyles.textless,
+    storyRunStyles: [...storyRunStyles].sort(),
+    duplicateStyleIds: stylesPart ? duplicateStyleIds(stylesPart) : [],
   };
 }

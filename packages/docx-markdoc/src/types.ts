@@ -526,6 +526,13 @@ export type CompileOptions = {
   dangerouslyIncludeInternalComments?: boolean;
   configurationSource?: 'api' | 'cli';
   annotationPresentation?: AnnotationPresentationProfile;
+  /**
+   * docx-compare's `limits.maxParagraphs` for the tracked-change comparison:
+   * a source or clean document with more paragraphs is refused as
+   * `DOCUMENT_TOO_LARGE`. Raise it together with Node's heap
+   * (`--max-old-space-size`). Default: the library's limit.
+   */
+  maxParagraphs?: number;
 };
 
 /**
@@ -538,12 +545,27 @@ export type ImportedCrossReferences = {
   keptAsText: Array<{ location: string; instruction: string; reason: string }>;
 };
 
+/**
+ * What import found of the body's inline content controls (`w:sdt` inside a
+ * paragraph). Each `protected` control is projected as plain text and kept as
+ * it is by compile, which admits edits to the text around it and refuses
+ * edits inside it or across its edge (`CONTENT_CONTROL_EDIT_UNSUPPORTED`).
+ * A `readOnly` paragraph holds a control compile cannot edit beside, so
+ * compile refuses any edit to that paragraph. Offsets count the paragraph's
+ * projected text.
+ */
+export type ImportedContentControls = {
+  protected: Array<{ location: string; start: number; end: number; text: string; alias?: string; tag?: string }>;
+  readOnly: Array<{ location: string; reason: 'nested-content-control' | 'beside-cross-reference' | 'field-or-hyperlink' }>;
+};
+
 export type ImportResult = {
   anchoredSource: Buffer;
   markdoc: string;
   source: SourceDescriptor;
   annotations: CanonicalAnnotation[];
   crossReferences: ImportedCrossReferences;
+  contentControls: ImportedContentControls;
 };
 
 export type EditPair = {

@@ -10,6 +10,7 @@ export type RenderingFlags = {
   internalOutput?: string;
   noteProfilePath?: string;
   notePresentation: Partial<Record<AnnotationAudience, AnnotationPresentation>>;
+  maxParagraphs?: number;
 };
 
 export type GreenfieldCliArgs = {
@@ -113,9 +114,17 @@ export function parseRenderingFlags(args: string[]): RenderingFlags {
   let internalOutput: string | undefined;
   let noteProfilePath: string | undefined;
   const notePresentation: RenderingFlags['notePresentation'] = {};
+  let maxParagraphs: number | undefined;
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index]!;
-    if (arg === '--external-comments' || arg === '--no-external-comments') {
+    if (arg === '--max-paragraphs') {
+      const value = args[index + 1];
+      if (!value || !/^\d+$/u.test(value) || !Number.isSafeInteger(Number(value)) || Number(value) < 1) {
+        throw new CliUsageError('--max-paragraphs requires a positive whole number.');
+      }
+      maxParagraphs = Number(value);
+      index += 1;
+    } else if (arg === '--external-comments' || arg === '--no-external-comments') {
       const next = arg === '--external-comments';
       if (externalComments !== undefined && externalComments !== next) {
         throw new CliUsageError('--external-comments and --no-external-comments are mutually exclusive.');
@@ -147,7 +156,10 @@ export function parseRenderingFlags(args: string[]): RenderingFlags {
     throw new CliUsageError('--dangerously-include-internal-comments and --internal-output must be supplied together.');
   }
   if (noteProfilePath && Object.keys(notePresentation).length > 0) throw new CliUsageError('--note-profile cannot be combined with audience note overrides.');
-  return { positional, externalComments, includeInternalComments, internalOutput, noteProfilePath, notePresentation };
+  return {
+    positional, externalComments, includeInternalComments, internalOutput, noteProfilePath, notePresentation,
+    ...(maxParagraphs === undefined ? {} : { maxParagraphs }),
+  };
 }
 
 export const EXTERNAL_FILENAME = 'redline - EXTERNAL COMMENTS INCLUDED.docx';
@@ -187,6 +199,13 @@ export function assertDistinctInternalPath(internalPath: string, paths: string[]
  * taken from the entry only when it has the expected type and otherwise falls
  * back to the error's own code and message.
  */
+/** docx-compare's DocumentTooLargeError, read structurally (two installed copies have different classes). */
+function isDocumentTooLarge(error: unknown): error is Error & { paragraphs: { original: number; revised: number }; limit: number } {
+  if (!(error instanceof Error) || (error as { code?: unknown }).code !== 'DOCUMENT_TOO_LARGE') return false;
+  const { paragraphs, limit } = error as { paragraphs?: { original?: unknown; revised?: unknown }; limit?: unknown };
+  return typeof limit === 'number' && typeof paragraphs?.original === 'number' && typeof paragraphs.revised === 'number';
+}
+
 export function formatCliError(error: unknown, debug: boolean): string {
   if (error instanceof CliUsageError) {
     const help = error.command ? `docx-markdoc ${error.command} --help` : 'docx-markdoc --help';
@@ -196,6 +215,13 @@ export function formatCliError(error: unknown, debug: boolean): string {
   if (isFileSystemError(error)) {
     // A path the caller named that cannot be read or written: one line, like a usage error.
     const line = `ERROR ${error.code}: ${error.message}`;
+    return debug && error.stack ? `${line}\n${error.stack}` : line;
+  }
+  if (isDocumentTooLarge(error)) {
+    // docx-compare's size refusal: an input the author can act on, not a defect.
+    const line = `ERROR DOCUMENT_TOO_LARGE: ${error.message} ` +
+      'Pass --max-paragraphs <n> above the larger count and raise the heap with NODE_OPTIONS=--max-old-space-size=<MB> ' +
+      '(about 0.4 MB per paragraph).';
     return debug && error.stack ? `${line}\n${error.stack}` : line;
   }
   if (!(error instanceof DocxMarkdocError)) {

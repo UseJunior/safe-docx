@@ -51,9 +51,15 @@
  * @see https://github.com/UseJunior/safe-docx/issues/1475
  */
 
-import { posix } from '@usejunior/docx-core';
+import { countOperation, posix } from '@usejunior/docx-core';
 import { XMLSerializer } from '@xmldom/xmldom';
-import { DocxArchive, OOXML, parseXml } from '@usejunior/docx-core';
+import {
+  DocxArchive,
+  isUnattributedXmlParseError,
+  OOXML,
+  parseXml,
+  XmlPartParseError,
+} from '@usejunior/docx-core';
 import {
   effectiveStorySlot,
   resolveEffectiveStoryBindings,
@@ -64,6 +70,7 @@ import {
   type StoryRole,
 } from './effectiveStoryBindings.js';
 import { owningRelationshipsPath } from './storyRelationshipIdentity.js';
+import { currentTimeBudget } from '../timeBudget.js';
 
 const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const PACKAGE_RELATIONSHIPS_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -272,9 +279,12 @@ export async function normalizeExplicitStorySlots(
 ): Promise<StorySlotNormalization> {
   try {
     return await normalizeReadableStorySlots(original, revised);
-  } catch {
-    // An input this pass cannot read is left as it is, so the comparison
-    // reports it with its own typed error.
+  } catch (error) {
+    // An input whose XML this pass cannot parse is left as it is, so the
+    // comparison reports it with its own typed error. Admission has already
+    // refused anything that is not a readable package; any other error here
+    // is a defect and propagates.
+    if (!(error instanceof XmlPartParseError) && !isUnattributedXmlParseError(error)) throw error;
     return { original, revised, slots: [] };
   }
 }
@@ -341,8 +351,11 @@ function alignSections(original: SideState, revised: SideState): Array<[number, 
   const left = original.sections.map(sectionAnchor);
   const right = revised.sections.map(sectionAnchor);
   if (left.length === right.length) return left.map((_anchor, index) => [index, index]);
+  countOperation('dp.alignSections.cells', (left.length + 1) * (right.length + 1));
+  const budget = currentTimeBudget();
   const lengths: number[][] = Array.from({ length: left.length + 1 }, () => new Array<number>(right.length + 1).fill(0));
   for (let i = left.length - 1; i >= 0; i -= 1) {
+    budget.check('dp.alignSections');
     for (let j = right.length - 1; j >= 0; j -= 1) {
       lengths[i]![j] = left[i] === right[j]
         ? lengths[i + 1]![j + 1]! + 1

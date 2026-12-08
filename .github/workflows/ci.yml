@@ -19,8 +19,9 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Decides whether the heavy jobs (build, lint, tests, real-corpus, CodeQL,
-  # MCPB bundle) need to run. Required checks gate on this in-job, step by
+  # Decides whether the heavy jobs (build, lint, tests, real-corpus, MCPB
+  # bundle) need to run. CodeQL is not one of them: it runs on every PR (see
+  # the codeql job). Required checks gate on this in-job, step by
   # step, so they still report success on docs-only PRs; a workflow-level
   # `paths:` filter would leave them pending forever and block merge.
   #
@@ -70,7 +71,7 @@ jobs:
           fi
           echo "heavy=${heavy}" >> "$GITHUB_OUTPUT"
           if [ "$heavy" = "false" ]; then
-            echo "::notice::Docs-only change: build, lint, test, real-corpus, CodeQL and MCPB jobs report success without running."
+            echo "::notice::Docs-only change: build, lint, test, real-corpus and MCPB jobs report success without running."
           fi
 
   dependency-review:
@@ -316,9 +317,10 @@ jobs:
 
   codeql:
     runs-on: ubuntu-latest
-    needs: changes
-    # Not a required check, so a plain job-level skip is safe here.
-    if: needs.changes.outputs.heavy == 'true'
+    # Runs on every PR, docs-only ones included. The default branch has a
+    # repository ruleset (Require code scanning results, tool CodeQL) that
+    # blocks merge until CodeQL has results for the PR. A skipped job leaves
+    # no results, so a docs-only PR would stay blocked for good.
     permissions:
       actions: read
       contents: read
@@ -566,6 +568,26 @@ jobs:
           done
           echo "npm ci failed after 3 attempts"
           exit 1
+      # The authored pairs come largely from the Internet Archive, which is
+      # slow and intermittently unavailable. Every cached file is re-verified
+      # against its SHA-256 by the prepare step, so a stale cache only costs a
+      # download, never a wrong input.
+      # The authored-pair and final-package proofs run the all-parts schema
+      # gate on every published redline, which shells out to xmllint.
+      - name: Install XML schema validator
+        if: env.CI_RUN_HEAVY == 'true'
+        run: |
+          if ! command -v xmllint >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends libxml2-utils
+          fi
+      - name: Restore comparison corpus cache
+        if: env.CI_RUN_HEAVY == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/open-agreements-cache
+          key: real-comparison-corpus-${{ hashFiles('packages/docx-compare/src/integration/real-corpus-manifest.json', 'packages/docx-compare/src/integration/real-corpus-pairs-manifest.json') }}
+          restore-keys: real-comparison-corpus-
       - name: Materialize SHA-256-verified comparison corpus
         if: env.CI_RUN_HEAVY == 'true'
         env:
@@ -577,6 +599,9 @@ jobs:
           SAFE_DOCX_REAL_CORPUS_DIR: ${{ runner.temp }}/open-agreements-cache
           SAFE_DOCX_REAL_CORPUS_REQUIRED: "1"
           SAFE_DOCX_STRATEGY_DIFFERENTIAL_REQUIRED: "1"
+          # The GOV.UK MSC schedules pair (~12,600 paragraphs) peaks at ~3.9 GB of
+          # heap on its own; Node 20's default limit on the runner is ~4 GB.
+          NODE_OPTIONS: --max-old-space-size=8192
         run: npm run test:real-corpus -w @usejunior/docx-compare
 
   mcpb-bundle:

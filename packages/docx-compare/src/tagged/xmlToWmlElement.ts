@@ -33,11 +33,31 @@ function cloneWithCanonicalWordPrefix(node: Node, target: Document): Node {
   return copy;
 }
 
+/** Every namespace declaration: its prefix (empty for the default) and quoted value. */
+const NAMESPACE_DECLARATION = /\sxmlns(?::([^\s=]+))?\s*=\s*(?:"([^"]*)"|'([^']*)')/gu;
+
+/**
+ * Whether the text alone proves every WordprocessingML element and attribute
+ * already uses the `w:` prefix: an element or attribute in that namespace
+ * can carry another prefix only if a declaration binds the namespace to it.
+ * A declaration whose value holds a reference (`&...;`) could spell the URI
+ * another way, so it proves nothing.
+ */
+function isLexicallyCanonical(xml: string): boolean {
+  for (const match of xml.matchAll(NAMESPACE_DECLARATION)) {
+    const value = match[2] ?? match[3] ?? '';
+    if (value.includes('&')) return false;
+    if (value === OOXML.W_NS && match[1] !== 'w') return false;
+  }
+  return true;
+}
+
 /**
  * Normalize namespace-equivalent WordprocessingML prefixes before the legacy
  * atomizer and reconstructors consume their preferred `w:` lexical spelling.
  */
 export function canonicalizeWordprocessingPrefixes(xml: string): string {
+  if (isLexicallyCanonical(xml)) return xml;
   const doc = parseXml(xml);
   const wordElements = Array.from(doc.getElementsByTagNameNS(OOXML.W_NS, '*')) as Element[];
   const needsCanonicalPrefix = wordElements.some((element) =>

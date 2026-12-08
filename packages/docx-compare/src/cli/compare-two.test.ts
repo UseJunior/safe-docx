@@ -72,6 +72,9 @@ describe('docx-comparison CLI argument parsing', () => {
           revisionGrouping: 'readable-semantic',
           detectMoves: true,
           omitDate: false,
+          ignoreFormatting: false,
+          revisionFidelity: false,
+          force: false,
         },
       });
     });
@@ -104,6 +107,9 @@ describe('docx-comparison CLI argument parsing', () => {
           revisionGrouping: 'token-minimal',
           detectMoves: false,
           omitDate: true,
+          ignoreFormatting: false,
+          revisionFidelity: false,
+          force: false,
         },
       });
     });
@@ -134,6 +140,18 @@ describe('docx-comparison CLI argument parsing', () => {
         .toThrow('Invalid value for --grouping: "readable-whitespace". Expected one of: token-minimal, readable-semantic');
       expect(() => parseCompareCliArgs(['a.docx', 'b.docx', '--grouping']))
         .toThrow('Missing value for --grouping.');
+    });
+  });
+
+  test('--max-paragraphs takes a positive whole number', async ({ when }: AllureBddContext) => {
+    await when('--max-paragraphs is given a good value, a bad value or none', () => {
+      expect(parseCompareCliArgs(['a.docx', 'b.docx', '--max-paragraphs', '30000']).options.maxParagraphs).toBe(30_000);
+      expect(parseCompareCliArgs(['a.docx', 'b.docx']).options.maxParagraphs).toBeUndefined();
+      for (const bad of ['0', '-5', '1.5', '1e4', 'many']) {
+        expect(() => parseCompareCliArgs(['a.docx', 'b.docx', '--max-paragraphs', bad]), bad)
+          .toThrow(`--max-paragraphs expects a positive whole number, got ${bad}.`);
+      }
+      expect(() => parseCompareCliArgs(['a.docx', 'b.docx', '--max-paragraphs'])).toThrow('Missing value for --max-paragraphs.');
     });
   });
 
@@ -182,7 +200,7 @@ describe('docx-comparison CLI fixed tagged publication', () => {
     );
 
     await then('the author and the default grouping and move options reach the public comparison API', () => {
-      expect(receivedOptions).toEqual({ author: 'Junior', revisionGrouping: 'readable-semantic', detectMoves: true });
+      expect(receivedOptions).toEqual({ author: 'Junior', revisionGrouping: 'readable-semantic', detectMoves: true, errorDetail: 'full' });
     });
     await and('the output names and reports the fixed revised package base', async () => {
       if ('help' in result && result.help) throw new Error('expected a run result');
@@ -193,6 +211,22 @@ describe('docx-comparison CLI fixed tagged publication', () => {
     await and('a fully represented comparison carries no unrepresented-change fields', () => {
       expect(result).not.toHaveProperty('unrepresented_changes');
       expect(result).not.toHaveProperty('warnings');
+    });
+  });
+
+  test('forwards --max-paragraphs as limits.maxParagraphs', async ({ when, then }: AllureBddContext) => {
+    const { originalPath, revisedPath } = await createTempPair('docx-comparison-max-paragraphs-');
+    let receivedOptions: unknown;
+    await when('the CLI runs with --max-paragraphs', () =>
+      runCompareCli([originalPath, revisedPath, '--max-paragraphs', '25000'], {
+        compare: async (_original, _revised, options) => {
+          receivedOptions = options;
+          return comparisonResult({});
+        },
+      }),
+    );
+    await then('the limit reaches the public comparison API', () => {
+      expect(receivedOptions).toMatchObject({ limits: { maxParagraphs: 25_000 } });
     });
   });
 });

@@ -19,6 +19,7 @@ import { getFirstChild } from './xml-helpers.js';
 import { extractAnnotationRunFormatting, parseStylesXml, parseThemeXml, type StylesModel, type ThemeModel } from './styles.js';
 import { emitFormattingTags, mergeAdjacentTags, type AnnotatedRun } from './formatting_tags.js';
 import { ensureExternalHyperlinkRelationships } from './relationships.js';
+import { findRelatedPartPathInRelationships, partCreationPath, relationshipTargetFrom, resolveDocxPartPaths, type DocxPartPaths } from './part-paths.js';
 import { SafeDocxError } from './errors.js';
 import {
   createRevisionContainer,
@@ -78,23 +79,23 @@ export type BootstrapResult = {
 
 /**
  * Create missing comment XML parts when a DOCX has no comment infrastructure.
- * Idempotent — skips parts that already exist.
+ * Idempotent — skips parts that already exist. Existing parts are found
+ * through the main document's relationships, so a package whose comments
+ * part has another name keeps it rather than gaining a second one (#1645).
  */
 export async function bootstrapCommentParts(zip: DocxZip): Promise<BootstrapResult> {
-  const created: string[] = [];
+  const partPaths = await resolveDocxPartPaths(zip);
+  const created: CommentPartSpec[] = [];
 
   // 1. Ensure comment parts exist
-  if (!zip.hasFile('word/comments.xml')) {
-    zip.writeText('word/comments.xml', COMMENTS_XML_TEMPLATE);
-    created.push('word/comments.xml');
-  }
-  if (!zip.hasFile('word/commentsExtended.xml')) {
-    zip.writeText('word/commentsExtended.xml', COMMENTS_EXTENDED_XML_TEMPLATE);
-    created.push('word/commentsExtended.xml');
-  }
-  if (!zip.hasFile('word/people.xml')) {
-    zip.writeText('word/people.xml', PEOPLE_XML_TEMPLATE);
-    created.push('word/people.xml');
+  for (const spec of commentPartSpecs(partPaths)) {
+    if (zip.hasFile(spec.path)) continue;
+    // A relationship that already names the missing part decides its name,
+    // so the created part is the one that relationship targets.
+    const path = await partCreationPath(zip, partPaths.document, [spec.relationshipType], spec.path);
+    if (zip.hasFile(path)) continue;
+    zip.writeText(path, spec.template);
+    created.push({ ...spec, path });
   }
 
   if (created.length === 0) return { partsCreated: [] };
@@ -102,13 +103,23 @@ export async function bootstrapCommentParts(zip: DocxZip): Promise<BootstrapResu
   // 2. Update [Content_Types].xml
   await ensureContentTypes(zip, created);
 
-  // 3. Update word/_rels/document.xml.rels
-  await ensureRelationships(zip, created);
+  // 3. Update the main document's relationships
+  await ensureRelationships(zip, partPaths, created);
 
-  return { partsCreated: created };
+  return { partsCreated: created.map((spec) => spec.path) };
 }
 
-async function ensureContentTypes(zip: DocxZip, newParts: string[]): Promise<void> {
+type CommentPartSpec = { path: string; template: string; contentType: string; relationshipType: string };
+
+function commentPartSpecs(partPaths: DocxPartPaths): CommentPartSpec[] {
+  return [
+    { path: partPaths.comments, template: COMMENTS_XML_TEMPLATE, contentType: CT_COMMENTS, relationshipType: REL_TYPE_COMMENTS },
+    { path: partPaths.commentsExtended, template: COMMENTS_EXTENDED_XML_TEMPLATE, contentType: CT_COMMENTS_EXTENDED, relationshipType: REL_TYPE_COMMENTS_EXTENDED },
+    { path: partPaths.people, template: PEOPLE_XML_TEMPLATE, contentType: CT_PEOPLE, relationshipType: REL_TYPE_PEOPLE },
+  ];
+}
+
+async function ensureContentTypes(zip: DocxZip, newParts: CommentPartSpec[]): Promise<void> {
   const ctPath = '[Content_Types].xml';
   let ctXml: string;
   try {
@@ -123,32 +134,25 @@ async function ensureContentTypes(zip: DocxZip, newParts: string[]): Promise<voi
   const typesEl = ctDoc.documentElement;
   const ctNs = 'http://schemas.openxmlformats.org/package/2006/content-types';
 
-  const partToCt: Record<string, string> = {
-    'word/comments.xml': CT_COMMENTS,
-    'word/commentsExtended.xml': CT_COMMENTS_EXTENDED,
-    'word/people.xml': CT_PEOPLE,
-  };
-
   // Check existing overrides
   const overrides = Array.from(typesEl.getElementsByTagNameNS(ctNs, 'Override')) as Element[];
   const existingPartNames = new Set(overrides.map((o) => o.getAttribute('PartName')));
 
   for (const part of newParts) {
-    const partName = `/${part}`;
-    const contentType = partToCt[part];
-    if (!contentType || existingPartNames.has(partName)) continue;
+    const partName = `/${part.path}`;
+    if (existingPartNames.has(partName)) continue;
 
     const override = ctDoc.createElementNS(ctNs, 'Override');
     override.setAttribute('PartName', partName);
-    override.setAttribute('ContentType', contentType);
+    override.setAttribute('ContentType', part.contentType);
     typesEl.appendChild(override);
   }
 
   zip.writeText(ctPath, serializeXml(ctDoc));
 }
 
-async function ensureRelationships(zip: DocxZip, newParts: string[]): Promise<void> {
-  const relsPath = 'word/_rels/document.xml.rels';
+async function ensureRelationships(zip: DocxZip, partPaths: DocxPartPaths, newParts: CommentPartSpec[]): Promise<void> {
+  const relsPath = partPaths.documentRels;
   let relsXml: string;
   try {
     relsXml = await zip.readText(relsPath);
@@ -161,15 +165,8 @@ async function ensureRelationships(zip: DocxZip, newParts: string[]): Promise<vo
   const relsEl = relsDoc.documentElement;
   const relNs = OOXML.REL_NS;
 
-  const partToRelType: Record<string, string> = {
-    'word/comments.xml': REL_TYPE_COMMENTS,
-    'word/commentsExtended.xml': REL_TYPE_COMMENTS_EXTENDED,
-    'word/people.xml': REL_TYPE_PEOPLE,
-  };
-
   // Check existing relationships
   const existingRels = Array.from(relsEl.getElementsByTagNameNS(relNs, 'Relationship')) as Element[];
-  const existingTypes = new Set(existingRels.map((r) => r.getAttribute('Type')));
 
   // Allocate next rId
   let maxId = 0;
@@ -180,15 +177,16 @@ async function ensureRelationships(zip: DocxZip, newParts: string[]): Promise<vo
   }
 
   for (const part of newParts) {
-    const relType = partToRelType[part];
-    if (!relType || existingTypes.has(relType)) continue;
+    // Skip only when a relationship of the type already targets this part;
+    // one that dangles at another name leaves the new part unconnected.
+    if (findRelatedPartPathInRelationships(relsXml, partPaths.document, [part.relationshipType], (path) => path === part.path)) continue;
 
     maxId++;
     const rel = relsDoc.createElementNS(relNs, 'Relationship');
     rel.setAttribute('Id', `rId${maxId}`);
-    rel.setAttribute('Type', relType);
-    // Target is relative to word/
-    rel.setAttribute('Target', part.replace('word/', ''));
+    rel.setAttribute('Type', part.relationshipType);
+    // Target is relative to the main document part's directory
+    rel.setAttribute('Target', relationshipTargetFrom(partPaths.document, part.path));
     relsEl.appendChild(rel);
   }
 
@@ -313,8 +311,9 @@ export async function addTrackedRangeComments(
   if (comments.length === 0) return buffer;
   const zip = await DocxZip.load(buffer);
   await bootstrapCommentParts(zip);
-  const documentXml = parseXml(await zip.readText('word/document.xml'));
-  const commentsDoc = parseXml(await zip.readText('word/comments.xml'));
+  const partPaths = await resolveDocxPartPaths(zip);
+  const documentXml = parseXml(await zip.readText(partPaths.document));
+  const commentsDoc = parseXml(await zip.readText(partPaths.comments));
 
   for (const params of comments) {
     const startRevision = findUniqueRevision(documentXml, params.startRevision);
@@ -348,8 +347,8 @@ export async function addTrackedRangeComments(
     await ensureAuthorInPeople(zip, params.author);
   }
 
-  zip.writeText('word/document.xml', serializeXml(documentXml));
-  zip.writeText('word/comments.xml', serializeXml(commentsDoc));
+  zip.writeText(partPaths.document, serializeXml(documentXml));
+  zip.writeText(partPaths.comments, serializeXml(commentsDoc));
   return zip.toBuffer();
 }
 
@@ -372,6 +371,7 @@ export async function addComment(
   params: AddCommentParams,
   ctx?: RevisionContext,
 ): Promise<AddCommentResult> {
+  const partPaths = await resolveDocxPartPaths(zip);
   const { paragraphEl, author, text, initials } = params;
   const visibleLen = getParagraphText(paragraphEl).length;
   const start = params.start ?? 0;
@@ -386,7 +386,7 @@ export async function addComment(
   }
 
   // Load comments.xml
-  const commentsXml = await zip.readText('word/comments.xml');
+  const commentsXml = await zip.readText(partPaths.comments);
   const commentsDoc = parseXml(commentsXml);
 
   // Allocate next comment ID
@@ -399,7 +399,7 @@ export async function addComment(
   const paraId = generateParaId();
   const hyperlinkRelationshipIds = await ensureExternalHyperlinkRelationships(
     zip,
-    'word/comments.xml',
+    partPaths.comments,
     commentBodyDestinations(params.body),
   );
   addCommentElement(commentsDoc, {
@@ -412,7 +412,7 @@ export async function addComment(
     body: params.body,
     hyperlinkRelationshipIds,
   });
-  zip.writeText('word/comments.xml', serializeXml(commentsDoc));
+  zip.writeText(partPaths.comments, serializeXml(commentsDoc));
 
   // Add author to people.xml
   await ensureAuthorInPeople(zip, author);
@@ -465,10 +465,11 @@ export async function addCommentReply(
   params: AddCommentReplyParams,
   ctx?: RevisionContext,
 ): Promise<AddCommentReplyResult> {
+  const partPaths = await resolveDocxPartPaths(zip);
   const { parentCommentId, author, text, initials } = params;
 
   // Load comments.xml
-  const commentsXml = await zip.readText('word/comments.xml');
+  const commentsXml = await zip.readText(partPaths.comments);
   const commentsDoc = parseXml(commentsXml);
 
   // Find parent comment's paraId
@@ -482,7 +483,7 @@ export async function addCommentReply(
   const replyParaId = generateParaId();
   const hyperlinkRelationshipIds = await ensureExternalHyperlinkRelationships(
     zip,
-    'word/comments.xml',
+    partPaths.comments,
     commentBodyDestinations(params.body),
   );
   addCommentElement(commentsDoc, {
@@ -495,7 +496,7 @@ export async function addCommentReply(
     body: params.body,
     hyperlinkRelationshipIds,
   });
-  zip.writeText('word/comments.xml', serializeXml(commentsDoc));
+  zip.writeText(partPaths.comments, serializeXml(commentsDoc));
 
   // Link reply in commentsExtended.xml
   await linkReplyInCommentsExtended(zip, replyParaId, parentParaId);
@@ -523,7 +524,8 @@ export async function updateCommentBody(
   zip: DocxZip,
   params: UpdateCommentBodyParams,
 ): Promise<void> {
-  const commentsText = await zip.readTextOrNull('word/comments.xml');
+  const partPaths = await resolveDocxPartPaths(zip);
+  const commentsText = await zip.readTextOrNull(partPaths.comments);
   if (!commentsText) throw new Error(`Comment ID ${params.commentId} not found`);
   const commentsDoc = parseXml(commentsText);
   const commentEl = findCommentElementById(commentsDoc, params.commentId);
@@ -574,7 +576,7 @@ export async function updateCommentBody(
   const paragraphId = getCommentElParaId(commentEl);
   const hyperlinkRelationshipIds = await ensureExternalHyperlinkRelationships(
     zip,
-    'word/comments.xml',
+    partPaths.comments,
     commentBodyDestinations(body),
   );
   if (paragraphId) ensureCommentPartNamespaceAliases(commentsDoc);
@@ -600,7 +602,7 @@ export async function updateCommentBody(
     appendCommentBodyRuns(paragraph, body[index]!.runs, commentsDoc, hyperlinkRelationshipIds);
   }
   for (const paragraph of paragraphs.slice(body.length)) commentEl.removeChild(paragraph);
-  zip.writeText('word/comments.xml', serializeXml(commentsDoc));
+  zip.writeText(partPaths.comments, serializeXml(commentsDoc));
 }
 
 // ── Internal helpers ────────────────────────────────────────────────────
@@ -977,7 +979,8 @@ async function linkReplyInCommentsExtended(
   replyParaId: string,
   parentParaId: string,
 ): Promise<void> {
-  const extXml = await zip.readText('word/commentsExtended.xml');
+  const partPaths = await resolveDocxPartPaths(zip);
+  const extXml = await zip.readText(partPaths.commentsExtended);
   const extDoc = parseXml(extXml);
   ensureCommentPartNamespaceAliases(extDoc);
   const root = extDoc.documentElement;
@@ -988,14 +991,15 @@ async function linkReplyInCommentsExtended(
   exEl.setAttributeNS(OOXML.W15_NS, 'w15:done', '0');
   root.appendChild(exEl);
 
-  zip.writeText('word/commentsExtended.xml', serializeXml(extDoc));
+  zip.writeText(partPaths.commentsExtended, serializeXml(extDoc));
 }
 
 async function ensureCommentExEntry(
   zip: DocxZip,
   paraId: string,
 ): Promise<void> {
-  const extXml = await zip.readText('word/commentsExtended.xml');
+  const partPaths = await resolveDocxPartPaths(zip);
+  const extXml = await zip.readText(partPaths.commentsExtended);
   const extDoc = parseXml(extXml);
   ensureCommentPartNamespaceAliases(extDoc);
   const root = extDoc.documentElement;
@@ -1013,11 +1017,12 @@ async function ensureCommentExEntry(
   exEl.setAttributeNS(OOXML.W15_NS, 'w15:done', '0');
   root.appendChild(exEl);
 
-  zip.writeText('word/commentsExtended.xml', serializeXml(extDoc));
+  zip.writeText(partPaths.commentsExtended, serializeXml(extDoc));
 }
 
 async function ensureAuthorInPeople(zip: DocxZip, author: string): Promise<void> {
-  const peopleXml = await zip.readText('word/people.xml');
+  const partPaths = await resolveDocxPartPaths(zip);
+  const peopleXml = await zip.readText(partPaths.people);
   const peopleDoc = parseXml(peopleXml);
   ensureCommentPartNamespaceAliases(peopleDoc);
   const root = peopleDoc.documentElement;
@@ -1040,7 +1045,7 @@ async function ensureAuthorInPeople(zip: DocxZip, author: string): Promise<void>
   personEl.appendChild(presenceInfo);
 
   root.appendChild(personEl);
-  zip.writeText('word/people.xml', serializeXml(peopleDoc));
+  zip.writeText(partPaths.people, serializeXml(peopleDoc));
 }
 
 // ── Comment reading ─────────────────────────────────────────────────────
@@ -1111,7 +1116,8 @@ export async function getComments(
   styles: StylesModel = parseStylesXml(null),
   theme: ThemeModel = parseThemeXml(null),
 ): Promise<Comment[]> {
-  const commentsText = await zip.readTextOrNull('word/comments.xml');
+  const partPaths = await resolveDocxPartPaths(zip);
+  const commentsText = await zip.readTextOrNull(partPaths.comments);
   if (!commentsText) return [];
 
   const commentsDoc = parseXml(commentsText);
@@ -1168,7 +1174,7 @@ export async function getComments(
   // Build the thread tree from commentsExtended.xml. Only links that resolve
   // to another comment without forming a cycle are followed; every other
   // comment surfaces at the top level so none is silently dropped (#1353).
-  const extText = await zip.readTextOrNull('word/commentsExtended.xml');
+  const extText = await zip.readTextOrNull(partPaths.commentsExtended);
   const links = resolveCommentThreadLinks(
     indexCommentThreadIdentities(commentEls).orderedParaIds,
     extText ? parseXml(extText) : null,
@@ -1294,9 +1300,10 @@ export async function deleteComment(
   params: { commentId: number },
   ctx?: RevisionContext,
 ): Promise<void> {
+  const partPaths = await resolveDocxPartPaths(zip);
   const { commentId } = params;
 
-  const commentsText = await zip.readTextOrNull('word/comments.xml');
+  const commentsText = await zip.readTextOrNull(partPaths.comments);
   if (!commentsText) throw new Error(`Comment ID ${commentId} not found`);
 
   const commentsDoc = parseXml(commentsText);
@@ -1312,7 +1319,7 @@ export async function deleteComment(
 
   // Collect all IDs to delete: the target + all transitive descendants
   const idsToDelete = new Set<number>([commentId]);
-  const extText = await zip.readTextOrNull('word/commentsExtended.xml');
+  const extText = await zip.readTextOrNull(partPaths.commentsExtended);
   const extDoc = extText ? parseXml(extText) : null;
   if (extDoc) {
     const { parentByChildParaId } = resolveCommentThreadLinks(identities.orderedParaIds, extDoc);
@@ -1381,7 +1388,7 @@ export async function deleteComment(
   for (const el of elsToRemove) {
     el.parentNode?.removeChild(el);
   }
-  zip.writeText('word/comments.xml', serializeXml(commentsDoc));
+  zip.writeText(partPaths.comments, serializeXml(commentsDoc));
 
   // 2. Remove commentEx entries from commentsExtended.xml (if present)
   if (extDoc) {
@@ -1396,7 +1403,7 @@ export async function deleteComment(
     for (const ex of exToRemove) {
       ex.parentNode?.removeChild(ex);
     }
-    zip.writeText('word/commentsExtended.xml', serializeXml(extDoc));
+    zip.writeText(partPaths.commentsExtended, serializeXml(extDoc));
   }
 
   // 3. Remove range markers and commentReference from document.xml (for root comments)

@@ -1,6 +1,8 @@
 import Markdoc, { type Node as MarkdocNode } from '@markdoc/markdoc';
 import { keepsPreviousWithNext, runInKeepsWithNext } from './keep-next-rules.js';
 import { parseCreationFrontmatter } from './validate.js';
+import { applyCreationNotes, type CreationNotesOptions } from './notes.js';
+import { resolveCreationProfile } from './profile.js';
 
 /**
  * Independent round-trip oracle for `docx-markdoc create` (#1185).
@@ -63,11 +65,15 @@ import { parseCreationFrontmatter } from './validate.js';
  *   Section it is in (`Section 2.04(b)(i)`), or after the Article when no
  *   Section of that Article precedes it (`ARTICLE II(a)`);
  * - each paragraph of a `{% paragraph-layout %}` is a body paragraph carrying, in its own
- *   `w:pPr`, the tag's alignment as `w:jc` (`justify` is `both`) and its
+ *   `w:pPr`, the tag's `style` as `w:pStyle` (the style name without its spaces),
+ *   the tag's alignment as `w:jc` (`justify` is `both`) and its
  *   indents as `w:ind` in twips (1440 to the inch): `indent-left` as
- *   `w:left`, `indent-first` as `w:firstLine`, `indent-hanging` as `w:hanging`
+ *   `w:left`, `indent-first` as `w:firstLine`, `indent-hanging` as `w:hanging`,
+ *   and its `tabs` as `w:tabs`, one `w:tab` per stop in the order written, its
+ *   position in twips, its alignment as `w:val` and a leader other than `none`
+ *   as `w:leader`; each TAB character of its text is a `w:tab` run
  *   (see {@link SourceBodyEntry.layout});
- *   no other body paragraph sets either directly.
+ *   no other body paragraph sets alignment, indents or tab stops directly.
  */
 
 /** The only normalization applied before comparing; anything wider could hide an omission. */
@@ -125,14 +131,17 @@ export type SourceBodyEntry = {
   table?: { id: number; row: number };
   /** Offsets in `text` of the footnote references in this paragraph, in order. */
   footnoteMarks?: number[];
+  /** Notes to draft kept as comments (#1708): each `{% ntd %}` anchor in this paragraph, by id, and where its text starts and ends in `text`. */
+  noteAnchors?: Array<{ id: string; start: number; end: number }>;
   /** A paragraph of the table of contents' cached result: one generated entry, not source text. */
   tableOfContents?: true;
   /**
-   * For a paragraph of a `{% paragraph-layout %}`: its direct `w:jc`, `w:ind`, `w:keepNext` and `w:keepLines` as one
-   * token, `jc=<val>` then `ind.left=<twips>`, `ind.firstLine=<twips>` and `ind.hanging=<twips>`, then
-   * `keepNext` and `keepLines` for `keep-with-next` and `keep-lines`
-   * (`jc=left ind.left=720 ind.hanging=720 keepNext`), in the form the read-back
-   * writes. Absent on every other paragraph.
+   * For a paragraph of a `{% paragraph-layout %}`: its profile style (`w:pStyle`), direct `w:jc`, `w:ind`, `w:keepNext`
+   * and `w:keepLines` as one token, `pStyle=<id>` then `jc=<val>` then `ind.left=<twips>`, `ind.firstLine=<twips>` and `ind.hanging=<twips>`, then
+   * `tab.<align>=<twips>` (`/<leader>` after it for a leader) for each stop of `tabs`, then
+   * `keepNext` and `keepLines` for `keep-with-next` and `keep-lines`, and last `tabRuns=<count>` when its text holds
+   * TAB characters (`jc=left ind.left=720 ind.hanging=720 tab.right=9360/dot keepNext tabRuns=1`), in the form the
+   * read-back writes. Absent on every other paragraph.
    */
   layout?: string;
   /**
@@ -141,9 +150,17 @@ export type SourceBodyEntry = {
    * read-back `keepNext` the source does not write only here.
    */
   generatedKeepNext?: true;
+  /**
+   * For a `{% paragraph-layout %}` paragraph whose stops have a leader: the offsets in `text` of the TABs its own text
+   * holds (not those a cross-reference copies), and the characters its stops' leaders draw (`.`, `-`, `_`).
+   */
+  leaderTabs?: { offsets: number[]; leaders: string };
   /** A signature block's paragraph (a following signer is not a first signer). */
   signer?: true;
 };
+
+/** The character each tab leader draws, as LibreOffice exports it to a PDF text layer. */
+const LEADER_CHARACTERS: Readonly<Record<string, string>> = { dot: '.', hyphen: '-', underscore: '_' };
 
 /** `w:jc` values of the `{% paragraph-layout align %}` words, duplicated on purpose from the lowering. */
 const LAYOUT_JC: Readonly<Record<string, string>> = { left: 'left', center: 'center', right: 'right', justify: 'both' };
@@ -162,9 +179,78 @@ function layoutWord(value: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined;
 }
 
-/** The layout token a `{% paragraph-layout %}` tag's attributes call for, read straight from the source. */
-function sourceParagraphLayout(node: MarkdocNode): string {
+/**
+ * The `tab.<align>=<twips>[/<leader>]` parts of a `tabs` value (`"3 center, 6.5 right dot"`): comma-separated stops,
+ * each a position in inches, an alignment and an optional leader. Duplicated on purpose from the grammar's parser;
+ * validation has already refused a malformed value.
+ */
+function sourceTabStops(value: unknown): string[] {
+  if (typeof value !== 'string') return [];
+  return value.split(',').map((stop) => {
+    const [position = '', align = '', leader = 'none'] = stop.trim().split(/\s+/u);
+    return `tab.${align}=${Math.round(Number(position) * 1440)}${leader === 'none' ? '' : `/${leader}`}`;
+  });
+}
+
+/**
+ * The TAB characters written in a paragraph's own text, read from its inline nodes (`{% fill %}`, `{% literal %}`
+ * and formatting included): each becomes a tab run. A TAB that a text cross-reference copies from its target is
+ * not the paragraph's own and is not counted; the lowering writes it inside the reference's result.
+ */
+function authoredTabCount(node: MarkdocNode): number {
+  if (node.type === 'tag' && node.tag === 'xref') return 0;
+  const own = node.type === 'text' && typeof node.attributes.content === 'string' ? node.attributes.content.split('\t').length - 1 : 0;
+  return own + node.children.reduce((sum, child) => sum + authoredTabCount(child), 0);
+}
+
+/**
+ * The characters the leaders of a `{% paragraph-layout %}` paragraph's tab stops draw (`.` for `dot`, `-` for
+ * `hyphen`, `_` for `underscore`), from its named style's stops and its own: which stop a TAB reaches depends on
+ * how far the text before it runs, so any of them may be drawn at any TAB.
+ */
+function sourceLeaderCharacters(node: MarkdocNode, styleStops: readonly { leader: string }[]): string {
+  const leaders = new Set<string>();
+  const add = (leader: string | undefined) => {
+    if (leader !== undefined && LEADER_CHARACTERS[leader]) leaders.add(LEADER_CHARACTERS[leader]);
+  };
+  for (const stop of styleStops) add(stop.leader);
+  if (typeof node.attributes.tabs === 'string') for (const stop of node.attributes.tabs.split(',')) add(stop.trim().split(/\s+/u)[2]);
+  return [...leaders].join('');
+}
+
+/** Stands in for a TAB the paragraph's own text holds while its offsets are read (creation refuses U+0008). */
+const AUTHORED_TAB = '\u0008';
+
+/**
+ * The offsets, in the scanned text of `raw`, of the TABs a paragraph's own text holds: a TAB inside a
+ * cross-reference's result is copied from its target, and the lowering writes it there, not as a tab of this
+ * paragraph. Undefined if the offsets cannot be read, so no leader is expected and the PDF check fails rather
+ * than guesses.
+ */
+function authoredTabOffsets(raw: string): number[] | undefined {
+  let inReference = false;
+  let marked = '';
+  for (const char of raw) {
+    if (char === XREF_OPEN) inReference = true;
+    else if (char === XREF_CLOSE) inReference = false;
+    marked += char === '\t' && !inReference ? AUTHORED_TAB : char;
+  }
+  const scanned = scanMarks(marked).text;
+  if (scanned.length !== scanMarks(raw).text.length) return undefined;
+  const offsets: number[] = [];
+  for (let at = scanned.indexOf(AUTHORED_TAB); at !== -1; at = scanned.indexOf(AUTHORED_TAB, at + 1)) offsets.push(at);
+  return offsets;
+}
+
+/**
+ * The layout token a `{% paragraph-layout %}` tag's attributes call for, read straight from the source, for a
+ * paragraph of it with `tabs` TAB characters of its own, counted as tab runs.
+ */
+function sourceParagraphLayout(node: MarkdocNode, tabs: number): string {
   const parts: string[] = [];
+  // A named profile style is the paragraph's w:pStyle, its ID the name without spaces (contract, duplicated on
+  // purpose from the profile): the tag's other attributes are written directly, over the style.
+  if (typeof node.attributes.style === 'string') parts.push(`pStyle=${node.attributes.style.replace(/ /gu, '')}`);
   const align = layoutWord(node.attributes.align);
   if (align !== undefined) parts.push(`jc=${LAYOUT_JC[align] ?? align}`);
   const twips = (key: string) => {
@@ -177,9 +263,11 @@ function sourceParagraphLayout(node: MarkdocNode): string {
   if (left !== undefined) parts.push(`ind.left=${left}`);
   if (firstLine !== undefined) parts.push(`ind.firstLine=${firstLine}`);
   if (hanging !== undefined) parts.push(`ind.hanging=${hanging}`);
+  parts.push(...sourceTabStops(node.attributes.tabs));
   const flag = (name: keyof typeof LAYOUT_FLAG_ALIASES) => node.attributes[name] === true || node.attributes[LAYOUT_FLAG_ALIASES[name]] === true;
   if (flag('keep-with-next')) parts.push('keepNext');
   if (flag('keep-lines')) parts.push('keepLines');
+  if (tabs > 0) parts.push(`tabRuns=${tabs}`);
   return parts.join(' ');
 }
 
@@ -199,6 +287,14 @@ export type SourceProjection = {
    * footer (null when the section has none). Absent when no section has one.
    */
   firstPage?: Array<{ header: string[] | null; footer: string[] | null } | null>;
+  /** Present when the source has a `{% toc /%}`, which declares the table of contents styles (an empty one included). */
+  tableOfContents?: true;
+  /**
+   * The characters the tab leaders of the source draw (`.` for `dot`, `-` for `hyphen`, `_` for `underscore`), from
+   * each paragraph with a TAB of its own and a stop with a leader (see {@link SourceBodyEntry.leaderTabs}). Absent
+   * when there is none.
+   */
+  tabLeaders?: string[];
   /** Footnotes in the order of their references in `body`; the note numbered n is entry n - 1. */
   footnotes?: SourceFootnote[];
   /**
@@ -265,14 +361,16 @@ function fnrefInventory(node: MarkdocNode): string[] {
  * `number` is the number form, and stays `'full'` for a text reference.
  * `shown` is the text it shows; a relative reference also carries its
  * target's full number (`fullNumber`), which it shows only where it shares
- * no level with its target.
+ * no level with its target. `sectionPrefix` marks `format="section"`: the
+ * word "Section " written just before `offset`; `unstyled` marks
+ * `style="none"`, which keeps the profile's cross-reference style off it.
  */
-export type SourceCrossReference = { to: string; show: 'number' | 'text'; number: NumberForm; offset: number; length: number; shown: string; fullNumber?: string } & (
+export type SourceCrossReference = { to: string; show: 'number' | 'text'; number: NumberForm; offset: number; length: number; shown: string; fullNumber?: string; sectionPrefix?: true; unstyled?: true } & (
   | { story: 'body'; entry: number }
   | { story: 'footnote'; note: number; paragraph: number }
 );
 
-/** Stands in for an `{% xref /%}`'s result inside walker text until it is scanned: target, form, then what it shows. */
+/** Stands in for an `{% xref /%}`'s result inside walker text until it is scanned: target, form, full number and flags, then what it shows. */
 const XREF_OPEN = '\u0004';
 const XREF_NUMBER = '\u0005';
 const XREF_CLOSE = '\u0006';
@@ -280,14 +378,24 @@ const XREF_CLOSE = '\u0006';
 type ScannedText = {
   text: string;
   footnotes: Array<{ offset: number; id: string }>;
-  xrefs: Array<{ to: string; show: 'number' | 'text'; number: NumberForm; offset: number; length: number; shown: string; fullNumber?: string }>;
+  xrefs: Array<{ to: string; show: 'number' | 'text'; number: NumberForm; offset: number; length: number; shown: string; fullNumber?: string; sectionPrefix?: true; unstyled?: true }>;
+  anchors: Array<{ id: string; start: number; end: number }>;
 };
 
 /** Remove the footnote and cross-reference stand-ins from walker text, recording where each sat. */
 function scanMarks(raw: string): ScannedText {
-  const out: ScannedText = { text: '', footnotes: [], xrefs: [] };
+  const out: ScannedText = { text: '', footnotes: [], xrefs: [], anchors: [] };
+  const open = new Map<string, number>();
   for (let at = 0; at < raw.length;) {
     const char = raw[at]!;
+    const anchorEnd = char === ANCHOR_OPEN || char === ANCHOR_SHUT ? raw.indexOf(ANCHOR_ID_END, at) : -1;
+    if (anchorEnd !== -1) {
+      const id = raw.slice(at + 1, anchorEnd);
+      if (char === ANCHOR_OPEN) open.set(id, out.text.length);
+      else out.anchors.push({ id, start: open.get(id) ?? out.text.length, end: out.text.length });
+      at = anchorEnd + 1;
+      continue;
+    }
     // Creation refuses sources holding these control characters, so a stand-in is always complete; an
     // unterminated one is kept as text rather than scanned, so the cursor always advances.
     const referenceClose = char === REFERENCE_OPEN ? raw.indexOf(REFERENCE_CLOSE, at) : -1;
@@ -299,7 +407,7 @@ function scanMarks(raw: string): ScannedText {
       at = close + 1;
     } else if (xrefClose !== -1) {
       const close = xrefClose;
-      const [to = '', form = 'full', fullNumber] = raw.slice(at + 1, middle).split('|');
+      const [to = '', form = 'full', fullNumber = '', flags = ''] = raw.slice(at + 1, middle).split('|');
       const shown = raw.slice(middle + 1, close);
       out.xrefs.push({
         to,
@@ -308,7 +416,9 @@ function scanMarks(raw: string): ScannedText {
         offset: out.text.length,
         length: shown.length,
         shown,
-        ...(form === 'relative' ? { fullNumber: fullNumber ?? '' } : {}),
+        ...(form === 'relative' ? { fullNumber } : {}),
+        ...(flags.includes('s') ? { sectionPrefix: true as const } : {}),
+        ...(flags.includes('n') ? { unstyled: true as const } : {}),
       });
       out.text += shown;
       at = close + 1;
@@ -323,6 +433,10 @@ function scanMarks(raw: string): ScannedText {
 /** Stands in for a `{% fnref /%}` inside walker text until `push` turns it into an offset. */
 const REFERENCE_OPEN = '\u0002';
 const REFERENCE_CLOSE = '\u0003';
+/** Stand in for where a `{% ntd %}` anchor kept for comments opens and closes, each followed by its id and ANCHOR_ID_END. */
+const ANCHOR_OPEN = '\u000e';
+const ANCHOR_SHUT = '\u0010';
+const ANCHOR_ID_END = '\u000f';
 
 const BULLETS = ['•', '◦', '▪'] as const;
 
@@ -585,6 +699,7 @@ function inlineText(node: MarkdocNode, references: CrossReferenceTexts = new Map
     case 'tag':
       if (node.tag === 'fill') return `[${children()}]`;
       if (node.tag === 'fnref') return `${REFERENCE_OPEN}${String(node.attributes.id ?? '')}${REFERENCE_CLOSE}`;
+      if (node.tag === 'ntd') return `${ANCHOR_OPEN}${String(node.attributes.id ?? '')}${ANCHOR_ID_END}${children()}${ANCHOR_SHUT}${String(node.attributes.id ?? '')}${ANCHOR_ID_END}`;
       if (node.tag === 'xref') {
         const target = references.get(String(node.attributes.to));
         const form = xrefForm(node);
@@ -594,8 +709,11 @@ function inlineText(node: MarkdocNode, references: CrossReferenceTexts = new Map
           : target?.full;
         // Validation rejects a dangling target before the oracle runs; an empty
         // expectation here would only make the comparison fail, never pass.
-        const fullNumber = form === 'relative' ? `|${target?.full ?? ''}` : '';
-        return `${form !== 'text' && node.attributes.format === 'section' ? 'Section ' : ''}${XREF_OPEN}${String(node.attributes.to)}|${form}${fullNumber}${XREF_NUMBER}${shown ?? ''}${XREF_CLOSE}`;
+        const fullNumber = form === 'relative' ? target?.full ?? '' : '';
+        const section = form !== 'text' && node.attributes.format === 'section';
+        // Flags: s for the "Section " written before the number, n for style="none".
+        const flags = `${section ? 's' : ''}${node.attributes.style === 'none' ? 'n' : ''}`;
+        return `${section ? 'Section ' : ''}${XREF_OPEN}${String(node.attributes.to)}|${form}|${fullNumber}|${flags}${XREF_NUMBER}${shown ?? ''}${XREF_CLOSE}`;
       }
       return children();
     default: return children();
@@ -661,10 +779,20 @@ function tableOfContentsEntries(ast: MarkdocNode, headings: ReadonlyMap<MarkdocN
   return entries;
 }
 
-/** Read the expected plain text straight from the Markdoc source. */
-export function projectSourceText(source: string, options: { reader?: ProjectionReader } = {}): SourceProjection {
+/**
+ * Read the expected plain text straight from the Markdoc source. Notes to
+ * draft (#1708) are resolved on the syntax tree first, with the same notes
+ * options and style profile as the build: an anchor reads as its text, and in
+ * footnote mode each external-facing note is a footnote after it. The notes
+ * check of create verifies the notes themselves against the source.
+ */
+export function projectSourceText(source: string, options: { reader?: ProjectionReader; notes?: CreationNotesOptions; profile?: unknown } = {}): SourceProjection {
   const ast = Markdoc.parse(source);
+  const profile = resolveCreationProfile(options.profile);
+  applyCreationNotes(ast, options.notes ?? {}, profile);
   const reader = options.reader ?? 'word';
+  // The characters of the tab leaders the source's paragraphs use, their own or their profile style's.
+  const tabLeaders = new Set<string>();
   const { texts: crossReferences, places } = crossReferenceTexts(ast, reader);
   const position: WalkPosition = { lists: new Map(), footnote: false };
   const textOf = (node: MarkdocNode) => inlineText(node, crossReferences, position, reader);
@@ -692,14 +820,22 @@ export function projectSourceText(source: string, options: { reader?: Projection
   const footerFirsts: Array<string[] | undefined> = [variant(frontmatter.footerFirst, (text) => footerOf(text, frontmatter.pageNumbers, frontmatter.pageNumberFormat, frontmatter.footerLayout))];
   let section = 0;
   let tables = 0;
+  let hasTableOfContents = false;
   const references: string[] = [];
   const notes = new Map<string, ScannedText[]>();
   const bodyXrefs: SourceCrossReference[] = [];
   const push = (raw: string, node: MarkdocNode, extra: Partial<SourceBodyEntry> = {}) => {
-    const { text, footnotes: marks, xrefs } = scanMarks(raw);
+    const { text, footnotes: marks, xrefs, anchors } = scanMarks(raw);
     references.push(...marks.map((mark) => mark.id));
     bodyXrefs.push(...xrefs.map((xref) => ({ ...xref, story: 'body' as const, entry: body.length })));
-    body.push({ text, ...(lineOf(node) === undefined ? {} : { line: lineOf(node)! }), section, ...extra, ...(marks.length ? { footnoteMarks: marks.map((mark) => mark.offset) } : {}) });
+    body.push({
+      text,
+      ...(lineOf(node) === undefined ? {} : { line: lineOf(node)! }),
+      section,
+      ...extra,
+      ...(marks.length ? { footnoteMarks: marks.map((mark) => mark.offset) } : {}),
+      ...(anchors.length ? { noteAnchors: anchors } : {}),
+    });
   };
   // The paragraph before a legend or a first signer in the same section, when it is not a table cell, is kept with
   // it by create. A table of contents is one block: create gives its keep to its first entry.
@@ -740,8 +876,15 @@ export function projectSourceText(source: string, options: { reader?: Projection
         for (const paragraph of paragraphsOfTag(node)) push(paragraph === node ? node.children.map(textOf).join('') : textOf(paragraph), paragraph);
         return;
       case 'paragraph-layout': {
-        const layout = sourceParagraphLayout(node);
-        for (const paragraph of paragraphsOfTag(node)) push(paragraph === node ? node.children.map(textOf).join('') : textOf(paragraph), paragraph, { layout });
+        const style = typeof node.attributes.style === 'string' && Object.hasOwn(profile.paragraphStyles ?? {}, node.attributes.style) ? profile.paragraphStyles![node.attributes.style] : undefined;
+        const leaders = sourceLeaderCharacters(node, style?.tabs ?? []);
+        for (const paragraph of paragraphsOfTag(node)) {
+          const text = paragraph === node ? node.children.map(textOf).join('') : textOf(paragraph);
+          const own = paragraph === node ? node.children.reduce((sum, child) => sum + authoredTabCount(child), 0) : authoredTabCount(paragraph);
+          const offsets = leaders ? authoredTabOffsets(text) : undefined;
+          if (offsets?.length) for (const leader of leaders) tabLeaders.add(leader);
+          push(text, paragraph, { layout: sourceParagraphLayout(node, own), ...(offsets?.length ? { leaderTabs: { offsets, leaders } } : {}) });
+        }
         return;
       }
       case 'signer': {
@@ -779,6 +922,7 @@ export function projectSourceText(source: string, options: { reader?: Projection
         return;
       }
       case 'toc':
+        hasTableOfContents = true;
         for (const entry of tableOfContentsEntries(ast, headings, runIn)) push(entry, node, { tableOfContents: true });
         return;
       case 'section': {
@@ -843,6 +987,8 @@ export function projectSourceText(source: string, options: { reader?: Projection
     ...(numberings.some((entry) => entry.numeral !== 'decimal' || entry.start !== undefined) ? { pageNumbering: numberings } : {}),
     ...(headers.some((header) => header !== null) ? { headers } : {}),
     ...(firstPage.some((entry) => entry !== null) ? { firstPage } : {}),
+    ...(hasTableOfContents ? { tableOfContents: true as const } : {}),
+    ...(tabLeaders.size > 0 ? { tabLeaders: [...tabLeaders].sort() } : {}),
     ...(footnotes.length ? { footnotes } : {}),
     ...(footnoteInventory.length ? { footnoteReferenceInventory: footnoteInventory } : {}),
     ...(xrefs.length || inventory.length ? { crossReferences: xrefs, crossReferenceTargets: targets, crossReferenceInventory: inventory } : {}),
@@ -1115,6 +1261,10 @@ export const PDF_WORD_LIMITATIONS =
   'Two observed LibreOffice behaviours are assumed: a header row is never left alone at a page bottom (it stays with the first body row), and a table\'s last row can spill its empty remainder onto the next page, repeating the header there. ' +
   'The check passes only when every start that fits explains the same source words; if none fits, or starts that fit disagree (for example, a table with empty trailing rows followed by a table with the same header, or two such tables back to back at a page start), it fails. The text alone cannot always show layout, so such cases fail even when the PDF is right (a false failure); an ambiguity is never settled by a guess.';
 
+/** Added to the normalization when the source has a tab leader. */
+export const PDF_LEADER_NORMALIZATION =
+  'With a tab leader in the source, LibreOffice draws the leader as a run of its character (. for dot, - for hyphen, _ for underscore) joined to the words around the TAB or on its own, and pdftotext may break the line beside it. After the words are aligned, a stretch of missing source words and extra PDF words is accepted when the missing words spell the extra text with such a run allowed only at the TABs their paragraph writes itself, from that paragraph\'s leaders. Every other word is compared as it is.';
+
 /** Added to the limitations when the source has a header or a first-page variant. */
 export const PDF_HEADER_LIMITATIONS =
   'With a header, LibreOffice writes each page\'s header before its footer, and both before the body; the region at the head of each page is the header\'s words, then the footer\'s, with the page number and the page count as the PDF numbers them. With w:titlePg, the first page of each section must show its first-page header and footer, and its other pages the others. A page whose region matches no section\'s header and footer fails.';
@@ -1135,6 +1285,36 @@ type PdfPiece = PdfToken & { token: number; piece?: { at: number; of: number } }
  */
 export function comparePdfWords(source: SourceProjection, pageTexts: readonly string[], layoutTexts?: readonly string[]): PdfWordComparison {
   const words = (text: string) => text.normalize('NFKC').split(/[\s\u00a0]+/u).filter(Boolean);
+  // A tab leader is drawn as a run of its character joined to the words around the TAB ("Definitions.....17"),
+  // or on its own, and pdftotext may break the line on either side of it. Both sides are read as plain words; each
+  // body entry also records, for each of its words, the leader characters of a TAB of its own that follows the
+  // word (`after`), or precedes its first word (`before`). After the alignment, `explainLeaders` accepts a run of
+  // missing and extra words only when the missing words, with a leader allowed at exactly those TABs, spell the
+  // extra PDF text.
+  const entryText = (entry: SourceBodyEntry, first: number): { words: string[]; after: Array<string | undefined>; before?: string } => {
+    const { leaderTabs } = entry;
+    if (!leaderTabs) return { words: words(withFootnoteMarks(entry.text, entry.footnoteMarks, first)), after: [] };
+    let text = '';
+    let at = 0;
+    const offsets = new Set(leaderTabs.offsets);
+    for (const char of entry.text) {
+      text += offsets.has(at) ? AUTHORED_TAB : char;
+      at += char.length;
+    }
+    const out: string[] = [];
+    const after: Array<string | undefined> = [];
+    let before: string | undefined;
+    for (const word of words(withFootnoteMarks(text, entry.footnoteMarks, first))) {
+      word.split(AUTHORED_TAB).forEach((piece, index) => {
+        if (index > 0) {
+          if (out.length) after[out.length - 1] = leaderTabs.leaders;
+          else before = leaderTabs.leaders;
+        }
+        if (piece) out.push(piece);
+      });
+    }
+    return { words: out, after, ...(before === undefined ? {} : { before }) };
+  };
   const expected: ExpectedToken[] = [];
   let listMarkers = 0;
   // A footnote reference shows its number where it sits, joined to the text around it ("Company1").
@@ -1142,11 +1322,17 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
   // Each entry's words as the PDF shows them, footnote numbers included; split rows use the same words, so a
   // mark in a split cell is expected there too.
   let nextNote = 1;
+  const entryLeaders: Array<{ after: Array<string | undefined>; before?: string }> = [];
   const entryWords = source.body.map((entry) => {
-    const marked = words(withFootnoteMarks(entry.text, entry.footnoteMarks, nextNote));
+    const { words: marked, ...leaders } = entryText(entry, nextNote);
+    entryLeaders.push(leaders);
     nextNote += entry.footnoteMarks?.length ?? 0;
     return marked;
   });
+  // The leader characters of a source TAB between expected tokens `index` and `index + 1`, by the token before it
+  // (its last piece) or after it (its first piece).
+  const leaderAfterToken = new Map<number, string>();
+  const leaderBeforeToken = new Map<number, string>();
   // pdftotext can break a word holding a footnote number right after the number when text follows it on the
   // baseline ("Closing1 ." for "Closing1."). Such a word, and any word on either side spelled like it or like a
   // run of two or more of its pieces, is compared as pieces broken after its numbers; `piecesFit` then requires
@@ -1179,16 +1365,31 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
       for (const marker of words(entry.marker)) pushWord(spellings.get(marker) ?? [marker], index, false);
       listMarkers += 1;
     }
-    for (const word of entryWords[index]!) {
+    entryWords[index]!.forEach((word, wordIndex) => {
       const { plain, cuts, numbers } = markCuts(word);
+      if (wordIndex === 0 && entryLeaders[index]!.before !== undefined) leaderBeforeToken.set(expected.length, entryLeaders[index]!.before!);
       const pieces = cuts.length ? cutAt(plain, cuts) : spellings.get(plain) ?? [plain];
       const notesHere = [...word.matchAll(/\uE000(\d+)\uE001/gu)].map((match) => Number(match[1]) - 1);
       // Each footnote number belongs to the piece that holds its last digit.
       const ends = pieces.map((_, at) => pieces.slice(0, at + 1).join('').length);
       numbers.forEach((end, k) => markTokens.set(notesHere[k]!, expected.length + ends.findIndex((pieceEnd) => end <= pieceEnd)));
       pushWord(pieces, index, cuts.length > 0);
-    }
+      const leader = entryLeaders[index]!.after[wordIndex];
+      if (leader !== undefined) leaderAfterToken.set(expected.length - 1, leader);
+    });
   });
+  /**
+   * The source TABs with a leader between expected tokens `index` and `index + 1`: `left` for one that follows token
+   * `index` in its paragraph, `right` for one that starts the paragraph of token `index + 1`, and whether the two
+   * tokens are in different entries (a paragraph break between them).
+   */
+  const leaderBetween = (index: number): { left?: string; right?: string; cross: boolean } | undefined => {
+    const left = leaderAfterToken.get(index);
+    const right = leaderBeforeToken.get(index + 1);
+    if (left === undefined && right === undefined) return undefined;
+    const cross = index < 0 || index + 1 >= expected.length || expected[index]!.entry !== expected[index + 1]!.entry;
+    return { ...(left === undefined ? {} : { left }), ...(right === undefined ? {} : { right }), cross };
+  };
   const expectedGlued = expected.map((token) => (token.piece?.at ?? 0) > 0);
   const plainWords = entryWords.map((tokens) => tokens.map((word) => word.replace(/[\uE000\uE001]/gu, '')));
 
@@ -1313,6 +1514,178 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
 
   // Align the PDF words with the source, then explain page breaks and footnote placement.
   type Recovered = Pick<PdfWordComparison['knownGenerated'], 'joinedLines' | 'wrappedHyphens'>;
+  /**
+   * The alignment with each run of missing and extra words that tab leaders explain turned into aligned words. A
+   * run lies between two aligned source tokens, and is accepted when it splits, in order, into segments of two
+   * kinds. A word segment is one or more missing source words and the extra PDF tokens that spell them, all on one
+   * page: words apart by a space, a word's pieces together (broken after a footnote number only where the word
+   * holds one), and a run of leader characters allowed only at a TAB of a paragraph's own with a leader, from that
+   * paragraph's leaders, beside either word or on its own inside the paragraph, and beside its own paragraph's word
+   * at the paragraph's start or end. A leader segment is extra tokens made only of leader characters at such a
+   * TAB: those of the paragraph before, on its page, then those of the paragraph after, on its page. A cut between
+   * two segments falls between words, or inside a word only after a footnote number. Each missing word is aligned
+   * with the PDF token holding its first character, so a footnote number is placed on that token's page. Any run
+   * that does not split so, or is too long to try, keeps its missing and extra words.
+   */
+  const explainLeaders = (ops: Array<Op<ExpectedToken, PdfPiece>>, pdf: readonly PdfPiece[]): Array<Op<ExpectedToken, PdfPiece>> => {
+    if (leaderAfterToken.size === 0 && leaderBeforeToken.size === 0) return ops;
+    // Work bound: segment regexes tried per run (a run past it keeps its missing and extra words), and the most words
+    // or tokens in one segment.
+    const MAX_TRIES = 20000;
+    const MAX_VISITS = 2_000_000;
+    const MAX_SEGMENT = 16;
+    // Spaces and every source leader character, which a segment's PDF text may add to its words, and nothing else.
+    const allLeaders = new Set([...leaderAfterToken.values(), ...leaderBeforeToken.values()].join(''));
+    const bare = (text: string) => [...text].filter((char) => char !== ' ' && !allLeaders.has(char)).join('');
+    const out: Array<Op<ExpectedToken, PdfPiece>> = [];
+    const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+    // A character class of leader characters, each character special inside a class (backslash, ], ^, -) escaped in one pass.
+    const run = (leaders: string) => `[${leaders.replace(/[\\\]^-]/gu, '\\$&')}]+`;
+    const only = (leaders: string) => new RegExp(`^${run(leaders)}$`, 'u');
+    const partnerOfSource = new Map<number, number>();
+    for (const op of ops) if (op.kind === 'equal') partnerOfSource.set(op.ai!, op.bi!);
+    const pageOfSource = (index: number) => (partnerOfSource.has(index) ? pdf[partnerOfSource.get(index)!]!.physicalPage : undefined);
+    let previous = -1;
+    for (let at = 0; at < ops.length;) {
+      if (ops[at]!.kind === 'equal') {
+        previous = ops[at]!.ai!;
+        out.push(ops[at]!);
+        at += 1;
+        continue;
+      }
+      let end = at;
+      while (end < ops.length && ops[end]!.kind !== 'equal') end += 1;
+      const group = ops.slice(at, end);
+      const next = end < ops.length ? ops[end]!.ai! : expected.length;
+      const missing = group.filter((op) => op.kind === 'delete').map((op) => op.ai!).sort((a, b) => a - b);
+      const extra = group.filter((op) => op.kind === 'insert').map((op) => op.bi!).sort((a, b) => a - b);
+      at = end;
+      const contiguous = missing.every((index, offset) => index === previous + 1 + offset) && previous + 1 + missing.length === next;
+      const hasLeader = Array.from({ length: next - previous }, (_, offset) => leaderBetween(previous + offset)).some(Boolean);
+      if (!extra.length || !contiguous || !hasLeader) {
+        out.push(...group);
+        continue;
+      }
+      const page = (k: number) => pdf[extra[k]!]!.physicalPage;
+      // The source token before missing word j (the aligned one before the run for j = 0).
+      const before = (j: number) => (j === 0 ? previous : missing[j - 1]!);
+      const canCut = (j: number) => j === 0 || j === missing.length || (expected[missing[j]!]!.piece?.at ?? 0) === 0 || expected[missing[j]!]!.piece!.mark;
+      // Each missing word and extra token without spaces or leader characters, for a cheap first test of a segment.
+      const bareWords = missing.map((index) => bare(expected[index]!.word));
+      const bareTokens = extra.map((index) => bare(pdf[index]!.word));
+      let tries = 0;
+      let visits = 0;
+      // The whole run, stripped the same way, must agree before any segment is tried.
+      if (bareWords.join('') !== bareTokens.join('')) {
+        out.push(...group);
+        continue;
+      }
+      // A word segment: missing words j0..j1 spelled by extra tokens k0..k1, on one page, where `used` holds the sides
+      // of the boundary before word j0 whose leader is already read (1 the left paragraph's, 2 the right's). Returns
+      // each word's partner and the sides of the boundary after word j1 - 1 its trailing leader reads.
+      const wordSegment = (j0: number, j1: number, k0: number, k1: number, used: number): { partners: number[]; reads: number } | undefined => {
+        if (bareWords.slice(j0, j1).join('') !== bareTokens.slice(k0, k1).join('')) return undefined;
+        if (new Set(Array.from({ length: k1 - k0 }, (_, offset) => page(k0 + offset))).size !== 1) return undefined;
+        tries += 1;
+        let pattern = '^';
+        for (let j = j0; j < j1; j += 1) {
+          const index = missing[j]!;
+          const boundary = leaderBetween(index - 1);
+          const piece = expected[index]!.piece;
+          if (j === j0) {
+            // Inside a paragraph a boundary's leader is read once, whichever side reads it.
+            const free = (side: number) => (boundary?.cross ? (used & side) === 0 : used === 0);
+            if (boundary?.left !== undefined && !boundary.cross && free(1)) pattern += `(?:${run(boundary.left)} ?)?`;
+            if (boundary?.right !== undefined && free(2)) pattern += `(?:${run(boundary.right)} ?)?`;
+          } else if ((piece?.at ?? 0) > 0) {
+            pattern += piece!.mark ? ' ?' : '';
+          } else if (boundary === undefined) {
+            pattern += ' ';
+          } else if (boundary.cross) {
+            pattern += `${boundary.left === undefined ? '' : `(?: ?${run(boundary.left)})?`} ${boundary.right === undefined ? '' : `(?:${run(boundary.right)} ?)?`}`;
+          } else {
+            pattern += `(?: ?${run(`${boundary.left ?? ''}${boundary.right ?? ''}`)} ?| )`;
+          }
+          pattern += `(${escape(expected[index]!.word)})`;
+        }
+        const last = leaderBetween(missing[j1 - 1]!);
+        if (last?.left !== undefined || (last?.right !== undefined && !last.cross)) {
+          pattern += `(?<trail> ?${run(last.cross ? last.left! : `${last.left ?? ''}${last.right ?? ''}`)})?`;
+        }
+        pattern += '$';
+        let text = '';
+        const starts: number[] = [];
+        for (let k = k0; k < k1; k += 1) {
+          if (k > k0 && pdf[extra[k]!]!.token !== pdf[extra[k - 1]!]!.token) text += ' ';
+          starts.push(text.length);
+          text += pdf[extra[k]!]!.word;
+        }
+        const match = new RegExp(pattern, 'du').exec(text);
+        if (!match) return undefined;
+        const partners = Array.from({ length: j1 - j0 }, (_, offset) => {
+          const from = match.indices![offset + 1]![0];
+          let holder = 0;
+          while (holder + 1 < starts.length && starts[holder + 1]! <= from) holder += 1;
+          return extra[k0 + holder]!;
+        });
+        return { partners, reads: match.groups?.trail ? (last!.cross ? 1 : 3) : 0 };
+      };
+      // A leader segment: extra tokens k0..k1 at the boundary before missing word j, each only leader characters,
+      // the left paragraph's first and on its page, then the right paragraph's on its page.
+      // `used` holds the sides already read: inside a paragraph none may be; across paragraphs the left paragraph's
+      // leader comes first, so once the right's is read nothing more is, and once the left's is only the right's is.
+      const leaderSegment = (j: number, k0: number, k1: number, used: number): number => {
+        const boundary = leaderBetween(before(j));
+        if (!boundary || (used & 2) !== 0 || (!boundary.cross && used !== 0)) return 0;
+        const leftPage = j === 0 ? pageOfSource(previous) : page(k0 - 1);
+        const rightPage = j === missing.length ? pageOfSource(next) : k1 < extra.length ? page(k1) : undefined;
+        const word = (k: number) => pdf[extra[k]!]!.word;
+        if (!boundary.cross) {
+          const leaders = only(`${boundary.left ?? ''}${boundary.right ?? ''}`);
+          return Array.from({ length: k1 - k0 }, (_, offset) => k0 + offset).every((k) => leaders.test(word(k)) && (page(k) === leftPage || page(k) === rightPage)) ? 3 : 0;
+        }
+        const fits = (k: number, leaders: string | undefined, owner: number | undefined) => leaders !== undefined && only(leaders).test(word(k)) && (owner === undefined || page(k) === owner);
+        for (let split = k0; split <= ((used & 1) !== 0 ? k0 : k1); split += 1) {
+          let ok = true;
+          for (let k = k0; k < k1 && ok; k += 1) ok = k < split ? fits(k, boundary.left, leftPage) : fits(k, boundary.right, rightPage);
+          if (ok) return (split > k0 ? 1 : 0) | (split < k1 ? 2 : 0);
+        }
+        return 0;
+      };
+      // reach.get(`${j},${k},${used}`): how missing words 0..j and extra tokens 0..k were reached, `used` holding the
+      // sides of the boundary before word j whose leader is already read. A leader segment needs a boundary none of
+      // whose left and right are read in that order, so its two paragraphs' leaders keep their order.
+      type Step = { key: string; partners: number[] };
+      const reach = new Map<string, Step | null>([['0,0,0', null]]);
+      for (let j0 = 0; j0 <= missing.length && tries <= MAX_TRIES && visits <= MAX_VISITS; j0 += 1) {
+        for (let k0 = 0; k0 <= extra.length; k0 += 1) {
+          for (const used of [0, 1, 2, 3]) {
+            const from = `${j0},${k0},${used}`;
+            if (!reach.has(from)) continue;
+            for (let k1 = k0 + 1; k1 <= Math.min(extra.length, k0 + MAX_SEGMENT); k1 += 1) {
+              const reads = leaderSegment(j0, k0, k1, used);
+              if (reads && !reach.has(`${j0},${k1},${used | reads}`)) reach.set(`${j0},${k1},${used | reads}`, { key: from, partners: [] });
+              for (let j1 = j0 + 1; j1 <= Math.min(missing.length, j0 + MAX_SEGMENT); j1 += 1) {
+                visits += 1;
+                if (!canCut(j1)) continue;
+                const segment = wordSegment(j0, j1, k0, k1, used);
+                if (segment && !reach.has(`${j1},${k1},${segment.reads}`)) reach.set(`${j1},${k1},${segment.reads}`, { key: from, partners: segment.partners });
+              }
+            }
+          }
+        }
+      }
+      const done = [0, 1, 2, 3].map((used) => `${missing.length},${extra.length},${used}`).find((key) => reach.has(key));
+      if (done === undefined || tries > MAX_TRIES || visits > MAX_VISITS) {
+        out.push(...group);
+        continue;
+      }
+      const partners: number[] = [];
+      for (let step = reach.get(done); step; step = reach.get(step.key)) partners.unshift(...step.partners);
+      missing.forEach((index, offset) => out.push({ kind: 'equal', a: expected[index], b: pdf[partners[offset]!], ai: index, bi: partners[offset]! }));
+    }
+    return out;
+  };
   type Evaluation = { result: PdfWordComparison; extraIdx: number[]; pdf: PdfPiece[]; ops: Array<Op<ExpectedToken, PdfPiece>> | null };
   const evaluate = (read: readonly PdfToken[], split: ReturnType<typeof joinSplitRows>, recovered: Recovered): Evaluation => {
     const pdf: PdfPiece[] = read.flatMap((token, index) => {
@@ -1323,7 +1696,7 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
       const raw = myersDiff(expected, pdf, (x, y) => x.word === y.word);
       return raw ? piecesFit(raw, expected, pdf) : undefined;
     })();
-    const ops = fit?.ops ?? null;
+    const ops = fit ? explainLeaders(fit.ops, pdf) : null;
     const markSplits = fit?.markSplits ?? [];
 
     const missing = new Set<number>();
@@ -1395,7 +1768,7 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
     const unexplainedExtra = groupSpans(extraIdx, pdf.map((token) => token.word), pdf.map((token) => (token.piece?.at ?? 0) > 0));
     const result: PdfWordComparison = {
       passed: ops !== null && missingSpans.length === 0 && unexplainedExtra.length === 0 && footerMismatches.length === 0 && unverifiedTableHeaders.length === 0 && footnoteMismatches.length === 0,
-      normalization: PDF_WORD_NORMALIZATION,
+      normalization: leaderAfterToken.size || leaderBeforeToken.size ? `${PDF_WORD_NORMALIZATION} ${PDF_LEADER_NORMALIZATION}` : PDF_WORD_NORMALIZATION,
       alignment: ops ? 'complete' : 'over-budget',
       expectedWords: sourceWords,
       pdfWords: read.length,

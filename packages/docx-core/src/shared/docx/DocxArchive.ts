@@ -7,6 +7,21 @@
 
 import JSZip from 'jszip';
 import { isXmlPartPath, stripXmlLeadingNoise } from '../../primitives/xml.js';
+import { countOperation } from '../diagnostics/operationCounters.js';
+import { assertSafeZipEntryNames, isSafeArchiveEntryName } from './zipEntryNames.js';
+
+export { isSafeArchiveEntryName };
+
+/**
+ * The timestamp a part written without an explicit date gets: the DOS epoch
+ * Word itself writes for every part. JSZip otherwise stamps each written part
+ * with the system clock, so identical content saved twice gave different
+ * bytes. JSZip encodes it in UTC, so the bytes do not depend on the host time
+ * zone. Parts loaded from an input keep their own dates; a caller-pinned date
+ * still wins.
+ */
+const ZIP_ENTRY_DATE = new Date(Date.UTC(1980, 0, 1, 0, 0, 0));
+import { findRelatedPartPath, relatedPartRelationshipTypes, type MainDocumentRelatedPart } from '../../primitives/part-paths.js';
 
 /** Standard paths within a DOCX archive */
 export const DOCX_PATHS = {
@@ -41,7 +56,11 @@ export class DocxArchive {
    * @returns A DocxArchive instance
    */
   static async load(buffer: Uint8Array): Promise<DocxArchive> {
+    countOperation('archive.load');
+    countOperation('archive.loadBytes', buffer.byteLength);
     const zip = await JSZip.loadAsync(buffer);
+
+    assertSafeZipEntryNames(buffer, Object.keys(zip.files));
 
     // Verify this is a valid DOCX
     if (!zip.file(DOCX_PATHS.DOCUMENT)) {
@@ -70,7 +89,8 @@ export class DocxArchive {
   <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
   <Default Extension="xml" ContentType="application/xml"/>
   <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
-</Types>`
+</Types>`,
+      { date: ZIP_ENTRY_DATE },
     );
 
     // Add minimal document
@@ -79,7 +99,8 @@ export class DocxArchive {
       `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
   <w:body/>
-</w:document>`
+</w:document>`,
+      { date: ZIP_ENTRY_DATE },
     );
 
     // Add relationships
@@ -88,7 +109,8 @@ export class DocxArchive {
       `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
-</Relationships>`
+</Relationships>`,
+      { date: ZIP_ENTRY_DATE },
     );
 
     return new DocxArchive(zip);
@@ -113,7 +135,7 @@ export class DocxArchive {
   setDocumentXml(xml: string, options?: { date?: Date }): void {
     this.zip.file(DOCX_PATHS.DOCUMENT, xml, {
       createFolders: false,
-      ...(options?.date ? { date: options.date } : {}),
+      date: options?.date ?? ZIP_ENTRY_DATE,
     });
     this.modified.add(DOCX_PATHS.DOCUMENT);
   }
@@ -149,7 +171,7 @@ export class DocxArchive {
   setFile(path: string, content: string | Uint8Array, options?: { date?: Date }): void {
     this.zip.file(path, content, {
       createFolders: false,
-      ...(options?.date ? { date: options.date } : {}),
+      date: options?.date ?? ZIP_ENTRY_DATE,
     });
     this.modified.add(path);
   }
@@ -167,23 +189,42 @@ export class DocxArchive {
   listFiles(): string[] {
     const files: string[] = [];
     this.zip.forEach((relativePath) => {
-      files.push(relativePath);
+      // load() refuses unsafe names; this keeps every caller of listFiles safe
+      // to join a name onto a folder even for an archive built in memory.
+      if (isSafeArchiveEntryName(relativePath)) files.push(relativePath);
     });
     return files;
   }
 
   /**
-   * Get the styles.xml content if present.
+   * The part one of the main document's relationships of `part`'s type names,
+   * or undefined. The archive's main document is always `word/document.xml`
+   * (comparison reads it there), so its relationships are the ones followed.
+   *
+   * @see https://github.com/UseJunior/safe-docx/issues/1645
    */
-  async getStylesXml(): Promise<string | null> {
-    return this.getFile(DOCX_PATHS.STYLES);
+  async mainDocumentRelatedPartPath(part: MainDocumentRelatedPart): Promise<string | undefined> {
+    return findRelatedPartPath(
+      { readTextOrNull: (path) => this.getFile(path), hasFile: (path) => this.hasFile(path) },
+      DOCX_PATHS.DOCUMENT,
+      relatedPartRelationshipTypes(part),
+    );
   }
 
   /**
-   * Get the numbering.xml content if present.
+   * Get the style definitions part content if present: the part the main
+   * document's styles relationship names, else `word/styles.xml`.
+   */
+  async getStylesXml(): Promise<string | null> {
+    return this.getFile(await this.mainDocumentRelatedPartPath('styles') ?? DOCX_PATHS.STYLES);
+  }
+
+  /**
+   * Get the numbering definitions part content if present: the part the
+   * main document's numbering relationship names, else `word/numbering.xml`.
    */
   async getNumberingXml(): Promise<string | null> {
-    return this.getFile(DOCX_PATHS.NUMBERING);
+    return this.getFile(await this.mainDocumentRelatedPartPath('numbering') ?? DOCX_PATHS.NUMBERING);
   }
 
   /**
@@ -210,6 +251,7 @@ export class DocxArchive {
    * Clone this archive (deep copy).
    */
   async clone(): Promise<DocxArchive> {
+    countOperation('archive.clone');
     const buffer = await this.save();
     return DocxArchive.load(buffer);
   }

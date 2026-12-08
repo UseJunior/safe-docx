@@ -30,7 +30,7 @@ import {
   markWholeTrackedContainers,
 } from './emptiedBlockContainers.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
-import { childElements, findChildByTagName } from '@usejunior/docx-core';
+import { childElements, findChildByTagName, projectSymbolRun } from '@usejunior/docx-core';
 import { RUN_PROPERTY_FRIENDLY_NAMES } from '@usejunior/docx-core';
 import { PARAGRAPH_PROPERTY_FRIENDLY_NAMES } from '../propertyNaming.js';
 import {
@@ -297,12 +297,15 @@ interface TableChainLevel {
 interface ParagraphUnit {
   /** Document-order index of this paragraph within its view. */
   index: number;
-  /** Visible text: concatenated w:t + w:delText character content. */
+  /**
+   * Visible text: concatenated w:t + w:delText character content, with each
+   * w:sym resolved to the codepoint it stands for (as the text gate does).
+   */
   text: string;
-  /** Canonical w:rPr key per character of `text`. */
+  /** Canonical formatting key per character of `text`. */
   charRPrKeys: string[];
-  /** The w:rPr element each character's key was derived from (for divergence detail). */
-  charRPrElements: (Element | null)[];
+  /** The property map each character's key was derived from (for divergence detail). */
+  charRPrElements: Map<string, string>[];
   pPrProps: Map<string, string>;
   pPrKey: string;
   /** Enclosing table property chain, outermost table first; empty outside tables. */
@@ -320,31 +323,115 @@ function tableLevelKey(level: TableChainLevel): string {
   ].join('§');
 }
 
+/** Synthetic property naming the font a symbol glyph is drawn from. */
+const SYMBOL_FONT_PROPERTY = 'symbolFont';
+/** Synthetic property holding a symbol run's `w:rFonts` other than the glyph font. */
+const SYMBOL_RESIDUAL_FONTS_PROPERTY = 'symbolResidualFonts';
+
+/**
+ * The private-use block a symbol font's glyphs are addressed in: Word writes
+ * `w:sym/@w:char` there (F020-F0FF), and the literal spelling of the same
+ * glyph puts that codepoint in `w:t` under the symbol font.
+ */
+const SYMBOL_FONT_CODEPOINT = /[\uF000-\uF0FF]/u;
+
+function isSymbolFontCodepoint(char: string): boolean {
+  const code = char.charCodeAt(0);
+  return code >= 0xf000 && code <= 0xf0ff;
+}
+
+/**
+ * The formatting identity of a symbol glyph (#799): the run's properties with
+ * `w:rFonts` replaced by the font the glyph is drawn from. For `w:sym` that is
+ * `@w:font`; for the literal spelling it is the run's `w:rFonts` (`w:ascii`,
+ * then `w:hAnsi`), so the two legal spellings of one glyph agree and a
+ * changed symbol font is a formatting divergence. The text identity stays
+ * the bare codepoint, font-blind, as the round-trip gate needs (#793).
+ *
+ * The rest of `w:rFonts` is kept as a residual: every attribute whose value
+ * is not the glyph font itself (a `w:hAnsi` repeating `w:ascii` drops out, so
+ * the two spellings still agree), so a change to, say, `w:hAnsiTheme` on the
+ * same run is still a divergence.
+ */
+function symbolProperties(runProps: Map<string, string>, rPr: Element | null, font: string | null): Map<string, string> {
+  const props = new Map(runProps);
+  props.delete('w:rFonts');
+  props.set(SYMBOL_FONT_PROPERTY, font ?? '');
+  const rFonts = rPr ? findChildByTagName(rPr, 'w:rFonts') : null;
+  const residual = rFonts
+    ? Array.from(rFonts.attributes)
+      .filter((attribute) => attribute.value !== font)
+      .map((attribute) => `${attribute.name}=${attribute.value}`)
+      .sort()
+    : [];
+  if (residual.length > 0) props.set(SYMBOL_RESIDUAL_FONTS_PROPERTY, residual.join(';'));
+  return props;
+}
+
+function literalSymbolFont(rPr: Element | null): string | null {
+  const rFonts = rPr ? findChildByTagName(rPr, 'w:rFonts') : null;
+  if (!rFonts) return null;
+  return rFonts.getAttribute('w:ascii') || rFonts.getAttribute('w:hAnsi') || null;
+}
+
+interface RunFormatting {
+  rPr: Element | null;
+  props: Map<string, string>;
+  key: string;
+  /** Lazily built identity for symbol-font characters of a literal run. */
+  literalSymbol?: { props: Map<string, string>; key: string };
+}
+
+const NO_RUN_FORMATTING: RunFormatting = { rPr: null, props: new Map(), key: '' };
+
+function pushCharacters(unit: ParagraphUnit, text: string, props: Map<string, string>, key: string): void {
+  unit.text += text;
+  for (let i = 0; i < text.length; i++) {
+    unit.charRPrKeys.push(key);
+    unit.charRPrElements.push(props);
+  }
+}
+
 function collectRunText(
   el: Element,
-  currentRPrKey: string,
-  currentRPr: Element | null,
+  run: RunFormatting,
   unit: ParagraphUnit,
 ): void {
   for (const child of childElements(el)) {
     if (child.tagName === 'w:pPr') continue;
     if (child.tagName === 'w:r') {
       const rPr = findChildByTagName(child, 'w:rPr');
-      const key = containerKey(propertyMap(rPr, REVISION_PROPERTY_TAGS));
-      collectRunText(child, key, rPr, unit);
+      const props = propertyMap(rPr, REVISION_PROPERTY_TAGS);
+      collectRunText(child, { rPr, props, key: containerKey(props) }, unit);
       continue;
     }
     if (child.tagName === 'w:t' || child.tagName === 'w:delText') {
       const text = child.textContent ?? '';
-      unit.text += text;
-      for (let i = 0; i < text.length; i++) {
-        unit.charRPrKeys.push(currentRPrKey);
-        unit.charRPrElements.push(currentRPr);
+      if (!SYMBOL_FONT_CODEPOINT.test(text)) {
+        pushCharacters(unit, text, run.props, run.key);
+        continue;
+      }
+      for (const char of text) {
+        if (isSymbolFontCodepoint(char)) {
+          run.literalSymbol ??= (() => {
+            const props = symbolProperties(run.props, run.rPr, literalSymbolFont(run.rPr));
+            return { props, key: containerKey(props) };
+          })();
+          pushCharacters(unit, char, run.literalSymbol.props, run.literalSymbol.key);
+        } else {
+          pushCharacters(unit, char, run.props, run.key);
+        }
       }
       continue;
     }
+    const symbol = projectSymbolRun(child);
+    if (symbol !== undefined) {
+      const props = symbolProperties(run.props, run.rPr, child.getAttribute('w:font') || null);
+      pushCharacters(unit, symbol, props, containerKey(props));
+      continue;
+    }
     // Recurse through revision wrappers, hyperlinks, smart tags, sdt, ...
-    collectRunText(child, currentRPrKey, currentRPr, unit);
+    collectRunText(child, run, unit);
   }
 }
 
@@ -366,7 +453,7 @@ function buildParagraphUnit(
     tableKey: chain.map(tableLevelKey).join('|'),
     finalMarkMerge: isMarkedFinalMarkMerge(paragraph),
   };
-  collectRunText(paragraph, '', null, unit);
+  collectRunText(paragraph, NO_RUN_FORMATTING, unit);
   return unit;
 }
 
@@ -509,8 +596,8 @@ function compareRunFormatting(
     const flushRange = (end: number): void => {
       if (rangeStart < 0) return;
       const diffs = diffPropertyMaps(
-        propertyMap(expected.charRPrElements[rangeStart] ?? null, REVISION_PROPERTY_TAGS),
-        propertyMap(actual.charRPrElements[rangeStart] ?? null, REVISION_PROPERTY_TAGS),
+        expected.charRPrElements[rangeStart] ?? NO_RUN_FORMATTING.props,
+        actual.charRPrElements[rangeStart] ?? NO_RUN_FORMATTING.props,
         RUN_PROPERTY_FRIENDLY_NAMES,
       );
       const textSample = sampleText(expected.text.slice(rangeStart, end));

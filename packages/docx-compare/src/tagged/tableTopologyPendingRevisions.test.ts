@@ -282,6 +282,25 @@ describe('a pending cell-level revision renumbered between the documents (#1508)
     );
   }
 
+  for (const [name, revision] of Object.entries(PENDING)) {
+    test.openspec('[SDX-COMPTABLE-09] a row holding a pending cell-level revision emits a native row replacement')(
+      `records no cell property change for a pending ${name} that differs only by author (#1595)`, async () => {
+        const reauthored = revision.replace(/w:author="[^"]*"/u, 'w:author="Second Reviewer"');
+        const pendingRow = (marker: string, text: string) => row([cell(text), cell('Corp', marker)]);
+        const { xml, result } = await compareChecked(
+          body(table([pendingRow(revision, 'Acme'), plain('Delta', 'Echo')])),
+          body(table([pendingRow(reauthored, 'Acme Holdings'), plain('Delta', 'Echo')]), edited),
+        );
+        expect(parseXml(xml).getElementsByTagNameNS(W_NS, 'tcPrChange')).toHaveLength(0);
+        expect(rowMarkers(xml)).toEqual([[], []]);
+        const markers = Array.from(parseXml(xml).getElementsByTagNameNS(W_NS, name));
+        expect(markers.map((marker) => marker.getAttributeNS(W_NS, 'author'))).toEqual(['Second Reviewer']);
+        expect(result.stats.formatChanges).toBe(0);
+      },
+      30000,
+    );
+  }
+
   test.openspec('[SDX-COMPTABLE-09] a row holding a pending cell-level revision emits a native row replacement')(
     'still replaces a row whose pending cell merge records different merge states', async () => {
       const changed = PENDING.cellMerge.replace('w:id="82"', 'w:id="7002"').replace('w:vMerge="cont"', 'w:vMerge="rest"');

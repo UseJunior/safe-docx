@@ -11,6 +11,7 @@ import { extractRoundTripComparisonText } from '../fieldComparisonSemantics.js';
 import { constructTaggedTree, verifyGlobalEqualContentInvariant } from './taggedTreeConstruction.js';
 import {
   COMPARISON_REVISION_ATTRIBUTE,
+  COMPARISON_FORMAT_FRAGMENT_ATTRIBUTE,
   createPreservePlan,
   serializeTaggedTree,
   verifySerializedMoveRanges,
@@ -26,6 +27,10 @@ import { paragraphJoinParts, representative, type TaggedMoveRelation, type Tagge
 import { guardBodyTableTopology } from './tableTopologyGuard.js';
 import { leaveOutRowlessTables, replaceSkeletonChangedRows } from './tableTopologyNormalization.js';
 import { collectContentControlPropertyChanges } from './unrepresentedChanges.js';
+import { appendAll } from '@usejunior/docx-core';
+import { weightedLcsPairs } from '../weightedAlignment.js';
+import { anchorLcsPairs, internKeys } from './anchorAlignment.js';
+import { recordDegradation } from '../degradations.js';
 
 export type TaggedTreeDivergenceClass = 'projection-inequivalent' | 'projection-equivalent';
 
@@ -95,6 +100,13 @@ function isEmptyRevisionMarker(wrapper: Element): boolean {
 export interface TaggedTreePublication {
   xml: string;
   stats: CompareStats;
+  /**
+   * The statistics taken from the tagged tree and the move relations, before
+   * the published story adds its own. A caller that re-reads statistics from
+   * a story it finalized with the markers retained passes these, not
+   * `stats`, so story-derived counts are not added twice.
+   */
+  treeStats: Parameters<typeof consumeTaggedPublicationStatistics>[1];
   serializedRangeStats: {
     insertedRanges: number;
     deletedRanges: number;
@@ -239,34 +251,38 @@ function unalignedParagraphAtoms(
 ): { deleted: number; inserted: number } {
   const n = before.keys.length;
   const m = after.keys.length;
+  // Identical streams with nothing moved: every weight is positive and at
+  // its largest, so matching each atom to itself is the only optimum and
+  // nothing is unaligned (plan Step 4.4). Moved content changes weights,
+  // so it always takes the table.
+  if (n === m && before.keys.every((key, index) => key === after.keys[index])
+    && !before.isolated.includes(true) && !after.isolated.includes(true)) {
+    return { deleted: 0, inserted: 0 };
+  }
   const whitespaceKeys = [...before.whitespaceToken, ...after.whitespaceToken]
     .filter((token) => token >= 0).length;
   const weight = (i: number, j: number): number =>
     (before.whitespaceToken[i]! >= 0 ? 1 : 2 * whitespaceKeys + 1)
     * (before.isolated[i] || after.isolated[j] ? 1 : 2);
-  const score = Array.from({ length: n + 1 }, () => new Float64Array(m + 1));
-  for (let i = n - 1; i >= 0; i--) {
-    for (let j = m - 1; j >= 0; j--) {
-      let best = Math.max(score[i + 1]![j]!, score[i]![j + 1]!);
-      if (before.keys[i] === after.keys[j]) best = Math.max(best, score[i + 1]![j + 1]! + weight(i, j));
-      score[i]![j] = best;
-    }
+  const matchedBefore = new Uint8Array(n);
+  const matchedAfter = new Uint8Array(m);
+  let pairs = weightedLcsPairs(n, m,
+    (i, j) => before.keys[i] === after.keys[j] ? weight(i, j) : 0,
+    'dp.shadowTokenScore');
+  if (!pairs) {
+    // Past the cap the statistics count an unweighted alignment of the keys.
+    recordDegradation('statisticsAlignmentCapped');
+    const keys = internKeys(before.keys, after.keys);
+    pairs = anchorLcsPairs(keys.original, keys.revised);
+  }
+  for (const [i, j] of pairs) {
+    matchedBefore[i] = 1;
+    matchedAfter[j] = 1;
   }
   const deleted: number[] = [];
   const inserted: number[] = [];
-  let i = 0;
-  let j = 0;
-  while (i < n && j < m) {
-    if (before.keys[i] === after.keys[j] && score[i]![j] === score[i + 1]![j + 1]! + weight(i, j)) {
-      i++; j++;
-    } else if (score[i + 1]![j]! >= score[i]![j + 1]!) {
-      deleted.push(i++);
-    } else {
-      inserted.push(j++);
-    }
-  }
-  while (i < n) deleted.push(i++);
-  while (j < m) inserted.push(j++);
+  for (let i = 0; i < n; i++) if (!matchedBefore[i]) deleted.push(i);
+  for (let j = 0; j < m; j++) if (!matchedAfter[j]) inserted.push(j);
   const count = (stream: ParagraphAtomStream, indices: readonly number[]): number =>
     new Set(indices.map((index) => {
       const token = stream.whitespaceToken[index]!;
@@ -277,13 +293,12 @@ function unalignedParagraphAtoms(
 
 function deriveTaggedTreeStats(tree: TaggedNode, movedNodes: ReadonlySet<TaggedNode>): Pick<
   CompareStats,
-  'insertedAtoms' | 'deletedAtoms' | 'modifiedParagraphs' | 'formatChanges' | 'formatChangeAtoms'
+  'insertedAtoms' | 'deletedAtoms' | 'formatChanges' | 'formatChangeAtoms'
 > {
   let insertedAtoms = 0;
   let deletedAtoms = 0;
   let formatChanges = 0;
   let formatChangeAtoms = 0;
-  let modifiedParagraphs = 0;
 
   const atomCounts = (node: TaggedNode, insideMove = false): void => {
     const moved = insideMove || movedNodes.has(node);
@@ -370,24 +385,126 @@ function deriveTaggedTreeStats(tree: TaggedNode, movedNodes: ReadonlySet<TaggedN
       formatChanges++;
       formatChangeAtoms++;
     }
-    if (node.tag === 'both' && node.revised.localName === 'p') {
-      let hasOriginal = false;
-      let hasRevised = false;
-      const scanParagraph = (descendant: TaggedNode): void => {
-        if (movedNodes.has(descendant)) return;
-        if (descendant !== node && descendant.tag === 'both' && descendant.revised.localName === 'p') return;
-        if (descendant.tag === 'original' && !movedNodes.has(descendant)) hasOriginal = true;
-        if (descendant.tag === 'revised' && !movedNodes.has(descendant)) hasRevised = true;
-        descendant.children.forEach(scanParagraph);
-      };
-      node.children.forEach(scanParagraph);
-      if (hasOriginal && hasRevised) modifiedParagraphs++;
-    }
     node.children.forEach(visit);
     paragraphJoinParts(node).forEach(visit);
   };
   visit(tree);
-  return { insertedAtoms, deletedAtoms, modifiedParagraphs, formatChanges, formatChangeAtoms };
+  return { insertedAtoms, deletedAtoms, formatChanges, formatChangeAtoms };
+}
+
+/** Parents whose `w:ins`/`w:del` mark a paragraph mark, a table row or a cell, not content. */
+const NON_CONTENT_MARKER_PARENTS = new Set(['rPr', 'trPr', 'tcPr']);
+
+function nearestParagraph(node: Node | null): Element | undefined {
+  for (let current = node; current; current = current.parentNode) {
+    if (current.nodeType === 1 && (current as Element).namespaceURI === WORDPROCESSINGML_NAMESPACE
+      && (current as Element).localName === 'p') return current as Element;
+  }
+  return undefined;
+}
+
+const INSERTED = 1;
+const DELETED = 2;
+const UNCHANGED = 4;
+
+/**
+ * Paragraphs present in both documents whose published content gained or
+ * lost text (#1149). A paragraph counts when it holds comparison-inserted or
+ * comparison-deleted content together with either the other kind or some
+ * content the comparison left unchanged; a paragraph whose content is all
+ * inserted or all deleted is a whole-paragraph insertion or deletion. A
+ * split or merge records the paragraph mark and the joining whitespace and
+ * is not a modification (#873): a paragraph whose own mark the comparison
+ * revised counts only when its edited content includes non-whitespace text
+ * (a move can re-author the mark of a paragraph that was also edited).
+ *
+ * Counted on the published story: the tagged tree also credited a paragraph
+ * whose runs were only re-segmented, because run-gap refinement collapses
+ * those to common text after construction. Moved content is neither an edit
+ * nor unchanged content here. A nested paragraph (a text box) counts for
+ * itself, not its host. Must run before `consumeSerializedRangeStats` strips
+ * the markers.
+ */
+function countModifiedParagraphs(document: Document): number {
+  const state = new Map<Element, number>();
+  const markRevised = new Set<Element>();
+  const editedText = new Set<Element>();
+  for (const marker of Array.from(document.getElementsByTagNameNS(WORDPROCESSINGML_NAMESPACE, '*'))) {
+    if ((marker.localName !== 'ins' && marker.localName !== 'del') || !marker.hasAttribute(COMPARISON_REVISION_ATTRIBUTE)) continue;
+    const parent = marker.parentNode as Element | null;
+    if (parent?.localName !== 'rPr' || (parent.parentNode as Element | null)?.localName !== 'pPr') continue;
+    const paragraph = nearestParagraph(parent);
+    if (paragraph) markRevised.add(paragraph);
+  }
+  for (const run of Array.from(document.getElementsByTagNameNS(WORDPROCESSINGML_NAMESPACE, 'r'))) {
+    if (!childElements(run).some((child) => child.localName !== 'rPr')) continue;
+    const paragraph = nearestParagraph(run.parentNode);
+    if (!paragraph) continue;
+    let flag = UNCHANGED;
+    for (let current = run.parentNode as Element | null; current && current !== paragraph; current = current.parentNode as Element | null) {
+      const classification = current.getAttribute?.(COMPARISON_REVISION_ATTRIBUTE);
+      if (!classification) continue;
+      const parent = current.parentNode as Element | null;
+      if (parent && NON_CONTENT_MARKER_PARENTS.has(parent.localName)) continue;
+      flag = classification !== '1' || current.localName.startsWith('move')
+        ? 0
+        : current.localName === 'ins' ? INSERTED : current.localName === 'del' ? DELETED : 0;
+      break;
+    }
+    if (!flag) continue;
+    state.set(paragraph, (state.get(paragraph) ?? 0) | flag);
+    if (flag !== UNCHANGED && /\S/u.test(run.textContent ?? '')) editedText.add(paragraph);
+  }
+  let modified = 0;
+  for (const [paragraph, value] of state) {
+    const edited = value & (INSERTED | DELETED);
+    if (edited === 0 || (edited === value && edited !== (INSERTED | DELETED))) continue;
+    if (markRevised.has(paragraph) && !editedText.has(paragraph)) continue;
+    modified++;
+  }
+  return modified;
+}
+
+/**
+ * Format changes on text that word refinement kept as common (#937): a run
+ * whose text and direct formatting both changed is refined into deleted,
+ * inserted and retained fragments, and the retained ones carry this
+ * comparison's `w:rPrChange`. The tagged tree has no property delta for
+ * them, so they are counted here, one change per run of adjacent marked
+ * fragments (however many runs the refinement split it into) and one atom
+ * per `tagged-token-v1` unit, as for a run property delta. Strips the
+ * private marker.
+ */
+function consumeRefinedFormatChanges(document: Document): { changes: number; atoms: number } {
+  let changes = 0;
+  let atoms = 0;
+  const marked = Array.from(document.getElementsByTagNameNS(WORDPROCESSINGML_NAMESPACE, 'r'))
+    .filter((run) => run.hasAttribute(COMPARISON_FORMAT_FRAGMENT_ATTRIBUTE));
+  const members = new Set<Element>(marked);
+  for (const run of marked) {
+    let previous = run.previousSibling;
+    while (previous && previous.nodeType !== 1) previous = previous.previousSibling;
+    if (!previous || !members.has(previous as Element)) changes++;
+    atoms += comparisonAtomKeys(run).length;
+  }
+  for (const run of marked) run.removeAttribute(COMPARISON_FORMAT_FRAGMENT_ATTRIBUTE);
+  return { changes, atoms: Math.max(atoms, changes) };
+}
+
+const ZERO_WIDTH_RANGE_MARKERS = new Set([
+  'bookmarkStart', 'bookmarkEnd', 'commentRangeStart', 'commentRangeEnd', 'permStart', 'permEnd', 'proofErr',
+]);
+
+/**
+ * A wrapper that holds only zero-width range markers: a bookmark or comment
+ * boundary inside an edited span, which shows nothing and is not a
+ * human-facing range (#1023). An empty paragraph-mark revision is not one.
+ */
+function holdsOnlyRangeMarkers(element: Element): boolean {
+  const children = Array.from(element.childNodes);
+  return children.length > 0 && children.every((child) =>
+    child.nodeType === 1 && (child as Element).namespaceURI === WORDPROCESSINGML_NAMESPACE
+    && ZERO_WIDTH_RANGE_MARKERS.has((child as Element).localName));
 }
 
 function consumeSerializedRangeStats(document: Document): TaggedTreePublication['serializedRangeStats'] {
@@ -396,6 +513,7 @@ function consumeSerializedRangeStats(document: Document): TaggedTreePublication[
     if (!element.hasAttribute(COMPARISON_REVISION_ATTRIBUTE)) continue;
     const classification = element.getAttribute(COMPARISON_REVISION_ATTRIBUTE);
     element.removeAttribute(COMPARISON_REVISION_ATTRIBUTE);
+    if (classification === '1' && holdsOnlyRangeMarkers(element)) continue;
     if (classification === 'moveFrom') stats.moveFromRanges++;
     else if (classification === 'moveTo') stats.moveToRanges++;
     else if (element.localName === 'ins') stats.insertedRanges++;
@@ -442,7 +560,6 @@ export function consumeTaggedPublicationStatistics(
     CompareStats,
     | 'insertedAtoms'
     | 'deletedAtoms'
-    | 'modifiedParagraphs'
     | 'formatChanges'
     | 'formatChangeAtoms'
     | 'moves'
@@ -463,19 +580,21 @@ export function consumeTaggedPublicationStatistics(
       else if (marker.localName === 'del') deletedTableRows++;
     }
   }
+  const modifiedParagraphs = countModifiedParagraphs(document);
+  const refinedFormat = consumeRefinedFormatChanges(document);
   const serializedRangeStats = consumeSerializedRangeStats(document);
   const stats: CompareStats = {
     atomMetricVersion: 'tagged-token-v1',
     insertions: serializedRangeStats.insertedRanges,
     deletions: serializedRangeStats.deletedRanges,
-    modifications: treeStats.modifiedParagraphs,
+    modifications: modifiedParagraphs,
     insertedRanges: serializedRangeStats.insertedRanges,
     deletedRanges: serializedRangeStats.deletedRanges,
     insertedAtoms: treeStats.insertedAtoms,
     deletedAtoms: treeStats.deletedAtoms,
-    modifiedParagraphs: treeStats.modifiedParagraphs,
-    formatChanges: treeStats.formatChanges,
-    formatChangeAtoms: treeStats.formatChangeAtoms,
+    modifiedParagraphs,
+    formatChanges: treeStats.formatChanges + refinedFormat.changes,
+    formatChangeAtoms: treeStats.formatChangeAtoms + refinedFormat.atoms,
     insertedTableRows,
     deletedTableRows,
     moves: treeStats.moves,
@@ -510,7 +629,7 @@ export function buildTaggedTreePublication(
   if (input.guardTableTopology) {
     // The main body always sets it; a header, footer or text-box story sets
     // it first and drops it only when it refuses that story's tables (#1393).
-    leftOutTables.push(...leaveOutRowlessTables(constructed.tree));
+    appendAll(leftOutTables, leaveOutRowlessTables(constructed.tree));
     replaceSkeletonChangedRows(constructed.tree);
     guardBodyTableTopology(constructed.tree);
   }
@@ -539,6 +658,7 @@ export function buildTaggedTreePublication(
   return {
     xml: input.retainStatisticsMarkers ? markedXml : consumed.xml,
     stats: consumed.stats,
+    treeStats,
     serializedRangeStats: consumed.serializedRangeStats,
     moves: constructed.moves,
     unrepresentedChanges: [...collectContentControlPropertyChanges(constructed.tree), ...leftOutTables],
@@ -587,7 +707,7 @@ export function runTaggedTreeShadow(input: TaggedTreeShadowInput): TaggedTreeSha
   });
   const diagnostics = verifyGlobalEqualContentInvariant(constructed.tree, constructed.moves);
   const shadowXml = buildTaggedTreeShadowXml(input);
-  diagnostics.push(...verifySerializedMoveRanges(shadowXml, constructed.moves));
+  appendAll(diagnostics, verifySerializedMoveRanges(shadowXml, constructed.moves));
 
   const expectedAccept = text(acceptAllChanges(input.revisedXml));
   const expectedReject = text(rejectAllChanges(input.originalXml));

@@ -1,3 +1,8 @@
+import { appendAll } from '@usejunior/docx-core';
+import { recordDegradation } from './degradations.js';
+import { MAX_WEIGHTED_CELLS, weightedLcsPairs } from './weightedAlignment.js';
+import { anchorLcsPairs, internKeys, preferenceIsUniform } from './tagged/anchorAlignment.js';
+
 export interface SequenceMatch {
   originalIndex: number;
   revisedIndex: number;
@@ -32,7 +37,7 @@ export function tokenizeComparisonText(text: string): string[] {
       parts.push(token);
       continue;
     }
-    parts.push(...splitTokenAtPunctuationEdges(token));
+    appendAll(parts, splitTokenAtPunctuationEdges(token));
   }
   return parts;
 }
@@ -50,72 +55,96 @@ export function alignComparisonSequences<T>(
   equal: (original: T, revised: T) => boolean,
   prefer?: (original: T, revised: T) => boolean,
 ): SequenceAlignment {
-  if (prefer) return alignWithPreference(original, revised, equal, prefer);
-  const dp = Array.from({ length: original.length + 1 }, () =>
-    Array<number>(revised.length + 1).fill(0));
-  for (let i = original.length - 1; i >= 0; i--) {
-    for (let j = revised.length - 1; j >= 0; j--) {
-      dp[i]![j] = equal(original[i]!, revised[j]!)
-        ? dp[i + 1]![j + 1]! + 1
-        : Math.max(dp[i + 1]![j]!, dp[i]![j + 1]!);
-    }
-  }
-  const matches: SequenceMatch[] = [];
-  let i = 0;
-  let j = 0;
-  while (i < original.length && j < revised.length) {
-    if (equal(original[i]!, revised[j]!)) matches.push({ originalIndex: i++, revisedIndex: j++ });
-    else if (dp[i + 1]![j]! >= dp[i]![j + 1]!) i++;
-    else j++;
-  }
-  const matchedOriginal = new Set(matches.map((match) => match.originalIndex));
-  const matchedRevised = new Set(matches.map((match) => match.revisedIndex));
-  return {
-    matches,
-    deletedIndices: original.map((_, index) => index).filter((index) => !matchedOriginal.has(index)),
-    insertedIndices: revised.map((_, index) => index).filter((index) => !matchedRevised.has(index)),
-  };
+  const pair = prefer
+    ? (i: number, j: number): number => equal(original[i]!, revised[j]!) ? (prefer(original[i]!, revised[j]!) ? 2 : 1) : 0
+    : (i: number, j: number): number => equal(original[i]!, revised[j]!) ? 1 : 0;
+  // The public aligner keeps its unbounded table.
+  return weightedAlignment(original.length, revised.length, pair, prefer ? 'dp.alignWithPreference' : 'dp.alignComparisonSequences', Number.POSITIVE_INFINITY)!;
 }
 
-function alignWithPreference<T>(
-  original: readonly T[],
-  revised: readonly T[],
-  equal: (original: T, revised: T) => boolean,
-  prefer: (original: T, revised: T) => boolean,
+/**
+ * {@link alignComparisonSequences} over keys: elements are equal when their
+ * keys are, and preferred when their preference keys are also equal and
+ * defined. Returns exactly what `alignComparisonSequences` returns for
+ * those predicates, and when the preference is the same for every equal
+ * pair (for instance, text with one formatting throughout) computes it with
+ * bit-parallel rows instead of a table (production-hardening plan Step 4.3).
+ * @internal
+ */
+export function alignKeyedSequences(
+  original: readonly string[],
+  revised: readonly string[],
+  preference?: { original: ReadonlyArray<string | undefined>; revised: ReadonlyArray<string | undefined> },
 ): SequenceAlignment {
+  const keys = internKeys(original, revised);
+  if (!preference || preferenceIsUniform(keys.original, keys.revised, preference)) {
+    // A preference that holds for every equal pair, or for none, adds the same
+    // bonus to every match: the weighted table is a multiple of the plain one
+    // and its traceback takes the same steps.
+    return toSequenceAlignment(anchorLcsPairs(keys.original, keys.revised), original.length, revised.length);
+  }
+  const preferred = internPreference(preference);
+  const pair = (i: number, j: number): number => keys.original[i] !== keys.revised[j]
+    ? 0
+    : preferred.original[i]! >= 0 && preferred.original[i] === preferred.revised[j] ? 2 : 1;
+  const weighted = weightedAlignment(original.length, revised.length, pair, 'dp.alignWithPreference', MAX_WEIGHTED_CELLS);
+  if (weighted) return weighted;
+  recordDegradation('alignmentPreferenceCapped');
+  return toSequenceAlignment(anchorLcsPairs(keys.original, keys.revised), original.length, revised.length);
+}
+
+function internPreference(
+  preference: { original: ReadonlyArray<string | undefined>; revised: ReadonlyArray<string | undefined> },
+): { original: Int32Array; revised: Int32Array } {
+  const ids = new Map<string, number>();
+  const intern = (values: ReadonlyArray<string | undefined>): Int32Array => Int32Array.from(values, (value) => {
+    if (value === undefined) return -1;
+    let id = ids.get(value);
+    if (id === undefined) ids.set(value, id = ids.size);
+    return id;
+  });
+  return { original: intern(preference.original), revised: intern(preference.revised) };
+}
+
+/**
+ * The longest alignment under `pair` (0: not equal; 1: equal; 2: equal and
+ * preferred) that keeps the most preferred matches, first equal pair in
+ * document order on ties.
+ */
+function weightedAlignment(
+  originalLength: number,
+  revisedLength: number,
+  pair: (i: number, j: number) => number,
+  counter: string,
+  maxCells: number,
+): SequenceAlignment | undefined {
   // One match outweighs every possible preference bonus, so the alignment
   // stays a longest common subsequence and preference only orders ties.
-  const matchWeight = Math.min(original.length, revised.length) + 1;
-  const weight = (i: number, j: number): number => equal(original[i]!, revised[j]!)
-    ? matchWeight + (prefer(original[i]!, revised[j]!) ? 1 : 0)
-    : 0;
-  const dp = Array.from({ length: original.length + 1 }, () =>
-    Array<number>(revised.length + 1).fill(0));
-  for (let i = original.length - 1; i >= 0; i--) {
-    for (let j = revised.length - 1; j >= 0; j--) {
-      const pair = weight(i, j);
-      dp[i]![j] = Math.max(
-        pair > 0 ? dp[i + 1]![j + 1]! + pair : 0,
-        dp[i + 1]![j]!,
-        dp[i]![j + 1]!,
-      );
-    }
-  }
-  const matches: SequenceMatch[] = [];
-  let i = 0;
-  let j = 0;
-  while (i < original.length && j < revised.length) {
-    const pair = weight(i, j);
-    if (pair > 0 && dp[i]![j] === dp[i + 1]![j + 1]! + pair) {
-      matches.push({ originalIndex: i++, revisedIndex: j++ });
-    } else if (dp[i + 1]![j]! >= dp[i]![j + 1]!) i++;
-    else j++;
-  }
-  const matchedOriginal = new Set(matches.map((match) => match.originalIndex));
-  const matchedRevised = new Set(matches.map((match) => match.revisedIndex));
-  return {
-    matches,
-    deletedIndices: original.map((_, index) => index).filter((index) => !matchedOriginal.has(index)),
-    insertedIndices: revised.map((_, index) => index).filter((index) => !matchedRevised.has(index)),
+  const matchWeight = Math.min(originalLength, revisedLength) + 1;
+  const weight = (i: number, j: number): number => {
+    const kind = pair(i, j);
+    return kind === 0 ? 0 : matchWeight + kind - 1;
   };
+  const pairs = weightedLcsPairs(originalLength, revisedLength, weight, counter, maxCells);
+  return pairs && toSequenceAlignment(pairs, originalLength, revisedLength);
+}
+
+function toSequenceAlignment(
+  pairs: ReadonlyArray<readonly [number, number]>,
+  originalLength: number,
+  revisedLength: number,
+): SequenceAlignment {
+  const matchedOriginal = new Uint8Array(originalLength);
+  const matchedRevised = new Uint8Array(revisedLength);
+  const matches: SequenceMatch[] = [];
+  for (const [originalIndex, revisedIndex] of pairs) {
+    matches.push({ originalIndex, revisedIndex });
+    matchedOriginal[originalIndex] = 1;
+    matchedRevised[revisedIndex] = 1;
+  }
+  const deletedIndices: number[] = [];
+  const insertedIndices: number[] = [];
+  for (let index = 0; index < originalLength; index++) if (!matchedOriginal[index]) deletedIndices.push(index);
+  for (let index = 0; index < revisedLength; index++) if (!matchedRevised[index]) insertedIndices.push(index);
+  return { matches, deletedIndices, insertedIndices };
 }

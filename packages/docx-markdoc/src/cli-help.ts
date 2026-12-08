@@ -5,6 +5,7 @@ import {
   CREATION_FRONTMATTER_KEYS,
   CREATION_INLINE_TAGS,
   FILL_IN_MODES,
+  NOTES_MODES,
   FIRST_PAGE_NONE,
   FOOTER_LAYOUTS,
   PAGE_NUMBER_FORMATS,
@@ -13,8 +14,11 @@ import {
   PARAGRAPH_LAYOUT_FIRST_LINE_INDENTS,
   PARAGRAPH_LAYOUT_HANGING_INDENTS,
   PARAGRAPH_LAYOUT_LEFT_INDENTS,
+  PARAGRAPH_LAYOUT_TAB_ALIGNMENTS,
+  PARAGRAPH_LAYOUT_TAB_LEADERS,
   RUNNING_TEXT_ALIGNMENTS,
   XREF_FORMATS,
+  XREF_STYLES,
   XREF_NUMBERS,
   XREF_SHOWS,
   PAGE_NUMBER_START_MAX,
@@ -56,7 +60,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     ],
   },
   validate: {
-    synopsis: ['validate <document.mdoc> [anchored.docx]', 'validate --create <document.mdoc> [--style-profile profile.json]'],
+    synopsis: ['validate <document.mdoc> [anchored.docx]', 'validate --create <document.mdoc> [--style-profile profile.json] [--notes comments|footnotes|none] [--fail-on-bare-xref]'],
     summary: 'Lint a Markdoc file without writing anything. By default the file is brownfield Markdoc from import; with --create it is a creation source for create.',
     arguments: [
       ['<document.mdoc>', 'The Markdoc file to lint.'],
@@ -65,11 +69,14 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     options: [
       ['--create', 'Lint a creation source with the checks create runs before it renders: the frontmatter, the closed tag grammar and the section structure. Nothing is generated or written.'],
       ['--style-profile <profile.json>', 'With --create: check the source under this style profile, as create would.'],
+      ['--notes <mode>', 'With --create: check the source in this notes mode, as create --notes would.'],
+      ['--fail-on-bare-xref', 'With --create: fail (exit 1) instead of warning when a section or article reference is typed as plain text (XREF_BARE_TEXT).'],
       HELP_OPTION,
     ],
     outputs: [
-      'stdout: the parsed document as JSON (brownfield), or a summary with sections, blocks and frontmatter (--create).',
+      'stdout: the parsed document as JSON (brownfield), or a summary with sections, blocks and frontmatter (--create), and its warnings when there are any.',
       'stderr: one ERROR <code>: <message> (line N) line per problem, the same lines compile or create would print; exit code 1.',
+      'stderr (--create): one warning XREF_BARE_TEXT: <message> (line N) line per "Section 1.01" or "Article II" typed as plain text instead of an {% xref %}, naming the {% #id %} whose number it matches; exit code 0 unless --fail-on-bare-xref.',
       'No file is written.',
     ],
   },
@@ -100,6 +107,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       ['--external-notes <mode>', 'preserve, comment, footnote or omit external-facing notes (not with --note-profile).'],
       ['--internal-notes <mode>', 'preserve, comment, footnote or omit internal notes (not with --note-profile).'],
       ['--unspecified-notes <mode>', 'preserve, comment, footnote or omit notes with no audience (not with --note-profile).'],
+      ['--max-paragraphs <n>', 'Refuse a document past n paragraphs (DOCUMENT_TOO_LARGE; default 5,000); raise the heap with NODE_OPTIONS=--max-old-space-size=<MB>.'],
       HELP_OPTION,
     ],
     outputs: [
@@ -127,6 +135,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       ['--external-notes <mode>', 'preserve, comment, footnote or omit external-facing notes.'],
       ['--internal-notes <mode>', 'preserve, comment, footnote or omit internal notes.'],
       ['--unspecified-notes <mode>', 'preserve, comment, footnote or omit notes with no audience.'],
+      ['--max-paragraphs <n>', 'Refuse a document past n paragraphs (DOCUMENT_TOO_LARGE; default 5,000); raise the heap with NODE_OPTIONS=--max-old-space-size=<MB>.'],
       HELP_OPTION,
     ],
     outputs: [
@@ -152,16 +161,19 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     ],
   },
   create: {
-    synopsis: ['create <document.mdoc> <output-dir> [--style-profile profile.json] [--no-pdf] [--require-pdf] [--replace | --dangerously-overwrite-edited-docx]'],
+    synopsis: ['create <document.mdoc> <output-dir> [--style-profile profile.json] [--notes comments|footnotes|none] [--dangerously-include-internal-comments] [--no-pdf] [--require-pdf] [--fail-on-bare-xref] [--replace | --dangerously-overwrite-edited-docx]'],
     summary: 'Build a new Word document from creation Markdoc, with no template, and verify it before publishing anything. Lint a source first with validate --create.',
     arguments: [
       ['<document.mdoc>', 'The creation source; its file name (without .mdoc) is the <stem> of the outputs.'],
       ['<output-dir>', 'Directory for the outputs; created when missing.'],
     ],
     options: [
-      ['--style-profile <profile.json>', 'Override font, sizePt, spacingAfterPt, lineSpacing, marginsIn, titleSizePt, signatureTabIn or justify.'],
+      ['--style-profile <profile.json>', 'Override font, sizePt, spacingAfterPt, lineSpacing, marginsIn, titleSizePt, signatureTabIn, justify, noteLeadIn or noteLeadInStyle, define named paragraphStyles for {% paragraph-layout style="..." %}, and a crossReference character style ({"styleName": "Cross Reference", "underline": "single"|"none"}) for every number {% xref %}.'],
+      ['--notes <mode>', 'What notes to draft become: comments (default), footnotes or none; overrides the notes: frontmatter key.'],
+      ['--dangerously-include-internal-comments', 'Comments mode only: also write internal notes as comments; every output is named <stem> - INTERNAL COMMENTS INCLUDED.'],
       ['--no-pdf', 'Skip the PDF render and its word check.'],
       ['--require-pdf', 'Fail when LibreOffice or pdftotext is missing instead of skipping the PDF.'],
+      ['--fail-on-bare-xref', 'Fail before writing anything when a section or article reference is typed as plain text (XREF_BARE_TEXT), instead of warning.'],
       ['--replace', 'Rebuild over existing outputs, only when <stem>.docx is the DOCX the last build certified.'],
       ['--dangerously-overwrite-edited-docx', 'Rebuild over an edited or uncertified DOCX, keeping its bytes in .<stem>.create-overwritten-<uuid>/.'],
       HELP_OPTION,
@@ -173,6 +185,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       '<output-dir>/<stem>.verification.json: the certificate of every check.',
       '<output-dir>/<stem>.failed-verification.json: written instead when a check fails; nothing is published.',
       'stdout: a one-line summary of the checks.',
+      'stderr: one warning XREF_BARE_TEXT: <message> (line N) line per "Section 1.01" or "Article II" typed as plain text instead of an {% xref %}, naming the {% #id %} whose number it matches. Warnings never change the outputs.',
     ],
     more: creationGrammarHelp,
   },
@@ -300,6 +313,7 @@ const CREATION_KEY_VALUES: Readonly<Record<string, string>> = {
   'page-number-format': `${either(PAGE_NUMBER_FORMATS)} (default ${PAGE_NUMBER_FORMATS[0]}): "1", "- 1 -", "Page 1 of N", "i" or "I"; needs page-numbers`,
   'fill-ins': `${either(FILL_IN_MODES)} (default ${FILL_IN_MODES[0]}): only {% fill %} is a fill-in, or every [...] is`,
   'heading-numbers': `${either(HEADING_NUMBER_SCHEMES)}: ## is ARTICLE I, ### is Section 1.01`,
+  notes: `${either(NOTES_MODES)} (default ${NOTES_MODES[0]}): notes to draft become comments over their anchor, footnotes after it (external-facing only), or nothing; create --notes overrides it`,
 };
 
 /** What each creation tag does and, where one is closed, the values of its attributes. */
@@ -307,7 +321,7 @@ const CREATION_TAG_HELP: Readonly<Record<string, string>> = {
   'esign-anchor': '{% esign-anchor %}{{sig:Alice}}{% /esign-anchor %}: place a white 1-point text marker for e-signature field placement on a white page',
   center: '{% center %}...{% /center %}: a centred paragraph',
   legend: '{% legend %}...{% /legend %}: a legend, such as a signature-page notice, kept with the block before it',
-  'paragraph-layout': `{% paragraph-layout ... %}...{% /paragraph-layout %}: body paragraphs with their own layout; align=${either(PARAGRAPH_LAYOUT_ALIGNMENTS)}, indent-left=${either(PARAGRAPH_LAYOUT_LEFT_INDENTS)} (inches), indent-first=${either(PARAGRAPH_LAYOUT_FIRST_LINE_INDENTS)} (inches, first line only, not with indent-hanging), indent-hanging=${either(PARAGRAPH_LAYOUT_HANGING_INDENTS)} (inches, at most indent-left), keep-with-next=true (stay on the page of the next paragraph), keep-lines=true (keep all lines on one page); OOXML aliases ${PARAGRAPH_LAYOUT_ATTRIBUTE_SPECS.flatMap((spec) => (spec.aliases ?? []).map((alias) => `${alias}=true for ${spec.name}`)).join(', ')} (not both spellings on one tag); indents are inches, never twips (w:ind 720 is 0.5), and align=justify is w:jc both`,
+  'paragraph-layout': `{% paragraph-layout ... %}...{% /paragraph-layout %}: body paragraphs with their own layout; align=${either(PARAGRAPH_LAYOUT_ALIGNMENTS)}, indent-left=${either(PARAGRAPH_LAYOUT_LEFT_INDENTS)} (inches), indent-first=${either(PARAGRAPH_LAYOUT_FIRST_LINE_INDENTS)} (inches, first line only, not with indent-hanging), indent-hanging=${either(PARAGRAPH_LAYOUT_HANGING_INDENTS)} (inches, at most indent-left), tabs="<stops>" (tab stops, comma-separated, each a position 0.25 to 7.5 in steps of 0.25 (inches from the margin, left to right), an alignment ${either(PARAGRAPH_LAYOUT_TAB_ALIGNMENTS)} and an optional leader ${either(PARAGRAPH_LAYOUT_TAB_LEADERS)}, such as tabs="0.5 left, 6.5 right dot"; a TAB typed in the text moves to the next stop, and may not start or end a source line), keep-with-next=true (stay on the page of the next paragraph), keep-lines=true (keep all lines on one page), style="<name>" (a paragraph style the style profile defines under paragraphStyles, written as w:pStyle; the other attributes override it); OOXML aliases ${PARAGRAPH_LAYOUT_ATTRIBUTE_SPECS.flatMap((spec) => (spec.aliases ?? []).map((alias) => `${alias}=true for ${spec.name}`)).join(', ')} (not both spellings on one tag); indents are inches, never twips (w:ind 720 is 0.5), and align=justify is w:jc both`,
   signer: '{% signer name="..." date="..." /%}: a signature block',
   'page-break': '{% page-break /%}: start the next block on a new page',
   section: `{% section ... /%}: start a new section; takes the running-text keys above as attributes for the next section (header=false, page-numbers=true), and page-number-start=1 to ${PAGE_NUMBER_START_MAX} to restart its page numbers`,
@@ -320,8 +334,9 @@ const CREATION_TAG_HELP: Readonly<Record<string, string>> = {
   u: '{% u %}...{% /u %}: underlined text',
   smallcaps: '{% smallcaps %}...{% /smallcaps %}: text in small capitals',
   fnref: '{% fnref id="..." /%}: a footnote reference mark',
+  ntd: '{% ntd id="..." %}...{% /ntd %}: a note-to-draft anchor; its text stays in the body and the {% rationale for="..." %} blocks with its id attach notes to it',
   tc: `{% tc level=${TOC_ENTRY_LEVELS.join(' | ')} %}...{% /tc %}: text that also lists in the table of contents at that level`,
-  xref: `{% xref to="..." /%}: a cross-reference to a {% #id %} heading, list item or run-in paragraph; show=${either([...XREF_SHOWS])}, number=${either([...XREF_NUMBERS])}, format=${either([...XREF_FORMATS])}`,
+  xref: `{% xref to="..." /%}: a cross-reference to a {% #id %} heading, list item or run-in paragraph; show=${either([...XREF_SHOWS])}, number=${either([...XREF_NUMBERS])}, format=${either([...XREF_FORMATS])}, style=${either([...XREF_STYLES])} (keeps the style profile's crossReference character style off a number reference; a text reference never takes it); a "Section 1.01" or "Article II" typed as plain text instead is reported as warning XREF_BARE_TEXT (keep a reference to another document as text with {% literal %})`,
 };
 
 function attributes(allowed: ReadonlySet<string>): string {
@@ -340,6 +355,7 @@ export function creationGrammarHelp(): string[] {
   return [
     'Frontmatter keys (key: value lines between --- fences; they set the first section):',
     ...keys.map((key) => `  ${key.padEnd(keyWidth)}  ${CREATION_KEY_VALUES[key] ?? UNDOCUMENTED}`),
+    `  ${'x-<name>'.padEnd(keyWidth)}  <one-line text, or empty>: metadata for your own bookkeeping (x-version: 3, x-description: ...); x- or X- then an ASCII letter or digit, then ASCII letters, digits, - or _; never rendered or checked against the keys above (only the source-wide character check applies), so the document is the same bytes without it`,
     '',
     `{% section %} attributes: ${[...CREATION_BLOCK_TAGS.section!].join(', ')}`,
     '',
@@ -348,6 +364,8 @@ export function creationGrammarHelp(): string[] {
     '',
     'Inline tags:',
     ...Object.entries(CREATION_INLINE_TAGS).map(([tag, allowed]) => tagLine(tag, allowed)),
+    '',
+    'Notes to draft: {% rationale for="<ntd id>" visibility="internal|external-facing" %}...{% /rationale %} at the top level attaches a note to the {% ntd %} with that id; visibility is required and exact-case, other attributes (such as precedent="...") are metadata, never rendered. Internal notes are never rendered unless create runs with --dangerously-include-internal-comments in comments mode.',
     '',
     'Also: # ## ### headings, paragraphs, **bold**, *italic*, ordered and bullet lists, > quotes, and {% #id %} targets. See the README for the full grammar.',
   ];

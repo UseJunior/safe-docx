@@ -1,4 +1,5 @@
 import { childElements, getLeafText } from '@usejunior/docx-core';
+import { compareCodeUnits } from '@usejunior/docx-core';
 
 /** Portable, deterministic representation of one direct OOXML property. */
 export interface NormalizedProperty {
@@ -77,14 +78,14 @@ export function normalizeDirectProperties(properties: Element | null): Normalize
   if (!properties) return { children: [] };
   const children = childElements(properties)
     .filter((element) => !isPriorPropertyRevision(element))
-    .sort((left, right) => left.tagName.localeCompare(right.tagName))
+    .sort((left, right) => compareCodeUnits(left.tagName, right.tagName))
     .map((element): NormalizedProperty => {
       const attrs: [string, string][] = [];
       for (let index = 0; index < element.attributes.length; index++) {
         const attribute = element.attributes.item(index)!;
         attrs.push([attribute.name, attribute.value]);
       }
-      attrs.sort(([left], [right]) => left.localeCompare(right));
+      attrs.sort(([left], [right]) => compareCodeUnits(left, right));
       const text = getLeafText(element);
       return text === undefined
         ? { tagName: element.tagName, attrs }

@@ -29,6 +29,7 @@ import { OOXML, W } from './namespaces.js';
 import { childElements } from './dom-helpers.js';
 import { mergeRuns } from './merge_runs.js';
 import { simplifyRedlines } from './simplify_redlines.js';
+import { appendAll } from './bounded_spread.js';
 
 /**
  * Containers whose ELEMENT-CHILD structure normalization provably preserves
@@ -124,7 +125,7 @@ function lcsPairs(a: string[], b: string[]): Array<[number, number]> {
         j--;
       }
     }
-    pairs.push(...middle.reverse());
+    appendAll(pairs, middle.reverse());
   }
 
   for (let k = 0; endA + k < a.length; k++) pairs.push([endA + k, endB + k]);

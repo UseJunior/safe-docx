@@ -8,6 +8,9 @@ import { isOption } from '../cli-options.js';
 import { createDocumentFromMarkdoc, type CreatedDocument, type CrossReferenceCheck } from './create.js';
 import { lowerCreationMarkdoc, NUMPAGES_FIELD_TOKEN, PAGE_FIELD_TOKEN, type CreationLowering } from './lower.js';
 import { comparePdfWords, projectSourceText, type PdfWordComparison } from './oracle.js';
+import type { NotesCheck } from './create.js';
+import { bareCrossReferenceError, type BareCrossReference } from './bare-references.js';
+import { NOTES_MODES, type CreationNotesOptions, type NotesMode } from './notes.js';
 
 /** The pull record path for a certificate: `<stem>.pull.json` beside `<stem>.verification.json`. */
 export function pullRecordPath(certificatePath: string): string {
@@ -24,6 +27,12 @@ export type CreateCliArgs = {
   replace: boolean;
   /** Also rebuild over an edited or uncertified DOCX, keeping its bytes in a named directory. Implies `replace`. */
   overwriteEditedDocx: boolean;
+  /** `--notes`: what notes to draft become, over the frontmatter's `notes:` (#1708). */
+  notes?: NotesMode;
+  /** `--dangerously-include-internal-comments`: comments mode also renders internal notes; the outputs are named to say so. */
+  includeInternalComments: boolean;
+  /** `--fail-on-bare-xref`: an `XREF_BARE_TEXT` warning fails the build before anything is written (#1711). */
+  failOnBareXref: boolean;
 };
 
 /** The PDF verdict as recorded: page texts are dropped, and `words` holds the word-level comparison when the PDF rendered. */
@@ -40,6 +49,8 @@ export type CreateCliResult = {
   created: CreatedDocument;
   pdf: RecordedPdfVerdict | { status: 'skipped' };
   summary: string;
+  /** `XREF_BARE_TEXT` warnings (#1711), printed on stderr; they never change the outputs. */
+  warnings: BareCrossReference[];
 };
 
 /** Verification failures that leave a mismatch report next to the outputs. */
@@ -66,15 +77,26 @@ export function parseCreateCliArgs(args: string[]): CreateCliArgs {
   let requirePdf = false;
   let replace = false;
   let overwriteEditedDocx = false;
+  let notes: NotesMode | undefined;
+  let includeInternalComments = false;
+  let failOnBareXref = false;
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index]!;
-    if (arg === '--style-profile') {
+    if (arg === '--notes') {
+      if (notes !== undefined) throw new CliUsageError('--notes may be supplied only once.', 'create');
+      const value = args[index + 1];
+      if (!value || !(NOTES_MODES as readonly string[]).includes(value)) throw new CliUsageError(`--notes requires ${NOTES_MODES.join(', ')}.`, 'create');
+      notes = value as NotesMode;
+      index += 1;
+    } else if (arg === '--dangerously-include-internal-comments') includeInternalComments = true;
+    else if (arg === '--style-profile') {
       if (profilePath !== undefined) throw new CliUsageError('--style-profile may be supplied only once.', 'create');
       profilePath = args[index + 1];
       if (!profilePath) throw new CliUsageError('--style-profile requires a JSON path.', 'create');
       index += 1;
     } else if (arg === '--no-pdf') pdf = false;
     else if (arg === '--require-pdf') requirePdf = true;
+    else if (arg === '--fail-on-bare-xref') failOnBareXref = true;
     else if (arg === '--replace') replace = true;
     else if (arg === '--dangerously-overwrite-edited-docx') overwriteEditedDocx = replace = true;
     else if (isOption(arg)) throw new CliUsageError(`Unknown option ${arg}.`, 'create');
@@ -83,7 +105,18 @@ export function parseCreateCliArgs(args: string[]): CreateCliArgs {
   const [markdocPath, outputDir] = positional;
   if (!markdocPath || !outputDir || positional.length !== 2) throw new CliUsageError('create requires a Markdoc file and an output directory.', 'create');
   if (!pdf && requirePdf) throw new CliUsageError('--no-pdf and --require-pdf are mutually exclusive.', 'create');
-  return { markdocPath, outputDir, ...(profilePath ? { profilePath } : {}), pdf, requirePdf, replace, overwriteEditedDocx };
+  if (includeInternalComments && notes !== undefined && notes !== 'comments') {
+    throw new CliUsageError(`--dangerously-include-internal-comments renders internal notes as comments, so it cannot be combined with --notes ${notes}.`, 'create');
+  }
+  return { markdocPath, outputDir, ...(profilePath ? { profilePath } : {}), pdf, requirePdf, replace, overwriteEditedDocx, ...(notes ? { notes } : {}), includeInternalComments, failOnBareXref };
+}
+
+/** The suffix of every output's name when internal notes are included, as compile names its internal redline. */
+export const INTERNAL_NOTES_STEM_SUFFIX = ' - INTERNAL COMMENTS INCLUDED';
+
+/** The notes options a parsed command line asks for. */
+function notesOptionsOf(options: Pick<CreateCliArgs, 'notes' | 'includeInternalComments'>): CreationNotesOptions {
+  return { ...(options.notes ? { mode: options.notes } : {}), ...(options.includeInternalComments ? { dangerouslyIncludeInternalComments: true } : {}) };
 }
 
 async function existingKind(target: string): Promise<'file' | 'symlink' | 'other' | null> {
@@ -140,7 +173,7 @@ function literalPieces(line: string): string[] {
 }
 
 /**
- * Text a rendered PDF must contain: the first and last paragraphs and the
+ * Text a rendered PDF must contain: the first and last paragraphs (each side of a TAB on its own) and the
  * header and footer text each section is sure to show. A section without
  * `w:titlePg` shows its own header and footer on every page; a section with
  * it shows its first-page slots on its first page, and its other header and
@@ -158,7 +191,10 @@ export function requiredPdfText(created: CreatedDocument): string[] {
     return first ? [first.header, first.footer] : [headers[section] ?? null, footer];
   });
   const running = stories.flatMap((story) => story ?? []).flatMap(literalPieces);
-  return [...new Set([title, lastNeedle, ...running].filter((value): value is string => Boolean(value?.trim())))];
+  // A TAB renders as space or as a leader (dots, hyphens, underscores up to a tab stop), never as text: each side of
+  // one is required on its own.
+  const pieces = [title, lastNeedle].flatMap((paragraph) => (paragraph?.includes('\t') ? paragraph.split('\t').map((piece) => piece.trim()).filter((piece) => /[\p{L}\p{N}]/u.test(piece)) : [paragraph]));
+  return [...new Set([...pieces, ...running].filter((value): value is string => Boolean(value?.trim())))];
 }
 
 const sha256File = async (target: string): Promise<string> => createHash('sha256').update(await readFile(target)).digest('hex');
@@ -425,6 +461,24 @@ export function crossReferenceSummary(check: CrossReferenceCheck): string {
   return `cross-references ok (${counts}; ${controlsSummary(controls)})`;
 }
 
+/**
+ * The notes entry of the CLI summary (#1708): the mode, what was rendered and
+ * dropped (and how many dropped notes only quote text the document shows, so
+ * the leak check has nothing of theirs to search), and the leak check.
+ * Internal notes included are a WARNING.
+ */
+export function notesSummary(check: NotesCheck): string {
+  const { notes, leak } = check;
+  const rendered = check.mode === 'footnotes' ? 'as footnotes' : check.mode === 'comments' ? 'as comments' : '';
+  return [
+    `notes ok (${check.mode}: ${plural(check.anchors, 'anchor')}, ${notes.rendered} rendered${rendered ? ` ${rendered}` : ''}, ${notes.dropped} dropped`,
+    // A dropped note that only quotes text the document shows has nothing left for the leak check to search (#1747).
+    ...(leak.fullyShownNotes > 0 ? [` (${leak.fullyShownNotes} only quoting text the document shows, nothing to check)`] : []),
+    `; ${controlsSummary({ placement: check.placed.negativeControlDetected, 'internal text absent': leak.negativeControlDetected })})`,
+    ...(check.internalIncluded ? ['; WARNING: internal notes are included as comments'] : []),
+  ].join('');
+}
+
 export function controlsSummary(controls: Record<string, boolean | 'not applicable'>): string {
   const names = Object.keys(controls);
   const noun = names.length === 1 ? 'negative control' : 'negative controls';
@@ -459,6 +513,8 @@ export type CreationLintResult = {
   sections: number;
   blocks: number;
   frontmatter: CreationLowering['frontmatter'];
+  /** `XREF_BARE_TEXT` warnings (#1711); present only when there is one. */
+  warnings?: BareCrossReference[];
 };
 
 /**
@@ -470,15 +526,18 @@ export type CreationLintResult = {
  * line, that `create` would, and it writes nothing: no DOCX is generated, no
  * output directory is created and no lock is taken.
  */
-export async function lintCreationSource(markdocPath: string, options: { profilePath?: string } = {}): Promise<CreationLintResult> {
+export async function lintCreationSource(markdocPath: string, options: { profilePath?: string; notes?: CreationNotesOptions; failOnBareXref?: boolean } = {}): Promise<CreationLintResult> {
   const { profile } = await readCreationProfile(options.profilePath);
-  const lowering = lowerCreationMarkdoc(await readFile(markdocPath, 'utf8'), profile);
+  const lowering = lowerCreationMarkdoc(await readFile(markdocPath, 'utf8'), profile, options.notes ?? {});
+  const warnings = lowering.bareReferences;
+  if (options.failOnBareXref && warnings.length > 0) throw bareCrossReferenceError(warnings);
   return {
     grammar: 'creation',
     valid: true,
     sections: lowering.spec.sections.length,
     blocks: lowering.blocks.length,
     frontmatter: lowering.frontmatter,
+    ...(warnings.length > 0 ? { warnings } : {}),
   };
 }
 
@@ -552,7 +611,11 @@ export async function runCreateCommand(
 ): Promise<CreateCliResult> {
   const options = parseCreateCliArgs(args);
   const ops = { ...DEFAULT_FILE_OPS, ...deps.fileOps };
-  const stem = path.basename(options.markdocPath, path.extname(options.markdocPath));
+  // Internal notes in the DOCX are announced in every output's name, as compile names its internal redline.
+  const stem = `${path.basename(options.markdocPath, path.extname(options.markdocPath))}${options.includeInternalComments ? INTERNAL_NOTES_STEM_SUFFIX : ''}`;
+  // --fail-on-bare-xref fails before the output directory is made or any output is touched (#1711); the build
+  // checks again on the source it reads.
+  if (options.failOnBareXref) await lintCreationSource(options.markdocPath, { ...(options.profilePath ? { profilePath: options.profilePath } : {}), notes: notesOptionsOf(options), failOnBareXref: true });
   // A failed run publishes nothing, so it also takes back the directories it
   // created for the output directory, when they are still empty (#1627).
   const created = await makeOutputDirectory(options.outputDir);
@@ -689,6 +752,10 @@ async function createLocked(
     ...(profile === undefined ? {} : { profile }),
     ...(profileSource === undefined ? {} : { profileSource }),
     mirrorLabel: path.basename(outputs.docx),
+    notes: notesOptionsOf(options),
+    // Checked again on the source this build read, which may differ from the one linted before the output
+    // directory was made, and before any verification, so a source changed in between writes nothing.
+    ...(options.failOnBareXref ? { failOnBareXref: true } : {}),
   });
 
   // The staging directory is created exclusively, so everything inside it is ours to remove.
@@ -711,7 +778,7 @@ async function createLocked(
         throw new DocxMarkdocError('CREATION_PDF_FAILED', `PDF check ${verdict.status}: ${verdict.reason ?? 'unknown'}${verdict.missingText ? ` (missing: ${verdict.missingText.join(' | ')})` : ''}.`, recordedPdf(verdict));
       }
       // Every source word must reach the PDF text layer, and the PDF may add only known generated text.
-      const words = verdict.status === 'passed' ? comparePdfWords(projectSourceText(source, { reader: 'libreoffice' }), verdict.pageTexts ?? [], verdict.layoutPageTexts) : undefined;
+      const words = verdict.status === 'passed' ? comparePdfWords(projectSourceText(source, { reader: 'libreoffice', notes: notesOptionsOf(options), ...(profile === undefined ? {} : { profile }) }), verdict.pageTexts ?? [], verdict.layoutPageTexts) : undefined;
       pdf = recordedPdf(verdict, words);
       if (words && !words.passed) {
         const first = words.missing[0] ?? words.unexplainedExtra[0];
@@ -771,6 +838,7 @@ async function createLocked(
         ? [`footnotes ok (${plural(checks.footnotes.notes, 'note')}, ${plural(checks.footnotes.references.actual, 'reference')}; ${controlsSummary({ 'note text': checks.footnotes.negativeControlDetected, 'dropped reference': checks.footnotes.references.negativeControlDetected })})`]
         : []),
       ...(checks.crossReferences ? [crossReferenceSummary(checks.crossReferences)] : []),
+      ...(checks.notes ? [notesSummary(checks.notes)] : []),
       'deterministic',
       propertiesSummary(created),
       `brownfield ok (${checks.brownfield.anchoredParagraphs} anchored)`,
@@ -786,6 +854,7 @@ async function createLocked(
       created,
       pdf,
       summary,
+      warnings: created.lowering.bareReferences,
     };
   } catch (error) {
     // Keep staging when it holds originals that could not be restored or moved out.

@@ -1,6 +1,7 @@
 import { DocxZip } from './zip.js';
 import { auditSectPr } from './sectPrAudit.js';
 import { parseXml } from './xml.js';
+import { resolveDocxPartPaths, type DocxPartPaths } from './part-paths.js';
 
 export const REVISION_STORY_PART_PATHS = [
   'word/footnotes.xml',
@@ -16,6 +17,17 @@ export const REVISION_SIDE_PART_PATHS = [
   'word/footnotes.xml',
   'word/endnotes.xml',
 ] as const;
+
+/**
+ * The revision-bearing side stories of a package whose parts were resolved
+ * through relationships: notes, comments and the glossary document, at the
+ * names the main document's relationships give them.
+ *
+ * @see https://github.com/UseJunior/safe-docx/issues/1645
+ */
+export function revisionStoryPartPathsFor(paths: DocxPartPaths): string[] {
+  return [paths.footnotes, paths.endnotes, paths.comments, paths.glossary];
+}
 
 export const NUMBERED_HEADER_FOOTER_RE = /^word\/(?:header|footer)\d*\.xml$/;
 
@@ -44,7 +56,7 @@ export function enumerateRevisionStoryPartPaths(zip: DocxZip): string[] {
  * @see https://github.com/UseJunior/safe-docx/issues/998
  */
 export async function enumerateSelectedRevisionStoryPartPaths(zip: DocxZip): Promise<string[]> {
-  const paths = new Set<string>(REVISION_STORY_PART_PATHS);
+  const paths = new Set<string>(revisionStoryPartPathsFor(await resolveDocxPartPaths(zip)));
   for (const partPath of await enumerateSelectedHeaderFooterPartPaths(zip)) paths.add(partPath);
   return [...paths].sort();
 }
@@ -52,10 +64,11 @@ export async function enumerateSelectedRevisionStoryPartPaths(zip: DocxZip): Pro
 /** Enumerate only relationship-selected physical header/footer parts. */
 export async function enumerateSelectedHeaderFooterPartPaths(zip: DocxZip): Promise<string[]> {
   const paths = new Set<string>();
-  const documentXml = await zip.readTextOrNull('word/document.xml');
-  const relationshipsXml = await zip.readTextOrNull('word/_rels/document.xml.rels');
+  const parts = await resolveDocxPartPaths(zip);
+  const documentXml = await zip.readTextOrNull(parts.document);
+  const relationshipsXml = await zip.readTextOrNull(parts.documentRels);
   if (documentXml) {
-    const audit = auditSectPr(documentXml, relationshipsXml);
+    const audit = auditSectPr(documentXml, relationshipsXml, undefined, parts.document);
     for (const binding of audit.bindings) {
       if (zip.hasFile(binding.targetPath)) paths.add(binding.targetPath);
     }

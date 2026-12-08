@@ -1,0 +1,567 @@
+[
+  {
+    "id": "nvca-coi-2024-to-2025",
+    "licence": "NVCA free model documents (no explicit licence; fetched, not redistributed)",
+    "structure": "footnotes, headers/footers, ~400 REF fields, bookmarks; ~109 changed lines",
+    "original": {
+      "urls": [
+        "https://web.archive.org/web/20250722010602id_/https://nvca.org/wp-content/uploads/2024/10/Model-COI-10-24-2024.docx"
+      ],
+      "sha256": "56041c81ea21e7edc3d9e565b015a43d6f6cd3da761b03ba04c0ea47903d603a"
+    },
+    "revised": {
+      "urls": [
+        "https://web.archive.org/web/20260502053736id_/https://nvca.org/wp-content/uploads/2025/10/NVCA-Model-COI-10-1-2025.docx"
+      ],
+      "sha256": "d75600769c12724990de48149d7a2bb161f3522daa54b1783672f93697d87d29"
+    },
+    "expected": "success"
+  },
+  {
+    "id": "nvca-ira-2024-to-2025",
+    "licence": "NVCA free model documents (no explicit licence; fetched, not redistributed)",
+    "structure": "tables 5\u21926, ~95 footnotes, numbering 17\u219234, REF fields; 398\u2192422 paragraphs",
+    "original": {
+      "urls": [
+        "https://web.archive.org/web/20250215032715id_/https://nvca.org/wp-content/uploads/2024/10/Model-IRA-10-24-2024.docx"
+      ],
+      "sha256": "da13f55786fd1f4e727d4b3ec79cbba1b7a589c6b27c24aaf12690e44cff4170"
+    },
+    "revised": {
+      "urls": [
+        "https://web.archive.org/web/20260430184040id_/https://nvca.org/wp-content/uploads/2025/10/NVCA-Model-IRA-10-1-2025-2-1.docx"
+      ],
+      "sha256": "be8ad13f171a343bdb53716b1d318689ae3477cdf7f1986b2e3985e1cabbd08a"
+    },
+    "expected": "proofFailure:formattingFidelity"
+  },
+  {
+    "id": "nvca-ira-2020-to-2021",
+    "licence": "NVCA free model documents (no explicit licence; fetched, not redistributed)",
+    "structure": "tables 4\u21925, 119 footnotes, REF fields",
+    "original": {
+      "urls": [
+        "https://web.archive.org/web/20210127232626id_/https://nvca.org/wp-content/uploads/2020/09/NVCA-2020-Investors-Rights-Agreement-September-1-2020.docx"
+      ],
+      "sha256": "27820facfe30408d9cf02642dd1911af15989f50de6a7a3a674eeb8a1976b15d"
+    },
+    "revised": {
+      "urls": [
+        "https://web.archive.org/web/20220219083104id_/https://nvca.org/wp-content/uploads/2021/08/NVCA-2020-Investors-Rights-Agreement-August-2021.docx"
+      ],
+      "sha256": "7cdf5b9109c733f6ec95e533a32e0007d44214b80ae5c6a52dcfeb31419294b1"
+    },
+    "expected": "error:UnsupportedContent:UNSUPPORTED_TEXT_BOX_REVISION"
+  },
+  {
+    "id": "nvca-spa-2024-to-2025",
+    "licence": "NVCA free model documents (no explicit licence; fetched, not redistributed)",
+    "structure": "tables 1\u21923, footnotes 93\u2192108, REF fields; +43 paragraphs (large)",
+    "original": {
+      "urls": [
+        "https://web.archive.org/web/20250722010705id_/https://nvca.org/wp-content/uploads/2024/10/Model-SPA-10-24-2024.docx"
+      ],
+      "sha256": "82aeb17e664e289fbeeac3e9d545bf175c9764a87994dfddc483cee2ad30fcd1"
+    },
+    "revised": {
+      "urls": [
+        "https://web.archive.org/web/20260328204501id_/https://nvca.org/wp-content/uploads/2025/10/NVCA-Model-SPA-10-28-2025-1.docx"
+      ],
+      "sha256": "b2c76452fa82dcda72f1fa9f82ba0ce28ea9445441c897f9cb7ac6663930dcab"
+    },
+    "expected": "error:ComparisonProofFailure:ANCILLARY_STORY_UNSAFE"
+  },
+  {
+    "id": "nvca-spa-2025-oct1-to-oct28",
+    "licence": "NVCA free model documents (no explicit licence; fetched, not redistributed)",
+    "structure": "tiny edit (3 lines) in a 400-paragraph document",
+    "original": {
+      "urls": [
+        "https://web.archive.org/web/20261017053141id_/https://nvca.org/wp-content/uploads/2025/10/NVCA-Model-SPA-10-1-2025.docx"
+      ],
+      "sha256": "2694e5ce347bd668f8e699b989eb24264c0f9a0319e188b02f8277ef791d367c"
+    },
+    "revised": {
+      "urls": [
+        "https://web.archive.org/web/20260328204501id_/https://nvca.org/wp-content/uploads/2025/10/NVCA-Model-SPA-10-28-2025-1.docx"
+      ],
+      "sha256": "b2c76452fa82dcda72f1fa9f82ba0ce28ea9445441c897f9cb7ac6663930dcab"
+    },
+    "expected": "proofFailure:formattingFidelity"
+  },
+  {
+    "id": "nvca-va-2025-to-2026",
+    "licence": "NVCA free model documents (no explicit licence; fetched, not redistributed)",
+    "structure": "one clause rewritten",
+    "original": {
+      "urls": [
+        "https://web.archive.org/web/20260501223946id_/https://nvca.org/wp-content/uploads/2024/10/NVCA-Model-VA-10-1-2025.docx"
+      ],
+      "sha256": "3496d7ae9343d1b5b7db13239313c6512e7e0d68d13273538c4dbf06416a5f0d"
+    },
+    "revised": {
+      "urls": [
+        "https://web.archive.org/web/20260721102908id_/https://nvca.org/wp-content/uploads/2026/06/Voting-Agreement-Updated-June-2026.docx"
+      ],
+      "sha256": "8999e0324e1cb420c7af246ea373c1421063a9a8e1cf645d439f31285d8ada78"
+    },
+    "expected": "success"
+  },
+  {
+    "id": "nvca-va-2020-to-2022",
+    "licence": "NVCA free model documents (no explicit licence; fetched, not redistributed)",
+    "structure": "one paragraph changed, footnotes 55\u219256",
+    "original": {
+      "urls": [
+        "https://web.archive.org/web/20200803125934id_/https://nvca.org/wp-content/uploads/2020/07/NVCA-2020-Voting-Agreement.docx"
+      ],
+      "sha256": "6175f5c767449cf6c25f1d1d779f96be4a2aecfb836c8ba0c08f2b3c0d2e6b4e"
+    },
+    "revised": {
+      "urls": [
+        "https://web.archive.org/web/20230601215952id_/https://nvca.org/wp-content/uploads/2023/03/NVCA-2020-Voting-Agreement-March-2022-update-2.docx"
+      ],
+      "sha256": "e31450627887df4a63f655f02b5db222c4443cda33100dfc13b5e2ae016bfcf1"
+    },
+    "expected": "success"
+  },
+  {
+    "id": "nvca-rofra-2024-to-2026",
+    "licence": "NVCA free model documents (no explicit licence; fetched, not redistributed)",
+    "structure": "tables, footnotes 37\u219230, REF fields",
+    "original": {
+      "urls": [
+        "https://web.archive.org/web/20250514032311id_/https://nvca.org/wp-content/uploads/2024/10/Model-ROFRA-10-24-2024-1.docx"
+      ],
+      "sha256": "277726db9ebb6c0566b24d01032878b36591fcc4de9179739e7765390c93c2d0"
+    },
+    "revised": {
+      "urls": [
+        "https://web.archive.org/web/20260721103245id_/https://nvca.org/wp-content/uploads/2026/06/Right-of-First-Refusal-and-Co-Sale-Agreement-Updated-April-2026.docx"
+      ],
+      "sha256": "5d7c03bab4d06df9ad52419c73f5ce3682f89cc427123f323c3e9ef517628cda"
+    },
+    "expected": "success"
+  },
+  {
+    "id": "nvca-indemnification-2020-to-2021",
+    "licence": "NVCA free model documents (no explicit licence; fetched, not redistributed)",
+    "structure": "headers/footers, REF fields; one bracketed clause un-bracketed",
+    "original": {
+      "urls": [
+        "https://web.archive.org/web/20200803114124id_/https://nvca.org/wp-content/uploads/2020/07/NVCA-2020-Indemnification-Agreement.docx"
+      ],
+      "sha256": "293fd816419af042c97e87fd8c197d5aeb511cc0373483c5b8052d76af239eba"
+    },
+    "revised": {
+      "urls": [
+        "https://web.archive.org/web/20230928065520id_/https://nvca.org/wp-content/uploads/2021/12/NVCA-2020-Indemnification-Agreement.docx"
+      ],
+      "sha256": "f9b61b4d99e245573de41d9469925b4332f871ec0e6ac6593055cdfe17825300"
+    },
+    "expected": "success"
+  },
+  {
+    "id": "nvca-term-sheet-2020-jul-to-aug",
+    "licence": "NVCA free model documents (no explicit licence; fetched, not redistributed)",
+    "structure": "tables, footnotes 58\u219229 (restructured), 6 body lines changed",
+    "original": {
+      "urls": [
+        "https://web.archive.org/web/20200803120155id_/https://nvca.org/wp-content/uploads/2020/07/NVCA-2020-Term-Sheet.docx"
+      ],
+      "sha256": "077d7351e7dae73f53efeb77f44620f543decc4d7555c5f9bd0e868c3392c1e8"
+    },
+    "revised": {
+      "urls": [
+        "https://web.archive.org/web/20250722033635id_/https://nvca.org/wp-content/uploads/2020/08/NVCA-2020-Term-Sheet.docx"
+      ],
+      "sha256": "20664ff683e63a71f868e79bef482b76722ce478b3590a813f739d47f87b5bff"
+    },
+    "expected": "success"
+  },
+  {
+    "id": "nvca-tto-lifesci-term-sheet-2022",
+    "licence": "NVCA free model documents (no explicit licence; fetched, not redistributed)",
+    "structure": "tables, 41 footnotes, content controls, numbering; one paragraph deleted",
+    "original": {
+      "urls": [
+        "https://web.archive.org/web/20250722033507id_/https://nvca.org/wp-content/uploads/2022/11/TTO-and-VC-Early-Stage-Life-Science-Term-Sheet-11-19-22-launch.docx"
+      ],
+      "sha256": "ad8bcd6cdd593f52388b553777f616f26174b5c509b8ca0acf55d31fc1086f9e"
+    },
+    "revised": {
+      "urls": [
+        "https://web.archive.org/web/20230120133205id_/https://nvca.org/wp-content/uploads/2022/11/TTO-and-VC-Early-Stage-Life-Science-Term-Sheet-11-21-22-launch.docx"
+      ],
+      "sha256": "8e8f6b2f3ff1c4ed8cacacd1e6c3ea5a24d1c21d84166491c8977360c6e023e2"
+    },
+    "expected": "success"
+  },
+  {
+    "id": "nvca-pipe-rra-2024-to-2025",
+    "licence": "NVCA free model documents (no explicit licence; fetched, not redistributed)",
+    "structure": "6 tables, numbering, footnotes, REF fields",
+    "original": {
+      "urls": [
+        "https://web.archive.org/web/20240802013313id_/https://nvca.org/wp-content/uploads/2024/07/Model-PIPE-Registration-Rights-Agreement-US-Issuer-.docx"
+      ],
+      "sha256": "c1480a36ecc285acef157fa80afa81fff350272ab459dbd29201fe62e1d212a4"
+    },
+    "revised": {
+      "urls": [
+        "https://web.archive.org/web/20250722010644id_/https://nvca.org/wp-content/uploads/2024/11/3.-Model-PIPE-Registration-Rights-Agreement-US-Issuer-Jun-2025-Rev.docx"
+      ],
+      "sha256": "291dfa0a3a051996d9d73bcd1ee0f59698e04afd4a6d55b99ac96f0feaa00210"
+    },
+    "expected": "error:UnsupportedContent:UNSUPPORTED_TEXT_BOX_REVISION"
+  },
+  {
+    "id": "nvca-mrl-2020-to-2025",
+    "licence": "NVCA free model documents (no explicit licence; fetched, not redistributed)",
+    "structure": "control: body text identical, resaved with new namespaces and editing ids",
+    "original": {
+      "urls": [
+        "https://web.archive.org/web/20200803124248id_/https://nvca.org/wp-content/uploads/2020/07/NVCA-2020-Management-Rights-Letter-1.docx"
+      ],
+      "sha256": "944c37a64b69477da044954a22a7cc172c01eff1cf25bc4ba90cf35792ce05c3"
+    },
+    "revised": {
+      "urls": [
+        "https://web.archive.org/web/20260801215915id_/https://nvca.org/wp-content/uploads/2025/12/NVCA-2020-Management-Rights-Letter-1-1.docx"
+      ],
+      "sha256": "9661d2a68ca20ee77cf553f1ec5804f08147e7e4c35f5a03938e76a778083e8b"
+    },
+    "expected": "success"
+  },
+  {
+    "id": "ukgov-msc-core-terms-v2.1-to-v2.2A",
+    "licence": "Open Government Licence v3.0",
+    "structure": "TOC, ~780 REF fields with renamed bookmarks, tables 6\u21923, numbering, content controls; heavy rewrite (stress)",
+    "original": {
+      "urls": [
+        "https://web.archive.org/web/20241108011850id_/https://assets.publishing.service.gov.uk/media/64c8c2c8d8b1a70011b05e58/Model_Services_Contract_v.2.1_-_Core_Terms__E_W_.docx"
+      ],
+      "sha256": "b2291e488dbdced6c3882498f6d62b04654bb401597e23c73352416fea673c4e"
+    },
+    "revised": {
+      "urls": [
+        "https://web.archive.org/web/20260113172330id_/https://assets.publishing.service.gov.uk/media/68af256b969253904d1558e5/MSC_-_Core_Terms_-_E_W_-_Word_v2.2A_2025.DOCX"
+      ],
+      "sha256": "43c7e8b70daf21779253921143b6bc71419ec3b59dba1071469cdc5f557a7f8e"
+    },
+    "expected": "proofFailure:acceptParagraphProperties,acceptParagraphTopology,formattingFidelity"
+  },
+  {
+    "id": "cp-csa-full-v1-to-v2.1",
+    "licence": "CC BY 4.0 (Common Paper)",
+    "structure": "tables 5\u21927, headers/footers; major revision",
+    "original": {
+      "urls": [
+        "https://commonpaper.com/wp-content/uploads/2023/06/Common-Paper-Cloud-Service-Agreement-v1-cover-page-and-standard-terms.docx",
+        "https://web.archive.org/web/20230922072724id_/https://commonpaper.com/wp-content/uploads/2023/06/Common-Paper-Cloud-Service-Agreement-v1-cover-page-and-standard-terms.docx"
+      ],
+      "sha256": "65d930fff2c73166070d613f29349ce33f3298b5c1cb99026009986f86e2a08f"
+    },
+    "revised": {
+      "urls": [
+        "https://commonpaper.com/wp-content/uploads/2024/11/Common-Paper-Cloud-Service-Agreement-v2.1-cover-page-and-standard-terms.docx",
+        "https://web.archive.org/web/20260606060641id_/https://commonpaper.com/wp-content/uploads/2024/11/Common-Paper-Cloud-Service-Agreement-v2.1-cover-page-and-standard-terms.docx"
+      ],
+      "sha256": "cb72dad74b3af676307ffc7359f616ee696481a3928d55f7c5fdae490b943587"
+    },
+    "expected": "success"
+  },
+  {
+    "id": "cp-csa-coverpage-v2.1-to-v3.0",
+    "licence": "CC BY 4.0 (Common Paper)",
+    "structure": "7 tables, headers/footers; edits inside table cells",
+    "original": {
+      "urls": [
+        "https://commonpaper.com/wp-content/uploads/2024/11/Common-Paper-Cloud-Service-Agreement-v2.1-cover-page.docx",
+        "https://web.archive.org/web/20260606060742id_/https://commonpaper.com/wp-content/uploads/2024/11/Common-Paper-Cloud-Service-Agreement-v2.1-cover-page.docx"
+      ],
+      "sha256": "a9d7dd32cfbad3537920a233a6c7ed5486cb0b6acde8beb1955280c7299a2930"
+    },
+    "revised": {
+      "urls": [
+        "https://commonpaper.com/wp-content/uploads/2026/10/Common-Paper-Cloud-Service-Agreement-v3.0-cover-page.docx",
+        "https://web.archive.org/web/20261203072406id_/https://commonpaper.com/wp-content/uploads/2026/10/Common-Paper-Cloud-Service-Agreement-v3.0-cover-page.docx"
+      ],
+      "sha256": "29232ff643a6be61c697bee2e32e14dc74b4eac1af5171bcb0b3f178bc577b90"
+    },
+    "expected": "success"
+  },
+  {
+    "id": "cp-csa-sla-coverpage-v2.0-to-v2.1",
+    "licence": "CC BY 4.0 (Common Paper)",
+    "structure": "8 tables; one changed word",
+    "original": {
+      "urls": [
+        "https://commonpaper.com/wp-content/uploads/2024/09/Common-Paper-Cloud-Service-Agreement-SLA-v2.0-cover-page.docx",
+        "https://web.archive.org/web/20261203072455id_/https://commonpaper.com/wp-content/uploads/2024/09/Common-Paper-Cloud-Service-Agreement-SLA-v2.0-cover-page.docx"
+      ],
+      "sha256": "c7fc8bdf60cee2b49a8afa0888b12e75f9fe2ffbd60c74d55b2764d9def699fe"
+    },
+    "revised": {
+      "urls": [
+        "https://commonpaper.com/wp-content/uploads/2024/11/Common-Paper-Cloud-Service-Agreement-SLA-v2.1-cover-page.docx",
+        "https://web.archive.org/web/20260606060742id_/https://commonpaper.com/wp-content/uploads/2024/11/Common-Paper-Cloud-Service-Agreement-SLA-v2.1-cover-page.docx"
+      ],
+      "sha256": "6bae4f9c57a1d2c768d3b3a2c6237b52a880d6893433bd07dfbfdab3b04bcd28"
+    },
+    "expected": "success"
+  },
+  {
+    "id": "bonterms-nda-playbook-2025-02-to-2025-10",
+    "licence": "CC0 1.0 / public domain (Bonterms)",
+    "structure": "one table removed (4\u21923), numbering",
+    "original": {
+      "urls": [
+        "https://web.archive.org/web/20250504112934id_/https://bonterms.com/wp-content/uploads/2025/02/Playbook-for-Bonterms-NDA-2025-02-25.docx"
+      ],
+      "sha256": "cbea993f40a2a67db8ab52f5fca762c766b8b11a571c6ed30d087aaa725dd585"
+    },
+    "revised": {
+      "urls": [
+        "https://web.archive.org/web/20251103064047id_/https://bonterms.com/wp-content/uploads/2025/10/Playbook-for-Bonterms-NDA-2025-10-07.docx"
+      ],
+      "sha256": "1a3f3521ea021b53e0bd08b50362d1c6c66d5f2640afe2feec259a08c6b64dc7"
+    },
+    "expected": "success"
+  },
+  {
+    "id": "bonterms-cloud-toolkit-2022-07-to-2023-08",
+    "licence": "CC0 1.0 / public domain (Bonterms)",
+    "structure": "5 tables, footer, numbering",
+    "original": {
+      "urls": [
+        "https://web.archive.org/web/20220809121255id_/https://bonterms.com/wp-content/uploads/2022/07/Toolkit-of-Additional-Terms-for-Bonterms-Cloud-Terms-and-SLA-2022-07-14.docx"
+      ],
+      "sha256": "32e0c60a31fae1318c2be202141af839a7c43ed239e4d9c6b65dbffc88836470"
+    },
+    "revised": {
+      "urls": [
+        "https://web.archive.org/web/20231020162758id_/https://bonterms.com/wp-content/uploads/2023/09/Toolkit-of-Additional-Terms-for-Bonterms-Cloud-Terms-and-SLA-2023-08-31.docx"
+      ],
+      "sha256": "b081506c05a07371b76660595226c040dd49a16f4d91153a2b58eb6d4b2439db"
+    },
+    "expected": "proofFailure:formattingFidelity"
+  },
+  {
+    "id": "yc-safe-cap-us-to-cayman",
+    "licence": "CC BY-ND 4.0 (fetched and compared, not redistributed)",
+    "structure": "variant: headers/footers, numbering 8\u219230; edits spread through most paragraphs",
+    "original": {
+      "urls": [
+        "https://bookface-static.ycombinator.com/assets/ycdc/Postmoney%20Safe%20-%20Valuation%20Cap%20Only%20-%20FINAL-f2a64add6d21039ab347ee2e7194141a4239e364ffed54bad0fe9cf623bf1691.docx"
+      ],
+      "sha256": "185d24f5bcf13acdf1419bf1d420771088da5dea3b3f3e0cdc7fa5df643649c4"
+    },
+    "revised": {
+      "urls": [
+        "https://bookface-static.ycombinator.com/assets/ycdc/Postmoney%20Safe%20-%20Valuation%20Cap%20Only%20(Cayman)%20FINAL-7b3206e15466942b218b31118667593d735ee05a39d5390ad78dc7cc74310d33.docx"
+      ],
+      "sha256": "fb96495b334dee60aaedde4f053b18e994055fecfc545a03cd06e10df2cced72"
+    },
+    "expected": "success"
+  },
+  {
+    "id": "seriesseedfi-sha-small-investors-2020-to-2021",
+    "licence": "SeriesSeed.fi templates, Creative Commons Attribution 3.0 (README.txt at commit 17bc8e35); fetched, not redistributed",
+    "structure": "~398 paragraphs, 7 tables, 3 header/footer parts, 111 field instructions, comments",
+    "original": {
+      "urls": [
+        "https://web.archive.org/web/20261207032047id_/https://raw.githubusercontent.com/seriesseedfi/seriesseedfi_documents/363609b09c17dab451cedca970ba5942f8f65b80/StartupTools%20FI%20-%20Shareholders'%20Agreement%20(only%20small%20investors)%202020-11-10.docx",
+        "https://raw.githubusercontent.com/seriesseedfi/seriesseedfi_documents/363609b09c17dab451cedca970ba5942f8f65b80/StartupTools%20FI%20-%20Shareholders'%20Agreement%20(only%20small%20investors)%202020-11-10.docx"
+      ],
+      "sha256": "e51a160ad82183d98fa5a1b55d13199942015c78ead3a0d55efeff8784bca6c0"
+    },
+    "revised": {
+      "urls": [
+        "https://web.archive.org/web/20261207032127id_/https://raw.githubusercontent.com/seriesseedfi/seriesseedfi_documents/17bc8e35b987f17eab083ec69903fccb81c62d43/seriesseed.fi%20StartupTools%20FI%20-%20Shareholders'%20Agreement%20(only%20small%20investors)%202021-03-09.docx",
+        "https://raw.githubusercontent.com/seriesseedfi/seriesseedfi_documents/17bc8e35b987f17eab083ec69903fccb81c62d43/seriesseed.fi%20StartupTools%20FI%20-%20Shareholders'%20Agreement%20(only%20small%20investors)%202021-03-09.docx"
+      ],
+      "sha256": "90c08659e19ec1a3a473311bfcc6d0d374ca4a645d878e80af26afc52cc22c90"
+    },
+    "expected": "success"
+  },
+  {
+    "id": "seriesseedfi-sha-vc-lead-2020-to-2021",
+    "licence": "SeriesSeed.fi templates, Creative Commons Attribution 3.0 (README.txt at commit 17bc8e35); fetched, not redistributed",
+    "structure": "~418 paragraphs, 7 tables, 3 header/footer parts, 111 field instructions, comments",
+    "original": {
+      "urls": [
+        "https://web.archive.org/web/20261207032217id_/https://raw.githubusercontent.com/seriesseedfi/seriesseedfi_documents/363609b09c17dab451cedca970ba5942f8f65b80/StartupTools%20FI%20-%20Shareholders'%20Agreement%20(with%20vc%20lead%20investor)%202020-11-10.docx",
+        "https://raw.githubusercontent.com/seriesseedfi/seriesseedfi_documents/363609b09c17dab451cedca970ba5942f8f65b80/StartupTools%20FI%20-%20Shareholders'%20Agreement%20(with%20vc%20lead%20investor)%202020-11-10.docx"
+      ],
+      "sha256": "ad605632c38bd8769fee3a288f13c3c7734298b410b9eaf339ff0fd964351f98"
+    },
+    "revised": {
+      "urls": [
+        "https://web.archive.org/web/20261207032230id_/https://raw.githubusercontent.com/seriesseedfi/seriesseedfi_documents/17bc8e35b987f17eab083ec69903fccb81c62d43/seriesseed.fi%20StartupTools%20FI%20-%20Shareholders'%20Agreement%20(with%20vc%20lead%20investor)%202021-03-09.docx",
+        "https://raw.githubusercontent.com/seriesseedfi/seriesseedfi_documents/17bc8e35b987f17eab083ec69903fccb81c62d43/seriesseed.fi%20StartupTools%20FI%20-%20Shareholders'%20Agreement%20(with%20vc%20lead%20investor)%202021-03-09.docx"
+      ],
+      "sha256": "2cf76cb992276e41f4014e2f010f0b2dddaaa645cdd6c23187144cc3446cfc38"
+    },
+    "expected": "success"
+  },
+  {
+    "id": "seriesseedfi-sha-no-investors-2020-to-2021",
+    "licence": "SeriesSeed.fi templates, Creative Commons Attribution 3.0 (README.txt at commit 17bc8e35); fetched, not redistributed",
+    "structure": "~361 paragraphs, 5 tables, 3 header/footer parts, 104 field instructions, comments",
+    "original": {
+      "urls": [
+        "https://web.archive.org/web/20261207032245id_/https://raw.githubusercontent.com/seriesseedfi/seriesseedfi_documents/363609b09c17dab451cedca970ba5942f8f65b80/StartupTools%20FI%20-%20Shareholders'%20Agreement%20(without%20investors)%202020-11-10.docx",
+        "https://raw.githubusercontent.com/seriesseedfi/seriesseedfi_documents/363609b09c17dab451cedca970ba5942f8f65b80/StartupTools%20FI%20-%20Shareholders'%20Agreement%20(without%20investors)%202020-11-10.docx"
+      ],
+      "sha256": "07ec778d9f1ac5db05287d91f0cf3e20a2a8dd4fefaee7b0c26eb034d24e7fe9"
+    },
+    "revised": {
+      "urls": [
+        "https://web.archive.org/web/20261207032409id_/https://raw.githubusercontent.com/seriesseedfi/seriesseedfi_documents/17bc8e35b987f17eab083ec69903fccb81c62d43/seriesseed.fi%20StartupTools%20FI%20-%20Shareholders'%20Agreement%20(without%20investors)%202021-03-09.docx",
+        "https://raw.githubusercontent.com/seriesseedfi/seriesseedfi_documents/17bc8e35b987f17eab083ec69903fccb81c62d43/seriesseed.fi%20StartupTools%20FI%20-%20Shareholders'%20Agreement%20(without%20investors)%202021-03-09.docx"
+      ],
+      "sha256": "a3edb3f57f97e9e88dc0028e04b5e05ef5ec60b2fda915c2b53bc2c86d24b5a8"
+    },
+    "expected": "proofFailure:acceptText,formattingFidelity"
+  },
+  {
+    "id": "nhs-subcontract-full-2024-to-2025",
+    "licence": "NHS England, Open Government Licence v3.0 (england.nhs.uk terms and conditions); fetched, not redistributed",
+    "structure": "~1124 paragraphs, 39 tables, 6 header/footer parts, 17 field instructions",
+    "original": {
+      "urls": [
+        "https://web.archive.org/web/20250217120540id_/https://www.england.nhs.uk/wp-content/uploads/2024/02/13-NHS-template-sub-contract-for-the-provision-of-clinical-services-for-use-with-the-NHSSC-2024-to-2025-full-l.docx",
+        "https://www.england.nhs.uk/wp-content/uploads/2024/02/13-NHS-template-sub-contract-for-the-provision-of-clinical-services-for-use-with-the-NHSSC-2024-to-2025-full-l.docx"
+      ],
+      "sha256": "0cae073d7aac5781a012cc0b5fd33886c0f870c8a7259cf5f667120861115b8f"
+    },
+    "revised": {
+      "urls": [
+        "https://web.archive.org/web/20250501212921id_/https://www.england.nhs.uk/wp-content/uploads/2025/04/013-nhssc-fl-sub-con-fl-2526.docx",
+        "https://www.england.nhs.uk/wp-content/uploads/2025/04/013-nhssc-fl-sub-con-fl-2526.docx"
+      ],
+      "sha256": "69e0ed70e224e12b579ae5a9774f13ecf09a741123dfbfadd1a19771f87aedbc"
+    },
+    "expected": "error:ComparisonProofFailure:ANCILLARY_STORY_UNSAFE"
+  },
+  {
+    "id": "nhs-subcontract-multi-head-2024-to-2025",
+    "licence": "NHS England, Open Government Licence v3.0 (england.nhs.uk terms and conditions); fetched, not redistributed",
+    "structure": "~1156 paragraphs, 40 tables, 4 header/footer parts, 27 field instructions",
+    "original": {
+      "urls": [
+        "https://web.archive.org/web/20250217143854id_/https://www.england.nhs.uk/wp-content/uploads/2024/02/17-NHS-template-sub-contract-for-the-provision-of-clinical-services-for-use-with-the-NHSSC-2024-to-2025-full-l.docx",
+        "https://www.england.nhs.uk/wp-content/uploads/2024/02/17-NHS-template-sub-contract-for-the-provision-of-clinical-services-for-use-with-the-NHSSC-2024-to-2025-full-l.docx"
+      ],
+      "sha256": "af7125545a39b7ef8a183302a5e94fb817e6ac93d826dfed4b367240d6d13ff4"
+    },
+    "revised": {
+      "urls": [
+        "https://web.archive.org/web/20250501212639id_/https://www.england.nhs.uk/wp-content/uploads/2025/04/017-nhssc-fl-sub-con-mult-head-providers-2526.docx",
+        "https://www.england.nhs.uk/wp-content/uploads/2025/04/017-nhssc-fl-sub-con-mult-head-providers-2526.docx"
+      ],
+      "sha256": "73be660b38fb71a5ccfb0b34717b1daacec2bb3a11a20752bd97bef13f5a8d96"
+    },
+    "expected": "proofFailure:formattingFidelity"
+  },
+  {
+    "id": "nhs-subcontract-shorter-2024-to-2025",
+    "licence": "NHS England, Open Government Licence v3.0 (england.nhs.uk terms and conditions); fetched, not redistributed",
+    "structure": "~535 paragraphs, 26 tables, 12 header/footer parts, 2 field instructions",
+    "original": {
+      "urls": [
+        "https://web.archive.org/web/20250217120436id_/https://www.england.nhs.uk/wp-content/uploads/2024/02/14-NHS-template-sub-contract-for-the-provision-of-clinical-services-for-use-with-the-NHSSC-2024-to-2025-shorte-1.docx",
+        "https://www.england.nhs.uk/wp-content/uploads/2024/02/14-NHS-template-sub-contract-for-the-provision-of-clinical-services-for-use-with-the-NHSSC-2024-to-2025-shorte-1.docx"
+      ],
+      "sha256": "b2ff3b39465df4b60aad66ba8ebefeaf2dbd46178eff30197bb35675494e20ad"
+    },
+    "revised": {
+      "urls": [
+        "https://web.archive.org/web/20250501212657id_/https://www.england.nhs.uk/wp-content/uploads/2025/04/014-nhssc-sf-sub-con-2526.docx",
+        "https://www.england.nhs.uk/wp-content/uploads/2025/04/014-nhssc-sf-sub-con-2526.docx"
+      ],
+      "sha256": "a70ad03263db5cc0cf4ecaa00a968d020dad862c93967929d31e7cabb297f418"
+    },
+    "expected": "proofFailure:formattingFidelity"
+  },
+  {
+    "id": "nhs-standard-contract-particulars-full-2024-to-2025",
+    "licence": "NHS England, Open Government Licence v3.0 (england.nhs.uk terms and conditions); fetched, not redistributed",
+    "structure": "~1579 paragraphs, 45 tables, 11 header/footer parts, 48 field instructions",
+    "original": {
+      "urls": [
+        "https://web.archive.org/web/20260311104915id_/https://www.england.nhs.uk/wp-content/uploads/2024/02/02-NHS-Standard-Contract-2024-to-2025-Particulars-full-length-version-2-April-2024.docx",
+        "https://www.england.nhs.uk/wp-content/uploads/2024/02/02-NHS-Standard-Contract-2024-to-2025-Particulars-full-length-version-2-April-2024.docx"
+      ],
+      "sha256": "ea721543e8c135fdfe5cf0ba1cc41cbc0f0345c62d28c5de5b80a220530299d7"
+    },
+    "revised": {
+      "urls": [
+        "https://web.archive.org/web/20250720145414id_/https://www.england.nhs.uk/wp-content/uploads/2025/05/02-nhssc-2526-full-length-particulars-final.docx",
+        "https://www.england.nhs.uk/wp-content/uploads/2025/05/02-nhssc-2526-full-length-particulars-final.docx"
+      ],
+      "sha256": "69f1ab342247d1ea64ed6f223dd9d1161e59d9b2038a7017de81e083a889beb9"
+    },
+    "expected": "error:ComparisonProofFailure:ANCILLARY_STORY_UNSAFE"
+  },
+  {
+    "id": "nhs-standard-contract-particulars-shorter-2024-to-2025",
+    "licence": "NHS England, Open Government Licence v3.0 (england.nhs.uk terms and conditions); fetched, not redistributed",
+    "structure": "~766 paragraphs, 21 tables, 8 header/footer parts, 3 field instructions",
+    "original": {
+      "urls": [
+        "https://web.archive.org/web/20240606142805id_/https://www.england.nhs.uk/wp-content/uploads/2024/02/05-NHS-Standard-Contract-2024-to-2025-Particulars-shorter-form--version-1--February-2024.docx",
+        "https://www.england.nhs.uk/wp-content/uploads/2024/02/05-NHS-Standard-Contract-2024-to-2025-Particulars-shorter-form--version-1--February-2024.docx"
+      ],
+      "sha256": "9f2f25f1552518c8838263985cdc575eef5ec26d51f2958c4ee092299d82a6c5"
+    },
+    "revised": {
+      "urls": [
+        "https://web.archive.org/web/20250721201511id_/https://www.england.nhs.uk/wp-content/uploads/2025/04/05-nhssc-2526-shorter-form-particulars-v2.docx",
+        "https://www.england.nhs.uk/wp-content/uploads/2025/04/05-nhssc-2526-shorter-form-particulars-v2.docx"
+      ],
+      "sha256": "cd86d7defd7e98d5a9391a564f3034050a3273065f501f2688f59ecb9b0800bd"
+    },
+    "expected": "proofFailure:formattingFidelity"
+  },
+  {
+    "id": "nhs-subcontract-schedule-6e-2024-to-2025",
+    "licence": "NHS England, Open Government Licence v3.0 (england.nhs.uk terms and conditions); fetched, not redistributed",
+    "structure": "~247 paragraphs, 2 tables, 2 header/footer parts",
+    "original": {
+      "urls": [
+        "https://web.archive.org/web/20250217120932id_/https://www.england.nhs.uk/wp-content/uploads/2024/02/15-NHS-template-sub-contract-for-use-with-the-NHSSC-2024-2025-shorter-form-schedule-6E.docx",
+        "https://www.england.nhs.uk/wp-content/uploads/2024/02/15-NHS-template-sub-contract-for-use-with-the-NHSSC-2024-2025-shorter-form-schedule-6E.docx"
+      ],
+      "sha256": "82185999eee75d22f7ddbc499415a42c986badc7111073232389c7dff6a1fa9f"
+    },
+    "revised": {
+      "urls": [
+        "https://web.archive.org/web/20250501212654id_/https://www.england.nhs.uk/wp-content/uploads/2025/04/015-nhssc-sf-sub-con-sched-6e-2526.docx",
+        "https://www.england.nhs.uk/wp-content/uploads/2025/04/015-nhssc-sf-sub-con-sched-6e-2526.docx"
+      ],
+      "sha256": "0d9bcbea001e20f00612a18e2fa2edcaaed1512188e02fd3426c693cd09414fe"
+    },
+    "expected": "proofFailure:formattingFidelity"
+  },
+  {
+    "id": "ukgov-msc-schedules-ew-v2.2-to-v2.2A",
+    "licence": "GOV.UK Crown copyright, Open Government Licence v3.0; fetched, not redistributed",
+    "structure": "~12634 paragraphs, 127 tables, 115 header/footer parts, 2854 field instructions",
+    "original": {
+      "urls": [
+        "https://web.archive.org/web/20250420205654id_/https://assets.publishing.service.gov.uk/media/67b486404a80c6718b55bec5/MSC_-_Consolidated_Schedules_-_E_W_-_Word_v2.2_2025.docx"
+      ],
+      "sha256": "b29bcab415ed6154c2d1b3813f1664cb348eff9771c42d2e44ef876dc8971483"
+    },
+    "revised": {
+      "urls": [
+        "https://web.archive.org/web/20261207032532id_/https://assets.publishing.service.gov.uk/media/68af2675960e2d135b4c8eb6/MSC_-_Consolidated_Schedules_-_E_W_-_Word_v2.2A_2025.docx",
+        "https://assets.publishing.service.gov.uk/media/68af2675960e2d135b4c8eb6/MSC_-_Consolidated_Schedules_-_E_W_-_Word_v2.2A_2025.docx"
+      ],
+      "sha256": "49f6edd53f0d7987bb21c403c750004c5515fcafb5eeed093acaab559ba3fb17"
+    },
+    "expected": "success"
+  }
+]

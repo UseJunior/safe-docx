@@ -16,6 +16,8 @@ import {
 } from './cli-options.js';
 import { compileMarkdoc, validateMarkdocAgainstSource } from './compile.js';
 import { lintCreationSource, runCreateCommand } from './create/cli-create.js';
+import { formatBareCrossReference } from './create/bare-references.js';
+import { NOTES_MODES, type NotesMode } from './create/notes.js';
 import { runPullCommand } from './create/cli-pull.js';
 import { CliUsageError, DocxMarkdocError } from './errors.js';
 import { exportEditPairs } from './export.js';
@@ -86,12 +88,20 @@ async function dispatch(command: string | undefined, args: string[], io: CliIo):
     for (const kept of result.crossReferences.keptAsText) {
       io.stderr(`warning XREF_KEPT_AS_TEXT: ${kept.location}: REF field "${kept.instruction}" imported as its cached text (${kept.reason}); compile leaves it untouched and refuses edits that would rewrite it.\n`);
     }
+    // Inline content controls import as plain text; say which text compile protects (#1748).
+    for (const control of result.contentControls.protected) {
+      const name = [control.alias && `"${control.alias}"`, control.tag && `tag "${control.tag}"`].filter(Boolean).join(', ');
+      io.stderr(`note CONTENT_CONTROL_PROTECTED: ${control.location}: content control${name ? ` ${name}` : ''} holds "${control.text}"; compile keeps it as it is, edits the text around it and refuses edits inside it.\n`);
+    }
+    for (const paragraph of result.contentControls.readOnly) {
+      io.stderr(`warning CONTENT_CONTROL_READ_ONLY: ${paragraph.location}: paragraph holds a content control compile cannot edit beside (${paragraph.reason}); compile refuses edits to it.\n`);
+    }
     return 0;
   }
 
   if (command === 'validate') {
     const parsed = parseCommandArgs(
-      { command, positionalNames: '<document.mdoc> [anchored.docx]', minPositional: 1, maxPositional: 2, booleans: ['--create'], values: ['--style-profile'] },
+      { command, positionalNames: '<document.mdoc> [anchored.docx]', minPositional: 1, maxPositional: 2, booleans: ['--create', '--fail-on-bare-xref'], values: ['--style-profile', '--notes'] },
       args,
     );
     const [markdocPath, sourcePath] = parsed.positional;
@@ -100,11 +110,20 @@ async function dispatch(command: string | undefined, args: string[], io: CliIo):
       // every existing file keeps exactly the result it had.
       if (sourcePath) throw new CliUsageError('validate --create takes one Markdoc file; an anchored source applies only to brownfield Markdoc.', command);
       const profilePath = parsed.values.get('--style-profile');
-      const result = await lintCreationSource(markdocPath!, profilePath === undefined ? {} : { profilePath });
+      const notes = parsed.values.get('--notes');
+      if (notes !== undefined && !(NOTES_MODES as readonly string[]).includes(notes)) throw new CliUsageError(`--notes requires ${NOTES_MODES.join(', ')}.`, command);
+      const result = await lintCreationSource(markdocPath!, {
+        ...(profilePath === undefined ? {} : { profilePath }),
+        ...(notes === undefined ? {} : { notes: { mode: notes as NotesMode } }),
+        failOnBareXref: parsed.booleans.has('--fail-on-bare-xref'),
+      });
+      for (const warning of result.warnings ?? []) io.stderr(`${formatBareCrossReference(warning)}\n`);
       io.stdout(`${JSON.stringify(result, null, 2)}\n`);
       return 0;
     }
+    if (parsed.booleans.has('--fail-on-bare-xref')) throw new CliUsageError('--fail-on-bare-xref applies only with --create.', command);
     if (parsed.values.has('--style-profile')) throw new CliUsageError('--style-profile applies only with --create.', command);
+    if (parsed.values.has('--notes')) throw new CliUsageError('--notes applies only with --create.', command);
     const markdoc = await readFile(markdocPath!, 'utf8');
     const result = sourcePath
       ? await validateMarkdocAgainstSource(await readFile(sourcePath), markdoc, { onWarning: writeWarning })
@@ -125,6 +144,7 @@ async function dispatch(command: string | undefined, args: string[], io: CliIo):
 
   if (command === 'create') {
     const result = await runCreateCommand(args);
+    for (const warning of result.warnings) io.stderr(`${formatBareCrossReference(warning)}\n`);
     io.stdout(`${result.summary}\n`);
     return 0;
   }
@@ -207,6 +227,7 @@ async function dispatch(command: string | undefined, args: string[], io: CliIo):
       ...(flags.includeInternalComments ? { dangerouslyIncludeInternalComments: true } : {}),
       ...(hasAnnotationProfile ? { annotationPresentation } : {}),
       ...(hasCliOverride ? { configurationSource: 'cli' } : {}),
+      ...(flags.maxParagraphs === undefined ? {} : { maxParagraphs: flags.maxParagraphs }),
     });
     if (command === 'compile') {
       if (!result.certificate.deliveryReady) {

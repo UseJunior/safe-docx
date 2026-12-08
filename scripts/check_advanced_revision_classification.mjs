@@ -55,6 +55,8 @@ const REQUIRED_ELEMENT_ANCHORS = new Map(Object.entries({
   'selected footer story revisions': [],
   'unselected header story revisions': [],
   'unselected footer story revisions': [],
+  'numbering level pPrChange': ['ECMA-PART1-17-9-22', 'ECMA-PART1-17-13-5-29'],
+  'numbering level rPrChange': ['ECMA-PART1-17-9-6', 'ECMA-PART1-17-13-5-31'],
 }));
 
 export function parseRevisionVocabulary(source) {

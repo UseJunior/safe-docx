@@ -2,15 +2,16 @@ import type { WmlElement } from '@usejunior/docx-core';
 import {
   buildSectPrBaseSnapshot,
   childElements,
+  countOperation,
   DEFAULT_MOVE_DETECTION_SETTINGS,
   findParagraphByBookmarkId,
   getParagraphRuns,
 } from '@usejunior/docx-core';
 import type { RevisionAttributionRange } from '../compare-types.js';
 import { getChangedPropertyNames } from '../propertyNaming.js';
-import { alignComparisonSequences, tokenizeComparisonText } from '../textAlignment.js';
+import { alignKeyedSequences, tokenizeComparisonText } from '../textAlignment.js';
 import {
-  countWords,
+  countWhitespaceWords,
   normalizedWordSequence,
   wordSequenceSimilarity,
 } from '../textSimilarity.js';
@@ -39,7 +40,14 @@ import {
   type TaggedMoveRelation,
   type TaggedNode,
 } from './taggedTree.js';
+import { recordDegradation } from '../degradations.js';
+import { compareCodeUnits } from '@usejunior/docx-core';
+import { appendAll } from '@usejunior/docx-core';
+import { currentTimeBudget } from '../timeBudget.js';
+import { anchorLcsPairs, internKeys, preferenceIsUniform } from './anchorAlignment.js';
+import { weightedLcsPairs } from '../weightedAlignment.js';
 
+const WML_NAMESPACE = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const PROPERTY_SCOPE_BY_CONTAINER: Readonly<Record<string, { child: string; scope: PropertyScope }>> = {
   r: { child: 'rPr', scope: 'run' },
   p: { child: 'pPr', scope: 'paragraph' },
@@ -95,8 +103,33 @@ function semanticAttributeSignature(element: WmlElement): string {
     })
     .map((attribute) => [attribute.namespaceURI ?? '', attribute.localName ?? attribute.name, attribute.value])
     .sort(([leftNamespace, leftName], [rightNamespace, rightName]) =>
-      `${leftNamespace}:${leftName}`.localeCompare(`${rightNamespace}:${rightName}`)));
+      compareCodeUnits(`${leftNamespace}:${leftName}`, `${rightNamespace}:${rightName}`)));
 }
+/**
+ * The identity of a subtree for alignment: subtreeSignature's structure and
+ * text, but with each element's attributes read through
+ * semanticAttributeSignature, so revision-session stamps (w:rsid*,
+ * w14:paraId/textId) do not decide identity. subtreeSignature itself stays
+ * exact: the projection proof needs it. Without this, two copies of a
+ * textless run that differ only in w:rsidRPr (a footnote citation in a
+ * re-saved document) failed to align, were emitted as deleted plus inserted,
+ * and cited one note twice, which Word refuses as corrupt
+ * (nvca-coi-2024-to-2025).
+ */
+function alignmentSubtreeSignature(element: WmlElement): string {
+  let ownText = '';
+  for (let child = element.firstChild; child; child = child.nextSibling) {
+    if (child.nodeType === 3 || child.nodeType === 4) ownText += child.nodeValue ?? '';
+  }
+  return JSON.stringify([
+    element.namespaceURI ?? '',
+    element.localName ?? element.tagName,
+    semanticAttributeSignature(element),
+    ownText,
+    childElements(element).map((child) => alignmentSubtreeSignature(child)),
+  ]);
+}
+
 function alignmentKey(
   element: WmlElement,
   numberingIdentities: ReadonlyMap<WmlElement, string>,
@@ -162,7 +195,7 @@ function alignmentKey(
     element.localName ?? element.tagName,
     text,
     text.length === 0 && element.localName !== 'sectPr' && !formattingOnlyEmptyParagraph
-      ? subtreeSignature(element)
+      ? alignmentSubtreeSignature(element)
       : '',
     provenanceSensitive
       ? revisionProvenance(element).map(({ kind, id, author, date }) => [kind, id, author, date])
@@ -229,6 +262,9 @@ function paragraphMarkIsInserted(paragraph: WmlElement): boolean {
 }
 
 function propertyDelta(original: WmlElement, revised: WmlElement): PropertyDelta | undefined {
+  // An Office Math run (m:r) shares the local name `r` with w:r; its m:rPr is
+  // not WordprocessingML run properties (shared-math.xsd CT_R).
+  if (original.namespaceURI && original.namespaceURI !== WML_NAMESPACE) return undefined;
   const descriptor = PROPERTY_SCOPE_BY_CONTAINER[original.localName ?? original.tagName.replace(/^w:/, '')];
   if (!descriptor) return undefined;
   const originalProperty = descriptor.scope === 'section'
@@ -272,16 +308,20 @@ function propertyDelta(original: WmlElement, revised: WmlElement): PropertyDelta
     stripPriorRevisionsAndWhitespace(normalized);
     // A cell's pending insertion, deletion or merge (§17.13.5.2, §17.13.5.1,
     // §17.13.5.3) is a revision of the cell, not one of its properties. Word
-    // renumbers revision identifiers on save and the date is when the
-    // revision was made, so neither distinguishes one pending marker from
-    // another: leave both out (#1508). Its author and merge states stay in;
-    // a marker that appears, disappears or changes its merge states makes
-    // the row be replaced whole before publication (#1400).
+    // renumbers revision identifiers on save, and the date and author say
+    // when and by whom the revision was made, so none of them distinguishes
+    // one pending marker from another: Accept and Reject resolve both to
+    // the same cell. Leave all three out (#1508, #1595); a w:tcPrChange
+    // would record a cell property edit nobody made. The merge states stay
+    // in: a marker that appears, disappears or changes its merge states
+    // makes the row be replaced whole before publication (#1400). The
+    // published marker is the revised document's, as written.
     if (descriptor.scope === 'tableCell') {
       for (const child of childElements(normalized)) {
         if (['cellIns', 'cellDel', 'cellMerge'].includes(child.localName)) {
           child.removeAttributeNS(child.namespaceURI, 'id');
           child.removeAttributeNS(child.namespaceURI, 'date');
+          child.removeAttributeNS(child.namespaceURI, 'author');
         }
       }
     }
@@ -368,6 +408,16 @@ function tableGridDelta(original: WmlElement, revised: WmlElement): PropertyDelt
 const MAX_RUN_ANCHOR_ALIGNMENT_CELLS = 4_000_000;
 
 /**
+ * Assignment cells past which similarity moves are not searched. The
+ * assignment over `s` unpaired source and `d` unpaired destination
+ * paragraphs is a dense `s × (d + s)` table (one dummy column per source
+ * row), held twice as Float64Array: 1,000,000 cells is 16 MB. Measuring the
+ * score pairs `s × d` instead let 10,000 sources against one destination
+ * allocate about 1.6 GB. Exact moves are still detected past the cap.
+ */
+export const MAX_FUZZY_MOVE_ASSIGNMENT_CELLS = 1_000_000;
+
+/**
  * A run of one text element (and optional rPr): the only run the serializer's
  * gap refinement can re-align once its anchor is rejected. A run with several
  * text elements, a tab, break, field code, or other content falls back to a
@@ -388,34 +438,18 @@ function isRefinableGapContent(element: WmlElement): boolean {
 }
 
 /**
- * Longest common subsequence of child indices under an anchor predicate,
- * taking the first anchor in document order on ties.
+ * Longest common subsequence of child indices whose interned keys are equal
+ * and `accept` holds, taking the first anchor in document order on ties
+ * (see {@link anchorLcsPairs}).
  */
 function anchorPairs(
-  originalLength: number,
-  revisedLength: number,
-  anchors: (i: number, j: number) => boolean,
+  originalKeys: Int32Array,
+  revisedKeys: Int32Array,
+  accept: ((i: number, j: number) => boolean) | undefined,
   preferred?: (i: number, j: number) => boolean,
 ): Array<[number, number]> {
-  if (preferred) return preferredAnchorPairs(originalLength, revisedLength, anchors, preferred);
-  const dp = Array.from({ length: originalLength + 1 }, () => Array<number>(revisedLength + 1).fill(0));
-  for (let i = originalLength - 1; i >= 0; i--) {
-    for (let j = revisedLength - 1; j >= 0; j--) {
-      dp[i]![j] = anchors(i, j)
-        ? 1 + dp[i + 1]![j + 1]!
-        : Math.max(dp[i + 1]![j]!, dp[i]![j + 1]!);
-    }
-  }
-  const pairs: Array<[number, number]> = [];
-  let i = 0;
-  let j = 0;
-  while (i < originalLength && j < revisedLength) {
-    if (anchors(i, j)) {
-      pairs.push([i++, j++]);
-    } else if (dp[i + 1]![j]! >= dp[i]![j + 1]!) i++;
-    else j++;
-  }
-  return pairs;
+  if (preferred) return preferredAnchorPairs(originalKeys, revisedKeys, accept, preferred);
+  return anchorLcsPairs(originalKeys, revisedKeys, accept);
 }
 
 /**
@@ -424,31 +458,23 @@ function anchorPairs(
  * preferred pair it is the alignment `anchorPairs` returns.
  */
 function preferredAnchorPairs(
-  originalLength: number,
-  revisedLength: number,
-  anchors: (i: number, j: number) => boolean,
+  originalKeys: Int32Array,
+  revisedKeys: Int32Array,
+  accept: ((i: number, j: number) => boolean) | undefined,
   preferred: (i: number, j: number) => boolean,
 ): Array<[number, number]> {
+  const originalLength = originalKeys.length;
+  const revisedLength = revisedKeys.length;
+  const anchors = (i: number, j: number): boolean =>
+    originalKeys[i] === revisedKeys[j] && (accept ? accept(i, j) : true);
   // A pair outweighs every preference: score = pairs * scale + preferred pairs.
   const scale = Math.min(originalLength, revisedLength) + 1;
-  const dp = Array.from({ length: originalLength + 1 }, () => Array<number>(revisedLength + 1).fill(0));
-  const take = (i: number, j: number): number =>
-    anchors(i, j) ? scale + (preferred(i, j) ? 1 : 0) + dp[i + 1]![j + 1]! : -1;
-  for (let i = originalLength - 1; i >= 0; i--) {
-    for (let j = revisedLength - 1; j >= 0; j--) {
-      dp[i]![j] = Math.max(take(i, j), dp[i + 1]![j]!, dp[i]![j + 1]!);
-    }
-  }
-  const pairs: Array<[number, number]> = [];
-  let i = 0;
-  let j = 0;
-  while (i < originalLength && j < revisedLength) {
-    if (take(i, j) === dp[i]![j]!) {
-      pairs.push([i++, j++]);
-    } else if (dp[i + 1]![j]! >= dp[i]![j + 1]!) i++;
-    else j++;
-  }
-  return pairs;
+  const pairs = weightedLcsPairs(originalLength, revisedLength,
+    (i, j) => anchors(i, j) ? scale + (preferred(i, j) ? 1 : 0) : 0,
+    'dp.preferredAnchorPairs');
+  if (pairs) return pairs;
+  recordDegradation('alignmentPreferenceCapped');
+  return anchorLcsPairs(originalKeys, revisedKeys, accept);
 }
 
 /**
@@ -475,8 +501,8 @@ function pairGaps(
 function textConsistentRunAnchors(
   original: readonly WmlElement[],
   revised: readonly WmlElement[],
-): (originalIndex: number, revisedIndex: number) => boolean {
-  if (!original.some(isPlainTextRun) || !revised.some(isPlainTextRun)) return () => true;
+): ((originalIndex: number, revisedIndex: number) => boolean) | undefined {
+  if (!original.some(isPlainTextRun) || !revised.some(isPlainTextRun)) return undefined;
   const formatting = (element: WmlElement): string => {
     if (element.localName !== 'r') return element.localName ?? element.tagName;
     const properties = childElements(element).find((child) => child.localName === 'rPr');
@@ -536,15 +562,20 @@ function textConsistentRunAnchors(
   // The quadratic token alignment is bounded; past the bound, run anchors
   // keep their text-only identity.
   if ((leftTokens.length - prefix - suffix) * (rightTokens.length - prefix - suffix) >
-      MAX_RUN_ANCHOR_ALIGNMENT_CELLS) return () => true;
+      MAX_RUN_ANCHOR_ALIGNMENT_CELLS) {
+    countOperation('cap.runAnchorAlignment');
+    recordDegradation('runAnchorAlignmentCapped');
+    return () => true;
+  }
   // Text decides the alignment; formatting only chooses among equally long
   // alignments, so an inserted space beside a bold word is not taken for the
   // unformatted space that was already there.
-  const middle = alignComparisonSequences(
-    leftTokens.slice(prefix, leftTokens.length - suffix),
-    rightTokens.slice(prefix, rightTokens.length - suffix),
-    (a, b) => a.value === b.value,
-    identical,
+  const leftMiddle = leftTokens.slice(prefix, leftTokens.length - suffix);
+  const rightMiddle = rightTokens.slice(prefix, rightTokens.length - suffix);
+  const middle = alignKeyedSequences(
+    leftMiddle.map((token) => token.value),
+    rightMiddle.map((token) => token.value),
+    { original: leftMiddle.map((token) => token.formatting), revised: rightMiddle.map((token) => token.formatting) },
   );
   for (const match of middle.matches) mapToken(prefix + match.originalIndex, prefix + match.revisedIndex);
   return (originalIndex, revisedIndex) => {
@@ -617,24 +648,29 @@ function lcsPairs(
     key(element, originalFields.get(index), originalNumberingIdentities));
   const revisedKeys = revised.map((element, index) => cellKeys?.revised.get(element) ??
     key(element, revisedFields.get(index), revisedNumberingIdentities));
-  const keyed = (i: number, j: number): boolean => originalKeys[i] === revisedKeys[j];
+  const interned = internKeys(originalKeys, revisedKeys);
   // Keys hold only a paragraph's list and level. Among equally long
   // alignments, prefer pairing paragraphs that show the same list label, so
   // duplicate clauses ("[Reserved]") pair by number (#1253).
-  const preferred = originalNumberingIdentities.size > 0 && revisedNumberingIdentities.size > 0
+  let preferred = originalNumberingIdentities.size > 0 && revisedNumberingIdentities.size > 0
     ? (i: number, j: number): boolean => {
       const identity = originalNumberingIdentities.get(original[i]!);
       return identity !== undefined && identity === revisedNumberingIdentities.get(revised[j]!);
     }
     : undefined;
-  const textOnly = anchorPairs(original.length, revised.length, keyed, preferred);
+  // A list-label preference that holds for every equal-key pair, or for
+  // none, cannot change the alignment.
+  const uniform = preferred !== undefined && preferenceIsUniform(interned.original, interned.revised, {
+    original: original.map((element) => originalNumberingIdentities.get(element)),
+    revised: revised.map((element) => revisedNumberingIdentities.get(element)),
+  });
+  if (uniform) preferred = undefined;
+  const textOnly = anchorPairs(interned.original, interned.revised, undefined, preferred);
   const consistentAnchor = textConsistentRunAnchors(original, revised);
-  const consistent = anchorPairs(
-    original.length,
-    revised.length,
-    (i, j) => keyed(i, j) && consistentAnchor(i, j),
-    preferred,
-  );
+  // With no plain text run on either side every anchor is consistent, and the
+  // second alignment would repeat the first.
+  if (!consistentAnchor) return textOnly;
+  const consistent = anchorPairs(interned.original, interned.revised, consistentAnchor, preferred);
   // Use the text-consistent anchors only when every gap they change can be
   // re-aligned by gap refinement; otherwise a rejected anchor would turn
   // unchanged structural content into a delete-plus-insert.
@@ -997,8 +1033,11 @@ function similarParagraphPairs(
     if (similarity < GAP_PAIRING_SIMILARITY) return -1;
     return isTableRow(left) && isTableRow(right) ? similarity * similarity : similarity;
   }));
+  countOperation('dp.similarParagraphPairs.cells', (original.length + 1) * (revised.length + 1));
+  const budget = currentTimeBudget();
   const dp = Array.from({ length: original.length + 1 }, () => Array<number>(revised.length + 1).fill(0));
   for (let i = original.length - 1; i >= 0; i--) {
+    budget.check('dp.similarParagraphPairs');
     for (let j = revised.length - 1; j >= 0; j--) {
       const weight = weights[i]![j]!;
       const paired = weight >= 0 ? weight + dp[i + 1]![j + 1]! : -1;
@@ -1043,6 +1082,8 @@ export interface TaggedTreeConstructionOptions {
   revisionAttributionRanges?: readonly RevisionAttributionRange[];
   /** @internal First package-wide ID available to generated comparison revisions. */
   minimumRevisionId?: number;
+  /** @internal Fuzzy-move assignment-cell cap. Default: MAX_FUZZY_MOVE_ASSIGNMENT_CELLS. */
+  maxFuzzyMoveAssignmentCells?: number;
 }
 
 type ResolvedTaggedTreeConstructionOptions = Required<Pick<
@@ -1053,6 +1094,7 @@ type ResolvedTaggedTreeConstructionOptions = Required<Pick<
   | 'moveMinimumWordCount'
   | 'caseInsensitiveMove'
   | 'revisionAttributionRanges'
+  | 'maxFuzzyMoveAssignmentCells'
 >>;
 
 function constructBoth(
@@ -1310,7 +1352,7 @@ function constructBoth(
       }
       const join: ParagraphJoin = { kind: group.kind, members, parts: group.parts };
       for (const member of members) member.paragraphJoin = join;
-      children.push(...members);
+      appendAll(children, members);
     }
     emitPlainGap(originalEnd, revisedEnd);
   };
@@ -1554,8 +1596,16 @@ function collectMoveCandidates(tree: TaggedNode): {
   };
 }
 
-/** Maximum-weight bipartite assignment with deterministic document-order ties. */
-/** @internal Deterministic maximum-weight matcher used by tagged fuzzy moves. */
+/**
+ * @internal Deterministic maximum-weight matcher used by tagged fuzzy moves.
+ *
+ * Maximum-weight bipartite assignment; among maximum-weight assignments, the
+ * one with the smallest sum of document-order ranks (`row * columns + column`).
+ * Costs are exact integer pairs (primary: the negated score quantized to
+ * 1e-9, secondary: the rank) compared lexicographically, so a tie-break can
+ * never outweigh a real score difference. A float epsilon did: its rank term
+ * grew with the matrix and passed the pairing margin at about a million cells.
+ */
 export function globallyPairCandidates(
   scores: ReadonlyArray<ReadonlyArray<number | undefined>>,
 ): Array<[number, number]> {
@@ -1571,47 +1621,79 @@ export function globallyPairCandidates(
   const realColumnCount = activeColumns.length;
   if (rowCount === 0 || realColumnCount === 0) return [];
   const columnCount = realColumnCount + rowCount;
-  const u = Array<number>(rowCount + 1).fill(0);
-  const v = Array<number>(columnCount + 1).fill(0);
-  const matchedRow = Array<number>(columnCount + 1).fill(0);
-  const previousColumn = Array<number>(columnCount + 1).fill(0);
-  const cost = (row: number, column: number): number => {
-    if (column > realColumnCount) return 0;
+  countOperation('assignment.globallyPairCandidates.cells', rowCount * columnCount);
+  const budget = currentTimeBudget();
+  // Primary units: 1e-9 of a score. An eligible pair beats a dummy column by
+  // PAIRING_MARGIN even at score 0; an ineligible one costs more than any pair.
+  const SCALE = 1e9;
+  const PAIRING_MARGIN = 100;
+  const INELIGIBLE = SCALE;
+  const costPrimary = new Float64Array((rowCount + 1) * (columnCount + 1));
+  const costSecondary = new Float64Array((rowCount + 1) * (columnCount + 1));
+  for (let row = 1; row <= rowCount; row++) {
+    budget.check('assignment.globallyPairCandidates');
     const originalRow = activeRows[row - 1]!;
-    const originalColumn = activeColumns[column - 1]!;
-    const score = scores[originalRow]?.[originalColumn];
-    if (score === undefined) return 1;
-    const tieRank = originalRow * originalColumnCount + originalColumn;
-    return -score - 1e-7 + tieRank * 1e-12;
-  };
+    for (let column = 1; column <= realColumnCount; column++) {
+      const originalColumn = activeColumns[column - 1]!;
+      const score = scores[originalRow]?.[originalColumn];
+      const at = row * (columnCount + 1) + column;
+      if (score === undefined) {
+        costPrimary[at] = INELIGIBLE;
+      } else {
+        costPrimary[at] = -(Math.round(score * SCALE) + PAIRING_MARGIN);
+        costSecondary[at] = originalRow * originalColumnCount + originalColumn;
+      }
+    }
+  }
+  const uP = new Float64Array(rowCount + 1);
+  const uS = new Float64Array(rowCount + 1);
+  const vP = new Float64Array(columnCount + 1);
+  const vS = new Float64Array(columnCount + 1);
+  const matchedRow = new Int32Array(columnCount + 1);
+  const previousColumn = new Int32Array(columnCount + 1);
+  const minimumP = new Float64Array(columnCount + 1);
+  const minimumS = new Float64Array(columnCount + 1);
+  const used = new Uint8Array(columnCount + 1);
+  const less = (aP: number, aS: number, bP: number, bS: number): boolean => aP < bP || (aP === bP && aS < bS);
   for (let row = 1; row <= rowCount; row++) {
     matchedRow[0] = row;
     let column0 = 0;
-    const minimum = Array<number>(columnCount + 1).fill(Number.POSITIVE_INFINITY);
-    const used = Array<boolean>(columnCount + 1).fill(false);
+    minimumP.fill(Number.POSITIVE_INFINITY);
+    minimumS.fill(Number.POSITIVE_INFINITY);
+    used.fill(0);
     do {
-      used[column0] = true;
+      used[column0] = 1;
       const activeRow = matchedRow[column0]!;
-      let delta = Number.POSITIVE_INFINITY;
+      let deltaP = Number.POSITIVE_INFINITY;
+      let deltaS = Number.POSITIVE_INFINITY;
       let column1 = 0;
+      const base = activeRow * (columnCount + 1);
       for (let column = 1; column <= columnCount; column++) {
         if (used[column]) continue;
-        const current = cost(activeRow, column) - u[activeRow]! - v[column]!;
-        if (current < minimum[column]!) {
-          minimum[column] = current;
+        const currentP = costPrimary[base + column]! - uP[activeRow]! - vP[column]!;
+        const currentS = costSecondary[base + column]! - uS[activeRow]! - vS[column]!;
+        if (less(currentP, currentS, minimumP[column]!, minimumS[column]!)) {
+          minimumP[column] = currentP;
+          minimumS[column] = currentS;
           previousColumn[column] = column0;
         }
-        if (minimum[column]! < delta) {
-          delta = minimum[column]!;
+        if (less(minimumP[column]!, minimumS[column]!, deltaP, deltaS)) {
+          deltaP = minimumP[column]!;
+          deltaS = minimumS[column]!;
           column1 = column;
         }
       }
       for (let column = 0; column <= columnCount; column++) {
         if (used[column]) {
           const assignedRow = matchedRow[column]!;
-          u[assignedRow] = u[assignedRow]! + delta;
-          v[column] = v[column]! - delta;
-        } else minimum[column] = minimum[column]! - delta;
+          uP[assignedRow] = uP[assignedRow]! + deltaP;
+          uS[assignedRow] = uS[assignedRow]! + deltaS;
+          vP[column] = vP[column]! - deltaP;
+          vS[column] = vS[column]! - deltaS;
+        } else {
+          minimumP[column] = minimumP[column]! - deltaP;
+          minimumS[column] = minimumS[column]! - deltaS;
+        }
       }
       column0 = column1;
     } while (matchedRow[column0] !== 0);
@@ -1621,7 +1703,7 @@ export function globallyPairCandidates(
       column0 = column1;
     } while (column0 !== 0);
   }
-  return matchedRow.flatMap((row, column) => {
+  return Array.from(matchedRow).flatMap((row, column) => {
     if (row === 0 || column === 0 || column > realColumnCount) return [];
     const pair: [number, number] = [activeRows[row - 1]!, activeColumns[column - 1]!];
     return scores[pair[0]]?.[pair[1]] !== undefined ? [pair] : [];
@@ -1634,7 +1716,7 @@ function classifyMoves(
   allocateRangeId: () => number,
   settings: Required<Pick<
     TaggedTreeConstructionOptions,
-    'moveSimilarityThreshold' | 'moveMinimumWordCount' | 'caseInsensitiveMove'
+    'moveSimilarityThreshold' | 'moveMinimumWordCount' | 'caseInsensitiveMove' | 'maxFuzzyMoveAssignmentCells'
   >>,
 ): TaggedMoveRelation[] {
   const { originals: originalCandidates, revised: revisedCandidates } =
@@ -1674,10 +1756,19 @@ function classifyMoves(
   // relocated between paired paragraphs still moves through the exact pass.
   const residualOriginals = originalCandidates.filter((candidate) =>
     !candidate.paragraphOwner &&
-    !bound.has(candidate.node) && countWords(candidate.text) >= settings.moveMinimumWordCount);
+    !bound.has(candidate.node) && countWhitespaceWords(candidate.text) >= settings.moveMinimumWordCount);
   const residualRevised = revisedCandidates.filter((candidate) =>
     !candidate.paragraphOwner &&
-    !bound.has(candidate.node) && countWords(candidate.text) >= settings.moveMinimumWordCount);
+    !bound.has(candidate.node) && countWhitespaceWords(candidate.text) >= settings.moveMinimumWordCount);
+  // The assignment table is residualOriginals × (residualRevised +
+  // residualOriginals) cells (one dummy column per source row), and the
+  // score matrix is smaller; past the cap only the exact moves found above
+  // are kept (plan Step 4.5).
+  if (residualOriginals.length * (residualRevised.length + residualOriginals.length) > settings.maxFuzzyMoveAssignmentCells) {
+    countOperation('cap.fuzzyMoveCandidates');
+    recordDegradation('fuzzyMoveCandidatesCapped');
+    return relations;
+  }
   const originalSequences = residualOriginals.map((candidate) =>
     normalizedWordSequence(candidate.text, settings.caseInsensitiveMove));
   const revisedSequences = residualRevised.map((candidate) =>
@@ -1735,6 +1826,7 @@ export function constructTaggedTree(
     caseInsensitiveMove:
       options.caseInsensitiveMove ?? DEFAULT_MOVE_DETECTION_SETTINGS.caseInsensitiveMove,
     revisionAttributionRanges: options.revisionAttributionRanges ?? [],
+    maxFuzzyMoveAssignmentCells: options.maxFuzzyMoveAssignmentCells ?? MAX_FUZZY_MOVE_ASSIGNMENT_CELLS,
   };
   const numberingEnabled = options.numberingEnabled ?? true;
   const originalNumberingIdentities = computeNumberingIdentities(

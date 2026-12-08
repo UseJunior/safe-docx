@@ -40,6 +40,19 @@ function buildDoc(bodyXml: string): string {
   return `<w:document ${NS}><w:body>${bodyXml}<w:sectPr/></w:body></w:document>`;
 }
 
+test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.13' })(
+  'reports w:instrText inside w:del as a text-placement issue, not w:delInstrText (#209)',
+  () => {
+    const field = (code: string) => `${fldChar('begin')}${code}${fldChar('separate')}<w:r><w:delText>1</w:delText></w:r>${fldChar('end')}`;
+    const plain = buildDoc(`<w:p><w:del w:id="1" w:author="a">${field(instrText(' PAGE '))}</w:del></w:p>`);
+    const deleted = buildDoc(`<w:p><w:del w:id="1" w:author="a">${field(delInstrText(' PAGE '))}</w:del></w:p>`);
+    expect(collectFieldStructureIssues(plain).map(issue => issue.code)).toContain('INSTRUCTION_TEXT_INSIDE_DELETION');
+    expect(collectFieldStructureIssues(deleted).map(issue => issue.code)).not.toContain('INSTRUCTION_TEXT_INSIDE_DELETION');
+    // A placement issue, like w:t inside w:del: the boolean predicate stays lenient.
+    expect(validateFieldStructure(plain)).toBe(true);
+  },
+);
+
 test.conformance(
   { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.22' },
   { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.14' },

@@ -17,6 +17,86 @@
   },
   "sections": [
     {
+      "id": "ECMA-PART1-11-3-10",
+      "title": "Main Document part located through the package relationship",
+      "classification": "targeted",
+      "citation": {
+        "standard": "ECMA-376",
+        "edition": 5,
+        "part": 1,
+        "section": "11.3.10"
+      },
+      "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
+      "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:document",
+      "claimRationale": "Part 1 §11.3.10 requires a package to contain a Main Document part that is\nthe target of a relationship in the package-relationship item; the part name\nin the example (`word/document.xml`) is illustrative, not required. safe-docx\nlocates the main document through the officeDocument relationship of\n`_rels/.rels` (Transitional or Strict relationship type) and reads, edits and\nsaves it at that name, falling back to `word/document.xml` only when no\nrelationship names an existing part.",
+      "evidence": [
+        {
+          "kind": "source",
+          "path": "packages/docx-core/src/primitives/part-paths.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-core/src/primitives/part-paths.test.ts"
+        }
+      ]
+    },
+    {
+      "id": "ECMA-PART1-11-3-11",
+      "title": "Numbering Definitions part located through the main document",
+      "classification": "targeted",
+      "citation": {
+        "standard": "ECMA-376",
+        "edition": 5,
+        "part": 1,
+        "section": "11.3.11"
+      },
+      "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
+      "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:numbering",
+      "claimRationale": "Part 1 §11.3.11 makes the document's Numbering Definitions part the target of\nan implicit relationship from the Main Document part. safe-docx reads list\ndefinitions from, and writes resolved level property-change records back to,\nthe part that relationship targets, so comparison and accept/reject act on\nthe same part whatever its name.",
+      "evidence": [
+        {
+          "kind": "source",
+          "path": "packages/docx-core/src/primitives/part-paths.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-core/src/primitives/part-paths.test.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-compare/src/tagged/relocatedDefinitionParts.test.ts"
+        }
+      ]
+    },
+    {
+      "id": "ECMA-PART1-11-3-12",
+      "title": "Style Definitions part located through the main document",
+      "classification": "targeted",
+      "citation": {
+        "standard": "ECMA-376",
+        "edition": 5,
+        "part": 1,
+        "section": "11.3.12"
+      },
+      "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
+      "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:styles",
+      "claimRationale": "Part 1 §11.3.12 makes the document's Style Definitions part the target of an\nimplicit relationship from the Main Document part. safe-docx reads styles\nfrom, and writes resolved style property-change records back to, the part\nthat relationship targets, so comparison and accept/reject act on the same\npart whatever its name.",
+      "evidence": [
+        {
+          "kind": "source",
+          "path": "packages/docx-core/src/primitives/part-paths.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-core/src/primitives/part-paths.test.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-compare/src/tagged/relocatedDefinitionParts.test.ts"
+        }
+      ]
+    },
+    {
       "id": "ECMA-PART1-11-3-3",
       "title": "Document Settings part",
       "classification": "targeted",
@@ -2245,6 +2325,10 @@
         {
           "kind": "test",
           "path": "packages/docx-markdoc/src/create/relative-cross-references.test.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-markdoc/src/create/cross-reference-style.test.ts"
         }
       ]
     },
@@ -2321,6 +2405,30 @@
       ]
     },
     {
+      "id": "ECMA-PART1-17-18-33",
+      "title": "ST_FtnEdn special footnote and endnote types",
+      "classification": "targeted",
+      "citation": {
+        "standard": "ECMA-376",
+        "edition": 5,
+        "part": 1,
+        "section": "17.18.33"
+      },
+      "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
+      "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:ST_FtnEdn",
+      "claimRationale": "The type lists `normal` and three special notes the application places\nitself: `separator`, `continuationSeparator` (\"placed between the main text\ncontents and the continued footnotes/endnotes on all subsequent pages\") and\n`continuationNotice` (\"placed on the bottom of each page where the note shall\ncontinue\"). `isReservedFootnote` treats all three as reserved, so footnote\nlisting and display numbering skip them (#1588).",
+      "evidence": [
+        {
+          "kind": "source",
+          "path": "packages/docx-core/src/primitives/footnotes.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-core/src/primitives/reserved_footnote_types.test.ts"
+        }
+      ]
+    },
+    {
       "id": "ECMA-PART1-17-18-59",
       "title": "ST_NumberFormat alphabetic list numbers",
       "classification": "targeted",
@@ -2380,7 +2488,7 @@
       },
       "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
       "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:ind",
-      "claimRationale": "`w:ind` sets a paragraph's indentation. A `docx-markdoc create`\n`{% paragraph-layout %}` paragraph carries `w:left`, `w:firstLine` and\n`w:hanging` in twips (`w:hanging` never larger than `w:left`, so the first\nline stays inside the text area). `w:firstLine` and `w:hanging` are mutually\nexclusive (if both are present, `w:firstLine` is ignored), so `create`\nrejects a tag that asks for both, and `pull` writes no tag for an added or\nretyped paragraph that sets both (it reports the formatting instead). The\nread-back reads every attribute of a body paragraph's direct `w:ind`, and the\nbuild compares it with the source. Style-level indents, `w:start`/`w:end` and\nthe character-unit attributes are not written by `create`.",
+      "claimRationale": "`w:ind` sets a paragraph's indentation. A `docx-markdoc create`\n`{% paragraph-layout %}` paragraph carries `w:left`, `w:firstLine` and\n`w:hanging` in twips (`w:hanging` never larger than `w:left`, so the first\nline stays inside the text area). `w:firstLine` and `w:hanging` are mutually\nexclusive (if both are present, `w:firstLine` is ignored), so `create`\nrejects a tag that asks for both, and `pull` writes no tag for an added or\nretyped paragraph that sets both (it reports the formatting instead). The\nread-back reads every attribute of a body paragraph's direct `w:ind`, and the\nbuild compares it with the source. A named paragraph style of the style\nprofile carries its `w:left`, `w:firstLine` or `w:hanging` in its own\n`w:pPr`, under the same rules, and a tag's direct indents over the style's\nare held to them as a whole. An exhibit index built from a tag carries\n`w:left` and `w:hanging` of one size with a tab stop at the same position\n(see §17.3.1.38). `w:start`/`w:end` and the character-unit\nattributes are not written by `create`.",
       "evidence": [
         {
           "kind": "source",
@@ -2397,6 +2505,10 @@
         {
           "kind": "test",
           "path": "packages/docx-markdoc/src/create/paragraph-first-line-indent.test.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-markdoc/src/create/paragraph-tab-stops.test.ts"
         }
       ]
     },
@@ -2620,7 +2732,7 @@
       },
       "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
       "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:pStyle",
-      "claimRationale": "Part 1 §17.3.1.27 defines `w:pStyle` as a paragraph's referenced style. The\ngreenfield compiler resolves each canonical body role to an explicit style ID,\nrequires that ID in the template style table, emits it under `w:pPr`, and\nreloads the package to verify the resolved body/style projection.",
+      "claimRationale": "Part 1 §17.3.1.27 defines `w:pStyle` as a paragraph's referenced style. The\ngreenfield compiler resolves each canonical body role to an explicit style ID,\nrequires that ID in the template style table, emits it under `w:pPr`, and\nreloads the package to verify the resolved body/style projection.\n`docx-markdoc create` writes a `{% paragraph-layout style=\"…\" %}` paragraph\nwith `w:pStyle` naming a named paragraph style of the style profile, which it\ndeclares in styles.xml; a name the profile does not define fails before any\noutput. The read-back reads a body paragraph's `w:pStyle` when it is not one\nof create's own styles, and the build compares it with the source.",
       "evidence": [
         {
           "kind": "source",
@@ -2629,6 +2741,94 @@
         {
           "kind": "test",
           "path": "packages/docx-markdoc/src/greenfield.test.ts"
+        },
+        {
+          "kind": "source",
+          "path": "packages/docx-markdoc/src/create/readback.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-markdoc/src/create/named-paragraph-styles.test.ts"
+        }
+      ]
+    },
+    {
+      "id": "ECMA-PART1-17-3-1-37",
+      "title": "w:tab custom tab stop",
+      "classification": "targeted",
+      "citation": {
+        "standard": "ECMA-376",
+        "edition": 5,
+        "part": 1,
+        "section": "17.3.1.37"
+      },
+      "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
+      "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:CT_TabStop",
+      "claimRationale": "A `w:tab` inside `w:pPr/w:tabs` defines one custom tab stop: its alignment\n(`w:val`), its position (`w:pos`, in twips measured from the page margin) and\nan optional leader (`w:leader`). docx-core generation writes the `left`,\n`center`, `right` and `decimal` alignments of ST_TabJc and the `dot`, `hyphen`\nand `underscore` leaders of ST_TabTlc (`none` is left unwritten).\n`docx-markdoc create` writes each stop of a `{% paragraph-layout tabs=\"…\" %}`,\nor of a named profile style's `tabs`, as one such `w:tab`, its position given\nin inches and written in twips. The read-back reads every direct tab stop of a\nbody paragraph, and every stop of a named style, as\n`tab.<w:val>=<w:pos>[/<w:leader>]`, and the build compares it with the\nsource and the profile. `bar`, `clear` and `num` stops and the `heavy` and\n`middleDot` leaders are not written by `create`.",
+      "evidence": [
+        {
+          "kind": "source",
+          "path": "packages/docx-core/src/generation/emit/properties.ts"
+        },
+        {
+          "kind": "source",
+          "path": "packages/docx-core/src/generation/validate-spec.ts"
+        },
+        {
+          "kind": "source",
+          "path": "packages/docx-markdoc/src/create/theme.ts"
+        },
+        {
+          "kind": "source",
+          "path": "packages/docx-markdoc/src/create/profile.ts"
+        },
+        {
+          "kind": "source",
+          "path": "packages/docx-markdoc/src/create/readback.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-markdoc/src/create/paragraph-tab-stops.test.ts"
+        }
+      ]
+    },
+    {
+      "id": "ECMA-PART1-17-3-1-38",
+      "title": "w:tabs set of custom tab stops",
+      "classification": "targeted",
+      "citation": {
+        "standard": "ECMA-376",
+        "edition": 5,
+        "part": 1,
+        "section": "17.3.1.38"
+      },
+      "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
+      "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tabs",
+      "claimRationale": "`w:tabs` holds the custom tab stops a paragraph's tab characters use; stops\nfrom the style hierarchy add to it, and a hanging indent (`w:ind w:hanging`)\nimplicitly creates a stop at its position. `docx-markdoc create` writes a\nparagraph's `tabs` as its own `w:tabs`, in the order written. A paragraph in\na named profile style with its own `tabs` writes only its own stops\ndirectly, adding them to the style's, as this merge rule says. The README's\nexhibit-index recipe puts `w:ind` `w:left` and `w:hanging` and one explicit\nleft stop at the same position, so the title starts at the stop and a\nwrapped title continues under it; the explicit stop repeats the implicit\none for readers that do not apply the hanging-indent rule. `pull` writes a\nbody paragraph added in Word with direct stops in the tag's vocabulary as a\n`{% paragraph-layout tabs=\"…\" %}`.",
+      "evidence": [
+        {
+          "kind": "source",
+          "path": "packages/docx-core/src/generation/emit/properties.ts"
+        },
+        {
+          "kind": "source",
+          "path": "packages/docx-core/src/generation/validate-spec.ts"
+        },
+        {
+          "kind": "source",
+          "path": "packages/docx-markdoc/src/create/theme.ts"
+        },
+        {
+          "kind": "source",
+          "path": "packages/docx-markdoc/src/create/profile.ts"
+        },
+        {
+          "kind": "source",
+          "path": "packages/docx-markdoc/src/create/readback.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-markdoc/src/create/paragraph-tab-stops.test.ts"
         }
       ]
     },
@@ -2788,7 +2988,7 @@
       },
       "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
       "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:rStyle",
-      "claimRationale": "Part 1 §17.3.2.29 defines `w:rStyle` as the character style applied to a run.\nsafe-docx admits resolvable named styles in imported annotation bodies, retains\ntheir style identifiers in the canonical representation, and re-emits those\nidentifiers when projecting the annotation as a comment or footnote. Missing\nnon-character, and cyclic style chains remain outside the admitted subset and\nfail closed.",
+      "claimRationale": "Part 1 §17.3.2.29 defines `w:rStyle` as the character style applied to a run.\nsafe-docx admits resolvable named styles in imported annotation bodies, retains\ntheir style identifiers in the canonical representation, and re-emits those\nidentifiers when projecting the annotation as a comment or footnote. Missing\nnon-character, and cyclic style chains remain outside the admitted subset and\nfail closed. Generation writes a text run's or a number cross-reference's\n`characterStyleId` as `w:rStyle`, first in its `w:rPr`, and refuses one that\nnames no declared character style; on a cross-reference it sits on every run\nof the field. `docx-markdoc create` applies a style profile's\n`crossReference` character style this way and reads each field's run styles\nback.",
       "evidence": [
         {
           "kind": "source",
@@ -2805,6 +3005,22 @@
         {
           "kind": "test",
           "path": "packages/docx-markdoc/src/annotation-roundtrip.test.ts"
+        },
+        {
+          "kind": "source",
+          "path": "packages/docx-core/src/generation/emit/properties.ts"
+        },
+        {
+          "kind": "source",
+          "path": "packages/docx-core/src/generation/validate-spec.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-core/src/generation/generation-cross-references.test.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-markdoc/src/create/cross-reference-style.test.ts"
         }
       ]
     },
@@ -3092,7 +3308,7 @@
       },
       "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
       "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tab",
-      "claimRationale": "Part 1 §17.3.3.32 defines run-content `w:tab` as a tab character. The tagged\npublication gate projects it to U+0009, the character a literal tab inside\n`w:t` also projects to, and compares with a normalization that keeps tabs\nrather than folding them into spaces, so a comparison output that drops or adds\na tab fails `acceptText` and `rejectText`. `w:tab` inside `w:pPr/w:tabs` is a\ntab-stop definition, not a character, and projects nothing. When a run's text\nis unchanged and only its tabs differ, the serializer redlines each added or\nremoved tab at its own text offset rather than carrying the revised tabs into\nboth projections.\nThe claim is bounded to the comparison publication gate's text projection: it says a dropped or\nadded element changes the projection, not how the character is laid out or rendered.",
+      "claimRationale": "Part 1 §17.3.3.32 defines run-content `w:tab` as a tab character. The tagged\npublication gate projects it to U+0009, the character a literal tab inside\n`w:t` also projects to, and compares with a normalization that keeps tabs\nrather than folding them into spaces, so a comparison output that drops or adds\na tab fails `acceptText` and `rejectText`. `w:tab` inside `w:pPr/w:tabs` is a\ntab-stop definition, not a character, and projects nothing. When a run's text\nis unchanged and only its tabs differ, the serializer redlines each added or\nremoved tab at its own text offset rather than carrying the revised tabs into\nboth projections.\nThe claim is bounded to the comparison publication gate's text projection: it says a dropped or\nadded element changes the projection, not how the character is laid out or rendered.\n\n`docx-markdoc create` writes each TAB character of a `{% paragraph-layout %}`\nparagraph as a `w:tab` run, and its read-back reads it back as U+0009,\ncompared exactly with the source. Because a literal tab inside `w:t` reads\nback as the same character, the layout comparison also counts the\nparagraph's `w:tab` runs against the source's TABs.",
       "evidence": [
         {
           "kind": "source",
@@ -3113,6 +3329,18 @@
         {
           "kind": "test",
           "path": "packages/docx-compare/src/tagged/publicationGateLayoutTopology.test.ts"
+        },
+        {
+          "kind": "source",
+          "path": "packages/docx-markdoc/src/create/theme.ts"
+        },
+        {
+          "kind": "source",
+          "path": "packages/docx-markdoc/src/create/readback.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-markdoc/src/create/paragraph-tab-stops.test.ts"
         }
       ]
     },
@@ -4064,7 +4292,7 @@
       },
       "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
       "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:style",
-      "claimRationale": "Each declared `StyleSpec` becomes a `w:style` carrying `w:type`,\n`w:styleId`, `w:name`, optional `w:basedOn`/`w:next` links, and `w:pPr` /\n`w:rPr` built by the same shared property builders the body emitters use —\nso a style definition and direct formatting can never serialize a property\ndifferently. Dangling `basedOn`/`next`/paragraph references are rejected\nat spec validation, before any XML is built.",
+      "claimRationale": "Each declared `StyleSpec` becomes a `w:style` carrying `w:type`,\n`w:styleId`, `w:name`, optional `w:basedOn`/`w:next` links, and `w:pPr` /\n`w:rPr` built by the same shared property builders the body emitters use —\nso a style definition and direct formatting can never serialize a property\ndifferently. Dangling `basedOn`/`next`/paragraph references are rejected\nat spec validation, before any XML is built. `docx-markdoc create` declares\neach named paragraph style of its style profile this way, based on Body Text\nor Normal and naming no next style, and reads every style it does not\ndeclare for itself back from styles.xml against the profile. Its\n`crossReference` key declares a character style with no `w:basedOn` and, in\nits `w:rPr`, a single underline or nothing; the read-back compares its run\nproperties property by property.",
       "evidence": [
         {
           "kind": "source",
@@ -4077,6 +4305,14 @@
         {
           "kind": "source",
           "path": "packages/docx-core/src/generation/validate-spec.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-markdoc/src/create/named-paragraph-styles.test.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-markdoc/src/create/cross-reference-style.test.ts"
         }
       ]
     },
@@ -5489,6 +5725,20 @@
       ]
     },
     {
+      "id": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:document",
+      "schemaPath": "spec-compliance/ecma-376/schemas/transitional/wml.xsd",
+      "conformanceClass": "transitional",
+      "targetNamespace": "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+      "kind": "element",
+      "name": "document",
+      "occurrences": [
+        {
+          "contextPath": "schema/element:document",
+          "declaredType": "CT_Document"
+        }
+      ]
+    },
+    {
       "id": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:endnoteReference",
       "schemaPath": "spec-compliance/ecma-376/schemas/transitional/wml.xsd",
       "conformanceClass": "transitional",
@@ -6816,6 +7066,21 @@
       ]
     },
     {
+      "id": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tabs",
+      "schemaPath": "spec-compliance/ecma-376/schemas/transitional/wml.xsd",
+      "conformanceClass": "transitional",
+      "targetNamespace": "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+      "kind": "element",
+      "name": "tabs",
+      "occurrences": [
+        {
+          "contextPath": "schema/type:CT_PPrBase/sequence/element:tabs",
+          "declaredType": "CT_Tabs",
+          "minOccurs": "0"
+        }
+      ]
+    },
+    {
       "id": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tbl",
       "schemaPath": "spec-compliance/ecma-376/schemas/transitional/wml.xsd",
       "conformanceClass": "transitional",
@@ -7442,6 +7707,19 @@
       ]
     },
     {
+      "id": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:CT_TabStop",
+      "schemaPath": "spec-compliance/ecma-376/schemas/transitional/wml.xsd",
+      "conformanceClass": "transitional",
+      "targetNamespace": "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+      "kind": "type",
+      "name": "CT_TabStop",
+      "occurrences": [
+        {
+          "contextPath": "schema/type:CT_TabStop"
+        }
+      ]
+    },
+    {
       "id": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:CT_TblStylePr",
       "schemaPath": "spec-compliance/ecma-376/schemas/transitional/wml.xsd",
       "conformanceClass": "transitional",
@@ -7464,6 +7742,19 @@
       "occurrences": [
         {
           "contextPath": "schema/type:CT_TextScale"
+        }
+      ]
+    },
+    {
+      "id": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:ST_FtnEdn",
+      "schemaPath": "spec-compliance/ecma-376/schemas/transitional/wml.xsd",
+      "conformanceClass": "transitional",
+      "targetNamespace": "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+      "kind": "type",
+      "name": "ST_FtnEdn",
+      "occurrences": [
+        {
+          "contextPath": "schema/type:ST_FtnEdn"
         }
       ]
     },

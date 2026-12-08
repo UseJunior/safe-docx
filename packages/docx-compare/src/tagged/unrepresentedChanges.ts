@@ -25,6 +25,7 @@ import {
 } from './effectiveStoryBindings.js';
 import { createResolvedStoryReader, type ResolvedStoryReader } from './storyRelationshipIdentity.js';
 import { canonicalNode } from './opaquePassthrough.js';
+import { rethrowIfAborting } from '../errors.js';
 
 const REVISION_TAGS = new Set(['sectPrChange']);
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -754,6 +755,15 @@ function noteIdentity(note: Element): string {
 }
 
 /**
+ * A suffix that makes an identity string unequal to every other one: an
+ * unreadable part must never compare equal to anything, including another
+ * unreadable part. A process-wide counter, not a random number, so nothing
+ * in a comparison depends on randomness.
+ */
+let neverEqualCounter = 0;
+const neverEqualSerial = (): string => `never-equal-${++neverEqualCounter}`;
+
+/**
  * The stories a header/footer field can read, as one comparable identity:
  * the main story, read as `fieldReadableStory` shows it, and the footnote
  * and endnote stories a reader lays out (`reachableNotesIdentity`), each
@@ -773,11 +783,12 @@ async function readableStoriesIdentity(
   project: (xml: string) => string,
   label: string,
 ): Promise<string> {
-  const unique = (reason: string): string => `unreadable:${label}:${reason}:${Math.random()}`;
+  const unique = (reason: string): string => `unreadable:${label}:${reason}:${neverEqualSerial()}`;
   const lines: string[] = [];
   try {
     lines.push(`document\n${fieldReadableStory(projectedDocumentXml)}`);
-  } catch {
+  } catch (error) {
+    rethrowIfAborting(error);
     return unique('word/document.xml');
   }
   const notes = documentRelationships
@@ -789,7 +800,8 @@ async function readableStoriesIdentity(
     if (xml === null) return unique(path);
     try {
       lines.push(`${type}\n${reachableNotesIdentity(projectedDocumentXml, project(xml), type === 'endnotes' ? 'endnote' : 'footnote')}`);
-    } catch {
+    } catch (error) {
+      rethrowIfAborting(error);
       return unique(path);
     }
   }
@@ -833,7 +845,8 @@ async function relationshipList(archive: DocxArchive, relsPath: string, ownerFol
         external,
       };
     });
-  } catch {
+  } catch (error) {
+    rethrowIfAborting(error);
     return undefined;
   }
 }
@@ -958,7 +971,8 @@ async function storyFieldsReadOtherStories(archive: DocxArchive, storyParts: Ite
     let document: Document;
     try {
       document = parseXml(xml);
-    } catch {
+    } catch (error) {
+      rethrowIfAborting(error);
       return true;
     }
     const open: { instruction: string; collecting: boolean }[] = [];
@@ -1005,7 +1019,8 @@ async function storyFieldsShowVolatileProperties(archive: DocxArchive, storyPart
     let document: Document;
     try {
       document = parseXml(xml);
-    } catch {
+    } catch (error) {
+      rethrowIfAborting(error);
       return true;
     }
     const instructions = [
@@ -1109,7 +1124,7 @@ async function storyFormattingEnvironment(
   for (const relsPath of relsPaths) {
     const ownerFolder = relsPath.replace(/(^|\/)_rels\/[^/]+$/u, '');
     const relationships = await relationshipList(archive, relsPath, ownerFolder);
-    if (!relationships) return `unparseable:${relsPath}:${Math.random()}`;
+    if (!relationships) return `unparseable:${relsPath}:${neverEqualSerial()}`;
     relationshipsByPart.set(relsPath, relationships);
     for (const relationship of relationships) {
       if (relationship.external) continue;
@@ -1138,7 +1153,7 @@ async function storyFormattingEnvironment(
   for (const relationship of relationshipsByPart.get('_rels/.rels') ?? []) {
     if (relationship.external || !/\/custom-properties$/u.test(relationship.type)) continue;
     const xml = await archive.getFile(relationship.path);
-    if (xml !== null && /\blinkTarget\s*=/u.test(xml)) return `linked-properties:${Math.random()}`;
+    if (xml !== null && /\blinkTarget\s*=/u.test(xml)) return `linked-properties:${neverEqualSerial()}`;
   }
   const propertyParts = new Set((relationshipsByPart.get('_rels/.rels') ?? [])
     .filter((relationship) => !relationship.external && DOCUMENT_PROPERTIES_ROLE.has(relationship.type))
@@ -1162,8 +1177,9 @@ async function storyFormattingEnvironment(
   let contentTypes: Document | undefined;
   try {
     contentTypes = contentTypesXml === null ? undefined : parseXml(contentTypesXml);
-  } catch {
-    return `unparseable:[Content_Types].xml:${Math.random()}`;
+  } catch (error) {
+    rethrowIfAborting(error);
+    return `unparseable:[Content_Types].xml:${neverEqualSerial()}`;
   }
   const overrides = new Map<string, string>();
   const defaults = new Map<string, string>();
@@ -1187,7 +1203,7 @@ async function storyFormattingEnvironment(
   digest.update(`\ncontent-types\n${paths.map((path) => `${path}=${contentTypeOf(path)}`).join('\n')}`);
   for (const path of paths) {
     const bytes = await archive.getFileBuffer(path);
-    if (bytes === null) return `unreadable:${path}:${Math.random()}`;
+    if (bytes === null) return `unreadable:${path}:${neverEqualSerial()}`;
     let entry: string;
     // Only parts whose role needs normalizing (settings, styles, numbering
     // and the other WordprocessingML parts that carry session ids, and the
@@ -1209,7 +1225,8 @@ async function storyFormattingEnvironment(
       if (revisionParts.has(path)) {
         try {
           text = project(xml);
-        } catch {
+        } catch (error) {
+          rethrowIfAborting(error);
           text = xml;
         }
       }
@@ -1238,7 +1255,8 @@ async function storyFormattingEnvironment(
           }
         }
         entry = environmentCanonicalXml(root, sessionIdParts.has(path));
-      } catch {
+      } catch (error) {
+        rethrowIfAborting(error);
         entry = `bytes:${createHash('sha256').update(bytes).digest('hex')}`;
       }
     } else {

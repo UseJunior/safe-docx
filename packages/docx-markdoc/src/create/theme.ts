@@ -1,9 +1,12 @@
 import type { Node as MarkdocNode } from '@markdoc/markdoc';
-import { bookmarkNameForSlug, type CrossReferenceNumber, type InlineSpec, type NumberingSpec, type ParagraphSpec, type TableSpec } from '@usejunior/docx-core';
+import { bookmarkNameForSlug, type CrossReferenceNumber, type DraftingNoteSpec, type InlineSpec, type NumberingSpec, type ParagraphSpec, type TableSpec } from '@usejunior/docx-core';
 import type { BlockTagPlugin, InlineStyle, InlineTagPlugin, RenderApi, Theme } from '../markdocx/engine.js';
 import {
   CREATION_STYLE,
   SIGNATURE_LINE,
+  crossReferenceStyleId,
+  paragraphStyleId,
+  tabStopSpecs,
   textWidthTwips,
   twipsFromIn,
   twipsFromPt,
@@ -11,7 +14,7 @@ import {
 } from './profile.js';
 import { runInKeepsWithNext } from './keep-next-rules.js';
 import { CreationListNumbering, type HeadingNumberScheme, type RunInLevel } from './list-numbering.js';
-import { RUN_IN_TOC_LEVEL, paragraphLayoutValue, type ParagraphLayoutAlignment } from './validate.js';
+import { RUN_IN_TOC_LEVEL, paragraphLayoutValue, parseParagraphLayoutTabs, type ParagraphLayoutAlignment } from './validate.js';
 
 type TextRun = Extract<InlineSpec, { kind: 'text' }>;
 type TableOfContentsEntryRun = Extract<InlineSpec, { kind: 'tableOfContentsEntry' }>;
@@ -35,7 +38,8 @@ function coalesce(runs: InlineSpec[]): InlineSpec[] {
       && previous.highlight === run.highlight
       && previous.colorHex === run.colorHex
       && previous.sizePt === run.sizePt
-      && previous.characterScalePercent === run.characterScalePercent) {
+      && previous.characterScalePercent === run.characterScalePercent
+      && previous.characterStyleId === run.characterStyleId) {
       previous.text += run.text;
       continue;
     }
@@ -300,10 +304,12 @@ function contentParagraphs(node: MarkdocNode): MarkdocNode[] {
 
 /**
  * The direct paragraph properties of a `{% paragraph-layout %}`: its alignment, its
- * left, first-line and hanging indents in twips, and its keep-with-next and keep-lines flags. Validation has already held each value
- * to its closed list.
+ * left, first-line and hanging indents in twips, its tab stops (`w:tabs`, added to any its style sets) and its keep-with-next
+ * and keep-lines flags. Validation has already held each value to its closed list.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.38
  */
-export function paragraphLayoutOf(attributes: Record<string, unknown>): Pick<ParagraphSpec, 'alignment' | 'indent' | 'keepNext' | 'keepLines'> {
+export function paragraphLayoutOf(attributes: Record<string, unknown>): Pick<ParagraphSpec, 'alignment' | 'indent' | 'tabs' | 'keepNext' | 'keepLines'> {
   const align = paragraphLayoutValue(attributes.align) as ParagraphLayoutAlignment | undefined;
   const left = paragraphLayoutValue(attributes['indent-left']);
   const firstLine = paragraphLayoutValue(attributes['indent-first']);
@@ -313,9 +319,11 @@ export function paragraphLayoutOf(attributes: Record<string, unknown>): Pick<Par
     ...(firstLine === undefined ? {} : { firstLineTwips: twipsFromIn(Number(firstLine)) }),
     ...(hanging === undefined ? {} : { hangingTwips: twipsFromIn(Number(hanging)) }),
   };
+  const tabs = typeof attributes.tabs === 'string' ? parseParagraphLayoutTabs(attributes.tabs) : undefined;
   return {
     ...(align ? { alignment: align } : {}),
     ...(Object.keys(indent).length > 0 ? { indent } : {}),
+    ...(Array.isArray(tabs) ? { tabs: tabStopSpecs(tabs) } : {}),
     ...(attributes['keep-with-next'] === true ? { keepNext: true } : {}),
     ...(attributes['keep-lines'] === true ? { keepLines: true } : {}),
   };
@@ -330,6 +338,25 @@ function columnWidths(raw: unknown, columns: number, total: number): number[] {
 }
 
 /**
+ * A `{% paragraph-layout %}` paragraph's runs with each TAB character of its
+ * text as a tab run (`w:tab`, which moves to the paragraph's next tab stop)
+ * instead of a character inside `w:t`. The tab run and the text either side keep
+ * the run's formatting.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.3.32
+ */
+export function withTabRuns(runs: readonly InlineSpec[]): InlineSpec[] {
+  return runs.flatMap((run): InlineSpec[] => {
+    if (run.kind !== 'text' || !run.text.includes('\t')) return [run];
+    const { kind: _kind, text: _text, ...formatting } = run;
+    return run.text.split('\t').flatMap((text, index): InlineSpec[] => [
+      ...(index > 0 ? [{ kind: 'tab', ...formatting } as InlineSpec] : []),
+      ...(text === '' ? [] : [{ ...run, text }]),
+    ]);
+  });
+}
+
+/**
  * Block and inline tag plugins for the creation grammar, closed over one theme
  * instance. `footnotes` maps each `{% footnote %}` id to its block, for the
  * `{% fnref /%}` plugin; validation has already paired every id.
@@ -337,6 +364,7 @@ function columnWidths(raw: unknown, columns: number, total: number): number[] {
 export function creationPlugins(
   theme: CreationTheme,
   footnotes: ReadonlyMap<string, MarkdocNode> = new Map(),
+  anchorNotes: ReadonlyMap<string, DraftingNoteSpec[]> = new Map(),
 ): { blockTags: BlockTagPlugin[]; inlineTags: InlineTagPlugin[] } {
   const signerSegment = (api: RenderApi, value: string): InlineSpec[] =>
     api.renderInlineChildren({ type: 'inline', attributes: {}, children: [{ type: 'text', attributes: { content: value }, children: [] }] } as unknown as MarkdocNode, {});
@@ -347,11 +375,19 @@ export function creationPlugins(
         theme.styledParagraph(CREATION_STYLE.centered, api.renderInlineChildren(paragraph, {}))),
     },
     {
-      // A body paragraph with its own alignment and indents (#1424): one
-      // paragraph per content paragraph, each with the same layout.
+      // A body paragraph with its own alignment and indents (#1424), or in a
+      // named profile style: one paragraph per content paragraph, each with
+      // the same layout.
       tag: 'paragraph-layout',
-      renderBlock: (node, api) => contentParagraphs(node).map((paragraph) =>
-        theme.bodyParagraph(api.renderInlineChildren(paragraph, {}), paragraphLayoutOf(node.attributes))),
+      renderBlock: (node, api) => contentParagraphs(node).map((paragraph) => {
+        // A TAB the source types moves to the next tab stop, the paragraph's own (`tabs`), its style's or the default ones.
+        const runs = withTabRuns(api.renderInlineChildren(paragraph, {}));
+        const layout = paragraphLayoutOf(node.attributes);
+        // A profile style (#1712) replaces Body Text; the tag's other attributes stay direct, as overrides.
+        return typeof node.attributes.style === 'string'
+          ? theme.styledParagraph(paragraphStyleId(node.attributes.style), runs, layout)
+          : theme.bodyParagraph(runs, layout);
+      }),
     },
     {
       tag: 'legend',
@@ -431,6 +467,22 @@ export function creationPlugins(
     { tag: 'literal', renderInline: (node, api, style) => theme.withLiteral(() => api.renderInlineChildren(node, style)) },
     { tag: 'fill', renderInline: (node, api, style) => theme.fill(style, () => api.renderInlineChildren(node, style)) },
     {
+      // A note-to-draft anchor in comments mode (#1708): a comment range over
+      // exactly the anchor's runs, one comment per note. Notes resolution left
+      // only anchors with notes to place in the tree.
+      tag: 'ntd',
+      renderInline: (node, api, style) => {
+        const key = String(node.attributes.id);
+        const notes = anchorNotes.get(key);
+        if (!notes || notes.length === 0) throw new Error(`ntd id="${key}" reached rendering without notes`);
+        return [
+          { kind: 'commentRange', edge: 'start', key, notes },
+          ...api.renderInlineChildren(node, style),
+          { kind: 'commentRange', edge: 'end', key },
+        ];
+      },
+    },
+    {
       // The mark carries no run formatting of its own: it takes the
       // FootnoteReference style whatever bold, underline or small caps surrounds it.
       tag: 'fnref',
@@ -450,18 +502,24 @@ export function creationPlugins(
       // never removes it. A text reference carries no formatting of its own:
       // Word writes its result with the target's formatting (validation
       // refuses emphasis around one; a bold table header row does not bold it).
+      // A number reference takes the profile's cross-reference character
+      // style, unless the tag says style="none": on every run of its field,
+      // and on the "Section " before it, so "Section 2(b)" reads as one.
       tag: 'xref',
       renderInline: (node, _api, style) => {
         const bookmark = bookmarkNameForSlug(String(node.attributes.to));
         if (node.attributes.show === 'text') return [{ kind: 'crossReference', bookmark, show: 'text' }];
+        const characterStyleId = node.attributes.style === 'none' ? undefined : crossReferenceStyleId(theme.profile);
+        const styled = characterStyleId === undefined ? {} : { characterStyleId };
         const formatting = {
           ...(style.bold ? { bold: true } : {}),
           ...(style.italic ? { italic: true } : {}),
           ...(style.underline ? { underline: style.underline } : {}),
           ...(style.smallCaps ? { smallCaps: true } : {}),
+          ...styled,
         };
         return [
-          ...(node.attributes.format === 'section' ? theme.renderText('Section ', style) : []),
+          ...(node.attributes.format === 'section' ? theme.renderText('Section ', style).map((run) => (run.kind === 'text' ? { ...run, ...styled } : run)) : []),
           { kind: 'crossReference', bookmark, number: XREF_NUMBER_FORMS[String(node.attributes.number ?? 'full')] ?? 'fullContext', ...formatting },
         ];
       },

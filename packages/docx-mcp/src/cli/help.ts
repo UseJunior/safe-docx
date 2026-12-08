@@ -51,6 +51,11 @@ export function renderTopLevelHelp(): string {
   lines.push('    --no-moves                                 Do not detect moved content (default: moves detected)');
   lines.push('    --no-date                                  Omit w:date from new revisions (default: current time)');
   lines.push('                                                Move-range start markers get 1970-01-01T00:00:00Z (schema requires w:date)');
+  lines.push('    --ignore-formatting                        Do not track formatting-only differences');
+  lines.push('    --revision-fidelity                        Verify every story of the final package before writing it');
+  lines.push('    --max-paragraphs <n>                       Refuse either document past n paragraphs (default 5,000, or');
+  lines.push('                                                SAFE_DOCX_COMPARE_MAX_PARAGRAPHS); raise the heap with');
+  lines.push('                                                NODE_OPTIONS=--max-old-space-size=<MB>, about 0.4 MB per paragraph');
   lines.push('                                                Output always uses the revised-based tagged package');
   lines.push('                                                Compare stats count revision ranges; atom totals use *Atoms fields');
   lines.push('  edit <file> [--replace ...] [-o output]     Batch edit a DOCX file (-o required to keep the edit)');

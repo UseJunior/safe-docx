@@ -10,7 +10,21 @@ import {
   runConformanceHarness,
   type FixtureManifest,
 } from './harness.js';
+import JSZip from 'jszip';
 import { makeMinimalDocx } from '../testing/docx_test_utils.js';
+
+/** makeMinimalDocx's package with its main document part moved to word2/main.xml (#1704). */
+async function makeRelocatedMainDocx(paragraphs: string[]): Promise<Buffer> {
+  const zip = await JSZip.loadAsync(await makeMinimalDocx(paragraphs));
+  const main = await zip.file('word/document.xml')!.async('string');
+  zip.remove('word/document.xml');
+  zip.file('word2/main.xml', main);
+  for (const name of ['[Content_Types].xml', '_rels/.rels']) {
+    const text = await zip.file(name)!.async('string');
+    zip.file(name, text.replace('/word/document.xml', '/word2/main.xml').replace('Target="word/document.xml"', 'Target="word2/main.xml"'));
+  }
+  return zip.generateAsync({ type: 'nodebuffer' });
+}
 
 async function withTempRepo<T>(run: (repoRoot: string) => Promise<T>): Promise<T> {
   const repoRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'safe-docx-conformance-test-'));
@@ -79,6 +93,44 @@ describe('safe-docx conformance harness', () => {
         expect(report.checks_failed).toBe(0);
         expect(report.not_covered_count).toBe(0);
         expect(report.fixtures[0]!.status).toBe('PASS');
+        expect(getExitCode(report)).toBe(0);
+      });
+    });
+  });
+
+  test('finds the main document part through the package relationship in preflight', async ({ given, when, then }: AllureBddContext) => {
+    await withTempRepo(async (repoRoot) => {
+      let manifestPath: string;
+      let report: Awaited<ReturnType<typeof runConformanceHarness>>;
+
+      await given('a local fixture whose main document part is word2/main.xml', async () => {
+        await fs.writeFile(path.join(repoRoot, 'fixture-relocated.docx'), await makeRelocatedMainDocx(['Relocated main part.']));
+        manifestPath = await writeManifest(repoRoot, {
+          schema_version: FIXTURE_MANIFEST_SCHEMA_VERSION,
+          fixtures: [
+            {
+              fixture_id: 'fixture_relocated_main',
+              source_path: 'fixture-relocated.docx',
+              source_type: 'local_repo',
+              category: 'test_fixture',
+              operations_to_run: ['preflight'],
+              expected_checks: ['zip_open', 'opc_part_document_xml', 'xml_parse'],
+              notes: 'main document part related from _rels/.rels under another name',
+            },
+          ],
+        });
+      });
+
+      await when('the conformance harness runs in full mode', async () => {
+        report = await runConformanceHarness({ manifestPath, repoRoot, mode: 'full' });
+      });
+
+      await then('the OPC part and XML parse checks pass and name the related part', () => {
+        const checks = report.fixtures[0]!.checks;
+        const opc = checks.find((c) => c.check_id === 'opc_part_document_xml');
+        expect(opc?.status).toBe('PASS');
+        expect(opc?.message).toBe("Found OPC part 'word2/main.xml'.");
+        expect(checks.find((c) => c.check_id === 'xml_parse')?.message).toBe('XML parse succeeded for word2/main.xml.');
         expect(getExitCode(report)).toBe(0);
       });
     });

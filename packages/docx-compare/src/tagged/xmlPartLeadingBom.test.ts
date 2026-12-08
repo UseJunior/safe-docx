@@ -16,7 +16,13 @@ import {
   XmlPartParseError,
 } from '@usejunior/docx-core';
 import { testAllure } from '../testing/allure-test.js';
-import { compareDocuments, type CompareResult } from '../index.js';
+import { compareDocuments as compareDocumentsRedacted, type CompareResult } from '../index.js';
+
+// These tests read refusal details, which the default errorDetail
+// ('redacted') removes; ask for them explicitly.
+const compareDocuments: typeof compareDocumentsRedacted = (original, revised, options = {}) =>
+  compareDocumentsRedacted(original, revised, { errorDetail: 'full', ...options });
+
 
 const test = testAllure
   .epic('Document Comparison')

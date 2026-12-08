@@ -25,6 +25,9 @@
 
 import type { WmlElement } from '@usejunior/docx-core';
 import { childElements, CorrelationStatus } from '@usejunior/docx-core';
+import { ComparisonError } from '../errors.js';
+import { compareCodeUnits } from '@usejunior/docx-core';
+import { appendAll } from '@usejunior/docx-core';
 
 /** The two input documents a comparison projects back to. */
 export type Side = 'original' | 'revised';
@@ -443,7 +446,7 @@ export function elementSignature(element: WmlElement): string {
     if (attr.name === 'xmlns' || attr.name.startsWith('xmlns:')) continue;
     attrs.push([attr.namespaceURI ?? '', attr.localName ?? attr.name, attr.value]);
   }
-  attrs.sort((a, b) => (a[0] === b[0] ? a[1].localeCompare(b[1]) : a[0].localeCompare(b[0])));
+  attrs.sort((a, b) => (a[0] === b[0] ? compareCodeUnits(a[1], b[1]) : compareCodeUnits(a[0], b[0])));
 
   let ownText = '';
   for (let i = 0; i < element.childNodes.length; i++) {
@@ -658,11 +661,11 @@ export function verifyPropertyDelta(delta: PropertyDelta, path: string): Project
 function verifyDeltas(node: TaggedNode, path: string): ProjectionViolation[] {
   const violations: ProjectionViolation[] = [];
   if (node.tag === 'both' && node.propertyDelta) {
-    violations.push(...verifyPropertyDelta(node.propertyDelta, path));
+    appendAll(violations, verifyPropertyDelta(node.propertyDelta, path));
   }
   node.children.forEach((child, i) => {
     const element = child.tag === 'both' ? child.original : child.node;
-    violations.push(...verifyDeltas(child, childPath(path, element, i + 1)));
+    appendAll(violations, verifyDeltas(child, childPath(path, element, i + 1)));
   });
   return violations;
 }
@@ -701,11 +704,14 @@ export function describeViolations(violations: ProjectionViolation[]): string {
  * the pipeline this replaces reacts to a failed check by trying a different
  * atomization, which is what lets an incomplete checker ship a wrong redline.
  */
-export class ProjectionContractError extends Error {
+export class ProjectionContractError extends ComparisonError {
   readonly violations: ProjectionViolation[];
 
   constructor(violations: ProjectionViolation[]) {
-    super(`tagged tree violates its projection contract:\n${describeViolations(violations)}`);
+    super(`tagged tree violates its projection contract:\n${describeViolations(violations)}`, {
+      code: 'PROJECTION_CONTRACT_VIOLATION',
+      family: 'ComparisonProofFailure',
+    });
     this.name = 'ProjectionContractError';
     this.violations = violations;
   }

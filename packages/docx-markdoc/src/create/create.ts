@@ -1,14 +1,17 @@
 import { createHash } from 'node:crypto';
 import Markdoc from '@markdoc/markdoc';
-import { DocxZip, bookmarkNameForSlug, checkGeneratedPackage, generateDocx, readDocumentProperties, tableOfContentsInstruction, type DocumentProperties } from '@usejunior/docx-core';
+import JSZip from 'jszip';
+import { DocxZip, bookmarkNameForSlug, checkGeneratedPackage, generateDocx, parseXml, readDocumentProperties, tableOfContentsInstruction, type DocumentProperties } from '@usejunior/docx-core';
 import { DocxMarkdocError } from '../errors.js';
 import { importDocxToMarkdoc } from '../import.js';
 import { requireMarkdoc } from '../markdoc.js';
-import { ORACLE_NORMALIZATION, compareParagraphs, normalizeOracleText, projectSourceText, sourceCrossReferenceForm, type PageNumeral, type SequenceComparison, type SourceCrossReference, type SourceProjection } from './oracle.js';
-import { CREATION_EPOCH_ISO, lowerCreationMarkdoc, type CreationLowering, type CreationProjection, type FirstPageProjection, type FooterProjection } from './lower.js';
+import { ORACLE_NORMALIZATION, PAGE_COUNT_FIELD, PAGE_NUMBER_FIELD, compareParagraphs, normalizeOracleText, projectSourceText, sourceCrossReferenceForm, type PageNumeral, type SequenceComparison, type SourceCrossReference, type SourceProjection } from './oracle.js';
+import { bareCrossReferenceError } from './bare-references.js';
+import { CREATION_EPOCH_ISO, FOOTNOTE_MARK_SPACE, lowerCreationMarkdoc, type CreationLowering, type CreationProjection, type FirstPageProjection, type FooterProjection } from './lower.js';
 import { readCreatedDocx, type CreationReadback } from './readback.js';
-import { TOC_STYLES } from './profile.js';
+import { CREATION_STYLE, HOUSE_PARAGRAPH_STYLE_IDS, TOC_STYLES, crossReferenceStyleId, profileStyleIds, resolveCreationProfile, type CreationProfile } from './profile.js';
 import { creationTimestamp, parseCreationFrontmatter, type CreationFrontmatter } from './validate.js';
+import { noteRendering, readSourceNotes, resolveNotesSettings, type CreationNotesOptions, type CreationNotesSettings, type NotesMode } from './notes.js';
 
 export type CreationCheck = { passed: boolean; detail?: string };
 
@@ -99,10 +102,20 @@ export type CreationCertificate = {
      * relative reference expect its full number instead.
      */
     crossReferences?: CrossReferenceCheck;
+    /**
+     * Present when the style profile defines a cross-reference style or a
+     * REF field of the DOCX carries a character style (#1713): see
+     * {@link crossReferenceStyleCheck}.
+     */
+    crossReferenceStyles?: CrossReferenceStyleCheck;
     /** Present when the source or the DOCX numbers a section's pages in roman numerals or restarts them (#1426). */
     pageNumbering?: PageNumberingCheck;
     /** Present when the DOCX has a table of contents (#1426). */
     tableOfContents?: TableOfContentsCheck;
+    /** Present when the source has notes to draft or the DOCX has comments (#1708): see {@link NotesCheck}. */
+    notes?: NotesCheck;
+    /** Present when the style profile or the DOCX has a named style beyond create's own (#1712). */
+    styles?: NamedStylesCheck;
     /**
      * Independent round trip (#1185): the created DOCX re-imported through
      * `docx-markdoc import`, compared with plain text read straight from the
@@ -175,8 +188,49 @@ export type CreationCertificate = {
   firstPage?: FirstPageProjection[];
 };
 
+/**
+ * Notes to draft against the source (#1708), read from a fresh parse of the
+ * source, never from the lowering:
+ *
+ * - `placed`: in comments mode each rendered note is one comment whose range
+ *   covers exactly its anchor's text, whose body is the note's text and whose
+ *   reference is in the body; in footnote mode each rendered note is a
+ *   footnote, in anchor order, whose reference follows its anchor's text and
+ *   whose text is the lead-in and the note. No other comment exists, and the
+ *   DOCX holds no footnote beyond the source's own and the notes'. The
+ *   negative control drops the first expected note (or expects one more) and
+ *   must be detected.
+ * - `leak`: the text of every note that is not rendered (internal notes
+ *   unless opted in, and every note in mode none) must appear in no part of
+ *   the package: each part's text with its markup removed and its raw XML are
+ *   searched. Text the source renders anyway (body, footnotes, headers,
+ *   footers, the document properties the frontmatter writes, and rendered
+ *   notes with their lead-in) is not
+ *   secret: a note paragraph or sentence that is part of it, such as an
+ *   internal note quoting the clause it discusses, is left out of the search
+ *   and counted in `shownTexts`, and the rest of the note is still searched.
+ *   `fullyShownNotes` counts dropped notes with nothing left to search. The
+ *   negative controls plant searched text in word/document.xml and must find
+ *   it. The check records which parts leaked, never the text.
+ */
+export type NotesCheck = CreationCheck & {
+  mode: NotesMode;
+  internalIncluded: boolean;
+  anchors: number;
+  notes: { external: number; internal: number; rendered: number; dropped: number; metadataAttributes: string[] };
+  placed: { expected: number; actual: number; mismatches: string[]; negativeControlDetected: boolean };
+  leak: { checkedTexts: number; shownTexts: number; fullyShownNotes: number; parts: number; leakedParts: string[]; negativeControlDetected: boolean | 'not applicable' };
+};
+
 /** Each section's `w:pgNumType` against the source: see {@link pageNumberingCheck}. */
 export type PageNumberingCheck = CreationCheck & { sections: Array<{ format?: string; start?: number } | null>; negativeControlDetected: boolean };
+
+/**
+ * The style profile's named styles, and the styles they are based on, against
+ * word/styles.xml: see {@link namedStylesCheck}. `styles` counts the styles
+ * compared.
+ */
+export type NamedStylesCheck = CreationCheck & { styles: number; mismatches: Array<{ style: string; expected: string | null; actual: string | null }>; negativeControlDetected: boolean };
 
 /** The cached table of contents against the document's TC entries: see {@link tableOfContentsCheck}. */
 export type TableOfContentsCheck = CreationCheck & { entries: number; tcEntries: number; negativeControlDetected: boolean };
@@ -301,6 +355,115 @@ function crossReferenceMismatches(
     }
   }
   return mismatches;
+}
+
+/**
+ * The profile's cross-reference character style against the DOCX: see
+ * {@link crossReferenceStyleCheck}. `references` counts the number
+ * references the source gives the style and the REF fields read back;
+ * `characters` the characters of body and note text expected to carry the
+ * style and found carrying it.
+ */
+export type CrossReferenceStyleCheck = CreationCheck & {
+  styleId: string | null;
+  references: { styled: number; fields: number };
+  characters: { expected: number; actual: number };
+  mismatches: Array<{ reference: number | null; expected: string | null; actual: string | null }>;
+  negativeControls: Record<'styleDropped' | 'styleLeaked', boolean | 'not applicable'>;
+};
+
+/** The style an `{% xref /%}` must carry: the profile's cross-reference style for a number reference without `style="none"`. */
+function expectedReferenceStyle(xref: SourceCrossReference, styleId: string | undefined): string | null {
+  return styleId !== undefined && xref.show === 'number' && !xref.unstyled ? styleId : null;
+}
+
+/** How many characters the styled references show, each with the "Section " written before it. */
+function expectedStyledCharacters(xrefs: readonly SourceCrossReference[], styleId: string | undefined): number {
+  return xrefs.reduce((sum, xref) => sum + (expectedReferenceStyle(xref, styleId) === null ? 0 : xref.length + (xref.sectionPrefix ? 'Section '.length : 0)), 0);
+}
+
+/** Mismatches between the styles the source calls for and those read back, reference by reference and in total. */
+function crossReferenceStyleMismatches(
+  xrefs: readonly SourceCrossReference[],
+  styleId: string | undefined,
+  readback: Pick<CreationReadback, 'crossReferenceRunStyles' | 'characterStyleCharacters' | 'textlessRunStyles' | 'storyRunStyles'>,
+): CrossReferenceStyleCheck['mismatches'] {
+  const mismatches: CrossReferenceStyleCheck['mismatches'] = [];
+  const sites = readback.crossReferenceRunStyles;
+  for (let index = 0; index < Math.max(xrefs.length, sites.length); index += 1) {
+    const xref = xrefs[index];
+    const site = sites[index];
+    const want = xref ? expectedReferenceStyle(xref, styleId) : null;
+    if (!xref || !site) {
+      mismatches.push({ reference: index + 1, expected: xref ? `field style ${want ?? 'none'}` : null, actual: site ? `field style ${site.field ?? 'none'}` : null });
+      continue;
+    }
+    if (site.field !== want) mismatches.push({ reference: index + 1, expected: `field style ${want ?? 'none'}`, actual: `field style ${site.field ?? 'none'}` });
+    // The "Section " a format="section" reference writes before the field takes the field's style.
+    if (xref.sectionPrefix && site.prefix !== want) mismatches.push({ reference: index + 1, expected: `"Section " style ${want ?? 'none'}`, actual: `"Section " style ${site.prefix ?? 'none'}` });
+  }
+  if (styleId !== undefined) {
+    // No other text carries the style: its characters are exactly the styled references and their "Section ".
+    const expected = expectedStyledCharacters(xrefs, styleId);
+    const actual = readback.characterStyleCharacters[styleId] ?? 0;
+    if (actual !== expected) mismatches.push({ reference: null, expected: `${expected} character(s) in ${styleId}`, actual: `${actual} character(s) in ${styleId}` });
+    // Nor does a run that shows no text, such as a footnote reference mark.
+    const textless = readback.textlessRunStyles[styleId] ?? 0;
+    if (textless > 0) mismatches.push({ reference: null, expected: `no run outside a reference in ${styleId}`, actual: `${textless} run(s) showing no text in ${styleId}` });
+    if (readback.storyRunStyles.includes(styleId)) mismatches.push({ reference: null, expected: `${styleId} in body and note text only`, actual: `${styleId} applied in a header, footer or endnote` });
+  }
+  return mismatches;
+}
+
+/**
+ * The cross-reference character style (#1713): every number
+ * `{% xref /%}` without `style="none"`, in the body and in notes, must be a
+ * REF field all of whose runs (begin, instruction, separator, result, end)
+ * carry the profile's style, with the "Section " of `format="section"`
+ * before it; every other REF field (a text reference, `style="none"`, or
+ * any reference when the profile defines no style) none. The characters of
+ * body and note text carrying the style must be exactly those, and no
+ * header, footer or endnote may apply it. The expectation is read from the
+ * source and the profile, never from the lowering; the style's own
+ * definition is compared by the named-style check. Undefined when the
+ * profile defines no style and no REF field carries one. Negative controls
+ * expect the first styled reference unstyled, and the first unstyled one
+ * styled.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.2.29
+ * @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+ */
+export function crossReferenceStyleCheck(profile: Pick<CreationProfile, 'crossReference'>, expected: SourceProjection, readback: CreationReadback): CrossReferenceStyleCheck | undefined {
+  const styleId = crossReferenceStyleId(profile);
+  const xrefs = expected.crossReferences ?? [];
+  if (styleId === undefined && readback.crossReferenceRunStyles.every((site) => site.field === null)) return undefined;
+  const mismatches = crossReferenceStyleMismatches(xrefs, styleId, readback);
+  const styledIndex = xrefs.findIndex((xref) => expectedReferenceStyle(xref, styleId) !== null);
+  const unstyledIndex = xrefs.findIndex((xref) => expectedReferenceStyle(xref, styleId) === null);
+  // A number reference expected with style="none", or a text reference expected as a number reference, must be told apart.
+  const flip = (index: number, change: (xref: SourceCrossReference) => SourceCrossReference) => xrefs.map((xref, at) => (at === index ? change(xref) : xref));
+  const negativeControls: CrossReferenceStyleCheck['negativeControls'] = {
+    styleDropped: styledIndex === -1 ? 'not applicable' : crossReferenceStyleMismatches(flip(styledIndex, (xref) => ({ ...xref, unstyled: true })), styleId, readback).length > 0,
+    styleLeaked: unstyledIndex === -1 || styleId === undefined ? 'not applicable'
+      : crossReferenceStyleMismatches(flip(unstyledIndex, (xref) => {
+        const { unstyled: _unstyled, ...rest } = xref;
+        void _unstyled;
+        return { ...rest, show: 'number' };
+      }), styleId, readback).length > 0,
+  };
+  const characters = styleId === undefined ? 0 : readback.characterStyleCharacters[styleId] ?? 0;
+  const expectedCharacters = expectedStyledCharacters(xrefs, styleId);
+  const controlsOk = Object.values(negativeControls).every((control) => control !== false);
+  const passed = mismatches.length === 0 && controlsOk;
+  return {
+    passed,
+    styleId: styleId ?? null,
+    references: { styled: xrefs.filter((xref) => expectedReferenceStyle(xref, styleId) !== null).length, fields: readback.crossReferenceRunStyles.length },
+    characters: { expected: expectedCharacters, actual: characters },
+    mismatches,
+    negativeControls,
+    ...(passed ? {} : { detail: mismatches.length > 0 ? `${mismatches[0]!.reference === null ? 'document' : `reference ${mismatches[0]!.reference}`}: expected ${mismatches[0]!.expected}, read ${mismatches[0]!.actual}` : 'a negative control was not detected' }),
+  };
 }
 
 /** Where the source's `{% fnref /%}` tags and the references placed in the DOCX (`placed` of them) disagree. */
@@ -433,6 +596,250 @@ export function crossReferenceCheck(expected: SourceProjection, readback: Creati
   };
 }
 
+/** Whitespace runs collapsed and NFC: how note texts are compared and searched. */
+const collapse = (value: string): string => value.normalize('NFC').replace(/[\s\u00a0]+/gu, ' ').trim();
+
+/**
+ * A part's text content and its attribute values, read through the DOM:
+ * entities and character references decoded, whitespace collapsed, each
+ * attribute value kept apart from the others. A part that does not parse as
+ * XML (media, or a malformed part, which the package check refuses) has
+ * neither; the raw search still covers it.
+ */
+function partViews(xml: string): { text: string; attributes: string } {
+  if (!xml.trimStart().startsWith('<')) return { text: '', attributes: '' };
+  try {
+    const root = parseXml(xml).documentElement;
+    if (!root) return { text: '', attributes: '' };
+    const values: string[] = [];
+    for (const element of [root, ...Array.from(root.getElementsByTagName('*'))]) {
+      for (const attribute of Array.from(element.attributes)) values.push(collapse(attribute.value));
+    }
+    return { text: collapse(root.textContent ?? ''), attributes: values.join('\u0000') };
+  } catch {
+    return { text: '', attributes: '' };
+  }
+}
+
+/**
+ * What the leak check searches for, for one dropped note paragraph: the
+ * paragraph, and each of its sentences of at least 16 characters, so a leak
+ * of one sentence is caught as well as the whole. Shorter fragments are not
+ * certified. The caller leaves out fragments the source renders anyway.
+ */
+const LEAK_FRAGMENT_MIN = 16;
+function leakFragments(paragraph: string): string[] {
+  const sentences = paragraph.split(/(?<=[.!?;:])\s+/u).map(collapse).filter((sentence) => sentence.length >= LEAK_FRAGMENT_MIN);
+  return [paragraph, ...sentences];
+}
+
+const escapeXml = (value: string): string => value.replace(/&/gu, '&amp;').replace(/</gu, '&lt;').replace(/>/gu, '&gt;').replace(/"/gu, '&quot;');
+
+/** The parts (by name) whose text, attribute values or raw XML hold one of `texts`. */
+function leakingParts(parts: ReadonlyMap<string, string>, texts: readonly string[]): string[] {
+  const leaked: string[] = [];
+  for (const [name, xml] of parts) {
+    const { text, attributes } = partViews(xml);
+    const raw = collapse(xml);
+    if (texts.some((secret) => text.includes(secret) || attributes.includes(secret) || raw.includes(collapse(escapeXml(secret))) || raw.includes(secret))) leaked.push(name);
+  }
+  return leaked;
+}
+
+/** Every part of a package as text, by name. */
+async function packageParts(docx: Buffer): Promise<Map<string, string>> {
+  const zip = await JSZip.loadAsync(docx);
+  const parts = new Map<string, string>();
+  for (const name of Object.keys(zip.files).sort()) {
+    const file = zip.files[name]!;
+    if (!file.dir) parts.set(name, await file.async('string'));
+  }
+  return parts;
+}
+
+/** The notes check (#1708); undefined when the source has no notes and the DOCX no comments. */
+export async function notesCheck(
+  source: string,
+  settings: CreationNotesSettings,
+  expected: SourceProjection,
+  readback: CreationReadback,
+  docx: Buffer,
+): Promise<NotesCheck | undefined> {
+  const ast = Markdoc.parse(source);
+  const notes = readSourceNotes(ast);
+  if (notes.anchors.length === 0 && readback.comments.length === 0) return undefined;
+  const rendered = notes.anchors.flatMap((anchor) => anchor.rationales.map((rationale) => ({ anchor, rationale, as: noteRendering(rationale, settings) })));
+  // Where each anchor kept for comments sits in the source projection: paragraph (non-empty paragraphs counted) and
+  // the text before, inside and after it, compared with where each comment range reads back (#1708).
+  const bodyTexts = expected.body.map((entry) => entry.text);
+  const anchorPlaces = new Map<string, { paragraph: number; text: string; start: number; end: number }>();
+  expected.body.forEach((entry, index) => (entry.noteAnchors ?? []).forEach((anchor) => {
+    anchorPlaces.set(anchor.id, { paragraph: nonEmptyOrdinal(bodyTexts, index), text: entry.text, start: anchor.start, end: anchor.end });
+  }));
+  // A JSON tuple, so no character in the text can make two places read alike.
+  const placeKey = (paragraph: number, text: string, start: number, end: number): string =>
+    JSON.stringify([paragraph, normalizeOracleText(text.slice(0, start)), normalizeOracleText(text.slice(start, end)), normalizeOracleText(text.slice(end))]);
+  const comments = rendered.filter((note) => note.as === 'comment').map(({ anchor, rationale }) => {
+    const place = anchorPlaces.get(anchor.id);
+    return {
+      text: collapse(anchor.text),
+      body: collapse(rationale.paragraphs.join(' ')),
+      place: place ? placeKey(place.paragraph, place.text, place.start, place.end) : null,
+    };
+  });
+  const footnotes = rendered.filter((note) => note.as === 'footnote').map(({ anchor, rationale }) => ({
+    anchor: collapse(anchor.text),
+    paragraphs: rationale.paragraphs.map((paragraph, index) => collapse(index === 0 ? `${settings.leadIn ? `${settings.leadIn} ` : ''}${paragraph}` : paragraph)),
+  }));
+  // Footnotes in reference order, read from the fresh parse: null for one of the source's own, else the index of the
+  // note footnote, which follows its anchor. A note footnote is then matched by number, never by its text.
+  const sequence: Array<number | null> = [];
+  let noteFootnotes = 0;
+  const walk = (node: typeof ast): void => {
+    if (node.type === 'tag' && (node.tag === 'footnote' || node.tag === 'rationale')) return;
+    if (node.type === 'tag' && node.tag === 'fnref') {
+      sequence.push(null);
+      return;
+    }
+    node.children.forEach(walk);
+    const anchor = node.type === 'tag' && node.tag === 'ntd' ? notes.anchors.find((candidate) => candidate.node === node) : undefined;
+    for (const rationale of anchor?.rationales ?? []) {
+      if (noteRendering(rationale, settings) === 'footnote') sequence.push(noteFootnotes++);
+    }
+  };
+  walk(ast);
+  const authorFootnotes = sequence.filter((slot) => slot === null).length;
+
+  // Mismatch messages name comments and footnotes by number and quote only source text that is rendered (anchor
+  // text), never what was read back: a misplaced or leaked note must not be copied into errors or the certificate.
+  const placementMismatches = (wantComments: typeof comments, wantFootnotes: typeof footnotes): string[] => {
+    const out: string[] = [];
+    if (readback.comments.length !== wantComments.length) out.push(`expected ${wantComments.length} comment(s), read ${readback.comments.length}`);
+    wantComments.forEach((want, index) => {
+      const got = readback.comments[index];
+      if (!got) return;
+      if (got.text === null || collapse(got.text) !== want.text) out.push(`comment ${index + 1} does not cover exactly its anchor ${JSON.stringify(want.text)}`);
+      else if (got.text !== got.text.trim()) out.push(`comment ${index + 1} covers space outside its anchor ${JSON.stringify(want.text)}`);
+      const gotPlace = got.start && got.end && got.start.paragraph === got.end.paragraph
+        ? placeKey(nonEmptyOrdinal(readback.paragraphs, got.start.paragraph), readback.paragraphs[got.start.paragraph] ?? '', got.start.offset, got.end.offset)
+        : null;
+      if (want.place === null || gotPlace !== want.place) out.push(`comment ${index + 1} is not on its anchor ${JSON.stringify(want.text)} where the source places it`);
+      if (collapse(got.body.join(' ')) !== want.body) out.push(`comment ${index + 1} does not read as its note`);
+      if (!got.reference) out.push(`comment ${index + 1} has no reference in the body`);
+      else if (!got.end || got.reference.paragraph !== got.end.paragraph || got.reference.offset !== got.end.offset) out.push(`comment ${index + 1} is referenced away from the end of its anchor`);
+    });
+    if (readback.footnotes.length !== authorFootnotes + wantFootnotes.length) {
+      out.push(`expected ${authorFootnotes} footnote(s) of the source and ${wantFootnotes.length} note footnote(s), read ${readback.footnotes.length}`);
+    }
+    sequence.forEach((slot, index) => {
+      if (slot === null) return;
+      const want = wantFootnotes[slot];
+      const paragraphs = readback.footnotes[index];
+      if (!want || !paragraphs) return;
+      const got = paragraphs.map((paragraph, p) => collapse(p === 0 ? paragraph.replace(new RegExp(`^${FOOTNOTE_MARK_SPACE}`, 'u'), '') : paragraph));
+      if (JSON.stringify(got) !== JSON.stringify(want.paragraphs)) out.push(`footnote ${index + 1} does not read as note ${slot + 1} with its lead-in`);
+      const reference = readback.footnoteReferences[index];
+      const before = reference ? collapse((readback.paragraphs[reference.paragraph] ?? '').slice(0, reference.offset)) : '';
+      if (!before.endsWith(want.anchor)) out.push(`footnote ${index + 1} (note ${slot + 1}) is not referenced right after its anchor ${JSON.stringify(want.anchor)}`);
+    });
+    return out;
+  };
+  const mismatches = placementMismatches(comments, footnotes);
+  // Placement negative controls, each of which must be detected: a missing comment, the first comment expected on the
+  // same text one paragraph on (a range moved to an identical span elsewhere), and the first note footnote expected
+  // without its lead-in and text. With no rendered note, a fake expected comment.
+  const movedPlace = (place: string | null): string => {
+    const [paragraph = 0, ...rest] = place === null ? [] : JSON.parse(place) as [number, string, string, string];
+    return JSON.stringify([paragraph + 1, ...rest]);
+  };
+  const controls = [
+    ...(comments.length > 0 ? [
+      placementMismatches(comments.slice(1), footnotes),
+      placementMismatches(comments.map((comment, index) => (index === 0 ? { ...comment, place: movedPlace(comment.place) } : comment)), footnotes),
+    ] : []),
+    ...(footnotes.length > 0 ? [placementMismatches(comments, footnotes.map((note, index) => (index === 0 ? { ...note, paragraphs: ['x'] } : note)))] : []),
+    ...(comments.length === 0 && footnotes.length === 0 ? [placementMismatches([{ text: 'x', body: 'x', place: null }], footnotes)] : []),
+  ];
+  const placedControl = controls.every((found) => found.length > 0);
+
+  // Leak check: the text of every note that is not rendered. Text the source renders anyway is not secret (#1747): an
+  // internal note often quotes the clause it discusses. A fragment (the paragraph or one of its sentences) that lies
+  // within one rendered text, after `collapse`, is left out of the search; everything else of the note is searched,
+  // including the whole paragraph when it holds anything beyond the quote. Matching is exact and case-sensitive, like
+  // the search itself, so a quote in other letter case is still searched. A body entry's text leaves out its footnote
+  // reference marks, as a quote typed from the page does: text that differs from what the reader sees only by a
+  // reference mark (or by whitespace) holds nothing the document does not show, so it is not secret.
+  const shown = [
+    ...expected.body.map((entry) => entry.text),
+    ...(expected.footnotes ?? []).flatMap((note) => note.paragraphs),
+    ...expected.footers.flatMap((story) => story ?? []),
+    ...(expected.headers ?? []).flatMap((story) => story ?? []),
+    ...(expected.firstPage ?? []).flatMap((entry) => [...(entry?.header ?? []), ...(entry?.footer ?? [])]),
+    // Of the frontmatter, only the document properties it writes, which the properties check verifies in docProps.
+    // Settings such as `heading-numbers: legal` or `notes: none` are never written as text, so they shield nothing;
+    // the running header and footer text is in the stories above.
+    ...Object.values(expectedCreationProperties(parseCreationFrontmatter(ast.attributes.frontmatter as string | undefined))).filter((value): value is string => typeof value === 'string'),
+    ...comments.map((comment) => comment.body),
+    ...footnotes.flatMap((note) => note.paragraphs),
+    // A header or footer line holds the oracle's page-field markers (`Page \u0000PAGE of \u0000NUMPAGES`), which the
+    // DOCX shows as numbers: each marker is a boundary between literal spans, so its field name shields nothing.
+  ].map((text) => text.replaceAll(PAGE_NUMBER_FIELD, '\u0000').replaceAll(PAGE_COUNT_FIELD, '\u0000')).map(collapse).filter(Boolean).join('\u0000');
+  const isShown = (fragment: string): boolean => shown.includes(fragment);
+  const droppedNotes = rendered.filter((note) => note.as === null).map(({ rationale }) => rationale.paragraphs.map(collapse).filter(Boolean));
+  const droppedParagraphs = [...new Set(droppedNotes.flat())];
+  const fragments = [...new Set(droppedParagraphs.flatMap(leakFragments))];
+  const secrets = fragments.filter((fragment) => !isShown(fragment));
+  const shownTexts = fragments.length - secrets.length;
+  // A paragraph within rendered text has every sentence within it too, so such a note has nothing left to search.
+  const fullyShownNotes = droppedNotes.filter((paragraphs) => paragraphs.every(isShown)).length;
+  const parts = await packageParts(docx);
+  const leakedParts = secrets.length === 0 ? [] : leakingParts(parts, secrets);
+  // Leak negative controls, one per channel, each of which must be detected in word/document.xml: a dropped note
+  // split over two runs; the same as an attribute value whose first character is a character reference; and the
+  // shortest certified fragment alone, in a paragraph with other text.
+  let leakControl: boolean | 'not applicable' = 'not applicable';
+  if (secrets.length > 0) {
+    const plant = (markup: string): boolean => {
+      const planted = new Map(parts);
+      planted.set('word/document.xml', (parts.get('word/document.xml') ?? '').replace('</w:body>', `${markup}</w:body>`));
+      return leakingParts(planted, secrets).includes('word/document.xml');
+    };
+    // The first dropped paragraph still searched (one exists whenever any fragment is, since a paragraph within
+    // rendered text has every sentence within it), never a paragraph left out as rendered text.
+    const secret = droppedParagraphs.find((paragraph) => secrets.includes(paragraph)) ?? secrets[0]!;
+    const half = Math.max(1, Math.floor(secret.length / 2));
+    const fragment = [...secrets].sort((a, b) => a.length - b.length)[0]!;
+    leakControl = plant(`<w:p><w:r><w:t xml:space="preserve">${escapeXml(secret.slice(0, half))}</w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">${escapeXml(secret.slice(half))}</w:t></w:r></w:p>`)
+      && plant(`<w:p><w:bookmarkStart w:id="999999" w:name="&#${secret.codePointAt(0)!};${escapeXml(secret.slice(String.fromCodePoint(secret.codePointAt(0)!).length))}"/></w:p>`)
+      && plant(`<w:p><w:r><w:t xml:space="preserve">Before. ${escapeXml(fragment)} After.</w:t></w:r></w:p>`);
+  }
+  const leakOk = leakedParts.length === 0 && leakControl !== false;
+  const passed = mismatches.length === 0 && placedControl && leakOk;
+  const details = [
+    ...mismatches,
+    ...(placedControl ? [] : ['the placement negative control was not detected']),
+    ...(leakedParts.length > 0 ? [`text of a note that is not rendered appears in ${leakedParts.join(', ')}`] : []),
+    ...(leakControl === false ? ['the leak negative control was not detected'] : []),
+  ];
+  const all = notes.rationales;
+  return {
+    passed,
+    mode: settings.mode,
+    internalIncluded: settings.includeInternal && rendered.some((note) => note.as !== null && note.rationale.visibility === 'internal'),
+    anchors: notes.anchors.length,
+    notes: {
+      external: all.filter((rationale) => rationale.visibility === 'external-facing').length,
+      internal: all.filter((rationale) => rationale.visibility === 'internal').length,
+      rendered: rendered.filter((note) => note.as !== null).length,
+      dropped: rendered.filter((note) => note.as === null).length,
+      metadataAttributes: [...new Set(all.flatMap((rationale) => Object.keys(rationale.metadata)))].sort(),
+    },
+    placed: { expected: comments.length + footnotes.length, actual: readback.comments.length + Math.max(0, readback.footnotes.length - authorFootnotes), mismatches, negativeControlDetected: placedControl },
+    leak: { checkedTexts: secrets.length, shownTexts, fullyShownNotes, parts: parts.size, leakedParts, negativeControlDetected: leakControl },
+    ...(passed ? {} : { detail: details.slice(0, 4).join('; ') }),
+  };
+}
+
 export type CreateDocumentOptions = {
   /** Parsed JSON house-style profile; merged over the default. */
   profile?: unknown;
@@ -446,6 +853,17 @@ export type CreateDocumentOptions = {
    * its projection) to prove the round-trip oracle does not depend on it.
    */
   transformLowering?: (lowering: CreationLowering) => CreationLowering;
+  /**
+   * Throw `XREF_BARE_TEXT` (#1711) when the source holds a section reference
+   * typed as plain text, before anything is generated or verified.
+   */
+  failOnBareXref?: boolean;
+  /**
+   * Notes to draft (#1708): the mode, overriding the frontmatter's `notes:`
+   * (default comments), and the opt-in that also renders internal notes as
+   * comments.
+   */
+  notes?: CreationNotesOptions;
 };
 
 export type CreatedDocument = {
@@ -770,6 +1188,135 @@ function firstPageControls(projection: CreationProjection, readback: CreationRea
   return variants.every((variant) => JSON.stringify(projection.firstPage.map((other, i) => (i === index ? variant : other))) !== JSON.stringify(readback.firstPage));
 }
 
+/** `w:jc` values of the profile's `align` words, duplicated on purpose from the lowering. */
+const STYLE_JC: Readonly<Record<string, string>> = { left: 'left', center: 'center', right: 'right', justify: 'both' };
+/** The style ID each profile `basedOn` name stands for, duplicated on purpose from the profile. */
+const STYLE_PARENT_IDS: Readonly<Record<string, string>> = { 'Body Text': 'BodyText', Normal: 'Normal' };
+
+/** The label a document defaults mismatch carries; compared apart from the style IDs, so no style ID can collide with it. */
+const DOCUMENT_DEFAULTS = '(document defaults)';
+
+/**
+ * The document defaults the profile calls for, as the read-back's token
+ * ({@link documentDefaultsReadback}) should read them: the house font on all
+ * four channels and its size in half-points, then the spacing after and the
+ * line spacing (240 is single). Duplicated on purpose from the profile's
+ * defaults.
+ */
+function expectedDocumentDefaults(profile: CreationProfile): string {
+  const font = profile.font;
+  const halfPoints = Math.round(profile.sizePt * 2);
+  return `rPr(rFonts(ascii=${font} cs=${font} eastAsia=${font} hAnsi=${font}) sz(val=${halfPoints}) szCs(val=${halfPoints})) `
+    + `pPr(spacing(after=${Math.round(profile.spacingAfterPt * 20)} line=${Math.round(240 * profile.lineSpacing)} lineRule=auto))`;
+}
+
+/** Style IDs docx-core declares beyond create's own: the footnote styles. */
+const GENERATED_STYLE_IDS: ReadonlySet<string> = new Set(['FootnoteText', 'FootnoteReference']);
+
+/**
+ * The style IDs create may declare without a profile, given what the source
+ * declares: its house styles, the header style only with a header, the
+ * table of contents styles only with a `{% toc /%}`, and docx-core's
+ * footnote styles only with a footnote. Read from the source projection, never from the
+ * lowering, so a lowering that declares a style the source does not call
+ * for fails the styles check.
+ */
+function allowedHouseStyleIds(source: Pick<SourceProjection, 'headers' | 'tableOfContents' | 'footnotes'>): Set<string> {
+  const allowed = new Set([...HOUSE_PARAGRAPH_STYLE_IDS, ...(source.footnotes?.length ? GENERATED_STYLE_IDS : [])]);
+  if (source.headers === undefined) allowed.delete(CREATION_STYLE.header);
+  if (!source.tableOfContents) for (const styleId of TOC_STYLES) allowed.delete(styleId);
+  return allowed;
+}
+
+/**
+ * Each named style the style profile defines, as the read-back's token
+ * ({@link namedStyleReadback}) should read it, by style ID (the name without
+ * its spaces), the cross-reference character style with its run properties
+ * read property by property, and each paragraph style one is based on: Normal, the default paragraph
+ * style, which carries no properties, and Body Text, which carries only the profile's body alignment,
+ * and the document defaults under them all. A named style shows what it
+ * inherits, so a parent that changes changes it. Computed from the profile,
+ * never from the lowering's style definitions.
+ */
+function expectedNamedStyles(profile: CreationProfile): Record<string, string> {
+  const out: Record<string, string> = Object.create(null) as Record<string, string>;
+  const parents: Readonly<Record<string, string>> = {
+    Normal: 'type=paragraph name="Normal" default',
+    BodyText: `type=paragraph name="Body Text" basedOn=Normal jc=${profile.justify ? 'both' : 'left'}`,
+  };
+  for (const [name, style] of Object.entries(profile.paragraphStyles ?? {})) {
+    // Body Text is itself based on Normal, so both are compared for a style based on it.
+    for (const parent of style.basedOn === 'Normal' ? ['Normal'] : ['BodyText', 'Normal']) out[parent] = parents[parent]!;
+    const parts = ['type=paragraph', `name=${JSON.stringify(name)}`, `basedOn=${STYLE_PARENT_IDS[style.basedOn ?? 'Body Text']}`];
+    if (style.align) parts.push(`jc=${STYLE_JC[style.align]}`);
+    if (style.indentLeftIn !== undefined) parts.push(`ind.left=${Math.round(style.indentLeftIn * 1440)}`);
+    if (style.indentFirstIn !== undefined) parts.push(`ind.firstLine=${Math.round(style.indentFirstIn * 1440)}`);
+    if (style.indentHangingIn !== undefined) parts.push(`ind.hanging=${Math.round(style.indentHangingIn * 1440)}`);
+    for (const stop of style.tabs ?? []) parts.push(`tab.${stop.align}=${Math.round(Number(stop.position) * 1440)}${stop.leader === 'none' ? '' : `/${stop.leader}`}`);
+    if (style.keepWithNext) parts.push('keepNext');
+    if (style.keepLines) parts.push('keepLines');
+    // The read-back lists w:spacing's attributes alphabetically: after, then before.
+    if (style.spacingAfterPt !== undefined) parts.push(`spacing.after=${Math.round(style.spacingAfterPt * 20)}`);
+    if (style.spacingBeforePt !== undefined) parts.push(`spacing.before=${Math.round(style.spacingBeforePt * 20)}`);
+    out[name.replace(/ /gu, '')] = parts.join(' ');
+  }
+  // The cross-reference character style: its name and, underlined, exactly a single underline (no basedOn).
+  if (profile.crossReference) {
+    const { styleName, underline } = profile.crossReference;
+    out[styleName.replace(/ /gu, '')] = `type=character name=${JSON.stringify(styleName)}${underline === 'single' ? ' rPr(u(val=single))' : ''}`;
+  }
+  return out;
+}
+
+function namedStyleMismatches(expected: Readonly<Record<string, string>>, actual: Readonly<Record<string, string>>): NamedStylesCheck['mismatches'] {
+  return [...new Set([...Object.keys(expected), ...Object.keys(actual)])].sort()
+    .filter((style) => expected[style] !== actual[style])
+    .map((style) => ({ style, expected: expected[style] ?? null, actual: actual[style] ?? null }));
+}
+
+/**
+ * Every named style the style profile defines, read back from styles.xml:
+ * each must be there with its name, its parent and exactly the paragraph
+ * properties the profile gives it, its parents and the document defaults
+ * must carry only what create gives them, and styles.xml must hold no other
+ * style beyond create's own (the document defaults are compared apart
+ * from the style IDs).
+ * Undefined when neither side has one. The negative control gives the first
+ * expected style one more property and must be detected.
+ */
+function namedStylesCheck(profile: CreationProfile, readback: CreationReadback, source: SourceProjection): NamedStylesCheck | undefined {
+  const expected = expectedNamedStyles(profile);
+  const allowed = allowedHouseStyleIds(source);
+  const actual: Record<string, string> = Object.assign(
+    Object.create(null) as Record<string, string>,
+    Object.fromEntries(Object.entries(readback.styles).filter(([id]) => Object.hasOwn(expected, id) || !allowed.has(id))),
+  );
+  if (Object.keys(expected).length === 0 && Object.keys(actual).length === 0 && readback.duplicateStyleIds.length === 0) return undefined;
+  // The document defaults sit under every named style, so they are compared whenever the profile defines one.
+  const defaults = profileStyleIds(profile).length > 0 ? expectedDocumentDefaults(profile) : undefined;
+  const mismatches = [
+    ...(defaults !== undefined && readback.documentDefaults !== defaults ? [{ style: DOCUMENT_DEFAULTS, expected: defaults, actual: readback.documentDefaults }] : []),
+    ...namedStyleMismatches(expected, actual),
+    // create declares each style once; a second definition of any ID, a house style's included, is a lowering bug.
+    ...readback.duplicateStyleIds.filter((styleId) => !Object.hasOwn(expected, styleId))
+      .map((styleId) => ({ style: styleId, expected: 'one definition', actual: readback.styles[styleId] ?? null })),
+    // The source applies a profile style only to body paragraphs; one applied in a header, footer or note is a lowering bug.
+    ...Object.keys(profile.paragraphStyles ?? {}).map((name) => name.replace(/ /gu, ''))
+      .filter((styleId) => readback.storyParagraphStyles.includes(styleId))
+      .map((styleId) => ({ style: styleId, expected: 'body paragraphs only', actual: 'applied in a header, footer or note' })),
+  ];
+  const first = profileStyleIds(profile)[0];
+  const negativeControlDetected = namedStyleMismatches(first === undefined ? { '': '' } : { ...expected, [first]: `${expected[first]} keepLines` }, actual).length > 0;
+  const passed = mismatches.length === 0 && negativeControlDetected;
+  return {
+    passed,
+    styles: Object.keys(actual).length + (defaults !== undefined && readback.documentDefaults !== null ? 1 : 0),
+    mismatches,
+    negativeControlDetected,
+    ...(passed ? {} : { detail: mismatches.length > 0 ? `style ${mismatches[0]!.style}: expected ${JSON.stringify(mismatches[0]!.expected)}, read ${JSON.stringify(mismatches[0]!.actual)}` : 'a negative control was not detected' }),
+  };
+}
+
 /** First index where two layout lists differ, or -1 when they are equal. */
 function firstLayoutMismatch(expected: ReadonlyArray<string | null>, actual: ReadonlyArray<string | null>): number {
   const length = Math.max(expected.length, actual.length);
@@ -864,9 +1411,13 @@ function propertiesCheck(frontmatter: CreationFrontmatter, actual: DocumentPrope
 
 export async function createDocumentFromMarkdoc(source: string, options: CreateDocumentOptions = {}): Promise<CreatedDocument> {
   const transform = options.transformLowering ?? ((value: CreationLowering) => value);
-  const lowering = transform(lowerCreationMarkdoc(source, options.profile));
+  const notesOptions = options.notes ?? {};
+  const lowered = lowerCreationMarkdoc(source, options.profile, notesOptions);
+  // Before the diagnostic transform, which could otherwise drop the warnings.
+  if (options.failOnBareXref && lowered.bareReferences.length > 0) throw bareCrossReferenceError(lowered.bareReferences);
+  const lowering = transform(lowered);
   const docx = await generateDocx(lowering.spec);
-  const again = await generateDocx(transform(lowerCreationMarkdoc(source, options.profile)).spec);
+  const again = await generateDocx(transform(lowerCreationMarkdoc(source, options.profile, notesOptions)).spec);
   const structural = await checkGeneratedPackage(docx);
   const readback = await readCreatedDocx(docx);
 
@@ -894,11 +1445,14 @@ export async function createDocumentFromMarkdoc(source: string, options: CreateD
   const anchored = imported.source.paragraphs;
   const editable = readback.paragraphs.filter((paragraph, index) => paragraph.length > 0 || readback.inTableCell[index]).length;
 
-  const sourceProjection = projectSourceText(source);
+  const sourceProjection = projectSourceText(source, { notes: notesOptions, profile: options.profile });
   const roundTrip = roundTripCheck(sourceProjection, imported.markdoc, readback.footers.length, readback);
   const crossReferences = crossReferenceCheck(sourceProjection, readback);
   const pageNumbering = pageNumberingCheck(sourceProjection, readback);
   const tableOfContents = tableOfContentsCheck(readback);
+  const resolvedProfile = resolveCreationProfile(options.profile);
+  const styles = namedStylesCheck(resolvedProfile, readback, sourceProjection);
+  const crossReferenceStyles = crossReferenceStyleCheck(resolvedProfile, sourceProjection, readback);
   const placedReferences = readback.footnoteReferences.length;
   const referenceMismatches = footnoteReferenceMismatches(sourceProjection, placedReferences);
   const referenceControl = (sourceProjection.footnoteReferenceInventory?.length ?? 0) === 0
@@ -913,6 +1467,9 @@ export async function createDocumentFromMarkdoc(source: string, options: CreateD
   // The expected properties come from the source's own frontmatter, never from the lowering.
   const sourceFrontmatter = parseCreationFrontmatter(Markdoc.parse(source).attributes.frontmatter as string | undefined);
   const properties = propertiesCheck(sourceFrontmatter, await readDocumentProperties(await DocxZip.load(docx)));
+
+  // The notes settings straight from the source's frontmatter, the caller's options and the profile, never from the lowering.
+  const notes = await notesCheck(source, resolveNotesSettings(sourceFrontmatter.notes, notesOptions, resolveCreationProfile(options.profile)), sourceProjection, readback, docx);
 
   const text = creationTextMirror(readback, options.mirrorLabel);
   const checks: CreationCertificate['checks'] = {
@@ -968,8 +1525,11 @@ export async function createDocumentFromMarkdoc(source: string, options: CreateD
     },
     properties,
     ...(crossReferences ? { crossReferences } : {}),
+    ...(crossReferenceStyles ? { crossReferenceStyles } : {}),
     ...(pageNumbering ? { pageNumbering } : {}),
     ...(tableOfContents ? { tableOfContents } : {}),
+    ...(notes ? { notes } : {}),
+    ...(styles ? { styles } : {}),
   };
   const certificate: CreationCertificate = {
     version: 1,
@@ -988,6 +1548,26 @@ export async function createDocumentFromMarkdoc(source: string, options: CreateD
     ...(readback.firstPage.some((entry) => entry !== null) ? { firstPage: readback.firstPage } : {}),
   };
   if (!certificate.passed) {
+    if (notes && notes.leak.leakedParts.length > 0) {
+      // A note that is not rendered reached the package. Every other check's diagnostics quote read-back text, which
+      // would repeat it in the error, the failure report and the terminal; only check names and the notes check
+      // (which names parts and numbers, never read-back text) are reported (#1708).
+      const failedNames = Object.entries(checks).filter(([, check]) => !check.passed).map(([name]) => name);
+      const withheld = {
+        version: certificate.version,
+        kind: certificate.kind,
+        sourceSha256: certificate.sourceSha256,
+        docxSha256: certificate.docxSha256,
+        passed: false,
+        withheld: 'Text of a note that is not rendered appears in the package, so the read-back diagnostics are withheld.',
+        checks: Object.fromEntries(Object.entries(checks).map(([name, check]) => [name, name === 'notes' ? check : { passed: check.passed }])),
+      };
+      throw new DocxMarkdocError(
+        'CREATION_VERIFICATION_FAILED',
+        `Created document failed verification: text of a note that is not rendered appears in ${notes.leak.leakedParts.join(', ')}; other diagnostics are withheld so the note is not repeated (failed checks: ${failedNames.join(', ')}).`,
+        withheld,
+      );
+    }
     const failed = Object.entries(checks).filter(([, check]) => !check.passed).map(([name, check]) => `${name}${check.detail ? ` (${check.detail})` : ''}`);
     throw new DocxMarkdocError('CREATION_VERIFICATION_FAILED', `Created document failed verification: ${failed.join('; ')}.`, certificate);
   }

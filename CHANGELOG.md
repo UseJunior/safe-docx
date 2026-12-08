@@ -19,11 +19,240 @@
   in Word keeps the heading's mark formatting. Before a table or another
   non-paragraph block (a content control or custom XML element), the
   deletion still moves to the heading's mark and the deleted paragraph's
-  mark records its own formatting in a formatting revision. At the end of the document it
-  also still moves there, without that revision: Word cannot accept or
+  mark records its own formatting in a formatting revision. At the end of
+  the document it also still moves there, without that revision: Word
+  cannot accept or
   reject any revision on a document's last paragraph mark, so the heading's
   paragraph mark takes the last paragraph's mark formatting on Accept All.
   (#1664)
+- `docx-markdoc compile` edits the text beside an inline content control
+  (#1748). A paragraph holding a `w:sdt`, such as a company name bound to a
+  custom XML part, was refused whole with `UNSUPPORTED_EDIT_STRUCTURE`, even
+  for an edit away from the control, though import gave it an ordinary
+  anchor. Compile now keeps each inline control as one unit, byte for byte
+  (`w:sdtPr`, alias, tag, placeholder, data binding and content), changes the
+  text around it, writes text typed at its edge outside it with the
+  formatting of the plain text beside it, and takes an inserted paragraph's
+  formatting from text outside it. An edit inside a control, across its
+  edge, deleting its paragraph or retaining formatting inside it fails with
+  `CONTENT_CONTROL_EDIT_UNSUPPORTED`, naming the control's alias and tag, in
+  compile and in `validate`. Where the tracked comparison rewrites a
+  control's markup without changing its text, compile restores the source
+  control. The certificate fails with `CONTENT_CONTROL_PROJECTION_FAILED`
+  unless the clean document and the tracked document's live and inserted
+  controls keep each control byte for byte, and each control the tracked
+  document shows deleted keeps its source `w:sdtPr` and text, so
+  `delete-table-row` and `insert-table-column` keep working beside controls. A control nested in another inline element
+  keeps its paragraph read-only. `ImportResult.contentControls` and new CLI
+  lines list the protected controls and read-only paragraphs, so import and
+  compile agree on what is editable. Block-level controls work as before.
+
+- `compareDocuments` lists style-definition differences it cannot track in
+  `unrepresentedChanges` with scope `style`: a style defined in one document
+  only, and a changed `w:basedOn`, `w:next` or table-style property. These
+  were previously neither tracked nor listed (#1593).
+- The `docx-markdoc` README gains signature-page recipes built from existing
+  primitives (#1709): a page break after a legend, one `paragraph-layout`
+  paragraph per party with `\` line breaks and `keep-lines=true`, a signature
+  rule drawn by an underlined TAB, an optional `By:` line for an entity that
+  signs through another, and two blocks side by side on three tab stops with
+  no table. No tag is added; `{% signer %}` is unchanged. A test builds both
+  recipes from the README and renders them.
+- `docx-markdoc create` gives `{% paragraph-layout %}` a `tabs` attribute: tab
+  stops written as `w:tabs`, separated by commas, each a position in inches
+  from the margin (`0.25` to `7.5` in steps of `0.25`), an alignment (`left`,
+  `center`, `right`, `decimal`) and an optional leader (`none`, `dot`,
+  `hyphen`, `underscore`), as in `tabs="0.5 left, 6.5 right dot"`. In a
+  paragraph-layout paragraph a typed TAB becomes a `w:tab` run. A TAB at the
+  start or end of a source line, which Markdown would drop, fails with
+  `INVALID_PARAGRAPH_LAYOUT`. A style profile's named paragraph style takes
+  `tabs` too, and a paragraph's own stops are added to its style's. The
+  read-back, the source round trip and the named-style check compare tab
+  stops and the count of tab runs, each with negative controls. `pull` writes
+  TABs in paragraph-layout paragraphs, and writes an added paragraph with tab
+  stops as a `{% paragraph-layout tabs="…" %}`. The PDF word check reads a
+  leader drawn into the words around a TAB. The README has recipes built only
+  from these attributes: an exhibit index, a table-of-contents line with dot
+  leaders and a right-aligned page number, and a signature line. docx-core's
+  tab stops gain the `decimal` alignment and the `hyphen` leader, and a tab
+  run may carry run formatting and a character style, so a TAB inside bold or
+  underlined text keeps that formatting. (#1710)
+
+- `docx-markdoc validate --create` and `create` warn about section references
+  typed as plain text. Each `Section 1.01`-style or `Article IV`-style
+  reference outside an `{% xref %}` prints
+  `warning XREF_BARE_TEXT: … (line N)` on stderr, naming the `{% #id %}` whose
+  number it matches now (computed as for the xref's cached result) and the
+  markup to paste over it; `validate --create` also lists the warnings in its
+  JSON. Undotted forms (`Section 2(b)`) are reported only when a target has
+  that number; where an xref cannot stand (a note anchor, a heading listed by
+  `{% toc /%}`) the warning names the target without markup. Nothing is rewritten and the outputs are unchanged;
+  `--fail-on-bare-xref` makes each one an error and writes nothing. Text in
+  `{% literal %}` is not scanned, for references to other documents. (#1711)
+- docx-compare refuses a document far too large for the heap instead of
+  letting Node run out of memory. Each input's paragraphs are counted at admission;
+  past the new `limits.maxParagraphs` (default 5,000) the comparison throws a
+  `DocumentTooLargeError` (code `DOCUMENT_TOO_LARGE`, family
+  `ComparisonInputError`) carrying both counts and the limit, also when
+  errors are redacted. The default comes from measurement on long contracts:
+  heap grew by about 0.3 MB per paragraph, 6,000 paragraphs just fit a 2 GB
+  heap, and a 12,640-paragraph contract set needs about 3.9 GB. The count is
+  a heuristic, not a memory bound: dense paragraphs or large headers and
+  notes can still exhaust a small heap. Raise the limit together with
+  `--max-old-space-size`; the README's "Document size and memory" section
+  gives the heap each size needs. The `docx-comparison` and `safe-docx
+  compare` CLIs and `docx-markdoc compile`/`verify` take
+  `--max-paragraphs <n>`; the MCP `compare_documents` tool takes the
+  operator's `SAFE_DOCX_COMPARE_MAX_PARAGRAPHS` and returns the refusal as
+  `DOCUMENT_TOO_LARGE` with both counts. (#1725)
+- `docx-markdoc create` writes notes to draft. An inline
+  `{% ntd id="…" %}…{% /ntd %}` marks the anchor text and top-level
+  `{% rationale for="…" visibility="internal|external-facing" %}` blocks
+  attach notes to it. `--notes comments` (the default) makes each
+  external-facing note a Word comment over exactly the anchor;
+  `--notes footnotes` makes it a footnote after the anchor, opened by a
+  "Note to Draft:" lead-in set in the style profile (`noteLeadIn`,
+  `noteLeadInStyle`); `--notes none` drops them. The `notes:` frontmatter key
+  sets the mode when the option is absent. Internal notes never reach the
+  DOCX unless comments mode runs with `--dangerously-include-internal-comments`,
+  which renames every output `<stem> - INTERNAL COMMENTS INCLUDED`. Other
+  rationale attributes (such as `precedent=`) are metadata, never rendered.
+  The certificate's new `notes` check verifies the placement and that no
+  dropped note's text appears in any part of the package, with negative
+  controls; `pull` refuses sources with notes. docx-core generation gains a
+  `commentRange` inline for comments over a span of a paragraph. (#1708)
+  Text the source renders anyway is left out of that leak search, so an
+  internal note may quote the clause it discusses without failing the build;
+  the rest of the note is still searched, and the certificate's
+  `leak.shownTexts` and `leak.fullyShownNotes` replace `leak.ambiguous`. (#1747)
+- `docx-markdoc create` can declare named paragraph styles. A style profile's
+  `paragraphStyles` (for example `{"Definition": {"basedOn": "Normal",
+  "indentLeftIn": 0.5, "indentHangingIn": 0.5}}`) are written to styles.xml,
+  and `{% paragraph-layout style="Definition" %}` applies one through
+  `w:pStyle` instead of direct indents, so a reader who adds a definition in
+  Word can apply the same style and a house-style change edits one place. A
+  style takes the paragraph-layout vocabulary (alignment, indents, spacing
+  before and after, keep flags); the tag's other attributes still apply as
+  direct overrides. A style name the profile does not define fails with
+  `UNKNOWN_PARAGRAPH_STYLE` before any output, in `create` and
+  `validate --create`. The build reads each named style back from styles.xml
+  against the profile, and `pull` writes a paragraph added in a named style
+  as a styled tag. (#1712)
+- `docx-markdoc create` can style every cross-reference. A style profile's
+  `crossReference` (for example `{"styleName": "Cross Reference",
+  "underline": "single"}`; both keys optional, `"underline": "none"` for a
+  style without underline) writes a character style and applies it through
+  `w:rStyle` to every run of each number `{% xref %}`'s REF field, and to the
+  `Section ` of `format="section"`, in the body and in footnotes, so the
+  formatting survives a field update. Text references never take it;
+  `{% xref ... style="none" /%}` keeps it off one reference. Without the key
+  the output is unchanged. A new `crossReferenceStyles` certificate check
+  reads the style back from every field. docx-core text runs and number
+  cross-references admit `characterStyleId`. (#1713)
+- `docx-markdoc create` admits bookkeeping keys in the frontmatter. A key
+  that starts `x-` (`x-version: 3`, `x-description: …`) takes any one-line
+  value and is never rendered, checked against the fixed keys or written to
+  the document properties, so the DOCX is byte-identical to the build
+  without it; only the source-wide control-character check still applies.
+  `validate --create` admits it the same way and `pull` keeps the line.
+  Every other unknown key still fails with `UNSUPPORTED_CREATION_FRONTMATTER`,
+  and the message now names the key a near miss most likely means
+  (`titel` → `title`) or, otherwise, explains the `x-` namespace and, when
+  one exists, gives the line rewritten as metadata (`x-version: 3`).
+  Before, an author had to strip such lines before every build. (#1707)
+- Security: `DocxArchive.load` refuses a package whose entry names could
+  resolve outside an extraction folder (`..` segments, absolute or drive
+  paths, backslashes) or that it stores twice, naming the entry, checking
+  the names as the ZIP central directory records them rather than after JSZip
+  quietly rewrites `../word/document.xml` over the real part. The safe-docx
+  `grep` tool still takes regular expressions, for DOCX, ODF and Google Docs
+  alike, but refuses backreferences and nested repetition such as `(a+)+` and
+  stops the regex matching itself after 5 seconds with `SEARCH_TIMEOUT`
+  (loading the document and serializing XML are outside that bound). Two
+  linear-time rewrites remove polynomial backtracking from creation
+  frontmatter parsing and plain-text export.
+- Security: the same ZIP entry-name check now runs in `docx-markdoc pull`
+  (refused with `PULL_UNREADABLE_DOCX`), the `docx-markdoc import` theme
+  read, docx-compare input admission (refused with the new
+  `INPUT_UNSAFE_ENTRY_NAME`, or `INPUT_DUPLICATE_ENTRY`, before any entry
+  is read) and odf-core's `OdfArchive.load` and `validateOdfArchiveSafety`
+  (`Invalid ODF: unsafe entry path …`, `INVALID_ODF_ARCHIVE` from the
+  safety check). A crafted `../word/document.xml` or `../content.xml` can no
+  longer hand these readers a different body than the one the authoring
+  application shows. `@usejunior/docx-core` exports
+  `assertSafeZipEntryNames`. (#1738)
+
+## 0.27.0
+
+**Breaking for `@usejunior/docx-compare` callers.** The package is pre-1.0,
+so these ship in a minor release; the README's "Breaking migration" section
+gives the replacement for each. (#1702)
+
+- `compareDocuments` errors are redacted by default (`errorDetail:
+  'redacted'`): an error carries no document text unless the caller passes
+  `errorDetail: 'full'`. The `docx-comparison` and `safe-docx compare` CLIs,
+  the MCP `compare_documents` tool and docx-markdoc pass `'full'`, so their
+  messages are unchanged.
+- `engines.node` is `>=20.16.0` (the first Node 20 with
+  `process.getBuiltinModule`).
+- The `./dist/*` deep-import path is removed from the export map.
+- The 23 exports deprecated in 0.26 are removed from the package root,
+  including `compareDocumentsAtomizer` (use `compareDocuments`), `countWords`
+  and `hasFldCharInsideDel`.
+- `orphanBookmarkRepaired` is no longer a `ComparisonDegradationKind`; it was
+  never reported.
+
+Comparison:
+
+- Production hardening of `@usejunior/docx-compare` (#1701): typed errors in
+  families with stable codes; input-safety limits on archive size, part count
+  and XML depth; a `timeBudgetMs` deadline; `result.diagnostics` reporting
+  degradations; a `/markdoc` subpath for revision attribution; and fixes for
+  move-range and bookmark ids, VML shape ids across parts, footnote
+  continuation notices, footnote citations that differed only in revision
+  stamps, and repeated paragraph ids that Microsoft Word refused as corrupt.
+  The `docx-comparison` CLI refuses to overwrite an existing output without
+  `--force`, prints errors as JSON and exits with a code per error family.
+  (#1533, #1056, #1023, #1594, #209, #1595, #1149, #937)
+- A redline of a document with an equation is schema-valid again: an Office
+  Math run kept its `m:rPr` after its `w:rPr`, so every such redline failed
+  validation, even when the equation was unchanged. (#1706)
+- Comparison tracks list-definition changes in `numbering.xml`, so Reject All
+  restores the original numbering and indents. (#1644)
+- Package parts are found through their relationships rather than Word's
+  conventional paths, in docx-core and comparison, so a document whose styles,
+  numbering or notes parts have other names is read and written correctly.
+  (#1645)
+
+Accept, reject and MCP tools:
+
+- `accept_changes` and `reject_changes` resolve style-definition revisions in
+  `styles.xml`, so rejecting a comparison of a style-only change shows the
+  original style. (#1586)
+- A selective reject keeps a surviving table-row insertion or deletion marker
+  after the restored row properties, where the schema puts it. (#1647)
+- `has_tracked_changes` and `extract_revisions` check every story that accept
+  and reject resolve (headers and footers a section selects, notes, comments,
+  the glossary), not only the main body, and say what they checked in a new
+  `scope` field. Style and numbering definition changes are included with
+  `include_definition_changes`. (#1643)
+- Paragraph bookmarks are derived faster on Word-authored documents;
+  bookmark names and ids are unchanged. (#1617)
+
+docx-markdoc:
+
+- `{% paragraph-layout %}` accepts `indent-first` for a first-line indent.
+  (#1605)
+- `{% paragraph-layout %}` accepts the OOXML spellings `keepNext` and
+  `keepLines`, and an unknown attribute or value gets a "did you mean" hint.
+  (#1640)
+- `{% esign-anchor %}` places a searchable e-signature marker in white text
+  for PDF signing tools. (#1607)
+- A failed `docx-markdoc create` removes the output directories it made.
+  (#1627)
+
+Also in this release:
+
 - `compareDocuments` tracks a header or footer that holds a simple field
   (`w:fldSimple`, such as Word's `Page <PAGE>` footer) when the header or
   footer is attached, dropped, or comes or goes with a section break. Before,

@@ -60,6 +60,11 @@ export default defineConfig({
       'src/integration/strategy-differential-manifest.corpus.test.ts',
       'src/integration/taggedTreeMinimality.corpus.test.ts',
       'src/integration/real-corpus-bookmark-inventory.corpus.test.ts',
+      'src/integration/final-package-proof.corpus.test.ts',
+      'src/integration/redline-quality-ratchet.corpus.test.ts',
+      'src/integration/authored-pairs.corpus.test.ts',
+      'src/integration/authored-pairs-reader.corpus.test.ts',
+      'src/integration/redaction.corpus.test.ts',
     ],
     coverage: {
       provider: 'v8',

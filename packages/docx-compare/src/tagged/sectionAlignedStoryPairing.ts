@@ -43,6 +43,7 @@ import {
   type EffectiveStoryBindings,
   type StoryKind,
 } from './effectiveStoryBindings.js';
+import { compareCodeUnits } from '@usejunior/docx-core';
 
 /** Identity of a blank or absent story. */
 export const BLANK_STORY_IDENTITY = '∅';
@@ -145,7 +146,7 @@ export function pairStoriesThroughSectionAlignment(
     if (!identities.has(identity)) identities.set(identity, key.input);
     shownOriginals.set(key.compared, identities);
   }
-  for (const [comparedPath, identities] of [...shownOriginals].sort(([left], [right]) => left.localeCompare(right))) {
+  for (const [comparedPath, identities] of [...shownOriginals].sort(([left], [right]) => compareCodeUnits(left, right))) {
     if (identities.size !== 1) continue;
     const [identity, originalPath] = [...identities][0]!;
     if (identity === BLANK_STORY_IDENTITY || originalPath === undefined) continue;
