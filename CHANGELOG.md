@@ -6,9 +6,9 @@
   text starts or ends with a space, such as
   `pay {% ntd id="x" %}the Purchase Price, {% /ntd %}in cash.` The comment
   range took in the space, so verification failed with `comment 1 covers
-  space outside its anchor`. The body keeps every space as typed, and the
-  comment now covers the anchor text without the whitespace at its edges,
-  formatted whitespace and soft breaks included. In footnotes mode the
+  space outside its anchor`. The body keeps the spaces as it does without
+  notes, and the comment now covers the anchor text without the whitespace at
+  its edges, formatted whitespace and soft breaks included. In footnotes mode the
   reference now follows the trimmed anchor text, before the space, instead of
   after it. (#1756)
 

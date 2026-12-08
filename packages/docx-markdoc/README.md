@@ -1107,7 +1107,8 @@ such as an unclosed tag, and headings below `###`.
   note does not cover them: `pay {% ntd id="x" %}the Purchase Price, {% /ntd %}in cash.`
   reads "pay the Purchase Price, in cash." with the comment over
   "the Purchase Price," alone, or the footnote reference right after the
-  comma, before the space.
+  comma, before the space. (As without notes, the space before a heading's or
+  list item's `{% #id %}` annotation is dropped.)
 
   An anchor holds text, bold, italic, `{% u %}` and `{% smallcaps %}`, and
   may sit in a heading, list item, quote or table cell, but not in a footnote,

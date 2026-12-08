@@ -724,49 +724,58 @@ describe('Traceability: notes to draft in created documents', () => {
       expect((await createDocumentFromMarkdoc(quotesExternal, { notes: { mode: 'none' } })).certificate.checks.notes).toMatchObject({ passed: true, leak: { shownTexts: 0 } });
     },
   );
+});
 
-  conforming.openspec('[SDX-MDOC-NTD-12] edge whitespace of an anchor stays in the body outside the note range')(
-    'Scenario: edge whitespace of an anchor stays in the body outside the note range',
-    async () => {
-      const SENTENCE = 'The Buyer shall pay the Purchase Price, in cash.';
-      const BEFORE = 'The Buyer shall pay ';
-      const ANCHOR = 'the Purchase Price,';
-      const NOTE = 'Confirm the amount.';
-      const priced = (clause: string) => `${clause}\n\n{% rationale for="x" visibility="external-facing" %}${NOTE}{% /rationale %}\n`;
-      const sources = {
-        trailing: priced('The Buyer shall pay {% ntd id="x" %}the Purchase Price, {% /ntd %}in cash.'),
-        leading: priced('The Buyer shall pay{% ntd id="x" %} the Purchase Price,{% /ntd %} in cash.'),
-        both: priced('The Buyer shall pay{% ntd id="x" %} the Purchase Price, {% /ntd %}in cash.'),
-      };
-      for (const [edge, source] of Object.entries(sources)) {
+// Issue 1756: the body sentence, its anchor with leading, trailing or two-sided whitespace, and the note on it.
+const PRICE_SENTENCE = 'The Buyer shall pay the Purchase Price, in cash.';
+const PRICE_BEFORE = 'The Buyer shall pay ';
+const PRICE_ANCHOR = 'the Purchase Price,';
+const PRICE_NOTE = 'Confirm the amount.';
+const priced = (clause: string) => `${clause}\n\n{% rationale for="x" visibility="external-facing" %}${PRICE_NOTE}{% /rationale %}\n`;
+const PRICE_SOURCES = {
+  trailing: priced('The Buyer shall pay {% ntd id="x" %}the Purchase Price, {% /ntd %}in cash.'),
+  leading: priced('The Buyer shall pay{% ntd id="x" %} the Purchase Price,{% /ntd %} in cash.'),
+  both: priced('The Buyer shall pay{% ntd id="x" %} the Purchase Price, {% /ntd %}in cash.'),
+};
+
+describe('Traceability: edge whitespace of note-to-draft anchors', () => {
+  for (const [edge, source] of Object.entries(PRICE_SOURCES)) {
+    conforming.openspec('[SDX-MDOC-NTD-12] edge whitespace of an anchor stays in the body outside the note range')(
+      `Scenario: ${edge} edge whitespace of an anchor stays in the body outside the note range`,
+      async () => {
         const created = await createDocumentFromMarkdoc(source);
         expect(created.certificate.passed, edge).toBe(true);
-        expect(created.readback.paragraphs, edge).toEqual([SENTENCE]);
-        expect(await comments(created.docx), edge).toEqual([{ text: ANCHOR, body: NOTE }]);
+        expect(created.readback.paragraphs, edge).toEqual([PRICE_SENTENCE]);
+        expect(await comments(created.docx), edge).toEqual([{ text: PRICE_ANCHOR, body: PRICE_NOTE }]);
         const [comment] = created.readback.comments;
         expect(comment, edge).toMatchObject({
-          start: { paragraph: 0, offset: BEFORE.length },
-          end: { paragraph: 0, offset: BEFORE.length + ANCHOR.length },
-          text: ANCHOR,
-          body: [NOTE],
-          reference: { paragraph: 0, offset: BEFORE.length + ANCHOR.length },
+          start: { paragraph: 0, offset: PRICE_BEFORE.length },
+          end: { paragraph: 0, offset: PRICE_BEFORE.length + PRICE_ANCHOR.length },
+          text: PRICE_ANCHOR,
+          body: [PRICE_NOTE],
+          reference: { paragraph: 0, offset: PRICE_BEFORE.length + PRICE_ANCHOR.length },
         });
         expect(created.certificate.checks.notes?.placed, edge).toMatchObject({ expected: 1, actual: 1, mismatches: [], negativeControlDetected: true });
         // The source oracle places the anchor on the same trimmed span.
         expect(projectSourceText(source).body.map((entry) => [entry.text, entry.noteAnchors]), edge)
-          .toEqual([[SENTENCE, [{ id: 'x', start: BEFORE.length, end: BEFORE.length + ANCHOR.length }]]]);
+          .toEqual([[PRICE_SENTENCE, [{ id: 'x', start: PRICE_BEFORE.length, end: PRICE_BEFORE.length + PRICE_ANCHOR.length }]]]);
 
         const footnoted = await createDocumentFromMarkdoc(source, { notes: { mode: 'footnotes' } });
         expect(footnoted.certificate.passed, edge).toBe(true);
-        expect(footnoted.readback.paragraphs, edge).toEqual([SENTENCE]);
-        expect(footnoted.readback.footnoteReferences, edge).toEqual([{ paragraph: 0, offset: (BEFORE + ANCHOR).length }]);
-        expect(await footnotes(footnoted.docx), edge).toEqual([[{ text: 'Note to Draft:', b: true }, { text: ` ${NOTE}` }]]);
+        expect(footnoted.readback.paragraphs, edge).toEqual([PRICE_SENTENCE]);
+        expect(footnoted.readback.footnoteReferences, edge).toEqual([{ paragraph: 0, offset: (PRICE_BEFORE + PRICE_ANCHOR).length }]);
+        expect(await footnotes(footnoted.docx), edge).toEqual([[{ text: 'Note to Draft:', b: true }, { text: ` ${PRICE_NOTE}` }]]);
 
         const none = await createDocumentFromMarkdoc(source, { notes: { mode: 'none' } });
         expect(none.certificate.passed, edge).toBe(true);
-        expect(none.readback.paragraphs, edge).toEqual([SENTENCE]);
-      }
+        expect(none.readback.paragraphs, edge).toEqual([PRICE_SENTENCE]);
+      },
+    );
+  }
 
+  conforming.openspec('[SDX-MDOC-NTD-12] edge whitespace of an anchor stays in the body outside the note range')(
+    'Scenario: formatted edge whitespace and soft breaks leave the range with their formatting',
+    async () => {
       // Edge whitespace inside underline and bold, and a soft break, leave the range with their formatting.
       const formatted = await createDocumentFromMarkdoc([
         'Deliver {% ntd id="u" %}{% u %}the Shares {% /u %}{% /ntd %}at Closing.',
@@ -800,35 +809,44 @@ describe('Traceability: notes to draft in created documents', () => {
       const soft = await createDocumentFromMarkdoc(softSource);
       expect(soft.certificate.passed).toBe(true);
       expect(await comments(soft.docx)).toEqual([{ text: 'on the Outside Date', body: 'Soft.' }]);
+    },
+  );
 
-      // An anchor whose trailing space ends an annotated heading or list item: that space is the annotation's
-      // padding, which the heading or item drops without notes, so every mode reads as the plain source does.
-      for (const marker of ['#', '-']) {
+  // An anchor whose trailing space ends an annotated heading or list item: that space is the annotation's padding,
+  // which the heading or item drops without notes, so every mode reads as the plain source does.
+  for (const marker of ['#', '-']) {
+    conforming.openspec('[SDX-MDOC-NTD-12] edge whitespace of an anchor stays in the body outside the note range')(
+      `Scenario: an anchor ending an annotated ${marker === '#' ? 'heading' : 'list item'} reads as the plain source`,
+      async () => {
         const plain = await createDocumentFromMarkdoc(`${marker} Purchase Agreement {% #top %}\n`);
         expect(plain.readback.paragraphs, marker).toEqual(['Purchase Agreement']);
-        const annotated = `${marker} Purchase {% ntd id="x" %}Agreement {% /ntd %}{% #top %}\n\n{% rationale for="x" visibility="external-facing" %}${NOTE}{% /rationale %}\n`;
+        const annotated = `${marker} Purchase {% ntd id="x" %}Agreement {% /ntd %}{% #top %}\n\n{% rationale for="x" visibility="external-facing" %}${PRICE_NOTE}{% /rationale %}\n`;
+        const built = new Map<string, Awaited<ReturnType<typeof createDocumentFromMarkdoc>>>();
         for (const mode of ['comments', 'footnotes', 'none'] as const) {
-          const built = await createDocumentFromMarkdoc(annotated, { notes: { mode } });
-          expect(built.certificate.passed, `${marker} ${mode}`).toBe(true);
-          expect(built.readback.paragraphs, `${marker} ${mode}`).toEqual(plain.readback.paragraphs);
+          built.set(mode, await createDocumentFromMarkdoc(annotated, { notes: { mode } }));
+          expect(built.get(mode)!.certificate.passed, `${marker} ${mode}`).toBe(true);
+          expect(built.get(mode)!.readback.paragraphs, `${marker} ${mode}`).toEqual(plain.readback.paragraphs);
         }
-        const commented = await createDocumentFromMarkdoc(annotated);
-        expect(await comments(commented.docx), marker).toEqual([{ text: 'Agreement', body: NOTE }]);
-        const footnoted = await createDocumentFromMarkdoc(annotated, { notes: { mode: 'footnotes' } });
-        expect(footnoted.readback.footnoteReferences, marker).toEqual([{ paragraph: 0, offset: 'Purchase Agreement'.length }]);
-      }
+        expect(await comments(built.get('comments')!.docx), marker).toEqual([{ text: 'Agreement', body: PRICE_NOTE }]);
+        expect(built.get('footnotes')!.readback.footnoteReferences, marker).toEqual([{ paragraph: 0, offset: 'Purchase Agreement'.length }]);
+      },
+    );
+  }
 
+  conforming.openspec('[SDX-MDOC-NTD-12] edge whitespace of an anchor stays in the body outside the note range')(
+    'Scenario: a comment range widened over the edge space fails the placement check',
+    async () => {
       // A comment range widened back over the space still fails the placement check.
       const widen = (lowering: CreationLowering): CreationLowering => {
         const spec = structuredClone(lowering.spec);
         const paragraph = spec.sections[0]!.blocks[0] as Extract<(typeof spec.sections)[number]['blocks'][number], { kind: 'paragraph' }>;
         const [start, end] = paragraph.runs.filter((run) => run.kind === 'commentRange');
-        paragraph.runs = [{ kind: 'text', text: BEFORE }, start!, { kind: 'text', text: `${ANCHOR} ` }, end!, { kind: 'text', text: 'in cash.' }];
+        paragraph.runs = [{ kind: 'text', text: PRICE_BEFORE }, start!, { kind: 'text', text: `${PRICE_ANCHOR} ` }, end!, { kind: 'text', text: 'in cash.' }];
         return { ...lowering, spec };
       };
-      const widened = await failure(createDocumentFromMarkdoc(sources.trailing, { transformLowering: widen }));
+      const widened = await failure(createDocumentFromMarkdoc(PRICE_SOURCES.trailing, { transformLowering: widen }));
       expect(widened?.code).toBe('CREATION_VERIFICATION_FAILED');
-      expect((widened!.details as CreationCertificate).checks.notes!.placed.mismatches).toContain(`comment 1 covers space outside its anchor ${JSON.stringify(ANCHOR)}`);
+      expect((widened!.details as CreationCertificate).checks.notes!.placed.mismatches).toContain(`comment 1 covers space outside its anchor ${JSON.stringify(PRICE_ANCHOR)}`);
     },
   );
 });
