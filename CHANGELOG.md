@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- `docx-markdoc create --notes comments` builds a `{% ntd %}` anchor whose
+  text starts or ends with a space, such as
+  `pay {% ntd id="x" %}the Purchase Price, {% /ntd %}in cash.` The comment
+  range took in the space, so verification failed with `comment 1 covers
+  space outside its anchor`. The body keeps every space as typed, and the
+  comment now covers the anchor text without the whitespace at its edges,
+  formatted whitespace and soft breaks included. In footnotes mode the
+  reference now follows the trimmed anchor text, before the space, instead of
+  after it. (#1756)
+
 - `docx-markdoc pull` maps header and footer edits back into a creation source
   saved with Windows (CRLF) line endings. It looked for the frontmatter
   fences as `---` followed by LF only, so in a CRLF source a header or footer

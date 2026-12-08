@@ -1103,6 +1103,12 @@ such as an unclosed tag, and headings below `###`.
     `italic`, `bold-italic` or `plain`). Internal notes are dropped.
   - `none`: every note is dropped.
 
+  Spaces at the start or end of an anchor stay in the body as typed, but the
+  note does not cover them: `pay {% ntd id="x" %}the Purchase Price, {% /ntd %}in cash.`
+  reads "pay the Purchase Price, in cash." with the comment over
+  "the Purchase Price," alone, or the footnote reference right after the
+  comma, before the space.
+
   An anchor holds text, bold, italic, `{% u %}` and `{% smallcaps %}`, and
   may sit in a heading, list item, quote or table cell, but not in a footnote,
   fill-in, literal text, TC entry or signer, nor in another anchor. A comment
