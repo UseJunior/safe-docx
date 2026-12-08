@@ -10,7 +10,8 @@
   changed passages are still found), and the revised blocks are put back. Only
   self-contained blocks are set aside: no section properties, note or comment
   references, comment ranges, relationship references, drawings, text boxes,
-  data bindings, input revisions, fields or bookmarks crossing the block,
+  data bindings, input revisions, fields or bookmarks crossing the block, a
+  place inside a field that opens in an earlier block,
   bookmark ids that are not plain decimals below 2^53, or paragraph ids or bookmark ids
   or names held elsewhere; markup the planner cannot read plainly is compared
   in full, and so is a pair where the comparison renames a bookmark that a

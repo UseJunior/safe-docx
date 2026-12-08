@@ -320,7 +320,8 @@ Only a self-contained block is set aside: none holding section properties,
 a footnote, endnote or comment reference, a comment range, a relationship
 reference (hyperlink, picture), a drawing, text box, embedded object or data
 binding, a revision already in the input, a field or bookmark that opens,
-separates or closes outside it, a bookmark id written other than as a plain
+separates or closes outside it, a position inside a complex field that
+opens in an earlier block (a TOC entry, an instruction-only paragraph), a bookmark id written other than as a plain
 decimal below 2^53, or a paragraph id or bookmark id or name found elsewhere in either
 document. A block is also compared when its markup is not written
 the plain way Word writes it (a namespace declared inside it,

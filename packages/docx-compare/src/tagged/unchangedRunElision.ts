@@ -285,6 +285,29 @@ export function isSelfContainedBlock(xml: string, name: string): boolean {
 }
 
 /**
+ * Whether each top-level block starts outside every complex field. A block
+ * inside a field that opens in an earlier block is part of that field even
+ * when it holds no field character of its own (an instruction-only
+ * paragraph, a TOC entry), so it is not self-contained. Unbalanced field
+ * characters leave every later block inside.
+ */
+function outsideComplexFields(blocks: readonly string[]): boolean[] {
+  let depth = 0;
+  return blocks.map((xml) => {
+    const outside = depth === 0;
+    if (depth >= 0) {
+      for (const match of xml.matchAll(/<(?:[\w.-]+:)?fldChar\b[^>]*/gu)) {
+        const type = match[0].match(/\sw:fldCharType="([^"]*)"/u)?.[1];
+        if (type === 'begin') depth += 1;
+        else if (type === 'end') depth -= 1;
+        if (depth < 0) break;
+      }
+    }
+    return outside;
+  });
+}
+
+/**
  * A block's identity for pairing: its XML with the revision-session stamps
  * removed from its start tags (`w:rsid*`, and `w14:paraId`/`w14:textId` when
  * `w14` names the Word 2010 namespace on both sides; under any other binding
@@ -1319,8 +1342,12 @@ export async function planUnchangedRunElision(
   if (!originalFull || !revisedFull) return undefined;
   const partners = longestAlignments(originalFull.keys, revisedFull.keys)?.forced;
   if (!partners) return undefined;
-  const originalSelfContained = originalBlocks.map((xml, index) => isSelfContainedBlock(xml, originalBody.blocks[index]!.name));
-  const revisedSelfContained = revisedBlocks.map((xml, index) => isSelfContainedBlock(xml, revisedBody.blocks[index]!.name));
+  const originalOutside = outsideComplexFields(originalBlocks);
+  const revisedOutside = outsideComplexFields(revisedBlocks);
+  const originalSelfContained = originalBlocks.map((xml, index) =>
+    originalOutside[index]! && isSelfContainedBlock(xml, originalBody.blocks[index]!.name));
+  const revisedSelfContained = revisedBlocks.map((xml, index) =>
+    revisedOutside[index]! && isSelfContainedBlock(xml, revisedBody.blocks[index]!.name));
   const holdsKeys = (xml: string) => /paraId|bookmarkStart|commentRangeStart/u.test(xml);
   let censuses: [Map<string, number>, Map<string, number>] | undefined;
   if (revisedBlocks.some(holdsKeys) || originalBlocks.some(holdsKeys)) {
