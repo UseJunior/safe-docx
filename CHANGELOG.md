@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- `docx-markdoc pull` maps header and footer edits back into a creation source
+  saved with Windows (CRLF) line endings. It looked for the frontmatter
+  fences as `---` followed by LF only, so in a CRLF source a header or footer
+  edit was reported as `PULL_HEADER_UNMAPPED` with a misleading reason
+  (`Unsupported block syntax 'hr'`), and the pull stayed incomplete. Pull now
+  plans on the source as Markdoc reads it (CRLF and lone CR read as LF) and
+  finds the frontmatter as Markdoc does, a byte-order mark or whitespace
+  around a fence included. It writes the pulled source in the source's own
+  line endings: a CRLF file stays CRLF, and in a mixed file each kept line
+  keeps its ending, however far apart the edits are, and a rewritten line
+  takes the ending of the line it replaces. Body edits and added paragraphs in a CRLF source no longer
+  introduce LF lines either. (#1742)
+
 - `docx-markdoc compile` edits the text beside an inline content control
   (#1748). A paragraph holding a `w:sdt`, such as a company name bound to a
   custom XML part, was refused whole with `UNSUPPORTED_EDIT_STRUCTURE`, even
