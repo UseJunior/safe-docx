@@ -1438,9 +1438,12 @@ function normalizeWholeParagraphRevisionBoundaries(
     // properties live and records its own in a w:pPrChange (see transfer).
     // The surviving mark also decides the merged paragraph mark's own run
     // properties (#1664), so marks that format differently relocate only
-    // where the properties can be transferred. Before a table or another
-    // non-paragraph block (w:sdt, w:customXml) the mark's run properties
-    // transfer through a w:rPrChange. At the end of the story they
+    // where the properties can be transferred. Before a table or a block
+    // content control (w:sdt) the mark's run properties transfer through a
+    // w:rPrChange; Word 16.115 resolves both projections of that shape.
+    // Before any other block (w:customXml, ...) the paragraph keeps its own
+    // mark revision: Word hung saving the transferred shape before a
+    // w:customXml block, and it drops w:customXml when it opens a file. At the end of the story they
     // do not: Word resolves no revision on a story's last paragraph mark, a
     // deletion or a w:rPrChange alike, so the relocation leaves that mark
     // free of revisions and the merged paragraph takes its run properties,
@@ -1449,6 +1452,7 @@ function normalizeWholeParagraphRevisionBoundaries(
     const sameProperties = sameMergeProperties(predecessor, paragraph);
     if ((!sameProperties || !sameMark) && !canTransferMergeProperties(paragraph, predecessor)) return;
     const transferMark = !sameMark && !endsStory(paragraph);
+    if (transferMark && !['table', 'contentControl'].includes(followingBlockKind(paragraph as unknown as Element))) return;
     if (transferMark && (carriesMarkFormatChange(predecessor) || carriesMarkFormatChange(paragraph))) return;
     const predecessorPropertiesBefore = paragraphProperties(predecessor);
     const predecessorRevisions = predecessorPropertiesBefore

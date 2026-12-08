@@ -351,8 +351,8 @@ describe('formatting fidelity at the story\'s last paragraph mark', () => {
       });
     },
   );
-  test.openspec('[SDX-CMP-FIDMARK-11] A deleted paragraph before a content control or custom XML block moves its mark formatting through a w:rPrChange')(
-    'relocates a whole-paragraph deletion followed by a w:sdt or w:customXml block and records its own mark formatting in a w:rPrChange',
+  test.openspec('[SDX-CMP-FIDMARK-11] A deleted paragraph before a content control moves its mark formatting; before custom XML it keeps its own mark')(
+    'relocates a whole-paragraph deletion followed by a w:sdt with a mark w:rPrChange and keeps it on its own mark before a w:customXml block',
     async ({ given, when, then }: AllureBddContext) => {
       const followers = {
         contentControl: '<w:sdt><w:sdtPr><w:id w:val="5"/></w:sdtPr><w:sdtContent><w:p><w:r><w:t>Control text</w:t></w:r></w:p></w:sdtContent></w:sdt>',
@@ -377,19 +377,28 @@ describe('formatting fidelity at the story\'s last paragraph mark', () => {
             return [(paragraph as Element).textContent ?? '', glyphs];
           });
       };
-      for (const kind of Object.keys(followers)) {
-        await then(`${kind}: the deletion sits on the heading mark and the deleted paragraph mark records its own formatting`, () => {
-          expect(markRevisionNames(results[kind]!.candidateXml)).toEqual([['del'], ['rPrChange']]);
-          expect(results[kind]!.fidelity.accept.score).toBe(1);
-          expect(results[kind]!.fidelity.reject.score).toBe(1);
-        });
-        await then(`${kind}: Accept All keeps the heading mark and Reject All restores the deleted paragraph mark`, () => {
-          expect(bodyMarks(projectWithSurvivingMarkProperties(results[kind]!.candidateXml, 'accept')))
-            .toEqual([['HEADING', ['b', 'i', 'sz']]]);
-          expect(bodyMarks(projectWithSurvivingMarkProperties(results[kind]!.candidateXml, 'reject')))
-            .toEqual([['HEADING', ['b', 'i', 'sz']], ['BODYGONE', ['i']]]);
-        });
-      }
+      await then('before a content control the deletion sits on the heading mark and the deleted paragraph mark records its own formatting', () => {
+        expect(markRevisionNames(results.contentControl!.candidateXml)).toEqual([['del'], ['rPrChange']]);
+        expect(results.contentControl!.fidelity.accept.score).toBe(1);
+        expect(results.contentControl!.fidelity.reject.score).toBe(1);
+      });
+      await then('before a content control Accept All keeps the heading mark and Reject All restores the deleted paragraph mark', () => {
+        expect(bodyMarks(projectWithSurvivingMarkProperties(results.contentControl!.candidateXml, 'accept')))
+          .toEqual([['HEADING', ['b', 'i', 'sz']]]);
+        expect(bodyMarks(projectWithSurvivingMarkProperties(results.contentControl!.candidateXml, 'reject')))
+          .toEqual([['HEADING', ['b', 'i', 'sz']], ['BODYGONE', ['i']]]);
+      });
+      await then('before a custom XML block the deletion stays on the deleted paragraph mark with no format change', () => {
+        expect(markRevisionNames(results.customXml!.candidateXml)).toEqual([[], ['del']]);
+        expect(results.customXml!.fidelity.accept.score).toBe(1);
+        expect(results.customXml!.fidelity.reject.score).toBe(1);
+      });
+      await then('before a custom XML block Accept All keeps the heading mark and Reject All keeps the deleted paragraph mark', () => {
+        expect(bodyMarks(projectWithSurvivingMarkProperties(results.customXml!.candidateXml, 'accept')))
+          .toEqual([['HEADING', ['b', 'i', 'sz']]]);
+        expect(bodyMarks(projectWithSurvivingMarkProperties(results.customXml!.candidateXml, 'reject')))
+          .toEqual([['HEADING', ['b', 'i', 'sz']], ['BODYGONE', ['i']]]);
+      });
     },
   );
 });
