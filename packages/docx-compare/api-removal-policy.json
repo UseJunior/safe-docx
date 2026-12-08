@@ -90,6 +90,7 @@
       "UnrepresentedPictureChange",
       "UnrepresentedTableChange",
       "UnrepresentedNumberingChange",
+      "UnrepresentedStyleChange",
       "UnsupportedBlockContainerRevisionError",
       "UnsupportedTableTopologyComparisonError",
       "UnsupportedTextBoxRevisionError",

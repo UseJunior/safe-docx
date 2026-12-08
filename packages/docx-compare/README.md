@@ -32,8 +32,7 @@ Reject All the original, compared on text, paragraph structure and
 properties, bookmarks, fields and formatting. A redline that fails is never
 returned; the call throws a `ComparisonProofFailure` (see Errors). The check
 uses this package's acceptor, not Word. Two kinds of difference fall outside
-it: those listed in `unrepresentedChanges`, and the style gaps under What it
-compares.
+it: those listed in `unrepresentedChanges`.
 
 ## Options
 
@@ -81,14 +80,17 @@ A difference it cannot represent as a revision is either refused with an
 `UnsupportedContent` code (see Errors) or listed in
 `result.unrepresentedChanges`. A non-empty `unrepresentedChanges` means the
 redline omits real differences: each entry names the scope (`section`,
-`header`, `footer`, `contentControl`, `picture`, `drawing` or `table`), the
-kind (`added`, `removed` or `changed`) and the section, and the redline
-carries the revised side's version of that content untracked.
+`header`, `footer`, `contentControl`, `picture`, `drawing`, `table`,
+`numbering` or `style`), the kind (`added`, `removed` or `changed`) and the
+section, and the redline carries the revised side's version of that content
+untracked.
 
-Known gap, neither tracked nor listed: styles added or removed on one side
-only, `w:basedOn`/`w:next` changes and table-style properties
-([#1593](https://github.com/UseJunior/safe-docx/issues/1593)). The redline
-keeps the revised side's styles, so Reject All does not restore them.
+Style definitions: paragraph and run properties inside a style are tracked,
+so Reject All restores them. A style defined in one document only, and a
+changed `w:basedOn`, `w:next` or table-style property, have no revision
+record in WordprocessingML; they are listed with scope `style` and the
+redline keeps the revised styles for them
+([#1593](https://github.com/UseJunior/safe-docx/issues/1593)).
 
 ## Revision grouping
 
