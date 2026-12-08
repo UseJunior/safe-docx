@@ -202,6 +202,69 @@ fixed date, so importing the same `source.docx` again reproduces the same
 anchored copy, so later compilation is stateless and never needs an editing
 session. The caller's original bytes remain untouched.
 
+### Content controls in imported documents
+
+A content control inside a paragraph (an inline `w:sdt`, such as a company
+name bound to a custom XML part) imports as its text, and its paragraph is
+editable. Compile treats the control as one unit it never changes: an edit
+may change any text before or after it, including words typed right at its
+edge, and the control's `w:sdtPr` (alias, tag, placeholder, data binding)
+and content stay byte for byte in the clean and tracked documents. Text
+typed at the control's edge goes outside it and takes the formatting of the
+plain text beside it, never the control's (in a paragraph with no other text,
+the paragraph mark's). The diff treats the control as one unit, so a word it
+shares with the plain text beside it, or a repeat of its text nearby, does
+not stop an edit to that plain text. When that sharing forces compile to
+place each control itself, and a control's text repeats so often in the
+paragraph that its placements exceed a fixed bound, compile refuses with
+`FORMATTING_ALIGNMENT_TOO_COMPLEX`; make that edit in Word. A paragraph inserted after one
+takes its run formatting from text outside the control too, so a paragraph
+whose only text is in a control needs a `style-source` elsewhere, and a
+`format-source` must name text outside every control. Block-level controls
+around whole paragraphs, in the body or a table cell, work as before.
+
+Compile, and `validate` with the anchored source, fail before writing
+anything with `CONTENT_CONTROL_EDIT_UNSUPPORTED`, naming the control by its
+alias and tag, for an edit that:
+
+- changes the control's text or inserts inside it (reason `inside`);
+- removes text on both sides of its edge (`crosses-edge`);
+- deletes the paragraph that holds it (`delete-paragraph`);
+- uses `retain-format` on text inside it (`retain-format`).
+
+The tracked comparison can rewrite a control's markup without changing what
+it says (it drops an empty `w:t`, for example), even in a paragraph compile
+never edited; where a tracked control holds the same text and revisions as
+the source control, compile puts the source control back. The certificate
+then checks, in order, and fails with `CONTENT_CONTROL_PROJECTION_FAILED`
+otherwise: the clean document holds every control it keeps byte for byte;
+in the tracked document, the live and inserted controls (the accept-all
+view) match the clean document's byte for byte, and the live and deleted
+controls (the reject-all view) match the source's, a live one byte for byte
+and a deleted one, whose text is `w:delText`, by its `w:sdtPr` and text.
+`delete-table-row` removes the controls in its row, so the
+clean document drops them and the tracked document shows each one deleted
+with its source properties and text (if the comparison matches the deleted
+row to another row holding the same text, compile refuses). A row the
+comparison replaces whole, as it does for `insert-table-column`, shows its
+controls deleted and inserted, which satisfies both views.
+
+Change the text inside a control, or delete it, in Word.
+
+A control nested inside another inline element (a tracked change, smart tag
+or custom XML element) has no edge compile can write beside, so its
+paragraph is read-only and an edit of it fails with
+`CONTENT_CONTROL_EDIT_UNSUPPORTED` (reason `nested-content-control`). A
+control in a paragraph with a cross-reference, a complex field (`w:fldChar`)
+or a hyperlink keeps that paragraph read-only, as those structures already
+do; a simple field (`w:fldSimple`) beside a control follows the same rules as
+anywhere else.
+
+`ImportResult.contentControls` lists each `protected` control (paragraph,
+offsets in its text, text, alias, tag) and each `readOnly` paragraph with
+its reason; the CLI prints a `note CONTENT_CONTROL_PROTECTED` or
+`warning CONTENT_CONTROL_READ_ONLY` line for each.
+
 ## Existing headers and footers
 
 Import also inventories each relationship-selected physical header or footer
@@ -241,9 +304,11 @@ preserved; ordinary text beside them can be edited.
 This is bounded paragraph authoring, not header/footer creation or structural
 editing. Markdoc cannot add, remove, rebind, or partly alias a story; change
 section selectors, tables, drawings, fields, content controls, or nested text
-boxes; or materialize Word comments on side-story edits. Paragraphs containing
-relationship-backed or unsupported content are read-only and have no operative
-Markdoc anchor; an attempted edit on an existing anchor there reports
+boxes; or materialize Word comments on side-story edits. Header and footer
+paragraphs containing relationship-backed or unsupported content, content
+controls included, are read-only and have no operative Markdoc anchor (body
+paragraphs with an inline content control are editable around it; see
+[Content controls in imported documents](#content-controls-in-imported-documents)); an attempted edit on an existing anchor there reports
 `UNSUPPORTED_STORY_CONTENT`. Unselected orphan parts remain untouched. Internal rationale
 may still accompany an edit without becoming a Word comment.
 
@@ -394,7 +459,7 @@ not silently overridden and therefore remains a deterministic no-op.
 
 Retained formatting is supported by ordinary admitted paragraph edits,
 including paragraphs in existing physical table cells. It does not broaden
-table topology or cross fields, hyperlinks, content controls, embedded objects,
+table topology or cross fields, hyperlinks, embedded objects, text inside content controls,
 or other unsupported run containers. Tracked output uses native `w:rPrChange`;
 the certificate reports declared spans, changed properties, physical property
 ranges, complete character coverage, exact interval text, the declared clean
