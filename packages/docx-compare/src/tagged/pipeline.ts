@@ -2658,7 +2658,7 @@ async function runTaggedComparison(
     const evenAndOdd = await alignEvenAndOddHeaders(original, revised);
     // A header/footer attached to or dropped from a section that both
     // documents keep is compared as the slot's content (#1394).
-    const normalized = await normalizeExplicitStorySlots(evenAndOdd.original, evenAndOdd.revised);
+    const normalized = await normalizeExplicitStorySlots(evenAndOdd.original, evenAndOdd.revised, evenAndOdd.archives);
     const blankSlotParts: BlankSlotParts = {
       original: new Set(normalized.slots
         .filter((slot) => slot.side === 'original' && slot.copiedFrom === undefined)

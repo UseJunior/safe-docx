@@ -58,6 +58,11 @@ const PRECEDING_SETTINGS = new Set([
 export interface EvenAndOddHeadersAlignment {
   original: Buffer;
   revised: Buffer;
+  /**
+   * The loaded packages, in the state of `original` and `revised`, so the
+   * next pass can read them without loading the bytes again.
+   */
+  archives: { original: DocxArchive; revised: DocxArchive };
   /** The `settings` entry to report when the inputs' switches differ. */
   change?: UnrepresentedChange;
 }
@@ -215,7 +220,8 @@ export async function alignEvenAndOddHeaders(
   ]);
   const originalOn = evenAndOddHeadersEnabled(originalSettings.xml);
   const revisedOn = evenAndOddHeadersEnabled(revisedSettings.xml);
-  if (originalOn === revisedOn) return { original, revised };
+  const archives = { original: originalArchive, revised: revisedArchive };
+  if (originalOn === revisedOn) return { original, revised, archives };
   const turnedOn = revisedOn;
   const [archive, settings, side] = turnedOn
     ? [originalArchive, originalSettings, 'original']
@@ -225,6 +231,7 @@ export async function alignEvenAndOddHeaders(
   return {
     original: turnedOn ? aligned : original,
     revised: turnedOn ? revised : aligned,
+    archives,
     change: {
       scope: 'settings',
       kind: turnedOn ? 'added' : 'removed',

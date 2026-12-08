@@ -159,8 +159,8 @@ function hasTrackedSectionHistory(sectPr: Element): boolean {
 }
 
 
-async function sideState(buffer: Buffer): Promise<SideState | undefined> {
-  const archive = await DocxArchive.load(buffer);
+async function sideState(buffer: Buffer, loaded?: DocxArchive): Promise<SideState | undefined> {
+  const archive = loaded ?? await DocxArchive.load(buffer);
   const documentXml = await archive.getDocumentXml();
   // A package with no document relationships binds no story; it gets an
   // empty table the added reference can go into.
@@ -273,9 +273,10 @@ function addContentTypeOverride(contentTypesXml: string, partPath: string, kind:
 export async function normalizeExplicitStorySlots(
   original: Buffer,
   revised: Buffer,
+  loaded?: { original: DocxArchive; revised: DocxArchive },
 ): Promise<StorySlotNormalization> {
   try {
-    return await normalizeReadableStorySlots(original, revised);
+    return await normalizeReadableStorySlots(original, revised, loaded);
   } catch (error) {
     // An input whose XML this pass cannot parse is left as it is, so the
     // comparison reports it with its own typed error. Admission has already
@@ -377,9 +378,15 @@ function alignSections(original: SideState, revised: SideState): Array<[number, 
 async function normalizeReadableStorySlots(
   original: Buffer,
   revised: Buffer,
+  loaded?: { original: DocxArchive; revised: DocxArchive },
 ): Promise<StorySlotNormalization> {
   const unchanged: StorySlotNormalization = { original, revised, slots: [] };
-  const [originalState, revisedState] = await Promise.all([sideState(original), sideState(revised)]);
+  // Packages already loaded in the state of `original` and `revised` (by the
+  // even/odd alignment, #1665) are read as they are.
+  const [originalState, revisedState] = await Promise.all([
+    sideState(original, loaded?.original),
+    sideState(revised, loaded?.revised),
+  ]);
   if (!originalState || !revisedState) return unchanged;
   const alignedSections = alignSections(originalState, revisedState);
 
