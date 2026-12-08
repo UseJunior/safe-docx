@@ -140,13 +140,20 @@ async function existingKind(target: string): Promise<'file' | 'symlink' | 'other
  * cross-reference shows LibreOffice's form of its number. LibreOffice
  * recalculates REF fields on load and keeps the period of `1.` before `(`, so
  * Word's cached `2(b)` renders as `2.(b)` (see
- * scripts/oracle/word/evidence/issue-1236-word-16.114.json).
+ * scripts/oracle/word/evidence/issue-1236-word-16.114.json). It ignores the
+ * `\t` of a bare reference and shows the full number, so Word's cached
+ * `1.02` renders as `Section 1.02` and `II` as `ARTICLE II` (validation
+ * admits a bare reference only to a numbered heading).
  */
 function paragraphsAsLibreOfficeRenders(readback: CreatedDocument['readback']): string[] {
   const inserts = new Map<number, Array<{ offset: number; text: string }>>();
   const add = (paragraph: number, offset: number, text: string) => inserts.set(paragraph, [...(inserts.get(paragraph) ?? []), { offset, text }]);
   readback.footnoteReferences.forEach(({ paragraph, offset }, index) => add(paragraph, offset, String(index + 1)));
   for (const { paragraph, offset, text, instruction } of readback.crossReferences ?? []) {
+    if (/\\t\b/u.test(instruction)) {
+      add(paragraph, offset, /^\d/u.test(text) ? 'Section ' : 'ARTICLE ');
+      continue;
+    }
     // Only a full-context number, or a relative one that keeps its first
     // level ("2(b)"), has the period; a text reference shows its target's
     // text, which may itself start with "401(k)".

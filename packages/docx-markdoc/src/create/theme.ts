@@ -23,7 +23,7 @@ type TableOfContentsEntryRun = Extract<InlineSpec, { kind: 'tableOfContentsEntry
 const RUN_IN_HEADING_END = /[.:;?!]$/u;
 
 /** The generation number form of each `{% xref number="…" %}` value (`XREF_NUMBERS`). */
-const XREF_NUMBER_FORMS: Readonly<Record<string, CrossReferenceNumber>> = { full: 'fullContext', paragraph: 'paragraph', relative: 'relative' };
+const XREF_NUMBER_FORMS: Readonly<Record<string, CrossReferenceNumber>> = { full: 'fullContext', paragraph: 'paragraph', relative: 'relative', bare: 'bare' };
 
 /** Merge adjacent text runs with identical formatting. */
 function coalesce(runs: InlineSpec[]): InlineSpec[] {

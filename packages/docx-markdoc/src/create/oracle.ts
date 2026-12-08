@@ -47,7 +47,11 @@ import { resolveCreationProfile } from './profile.js';
  *   list at or before the xref's paragraph, the target's own number is
  *   always kept, and in a footnote the number is shown in full (`(b)` from
  *   inside `2(a)`, `(ii)` from `2(b)(i)` or from the target itself, `2(b)`
- *   from `3(a)` or after a restarted list). An ordered list continues the
+ *   from `3(a)` or after a restarted list); `number="bare"` shows the full
+ *   number of a numbered heading without the word of its label (Word's
+ *   `\w \t`: `1.01` for `Section 1.01`, `II` for `ARTICLE II`; validation
+ *   admits it only for numbered headings), and LibreOffice, which ignores
+ *   `\t`, shows the full number. An ordered list continues the
  *   ordered list before it as one Word list when its first marker is that
  *   list's next number; under numbered headings the headings and their
  *   clauses are one list;
@@ -314,7 +318,7 @@ export type SourceProjection = {
   crossReferenceTargets?: Record<string, string>;
   /**
    * Every `{% xref /%}` tag in the source, found by walking the whole syntax
-   * tree rather than the text walker, as `to|full`, `to|paragraph`, `to|relative` or `to|text`, sorted. A tag the text
+   * tree rather than the text walker, as `to|full`, `to|paragraph`, `to|relative`, `to|bare` or `to|text`, sorted. A tag the text
    * walker never reaches is missing from `crossReferences` but not from here.
    */
   crossReferenceInventory?: string[];
@@ -326,15 +330,15 @@ export type SourceProjection = {
   footnoteReferenceInventory?: string[];
 }
 
-/** What an `{% xref /%}` tag shows, as one word: its number in full, its paragraph number, its relative number, or its target's text. */
-export type CrossReferenceForm = 'full' | 'paragraph' | 'relative' | 'text';
+/** What an `{% xref /%}` tag shows, as one word: its number in full, its paragraph number, its relative number, its full number without words, or its target's text. */
+export type CrossReferenceForm = 'full' | 'paragraph' | 'relative' | 'bare' | 'text';
 
 /** The number forms of a number reference. */
-type NumberForm = 'full' | 'paragraph' | 'relative';
+type NumberForm = 'full' | 'paragraph' | 'relative' | 'bare';
 
 function xrefForm(node: MarkdocNode): CrossReferenceForm {
   if (node.attributes.show === 'text') return 'text';
-  return node.attributes.number === 'paragraph' || node.attributes.number === 'relative' ? node.attributes.number : 'full';
+  return node.attributes.number === 'paragraph' || node.attributes.number === 'relative' || node.attributes.number === 'bare' ? node.attributes.number : 'full';
 }
 
 /** The form of a cross-reference as written in the source. */
@@ -412,7 +416,7 @@ function scanMarks(raw: string): ScannedText {
       out.xrefs.push({
         to,
         show: form === 'text' ? 'text' : 'number',
-        number: form === 'paragraph' || form === 'relative' ? form : 'full',
+        number: form === 'paragraph' || form === 'relative' || form === 'bare' ? form : 'full',
         offset: out.text.length,
         length: shown.length,
         shown,
@@ -559,10 +563,16 @@ type ListPlace = { list: string; values: number[] };
  * each form when it has one, and its text. A numbered target also has its
  * place and the parts of its full number, each with the level it stands for
  * ("Section 2.03" for level 1, "(b)" for 2), so a relative number can drop
- * the leading ones.
+ * the leading ones. `bare` is the full number as a bare reference shows it, for a numbered heading.
  */
-type CrossReferenceText = { full?: string; paragraph?: string; text: string; place?: ListPlace; parts?: Array<{ level: number; text: string }>; plainList?: boolean };
+type CrossReferenceText = { full?: string; paragraph?: string; bare?: string; text: string; place?: ListPlace; parts?: Array<{ level: number; text: string }>; plainList?: boolean };
+
 type CrossReferenceTexts = ReadonlyMap<string, CrossReferenceText>;
+
+/** The number part of a heading label, as Word's `\t` leaves it: "Section 2.03" reads "2.03", "ARTICLE II" reads "II". */
+function withoutLabelWord(label: string): string {
+  return label.replace(/^(?:ARTICLE|Section) /u, '');
+}
 
 /**
  * Where the walker is: the place of each Word list's last numbered
@@ -682,7 +692,7 @@ function crossReferenceTexts(ast: MarkdocNode, reader: ProjectionReader): { text
     if (heading) places.set(node, { list: 'headings', values: heading.values });
     if (node.type === 'heading' && node.attributes.id !== undefined) {
       texts.set(String(node.attributes.id), {
-        ...(heading === undefined ? {} : { full: heading.label, paragraph: heading.label, place: { list: 'headings', values: heading.values }, parts: [{ level: heading.level, text: heading.label }] }),
+        ...(heading === undefined ? {} : { full: heading.label, paragraph: heading.label, bare: reader === 'libreoffice' ? heading.label : withoutLabelWord(heading.label), place: { list: 'headings', values: heading.values }, parts: [{ level: heading.level, text: heading.label }] }),
         text: targetText(node),
       });
     }
@@ -706,6 +716,7 @@ function inlineText(node: MarkdocNode, references: CrossReferenceTexts = new Map
         const shown = form === 'text' ? target?.text
           : form === 'paragraph' ? target?.paragraph
           : form === 'relative' ? (target ? relativeNumber(target, position, reader) : undefined)
+          : form === 'bare' ? target?.bare
           : target?.full;
         // Validation rejects a dangling target before the oracle runs; an empty
         // expectation here would only make the comparison fail, never pass.

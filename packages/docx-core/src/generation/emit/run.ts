@@ -68,12 +68,14 @@ const NUMBER_SWITCHES: Record<NonNullable<CrossReferenceSpec['number']>, string>
   fullContext: '\\w',
   paragraph: '\\n',
   relative: '\\r',
+  bare: '\\w \\t',
 };
 
 /**
  * The REF instruction of a cross-reference, with canonical surrounding
  * spaces. A number reference carries its number switch, `\w` (full context),
- * `\n` (paragraph number) or `\r` (relative context); a text reference
+ * `\n` (paragraph number) or `\r` (relative context), and a bare one `\w \t`
+ * (full context, its words suppressed); a text reference
  * carries none, so its result
  * is the bookmarked text. Every form ends with `\h`, a hyperlink to the
  * bookmark. Each shape names one {@link CrossReferenceSpec} form, so the

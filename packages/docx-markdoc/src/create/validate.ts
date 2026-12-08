@@ -276,8 +276,9 @@ export const TOC_ENTRY_UNSUPPORTED_TEXT = /["\\\u0000-\u001f]/u;
  * `xref` places a cross-reference to the heading or list item whose `{% #id %}`
  * it names (`to`). It shows the target's number (`show="number"`, the
  * default): its full number (`number="full"`, the default), its own level's
- * number (`number="paragraph"`) or its number relative to where the xref sits
- * (`number="relative"`), the first two optionally preceded by the word
+ * number (`number="paragraph"`), its number relative to where the xref sits
+ * (`number="relative"`) or, for an Article or Section, its full number without
+ * the word of its label (`number="bare"`: "1.01" for "Section 1.01"), the first two optionally preceded by the word
  * "Section " (`format="section"`). Or it shows the target's text (`show="text"`), which
  * takes neither `number` nor `format`. `style="none"` keeps the style
  * profile's cross-reference character style off a number reference. A new inline tag needs an entry here, a branch in `visit()` below, a renderer
@@ -304,10 +305,12 @@ export const CREATION_INLINE_TAGS: Record<string, ReadonlySet<string>> = {
 export const XREF_SHOWS: ReadonlySet<string> = new Set(['number', 'text']);
 /**
  * `{% xref number="…" %}` values: the full number ("2(b)"), the target
- * level's own ("(b)"), or the number relative to where the xref sits (Word's
- * `\r`: "(b)" from inside "2(a)", "2(b)" from inside "3(a)").
+ * level's own ("(b)"), the number relative to where the xref sits (Word's
+ * `\r`: "(b)" from inside "2(a)", "2(b)" from inside "3(a)"), or the full
+ * number without the words of its label (Word's `\w \t`: "1.01" for
+ * "Section 1.01", "II" for "ARTICLE II"), for "Sections 1.01 and 1.02".
  */
-export const XREF_NUMBERS: ReadonlySet<string> = new Set(['full', 'paragraph', 'relative']);
+export const XREF_NUMBERS: ReadonlySet<string> = new Set(['full', 'paragraph', 'relative', 'bare']);
 /** `{% xref format="…" %}` values: "section" puts the word "Section " before the number. */
 export const XREF_FORMATS: ReadonlySet<string> = new Set(['section']);
 /**
@@ -897,11 +900,15 @@ function checkCrossReferenceTag(node: MarkdocNode, line: number | undefined, ins
     creationError('INVALID_CROSS_REFERENCE', '{% xref show="text" /%} shows the target\'s text with the target\'s formatting, and Word drops bold, italic, underline or small caps around it when fields update; move it outside the emphasis.', node, line);
   }
   if (number !== undefined && (typeof number !== 'string' || !XREF_NUMBERS.has(number))) {
-    creationError('INVALID_CROSS_REFERENCE', `{% xref /%} number must be "full", "paragraph" or "relative", got ${JSON.stringify(number)}.`, node, line);
+    creationError('INVALID_CROSS_REFERENCE', `{% xref /%} number must be "full", "paragraph", "relative" or "bare", got ${JSON.stringify(number)}.`, node, line);
   }
   if (number === 'relative' && format !== undefined) {
     // A relative number reads "(b)" in one place and "2(b)" in another, so one fixed word before it does not fit both.
     creationError('INVALID_CROSS_REFERENCE', '{% xref number="relative" /%} changes with where it sits ("(b)" here, "2(b)" elsewhere), so it takes no format; write the word before it yourself, or use number="full".', node, line);
+  }
+  if (number === 'bare' && format !== undefined) {
+    // A bare number is for writing the word yourself, once before several numbers ("Sections 1.01 and 1.02").
+    creationError('INVALID_CROSS_REFERENCE', '{% xref number="bare" /%} shows the number without its words so you can write the word yourself ("Sections 1.01 and 1.02"), so it takes no format; drop format, or use number="full".', node, line);
   }
   if (format !== undefined && (typeof format !== 'string' || !XREF_FORMATS.has(format))) {
     creationError('INVALID_CROSS_REFERENCE', `{% xref /%} format must be "section", got ${JSON.stringify(format)}.`, node, line);
@@ -1863,6 +1870,24 @@ function checkCrossReferenceTargets(children: MarkdocNode[], headingNumbers = fa
         target.kind === 'heading'
           ? `{% xref to="${reference.to}" /%} names an unnumbered heading (line ${target.line ?? '?'}); number ## and ### headings with frontmatter heading-numbers: legal, or point it at a numbered list item.`
           : `{% xref to="${reference.to}" /%} names a bullet item (line ${target.line ?? '?'}), which has no number in a created document; point it at a numbered list item.`,
+        undefined,
+        reference.line,
+      );
+    }
+    if (reference.number === 'bare' && !target.headingNumbered) {
+      // Only a heading label ("Section 1.01", "ARTICLE II") has a word for `\t` to drop.
+      creationError(
+        'XREF_BARE_WITHOUT_LABEL_WORD',
+        `{% xref to="${reference.to}" number="bare" /%} names ${target.runIn ? 'a run-in paragraph' : 'a list item'} (line ${target.line ?? '?'}), whose number ("2(b)", "2.01") has no word for number="bare" to drop; use number="full". number="bare" is for Articles and Sections numbered by heading-numbers: legal ("1.01" for "Section 1.01").`,
+        undefined,
+        reference.line,
+      );
+    }
+    if (reference.number === 'bare' && target.kind === 'numbered') {
+      // What Word shows for a clause's bare number after a field update is not yet measured (#1759).
+      creationError(
+        'XREF_BARE_CLAUSE_UNSUPPORTED',
+        `{% xref to="${reference.to}" number="bare" /%} names a clause (line ${target.line ?? '?'}); number="bare" is for Articles and Sections ("1.01" for "Section 1.01"), since what Word shows for a clause's bare number after a field update is not yet verified. Use number="full" ("Section 1.02(b)") or number="paragraph" ("(b)").`,
         undefined,
         reference.line,
       );

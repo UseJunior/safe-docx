@@ -1178,6 +1178,24 @@ such as an unclosed tag, and headings below `###`.
     `ARTICLE II(a)` and LibreOffice `Section 2.01(a)`. Relative xrefs to
     other targets may sit among such clauses (measured in
     `scripts/oracle/word/evidence/issue-1284-word-16.114.json`).
+- `{% xref to="s-org" number="bare" /%}` shows the number of a numbered
+  heading without the word of its label, so one word can stand before several numbers:
+  `Sections {% xref to="s-org" number="bare" /%} and {% xref to="s-auth" number="bare" /%}`
+  reads "Sections 1.01 and 1.02". It is Word's `\t` switch on the full
+  number (` REF s_org \w \t \h `), which suppresses the label's words and
+  keeps its numbers and delimiters: a Section reads `1.01` and an Article
+  `II`. Each is a live REF field in the profile's cross-reference character
+  style, and it follows a renumbering once fields are updated. Only a heading
+  numbered by `heading-numbers: legal` has a word to drop: a bare xref to a
+  list item or a run-in paragraph fails with `XREF_BARE_WITHOUT_LABEL_WORD`
+  (use the default full number, which is the same), and `number="bare"`
+  takes no `format`. A bare xref to a clause fails with
+  `XREF_BARE_CLAUSE_UNSUPPORTED` for now: what Word shows for a clause's bare
+  number after a field update ("1.02(b)(iii)") is not yet verified, so use
+  the full number there. LibreOffice ignores
+  `\t` and shows the full number, so a document opened there, and the PDF
+  `create` renders with it, reads "Sections Section 1.01 and Section 1.02";
+  the PDF word check expects that.
 - `{% xref to="purchase-price-adjustment" show="text" /%}` shows the target's
   text instead of its number. This is a REF field with no number switch
   (` REF purchase_price_adjustment \h `), the field Word's Insert >

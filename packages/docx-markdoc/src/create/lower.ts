@@ -219,11 +219,14 @@ function paragraphsOf(blocks: BlockSpec[]): ParagraphSpec[] {
  * numbered target) and its text (for every target). A numbered target also
  * has its list (`numId`), the value of each of its levels, and the parts of
  * its full number with the level each stands for, so a relative number can
- * drop the leading parts it shares with where the reference sits.
+ * drop the leading parts it shares with where the reference sits. `bare`,
+ * for a target numbered by the heading definition, is the full number
+ * without the word of its heading label ("1.01" for "Section 1.01").
  */
 type ReferenceText = {
   full?: string;
   paragraph?: string;
+  bare?: string;
   text: string;
   numId?: string;
   values?: number[];
@@ -311,6 +314,7 @@ function runText(runs: InlineSpec[], references: ReferenceTexts = NO_REFERENCES,
       const shown = run.show === 'text' ? target?.text
         : run.number === 'paragraph' ? target?.paragraph
         : run.number === 'relative' ? (target ? relativeText(target, position) : undefined)
+        : run.number === 'bare' ? target?.bare
         : target?.full;
       if (shown === undefined) throw new Error(`cross-reference to '${run.bookmark}' has no ${run.show === 'text' ? 'target' : 'numbered target'} in the lowering`);
       return shown;
@@ -338,19 +342,22 @@ function roman(n: number): string {
  * or as "ARTICLE II(b)" when no Section has been numbered under the Article
  * since it began (Word passes over a level shown at its start value). The
  * paragraph form of a heading is its whole label; of a clause, its own "(b)".
+ * The bare form (`\w \t`) is the full number without the words "ARTICLE "
+ * and "Section ": "II", "2.06", "2.06(b)(ii)".
  */
-function headingReferenceText(values: readonly number[], ilvl: number, sectionNumbered: boolean): { full: string; paragraph: string; parts: Array<{ level: number; text: string }> } {
-  const own = [
-    `ARTICLE ${roman(values[0]!).toUpperCase()}`,
-    `Section ${values[0]}.${String(values[1]).padStart(2, '0')}`,
+function headingReferenceText(values: readonly number[], ilvl: number, sectionNumbered: boolean): { full: string; paragraph: string; bare: string; parts: Array<{ level: number; text: string }> } {
+  const numbers = [
+    roman(values[0]!).toUpperCase(),
+    `${values[0]}.${String(values[1]).padStart(2, '0')}`,
     `(${letters(values[2]!)})`,
     `(${roman(values[3]!)})`,
     `(${letters(values[4]!).toUpperCase()})`,
   ];
-  if (ilvl < HEADING_CLAUSE_ILVL) return { full: own[ilvl]!, paragraph: own[ilvl]!, parts: [{ level: ilvl, text: own[ilvl]! }] };
+  const own = [`ARTICLE ${numbers[0]!}`, `Section ${numbers[1]!}`, ...numbers.slice(HEADING_CLAUSE_ILVL)];
+  if (ilvl < HEADING_CLAUSE_ILVL) return { full: own[ilvl]!, paragraph: own[ilvl]!, bare: numbers[ilvl]!, parts: [{ level: ilvl, text: own[ilvl]! }] };
   const context = sectionNumbered ? 1 : 0;
   const parts = [{ level: context, text: own[context]! }, ...own.slice(HEADING_CLAUSE_ILVL, ilvl + 1).map((text, index) => ({ level: HEADING_CLAUSE_ILVL + index, text }))];
-  return { full: parts.map((part) => part.text).join(''), paragraph: own[ilvl]!, parts };
+  return { full: parts.map((part) => part.text).join(''), paragraph: own[ilvl]!, bare: [numbers[context]!, ...numbers.slice(HEADING_CLAUSE_ILVL, ilvl + 1)].join(''), parts };
 }
 
 /**
