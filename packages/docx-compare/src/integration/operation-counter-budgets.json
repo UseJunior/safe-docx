@@ -138,8 +138,8 @@
     "dp.similarParagraphPairs.cells": 1483,
     "projection.accept": 3,
     "projection.accept.cached": 3,
-    "projection.reject": 3,
-    "projection.reject.cached": 3
+    "projection.reject": 4,
+    "projection.reject.cached": 2
   },
   "paragraphs/300/resegment": {
     "admission.input": 2,
@@ -151,8 +151,8 @@
     "dp.anchorPairs.words": 148284,
     "dp.shadowTokenScore.cells": 107112,
     "dp.similarParagraphPairs.cells": 3570,
-    "projection.accept": 3,
-    "projection.accept.cached": 3,
+    "projection.accept": 4,
+    "projection.accept.cached": 2,
     "projection.reject": 2,
     "projection.reject.cached": 3
   },
