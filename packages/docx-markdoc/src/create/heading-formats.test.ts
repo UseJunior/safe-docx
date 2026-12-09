@@ -171,7 +171,7 @@ describe('Traceability: heading formats in created documents', () => {
         { text: 'Tax Matters.', label: 'Section %1.%2', textRuns: [run({ underline: true })], labelRun: run(), align: 'left' },
       ]);
       expect(result.created.certificate.checks.headingFormats).toEqual({ passed: true, levels: 2, labels: 2, mismatches: [], negativeControlDetected: true });
-      expect(result.created.readback.headingFormatting.Heading2).toEqual({ text: run({ underline: true }), label: run(), align: 'left' });
+      expect(result.created.readback.headingFormatting.Heading2).toEqual({ text: run({ underline: true }), label: run(), align: 'left', layout: 'ind(none) label.ind(firstLine=0 left=0) suff=space' });
       expect(result.created.certificate.profile).toMatchObject({ headingFormats: { 2: { underline: 'text', bold: false, italic: false } } });
 
       // A cross-reference to the formatted Section still resolves to its live number.

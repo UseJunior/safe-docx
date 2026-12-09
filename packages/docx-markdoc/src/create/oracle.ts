@@ -3,6 +3,7 @@ import { keepsPreviousWithNext, runInKeepsWithNext } from './keep-next-rules.js'
 import { parseCreationFrontmatter } from './validate.js';
 import { applyCreationNotes, type CreationNotesOptions } from './notes.js';
 import { HEADING_FORMAT_LEVELS, resolveCreationProfile } from './profile.js';
+import { CROSS_REFERENCE_STAND_IN, RUN_IN_HEADING_END, runInHeadingJoins } from './run-in-headings.js';
 
 /**
  * Independent round-trip oracle for `docx-markdoc create` (#1185).
@@ -146,7 +147,8 @@ export type SourceBodyEntry = {
    * `tab.<align>=<twips>` (`/<leader>` after it for a leader) for each stop of `tabs`, then
    * `keepNext` and `keepLines` for `keep-with-next` and `keep-lines`, and last `tabRuns=<count>` when its text holds
    * TAB characters (`jc=left ind.left=720 ind.hanging=720 tab.right=9360/dot keepNext tabRuns=1`), in the form the
-   * read-back writes. Absent on every other paragraph.
+   * read-back writes. A run-in heading's paragraph (#1782) has {@link RUN_IN_HEADING_LAYOUT}, as it is not kept
+   * with the next paragraph as its heading style would keep it. Absent on every other paragraph.
    */
   layout?: string;
   /**
@@ -168,7 +170,15 @@ export type SourceBodyEntry = {
    * PDF shows it, and its label, upper-cased (#1758).
    */
   caps?: true;
+  /**
+   * With `caps`, for a run-in heading's paragraph (#1782): where in `text` the heading ends, its period included.
+   * Only the label and the text before it show in capitals; the body text after it is shown as written.
+   */
+  capsEnd?: number;
 };
+
+/** The layout token of a run-in heading's paragraph (#1782): `w:keepNext w:val="0"` over its heading style's keep. */
+export const RUN_IN_HEADING_LAYOUT = 'keepNext=off';
 
 /** The character each tab leader draws, as LibreOffice exports it to a PDF text layer. */
 const LEADER_CHARACTERS: Readonly<Record<string, string>> = { dot: '.', hyphen: '-', underscore: '_' };
@@ -543,9 +553,6 @@ function runInPlaces(ast: MarkdocNode): Map<MarkdocNode, RunInPlace> {
   return places;
 }
 
-/** The punctuation that ends a run-in heading as written; any other heading is followed by a period. */
-const RUN_IN_HEADING_END = /[.:;?!]$/u;
-
 /** The heading of a run-in paragraph as it shows: its text, then a period unless it ends in punctuation. */
 function runInHeading(tag: MarkdocNode): string {
   const heading = tag.attributes.heading;
@@ -865,10 +872,15 @@ export function projectSourceText(source: string, options: { reader?: Projection
     if (!previous || previous.cell || (previous.section ?? 0) !== section) return;
     if (previous.tableOfContents) while (index > 0 && body[index - 1]!.tableOfContents && body[index - 1]!.section === previous.section) index -= 1;
     body[index]!.generatedKeepNext = true;
+    // A run-in heading's paragraph is kept with a legend or first signer after it like any other, over its own keep-off.
+    if (body[index]!.layout === RUN_IN_HEADING_LAYOUT) delete body[index]!.layout;
   };
   const targets: Record<string, string> = {};
   const { headings, clauseContext } = headingLabels(ast);
   const runIn = runInPlaces(ast);
+  // Run-in headings (#1782): each heading's paragraph holds the paragraph after it, which adds no paragraph of its own.
+  const runInJoins = runInHeadingJoins(ast.children, profile).joins;
+  const runInBodies = new Set(runInJoins.values());
   // Each section's page numerals: the format of the footer it shows, a section that declares none inheriting.
   const numeralOf = (format: unknown): PageNumeral => (format === 'lower-roman' || format === 'upper-roman' ? format : 'decimal');
   const numberings: Array<{ numeral: PageNumeral; start?: number }> = [{ numeral: numeralOf(frontmatter.pageNumbers ? frontmatter.pageNumberFormat : undefined) }];
@@ -965,6 +977,7 @@ export function projectSourceText(source: string, options: { reader?: Projection
     }
   };
   for (const node of ast.children) {
+    if (runInBodies.has(node)) continue;
     const sole = node.type === 'paragraph' ? soleTag(node) : undefined;
     if (sole) tag(sole);
     else if (node.type === 'tag') tag(node);
@@ -973,11 +986,26 @@ export function projectSourceText(source: string, options: { reader?: Projection
     else {
       const label = headings.get(node)?.label;
       reach(node);
-      const text = textOf(node);
+      const own = textOf(node);
+      // A run-in heading reads its text, a period unless it ends in punctuation, a space and the next paragraph's text.
+      const runInBody = runInJoins.get(node);
+      // The space a trailing `{% #id %}` leaves is not shown.
+      const ownText = runInBody === undefined ? own : own.trimEnd();
+      // A cross-reference counts as text without punctuation; footnote marks and note anchors show nothing.
+      const written = ownText
+        .replace(new RegExp(`${XREF_OPEN}[^${XREF_CLOSE}]*${XREF_CLOSE}`, 'gu'), CROSS_REFERENCE_STAND_IN)
+        .replace(new RegExp(`${REFERENCE_OPEN}[^${REFERENCE_CLOSE}]*${REFERENCE_CLOSE}`, 'gu'), '')
+        .replace(new RegExp(`[${ANCHOR_OPEN}${ANCHOR_SHUT}][^${ANCHOR_ID_END}]*${ANCHOR_ID_END}`, 'gu'), '');
+      const heading = runInBody === undefined || RUN_IN_HEADING_END.test(written.trimEnd()) ? ownText : `${ownText}.`;
+      const text = runInBody === undefined ? own : `${heading} ${textOf(runInBody)}`;
       if (node.type === 'heading' && node.attributes.id !== undefined) targets[String(node.attributes.id)] = scanMarks(text).text;
       const level = node.type === 'heading' ? HEADING_FORMAT_LEVELS[Number(node.attributes.level) - 2] : undefined;
       const caps = level !== undefined && profile.headingFormats?.[level]?.caps === true;
-      push(text, node, { ...(label === undefined ? {} : { marker: label }), ...(caps ? { caps: true as const } : {}) });
+      push(text, node, {
+        ...(label === undefined ? {} : { marker: label }),
+        ...(caps ? { caps: true as const, ...(runInBody === undefined ? {} : { capsEnd: scanMarks(heading).text.length }) } : {}),
+        ...(runInBody === undefined ? {} : { layout: RUN_IN_HEADING_LAYOUT }),
+      });
     }
   }
   const footnotes = references.map((id) => ({ id, paragraphs: (notes.get(id) ?? []).map((paragraph) => paragraph.text) }));
@@ -1331,7 +1359,14 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
   const entryText = (entry: SourceBodyEntry, first: number): { words: string[]; after: Array<string | undefined>; before?: string } => {
     const { leaderTabs } = entry;
     // A heading in capitals shows its words upper-cased; the footnote mark sentinels and digits are unchanged.
-    if (!leaderTabs) return { words: words(withFootnoteMarks(entry.text, entry.footnoteMarks, first)).map((word) => (entry.caps ? capitalsAsShown(word) : word)), after: [] };
+    if (!leaderTabs) {
+      // A run-in heading in capitals (#1782) shows only its heading so: its body text is shown as written.
+      if (entry.caps && entry.capsEnd !== undefined) {
+        const shown = `${capitalsAsShown(entry.text.slice(0, entry.capsEnd))}${entry.text.slice(entry.capsEnd)}`;
+        return { words: words(withFootnoteMarks(shown, entry.footnoteMarks, first)), after: [] };
+      }
+      return { words: words(withFootnoteMarks(entry.text, entry.footnoteMarks, first)).map((word) => (entry.caps ? capitalsAsShown(word) : word)), after: [] };
+    }
     let text = '';
     let at = 0;
     const offsets = new Set(leaderTabs.offsets);

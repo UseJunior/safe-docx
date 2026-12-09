@@ -939,7 +939,8 @@ package, determinism, read-back and brownfield-import checks:
   for the numbering level a paragraph in the style shows (the style's
   `w:numPr`, honoured only when the level links back to the style), the
   label's (the level's own `w:rPr` over the style's), each on its own, and
-  compares them with the profile. A source that numbers its headings needs a
+  compares them with the profile, with the style's `w:ind` and the level's
+  `w:ind` and `w:suff` as written. A source that numbers its headings needs a
   label at both levels, and one that does not may have none. The negative control expects the Article text underlined the
   other way.
 - **PDF words.** When a PDF is rendered, its text layer (`pdftotext -raw`)
@@ -1553,7 +1554,9 @@ such as an unclosed tag, and headings below `###`.
   ```
 
   Each level needs the level above it (`RUN_IN_SKIPS_LEVEL`), run-in paragraphs
-  do not mix with `heading-numbers` (`RUN_IN_WITH_HEADING_NUMBERS`), and a text
+  do not mix with `heading-numbers` (`RUN_IN_WITH_HEADING_NUMBERS`; there,
+  `headingFormats` `runIn` runs `###` headings in, see [Heading
+  formats](#heading-formats)), and a text
   or relative xref to one fails with `XREF_RUN_IN_FORM_UNSUPPORTED`. `pull`
   does not yet map edits inside run-in paragraphs; it reports them unmapped.
 - `{% table widths="50,50" borders="none" %}` holds one Markdoc table, each
@@ -1708,7 +1711,10 @@ sets each level's formatting, level `"1"` for `##` and `"2"` for `###`:
 | `italic` | `true`, `false` | level 2 italic |
 | `caps` | `true`, `false` (shown in capitals, `w:caps`; the text stays as written) | `false` |
 | `underline` | `"none"`, `"text"` (the heading text only), `"label"` (the numbering label only), `"both"` | `"none"` |
-| `align` | `left`, `center`, `right`, `justify` | `left` |
+| `align` | `left`, `center`, `right`, `justify` | `left` (a run-in level: the body's) |
+| `indentLeftIn` | `0.25` to `2` in quarter inches, as `indent-left` | none |
+| `indentFirstIn` | `0.25` to `2` in quarter inches, as `indent-first` | none |
+| `runIn` | `true`, `false` | `false` |
 
 Every key is optional. `bold`, `italic`, `caps` and `align` go on the
 heading style (Heading1, Heading2), so the label shows them too. The
@@ -1731,6 +1737,59 @@ numbering are unchanged. Run-in paragraphs keep their own formatting. `pull`
 reports a change to a heading style in Word as `PULL_STYLE_CHANGED` and a
 change to a heading's label, its formatting included, as
 `PULL_NUMBERING_CHANGED`, since the next build takes both from the profile.
+
+`indentLeftIn` and `indentFirstIn` indent the heading paragraph, its label
+included: they go on the heading style's `w:ind` (`w:left`, `w:firstLine`,
+the side left out being 0) and the same values on the legal heading level's
+own `w:ind`, so the label starts at the indent whichever of the two a reader
+lets win.
+
+`runIn: true` sets the level's headings run in, as many forms set their
+Sections (#1782):
+
+```json
+{
+  "headingFormats": {
+    "2": { "underline": "text", "bold": false, "italic": false, "indentFirstIn": 1, "runIn": true }
+  }
+}
+```
+
+```markdoc
+### Access {% #sec-access %}
+
+The Seller shall give the Buyer access to the books, subject to {% xref to="sec-conf" /%}.
+```
+
+reads, one inch in, "Section 6.03", a tab, the underlined "Access", a
+period, a space and "The Seller shall give the Buyer access…" in one
+paragraph. The heading's text and the next paragraph's text are joined in
+order, a period added after the heading unless it ends in `.`, `:`, `;`,
+`?` or `!` (a heading that ends in an `{% xref %}` always takes one). The paragraph keeps the heading style, so its "Section 6.03"
+stays a live number, its `{% #id %}` bookmark and table-of-contents entry
+stay, and every number `{% xref %}` to it works as before. The body text
+switches off the heading style's bold, italic, capitals and underline that
+it does not set itself (a cross-reference keeps the profile's underlined
+`crossReference` style), the label is followed by a tab (`w:suff`) instead
+of a space, the level takes the body's alignment unless it sets `align`,
+and the paragraph is not kept with the next one (`w:keepNext w:val="0"`).
+The source stays a heading and a paragraph; only the build joins them.
+
+A heading of a run-in level runs in only when the next block (a footnote
+body skipped) is a plain paragraph. A heading followed by a list, a table, a
+quotation, another heading, any block tag (such as `{% page-break /%}` or
+`{% section %}`), or nothing, a heading that a `{% xref show="text" /%}`
+names (it would show the body text too), and a heading whose paragraph holds
+a `{% xref show="text" /%}` while the level is bold, italic, capitalised or
+underlined (the reference shows its target's text, which Word rewrites on
+every field update, so it would take the heading's formatting), stands alone as usual, and the
+build prints `warning RUN_IN_HEADING_STANDS_ALONE: … (line N)` on stderr
+(`validate --create` lists it in `warnings`). The warning never changes the
+outputs. The read-back, round trip and PDF word check expect the joined
+paragraph from the source and profile; a capitalised run-in heading is
+expected in capitals up to its period, its body text as written. `pull`
+reports an edit inside a run-in heading's paragraph as
+`PULL_PARAGRAPH_NOT_MAPPED` instead of applying it.
 
 ### Running headers, footers and first pages
 

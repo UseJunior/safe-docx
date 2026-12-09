@@ -318,8 +318,11 @@ export function resolveBareReferences(references: readonly BareReferenceText[], 
   });
 }
 
-/** One stderr line: `warning XREF_BARE_TEXT: <message> (line N)`, as errors read `ERROR <code>: <message> (line N)`. */
-export function formatBareCrossReference(warning: BareCrossReference): string {
+/**
+ * One stderr line: `warning XREF_BARE_TEXT: <message> (line N)`, as errors read `ERROR <code>: <message> (line N)`.
+ * Any creation warning (`RUN_IN_HEADING_STANDS_ALONE` too) prints the same way.
+ */
+export function formatBareCrossReference(warning: { code: string; message: string; line?: number }): string {
   return `warning ${warning.code}: ${warning.message}${warning.line === undefined ? '' : ` (line ${warning.line})`}`;
 }
 

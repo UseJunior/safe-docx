@@ -41,6 +41,12 @@ export type CreationReadback = {
   headingFormatting: Record<string, HeadingFormattingReadback>;
   /** Parallel to `paragraphs`: each body paragraph's own paragraph style (`w:pStyle`), or null without one. */
   paragraphStyleIds: Array<string | null>;
+  /**
+   * Parallel to `paragraphs`: the `[start, end)` character ranges whose run switches capitals off directly
+   * (`w:caps w:val="0"`), as the body text of a run-in heading in a capitalised heading style does (#1782); empty for
+   * most paragraphs. Text there shows as written whatever its paragraph style says.
+   */
+  capsOffRanges?: Array<Array<[number, number]>>;
   /** Per section: the default footer's paragraph texts, or null without a footer reference. */
   footers: FooterProjection[];
   /** Per section: the default header's paragraph texts, or null without a header reference. */
@@ -472,9 +478,13 @@ export type HeadingRunReadback = { bold: boolean; italic: boolean; caps: boolean
 /**
  * One heading style read back: its text's effective run formatting and
  * alignment, and its numbering label's effective run formatting, or null when
- * no numbering level links to the style.
+ * no numbering level links to the style. `layout` is its indent and its
+ * label's, as one token: `ind(<attributes>)` for the nearest `w:ind` of the
+ * style chain (`ind(none)` without one), then, when a numbering level links
+ * to the style, `label.ind(<attributes>)` for the level's own `w:ind` and
+ * `suff=<value>` for its `w:suff` (`tab` when absent, the spec default).
  */
-export type HeadingFormattingReadback = { text: HeadingRunReadback; label: HeadingRunReadback | null; align: string };
+export type HeadingFormattingReadback = { text: HeadingRunReadback; label: HeadingRunReadback | null; align: string; layout: string };
 
 /** The heading styles {@link headingFormattingReadback} reads. */
 const HEADING_STYLE_IDS = [CREATION_STYLE.heading1, CREATION_STYLE.heading2] as const;
@@ -524,8 +534,13 @@ function layRunProperties(format: HeadingRunReadback, rPr: Element | undefined):
  * `w:pStyle`, as Word requires) shows its label with the level's own `w:rPr` over the
  * paragraph's formatting, which is the style's (create writes no direct
  * paragraph-mark formatting on a heading). The two are read independently,
- * so a label that keeps the text's underline, or loses it, shows.
+ * so a label that keeps the text's underline, or loses it, shows. The
+ * style's indent and the level's indent and suffix are read as written
+ * (#1782): create writes the same indent to both, so the heading starts at
+ * it whichever a reader lets win.
  *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.9.28
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.12
  * @conformance-gap ECMA-376 edition 5, Part 1 § 17.7.3 — follows Word: a toggle property declared on in two styles of one basedOn chain stays on
  * @conformance ECMA-376 edition 5, Part 1 § 17.9.24
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.2.40
@@ -572,7 +587,14 @@ export function headingFormattingReadback(styles: Document, numbering: Document 
     const jc = [...chain].reverse().map((style) => value(own(own(style, 'pPr'), 'jc'))).find((candidate) => candidate !== undefined)
       ?? value(own(own(own(defaults, 'pPrDefault'), 'pPr'), 'jc'));
     const lvl = levelOf(styleId);
+    const ind = [...chain].reverse().map((style) => own(own(style, 'pPr'), 'ind')).find((candidate) => candidate !== undefined);
+    const labelInd = lvl ? own(own(lvl, 'pPr'), 'ind') : undefined;
+    const layout = [
+      `ind(${ind ? wAttributes(ind) : 'none'})`,
+      ...(lvl ? [`label.ind(${labelInd ? wAttributes(labelInd) : 'none'})`, `suff=${value(own(lvl, 'suff')) ?? 'tab'}`] : []),
+    ].join(' ');
     out[styleId] = {
+      layout,
       text,
       label: lvl ? layRunProperties(text, own(lvl, 'rPr')) : null,
       align: jc === undefined || jc === '' || jc === 'start' ? 'left' : jc === 'both' ? 'justify' : jc === 'end' ? 'right' : jc,
@@ -644,6 +666,7 @@ function blockParagraphs(
   comments: CommentSite[] = [],
   runStyles?: RunStyleSink,
   styleIds: Array<string | null> = [],
+  capsOff: Array<Array<[number, number]>> = [],
 ): void {
   for (const child of elementChildren(container)) {
     if (isW(child, 'p')) {
@@ -660,6 +683,7 @@ function blockParagraphs(
       const otherFieldRuns = new Set<Element>();
       const otherFields = new Set<readonly Element[]>();
       const shown = new Set<Element>();
+      const uncapped: Array<[number, number]> = [];
       const text = paragraphReadbackText(
         child,
         (offset, id) => references.push({ paragraph, offset, id }),
@@ -685,6 +709,12 @@ function blockParagraphs(
           if (!fieldRuns && run) shown.add(run);
           const style = fieldRuns ? uniformStyle(fieldRuns.map(runStyleOf)) : runStyleOf(run);
           for (let at = start; at < end; at += 1) characterStyles[at] = style;
+          // A field's result shows with the formatting of its result run, the last of its runs that carries text.
+          if (end > start && capsSwitchedOff(run ?? fieldRuns?.at(-1))) {
+            const last = uncapped.at(-1);
+            if (last && last[1] === start) last[1] = end;
+            else uncapped.push([start, end]);
+          }
         },
         (_offset, instruction, runs) => {
           if (fieldName(instruction) === 'REF') return;
@@ -714,16 +744,24 @@ function blockParagraphs(
       }
       out.push(text);
       cells.push(inCell);
+      capsOff.push(uncapped);
       layouts.push(paragraphLayoutReadback(child));
       const pPr = elementChildren(child).find((node) => isW(node, 'pPr'));
       const pStyle = pPr ? elementChildren(pPr).find((node) => isW(node, 'pStyle')) : undefined;
       styleIds.push(pStyle ? pStyle.getAttributeNS(W, 'val') || pStyle.getAttribute('w:val') || null : null);
     } else if (isW(child, 'tbl')) {
       for (const row of elementChildren(child).filter((node) => isW(node, 'tr'))) {
-        for (const cell of elementChildren(row).filter((node) => isW(node, 'tc'))) blockParagraphs(cell, out, cells, true, references, crossReferences, bookmarks, layouts, comments, runStyles, styleIds);
+        for (const cell of elementChildren(row).filter((node) => isW(node, 'tc'))) blockParagraphs(cell, out, cells, true, references, crossReferences, bookmarks, layouts, comments, runStyles, styleIds, capsOff);
       }
     }
   }
+}
+
+/** Whether a run's own `w:rPr` switches capitals off (`w:caps` with a false ST_OnOff value). */
+function capsSwitchedOff(run: Element | undefined): boolean {
+  const rPr = run ? elementChildren(run).find((child) => isW(child, 'rPr')) : undefined;
+  const caps = rPr ? elementChildren(rPr).find((child) => isW(child, 'caps')) : undefined;
+  return caps !== undefined && !onOff(caps);
 }
 
 /** A comment range marker or reference met in the body: which, whose, and where. */
@@ -808,7 +846,8 @@ export async function readCreatedDocx(buffer: Buffer): Promise<CreationReadback>
   const runStyles: RunStyleSink = { sites: [], characters: Object.create(null) as Record<string, number>, textless: Object.create(null) as Record<string, number> };
   const commentSites: CommentSite[] = [];
   const paragraphStyleIds: Array<string | null> = [];
-  blockParagraphs(body, paragraphs, inTableCell, false, references, crossReferences, bookmarks, layouts, commentSites, runStyles, paragraphStyleIds);
+  const capsOffRanges: Array<Array<[number, number]>> = [];
+  blockParagraphs(body, paragraphs, inTableCell, false, references, crossReferences, bookmarks, layouts, commentSites, runStyles, paragraphStyleIds, capsOffRanges);
   const comments = await readComments(read, zip.file('word/comments.xml') !== null, commentSites, paragraphs);
   const tableOfContents = readTableOfContents(body);
   const stylesPart = zip.file('word/styles.xml') ? parseXml(await read('word/styles.xml')) : undefined;
@@ -889,5 +928,6 @@ export async function readCreatedDocx(buffer: Buffer): Promise<CreationReadback>
     duplicateStyleIds: stylesPart ? duplicateStyleIds(stylesPart) : [],
     headingFormatting,
     paragraphStyleIds,
+    capsOffRanges,
   };
 }

@@ -1548,7 +1548,7 @@ function checkRunInParagraphs(children: MarkdocNode[], headingNumbers: HeadingNu
     const tag = topLevelTag(node);
     if (tag?.tag !== 'run-in-paragraph') continue;
     if (headingNumbers) {
-      creationError('RUN_IN_WITH_HEADING_NUMBERS', 'Run-in paragraphs number their own outline; drop frontmatter heading-numbers, or write the Articles and Sections as ## and ### headings.', node);
+      creationError('RUN_IN_WITH_HEADING_NUMBERS', 'Run-in paragraphs number their own outline; drop frontmatter heading-numbers, or write the Articles and Sections as ## and ### headings (the style profile\'s headingFormats {"2": {"runIn": true}} runs each ### heading in to the paragraph after it).', node);
     }
     const level = tag.attributes.level as RunInLevel;
     const needs = above[level];

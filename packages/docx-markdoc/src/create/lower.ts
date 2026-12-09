@@ -23,6 +23,7 @@ import { HEADING_CLAUSE_ILVL, RUN_IN_NUM_ID_PREFIX } from './list-numbering.js';
 import { CreationTheme, creationPlugins } from './theme.js';
 import { findBareReferenceText, resolveBareReferences, type BareCrossReference } from './bare-references.js';
 import { applyCreationNotes, noteRendering, type CreationNotesOptions, type CreationNotesSettings } from './notes.js';
+import { headingFormatLevel, runInHeadingJoins, type RunInHeadingWarning } from './run-in-headings.js';
 import {
   FIRST_PAGE_NONE,
   checkCreationSourceCharacters,
@@ -156,6 +157,11 @@ export type CreationLowering = {
    * Empty unless the lowering ran with `scanBareReferences` (`--warn-on-bare-xref` or `--fail-on-bare-xref`, #1741).
    */
   bareReferences: BareCrossReference[];
+  /**
+   * `RUN_IN_HEADING_STANDS_ALONE` warnings (#1782): each heading of a level the style profile runs in that stands
+   * alone instead, and why. They never change the document; see `run-in-headings.ts`.
+   */
+  runInHeadings: RunInHeadingWarning[];
 };
 
 /** Options of {@link lowerCreationMarkdoc} that change what it reports, never what it renders. */
@@ -750,6 +756,10 @@ export function lowerCreationMarkdoc(source: string, profileInput?: unknown, not
   });
   normalizeSoftBreaks(ast);
   trimAnnotationSpace(ast);
+  // Run-in headings (#1782): each joins the paragraph after it, which renders into the heading's paragraph.
+  const runIn = runInHeadingJoins(ast.children, profile);
+  const runInHeadingOf = new Map([...runIn.joins].map(([heading, body]) => [body, heading]));
+  const headingEntries = new Map<MarkdocNode, Entry>();
 
   // Footnote bodies render where their {% fnref /%} sits; the blocks
   // themselves add nothing to the body. Validation paired every id.
@@ -813,9 +823,17 @@ export function lowerCreationMarkdoc(source: string, profileInput?: unknown, not
     }
     const blocks = api.renderBlocks([node], { listDepth: 0 });
     bookmarkTargets(node, blocks, targetIds);
+    const runInHeading = runInHeadingOf.get(node);
+    if (runInHeading) {
+      // Only footnote bodies, which make no entry, can sit between a run-in heading and its paragraph.
+      const heading = headingEntries.get(runInHeading)!;
+      theme.joinRunInHeading(heading.blocks[0] as ParagraphSpec, blocks[0] as ParagraphSpec, headingFormatLevel(runInHeading)!);
+      continue;
+    }
     const kind = kindOf(node);
     if (kind === 'title' && titleBlocks === undefined) titleBlocks = blocks;
     current.entries.push({ kind, ...(lineOf(node) === undefined ? {} : { line: lineOf(node)! }), blocks, pageBreakBefore: pendingPageBreak !== null, node: nodeIndex });
+    if (runIn.joins.has(node)) headingEntries.set(node, current.entries.at(-1)!);
     pendingPageBreak = null;
   }
   if (pendingPageBreak) creationError('DANGLING_PAGE_BREAK', '{% page-break /%} must be followed by a block.', pendingPageBreak);
@@ -951,5 +969,6 @@ export function lowerCreationMarkdoc(source: string, profileInput?: unknown, not
       })),
     },
     bareReferences,
+    runInHeadings: runIn.warnings,
   };
 }
