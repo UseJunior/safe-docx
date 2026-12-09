@@ -1856,19 +1856,18 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
    * PDF copy of its heading, so the glued token and the heading word fall in two runs `explainLeaders` reads apart.
    * When the alignment as found leaves words unexplained and the source has a TAB with a leader, the words are
    * aligned again, a source word also matching a PDF token that is the word with a leader of its own paragraph glued
-   * at that TAB; each such pair is then turned back into a missing word and an extra token side by side, for
+   * at that TAB (after the word, or before it at the paragraph's start); each such pair is then turned back into a missing word and an extra token side by side, for
    * `explainLeaders` to read under its own rules. That alignment is kept only when it leaves fewer operations
    * unexplained, and words compared as pieces never pair so.
    */
   const leaderOf = new Map<ExpectedToken, { after?: string; before?: string }>();
   for (const [index, leaders] of leaderAfterToken) leaderOf.set(expected[index]!, { ...leaderOf.get(expected[index]!), after: leaders });
   for (const [index, leaders] of leaderBeforeToken) leaderOf.set(expected[index]!, { ...leaderOf.get(expected[index]!), before: leaders });
-  // A TAB inside a paragraph is recorded after the word before it; the word after it may carry its leader in front.
-  expected.forEach((token, index) => {
-    const previous = expected[index - 1];
-    const leaders = index > 0 && previous!.entry === token.entry ? leaderAfterToken.get(index - 1) : undefined;
-    if (leaders !== undefined) leaderOf.set(token, { ...leaderOf.get(token), before: `${leaderOf.get(token)?.before ?? ''}${leaders}` });
-  });
+  // A TAB inside a paragraph pairs only the word before it: a glued token holds the words on both sides of it
+  // ("Alpha.....1") and pairs with one, so the word after it, the page number of a contents entry, never pairs. In
+  // this alignment that word matches nothing at all, so a heading spelled like it ("## 1") keeps its own copy; it
+  // falls in the run of its glued entry, where `explainLeaders` reads it.
+  const afterTab = new Set(expected.filter((token, index) => index > 0 && expected[index - 1]!.entry === token.entry && leaderAfterToken.has(index - 1)));
   const gluedLeader = (token: ExpectedToken, read: PdfPiece): boolean => {
     const leaders = leaderOf.get(token);
     if (!leaders || token.piece || read.piece || read.word.length <= token.word.length) return false;
@@ -1882,7 +1881,7 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
   ): { ops: Array<Op<ExpectedToken, PdfPiece>>; markSplits: Array<{ page: number; words: string }> } => {
     const explained = explainLeaders(found.ops, pdf);
     if (unexplainedCount(explained) === 0 || leaderOf.size === 0) return { ops: explained, markSplits: found.markSplits };
-    const glued = myersDiff(expected, pdf, (x, y) => x.word === y.word || gluedLeader(x, y));
+    const glued = myersDiff(expected, pdf, (x, y) => (x.word === y.word && !afterTab.has(x)) || gluedLeader(x, y));
     if (!glued) return { ops: explained, markSplits: found.markSplits };
     const apart = glued.flatMap((op): Array<Op<ExpectedToken, PdfPiece>> => (op.kind === 'equal' && op.a!.word !== op.b!.word
       ? [{ kind: 'delete', a: op.a, ai: op.ai }, { kind: 'insert', b: op.b, bi: op.bi }]
