@@ -1755,7 +1755,7 @@ its read-back, round-trip and PDF checks.
 - **THEN** the comparison SHALL pass and list the note as deferred, with its number, its reference's page and the page it is set on, in the certificate's `knownGenerated.deferredNotes`, and the CLI summary SHALL name it
 - **AND** it SHALL fail when the note starts two or more pages after its reference, starts on a page before its reference, starts on the next page and runs on past it, comes after a note referenced on that page, or has a changed word
 - **AND** a page holding nothing but such a note, as at the end of a document, SHALL pass under the footer and page numbering of the content before it, and SHALL fail under another footer or where its page number would start the next section (as SHALL a page holding only the rest of a continued note)
-- **AND** a reference the page-break model finds at the top of a page SHALL count as printed on that page, so its note SHALL fail two pages later
+- **AND** a reference the page-break model finds at the top of a page SHALL count as printed on that page, so its note SHALL fail two pages later, and that page SHALL take its section's page numbering
 - **AND** when every word matches but a note is out of place, the `CREATION_PDF_WORDS_MISMATCH` message SHALL count the notes out of place, each once, apart from notes whose text stops matching, and name the first note and its reason, not a word
 - **AND** a real LibreOffice PDF of sixty long paragraphs, each ending in a reference to a long note, SHALL pass and list each note set on the page after its reference
 

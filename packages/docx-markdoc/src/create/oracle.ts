@@ -2138,6 +2138,9 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
       footerMismatches.push(...model.footerMismatches);
       // The section each page's aligned source words belong to pins where the page numbering restarts.
       const pageSections: Array<number | undefined> = pages.map(() => undefined);
+      // The source words the page-break model found at a page's head come first on that page, so they pin it before
+      // its aligned words do; a page whose only source words are there is still pinned to their section.
+      for (const [index, page] of model.explained) pageSections[page] ??= source.body[expected[index]!.entry]?.section ?? 0;
       for (const { index, page } of aligned) pageSections[page] ??= source.body[expected[index]!.entry]?.section ?? 0;
       footerMismatches.push(...pageNumberSequenceMismatches(pageSections, noteOnly));
       if (options.locate) located = locateEntries(options.locate, ops, pdf, pageSections);

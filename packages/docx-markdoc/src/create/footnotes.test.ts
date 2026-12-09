@@ -375,6 +375,16 @@ describe('Traceability: footnotes in created documents', () => {
       expect(comparePdfWords(headed, ['Anchor1 First Before', 'Anchor1 1 Note text.', 'End'])).toMatchObject({ passed: true, knownGenerated: { deferredNotes: [] } });
       expect(comparePdfWords(headed, ['Anchor1 First Before', 'Anchor1', 'End 1 Note text.'])).toMatchObject({ passed: true, knownGenerated: { deferredNotes: [{ note: 1, referencePage: 2, notePage: 3 }] } });
       expect(comparePdfWords(headed, ['Anchor1 First Before', 'Anchor1', 'End', '1 Note text.']).footnoteMismatches).toEqual([{ note: 1, page: 4, reason: 'the note starts on page 4 but its reference is on page 2' }]);
+      // A page whose only source words the page-break model found at its head is pinned to their section: here
+      // the first page of a section that restarts at 10, so it cannot keep the section before's numbering.
+      const sectioned: SourceProjection = {
+        ...headed,
+        footers: [['A', PAGE_NUMBER_FIELD], ['A', PAGE_NUMBER_FIELD]],
+        pageNumbering: [{ numeral: 'decimal' }, { numeral: 'decimal', start: 10 }],
+        body: headed.body.map((entry, index) => ({ ...entry, section: index < 3 ? 0 : 1 })),
+      };
+      expect(comparePdfWords(sectioned, ['A 1 Anchor1 First Before', 'A 10 Anchor1', 'A 11 1 Note text.', 'A 12 End'])).toMatchObject({ passed: true, knownGenerated: { deferredNotes: [{ note: 1, referencePage: 2, notePage: 3 }] } });
+      expect(comparePdfWords(sectioned, ['A 1 Anchor1 First Before', 'A 2 Anchor1', 'A 3 1 Note text.', 'A 10 End']).footerMismatches.length).toBeGreaterThan(0);
     },
   );
 
