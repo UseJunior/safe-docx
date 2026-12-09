@@ -959,7 +959,14 @@ package, determinism, read-back and brownfield-import checks:
   trailing rows followed by a table with the same header. Each footnote
   number is expected where its reference sits, and each note's text is read
   from the foot of the page (a long note may continue at the foot of the
-  next); a note must start on the page that holds its reference. A tab
+  next); a note must start on the page that holds its reference, or be set
+  whole on the next page. LibreOffice does that when a reference falls in a
+  page's last lines (Word keeps the note's first line on that page); the
+  certificate lists such a note in `knownGenerated.deferredNotes` and the
+  summary names it; a page holding nothing but such a note keeps the footer
+  of the content before it. A note two or more pages later, on an earlier page, or
+  running on past the next page fails, and when the words all match the
+  error message names the note out of place rather than a word. A tab
   leader is drawn as a run of its character joined to the words around the
   TAB (`Definitions.....17`) or on its own, and the text layer may break the
   line beside it. After the words are aligned, a stretch where the PDF
