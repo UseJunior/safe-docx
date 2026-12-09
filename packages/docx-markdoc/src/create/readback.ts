@@ -706,8 +706,9 @@ function readStyleDefinitions(document: Document): Record<string, string> {
 type FootnoteReferenceSite = FootnoteReferencePosition & { id: string };
 
 /**
- * The kind of the `w:br` that starts a paragraph's read-back text: its `w:type`, `textWrapping` (a line break) when
- * absent; null when the text does not start with a break (a newline written inside `w:t` is not one).
+ * The kind of the `w:br` that starts a paragraph's read-back text and is its first run content: its `w:type`,
+ * `textWrapping` (a line break) when absent; null when the text does not start with a break (a newline written inside
+ * `w:t` is not one) or other run content precedes it (such as a `w:cr`).
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.3.1
  */
@@ -716,7 +717,10 @@ export function leadingBreakType(paragraph: Element): string | null {
   paragraphReadbackText(paragraph, undefined, undefined, undefined, undefined, undefined, undefined, undefined, (offset, kind) => {
     if (offset === 0 && type === null) type = kind;
   });
-  return type;
+  // Run content the read-back shows as nothing (a w:cr, a w:sym, a drawing) before the break means it does not start the paragraph.
+  const firstContent = Array.from(paragraph.getElementsByTagNameNS(W, 'r'))
+    .flatMap((run) => elementChildren(run).filter((child) => !['rPr', 'lastRenderedPageBreak', 'fldChar', 'instrText'].includes(child.localName)))[0];
+  return firstContent?.localName === 'br' ? type : null;
 }
 
 function blockParagraphs(

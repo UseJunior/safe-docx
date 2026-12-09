@@ -250,7 +250,13 @@ describe('Traceability: Article label and heading text on separate lines in crea
       // A newline inside w:t reads back the same but is no break: LibreOffice runs the label into the heading.
       const textual = await readCreatedDocx(await withPart(created.docx, 'word/document.xml', newlineInText));
       expect(textual.paragraphs[0]).toBe('\nMiscellaneous');
-      expect(headingFormatsCheck(profile, textual, true)!.mismatches).toEqual([{ level: '1', part: 'labelBreak', expected: 'line', actual: 'line in 0 of 1, newline in text' }]);
+      expect(headingFormatsCheck(profile, textual, true)!.mismatches).toEqual([{ level: '1', part: 'labelBreak', expected: 'line', actual: 'line in 0 of 1, newline not from a leading w:br' }]);
+      // Nor is a break that other run content (a w:cr) precedes.
+      const carriage = await readCreatedDocx(await withPart(created.docx, 'word/document.xml', (document) => {
+        const br = document.getElementsByTagNameNS(W, 'br')[0]!;
+        br.parentNode!.insertBefore(document.createElementNS(W, 'w:cr'), br);
+      }));
+      expect(headingFormatsCheck(profile, carriage, true)!.mismatches).toEqual([{ level: '1', part: 'labelBreak', expected: 'line', actual: 'line in 0 of 1, newline not from a leading w:br' }]);
       // An explicit textWrapping type is a line break.
       const wrapping = await readCreatedDocx(await withPart(created.docx, 'word/document.xml', (document) => {
         document.getElementsByTagNameNS(W, 'br')[0]!.setAttributeNS(W, 'w:type', 'textWrapping');
@@ -298,6 +304,18 @@ describe('Traceability: Article label and heading text on separate lines in crea
         expect(result.complete, type).toBe(false);
         expect(result.diagnostics.length, type).toBeGreaterThan(0);
       }
+
+      // A bookmark moved from before the break to after it changes what it covers: pull reports it.
+      const anchored = source.replace('## Interpretation', '## Interpretation {% #art-int %}');
+      const anchoredBase = await createDocumentFromMarkdoc(anchored, { profile: PROFILE });
+      const moved = await withPart(anchoredBase.docx, 'word/document.xml', (document) => {
+        const start = document.getElementsByTagNameNS(W, 'bookmarkStart')[0]!;
+        const breakRun = document.getElementsByTagNameNS(W, 'br')[0]!.parentNode!;
+        breakRun.parentNode!.insertBefore(start, breakRun.nextSibling);
+      });
+      const bookmarkMoved = await pullCreationEdits({ source: anchored, profile: PROFILE, base: anchoredBase, edited: moved });
+      expect(bookmarkMoved.complete).toBe(false);
+      expect(bookmarkMoved.diagnostics).toEqual([expect.objectContaining({ code: 'PULL_BOOKMARKS_CHANGED' })]);
     },
   );
 });

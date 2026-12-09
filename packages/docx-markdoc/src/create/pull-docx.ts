@@ -732,21 +732,28 @@ function labelParagraphs(paragraphs: readonly Element[], read: PullParagraph[], 
  * w:val="nothing"`) as part of the label's layout, not the paragraph's text:
  * the break `create` writes after the label of a heading level whose label
  * stands on a line of its own (`headingFormats` `labelBreak: "line"`,
- * #1783). The text, its formats and every offset read from it lose the
- * break, so an edit to the heading text pulls as it does without the break;
- * the paragraph's properties signature records it, so a break added or
- * removed in Word is still a change pull reports.
+ * #1783). The text, its formats and the offsets read against the text (cross-
+ * references, footnote references, fields) lose the break, so an edit to the
+ * heading text pulls as it does without the break; the paragraph's properties
+ * signature records it, so a break removed in Word is still a change pull
+ * reports. Bookmark offsets are compared, never read against the text, so
+ * they keep their raw offsets: a bookmark moved across the break still
+ * differs from the rebuild's. A paragraph with a footnote reference or field
+ * at the very start, before the break, is left as read, since `create` never
+ * writes one there; pull then reports its text as changed.
  */
 function dropLabelBreak(paragraph: PullParagraph): void {
-  const shift = (offset: number) => Math.max(0, offset - 1);
+  const atStart = paragraph.crossReferences.some((reference) => reference.offset === 0)
+    || paragraph.footnoteReferences.includes(0)
+    || paragraph.fieldPositions.some((position) => position.startsWith('0:'));
+  if (atStart) return;
+  const shift = (offset: number) => offset - 1;
   paragraph.text = paragraph.text.slice(1);
   paragraph.formats = paragraph.formats.slice(1);
   paragraph.properties = `${paragraph.properties}|labelBreak`;
   paragraph.crossReferences = paragraph.crossReferences.map((reference) => ({ ...reference, offset: shift(reference.offset) }));
   paragraph.footnoteReferences = paragraph.footnoteReferences.map(shift);
   paragraph.fieldPositions = paragraph.fieldPositions.map((position) => position.replace(/^(\d+)/u, (offset) => String(shift(Number(offset)))));
-  paragraph.bookmarks = paragraph.bookmarks.map((bookmark) => bookmark.replace(/@(\d+)$/u, (_, offset: string) => `@${shift(Number(offset))}`));
-  paragraph.bookmarkRanges = paragraph.bookmarkRanges.map((range) => range.replace(/@(\d+)-(\d*)$/u, (_, start: string, end: string) => `@${shift(Number(start))}-${end === '' ? '' : shift(Number(end))}`));
 }
 
 function countElements(roots: readonly Element[], names: readonly string[], into: Record<string, number>): void {

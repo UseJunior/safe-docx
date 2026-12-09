@@ -1449,13 +1449,13 @@ type HeadingExpectation = Record<string, { text: string; label: string; align: s
  * there are, so a page or column break never counts as the label's line.
  */
 function headingLabelBreaks(readback: CreationReadback, styleId: string): string {
-  // A text starting with a newline that no w:br wrote (a newline inside w:t) is no break at all.
-  const kinds = readback.paragraphs.flatMap((text, index) => (readback.paragraphStyleIds[index] === styleId ? [text.startsWith('\n') ? readback.leadingBreaks?.[index] ?? 'newline in text' : null] : []));
+  // A text starting with a newline that no leading w:br wrote (a newline inside w:t, or a w:cr before the break) is no label break.
+  const kinds = readback.paragraphs.flatMap((text, index) => (readback.paragraphStyleIds[index] === styleId ? [text.startsWith('\n') ? readback.leadingBreaks?.[index] ?? 'newline not from a leading w:br' : null] : []));
   const lines = kinds.filter((kind) => kind === 'textWrapping').length;
   const others = kinds.filter((kind) => kind !== null && kind !== 'textWrapping');
   if (lines === 0 && others.length === 0) return 'none';
   if (lines === kinds.length) return 'line';
-  return [`line in ${lines} of ${kinds.length}`, ...others.map((kind) => (kind === 'newline in text' ? kind : `${kind} break`))].join(', ');
+  return [`line in ${lines} of ${kinds.length}`, ...others.map((kind) => (kind === 'newline not from a leading w:br' ? kind : `${kind} break`))].join(', ');
 }
 
 /** What a heading level's label must read as when the source does not number its headings: no label at all. */
