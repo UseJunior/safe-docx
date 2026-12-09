@@ -896,12 +896,15 @@ async function createLocked(
       pdf = recordedPdf(verdict, words, renderCopyRecord, tocPages);
       if (words && !words.passed) {
         const first = words.missing[0] ?? words.unexplainedExtra[0];
-        // A footnote out of place is reported under its own reason, not as a word mismatch (#1778).
+        // A footnote out of place is reported under its own reason, not as a word mismatch (#1778). A note whose text
+        // stops matching the page foot areas (a record with words) is counted apart from notes out of place.
         const note = words.footnoteMismatches[0];
         const firstNote = !first && note ? `; first: note ${note.note}: ${note.reason}` : '';
+        const noteText = words.footnoteMismatches.filter((mismatch) => mismatch.words !== undefined).length;
+        const misplaced = new Set(words.footnoteMismatches.filter((mismatch) => mismatch.words === undefined).map((mismatch) => mismatch.note)).size;
         throw new DocxMarkdocError(
           'CREATION_PDF_WORDS_MISMATCH',
-          `PDF text layer does not match the source word for word: ${words.missing.length} missing span(s), ${words.unexplainedExtra.length} unexplained extra span(s), ${words.footerMismatches.length} page(s) with the wrong footer, ${words.unverifiedTableHeaders.length} unverified table header(s), ${words.footnoteMismatches.length} footnote(s) out of place${words.alignment === 'over-budget' ? ' (too different to align)' : ''}${first ? `; first: "${first.words}" after "${first.before}"` : firstNote}.`,
+          `PDF text layer does not match the source word for word: ${words.missing.length} missing span(s), ${words.unexplainedExtra.length} unexplained extra span(s), ${words.footerMismatches.length} page(s) with the wrong footer, ${words.unverifiedTableHeaders.length} unverified table header(s), ${misplaced} footnote(s) out of place${noteText ? `, ${noteText} footnote text mismatch(es)` : ''}${words.alignment === 'over-budget' ? ' (too different to align)' : ''}${first ? `; first: "${first.words}" after "${first.before}"` : firstNote}.`,
           pdf,
         );
       }

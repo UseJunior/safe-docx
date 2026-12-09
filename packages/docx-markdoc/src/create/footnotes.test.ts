@@ -346,6 +346,19 @@ describe('Traceability: footnotes in created documents', () => {
       const runsOn = comparePdfWords(source, [deferred[0]!, page(2, 'applies.\nGamma clause3\napplies.', '2\nSecond\n'), page(3, 'Delta clause ends.', 'note text.\n3\nThird note.\n')]);
       expect(runsOn.passed).toBe(false);
       expect(runsOn.footnoteMismatches).toContainEqual({ note: 2, page: 2, reason: 'the note starts on page 2 and runs on to page 3 but its reference is on page 1' });
+
+      // A page holding nothing but a note set whole after the page with its reference, as at the end of a document,
+      // belongs to the content before it: it passes under that content's footer and fails under another.
+      const last: SourceProjection = { body: [{ text: 'Anchor', footnoteMarks: [6], section: 0 }, { text: 'Next', section: 1 }], footers: [['A'], ['B']], footnotes: [{ id: 'a', paragraphs: ['Note text.'] }] };
+      const endOnly: SourceProjection = { body: [{ text: 'Anchor', footnoteMarks: [6] }], footers: [['A']], footnotes: [{ id: 'a', paragraphs: ['Note text.'] }] };
+      expect(comparePdfWords(endOnly, ['A Anchor1', 'A 1 Note text.'])).toMatchObject({ passed: true, footnoteMismatches: [], knownGenerated: { deferredNotes: [{ note: 1, referencePage: 1, notePage: 2 }] } });
+      expect(comparePdfWords(endOnly, ['A Anchor1', 'Other 1 Note text.']).passed).toBe(false);
+      expect(comparePdfWords(last, ['A Anchor1', 'A 1 Note text.', 'B Next']).passed).toBe(true);
+      expect(comparePdfWords(last, ['A Anchor1', 'B 1 Note text.', 'B Next']).passed).toBe(false);
+      // Two pages after its reference on such a page, or with a changed word, it still fails.
+      const twoLater = comparePdfWords(endOnly, ['A Anchor1', 'A', 'A 1 Note text.']);
+      expect(twoLater.passed).toBe(false);
+      expect(comparePdfWords(endOnly, ['A Anchor1', 'A 1 Note texts.']).passed).toBe(false);
     },
   );
 
@@ -388,6 +401,12 @@ describe('Traceability: footnotes in created documents', () => {
         const error = await runCreateCommand([file, path.join(dir, 'late'), '--require-pdf'], { renderTools: late }).then(() => undefined, (caught: Error & { code?: string }) => caught);
         expect(error).toMatchObject({ code: 'CREATION_PDF_WORDS_MISMATCH' });
         expect(error!.message).toContain('0 missing span(s), 0 unexplained extra span(s), 0 page(s) with the wrong footer, 0 unverified table header(s), 1 footnote(s) out of place; first: note 2: the note starts on page 3 but its reference is on page 1.');
+
+        // A note cut short on the next page is one text mismatch, not also a note out of place.
+        const cut = printed(['Draft\n1\nAlpha clause1 applies.\nBeta clause2 applies.\n1\nFirst note.\n', 'Draft\n2\nGamma ends.\nDelta ends.\n2\nSecond\n']);
+        const truncated = await runCreateCommand([file, path.join(dir, 'cut'), '--require-pdf'], { renderTools: cut }).then(() => undefined, (caught: Error & { code?: string }) => caught);
+        expect(truncated).toMatchObject({ code: 'CREATION_PDF_WORDS_MISMATCH' });
+        expect(truncated!.message).toContain('0 footnote(s) out of place, 1 footnote text mismatch(es); first: note 2: the footnote text stops matching the page foot areas here.');
       } finally {
         await rm(dir, { recursive: true, force: true });
       }

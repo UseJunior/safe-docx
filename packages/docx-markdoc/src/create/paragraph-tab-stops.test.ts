@@ -412,7 +412,9 @@ describe('Traceability: tab stops on created paragraph layout', () => {
       // A footnote number beside a leader is placed on the page of the PDF word that holds it.
       const noted = projectSourceText(`{% paragraph-layout tabs="3 left dot" %}Alpha${TAB}{% fnref id="one" /%}Beta{% /paragraph-layout %}\n\n{% footnote id="one" %}Note body.{% /footnote %}\n`, { reader: 'libreoffice' });
       expect(comparePdfWords(noted, ['Alpha.....1\nBeta\n1 Note body.\n']).passed).toBe(true);
-      expect(comparePdfWords(noted, ['Alpha.....1\n', 'Beta\n1 Note body.\n']).passed).toBe(false);
+      // With the note on page 2 the mark still counts on page 1, so the note is one set on the page after its
+      // reference (#1778), not a note on its reference's page.
+      expect(comparePdfWords(noted, ['Alpha.....1\n', 'Beta\n1 Note body.\n'])).toMatchObject({ passed: true, knownGenerated: { deferredNotes: [{ note: 1, referencePage: 1, notePage: 2 }] } });
       expect(comparePdfWords(noted, ['Alpha.....1\n1 Note body.\n', 'Beta\n']).passed).toBe(true);
       // A word with no footnote number is still printed whole beside a leader's run.
       const whole = projectSourceText(`{% paragraph-layout tabs="3 left dot" %}Alpha${TAB}Beta{% /paragraph-layout %}\n\n1Gamma {% fnref id="one" /%}Gamma\n\n{% footnote id="one" %}Note body.{% /footnote %}\n`, { reader: 'libreoffice' });
