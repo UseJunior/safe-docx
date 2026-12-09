@@ -410,9 +410,9 @@ function expectedReferenceStyle(xref: SourceCrossReference, styleId: string | un
   return styleId !== undefined && xref.show === 'number' && !xref.unstyled ? styleId : null;
 }
 
-/** How many characters the styled references show, each with the "Section " written before it. */
+/** How many characters the styled references show, each with the "Section " or the label and its space written before it. */
 function expectedStyledCharacters(xrefs: readonly SourceCrossReference[], styleId: string | undefined): number {
-  return xrefs.reduce((sum, xref) => sum + (expectedReferenceStyle(xref, styleId) === null ? 0 : xref.length + (xref.sectionPrefix ? 'Section '.length : 0)), 0);
+  return xrefs.reduce((sum, xref) => sum + (expectedReferenceStyle(xref, styleId) === null ? 0 : xref.length + (xref.sectionPrefix ? 'Section '.length : 0) + (xref.label === undefined ? 0 : xref.label.length + 1)), 0);
 }
 
 /** Mismatches between the styles the source calls for and those read back, reference by reference and in total. */
@@ -434,6 +434,20 @@ function crossReferenceStyleMismatches(
     if (site.field !== want) mismatches.push({ reference: index + 1, expected: `field style ${want ?? 'none'}`, actual: `field style ${site.field ?? 'none'}` });
     // The "Section " a format="section" reference writes before the field takes the field's style.
     if (xref.sectionPrefix && site.prefix !== want) mismatches.push({ reference: index + 1, expected: `"Section " style ${want ?? 'none'}`, actual: `"Section " style ${site.prefix ?? 'none'}` });
+    // So do a bare number's label and the space after it (#1780): every one of those characters, up to the field,
+    // read exactly (a line break or tab in their place is not the label, though the text checks normalize it).
+    if (xref.label !== undefined) {
+      const lead = `${xref.label} `;
+      if (site.lead !== want || site.leadLength < lead.length) {
+        mismatches.push({
+          reference: index + 1,
+          expected: `label "${lead}" style ${want ?? 'none'}`,
+          actual: site.lead === want ? `only the last ${site.leadLength} character(s) before the field in style ${want ?? 'none'}` : `label style ${site.lead ?? 'none'}`,
+        });
+      } else if (!site.leadText.endsWith(lead)) {
+        mismatches.push({ reference: index + 1, expected: `label ${JSON.stringify(lead)} before the field`, actual: `${JSON.stringify(site.leadText.slice(-lead.length))} before the field` });
+      }
+    }
   }
   if (styleId !== undefined) {
     // No other text carries the style: its characters are exactly the styled references and their "Section ".
@@ -452,14 +466,14 @@ function crossReferenceStyleMismatches(
  * The cross-reference character style (#1713): every number
  * `{% xref /%}` without `style="none"`, in the body and in notes, must be a
  * REF field all of whose runs (begin, instruction, separator, result, end)
- * carry the profile's style, with the "Section " of `format="section"`
- * before it; every other REF field (a text reference, `style="none"`, or
+ * carry the profile's style, with the "Section " of `format="section"`, or a
+ * bare number's label and its space (#1780), before it; every other REF field (a text reference, `style="none"`, or
  * any reference when the profile defines no style) none. The characters of
  * body and note text carrying the style must be exactly those, and no
  * header, footer or endnote may apply it. The expectation is read from the
  * source and the profile, never from the lowering; the style's own
  * definition is compared by the named-style check. Undefined when the
- * profile defines no style and no REF field carries one. Negative controls
+ * profile defines no style, no REF field carries one and no reference has a label. Negative controls
  * expect the first styled reference unstyled, and the first unstyled one
  * styled.
  *
@@ -469,7 +483,9 @@ function crossReferenceStyleMismatches(
 export function crossReferenceStyleCheck(profile: Pick<CreationProfile, 'crossReference'>, expected: SourceProjection, readback: CreationReadback): CrossReferenceStyleCheck | undefined {
   const styleId = crossReferenceStyleId(profile);
   const xrefs = expected.crossReferences ?? [];
-  if (styleId === undefined && readback.crossReferenceRunStyles.every((site) => site.field === null)) return undefined;
+  // Without the style, a labelled reference still needs its label unstyled and exact (#1780), so the check runs.
+  const labelled = xrefs.some((xref) => xref.label !== undefined);
+  if (styleId === undefined && !labelled && readback.crossReferenceRunStyles.every((site) => site.field === null)) return undefined;
   const mismatches = crossReferenceStyleMismatches(xrefs, styleId, readback);
   const styledIndex = xrefs.findIndex((xref) => expectedReferenceStyle(xref, styleId) !== null);
   const unstyledIndex = xrefs.findIndex((xref) => expectedReferenceStyle(xref, styleId) === null);

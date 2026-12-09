@@ -389,10 +389,11 @@ function fnrefInventory(node: MarkdocNode): string[] {
  * `shown` is the text it shows; a relative reference also carries its
  * target's full number (`fullNumber`), which it shows only where it shares
  * no level with its target. `sectionPrefix` marks `format="section"`: the
- * word "Section " written just before `offset`; `unstyled` marks
- * `style="none"`, which keeps the profile's cross-reference style off it.
+ * word "Section " written just before `offset`; `label` is a bare number's
+ * `label` (#1780), written with one space just before `offset`; `unstyled`
+ * marks `style="none"`, which keeps the profile's cross-reference style off it.
  */
-export type SourceCrossReference = { to: string; show: 'number' | 'text'; number: NumberForm; offset: number; length: number; shown: string; fullNumber?: string; sectionPrefix?: true; unstyled?: true } & (
+export type SourceCrossReference = { to: string; show: 'number' | 'text'; number: NumberForm; offset: number; length: number; shown: string; fullNumber?: string; sectionPrefix?: true; label?: string; unstyled?: true } & (
   | { story: 'body'; entry: number }
   | { story: 'footnote'; note: number; paragraph: number }
 );
@@ -405,7 +406,7 @@ const XREF_CLOSE = '\u0006';
 type ScannedText = {
   text: string;
   footnotes: Array<{ offset: number; id: string }>;
-  xrefs: Array<{ to: string; show: 'number' | 'text'; number: NumberForm; offset: number; length: number; shown: string; fullNumber?: string; sectionPrefix?: true; unstyled?: true }>;
+  xrefs: Array<{ to: string; show: 'number' | 'text'; number: NumberForm; offset: number; length: number; shown: string; fullNumber?: string; sectionPrefix?: true; label?: string; unstyled?: true }>;
   anchors: Array<{ id: string; start: number; end: number }>;
 };
 
@@ -434,7 +435,9 @@ function scanMarks(raw: string): ScannedText {
       at = close + 1;
     } else if (xrefClose !== -1) {
       const close = xrefClose;
-      const [to = '', form = 'full', fullNumber = '', flags = ''] = raw.slice(at + 1, middle).split('|');
+      // The label comes last and may hold '|'; ids, forms, numbers and flags never do.
+      const [to = '', form = 'full', fullNumber = '', flags = '', ...labelParts] = raw.slice(at + 1, middle).split('|');
+      const label = labelParts.join('|');
       const shown = raw.slice(middle + 1, close);
       out.xrefs.push({
         to,
@@ -446,6 +449,7 @@ function scanMarks(raw: string): ScannedText {
         ...(form === 'relative' ? { fullNumber } : {}),
         ...(flags.includes('s') ? { sectionPrefix: true as const } : {}),
         ...(flags.includes('n') ? { unstyled: true as const } : {}),
+        ...(label === '' ? {} : { label }),
       });
       out.text += shown;
       at = close + 1;
@@ -744,9 +748,13 @@ function inlineText(node: MarkdocNode, references: CrossReferenceTexts = new Map
         // expectation here would only make the comparison fail, never pass.
         const fullNumber = form === 'relative' ? target?.full ?? '' : '';
         const section = form !== 'text' && node.attributes.format === 'section';
-        // Flags: s for the "Section " written before the number, n for style="none".
+        // A bare number's label (#1780) is written with one space before the field, read here from the source
+        // itself rather than from the lowering's helper, so the projection stays independent of it.
+        const label = form === 'bare' && typeof node.attributes.label === 'string' ? node.attributes.label : '';
+        const lead = section ? 'Section ' : label === '' ? '' : `${label} `;
+        // Flags: s for the "Section " written before the number, n for style="none"; then the label, if any.
         const flags = `${section ? 's' : ''}${node.attributes.style === 'none' ? 'n' : ''}`;
-        return `${section ? 'Section ' : ''}${XREF_OPEN}${String(node.attributes.to)}|${form}|${fullNumber}|${flags}${XREF_NUMBER}${shown ?? ''}${XREF_CLOSE}`;
+        return `${lead}${XREF_OPEN}${String(node.attributes.to)}|${form}|${fullNumber}|${flags}|${label}${XREF_NUMBER}${shown ?? ''}${XREF_CLOSE}`;
       }
       return children();
     default: return children();

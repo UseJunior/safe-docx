@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- `docx-markdoc create` lets a number-only cross-reference carry its keyword
+  in the cross-reference style: `{% xref to="s-1-01" number="bare" label="Sections" /%} and {% xref to="s-1-02" number="bare" /%}`
+  reads "Sections 1.01 and 1.02", with the label, its space and the REF field
+  in the profile's cross-reference character style, so "Sections 1.01" is
+  underlined as one reference where the house style underlines it. Before,
+  the keyword was plain text and authors imitated the style with
+  `{% u %}…{% /u %}`, which did not follow the profile. The label is literal
+  text: it never renumbers or pluralizes. Only `number="bare"` takes one; on
+  any other number form, on `show="text"` and with `style="none"`, and for an
+  empty label, edge whitespace, a control character or line break (or a
+  bracket under `fill-ins: brackets`), validation fails with
+  `INVALID_CROSS_REFERENCE`, except that a raw control character a Word
+  document cannot hold fails earlier for the whole source
+  (`INVALID_CHARACTER`) and a raw tab or line break inside the quotes fails
+  to parse (`INVALID_CREATION_MARKDOC`). The read-back, cross-reference, round-trip,
+  notes (inside a note-to-draft anchor, in every notes mode) and
+  `crossReferenceStyles` checks read the label as text; `pull` keeps the tag
+  and refuses an edit inside the label as `PULL_EDIT_IN_GENERATED_TEXT`.
+  (#1780)
+
 - `docx-markdoc create` allows a `{% xref %}` inside a note-to-draft anchor
   (`{% ntd %}`), such as
   `{% ntd id="n1" %}as adjusted under {% xref to="s-1-01" /%}{% /ntd %}`. It

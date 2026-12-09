@@ -1,6 +1,6 @@
 import Markdoc, { type Node as MarkdocNode } from '@markdoc/markdoc';
 import { SIGNATURE_LINE } from './profile.js';
-import { soleInlineTag } from './validate.js';
+import { crossReferenceLead, soleInlineTag } from './validate.js';
 
 /**
  * A formatting container in a paragraph's inline markup: the paragraph
@@ -39,6 +39,8 @@ export type SourcePiece = {
   /** An xref's tag extent in the source. */
   rawStart?: number;
   rawEnd?: number;
+  /** A `generated` piece that an xref writes just before its field: "Section " (`format="section"`) or a bare number's label and its space (#1780). */
+  crossReferenceLead?: true;
 };
 
 export type SourceParagraphKind = 'title' | 'heading' | 'body' | 'quote' | 'list-item' | 'centered' | 'legend' | 'laid-out' | 'signer' | 'table-cell' | 'generated';
@@ -367,7 +369,8 @@ function mapUnit(source: string, unit: ParagraphUnit, built: BuiltParagraph): { 
             addText(marker, holder, open);
           } else if (node.tag === 'xref') {
             const [open, close] = consumeTag();
-            if (node.attributes.format === 'section' && node.attributes.show !== 'text') fixed('Section ', holder, 'generated');
+            const lead = crossReferenceLead(node.attributes);
+            if (lead !== '') fixed(lead, holder, 'generated', { crossReferenceLead: true });
             const site = built.crossReferences[crossReference];
             crossReference += 1;
             if (!site) throw new MapFailure('a cross-reference has no field in the build');

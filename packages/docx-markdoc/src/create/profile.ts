@@ -113,8 +113,9 @@ export type CreationHeadingFormats = Readonly<Partial<Record<HeadingFormatLevel,
  * (`"none"`: the style carries no run properties, so a reader can still
  * restyle every cross-reference at once in Word). Applied through
  * `w:rStyle` to every run of each number `{% xref %}`'s REF field and to the
- * "Section " a `format="section"` reference writes before it, in the body
- * and in footnotes, unless the tag says `style="none"`.
+ * "Section " a `format="section"` reference, or the label and space a bare
+ * number's `label` (#1780), writes before it, in the body and in footnotes,
+ * unless the tag says `style="none"`.
  */
 export type CreationCrossReferenceStyle = {
   styleName: string;
