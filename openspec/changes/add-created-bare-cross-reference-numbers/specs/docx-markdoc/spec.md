@@ -87,8 +87,8 @@ delimiter (`{%` or `%}`), or, under `fill-ins: brackets`, a bracket, SHALL
 fail with `INVALID_CROSS_REFERENCE`
 before any output, in `create` and in `validate --create` alike. This applies
 to the parsed attribute value (a line break or tab written as the Markdoc
-escape `\n` or `\t`); a raw control character or tab in the source is
-refused earlier for the whole source, with `INVALID_CHARACTER` or
+escape `\n` or `\t`); a raw control character, tab or line break in the
+source is refused earlier for the whole source, with `INVALID_CHARACTER` or
 `INVALID_CREATION_MARKDOC`, also before any output.
 
 Every check that rebuilds what the document shows SHALL read the label and

@@ -50,8 +50,11 @@ label for a heading, and typing the numbers as text loses the live field
   profile. Only a bare number takes a label: a full or paragraph number
   already shows its word, a relative one changes with where it sits, a text
   reference never takes the style, and with `style="none"` the label would be
-  plain text. Those, and a label that is not one line of showable text
-  without edge whitespace, fail with `INVALID_CROSS_REFERENCE`. The oracle,
+  plain text. Those, and a label value that is not one line of showable text
+  without edge whitespace or tag delimiters, fail with
+  `INVALID_CROSS_REFERENCE`; a raw control character, tab or line break in
+  the source is refused earlier for the whole source (`INVALID_CHARACTER` or
+  `INVALID_CREATION_MARKDOC`). The oracle,
   read-back, notes and style checks read the label as text before the field;
   `pull` keeps it.
 

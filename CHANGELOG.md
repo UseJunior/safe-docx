@@ -11,9 +11,11 @@
   `{% u %}…{% /u %}`, which did not follow the profile. The label is literal
   text: it never renumbers or pluralizes. Only `number="bare"` takes one; on
   any other number form, on `show="text"` and with `style="none"`, and for an
-  empty label, edge whitespace, a control character or line break (or a
-  bracket under `fill-ins: brackets`), validation fails with
-  `INVALID_CROSS_REFERENCE`. The read-back, cross-reference, round-trip,
+  empty label, edge whitespace, a control character or line break written
+  as an escape such as `\n` (or a bracket under `fill-ins: brackets`),
+  validation fails with `INVALID_CROSS_REFERENCE`; a raw control character,
+  tab or line break in the source is refused earlier for the whole source
+  (`INVALID_CHARACTER` or `INVALID_CREATION_MARKDOC`). The read-back, cross-reference, round-trip,
   notes (inside a note-to-draft anchor, in every notes mode) and
   `crossReferenceStyles` checks read the label as text; `pull` keeps the tag
   and refuses an edit inside the label as `PULL_EDIT_IN_GENERATED_TEXT`.

@@ -1260,8 +1260,8 @@ such as an unclosed tag, and headings below `###`.
   style, and with `style="none"` the label would be plain text you can type;
   each fails with `INVALID_CROSS_REFERENCE`, as does an empty label, one with
   edge whitespace (create writes the one space), a control character, tab or
-  line break (written as `\n` or `\t`; a raw control character or tab in the
-  source is refused earlier, as `INVALID_CHARACTER` or
+  line break (written as `\n` or `\t`; a raw control character, tab or line
+  break in the source is refused earlier, as `INVALID_CHARACTER` or
   `INVALID_CREATION_MARKDOC`), a Markdoc tag delimiter (`{%`, `%}`), and,
   under `fill-ins: brackets`, a bracket. The verification
   checks read the label as text of the paragraph (and of a note-to-draft
