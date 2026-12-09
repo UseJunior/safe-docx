@@ -264,6 +264,15 @@ describe('Traceability: page numbers in a created table of contents', () => {
       expect(glued.located).toEqual([{ entry: 2, page: 1, printed: '1' }]);
       const measuredSingle = projectSourceText(single, { tableOfContentsPages: ['1'] });
       expect(comparePdfWords(measuredSingle, ['T\nAlpha.......................1\nAlpha\nBody one.\n']).passed).toBe(true);
+      // A block of such words: two one-word headings, or one heading that repeats its word.
+      for (const [headings, entries, body] of [
+        ['## Alpha\n\n## Beta\n', 'Alpha..........\nBeta..........', 'Alpha\nBeta'],
+        ['## Alpha Alpha\n', 'Alpha Alpha..........', 'Alpha Alpha'],
+      ] as const) {
+        const block = projectSourceText(`# T\n\n{% toc page-numbers=true /%}\n\n${headings}`);
+        expect(comparePdfWords(block, [`T\n${entries}\n${body}\n`]).passed, headings).toBe(true);
+        expect(comparePdfWords(block, [`T\n${entries}\n${body.replace(/\n?Beta$|Alpha$/u, '')}\n`]).passed, headings).toBe(false);
+      }
       // A leader is still accepted only at a TAB of the source: glued to a body word, it is extra text.
       expect(comparePdfWords(measuredSingle, ['T\nAlpha.......................1\nAlpha\nBody.....one.\n']).passed).toBe(false);
       expect(comparePdfWords(measuredSingle, ['T\nAlpha.......................1\nAlpha.....\nBody one.\n']).passed).toBe(false);
@@ -346,10 +355,12 @@ describeWithLibreOffice('Traceability: page numbers in a created table of conten
       const dir = await scratch('sdx-toc-pages-single-');
       try {
         const file = path.join(dir, 'single.mdoc');
-        await writeFile(file, '# T\n\n{% toc page-numbers=true /%}\n\n## Alpha\n\nBody one.\n');
-        const result = await runCreateCommand([file, path.join(dir, 'out'), '--require-pdf']);
-        expect(result.pdf).toMatchObject({ status: 'passed', words: { passed: true }, tableOfContentsPages: { passed: true } });
-        expect(await cachedPages(result.created.docx)).toEqual(['1']);
+        for (const [headings, pages] of [['## Alpha\n\nBody one.\n', ['1']], ['## Alpha\n\n## Beta\n', ['1', '1']], ['## Alpha Alpha\n', ['1']]] as const) {
+          await writeFile(file, `# T\n\n{% toc page-numbers=true /%}\n\n${headings}`);
+          const result = await runCreateCommand([file, path.join(dir, 'out'), '--require-pdf', '--replace']);
+          expect(result.pdf, headings).toMatchObject({ status: 'passed', words: { passed: true }, tableOfContentsPages: { passed: true } });
+          expect(await cachedPages(result.created.docx)).toEqual(pages);
+        }
       } finally {
         await rm(dir, { recursive: true, force: true });
       }

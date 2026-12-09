@@ -1854,70 +1854,42 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
    * The alignment with its leaders explained (#1781). A word the source repeats can be matched to either copy at no
    * cost: a contents entry whose leader is glued to its last word ("Alpha.....2") may leave that word matched to the
    * PDF copy of its heading, so the glued token and the heading word fall in two runs `explainLeaders` reads apart.
-   * Two other alignments of the same cost are tried, each moving every such match to the copy of its word the
-   * alignment left missing in the run of unmatched operations right after it (`later`) or right before it
-   * (`earlier`), so the matched PDF words and their order are unchanged; whichever leaves the fewest operations
-   * unexplained is kept, the alignment as found on a tie. Words compared as pieces are never moved.
+   * When the alignment as found leaves words unexplained and the source has a TAB with a leader, the words are
+   * aligned again, a source word also matching a PDF token that is the word with a leader of its own paragraph glued
+   * at that TAB; each such pair is then turned back into a missing word and an extra token side by side, for
+   * `explainLeaders` to read under its own rules. That alignment is kept only when it leaves fewer operations
+   * unexplained, and words compared as pieces never pair so.
    */
-  const leastUnexplained = (raw: ReadonlyArray<Op<ExpectedToken, PdfPiece>>, pdf: readonly PdfPiece[]): Array<Op<ExpectedToken, PdfPiece>> => {
-    const unexplained = (candidate: ReadonlyArray<Op<ExpectedToken, PdfPiece>>) => candidate.filter((op) => op.kind !== 'equal').length;
-    let best = explainLeaders([...raw], pdf);
-    if (unexplained(best) === 0 || (leaderAfterToken.size === 0 && leaderBeforeToken.size === 0)) return best;
-    for (const direction of ['later', 'earlier'] as const) {
-      const moved = moveRepeatedMatches(raw, direction);
-      if (!moved) continue;
-      const explained = explainLeaders(moved, pdf);
-      if (unexplained(explained) < unexplained(best)) best = explained;
-    }
-    return best;
+  const leaderOf = new Map<ExpectedToken, { after?: string; before?: string }>();
+  for (const [index, leaders] of leaderAfterToken) leaderOf.set(expected[index]!, { ...leaderOf.get(expected[index]!), after: leaders });
+  for (const [index, leaders] of leaderBeforeToken) leaderOf.set(expected[index]!, { ...leaderOf.get(expected[index]!), before: leaders });
+  // A TAB inside a paragraph is recorded after the word before it; the word after it may carry its leader in front.
+  expected.forEach((token, index) => {
+    const previous = expected[index - 1];
+    const leaders = index > 0 && previous!.entry === token.entry ? leaderAfterToken.get(index - 1) : undefined;
+    if (leaders !== undefined) leaderOf.set(token, { ...leaderOf.get(token), before: `${leaderOf.get(token)?.before ?? ''}${leaders}` });
+  });
+  const gluedLeader = (token: ExpectedToken, read: PdfPiece): boolean => {
+    const leaders = leaderOf.get(token);
+    if (!leaders || token.piece || read.piece || read.word.length <= token.word.length) return false;
+    if (leaders.after !== undefined && read.word.startsWith(token.word) && leaders.after.includes(read.word[token.word.length]!)) return true;
+    return leaders.before !== undefined && read.word.endsWith(token.word) && leaders.before.includes(read.word[read.word.length - token.word.length - 1]!);
   };
-  const moveRepeatedMatches = (raw: ReadonlyArray<Op<ExpectedToken, PdfPiece>>, direction: 'later' | 'earlier'): Array<Op<ExpectedToken, PdfPiece>> | undefined => {
-    const out = [...raw];
-    let changed = false;
-    const movable = (op: Op<ExpectedToken, PdfPiece>, word: string) => op.kind === 'delete' && !expected[op.ai!]!.piece && expected[op.ai!]!.word === word;
-    for (let i = 0; i < out.length; i += 1) {
-      const op = out[i]!;
-      if (op.kind !== 'equal' || expected[op.ai!]!.piece || op.b!.piece) continue;
-      const word = expected[op.ai!]!.word;
-      if (direction === 'later') {
-        let end = i + 1;
-        while (end < out.length && out[end]!.kind !== 'equal') end += 1;
-        const run = out.slice(i + 1, end);
-        const at = run.findIndex((candidate) => movable(candidate, word));
-        if (at === -1) continue;
-        const target = run[at]!;
-        const head = run.slice(0, at);
-        const headDeletes = head.filter((candidate) => candidate.kind === 'delete');
-        // Inserts of the run follow the match in the PDF, so they come after it.
-        out.splice(i, end - i,
-          { kind: 'delete', a: op.a, ai: op.ai },
-          ...headDeletes,
-          { kind: 'equal', a: target.a, b: op.b, ai: target.ai, bi: op.bi },
-          ...head.filter((candidate) => candidate.kind === 'insert'),
-          ...run.slice(at + 1));
-        i += headDeletes.length + 1;
-      } else {
-        let start = i;
-        while (start > 0 && out[start - 1]!.kind !== 'equal') start -= 1;
-        const run = out.slice(start, i);
-        const at = run.findIndex((candidate) => movable(candidate, word));
-        if (at === -1) continue;
-        const target = run[at]!;
-        const tail = run.slice(at + 1);
-        // Inserts of the run precede the match in the PDF, so they come before it.
-        const replaced: Array<Op<ExpectedToken, PdfPiece>> = [
-          ...run.slice(0, at),
-          ...tail.filter((candidate) => candidate.kind === 'insert'),
-          { kind: 'equal', a: target.a, b: op.b, ai: target.ai, bi: op.bi },
-          ...tail.filter((candidate) => candidate.kind === 'delete'),
-          { kind: 'delete', a: op.a, ai: op.ai },
-        ];
-        out.splice(start, i + 1 - start, ...replaced);
-        i = start + replaced.length - 1;
-      }
-      changed = true;
-    }
-    return changed ? out : undefined;
+  const unexplainedCount = (ops: ReadonlyArray<Op<ExpectedToken, PdfPiece>>) => ops.filter((op) => op.kind !== 'equal').length;
+  const leastUnexplained = (
+    found: { ops: Array<Op<ExpectedToken, PdfPiece>>; markSplits: Array<{ page: number; words: string }> },
+    pdf: readonly PdfPiece[],
+  ): { ops: Array<Op<ExpectedToken, PdfPiece>>; markSplits: Array<{ page: number; words: string }> } => {
+    const explained = explainLeaders(found.ops, pdf);
+    if (unexplainedCount(explained) === 0 || leaderOf.size === 0) return { ops: explained, markSplits: found.markSplits };
+    const glued = myersDiff(expected, pdf, (x, y) => x.word === y.word || gluedLeader(x, y));
+    if (!glued) return { ops: explained, markSplits: found.markSplits };
+    const apart = glued.flatMap((op): Array<Op<ExpectedToken, PdfPiece>> => (op.kind === 'equal' && op.a!.word !== op.b!.word
+      ? [{ kind: 'delete', a: op.a, ai: op.ai }, { kind: 'insert', b: op.b, bi: op.bi }]
+      : [op]));
+    const refit = piecesFit(apart, expected, pdf);
+    const reexplained = explainLeaders(refit.ops, pdf);
+    return unexplainedCount(reexplained) < unexplainedCount(explained) ? { ops: reexplained, markSplits: refit.markSplits } : { ops: explained, markSplits: found.markSplits };
   };
   type Evaluation = { result: PdfWordComparison; extraIdx: number[]; pdf: PdfPiece[]; ops: Array<Op<ExpectedToken, PdfPiece>> | null };
   const evaluate = (read: readonly PdfToken[], split: ReturnType<typeof joinSplitRows>, recovered: Recovered): Evaluation => {
@@ -1929,8 +1901,9 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
       const raw = myersDiff(expected, pdf, (x, y) => x.word === y.word);
       return raw ? piecesFit(raw, expected, pdf) : undefined;
     })();
-    const ops = fit ? leastUnexplained(fit.ops, pdf) : null;
-    const markSplits = fit?.markSplits ?? [];
+    const chosen = fit ? leastUnexplained(fit, pdf) : undefined;
+    const ops = chosen ? chosen.ops : null;
+    const markSplits = chosen?.markSplits ?? [];
 
     const missing = new Set<number>();
     const extraIdx: number[] = [];
