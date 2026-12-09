@@ -921,7 +921,8 @@ package, determinism, read-back and brownfield-import checks:
   `crossReference` style is compared the same way: its name and exactly its
   run properties (a single underline, or none).
 - **Cross-reference style.** When the style profile defines
-  `crossReference` (or a REF field carries a character style), the
+  `crossReference` (or a REF field carries a character style, or a
+  reference has a `label`), the
   `crossReferenceStyles` check reads the character style of every run of
   each REF field, in the body and the notes, of the eight characters
   before it, and of the run of same-styled characters just before it (where
@@ -1259,8 +1260,10 @@ such as an unclosed tag, and headings below `###`.
   style, and with `style="none"` the label would be plain text you can type;
   each fails with `INVALID_CROSS_REFERENCE`, as does an empty label, one with
   edge whitespace (create writes the one space), a control character, tab or
-  line break, a Markdoc tag delimiter (`{%`, `%}`), and, under
-  `fill-ins: brackets`, a bracket. The verification
+  line break (written as `\n` or `\t`; a raw control character or tab in the
+  source is refused earlier, as `INVALID_CHARACTER` or
+  `INVALID_CREATION_MARKDOC`), a Markdoc tag delimiter (`{%`, `%}`), and,
+  under `fill-ins: brackets`, a bracket. The verification
   checks read the label as text of the paragraph (and of a note-to-draft
   anchor holding it), and the `crossReferenceStyles` check expects every
   character of the label and its space in the style, read exactly (so a line

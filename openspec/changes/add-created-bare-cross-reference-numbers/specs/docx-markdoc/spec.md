@@ -85,7 +85,11 @@ whitespace, starts or ends with whitespace, holds a control character, tab,
 line or paragraph separator, lone surrogate, U+FFFE or U+FFFF, a Markdoc tag
 delimiter (`{%` or `%}`), or, under `fill-ins: brackets`, a bracket, SHALL
 fail with `INVALID_CROSS_REFERENCE`
-before any output, in `create` and in `validate --create` alike.
+before any output, in `create` and in `validate --create` alike. This applies
+to the parsed attribute value (a line break or tab written as the Markdoc
+escape `\n` or `\t`); a raw control character or tab in the source is
+refused earlier for the whole source, with `INVALID_CHARACTER` or
+`INVALID_CREATION_MARKDOC`, also before any output.
 
 Every check that rebuilds what the document shows SHALL read the label and
 its space as text before the field: the round-trip oracle's projection, the
@@ -113,7 +117,7 @@ the label, an attribute value, as typed text.
 #### Scenario: [SDX-MDOC-XREFBARE-09] a label on another form, or one that is not one line of text, fails before any output
 - **GIVEN** a label on a full, paragraph and relative number, on `show="text"` and with `style="none"`, and labels that are empty, whitespace, padded, hold a line break, a tab, a line separator or a tag delimiter, and a bracket under `fill-ins: brackets`
 - **WHEN** each is created and validated with `validate --create`
-- **THEN** each SHALL fail with `INVALID_CROSS_REFERENCE`, with no output written
+- **THEN** each SHALL fail with `INVALID_CROSS_REFERENCE`, with no output written, and a raw control character in the source with `INVALID_CHARACTER`
 - **AND** a bracket in a label without `fill-ins: brackets` SHALL build
 
 #### Scenario: [SDX-MDOC-XREFBARE-10] a labelled bare reference inside a note-to-draft anchor is placed in every notes mode
