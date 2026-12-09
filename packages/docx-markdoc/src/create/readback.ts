@@ -47,6 +47,12 @@ export type CreationReadback = {
    * most paragraphs. Text there shows as written whatever its paragraph style says.
    */
   capsOffRanges?: Array<Array<[number, number]>>;
+  /**
+   * Parallel to `paragraphs`: for a paragraph whose text starts with a break (`\n`), the kind of that `w:br`
+   * (`textWrapping`, a line break, when `w:type` is absent; else `page` or `column`), so a check can tell the line
+   * break after a label on its own line (#1783) from a page or column break; null otherwise.
+   */
+  leadingBreaks?: Array<string | null>;
   /** Per section: the default footer's paragraph texts, or null without a footer reference. */
   footers: FooterProjection[];
   /** Per section: the default header's paragraph texts, or null without a header reference. */
@@ -694,6 +700,17 @@ function readStyleDefinitions(document: Document): Record<string, string> {
 
 type FootnoteReferenceSite = FootnoteReferencePosition & { id: string };
 
+/**
+ * The kind of the first `w:br` in a paragraph whose read-back text starts with a break: its `w:type`, `textWrapping`
+ * (a line break) when absent.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.3.1
+ */
+export function leadingBreakType(paragraph: Element): string {
+  const br = paragraph.getElementsByTagNameNS(W, 'br')[0];
+  return (br && (br.getAttributeNS(W, 'type') || br.getAttribute('w:type'))) || 'textWrapping';
+}
+
 function blockParagraphs(
   container: Element,
   out: string[],
@@ -707,6 +724,7 @@ function blockParagraphs(
   runStyles?: RunStyleSink,
   styleIds: Array<string | null> = [],
   capsOff: Array<Array<[number, number]>> = [],
+  leadingBreaks: Array<string | null> = [],
 ): void {
   for (const child of elementChildren(container)) {
     if (isW(child, 'p')) {
@@ -790,9 +808,10 @@ function blockParagraphs(
       const pPr = elementChildren(child).find((node) => isW(node, 'pPr'));
       const pStyle = pPr ? elementChildren(pPr).find((node) => isW(node, 'pStyle')) : undefined;
       styleIds.push(pStyle ? pStyle.getAttributeNS(W, 'val') || pStyle.getAttribute('w:val') || null : null);
+      leadingBreaks.push(text.startsWith('\n') ? leadingBreakType(child) : null);
     } else if (isW(child, 'tbl')) {
       for (const row of elementChildren(child).filter((node) => isW(node, 'tr'))) {
-        for (const cell of elementChildren(row).filter((node) => isW(node, 'tc'))) blockParagraphs(cell, out, cells, true, references, crossReferences, bookmarks, layouts, comments, runStyles, styleIds, capsOff);
+        for (const cell of elementChildren(row).filter((node) => isW(node, 'tc'))) blockParagraphs(cell, out, cells, true, references, crossReferences, bookmarks, layouts, comments, runStyles, styleIds, capsOff, leadingBreaks);
       }
     }
   }
@@ -889,7 +908,8 @@ export async function readCreatedDocx(buffer: Buffer): Promise<CreationReadback>
   const commentSites: CommentSite[] = [];
   const paragraphStyleIds: Array<string | null> = [];
   const capsOffRanges: Array<Array<[number, number]>> = [];
-  blockParagraphs(body, paragraphs, inTableCell, false, references, crossReferences, bookmarks, layouts, commentSites, runStyles, paragraphStyleIds, capsOffRanges);
+  const leadingBreaks: Array<string | null> = [];
+  blockParagraphs(body, paragraphs, inTableCell, false, references, crossReferences, bookmarks, layouts, commentSites, runStyles, paragraphStyleIds, capsOffRanges, leadingBreaks);
   const comments = await readComments(read, zip.file('word/comments.xml') !== null, commentSites, paragraphs);
   const tableOfContents = readTableOfContents(body);
   const stylesPart = zip.file('word/styles.xml') ? parseXml(await read('word/styles.xml')) : undefined;
@@ -971,5 +991,6 @@ export async function readCreatedDocx(buffer: Buffer): Promise<CreationReadback>
     headingFormatting,
     paragraphStyleIds,
     capsOffRanges,
+    leadingBreaks,
   };
 }

@@ -25,16 +25,20 @@ A `{% xref show="text" /%}` that names a heading of such a level SHALL fail
 with `XREF_TEXT_TARGET_UNSUPPORTED` before any output.
 
 The `headingFormats` check SHALL expect the level's `w:suff` to be `nothing`
-and every heading paragraph in its style to start with a line break, and SHALL
-expect no heading paragraph of a level without the key to start with one. The
+and every heading paragraph in its style to start with a line break (a `w:br`
+with no `w:type` or `textWrapping`; a page or column break SHALL NOT count),
+and SHALL expect no heading paragraph of a level without the key to start with
+any break. The
 PDF word check SHALL expect the label's words and the heading's words as
 without the key, and a PDF showing the label run into the heading text SHALL
 fail it.
 
 `pull` SHALL read a line break directly after a label without a suffix as part
 of the label: an unchanged build SHALL pull with no change, an edit to the
-heading text SHALL pull as it does without the key, and a break removed in Word
-SHALL be reported as `PULL_PARAGRAPH_FORMATTING` and not carried.
+heading text SHALL pull as it does without the key, a break removed in Word
+SHALL be reported as `PULL_PARAGRAPH_FORMATTING` and not carried, and a page
+or column break in its place SHALL NOT be read as the label's and SHALL be
+reported.
 
 #### Scenario: [SDX-MDOC-LABELBREAK-01] an Article label stands on its own line over its heading text in one live paragraph
 - **GIVEN** a source with `heading-numbers: legal`, a table of contents, two Articles with Sections and number cross-references to an Article and a Section, and the profile `{"headingFormats": {"1": {"align": "center", "caps": true, "bold": false, "labelBreak": "line"}}}`
@@ -52,10 +56,10 @@ SHALL be reported as `PULL_PARAGRAPH_FORMATTING` and not carried.
 - **GIVEN** a label-break Article in capitals
 - **WHEN** the PDF word check and the `headingFormats` check are computed
 - **THEN** a PDF showing "ARTICLE I" over "MISCELLANEOUS" SHALL pass and one showing "ARTICLE IMISCELLANEOUS" SHALL fail
-- **AND** the `headingFormats` check SHALL fail when the level's suffix is a space, when an Article paragraph lacks the break, and when a level without the key has it
+- **AND** the `headingFormats` check SHALL fail when the level's suffix is a space, when an Article paragraph lacks the break or has a page or column break in its place, and when a level without the key has it
 
 #### Scenario: [SDX-MDOC-LABELBREAK-04] pull reads the break as part of the label
 - **GIVEN** a build with a label-break Article
-- **WHEN** it is pulled unchanged, with its heading text edited, and with its break removed
+- **WHEN** it is pulled unchanged, with its heading text edited, with its break removed, and with its break turned into a page or column break
 - **THEN** the unchanged build SHALL pull with no change, the edit SHALL pull into the source as a changed `##` heading whose build has the break again
-- **AND** the removed break SHALL be reported as `PULL_PARAGRAPH_FORMATTING`
+- **AND** the removed break SHALL be reported as `PULL_PARAGRAPH_FORMATTING`, and a page or column break in its place SHALL be reported, not carried

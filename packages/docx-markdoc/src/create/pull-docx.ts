@@ -2,7 +2,7 @@ import JSZip from 'jszip';
 import { OOXML, assertSafeZipEntryNames, parseNumberingXml, parseStylesXml, parseXml, resolveParagraphNumbering, type NumberingModel, type StylesModel } from '@usejunior/docx-core';
 import { DocxMarkdocError } from '../errors.js';
 import { HOUSE_PARAGRAPH_STYLE_IDS } from './profile.js';
-import { paragraphReadbackText } from './readback.js';
+import { leadingBreakType, paragraphReadbackText } from './readback.js';
 
 const W = OOXML.W_NS;
 const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -721,7 +721,8 @@ function labelParagraphs(paragraphs: readonly Element[], read: PullParagraph[], 
     read[index]!.label = `${level.format === 'bullet' ? `bullet(${level.text})` : text}|${level.shape}`;
     if (level.suffix === 'nothing') {
       read[index]!.labelBreak = true;
-      if (read[index]!.text.startsWith('\n')) dropLabelBreak(read[index]!);
+      // Only a line break is the label's; a page or column break there stays text, which pull reports.
+      if (read[index]!.text.startsWith('\n') && leadingBreakType(paragraph) === 'textWrapping') dropLabelBreak(read[index]!);
     }
   }
 }

@@ -1442,14 +1442,19 @@ function headingRunToken(format: HeadingRunReadback): string {
 type HeadingExpectation = Record<string, { text: string; label: string; align: string; layout: string; labelBreak: 'line' | 'none' }>;
 
 /**
- * Whether the heading paragraphs in `styleId` start with a line break, as
- * read back: `line` when every one does, `none` when none does (or the
- * document has none in the style), else how many of them do.
+ * Whether the heading paragraphs in `styleId` start with a line break (a
+ * `w:br` of no type or `textWrapping`), as read back: `line` when every one
+ * does, `none` when none starts with any break (or the document has none in
+ * the style), else how many start with a line break and which other breaks
+ * there are, so a page or column break never counts as the label's line.
  */
 function headingLabelBreaks(readback: CreationReadback, styleId: string): string {
-  const texts = readback.paragraphs.filter((_, index) => readback.paragraphStyleIds[index] === styleId);
-  const broken = texts.filter((text) => text.startsWith('\n')).length;
-  return broken === 0 ? 'none' : broken === texts.length ? 'line' : `line in ${broken} of ${texts.length}`;
+  const kinds = readback.paragraphs.flatMap((text, index) => (readback.paragraphStyleIds[index] === styleId ? [text.startsWith('\n') ? readback.leadingBreaks?.[index] ?? 'textWrapping' : null] : []));
+  const lines = kinds.filter((kind) => kind === 'textWrapping').length;
+  const others = kinds.filter((kind) => kind !== null && kind !== 'textWrapping');
+  if (lines === 0 && others.length === 0) return 'none';
+  if (lines === kinds.length) return 'line';
+  return [`line in ${lines} of ${kinds.length}`, ...others.map((kind) => `${kind} break`)].join(', ');
 }
 
 /** What a heading level's label must read as when the source does not number its headings: no label at all. */

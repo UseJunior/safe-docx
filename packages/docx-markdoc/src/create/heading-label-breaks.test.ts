@@ -231,6 +231,18 @@ describe('Traceability: Article label and heading text on separate lines in crea
         br.parentNode!.parentNode!.removeChild(br.parentNode!);
       }));
       expect(headingFormatsCheck(profile, unbroken, true)!.mismatches).toEqual([{ level: '1', part: 'labelBreak', expected: 'line', actual: 'none' }]);
+      // A page or column break in its place is not the label's line break.
+      for (const type of ['page', 'column']) {
+        const typed = await readCreatedDocx(await withPart(created.docx, 'word/document.xml', (document) => {
+          document.getElementsByTagNameNS(W, 'br')[0]!.setAttributeNS(W, 'w:type', type);
+        }));
+        expect(headingFormatsCheck(profile, typed, true)!.mismatches, type).toEqual([{ level: '1', part: 'labelBreak', expected: 'line', actual: `line in 0 of 1, ${type} break` }]);
+      }
+      // An explicit textWrapping type is a line break.
+      const wrapping = await readCreatedDocx(await withPart(created.docx, 'word/document.xml', (document) => {
+        document.getElementsByTagNameNS(W, 'br')[0]!.setAttributeNS(W, 'w:type', 'textWrapping');
+      }));
+      expect(headingFormatsCheck(profile, wrapping, true)!.passed).toBe(true);
       // A break where the profile asks for none fails too.
       const house = resolveCreationProfile({ headingFormats: { 1: { align: 'center' } } });
       expect(headingFormatsCheck(house, created.readback, true)!.mismatches).toEqual(expect.arrayContaining([{ level: '1', part: 'labelBreak', expected: 'none', actual: 'line' }]));
@@ -262,6 +274,16 @@ describe('Traceability: Article label and heading text on separate lines in crea
       const removed = await pullCreationEdits({ source, profile: PROFILE, base, edited: unbroken });
       expect(removed.complete).toBe(false);
       expect(removed.diagnostics).toEqual([expect.objectContaining({ code: 'PULL_PARAGRAPH_FORMATTING', paragraph: 1 })]);
+
+      // A page or column break in place of the line break is not read as the label's: pull reports it.
+      for (const type of ['page', 'column']) {
+        const typed = await withPart(base.docx, 'word/document.xml', (document) => {
+          document.getElementsByTagNameNS(W, 'br')[0]!.setAttributeNS(W, 'w:type', type);
+        });
+        const result = await pullCreationEdits({ source, profile: PROFILE, base, edited: typed });
+        expect(result.complete, type).toBe(false);
+        expect(result.diagnostics.length, type).toBeGreaterThan(0);
+      }
     },
   );
 });
