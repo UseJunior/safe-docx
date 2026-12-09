@@ -484,6 +484,12 @@ describe('Traceability: independent round-trip oracle for created documents', ()
       const opened: SourceProjection = { body: [{ text: 'Start', section: 0 }, { text: 're-evaluate End.', section: 1 }], footers: [['A'], ['B']] };
       expect(comparePdfWords(opened, ['A\nStart\n', 'B\nre-evaluate End.\n']).passed).toBe(true);
       expect(comparePdfWords(opened, ['A\nStart re-\n', 'B\nevaluate End.\n']).passed).toBe(false);
+      // The word joined across the break must match a source word that may cross one, not another word spelled the same (peer review round 3).
+      const twiceSectioned: SourceProjection = { body: [{ text: 'Start re-eval-uate', section: 0 }, { text: 'new-section re-eval-uate End', section: 1 }], footers: [['A'], ['B']] };
+      expect(comparePdfWords(twiceSectioned, ['A\nStart re-\n', 'B\neval-uate new-\nsection re-eval-\nuate End\n']).passed).toBe(false);
+      expect(comparePdfWords(twiceSectioned, ['A\nStart re-eval-\nuate\n', 'B\nnew-\nsection re-eval-\nuate End\n']).passed).toBe(true);
+      const twiceNoted: SourceProjection = { body: [{ text: 'Start re-eval-uate re-eval-uate1 End', footnoteMarks: [18] }], footers: [[PAGE_NUMBER_FIELD]], footnotes: [{ id: 'n', paragraphs: ['Note.'] }] };
+      expect(comparePdfWords(twiceNoted, ['1\nStart re-\n1 Note.\n', '2\neval-uate1 re-eval-\nuate1 End\n']).passed).toBe(false);
       // Control: the source's spaced pair matches across the break with nothing rejoined, and is not satisfied by a joined pair.
       const spaced: SourceProjection = { body: [{ text: 'Start.' }, { text: 'between the landlord and [Alpha] [the Beta Company], as tenant.' }, { text: 'End.' }], footers: [[PAGE_NUMBER_FIELD]] };
       expect(comparePdfWords(spaced, pages('between the landlord and [Alpha]', '[the Beta Company], as tenant.'))).toMatchObject({ passed: true, knownGenerated: { wrappedHyphens: [] } });
