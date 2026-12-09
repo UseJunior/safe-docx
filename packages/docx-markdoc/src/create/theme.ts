@@ -18,7 +18,7 @@ import {
 } from './profile.js';
 import { runInKeepsWithNext } from './keep-next-rules.js';
 import { CreationListNumbering, type HeadingNumberScheme, type RunInLevel } from './list-numbering.js';
-import { RUN_IN_HEADING_END } from './run-in-headings.js';
+import { CROSS_REFERENCE_STAND_IN, RUN_IN_HEADING_END } from './run-in-headings.js';
 import { RUN_IN_TOC_LEVEL, paragraphLayoutValue, parseParagraphLayoutTabs, type ParagraphLayoutAlignment, type TableBordersValue } from './validate.js';
 
 type TextRun = Extract<InlineSpec, { kind: 'text' }>;
@@ -213,7 +213,8 @@ export class CreationTheme implements Theme {
     };
     const own = (runs: readonly InlineSpec[]) => runs.filter((run) => run.kind !== 'tableOfContentsEntry');
     const entries = (runs: readonly InlineSpec[]) => runs.filter((run) => run.kind === 'tableOfContentsEntry');
-    const headingText = own(heading.runs).map((run) => (run.kind === 'text' ? run.text : '')).join('');
+    // What the heading shows at its end: a cross-reference counts as text without punctuation (a number never ends in it).
+    const headingText = own(heading.runs).map((run) => (run.kind === 'text' ? run.text : run.kind === 'crossReference' ? CROSS_REFERENCE_STAND_IN : '')).join('');
     const close = RUN_IN_HEADING_END.test(headingText.trimEnd()) ? [] : [plain(textRun('.', {}, false))];
     heading.runs = [
       ...own(heading.runs),

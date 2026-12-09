@@ -1,5 +1,5 @@
 import type { Node as MarkdocNode } from '@markdoc/markdoc';
-import { HEADING_FORMAT_LEVELS, type CreationProfile, type HeadingFormatLevel } from './profile.js';
+import { HEADING_FORMAT_LEVELS, headingLevelFormatting, type CreationProfile, type HeadingFormatLevel } from './profile.js';
 import { lineOf, soleInlineTag } from './validate.js';
 
 /**
@@ -16,8 +16,15 @@ export const RUN_IN_HEADING_WARNING = 'RUN_IN_HEADING_STANDS_ALONE' as const;
 /** A heading of a run-in level that stands alone, and why. Printed on stderr; it never changes the outputs. */
 export type RunInHeadingWarning = { code: typeof RUN_IN_HEADING_WARNING; message: string; line?: number };
 
-/** The punctuation that already ends a run-in heading; any other heading is followed by a period. */
+/**
+ * The punctuation that already ends a run-in heading; any other heading is followed by a period. A heading that
+ * ends in a cross-reference takes the period too, whatever the reference shows: both sides read a reference at the
+ * end as {@link CROSS_REFERENCE_STAND_IN}.
+ */
 export const RUN_IN_HEADING_END = /[.:;?!]$/u;
+
+/** What a cross-reference counts as when deciding whether a run-in heading ends in punctuation. */
+export const CROSS_REFERENCE_STAND_IN = '\u0001';
 
 /**
  * The headings that run in: each heading, by its node, with the paragraph
@@ -31,11 +38,11 @@ export function headingFormatLevel(node: MarkdocNode): HeadingFormatLevel | unde
   return node.type === 'heading' ? HEADING_FORMAT_LEVELS[Number(node.attributes.level) - 2] : undefined;
 }
 
-/** Every id a `{% xref show="text" /%}` names, anywhere in the tree (footnote bodies and table cells included). */
-function textReferenceTargets(nodes: readonly MarkdocNode[]): Set<string> {
-  const out = new Set<string>();
+/** Every `{% xref show="text" /%}` under `nodes`, anywhere (footnote bodies and table cells included). */
+function textReferences(nodes: readonly MarkdocNode[]): MarkdocNode[] {
+  const out: MarkdocNode[] = [];
   const visit = (node: MarkdocNode) => {
-    if (node.type === 'tag' && node.tag === 'xref' && node.attributes.show === 'text' && node.attributes.to !== undefined) out.add(String(node.attributes.to));
+    if (node.type === 'tag' && node.tag === 'xref' && node.attributes.show === 'text') out.push(node);
     for (const child of node.children) visit(child);
   };
   nodes.forEach(visit);
@@ -65,15 +72,20 @@ function describeBlock(node: MarkdocNode): string {
  * (a footnote body is skipped) is a plain paragraph: not a block tag, a
  * list, a quotation, a table or another heading. A heading that is the
  * target of a text cross-reference stands alone, since the reference would
- * otherwise show the paragraph's body text too. Every heading of a run-in
- * level that stands alone gets a warning saying why; none is an error.
+ * otherwise show the paragraph's body text too. So does a heading whose
+ * paragraph holds a text cross-reference when the heading style turns on
+ * bold, italic, capitals or underline: the reference shows its target's runs,
+ * which Word rewrites with the target's own formatting on every field update,
+ * so the body could not switch the heading's formatting off there. Every
+ * heading of a run-in level that stands alone gets a warning saying why; none
+ * is an error.
  */
 export function runInHeadingJoins(children: readonly MarkdocNode[], profile: Pick<CreationProfile, 'headingFormats'>): RunInHeadings {
   const joins = new Map<MarkdocNode, MarkdocNode>();
   const warnings: RunInHeadingWarning[] = [];
   const runInLevels = new Set(HEADING_FORMAT_LEVELS.filter((level) => profile.headingFormats?.[level]?.runIn === true));
   if (runInLevels.size === 0) return { joins, warnings };
-  const textTargets = textReferenceTargets(children);
+  const textTargets = new Set(textReferences(children).map((xref) => String(xref.attributes.to)));
   children.forEach((node, index) => {
     const level = headingFormatLevel(node);
     if (level === undefined || !runInLevels.has(level)) return;
@@ -95,8 +107,10 @@ export function runInHeadingJoins(children: readonly MarkdocNode[], profile: Pic
     while (next < children.length && isFootnoteBody(children[next]!)) next += 1;
     const body = children[next];
     if (body === undefined) warn('nothing follows it');
-    else if (body.type === 'paragraph' && soleInlineTag(body) === undefined) joins.set(node, body);
-    else warn(`${describeBlock(body)} follows it, not a paragraph`);
+    else if (body.type !== 'paragraph' || soleInlineTag(body) !== undefined) warn(`${describeBlock(body)} follows it, not a paragraph`);
+    else if (textReferences([body]).length > 0 && Object.values(headingLevelFormatting(profile, level).text).some(Boolean)) {
+      warn('the paragraph after it holds a {% xref show="text" /%}, whose text would take the heading\'s bold, italic, capitals or underline');
+    } else joins.set(node, body);
   });
   return { joins, warnings };
 }

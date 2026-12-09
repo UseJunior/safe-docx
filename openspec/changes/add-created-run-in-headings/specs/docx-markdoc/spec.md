@@ -18,7 +18,8 @@ numbering.xml as they were.
 Under `runIn: true`, each heading of the level whose next block of the body
 (a footnote body skipped) is a plain paragraph SHALL be built as one
 paragraph in the heading's style holding, in order, the heading text, a
-period unless the heading ends in `.`, `:`, `;`, `?` or `!`, a space, and
+period unless the heading's written text ends in `.`, `:`, `;`, `?` or `!`
+(a heading ending in a cross-reference takes the period), a space, and
 every run of that paragraph; no word of either SHALL be lost or reordered.
 The paragraph SHALL keep the heading's numbering through its style (its
 label live), its `{% #id %}` bookmark and its table-of-contents entry, and
@@ -31,8 +32,10 @@ level's label SHALL be followed by a tab (`w:suff`), and the level SHALL take
 the body's alignment unless it sets `align`.
 
 A heading of a run-in level whose next block is not a plain paragraph (a
-list, a table, a quotation, another heading, a block tag, or nothing), or
-that a `{% xref show="text" /%}` names, SHALL stand alone as without
+list, a table, a quotation, another heading, a block tag, or nothing), that
+a `{% xref show="text" /%}` names, or whose paragraph holds a
+`{% xref show="text" /%}` while the level's heading style turns on bold,
+italic, capitals or underline, SHALL stand alone as without
 `runIn`, and the build SHALL report a `RUN_IN_HEADING_STANDS_ALONE` warning
 with its line on stderr (`validate --create`: in `warnings`); warnings SHALL
 NOT change any output.
@@ -58,9 +61,10 @@ SHALL compare each heading style's nearest `w:ind`, and the label level's own
 - **AND** `indentFirstIn: 0.3`, `indentLeftIn: null` and `runIn: "yes"` SHALL each fail with `INVALID_CREATION_PROFILE`
 
 #### Scenario: [SDX-MDOC-RUNINHEAD-03] a heading that cannot run in stands alone with a warning
-- **GIVEN** run-in Sections followed by a list, by another heading, by nothing, and one named by a text cross-reference, and one followed by a footnote body and then a paragraph
+- **GIVEN** run-in Sections followed by a list, by another heading, by nothing, one named by a text cross-reference, one whose paragraph holds a text cross-reference under a capitalised level, and one followed by a footnote body and then a paragraph
 - **WHEN** the source is created and linted
-- **THEN** each of the first four SHALL stand alone and give `RUN_IN_HEADING_STANDS_ALONE` with its line, the one over the footnote body SHALL run in, and the certificate SHALL pass
+- **THEN** each of the first five SHALL stand alone and give `RUN_IN_HEADING_STANDS_ALONE` with its line, the one over the footnote body SHALL run in, and the certificate SHALL pass
+- **AND** a heading ending in a cross-reference SHALL take the period, in the build and in the oracle alike
 
 #### Scenario: [SDX-MDOC-RUNINHEAD-04] verification expects the joined text, capitals only on the heading, and the label layout
 - **GIVEN** a run-in level in capitals whose body text is not

@@ -3,7 +3,7 @@ import { keepsPreviousWithNext, runInKeepsWithNext } from './keep-next-rules.js'
 import { parseCreationFrontmatter } from './validate.js';
 import { applyCreationNotes, type CreationNotesOptions } from './notes.js';
 import { HEADING_FORMAT_LEVELS, resolveCreationProfile } from './profile.js';
-import { RUN_IN_HEADING_END, runInHeadingJoins } from './run-in-headings.js';
+import { CROSS_REFERENCE_STAND_IN, RUN_IN_HEADING_END, runInHeadingJoins } from './run-in-headings.js';
 
 /**
  * Independent round-trip oracle for `docx-markdoc create` (#1185).
@@ -991,7 +991,12 @@ export function projectSourceText(source: string, options: { reader?: Projection
       const runInBody = runInJoins.get(node);
       // The space a trailing `{% #id %}` leaves is not shown.
       const ownText = runInBody === undefined ? own : own.trimEnd();
-      const heading = runInBody === undefined || RUN_IN_HEADING_END.test(scanMarks(ownText).text.trimEnd()) ? ownText : `${ownText}.`;
+      // A cross-reference counts as text without punctuation; footnote marks and note anchors show nothing.
+      const written = ownText
+        .replace(new RegExp(`${XREF_OPEN}[^${XREF_CLOSE}]*${XREF_CLOSE}`, 'gu'), CROSS_REFERENCE_STAND_IN)
+        .replace(new RegExp(`${REFERENCE_OPEN}[^${REFERENCE_CLOSE}]*${REFERENCE_CLOSE}`, 'gu'), '')
+        .replace(new RegExp(`[${ANCHOR_OPEN}${ANCHOR_SHUT}][^${ANCHOR_ID_END}]*${ANCHOR_ID_END}`, 'gu'), '');
+      const heading = runInBody === undefined || RUN_IN_HEADING_END.test(written.trimEnd()) ? ownText : `${ownText}.`;
       const text = runInBody === undefined ? own : `${heading} ${textOf(runInBody)}`;
       if (node.type === 'heading' && node.attributes.id !== undefined) targets[String(node.attributes.id)] = scanMarks(text).text;
       const level = node.type === 'heading' ? HEADING_FORMAT_LEVELS[Number(node.attributes.level) - 2] : undefined;

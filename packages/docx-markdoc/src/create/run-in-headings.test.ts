@@ -249,7 +249,8 @@ describe('Traceability: run-in headings and heading indents in created documents
         '### Entire Agreement',
         '',
       ].join('\n');
-      const profile = { headingFormats: { 2: { runIn: true } } };
+      // Plain Section text, so the text cross-reference in the Notices paragraph may run in (see below).
+      const profile = { headingFormats: { 2: { runIn: true, bold: false, italic: false } } };
       const created = await createDocumentFromMarkdoc(source, { profile });
       expect(created.certificate.passed).toBe(true);
       expect(created.readback.paragraphs).toEqual([
@@ -280,6 +281,22 @@ describe('Traceability: run-in headings and heading indents in created documents
       expect(noted.certificate.passed).toBe(true);
       expect(noted.readback.paragraphs).toEqual(['General', 'Notices. Notices are in writing.']);
       expect(noted.readback.footnoteReferences).toEqual([{ paragraph: 1, offset: 'Notices. Notices are in writing.'.length }]);
+
+      // A heading that ends in a cross-reference takes the period on both sides, whatever the reference shows.
+      const referring = await createDocumentFromMarkdoc('---\nheading-numbers: legal\n---\n## General? {% #art-gen %}\n\n### See: {% xref to="art-gen" /%}\n\nBody text.\n\n### See {% xref to="art-gen" show="text" /%}\n\nMore text.\n', { profile: { headingFormats: { 2: { runIn: true } } } });
+      expect(referring.certificate.passed).toBe(true);
+      expect(referring.readback.paragraphs).toEqual(['General?', 'See: ARTICLE I. Body text.', 'See General?. More text.']);
+
+      // A text cross-reference in the paragraph would show the heading style's formatting, so under a formatted heading the heading stands alone.
+      const textInBody = '---\nheading-numbers: legal\n---\n## General {% #art-gen %}\n\n### Access\n\nSee {% xref to="art-gen" show="text" /%} for more detail.\n';
+      const formatted = await createDocumentFromMarkdoc(textInBody, { profile: { headingFormats: { 2: { runIn: true, caps: true } } } });
+      expect(formatted.certificate.passed).toBe(true);
+      expect(formatted.readback.paragraphs).toEqual(['General', 'Access', 'See General for more detail.']);
+      expect(formatted.lowering.runInHeadings).toEqual([expect.objectContaining({ line: 6, message: expect.stringContaining('holds a {% xref show="text" /%}') })]);
+      const plainHeading = await createDocumentFromMarkdoc(textInBody, { profile: { headingFormats: { 2: { runIn: true, bold: false, italic: false } } } });
+      expect(plainHeading.certificate.passed).toBe(true);
+      expect(plainHeading.readback.paragraphs).toEqual(['General', 'Access. See General for more detail.']);
+      expect(plainHeading.lowering.runInHeadings).toEqual([]);
 
       // validate --create reports the same warnings.
       const directory = await mkdtemp(path.join(tmpdir(), 'run-in-headings-'));

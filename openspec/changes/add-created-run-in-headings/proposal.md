@@ -30,8 +30,11 @@ Section heading could not take a first-line indent (issue #1782).
 - A heading of a run-in level that cannot run in stands alone, as before,
   and the build reports `RUN_IN_HEADING_STANDS_ALONE` on stderr (and in
   `validate --create`'s `warnings`): when the next block, a footnote body
-  skipped, is not a plain paragraph, or when a text cross-reference names the
-  heading (it would show the body text too). No shape is refused.
+  skipped, is not a plain paragraph, when a text cross-reference names the
+  heading (it would show the body text too), or when its paragraph holds a
+  text cross-reference under a bold, italic, capitalised or underlined level
+  (the reference's text, which Word rewrites, would take the heading's
+  formatting). No shape is refused.
 - Verification expects the joined paragraph from the source and profile
   (read-back, round trip, paragraph layout, PDF words, required PDF text); a
   capitalised run-in heading is expected in capitals up to its period and

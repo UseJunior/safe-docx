@@ -1765,7 +1765,7 @@ reads, one inch in, "Section 6.03", a tab, the underlined "Access", a
 period, a space and "The Seller shall give the Buyer access…" in one
 paragraph. The heading's text and the next paragraph's text are joined in
 order, a period added after the heading unless it ends in `.`, `:`, `;`,
-`?` or `!`. The paragraph keeps the heading style, so its "Section 6.03"
+`?` or `!` (a heading that ends in an `{% xref %}` always takes one). The paragraph keeps the heading style, so its "Section 6.03"
 stays a live number, its `{% #id %}` bookmark and table-of-contents entry
 stay, and every number `{% xref %}` to it works as before. The body text
 switches off the heading style's bold, italic, capitals and underline that
@@ -1778,8 +1778,11 @@ The source stays a heading and a paragraph; only the build joins them.
 A heading of a run-in level runs in only when the next block (a footnote
 body skipped) is a plain paragraph. A heading followed by a list, a table, a
 quotation, another heading, any block tag (such as `{% page-break /%}` or
-`{% section %}`), or nothing, and a heading that a `{% xref show="text" /%}`
-names (it would show the body text too), stands alone as usual, and the
+`{% section %}`), or nothing, a heading that a `{% xref show="text" /%}`
+names (it would show the body text too), and a heading whose paragraph holds
+a `{% xref show="text" /%}` while the level is bold, italic, capitalised or
+underlined (the reference shows its target's text, which Word rewrites on
+every field update, so it would take the heading's formatting), stands alone as usual, and the
 build prints `warning RUN_IN_HEADING_STANDS_ALONE: … (line N)` on stderr
 (`validate --create` lists it in `warnings`). The warning never changes the
 outputs. The read-back, round trip and PDF word check expect the joined

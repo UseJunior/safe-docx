@@ -13,8 +13,9 @@
   it works. The body text is set plain against the heading style, the label
   is followed by a tab, and the level takes the body's alignment unless it
   sets `align`. A heading followed by anything but a plain paragraph (a list,
-  a table, another heading, a block tag or nothing), or named by a
-  `{% xref show="text" /%}`, stands alone, with the warning
+  a table, another heading, a block tag or nothing), named by a
+  `{% xref show="text" /%}`, or whose paragraph holds one under a formatted
+  level, stands alone, with the warning
   `RUN_IN_HEADING_STANDS_ALONE`. The indents go on the heading style and on
   the legal heading level alike. Before, both keys failed with
   `INVALID_CREATION_PROFILE`, and `{% run-in-paragraph %}`, which still
