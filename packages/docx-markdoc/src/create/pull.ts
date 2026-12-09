@@ -903,10 +903,10 @@ function planHunk(
       continue;
     }
     if (piece.kind === 'fixed') {
-      if (piece.what === 'generated' && touched[index + 1]?.what === 'cross-reference' && piece.text === 'Section ') continue;
+      if (piece.crossReferenceLead && touched[index + 1]?.what === 'cross-reference') continue;
       if (piece.what === 'cross-reference' && a <= piece.start && piece.end <= b) {
         const prefix = touched[index - 1];
-        const start = prefix?.what === 'generated' && prefix.text === 'Section ' && prefix.end === piece.start ? prefix.start : piece.start;
+        const start = prefix?.crossReferenceLead && prefix.end === piece.start ? prefix.start : piece.start;
         if (start < a) return new PlanProblem('PULL_EDIT_IN_CROSS_REFERENCE', `the edit changes part of a cross-reference ("${built.text.slice(start, piece.end)}")`);
         units.push({ parent: piece.holder, rawStart: piece.rawStart!, rawEnd: piece.rawEnd!, start, end: piece.end, crossReference: true });
         continue;

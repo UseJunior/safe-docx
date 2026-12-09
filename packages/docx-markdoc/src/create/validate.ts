@@ -288,7 +288,10 @@ export const TOC_ENTRY_UNSUPPORTED_TEXT = /["\\\u0000-\u001f]/u;
  * the word of its label (`number="bare"`: "1.01" for "Section 1.01", "1.01(b)" for "Section 1.01(b)"), the first two optionally preceded by the word
  * "Section " (`format="section"`). Or it shows the target's text (`show="text"`), which
  * takes neither `number` nor `format`. `style="none"` keeps the style
- * profile's cross-reference character style off a number reference. A new inline tag needs an entry here, a branch in `visit()` below, a renderer
+ * profile's cross-reference character style off a number reference. `label`
+ * (only with `number="bare"`) writes its literal text and one space just before
+ * the field, in the field's character style, so `label="Sections"` reads
+ * "Sections 1.01" styled as one reference; see {@link crossReferenceLead}. A new inline tag needs an entry here, a branch in `visit()` below, a renderer
  * (an engine branch or a creation theme plugin) and, when it changes the text,
  * a case in the round-trip oracle.
  */
@@ -299,7 +302,7 @@ export const CREATION_INLINE_TAGS: Record<string, ReadonlySet<string>> = {
   smallcaps: new Set(),
   'esign-anchor': new Set(),
   fnref: new Set(['id']),
-  xref: new Set(['to', 'show', 'number', 'format', 'style']),
+  xref: new Set(['to', 'show', 'number', 'format', 'style', 'label']),
   tc: new Set(['level']),
   ntd: new Set(['id']),
 };
@@ -325,6 +328,28 @@ export const XREF_FORMATS: ReadonlySet<string> = new Set(['section']);
  * cross-reference character style off this reference.
  */
 export const XREF_STYLES: ReadonlySet<string> = new Set(['none']);
+/**
+ * Characters an `{% xref label="…" /%}` may not hold: control characters
+ * (tab and line breaks included, and the stand-ins the round-trip oracle
+ * uses inside its walker text), the Unicode line and paragraph separators,
+ * lone surrogates and the noncharacters U+FFFE and U+FFFF, none of which is
+ * text a run can show.
+ */
+const XREF_LABEL_UNSHOWABLE = /[\u0000-\u001F\u007F-\u009F\u2028\u2029\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u;
+
+/**
+ * The text a number `{% xref /%}` writes just before its field, in the
+ * field's character style, so updating the field never removes it: "Section "
+ * for `format="section"`, or its `label` and one space ("Sections 1.01",
+ * #1780). Empty for a text reference and for one with neither. Every walker
+ * that rebuilds what a reference shows (the lowering's theme, the round-trip
+ * oracle, the notes check, pull's source map) reads it from here.
+ */
+export function crossReferenceLead(attributes: Readonly<Record<string, unknown>>): string {
+  if (attributes.show === 'text') return '';
+  if (attributes.format === 'section') return 'Section ';
+  return typeof attributes.label === 'string' && attributes.label !== '' ? `${attributes.label} ` : '';
+}
 /** A target id: lowercase kebab-case starting with a letter, such as `purchase-price-adjustment`. */
 const TARGET_ID_RE = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 /** Tags that structure the document and may appear only at the top level. */
@@ -892,7 +917,7 @@ function checkFormattingTag(node: MarkdocNode, line: number | undefined): void {
 function checkCrossReferenceTag(node: MarkdocNode, line: number | undefined, inside: 'literal' | 'fill' | null, formatted = false): void {
   if (node.children.length > 0) creationError('INVALID_CROSS_REFERENCE', '{% xref /%} is self-closing; its text is the target\'s number.', node, line);
   if (inside) creationError('INVALID_CROSS_REFERENCE', `{% xref /%} cannot appear inside {% ${inside} %}.`, node, line);
-  const { to, show, number, format, style } = node.attributes;
+  const { to, show, number, format, style, label } = node.attributes;
   if (typeof to !== 'string' || !TARGET_ID_RE.test(to)) {
     creationError('INVALID_CROSS_REFERENCE', `{% xref /%} needs to="…" naming a kebab-case id, such as to="purchase-price-adjustment"; got ${JSON.stringify(to ?? null)}.`, node, line);
   }
@@ -926,6 +951,49 @@ function checkCrossReferenceTag(node: MarkdocNode, line: number | undefined, ins
   if (show === 'text' && style !== undefined) {
     // Word writes a text reference's result with the target's formatting, so it never takes the cross-reference style.
     creationError('INVALID_CROSS_REFERENCE', '{% xref show="text" /%} shows the target\'s text with the target\'s formatting and never takes the cross-reference style, so it takes no style; drop it.', node, line);
+  }
+  if (label !== undefined) checkCrossReferenceLabel(node, line, label);
+}
+
+/**
+ * An `{% xref label="…" /%}` (#1780): literal text written with one space
+ * just before a bare number's field, in the field's character style, so
+ * "Sections 1.01" reads as one styled reference. Only a bare number takes
+ * one: every other number already shows its word ("Section 1.01", or "Section "
+ * from format="section") or changes with where it sits (relative), a text
+ * reference never takes the style, and with style="none" the label would be
+ * plain text the author can type. The label must be text a run can show, on
+ * one line, without edge whitespace (create writes the one space before the
+ * number) and, with fill-ins: brackets, without a bracket, which there opens a
+ * fill-in.
+ */
+function checkCrossReferenceLabel(node: MarkdocNode, line: number | undefined, label: unknown): void {
+  const { show, number, style } = node.attributes;
+  if (typeof label !== 'string' || label.trim() === '') {
+    creationError('INVALID_CROSS_REFERENCE', `{% xref label="…" /%} needs the word to write before the number, such as label="Sections"; got ${JSON.stringify(label)}.`, node, line);
+  }
+  if (show === 'text' || number !== 'bare') {
+    creationError(
+      'INVALID_CROSS_REFERENCE',
+      show === 'text'
+        ? '{% xref show="text" /%} shows the target\'s text and never takes the cross-reference style, so it takes no label; write the word as text.'
+        : `{% xref number="${String(number ?? 'full')}" /%} takes no label: label is for number="bare", whose number has no word ("1.01"); a full or paragraph number already shows it ("Section 1.01") and a relative one changes with where it sits. Use number="bare" label="Sections", or drop label.`,
+      node,
+      line,
+    );
+  }
+  if (style !== undefined) {
+    creationError('INVALID_CROSS_REFERENCE', '{% xref style="none" /%} keeps the cross-reference style off the reference, so a label would be plain text; drop label and write the word as text, or drop style.', node, line);
+  }
+  if (label !== label.trim()) {
+    creationError('INVALID_CROSS_REFERENCE', `{% xref label=${JSON.stringify(label)} /%} starts or ends with whitespace; create writes the one space between the label and the number, so drop it.`, node, line);
+  }
+  const unshowable = XREF_LABEL_UNSHOWABLE.exec(label);
+  if (unshowable) {
+    creationError('INVALID_CROSS_REFERENCE', `{% xref label=${JSON.stringify(label)} /%} holds U+${unshowable[0].codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}, which is not text a document can show on one line; a label is plain text such as "Sections".`, node, line);
+  }
+  if (bracketFillIns && /[[\]]/u.test(label)) {
+    creationError('INVALID_CROSS_REFERENCE', `{% xref label=${JSON.stringify(label)} /%} holds a bracket, which opens or closes a fill-in under fill-ins: brackets; a label is plain text.`, node, line);
   }
 }
 

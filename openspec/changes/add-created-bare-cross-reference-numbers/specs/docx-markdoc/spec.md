@@ -67,3 +67,64 @@ around a reference.
 - **THEN** the copy SHALL hold only the two REF fields without `\t` and read back as the DOCX does, and a DOCX without bare references SHALL be handed over unchanged
 - **AND** the delivered DOCX SHALL keep both bare fields live while the document LibreOffice renders holds none, the PDF check SHALL pass with "Sections 1.01 and 1.02", and the verification record and summary SHALL state that 2 bare reference fields were replaced by their cached text
 - **AND** a source named after the copy SHALL still render the copy, and without the PDF tools the record and summary SHALL claim no substitution
+
+### Requirement: Labels on bare cross-reference numbers in created documents
+
+`{% xref number="bare" %}` SHALL admit `label`, literal text that `create`
+SHALL write with one space just before the REF field, in the same character
+style as the field (the profile's cross-reference style, or none without
+one), so `{% xref to="s-org" number="bare" label="Sections" /%} and
+{% xref to="s-auth" number="bare" /%}` reads "Sections 1.01 and 1.02" with
+"Sections 1.01" styled as one reference. The label SHALL be text outside the
+field: it SHALL NOT change when the target renumbers, and SHALL NOT be
+pluralized or otherwise rewritten.
+
+A `label` on any other number form (full, paragraph or relative), on a text
+reference, or with `style="none"`, and a label that is empty or only
+whitespace, starts or ends with whitespace, holds a control character, tab,
+line or paragraph separator, lone surrogate or noncharacter, or, under
+`fill-ins: brackets`, a bracket, SHALL fail with `INVALID_CROSS_REFERENCE`
+before any output, in `create` and in `validate --create` alike.
+
+Every check that rebuilds what the document shows SHALL read the label and
+its space as text before the field: the round-trip oracle's projection, the
+read-back and cross-reference checks, and the notes check for a note-to-draft
+anchor holding the reference, which SHALL count them in the reference's
+offset in comments, footnotes and none modes. The `crossReferenceStyles`
+check SHALL expect every character of the label and its space in the
+reference's style and count them among the styled characters; read-back SHALL
+record, for each REF field, the style of the characters just before it and
+how many of them carry it. `pull` SHALL keep the tag with its label when it
+rewrites the words around it, and SHALL refuse an edit inside the label as
+`PULL_EDIT_IN_GENERATED_TEXT`. The bare-reference text scan SHALL NOT read
+the label, an attribute value, as typed text.
+
+#### Scenario: [SDX-MDOC-XREFBARE-08] a labelled bare reference reads Sections 1.01 with the label in the cross-reference style
+- **GIVEN** `{% xref to="s-org" number="bare" label="Sections" /%} and {% xref to="s-auth" number="bare" /%}` under `heading-numbers: legal` and a style profile with `crossReference`, and the same source without the profile
+- **WHEN** each is created
+- **THEN** the paragraph SHALL read "Sections 1.01 and 1.02", the run "Sections " just before the first REF field and every run of both fields SHALL carry the `CrossReference` style, and " and " none
+- **AND** the read-back, cross-reference, round-trip and `crossReferenceStyles` checks SHALL pass, the last counting the label's nine characters among the styled ones
+- **AND** without the profile no run SHALL carry a character style and every check SHALL pass, and the `create --help` grammar SHALL describe `label`
+
+#### Scenario: [SDX-MDOC-XREFBARE-09] a label on another form, or one that is not one line of text, fails before any output
+- **GIVEN** a label on a full, paragraph and relative number, on `show="text"` and with `style="none"`, and labels that are empty, whitespace, padded, hold a line break, a tab or a control character, and a bracket under `fill-ins: brackets`
+- **WHEN** each is created and validated with `validate --create`
+- **THEN** each SHALL fail with `INVALID_CROSS_REFERENCE`, with no output written
+- **AND** a bracket in a label without `fill-ins: brackets` SHALL build
+
+#### Scenario: [SDX-MDOC-XREFBARE-10] a labelled bare reference inside a note-to-draft anchor is placed in every notes mode
+- **GIVEN** `{% ntd %}` anchors holding a labelled bare reference, alone and after text, under `heading-numbers: legal`
+- **WHEN** each is created in comments, footnotes and none modes
+- **THEN** every check SHALL pass and the paragraph SHALL read the label, its space and the number
+- **AND** in comments mode the comment range SHALL open before the label and close after the field, and in footnotes mode the footnote reference SHALL follow the field
+
+#### Scenario: [SDX-MDOC-XREFBARE-11] verification fails when a label loses its style or its text
+- **GIVEN** the created document of SDX-MDOC-XREFBARE-08, one whose label run lost its `w:rStyle`, and one whose label reads "Section"
+- **WHEN** each is read back and checked
+- **THEN** the first SHALL pass, the `crossReferenceStyles` check SHALL fail for the second naming the label, and the round-trip check SHALL fail for the third
+
+#### Scenario: [SDX-MDOC-XREFBARE-12] pull, the bare-reference scan and the PDF render copy keep the label
+- **GIVEN** the created document of SDX-MDOC-XREFBARE-08, with the words after the references changed in the DOCX, and with the label's text changed
+- **WHEN** each is pulled, the source is scanned with `--warn-on-bare-xref`, and the render copy is made
+- **THEN** the reworded pull SHALL be complete, keeping `label="Sections"`, and build with every check passing; the label edit SHALL be refused as `PULL_EDIT_IN_GENERATED_TEXT`
+- **AND** the scan SHALL report no reference for the label, and the render copy SHALL read "Sections 1.01 and 1.02"

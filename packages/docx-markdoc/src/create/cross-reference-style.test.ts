@@ -311,7 +311,7 @@ describe('Traceability: cross-reference character style in created documents', (
       rPr.parentNode!.removeChild(rPr);
       zip.file('word/document.xml', serializeXml(document));
       const edited = await readCreatedDocx(await zip.generateAsync({ type: 'nodebuffer' }));
-      expect(edited.crossReferenceRunStyles[0]).toEqual({ field: 'mixed(-,CrossReference)', prefix: 'CrossReference' });
+      expect(edited.crossReferenceRunStyles[0]).toMatchObject({ field: 'mixed(-,CrossReference)', prefix: 'CrossReference' });
       const check = crossReferenceStyleCheck(resolveCreationProfile(PROFILE), projectSourceText(AGREEMENT), edited);
       expect(check?.passed).toBe(false);
       expect(check?.mismatches[0]).toEqual({ reference: 1, expected: 'field style CrossReference', actual: 'field style mixed(-,CrossReference)' });
@@ -345,7 +345,7 @@ describe('Traceability: cross-reference character style in created documents', (
       expect(crossReferenceStyleCheck(resolveCreationProfile(PROFILE), projectSourceText(AGREEMENT), unstyledPage)?.passed).toBe(true);
       // A REF whose cached result is empty still reads with the style of its runs.
       const emptied = await textless((xml) => xml.replace(/(<w:fldChar w:fldCharType="separate"\/><\/w:r><w:r><w:rPr><w:rStyle w:val="CrossReference"\/><\/w:rPr><w:t xml:space="preserve">)[^<]*(<\/w:t>)/u, '$1$2'));
-      expect(emptied.crossReferenceRunStyles[0]).toEqual({ field: 'CrossReference', prefix: 'CrossReference' });
+      expect(emptied.crossReferenceRunStyles[0]).toMatchObject({ field: 'CrossReference', prefix: 'CrossReference' });
       expect(emptied.textlessRunStyles.CrossReference).toBeUndefined();
       expect(crossReferenceStyleCheck(resolveCreationProfile(undefined), projectSourceText(AGREEMENT), emptied)?.mismatches[0]).toEqual({ reference: 1, expected: 'field style none', actual: 'field style CrossReference' });
       expect(created.readback.textlessRunStyles.CrossReference).toBeUndefined();

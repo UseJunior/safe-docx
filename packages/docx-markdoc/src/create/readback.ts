@@ -207,8 +207,12 @@ export type BookmarkSite = { name: string; paragraph: number; text?: string };
  * when none carries one and `mixed(<ids>)` when they differ; `prefix` reads
  * the eight characters before the field the same way (where a
  * `format="section"` reference writes "Section "), null when there are fewer.
+ * `lead` is the style of the character just before the field (null for none,
+ * or when the field opens its paragraph) and `leadLength` how many characters
+ * back to it, up to the field, carry that same style: where a bare number's
+ * label and its space sit (#1780), whatever their length.
  */
-export type CrossReferenceRunStyle = { field: string | null; prefix: string | null };
+export type CrossReferenceRunStyle = { field: string | null; prefix: string | null; lead: string | null; leadLength: number };
 
 /** Where the character styles of body and note paragraphs are collected. */
 type RunStyleSink = { sites: CrossReferenceRunStyle[]; characters: Record<string, number>; textless: Record<string, number> };
@@ -222,6 +226,15 @@ function runStyleOf(run: Element | null): string | null {
   const rPr = run ? elementChildren(run).find((child) => isW(child, 'rPr')) : undefined;
   const rStyle = rPr ? elementChildren(rPr).find((child) => isW(child, 'rStyle')) : undefined;
   return rStyle ? rStyle.getAttributeNS(W, 'val') || rStyle.getAttribute('w:val') || '' : null;
+}
+
+/** The style of the character before `offset` and how many characters back to it share that style. */
+function leadStyle(characterStyles: ReadonlyArray<string | null | undefined>, offset: number): { lead: string | null; leadLength: number } {
+  if (offset <= 0) return { lead: null, leadLength: 0 };
+  const lead = characterStyles[offset - 1] ?? null;
+  let start = offset - 1;
+  while (start > 0 && (characterStyles[start - 1] ?? null) === lead) start -= 1;
+  return { lead, leadLength: offset - start };
 }
 
 /** One style for a set of read styles: the style all share (null for none), else `mixed(<ids>)`. */
@@ -755,6 +768,7 @@ function blockParagraphs(
             // Read from the field's runs themselves, so a field with an empty result still has a style.
             field: uniformStyle(runs.map(runStyleOf)),
             prefix: offset < 8 ? null : uniformStyle(characterStyles.slice(offset - 8, offset).map((style) => style ?? null)),
+            ...leadStyle(characterStyles, offset),
           });
         }
         for (const style of characterStyles) {

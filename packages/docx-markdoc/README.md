@@ -926,7 +926,7 @@ package, determinism, read-back and brownfield-import checks:
   each REF field, in the body and the notes, and of the eight characters
   before it, and compares them with the source: each number `{% xref /%}`
   without `style="none"` in the profile's style (with the `Section ` of
-  `format="section"`), every other field in none. The characters of body
+  `format="section"`, or a bare number's label and its space), every other field in none. The characters of body
   and note text in the style must be exactly those, no body or note run
   outside a REF field that shows no text (an empty run, a footnote
   reference mark, a run of another field) may carry it, and no header, footer or endnote may apply it. A field whose runs disagree reads as `mixed`.
@@ -1245,6 +1245,26 @@ such as an unclosed tag, and headings below `###`.
   fields. The verification record's `pdf.renderCopy` and the summary line
   give the number of fields replaced, so the PDF is not taken as
   LibreOffice's own rendering of those fields.
+- `{% xref to="s-org" number="bare" label="Sections" /%}` writes its label
+  and one space just before the field, in the same cross-reference
+  character style, so `{% xref to="s-org" number="bare" label="Sections" /%} and {% xref to="s-auth" number="bare" /%}`
+  reads "Sections 1.01 and 1.02" with "Sections 1.01" styled as one
+  reference, as house styles that underline the keyword with the first number
+  ("Sections 1.01", "Article II") want. The label is literal text outside the
+  field: it never renumbers or pluralizes, and it follows the profile's style
+  (none without `crossReference`). Only `number="bare"` takes a label: a
+  full or paragraph number already shows its word ("Section 1.01"), a
+  relative one changes with where it sits, a text reference never takes the
+  style, and with `style="none"` the label would be plain text you can type;
+  each fails with `INVALID_CROSS_REFERENCE`, as does an empty label, one with
+  edge whitespace (create writes the one space), a control character, tab or
+  line break, and, under `fill-ins: brackets`, a bracket. The verification
+  checks read the label as text of the paragraph (and of a note-to-draft
+  anchor holding it), and the `crossReferenceStyles` check expects every
+  character of the label and its space in the style. `pull` keeps the tag
+  when it rewrites the words around it; an edit to the label's own text is
+  refused as `PULL_EDIT_IN_GENERATED_TEXT`, like the `Section ` of
+  `format="section"`.
 - `{% xref to="purchase-price-adjustment" show="text" /%}` shows the target's
   text instead of its number. This is a REF field with no number switch
   (` REF purchase_price_adjustment \h `), the field Word's Insert >
@@ -1712,7 +1732,8 @@ not be the name or ID of one of them, apart from case and spaces.
 The style goes on every run of each number reference's REF field (begin,
 instruction, separator, result and end) as `w:rStyle`, and on the
 `Section ` a `format="section"` reference writes before it, so "Section
-2(b)" is underlined as one. The REF instruction is unchanged (no
+2(b)" is underlined as one, and on a bare number's `label` and its space
+("Sections 1.01"). The REF instruction is unchanged (no
 `\* MERGEFORMAT`). A reader that rebuilds the result when fields update
 takes its formatting from the field's own runs: LibreOffice anchors the field
 at its begin run, so a style on the result alone is lost there, while a style

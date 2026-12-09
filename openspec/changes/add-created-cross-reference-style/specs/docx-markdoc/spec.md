@@ -20,7 +20,9 @@ carry it, so a document built without it is unchanged.
 Every number `{% xref %}` (`number` full, paragraph or relative), in the
 body and in footnotes, SHALL carry the style as `w:rStyle` on every run of its
 REF field (begin, instruction, separator, result and end), and on the
-"Section " a `format="section"` reference writes before the field. The REF
+"Section " a `format="section"` reference, or the label and space a bare
+reference's `label` (see "Labels on bare cross-reference numbers in created
+documents"), writes before the field. The REF
 instruction SHALL be unchanged (no `\* MERGEFORMAT` switch). A text
 reference (`show="text"`) SHALL carry no style, since Word rewrites its result
 with the target's runs when fields update. `{% xref %}` SHALL admit
@@ -33,7 +35,7 @@ character style of all its runs and of the eight characters before it, and
 SHALL count the characters of body and note text carrying the profile's
 style. A `crossReferenceStyles` check SHALL compare them with the source and
 the profile, never the lowering: each styled reference's field (and its
-"Section ") in the style, every other REF field in none, the styled
+"Section " or label) in the style, every other REF field in none, the styled
 characters exactly those of the styled references, no body or note run
 outside a REF field that shows no text (such as a footnote reference mark or
 a run of another field) in the style, each REF field's style read from its
