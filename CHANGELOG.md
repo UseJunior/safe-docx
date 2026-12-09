@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- `docx-markdoc create` writes page numbers in a table of contents (#1781).
+  `{% toc page-numbers=true /%}` ends each contents entry with a dot leader
+  to a right tab at the margin and a `PAGEREF` field whose cached number is
+  already right when the file opens: create measures it from the LibreOffice
+  render its PDF check makes, rebuilding with the measured numbers until a
+  render prints every heading on the page its entry caches (at most three
+  renders; otherwise `CREATION_PDF_TOC_PAGES_MISMATCH`, nothing published).
+  Roman front matter and restarted page numbers are counted as each section
+  numbers its pages. The TOC field drops `\n`, so Word's own update keeps
+  the page numbers. Without a render (`--no-pdf`, or no PDF tools without
+  `--require-pdf`) the document is still built with empty page numbers and
+  the warning `TOC_PAGE_NUMBERS_NOT_CACHED`; no Word prompt is forced. docx-core
+  gains `TableOfContentsFieldSpec.pageNumbers`, the `pageReference` inline
+  (`PAGEREF <bookmark> \h`) and `ParagraphSpec.tableOfContentsBookmark`
+  (hidden `_Toc` bookmarks). Before, `{% toc /%}` had no page numbers at all.
+
 - `docx-markdoc create` sets Section headings run in (#1782). In the style
   profile, `headingFormats` takes `runIn`, `indentLeftIn` and
   `indentFirstIn` for each level. With

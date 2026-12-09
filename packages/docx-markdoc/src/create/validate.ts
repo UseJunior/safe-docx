@@ -257,7 +257,7 @@ export const CREATION_BLOCK_TAGS: Record<string, ReadonlySet<string>> = {
   table: new Set(['widths', 'borders']),
   footnote: new Set(['id']),
   'run-in-paragraph': new Set(['level', 'heading', 'id']),
-  toc: new Set(),
+  toc: new Set(['page-numbers']),
 };
 /**
  * The values of `{% table borders=… %}`, the default first: `all` draws every
@@ -1102,6 +1102,9 @@ function checkBlockTag(node: MarkdocNode, topLevel: boolean, line: number | unde
       return;
     case 'toc':
       if (node.children.length > 0) creationError('INVALID_TOC', '{% toc /%} is self-closing; its entries come from the headings, run-in paragraphs and {% tc %} entries.', node, line);
+      if (node.attributes['page-numbers'] !== undefined && typeof node.attributes['page-numbers'] !== 'boolean') {
+        creationError('INVALID_TOC', `{% toc page-numbers=… /%} takes true or false; got ${JSON.stringify(node.attributes['page-numbers'])}.`, node, line);
+      }
       return;
   }
 }

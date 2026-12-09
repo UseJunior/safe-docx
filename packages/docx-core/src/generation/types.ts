@@ -207,12 +207,23 @@ export type ParagraphSpec = {
    * writes a table of contents. See {@link TableOfContentsFieldSpec}.
    */
   tableOfContents?: { opens?: TableOfContentsFieldSpec; closes?: true };
+  /**
+   * A hidden bookmark that a page-numbered table of contents' page reference
+   * ({@link PageReferenceSpec}) names: `_Toc` followed by one to nine digits,
+   * the name Word gives the bookmarks of its own tables of contents. It
+   * encloses the same extent as `bookmark` (every run but the TC entries)
+   * and sits outside it, so the page it gives is the page where the
+   * paragraph starts. Names are unique in the document, compared without
+   * regard to case, among both kinds of bookmark. Body story only, table
+   * cells included; not on a table-of-contents paragraph.
+   */
+  tableOfContentsBookmark?: string;
   runs: InlineSpec[];
   /** Drafting-note annotation anchored to this paragraph (separable layer). */
   note?: DraftingNoteSpec;
 };
 
-export type InlineSpec = RunSpec | FieldSpec | TabSpec | BreakSpec | FootnoteSpec | CrossReferenceSpec | TableOfContentsEntrySpec | CommentRangeSpec;
+export type InlineSpec = RunSpec | FieldSpec | TabSpec | BreakSpec | FootnoteSpec | CrossReferenceSpec | TableOfContentsEntrySpec | PageReferenceSpec | CommentRangeSpec;
 
 /**
  * One edge of a span-level drafting note: a comment whose range is the
@@ -236,19 +247,35 @@ export type CommentRangeSpec = {
 /**
  * A table of contents: a TOC field built from TC entries
  * ({@link TableOfContentsEntrySpec}) of levels `levels.from` to
- * `levels.to`, without page numbers, written as
- * `TOC \f \l "from-to" \n`. The field's cached result is the text of the
- * paragraphs it spans, which the caller writes as the entries Word lists
- * when it updates the field: one paragraph per TC entry in document order,
- * its text the entry's text, in the `TOC n` style of its level. Without
- * page numbers the result depends on no page layout, so the cached result
- * can equal what Word shows after a field update.
+ * `levels.to`, written as `TOC \f \l "from-to" \n` (no page numbers) or,
+ * with `pageNumbers`, as `TOC \f \l "from-to"`. The field's cached result
+ * is the text of the paragraphs it spans, which the caller writes as the
+ * entries Word lists when it updates the field: one paragraph per TC entry
+ * in document order, its text the entry's text, in the `TOC n` style of its
+ * level. Without page numbers the result depends on no page layout, so the
+ * cached result can equal what Word shows after a field update. With page
+ * numbers each entry paragraph ends in a tab and a page reference
+ * ({@link PageReferenceSpec}) whose cached result the caller measures from
+ * a rendered layout (or leaves empty for the reader to update).
  *
  * The paragraphs of a table of contents are consecutive top-level body
- * paragraphs of one section, carry text runs and tabs only, and have no
- * bookmark, list or drafting note.
+ * paragraphs of one section, carry text runs and tabs only (and page
+ * references, with `pageNumbers`), and have no bookmark, list or drafting
+ * note.
  */
-export type TableOfContentsFieldSpec = { levels: { from: number; to: number } };
+export type TableOfContentsFieldSpec = { levels: { from: number; to: number }; pageNumbers?: true };
+
+/**
+ * The page number of a paragraph's `tableOfContentsBookmark`: a PAGEREF
+ * field (`PAGEREF <bookmark> \h`), whose cached result is `cachedResult`.
+ * Generation cannot lay out pages, so the caller supplies the number a
+ * reader shows (the page number in the numerals of the section the
+ * bookmark falls in), or the empty string, which leaves the result empty
+ * until the reader updates fields. Allowed only in a table of contents
+ * opened with `pageNumbers`. The cached result holds letters and digits
+ * only.
+ */
+export type PageReferenceSpec = { kind: 'pageReference'; bookmark: string; cachedResult: string };
 
 /**
  * A table-of-contents entry: a TC field (`TC "text" \l level`) that shows

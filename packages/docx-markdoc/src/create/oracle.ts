@@ -311,6 +311,12 @@ export type SourceProjection = {
   /** Present when the source has a `{% toc /%}`, which declares the table of contents styles (an empty one included). */
   tableOfContents?: true;
   /**
+   * Present with `{% toc page-numbers=true /%}` (#1781): for each table-of-contents entry, in entry order, the index
+   * in `body` of the paragraph that holds its TC entry (a heading, a run-in paragraph or the paragraph of a
+   * `{% tc %}`), whose first word's page is the entry's page.
+   */
+  tableOfContentsPageNumbers?: { holders: number[] };
+  /**
    * The characters the tab leaders of the source draw (`.` for `dot`, `-` for `hyphen`, `_` for `underscore`), from
    * each paragraph with a TAB of its own and a stop with a leader (see {@link SourceBodyEntry.leaderTabs}). Absent
    * when there is none.
@@ -813,7 +819,7 @@ function tableOfContentsEntries(ast: MarkdocNode, headings: ReadonlyMap<MarkdocN
  * footnote mode each external-facing note is a footnote after it. The notes
  * check of create verifies the notes themselves against the source.
  */
-export function projectSourceText(source: string, options: { reader?: ProjectionReader; notes?: CreationNotesOptions; profile?: unknown } = {}): SourceProjection {
+export function projectSourceText(source: string, options: { reader?: ProjectionReader; notes?: CreationNotesOptions; profile?: unknown; tableOfContentsPages?: readonly string[] } = {}): SourceProjection {
   const ast = Markdoc.parse(source);
   const profile = resolveCreationProfile(options.profile);
   applyCreationNotes(ast, options.notes ?? {}, profile);
@@ -848,6 +854,14 @@ export function projectSourceText(source: string, options: { reader?: Projection
   let section = 0;
   let tables = 0;
   let hasTableOfContents = false;
+  let tocPageNumbers = false;
+  let tocEntryCount = 0;
+  // The body index of the paragraph holding each TC entry, in entry order (all entries of one paragraph share it).
+  const tocHolders: number[] = [];
+  const countTcs = (node: MarkdocNode): number => (node.type === 'tag' && node.tag === 'tc' ? 1 : node.children.reduce((sum, child) => sum + (child.type === 'list' ? 0 : countTcs(child)), 0));
+  const hold = (count: number) => {
+    for (let index = 0; index < count; index += 1) tocHolders.push(body.length);
+  };
   const references: string[] = [];
   const notes = new Map<string, ScannedText[]>();
   const bodyXrefs: SourceCrossReference[] = [];
@@ -894,6 +908,7 @@ export function projectSourceText(source: string, options: { reader?: Projection
           reach(item);
           const itemText = textOf(child);
           if (item.attributes.id !== undefined) targets[String(item.attributes.id)] = scanMarks(itemText).text;
+          hold(countTcs(child));
           push(itemText, item, { marker: clauses && ordered ? clauseMarker(depth, n) : listMarker(ordered, depth, n) });
         }
       }
@@ -905,7 +920,10 @@ export function projectSourceText(source: string, options: { reader?: Projection
       case 'center':
       case 'legend':
         if (node.tag === 'legend' && keepsPreviousWithNext('legend', body.at(-1)?.signer ? 'signer' : 'other')) keepPrevious();
-        for (const paragraph of paragraphsOfTag(node)) push(paragraph === node ? node.children.map(textOf).join('') : textOf(paragraph), paragraph);
+        for (const paragraph of paragraphsOfTag(node)) {
+          hold(countTcs(paragraph));
+          push(paragraph === node ? node.children.map(textOf).join('') : textOf(paragraph), paragraph);
+        }
         return;
       case 'paragraph-layout': {
         const style = typeof node.attributes.style === 'string' && Object.hasOwn(profile.paragraphStyles ?? {}, node.attributes.style) ? profile.paragraphStyles![node.attributes.style] : undefined;
@@ -915,6 +933,7 @@ export function projectSourceText(source: string, options: { reader?: Projection
           const own = paragraph === node ? node.children.reduce((sum, child) => sum + authoredTabCount(child), 0) : authoredTabCount(paragraph);
           const offsets = leaders ? authoredTabOffsets(text) : undefined;
           if (offsets?.length) for (const leader of leaders) tabLeaders.add(leader);
+          hold(countTcs(paragraph));
           push(text, paragraph, { layout: sourceParagraphLayout(node, own), ...(offsets?.length ? { leaderTabs: { offsets, leaders } } : {}) });
         }
         return;
@@ -923,6 +942,7 @@ export function projectSourceText(source: string, options: { reader?: Projection
         const name = node.attributes.name !== undefined ? String(node.attributes.name) : paragraphsOfTag(node).map((paragraph) => (paragraph === node ? node.children.map(textOf).join('') : textOf(paragraph))).join('');
         const date = node.attributes.date === undefined ? '' : `\t${String(node.attributes.date)}`;
         if (keepsPreviousWithNext('signer', body.at(-1)?.signer ? 'signer' : 'other')) keepPrevious();
+        hold(countTcs(node));
         push(`${SIGNATURE_LINE}\n${name}${date}`, node);
         body.at(-1)!.signer = true;
         return;
@@ -933,7 +953,10 @@ export function projectSourceText(source: string, options: { reader?: Projection
         let row = 0;
         for (const group of grid?.children ?? []) {
           for (const tr of group.children) {
-            for (const cell of tr.children) push(textOf(cell), cell, { cell: true, table: { id, row } });
+            for (const cell of tr.children) {
+              hold(countTcs(cell));
+              push(textOf(cell), cell, { cell: true, table: { id, row } });
+            }
             row += 1;
           }
         }
@@ -950,13 +973,27 @@ export function projectSourceText(source: string, options: { reader?: Projection
         const heading = runInHeading(node);
         const text = heading && body ? `${heading} ${body}` : heading || body;
         if (node.attributes.id !== undefined) targets[String(node.attributes.id)] = scanMarks(text).text;
+        // Its TC entries, then its own entry as a run-in article or section.
+        hold(countTcs(node) + (runIn.get(node)!.level < 2 ? 1 : 0));
         push(text, node, { marker: runIn.get(node)!.label, ...(runInKeepsWithNext(String(node.attributes.level)) ? { generatedKeepNext: true as const } : {}) });
         return;
       }
-      case 'toc':
+      case 'toc': {
         hasTableOfContents = true;
-        for (const entry of tableOfContentsEntries(ast, headings, runIn)) push(entry, node, { tableOfContents: true });
+        // With page-numbers=true (#1781) each entry reads its text, a tab its style leads with dots, and its page
+        // number: the one the build caches (empty when none was measured).
+        tocPageNumbers = node.attributes['page-numbers'] === true;
+        const entries = tableOfContentsEntries(ast, headings, runIn);
+        tocEntryCount = entries.length;
+        const pages = options.tableOfContentsPages;
+        if (tocPageNumbers && pages && pages.length !== entries.length) throw new Error(`the table of contents lists ${entries.length} entries but ${pages.length} page numbers were supplied`);
+        entries.forEach((entry, index) => push(tocPageNumbers ? `${entry}\t${pages?.[index] ?? ''}` : entry, node, {
+          tableOfContents: true,
+          ...(tocPageNumbers ? { leaderTabs: { offsets: [entry.length], leaders: '.' } } : {}),
+        }));
+        if (tocPageNumbers) tabLeaders.add('.');
         return;
+      }
       case 'section': {
         const { footer, header } = node.attributes;
         const pageNumbers = node.attributes['page-numbers'];
@@ -982,7 +1019,12 @@ export function projectSourceText(source: string, options: { reader?: Projection
     if (sole) tag(sole);
     else if (node.type === 'tag') tag(node);
     else if (node.type === 'list') listItems(node, 0, clauseContext.has(node));
-    else if (node.type === 'blockquote') for (const child of node.children) push(textOf(child), child);
+    else if (node.type === 'blockquote') {
+      for (const child of node.children) {
+        hold(countTcs(child));
+        push(textOf(child), child);
+      }
+    }
     else {
       const label = headings.get(node)?.label;
       reach(node);
@@ -1001,6 +1043,8 @@ export function projectSourceText(source: string, options: { reader?: Projection
       if (node.type === 'heading' && node.attributes.id !== undefined) targets[String(node.attributes.id)] = scanMarks(text).text;
       const level = node.type === 'heading' ? HEADING_FORMAT_LEVELS[Number(node.attributes.level) - 2] : undefined;
       const caps = level !== undefined && profile.headingFormats?.[level]?.caps === true;
+      // Its TC entries and its run-in body's, then its own entry as a `##` or `###` heading: one paragraph holds them all.
+      hold(countTcs(node) + (runInBody === undefined ? 0 : countTcs(runInBody)) + (node.type === 'heading' && Number(node.attributes.level) >= 2 ? 1 : 0));
       push(text, node, {
         ...(label === undefined ? {} : { marker: label }),
         ...(caps ? { caps: true as const, ...(runInBody === undefined ? {} : { capsEnd: scanMarks(heading).text.length }) } : {}),
@@ -1008,6 +1052,7 @@ export function projectSourceText(source: string, options: { reader?: Projection
       });
     }
   }
+  if (tocPageNumbers && tocHolders.length !== tocEntryCount) throw new Error(`the source oracle placed ${tocHolders.length} of ${tocEntryCount} table-of-contents entries`);
   const footnotes = references.map((id) => ({ id, paragraphs: (notes.get(id) ?? []).map((paragraph) => paragraph.text) }));
   const noteXrefs = references.flatMap((id, index) => (notes.get(id) ?? []).flatMap((paragraph, paragraphIndex) =>
     paragraph.xrefs.map((xref): SourceCrossReference => ({ ...xref, story: 'footnote', note: index + 1, paragraph: paragraphIndex }))));
@@ -1038,6 +1083,7 @@ export function projectSourceText(source: string, options: { reader?: Projection
     ...(headers.some((header) => header !== null) ? { headers } : {}),
     ...(firstPage.some((entry) => entry !== null) ? { firstPage } : {}),
     ...(hasTableOfContents ? { tableOfContents: true as const } : {}),
+    ...(tocPageNumbers ? { tableOfContentsPageNumbers: { holders: tocHolders } } : {}),
     ...(tabLeaders.size > 0 ? { tabLeaders: [...tabLeaders].sort() } : {}),
     ...(footnotes.length ? { footnotes } : {}),
     ...(footnoteInventory.length ? { footnoteReferenceInventory: footnoteInventory } : {}),
@@ -1236,6 +1282,13 @@ export type PdfWordComparison = {
     markSplits: Array<{ page: number; words: string }>;
   };
   limitations: string;
+  /**
+   * Only when asked for (`options.locate`, #1781): for each requested body entry, the PDF page (1-based) its first
+   * aligned word is printed on, and that page's number as its section numbers it (`page-number-start` and the
+   * section's numerals, counted from where the aligned words put each section's pages), or null for both when no
+   * word of the entry aligned. Not part of `passed`.
+   */
+  located?: Array<{ entry: number; page: number | null; printed: string | null }>;
 };
 
 /** Brackets a footnote number spliced into the expected text; private-use characters, untouched by NFKC. */
@@ -1348,7 +1401,7 @@ export function capitalsAsShown(text: string): string {
   }).join('');
 }
 
-export function comparePdfWords(source: SourceProjection, pageTexts: readonly string[], layoutTexts?: readonly string[]): PdfWordComparison {
+export function comparePdfWords(source: SourceProjection, pageTexts: readonly string[], layoutTexts?: readonly string[], options: { locate?: readonly number[] } = {}): PdfWordComparison {
   const words = (text: string) => text.normalize('NFKC').split(/[\s\u00a0]+/u).filter(Boolean);
   // A tab leader is drawn as a run of its character joined to the words around the TAB ("Definitions.....17"),
   // or on its own, and pdftotext may break the line on either side of it. Both sides are read as plain words; each
@@ -1586,6 +1639,43 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
     return { read, split };
   };
 
+  /**
+   * Where each requested body entry is printed (#1781): the physical page of its first aligned word, so the contents
+   * page, whose entries are body entries of their own, never stands in for a heading. Each page's number follows from
+   * the section the aligned words put it in: a page with none continues the page before; the first page and each
+   * page that starts a section take that section's `page-number-start`, any other page one more than the page
+   * before; and the section's numerals write it.
+   */
+  const locateEntries = (
+    entries: readonly number[],
+    aligned: ReadonlyArray<Op<ExpectedToken, PdfPiece>>,
+    pdf: readonly PdfPiece[],
+    pageSections: ReadonlyArray<number | undefined>,
+  ): NonNullable<PdfWordComparison['located']> => {
+    const printed: string[] = [];
+    let section = 0;
+    let value = 0;
+    pageSections.forEach((own, page) => {
+      const next = own ?? section;
+      const declared = numbering?.[Math.min(next, numbering.length - 1)];
+      if (page === 0) value = numbering?.[0]?.start ?? 1;
+      else if (next !== section) value = declared?.start ?? value + 1;
+      else value += 1;
+      section = next;
+      printed.push(pageNumeral(value, declared?.numeral ?? 'decimal'));
+    });
+    const firstPage = new Map<number, number>();
+    for (const op of aligned) {
+      if (op.kind !== 'equal') continue;
+      const entry = expected[op.ai!]!.entry;
+      if (!firstPage.has(entry)) firstPage.set(entry, pdf[op.bi!]!.physicalPage);
+    }
+    return entries.map((entry) => {
+      const page = firstPage.get(entry);
+      return page === undefined ? { entry, page: null, printed: null } : { entry, page: page + 1, printed: printed[page] ?? null };
+    });
+  };
+
   // Align the PDF words with the source, then explain page breaks and footnote placement.
   type Recovered = Pick<PdfWordComparison['knownGenerated'], 'joinedLines' | 'wrappedHyphens'>;
   /**
@@ -1760,6 +1850,192 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
     }
     return out;
   };
+  /**
+   * The alignment with its leaders explained (#1781). A word the source repeats can be matched to either copy at no
+   * cost: a contents entry whose leader is glued to its words ("Alpha.....2") may leave its words matched to the
+   * PDF copy of its heading, or its page number to a heading spelled like it, so the glued token and the words it
+   * holds fall in different runs `explainLeaders` reads apart. When the alignment as found leaves words unexplained
+   * and the source has a TAB with a leader, the words are aligned again against the PDF tokens split at each run of
+   * leader characters ("Alpha", ".....", "2"), so one glued token holds every word it shows; the leader pieces match
+   * nothing. Each token with a piece so matched is then read whole again, as one extra token with the source words
+   * its pieces matched missing beside it, for `explainLeaders` to read under its own rules, glue included. That
+   * alignment is kept only when it leaves fewer operations unexplained; tokens compared as pieces are never split.
+   */
+  const sourceLeaders = new Set([...leaderAfterToken.values(), ...leaderBeforeToken.values()].join(''));
+  const sourceWordSet = new Set(expected.map((token) => token.word));
+  // Only a paragraph with a TAB of its own with a leader prints a leader beside its words.
+  const leaderEntries = new Set([...leaderAfterToken.keys(), ...leaderBeforeToken.keys()].map((index) => expected[index]!.entry));
+  const leaderWordSet = new Set(expected.filter((token) => leaderEntries.has(token.entry)).map((token) => token.word));
+  // By iteration: a paragraph can hold more words than a call takes arguments.
+  let longestLeaderWord = 0;
+  for (const word of leaderWordSet) longestLeaderWord = Math.max(longestLeaderWord, Array.from(word).length);
+  /** A word made only of leader characters ("..."), which a leader run can also spell. */
+  const allLeader = (word: string) => word !== '' && Array.from(word).every((char) => sourceLeaders.has(char));
+  /**
+   * A token's pieces, word pieces and runs of leader characters in turn, or undefined when it is a source word or
+   * holds no leader beside other text. A source word may hold leader characters itself ("1.1", "Alpha."), so the
+   * cuts are chosen to cover the most characters with words of paragraphs that have a TAB with a leader, then with
+   * the fewest leader runs
+   * ("1.1.....1" as "1.1", ".....", "1"; "Alpha......" as "Alpha.", ".....").
+   */
+  const leaderPieces = (word: string): Array<{ text: string; leader: boolean }> | undefined => {
+    if (sourceWordSet.has(word)) return undefined;
+    const chars = Array.from(word);
+    const isLeader = (char: string) => sourceLeaders.has(char);
+    if (!chars.some(isLeader)) return undefined;
+    const leadersBefore = [0];
+    for (const char of chars) leadersBefore.push(leadersBefore.at(-1)! + (isLeader(char) ? 1 : 0));
+    // Cuts only at the ends of the token and beside a leader character, within the longest such word of either end of
+    // a run of them (a word can take no more of a run), so a long leader costs no more than a short one.
+    const cutSet = new Set([0, chars.length]);
+    for (let start = 0; start < chars.length;) {
+      if (!isLeader(chars[start]!)) {
+        start += 1;
+        continue;
+      }
+      let end = start;
+      while (end < chars.length && isLeader(chars[end]!)) end += 1;
+      for (let at = start; at <= end; at += 1) if (at - start <= longestLeaderWord || end - at <= longestLeaderWord) cutSet.add(at);
+      start = end;
+    }
+    const cuts = [...cutSet].sort((a, b) => a - b);
+    type Best = { covered: number; runs: number; from: number; kind: 'word' | 'leader' } | undefined;
+    // best[k][kind]: the best cut of the first cuts[k] characters whose last piece is of that kind.
+    const best: Array<{ word: Best; leader: Best }> = cuts.map(() => ({ word: undefined, leader: undefined }));
+    const better = (a: Best, covered: number, runs: number) => a === undefined || covered > a.covered || (covered === a.covered && runs < a.runs);
+    for (let j = 1; j < cuts.length; j += 1) {
+      for (let i = 0; i < j; i += 1) {
+        const from = cuts[i]!;
+        const to = cuts[j]!;
+        // Only a piece no longer than the longest such word can be one.
+        const piece = to - from <= longestLeaderWord ? chars.slice(from, to).join('') : '';
+        // A word piece follows a leader run or starts the token.
+        const afterLeader = i === 0 ? { covered: 0, runs: 0 } : best[i]!.leader;
+        if (afterLeader) {
+          const covered = afterLeader.covered + (leaderWordSet.has(piece) ? to - from : 0);
+          if (better(best[j]!.word, covered, afterLeader.runs)) best[j]!.word = { covered, runs: afterLeader.runs, from: i, kind: 'word' };
+        }
+        // A leader run follows a word piece or starts the token.
+        const afterWord = i === 0 ? { covered: 0, runs: 0 } : best[i]!.word;
+        if (afterWord && leadersBefore[to]! - leadersBefore[from]! === to - from) {
+          if (better(best[j]!.leader, afterWord.covered, afterWord.runs + 1)) best[j]!.leader = { covered: afterWord.covered, runs: afterWord.runs + 1, from: i, kind: 'leader' };
+        }
+      }
+    }
+    const last = best.length - 1;
+    const end = [best[last]!.word, best[last]!.leader].reduce<Best>((a, b) => (b && better(a, b.covered, b.runs) ? b : a), undefined);
+    if (!end || end.runs === 0) return undefined;
+    const pieces: Array<{ text: string; leader: boolean }> = [];
+    let at = last;
+    let kind: 'word' | 'leader' = end.kind;
+    while (at > 0) {
+      const step = best[at]![kind]!;
+      pieces.unshift({ text: chars.slice(cuts[step.from]!, cuts[at]!).join(''), leader: kind === 'leader' });
+      at = step.from;
+      kind = kind === 'word' ? 'leader' : 'word';
+    }
+    return pieces;
+  };
+  const unexplainedCount = (ops: ReadonlyArray<Op<ExpectedToken, PdfPiece>>) => ops.filter((op) => op.kind !== 'equal').length;
+  const leastUnexplained = (
+    found: { ops: Array<Op<ExpectedToken, PdfPiece>>; markSplits: Array<{ page: number; words: string }> },
+    pdf: readonly PdfPiece[],
+  ): { ops: Array<Op<ExpectedToken, PdfPiece>>; markSplits: Array<{ page: number; words: string }> } => {
+    const explained = explainLeaders(found.ops, pdf);
+    if (unexplainedCount(explained) === 0 || sourceLeaders.size === 0) return { ops: explained, markSplits: found.markSplits };
+    // Each split piece: its word, the token index in `pdf` it comes from, and whether it is a leader run.
+    const split: Array<{ word: string; from: number; leader: boolean; cut?: true }> = [];
+    const wholeTokens = new Set<number>();
+    pdf.forEach((token, index) => {
+      const pieces = token.piece ? undefined : leaderPieces(token.word);
+      if (!pieces) split.push({ word: token.word, from: index, leader: false });
+      else {
+        wholeTokens.add(index);
+        // A piece is a leader run as the cut reads it: a word piece may be made of leader characters too ("...").
+        for (const piece of pieces) split.push({ word: piece.text, from: index, leader: piece.leader, cut: true });
+      }
+    });
+    if (wholeTokens.size === 0) return { ops: explained, markSplits: found.markSplits };
+    // A source word made only of leader characters ("...") never pairs with a piece cut from a glued token: a leader
+    // run spells it as well, so such a contents page fails closed rather than read a leader as a missing word.
+    const aligned = myersDiff(expected, split, (x, y) => !y.leader && x.word === y.word && !(y.cut && allLeader(x.word)));
+    if (!aligned) return { ops: explained, markSplits: found.markSplits };
+    // Read whole again: an unsplit token keeps its match; a split token is one extra token, at its first piece, and
+    // each source word matched to one of its pieces is missing there.
+    const whole: Array<Op<ExpectedToken, PdfPiece>> = [];
+    const placed = new Set<number>();
+    for (const op of aligned) {
+      const from = op.bi === undefined ? undefined : split[op.bi]!.from;
+      if (from !== undefined && !wholeTokens.has(from)) {
+        whole.push(op.kind === 'equal' ? { kind: 'equal', a: op.a, b: pdf[from], ai: op.ai, bi: from } : { kind: 'insert', b: pdf[from], bi: from });
+        continue;
+      }
+      if (from !== undefined && !placed.has(from)) {
+        placed.add(from);
+        whole.push({ kind: 'insert', b: pdf[from], bi: from });
+      }
+      if (op.kind !== 'insert') whole.push({ kind: 'delete', a: op.a, ai: op.ai });
+    }
+    const refit = piecesFit(whole, expected, pdf);
+    const reexplained = explainLeaders(refit.ops, pdf);
+    return unexplainedCount(reexplained) < unexplainedCount(explained)
+      ? { ops: widenUnexplained(refit.ops, reexplained, pdf), markSplits: refit.markSplits }
+      : { ops: widenUnexplained(found.ops, explained, pdf), markSplits: found.markSplits };
+  };
+  /**
+   * The last resort for a spelling still read two ways ("Alpha........." as "Alpha" or "Alpha." and a leader): in
+   * the alignment before leaders are explained, where every source word and PDF token appears once, each run of
+   * operations left unexplained takes in up to WIDEN matched words on each side, read as missing and extra again,
+   * and `explainLeaders` reads the whole alignment again; the result is kept only when fewer operations stay
+   * unexplained, so every word it matches passes `explainLeaders`' own rules. Bounded by MAX_WIDENINGS readings. A
+   * window holding a source word made only of leader characters ("## ...") is never widened: there a leader can be
+   * read as that word, and a missing word as a leader not drawn.
+   */
+  const WIDEN = 6;
+  const MAX_WIDENINGS = 200;
+  const touchesLeader = (op: Op<ExpectedToken, PdfPiece>) => op.kind !== 'insert' && (leaderAfterToken.has(op.ai!) || leaderBeforeToken.has(op.ai!) || leaderAfterToken.has(op.ai! - 1));
+  const widenUnexplained = (raw: Array<Op<ExpectedToken, PdfPiece>>, explainedRaw: Array<Op<ExpectedToken, PdfPiece>>, pdf: readonly PdfPiece[]): Array<Op<ExpectedToken, PdfPiece>> => {
+    let current = raw;
+    let explained = explainedRaw;
+    let cursor = 0;
+    for (let attempts = 0; attempts < MAX_WIDENINGS;) {
+      // Where, in the alignment before explanation, the next operation left unexplained sits.
+      const position = new Map<string, number>();
+      current.forEach((op, index) => {
+        if (op.kind === 'delete') position.set(`d${op.ai}`, index);
+        if (op.kind === 'insert') position.set(`i${op.bi}`, index);
+      });
+      const pending = explained.flatMap((op) => (op.kind === 'equal' ? [] : [position.get(op.kind === 'delete' ? `d${op.ai}` : `i${op.bi}`)!])).filter((index) => index >= cursor).sort((a, b) => a - b);
+      if (pending.length === 0) break;
+      const at = pending[0]!;
+      let end = at;
+      while (end < current.length && current[end]!.kind !== 'equal') end += 1;
+      let improved = false;
+      for (let width = 1; width <= WIDEN && attempts < MAX_WIDENINGS && !improved; width += 1) {
+        let left = at;
+        while (left > 0 && current[left - 1]!.kind !== 'equal') left -= 1;
+        for (let taken = 0; left > 0 && taken < width; left -= 1) if (current[left - 1]!.kind === 'equal') taken += 1;
+        let right = end;
+        for (let taken = 0; right < current.length && taken < width; right += 1) if (current[right]!.kind === 'equal') taken += 1;
+        const window = current.slice(left, right);
+        // A word made only of leader characters reads as a leader as well as a word: such a window is left as it is.
+        if (!window.some(touchesLeader) || window.some((op) => op.kind !== 'insert' && allLeader(op.a!.word))) continue;
+        attempts += 1;
+        const apart = window.flatMap((op): Array<Op<ExpectedToken, PdfPiece>> => (op.kind === 'equal' ? [{ kind: 'delete', a: op.a, ai: op.ai }, { kind: 'insert', b: op.b, bi: op.bi }] : [op]));
+        // Missing words before extra tokens within the window, each in order, as the alignment writes a run.
+        const candidate = [...current.slice(0, left), ...apart.filter((op) => op.kind === 'delete'), ...apart.filter((op) => op.kind === 'insert'), ...current.slice(right)];
+        const reread = explainLeaders(candidate, pdf);
+        if (unexplainedCount(reread) < unexplainedCount(explained)) {
+          current = candidate;
+          explained = reread;
+          improved = true;
+          cursor = left;
+        }
+      }
+      if (!improved) cursor = end;
+    }
+    return explained;
+  };
   type Evaluation = { result: PdfWordComparison; extraIdx: number[]; pdf: PdfPiece[]; ops: Array<Op<ExpectedToken, PdfPiece>> | null };
   const evaluate = (read: readonly PdfToken[], split: ReturnType<typeof joinSplitRows>, recovered: Recovered): Evaluation => {
     const pdf: PdfPiece[] = read.flatMap((token, index) => {
@@ -1770,14 +2046,16 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
       const raw = myersDiff(expected, pdf, (x, y) => x.word === y.word);
       return raw ? piecesFit(raw, expected, pdf) : undefined;
     })();
-    const ops = fit ? explainLeaders(fit.ops, pdf) : null;
-    const markSplits = fit?.markSplits ?? [];
+    const chosen = fit ? leastUnexplained(fit, pdf) : undefined;
+    const ops = chosen ? chosen.ops : null;
+    const markSplits = chosen?.markSplits ?? [];
 
     const missing = new Set<number>();
     const extraIdx: number[] = [];
     const footerMismatches: PdfWordComparison['footerMismatches'] = [];
     const unverifiedTableHeaders: PdfWordComparison['unverifiedTableHeaders'] = [];
     const repeatedTableHeaders: PdfWordComparison['knownGenerated']['repeatedTableHeaders'] = [];
+    let located: PdfWordComparison['located'];
     if (ops) {
       const firstOnPage: Array<number | undefined> = pages.map(() => undefined);
       const lastOnPage: Array<number | undefined> = pages.map(() => undefined);
@@ -1810,6 +2088,7 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
       const pageSections: Array<number | undefined> = pages.map(() => undefined);
       for (const { index, page } of aligned) pageSections[page] ??= source.body[expected[index]!.entry]?.section ?? 0;
       footerMismatches.push(...pageNumberSequenceMismatches(pageSections));
+      if (options.locate) located = locateEntries(options.locate, ops, pdf, pageSections);
       unverifiedTableHeaders.push(...model.unverified);
       repeatedTableHeaders.push(...model.repeated);
     } else {
@@ -1862,6 +2141,7 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
         markSplits,
       },
       limitations: source.headers || source.firstPage ? `${PDF_WORD_LIMITATIONS} ${PDF_HEADER_LIMITATIONS}` : PDF_WORD_LIMITATIONS,
+      ...(options.locate ? { located: located ?? options.locate.map((entry) => ({ entry, page: null, printed: null })) } : {}),
     };
     return { result, extraIdx, pdf, ops };
   };

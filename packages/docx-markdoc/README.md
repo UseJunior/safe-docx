@@ -1581,6 +1581,36 @@ such as an unclosed tag, and headings below `###`.
   Engagement"), and each `{% tc level=1 %}…{% /tc %}` entry, whose content also
   shows where it sits. The build checks the cached entries against the
   document's TC fields (`checks.tableOfContents`), so a stale one fails.
+  `{% toc page-numbers=true /%}` adds page numbers: the field is
+  `TOC \f \l "1-3"`, each entry ends in a tab, which the `toc 1`–`toc 3`
+  styles lead with dots to a right tab at the right margin, and a
+  `PAGEREF _Toc… \h` field to a hidden bookmark on the paragraph holding the
+  entry's TC field. The page numbers come from the LibreOffice render the PDF
+  check makes: the first build caches none, each later build caches the page
+  each heading was printed on in the render before (in its section's
+  numerals, restarts included), and the build stops when a render prints
+  every heading on the page its DOCX caches. The published PDF is that last
+  render, and the PDF word check expects each number after its leader. When
+  three renders do not agree, or a heading cannot be found in the PDF, the
+  build fails with `CREATION_PDF_TOC_PAGES_MISMATCH` and publishes nothing;
+  `pdf.tableOfContentsPages` in the certificate or failure report gives each
+  entry's PDF page, printed number and cached number. A number is the page
+  where the heading's paragraph starts; Word's own "Update entire table"
+  takes it from the TC field at the end of that paragraph, which differs only
+  when the paragraph itself breaks across pages. A contents entry made only
+  of the leader's character (a heading `...`) reads the same as a leader in
+  the PDF text, so the word check may fail such a document rather than
+  guess. The pagination is
+  LibreOffice's, and Word may lay the document out differently; updating
+  fields in Word recomputes the numbers. With `--no-pdf`, or without
+  LibreOffice or pdftotext (and no `--require-pdf`), the DOCX is still built,
+  every page number is empty, and the build warns
+  `TOC_PAGE_NUMBERS_NOT_CACHED` (also when a later render does not run, as
+  none of the measured numbers is then confirmed): the reader fills them by updating fields
+  (in Word, Update Field, then Update page numbers only). No field is marked
+  dirty, so Word opens the file without a prompt. The certificate records the
+  cached numbers (`tableOfContentsPages`), and `pull` rebuilds with them;
+  page numbers Word updated in the edited DOCX are not edits.
 - `{% page-break /%}` starts the next block on a new page.
 - `{% section %}` starts a next-page section. With no `footer` or
   `page-numbers` attribute, the section keeps the previous section's footer.

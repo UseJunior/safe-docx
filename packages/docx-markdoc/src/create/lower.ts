@@ -162,10 +162,25 @@ export type CreationLowering = {
    * alone instead, and why. They never change the document; see `run-in-headings.ts`.
    */
   runInHeadings: RunInHeadingWarning[];
+  /**
+   * Present with `{% toc page-numbers=true /%}` (#1781): how many entries the table of contents lists, and the page
+   * number cached in each entry's PAGEREF field, in entry order, or null when none was supplied (each result is then
+   * empty until the reader updates fields).
+   */
+  tableOfContentsPages?: { entries: number; cached: string[] | null; line?: number };
 };
 
-/** Options of {@link lowerCreationMarkdoc} that change what it reports, never what it renders. */
+/**
+ * Options of {@link lowerCreationMarkdoc}. Each changes what it reports, never what it renders, except
+ * `tableOfContentsPages`, which supplies the page numbers a page-numbered table of contents caches.
+ */
 export type CreationLoweringOptions = {
+  /**
+   * With `{% toc page-numbers=true /%}` (#1781): the page number each table-of-contents entry's PAGEREF field
+   * caches, in entry order, as a reader shows it (in the numerals of the entry's section). create measures them from
+   * its LibreOffice render; without them every cached result is empty. There must be one per entry.
+   */
+  tableOfContentsPages?: readonly string[];
   /**
    * `--warn-on-bare-xref` and `--fail-on-bare-xref` (#1741): scan the source for section and article references
    * typed as plain text and report them in `bareReferences`. Off by default,
@@ -315,6 +330,7 @@ function runText(runs: InlineSpec[], references: ReferenceTexts = NO_REFERENCES,
     if (run.kind === 'tab') return '\t';
     if (run.kind === 'break') return '\n';
     if (run.kind === 'footnote' || run.kind === 'tableOfContentsEntry' || run.kind === 'commentRange') return '';
+    if (run.kind === 'pageReference') return run.cachedResult;
     if (run.kind === 'crossReference') {
       const target = references.texts.get(run.bookmark);
       const shown = run.show === 'text' ? target?.text
@@ -659,10 +675,22 @@ function sectionPageNumbering(footer: FooterDeclaration | undefined, start: numb
  * the `toc n` style of its level, its text the entry's. This is what Word
  * and LibreOffice list when they update a `TOC \f \l "1-3" \n` field: the
  * TC entries' text, without page numbers.
+ *
+ * With `page-numbers=true` (#1781) the field is `TOC \f \l "1-3"`, each
+ * paragraph holding a TC entry gets a hidden `_Toc` bookmark (numbered in
+ * document order), and each entry's text is followed by a tab, which the
+ * style's right tab leads with dots to the margin, and a PAGEREF field to
+ * its paragraph's bookmark, caching `pages[i]` (empty without pages). The
+ * bookmark encloses the paragraph from its start, so the number is the page
+ * where the heading starts.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.16.5.68
+ * @conformance ECMA-376 edition 5, Part 1 § 17.16.5.45
  */
-function fillTableOfContents(sections: SectionSpec[], theme: CreationTheme, references: ReferenceTexts): { placeholder: ParagraphSpec; paragraphs: ParagraphSpec[] } | undefined {
+function fillTableOfContents(sections: SectionSpec[], theme: CreationTheme, references: ReferenceTexts, pageNumbers = false, pages?: readonly string[]): { placeholder: ParagraphSpec; paragraphs: ParagraphSpec[] } | undefined {
   if (!theme.tableOfContents) return undefined;
-  const entries: Array<{ text: string; level: number }> = [];
+  const entries: Array<{ text: string; level: number; bookmark?: string }> = [];
+  const bookmarks = new Map<ParagraphSpec, string>();
   let placeholder: { blocks: BlockSpec[]; index: number } | undefined;
   const visit = (blocks: BlockSpec[]) => {
     blocks.forEach((block, index) => {
@@ -675,19 +703,28 @@ function fillTableOfContents(sections: SectionSpec[], theme: CreationTheme, refe
         if (run.kind !== 'tableOfContentsEntry') continue;
         const label = theme.numberedEntries.has(run) ? references.labels?.get(block) : undefined;
         if (label !== undefined) run.text = `${label} ${run.text}`;
-        entries.push({ text: run.text, level: run.level });
+        if (pageNumbers && !bookmarks.has(block)) {
+          const name = `_Toc${String(bookmarks.size + 1).padStart(9, '0')}`;
+          bookmarks.set(block, name);
+          block.tableOfContentsBookmark = name;
+        }
+        entries.push({ text: run.text, level: run.level, ...(pageNumbers ? { bookmark: bookmarks.get(block)! } : {}) });
       }
     });
   };
   for (const section of sections) visit(section.blocks);
   if (!placeholder) throw new Error('a {% toc /%} did not render its placeholder');
+  if (pages && pages.length !== entries.length) throw new Error(`the table of contents lists ${entries.length} entries but ${pages.length} page numbers were supplied`);
   // Validation requires at least one entry.
   const paragraphs: ParagraphSpec[] = entries.map((entry, index) => ({
     kind: 'paragraph',
     styleId: TOC_STYLES[entry.level - 1]!,
-    runs: [{ kind: 'text', text: entry.text }],
+    runs: [
+      { kind: 'text', text: entry.text },
+      ...(entry.bookmark === undefined ? [] : [{ kind: 'tab' as const }, { kind: 'pageReference' as const, bookmark: entry.bookmark, cachedResult: pages?.[index] ?? '' }]),
+    ],
     ...(index === 0 || index === entries.length - 1
-      ? { tableOfContents: { ...(index === 0 ? { opens: { levels: { from: 1, to: TOC_STYLES.length } } } : {}), ...(index === entries.length - 1 ? { closes: true as const } : {}) } }
+      ? { tableOfContents: { ...(index === 0 ? { opens: { levels: { from: 1, to: TOC_STYLES.length }, ...(pageNumbers ? { pageNumbers: true as const } : {}) } } : {}), ...(index === entries.length - 1 ? { closes: true as const } : {}) } }
       : {}),
   }));
   const replaced = placeholder.blocks[placeholder.index] as ParagraphSpec;
@@ -770,7 +807,10 @@ export function lowerCreationMarkdoc(source: string, profileInput?: unknown, not
   }
 
   const theme = new CreationTheme(profile, frontmatter.fillIns ?? 'markup', frontmatter.headingNumbers);
-  theme.tableOfContents = ast.children.some((node) => (node.type === 'tag' ? node : soleInlineTag(node))?.tag === 'toc');
+  const tocTag = ast.children.map((node) => (node.type === 'tag' ? node : soleInlineTag(node))).find((tag) => tag?.tag === 'toc');
+  theme.tableOfContents = tocTag !== undefined;
+  // `{% toc page-numbers=true /%}` (#1781): a page number after each entry, cached from options.tableOfContentsPages.
+  const tocPageNumbers = tocTag?.attributes['page-numbers'] === true;
   // Comments mode: each anchor's comments carry the document's author and creation date, never the clock.
   const createdIso = frontmatter.date ? creationTimestamp(frontmatter.date) : CREATION_EPOCH_ISO;
   const anchorNotes = new Map([...notes.comments].map(([id, texts]) => [id, texts.map((text) => ({ text, ...(frontmatter.author ? { author: frontmatter.author } : {}), dateIso: createdIso }))]));
@@ -854,7 +894,7 @@ export function lowerCreationMarkdoc(source: string, profileInput?: unknown, not
     effective.push({ ...(header ? { header } : {}), ...(footer ? { footer } : {}) });
   }
   const firstPageOff = (index: number) => effective[index]!.header?.first !== undefined || effective[index]!.footer?.first !== undefined;
-  const styles = creationStyles(profile, { header: sections.some((section) => section.header !== undefined), tableOfContents: theme.tableOfContents });
+  const styles = creationStyles(profile, { header: sections.some((section) => section.header !== undefined), tableOfContents: theme.tableOfContents, tableOfContentsPageNumbers: tocPageNumbers });
   const specSections: SectionSpec[] = sections.map((section, index) => {
     const blocks = section.entries.flatMap((entry) => entry.blocks);
     const isFinal = index === sections.length - 1;
@@ -886,7 +926,7 @@ export function lowerCreationMarkdoc(source: string, profileInput?: unknown, not
   // The numbers xref would show, from the same computation that writes each REF field's cached result.
   const numberedTargets = bareText.length === 0 ? [] : [...references.texts].flatMap(([bookmark, text]) => (text.full === undefined ? [] : [{ id: targetIds.get(bookmark) ?? bookmark, full: text.full }]));
   const bareReferences = resolveBareReferences(bareText, numberedTargets);
-  const toc = fillTableOfContents(specSections, theme, references);
+  const toc = fillTableOfContents(specSections, theme, references, tocPageNumbers, options.tableOfContentsPages);
   if (toc) {
     // The entry that rendered the placeholder holds its paragraphs too, for `paragraphEntries`.
     const entry = sections.flatMap((section) => section.entries).find((candidate) => candidate.blocks.includes(toc.placeholder))!;
@@ -970,5 +1010,6 @@ export function lowerCreationMarkdoc(source: string, profileInput?: unknown, not
     },
     bareReferences,
     runInHeadings: runIn.warnings,
+    ...(toc && tocPageNumbers ? { tableOfContentsPages: { entries: toc.paragraphs.length, cached: options.tableOfContentsPages ? [...options.tableOfContentsPages] : null, ...(lineOf(tocTag!) === undefined ? {} : { line: lineOf(tocTag!)! }) } } : {}),
   };
 }

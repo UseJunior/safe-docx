@@ -108,6 +108,7 @@ export {
   CROSS_REFERENCE_SHOWS,
   tableOfContentsEntryInstruction,
   tableOfContentsInstruction,
+  pageReferenceInstruction,
 } from './generation/index.js';
 
 export {
@@ -144,6 +145,7 @@ export type {
   StyleSpec,
   TableBorders,
   TableCellSpec,
+  PageReferenceSpec,
   TableOfContentsEntrySpec,
   TableOfContentsFieldSpec,
   TableRowSpec,

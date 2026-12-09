@@ -1769,7 +1769,7 @@ part: 1
 section: "17.16.5.45"
 url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
 schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:instrText
-verifiedBy: packages/docx-core/src/shared/field-semantics.ts; packages/docx-core/src/shared/field-semantics.test.ts; packages/docx-core/src/primitives/field_evaluation.ts; packages/docx-core/test-primitives/field_evaluation.test.ts; packages/docx-compare/src/fieldComparisonSemantics.ts; packages/docx-compare/src/fieldComparisonSemantics.test.ts; packages/docx-compare/src/tagged/opaquePassthrough.ts; packages/docx-compare/src/tagged/ancillaryFieldSafety.ts; packages/docx-compare/src/tagged/ancillaryFieldSafety.test.ts; packages/docx-compare/src/tagged/taggedTreeSerializer.test.ts
+verifiedBy: packages/docx-core/src/shared/field-semantics.ts; packages/docx-core/src/shared/field-semantics.test.ts; packages/docx-core/src/primitives/field_evaluation.ts; packages/docx-core/test-primitives/field_evaluation.test.ts; packages/docx-compare/src/fieldComparisonSemantics.ts; packages/docx-compare/src/fieldComparisonSemantics.test.ts; packages/docx-compare/src/tagged/opaquePassthrough.ts; packages/docx-compare/src/tagged/ancillaryFieldSafety.ts; packages/docx-compare/src/tagged/ancillaryFieldSafety.test.ts; packages/docx-compare/src/tagged/taggedTreeSerializer.test.ts; packages/docx-core/src/generation/emit/run.ts; packages/docx-core/src/generation/validate-spec.ts; packages/docx-core/src/generation/generation-toc-page-numbers.test.ts; packages/docx-markdoc/src/create/toc-page-numbers.ts; packages/docx-markdoc/src/create/toc-page-numbers.test.ts
 ```
 
 Tagged main-document publication classifies a self-contained PAGEREF instruction
@@ -1780,6 +1780,15 @@ opt-in refresh primitive can mark its begin marker dirty for a layout-capable
 host, and TOC comparison uses the same instruction classifier to distinguish
 its volatile cached result. The unchanged-publication invariant does not claim
 pagination, cached-result correctness, or complete field-engine equivalence.
+
+PAGEREF "inserts the number of the page containing the specified bookmark", and
+`\h` "inserts a hyperlink to the bookmarked paragraph". Generation writes a
+`pageReference` inline as `PAGEREF <bookmark> \h` with the caller's cached
+result, only inside a table of contents opened with page numbers and only to a
+declared `_Toc` bookmark. Generation does not paginate either: docx-markdoc
+`create` measures each number from its LibreOffice render (the page on which
+the bookmarked paragraph starts), rebuilds with it until a render agrees, and
+otherwise fails; without a render the result is left empty.
 
 ## [ECMA-PART1-17-16-5-63] TC field emission for table-of-contents entries
 
@@ -1810,7 +1819,7 @@ part: 1
 section: "17.16.5.68"
 url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
 schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:instrText
-verifiedBy: packages/docx-core/src/generation/emit/run.ts; packages/docx-core/src/generation/emit/paragraph.ts; packages/docx-core/src/generation/validate-spec.ts; packages/docx-core/src/generation/generation-table-of-contents.test.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/table-of-contents.test.ts
+verifiedBy: packages/docx-core/src/generation/emit/run.ts; packages/docx-core/src/generation/emit/paragraph.ts; packages/docx-core/src/generation/validate-spec.ts; packages/docx-core/src/generation/generation-table-of-contents.test.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/table-of-contents.test.ts; packages/docx-core/src/generation/generation-toc-page-numbers.test.ts; packages/docx-markdoc/src/create/toc-page-numbers.test.ts
 ```
 
 A TOC field "builds a table of contents ... using the entries specified by TC
@@ -1823,6 +1832,10 @@ update. Omitting page numbers keeps the result independent of page layout.
 `\f` is written without its identifier argument, so it selects the TC entries
 that carry no `\f` of their own; LibreOffice 26.2 lists exactly those entries when
 it updates the index (verified headless). Word's update was not checked here.
+With `pageNumbers`, generation writes `TOC \f \l "1-N"`, without `\n`, which
+"without page numbers" otherwise omits; each cached entry then ends in a tab
+and a PAGEREF field to the `_Toc` bookmark of the paragraph holding its TC
+entry, the form Word's own update writes, so an update keeps the page numbers.
 
 ## [ECMA-PART1-17-16-5-51] REF field instruction classification and preservation
 
