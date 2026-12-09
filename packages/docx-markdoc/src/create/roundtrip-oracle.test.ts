@@ -504,6 +504,9 @@ describe('Traceability: independent round-trip oracle for created documents', ()
       expect(comparePdfWords(apostrophe, ["Start '\ntis End\n"]).passed).toBe(true);
       expect(comparePdfWords(apostrophe, ["Start ' \ntis End\n"]).passed).toBe(false);
       expect(comparePdfWords(dashed, pages('The parties will re- ', 'evaluate the plan.')).passed).toBe(false);
+      // Any space the words are split on counts, including one Unicode normalization keeps (U+1680, peer review round 6).
+      expect(comparePdfWords(apostrophe, ["Start '\u1680\ntis End\n"]).passed).toBe(false);
+      expect(comparePdfWords(pair, pages('between the landlord and [Alpha]\u1680', '[the Beta Company], as tenant.')).passed).toBe(false);
       // Control: a source that spaces the mark from the word matches it across the break with nothing rejoined.
       const spacedMark: SourceProjection = { body: [{ text: 'Start.' }, { text: 'The period ending on the date (the " Lookback Date") applies.' }, { text: 'End.' }], footers: [[PAGE_NUMBER_FIELD]] };
       expect(comparePdfWords(spacedMark, pages('The period ending on the date (the "', 'Lookback Date") applies.'))).toMatchObject({ passed: true, knownGenerated: { wrappedHyphens: [] } });

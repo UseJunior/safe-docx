@@ -2147,12 +2147,12 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
   };
 
   // Per page body word: whether it is the last word of its line in the raw text. pdftotext builds raw lines from
-  // glyph baselines, so a line end there is where the PDF breaks the line. A word followed by a space before the
-  // line ends is not counted: the space is in the text layer, so the line breaks between words, not inside one
+  // glyph baselines, so a line end there is where the PDF breaks the line. A word followed by a space (anything
+  // `words` splits on) before the line ends is not counted: the space is in the text layer, so the line breaks between words, not inside one
   // (pdftotext does not otherwise end a raw line with a space). If a page's lines do not tokenize to its words, no
   // word on it counts as ending a line.
   const bodyLineEnds = pageTexts.map((text, page) => {
-    const ends = text.normalize('NFKC').split('\n').flatMap((line) => words(line).map((_, at, all) => at === all.length - 1 && !/[ \t\u00a0]$/u.test(line)));
+    const ends = text.normalize('NFKC').split('\n').flatMap((line) => words(line).map((_, at, all) => at === all.length - 1 && !/[\s\u00a0]$/u.test(line)));
     if (ends.length !== words(text).length) return bodies[page]!.map(() => false);
     const offset = regions[page]!.length + headRuns[page]!.length;
     return ends.slice(offset, offset + bodies[page]!.length);
