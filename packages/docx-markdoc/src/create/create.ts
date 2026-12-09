@@ -7,7 +7,7 @@ import { importDocxToMarkdoc } from '../import.js';
 import { requireMarkdoc } from '../markdoc.js';
 import { ORACLE_NORMALIZATION, PAGE_COUNT_FIELD, PAGE_NUMBER_FIELD, compareParagraphs, normalizeOracleText, projectSourceText, sourceCrossReferenceForm, type PageNumeral, type SequenceComparison, type SourceCrossReference, type SourceProjection } from './oracle.js';
 import { bareCrossReferenceError } from './bare-references.js';
-import { CREATION_EPOCH_ISO, FOOTNOTE_MARK_SPACE, lowerCreationMarkdoc, type CreationLowering, type CreationProjection, type FirstPageProjection, type FooterProjection } from './lower.js';
+import { CREATION_EPOCH_ISO, FOOTNOTE_MARK_SPACE, lowerCreationMarkdoc, type CreationLowering, type CreationLoweringOptions, type CreationProjection, type FirstPageProjection, type FooterProjection } from './lower.js';
 import { readCreatedDocx, type CreationReadback, type HeadingRunReadback } from './readback.js';
 import { CREATION_STYLE, HEADING_FORMAT_LEVELS, HOUSE_PARAGRAPH_STYLE_IDS, TOC_STYLES, crossReferenceStyleId, headingLevelFormatting, profileStyleIds, resolveCreationProfile, type CreationProfile } from './profile.js';
 import { creationTimestamp, parseCreationFrontmatter, type CreationFrontmatter } from './validate.js';
@@ -192,6 +192,11 @@ export type CreationCertificate = {
   headers?: FooterProjection[];
   /** Present when a section has a first-page header: per section, as read back. */
   firstPage?: FirstPageProjection[];
+  /**
+   * Present with `{% toc page-numbers=true /%}` (#1781): the page number each table-of-contents entry caches, in
+   * entry order, or null when none was measured (each is then empty). `pull` rebuilds the DOCX with these.
+   */
+  tableOfContentsPages?: string[] | null;
 };
 
 /**
@@ -251,7 +256,17 @@ export type HeadingFormatsCheck = CreationCheck & {
 };
 
 /** The cached table of contents against the document's TC entries: see {@link tableOfContentsCheck}. */
-export type TableOfContentsCheck = CreationCheck & { entries: number; tcEntries: number; negativeControlDetected: boolean };
+export type TableOfContentsCheck = CreationCheck & {
+  entries: number;
+  tcEntries: number;
+  negativeControlDetected: boolean;
+  /**
+   * With `{% toc page-numbers=true /%}` (#1781): whether each entry's PAGEREF field names the `_Toc` bookmark of
+   * the paragraph holding its TC entry and caches the page number the build supplied (`measured`), or caches
+   * nothing because no page numbers were measured (`empty`).
+   */
+  pageNumbers?: 'measured' | 'empty';
+};
 
 /** Laid-out paragraphs from the source against those of the DOCX: see `roundTrip.paragraphLayout`. */
 export type ParagraphLayoutComparison = {
@@ -537,20 +552,37 @@ export function pageNumberingCheck(expected: SourceProjection, readback: Creatio
  * LibreOffice list when they update the field, so a stale cached result
  * fails; the negative control expects a changed first entry and must fail.
  * The source oracle checks the entries themselves (the round trip).
+ *
+ * With `pageNumbers` (`{% toc page-numbers=true /%}`, #1781) the
+ * instruction has no `\n`, and each entry reads its text, a tab and its
+ * page number: a PAGEREF to the hidden `_Toc` bookmark of the paragraph
+ * holding its TC entry, caching `pages[i]` (empty without pages). Whether
+ * that number is the page the heading lands on is the PDF check's to say.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.16.5.68
+ * @conformance ECMA-376 edition 5, Part 1 § 17.16.5.45
  */
-export function tableOfContentsCheck(readback: CreationReadback): TableOfContentsCheck | undefined {
+export function tableOfContentsCheck(readback: CreationReadback, options: { pageNumbers?: boolean; pages?: readonly string[] } = {}): TableOfContentsCheck | undefined {
   const toc = readback.tableOfContents;
   if (!toc?.instruction) return undefined;
-  const instruction = tableOfContentsInstruction({ levels: { from: 1, to: TOC_STYLES.length } });
+  const pageNumbers = options.pageNumbers === true;
+  const instruction = tableOfContentsInstruction({ levels: { from: 1, to: TOC_STYLES.length }, ...(pageNumbers ? { pageNumbers: true as const } : {}) });
   const listed = toc.tcEntries.filter((entry) => entry.level >= 1 && entry.level <= TOC_STYLES.length);
-  const expected = listed.map((entry) => ({ text: entry.text, style: TOC_STYLES[entry.level - 1]! }));
+  const expected = listed.map((entry, index) => {
+    const page = options.pages?.[index] ?? '';
+    return pageNumbers
+      ? { text: `${entry.text}\t${page}`, style: TOC_STYLES[entry.level - 1]!, pageReference: { bookmark: entry.bookmark ?? '(no _Toc bookmark on its paragraph)', result: page } }
+      : { text: entry.text, style: TOC_STYLES[entry.level - 1]! };
+  });
   const mismatchesOf = (want: typeof expected): string[] => {
     const out: string[] = [];
     if (toc.instruction !== instruction) out.push(`instruction ${JSON.stringify(toc.instruction)}, expected ${JSON.stringify(instruction)}`);
+    if (pageNumbers && options.pages && options.pages.length !== listed.length) out.push(`${options.pages.length} page numbers for ${listed.length} entries`);
     for (let index = 0; index < Math.max(want.length, toc.entries.length); index += 1) {
       const entry = want[index];
       const read = toc.entries[index];
-      if (!entry || !read || normalizeOracleText(entry.text) !== normalizeOracleText(read.text) || entry.style !== read.style) {
+      if (!entry || !read || normalizeOracleText(entry.text) !== normalizeOracleText(read.text) || entry.style !== read.style
+        || JSON.stringify(entry.pageReference ?? null) !== JSON.stringify(read.pageReference ?? null)) {
         out.push(`entry ${index + 1}: expected ${JSON.stringify(entry ?? null)}, cached ${JSON.stringify(read ?? null)}`);
       }
     }
@@ -564,6 +596,7 @@ export function tableOfContentsCheck(readback: CreationReadback): TableOfContent
     entries: toc.entries.length,
     tcEntries: toc.tcEntries.length,
     negativeControlDetected,
+    ...(pageNumbers ? { pageNumbers: options.pages ? 'measured' as const : 'empty' as const } : {}),
     ...(passed ? {} : { detail: mismatches.length > 0 ? mismatches.slice(0, 3).join('; ') : 'a negative control was not detected' }),
   };
 }
@@ -891,6 +924,12 @@ export type CreateDocumentOptions = {
    * comments.
    */
   notes?: CreationNotesOptions;
+  /**
+   * With `{% toc page-numbers=true /%}` (#1781): the page number each table-of-contents entry caches, one per entry
+   * in entry order (see {@link CreationLoweringOptions.tableOfContentsPages}). The create command measures them
+   * from its LibreOffice render; without them each entry's page number is empty until the reader updates fields.
+   */
+  tableOfContentsPages?: readonly string[];
 };
 
 export type CreatedDocument = {
@@ -1516,7 +1555,7 @@ function propertiesCheck(frontmatter: CreationFrontmatter, actual: DocumentPrope
 export async function createDocumentFromMarkdoc(source: string, options: CreateDocumentOptions = {}): Promise<CreatedDocument> {
   const transform = options.transformLowering ?? ((value: CreationLowering) => value);
   const notesOptions = options.notes ?? {};
-  const loweringOptions = { scanBareReferences: options.warnOnBareXref === true || options.failOnBareXref === true };
+  const loweringOptions = { scanBareReferences: options.warnOnBareXref === true || options.failOnBareXref === true, ...(options.tableOfContentsPages ? { tableOfContentsPages: options.tableOfContentsPages } : {}) };
   const lowered = lowerCreationMarkdoc(source, options.profile, notesOptions, loweringOptions);
   // Before the diagnostic transform, which could otherwise drop the warnings.
   if (options.failOnBareXref && lowered.bareReferences.length > 0) throw bareCrossReferenceError(lowered.bareReferences);
@@ -1550,11 +1589,12 @@ export async function createDocumentFromMarkdoc(source: string, options: CreateD
   const anchored = imported.source.paragraphs;
   const editable = readback.paragraphs.filter((paragraph, index) => paragraph.length > 0 || readback.inTableCell[index]).length;
 
-  const sourceProjection = projectSourceText(source, { notes: notesOptions, profile: options.profile });
+  const sourceProjection = projectSourceText(source, { notes: notesOptions, profile: options.profile, ...(options.tableOfContentsPages ? { tableOfContentsPages: options.tableOfContentsPages } : {}) });
   const roundTrip = roundTripCheck(sourceProjection, imported.markdoc, readback.footers.length, readback);
   const crossReferences = crossReferenceCheck(sourceProjection, readback);
   const pageNumbering = pageNumberingCheck(sourceProjection, readback);
-  const tableOfContents = tableOfContentsCheck(readback);
+  // Whether the table of contents shows page numbers, from the source's own tag; the pages are the caller's.
+  const tableOfContents = tableOfContentsCheck(readback, { pageNumbers: sourceProjection.tableOfContentsPageNumbers !== undefined, ...(options.tableOfContentsPages ? { pages: options.tableOfContentsPages } : {}) });
   const resolvedProfile = resolveCreationProfile(options.profile);
   const styles = namedStylesCheck(resolvedProfile, readback, sourceProjection);
   const crossReferenceStyles = crossReferenceStyleCheck(resolvedProfile, sourceProjection, readback);
@@ -1657,6 +1697,7 @@ export async function createDocumentFromMarkdoc(source: string, options: CreateD
     footers: readback.footers,
     ...(readback.headers.some((entry) => entry !== null) ? { headers: readback.headers } : {}),
     ...(readback.firstPage.some((entry) => entry !== null) ? { firstPage: readback.firstPage } : {}),
+    ...(lowering.tableOfContentsPages ? { tableOfContentsPages: lowering.tableOfContentsPages.cached } : {}),
   };
   if (!certificate.passed) {
     if (notes && notes.leak.leakedParts.length > 0) {

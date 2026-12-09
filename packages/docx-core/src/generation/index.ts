@@ -18,7 +18,7 @@ export {
   type BookmarkNameErrorCode,
 } from './bookmark-names.js';
 export { CROSS_REFERENCE_NUMBERS, CROSS_REFERENCE_SHOWS } from './types.js';
-export { tableOfContentsEntryInstruction, tableOfContentsInstruction } from './emit/run.js';
+export { pageReferenceInstruction, tableOfContentsEntryInstruction, tableOfContentsInstruction } from './emit/run.js';
 export type {
   BlockSpec,
   BorderSpec,
@@ -50,6 +50,7 @@ export type {
   StyleSpec,
   TableBorders,
   TableCellSpec,
+  PageReferenceSpec,
   TableOfContentsEntrySpec,
   TableOfContentsFieldSpec,
   TableRowSpec,

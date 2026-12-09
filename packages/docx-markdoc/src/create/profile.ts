@@ -273,11 +273,26 @@ export const CREATION_STYLE = {
 export const TOC_STYLES = [CREATION_STYLE.toc1, CREATION_STYLE.toc2, CREATION_STYLE.toc3] as const;
 
 /**
+ * The tab stop a page-numbered table of contents' styles carry: right
+ * aligned, with a dot leader, at the right edge of the text area (the page
+ * width less both margins; every section of a created document has the same
+ * page and margins), so each page number ends at the right margin. A tab
+ * position is measured from the page margin, not from the paragraph's
+ * indent, so one stop serves every level.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.37
+ * @see #1781
+ */
+export function tableOfContentsPageTab(profile: CreationProfile): { posTwips: number; align: 'right'; leader: 'dot' } {
+  return { posTwips: textWidthTwips(profile), align: 'right', leader: 'dot' };
+}
+
+/**
  * Named paragraph styles over the document defaults. Built-in Word names
  * ("heading 1", "Title", "Quote", "footer") let Word and LibreOffice map
  * them to their own heading and quote semantics.
  */
-export function creationStyles(profile: CreationProfile, options: { header?: boolean; tableOfContents?: boolean } = {}): StyleSpec[] {
+export function creationStyles(profile: CreationProfile, options: { header?: boolean; tableOfContents?: boolean; tableOfContentsPageNumbers?: boolean } = {}): StyleSpec[] {
   const prose = profile.justify ? 'justify' : 'left';
   const style = (styleId: string, name: string, extra: Partial<StyleSpec>): StyleSpec => ({
     styleId,
@@ -324,11 +339,17 @@ export function creationStyles(profile: CreationProfile, options: { header?: boo
     style(CREATION_STYLE.footer, 'footer', { paragraph: { alignment: 'center', spacing: { afterTwips: 0 } } }),
     // Declared only when a section has a header, so a document without one keeps its styles part unchanged.
     ...(options.header ? [style(CREATION_STYLE.header, 'header', { paragraph: { alignment: 'center', spacing: { afterTwips: 0 } } })] : []),
-    // Declared only with a {% toc /%}: one entry per line, each level indented a further quarter inch.
+    // Declared only with a {% toc /%}: one entry per line, each level indented a further quarter inch. With
+    // page-numbers=true each also has a right tab with a dot leader at the right margin, where the page number sits.
     ...(options.tableOfContents
       ? TOC_STYLES.map((styleId, level) => style(styleId, `toc ${level + 1}`, {
         next: CREATION_STYLE.body,
-        paragraph: { alignment: 'left', spacing: { afterTwips: 0 }, indent: { leftTwips: 360 * level } },
+        paragraph: {
+          alignment: 'left',
+          spacing: { afterTwips: 0 },
+          indent: { leftTwips: 360 * level },
+          ...(options.tableOfContentsPageNumbers ? { tabs: [tableOfContentsPageTab(profile)] } : {}),
+        },
       }))
       : []),
     // The profile's own named styles come last, each declared whether or not the source uses it, so a reader can

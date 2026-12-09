@@ -5,6 +5,7 @@ import { lowerCreationMarkdoc, NUMPAGES_FIELD_TOKEN, PAGE_FIELD_TOKEN, type Crea
 import { CREATION_STYLE, paragraphStyleId } from './profile.js';
 import { keptWithNextBeforeStyle } from './keep-next-rules.js';
 import { readPullDocx, type PullDocx, type PullParagraph, type PullStory } from './pull-docx.js';
+import { readCreatedDocx } from './readback.js';
 import { sourceHasNotes } from './notes.js';
 import { buildSourceMap, lineStartsOf, type SourceHolder, type SourceMap, type SourceParagraph, type SourcePiece } from './pull-source.js';
 import {
@@ -1407,11 +1408,34 @@ const quote = (text: string, limit = 80) => JSON.stringify(text.length > limit ?
  * rejected view, since either would write a choice the reviewer has not
  * made. Accept or reject them in Word first.
  */
+/**
+ * The page numbers a page-numbered table of contents (#1781) is compared and rebuilt with: the edited DOCX's own,
+ * when its table lists as many entries as the build's (Word may have updated them, and page numbers are not source
+ * text, so a changed number is not an edit), else the build's. Undefined without a page-numbered table.
+ */
+async function pullTableOfContentsPages(base: CreatedDocument, edited: Buffer): Promise<string[] | undefined> {
+  const cached = base.lowering.tableOfContentsPages;
+  if (!cached) return undefined;
+  const entries = (await readCreatedDocx(edited)).tableOfContents?.entries ?? [];
+  const pages = entries.map((entry) => entry.pageReference?.result);
+  if (pages.length === cached.entries && pages.every((page): page is string => page !== undefined && /^[0-9A-Za-z]*$/u.test(page))) return pages;
+  return cached.cached ?? undefined;
+}
+
 export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
   const { profile } = input;
   const lineEndings = readLineEndings(input.source);
   const source = lineEndings.text;
   assertPullableSource(source);
+  // A page-numbered table of contents is compared with the edited DOCX's page numbers: the build is redone with them.
+  const tocPages = await pullTableOfContentsPages(input.base, input.edited);
+  const sameCachedPages = JSON.stringify(tocPages ?? null) === JSON.stringify(input.base.lowering.tableOfContentsPages?.cached ?? null);
+  input = sameCachedPages ? input : { ...input, base: await createDocumentFromMarkdoc(input.source, { ...(profile === undefined ? {} : { profile }), ...(tocPages ? { tableOfContentsPages: tocPages } : {}) }) };
+  // The page numbers go with a source whose table lists as many entries; another count builds without them.
+  const withPages = (text: string): { tableOfContentsPages?: string[] } => {
+    if (!tocPages) return {};
+    return lowerCreationMarkdoc(text, profile).tableOfContentsPages?.entries === tocPages.length ? { tableOfContentsPages: tocPages } : {};
+  };
   // The named paragraph styles of the profile the build used, by style ID.
   const profileStyles = new Map(Object.keys(input.base.lowering.profile.paragraphStyles ?? {}).map((name) => [paragraphStyleId(name), name]));
   // Profile styles with their own spacing before, which create leaves to the style after a table too.
@@ -1938,7 +1962,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
   const editedStories = docStories(edited);
   const projectedNow = (text: string): { projection: CreationProjection } | { error: string } => {
     try {
-      return { projection: lowerCreationMarkdoc(text, profile).projection };
+      return { projection: lowerCreationMarkdoc(text, profile, {}, withPages(text)).projection };
     } catch (error) {
       return { error: error instanceof Error ? error.message : String(error) };
     }
@@ -2135,7 +2159,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
   const pulledSource = uniform ? current : writeLineEndings(current, pieceLineEndings(pieces, lineEndings, newlines));
   let rebuilt: CreatedDocument;
   try {
-    rebuilt = await createDocumentFromMarkdoc(pulledSource, profile === undefined ? {} : { profile });
+    rebuilt = await createDocumentFromMarkdoc(pulledSource, { ...(profile === undefined ? {} : { profile }), ...withPages(pulledSource) });
   } catch (error) {
     throw new DocxMarkdocError('PULL_REBUILD_FAILED', `The pulled source does not pass create's checks: ${error instanceof Error ? error.message : String(error)}`, error instanceof DocxMarkdocError ? error.details : undefined);
   }

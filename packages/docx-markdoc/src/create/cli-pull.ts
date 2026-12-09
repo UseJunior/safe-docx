@@ -47,7 +47,7 @@ export type PullReport = {
 const sha256 = (value: string | Buffer): string => createHash('sha256').update(value).digest('hex');
 
 
-type Certificate = { kind?: unknown; passed?: unknown; docxSha256?: unknown; sourceSha256?: unknown; textSha256?: unknown; profileSha256?: unknown; profile?: unknown };
+type Certificate = { kind?: unknown; passed?: unknown; docxSha256?: unknown; sourceSha256?: unknown; textSha256?: unknown; profileSha256?: unknown; profile?: unknown; tableOfContentsPages?: unknown };
 
 async function readCertificate(certificatePath: string): Promise<Certificate & { docxSha256: string; sourceSha256: string }> {
   let raw: string;
@@ -159,7 +159,10 @@ export async function runPullCommand(args: readonly string[]): Promise<{ exitCod
     }
   }
   const certificateStem = path.basename(certificatePath).replace(/\.verification\.json$/u, '');
-  const base = await createDocumentFromMarkdoc(source, { ...(profile === undefined ? {} : { profile }), mirrorLabel: `${certificateStem}.docx` });
+  // A page-numbered table of contents (#1781) caches the page numbers the build measured; the certificate records them.
+  const certifiedPages: unknown = certificate.tableOfContentsPages;
+  const tocPages = Array.isArray(certifiedPages) && certifiedPages.every((page): page is string => typeof page === 'string') ? certifiedPages : undefined;
+  const base = await createDocumentFromMarkdoc(source, { ...(profile === undefined ? {} : { profile }), mirrorLabel: `${certificateStem}.docx`, ...(tocPages ? { tableOfContentsPages: tocPages } : {}) });
   if (sha256(base.docx) !== certificate.docxSha256 && base.certificate.textSha256 !== certificate.textSha256) {
     throw new DocxMarkdocError('PULL_BASE_MISMATCH', `Rebuilding ${markdocPath} does not reproduce the build ${path.basename(certificatePath)} records (neither its DOCX nor its text), so the edits cannot be compared with it. Pass the --style-profile the build used, or pull with the docx-markdoc version that built it.`);
   }

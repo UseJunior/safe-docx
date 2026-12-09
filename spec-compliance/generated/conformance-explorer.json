@@ -2196,7 +2196,7 @@
       },
       "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
       "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:instrText",
-      "claimRationale": "Tagged main-document publication classifies a self-contained PAGEREF instruction\nwith one bookmark argument and a bounded switch vocabulary. When the complete\nfield range is unchanged, comparison preserves its ordered XML topology as a\nSafeDocX metamorphic invariant. Safe Docx does not paginate PAGEREF. The\nopt-in refresh primitive can mark its begin marker dirty for a layout-capable\nhost, and TOC comparison uses the same instruction classifier to distinguish\nits volatile cached result. The unchanged-publication invariant does not claim\npagination, cached-result correctness, or complete field-engine equivalence.",
+      "claimRationale": "Tagged main-document publication classifies a self-contained PAGEREF instruction\nwith one bookmark argument and a bounded switch vocabulary. When the complete\nfield range is unchanged, comparison preserves its ordered XML topology as a\nSafeDocX metamorphic invariant. Safe Docx does not paginate PAGEREF. The\nopt-in refresh primitive can mark its begin marker dirty for a layout-capable\nhost, and TOC comparison uses the same instruction classifier to distinguish\nits volatile cached result. The unchanged-publication invariant does not claim\npagination, cached-result correctness, or complete field-engine equivalence.\n\nPAGEREF \"inserts the number of the page containing the specified bookmark\", and\n`\\h` \"inserts a hyperlink to the bookmarked paragraph\". Generation writes a\n`pageReference` inline as `PAGEREF <bookmark> \\h` with the caller's cached\nresult, only inside a table of contents opened with page numbers and only to a\ndeclared `_Toc` bookmark. Generation does not paginate either: docx-markdoc\n`create` measures each number from its LibreOffice render (the page on which\nthe bookmarked paragraph starts), rebuilds with it until a render agrees, and\notherwise fails; without a render the result is left empty.",
       "evidence": [
         {
           "kind": "source",
@@ -2237,6 +2237,26 @@
         {
           "kind": "test",
           "path": "packages/docx-compare/src/tagged/taggedTreeSerializer.test.ts"
+        },
+        {
+          "kind": "source",
+          "path": "packages/docx-core/src/generation/emit/run.ts"
+        },
+        {
+          "kind": "source",
+          "path": "packages/docx-core/src/generation/validate-spec.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-core/src/generation/generation-toc-page-numbers.test.ts"
+        },
+        {
+          "kind": "source",
+          "path": "packages/docx-markdoc/src/create/toc-page-numbers.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-markdoc/src/create/toc-page-numbers.test.ts"
         }
       ]
     },
@@ -2376,7 +2396,7 @@
       },
       "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
       "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:instrText",
-      "claimRationale": "A TOC field \"builds a table of contents ... using the entries specified by TC\nfields\" and \"each table entry is a separate paragraph\". Generation writes\n`TOC \\f \\l \"1-N\" \\n`: TC entries of levels 1 to N, without page numbers. The\nfield opens (begin, instruction, separator) in the first paragraph of its\ncached result and closes (end) in the last, and the caller writes one paragraph\nper entry as that result, so a reader shows the entries before any field\nupdate. Omitting page numbers keeps the result independent of page layout.\n`\\f` is written without its identifier argument, so it selects the TC entries\nthat carry no `\\f` of their own; LibreOffice 26.2 lists exactly those entries when\nit updates the index (verified headless). Word's update was not checked here.",
+      "claimRationale": "A TOC field \"builds a table of contents ... using the entries specified by TC\nfields\" and \"each table entry is a separate paragraph\". Generation writes\n`TOC \\f \\l \"1-N\" \\n`: TC entries of levels 1 to N, without page numbers. The\nfield opens (begin, instruction, separator) in the first paragraph of its\ncached result and closes (end) in the last, and the caller writes one paragraph\nper entry as that result, so a reader shows the entries before any field\nupdate. Omitting page numbers keeps the result independent of page layout.\n`\\f` is written without its identifier argument, so it selects the TC entries\nthat carry no `\\f` of their own; LibreOffice 26.2 lists exactly those entries when\nit updates the index (verified headless). Word's update was not checked here.\nWith `pageNumbers`, generation writes `TOC \\f \\l \"1-N\"`, without `\\n`, which\n\"without page numbers\" otherwise omits; each cached entry then ends in a tab\nand a PAGEREF field to the `_Toc` bookmark of the paragraph holding its TC\nentry, the form Word's own update writes, so an update keeps the page numbers.",
       "evidence": [
         {
           "kind": "source",
@@ -2401,6 +2421,14 @@
         {
           "kind": "test",
           "path": "packages/docx-markdoc/src/create/table-of-contents.test.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-core/src/generation/generation-toc-page-numbers.test.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-markdoc/src/create/toc-page-numbers.test.ts"
         }
       ]
     },

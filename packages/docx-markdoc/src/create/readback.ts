@@ -117,9 +117,14 @@ export type CommentReadback = {
  */
 export type TableOfContentsReadback = {
   instruction?: string;
-  entries: Array<{ text: string; style: string | null }>;
-  tcEntries: Array<{ text: string; level: number }>;
+  /** Each entry paragraph; with a PAGEREF field in it (a page-numbered table, #1781), its bookmark and cached result. */
+  entries: Array<{ text: string; style: string | null; pageReference?: { bookmark: string; result: string } }>;
+  /** Each TC entry; `bookmark` is the first hidden `_Toc` bookmark that starts in its paragraph, when there is one. */
+  tcEntries: Array<{ text: string; level: number; bookmark?: string }>;
 };
+
+/** A PAGEREF instruction as create writes it: `PAGEREF <bookmark> \h`. */
+const PAGEREF_INSTRUCTION = /^\s*PAGEREF\s+(\S+)\s+\\h\s*$/u;
 
 /** A TC instruction as create writes it: `TC "text" \l level`. */
 const TC_INSTRUCTION = /^\s*TC\s+"([^"]*)"\s+\\l\s+([1-9])\s*$/u;
@@ -134,17 +139,25 @@ const TC_INSTRUCTION = /^\s*TC\s+"([^"]*)"\s+\\l\s+([1-9])\s*$/u;
  */
 function readTableOfContents(body: Element): TableOfContentsReadback | undefined {
   const out: TableOfContentsReadback = { entries: [], tcEntries: [] };
-  const stack: Array<{ instruction: string; toc: boolean }> = [];
+  const stack: Array<{ instruction: string; toc: boolean; inResult: boolean; result: string }> = [];
   let inToc = false;
   let found = false;
   for (const paragraph of Array.from(body.getElementsByTagNameNS(W, 'p'))) {
     const startedIn = inToc;
     let tocHere = startedIn;
+    let tocBookmark: string | undefined;
+    let pageReference: { bookmark: string; result: string } | undefined;
     for (const node of Array.from(paragraph.getElementsByTagNameNS(W, '*'))) {
+      if (node.localName === 'bookmarkStart' && tocBookmark === undefined) {
+        const name = node.getAttributeNS(W, 'name') || node.getAttribute('w:name') || '';
+        if (name.startsWith('_Toc')) tocBookmark = name;
+      }
       if (node.localName === 'instrText' && stack.length > 0) stack.at(-1)!.instruction += node.textContent ?? '';
+      if (node.localName === 't' && stack.length > 0 && stack.at(-1)!.inResult) stack.at(-1)!.result += node.textContent ?? '';
       if (node.localName !== 'fldChar') continue;
       const type = node.getAttributeNS(W, 'fldCharType') || node.getAttribute('w:fldCharType');
-      if (type === 'begin') stack.push({ instruction: '', toc: false });
+      if (type === 'begin') stack.push({ instruction: '', toc: false, inResult: false, result: '' });
+      else if (type === 'separate' && stack.length > 0 && fieldName(stack.at(-1)!.instruction) !== 'TOC') stack.at(-1)!.inResult = true;
       else if (type === 'separate' && stack.length > 0 && fieldName(stack.at(-1)!.instruction) === 'TOC') {
         stack.at(-1)!.toc = true;
         out.instruction = stack.at(-1)!.instruction;
@@ -157,14 +170,19 @@ function readTableOfContents(body: Element): TableOfContentsReadback | undefined
         const tc = fieldName(field.instruction) === 'TC' ? TC_INSTRUCTION.exec(field.instruction) : null;
         if (fieldName(field.instruction) === 'TC') {
           found = true;
-          out.tcEntries.push(tc ? { text: tc[1]!, level: Number(tc[2]) } : { text: field.instruction, level: 0 });
+          const entry = tc ? { text: tc[1]!, level: Number(tc[2]) } : { text: field.instruction, level: 0 };
+          out.tcEntries.push(tocBookmark === undefined ? entry : { ...entry, bookmark: tocBookmark });
+        }
+        if (fieldName(field.instruction) === 'PAGEREF' && pageReference === undefined) {
+          const target = PAGEREF_INSTRUCTION.exec(field.instruction);
+          pageReference = { bookmark: target ? target[1]! : field.instruction, result: field.result };
         }
       }
     }
     if (tocHere) {
       const pPr = elementChildren(paragraph).find((child) => isW(child, 'pPr'));
       const style = pPr ? elementChildren(pPr).find((child) => isW(child, 'pStyle')) : undefined;
-      out.entries.push({ text: paragraphReadbackText(paragraph), style: style ? style.getAttributeNS(W, 'val') || style.getAttribute('w:val') : null });
+      out.entries.push({ text: paragraphReadbackText(paragraph), style: style ? style.getAttributeNS(W, 'val') || style.getAttribute('w:val') : null, ...(pageReference ? { pageReference } : {}) });
     }
   }
   return found ? out : undefined;
@@ -280,7 +298,8 @@ export function paragraphReadbackText(
             }
             if (name === 'REF') onCrossReference?.(text.length, field.result, field.instruction, field.runs);
             const runs = field.runs;
-            append(name === 'PAGE' ? PAGE_FIELD_TOKEN : name === 'REF' ? field.result : `<${name}>`, run, runs);
+            // A page reference (a page-numbered table of contents, #1781) shows its cached page number.
+            append(name === 'PAGE' ? PAGE_FIELD_TOKEN : name === 'REF' || name === 'PAGEREF' ? field.result : `<${name}>`, run, runs);
             field = null;
           }
           break;
@@ -296,7 +315,7 @@ export function paragraphReadbackText(
           const runs = Array.from(child.getElementsByTagNameNS(W, 'r'));
           onField?.(text.length, instruction, runs);
           if (name === 'REF') onCrossReference?.(text.length, result, instruction, runs);
-          append(name === 'PAGE' ? PAGE_FIELD_TOKEN : name === 'REF' ? result : `<${name}>`, runs[0] ?? null, runs);
+          append(name === 'PAGE' ? PAGE_FIELD_TOKEN : name === 'REF' || name === 'PAGEREF' ? result : `<${name}>`, runs[0] ?? null, runs);
           break;
         }
         case 'instrText':

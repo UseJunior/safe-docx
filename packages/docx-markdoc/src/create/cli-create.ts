@@ -12,6 +12,7 @@ import { capitalsAsShown, comparePdfWords, projectSourceText, type PdfWordCompar
 import type { NotesCheck } from './create.js';
 import { bareCrossReferenceError, type BareCrossReference } from './bare-references.js';
 import type { RunInHeadingWarning } from './run-in-headings.js';
+import { TOC_PAGE_ROUNDS, measuredTableOfContentsPages, samePages, tableOfContentsPagesCheck, tableOfContentsPagesWarning, type TableOfContentsPagesCheck, type TableOfContentsPagesWarning } from './toc-page-numbers.js';
 import { NOTES_MODES, type CreationNotesOptions, type NotesMode } from './notes.js';
 
 /** The pull record path for a certificate: `<stem>.pull.json` beside `<stem>.verification.json`. */
@@ -40,7 +41,12 @@ export type CreateCliArgs = {
 };
 
 /** The PDF verdict as recorded: page texts are dropped, and `words` holds the word-level comparison when the PDF rendered. */
-export type RecordedPdfVerdict = Omit<PlainPdfVerdict, 'pageTexts' | 'layoutPageTexts'> & { words?: PdfWordComparison; renderCopy?: PdfRenderCopyRecord };
+export type RecordedPdfVerdict = Omit<PlainPdfVerdict, 'pageTexts' | 'layoutPageTexts'> & {
+  words?: PdfWordComparison;
+  renderCopy?: PdfRenderCopyRecord;
+  /** With `{% toc page-numbers=true /%}` (#1781): each cached page number against where the PDF prints its heading. */
+  tableOfContentsPages?: TableOfContentsPagesCheck;
+};
 
 /**
  * Set when the PDF was rendered from a copy of the DOCX rather than the DOCX
@@ -52,7 +58,7 @@ export type RecordedPdfVerdict = Omit<PlainPdfVerdict, 'pageTexts' | 'layoutPage
 export type PdfRenderCopyRecord = { substitutedBareReferenceFields: number; note: string };
 
 /** A warning a creation build prints on stderr: it never changes the outputs. */
-export type CreationWarning = BareCrossReference | RunInHeadingWarning;
+export type CreationWarning = BareCrossReference | RunInHeadingWarning | TableOfContentsPagesWarning;
 
 export type CreateCliResult = {
   outputs: { docx: string; text: string; certificate: string; pdf?: string };
@@ -73,7 +79,7 @@ export type CreateCliResult = {
 };
 
 /** Verification failures that leave a mismatch report next to the outputs. */
-const REPORTED_FAILURES = new Set(['CREATION_VERIFICATION_FAILED', 'CREATION_PDF_FAILED', 'CREATION_PDF_WORDS_MISMATCH']);
+const REPORTED_FAILURES = new Set(['CREATION_VERIFICATION_FAILED', 'CREATION_PDF_FAILED', 'CREATION_PDF_WORDS_MISMATCH', 'CREATION_PDF_TOC_PAGES_MISMATCH']);
 
 /**
  * A create run that failed verification. Nothing was published; the mismatch
@@ -712,9 +718,9 @@ async function createInOutputDir(
 }
 
 /** Drop the bulky per-page text from a PDF verdict before recording it. */
-function recordedPdf(verdict: PlainPdfVerdict, words?: PdfWordComparison, renderCopy?: PdfRenderCopyRecord): RecordedPdfVerdict {
+function recordedPdf(verdict: PlainPdfVerdict, words?: PdfWordComparison, renderCopy?: PdfRenderCopyRecord, tableOfContentsPages?: TableOfContentsPagesCheck): RecordedPdfVerdict {
   const { pageTexts: _pageTexts, layoutPageTexts: _layoutPageTexts, ...rest } = verdict;
-  return { ...rest, ...(words ? { words } : {}), ...(renderCopy ? { renderCopy } : {}) };
+  return { ...rest, ...(words ? { words } : {}), ...(renderCopy ? { renderCopy } : {}), ...(tableOfContentsPages ? { tableOfContentsPages } : {}) };
 }
 
 /**
@@ -795,7 +801,7 @@ async function createLocked(
   const guard: DocxGuard = { target: outputs.docx, certified: fingerprint.sha256, force: options.overwriteEditedDocx, ...(pulled ? { pulled } : {}) };
 
   const { profile, profileSource } = await readCreationProfile(options.profilePath);
-  const created = await createDocumentFromMarkdoc(source, {
+  const buildOptions = {
     ...(profile === undefined ? {} : { profile }),
     ...(profileSource === undefined ? {} : { profileSource }),
     mirrorLabel: path.basename(outputs.docx),
@@ -804,7 +810,9 @@ async function createLocked(
     // directory was made, and before any verification, so a source changed in between writes nothing.
     ...(options.warnOnBareXref ? { warnOnBareXref: true } : {}),
     ...(options.failOnBareXref ? { failOnBareXref: true } : {}),
-  });
+  };
+  let created = await createDocumentFromMarkdoc(source, buildOptions);
+  const tocPageWarnings: TableOfContentsPagesWarning[] = [];
 
   // The staging directory is created exclusively, so everything inside it is ours to remove.
   const staging = await mkdtemp(path.join(outputDir, `.${stem}.create-`));
@@ -816,34 +824,65 @@ async function createLocked(
     produced.set(outputs.docx, staged(outputs.docx));
     let pdf: CreateCliResult['pdf'] = { status: 'skipped' };
     if (options.pdf) {
-      // LibreOffice ignores REF's \t, so the PDF is rendered from a copy whose bare reference fields hold their cached text.
-      const renderCopy = await bareReferenceRenderCopy(created.docx);
-      let renderInput = staged(outputs.docx);
-      if (renderCopy.substitutedBareReferenceFields > 0) {
-        // Its own subdirectory, so no output name (the stem comes from the source file) can coincide with it.
-        const renderDirectory = path.join(staging, 'pdf-render');
-        await mkdir(renderDirectory);
-        renderInput = path.join(renderDirectory, 'render-copy.docx');
-        await writeFile(renderInput, renderCopy.docx, { flag: 'wx' });
-      }
-      const substitutionRecord: PdfRenderCopyRecord | undefined = renderCopy.substitutedBareReferenceFields === 0 ? undefined : {
-        substitutedBareReferenceFields: renderCopy.substitutedBareReferenceFields,
-        note: `${plural(renderCopy.substitutedBareReferenceFields, 'bare reference field')} (REF \\t) ${renderCopy.substitutedBareReferenceFields === 1 ? 'was' : 'were'} replaced by cached text in the copy of the DOCX prepared for the PDF render, because LibreOffice ignores \\t; a PDF made from that copy does not independently render those fields, and the DOCX create writes keeps them as live fields.`,
+      /** Render one build and compare its PDF with the source; a page-numbered table of contents also places each heading. */
+      const renderBuild = async (build: CreatedDocument, round: number) => {
+        // LibreOffice ignores REF's \t, so the PDF is rendered from a copy whose bare reference fields hold their cached text.
+        const renderCopy = await bareReferenceRenderCopy(build.docx);
+        let renderInput = staged(outputs.docx);
+        if (renderCopy.substitutedBareReferenceFields > 0 || round > 1) {
+          // Its own subdirectory, so no output name (the stem comes from the source file) can coincide with it.
+          const renderDirectory = path.join(staging, round > 1 ? `pdf-render-${round}` : 'pdf-render');
+          await mkdir(renderDirectory);
+          renderInput = path.join(renderDirectory, 'render-copy.docx');
+          await writeFile(renderInput, renderCopy.substitutedBareReferenceFields > 0 ? renderCopy.docx : build.docx, { flag: 'wx' });
+        }
+        const substitutionRecord: PdfRenderCopyRecord | undefined = renderCopy.substitutedBareReferenceFields === 0 ? undefined : {
+          substitutedBareReferenceFields: renderCopy.substitutedBareReferenceFields,
+          note: `${plural(renderCopy.substitutedBareReferenceFields, 'bare reference field')} (REF \\t) ${renderCopy.substitutedBareReferenceFields === 1 ? 'was' : 'were'} replaced by cached text in the copy of the DOCX prepared for the PDF render, because LibreOffice ignores \\t; a PDF made from that copy does not independently render those fields, and the DOCX create writes keeps them as live fields.`,
+        };
+        const verdict = await renderPlainPdf({
+          docxPath: renderInput,
+          outputPdfPath: staged(outputs.pdf),
+          requiredText: requiredPdfText(build),
+          ...(deps.renderTools ? { tools: deps.renderTools } : {}),
+        });
+        // Every source word must reach the PDF text layer, and the PDF may add only known generated text. The
+        // contents page shows the page numbers this build caches (#1781).
+        const cachedPages = build.lowering.tableOfContentsPages?.cached ?? undefined;
+        const projection = projectSourceText(source, { reader: 'libreoffice', notes: notesOptionsOf(options), ...(profile === undefined ? {} : { profile }), ...(cachedPages ? { tableOfContentsPages: cachedPages } : {}) });
+        const holders = projection.tableOfContentsPageNumbers?.holders;
+        const words = verdict.status === 'passed' ? comparePdfWords(projection, verdict.pageTexts ?? [], verdict.layoutPageTexts, holders ? { locate: holders } : {}) : undefined;
+        return { verdict, words, projection, substitutionRecord };
       };
-      const verdict = await renderPlainPdf({
-        docxPath: renderInput,
-        outputPdfPath: staged(outputs.pdf),
-        requiredText: requiredPdfText(created),
-        ...(deps.renderTools ? { tools: deps.renderTools } : {}),
-      });
+      let round = 1;
+      let attempt = await renderBuild(created, round);
+      // A page-numbered table of contents (#1781): rebuild with the page numbers each render printed until a render
+      // prints every heading where its DOCX already says.
+      let tocPages: TableOfContentsPagesCheck | undefined;
+      if (created.lowering.tableOfContentsPages && attempt.verdict.status === 'passed') {
+        for (;;) {
+          const measured = measuredTableOfContentsPages(attempt.words);
+          const cached = created.lowering.tableOfContentsPages?.cached ?? null;
+          if (measured === null || samePages(measured, cached) || round >= TOC_PAGE_ROUNDS) break;
+          created = await createDocumentFromMarkdoc(source, { ...buildOptions, tableOfContentsPages: measured });
+          await writeFile(staged(outputs.docx), created.docx);
+          round += 1;
+          attempt = await renderBuild(created, round);
+          if (attempt.verdict.status !== 'passed') break;
+        }
+        if (attempt.verdict.status === 'passed') tocPages = tableOfContentsPagesCheck(attempt.projection, attempt.words, created.lowering.tableOfContentsPages?.cached ?? [], round);
+      }
+      const { verdict, words, substitutionRecord } = attempt;
       // Recorded whenever a render with the copy was attempted, not when the PDF tools are missing.
       const renderCopyRecord = verdict.status === 'not_run' ? undefined : substitutionRecord;
       if (verdict.status === 'failed' || (verdict.status === 'not_run' && options.requirePdf)) {
         throw new DocxMarkdocError('CREATION_PDF_FAILED', `PDF check ${verdict.status}: ${verdict.reason ?? 'unknown'}${verdict.missingText ? ` (missing: ${verdict.missingText.join(' | ')})` : ''}.`, recordedPdf(verdict, undefined, renderCopyRecord));
       }
-      // Every source word must reach the PDF text layer, and the PDF may add only known generated text.
-      const words = verdict.status === 'passed' ? comparePdfWords(projectSourceText(source, { reader: 'libreoffice', notes: notesOptionsOf(options), ...(profile === undefined ? {} : { profile }) }), verdict.pageTexts ?? [], verdict.layoutPageTexts) : undefined;
-      pdf = recordedPdf(verdict, words, renderCopyRecord);
+      if (verdict.status === 'not_run') {
+        const warning = tableOfContentsPagesWarning(created.lowering, `the PDF render did not run (${verdict.reason ?? 'unknown'})`);
+        if (warning) tocPageWarnings.push(warning);
+      }
+      pdf = recordedPdf(verdict, words, renderCopyRecord, tocPages);
       if (words && !words.passed) {
         const first = words.missing[0] ?? words.unexplainedExtra[0];
         throw new DocxMarkdocError(
@@ -852,7 +891,17 @@ async function createLocked(
           pdf,
         );
       }
+      if (tocPages && !tocPages.passed) {
+        throw new DocxMarkdocError(
+          'CREATION_PDF_TOC_PAGES_MISMATCH',
+          `The table of contents' page numbers do not match where the headings are printed in the PDF after ${plural(tocPages.rounds, 'render')}${tocPages.rounds >= TOC_PAGE_ROUNDS ? ' (the page numbers kept moving)' : ''}: ${tocPages.detail ?? 'unknown'}.`,
+          pdf,
+        );
+      }
       if (verdict.status === 'passed') produced.set(outputs.pdf, staged(outputs.pdf));
+    } else {
+      const warning = tableOfContentsPagesWarning(created.lowering, 'the build ran with --no-pdf');
+      if (warning) tocPageWarnings.push(warning);
     }
     const certificate = { ...created.certificate, pdf };
     await writeFile(staged(outputs.text), created.text, { flag: 'wx' });
@@ -908,7 +957,7 @@ async function createLocked(
       `brownfield ok (${checks.brownfield.anchoredParagraphs} anchored)`,
       `round trip ok (${checks.roundTrip.body.expected} paragraphs; negative controls ok)`,
       ...(checks.roundTrip.paragraphLayout ? [`paragraph layout ok (${plural(checks.roundTrip.paragraphLayout.paragraphs.actual, 'paragraph')}; ${controlsSummary({ 'read-back': checks.readback.layouts?.negativeControlDetected ?? 'not applicable', 'changed layout': checks.roundTrip.paragraphLayout.negativeControls.changedLayout, 'dropped paragraph': checks.roundTrip.paragraphLayout.negativeControls.droppedParagraph, 'moved layout': checks.roundTrip.paragraphLayout.negativeControls.movedLayout })})`] : []),
-      pdf.status === 'skipped' ? 'pdf skipped' : `pdf ${pdf.status}${'pageCount' in pdf && pdf.pageCount ? ` (${pdf.pageCount} pages)` : ''}${pdf.status === 'not_run' ? ` (${pdf.reason})` : ''}${'words' in pdf && pdf.words ? `; pdf words ok (${pdf.words.expectedWords} source words)` : ''}${'renderCopy' in pdf && pdf.renderCopy ? `; pdf rendered from a copy with ${plural(pdf.renderCopy.substitutedBareReferenceFields, 'bare reference field')} replaced by cached text` : ''}`,
+      pdf.status === 'skipped' ? 'pdf skipped' : `pdf ${pdf.status}${'pageCount' in pdf && pdf.pageCount ? ` (${pdf.pageCount} pages)` : ''}${pdf.status === 'not_run' ? ` (${pdf.reason})` : ''}${'words' in pdf && pdf.words ? `; pdf words ok (${pdf.words.expectedWords} source words)` : ''}${'renderCopy' in pdf && pdf.renderCopy ? `; pdf rendered from a copy with ${plural(pdf.renderCopy.substitutedBareReferenceFields, 'bare reference field')} replaced by cached text` : ''}${'tableOfContentsPages' in pdf && pdf.tableOfContentsPages ? `; contents page numbers ok (${pdf.tableOfContentsPages.entries.length} ${pdf.tableOfContentsPages.entries.length === 1 ? 'entry' : 'entries'} on the pages their headings are printed on, ${plural(pdf.tableOfContentsPages.rounds, 'render')})` : ''}`,
       ...(overwritten?.pulled ? [`replaced the edited ${path.basename(outputs.docx)} that pull reconciled into this source; its previous bytes (sha256 ${overwritten.sha256}) are kept in ${overwritten.docx}`] : []),
       ...(overwritten && !overwritten.pulled ? [`WARNING: overwrote an edited ${path.basename(outputs.docx)} (${overwritten.reason}); its previous bytes (sha256 ${overwritten.sha256}) are kept in ${overwritten.docx}`] : []),
     ].join('; ');
@@ -918,7 +967,7 @@ async function createLocked(
       created,
       pdf,
       summary,
-      warnings: [...created.lowering.bareReferences, ...created.lowering.runInHeadings],
+      warnings: [...created.lowering.bareReferences, ...created.lowering.runInHeadings, ...tocPageWarnings],
     };
   } catch (error) {
     // Keep staging when it holds originals that could not be restored or moved out.

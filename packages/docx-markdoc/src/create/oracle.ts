@@ -311,6 +311,12 @@ export type SourceProjection = {
   /** Present when the source has a `{% toc /%}`, which declares the table of contents styles (an empty one included). */
   tableOfContents?: true;
   /**
+   * Present with `{% toc page-numbers=true /%}` (#1781): for each table-of-contents entry, in entry order, the index
+   * in `body` of the paragraph that holds its TC entry (a heading, a run-in paragraph or the paragraph of a
+   * `{% tc %}`), whose first word's page is the entry's page.
+   */
+  tableOfContentsPageNumbers?: { holders: number[] };
+  /**
    * The characters the tab leaders of the source draw (`.` for `dot`, `-` for `hyphen`, `_` for `underscore`), from
    * each paragraph with a TAB of its own and a stop with a leader (see {@link SourceBodyEntry.leaderTabs}). Absent
    * when there is none.
@@ -813,7 +819,7 @@ function tableOfContentsEntries(ast: MarkdocNode, headings: ReadonlyMap<MarkdocN
  * footnote mode each external-facing note is a footnote after it. The notes
  * check of create verifies the notes themselves against the source.
  */
-export function projectSourceText(source: string, options: { reader?: ProjectionReader; notes?: CreationNotesOptions; profile?: unknown } = {}): SourceProjection {
+export function projectSourceText(source: string, options: { reader?: ProjectionReader; notes?: CreationNotesOptions; profile?: unknown; tableOfContentsPages?: readonly string[] } = {}): SourceProjection {
   const ast = Markdoc.parse(source);
   const profile = resolveCreationProfile(options.profile);
   applyCreationNotes(ast, options.notes ?? {}, profile);
@@ -848,6 +854,14 @@ export function projectSourceText(source: string, options: { reader?: Projection
   let section = 0;
   let tables = 0;
   let hasTableOfContents = false;
+  let tocPageNumbers = false;
+  let tocEntryCount = 0;
+  // The body index of the paragraph holding each TC entry, in entry order (all entries of one paragraph share it).
+  const tocHolders: number[] = [];
+  const countTcs = (node: MarkdocNode): number => (node.type === 'tag' && node.tag === 'tc' ? 1 : node.children.reduce((sum, child) => sum + (child.type === 'list' ? 0 : countTcs(child)), 0));
+  const hold = (count: number) => {
+    for (let index = 0; index < count; index += 1) tocHolders.push(body.length);
+  };
   const references: string[] = [];
   const notes = new Map<string, ScannedText[]>();
   const bodyXrefs: SourceCrossReference[] = [];
@@ -894,6 +908,7 @@ export function projectSourceText(source: string, options: { reader?: Projection
           reach(item);
           const itemText = textOf(child);
           if (item.attributes.id !== undefined) targets[String(item.attributes.id)] = scanMarks(itemText).text;
+          hold(countTcs(child));
           push(itemText, item, { marker: clauses && ordered ? clauseMarker(depth, n) : listMarker(ordered, depth, n) });
         }
       }
@@ -905,7 +920,10 @@ export function projectSourceText(source: string, options: { reader?: Projection
       case 'center':
       case 'legend':
         if (node.tag === 'legend' && keepsPreviousWithNext('legend', body.at(-1)?.signer ? 'signer' : 'other')) keepPrevious();
-        for (const paragraph of paragraphsOfTag(node)) push(paragraph === node ? node.children.map(textOf).join('') : textOf(paragraph), paragraph);
+        for (const paragraph of paragraphsOfTag(node)) {
+          hold(countTcs(paragraph));
+          push(paragraph === node ? node.children.map(textOf).join('') : textOf(paragraph), paragraph);
+        }
         return;
       case 'paragraph-layout': {
         const style = typeof node.attributes.style === 'string' && Object.hasOwn(profile.paragraphStyles ?? {}, node.attributes.style) ? profile.paragraphStyles![node.attributes.style] : undefined;
@@ -915,6 +933,7 @@ export function projectSourceText(source: string, options: { reader?: Projection
           const own = paragraph === node ? node.children.reduce((sum, child) => sum + authoredTabCount(child), 0) : authoredTabCount(paragraph);
           const offsets = leaders ? authoredTabOffsets(text) : undefined;
           if (offsets?.length) for (const leader of leaders) tabLeaders.add(leader);
+          hold(countTcs(paragraph));
           push(text, paragraph, { layout: sourceParagraphLayout(node, own), ...(offsets?.length ? { leaderTabs: { offsets, leaders } } : {}) });
         }
         return;
@@ -923,6 +942,7 @@ export function projectSourceText(source: string, options: { reader?: Projection
         const name = node.attributes.name !== undefined ? String(node.attributes.name) : paragraphsOfTag(node).map((paragraph) => (paragraph === node ? node.children.map(textOf).join('') : textOf(paragraph))).join('');
         const date = node.attributes.date === undefined ? '' : `\t${String(node.attributes.date)}`;
         if (keepsPreviousWithNext('signer', body.at(-1)?.signer ? 'signer' : 'other')) keepPrevious();
+        hold(countTcs(node));
         push(`${SIGNATURE_LINE}\n${name}${date}`, node);
         body.at(-1)!.signer = true;
         return;
@@ -933,7 +953,10 @@ export function projectSourceText(source: string, options: { reader?: Projection
         let row = 0;
         for (const group of grid?.children ?? []) {
           for (const tr of group.children) {
-            for (const cell of tr.children) push(textOf(cell), cell, { cell: true, table: { id, row } });
+            for (const cell of tr.children) {
+              hold(countTcs(cell));
+              push(textOf(cell), cell, { cell: true, table: { id, row } });
+            }
             row += 1;
           }
         }
@@ -950,13 +973,27 @@ export function projectSourceText(source: string, options: { reader?: Projection
         const heading = runInHeading(node);
         const text = heading && body ? `${heading} ${body}` : heading || body;
         if (node.attributes.id !== undefined) targets[String(node.attributes.id)] = scanMarks(text).text;
+        // Its TC entries, then its own entry as a run-in article or section.
+        hold(countTcs(node) + (runIn.get(node)!.level < 2 ? 1 : 0));
         push(text, node, { marker: runIn.get(node)!.label, ...(runInKeepsWithNext(String(node.attributes.level)) ? { generatedKeepNext: true as const } : {}) });
         return;
       }
-      case 'toc':
+      case 'toc': {
         hasTableOfContents = true;
-        for (const entry of tableOfContentsEntries(ast, headings, runIn)) push(entry, node, { tableOfContents: true });
+        // With page-numbers=true (#1781) each entry reads its text, a tab its style leads with dots, and its page
+        // number: the one the build caches (empty when none was measured).
+        tocPageNumbers = node.attributes['page-numbers'] === true;
+        const entries = tableOfContentsEntries(ast, headings, runIn);
+        tocEntryCount = entries.length;
+        const pages = options.tableOfContentsPages;
+        if (tocPageNumbers && pages && pages.length !== entries.length) throw new Error(`the table of contents lists ${entries.length} entries but ${pages.length} page numbers were supplied`);
+        entries.forEach((entry, index) => push(tocPageNumbers ? `${entry}\t${pages?.[index] ?? ''}` : entry, node, {
+          tableOfContents: true,
+          ...(tocPageNumbers ? { leaderTabs: { offsets: [entry.length], leaders: '.' } } : {}),
+        }));
+        if (tocPageNumbers) tabLeaders.add('.');
         return;
+      }
       case 'section': {
         const { footer, header } = node.attributes;
         const pageNumbers = node.attributes['page-numbers'];
@@ -982,7 +1019,12 @@ export function projectSourceText(source: string, options: { reader?: Projection
     if (sole) tag(sole);
     else if (node.type === 'tag') tag(node);
     else if (node.type === 'list') listItems(node, 0, clauseContext.has(node));
-    else if (node.type === 'blockquote') for (const child of node.children) push(textOf(child), child);
+    else if (node.type === 'blockquote') {
+      for (const child of node.children) {
+        hold(countTcs(child));
+        push(textOf(child), child);
+      }
+    }
     else {
       const label = headings.get(node)?.label;
       reach(node);
@@ -1001,6 +1043,8 @@ export function projectSourceText(source: string, options: { reader?: Projection
       if (node.type === 'heading' && node.attributes.id !== undefined) targets[String(node.attributes.id)] = scanMarks(text).text;
       const level = node.type === 'heading' ? HEADING_FORMAT_LEVELS[Number(node.attributes.level) - 2] : undefined;
       const caps = level !== undefined && profile.headingFormats?.[level]?.caps === true;
+      // Its TC entries and its run-in body's, then its own entry as a `##` or `###` heading: one paragraph holds them all.
+      hold(countTcs(node) + (runInBody === undefined ? 0 : countTcs(runInBody)) + (node.type === 'heading' && Number(node.attributes.level) >= 2 ? 1 : 0));
       push(text, node, {
         ...(label === undefined ? {} : { marker: label }),
         ...(caps ? { caps: true as const, ...(runInBody === undefined ? {} : { capsEnd: scanMarks(heading).text.length }) } : {}),
@@ -1008,6 +1052,7 @@ export function projectSourceText(source: string, options: { reader?: Projection
       });
     }
   }
+  if (tocPageNumbers && tocHolders.length !== tocEntryCount) throw new Error(`the source oracle placed ${tocHolders.length} of ${tocEntryCount} table-of-contents entries`);
   const footnotes = references.map((id) => ({ id, paragraphs: (notes.get(id) ?? []).map((paragraph) => paragraph.text) }));
   const noteXrefs = references.flatMap((id, index) => (notes.get(id) ?? []).flatMap((paragraph, paragraphIndex) =>
     paragraph.xrefs.map((xref): SourceCrossReference => ({ ...xref, story: 'footnote', note: index + 1, paragraph: paragraphIndex }))));
@@ -1038,6 +1083,7 @@ export function projectSourceText(source: string, options: { reader?: Projection
     ...(headers.some((header) => header !== null) ? { headers } : {}),
     ...(firstPage.some((entry) => entry !== null) ? { firstPage } : {}),
     ...(hasTableOfContents ? { tableOfContents: true as const } : {}),
+    ...(tocPageNumbers ? { tableOfContentsPageNumbers: { holders: tocHolders } } : {}),
     ...(tabLeaders.size > 0 ? { tabLeaders: [...tabLeaders].sort() } : {}),
     ...(footnotes.length ? { footnotes } : {}),
     ...(footnoteInventory.length ? { footnoteReferenceInventory: footnoteInventory } : {}),
@@ -1236,6 +1282,13 @@ export type PdfWordComparison = {
     markSplits: Array<{ page: number; words: string }>;
   };
   limitations: string;
+  /**
+   * Only when asked for (`options.locate`, #1781): for each requested body entry, the PDF page (1-based) its first
+   * aligned word is printed on, and that page's number as its section numbers it (`page-number-start` and the
+   * section's numerals, counted from where the aligned words put each section's pages), or null for both when no
+   * word of the entry aligned. Not part of `passed`.
+   */
+  located?: Array<{ entry: number; page: number | null; printed: string | null }>;
 };
 
 /** Brackets a footnote number spliced into the expected text; private-use characters, untouched by NFKC. */
@@ -1348,7 +1401,7 @@ export function capitalsAsShown(text: string): string {
   }).join('');
 }
 
-export function comparePdfWords(source: SourceProjection, pageTexts: readonly string[], layoutTexts?: readonly string[]): PdfWordComparison {
+export function comparePdfWords(source: SourceProjection, pageTexts: readonly string[], layoutTexts?: readonly string[], options: { locate?: readonly number[] } = {}): PdfWordComparison {
   const words = (text: string) => text.normalize('NFKC').split(/[\s\u00a0]+/u).filter(Boolean);
   // A tab leader is drawn as a run of its character joined to the words around the TAB ("Definitions.....17"),
   // or on its own, and pdftotext may break the line on either side of it. Both sides are read as plain words; each
@@ -1586,6 +1639,43 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
     return { read, split };
   };
 
+  /**
+   * Where each requested body entry is printed (#1781): the physical page of its first aligned word, so the contents
+   * page, whose entries are body entries of their own, never stands in for a heading. Each page's number follows from
+   * the section the aligned words put it in: a page with none continues the page before; the first page and each
+   * page that starts a section take that section's `page-number-start`, any other page one more than the page
+   * before; and the section's numerals write it.
+   */
+  const locateEntries = (
+    entries: readonly number[],
+    aligned: ReadonlyArray<Op<ExpectedToken, PdfPiece>>,
+    pdf: readonly PdfPiece[],
+    pageSections: ReadonlyArray<number | undefined>,
+  ): NonNullable<PdfWordComparison['located']> => {
+    const printed: string[] = [];
+    let section = 0;
+    let value = 0;
+    pageSections.forEach((own, page) => {
+      const next = own ?? section;
+      const declared = numbering?.[Math.min(next, numbering.length - 1)];
+      if (page === 0) value = numbering?.[0]?.start ?? 1;
+      else if (next !== section) value = declared?.start ?? value + 1;
+      else value += 1;
+      section = next;
+      printed.push(pageNumeral(value, declared?.numeral ?? 'decimal'));
+    });
+    const firstPage = new Map<number, number>();
+    for (const op of aligned) {
+      if (op.kind !== 'equal') continue;
+      const entry = expected[op.ai!]!.entry;
+      if (!firstPage.has(entry)) firstPage.set(entry, pdf[op.bi!]!.physicalPage);
+    }
+    return entries.map((entry) => {
+      const page = firstPage.get(entry);
+      return page === undefined ? { entry, page: null, printed: null } : { entry, page: page + 1, printed: printed[page] ?? null };
+    });
+  };
+
   // Align the PDF words with the source, then explain page breaks and footnote placement.
   type Recovered = Pick<PdfWordComparison['knownGenerated'], 'joinedLines' | 'wrappedHyphens'>;
   /**
@@ -1778,6 +1868,7 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
     const footerMismatches: PdfWordComparison['footerMismatches'] = [];
     const unverifiedTableHeaders: PdfWordComparison['unverifiedTableHeaders'] = [];
     const repeatedTableHeaders: PdfWordComparison['knownGenerated']['repeatedTableHeaders'] = [];
+    let located: PdfWordComparison['located'];
     if (ops) {
       const firstOnPage: Array<number | undefined> = pages.map(() => undefined);
       const lastOnPage: Array<number | undefined> = pages.map(() => undefined);
@@ -1810,6 +1901,7 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
       const pageSections: Array<number | undefined> = pages.map(() => undefined);
       for (const { index, page } of aligned) pageSections[page] ??= source.body[expected[index]!.entry]?.section ?? 0;
       footerMismatches.push(...pageNumberSequenceMismatches(pageSections));
+      if (options.locate) located = locateEntries(options.locate, ops, pdf, pageSections);
       unverifiedTableHeaders.push(...model.unverified);
       repeatedTableHeaders.push(...model.repeated);
     } else {
@@ -1862,6 +1954,7 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
         markSplits,
       },
       limitations: source.headers || source.firstPage ? `${PDF_WORD_LIMITATIONS} ${PDF_HEADER_LIMITATIONS}` : PDF_WORD_LIMITATIONS,
+      ...(options.locate ? { located: located ?? options.locate.map((entry) => ({ entry, page: null, printed: null })) } : {}),
     };
     return { result, extraIdx, pdf, ops };
   };
