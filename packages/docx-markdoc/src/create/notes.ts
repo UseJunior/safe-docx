@@ -22,7 +22,10 @@ import { NOTES_MODES, checkParseErrors, creationError, lineOf, parseCreationFron
  * the note covers (#1756): a comment's range and a footnote's reference sit on
  * the anchor text without it, and the whitespace stays beside them. An anchor
  * may sit inside another (#1755), at any depth and on the same boundaries:
- * comment ranges then overlap, and each footnote follows its own anchor. Attributes
+ * comment ranges then overlap, and each footnote follows its own anchor. An
+ * anchor may hold a cross-reference (`{% xref /%}`, #1776), which stays a live
+ * REF field inside it: a comment range spans the whole field and a footnote
+ * reference follows it. Attributes
  * of a rationale other than `for` and `visibility` are metadata: kept in the
  * source, never rendered.
  *
@@ -73,7 +76,11 @@ export type SourceRationale = {
 
 export type SourceAnchor = {
   id: string;
-  /** The anchor span's plain text, as the body shows it. */
+  /**
+   * The anchor span's plain text, as the body shows it, except that a
+   * cross-reference it holds (#1776) reads as nothing: its number depends on
+   * the document. {@link anchorShownText} fills it in.
+   */
   text: string;
   line?: number;
   node: MarkdocNode;
@@ -89,8 +96,44 @@ export type SourceNotes = { anchors: SourceAnchor[]; rationales: SourceRationale
 /** A rationale's `for` and `visibility` are its own; any other attribute is metadata. */
 const RATIONALE_KEYS = Object.keys(RATIONALE_ATTRIBUTES);
 
-/** Inline nodes an anchor may hold: text and soft breaks, under bold, italic, underline and small caps. */
+/** Inline nodes an anchor may hold: text, soft breaks and cross-references, under bold, italic, underline and small caps. */
 const ANCHOR_FORMATTING_TAGS = new Set(['u', 'smallcaps']);
+
+/** Whether a node is, or holds, a cross-reference, which shows its target's number or text (#1776). */
+function holdsCrossReference(node: MarkdocNode): boolean {
+  return (node.type === 'tag' && node.tag === 'xref') || node.children.some(holdsCrossReference);
+}
+
+/**
+ * The text an anchor shows: its plain text with each cross-reference it holds
+ * (#1776), in document order, read as `shown` gives it, and where in that text
+ * each reference's shown text starts. A number reference with format="section"
+ * shows "Section " before the number, as create writes it; the number starts
+ * after it.
+ */
+export function anchorShownText(anchor: MarkdocNode, shown: readonly string[]): { text: string; offsets: number[] } {
+  let text = '';
+  const offsets: number[] = [];
+  const visit = (node: MarkdocNode): void => {
+    if (node.type === 'tag' && node.tag === 'xref') {
+      if (node.attributes.show !== 'text' && node.attributes.format === 'section') text += 'Section ';
+      offsets.push(text.length);
+      text += shown[offsets.length - 1] ?? '';
+      return;
+    }
+    if (node.type === 'text') text += String(node.attributes.content ?? '');
+    else if (node.type === 'softbreak') text += ' ';
+    else node.children.forEach(visit);
+  };
+  anchor.children.forEach(visit);
+  return { text, offsets };
+}
+
+/** How many cross-references an anchor holds, nested anchors included. */
+export function anchorCrossReferences(anchor: MarkdocNode): number {
+  const count = (node: MarkdocNode): number => (node.type === 'tag' && node.tag === 'xref' ? 1 : 0) + node.children.reduce((sum, child) => sum + count(child), 0);
+  return anchor.children.reduce((sum, child) => sum + count(child), 0);
+}
 
 /** Tags whose content cannot hold an anchor: the anchor must sit in plain body text. */
 const NO_ANCHOR_INSIDE = new Set(['footnote', 'fill', 'literal', 'tc', 'xref', 'fnref', 'esign-anchor', 'rationale', 'signer']);
@@ -143,26 +186,28 @@ function misspelt(name: string, known: readonly string[]): string | undefined {
 }
 
 /**
- * Check an anchor's content: text and soft breaks under bold, italic, underline
- * or small caps, and some text. A nested `{% ntd %}` (#1755) is checked as an
- * anchor of its own when the walk reaches it.
+ * Check an anchor's content: text, soft breaks and cross-references under
+ * bold, italic, underline or small caps, and some text (a cross-reference
+ * counts, as it shows its target's number or text). A nested `{% ntd %}`
+ * (#1755) is checked as an anchor of its own when the walk reaches it; an
+ * `{% xref /%}` (#1776) is checked by creation validation like any other.
  */
 function checkAnchorContent(anchor: MarkdocNode): void {
   const visit = (node: MarkdocNode): void => {
     if (node.type === 'text' || node.type === 'softbreak') return;
-    if (node.type === 'tag' && node.tag === 'ntd') return;
+    if (node.type === 'tag' && (node.tag === 'ntd' || node.tag === 'xref')) return;
     if (node.type === 'strong' || node.type === 'em' || (node.type === 'tag' && ANCHOR_FORMATTING_TAGS.has(node.tag ?? ''))) {
       node.children.forEach(visit);
       return;
     }
     creationError(
       'INVALID_NTD',
-      `{% ntd %} may hold only text, bold, italic, underline and small caps, not ${node.type === 'tag' ? `{% ${node.tag} %}` : `'${node.type}'`}.`,
+      `{% ntd %} may hold only text, bold, italic, underline, small caps and cross-references ({% xref %}), not ${node.type === 'tag' ? `{% ${node.tag} %}` : `'${node.type}'`}.`,
       anchor,
     );
   };
   anchor.children.forEach(visit);
-  if (!plainText(anchor).trim()) creationError('INVALID_NTD', '{% ntd %} needs anchor text, such as {% ntd id="term" %}within 30 days{% /ntd %}.', anchor);
+  if (!plainText(anchor).trim() && !holdsCrossReference(anchor)) creationError('INVALID_NTD', '{% ntd %} needs anchor text, such as {% ntd id="term" %}within 30 days{% /ntd %}.', anchor);
 }
 
 /** A rationale's content: paragraphs of text, soft breaks, bold and italic. */
@@ -444,9 +489,12 @@ function isFormattingWrapper(current: MarkdocNode): boolean {
   return current.type === 'strong' || current.type === 'em' || (current.type === 'tag' && ANCHOR_FORMATTING_TAGS.has(current.tag ?? ''));
 }
 
-/** Whether an inline node shows only whitespace (a soft break shows as a space), as `String.prototype.trim` reads it. */
+/**
+ * Whether an inline node shows only whitespace (a soft break shows as a space), as `String.prototype.trim` reads it.
+ * A cross-reference (#1776) is never blank, nor is formatting around one: it shows its target's number or text.
+ */
 function isBlank(current: MarkdocNode): boolean {
-  return (current.type === 'text' || current.type === 'softbreak' || isFormattingWrapper(current)) && !plainText(current).trim();
+  return (current.type === 'text' || current.type === 'softbreak' || isFormattingWrapper(current)) && !plainText(current).trim() && !holdsCrossReference(current);
 }
 
 /**

@@ -759,9 +759,12 @@ before it makes the output directory. The rules below apply to both flags.
   and footers). Under `--warn-on-bare-xref`, one way to silence the warning for a
   reference to another document is to wrap it in `{% literal %}`
   (`{% literal %}Section 2.01 of the Credit Agreement{% /literal %}`).
-- In a note-to-draft anchor, a heading listed by `{% toc /%}`, or a heading
-  or list item that a `{% xref show="text" /%}` shows, an xref is refused, so
-  the warning names the target and says why, with no markup to paste.
+- In a heading listed by `{% toc /%}`, or a heading or list item that a
+  `{% xref show="text" /%}` shows, an xref is refused, so the warning names
+  the target and says why, with no markup to paste. A note-to-draft anchor
+  may hold an xref, so a reference wholly inside one gets markup like any
+  other; one that crosses an anchor's edge gets none, since the field must
+  sit wholly inside or outside the note.
 - Not matched: plural and range forms (`Sections 1.01 and 1.02`,
   `Section 1.01–1.02`), `§ 1.01`, `subsection 1.01`, and numbers that run on
   into a letter, a digit, `(`, a hyphen (ASCII, Unicode or non-breaking), an
@@ -1145,7 +1148,17 @@ such as an unclosed tag, and headings below `###`.
   follows its own anchor, so the inner reference comes right after
   "[Delaware]" and the outer one after "company".
 
-  An anchor holds text, bold, italic, `{% u %}` and `{% smallcaps %}`, and
+  An anchor may hold a cross-reference, which stays a live REF field in the
+  body:
+  `Text {% ntd id="n1" %}as adjusted under {% xref to="s-1-01" /%}{% /ntd %} here.`
+  In comments mode the comment covers "as adjusted under Section 1.01", its
+  range opening before the field and closing after it; in footnotes mode the
+  reference follows the field; in none mode the field simply stays. Every
+  number style (`number="bare"`, `number="relative"` and the rest) and
+  `show="text"` work there, as does an xref in a nested anchor.
+
+  An anchor holds text, bold, italic, `{% u %}`, `{% smallcaps %}` and
+  `{% xref /%}`, and
   may sit in a heading, list item, quote or table cell, but not in a footnote,
   fill-in, literal text, TC entry or signer; it may also sit in another anchor. A comment
   body is the note's paragraphs as plain text joined by spaces; a footnote
