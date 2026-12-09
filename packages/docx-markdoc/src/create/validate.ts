@@ -12,7 +12,7 @@ import {
   parseParagraphLayoutTabs,
   type ParagraphLayoutAlignment,
 } from './layout-vocabulary.js';
-import type { CreationParagraphStyle } from './profile.js';
+import { HEADING_FORMAT_LEVELS, type CreationParagraphStyle, type HeadingFormatLevel } from './profile.js';
 
 /**
  * The closed creation grammar, checked before any rendering so every
@@ -771,6 +771,13 @@ function inlineText(node: MarkdocNode, skipLiteral = false): string {
 let bracketFillIns = false;
 /** The style profile's named paragraph styles while a source is validated, by name. */
 let profileParagraphStyles: Readonly<Record<string, CreationParagraphStyle>> = {};
+/**
+ * The `headingFormats` levels (`"1"` for `##`, `"2"` for `###`) whose label
+ * the style profile puts on a line of its own (`labelBreak: "line"`, #1783),
+ * while a source with numbered headings is validated: each heading
+ * paragraph of such a level starts with a line break.
+ */
+let labelBreakLevels: ReadonlySet<HeadingFormatLevel> = new Set();
 /** True while validating the paragraphs of a `{% footnote %}` body. */
 let inFootnoteBody = false;
 /** The source's lines while a source is validated, when the caller passes the source. */
@@ -1467,11 +1474,19 @@ export function checkCreationSourceCharacters(source: string): void {
 
 export function validateCreationAst(
   children: MarkdocNode[],
-  options: { source?: string; fillIns?: 'markup' | 'brackets'; headingNumbers?: HeadingNumberScheme; paragraphStyles?: Readonly<Record<string, CreationParagraphStyle>> } = {},
+  options: {
+    source?: string;
+    fillIns?: 'markup' | 'brackets';
+    headingNumbers?: HeadingNumberScheme;
+    paragraphStyles?: Readonly<Record<string, CreationParagraphStyle>>;
+    /** The `headingFormats` levels whose label the style profile puts on a line of its own (`labelBreak: "line"`). */
+    labelBreakLevels?: readonly HeadingFormatLevel[];
+  } = {},
 ): void {
   bracketFillIns = options.fillIns === 'brackets';
   sourceLines = options.source?.split(/\r\n|\r|\n/u) ?? [];
   profileParagraphStyles = options.paragraphStyles ?? {};
+  labelBreakLevels = new Set(options.headingNumbers ? options.labelBreakLevels ?? [] : []);
   try {
     validateBlocks(children);
     if (options.headingNumbers) checkHeadingNumbering(children);
@@ -1483,6 +1498,7 @@ export function validateCreationAst(
     bracketFillIns = false;
     inFootnoteBody = false;
     profileParagraphStyles = {};
+    labelBreakLevels = new Set();
     sourceLines = [];
   }
 }
@@ -1796,6 +1812,10 @@ function checkTextReferenceTarget(reference: CrossReferenceSite, target: TargetS
   );
   if (content.some((node) => holdsTag(node, 'xref'))) fail('holds a cross-reference; a text reference shows text only, so point it at a target without one');
   if (content.some((node) => holdsType(node, 'hardbreak'))) fail('holds a line break; a text reference shows one line of text');
+  const level = target.kind === 'heading' ? HEADING_FORMAT_LEVELS[Number(target.node.attributes.level) - 2] : undefined;
+  if (level !== undefined && labelBreakLevels.has(level)) {
+    fail(`is a ${'#'.repeat(Number(target.node.attributes.level))} heading whose label the style profile puts on a line of its own (headingFormats labelBreak "line"), so its paragraph starts with a line break; a text reference shows one line of text, so refer to its number instead`);
+  }
   const text = content.map((node) => inlineText(node).replace(/\[xref\]/gu, '')).join('');
   if (!text.trim()) fail('has no text to show');
 }

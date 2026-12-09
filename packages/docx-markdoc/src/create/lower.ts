@@ -4,6 +4,7 @@ import { createMarkdocxRenderer, type RenderApi } from '../markdocx/engine.js';
 import {
   CREATION_STYLE,
   FIRST_SIGNER_BEFORE_PT,
+  HEADING_FORMAT_LEVELS,
   HOUSE_PARAGRAPH_STYLE_IDS,
   PAGE_HEIGHT_TWIPS,
   PAGE_WIDTH_TWIPS,
@@ -790,6 +791,7 @@ export function lowerCreationMarkdoc(source: string, profileInput?: unknown, not
     fillIns: frontmatter.fillIns ?? 'markup',
     ...(frontmatter.headingNumbers ? { headingNumbers: frontmatter.headingNumbers } : {}),
     ...(profile.paragraphStyles ? { paragraphStyles: profile.paragraphStyles } : {}),
+    labelBreakLevels: HEADING_FORMAT_LEVELS.filter((level) => profile.headingFormats?.[level]?.labelBreak === 'line'),
   });
   normalizeSoftBreaks(ast);
   trimAnnotationSpace(ast);

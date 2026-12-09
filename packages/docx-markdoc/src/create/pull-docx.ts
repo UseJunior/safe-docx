@@ -51,6 +51,13 @@ export type PullParagraph = {
   bookmarkRanges: string[];
   /** The run formatting of each footnote mark, in order. */
   footnoteMarks: string[];
+  /**
+   * True when the paragraph's label has no suffix (`w:suff w:val="nothing"`):
+   * `create` writes a line break after such a label (`headingFormats`
+   * `labelBreak: "line"`, #1783), and a break read there is the label's, not
+   * part of `text` ({@link dropLabelBreak}).
+   */
+  labelBreak?: true;
 };
 
 /** A header or footer part's paragraphs, or null for a slot without a reference. */
@@ -584,7 +591,7 @@ function tableSignature(table: Element, defaultStyle: DefaultTableStyleBorders):
   return `${tableProperties}|${columns}|${rows.join('/')}`;
 }
 
-type NumberingLevel = { start: number; format: string; text: string; restart?: number; legal: boolean; shape: string };
+type NumberingLevel = { start: number; format: string; text: string; restart?: number; legal: boolean; suffix: string; shape: string };
 
 /** The levels of each `w:num`, with its overrides applied, and the abstract definition it counts with. */
 function readNumbering(xml: string | null): Map<string, { abstract: string; levels: Map<number, NumberingLevel>; starts: Map<number, number> }> {
@@ -602,6 +609,7 @@ function readNumbering(xml: string | null): Map<string, { abstract: string; leve
       text: value('lvlText') ?? '',
       ...(restart !== null ? { restart: Number(restart) } : {}),
       legal: on(child(lvl, 'isLgl')),
+      suffix: value('suff') ?? 'tab',
       // The label's look: justification, suffix, the level's paragraph properties and its run formatting.
       shape: `${value('lvlJc') ?? ''}|${value('suff') ?? 'tab'}|${ind ? attributeSignature(ind) : ''}|${paragraphPropertySignature(pPr)}|${child(lvl, 'rPr') ? runFormatSignature(wrapRunProperties(child(lvl, 'rPr')!)) : ''}`,
     };
@@ -711,7 +719,33 @@ function labelParagraphs(paragraphs: readonly Element[], read: PullParagraph[], 
     }
     const text = level.text.replace(/%([1-9])/gu, (_, n: string) => formatNumber(counter[Number(n) - 1] ?? 0, legalFormat(level.legal, levels.get(Number(n) - 1)?.format ?? 'decimal')));
     read[index]!.label = `${level.format === 'bullet' ? `bullet(${level.text})` : text}|${level.shape}`;
+    if (level.suffix === 'nothing') {
+      read[index]!.labelBreak = true;
+      if (read[index]!.text.startsWith('\n')) dropLabelBreak(read[index]!);
+    }
   }
+}
+
+/**
+ * Read a line break that directly follows a label with no suffix (`w:suff
+ * w:val="nothing"`) as part of the label's layout, not the paragraph's text:
+ * the break `create` writes after the label of a heading level whose label
+ * stands on a line of its own (`headingFormats` `labelBreak: "line"`,
+ * #1783). The text, its formats and every offset read from it lose the
+ * break, so an edit to the heading text pulls as it does without the break;
+ * the paragraph's properties signature records it, so a break added or
+ * removed in Word is still a change pull reports.
+ */
+function dropLabelBreak(paragraph: PullParagraph): void {
+  const shift = (offset: number) => Math.max(0, offset - 1);
+  paragraph.text = paragraph.text.slice(1);
+  paragraph.formats = paragraph.formats.slice(1);
+  paragraph.properties = `${paragraph.properties}|labelBreak`;
+  paragraph.crossReferences = paragraph.crossReferences.map((reference) => ({ ...reference, offset: shift(reference.offset) }));
+  paragraph.footnoteReferences = paragraph.footnoteReferences.map(shift);
+  paragraph.fieldPositions = paragraph.fieldPositions.map((position) => position.replace(/^(\d+)/u, (offset) => String(shift(Number(offset)))));
+  paragraph.bookmarks = paragraph.bookmarks.map((bookmark) => bookmark.replace(/@(\d+)$/u, (_, offset: string) => `@${shift(Number(offset))}`));
+  paragraph.bookmarkRanges = paragraph.bookmarkRanges.map((range) => range.replace(/@(\d+)-(\d*)$/u, (_, start: string, end: string) => `@${shift(Number(start))}-${end === '' ? '' : shift(Number(end))}`));
 }
 
 function countElements(roots: readonly Element[], names: readonly string[], into: Record<string, number>): void {

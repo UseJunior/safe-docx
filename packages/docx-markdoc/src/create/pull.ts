@@ -1380,6 +1380,15 @@ function applySplices(source: string, splices: readonly Splice[]): string {
   return out;
 }
 
+/**
+ * A paragraph's text as `create` projects and reads it back: with the line
+ * break `create` writes after a label that has no suffix (`headingFormats`
+ * `labelBreak: "line"`, #1783), which pull reads as the label's.
+ */
+function projectedText(paragraph: PullParagraph): string {
+  return paragraph.labelBreak ? `\n${paragraph.text}` : paragraph.text;
+}
+
 function expectedParagraphs(slots: Slots): string[] {
   return [...slots.before.map((added) => added.text), ...slots.items.flatMap((item) => [...(item.text === null ? [] : [item.text]), ...item.after.map((added) => added.text)])];
 }
@@ -1450,7 +1459,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
       `The edited DOCX holds tracked changes (${tracked.map(([name, count]) => `${count} w:${name}`).join(', ')}). Accept or reject them in Word, save, and pull again; pull does not choose between the two views.`,
     );
   }
-  if (JSON.stringify(built.paragraphs.map((paragraph) => paragraph.text)) !== JSON.stringify(input.base.readback.paragraphs)) {
+  if (JSON.stringify(built.paragraphs.map(projectedText)) !== JSON.stringify(input.base.readback.paragraphs)) {
     throw new Error('pull read the build differently from create\'s read-back');
   }
   const map = buildSourceMap(source, input.base.lowering.paragraphEntries, built.paragraphs);
@@ -1545,7 +1554,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
     }
     for (const note of notes) diagnostics.push({ ...note, message: `${where}: ${note.message}`, line: change.line, paragraph: pair.o + 1 });
     const index = pair.o;
-    const text = after.text;
+    const text = projectedText(after);
     plans.push({ changes: [change], splices, apply: (slots) => { slots.items[index]!.text = text; }, keepsSkeleton: !removesMarkup, where: { line: change.line, paragraph: index + 1 } });
   }
 
@@ -1875,7 +1884,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
       }
     }
     for (const note of notes) diagnostics.push({ ...note, message: `paragraph added after paragraph ${run.after + 1}: ${note.message}`, line: report.afterLine || undefined });
-    const texts = run.paragraphs.map((index) => E[index]!.text);
+    const texts = run.paragraphs.map((index) => projectedText(E[index]!));
     // The slot of the list item it replaces, when a deleted bridge or list lies between them.
     const after = listAfter;
     const order = run.paragraphs[0]!;
@@ -1957,7 +1966,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
   // Where each part of `current` came from, carried through every splice written to it, for its line endings.
   const newlines = [...source.matchAll(/\n/gu)].map((match) => match.index);
   let pieces: Piece[] = [{ from: 0, to: source.length }];
-  let slots: Slots = { before: [], items: O.map((paragraph) => ({ text: paragraph.text, after: [] })) };
+  let slots: Slots = { before: [], items: O.map((paragraph) => ({ text: projectedText(paragraph), after: [] })) };
   const builtStories = docStories(built);
   const editedStories = docStories(edited);
   const projectedNow = (text: string): { projection: CreationProjection } | { error: string } => {

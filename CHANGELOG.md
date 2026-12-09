@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- `docx-markdoc create` can put a heading's numbering label on a line of its
+  own, the traditional "ARTICLE VII" over its title: the style profile's
+  `headingFormats` takes `"labelBreak": "line"` for a level (default
+  `"none"`). Under `heading-numbers: legal` the level's numbering suffix
+  becomes nothing (`w:suff w:val="nothing"`) and each heading paragraph of
+  the level starts with a line break, so the heading text starts on the next
+  line of the same paragraph, which keeps one live number, one bookmark and
+  one table-of-contents entry. Before, the label was always followed by a
+  space or tab on the same line, and a heading cannot hold a line break. The
+  table of contents still reads "ARTICLE VII Miscellaneous" (label, space,
+  heading as written, page numbers included) and number cross-references
+  are unchanged. A level that also sets `runIn: true`, or any other value,
+  fails with `INVALID_CREATION_PROFILE`; a `{% xref show="text" /%}` to a
+  heading of such a level fails with `XREF_TEXT_TARGET_UNSUPPORTED` (its
+  paragraph starts with the break). The `headingFormats` check reads the
+  suffix and the break; `pull` reads the break as part of the label, so a
+  heading text edit pulls as before. (#1783)
+
 - `docx-markdoc create` lets a number-only cross-reference carry its keyword
   in the cross-reference style: `{% xref to="s-1-01" number="bare" label="Sections" /%} and {% xref to="s-1-02" number="bare" /%}`
   reads "Sections 1.01 and 1.02", with the label, its space and the REF field

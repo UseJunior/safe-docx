@@ -169,13 +169,29 @@ export class CreationTheme implements Theme {
   /** A `##` heading; with heading numbering, its style numbers it ("ARTICLE I"). */
   sectionHeadingParagraph(runs: InlineSpec[]): ParagraphSpec {
     this.lists.placeHeading();
-    return this.paragraph(CREATION_STYLE.heading1, [...runs, ...this.headingEntry(runs, 1, this.lists.headingNumId !== undefined)]);
+    const numbered = this.lists.headingNumId !== undefined;
+    return this.paragraph(CREATION_STYLE.heading1, [...this.labelBreak('1', numbered), ...runs, ...this.headingEntry(runs, 1, numbered)]);
   }
 
   /** A `###` heading; with heading numbering, its style numbers it ("Section 1.01"). */
   subHeadingParagraph(runs: InlineSpec[]): ParagraphSpec {
     this.lists.placeHeading();
-    return this.paragraph(CREATION_STYLE.heading2, [...runs, ...this.headingEntry(runs, 2, this.lists.headingNumId !== undefined)]);
+    const numbered = this.lists.headingNumId !== undefined;
+    return this.paragraph(CREATION_STYLE.heading2, [...this.labelBreak('2', numbered), ...runs, ...this.headingEntry(runs, 2, numbered)]);
+  }
+
+  /**
+   * The line break that starts a numbered heading paragraph at a level whose
+   * label stands on its own line (`labelBreak: "line"`, #1783): the
+   * numbering level's suffix is nothing, so the break follows the label
+   * directly and the heading text starts on the next line. Nothing for an
+   * unnumbered heading, which has no label to break after. The TC entry is
+   * built from the text runs, so it carries no break.
+   *
+   * @conformance ECMA-376 edition 5, Part 1 § 17.3.3.1
+   */
+  private labelBreak(level: HeadingFormatLevel, numbered: boolean): InlineSpec[] {
+    return numbered && headingLevelFormatting(this.profile, level).labelBreak ? [{ kind: 'break', breakType: 'line' }] : [];
   }
 
   /**

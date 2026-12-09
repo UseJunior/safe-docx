@@ -39,7 +39,7 @@ export type HeadingLabelRunProps = { 1?: RunProps; 2?: RunProps };
 
 /** The indent and suffix of the `ARTICLE` (1) and `Section` (2) labels, where they differ from the house's (no indent, a space). */
 export type HeadingLabelLayouts = { 1?: HeadingLabelLayout; 2?: HeadingLabelLayout };
-export type HeadingLabelLayout = { indentTwips?: { left: number; firstLine: number }; suffix?: 'tab' };
+export type HeadingLabelLayout = { indentTwips?: { left: number; firstLine: number }; suffix?: 'tab' | 'nothing' };
 
 /** First clause level of the heading definition: `(a)` sits below `Section %1.%2`. */
 export const HEADING_CLAUSE_ILVL = 2;
@@ -73,8 +73,9 @@ function listLevels(ordered: boolean, start: number): NumberingLevelSpec[] {
  * style's: the style profile's `headingFormats` underline the text without
  * the label, or the label without the text (#1758). `layouts` gives a
  * heading level's indent, the same as its heading style's, and a tab after
- * the label for a run-in level (#1782); otherwise a label starts at the
- * margin and a space follows it.
+ * the label for a run-in level (#1782), or nothing after it for a level
+ * whose heading paragraphs start with a line break (#1783); otherwise a
+ * label starts at the margin and a space follows it.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.9.23
  * @conformance ECMA-376 edition 5, Part 1 § 17.9.4

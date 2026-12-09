@@ -945,7 +945,9 @@ package, determinism, read-back and brownfield-import checks:
   `w:numPr`, honoured only when the level links back to the style), the
   label's (the level's own `w:rPr` over the style's), each on its own, and
   compares them with the profile, with the style's `w:ind` and the level's
-  `w:ind` and `w:suff` as written. A source that numbers its headings needs a
+  `w:ind` and `w:suff` as written, and, for a level with `labelBreak:
+  "line"`, that every heading paragraph in the style starts with a line
+  break (and, for any other level, that none does). A source that numbers its headings needs a
   label at both levels, and one that does not may have none. The negative control expects the Article text underlined the
   other way.
 - **PDF words.** When a PDF is rendered, its text layer (`pdftotext -raw`)
@@ -1798,6 +1800,7 @@ sets each level's formatting, level `"1"` for `##` and `"2"` for `###`:
 | `indentLeftIn` | `0.25` to `2` in quarter inches, as `indent-left` | none |
 | `indentFirstIn` | `0.25` to `2` in quarter inches, as `indent-first` | none |
 | `runIn` | `true`, `false` | `false` |
+| `labelBreak` | `"none"`, `"line"` (the label on a line of its own, the heading text on the next) | `"none"` |
 
 Every key is optional. `bold`, `italic`, `caps` and `align` go on the
 heading style (Heading1, Heading2), so the label shows them too. The
@@ -1873,6 +1876,45 @@ paragraph from the source and profile; a capitalised run-in heading is
 expected in capitals up to its period, its body text as written. `pull`
 reports an edit inside a run-in heading's paragraph as
 `PULL_PARAGRAPH_NOT_MAPPED` instead of applying it.
+
+`labelBreak: "line"` puts the level's label on a line of its own, the
+traditional Article heading (#1783):
+
+```json
+{
+  "headingFormats": {
+    "1": { "align": "center", "caps": true, "bold": false, "labelBreak": "line" }
+  }
+}
+```
+
+```markdoc
+## Miscellaneous {% #art-misc %}
+```
+
+reads "ARTICLE VII" on one line and "MISCELLANEOUS" on the next, both
+centred, in one paragraph. A Word numbering label cannot end in a line
+break, so the numbering level's suffix becomes nothing (`w:suff
+w:val="nothing"`) and the heading paragraph starts with a line break
+(`w:br`), which the label precedes. The paragraph keeps one style, one live
+number, one bookmark and one table-of-contents entry, and the entry reads
+as before, "ARTICLE VII Miscellaneous", with a space and no break, the
+heading as written. A number `{% xref %}` reads "ARTICLE VII" (or "VII"
+with `number="bare"`), as before. The key works on level `"2"` too
+("Section 1.01" over its heading), has effect only where the source numbers
+its headings (`heading-numbers: legal`; without a label there is nothing to
+break after), and fails with `INVALID_CREATION_PROFILE` on a level that
+also sets `runIn: true`, whose heading follows its label on the same line.
+A `{% xref show="text" /%}` cannot name a heading of such a level, since its
+paragraph starts with the break and a text reference shows one line of
+text: it fails with `XREF_TEXT_TARGET_UNSUPPORTED`; refer to its number
+instead. The text mirror (`<stem>.txt`) shows the break as a line break
+before the heading text. The `headingFormats` check reads the level's
+`w:suff` and expects every heading paragraph of the level to start with
+the break (and none of a level without it); the PDF word check expects the
+label's words and the heading's words as without the key. `pull` reads the
+break as part of the label, so an edit to the heading text pulls as usual,
+and reports the break removed in Word as `PULL_PARAGRAPH_FORMATTING`.
 
 ### Running headers, footers and first pages
 

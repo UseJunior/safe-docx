@@ -251,7 +251,7 @@ export type NamedStylesCheck = CreationCheck & { styles: number; mismatches: Arr
 export type HeadingFormatsCheck = CreationCheck & {
   levels: number;
   labels: number;
-  mismatches: Array<{ level: string; part: 'text' | 'label' | 'align' | 'layout'; expected: string; actual: string | null }>;
+  mismatches: Array<{ level: string; part: 'text' | 'label' | 'align' | 'layout' | 'labelBreak'; expected: string; actual: string | null }>;
   negativeControlDetected: boolean;
 };
 
@@ -1439,7 +1439,18 @@ function headingRunToken(format: HeadingRunReadback): string {
   return flags.length > 0 ? flags.join(' ') : 'plain';
 }
 
-type HeadingExpectation = Record<string, { text: string; label: string; align: string; layout: string }>;
+type HeadingExpectation = Record<string, { text: string; label: string; align: string; layout: string; labelBreak: 'line' | 'none' }>;
+
+/**
+ * Whether the heading paragraphs in `styleId` start with a line break, as
+ * read back: `line` when every one does, `none` when none does (or the
+ * document has none in the style), else how many of them do.
+ */
+function headingLabelBreaks(readback: CreationReadback, styleId: string): string {
+  const texts = readback.paragraphs.filter((_, index) => readback.paragraphStyleIds[index] === styleId);
+  const broken = texts.filter((text) => text.startsWith('\n')).length;
+  return broken === 0 ? 'none' : broken === texts.length ? 'line' : `line in ${broken} of ${texts.length}`;
+}
 
 /** What a heading level's label must read as when the source does not number its headings: no label at all. */
 const NO_LABEL = 'no label';
@@ -1458,6 +1469,11 @@ function headingFormatMismatches(expected: HeadingExpectation, readback: Creatio
     const layout = read && read.label !== null && want.label === NO_LABEL ? read.layout.replace(/ label\.ind\(.*$/u, '') : read?.layout ?? null;
     const wanted = read && read.label === null && want.label !== NO_LABEL ? want.layout.replace(/ label\.ind\(.*$/u, '') : want.layout;
     if (layout !== wanted) out.push({ level, part: 'layout', expected: wanted, actual: layout });
+    // A level with no heading paragraph reads as none whatever it asks for.
+    const styleId = level === '1' ? CREATION_STYLE.heading1 : CREATION_STYLE.heading2;
+    const breaks = headingLabelBreaks(readback, styleId);
+    const present = readback.paragraphStyleIds.includes(styleId);
+    if (present && breaks !== want.labelBreak) out.push({ level, part: 'labelBreak', expected: want.labelBreak, actual: breaks });
     return out;
   });
 }
@@ -1468,7 +1484,10 @@ function headingFormatMismatches(expected: HeadingExpectation, readback: Creatio
  * its alignment and its indent, and, when a numbering level links to the
  * style, the effective run formatting of its label and the level's indent
  * and suffix (#1782), each resolved from the DOCX as Word
- * resolves it ({@link CreationReadback.headingFormatting}) and compared with
+ * resolves it ({@link CreationReadback.headingFormatting}), and whether its
+ * heading paragraphs start with the line break of a label on its own line
+ * (#1783: every one when the profile's `labelBreak` is `"line"` and the
+ * source numbers its headings, none otherwise), compared with
  * what the profile's `headingFormats` (over the house formatting) asks for.
  * Both levels must read a label when the source numbers its headings
  * (`numbered`: `heading-numbers: legal` and a `##` or `###` heading), and
@@ -1489,11 +1508,12 @@ export function headingFormatsCheck(profile: CreationProfile, readback: Creation
   if (profile.headingFormats === undefined && !labelDiffers && !labelBinding) return undefined;
   const expected: HeadingExpectation = {};
   for (const level of HEADING_FORMAT_LEVELS) {
-    const { text, label, align, indent, suffix } = headingLevelFormatting(profile, level);
+    const { text, label, align, indent, suffix, labelBreak } = headingLevelFormatting(profile, level);
     // The style's indent and the level's are the profile's; without one the style has none and the level starts at the margin.
     const ind = indent ? `firstLine=${indent.firstLineTwips} left=${indent.leftTwips}` : undefined;
     const layout = [`ind(${ind ?? 'none'})`, ...(numbered ? [`label.ind(${ind ?? 'firstLine=0 left=0'})`, `suff=${suffix}`] : [])].join(' ');
-    expected[level] = { text: headingRunToken(text), label: numbered ? headingRunToken(label) : NO_LABEL, align, layout };
+    // A level whose label stands on its own line starts each numbered heading paragraph with a line break (#1783).
+    expected[level] = { text: headingRunToken(text), label: numbered ? headingRunToken(label) : NO_LABEL, align, layout, labelBreak: numbered && labelBreak ? 'line' : 'none' };
   }
   const mismatches = headingFormatMismatches(expected, readback);
   const { text: firstText } = headingLevelFormatting(profile, '1');
