@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -388,8 +389,9 @@ describe('Traceability: independent round-trip oracle for created documents', ()
       });
       // Every fragment but the last must end its line.
       expect(comparePdfWords(short, ['A state- of-\nthe-art plan for 1990–2000 only.\n']).passed).toBe(false);
-      // A word wrapped across a page break is not rejoined (stated limitation: a false failure, never a guess).
-      expect(comparePdfWords(short, ['A state-of-the-art plan for 1990–\n', '2000 only.\n']).passed).toBe(false);
+      // A word wrapped across a page break is rejoined the same way (#1777), and a changed fragment there still fails.
+      expect(comparePdfWords(short, ['A state-of-the-art plan for 1990–\n', '2000 only.\n'])).toMatchObject({ passed: true, knownGenerated: { wrappedHyphens: [{ page: 1, words: '1990– 2000' }] } });
+      expect(comparePdfWords(short, ['A state-of-the-art plan for 1990–\n', '2001 only.\n']).passed).toBe(false);
 
       // A wrap next to a run-together justified line: both are recovered.
       const both: SourceProjection = { body: [{ text: 'alpha bravo charlie may re-evaluate it.' }], footers: [null] };
@@ -433,6 +435,39 @@ describe('Traceability: independent round-trip oracle for created documents', ()
       expect(comparePdfWords(spaced, [page(`${items} [Sample Seller]\n[the Company].`)])).toMatchObject({ passed: true, knownGenerated: { wrappedHyphens: [] } });
       // ...and the source's spaced form is not satisfied by the PDF joining them.
       expect(comparePdfWords(spaced, [page(`${items} [Sample Seller][the Company].`)]).passed).toBe(false);
+    },
+  );
+
+  test.openspec('[SDX-MDOC-CREATE-12] a word wrapped across a page break still matches when the next page starts with its footer, and a changed word still fails')(
+    'Scenario: a word wrapped across a page break still matches when the next page starts with its footer, and a changed word still fails',
+    async () => {
+      // Shape captured from LibreOffice 26.2 and pdftotext 26.04 for the #1777 repro: page 1 ends with "[Alpha]",
+      // and page 2 starts with its footer, the page number "2", then "[the Beta Company],".
+      const sentence = 'between the landlord and [Alpha][the Beta Company], as tenant.';
+      const pair: SourceProjection = { body: [{ text: 'Start.' }, { text: sentence }, { text: 'End.' }], footers: [[PAGE_NUMBER_FIELD]] };
+      const pages = (first: string, second: string, number = '2') => [`1\nStart.\n${first}`, `${number}\n${second}\nEnd.\n`];
+      const broken = comparePdfWords(pair, pages('between the landlord and [Alpha]', '[the Beta Company], as tenant.'));
+      expect(broken).toMatchObject({ passed: true, missing: [], unexplainedExtra: [], footerMismatches: [], knownGenerated: { footerRegions: ['1', '2'], wrappedHyphens: [{ page: 1, words: '[Alpha] [the' }] } });
+      // The same pair wrapped on one page, and unwrapped, still match.
+      expect(comparePdfWords(pair, [`1\nStart.\nbetween the landlord and [Alpha]\n[the Beta Company], as tenant.\nEnd.\n`])).toMatchObject({ passed: true, knownGenerated: { wrappedHyphens: [{ page: 1, words: '[Alpha] [the' }] } });
+      // A changed alternative on either side of the break does not spell the source word, so it still fails.
+      expect(comparePdfWords(pair, pages('between the landlord and [Alfa]', '[the Beta Company], as tenant.'))).toMatchObject({ passed: false, missing: [{ words: '[Alpha][the' }], knownGenerated: { wrappedHyphens: [] } });
+      expect(comparePdfWords(pair, pages('between the landlord and [Alpha]', '[a Beta Company], as tenant.'))).toMatchObject({ passed: false, missing: [{ words: '[Alpha][the' }], knownGenerated: { wrappedHyphens: [] } });
+      // A word dropped at the break still fails.
+      expect(comparePdfWords(pair, pages('between the landlord and [Alpha]', 'Beta Company], as tenant.')).passed).toBe(false);
+      expect(comparePdfWords(pair, pages('between the landlord and', '[the Beta Company], as tenant.')).passed).toBe(false);
+      // The footer region is still checked: a wrong page number on the next page fails.
+      expect(comparePdfWords(pair, pages('between the landlord and [Alpha]', '[the Beta Company], as tenant.', '3')).passed).toBe(false);
+      // A word between the halves, after the footer, is not a wrap.
+      expect(comparePdfWords(pair, pages('between the landlord and [Alpha]', 'stray [the Beta Company], as tenant.')).passed).toBe(false);
+      // A dash wrap crosses a page break the same way, and a changed half still fails.
+      const dashed: SourceProjection = { body: [{ text: 'Start.' }, { text: 'The parties will re-evaluate the plan.' }, { text: 'End.' }], footers: [[PAGE_NUMBER_FIELD]] };
+      expect(comparePdfWords(dashed, pages('The parties will re-', 'evaluate the plan.'))).toMatchObject({ passed: true, knownGenerated: { wrappedHyphens: [{ page: 1, words: 're- evaluate' }] } });
+      expect(comparePdfWords(dashed, pages('The parties will re-', 'examine the plan.')).passed).toBe(false);
+      // Control: the source's spaced pair matches across the break with nothing rejoined, and is not satisfied by a joined pair.
+      const spaced: SourceProjection = { body: [{ text: 'Start.' }, { text: 'between the landlord and [Alpha] [the Beta Company], as tenant.' }, { text: 'End.' }], footers: [[PAGE_NUMBER_FIELD]] };
+      expect(comparePdfWords(spaced, pages('between the landlord and [Alpha]', '[the Beta Company], as tenant.'))).toMatchObject({ passed: true, knownGenerated: { wrappedHyphens: [] } });
+      expect(comparePdfWords(spaced, pages('between the landlord and', '[Alpha][the Beta Company], as tenant.')).passed).toBe(false);
     },
   );
 
@@ -730,6 +765,52 @@ describeWithLibreOffice('Traceability: PDF word check with a real LibreOffice', 
       }
     },
     120_000,
+  );
+  test.openspec('[SDX-MDOC-CREATE-12] a real LibreOffice PDF that breaks a page between bracketed alternatives matches, and a changed alternative fails')(
+    'Scenario: a real LibreOffice PDF that breaks a page between bracketed alternatives matches, and a changed alternative fails',
+    async () => {
+      // The #1777 repro: slide "[Alpha][the Beta Company]" along the last lines of page 1. Where LibreOffice breaks
+      // depends on its version, so every position must pass and at least one must break the page at the pair.
+      const dir = await realpath(await mkdtemp(path.join(os.tmpdir(), 'sdx-create-pdf-page-pair-')));
+      try {
+        const profile = path.join(dir, 'p.json');
+        await writeFile(profile, JSON.stringify({ font: 'Times New Roman', sizePt: 12, justify: true }));
+        const filler = Array.from({ length: 12 }, () => 'Filler text for spacing only.').join(' ');
+        const sourceFor = (pad: number) => ['---', 'title: Synthetic', 'page-numbers: true', '---', '', ...Array.from({ length: 8 }, () => [filler, '']).flat(),
+          `${Array.from({ length: pad }, () => 'lorem').join(' ')} between the landlord and [Alpha][the Beta Company], as tenant, of the premises and the remaining words of this sentence continue for a while to fill out the line and more.`, ''].join('\n');
+        const pdftotext = realTools.resolve('pdftotext')!;
+        const brokenAt: number[] = [];
+        for (let pad = 45; pad <= 65; pad += 1) {
+          const file = path.join(dir, `pair-${pad}.mdoc`);
+          await writeFile(file, sourceFor(pad));
+          const result = await runCreateCommand([file, path.join(dir, 'out'), '--require-pdf', '--style-profile', profile]);
+          expect(result.pdf, `pad ${pad}`).toMatchObject({ status: 'passed', words: { passed: true, missing: [], unexplainedExtra: [] } });
+          // Independently of the check: page 1 of the PDF ends with the first alternative.
+          const pages = execFileSync(pdftotext, ['-raw', path.join(dir, 'out', `pair-${pad}.pdf`), '-'], { encoding: 'utf8' }).split('\f');
+          if (pages[0]!.trim().split(/\s+/u).at(-1) === '[Alpha]') {
+            brokenAt.push(pad);
+            expect(result.pdf, `pad ${pad}`).toMatchObject({ words: { knownGenerated: { wrappedHyphens: [{ page: 1, words: '[Alpha] [the' }] } } });
+          }
+        }
+        expect(brokenAt.length).toBeGreaterThan(0);
+
+        // Negative control on a real render: the same PDF with an alternative changed in its text layer fails.
+        const pad = brokenAt[0]!;
+        const changed: PdfRenderTools = {
+          resolve: (name) => realTools.resolve(name),
+          async run(command, args) {
+            const ran = await realTools.run(command, args);
+            return command === pdftotext ? { ...ran, stdout: ran.stdout.replaceAll('[the Beta', '[a Beta') } : ran;
+          },
+        };
+        const file = path.join(dir, 'changed.mdoc');
+        await writeFile(file, sourceFor(pad));
+        await expect(runCreateCommand([file, path.join(dir, 'out'), '--require-pdf', '--style-profile', profile], { renderTools: changed })).rejects.toMatchObject({ code: 'CREATION_PDF_WORDS_MISMATCH' });
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    },
+    300_000,
   );
   test.openspec('[SDX-MDOC-CREATE-12] real multi-page PDFs: repeated table headers, section footers and numeric footers')(
     'Scenario: real multi-page PDFs: repeated table headers, section footers and numeric footers',

@@ -1360,7 +1360,7 @@ export const PDF_WORD_LIMITATIONS =
   'List labels are expected words, and so is each footnote number, joined to the text around its reference (LibreOffice sets it as a superscript with no space). pdftotext can break such a word right after the number when text follows it on the baseline ("Closing1 ." for "Closing1."); such a word, and any word spelled like it or like a run of its pieces, is compared on both sides as pieces broken after its numbers, and then each must come out as pdftotext can print it: a word holding the numbers whole or broken only there, into consecutive tokens on one page; any other such word whole. A word holding a footnote number in a table row split across pages must come out whole, or the row is not read back. Footnote text is read from the foot of each page, after the body: the rest of a note continued from the page before, then each note that starts there (its number, then its text); read in page order these areas must spell every note exactly once and in order, and each note must start on the page holding its reference (for a table row split across pages, the page where the mark is printed). A page holding nothing but the rest of a continued note belongs to the content before it and must show that section\'s footer. A repeated table header is expected without its footnote numbers, as LibreOffice draws it. ' +
   'Every page break is explained from the source: the checker searches for where each page can start between the source words around it (including inside wordless content such as empty table rows), and a start fixes what the page must show first, namely its section\'s footer and page number, the table header LibreOffice repeats when a table continues across the break, and the source words at the top of the page. Sections start on new pages. ' +
   'A justified line that LibreOffice exported without space glyphs reads back as one token. Such a token is split back into words only when it spells, character for character, a run of two or more consecutive source words and that is its one reading which the pdftotext -layout text of the same page (word boundaries by glyph position) shows more often than the raw text does, each split needing an occurrence of its own; without layout text, or with a different page count, nothing is split. The evidence is counted per page rather than tied to the line\'s position, so a changed run-together line passes only if the page\'s layout text shows the source reading in a place the raw text does not, which another run-together line that alignment placed as a single source word could supply. ' +
-  'A source word holding a dash (Unicode Pd, as in "re-evaluate") can wrap right after the dash, so that one raw line ends with "re-" and the next starts with "evaluate". Such tokens are rejoined only when they are consecutive in one page\'s body (not in a table row read back across pages, and not compared as pieces), every one but the last ends in a dash and is the last word of its raw line, and, within one maximal run of alignment operations that are not matches (including a run at the start or end of the text), none of them was placed and a missing source word is exactly their concatenation; each missing word is used once, and the whole comparison is then repeated on the rejoined words. The same holds for a word that wraps right before an opening parenthesis ("1.02(b)" ending one line, "(i)." starting the next, for the cross-reference "1.02(b)(i)."). A dash followed by a space on one line, a dash at a line end whose joined form is not the missing source word, and a word wrapped across a page break are not rejoined and fail. So does a wrap whose fragment the first alignment matched to a neighbouring source word spelled the same ("re-" then "evaluate" for the source words "re-evaluate evaluate"), because only unplaced tokens are rejoined. The raw text cannot tell such a wrap from a line break after the dash, just as no line break between words is checked. ' +
+  'A source word holding a dash (Unicode Pd, as in "re-evaluate") can wrap right after the dash, so that one raw line ends with "re-" and the next starts with "evaluate". Such tokens are rejoined only when they are consecutive in the body (not in a table row read back across pages, and not compared as pieces), on one page or across a page break: the last word of one page\'s body, then the first word of the next page\'s body, past that page\'s footer region and with no repeated table header there (the joined word counts on the page where it starts), every one but the last ends in a dash and is the last word of its raw line, and, within one maximal run of alignment operations that are not matches (including a run at the start or end of the text), none of them was placed and a missing source word is exactly their concatenation; each missing word is used once, and the whole comparison is then repeated on the rejoined words. The same holds for a word that wraps right before an opening parenthesis ("1.02(b)" ending one line, "(i)." starting the next, for the cross-reference "1.02(b)(i).") or bracket ("[Alpha]" ending one line or page, "[the" starting the next, for the adjacent alternatives "[Alpha][the Beta Company]"). A dash followed by a space on one line, and a dash at a line end whose joined form is not the missing source word, are not rejoined and fail. So does a wrap whose fragment the first alignment matched to a neighbouring source word spelled the same ("re-" then "evaluate" for the source words "re-evaluate evaluate"), because only unplaced tokens are rejoined. The raw text cannot tell such a wrap from a line break after the dash, just as no line break between words is checked. ' +
   'Two observed LibreOffice behaviours are assumed: a header row is never left alone at a page bottom (it stays with the first body row), and a table\'s last row can spill its empty remainder onto the next page, repeating the header there. ' +
   'The check passes only when every start that fits explains the same source words; if none fits, or starts that fit disagree (for example, a table with empty trailing rows followed by a table with the same header, or two such tables back to back at a page start), it fails. The text alone cannot always show layout, so such cases fail even when the PDF is right (a false failure); an ambiguity is never settled by a guess.';
 
@@ -2193,19 +2193,30 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
   // A word holding a dash that LibreOffice wrapped right after the dash reads back as two tokens, one ending its
   // line. Rejoin them only where the alignment left exactly that source word missing (see `wrappedDashJoins`).
   const { ops, pdf } = reading.evaluation;
-  const joins = ops ? wrappedDashJoins(ops, expected, pdf, reading.lineEnds) : new Map<string, number>();
+  // A word can also wrap across a page break (#1777): the next page's footer region, which pdftotext reads at
+  // that page's head, comes between the pieces and is set aside before the bodies are read. The rejoin may cross
+  // into the next page only when nothing else is set aside there (no repeated table header).
+  const crossable = new Set(headRuns.flatMap((run, page) => (page > 0 && run.length === 0 ? [page] : [])));
+  const joins = ops ? wrappedDashJoins(ops, expected, pdf, reading.lineEnds, reading.bodies, crossable) : new Map<string, number>();
   if (joins.size === 0) return reading.evaluation.result;
   const rejoined: string[][] = [];
   const rejoinedEnds: boolean[][] = [];
   const wrappedHyphens: Recovered['wrappedHyphens'] = [];
+  // Per page: how many words at its head a join from the page before has taken. The joined word stays on the
+  // page where it starts, so the next page starts with the word after it.
+  const taken = new Map<number, number>();
   reading.bodies.forEach((tokens, page) => {
     const out: string[] = [];
     const ends: boolean[] = [];
-    for (let index = 0; index < tokens.length;) {
+    for (let index = taken.get(page) ?? 0; index < tokens.length;) {
       const count = joins.get(`${page}:${index}`) ?? 1;
-      if (count > 1) wrappedHyphens.push({ page: page + 1, words: tokens.slice(index, index + count).join(' ') });
-      out.push(tokens.slice(index, index + count).join(''));
-      ends.push(reading.lineEnds[page]![index + count - 1]!);
+      const here = tokens.slice(index, index + count);
+      const carried = count - here.length;
+      const pieces = carried > 0 ? [...here, ...reading.bodies[page + 1]!.slice(0, carried)] : here;
+      if (carried > 0) taken.set(page + 1, carried);
+      if (count > 1) wrappedHyphens.push({ page: page + 1, words: pieces.join(' ') });
+      out.push(pieces.join(''));
+      ends.push(carried > 0 ? reading.lineEnds[page + 1]![carried - 1]! : reading.lineEnds[page]![index + count - 1]!);
       index += count;
     }
     rejoined.push(out);
@@ -2219,14 +2230,16 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
  * character ("1.02(b)(i)", a cross-reference number; "[Sample Seller][the Company]", adjacent bracketed alternatives),
  * can wrap right after the dash or right before the parenthesis or bracket: LibreOffice ends one
  * line with "re-" and starts the next with "evaluate", and `pdftotext -raw` reads two tokens. The raw text alone
- * cannot tell that wrap from a stray dash, so a rejoin needs both of these: the tokens are consecutive on one page
- * in the body as read (never in a rejoined table row, never compared as pieces), every token but the last is the last word of its
+ * cannot tell that wrap from a stray dash, so a rejoin needs both of these: the tokens are consecutive in the body
+ * as read (never in a rejoined table row, never compared as pieces), on one page or across one page break (the last
+ * word of a page's body, then the first of the next page's body, where that page is in `crossable`: its footer
+ * region, read at its head, is set aside, and nothing else is), every token but the last is the last word of its
  * raw line and ends in a dash (Unicode Pd) or is followed by a token starting with "(" or "["; and, within one maximal run of alignment operations
  * that are not matches (a run at the start or end of the text included), the alignment left every one of them
  * unplaced and left a source word missing that is, character for character, their concatenation. Each missing
  * source word is used once. A fragment the alignment matched to a neighbouring source word spelled the same is
  * not rejoined (a false failure, never a guess). Returns, by `page:index` of the first token in the page bodies
- * as read, how many tokens to join. The caller then rebuilds the whole comparison from the joined bodies, so a
+ * as read, how many tokens to join (counting on into the next page's body when the join crosses a page break). The caller then rebuilds the whole comparison from the joined bodies, so a
  * join passes only if the joined word then aligns.
  */
 function wrappedDashJoins(
@@ -2234,8 +2247,15 @@ function wrappedDashJoins(
   expected: readonly ExpectedToken[],
   pdf: readonly PdfPiece[],
   lineEnds: readonly (readonly boolean[])[],
+  bodies: readonly (readonly string[])[],
+  crossable: ReadonlySet<number>,
 ): Map<string, number> {
   const joins = new Map<string, number>();
+  // `token` comes right after `before` in the body as read: next on the same page, or first on the next page
+  // when `before` ends its page and the break between them can be crossed.
+  const follows = (before: PdfPiece, token: PdfPiece) => (token.page === before.page
+    ? token.origin === before.origin + 1
+    : token.page === before.page + 1 && crossable.has(token.page) && token.origin === 0 && before.origin === bodies[before.page]!.length - 1);
   const plain = (index: number) => {
     const token = pdf[index];
     return token && !token.piece && token.origin >= 0 ? token : undefined;
@@ -2268,7 +2288,7 @@ function wrappedDashJoins(
       for (let next = order[at]! + 1; ; next += 1) {
         const before = pdf[next - 1]!;
         const token = plain(next);
-        if (!token || !wraps(before, token) || !unplaced.has(next) || token.page !== before.page || token.origin !== before.origin + 1) break;
+        if (!token || !wraps(before, token) || !unplaced.has(next) || !follows(before, token) || token.page > first.page + 1) break;
         joined += token.word;
         const left = missing.get(joined) ?? 0;
         if (left > 0) {
