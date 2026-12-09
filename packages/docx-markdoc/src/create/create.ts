@@ -732,7 +732,7 @@ export async function notesCheck(
   // or, in footnote mode, its first note's reference mark (footnote marks and ids pair up in reference order). The
   // anchor then spans from where its comment range starts, or, in footnote mode, as far back as its text reaches; each
   // reference taken must lie in that span and the projection must read the same text there, so a reference before
-  // the anchor never stands in for one the projection lacks.
+  // the anchor never stands in for one the projection lacks, and each must sit where its tag does in the anchor.
   const marks = expected.body.flatMap((entry, index) => (entry.footnoteMarks ?? []).map((offset) => ({ entry: index, offset })));
   const markOf = new Map((expected.footnotes ?? []).map((note, index) => [note.id, marks[index]] as const));
   // Null when the projection does not place every one of them: the note is then reported as misplaced (fails closed).
@@ -747,9 +747,11 @@ export async function notesCheck(
       .slice(-count);
     if (taken.length !== count) return null;
     // The whitespace at an anchor's edges is outside its range and before its footnote reference (#1756).
-    const text = anchorShownText(anchor.node, taken.map((xref) => xref.shown)).trim();
+    const shown = anchorShownText(anchor.node, taken.map((xref) => xref.shown));
+    const text = shown.text.trim();
+    const leading = shown.text.length - shown.text.trimStart().length;
     const start = place ? place.start : end.offset - text.length;
-    if (start < 0 || taken.some((xref) => xref.offset < start)) return null;
+    if (start < 0 || taken.some((xref, index) => xref.offset !== start + shown.offsets[index]! - leading)) return null;
     if (normalizeOracleText(expected.body[end.entry]!.text.slice(start, end.offset)) !== normalizeOracleText(text)) return null;
     return collapse(text);
   };

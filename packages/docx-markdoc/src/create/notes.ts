@@ -106,21 +106,27 @@ function holdsCrossReference(node: MarkdocNode): boolean {
 
 /**
  * The text an anchor shows: its plain text with each cross-reference it holds
- * (#1776), in document order, read as `shown` gives it. A number reference
- * with format="section" shows "Section " before the number, as create writes it.
+ * (#1776), in document order, read as `shown` gives it, and where in that text
+ * each reference's shown text starts. A number reference with format="section"
+ * shows "Section " before the number, as create writes it; the number starts
+ * after it.
  */
-export function anchorShownText(anchor: MarkdocNode, shown: readonly string[]): string {
-  let next = 0;
-  const visit = (node: MarkdocNode): string => {
+export function anchorShownText(anchor: MarkdocNode, shown: readonly string[]): { text: string; offsets: number[] } {
+  let text = '';
+  const offsets: number[] = [];
+  const visit = (node: MarkdocNode): void => {
     if (node.type === 'tag' && node.tag === 'xref') {
-      const section = node.attributes.show !== 'text' && node.attributes.format === 'section';
-      return `${section ? 'Section ' : ''}${shown[next++] ?? ''}`;
+      if (node.attributes.show !== 'text' && node.attributes.format === 'section') text += 'Section ';
+      offsets.push(text.length);
+      text += shown[offsets.length - 1] ?? '';
+      return;
     }
-    if (node.type === 'text') return String(node.attributes.content ?? '');
-    if (node.type === 'softbreak') return ' ';
-    return node.children.map(visit).join('');
+    if (node.type === 'text') text += String(node.attributes.content ?? '');
+    else if (node.type === 'softbreak') text += ' ';
+    else node.children.forEach(visit);
   };
-  return anchor.children.map(visit).join('');
+  anchor.children.forEach(visit);
+  return { text, offsets };
 }
 
 /** How many cross-references an anchor holds, nested anchors included. */

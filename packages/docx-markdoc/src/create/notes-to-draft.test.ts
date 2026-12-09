@@ -1171,6 +1171,20 @@ describe('Traceability: cross-references inside note-to-draft anchors', () => {
           ? 'comment 1 is on an anchor whose cross-references the source projection does not place'
           : 'footnote 1 (note 1) is on an anchor whose cross-references the source projection does not place');
       }
+      // Nor a reference projected over literal text of the anchor that reads the same, away from where its tag sits.
+      const literal = [...XREF_HEAD, 'See {% ntd id="n1" %}1.01 then {% xref to="s-1-01" number="bare" /%}{% /ntd %}.', '', '{% rationale for="n1" visibility="external-facing" %}Why.{% /rationale %}', ''].join('\n');
+      for (const mode of ['comments', 'footnotes'] as const) {
+        const built = await createDocumentFromMarkdoc(literal, { notes: { mode } });
+        expect(built.certificate.passed, mode).toBe(true);
+        const projection = projectSourceText(literal, { notes: { mode } });
+        expect(projection.crossReferences!.map((xref) => [xref.shown, xref.offset]), mode).toEqual([['1.01', 'See 1.01 then '.length]]);
+        const moved = { ...projection, crossReferences: projection.crossReferences!.map((xref) => ({ ...xref, offset: 'See '.length })) };
+        const check = await notesCheck(literal, built.lowering.notes.settings, moved, built.readback, built.docx);
+        expect(check!.passed, mode).toBe(false);
+        expect(check!.placed.mismatches, mode).toContain(mode === 'comments'
+          ? 'comment 1 is on an anchor whose cross-references the source projection does not place'
+          : 'footnote 1 (note 1) is on an anchor whose cross-references the source projection does not place');
+      }
       const twice = [...XREF_HEAD, 'See {% xref to="s-1-01" number="bare" /%} and {% ntd id="n1" %}{% xref to="s-1-01" number="bare" /%}{% /ntd %}.', '', '{% rationale for="n1" visibility="external-facing" %}Why.{% /rationale %}', ''].join('\n');
       for (const mode of ['comments', 'footnotes'] as const) {
         const built = await createDocumentFromMarkdoc(twice, { notes: { mode } });
