@@ -1336,10 +1336,42 @@ such as an unclosed tag, and headings below `###`.
   (`SECTION_AFTER_ARTICLE_CLAUSES`: Word would number that Section N.02).
   An xref to such a clause must use `number="paragraph"`
   (`XREF_FULL_NUMBER_UNDER_ARTICLE`), because Word shows its full number as
-  `ARTICLE II(a)` and LibreOffice as `Section 2.01(a)`. Use
-  `{% center %}**EXHIBIT A**{% /center %}` for a heading that should not be
-  numbered. Without the key, headings are unnumbered and a literal number
-  (`## 2.04 Purchase Price`) is plain text.
+  `ARTICLE II(a)` and LibreOffice as `Section 2.01(a)`. Without the key,
+  headings are unnumbered and a literal number (`## 2.04 Purchase Price`) is
+  plain text.
+
+  A heading that should not be numbered, such as RECITALS, AGREEMENT or an
+  exhibit caption, is written as another `#`. Every `#` takes the Title
+  style: centered, bold, 14 pt (the profile's `titleSizePt`, which sizes the
+  document title too), kept with the next paragraph, and never numbered, so
+  it does not move the Article and Section count. The table of contents does
+  not list a `#`; wrap its text in `{% tc level=1 %}` to add it. It takes an
+  id like any heading, so `{% xref to="recitals" show="text" /%}` shows
+  `RECITALS`:
+
+  ```markdoc
+  ---
+  heading-numbers: legal
+  ---
+  # Asset Purchase Agreement
+
+  {% toc /%}
+
+  # RECITALS {% #recitals %}
+
+  The Seller owns the Business.
+
+  # AGREEMENT
+
+  The parties agree as follows.
+
+  ## Definitions
+
+  # {% tc level=1 %}EXHIBIT A{% /tc %}
+  ```
+
+  `{% center %}**EXHIBIT A**{% /center %}` is a body paragraph instead: it
+  keeps the body font size and has no heading style.
 - A source holding a control character that a Word document cannot hold
   (U+0000–U+001F other than tab, line feed and carriage return) fails with
   `INVALID_CHARACTER` and its line.
