@@ -66,7 +66,8 @@ for them with the same alarming opt-in compile uses (#1708).
   misspelt attribute, non-text content, not at the top level), a malformed or
   misplaced anchor (`INVALID_NTD`: an anchor inside a
   footnote, fill-in, literal text, TC entry or signer, content other than text,
-  bold, italic, underline, small caps and nested anchors (#1755)), and the opt-in outside comments
+  bold, italic, underline, small caps, nested anchors (#1755) and
+  cross-references (#1776)), and the opt-in outside comments
   mode (`INVALID_NOTES_MODE`).
 - **Verification:** the certificate gains a `notes` check, read from a fresh
   parse of the source and never from the lowering. It confirms each rendered
@@ -115,4 +116,8 @@ for them with the same alarming opt-in compile uses (#1708).
   that a text cross-reference (`show="text"`) shows (`INVALID_NTD`), because
   what Word shows for a comment range inside a REF result is not measured; comment bodies are plain text (a rationale's paragraphs are
   joined with a space and its bold and italic dropped), while footnote bodies
-  keep bold and italic; `pull` refuses notes sources.
+  keep bold and italic; `pull` refuses notes sources. An anchor may hold an
+  `{% xref /%}` (#1776): it stays a live REF field, which a comment range
+  spans whole (start before the field's begin, end after its end) and a
+  footnote reference follows; the notes check reads each field's number from
+  the source projection.

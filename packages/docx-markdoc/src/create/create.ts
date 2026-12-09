@@ -11,7 +11,7 @@ import { CREATION_EPOCH_ISO, FOOTNOTE_MARK_SPACE, lowerCreationMarkdoc, type Cre
 import { readCreatedDocx, type CreationReadback, type HeadingRunReadback } from './readback.js';
 import { CREATION_STYLE, HEADING_FORMAT_LEVELS, HOUSE_PARAGRAPH_STYLE_IDS, TOC_STYLES, crossReferenceStyleId, headingLevelFormatting, profileStyleIds, resolveCreationProfile, type CreationProfile } from './profile.js';
 import { creationTimestamp, parseCreationFrontmatter, type CreationFrontmatter } from './validate.js';
-import { noteRendering, readSourceNotes, resolveNotesSettings, type CreationNotesOptions, type CreationNotesSettings, type NotesMode } from './notes.js';
+import { anchorCrossReferences, anchorShownText, noteFootnoteId, noteRendering, readSourceNotes, resolveNotesSettings, type CreationNotesOptions, type CreationNotesSettings, type NotesMode, type SourceAnchor } from './notes.js';
 
 export type CreationCheck = { passed: boolean; detail?: string };
 
@@ -723,23 +723,51 @@ export async function notesCheck(
   // Where each anchor kept for comments sits in the source projection: paragraph (non-empty paragraphs counted) and
   // the text before, inside and after it, compared with where each comment range reads back (#1708).
   const bodyTexts = expected.body.map((entry) => entry.text);
-  const anchorPlaces = new Map<string, { paragraph: number; text: string; start: number; end: number }>();
+  const anchorPlaces = new Map<string, { entry: number; paragraph: number; text: string; start: number; end: number }>();
   expected.body.forEach((entry, index) => (entry.noteAnchors ?? []).forEach((anchor) => {
-    anchorPlaces.set(anchor.id, { paragraph: nonEmptyOrdinal(bodyTexts, index), text: entry.text, start: anchor.start, end: anchor.end });
+    anchorPlaces.set(anchor.id, { entry: index, paragraph: nonEmptyOrdinal(bodyTexts, index), text: entry.text, start: anchor.start, end: anchor.end });
   }));
+  // The text an anchor shows. One holding cross-references (#1776) shows their numbers, which the source projection
+  // gives: they are the last ones of the anchor's paragraph before where its text ends, the end of its comment range
+  // or, in footnote mode, its first note's reference mark (footnote marks and ids pair up in reference order). The
+  // anchor then spans from where its comment range starts, or, in footnote mode, as far back as its text reaches; each
+  // reference taken must lie in that span and the projection must read the same text there, so a reference before
+  // the anchor never stands in for one the projection lacks, and each must sit where its tag does in the anchor.
+  const marks = expected.body.flatMap((entry, index) => (entry.footnoteMarks ?? []).map((offset) => ({ entry: index, offset })));
+  const markOf = new Map((expected.footnotes ?? []).map((note, index) => [note.id, marks[index]] as const));
+  // Null when the projection does not place every one of them: the note is then reported as misplaced (fails closed).
+  const anchorText = (anchor: SourceAnchor): string | null => {
+    const count = anchorCrossReferences(anchor.node);
+    if (count === 0) return collapse(anchor.text);
+    const place = anchorPlaces.get(anchor.id);
+    const end = place ? { entry: place.entry, offset: place.end } : markOf.get(noteFootnoteId(anchor.id, 0));
+    if (end === undefined) return null;
+    const taken = (expected.crossReferences ?? [])
+      .filter((xref) => xref.story === 'body' && xref.entry === end.entry && xref.offset + xref.length <= end.offset)
+      .slice(-count);
+    if (taken.length !== count) return null;
+    // The whitespace at an anchor's edges is outside its range and before its footnote reference (#1756).
+    const shown = anchorShownText(anchor.node, taken.map((xref) => xref.shown));
+    const text = shown.text.trim();
+    const leading = shown.text.length - shown.text.trimStart().length;
+    const start = place ? place.start : end.offset - text.length;
+    if (start < 0 || taken.some((xref, index) => xref.offset !== start + shown.offsets[index]! - leading)) return null;
+    if (normalizeOracleText(expected.body[end.entry]!.text.slice(start, end.offset)) !== normalizeOracleText(text)) return null;
+    return collapse(text);
+  };
   // A JSON tuple, so no character in the text can make two places read alike.
   const placeKey = (paragraph: number, text: string, start: number, end: number): string =>
     JSON.stringify([paragraph, normalizeOracleText(text.slice(0, start)), normalizeOracleText(text.slice(start, end)), normalizeOracleText(text.slice(end))]);
   const comments = rendered.filter((note) => note.as === 'comment').map(({ anchor, rationale }) => {
     const place = anchorPlaces.get(anchor.id);
     return {
-      text: collapse(anchor.text),
+      text: anchorText(anchor),
       body: collapse(rationale.paragraphs.join(' ')),
       place: place ? placeKey(place.paragraph, place.text, place.start, place.end) : null,
     };
   });
   const footnotes = rendered.filter((note) => note.as === 'footnote').map(({ anchor, rationale }) => ({
-    anchor: collapse(anchor.text),
+    anchor: anchorText(anchor),
     paragraphs: rationale.paragraphs.map((paragraph, index) => collapse(index === 0 ? `${settings.leadIn ? `${settings.leadIn} ` : ''}${paragraph}` : paragraph)),
   }));
   // Footnotes in reference order, read from the fresh parse: null for one of the source's own, else the index of the
@@ -770,6 +798,7 @@ export async function notesCheck(
     wantComments.forEach((want, index) => {
       const got = readback.comments[index];
       if (!got) return;
+      if (want.text === null) out.push(`comment ${index + 1} is on an anchor whose cross-references the source projection does not place`);
       if (got.text === null || collapse(got.text) !== want.text) out.push(`comment ${index + 1} does not cover exactly its anchor ${JSON.stringify(want.text)}`);
       else if (got.text !== got.text.trim()) out.push(`comment ${index + 1} covers space outside its anchor ${JSON.stringify(want.text)}`);
       const gotPlace = got.start && got.end && got.start.paragraph === got.end.paragraph
@@ -777,6 +806,8 @@ export async function notesCheck(
         : null;
       if (want.place === null || gotPlace !== want.place) out.push(`comment ${index + 1} is not on its anchor ${JSON.stringify(want.text)} where the source places it`);
       if (collapse(got.body.join(' ')) !== want.body) out.push(`comment ${index + 1} does not read as its note`);
+      // A field's result reads back at the field's end, so a marker inside a field reads like one beside it (#1776).
+      if (got.insideField) out.push(`comment ${index + 1} opens, closes or is referenced inside a field instead of around it`);
       if (!got.reference) out.push(`comment ${index + 1} has no reference in the body`);
       else if (!got.end || got.reference.paragraph !== got.end.paragraph || got.reference.offset !== got.end.offset) out.push(`comment ${index + 1} is referenced away from the end of its anchor`);
     });
@@ -792,7 +823,8 @@ export async function notesCheck(
       if (JSON.stringify(got) !== JSON.stringify(want.paragraphs)) out.push(`footnote ${index + 1} does not read as note ${slot + 1} with its lead-in`);
       const reference = readback.footnoteReferences[index];
       const before = reference ? collapse((readback.paragraphs[reference.paragraph] ?? '').slice(0, reference.offset)) : '';
-      if (!before.endsWith(want.anchor)) out.push(`footnote ${index + 1} (note ${slot + 1}) is not referenced right after its anchor ${JSON.stringify(want.anchor)}`);
+      if (want.anchor === null) out.push(`footnote ${index + 1} (note ${slot + 1}) is on an anchor whose cross-references the source projection does not place`);
+      else if (!before.endsWith(want.anchor)) out.push(`footnote ${index + 1} (note ${slot + 1}) is not referenced right after its anchor ${JSON.stringify(want.anchor)}`);
     });
     return out;
   };

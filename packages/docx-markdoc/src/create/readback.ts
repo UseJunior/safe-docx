@@ -107,6 +107,12 @@ export type CommentReadback = {
   /** Where its `w:commentReference` sits in the body, or null. */
   reference: { paragraph: number; offset: number } | null;
   body: string[];
+  /**
+   * Present when its range start, range end or reference sits inside a complex field, between the field's begin and
+   * end characters (#1776). Read-back text holds a field's result as one piece at its end, so such a marker reads at
+   * the same offset as one outside the field; this tells them apart.
+   */
+  insideField?: true;
 };
 
 /**
@@ -260,7 +266,7 @@ export function paragraphReadbackText(
   onBookmarkEnd?: (id: string, offset: number) => void,
   onRunText?: (start: number, end: number, run: Element | null, fieldRuns?: readonly Element[]) => void,
   onField?: (offset: number, instruction: string, runs: readonly Element[]) => void,
-  onComment?: (kind: 'start' | 'end' | 'reference', id: string, offset: number) => void,
+  onComment?: (kind: 'start' | 'end' | 'reference', id: string, offset: number, insideField: boolean) => void,
 ): string {
   let text = '';
   let field: { instruction: string; inResult: boolean; result: string; runs: Element[] } | null = null;
@@ -343,7 +349,7 @@ export function paragraphReadbackText(
         case 'commentRangeStart':
         case 'commentRangeEnd':
         case 'commentReference':
-          onComment?.(child.localName === 'commentRangeStart' ? 'start' : child.localName === 'commentRangeEnd' ? 'end' : 'reference', child.getAttributeNS(W, 'id') || child.getAttribute('w:id') || '', text.length);
+          onComment?.(child.localName === 'commentRangeStart' ? 'start' : child.localName === 'commentRangeEnd' ? 'end' : 'reference', child.getAttributeNS(W, 'id') || child.getAttribute('w:id') || '', text.length, field !== null);
           break;
         case 'r': {
           const outer = run;
@@ -740,7 +746,7 @@ function blockParagraphs(
           otherFields.add(runs);
           for (const run of runs) otherFieldRuns.add(run);
         },
-        (kind, id, offset) => comments.push({ kind, id, paragraph, offset }),
+        (kind, id, offset, insideField) => comments.push({ kind, id, paragraph, offset, ...(insideField ? { insideField: true as const } : {}) }),
       );
       for (const { site, start, end } of closed) site.text = text.slice(start, end);
       if (runStyles) {
@@ -784,7 +790,7 @@ function capsSwitchedOff(run: Element | undefined): boolean {
 }
 
 /** A comment range marker or reference met in the body: which, whose, and where. */
-type CommentSite = { kind: 'start' | 'end' | 'reference'; id: string; paragraph: number; offset: number };
+type CommentSite = { kind: 'start' | 'end' | 'reference'; id: string; paragraph: number; offset: number; insideField?: true };
 
 /** The comments of word/comments.xml, ordered by where their ranges start in the body, with the text each range covers. */
 async function readComments(read: (path: string) => Promise<string>, hasPart: boolean, sites: readonly CommentSite[], paragraphs: readonly string[]): Promise<CommentReadback[]> {
@@ -815,7 +821,8 @@ async function readComments(read: (path: string) => Promise<string>, hasPart: bo
         : [paragraphs[start.paragraph]!.slice(start.offset), ...paragraphs.slice(start.paragraph + 1, end.paragraph), paragraphs[end.paragraph]!.slice(0, end.offset)].join('\n'))
       : null;
     const reference = place('reference', id);
-    return { id, start, end, text, referenced: reference !== null, reference, body: bodies.get(id)! };
+    const insideField = sites.some((site) => site.id === id && site.insideField);
+    return { id, start, end, text, referenced: reference !== null, reference, body: bodies.get(id)!, ...(insideField ? { insideField: true as const } : {}) };
   });
 }
 

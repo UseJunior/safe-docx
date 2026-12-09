@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
 import { describe, expect } from 'vitest';
-import { parseXml } from '@usejunior/docx-core';
+import { parseXml, serializeXml } from '@usejunior/docx-core';
 import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
 import { runCli } from '../cli-run.js';
 import { notesSummary, runCreateCommand } from './cli-create.js';
@@ -11,6 +11,8 @@ import { createDocumentFromMarkdoc, notesCheck, type CreationCertificate } from 
 import type { CreationLowering } from './lower.js';
 import { projectSourceText } from './oracle.js';
 import { pullCreationEdits } from './pull.js';
+import { readCreatedDocx } from './readback.js';
+import { bareReferenceRenderCopy } from './render-copy.js';
 
 const TEST_FEATURE = 'add-markdoc-create-notes-to-draft';
 const test = testAllure.epic('DOCX Markdoc').withLabels({
@@ -107,6 +109,29 @@ async function footnotes(docx: Buffer): Promise<Array<Array<{ text: string; b?: 
       return [{ text, ...(rPr?.getElementsByTagNameNS(W, 'b').length ? { b: true as const } : {}), ...(rPr?.getElementsByTagNameNS(W, 'i').length ? { i: true as const } : {}) }];
     }))
     .map((runs) => (runs[0]?.text === ' ' && !runs[0].b && !runs[0].i ? runs.slice(1) : runs));
+}
+
+/**
+ * The paragraph whose text starts with `start`, read through the DOM as one token per marker and text node in
+ * document order: comment range edges and references, footnote references, field characters, field codes and text.
+ */
+async function paragraphTokens(docx: Buffer, start: string): Promise<string[]> {
+  const document = parseXml((await parts(docx)).get('word/document.xml')!);
+  const paragraph = Array.from(document.getElementsByTagNameNS(W, 'p'))
+    .find((candidate) => Array.from(candidate.getElementsByTagNameNS(W, 't')).map((t) => t.textContent ?? '').join('').startsWith(start));
+  if (!paragraph) return [];
+  return Array.from(paragraph.getElementsByTagNameNS(W, '*')).flatMap((node) => {
+    switch (node.localName) {
+      case 'commentRangeStart': return [`commentStart:${node.getAttribute('w:id')}`];
+      case 'commentRangeEnd': return [`commentEnd:${node.getAttribute('w:id')}`];
+      case 'commentReference': return [`commentReference:${node.getAttribute('w:id')}`];
+      case 'footnoteReference': return ['footnoteReference'];
+      case 'fldChar': return [`fld:${node.getAttribute('w:fldCharType')}`];
+      case 'instrText': return [`instr:${(node.textContent ?? '').trim()}`];
+      case 't': return [`t:${node.textContent ?? ''}`];
+      default: return [];
+    }
+  });
 }
 
 async function failure(promise: Promise<unknown>): Promise<{ code?: string; message: string; details?: unknown } | undefined> {
@@ -302,7 +327,7 @@ describe('Traceability: notes to draft in created documents', () => {
         ['misspelt attribute', `Text {% ntd id="a" %}x{% /ntd %}.\n\n{% rationale for="a" visibilty="internal" visibility="internal" %}Note.{% /rationale %}\n`, 'INVALID_RATIONALE'],
         ['anchor in fill', `Text {% fill %}{% ntd id="a" %}x{% /ntd %}{% /fill %}.\n\n${note()}\n`, 'INVALID_NTD'],
         ['anchor in footnote', `Text{% fnref id="f" /%}.\n\n{% footnote id="f" %}See {% ntd id="a" %}x{% /ntd %}.{% /footnote %}\n\n${note()}\n`, 'INVALID_NTD'],
-        ['anchor holding an xref', `## Term {% #term %}\n\nText {% ntd id="a" %}see {% xref to="term" /%}{% /ntd %}.\n\n${note()}\n`, 'INVALID_NTD'],
+        ['anchor holding a footnote reference', `Text {% ntd id="a" %}see{% fnref id="f" /%}{% /ntd %}.\n\n{% footnote id="f" %}F.{% /footnote %}\n\n${note()}\n`, 'INVALID_NTD'],
         ['anchor without text', `Text {% ntd id="a" %} {% /ntd %}.\n\n${note()}\n`, 'INVALID_NTD'],
         ['rationale in a list item', `Text {% ntd id="a" %}x{% /ntd %}.\n\n- ${note()}\n`, 'INVALID_RATIONALE'],
         ['anchor with another attribute', `Text {% ntd id="a" precedent="x" %}x{% /ntd %}.\n\n${note()}\n`, 'INVALID_NTD'],
@@ -994,6 +1019,190 @@ describe('Traceability: edge whitespace of note-to-draft anchors', () => {
       expect((shrunk!.details as CreationCertificate).checks.notes!.placed.mismatches).toContain(`comment 1 does not cover exactly its anchor ${JSON.stringify(NESTED_OUTER)}`);
       const created = await createDocumentFromMarkdoc(NESTED_SOURCE);
       expect((await failure(pullCreationEdits({ source: NESTED_SOURCE, base: created, edited: created.docx })))?.code).toBe('PULL_NOTES_UNSUPPORTED');
+    },
+  );
+});
+
+describe('Traceability: cross-references inside note-to-draft anchors', () => {
+  // Issue 1776: a cross-reference inside an anchor stays a live REF field.
+  const XREF_HEAD = ['---', 'heading-numbers: legal', '---', '', '## First {% #art-1 %}', '', '### Price {% #s-1-01 %}', ''];
+  const xrefSource = (number: string | undefined, visibility = 'external-facing') => [
+    ...XREF_HEAD,
+    `Text {% ntd id="n1" %}as adjusted under {% xref to="s-1-01"${number ? ` number="${number}"` : ''} /%}{% /ntd %} here.`,
+    '',
+    `{% rationale for="n1" visibility="${visibility}" %}Why.{% /rationale %}`,
+    '',
+  ].join('\n');
+  // Each number style: what the field shows and its switches.
+  const XREF_STYLES: Array<[string | undefined, string, string]> = [
+    [undefined, 'Section 1.01', 'REF s_1_01 \\w \\h'],
+    ['bare', '1.01', 'REF s_1_01 \\w \\t \\h'],
+    ['relative', 'Section 1.01', 'REF s_1_01 \\r \\h'],
+  ];
+  const field = (instruction: string, shown: string) => ['fld:begin', `instr:${instruction}`, 'fld:separate', `t:${shown}`, 'fld:end'];
+
+  conforming.openspec('[SDX-MDOC-NTD-14] a cross-reference inside an anchor stays a live field under the note')(
+    'Scenario: each number style inside an anchor keeps its REF field, spanned by the comment or followed by the footnote',
+    async () => {
+      for (const [number, shown, instruction] of XREF_STYLES) {
+        const name = number ?? 'full';
+        const sentence = `Text as adjusted under ${shown} here.`;
+        const commented = await createDocumentFromMarkdoc(xrefSource(number));
+        expect(commented.certificate.passed, name).toBe(true);
+        expect(commented.readback.paragraphs.at(-1), name).toBe(sentence);
+        // The range opens before the field's begin and closes after its end; the reference follows the range.
+        expect(await paragraphTokens(commented.docx, 'Text '), name).toEqual([
+          't:Text ', 'commentStart:3', 't:as adjusted under ', ...field(instruction, shown), 'commentEnd:3', 'commentReference:3', 't: here.',
+        ]);
+        expect(await comments(commented.docx), name).toEqual([{ text: `as adjusted under ${shown}`, body: 'Why.' }]);
+        expect(commented.certificate.checks.notes?.placed, name).toMatchObject({ expected: 1, actual: 1, mismatches: [], negativeControlDetected: true });
+
+        const footnoted = await createDocumentFromMarkdoc(xrefSource(number), { notes: { mode: 'footnotes' } });
+        expect(footnoted.certificate.passed, name).toBe(true);
+        expect(footnoted.readback.paragraphs.at(-1), name).toBe(sentence);
+        expect(await paragraphTokens(footnoted.docx, 'Text '), name).toEqual(['t:Text as adjusted under ', ...field(instruction, shown), 'footnoteReference', 't: here.']);
+        expect(footnoted.certificate.checks.notes?.placed, name).toMatchObject({ expected: 1, actual: 1, mismatches: [] });
+
+        // None mode, and the issue's internal note in every mode: the anchor is plain body text with its field.
+        for (const [mode, visibility] of [['none', 'external-facing'], ['comments', 'internal'], ['footnotes', 'internal'], ['none', 'internal']] as const) {
+          const plain = await createDocumentFromMarkdoc(xrefSource(number, visibility), { notes: { mode } });
+          expect(plain.certificate.passed, `${name} ${mode} ${visibility}`).toBe(true);
+          expect(plain.readback.paragraphs.at(-1), `${name} ${mode} ${visibility}`).toBe(sentence);
+          expect(await paragraphTokens(plain.docx, 'Text '), `${name} ${mode} ${visibility}`).toEqual(['t:Text as adjusted under ', ...field(instruction, shown), 't: here.']);
+        }
+      }
+    },
+  );
+
+  conforming.openspec('[SDX-MDOC-NTD-14] a cross-reference inside an anchor stays a live field under the note')(
+    'Scenario: an anchor holding only a reference, edge spaces, bold, a text reference, a relative clause number and a nested anchor',
+    async () => {
+      const head = [...XREF_HEAD, '1. Alpha {% #item-a %}', '2. Beta under {% ntd id="r" %}clause {% xref to="item-a" number="relative" /%}{% /ntd %} only', '', '### Terms {% #s-1-02 %}', ''];
+      const cases: Array<{ name: string; line: string; sentence: string; ranges: string[]; refs: number[] }> = [
+        { name: 'only a reference', line: 'Pay {% ntd id="n1" %}{% xref to="s-1-01" /%}{% /ntd %} now.', sentence: 'Pay Section 1.01 now.', ranges: ['Section 1.01'], refs: ['Pay Section 1.01'.length] },
+        { name: 'edge spaces', line: 'Pay{% ntd id="n1" %} under {% xref to="s-1-01" /%} {% /ntd %}now.', sentence: 'Pay under Section 1.01 now.', ranges: ['under Section 1.01'], refs: ['Pay under Section 1.01'.length] },
+        { name: 'bold reference', line: 'Pay {% ntd id="n1" %}under **{% xref to="s-1-01" /%}**{% /ntd %} now.', sentence: 'Pay under Section 1.01 now.', ranges: ['under Section 1.01'], refs: ['Pay under Section 1.01'.length] },
+        { name: 'text reference', line: 'Pay {% ntd id="n1" %}under {% xref to="s-1-02" show="text" /%}{% /ntd %} now.', sentence: 'Pay under Terms now.', ranges: ['under Terms'], refs: ['Pay under Terms'.length] },
+        {
+          name: 'nested anchor holding a bare reference',
+          line: 'Pay {% ntd id="n1" %}as set out in {% ntd id="n2" %}{% xref to="s-1-01" number="bare" /%}{% /ntd %} and {% xref to="art-1" /%}{% /ntd %} now.',
+          sentence: 'Pay as set out in 1.01 and ARTICLE I now.',
+          ranges: ['as set out in 1.01 and ARTICLE I', '1.01'],
+          refs: ['Pay as set out in 1.01'.length, 'Pay as set out in 1.01 and ARTICLE I'.length],
+        },
+      ];
+      for (const { name, line, sentence, ranges, refs } of cases) {
+        const ids = [...line.matchAll(/ntd id="(\w+)"/gu)].map((match) => match[1]!);
+        const source = [...head, line, '', ...['r', ...ids].map((id) => `{% rationale for="${id}" visibility="external-facing" %}Note ${id}.{% /rationale %}\n`)].join('\n');
+        const commented = await createDocumentFromMarkdoc(source);
+        expect(commented.certificate.passed, name).toBe(true);
+        expect(commented.readback.paragraphs.at(-1), name).toBe(sentence);
+        // The relative clause number in the list item: "(a)", its comment over "clause (a)".
+        expect(commented.readback.paragraphs, name).toContain('Beta under clause (a) only');
+        expect((await comments(commented.docx)).map((comment) => comment.text), name).toEqual(['clause (a)', ...ranges]);
+        const footnoted = await createDocumentFromMarkdoc(source, { notes: { mode: 'footnotes' } });
+        expect(footnoted.certificate.passed, name).toBe(true);
+        expect(footnoted.readback.paragraphs.at(-1), name).toBe(sentence);
+        const last = footnoted.readback.paragraphs.length - 1;
+        expect(footnoted.readback.footnoteReferences.filter((reference) => reference.paragraph === last).map((reference) => reference.offset), name).toEqual(refs);
+        const none = await createDocumentFromMarkdoc(source, { notes: { mode: 'none' } });
+        expect(none.certificate.passed, name).toBe(true);
+        expect(none.readback.paragraphs.at(-1), name).toBe(sentence);
+      }
+      // The nested ranges nest around the fields: outer start, inner start, the bare field, inner end, the full field, outer end.
+      const nested = cases.at(-1)!;
+      const source = [...head, nested.line, '', ...['r', 'n1', 'n2'].map((id) => `{% rationale for="${id}" visibility="external-facing" %}Note ${id}.{% /rationale %}\n`)].join('\n');
+      const tokens = await paragraphTokens((await createDocumentFromMarkdoc(source)).docx, 'Pay ');
+      expect(tokens.filter((token) => /^(comment(Start|End)|fld:(begin|end))/u.test(token))).toEqual([
+        'commentStart:6', 'commentStart:7', 'fld:begin', 'fld:end', 'commentEnd:7', 'fld:begin', 'fld:end', 'commentEnd:6',
+      ]);
+    },
+  );
+
+  conforming.openspec('[SDX-MDOC-NTD-14] a cross-reference inside an anchor stays a live field under the note')(
+    'Scenario: a comment range closed before or opened inside the field, or a reference the projection does not place, fails the placement check, and the PDF render copy keeps the range',
+    async () => {
+      const source = xrefSource(undefined);
+      const shorten = (lowering: CreationLowering): CreationLowering => {
+        const spec = structuredClone(lowering.spec);
+        for (const block of spec.sections[0]!.blocks) {
+          if (block.kind !== 'paragraph') continue;
+          const end = block.runs.findIndex((run) => run.kind === 'commentRange' && run.edge === 'end');
+          const reference = block.runs.findIndex((run) => run.kind === 'crossReference');
+          if (end === -1 || reference === -1) continue;
+          const [moved] = block.runs.splice(end, 1);
+          block.runs.splice(reference, 0, moved!);
+        }
+        return { ...lowering, spec };
+      };
+      const shortened = await failure(createDocumentFromMarkdoc(source, { transformLowering: shorten }));
+      expect(shortened?.code).toBe('CREATION_VERIFICATION_FAILED');
+      expect((shortened!.details as CreationCertificate).checks.notes!.placed.mismatches).toContain(`comment 1 does not cover exactly its anchor ${JSON.stringify('as adjusted under Section 1.01')}`);
+
+      // In an anchor holding only a reference, a range start moved inside the field reads back at the same offset as one
+      // before it (the field's result reads at its end), so it is caught by where the marker sits, not by offsets.
+      const lone = [...XREF_HEAD, 'Pay {% ntd id="n1" %}{% xref to="s-1-01" number="bare" /%}{% /ntd %} now.', '', '{% rationale for="n1" visibility="external-facing" %}Why.{% /rationale %}', ''].join('\n');
+      const created = await createDocumentFromMarkdoc(lone);
+      const zip = await JSZip.loadAsync(created.docx);
+      const document = parseXml(await zip.file('word/document.xml')!.async('string'));
+      const start = document.getElementsByTagNameNS(W, 'commentRangeStart').item(0)!;
+      const begin = Array.from(document.getElementsByTagNameNS(W, 'fldChar')).find((node) => node.getAttribute('w:fldCharType') === 'begin')!;
+      start.parentNode!.removeChild(start);
+      begin.parentNode!.parentNode!.insertBefore(start, begin.parentNode!.nextSibling);
+      zip.file('word/document.xml', serializeXml(document));
+      const inside = await zip.generateAsync({ type: 'nodebuffer' });
+      expect((await paragraphTokens(inside, 'Pay ')).slice(0, 3)).toEqual(['t:Pay ', 'fld:begin', 'commentStart:3']);
+      const insideReadback = await readCreatedDocx(inside);
+      expect(created.readback.comments).toMatchObject([{ text: '1.01' }]);
+      expect(insideReadback.comments).toMatchObject([{ text: '1.01', start: created.readback.comments[0]!.start, insideField: true }]);
+      expect(created.readback.comments[0]).not.toHaveProperty('insideField');
+      const insideCheck = await notesCheck(lone, created.lowering.notes.settings, projectSourceText(lone), insideReadback, inside);
+      expect(insideCheck!.placed.mismatches).toEqual(['comment 1 opens, closes or is referenced inside a field instead of around it']);
+
+      // A projection that does not place the anchor's cross-reference fails the check in both modes, never matching an
+      // empty anchor, nor taking the same reference written before the anchor in its place.
+      for (const mode of ['comments', 'footnotes'] as const) {
+        const built = await createDocumentFromMarkdoc(lone, { notes: { mode } });
+        expect(built.certificate.passed, mode).toBe(true);
+        const { crossReferences: _dropped, ...unplaced } = projectSourceText(lone, { notes: { mode } });
+        const check = await notesCheck(lone, built.lowering.notes.settings, unplaced, built.readback, built.docx);
+        expect(check!.passed, mode).toBe(false);
+        expect(check!.placed.mismatches, mode).toContain(mode === 'comments'
+          ? 'comment 1 is on an anchor whose cross-references the source projection does not place'
+          : 'footnote 1 (note 1) is on an anchor whose cross-references the source projection does not place');
+      }
+      // Nor a reference projected over literal text of the anchor that reads the same, away from where its tag sits.
+      const literal = [...XREF_HEAD, 'See {% ntd id="n1" %}1.01 then {% xref to="s-1-01" number="bare" /%}{% /ntd %}.', '', '{% rationale for="n1" visibility="external-facing" %}Why.{% /rationale %}', ''].join('\n');
+      for (const mode of ['comments', 'footnotes'] as const) {
+        const built = await createDocumentFromMarkdoc(literal, { notes: { mode } });
+        expect(built.certificate.passed, mode).toBe(true);
+        const projection = projectSourceText(literal, { notes: { mode } });
+        expect(projection.crossReferences!.map((xref) => [xref.shown, xref.offset]), mode).toEqual([['1.01', 'See 1.01 then '.length]]);
+        const moved = { ...projection, crossReferences: projection.crossReferences!.map((xref) => ({ ...xref, offset: 'See '.length })) };
+        const check = await notesCheck(literal, built.lowering.notes.settings, moved, built.readback, built.docx);
+        expect(check!.passed, mode).toBe(false);
+        expect(check!.placed.mismatches, mode).toContain(mode === 'comments'
+          ? 'comment 1 is on an anchor whose cross-references the source projection does not place'
+          : 'footnote 1 (note 1) is on an anchor whose cross-references the source projection does not place');
+      }
+      const twice = [...XREF_HEAD, 'See {% xref to="s-1-01" number="bare" /%} and {% ntd id="n1" %}{% xref to="s-1-01" number="bare" /%}{% /ntd %}.', '', '{% rationale for="n1" visibility="external-facing" %}Why.{% /rationale %}', ''].join('\n');
+      for (const mode of ['comments', 'footnotes'] as const) {
+        const built = await createDocumentFromMarkdoc(twice, { notes: { mode } });
+        expect(built.certificate.passed, mode).toBe(true);
+        const projection = projectSourceText(twice, { notes: { mode } });
+        expect(projection.crossReferences!.map((xref) => xref.shown), mode).toEqual(['1.01', '1.01']);
+        const check = await notesCheck(twice, built.lowering.notes.settings, { ...projection, crossReferences: projection.crossReferences!.slice(0, 1) }, built.readback, built.docx);
+        expect(check!.passed, mode).toBe(false);
+        expect(check!.placed.mismatches, mode).toContain(mode === 'comments'
+          ? 'comment 1 is on an anchor whose cross-references the source projection does not place'
+          : 'footnote 1 (note 1) is on an anchor whose cross-references the source projection does not place');
+      }
+
+      // LibreOffice gets the bare field's cached result in its place; the comment range still spans it.
+      const bare = await createDocumentFromMarkdoc(xrefSource('bare'));
+      const copy = await bareReferenceRenderCopy(bare.docx);
+      expect(copy.substitutedBareReferenceFields).toBe(1);
+      expect(await paragraphTokens(copy.docx, 'Text ')).toEqual(['t:Text ', 'commentStart:3', 't:as adjusted under ', 't:1.01', 'commentEnd:3', 'commentReference:3', 't: here.']);
     },
   );
 });
