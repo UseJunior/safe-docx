@@ -5,23 +5,24 @@ import {
   CREATION_STYLE,
   SIGNATURE_LINE,
   crossReferenceStyleId,
+  headingLabelLayout,
   headingLabelRunProps,
+  headingLevelFormatting,
   paragraphStyleId,
   tabStopSpecs,
   textWidthTwips,
   twipsFromIn,
   twipsFromPt,
   type CreationProfile,
+  type HeadingFormatLevel,
 } from './profile.js';
 import { runInKeepsWithNext } from './keep-next-rules.js';
 import { CreationListNumbering, type HeadingNumberScheme, type RunInLevel } from './list-numbering.js';
+import { RUN_IN_HEADING_END } from './run-in-headings.js';
 import { RUN_IN_TOC_LEVEL, paragraphLayoutValue, parseParagraphLayoutTabs, type ParagraphLayoutAlignment, type TableBordersValue } from './validate.js';
 
 type TextRun = Extract<InlineSpec, { kind: 'text' }>;
 type TableOfContentsEntryRun = Extract<InlineSpec, { kind: 'tableOfContentsEntry' }>;
-
-/** The punctuation that already ends a run-in heading; any other heading takes a period after it. */
-const RUN_IN_HEADING_END = /[.:;?!]$/u;
 
 /** The generation number form of each `{% xref number="…" %}` value (`XREF_NUMBERS`). */
 const XREF_NUMBER_FORMS: Readonly<Record<string, CrossReferenceNumber>> = { full: 'fullContext', paragraph: 'paragraph', relative: 'relative', bare: 'bare' };
@@ -93,7 +94,13 @@ export class CreationTheme implements Theme {
   constructor(readonly profile: CreationProfile, readonly fillIns: 'markup' | 'brackets' = 'markup', headingNumbers?: HeadingNumberScheme) {
     const label1 = headingLabelRunProps(profile, '1');
     const label2 = headingLabelRunProps(profile, '2');
-    this.lists = new CreationListNumbering(headingNumbers, { ...(label1 ? { 1: label1 } : {}), ...(label2 ? { 2: label2 } : {}) });
+    const layout1 = headingLabelLayout(profile, '1');
+    const layout2 = headingLabelLayout(profile, '2');
+    this.lists = new CreationListNumbering(
+      headingNumbers,
+      { ...(label1 ? { 1: label1 } : {}), ...(label2 ? { 2: label2 } : {}) },
+      { ...(layout1 ? { 1: layout1 } : {}), ...(layout2 ? { 2: layout2 } : {}) },
+    );
   }
 
   /**
@@ -169,6 +176,55 @@ export class CreationTheme implements Theme {
   subHeadingParagraph(runs: InlineSpec[]): ParagraphSpec {
     this.lists.placeHeading();
     return this.paragraph(CREATION_STYLE.heading2, [...runs, ...this.headingEntry(runs, 2, this.lists.headingNumId !== undefined)]);
+  }
+
+  /**
+   * Run a heading in to the paragraph after it (#1782): `heading` (a `##` or
+   * `###` paragraph at `level` of `headingFormats`) takes the heading text,
+   * a period unless it ends in punctuation, a space and every run of `body`,
+   * in that order, and keeps its style, so its live number, bookmark and TC
+   * entry stay. The period, the space and the body's runs switch off each
+   * run flag the heading style turns on (bold, italic, capitals, underline)
+   * that they do not set themselves, so the body reads as body text. The
+   * paragraph is not kept with the next one, as the heading style's would be.
+   *
+   * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.15
+   * @conformance ECMA-376 edition 5, Part 1 § 17.3.2.40
+   */
+  joinRunInHeading(heading: ParagraphSpec, body: ParagraphSpec, level: HeadingFormatLevel): void {
+    const { text: styled } = headingLevelFormatting(this.profile, level);
+    const off = {
+      ...(styled.bold ? { bold: false } : {}),
+      ...(styled.italic ? { italic: false } : {}),
+      ...(styled.caps ? { caps: false } : {}),
+      ...(styled.underline ? { underline: 'none' as const } : {}),
+    };
+    // The profile's cross-reference style underlines its runs itself; a direct underline off would hide that.
+    const referenceStyle = this.profile.crossReference?.underline === 'single' ? crossReferenceStyleId(this.profile) : undefined;
+    const plain = (run: InlineSpec): InlineSpec => {
+      // A text cross-reference takes no formatting of its own (Word writes its target's), nor do breaks, notes and markers.
+      if (!(run.kind === 'text' || run.kind === 'field' || run.kind === 'tab' || (run.kind === 'crossReference' && run.show !== 'text'))) return run;
+      const out: Record<string, unknown> = { ...run };
+      for (const [flag, value] of Object.entries(off)) {
+        if (flag === 'underline' && referenceStyle !== undefined && out.characterStyleId === referenceStyle) continue;
+        if (out[flag] === undefined) out[flag] = value;
+      }
+      return out as InlineSpec;
+    };
+    const own = (runs: readonly InlineSpec[]) => runs.filter((run) => run.kind !== 'tableOfContentsEntry');
+    const entries = (runs: readonly InlineSpec[]) => runs.filter((run) => run.kind === 'tableOfContentsEntry');
+    const headingText = own(heading.runs).map((run) => (run.kind === 'text' ? run.text : '')).join('');
+    const close = RUN_IN_HEADING_END.test(headingText.trimEnd()) ? [] : [plain(textRun('.', {}, false))];
+    heading.runs = [
+      ...own(heading.runs),
+      ...close,
+      plain(textRun(' ', {}, false)),
+      ...own(body.runs).map(plain),
+      // TC entries trail every other run of their paragraph.
+      ...entries(heading.runs),
+      ...entries(body.runs),
+    ];
+    heading.keepNext = false;
   }
 
   /**

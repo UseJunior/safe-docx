@@ -11,6 +11,7 @@ import { bareReferenceRenderCopy } from './render-copy.js';
 import { capitalsAsShown, comparePdfWords, projectSourceText, type PdfWordComparison } from './oracle.js';
 import type { NotesCheck } from './create.js';
 import { bareCrossReferenceError, type BareCrossReference } from './bare-references.js';
+import type { RunInHeadingWarning } from './run-in-headings.js';
 import { NOTES_MODES, type CreationNotesOptions, type NotesMode } from './notes.js';
 
 /** The pull record path for a certificate: `<stem>.pull.json` beside `<stem>.verification.json`. */
@@ -50,6 +51,9 @@ export type RecordedPdfVerdict = Omit<PlainPdfVerdict, 'pageTexts' | 'layoutPage
  */
 export type PdfRenderCopyRecord = { substitutedBareReferenceFields: number; note: string };
 
+/** A warning a creation build prints on stderr: it never changes the outputs. */
+export type CreationWarning = BareCrossReference | RunInHeadingWarning;
+
 export type CreateCliResult = {
   outputs: { docx: string; text: string; certificate: string; pdf?: string };
   /**
@@ -61,8 +65,11 @@ export type CreateCliResult = {
   created: CreatedDocument;
   pdf: RecordedPdfVerdict | { status: 'skipped' };
   summary: string;
-  /** `XREF_BARE_TEXT` warnings (#1711), printed on stderr; empty unless `--warn-on-bare-xref` (#1741). They never change the outputs. */
-  warnings: BareCrossReference[];
+  /**
+   * `XREF_BARE_TEXT` warnings (#1711; only with `--warn-on-bare-xref`, #1741) and `RUN_IN_HEADING_STANDS_ALONE`
+   * warnings (#1782), printed on stderr. They never change the outputs.
+   */
+  warnings: CreationWarning[];
 };
 
 /** Verification failures that leave a mismatch report next to the outputs. */
@@ -200,10 +207,20 @@ function literalPieces(line: string): string[] {
  * page-aware word check holds those to each continuation page.
  */
 export function requiredPdfText(created: CreatedDocument): string[] {
-  // A paragraph in a heading style the style profile shows in capitals renders upper-cased (#1758).
-  const { headingFormatting = {}, paragraphStyleIds = [] } = created.readback;
-  const paragraphs = paragraphsAsLibreOfficeRenders(created.readback)
-    .map((paragraph, index) => (headingFormatting[paragraphStyleIds[index] ?? '']?.text.caps ? capitalsAsShown(paragraph) : paragraph))
+  // A paragraph in a heading style the style profile shows in capitals renders upper-cased (#1758), but for text
+  // whose run switches capitals off, as a run-in heading's body text does (#1782). Capitals keep each offset.
+  const { headingFormatting = {}, paragraphStyleIds = [], capsOffRanges = [] } = created.readback;
+  const shown = created.readback.paragraphs.map((paragraph, index) => {
+    if (!headingFormatting[paragraphStyleIds[index] ?? '']?.text.caps) return paragraph;
+    let out = '';
+    let at = 0;
+    for (const [start, end] of capsOffRanges[index] ?? []) {
+      out += `${capitalsAsShown(paragraph.slice(at, start))}${paragraph.slice(start, end)}`;
+      at = end;
+    }
+    return out + capitalsAsShown(paragraph.slice(at));
+  });
+  const paragraphs = paragraphsAsLibreOfficeRenders({ ...created.readback, paragraphs: shown })
     .filter((paragraph) => paragraph.trim());
   const title = paragraphs[0];
   const last = paragraphs.at(-1) ?? '';
@@ -536,8 +553,11 @@ export type CreationLintResult = {
   sections: number;
   blocks: number;
   frontmatter: CreationLowering['frontmatter'];
-  /** `XREF_BARE_TEXT` warnings (#1711); present only with `warnOnBareXref` or `failOnBareXref` (#1741), and only when there is one. */
-  warnings?: BareCrossReference[];
+  /**
+   * `XREF_BARE_TEXT` warnings (#1711; scanned for only with `warnOnBareXref` or `failOnBareXref`, #1741) and
+   * `RUN_IN_HEADING_STANDS_ALONE` warnings (#1782); present only when there is one.
+   */
+  warnings?: CreationWarning[];
 };
 
 /**
@@ -556,8 +576,8 @@ export async function lintCreationSource(markdocPath: string, options: { profile
   const { profile } = await readCreationProfile(options.profilePath);
   const scanBareReferences = options.warnOnBareXref === true || options.failOnBareXref === true;
   const lowering = lowerCreationMarkdoc(await readFile(markdocPath, 'utf8'), profile, options.notes ?? {}, { scanBareReferences });
-  const warnings = lowering.bareReferences;
-  if (options.failOnBareXref && warnings.length > 0) throw bareCrossReferenceError(warnings);
+  if (options.failOnBareXref && lowering.bareReferences.length > 0) throw bareCrossReferenceError(lowering.bareReferences);
+  const warnings = [...lowering.bareReferences, ...lowering.runInHeadings];
   return {
     grammar: 'creation',
     valid: true,
@@ -898,7 +918,7 @@ async function createLocked(
       created,
       pdf,
       summary,
-      warnings: created.lowering.bareReferences,
+      warnings: [...created.lowering.bareReferences, ...created.lowering.runInHeadings],
     };
   } catch (error) {
     // Keep staging when it holds originals that could not be restored or moved out.

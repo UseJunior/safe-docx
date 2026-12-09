@@ -2516,7 +2516,7 @@
       },
       "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
       "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:ind",
-      "claimRationale": "`w:ind` sets a paragraph's indentation. A `docx-markdoc create`\n`{% paragraph-layout %}` paragraph carries `w:left`, `w:firstLine` and\n`w:hanging` in twips (`w:hanging` never larger than `w:left`, so the first\nline stays inside the text area). `w:firstLine` and `w:hanging` are mutually\nexclusive (if both are present, `w:firstLine` is ignored), so `create`\nrejects a tag that asks for both, and `pull` writes no tag for an added or\nretyped paragraph that sets both (it reports the formatting instead). The\nread-back reads every attribute of a body paragraph's direct `w:ind`, and the\nbuild compares it with the source. A named paragraph style of the style\nprofile carries its `w:left`, `w:firstLine` or `w:hanging` in its own\n`w:pPr`, under the same rules, and a tag's direct indents over the style's\nare held to them as a whole. An exhibit index built from a tag carries\n`w:left` and `w:hanging` of one size with a tab stop at the same position\n(see §17.3.1.38). `w:start`/`w:end` and the character-unit\nattributes are not written by `create`.",
+      "claimRationale": "`w:ind` sets a paragraph's indentation. A `docx-markdoc create`\n`{% paragraph-layout %}` paragraph carries `w:left`, `w:firstLine` and\n`w:hanging` in twips (`w:hanging` never larger than `w:left`, so the first\nline stays inside the text area). `w:firstLine` and `w:hanging` are mutually\nexclusive (if both are present, `w:firstLine` is ignored), so `create`\nrejects a tag that asks for both, and `pull` writes no tag for an added or\nretyped paragraph that sets both (it reports the formatting instead). The\nread-back reads every attribute of a body paragraph's direct `w:ind`, and the\nbuild compares it with the source. A named paragraph style of the style\nprofile carries its `w:left`, `w:firstLine` or `w:hanging` in its own\n`w:pPr`, under the same rules, and a tag's direct indents over the style's\nare held to them as a whole. An exhibit index built from a tag carries\n`w:left` and `w:hanging` of one size with a tab stop at the same position\n(see §17.3.1.38). A `##` or `###` heading level the profile's\n`headingFormats` indents carries `w:left` and `w:firstLine` in its heading\nstyle and the same two in its legal heading numbering level's `w:pPr`, so\nthe label starts at the indent whichever of the two a reader applies.\n`w:start`/`w:end` and the character-unit\nattributes are not written by `create`.",
       "evidence": [
         {
           "kind": "source",
@@ -2537,6 +2537,14 @@
         {
           "kind": "test",
           "path": "packages/docx-markdoc/src/create/paragraph-tab-stops.test.ts"
+        },
+        {
+          "kind": "source",
+          "path": "packages/docx-markdoc/src/create/profile.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-markdoc/src/create/run-in-headings.test.ts"
         }
       ]
     },
@@ -4836,7 +4844,7 @@
       },
       "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
       "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:suff",
-      "claimRationale": "A declared suffix (tab/space/nothing) emits at its CT_Lvl position; when\nabsent the element is omitted and readers apply the spec default (tab),\nmatching the read-side parser's assumption.",
+      "claimRationale": "A declared suffix (tab/space/nothing) emits at its CT_Lvl position; when\nabsent the element is omitted and readers apply the spec default (tab),\nmatching the read-side parser's assumption. `docx-markdoc create` writes\n`space` after a legal heading label, and `tab` for a level the style\nprofile runs in, and reads the suffix back (`tab` when absent).",
       "evidence": [
         {
           "kind": "source",
@@ -4845,6 +4853,18 @@
         {
           "kind": "source",
           "path": "packages/docx-core/src/generation/validate-spec.ts"
+        },
+        {
+          "kind": "source",
+          "path": "packages/docx-markdoc/src/create/list-numbering.ts"
+        },
+        {
+          "kind": "source",
+          "path": "packages/docx-markdoc/src/create/readback.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-markdoc/src/create/run-in-headings.test.ts"
         }
       ]
     },

@@ -246,7 +246,7 @@ export type NamedStylesCheck = CreationCheck & { styles: number; mismatches: Arr
 export type HeadingFormatsCheck = CreationCheck & {
   levels: number;
   labels: number;
-  mismatches: Array<{ level: string; part: 'text' | 'label' | 'align'; expected: string; actual: string | null }>;
+  mismatches: Array<{ level: string; part: 'text' | 'label' | 'align' | 'layout'; expected: string; actual: string | null }>;
   negativeControlDetected: boolean;
 };
 
@@ -1350,7 +1350,7 @@ function headingRunToken(format: HeadingRunReadback): string {
   return flags.length > 0 ? flags.join(' ') : 'plain';
 }
 
-type HeadingExpectation = Record<string, { text: string; label: string; align: string }>;
+type HeadingExpectation = Record<string, { text: string; label: string; align: string; layout: string }>;
 
 /** What a heading level's label must read as when the source does not number its headings: no label at all. */
 const NO_LABEL = 'no label';
@@ -1365,15 +1365,20 @@ function headingFormatMismatches(expected: HeadingExpectation, readback: Creatio
     const label = read?.label ? headingRunToken(read.label) : want.label === NO_LABEL ? NO_LABEL : null;
     if (label !== want.label) out.push({ level, part: 'label', expected: want.label, actual: label });
     if ((read?.align ?? null) !== want.align) out.push({ level, part: 'align', expected: want.align, actual: read?.align ?? null });
+    // The label's indent and suffix are compared where a label is both expected and read; its presence is the label part's.
+    const layout = read && read.label !== null && want.label === NO_LABEL ? read.layout.replace(/ label\.ind\(.*$/u, '') : read?.layout ?? null;
+    const wanted = read && read.label === null && want.label !== NO_LABEL ? want.layout.replace(/ label\.ind\(.*$/u, '') : want.layout;
+    if (layout !== wanted) out.push({ level, part: 'layout', expected: wanted, actual: layout });
     return out;
   });
 }
 
 /**
  * The heading styles read back against the style profile (#1758): for each
- * heading level, the effective run formatting of heading text in its style
- * and its alignment, and, when a numbering level links to the style, the
- * effective run formatting of its label, each resolved from the DOCX as Word
+ * heading level, the effective run formatting of heading text in its style,
+ * its alignment and its indent, and, when a numbering level links to the
+ * style, the effective run formatting of its label and the level's indent
+ * and suffix (#1782), each resolved from the DOCX as Word
  * resolves it ({@link CreationReadback.headingFormatting}) and compared with
  * what the profile's `headingFormats` (over the house formatting) asks for.
  * Both levels must read a label when the source numbers its headings
@@ -1395,8 +1400,11 @@ export function headingFormatsCheck(profile: CreationProfile, readback: Creation
   if (profile.headingFormats === undefined && !labelDiffers && !labelBinding) return undefined;
   const expected: HeadingExpectation = {};
   for (const level of HEADING_FORMAT_LEVELS) {
-    const { text, label, align } = headingLevelFormatting(profile, level);
-    expected[level] = { text: headingRunToken(text), label: numbered ? headingRunToken(label) : NO_LABEL, align };
+    const { text, label, align, indent, suffix } = headingLevelFormatting(profile, level);
+    // The style's indent and the level's are the profile's; without one the style has none and the level starts at the margin.
+    const ind = indent ? `firstLine=${indent.firstLineTwips} left=${indent.leftTwips}` : undefined;
+    const layout = [`ind(${ind ?? 'none'})`, ...(numbered ? [`label.ind(${ind ?? 'firstLine=0 left=0'})`, `suff=${suffix}`] : [])].join(' ');
+    expected[level] = { text: headingRunToken(text), label: numbered ? headingRunToken(label) : NO_LABEL, align, layout };
   }
   const mismatches = headingFormatMismatches(expected, readback);
   const { text: firstText } = headingLevelFormatting(profile, '1');

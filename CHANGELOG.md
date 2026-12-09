@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- `docx-markdoc create` sets Section headings run in (#1782). In the style
+  profile, `headingFormats` takes `runIn`, `indentLeftIn` and
+  `indentFirstIn` for each level. With
+  `{"headingFormats": {"2": {"underline": "text", "bold": false, "italic": false, "indentFirstIn": 1, "runIn": true}}}`
+  and `heading-numbers: legal`, `### Access` followed by a paragraph builds
+  one paragraph that reads, an inch in, "Section 6.03", a tab, the underlined
+  "Access", a period and the paragraph's text. The joined paragraph keeps the
+  heading style, so its number stays live and every number `{% xref %}` to
+  it works. The body text is set plain against the heading style, the label
+  is followed by a tab, and the level takes the body's alignment unless it
+  sets `align`. A heading followed by anything but a plain paragraph (a list,
+  a table, another heading, a block tag or nothing), or named by a
+  `{% xref show="text" /%}`, stands alone, with the warning
+  `RUN_IN_HEADING_STANDS_ALONE`. The indents go on the heading style and on
+  the legal heading level alike. Before, both keys failed with
+  `INVALID_CREATION_PROFILE`, and `{% run-in-paragraph %}`, which still
+  refuses `heading-numbers` because it numbers its own outline, was the only
+  way to get a run-in heading. The `headingFormats` check also compares
+  each heading style's indent and its label's indent and suffix.
+
 - `docx-markdoc create` writes bare legal numbers for grouped references
   (#1759). With `heading-numbers: legal`, `{% xref number="bare" /%}` shows an
   Article's or Section's number without its label word, so

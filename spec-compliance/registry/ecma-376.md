@@ -1109,7 +1109,7 @@ part: 1
 section: "17.3.1.12"
 url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
 schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:ind
-verifiedBy: packages/docx-core/src/generation/emit/properties.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/paragraph-layout.test.ts; packages/docx-markdoc/src/create/paragraph-first-line-indent.test.ts; packages/docx-markdoc/src/create/paragraph-tab-stops.test.ts
+verifiedBy: packages/docx-core/src/generation/emit/properties.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/paragraph-layout.test.ts; packages/docx-markdoc/src/create/paragraph-first-line-indent.test.ts; packages/docx-markdoc/src/create/paragraph-tab-stops.test.ts; packages/docx-markdoc/src/create/profile.ts; packages/docx-markdoc/src/create/run-in-headings.test.ts
 ```
 
 `w:ind` sets a paragraph's indentation. A `docx-markdoc create`
@@ -1125,7 +1125,11 @@ profile carries its `w:left`, `w:firstLine` or `w:hanging` in its own
 `w:pPr`, under the same rules, and a tag's direct indents over the style's
 are held to them as a whole. An exhibit index built from a tag carries
 `w:left` and `w:hanging` of one size with a tab stop at the same position
-(see §17.3.1.38). `w:start`/`w:end` and the character-unit
+(see §17.3.1.38). A `##` or `###` heading level the profile's
+`headingFormats` indents carries `w:left` and `w:firstLine` in its heading
+style and the same two in its legal heading numbering level's `w:pPr`, so
+the label starts at the indent whichever of the two a reader applies.
+`w:start`/`w:end` and the character-unit
 attributes are not written by `create`.
 
 ## [ECMA-PART1-17-3-1-13] w:jc paragraph alignment
@@ -2578,12 +2582,14 @@ part: 1
 section: "17.9.28"
 url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
 schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:suff
-verifiedBy: packages/docx-core/src/generation/emit/numbering-part.ts; packages/docx-core/src/generation/validate-spec.ts
+verifiedBy: packages/docx-core/src/generation/emit/numbering-part.ts; packages/docx-core/src/generation/validate-spec.ts; packages/docx-markdoc/src/create/list-numbering.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/run-in-headings.test.ts
 ```
 
 A declared suffix (tab/space/nothing) emits at its CT_Lvl position; when
 absent the element is omitted and readers apply the spec default (tab),
-matching the read-side parser's assumption.
+matching the read-side parser's assumption. `docx-markdoc create` writes
+`space` after a legal heading label, and `tab` for a level the style
+profile runs in, and reads the suffix back (`tab` when absent).
 
 ## [ECMA-PART1-17-9-12] w:multiLevelType abstract definition type
 
