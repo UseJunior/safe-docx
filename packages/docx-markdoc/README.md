@@ -1911,7 +1911,8 @@ text: it fails with `XREF_TEXT_TARGET_UNSUPPORTED`; refer to its number
 instead. The text mirror (`<stem>.txt`) shows the break as a line break
 before the heading text. The `headingFormats` check reads the level's
 `w:suff` and expects every heading paragraph of the level to start with
-the break, a `w:br` of no type (a page or column break does not count), and
+the break, a `w:br` of no type (a page or column break, or a newline typed
+inside the text, does not count), and
 none of a level without it; the PDF word check expects the
 label's words and the heading's words as without the key. `pull` reads the
 break as part of the label, so an edit to the heading text pulls as usual,

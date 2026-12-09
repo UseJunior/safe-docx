@@ -89,6 +89,15 @@ async function contentOf(docx: Buffer, style: string): Promise<string[][]> {
     }));
 }
 
+/** Replace the first `w:br` with a `w:t` holding a newline: text, not a break, though it reads back the same. */
+function newlineInText(document: Document): void {
+  const br = document.getElementsByTagNameNS(W, 'br')[0]!;
+  const t = document.createElementNS(W, 'w:t');
+  t.setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:space', 'preserve');
+  t.textContent = '\n';
+  br.parentNode!.replaceChild(t, br);
+}
+
 /** The legal heading definition's level linked to `style` (Heading1 or Heading2). */
 const levelFor = (numbering: Document, style: string) => Array.from(numbering.getElementsByTagNameNS(W, 'lvl')).find((lvl) => val(first(lvl, 'pStyle')) === style)!;
 
@@ -238,6 +247,10 @@ describe('Traceability: Article label and heading text on separate lines in crea
         }));
         expect(headingFormatsCheck(profile, typed, true)!.mismatches, type).toEqual([{ level: '1', part: 'labelBreak', expected: 'line', actual: `line in 0 of 1, ${type} break` }]);
       }
+      // A newline inside w:t reads back the same but is no break: LibreOffice runs the label into the heading.
+      const textual = await readCreatedDocx(await withPart(created.docx, 'word/document.xml', newlineInText));
+      expect(textual.paragraphs[0]).toBe('\nMiscellaneous');
+      expect(headingFormatsCheck(profile, textual, true)!.mismatches).toEqual([{ level: '1', part: 'labelBreak', expected: 'line', actual: 'line in 0 of 1, newline in text' }]);
       // An explicit textWrapping type is a line break.
       const wrapping = await readCreatedDocx(await withPart(created.docx, 'word/document.xml', (document) => {
         document.getElementsByTagNameNS(W, 'br')[0]!.setAttributeNS(W, 'w:type', 'textWrapping');
@@ -275,10 +288,11 @@ describe('Traceability: Article label and heading text on separate lines in crea
       expect(removed.complete).toBe(false);
       expect(removed.diagnostics).toEqual([expect.objectContaining({ code: 'PULL_PARAGRAPH_FORMATTING', paragraph: 1 })]);
 
-      // A page or column break in place of the line break is not read as the label's: pull reports it.
-      for (const type of ['page', 'column']) {
+      // A page or column break, or a newline inside w:t, in place of the line break is not read as the label's: pull reports it.
+      for (const type of ['page', 'column', 'text']) {
         const typed = await withPart(base.docx, 'word/document.xml', (document) => {
-          document.getElementsByTagNameNS(W, 'br')[0]!.setAttributeNS(W, 'w:type', type);
+          if (type === 'text') newlineInText(document);
+          else document.getElementsByTagNameNS(W, 'br')[0]!.setAttributeNS(W, 'w:type', type);
         });
         const result = await pullCreationEdits({ source, profile: PROFILE, base, edited: typed });
         expect(result.complete, type).toBe(false);

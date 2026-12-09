@@ -48,9 +48,10 @@ export type CreationReadback = {
    */
   capsOffRanges?: Array<Array<[number, number]>>;
   /**
-   * Parallel to `paragraphs`: for a paragraph whose text starts with a break (`\n`), the kind of that `w:br`
+   * Parallel to `paragraphs`: for a paragraph whose text starts with a `w:br`, the kind of that break
    * (`textWrapping`, a line break, when `w:type` is absent; else `page` or `column`), so a check can tell the line
-   * break after a label on its own line (#1783) from a page or column break; null otherwise.
+   * break after a label on its own line (#1783) from a page or column break or a newline inside `w:t`; null
+   * otherwise.
    */
   leadingBreaks?: Array<string | null>;
   /** Per section: the default footer's paragraph texts, or null without a footer reference. */
@@ -288,6 +289,7 @@ export function paragraphReadbackText(
   onRunText?: (start: number, end: number, run: Element | null, fieldRuns?: readonly Element[]) => void,
   onField?: (offset: number, instruction: string, runs: readonly Element[]) => void,
   onComment?: (kind: 'start' | 'end' | 'reference', id: string, offset: number, insideField: boolean) => void,
+  onBreak?: (offset: number, type: string) => void,
 ): string {
   let text = '';
   let field: { instruction: string; inResult: boolean; result: string; runs: Element[] } | null = null;
@@ -356,7 +358,10 @@ export function paragraphReadbackText(
           if (!field) append('\t');
           break;
         case 'br':
-          if (!field) append('\n');
+          if (!field) {
+            onBreak?.(text.length, child.getAttributeNS(W, 'type') || child.getAttribute('w:type') || 'textWrapping');
+            append('\n');
+          }
           break;
         case 'bookmarkStart':
           onBookmark?.(child.getAttributeNS(W, 'name') || child.getAttribute('w:name') || '', child.getAttributeNS(W, 'id') || child.getAttribute('w:id') || '', text.length);
@@ -701,14 +706,17 @@ function readStyleDefinitions(document: Document): Record<string, string> {
 type FootnoteReferenceSite = FootnoteReferencePosition & { id: string };
 
 /**
- * The kind of the first `w:br` in a paragraph whose read-back text starts with a break: its `w:type`, `textWrapping`
- * (a line break) when absent.
+ * The kind of the `w:br` that starts a paragraph's read-back text: its `w:type`, `textWrapping` (a line break) when
+ * absent; null when the text does not start with a break (a newline written inside `w:t` is not one).
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.3.1
  */
-export function leadingBreakType(paragraph: Element): string {
-  const br = paragraph.getElementsByTagNameNS(W, 'br')[0];
-  return (br && (br.getAttributeNS(W, 'type') || br.getAttribute('w:type'))) || 'textWrapping';
+export function leadingBreakType(paragraph: Element): string | null {
+  let type: string | null = null;
+  paragraphReadbackText(paragraph, undefined, undefined, undefined, undefined, undefined, undefined, undefined, (offset, kind) => {
+    if (offset === 0 && type === null) type = kind;
+  });
+  return type;
 }
 
 function blockParagraphs(

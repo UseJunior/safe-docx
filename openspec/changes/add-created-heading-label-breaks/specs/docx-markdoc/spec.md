@@ -26,7 +26,8 @@ with `XREF_TEXT_TARGET_UNSUPPORTED` before any output.
 
 The `headingFormats` check SHALL expect the level's `w:suff` to be `nothing`
 and every heading paragraph in its style to start with a line break (a `w:br`
-with no `w:type` or `textWrapping`; a page or column break SHALL NOT count),
+with no `w:type` or `textWrapping`; a page or column break, or a newline inside
+`w:t`, SHALL NOT count),
 and SHALL expect no heading paragraph of a level without the key to start with
 any break. The
 PDF word check SHALL expect the label's words and the heading's words as
@@ -37,8 +38,8 @@ fail it.
 of the label: an unchanged build SHALL pull with no change, an edit to the
 heading text SHALL pull as it does without the key, a break removed in Word
 SHALL be reported as `PULL_PARAGRAPH_FORMATTING` and not carried, and a page
-or column break in its place SHALL NOT be read as the label's and SHALL be
-reported.
+or column break, or a newline inside `w:t`, in its place SHALL NOT be read as
+the label's and SHALL be reported.
 
 #### Scenario: [SDX-MDOC-LABELBREAK-01] an Article label stands on its own line over its heading text in one live paragraph
 - **GIVEN** a source with `heading-numbers: legal`, a table of contents, two Articles with Sections and number cross-references to an Article and a Section, and the profile `{"headingFormats": {"1": {"align": "center", "caps": true, "bold": false, "labelBreak": "line"}}}`
