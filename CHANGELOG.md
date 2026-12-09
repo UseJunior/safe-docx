@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- `docx-markdoc create` allows a `{% xref %}` inside a note-to-draft anchor
+  (`{% ntd %}`), such as
+  `{% ntd id="n1" %}as adjusted under {% xref to="s-1-01" /%}{% /ntd %}`. It
+  failed with `INVALID_NTD: {% ntd %} may hold only text, bold, italic,
+  underline and small caps, not {% xref %}`, so a reference there had to be
+  typed as text and did not renumber. The reference stays a live REF field:
+  in comments mode the comment range opens before the field and closes after
+  it, in footnotes mode the footnote reference follows it, and in none mode
+  the field simply stays. Every number style works there (`number="bare"`
+  and `number="relative"` included), as does `show="text"` and an xref in a
+  nested anchor. The notes check reads the anchor text with each field's
+  number as the source projection gives it. `--warn-on-bare-xref` now offers
+  markup for a plain-text reference inside an anchor instead of saying an
+  xref cannot stand there. Other content (a footnote reference, a fill-in)
+  is still refused with `INVALID_NTD`, whose message now lists
+  cross-references among what an anchor may hold. (#1776)
+
 - `docx-markdoc create` writes page numbers in a table of contents (#1781).
   `{% toc page-numbers=true /%}` ends each contents entry with a dot leader
   to a right tab at the margin and a `PAGEREF` field whose cached number is

@@ -296,12 +296,14 @@ describe('Traceability: warning on section references typed as plain text', () =
       // The word may not end another word, in any script.
       expect(bare(legal('See pr\u00e9Section 1.01 and xSection 1.01.'))).toEqual([]);
 
-      // Where an xref cannot stand, the warning names the target and says why, with no markup to paste.
+      // A note-to-draft anchor may hold an xref (#1776): a reference in one gets markup, and the markup builds.
       const anchored = legal('See {% ntd id="term" %}Section 1.01{% /ntd %}.\n\n{% rationale for="term" visibility="internal" %}Check.{% /rationale %}');
       const [inAnchor] = scanned(anchored);
-      expect(inAnchor).toMatchObject({ text: 'Section 1.01', targets: ['sec-delivery'], line: 14 });
-      expect(inAnchor).not.toHaveProperty('suggestion');
-      expect(inAnchor!.message).toBe('"Section 1.01" is plain text and will not follow renumbering; it is the number of {% #sec-delivery %}, but it sits in a {% ntd %} anchor, which cannot hold an {% xref %}; move it out of the anchor first.');
+      expect(inAnchor).toMatchObject({ text: 'Section 1.01', targets: ['sec-delivery'], line: 14, suggestion: '{% xref to="sec-delivery" /%}' });
+      expect(inAnchor!.message).toBe('"Section 1.01" is plain text and will not follow renumbering; did you mean {% xref to="sec-delivery" /%}?');
+      expect(scanned(anchored.replace('Section 1.01{% /ntd %}', `${inAnchor!.suggestion!}{% /ntd %}`))).toEqual([]);
+      expect((await createDocumentFromMarkdoc(anchored.replace('Section 1.01{% /ntd %}', `${inAnchor!.suggestion!}{% /ntd %}`))).certificate.passed).toBe(true);
+      // Where an xref cannot stand, the warning names the target and says why, with no markup to paste.
       const listed = legal('{% toc /%}').replace('### Payment', '### Payment under Section 1.01');
       expect(scanned(listed).map((warning) => [warning.text, warning.suggestion, warning.message.includes('listed by {% toc /%}')])).toEqual([['Section 1.01', undefined, true]]);
       const shown = legal('See {% xref to="payment" show="text" /%}.').replace('### Payment', '### Payment under Section 1.01 {% #payment %}');

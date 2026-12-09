@@ -46,8 +46,8 @@ import { lineOf } from './validate.js';
  * are not references, and a match never stops short inside a longer
  * citation. Plural forms ("Sections 1.01 and 1.02") are not matched.
  *
- * Where an xref cannot stand (a note-to-draft anchor, a heading listed by
- * `{% toc /%}`, a heading or list item a `show="text"` xref shows), the
+ * Where an xref cannot stand (a heading listed by `{% toc /%}`, a heading
+ * or list item a `show="text"` xref shows), the
  * reference is still reported with its target, but no markup is offered and
  * the warning says why.
  *
@@ -80,13 +80,13 @@ export type BareReferenceText = {
 
 /**
  * Text that is scanned but where the grammar refuses an `{% xref %}`: a
- * note-to-draft anchor, a `##`/`###` heading of a document with a table of
- * contents (a TC entry), and the heading or list item a `show="text"` xref
- * shows. The reference is still reported with its target, and the warning
- * says why no markup is offered.
+ * `##`/`###` heading of a document with a table of contents (a TC entry), and
+ * the heading or list item a `show="text"` xref shows. The reference is still
+ * reported with its target, and the warning says why no markup is offered. A
+ * note-to-draft anchor may hold an xref (#1776), so a reference in one gets
+ * markup like any other.
  */
 export const XREF_HOSTILE_PLACES = {
-  'ntd-anchor': 'it sits in a {% ntd %} anchor, which cannot hold an {% xref %}; move it out of the anchor first',
   'toc-heading': 'it sits in a heading listed by {% toc /%}, which cannot hold an {% xref %}',
   'text-target': 'it sits in a heading or list item that a {% xref show="text" /%} shows, which cannot hold an {% xref %}',
 } as const;
@@ -188,8 +188,6 @@ export function findBareReferenceText(document: MarkdocNode, source = ''): BareR
 function scanInline(inline: MarkdocNode, found: BareReferenceText[], place: XrefHostilePlace | undefined, index: SourceIndex): void {
   let text = '';
   const breaks: number[] = [];
-  // Spans of text inside a {% ntd %} anchor, [start, end).
-  const anchors: Array<[number, number]> = [];
   // Where each text node starts in `text`, the breaks before it and, when found, where it starts in the source.
   const pieces: Array<{ at: number; breaks: number; plain?: number }> = [];
   const [firstLine, lastLine] = [inline.lines[0], inline.lines.at(-1)];
@@ -242,10 +240,6 @@ function scanInline(inline: MarkdocNode, found: BareReferenceText[], place: Xref
     } else if (node.type === 'code' || (node.type === 'tag' && OPAQUE_TAGS.has(node.tag ?? ''))) {
       skip(node);
       text += STOP;
-    } else if (node.type === 'tag' && node.tag === 'ntd') {
-      const start = text.length;
-      tag(node, () => node.children.forEach(read));
-      anchors.push([start, text.length]);
     } else if (node.type === 'tag') {
       tag(node, () => node.children.forEach(read));
     } else {
@@ -278,9 +272,7 @@ function scanInline(inline: MarkdocNode, found: BareReferenceText[], place: Xref
     while (piece + 1 < pieces.length && pieces[piece + 1]!.at <= match.index) piece += 1;
     // The word starts in a text node: the match starts with it.
     const line = lineOfMatch(piece, match.index, passed);
-    const end = match.index + whole.length;
-    const at = anchors.some(([start, stop]) => match.index < stop && end > start) ? 'ntd-anchor' : place;
-    found.push({ text: whole.replace(/\u00A0/gu, ' '), word: word!, kind, number, always, ...(line === undefined ? {} : { line }), ...(at ? { place: at } : {}) });
+    found.push({ text: whole.replace(/\u00A0/gu, ' '), word: word!, kind, number, always, ...(line === undefined ? {} : { line }), ...(place ? { place } : {}) });
   }
 }
 

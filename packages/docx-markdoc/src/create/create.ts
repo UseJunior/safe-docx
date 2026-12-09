@@ -11,7 +11,7 @@ import { CREATION_EPOCH_ISO, FOOTNOTE_MARK_SPACE, lowerCreationMarkdoc, type Cre
 import { readCreatedDocx, type CreationReadback, type HeadingRunReadback } from './readback.js';
 import { CREATION_STYLE, HEADING_FORMAT_LEVELS, HOUSE_PARAGRAPH_STYLE_IDS, TOC_STYLES, crossReferenceStyleId, headingLevelFormatting, profileStyleIds, resolveCreationProfile, type CreationProfile } from './profile.js';
 import { creationTimestamp, parseCreationFrontmatter, type CreationFrontmatter } from './validate.js';
-import { noteRendering, readSourceNotes, resolveNotesSettings, type CreationNotesOptions, type CreationNotesSettings, type NotesMode } from './notes.js';
+import { anchorCrossReferences, anchorShownText, noteFootnoteId, noteRendering, readSourceNotes, resolveNotesSettings, type CreationNotesOptions, type CreationNotesSettings, type NotesMode, type SourceAnchor } from './notes.js';
 
 export type CreationCheck = { passed: boolean; detail?: string };
 
@@ -723,23 +723,40 @@ export async function notesCheck(
   // Where each anchor kept for comments sits in the source projection: paragraph (non-empty paragraphs counted) and
   // the text before, inside and after it, compared with where each comment range reads back (#1708).
   const bodyTexts = expected.body.map((entry) => entry.text);
-  const anchorPlaces = new Map<string, { paragraph: number; text: string; start: number; end: number }>();
+  const anchorPlaces = new Map<string, { entry: number; paragraph: number; text: string; start: number; end: number }>();
   expected.body.forEach((entry, index) => (entry.noteAnchors ?? []).forEach((anchor) => {
-    anchorPlaces.set(anchor.id, { paragraph: nonEmptyOrdinal(bodyTexts, index), text: entry.text, start: anchor.start, end: anchor.end });
+    anchorPlaces.set(anchor.id, { entry: index, paragraph: nonEmptyOrdinal(bodyTexts, index), text: entry.text, start: anchor.start, end: anchor.end });
   }));
+  // The text an anchor shows. One holding cross-references (#1776) shows their numbers, which the source projection
+  // gives: they are the last ones of the anchor's paragraph before where its text ends, the end of its comment range
+  // or, in footnote mode, its first note's reference mark (footnote marks and ids pair up in reference order).
+  const marks = expected.body.flatMap((entry, index) => (entry.footnoteMarks ?? []).map((offset) => ({ entry: index, offset })));
+  const markOf = new Map((expected.footnotes ?? []).map((note, index) => [note.id, marks[index]] as const));
+  const anchorText = (anchor: SourceAnchor): string => {
+    const count = anchorCrossReferences(anchor.node);
+    if (count === 0) return collapse(anchor.text);
+    const place = anchorPlaces.get(anchor.id);
+    const end = place ? { entry: place.entry, offset: place.end } : markOf.get(noteFootnoteId(anchor.id, 0));
+    // A cross-reference not found reads as nothing, so the anchor text cannot match and the check fails closed.
+    const shown = end === undefined ? [] : (expected.crossReferences ?? [])
+      .filter((xref) => xref.story === 'body' && xref.entry === end.entry && xref.offset + xref.length <= end.offset)
+      .slice(-count)
+      .map((xref) => xref.shown);
+    return collapse(anchorShownText(anchor.node, shown.length === count ? shown : []));
+  };
   // A JSON tuple, so no character in the text can make two places read alike.
   const placeKey = (paragraph: number, text: string, start: number, end: number): string =>
     JSON.stringify([paragraph, normalizeOracleText(text.slice(0, start)), normalizeOracleText(text.slice(start, end)), normalizeOracleText(text.slice(end))]);
   const comments = rendered.filter((note) => note.as === 'comment').map(({ anchor, rationale }) => {
     const place = anchorPlaces.get(anchor.id);
     return {
-      text: collapse(anchor.text),
+      text: anchorText(anchor),
       body: collapse(rationale.paragraphs.join(' ')),
       place: place ? placeKey(place.paragraph, place.text, place.start, place.end) : null,
     };
   });
   const footnotes = rendered.filter((note) => note.as === 'footnote').map(({ anchor, rationale }) => ({
-    anchor: collapse(anchor.text),
+    anchor: anchorText(anchor),
     paragraphs: rationale.paragraphs.map((paragraph, index) => collapse(index === 0 ? `${settings.leadIn ? `${settings.leadIn} ` : ''}${paragraph}` : paragraph)),
   }));
   // Footnotes in reference order, read from the fresh parse: null for one of the source's own, else the index of the

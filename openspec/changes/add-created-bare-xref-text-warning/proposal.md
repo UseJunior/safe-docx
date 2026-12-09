@@ -44,9 +44,10 @@ citations. So it is opt-in, behind `--warn-on-bare-xref` (issue #1741).
   numbers running on into a letter, digit, "(", hyphen or en dash
   (`Section 409A`, Treasury Regulations `Section 1.704-1(b)(2)`) are not
   matched.
-- Where the grammar refuses an xref (a note-to-draft anchor, a heading listed
-  by `{% toc /%}`, the heading or list item a `show="text"` xref shows), the
-  warning names the target and says why, with no markup to paste.
+- Where the grammar refuses an xref (a heading listed by `{% toc /%}`, the
+  heading or list item a `show="text"` xref shows), the warning names the
+  target and says why, with no markup to paste. A note-to-draft anchor may
+  hold an xref (#1776), so a reference in one gets markup like any other.
 - With `--warn-on-bare-xref`, `validate --create` prints one
   `warning XREF_BARE_TEXT: … (line N)` line per reference on stderr and adds a `warnings` array to its JSON when there is
   one; `create --warn-on-bare-xref` prints the same lines on stderr. Warnings never change the

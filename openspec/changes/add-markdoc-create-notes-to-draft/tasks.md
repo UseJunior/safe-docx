@@ -26,6 +26,10 @@
 - [x] 3.5 Allow an anchor inside another anchor, at any depth and on the same
       boundaries, with overlapping comment ranges and each footnote at the
       end of its own anchor (`-13`, #1755).
+- [x] 3.6 Allow an `{% xref /%}` inside an anchor, in every number style, as
+      a live REF field that a comment range spans whole or a footnote
+      reference follows, and read its number from the source projection in
+      the notes check (`-14`, #1776).
 
 ## 4. Documentation and validation
 
