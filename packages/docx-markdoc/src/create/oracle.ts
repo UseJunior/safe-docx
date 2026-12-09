@@ -1866,6 +1866,9 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
   // Only a paragraph with a TAB of its own with a leader prints a leader beside its words.
   const leaderEntries = new Set([...leaderAfterToken.keys(), ...leaderBeforeToken.keys()].map((index) => expected[index]!.entry));
   const leaderWordSet = new Set(expected.filter((token) => leaderEntries.has(token.entry)).map((token) => token.word));
+  const longestLeaderWord = Math.max(0, ...[...leaderWordSet].map((word) => Array.from(word).length));
+  /** A word made only of leader characters ("..."), which a leader run can also spell. */
+  const allLeader = (word: string) => word !== '' && Array.from(word).every((char) => sourceLeaders.has(char));
   /**
    * A token's pieces, word pieces and runs of leader characters in turn, or undefined when it is a source word or
    * holds no leader beside other text. A source word may hold leader characters itself ("1.1", "Alpha."), so the
@@ -1873,15 +1876,27 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
    * the fewest leader runs
    * ("1.1.....1" as "1.1", ".....", "1"; "Alpha......" as "Alpha.", ".....").
    */
-  const leaderPieces = (word: string): string[] | undefined => {
+  const leaderPieces = (word: string): Array<{ text: string; leader: boolean }> | undefined => {
     if (sourceWordSet.has(word)) return undefined;
     const chars = Array.from(word);
     const isLeader = (char: string) => sourceLeaders.has(char);
     if (!chars.some(isLeader)) return undefined;
     const leadersBefore = [0];
     for (const char of chars) leadersBefore.push(leadersBefore.at(-1)! + (isLeader(char) ? 1 : 0));
-    // Cuts only at the ends of the token and beside a leader character.
-    const cuts = [...new Set([0, chars.length, ...chars.flatMap((char, at) => (isLeader(char) ? [at, at + 1] : []))])].sort((a, b) => a - b);
+    // Cuts only at the ends of the token and beside a leader character, within the longest such word of either end of
+    // a run of them (a word can take no more of a run), so a long leader costs no more than a short one.
+    const cutSet = new Set([0, chars.length]);
+    for (let start = 0; start < chars.length;) {
+      if (!isLeader(chars[start]!)) {
+        start += 1;
+        continue;
+      }
+      let end = start;
+      while (end < chars.length && isLeader(chars[end]!)) end += 1;
+      for (let at = start; at <= end; at += 1) if (at - start <= longestLeaderWord || end - at <= longestLeaderWord) cutSet.add(at);
+      start = end;
+    }
+    const cuts = [...cutSet].sort((a, b) => a - b);
     type Best = { covered: number; runs: number; from: number; kind: 'word' | 'leader' } | undefined;
     // best[k][kind]: the best cut of the first cuts[k] characters whose last piece is of that kind.
     const best: Array<{ word: Best; leader: Best }> = cuts.map(() => ({ word: undefined, leader: undefined }));
@@ -1890,7 +1905,8 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
       for (let i = 0; i < j; i += 1) {
         const from = cuts[i]!;
         const to = cuts[j]!;
-        const piece = chars.slice(from, to).join('');
+        // Only a piece no longer than the longest such word can be one.
+        const piece = to - from <= longestLeaderWord ? chars.slice(from, to).join('') : '';
         // A word piece follows a leader run or starts the token.
         const afterLeader = i === 0 ? { covered: 0, runs: 0 } : best[i]!.leader;
         if (afterLeader) {
@@ -1907,12 +1923,12 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
     const last = best.length - 1;
     const end = [best[last]!.word, best[last]!.leader].reduce<Best>((a, b) => (b && better(a, b.covered, b.runs) ? b : a), undefined);
     if (!end || end.runs === 0) return undefined;
-    const pieces: string[] = [];
+    const pieces: Array<{ text: string; leader: boolean }> = [];
     let at = last;
     let kind: 'word' | 'leader' = end.kind;
     while (at > 0) {
       const step = best[at]![kind]!;
-      pieces.unshift(chars.slice(cuts[step.from]!, cuts[at]!).join(''));
+      pieces.unshift({ text: chars.slice(cuts[step.from]!, cuts[at]!).join(''), leader: kind === 'leader' });
       at = step.from;
       kind = kind === 'word' ? 'leader' : 'word';
     }
@@ -1926,18 +1942,21 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
     const explained = explainLeaders(found.ops, pdf);
     if (unexplainedCount(explained) === 0 || sourceLeaders.size === 0) return { ops: explained, markSplits: found.markSplits };
     // Each split piece: its word, the token index in `pdf` it comes from, and whether it is a leader run.
-    const split: Array<{ word: string; from: number; leader: boolean }> = [];
+    const split: Array<{ word: string; from: number; leader: boolean; cut?: true }> = [];
     const wholeTokens = new Set<number>();
     pdf.forEach((token, index) => {
       const pieces = token.piece ? undefined : leaderPieces(token.word);
       if (!pieces) split.push({ word: token.word, from: index, leader: false });
       else {
         wholeTokens.add(index);
-        for (const piece of pieces) split.push({ word: piece, from: index, leader: [...piece].every((char) => sourceLeaders.has(char)) });
+        // A piece is a leader run as the cut reads it: a word piece may be made of leader characters too ("...").
+        for (const piece of pieces) split.push({ word: piece.text, from: index, leader: piece.leader, cut: true });
       }
     });
     if (wholeTokens.size === 0) return { ops: explained, markSplits: found.markSplits };
-    const aligned = myersDiff(expected, split, (x, y) => !y.leader && x.word === y.word);
+    // A source word made only of leader characters ("...") never pairs with a piece cut from a glued token: a leader
+    // run spells it as well, so such a contents page fails closed rather than read a leader as a missing word.
+    const aligned = myersDiff(expected, split, (x, y) => !y.leader && x.word === y.word && !(y.cut && allLeader(x.word)));
     if (!aligned) return { ops: explained, markSplits: found.markSplits };
     // Read whole again: an unsplit token keeps its match; a split token is one extra token, at its first piece, and
     // each source word matched to one of its pieces is missing there.
@@ -1966,7 +1985,9 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
    * the alignment before leaders are explained, where every source word and PDF token appears once, each run of
    * operations left unexplained takes in up to WIDEN matched words on each side, read as missing and extra again,
    * and `explainLeaders` reads the whole alignment again; the result is kept only when fewer operations stay
-   * unexplained, so every word it matches passes `explainLeaders`' own rules. Bounded by MAX_WIDENINGS readings.
+   * unexplained, so every word it matches passes `explainLeaders`' own rules. Bounded by MAX_WIDENINGS readings. A
+   * window holding a source word made only of leader characters ("## ...") is never widened: there a leader can be
+   * read as that word, and a missing word as a leader not drawn.
    */
   const WIDEN = 6;
   const MAX_WIDENINGS = 200;
@@ -1995,7 +2016,8 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
         let right = end;
         for (let taken = 0; right < current.length && taken < width; right += 1) if (current[right]!.kind === 'equal') taken += 1;
         const window = current.slice(left, right);
-        if (!window.some(touchesLeader)) continue;
+        // A word made only of leader characters reads as a leader as well as a word: such a window is left as it is.
+        if (!window.some(touchesLeader) || window.some((op) => op.kind !== 'insert' && allLeader(op.a!.word))) continue;
         attempts += 1;
         const apart = window.flatMap((op): Array<Op<ExpectedToken, PdfPiece>> => (op.kind === 'equal' ? [{ kind: 'delete', a: op.a, ai: op.ai }, { kind: 'insert', b: op.b, bi: op.bi }] : [op]));
         // Missing words before extra tokens within the window, each in order, as the alignment writes a run.

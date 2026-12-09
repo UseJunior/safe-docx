@@ -1597,7 +1597,10 @@ such as an unclosed tag, and headings below `###`.
   entry's PDF page, printed number and cached number. A number is the page
   where the heading's paragraph starts; Word's own "Update entire table"
   takes it from the TC field at the end of that paragraph, which differs only
-  when the paragraph itself breaks across pages. The pagination is
+  when the paragraph itself breaks across pages. A contents entry made only
+  of the leader's character (a heading `...`) reads the same as a leader in
+  the PDF text, so the word check may fail such a document rather than
+  guess. The pagination is
   LibreOffice's, and Word may lay the document out differently; updating
   fields in Word recomputes the numbers. With `--no-pdf`, or without
   LibreOffice or pdftotext (and no `--require-pdf`), the DOCX is still built,

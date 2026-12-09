@@ -296,6 +296,14 @@ describe('Traceability: page numbers in a created table of contents', () => {
       expect(comparePdfWords(dotted, [`T\nAlpha..........1\nAlpha Alpha.........1\n1 1.1.........1\nAlpha.......1\n${dottedBody}\n`]).passed).toBe(true);
       expect(comparePdfWords(dotted, [`T\nAlpha.........\nAlpha Alpha.........1\n1 1.1.........1\nAlpha.......1\n${dottedBody}\n`]).passed).toBe(false);
       expect(comparePdfWords(dotted, [`T\nAlpha..........1\nAlpha Alpha.........1\n1 1.........1\nAlpha.......1\n${dottedBody}\n`]).passed).toBe(false);
+      // Entries made only of the leader's character ("## ...") read the same as a leader: the check fails closed, so a
+      // dropped heading is never read as a leader not drawn.
+      const dots = projectSourceText('# T\n\n{% toc page-numbers=true /%}\n\n## ...\n\n## ...\n\nTail end.\n');
+      expect(comparePdfWords(dots, ['T\n......\n... ...\n...\nTail end.\n']).passed).toBe(false);
+      // A long leader costs no more than a short one to read.
+      const started = Date.now();
+      expect(comparePdfWords(measuredSingle, [`T\nAlpha${'.'.repeat(2000)}2\nAlpha\nBody one.\n`]).passed).toBe(false);
+      expect(Date.now() - started).toBeLessThan(1000);
       // A leader is still accepted only at a TAB of the source: glued to a body word, it is extra text.
       expect(comparePdfWords(measuredSingle, ['T\nAlpha.......................1\nAlpha\nBody.....one.\n']).passed).toBe(false);
       expect(comparePdfWords(measuredSingle, ['T\nAlpha.......................1\nAlpha.....\nBody one.\n']).passed).toBe(false);
