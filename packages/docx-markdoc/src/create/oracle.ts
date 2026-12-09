@@ -1280,6 +1280,12 @@ export type PdfWordComparison = {
     wrappedHyphens: Array<{ page: number; words: string }>;
     /** Source words holding a footnote number that came out broken right after the number ("Closing1 ."); the tokens as read. */
     markSplits: Array<{ page: number; words: string }>;
+    /**
+     * Notes LibreOffice set whole on the page right after the page holding their reference (#1778), accepted as a
+     * layout choice: the note's number and every word of its text are in that next page's footnote area, in note
+     * order. Pages are 1-based.
+     */
+    deferredNotes: Array<{ note: number; referencePage: number; notePage: number }>;
   };
   limitations: string;
   /**
@@ -1319,6 +1325,8 @@ function stripFootnoteAreas(pages: string[][], notes: readonly SourceFootnote[],
   areas: string[][];
   /** 0-based page where each note's number was found, or -1. */
   notePages: number[];
+  /** 0-based page where each note's last word was found, or -1 when the note was not found whole. */
+  noteEndPages: number[];
   /** How many words of the note sequence were found, out of `sequence.length`. */
   consumed: number;
   /** Per page: whether its footnote area opens with the rest of a note continued from the page before. */
@@ -1330,6 +1338,7 @@ function stripFootnoteAreas(pages: string[][], notes: readonly SourceFootnote[],
     ...words(note.paragraphs.join('\n')).map((word) => ({ word, note: index, number: false })),
   ]);
   const notePages = notes.map(() => -1);
+  const noteEndPages = notes.map(() => -1);
   let cursor = 0;
   const bodies: string[][] = [];
   const areas: string[][] = [];
@@ -1345,19 +1354,50 @@ function stripFootnoteAreas(pages: string[][], notes: readonly SourceFootnote[],
     for (let offset = 0; offset < length; offset += 1) {
       const token = sequence[cursor + offset]!;
       if (token.number) notePages[token.note] = page;
+      if (sequence[cursor + offset + 1]?.note !== token.note) noteEndPages[token.note] = page;
     }
     bodies.push(tokens.slice(0, tokens.length - length));
     areas.push(tokens.slice(tokens.length - length));
     continues.push(length > 0 && !sequence[cursor]!.number);
     cursor += length;
   });
-  return { bodies, areas, notePages, consumed: cursor, continues, sequence };
+  return { bodies, areas, notePages, noteEndPages, consumed: cursor, continues, sequence };
+}
+
+/**
+ * Where each note starts against where its reference is printed (0-based pages; `undefined` for a reference that did
+ * not align, which is reported as missing, and -1 for a note not found). A note belongs on its reference's page.
+ * LibreOffice can instead set a whole note on the next page when its reference sits in the last lines of a page
+ * (#1778); Word keeps at least the note's first line on the reference's page. Such a note is accepted, and listed
+ * as deferred, only when it starts on the very next page and ends there too: its number and all of its text are in
+ * that page's footnote area. The areas were already read as one sequence spelling every note in order, so the note
+ * sits after the rest of any note continued onto that page and before the notes referenced there. A note on an
+ * earlier page, two or more pages later, or running on past the next page is a mismatch.
+ */
+function footnotePlacement(
+  referencePages: ReadonlyArray<number | undefined>,
+  notePages: readonly number[],
+  noteEndPages: readonly number[],
+): { mismatches: PdfWordComparison['footnoteMismatches']; deferred: PdfWordComparison['knownGenerated']['deferredNotes'] } {
+  const mismatches: PdfWordComparison['footnoteMismatches'] = [];
+  const deferred: PdfWordComparison['knownGenerated']['deferredNotes'] = [];
+  referencePages.forEach((referencePage, note) => {
+    const page = notePages[note]!;
+    if (referencePage === undefined || page === -1 || page === referencePage) return;
+    if (page === referencePage + 1 && noteEndPages[note] === page) {
+      deferred.push({ note: note + 1, referencePage: referencePage + 1, notePage: page + 1 });
+      return;
+    }
+    const runsOn = page === referencePage + 1 && noteEndPages[note] !== -1 ? ` and runs on to page ${noteEndPages[note]! + 1}` : '';
+    mismatches.push({ note: note + 1, page: page + 1, reason: `the note starts on page ${page + 1}${runsOn} but its reference is on page ${referencePage + 1}` });
+  });
+  return { mismatches, deferred };
 }
 
 export const PDF_WORD_NORMALIZATION = 'Unicode NFKC (folds ligatures such as "fi"), then whitespace runs split words. Nothing else.';
 export const PDF_WORD_LIMITATIONS =
   'The text layer is read with pdftotext -raw (content-stream order; LibreOffice writes each page\'s footer first, then the body in document order, except that a table row split across pages comes out as each cell\'s fragment on each page; such a row is read back in cell order only when its words partition exactly into those fragments, every cell starting on the first page, and the pages after the first stay pinned to that row and its section). ' +
-  'List labels are expected words, and so is each footnote number, joined to the text around its reference (LibreOffice sets it as a superscript with no space). pdftotext can break such a word right after the number when text follows it on the baseline ("Closing1 ." for "Closing1."); such a word, and any word spelled like it or like a run of its pieces, is compared on both sides as pieces broken after its numbers, and then each must come out as pdftotext can print it: a word holding the numbers whole or broken only there, into consecutive tokens on one page; any other such word whole. A word holding a footnote number in a table row split across pages must come out whole, or the row is not read back. Footnote text is read from the foot of each page, after the body: the rest of a note continued from the page before, then each note that starts there (its number, then its text); read in page order these areas must spell every note exactly once and in order, and each note must start on the page holding its reference (for a table row split across pages, the page where the mark is printed). A page holding nothing but the rest of a continued note belongs to the content before it and must show that section\'s footer. A repeated table header is expected without its footnote numbers, as LibreOffice draws it. ' +
+  'List labels are expected words, and so is each footnote number, joined to the text around its reference (LibreOffice sets it as a superscript with no space). pdftotext can break such a word right after the number when text follows it on the baseline ("Closing1 ." for "Closing1."); such a word, and any word spelled like it or like a run of its pieces, is compared on both sides as pieces broken after its numbers, and then each must come out as pdftotext can print it: a word holding the numbers whole or broken only there, into consecutive tokens on one page; any other such word whole. A word holding a footnote number in a table row split across pages must come out whole, or the row is not read back. Footnote text is read from the foot of each page, after the body: the rest of a note continued from the page before, then each note that starts there (its number, then its text); read in page order these areas must spell every note exactly once and in order, and each note must start on the page holding its reference (for a table row split across pages, the page where the mark is printed), or be set whole on the page right after it, its number and all of its text in that page\'s area (LibreOffice can move a note whose reference sits in a page\'s last lines; Word keeps the first line on the reference\'s page); such a note is listed as deferred, and a note on an earlier page, two or more pages later, or running on past the next page fails. A page holding nothing but the rest of a continued note belongs to the content before it and must show that section\'s footer. A repeated table header is expected without its footnote numbers, as LibreOffice draws it. ' +
   'Every page break is explained from the source: the checker searches for where each page can start between the source words around it (including inside wordless content such as empty table rows), and a start fixes what the page must show first, namely its section\'s footer and page number, the table header LibreOffice repeats when a table continues across the break, and the source words at the top of the page. Sections start on new pages. ' +
   'A justified line that LibreOffice exported without space glyphs reads back as one token. Such a token is split back into words only when it spells, character for character, a run of two or more consecutive source words and that is its one reading which the pdftotext -layout text of the same page (word boundaries by glyph position) shows more often than the raw text does, each split needing an occurrence of its own; without layout text, or with a different page count, nothing is split. The evidence is counted per page rather than tied to the line\'s position, so a changed run-together line passes only if the page\'s layout text shows the source reading in a place the raw text does not, which another run-together line that alignment placed as a single source word could supply. ' +
   'A source word holding a dash (Unicode Pd, as in "re-evaluate") can wrap right after the dash, so that one raw line ends with "re-" and the next starts with "evaluate". Such tokens are rejoined only when they are consecutive in the body (not in a table row read back across pages, and not compared as pieces), on one page or across a page break: the last word of one page\'s body, then the first word of the next page\'s body, past that page\'s footer region and with no repeated table header there, and only for a source word that holds no footnote number and whose neighbouring source words are in its own section, which the repeated comparison must then match the joined word to (the joined word counts on the page where it starts, and the next page then starts with the word after it), every one but the last ends in a dash and is the last word of its raw line, and, within one maximal run of alignment operations that are not matches (including a run at the start or end of the text), none of them was placed and a missing source word is exactly their concatenation; each missing word is used once, and the whole comparison is then repeated on the rejoined words. The same holds for a word that wraps right before an opening parenthesis ("1.02(b)" ending one line, "(i)." starting the next, for the cross-reference "1.02(b)(i).") or bracket ("[Alpha]" ending one line or page, "[the" starting the next, for the adjacent alternatives "[Alpha][the Beta Company]"), and for a word that opens with a quotation mark and wraps right after it (a lone straight or curly opening quotation mark ending one line or page and Lookback starting the next, for the source word \"Lookback in a defined term). A piece other than the last that is followed by a space before its line ends is not a wrap. A straight quotation mark looks the same opening or closing, so it is taken by its spelling and position alone, like the other wraps. A dash followed by a space on one line, and a dash at a line end whose joined form is not the missing source word, are not rejoined and fail; so do a word holding a footnote number, or starting or ending a section or the text, that wraps across a page break, and a page holding nothing but the last piece of a word wrapped onto it. So does a wrap whose fragment the first alignment matched to a neighbouring source word spelled the same ("re-" then "evaluate" for the source words "re-evaluate evaluate"), because only unplaced tokens are rejoined. The raw text cannot tell such a wrap from a line break after the dash, just as no line break between words is checked. ' +
@@ -2106,16 +2146,18 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
         words: sequence.slice(consumed, consumed + 8).map((token) => token.word).join(' '),
       });
     }
+    const deferredNotes: PdfWordComparison['knownGenerated']['deferredNotes'] = [];
     if (ops) {
       const markPage = new Map<number, number>();
       for (const op of ops) if (op.kind === 'equal') markPage.set(op.ai!, pdf[op.bi!]!.physicalPage);
-      notes.forEach((_, note) => {
+      // A reference mark that did not align is already reported as missing.
+      const referencePages = notes.map((_, note) => {
         const token = markTokens.get(note);
-        const referencePage = token === undefined ? undefined : markPage.get(token);
-        // A reference mark that did not align is already reported as missing.
-        if (referencePage === undefined || notePages[note] === -1 || notePages[note] === referencePage) return;
-        footnoteMismatches.push({ note: note + 1, page: notePages[note]! + 1, reason: `the note starts on page ${notePages[note]! + 1} but its reference is on page ${referencePage + 1}` });
+        return token === undefined ? undefined : markPage.get(token);
       });
+      const placement = footnotePlacement(referencePages, notePages, footnoteAreas.noteEndPages);
+      footnoteMismatches.push(...placement.mismatches);
+      deferredNotes.push(...placement.deferred);
     }
     const missingSpans = groupSpans([...missing].sort((a, b) => a - b), expected.map((token) => token.word), expectedGlued);
     const unexplainedExtra = groupSpans(extraIdx, pdf.map((token) => token.word), pdf.map((token) => (token.piece?.at ?? 0) > 0));
@@ -2139,6 +2181,7 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
         joinedLines: recovered.joinedLines,
         wrappedHyphens: recovered.wrappedHyphens,
         markSplits,
+        deferredNotes,
       },
       limitations: source.headers || source.firstPage ? `${PDF_WORD_LIMITATIONS} ${PDF_HEADER_LIMITATIONS}` : PDF_WORD_LIMITATIONS,
       ...(options.locate ? { located: located ?? options.locate.map((entry) => ({ entry, page: null, printed: null })) } : {}),

@@ -1735,7 +1735,7 @@ its read-back, round-trip and PDF checks.
 - **GIVEN** PDF page texts where each page shows its footer region, its body with each footnote number joined to the word before it, and then its footnote area: the rest of a note continued from the page before, then each note that starts on the page
 - **WHEN** the PDF words are compared with the source
 - **THEN** the comparison SHALL pass and report each page's footnote area
-- **AND** it SHALL fail when a note loses a word, a note starts on a different page from its reference, notes appear out of order, or a reference number is missing
+- **AND** it SHALL fail when a note loses a word, a note starts on a different page from its reference (other than a note set whole on the next page, SDX-MDOC-FOOTNOTE-09), notes appear out of order, or a reference number is missing
 - **AND** a reference printed in the later fragment of a table row split across pages SHALL require its note on that later page, a repeated table header SHALL be expected without its footnote number, and a page holding only the rest of a continued note SHALL pass under the footer of the content before it
 - **AND** an inserted empty page, or a continuation page under another section's footer, SHALL fail
 - **AND** real LibreOffice PDFs of a long note that continues onto the next page, a note that continues onto a page with no body text, a note in a repeated header row and a note in a row split across pages SHALL pass
@@ -1748,6 +1748,14 @@ its read-back, round-trip and PDF checks.
 - **AND** source text or footer text that merely looks like a split reference (`Closing1 .` written out, before or after the reference) SHALL be compared as written: it SHALL pass printed as written and SHALL fail printed joined, and a written-out `Closing1.` printed apart SHALL fail
 - **AND** it SHALL fail when the punctuation after a reference is dropped, changed, doubled or moved before the number, when the break is not right after a footnote number, when the number is lost, or when the punctuation after a cross-reference in a footnote is dropped
 - **AND** a real LibreOffice PDF of references followed by each of those marks SHALL pass
+
+#### Scenario: [SDX-MDOC-FOOTNOTE-09] the PDF word check accepts a note set whole on the page after its reference
+- **GIVEN** PDF page texts where LibreOffice sets a note whose reference is in the last lines of a page whole on the next page, after the rest of any note continued onto that page and before the notes referenced there (Word keeps at least the note's first line on the reference's page)
+- **WHEN** the PDF words are compared with the source
+- **THEN** the comparison SHALL pass and list the note as deferred, with its number, its reference's page and the page it is set on, in the certificate's `knownGenerated.deferredNotes`, and the CLI summary SHALL name it
+- **AND** it SHALL fail when the note starts two or more pages after its reference, starts on a page before its reference, starts on the next page and runs on past it, comes after a note referenced on that page, or has a changed word
+- **AND** when every word matches but a note is out of place, the `CREATION_PDF_WORDS_MISMATCH` message SHALL count the notes out of place and name the first note and its reason, not a word
+- **AND** a real LibreOffice PDF of sixty long paragraphs, each ending in a reference to a long note, SHALL pass and list each note set on the page after its reference
 
 #### Scenario: [SDX-MDOC-FOOTNOTE-08] every footnote reference in the source is placed in the DOCX
 - **GIVEN** a source with footnote references, and the same source built through a lowering that drops a reference and its note and projects the loss consistently

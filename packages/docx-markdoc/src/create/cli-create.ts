@@ -457,6 +457,10 @@ async function sameFile(a: string, b: string): Promise<boolean> {
  */
 const plural = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? '' : 's'}`;
 
+/** Notes LibreOffice set whole on the page after their reference (#1778): accepted, and named so the placement stays visible. */
+const deferredNotesSummary = (deferred: ReadonlyArray<{ note: number; referencePage: number; notePage: number }>): string =>
+  `${deferred.length === 1 ? 'note' : 'notes'} ${deferred.map(({ note, referencePage, notePage }) => `${note} (reference page ${referencePage}, note page ${notePage})`).join(', ')} on the page after ${deferred.length === 1 ? 'its' : 'their'} reference`;
+
 /**
  * The document-properties entry of the CLI summary. Without a frontmatter
  * `date`, it says the created date (and the modified date, unless `modified`
@@ -892,9 +896,12 @@ async function createLocked(
       pdf = recordedPdf(verdict, words, renderCopyRecord, tocPages);
       if (words && !words.passed) {
         const first = words.missing[0] ?? words.unexplainedExtra[0];
+        // A footnote out of place is reported under its own reason, not as a word mismatch (#1778).
+        const note = words.footnoteMismatches[0];
+        const firstNote = !first && note ? `; first: note ${note.note}: ${note.reason}` : '';
         throw new DocxMarkdocError(
           'CREATION_PDF_WORDS_MISMATCH',
-          `PDF text layer does not match the source word for word: ${words.missing.length} missing span(s), ${words.unexplainedExtra.length} unexplained extra span(s), ${words.footerMismatches.length} page(s) with the wrong footer, ${words.unverifiedTableHeaders.length} unverified table header(s)${words.alignment === 'over-budget' ? ' (too different to align)' : ''}${first ? `; first: "${first.words}" after "${first.before}"` : ''}.`,
+          `PDF text layer does not match the source word for word: ${words.missing.length} missing span(s), ${words.unexplainedExtra.length} unexplained extra span(s), ${words.footerMismatches.length} page(s) with the wrong footer, ${words.unverifiedTableHeaders.length} unverified table header(s), ${words.footnoteMismatches.length} footnote(s) out of place${words.alignment === 'over-budget' ? ' (too different to align)' : ''}${first ? `; first: "${first.words}" after "${first.before}"` : firstNote}.`,
           pdf,
         );
       }
@@ -964,7 +971,7 @@ async function createLocked(
       `brownfield ok (${checks.brownfield.anchoredParagraphs} anchored)`,
       `round trip ok (${checks.roundTrip.body.expected} paragraphs; negative controls ok)`,
       ...(checks.roundTrip.paragraphLayout ? [`paragraph layout ok (${plural(checks.roundTrip.paragraphLayout.paragraphs.actual, 'paragraph')}; ${controlsSummary({ 'read-back': checks.readback.layouts?.negativeControlDetected ?? 'not applicable', 'changed layout': checks.roundTrip.paragraphLayout.negativeControls.changedLayout, 'dropped paragraph': checks.roundTrip.paragraphLayout.negativeControls.droppedParagraph, 'moved layout': checks.roundTrip.paragraphLayout.negativeControls.movedLayout })})`] : []),
-      pdf.status === 'skipped' ? 'pdf skipped' : `pdf ${pdf.status}${'pageCount' in pdf && pdf.pageCount ? ` (${pdf.pageCount} pages)` : ''}${pdf.status === 'not_run' ? ` (${pdf.reason})` : ''}${'words' in pdf && pdf.words ? `; pdf words ok (${pdf.words.expectedWords} source words)` : ''}${'renderCopy' in pdf && pdf.renderCopy ? `; pdf rendered from a copy with ${plural(pdf.renderCopy.substitutedBareReferenceFields, 'bare reference field')} replaced by cached text` : ''}${'tableOfContentsPages' in pdf && pdf.tableOfContentsPages ? `; contents page numbers ok (${pdf.tableOfContentsPages.entries.length} ${pdf.tableOfContentsPages.entries.length === 1 ? 'entry' : 'entries'} on the pages their headings are printed on, ${plural(pdf.tableOfContentsPages.rounds, 'render')})` : ''}`,
+      pdf.status === 'skipped' ? 'pdf skipped' : `pdf ${pdf.status}${'pageCount' in pdf && pdf.pageCount ? ` (${pdf.pageCount} pages)` : ''}${pdf.status === 'not_run' ? ` (${pdf.reason})` : ''}${'words' in pdf && pdf.words ? `; pdf words ok (${pdf.words.expectedWords} source words${pdf.words.knownGenerated.deferredNotes.length ? `; ${deferredNotesSummary(pdf.words.knownGenerated.deferredNotes)}` : ''})` : ''}${'renderCopy' in pdf && pdf.renderCopy ? `; pdf rendered from a copy with ${plural(pdf.renderCopy.substitutedBareReferenceFields, 'bare reference field')} replaced by cached text` : ''}${'tableOfContentsPages' in pdf && pdf.tableOfContentsPages ? `; contents page numbers ok (${pdf.tableOfContentsPages.entries.length} ${pdf.tableOfContentsPages.entries.length === 1 ? 'entry' : 'entries'} on the pages their headings are printed on, ${plural(pdf.tableOfContentsPages.rounds, 'render')})` : ''}`,
       ...(overwritten?.pulled ? [`replaced the edited ${path.basename(outputs.docx)} that pull reconciled into this source; its previous bytes (sha256 ${overwritten.sha256}) are kept in ${overwritten.docx}`] : []),
       ...(overwritten && !overwritten.pulled ? [`WARNING: overwrote an edited ${path.basename(outputs.docx)} (${overwritten.reason}); its previous bytes (sha256 ${overwritten.sha256}) are kept in ${overwritten.docx}`] : []),
     ].join('; ');

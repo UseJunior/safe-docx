@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
@@ -7,7 +7,7 @@ import { DocxDocument, parseXml, type ParagraphSpec } from '@usejunior/docx-core
 import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
 import { compileMarkdoc } from '../compile.js';
 import { importDocxToMarkdoc } from '../import.js';
-import { defaultPdfRenderTools } from '../pdf/tools.js';
+import { defaultPdfRenderTools, type PdfRenderTools } from '../pdf/tools.js';
 import { runCreateCommand } from './cli-create.js';
 import { createDocumentFromMarkdoc, type CreationCertificate } from './create.js';
 import { PAGE_NUMBER_FIELD, comparePdfWords, projectSourceText, type PdfWordComparison, type SourceProjection } from './oracle.js';
@@ -228,9 +228,11 @@ describe('Traceability: footnotes in created documents', () => {
 
       // Negative controls: a note word lost, a note set on the wrong page, notes out of order, a reference number lost.
       expect(comparePdfWords(source, [page1, page2.replace('Second note.', 'Second.')]).passed).toBe(false);
-      const moved = comparePdfWords(source, ['Draft\n1\nAlpha clause1\napplies.\n', 'Draft\n2\nBeta clause2\napplies.\n1\nFirst note text continues across the page break.\n2\nSecond note.\n']);
+      // A note set whole on the page after its reference is a LibreOffice layout choice (SDX-MDOC-FOOTNOTE-09); one
+      // that starts there and runs on past it is not.
+      const moved = comparePdfWords(source, ['Draft\n1\nAlpha clause1\napplies.\n', 'Draft\n2\nBeta clause2\n1\nFirst note text continues\n', 'Draft\n3\napplies.\nacross the page break.\n2\nSecond note.\n']);
       expect(moved.passed).toBe(false);
-      expect(moved.footnoteMismatches).toContainEqual(expect.objectContaining({ note: 1, page: 2, reason: expect.stringMatching(/reference is on page 1/) }));
+      expect(moved.footnoteMismatches).toContainEqual(expect.objectContaining({ note: 1, page: 2, reason: 'the note starts on page 2 and runs on to page 3 but its reference is on page 1' }));
       const swapped = comparePdfWords(source, ['Draft\n1\nAlpha clause1\napplies.\n', 'Draft\n2\nBeta clause2\napplies.\n2\nSecond note.\n1\nFirst note text continues across the page break.\n']);
       expect(swapped.passed).toBe(false);
       expect(swapped.footnoteMismatches.length).toBeGreaterThan(0);
@@ -260,8 +262,12 @@ describe('Traceability: footnotes in created documents', () => {
         .toEqual([expect.objectContaining({ note: 1, page: 1, reason: 'the note starts on page 1 but its reference is on page 2' })]);
       const early = row({ 2: [5] });
       expect(comparePdfWords(early, ['Left Right Alpha1 Gamma 1 Note text.', 'Left Right beta delta']).passed).toBe(true);
-      expect(comparePdfWords(early, ['Left Right Alpha1 Gamma', 'Left Right beta delta 1 Note text.']).footnoteMismatches)
-        .toEqual([expect.objectContaining({ note: 1, page: 2, reason: 'the note starts on page 2 but its reference is on page 1' })]);
+      // Set whole on the page after the mark, the note is a deferred note (SDX-MDOC-FOOTNOTE-09), not a mismatch.
+      expect(comparePdfWords(early, ['Left Right Alpha1 Gamma', 'Left Right beta delta 1 Note text.'])).toMatchObject({
+        passed: true,
+        footnoteMismatches: [],
+        knownGenerated: { deferredNotes: [{ note: 1, referencePage: 1, notePage: 2 }] },
+      });
 
       // LibreOffice repeats a header row without its footnote number.
       const header: SourceProjection = {
@@ -287,6 +293,104 @@ describe('Traceability: footnotes in created documents', () => {
       expect(comparePdfWords(sections, ['A Anchor1 1 First second', 'A third.', 'B Next']).passed).toBe(true);
       // The continuation belongs to the section before: under the next section's footer it fails.
       expect(comparePdfWords(sections, ['A Anchor1 1 First second', 'B third.', 'B Next']).passed).toBe(false);
+    },
+  );
+
+  test.openspec('[SDX-MDOC-FOOTNOTE-09] the PDF word check accepts a note set whole on the page after its reference')(
+    'Scenario: the PDF word check accepts a note set whole on the page after its reference',
+    async () => {
+      const source = projectSourceText([
+        '---', 'footer: Draft', 'page-numbers: true', '---', '',
+        'Alpha clause{% fnref id="a" /%} applies.', '',
+        'Beta clause{% fnref id="b" /%} applies.', '',
+        'Gamma clause{% fnref id="c" /%} applies.', '',
+        'Delta clause ends.', '',
+        '{% footnote id="a" %}First note.{% /footnote %}', '',
+        '{% footnote id="b" %}Second note text.{% /footnote %}', '',
+        '{% footnote id="c" %}Third note.{% /footnote %}',
+      ].join('\n'));
+      const page = (n: number, body: string, area = '') => `Draft\n${n}\n${body}\n${area}`;
+      // LibreOffice set note 2 whole on page 2, though its reference is in the last line of page 1.
+      const deferred = [page(1, 'Alpha clause1\napplies.\nBeta clause2', '1\nFirst note.\n'), page(2, 'applies.\nGamma clause3\napplies.\nDelta clause ends.', '2\nSecond note text.\n3\nThird note.\n')];
+      expect(comparePdfWords(source, deferred)).toMatchObject({
+        passed: true,
+        missing: [],
+        unexplainedExtra: [],
+        footnoteMismatches: [],
+        knownGenerated: { footnoteAreas: ['1 First note.', '2 Second note text. 3 Third note.'], deferredNotes: [{ note: 2, referencePage: 1, notePage: 2 }] },
+      });
+      // After the rest of a note continued onto that page, and before the notes referenced there.
+      const continued = [page(1, 'Alpha clause1\napplies.\nBeta clause2', '1\nFirst\n'), page(2, 'applies.\nGamma clause3\napplies.\nDelta clause ends.', 'note.\n2\nSecond note text.\n3\nThird note.\n')];
+      expect(comparePdfWords(source, continued)).toMatchObject({ passed: true, footnoteMismatches: [], knownGenerated: { deferredNotes: [{ note: 2, referencePage: 1, notePage: 2 }] } });
+      // Each note at the foot of its reference's page lists none.
+      expect(comparePdfWords(source, [page(1, 'Alpha clause1\napplies.\nBeta clause2', '1\nFirst note.\n2\nSecond note text.\n'), page(2, 'applies.\nGamma clause3\napplies.\nDelta clause ends.', '3\nThird note.\n')]))
+        .toMatchObject({ passed: true, knownGenerated: { deferredNotes: [] } });
+
+      // Negative controls. Two pages after its reference:
+      const late = comparePdfWords(source, [page(1, 'Alpha clause1\napplies.\nBeta clause2', '1\nFirst note.\n'), page(2, 'applies.'), page(3, 'Gamma clause3\napplies.\nDelta clause ends.', '2\nSecond note text.\n3\nThird note.\n')]);
+      expect(late).toMatchObject({ passed: false, missing: [], unexplainedExtra: [], knownGenerated: { deferredNotes: [] } });
+      expect(late.footnoteMismatches).toEqual([{ note: 2, page: 3, reason: 'the note starts on page 3 but its reference is on page 1' }]);
+      // On the next page with a changed word:
+      const changed = comparePdfWords(source, [deferred[0]!, deferred[1]!.replace('Second note text.', 'Second note texts.')]);
+      expect(changed.passed).toBe(false);
+      expect(changed.footnoteMismatches).toContainEqual(expect.objectContaining({ note: 2, reason: 'the footnote text stops matching the page foot areas here' }));
+      // After a note referenced on that page:
+      const reordered = comparePdfWords(source, [deferred[0]!, page(2, 'applies.\nGamma clause3\napplies.\nDelta clause ends.', '3\nThird note.\n2\nSecond note text.\n')]);
+      expect(reordered.passed).toBe(false);
+      expect(reordered.footnoteMismatches.length).toBeGreaterThan(0);
+      // On a page before its reference:
+      const before = comparePdfWords(source, [page(1, 'Alpha clause1\napplies.\nBeta clause2\napplies.', '1\nFirst note.\n2\nSecond note text.\n3\nThird note.\n'), page(2, 'Gamma clause3\napplies.\nDelta clause ends.')]);
+      expect(before.passed).toBe(false);
+      expect(before.footnoteMismatches).toEqual([{ note: 3, page: 1, reason: 'the note starts on page 1 but its reference is on page 2' }]);
+      // Starting on the next page and running on past it:
+      const runsOn = comparePdfWords(source, [deferred[0]!, page(2, 'applies.\nGamma clause3\napplies.', '2\nSecond\n'), page(3, 'Delta clause ends.', 'note text.\n3\nThird note.\n')]);
+      expect(runsOn.passed).toBe(false);
+      expect(runsOn.footnoteMismatches).toContainEqual({ note: 2, page: 2, reason: 'the note starts on page 2 and runs on to page 3 but its reference is on page 1' });
+    },
+  );
+
+  test.openspec('[SDX-MDOC-FOOTNOTE-09] create names each deferred note and reports a misplaced note under its own reason')(
+    'Scenario: create names each deferred note and reports a misplaced note under its own reason',
+    async () => {
+      const dir = await mkdtemp(path.join(os.tmpdir(), 'sdx-create-deferred-note-'));
+      // A stand-in for LibreOffice and pdftotext that prints the given pages.
+      const printed = (pages: string[]): PdfRenderTools => ({
+        resolve: (name) => `/fake/${name}`,
+        async run(command, args) {
+          if (command.endsWith('soffice')) {
+            const outdir = args[args.indexOf('--outdir') + 1]!;
+            await mkdir(outdir, { recursive: true });
+            await writeFile(path.join(outdir, 'input.pdf'), '%PDF-fake');
+            return { code: 0, stdout: '', stderr: '' };
+          }
+          return { code: 0, stdout: pages.map((text) => `${text}\f`).join(''), stderr: '' };
+        },
+      });
+      try {
+        const file = path.join(dir, 'notes.mdoc');
+        await writeFile(file, [
+          '---', 'footer: Draft', 'page-numbers: true', '---', '',
+          'Alpha clause{% fnref id="a" /%} applies.', '',
+          'Beta clause{% fnref id="b" /%} applies.', '',
+          'Gamma ends.', '',
+          'Delta ends.', '',
+          '{% footnote id="a" %}First note.{% /footnote %}', '',
+          '{% footnote id="b" %}Second note.{% /footnote %}',
+        ].join('\n'));
+        const deferred = await runCreateCommand([file, path.join(dir, 'out'), '--require-pdf'], { renderTools: printed(['Draft\n1\nAlpha clause1 applies.\nBeta clause2 applies.\n1\nFirst note.\n', 'Draft\n2\nGamma ends.\nDelta ends.\n2\nSecond note.\n']) });
+        expect(deferred.pdf).toMatchObject({ status: 'passed', words: { passed: true, footnoteMismatches: [], knownGenerated: { deferredNotes: [{ note: 2, referencePage: 1, notePage: 2 }] } } });
+        expect(deferred.summary).toContain('pdf words ok (10 source words; note 2 (reference page 1, note page 2) on the page after its reference)');
+        const certificate = JSON.parse(await readFile(path.join(dir, 'out', 'notes.verification.json'), 'utf8'));
+        expect(certificate.pdf.words.knownGenerated.deferredNotes).toEqual([{ note: 2, referencePage: 1, notePage: 2 }]);
+
+        // Two pages after its reference, every word still matches: the failure names the note, not a word.
+        const late = printed(['Draft\n1\nAlpha clause1 applies.\nBeta clause2 applies.\n1\nFirst note.\n', 'Draft\n2\nGamma ends.\n', 'Draft\n3\nDelta ends.\n2\nSecond note.\n']);
+        const error = await runCreateCommand([file, path.join(dir, 'late'), '--require-pdf'], { renderTools: late }).then(() => undefined, (caught: Error & { code?: string }) => caught);
+        expect(error).toMatchObject({ code: 'CREATION_PDF_WORDS_MISMATCH' });
+        expect(error!.message).toContain('0 missing span(s), 0 unexplained extra span(s), 0 page(s) with the wrong footer, 0 unverified table header(s), 1 footnote(s) out of place; first: note 2: the note starts on page 3 but its reference is on page 1.');
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
     },
   );
 
@@ -585,6 +689,39 @@ describeWithLibreOffice('Traceability: footnotes in a real LibreOffice PDF', () 
       }
     },
     120_000,
+  );
+
+  test.openspec('[SDX-MDOC-FOOTNOTE-09] a real LibreOffice PDF that sets notes on the page after their references passes the word check')(
+    'Scenario: a real LibreOffice PDF that sets notes on the page after their references passes the word check',
+    async () => {
+      const dir = await mkdtemp(path.join(os.tmpdir(), 'sdx-create-deferred-notes-'));
+      try {
+        // The shape of issue 1778: sixty long paragraphs, each ending in a reference to a long note. LibreOffice 26.2
+        // sets some notes (11 and 40 here) whole on the next page when the reference falls in a page's last lines.
+        let seed = 1;
+        const vocabulary = 'alpha beta gamma delta epsilon zeta eta theta iota kappa lambda'.split(' ');
+        const text = (count: number) => Array.from({ length: count }, () => vocabulary[(seed = (seed * 1103515245 + 12345) % 2147483648) % vocabulary.length]).join(' ');
+        const body: string[] = [];
+        const notes: string[] = [];
+        for (let n = 1; n <= 60; n += 1) {
+          body.push(`Paragraph ${n} ${text(120)}.{% fnref id="f${n}" /%}`, '');
+          notes.push(`{% footnote id="f${n}" %}Note ${n} ${text(160)}.{% /footnote %}`, '');
+        }
+        const file = path.join(dir, 'notes.mdoc');
+        await writeFile(file, ['---', 'title: Synthetic', 'page-numbers: true', '---', '', ...body, ...notes].join('\n'));
+        const profile = path.join(dir, 'profile.json');
+        await writeFile(profile, JSON.stringify({ font: 'Times New Roman', sizePt: 12, justify: true }));
+        const result = await runCreateCommand([file, path.join(dir, 'out'), '--require-pdf', '--style-profile', profile]);
+        expect(result.pdf).toMatchObject({ status: 'passed', words: { passed: true, missing: [], unexplainedExtra: [], footnoteMismatches: [] } });
+        const { deferredNotes } = (result.pdf as { words: PdfWordComparison }).words.knownGenerated;
+        expect(deferredNotes.length).toBeGreaterThan(0);
+        for (const { referencePage, notePage } of deferredNotes) expect(notePage).toBe(referencePage + 1);
+        expect(result.summary).toMatch(/on the page after (?:its|their) reference/u);
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    },
+    180_000,
   );
 
   test.openspec('[SDX-MDOC-FOOTNOTE-07] a real LibreOffice PDF of references followed by punctuation passes the word check')(
