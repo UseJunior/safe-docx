@@ -983,8 +983,9 @@ package, determinism, read-back and brownfield-import checks:
   certificate lists them under `knownGenerated.wrappedHyphens`. The same
   holds right before an opening parenthesis or bracket, as in the adjacent
   alternatives `[Alpha][the Beta Company]` read back as `[Alpha]` and `[the`,
-  and right after a lone opening quotation mark, as in the defined term
-  `(the "Lookback Date")` read back as `"` and `Lookback`.
+  and right after a lone straight or curly opening quotation mark, as in the
+  defined term `(the "Lookback Date")` read back as `"` and `Lookback`. A
+  piece followed by a space before its line ends is not rejoined.
   Such a wrap can also cross one page break, past the next page's footer
   region, when no repeated table header starts that page, the word holds no
   footnote number and it neither starts nor ends a section or the document

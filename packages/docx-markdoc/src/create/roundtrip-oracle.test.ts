@@ -497,6 +497,13 @@ describe('Traceability: independent round-trip oracle for created documents', ()
       const unquoted: SourceProjection = { body: [{ text: 'Start.' }, { text: 'The period ending on the date (the Lookback Date) applies.' }, { text: 'End.' }], footers: [[PAGE_NUMBER_FIELD]] };
       expect(comparePdfWords(unquoted, pages('The period ending on the date (the "', 'Lookback Date) applies.'))).toMatchObject({ passed: false, unexplainedExtra: [{ words: '"' }], knownGenerated: { wrappedHyphens: [] } });
       expect(comparePdfWords(term, ['1\nStart.\nThe period ending on the date (the " Lookback Date") applies.\nEnd.\n'])).toMatchObject({ passed: false, knownGenerated: { wrappedHyphens: [] } });
+      // A space after the piece before the line ends is in the text layer, so the line breaks between words: not a wrap (peer review round 5), for a quotation mark or a dash, on one page or across a page break.
+      expect(comparePdfWords(term, ['1\nStart.\nThe period ending on the date (the " \nLookback Date") applies.\nEnd.\n'])).toMatchObject({ passed: false, knownGenerated: { wrappedHyphens: [] } });
+      expect(comparePdfWords(term, pages('The period ending on the date (the " ', 'Lookback Date") applies.'))).toMatchObject({ passed: false, knownGenerated: { wrappedHyphens: [] } });
+      const apostrophe: SourceProjection = { body: [{ text: "Start 'tis End" }], footers: [null] };
+      expect(comparePdfWords(apostrophe, ["Start '\ntis End\n"]).passed).toBe(true);
+      expect(comparePdfWords(apostrophe, ["Start ' \ntis End\n"]).passed).toBe(false);
+      expect(comparePdfWords(dashed, pages('The parties will re- ', 'evaluate the plan.')).passed).toBe(false);
       // Control: a source that spaces the mark from the word matches it across the break with nothing rejoined.
       const spacedMark: SourceProjection = { body: [{ text: 'Start.' }, { text: 'The period ending on the date (the " Lookback Date") applies.' }, { text: 'End.' }], footers: [[PAGE_NUMBER_FIELD]] };
       expect(comparePdfWords(spacedMark, pages('The period ending on the date (the "', 'Lookback Date") applies.'))).toMatchObject({ passed: true, knownGenerated: { wrappedHyphens: [] } });
