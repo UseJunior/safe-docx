@@ -108,8 +108,8 @@ function holdsCrossReference(node: MarkdocNode): boolean {
  * The text an anchor shows: its plain text with each cross-reference it holds
  * (#1776), in document order, read as `shown` gives it, and where in that text
  * each reference's shown text starts. A number reference with format="section"
- * shows "Section " before the number, as create writes it; the number starts
- * after it.
+ * shows "Section " before the number, and a bare number with a label (#1780)
+ * its label and one space, as create writes them; the number starts after it.
  */
 export function anchorShownText(anchor: MarkdocNode, shown: readonly string[]): { text: string; offsets: number[] } {
   let text = '';
@@ -117,6 +117,7 @@ export function anchorShownText(anchor: MarkdocNode, shown: readonly string[]): 
   const visit = (node: MarkdocNode): void => {
     if (node.type === 'tag' && node.tag === 'xref') {
       if (node.attributes.show !== 'text' && node.attributes.format === 'section') text += 'Section ';
+      else if (node.attributes.number === 'bare' && typeof node.attributes.label === 'string') text += `${node.attributes.label} `;
       offsets.push(text.length);
       text += shown[offsets.length - 1] ?? '';
       return;

@@ -42,8 +42,25 @@ label for a heading, and typing the numbers as text loses the live field
   that mixes words with delimiters ("Sec. %1") or holds any other character,
   and a number in a word or ordinal format, is refused (`unmeasuredBare`).
 
+- `label` (#1780): `{% xref number="bare" label="Sections" /%}` writes its
+  literal text and one space just before the field, in the field's character
+  style, so "Sections 1.01" is styled as one reference where a house style
+  underlines the keyword with the first number. Before, authors wrapped the
+  keyword in `{% u %}`, which imitates the style and does not follow the
+  profile. Only a bare number takes a label: a full or paragraph number
+  already shows its word, a relative one changes with where it sits, a text
+  reference never takes the style, and with `style="none"` the label would be
+  plain text. Those, and a label value that is not one line of showable text
+  without edge whitespace or tag delimiters, fail with
+  `INVALID_CROSS_REFERENCE`, except that a raw control character a Word
+  document cannot hold fails earlier for the whole source
+  (`INVALID_CHARACTER`) and a raw tab or line break inside the quotes fails
+  to parse (`INVALID_CREATION_MARKDOC`). The oracle,
+  read-back, notes and style checks read the label as text before the field;
+  `pull` keeps it.
+
 ## Impact
 - Affected specs: docx-markdoc, docx-generation
-- Affected code: `packages/docx-markdoc/src/create/{validate,theme,lower,oracle,create,cli-create,render-copy}.ts`,
+- Affected code: `packages/docx-markdoc/src/create/{validate,theme,lower,oracle,create,cli-create,render-copy,notes,readback,pull,pull-source,profile}.ts`,
   `packages/docx-markdoc/src/cli-help.ts`, README; `packages/docx-core/src/generation/{types,emit/run,emit/emit-context}.ts`,
   `packages/docx-core/src/primitives/numbering.ts`

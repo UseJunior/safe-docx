@@ -19,7 +19,7 @@ import {
 import { runInKeepsWithNext } from './keep-next-rules.js';
 import { CreationListNumbering, type HeadingNumberScheme, type RunInLevel } from './list-numbering.js';
 import { CROSS_REFERENCE_STAND_IN, RUN_IN_HEADING_END } from './run-in-headings.js';
-import { RUN_IN_TOC_LEVEL, paragraphLayoutValue, parseParagraphLayoutTabs, type ParagraphLayoutAlignment, type TableBordersValue } from './validate.js';
+import { RUN_IN_TOC_LEVEL, crossReferenceLead, paragraphLayoutValue, parseParagraphLayoutTabs, type ParagraphLayoutAlignment, type TableBordersValue } from './validate.js';
 
 type TextRun = Extract<InlineSpec, { kind: 'text' }>;
 type TableOfContentsEntryRun = Extract<InlineSpec, { kind: 'tableOfContentsEntry' }>;
@@ -586,7 +586,8 @@ export function creationPlugins(
       // refuses emphasis around one; a bold table header row does not bold it).
       // A number reference takes the profile's cross-reference character
       // style, unless the tag says style="none": on every run of its field,
-      // and on the "Section " before it, so "Section 2(b)" reads as one.
+      // and on the "Section " before it, so "Section 2(b)" reads as one;
+      // a bare number's label and its space likewise ("Sections 1.01", #1780).
       tag: 'xref',
       renderInline: (node, _api, style) => {
         const bookmark = bookmarkNameForSlug(String(node.attributes.to));
@@ -601,7 +602,7 @@ export function creationPlugins(
           ...styled,
         };
         return [
-          ...(node.attributes.format === 'section' ? theme.renderText('Section ', style).map((run) => (run.kind === 'text' ? { ...run, ...styled } : run)) : []),
+          ...theme.renderText(crossReferenceLead(node.attributes), style).map((run) => (run.kind === 'text' ? { ...run, ...styled } : run)),
           { kind: 'crossReference', bookmark, number: XREF_NUMBER_FORMS[String(node.attributes.number ?? 'full')] ?? 'fullContext', ...formatting },
         ];
       },

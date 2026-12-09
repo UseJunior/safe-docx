@@ -5,3 +5,4 @@
 - [x] 1.4 Confirm `pull` keeps `number="bare"` and brownfield import keeps the field as text
 - [x] 1.5 `create --help` grammar, README, CHANGELOG, tests in their own files
 - [x] 1.6 Word field-update evidence for Section, Article and clause targets, cached and after a Section is inserted; then admit clauses under a Section
+- [x] 1.7 `label` on a bare xref (#1780): validation, styled label run, oracle, notes, read-back and style checks, pull source map, help, README, CHANGELOG, tests in their own file
