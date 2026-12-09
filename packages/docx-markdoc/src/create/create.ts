@@ -729,20 +729,29 @@ export async function notesCheck(
   }));
   // The text an anchor shows. One holding cross-references (#1776) shows their numbers, which the source projection
   // gives: they are the last ones of the anchor's paragraph before where its text ends, the end of its comment range
-  // or, in footnote mode, its first note's reference mark (footnote marks and ids pair up in reference order).
+  // or, in footnote mode, its first note's reference mark (footnote marks and ids pair up in reference order). The
+  // anchor then spans from where its comment range starts, or, in footnote mode, as far back as its text reaches; each
+  // reference taken must lie in that span and the projection must read the same text there, so a reference before
+  // the anchor never stands in for one the projection lacks.
   const marks = expected.body.flatMap((entry, index) => (entry.footnoteMarks ?? []).map((offset) => ({ entry: index, offset })));
   const markOf = new Map((expected.footnotes ?? []).map((note, index) => [note.id, marks[index]] as const));
-  // Null when the projection does not give every one of them: the note is then reported as misplaced (fails closed).
+  // Null when the projection does not place every one of them: the note is then reported as misplaced (fails closed).
   const anchorText = (anchor: SourceAnchor): string | null => {
     const count = anchorCrossReferences(anchor.node);
     if (count === 0) return collapse(anchor.text);
     const place = anchorPlaces.get(anchor.id);
     const end = place ? { entry: place.entry, offset: place.end } : markOf.get(noteFootnoteId(anchor.id, 0));
-    const shown = end === undefined ? [] : (expected.crossReferences ?? [])
+    if (end === undefined) return null;
+    const taken = (expected.crossReferences ?? [])
       .filter((xref) => xref.story === 'body' && xref.entry === end.entry && xref.offset + xref.length <= end.offset)
-      .slice(-count)
-      .map((xref) => xref.shown);
-    return shown.length === count ? collapse(anchorShownText(anchor.node, shown)) : null;
+      .slice(-count);
+    if (taken.length !== count) return null;
+    // The whitespace at an anchor's edges is outside its range and before its footnote reference (#1756).
+    const text = anchorShownText(anchor.node, taken.map((xref) => xref.shown)).trim();
+    const start = place ? place.start : end.offset - text.length;
+    if (start < 0 || taken.some((xref) => xref.offset < start)) return null;
+    if (normalizeOracleText(expected.body[end.entry]!.text.slice(start, end.offset)) !== normalizeOracleText(text)) return null;
+    return collapse(text);
   };
   // A JSON tuple, so no character in the text can make two places read alike.
   const placeKey = (paragraph: number, text: string, start: number, end: number): string =>

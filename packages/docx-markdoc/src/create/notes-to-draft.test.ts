@@ -1159,12 +1159,25 @@ describe('Traceability: cross-references inside note-to-draft anchors', () => {
       const insideCheck = await notesCheck(lone, created.lowering.notes.settings, projectSourceText(lone), insideReadback, inside);
       expect(insideCheck!.placed.mismatches).toEqual(['comment 1 opens, closes or is referenced inside a field instead of around it']);
 
-      // A projection that does not place the anchor's cross-reference fails the check in both modes, never matching an empty anchor.
+      // A projection that does not place the anchor's cross-reference fails the check in both modes, never matching an
+      // empty anchor, nor taking the same reference written before the anchor in its place.
       for (const mode of ['comments', 'footnotes'] as const) {
         const built = await createDocumentFromMarkdoc(lone, { notes: { mode } });
         expect(built.certificate.passed, mode).toBe(true);
         const { crossReferences: _dropped, ...unplaced } = projectSourceText(lone, { notes: { mode } });
         const check = await notesCheck(lone, built.lowering.notes.settings, unplaced, built.readback, built.docx);
+        expect(check!.passed, mode).toBe(false);
+        expect(check!.placed.mismatches, mode).toContain(mode === 'comments'
+          ? 'comment 1 is on an anchor whose cross-references the source projection does not place'
+          : 'footnote 1 (note 1) is on an anchor whose cross-references the source projection does not place');
+      }
+      const twice = [...XREF_HEAD, 'See {% xref to="s-1-01" number="bare" /%} and {% ntd id="n1" %}{% xref to="s-1-01" number="bare" /%}{% /ntd %}.', '', '{% rationale for="n1" visibility="external-facing" %}Why.{% /rationale %}', ''].join('\n');
+      for (const mode of ['comments', 'footnotes'] as const) {
+        const built = await createDocumentFromMarkdoc(twice, { notes: { mode } });
+        expect(built.certificate.passed, mode).toBe(true);
+        const projection = projectSourceText(twice, { notes: { mode } });
+        expect(projection.crossReferences!.map((xref) => xref.shown), mode).toEqual(['1.01', '1.01']);
+        const check = await notesCheck(twice, built.lowering.notes.settings, { ...projection, crossReferences: projection.crossReferences!.slice(0, 1) }, built.readback, built.docx);
         expect(check!.passed, mode).toBe(false);
         expect(check!.placed.mismatches, mode).toContain(mode === 'comments'
           ? 'comment 1 is on an anchor whose cross-references the source projection does not place'

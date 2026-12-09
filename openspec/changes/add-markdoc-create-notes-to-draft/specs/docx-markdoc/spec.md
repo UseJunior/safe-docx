@@ -119,7 +119,7 @@ span the whole field and a footnote reference SHALL follow it.
 - **AND** in comments mode the comment range SHALL open before the field's begin character and close after its end character, with the reference after the range and the comment covering "as adjusted under" and the number
 - **AND** in footnotes mode the footnote reference SHALL follow the field's end character, and in none mode and for the internal note the field SHALL stay as plain body text
 - **AND** an anchor holding only a reference, edge whitespace around one, a bold reference, a text reference (`show="text"`), a relative clause number in a list item, and a bare reference inside a nested anchor SHALL build in every mode, each range or footnote reference on its own trimmed text with the field's number
-- **AND** a comment range closed before the field, a range start moved inside the field (which reads back at the same text offset), and a source projection that does not place the anchor's cross-reference (in comments and footnotes modes) SHALL each fail the placement check, and the PDF render copy SHALL keep the comment range around a bare field's cached result
+- **AND** a comment range closed before the field, a range start moved inside the field (which reads back at the same text offset), and a source projection that does not place the anchor's cross-reference, even when the same reference appears earlier in the paragraph (in comments and footnotes modes), SHALL each fail the placement check, and the PDF render copy SHALL keep the comment range around a bare field's cached result
 
 #### Scenario: [SDX-MDOC-NTD-09] pull refuses a source with notes and leaves it untouched
 - **GIVEN** a created document whose source holds notes, edited in Word
