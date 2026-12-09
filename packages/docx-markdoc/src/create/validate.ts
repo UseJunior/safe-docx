@@ -964,8 +964,8 @@ function checkCrossReferenceTag(node: MarkdocNode, line: number | undefined, ins
  * reference never takes the style, and with style="none" the label would be
  * plain text the author can type. The label must be text a run can show, on
  * one line, without edge whitespace (create writes the one space before the
- * number) and, with fill-ins: brackets, without a bracket, which there opens a
- * fill-in.
+ * number), without a Markdoc tag delimiter ("{%", "%}") and, with fill-ins:
+ * brackets, without a bracket, which there opens a fill-in.
  */
 function checkCrossReferenceLabel(node: MarkdocNode, line: number | undefined, label: unknown): void {
   const { show, number, style } = node.attributes;
@@ -991,6 +991,10 @@ function checkCrossReferenceLabel(node: MarkdocNode, line: number | undefined, l
   const unshowable = XREF_LABEL_UNSHOWABLE.exec(label);
   if (unshowable) {
     creationError('INVALID_CROSS_REFERENCE', `{% xref label=${JSON.stringify(label)} /%} holds U+${unshowable[0].codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}, which is not text a document can show on one line; a label is plain text such as "Sections".`, node, line);
+  }
+  if (label.includes('{%') || label.includes('%}')) {
+    // Tag delimiters inside a quoted attribute read as the tag's own end to pull's source map.
+    creationError('INVALID_CROSS_REFERENCE', `{% xref label=${JSON.stringify(label)} /%} holds a Markdoc tag delimiter ("{%" or "%}"); a label is plain text such as "Sections".`, node, line);
   }
   if (bracketFillIns && /[[\]]/u.test(label)) {
     creationError('INVALID_CROSS_REFERENCE', `{% xref label=${JSON.stringify(label)} /%} holds a bracket, which opens or closes a fill-in under fill-ins: brackets; a label is plain text.`, node, line);

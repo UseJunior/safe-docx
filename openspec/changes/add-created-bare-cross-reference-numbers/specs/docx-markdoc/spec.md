@@ -82,8 +82,9 @@ pluralized or otherwise rewritten.
 A `label` on any other number form (full, paragraph or relative), on a text
 reference, or with `style="none"`, and a label that is empty or only
 whitespace, starts or ends with whitespace, holds a control character, tab,
-line or paragraph separator, lone surrogate or noncharacter, or, under
-`fill-ins: brackets`, a bracket, SHALL fail with `INVALID_CROSS_REFERENCE`
+line or paragraph separator, lone surrogate, U+FFFE or U+FFFF, a Markdoc tag
+delimiter (`{%` or `%}`), or, under `fill-ins: brackets`, a bracket, SHALL
+fail with `INVALID_CROSS_REFERENCE`
 before any output, in `create` and in `validate --create` alike.
 
 Every check that rebuilds what the document shows SHALL read the label and
@@ -92,9 +93,12 @@ read-back and cross-reference checks, and the notes check for a note-to-draft
 anchor holding the reference, which SHALL count them in the reference's
 offset in comments, footnotes and none modes. The `crossReferenceStyles`
 check SHALL expect every character of the label and its space in the
-reference's style and count them among the styled characters; read-back SHALL
-record, for each REF field, the style of the characters just before it and
-how many of them carry it. `pull` SHALL keep the tag with its label when it
+reference's style, read exactly (a line break or tab in their place fails),
+and count them among the styled characters; it SHALL run for a source with a
+labelled reference even when the profile defines no cross-reference style,
+then expecting the label unstyled. Read-back SHALL record, for each REF field,
+the style of the characters just before it, how many of them carry it, and
+their text. `pull` SHALL keep the tag with its label when it
 rewrites the words around it, and SHALL refuse an edit inside the label as
 `PULL_EDIT_IN_GENERATED_TEXT`. The bare-reference text scan SHALL NOT read
 the label, an attribute value, as typed text.
@@ -107,7 +111,7 @@ the label, an attribute value, as typed text.
 - **AND** without the profile no run SHALL carry a character style and every check SHALL pass, and the `create --help` grammar SHALL describe `label`
 
 #### Scenario: [SDX-MDOC-XREFBARE-09] a label on another form, or one that is not one line of text, fails before any output
-- **GIVEN** a label on a full, paragraph and relative number, on `show="text"` and with `style="none"`, and labels that are empty, whitespace, padded, hold a line break, a tab or a control character, and a bracket under `fill-ins: brackets`
+- **GIVEN** a label on a full, paragraph and relative number, on `show="text"` and with `style="none"`, and labels that are empty, whitespace, padded, hold a line break, a tab, a line separator or a tag delimiter, and a bracket under `fill-ins: brackets`
 - **WHEN** each is created and validated with `validate --create`
 - **THEN** each SHALL fail with `INVALID_CROSS_REFERENCE`, with no output written
 - **AND** a bracket in a label without `fill-ins: brackets` SHALL build
@@ -119,9 +123,9 @@ the label, an attribute value, as typed text.
 - **AND** in comments mode the comment range SHALL open before the label and close after the field, and in footnotes mode the footnote reference SHALL follow the field
 
 #### Scenario: [SDX-MDOC-XREFBARE-11] verification fails when a label loses its style or its text
-- **GIVEN** the created document of SDX-MDOC-XREFBARE-08, one whose label run lost its `w:rStyle`, and one whose label reads "Section"
+- **GIVEN** the created document of SDX-MDOC-XREFBARE-08, one whose label run lost its `w:rStyle`, one whose label's space is a styled line break, one whose label reads "Section", and the source built without a cross-reference profile with its label run given another character style
 - **WHEN** each is read back and checked
-- **THEN** the first SHALL pass, the `crossReferenceStyles` check SHALL fail for the second naming the label, and the round-trip check SHALL fail for the third
+- **THEN** the first SHALL pass, the `crossReferenceStyles` check SHALL fail for the second and third naming the label, the round-trip check SHALL fail for the fourth, and the `crossReferenceStyles` check SHALL be present and fail for the last
 
 #### Scenario: [SDX-MDOC-XREFBARE-12] pull, the bare-reference scan and the PDF render copy keep the label
 - **GIVEN** the created document of SDX-MDOC-XREFBARE-08, with the words after the references changed in the DOCX, and with the label's text changed

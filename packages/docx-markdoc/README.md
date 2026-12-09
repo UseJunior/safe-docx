@@ -923,8 +923,9 @@ package, determinism, read-back and brownfield-import checks:
 - **Cross-reference style.** When the style profile defines
   `crossReference` (or a REF field carries a character style), the
   `crossReferenceStyles` check reads the character style of every run of
-  each REF field, in the body and the notes, and of the eight characters
-  before it, and compares them with the source: each number `{% xref /%}`
+  each REF field, in the body and the notes, of the eight characters
+  before it, and of the run of same-styled characters just before it (where
+  a bare number's label sits), and compares them with the source: each number `{% xref /%}`
   without `style="none"` in the profile's style (with the `Section ` of
   `format="section"`, or a bare number's label and its space), every other field in none. The characters of body
   and note text in the style must be exactly those, no body or note run
@@ -1258,10 +1259,13 @@ such as an unclosed tag, and headings below `###`.
   style, and with `style="none"` the label would be plain text you can type;
   each fails with `INVALID_CROSS_REFERENCE`, as does an empty label, one with
   edge whitespace (create writes the one space), a control character, tab or
-  line break, and, under `fill-ins: brackets`, a bracket. The verification
+  line break, a Markdoc tag delimiter (`{%`, `%}`), and, under
+  `fill-ins: brackets`, a bracket. The verification
   checks read the label as text of the paragraph (and of a note-to-draft
   anchor holding it), and the `crossReferenceStyles` check expects every
-  character of the label and its space in the style. `pull` keeps the tag
+  character of the label and its space in the style, read exactly (so a line
+  break in place of its space fails); with a label it runs even without
+  `crossReference` in the profile, then expecting the label unstyled. `pull` keeps the tag
   when it rewrites the words around it; an edit to the label's own text is
   refused as `PULL_EDIT_IN_GENERATED_TEXT`, like the `Section ` of
   `format="section"`.

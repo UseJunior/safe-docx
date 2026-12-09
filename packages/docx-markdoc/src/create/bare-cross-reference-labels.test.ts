@@ -119,6 +119,8 @@ describe('Traceability: labels on bare cross-reference numbers', () => {
       expect(plain.certificate.passed).toBe(true);
       expect(plain.readback.paragraphs.at(-1)).toBe(SENTENCE);
       expect(paragraphTokens(await documentXml(plain.docx), 'The representations').filter((token) => !token.endsWith('|-') && token.includes('|'))).toEqual([]);
+      // With a label the style check runs even without the profile, expecting the label unstyled.
+      expect(plain.certificate.checks.crossReferenceStyles).toMatchObject({ passed: true, styleId: null, mismatches: [] });
 
       const xrefHelp = creationGrammarHelp().find((line) => line.trimStart().startsWith('xref'));
       expect(xrefHelp).toContain('label="…" (number=bare only)');
@@ -145,6 +147,7 @@ describe('Traceability: labels on bare cross-reference numbers', () => {
         ['line break', withTag('{% xref to="s-org" number="bare" label="Sec\\ntions" /%}'), /U\+000A/u],
         ['tab', withTag('{% xref to="s-org" number="bare" label="Sec\\ttions" /%}'), /U\+0009/u],
         ['line separator', withTag('{% xref to="s-org" number="bare" label="Sec\u2028tions" /%}'), /U\+2028/u],
+        ['tag delimiter', withTag('{% xref to="s-org" number="bare" label="A%} b" /%}'), /tag delimiter/u],
         ['bracket under fill-ins: brackets', withTag('{% xref to="s-org" number="bare" label="[Sections]" /%}', 'fill-ins: brackets'), /holds a bracket/u],
       ];
       for (const [name, source, message] of cases) {
@@ -243,6 +246,34 @@ describe('Traceability: labels on bare cross-reference numbers', () => {
       }));
       expect(partly.paragraphs.at(-1)).toBe(SENTENCE);
       expect(crossReferenceStyleCheck(resolveCreationProfile(PROFILE), expected, partly)?.mismatches[0]).toEqual({ reference: 1, expected: 'label "Sections " style CrossReference', actual: 'only the last 1 character(s) before the field in style CrossReference' });
+
+      // A styled line break in place of the label's space: the text checks normalize it, the label comparison does not.
+      const broken = await readCreatedDocx(await withDocument(created.docx, (document) => {
+        const run = runWithText(document, 'Sections ');
+        const t = childrenNamed(run, 't')[0]!;
+        t.textContent = 'Sections';
+        run.insertBefore(document.createElementNS(W, 'w:br'), t.nextSibling);
+      }));
+      expect(broken.paragraphs.at(-1)).toBe('The representations in Sections\n1.01 and 1.02 survive.');
+      const brokenCheck = crossReferenceStyleCheck(resolveCreationProfile(PROFILE), expected, broken);
+      expect(brokenCheck?.passed).toBe(false);
+      expect(brokenCheck?.mismatches[0]).toEqual({ reference: 1, expected: 'label "Sections " before the field', actual: '"Sections\\n" before the field' });
+
+      // Without the profile, a label given some other character style is still caught.
+      const plain = await createDocumentFromMarkdoc(REPRO);
+      const plainExpected = projectSourceText(REPRO);
+      expect(crossReferenceStyleCheck(resolveCreationProfile(undefined), plainExpected, plain.readback)?.passed).toBe(true);
+      const leaked = await readCreatedDocx(await withDocument(plain.docx, (document) => {
+        const t = Array.from(document.getElementsByTagNameNS(W, 't')).find((node) => (node.textContent ?? '').endsWith('Sections '))!;
+        const run = t.parentNode as Element;
+        const rPr = childrenNamed(run, 'rPr')[0] ?? run.insertBefore(document.createElementNS(W, 'w:rPr'), run.firstChild);
+        const rStyle = document.createElementNS(W, 'w:rStyle');
+        rStyle.setAttributeNS(W, 'w:val', 'Emphasis');
+        rPr.insertBefore(rStyle, rPr.firstChild);
+      }));
+      const leakedCheck = crossReferenceStyleCheck(resolveCreationProfile(undefined), plainExpected, leaked);
+      expect(leakedCheck?.passed).toBe(false);
+      expect(leakedCheck?.mismatches[0]).toEqual({ reference: 1, expected: 'label "Sections " style none', actual: 'label style Emphasis' });
 
       const relabelled = await readCreatedDocx(await withDocument(created.docx, (document) => {
         childrenNamed(runWithText(document, 'Sections '), 't')[0]!.textContent = 'Section ';

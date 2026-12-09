@@ -31,7 +31,8 @@ and a `style` on a text reference, SHALL fail with `INVALID_CROSS_REFERENCE`
 before any output, in `create` and in `validate --create` alike.
 
 The build SHALL read back, for every REF field of the body and the notes, the
-character style of all its runs and of the eight characters before it, and
+character style of all its runs and of the eight characters before it (and
+the run of same-styled characters just before it, for a label), and
 SHALL count the characters of body and note text carrying the profile's
 style. A `crossReferenceStyles` check SHALL compare them with the source and
 the profile, never the lowering: each styled reference's field (and its
