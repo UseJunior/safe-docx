@@ -1852,27 +1852,22 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
   };
   /**
    * The alignment with its leaders explained (#1781). A word the source repeats can be matched to either copy at no
-   * cost: a contents entry whose leader is glued to its last word ("Alpha.....2") may leave that word matched to the
-   * PDF copy of its heading, so the glued token and the heading word fall in two runs `explainLeaders` reads apart.
-   * When the alignment as found leaves words unexplained and the source has a TAB with a leader, the words are
-   * aligned again, a source word also matching a PDF token that is the word with a leader of its own paragraph glued
-   * at that TAB (after the word, or before it at the paragraph's start); each such pair is then turned back into a missing word and an extra token side by side, for
-   * `explainLeaders` to read under its own rules. That alignment is kept only when it leaves fewer operations
-   * unexplained, and words compared as pieces never pair so.
+   * cost: a contents entry whose leader is glued to its words ("Alpha.....2") may leave its words matched to the
+   * PDF copy of its heading, or its page number to a heading spelled like it, so the glued token and the words it
+   * holds fall in different runs `explainLeaders` reads apart. When the alignment as found leaves words unexplained
+   * and the source has a TAB with a leader, the words are aligned again against the PDF tokens split at each run of
+   * leader characters ("Alpha", ".....", "2"), so one glued token holds every word it shows; the leader pieces match
+   * nothing. Each token with a piece so matched is then read whole again, as one extra token with the source words
+   * its pieces matched missing beside it, for `explainLeaders` to read under its own rules, glue included. That
+   * alignment is kept only when it leaves fewer operations unexplained; tokens compared as pieces are never split.
    */
-  const leaderOf = new Map<ExpectedToken, { after?: string; before?: string }>();
-  for (const [index, leaders] of leaderAfterToken) leaderOf.set(expected[index]!, { ...leaderOf.get(expected[index]!), after: leaders });
-  for (const [index, leaders] of leaderBeforeToken) leaderOf.set(expected[index]!, { ...leaderOf.get(expected[index]!), before: leaders });
-  // A TAB inside a paragraph pairs only the word before it: a glued token holds the words on both sides of it
-  // ("Alpha.....1") and pairs with one, so the word after it, the page number of a contents entry, never pairs. In
-  // this alignment that word matches nothing at all, so a heading spelled like it ("## 1") keeps its own copy; it
-  // falls in the run of its glued entry, where `explainLeaders` reads it.
-  const afterTab = new Set(expected.filter((token, index) => index > 0 && expected[index - 1]!.entry === token.entry && leaderAfterToken.has(index - 1)));
-  const gluedLeader = (token: ExpectedToken, read: PdfPiece): boolean => {
-    const leaders = leaderOf.get(token);
-    if (!leaders || token.piece || read.piece || read.word.length <= token.word.length) return false;
-    if (leaders.after !== undefined && read.word.startsWith(token.word) && leaders.after.includes(read.word[token.word.length]!)) return true;
-    return leaders.before !== undefined && read.word.endsWith(token.word) && leaders.before.includes(read.word[read.word.length - token.word.length - 1]!);
+  const sourceLeaders = new Set([...leaderAfterToken.values(), ...leaderBeforeToken.values()].join(''));
+  const sourceWordSet = new Set(expected.map((token) => token.word));
+  /** A token's pieces between and around its runs of leader characters, or undefined when it has none beside other text. */
+  const leaderPieces = (word: string): string[] | undefined => {
+    if (sourceWordSet.has(word)) return undefined;
+    const pieces = word.split(new RegExp(`([${[...sourceLeaders].join('').replace(/[\\\]^-]/gu, '\\$&')}]+)`, 'u')).filter(Boolean);
+    return pieces.length > 1 ? pieces : undefined;
   };
   const unexplainedCount = (ops: ReadonlyArray<Op<ExpectedToken, PdfPiece>>) => ops.filter((op) => op.kind !== 'equal').length;
   const leastUnexplained = (
@@ -1880,13 +1875,38 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
     pdf: readonly PdfPiece[],
   ): { ops: Array<Op<ExpectedToken, PdfPiece>>; markSplits: Array<{ page: number; words: string }> } => {
     const explained = explainLeaders(found.ops, pdf);
-    if (unexplainedCount(explained) === 0 || leaderOf.size === 0) return { ops: explained, markSplits: found.markSplits };
-    const glued = myersDiff(expected, pdf, (x, y) => (x.word === y.word && !afterTab.has(x)) || gluedLeader(x, y));
-    if (!glued) return { ops: explained, markSplits: found.markSplits };
-    const apart = glued.flatMap((op): Array<Op<ExpectedToken, PdfPiece>> => (op.kind === 'equal' && op.a!.word !== op.b!.word
-      ? [{ kind: 'delete', a: op.a, ai: op.ai }, { kind: 'insert', b: op.b, bi: op.bi }]
-      : [op]));
-    const refit = piecesFit(apart, expected, pdf);
+    if (unexplainedCount(explained) === 0 || sourceLeaders.size === 0) return { ops: explained, markSplits: found.markSplits };
+    // Each split piece: its word, the token index in `pdf` it comes from, and whether it is a leader run.
+    const split: Array<{ word: string; from: number; leader: boolean }> = [];
+    const wholeTokens = new Set<number>();
+    pdf.forEach((token, index) => {
+      const pieces = token.piece ? undefined : leaderPieces(token.word);
+      if (!pieces) split.push({ word: token.word, from: index, leader: false });
+      else {
+        wholeTokens.add(index);
+        for (const piece of pieces) split.push({ word: piece, from: index, leader: [...piece].every((char) => sourceLeaders.has(char)) });
+      }
+    });
+    if (wholeTokens.size === 0) return { ops: explained, markSplits: found.markSplits };
+    const aligned = myersDiff(expected, split, (x, y) => !y.leader && x.word === y.word);
+    if (!aligned) return { ops: explained, markSplits: found.markSplits };
+    // Read whole again: an unsplit token keeps its match; a split token is one extra token, at its first piece, and
+    // each source word matched to one of its pieces is missing there.
+    const whole: Array<Op<ExpectedToken, PdfPiece>> = [];
+    const placed = new Set<number>();
+    for (const op of aligned) {
+      const from = op.bi === undefined ? undefined : split[op.bi]!.from;
+      if (from !== undefined && !wholeTokens.has(from)) {
+        whole.push(op.kind === 'equal' ? { kind: 'equal', a: op.a, b: pdf[from], ai: op.ai, bi: from } : { kind: 'insert', b: pdf[from], bi: from });
+        continue;
+      }
+      if (from !== undefined && !placed.has(from)) {
+        placed.add(from);
+        whole.push({ kind: 'insert', b: pdf[from], bi: from });
+      }
+      if (op.kind !== 'insert') whole.push({ kind: 'delete', a: op.a, ai: op.ai });
+    }
+    const refit = piecesFit(whole, expected, pdf);
     const reexplained = explainLeaders(refit.ops, pdf);
     return unexplainedCount(reexplained) < unexplainedCount(explained) ? { ops: reexplained, markSplits: refit.markSplits } : { ops: explained, markSplits: found.markSplits };
   };
