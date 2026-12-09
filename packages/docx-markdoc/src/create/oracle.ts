@@ -1400,7 +1400,7 @@ function footnotePlacement(
 export const PDF_WORD_NORMALIZATION = 'Unicode NFKC (folds ligatures such as "fi"), then whitespace runs split words. Nothing else.';
 export const PDF_WORD_LIMITATIONS =
   'The text layer is read with pdftotext -raw (content-stream order; LibreOffice writes each page\'s footer first, then the body in document order, except that a table row split across pages comes out as each cell\'s fragment on each page; such a row is read back in cell order only when its words partition exactly into those fragments, every cell starting on the first page, and the pages after the first stay pinned to that row and its section). ' +
-  'List labels are expected words, and so is each footnote number, joined to the text around its reference (LibreOffice sets it as a superscript with no space). pdftotext can break such a word right after the number when text follows it on the baseline ("Closing1 ." for "Closing1."); such a word, and any word spelled like it or like a run of its pieces, is compared on both sides as pieces broken after its numbers, and then each must come out as pdftotext can print it: a word holding the numbers whole or broken only there, into consecutive tokens on one page; any other such word whole. A word holding a footnote number in a table row split across pages must come out whole, or the row is not read back. Footnote text is read from the foot of each page, after the body: the rest of a note continued from the page before, then each note that starts there (its number, then its text); read in page order these areas must spell every note exactly once and in order, and each note must start on the page holding its reference (for a table row split across pages, the page where the mark is printed), or be set whole on the page right after it, its number and all of its text in that page\'s area (LibreOffice can move a note whose reference sits in a page\'s last lines; Word keeps the first line on the reference\'s page); such a note is listed as deferred, and a note on an earlier page, two or more pages later, or running on past the next page fails. A page holding nothing but footnote text (the rest of a continued note, or a note set whole after the page holding its reference) belongs to the content before it and must show that section\'s footer. A repeated table header is expected without its footnote numbers, as LibreOffice draws it. ' +
+  'List labels are expected words, and so is each footnote number, joined to the text around its reference (LibreOffice sets it as a superscript with no space). pdftotext can break such a word right after the number when text follows it on the baseline ("Closing1 ." for "Closing1."); such a word, and any word spelled like it or like a run of its pieces, is compared on both sides as pieces broken after its numbers, and then each must come out as pdftotext can print it: a word holding the numbers whole or broken only there, into consecutive tokens on one page; any other such word whole. A word holding a footnote number in a table row split across pages must come out whole, or the row is not read back. Footnote text is read from the foot of each page, after the body: the rest of a note continued from the page before, then each note that starts there (its number, then its text); read in page order these areas must spell every note exactly once and in order, and each note must start on the page holding its reference (for a table row split across pages, the page where the mark is printed), or be set whole on the page right after it, its number and all of its text in that page\'s area (LibreOffice can move a note whose reference sits in a page\'s last lines; Word keeps the first line on the reference\'s page); such a note is listed as deferred, and a note on an earlier page, two or more pages later, or running on past the next page fails. A page holding nothing but footnote text (the rest of a continued note, or a note set whole after the page holding its reference) belongs to the content before it and must show that section\'s footer and continue its page numbering. A repeated table header is expected without its footnote numbers, as LibreOffice draws it. ' +
   'Every page break is explained from the source: the checker searches for where each page can start between the source words around it (including inside wordless content such as empty table rows), and a start fixes what the page must show first, namely its section\'s footer and page number, the table header LibreOffice repeats when a table continues across the break, and the source words at the top of the page. Sections start on new pages. ' +
   'A justified line that LibreOffice exported without space glyphs reads back as one token. Such a token is split back into words only when it spells, character for character, a run of two or more consecutive source words and that is its one reading which the pdftotext -layout text of the same page (word boundaries by glyph position) shows more often than the raw text does, each split needing an occurrence of its own; without layout text, or with a different page count, nothing is split. The evidence is counted per page rather than tied to the line\'s position, so a changed run-together line passes only if the page\'s layout text shows the source reading in a place the raw text does not, which another run-together line that alignment placed as a single source word could supply. ' +
   'A source word holding a dash (Unicode Pd, as in "re-evaluate") can wrap right after the dash, so that one raw line ends with "re-" and the next starts with "evaluate". Such tokens are rejoined only when they are consecutive in the body (not in a table row read back across pages, and not compared as pieces), on one page or across a page break: the last word of one page\'s body, then the first word of the next page\'s body, past that page\'s footer region and with no repeated table header there, and only for a source word that holds no footnote number and whose neighbouring source words are in its own section, which the repeated comparison must then match the joined word to (the joined word counts on the page where it starts, and the next page then starts with the word after it), every one but the last ends in a dash and is the last word of its raw line, and, within one maximal run of alignment operations that are not matches (including a run at the start or end of the text), none of them was placed and a missing source word is exactly their concatenation; each missing word is used once, and the whole comparison is then repeated on the rejoined words. The same holds for a word that wraps right before an opening parenthesis ("1.02(b)" ending one line, "(i)." starting the next, for the cross-reference "1.02(b)(i).") or bracket ("[Alpha]" ending one line or page, "[the" starting the next, for the adjacent alternatives "[Alpha][the Beta Company]"), and for a word that opens with a quotation mark and wraps right after it (a lone straight or curly opening quotation mark ending one line or page and Lookback starting the next, for the source word \"Lookback in a defined term). A piece other than the last that is followed by a space before its line ends is not a wrap. A straight quotation mark looks the same opening or closing, so it is taken by its spelling and position alone, like the other wraps. A dash followed by a space on one line, and a dash at a line end whose joined form is not the missing source word, are not rejoined and fail; so do a word holding a footnote number, or starting or ending a section or the text, that wraps across a page break, and a page holding nothing but the last piece of a word wrapped onto it. So does a wrap whose fragment the first alignment matched to a neighbouring source word spelled the same ("re-" then "evaluate" for the source words "re-evaluate evaluate"), because only unplaced tokens are rejoined. The raw text cannot tell such a wrap from a line break after the dash, just as no line break between words is checked. ' +
@@ -1607,7 +1607,9 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
    * `page-number-start` (or the previous page's number plus one) and each later page one more, in the
    * section's numerals. No such assignment is a footer mismatch.
    */
-  const pageNumberSequenceMismatches = (pageSections: ReadonlyArray<number | undefined>): PdfWordComparison['footerMismatches'] => {
+  // `continuing`: pages holding nothing but footnote text, which belong to the content before them and so never
+  // start a section's numbering.
+  const pageNumberSequenceMismatches = (pageSections: ReadonlyArray<number | undefined>, continuing: ReadonlySet<number>): PdfWordComparison['footerMismatches'] => {
     if (!numbering || pageTexts.length === 0) return [];
     const tokens = pageTexts.map((text) => words(text));
     const printed = (section: number, page: number, opens: boolean): string | null | undefined => {
@@ -1629,7 +1631,7 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
         const [section, value] = state.split(':').map(Number) as [number, number];
         if (allowed(page, section) && fits(section, page, value + 1, false)) next.add(`${section}:${value + 1}`);
         const following = section + 1;
-        if (following < effective.length && allowed(page, following)) {
+        if (following < effective.length && allowed(page, following) && !continuing.has(page)) {
           const start = numbering[Math.min(following, numbering.length - 1)]?.start ?? value + 1;
           if (fits(following, page, start, true)) next.add(`${following}:${start}`);
         }
@@ -2102,6 +2104,9 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
     const unverifiedTableHeaders: PdfWordComparison['unverifiedTableHeaders'] = [];
     const repeatedTableHeaders: PdfWordComparison['knownGenerated']['repeatedTableHeaders'] = [];
     let located: PdfWordComparison['located'];
+    // Source words the page-break model found at the top of a page, and that page: a reference mark among them is
+    // printed there.
+    const headPage = new Map<number, number>();
     if (ops) {
       const firstOnPage: Array<number | undefined> = pages.map(() => undefined);
       const lastOnPage: Array<number | undefined> = pages.map(() => undefined);
@@ -2128,12 +2133,13 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
         sectionCount: effective.length,
         spell: (word) => spellings.get(word),
       });
-      for (const index of model.explained) missing.delete(index);
+      for (const index of model.explained.keys()) missing.delete(index);
+      for (const [index, page] of model.explained) headPage.set(index, page);
       footerMismatches.push(...model.footerMismatches);
       // The section each page's aligned source words belong to pins where the page numbering restarts.
       const pageSections: Array<number | undefined> = pages.map(() => undefined);
       for (const { index, page } of aligned) pageSections[page] ??= source.body[expected[index]!.entry]?.section ?? 0;
-      footerMismatches.push(...pageNumberSequenceMismatches(pageSections));
+      footerMismatches.push(...pageNumberSequenceMismatches(pageSections, noteOnly));
       if (options.locate) located = locateEntries(options.locate, ops, pdf, pageSections);
       unverifiedTableHeaders.push(...model.unverified);
       repeatedTableHeaders.push(...model.repeated);
@@ -2156,10 +2162,11 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
     if (ops) {
       const markPage = new Map<number, number>();
       for (const op of ops) if (op.kind === 'equal') markPage.set(op.ai!, pdf[op.bi!]!.physicalPage);
-      // A reference mark that did not align is already reported as missing.
+      // A reference mark is printed where it aligned or, found by the page-break model at the top of a page, on that
+      // page. One that is neither is already reported as missing.
       const referencePages = notes.map((_, note) => {
         const token = markTokens.get(note);
-        return token === undefined ? undefined : markPage.get(token);
+        return token === undefined ? undefined : markPage.get(token) ?? headPage.get(token);
       });
       const placement = footnotePlacement(referencePages, notePages, footnoteAreas.noteEndPages);
       footnoteMismatches.push(...placement.mismatches);
@@ -2739,7 +2746,8 @@ type BreakModelInput = {
 };
 
 type BreakModelResult = {
-  explained: Set<number>;
+  /** Source words found at the top of a page (in its head run), by expected-token index: the page each is printed on. */
+  explained: Map<number, number>;
   footerMismatches: PdfWordComparison['footerMismatches'];
   unverified: PdfWordComparison['unverifiedTableHeaders'];
   repeated: PdfWordComparison['knownGenerated']['repeatedTableHeaders'];
@@ -2757,7 +2765,7 @@ type BreakModelResult = {
  */
 function explainPageBreaks(input: BreakModelInput): BreakModelResult {
   const { source, expected, headers, pages, firstOnPage, lastOnPage, aligned, headRuns, pinned, noteOnly, found, region } = input;
-  const result: BreakModelResult = { explained: new Set(), footerMismatches: [], unverified: [], repeated: [] };
+  const result: BreakModelResult = { explained: new Map(), footerMismatches: [], unverified: [], repeated: [] };
   const sectionOf = (entry: number) => source.body[entry]?.section ?? 0;
   const tokensOf = new Map<number, number[]>();
   expected.forEach((token, index) => tokensOf.set(token.entry, [...(tokensOf.get(token.entry) ?? []), index]));
@@ -2951,9 +2959,9 @@ function explainPageBreaks(input: BreakModelInput): BreakModelResult {
     }
     if (solutions.length > 0) {
       if (signatures.size === 1) {
-        for (const placement of solutions[0]!) {
-          for (const index of placement.explained) result.explained.add(index);
-        }
+        solutions[0]!.forEach((placement, k) => {
+          for (const index of placement.explained) result.explained.set(index, group.pages[k]!);
+        });
         solutions[0]!.forEach((placement, k) => {
           if (placement.table !== undefined) result.repeated.push({ page: group.pages[k]! + 1, table: placement.table });
         });
@@ -2980,7 +2988,7 @@ function explainPageBreaks(input: BreakModelInput): BreakModelResult {
         const want = region(placement.section, page, opensSection(page, placement));
         if (want !== found(page)) result.footerMismatches.push({ page: page + 1, section: placement.section, expected: want, found: found(page) });
       });
-      if (signatures.size === 1) for (const placement of relaxed) for (const index of placement.explained) result.explained.add(index);
+      if (signatures.size === 1) relaxed.forEach((placement, k) => { for (const index of placement.explained) result.explained.set(index, group.pages[k]!); });
       return;
     }
     const skipped = changes.length - group.pages.length;

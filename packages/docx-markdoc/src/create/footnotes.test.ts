@@ -359,6 +359,22 @@ describe('Traceability: footnotes in created documents', () => {
       const twoLater = comparePdfWords(endOnly, ['A Anchor1', 'A', 'A 1 Note text.']);
       expect(twoLater.passed).toBe(false);
       expect(comparePdfWords(endOnly, ['A Anchor1', 'A 1 Note texts.']).passed).toBe(false);
+      // A page holding only footnote text never starts the next section's page numbering, deferred or continued.
+      const restart = (note: string) => projectSourceText(['---', 'footer: A', 'page-numbers: true', '---', '', 'Anchor{% fnref id="a" /%}', '', '{% section footer="A" page-numbers=true page-number-start=10 /%}', '', 'End', '', `{% footnote id="a" %}${note}{% /footnote %}`].join('\n'));
+      expect(comparePdfWords(restart('Note text.'), ['A 1 Anchor1', 'A 2 1 Note text.', 'A 10 End'])).toMatchObject({ passed: true, knownGenerated: { deferredNotes: [{ note: 1, referencePage: 1, notePage: 2 }] } });
+      expect(comparePdfWords(restart('Note text.'), ['A 1 Anchor1', 'A 10 1 Note text.', 'A 11 End']).footerMismatches.length).toBeGreaterThan(0);
+      expect(comparePdfWords(restart('Note text continues.'), ['A 1 Anchor1 1 Note text', 'A 2 continues.', 'A 10 End']).passed).toBe(true);
+      expect(comparePdfWords(restart('Note text continues.'), ['A 1 Anchor1 1 Note text', 'A 10 continues.', 'A 11 End']).footerMismatches.length).toBeGreaterThan(0);
+      // A reference the page-break model finds at the top of a page (here spelled like a table header) is placed
+      // on that page: its note may be set there or on the next page, not later.
+      const headed: SourceProjection = {
+        footers: [null],
+        footnotes: [{ id: 'a', paragraphs: ['Note text.'] }],
+        body: [{ text: 'Anchor1', table: { id: 0, row: 0 } }, { text: 'First', table: { id: 0, row: 1 } }, { text: 'Before' }, { text: 'Anchor', footnoteMarks: [6] }, { text: 'End' }],
+      };
+      expect(comparePdfWords(headed, ['Anchor1 First Before', 'Anchor1 1 Note text.', 'End'])).toMatchObject({ passed: true, knownGenerated: { deferredNotes: [] } });
+      expect(comparePdfWords(headed, ['Anchor1 First Before', 'Anchor1', 'End 1 Note text.'])).toMatchObject({ passed: true, knownGenerated: { deferredNotes: [{ note: 1, referencePage: 2, notePage: 3 }] } });
+      expect(comparePdfWords(headed, ['Anchor1 First Before', 'Anchor1', 'End', '1 Note text.']).footnoteMismatches).toEqual([{ note: 1, page: 4, reason: 'the note starts on page 4 but its reference is on page 2' }]);
     },
   );
 
