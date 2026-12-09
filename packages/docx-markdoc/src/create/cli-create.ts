@@ -816,7 +816,7 @@ async function createLocked(
         requiredText: requiredPdfText(created),
         ...(deps.renderTools ? { tools: deps.renderTools } : {}),
       });
-      // Recorded only when LibreOffice actually received the copy, not when the PDF tools are missing.
+      // Recorded whenever a render with the copy was attempted, not when the PDF tools are missing.
       const renderCopyRecord = verdict.status === 'not_run' ? undefined : substitutionRecord;
       if (verdict.status === 'failed' || (verdict.status === 'not_run' && options.requirePdf)) {
         throw new DocxMarkdocError('CREATION_PDF_FAILED', `PDF check ${verdict.status}: ${verdict.reason ?? 'unknown'}${verdict.missingText ? ` (missing: ${verdict.missingText.join(' | ')})` : ''}.`, recordedPdf(verdict, undefined, renderCopyRecord));
