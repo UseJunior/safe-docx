@@ -762,7 +762,9 @@ before it makes the output directory. The rules below apply to both flags.
 - In a heading listed by `{% toc /%}`, or a heading or list item that a
   `{% xref show="text" /%}` shows, an xref is refused, so the warning names
   the target and says why, with no markup to paste. A note-to-draft anchor
-  may hold an xref, so a reference in one gets markup like any other.
+  may hold an xref, so a reference wholly inside one gets markup like any
+  other; one that crosses an anchor's edge gets none, since the field must
+  sit wholly inside or outside the note.
 - Not matched: plural and range forms (`Sections 1.01 and 1.02`,
   `Section 1.01–1.02`), `§ 1.01`, `subsection 1.01`, and numbers that run on
   into a letter, a digit, `(`, a hyphen (ASCII, Unicode or non-breaking), an

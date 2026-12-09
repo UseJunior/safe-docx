@@ -29,7 +29,8 @@
 - [x] 3.6 Allow an `{% xref /%}` inside an anchor, in every number style, as
       a live REF field that a comment range spans whole or a footnote
       reference follows, and read its number from the source projection in
-      the notes check (`-14`, #1776).
+      the notes check, which fails a comment marker inside a field and an
+      anchor whose references the projection does not place (`-14`, #1776).
 
 ## 4. Documentation and validation
 

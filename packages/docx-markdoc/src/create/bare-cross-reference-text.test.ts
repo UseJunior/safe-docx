@@ -303,6 +303,12 @@ describe('Traceability: warning on section references typed as plain text', () =
       expect(inAnchor!.message).toBe('"Section 1.01" is plain text and will not follow renumbering; did you mean {% xref to="sec-delivery" /%}?');
       expect(scanned(anchored.replace('Section 1.01{% /ntd %}', `${inAnchor!.suggestion!}{% /ntd %}`))).toEqual([]);
       expect((await createDocumentFromMarkdoc(anchored.replace('Section 1.01{% /ntd %}', `${inAnchor!.suggestion!}{% /ntd %}`))).certificate.passed).toBe(true);
+      // A reference crossing an anchor's edge gets no markup: the field would have to go wholly inside or outside the note.
+      const straddling = legal('See {% ntd id="term" %}under Section{% /ntd %} 1.01 today.\n\n{% rationale for="term" visibility="internal" %}Check.{% /rationale %}');
+      const [acrossEdge] = scanned(straddling);
+      expect(acrossEdge).toMatchObject({ text: 'Section 1.01', targets: ['sec-delivery'] });
+      expect(acrossEdge).not.toHaveProperty('suggestion');
+      expect(acrossEdge!.message).toBe('"Section 1.01" is plain text and will not follow renumbering; it is the number of {% #sec-delivery %}, but it crosses the edge of a {% ntd %} anchor; move the edge so the reference sits wholly inside or outside the anchor, then use an {% xref %}.');
       // Where an xref cannot stand, the warning names the target and says why, with no markup to paste.
       const listed = legal('{% toc /%}').replace('### Payment', '### Payment under Section 1.01');
       expect(scanned(listed).map((warning) => [warning.text, warning.suggestion, warning.message.includes('listed by {% toc /%}')])).toEqual([['Section 1.01', undefined, true]]);

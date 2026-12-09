@@ -44,7 +44,9 @@ silence the warning. Where the grammar refuses an xref (a `##`/`###`
 heading of a document with `{% toc /%}`, or the heading or list item a
 `show="text"` xref shows), the warning SHALL name the target and say why, and
 SHALL offer no markup. A note-to-draft anchor may hold an xref (#1776), so a
-reference in one SHALL get markup like any other.
+reference wholly inside or outside one SHALL get markup like any other, and a
+reference that crosses an anchor's edge SHALL name the target and say why,
+with no markup.
 
 Warnings SHALL NOT change any output: no text is rewritten, `create` exits 0
 and writes the outputs of the same build without the check, and the
@@ -86,7 +88,7 @@ usage error for `validate`.
 - **AND** `ARTICLE I`, `section 1.01(a)` and `SECTION 1.01` SHALL resolve to the Article, clause and Section ids, through formatting, line breaks and no-break spaces, with the line of each
 - **AND** footnotes, quotes and table cells SHALL be scanned, and literal, fill-in, rationale and frontmatter text SHALL NOT be
 - **AND** each match SHALL carry the line of its own text, past skipped content, tags spanning lines, repeated numbers and numbers split by formatting, and `Section 1.01(a)(A)` and `Section 3.03(1)` SHALL match whole
-- **AND** in a heading listed by `{% toc /%}` and a heading shown by a text xref, the warning SHALL name the target with no suggestion, and in a note-to-draft anchor it SHALL offer the xref markup, which SHALL build
+- **AND** in a heading listed by `{% toc /%}` and a heading shown by a text xref, the warning SHALL name the target with no suggestion, in a note-to-draft anchor it SHALL offer the xref markup, which SHALL build, and across an anchor's edge it SHALL name the target with no suggestion
 - **AND** plural, range (`Section 1.01–1.02`, `Section 1.01(a) – (c)`), statute (`Section 409A`), Treasury Regulations (`Section 1.704-1(b)(2)`), `subsection`, `Article IVé`, `Article I.1`, `préSection 1.01`, `Section 1.01(a)word` and unmatched undotted forms SHALL NOT be reported, and none SHALL fail
 
 #### Scenario: [SDX-MDOC-BAREXREF-05] list and run-in numbers resolve and the suggestion builds

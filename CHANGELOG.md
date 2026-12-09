@@ -13,9 +13,12 @@
   the field simply stays. Every number style works there (`number="bare"`
   and `number="relative"` included), as does `show="text"` and an xref in a
   nested anchor. The notes check reads the anchor text with each field's
-  number as the source projection gives it. `--warn-on-bare-xref` now offers
-  markup for a plain-text reference inside an anchor instead of saying an
-  xref cannot stand there. Other content (a footnote reference, a fill-in)
+  number as the source projection gives it, and fails a comment marker that
+  sits inside a field (where it reads back at the same offset as one beside
+  it) or an anchor whose references the projection does not place.
+  `--warn-on-bare-xref` now offers markup for a plain-text reference inside
+  an anchor instead of saying an xref cannot stand there (still none for one
+  that crosses an anchor's edge). Other content (a footnote reference, a fill-in)
   is still refused with `INVALID_NTD`, whose message now lists
   cross-references among what an anchor may hold. (#1776)
 

@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
 import { describe, expect } from 'vitest';
-import { parseXml } from '@usejunior/docx-core';
+import { parseXml, serializeXml } from '@usejunior/docx-core';
 import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
 import { runCli } from '../cli-run.js';
 import { notesSummary, runCreateCommand } from './cli-create.js';
@@ -11,6 +11,7 @@ import { createDocumentFromMarkdoc, notesCheck, type CreationCertificate } from 
 import type { CreationLowering } from './lower.js';
 import { projectSourceText } from './oracle.js';
 import { pullCreationEdits } from './pull.js';
+import { readCreatedDocx } from './readback.js';
 import { bareReferenceRenderCopy } from './render-copy.js';
 
 const TEST_FEATURE = 'add-markdoc-create-notes-to-draft';
@@ -1119,7 +1120,7 @@ describe('Traceability: cross-references inside note-to-draft anchors', () => {
   );
 
   conforming.openspec('[SDX-MDOC-NTD-14] a cross-reference inside an anchor stays a live field under the note')(
-    'Scenario: a comment range closed before the field fails the placement check, and the PDF render copy keeps the range',
+    'Scenario: a comment range closed before or opened inside the field, or a reference the projection does not place, fails the placement check, and the PDF render copy keeps the range',
     async () => {
       const source = xrefSource(undefined);
       const shorten = (lowering: CreationLowering): CreationLowering => {
@@ -1137,6 +1138,38 @@ describe('Traceability: cross-references inside note-to-draft anchors', () => {
       const shortened = await failure(createDocumentFromMarkdoc(source, { transformLowering: shorten }));
       expect(shortened?.code).toBe('CREATION_VERIFICATION_FAILED');
       expect((shortened!.details as CreationCertificate).checks.notes!.placed.mismatches).toContain(`comment 1 does not cover exactly its anchor ${JSON.stringify('as adjusted under Section 1.01')}`);
+
+      // In an anchor holding only a reference, a range start moved inside the field reads back at the same offset as one
+      // before it (the field's result reads at its end), so it is caught by where the marker sits, not by offsets.
+      const lone = [...XREF_HEAD, 'Pay {% ntd id="n1" %}{% xref to="s-1-01" number="bare" /%}{% /ntd %} now.', '', '{% rationale for="n1" visibility="external-facing" %}Why.{% /rationale %}', ''].join('\n');
+      const created = await createDocumentFromMarkdoc(lone);
+      const zip = await JSZip.loadAsync(created.docx);
+      const document = parseXml(await zip.file('word/document.xml')!.async('string'));
+      const start = document.getElementsByTagNameNS(W, 'commentRangeStart').item(0)!;
+      const begin = Array.from(document.getElementsByTagNameNS(W, 'fldChar')).find((node) => node.getAttribute('w:fldCharType') === 'begin')!;
+      start.parentNode!.removeChild(start);
+      begin.parentNode!.parentNode!.insertBefore(start, begin.parentNode!.nextSibling);
+      zip.file('word/document.xml', serializeXml(document));
+      const inside = await zip.generateAsync({ type: 'nodebuffer' });
+      expect((await paragraphTokens(inside, 'Pay ')).slice(0, 3)).toEqual(['t:Pay ', 'fld:begin', 'commentStart:3']);
+      const insideReadback = await readCreatedDocx(inside);
+      expect(created.readback.comments).toMatchObject([{ text: '1.01' }]);
+      expect(insideReadback.comments).toMatchObject([{ text: '1.01', start: created.readback.comments[0]!.start, insideField: true }]);
+      expect(created.readback.comments[0]).not.toHaveProperty('insideField');
+      const insideCheck = await notesCheck(lone, created.lowering.notes.settings, projectSourceText(lone), insideReadback, inside);
+      expect(insideCheck!.placed.mismatches).toEqual(['comment 1 opens, closes or is referenced inside a field instead of around it']);
+
+      // A projection that does not place the anchor's cross-reference fails the check in both modes, never matching an empty anchor.
+      for (const mode of ['comments', 'footnotes'] as const) {
+        const built = await createDocumentFromMarkdoc(lone, { notes: { mode } });
+        expect(built.certificate.passed, mode).toBe(true);
+        const { crossReferences: _dropped, ...unplaced } = projectSourceText(lone, { notes: { mode } });
+        const check = await notesCheck(lone, built.lowering.notes.settings, unplaced, built.readback, built.docx);
+        expect(check!.passed, mode).toBe(false);
+        expect(check!.placed.mismatches, mode).toContain(mode === 'comments'
+          ? 'comment 1 is on an anchor whose cross-references the source projection does not place'
+          : 'footnote 1 (note 1) is on an anchor whose cross-references the source projection does not place');
+      }
 
       // LibreOffice gets the bare field's cached result in its place; the comment range still spans it.
       const bare = await createDocumentFromMarkdoc(xrefSource('bare'));

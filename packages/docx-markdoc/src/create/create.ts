@@ -732,17 +732,17 @@ export async function notesCheck(
   // or, in footnote mode, its first note's reference mark (footnote marks and ids pair up in reference order).
   const marks = expected.body.flatMap((entry, index) => (entry.footnoteMarks ?? []).map((offset) => ({ entry: index, offset })));
   const markOf = new Map((expected.footnotes ?? []).map((note, index) => [note.id, marks[index]] as const));
-  const anchorText = (anchor: SourceAnchor): string => {
+  // Null when the projection does not give every one of them: the note is then reported as misplaced (fails closed).
+  const anchorText = (anchor: SourceAnchor): string | null => {
     const count = anchorCrossReferences(anchor.node);
     if (count === 0) return collapse(anchor.text);
     const place = anchorPlaces.get(anchor.id);
     const end = place ? { entry: place.entry, offset: place.end } : markOf.get(noteFootnoteId(anchor.id, 0));
-    // A cross-reference not found reads as nothing, so the anchor text cannot match and the check fails closed.
     const shown = end === undefined ? [] : (expected.crossReferences ?? [])
       .filter((xref) => xref.story === 'body' && xref.entry === end.entry && xref.offset + xref.length <= end.offset)
       .slice(-count)
       .map((xref) => xref.shown);
-    return collapse(anchorShownText(anchor.node, shown.length === count ? shown : []));
+    return shown.length === count ? collapse(anchorShownText(anchor.node, shown)) : null;
   };
   // A JSON tuple, so no character in the text can make two places read alike.
   const placeKey = (paragraph: number, text: string, start: number, end: number): string =>
@@ -787,6 +787,7 @@ export async function notesCheck(
     wantComments.forEach((want, index) => {
       const got = readback.comments[index];
       if (!got) return;
+      if (want.text === null) out.push(`comment ${index + 1} is on an anchor whose cross-references the source projection does not place`);
       if (got.text === null || collapse(got.text) !== want.text) out.push(`comment ${index + 1} does not cover exactly its anchor ${JSON.stringify(want.text)}`);
       else if (got.text !== got.text.trim()) out.push(`comment ${index + 1} covers space outside its anchor ${JSON.stringify(want.text)}`);
       const gotPlace = got.start && got.end && got.start.paragraph === got.end.paragraph
@@ -794,6 +795,8 @@ export async function notesCheck(
         : null;
       if (want.place === null || gotPlace !== want.place) out.push(`comment ${index + 1} is not on its anchor ${JSON.stringify(want.text)} where the source places it`);
       if (collapse(got.body.join(' ')) !== want.body) out.push(`comment ${index + 1} does not read as its note`);
+      // A field's result reads back at the field's end, so a marker inside a field reads like one beside it (#1776).
+      if (got.insideField) out.push(`comment ${index + 1} opens, closes or is referenced inside a field instead of around it`);
       if (!got.reference) out.push(`comment ${index + 1} has no reference in the body`);
       else if (!got.end || got.reference.paragraph !== got.end.paragraph || got.reference.offset !== got.end.offset) out.push(`comment ${index + 1} is referenced away from the end of its anchor`);
     });
@@ -809,7 +812,8 @@ export async function notesCheck(
       if (JSON.stringify(got) !== JSON.stringify(want.paragraphs)) out.push(`footnote ${index + 1} does not read as note ${slot + 1} with its lead-in`);
       const reference = readback.footnoteReferences[index];
       const before = reference ? collapse((readback.paragraphs[reference.paragraph] ?? '').slice(0, reference.offset)) : '';
-      if (!before.endsWith(want.anchor)) out.push(`footnote ${index + 1} (note ${slot + 1}) is not referenced right after its anchor ${JSON.stringify(want.anchor)}`);
+      if (want.anchor === null) out.push(`footnote ${index + 1} (note ${slot + 1}) is on an anchor whose cross-references the source projection does not place`);
+      else if (!before.endsWith(want.anchor)) out.push(`footnote ${index + 1} (note ${slot + 1}) is not referenced right after its anchor ${JSON.stringify(want.anchor)}`);
     });
     return out;
   };
