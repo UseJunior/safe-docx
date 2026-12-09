@@ -1866,7 +1866,9 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
   // Only a paragraph with a TAB of its own with a leader prints a leader beside its words.
   const leaderEntries = new Set([...leaderAfterToken.keys(), ...leaderBeforeToken.keys()].map((index) => expected[index]!.entry));
   const leaderWordSet = new Set(expected.filter((token) => leaderEntries.has(token.entry)).map((token) => token.word));
-  const longestLeaderWord = Math.max(0, ...[...leaderWordSet].map((word) => Array.from(word).length));
+  // By iteration: a paragraph can hold more words than a call takes arguments.
+  let longestLeaderWord = 0;
+  for (const word of leaderWordSet) longestLeaderWord = Math.max(longestLeaderWord, Array.from(word).length);
   /** A word made only of leader characters ("..."), which a leader run can also spell. */
   const allLeader = (word: string) => word !== '' && Array.from(word).every((char) => sourceLeaders.has(char));
   /**
