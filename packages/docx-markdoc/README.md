@@ -983,10 +983,22 @@ package, determinism, read-back and brownfield-import checks:
   dash, so the raw text ends one line with `re-` and starts the next with
   `evaluate`. These are rejoined only when the dash token ends its raw line
   and the alignment left exactly the joined word missing at that place; the
-  certificate lists them under `knownGenerated.wrappedHyphens`. A stray dash,
-  or one whose joined form is not that source word, still fails, and so does
-  a word wrapped across a page break or one whose fragment the alignment
-  matched to a neighbouring word spelled the same. The certificate's `pdf.words.limitations` states what the comparison cannot
+  certificate lists them under `knownGenerated.wrappedHyphens`. The same
+  holds right before an opening parenthesis or bracket, as in the adjacent
+  alternatives `[Alpha][the Beta Company]` read back as `[Alpha]` and `[the`,
+  and right after a lone straight or curly opening quotation mark, as in the
+  defined term `(the "Lookback Date")` read back as `"` and `Lookback` (a
+  straight mark looks the same opening or closing, so only its spelling and
+  position count). A piece other than the last that is followed by a space
+  before its line ends is not rejoined.
+  Such a wrap can also cross one page break, past the next page's footer
+  region, when no repeated table header starts that page, the word holds no
+  footnote number and it neither starts nor ends a section or the document
+  (the repeated comparison must match the joined word to such a source word,
+  not to another spelled the same); the joined word counts on the page where
+  it starts. A stray dash, or one whose joined form is not that source word,
+  still fails, and so does a word whose fragment the alignment matched to a
+  neighbouring word spelled the same. The certificate's `pdf.words.limitations` states what the comparison cannot
   catch.
 - **Footnotes.** Each note read back from `word/footnotes.xml`, and where
   its reference sits, must match the source, with a negative control. The
