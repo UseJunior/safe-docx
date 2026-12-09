@@ -1111,8 +1111,10 @@ function paragraphLayoutRoundTrip(expected: SourceProjection, readback: Creation
   // aside only on a paragraph the oracle marks, so an authored keep that is missing and a keep anywhere else both fail.
   const found: BodyLayout[] = raw.map((entry, index) => {
     if (entry.layout === null || !wanted[index]?.generatedKeepNext || wanted[index]?.layout?.split(' ').includes('keepNext')) return entry;
-    const rest = entry.layout.split(' ').filter((part) => part !== 'keepNext').join(' ');
-    return { ...entry, layout: rest === '' ? null : rest };
+    const rest = entry.layout.split(' ').filter((part) => part !== 'keepNext');
+    // Read-back counts tab runs only beside another layout part, so with the keep set aside a count alone goes too
+    // (a page-numbered contents entry kept with a signer, #1781).
+    return { ...entry, layout: rest.every((part) => part.startsWith('tabRuns=')) ? null : rest.join(' ') };
   });
   const laidOut = (entries: readonly BodyLayout[]) => entries.filter((entry) => entry.layout !== null).length;
   if (laidOut(wanted) === 0 && laidOut(found) === 0) return undefined;

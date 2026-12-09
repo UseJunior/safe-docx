@@ -31,7 +31,10 @@ with a negative control.
 Without a render (`--no-pdf`, or LibreOffice or pdftotext missing without
 `--require-pdf`), `create` SHALL still build the document with every PAGEREF
 result empty, SHALL print a `TOC_PAGE_NUMBERS_NOT_CACHED` warning with the
-tag's line, and SHALL NOT mark any field dirty or set `w:updateFields`.
+tag's line, and SHALL NOT mark any field dirty or set `w:updateFields`. When a
+later render does not run after an earlier one did, the build published
+without `--require-pdf` SHALL be the first, with every PAGEREF result empty,
+and the same warning.
 
 The table-of-contents check SHALL expect the page-numbered instruction and,
 for each entry, its text, a tab and the cached number, its PAGEREF naming the
@@ -54,6 +57,7 @@ an edit and the pulled source keeps `{% toc page-numbers=true /%}`.
 - **WHEN** it is created with `--no-pdf`, or without PDF tools and without `--require-pdf`
 - **THEN** the DOCX SHALL be written with empty PAGEREF results, no dirty field and no `w:updateFields`, and a `TOC_PAGE_NUMBERS_NOT_CACHED` warning naming line 7
 - **AND** with `--require-pdf` and no PDF tools the build SHALL fail with `CREATION_PDF_FAILED`
+- **AND** a build whose second render does not run SHALL publish the first build, with empty page numbers and the warning
 
 #### Scenario: [SDX-MDOC-TOCPAGE-03] the cached page numbers come from the render and must match where each heading is printed
 - **GIVEN** a render that prints each heading on a fixed page, and one where Beta's cached number moves Beta's page

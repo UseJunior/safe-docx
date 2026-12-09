@@ -1602,7 +1602,8 @@ such as an unclosed tag, and headings below `###`.
   fields in Word recomputes the numbers. With `--no-pdf`, or without
   LibreOffice or pdftotext (and no `--require-pdf`), the DOCX is still built,
   every page number is empty, and the build warns
-  `TOC_PAGE_NUMBERS_NOT_CACHED`: the reader fills them by updating fields
+  `TOC_PAGE_NUMBERS_NOT_CACHED` (also when a later render does not run, as
+  none of the measured numbers is then confirmed): the reader fills them by updating fields
   (in Word, Update Field, then Update page numbers only). No field is marked
   dirty, so Word opens the file without a prompt. The certificate records the
   cached numbers (`tableOfContentsPages`), and `pull` rebuilds with them;

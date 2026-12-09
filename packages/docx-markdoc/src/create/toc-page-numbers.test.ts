@@ -162,6 +162,9 @@ describe('Traceability: page numbers in a created table of contents', () => {
       expect(plain.readback.tableOfContents?.instruction).toBe(' TOC \\f \\l "1-3" \\n ');
       expect(plain.readback.tableOfContents?.entries.map((entry) => entry.text)).toEqual(['ARTICLE I Alpha', 'ARTICLE II Beta', 'Fee Schedule']);
       expect(plain.certificate.tableOfContentsPages).toBeUndefined();
+      // A contents entry kept with a signer right after the table: the keep is set aside, its tab count with it.
+      const signed = await createDocumentFromMarkdoc('# T\n\n{% toc page-numbers=true /%}\n\n{% signer name="Jane Roe" /%}\n\nSee {% tc level=2 %}Index phrase{% /tc %} here.\n', { tableOfContentsPages: ['1'] });
+      expect(signed.certificate.passed).toBe(true);
       // The wrong number of page numbers, or a malformed attribute, is refused.
       await expect(createDocumentFromMarkdoc(SHORT, { tableOfContentsPages: ['2'] })).rejects.toThrow(/3 entries but 1 page numbers/u);
       await expect(createDocumentFromMarkdoc(SHORT.replace('page-numbers=true', 'page-numbers="yes"'))).rejects.toMatchObject({ code: 'INVALID_TOC' });
@@ -191,6 +194,17 @@ describe('Traceability: page numbers in a created table of contents', () => {
         expect(unrendered.warnings[0]).toMatchObject({ code: TOC_PAGE_NUMBERS_WARNING });
         expect(unrendered.warnings[0]!.message).toContain('missing tools');
         await expect(runCreateCommand([file, path.join(dir, 'out3'), '--require-pdf'], { renderTools: missing })).rejects.toMatchObject({ code: 'CREATION_PDF_FAILED' });
+        // A render that runs once and then not again (the tools gone): the first build, with no numbers, is published, with the warning.
+        let sofficeLookups = 0;
+        const vanishing = fakeRenderer(() => 3);
+        const flaky: PdfRenderTools = { resolve: (name) => ((name === 'soffice' ? (sofficeLookups += 1) : sofficeLookups) > 1 ? null : vanishing.resolve(name)), run: vanishing.run };
+        const halfway = await runCreateCommand([file, path.join(dir, 'out5')], { renderTools: flaky });
+        expect(sofficeLookups).toBe(2);
+        expect(halfway.pdf).toMatchObject({ status: 'not_run' });
+        expect(await cachedPages(halfway.created.docx)).toEqual(['', '', '']);
+        expect(await cachedPages(await readFile(halfway.outputs.docx))).toEqual(['', '', '']);
+        expect(halfway.created.certificate.tableOfContentsPages).toBeNull();
+        expect(halfway.warnings).toEqual([expect.objectContaining({ code: TOC_PAGE_NUMBERS_WARNING })]);
         // A source without page-numbers=true never warns.
         const plainFile = path.join(dir, 'plain.mdoc');
         await writeFile(plainFile, SHORT.replace(' page-numbers=true', ''));
@@ -242,6 +256,17 @@ describe('Traceability: page numbers in a created table of contents', () => {
       const lost = comparePdfWords(projection, pages.slice(0, 2), undefined, { locate: projection.tableOfContentsPageNumbers!.holders });
       expect(measuredTableOfContentsPages(lost)).toBeNull();
       expect(tableOfContentsPagesCheck(projection, lost, ['2', '3', '3'], 1).detail).toContain('was not found in the PDF');
+      // One unnumbered heading: its entry's leader is glued to the word its heading repeats, with or without a number.
+      const single = '# T\n\n{% toc page-numbers=true /%}\n\n## Alpha\n\nBody one.\n';
+      const unmeasured = projectSourceText(single);
+      const glued = comparePdfWords(unmeasured, ['T\nAlpha.............................\nAlpha\nBody one.\n'], undefined, { locate: unmeasured.tableOfContentsPageNumbers!.holders });
+      expect(glued.passed).toBe(true);
+      expect(glued.located).toEqual([{ entry: 2, page: 1, printed: '1' }]);
+      const measuredSingle = projectSourceText(single, { tableOfContentsPages: ['1'] });
+      expect(comparePdfWords(measuredSingle, ['T\nAlpha.......................1\nAlpha\nBody one.\n']).passed).toBe(true);
+      // A leader is still accepted only at a TAB of the source: glued to a body word, it is extra text.
+      expect(comparePdfWords(measuredSingle, ['T\nAlpha.......................1\nAlpha\nBody.....one.\n']).passed).toBe(false);
+      expect(comparePdfWords(measuredSingle, ['T\nAlpha.......................1\nAlpha.....\nBody one.\n']).passed).toBe(false);
       expect(samePages(['1'], ['1'])).toBe(true);
       expect(samePages(['1'], null)).toBe(false);
       // Roman front matter and a body restarting at 1: each page is numbered as its section numbers it.
@@ -308,6 +333,23 @@ describeWithLibreOffice('Traceability: page numbers in a created table of conten
         expect(pages[fees]!.split('\n').find((line) => /^\d+$/u.test(line.trim()))?.trim()).toBe(cached[12]);
         // The contents page shows each cached number after a dot leader.
         expect(pages[0]).toMatch(new RegExp(`Section 1\\.01 Section Heading 1\\.1\\.{3,}${cached[1]}`, 'u'));
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    },
+    120_000,
+  );
+
+  test.openspec('[SDX-MDOC-TOCPAGE-03] the cached page numbers come from the render and must match where each heading is printed')(
+    'Scenario: a real LibreOffice PDF of one unnumbered heading, whose entry repeats the heading word, passes the PDF word check',
+    async () => {
+      const dir = await scratch('sdx-toc-pages-single-');
+      try {
+        const file = path.join(dir, 'single.mdoc');
+        await writeFile(file, '# T\n\n{% toc page-numbers=true /%}\n\n## Alpha\n\nBody one.\n');
+        const result = await runCreateCommand([file, path.join(dir, 'out'), '--require-pdf']);
+        expect(result.pdf).toMatchObject({ status: 'passed', words: { passed: true }, tableOfContentsPages: { passed: true } });
+        expect(await cachedPages(result.created.docx)).toEqual(['1']);
       } finally {
         await rm(dir, { recursive: true, force: true });
       }

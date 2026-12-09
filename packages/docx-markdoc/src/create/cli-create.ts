@@ -860,6 +860,7 @@ async function createLocked(
       // prints every heading where its DOCX already says.
       let tocPages: TableOfContentsPagesCheck | undefined;
       if (created.lowering.tableOfContentsPages && attempt.verdict.status === 'passed') {
+        const firstBuild = created;
         for (;;) {
           const measured = measuredTableOfContentsPages(attempt.words);
           const cached = created.lowering.tableOfContentsPages?.cached ?? null;
@@ -869,6 +870,12 @@ async function createLocked(
           round += 1;
           attempt = await renderBuild(created, round);
           if (attempt.verdict.status !== 'passed') break;
+        }
+        if (attempt.verdict.status === 'not_run' && created !== firstBuild) {
+          // A later render that did not run confirms none of the numbers its build caches: without --require-pdf the
+          // first build, with no page numbers, is the one published, with the warning below.
+          created = firstBuild;
+          await writeFile(staged(outputs.docx), created.docx);
         }
         if (attempt.verdict.status === 'passed') tocPages = tableOfContentsPagesCheck(attempt.projection, attempt.words, created.lowering.tableOfContentsPages?.cached ?? [], round);
       }
