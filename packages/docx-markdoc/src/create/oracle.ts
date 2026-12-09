@@ -1863,11 +1863,60 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
    */
   const sourceLeaders = new Set([...leaderAfterToken.values(), ...leaderBeforeToken.values()].join(''));
   const sourceWordSet = new Set(expected.map((token) => token.word));
-  /** A token's pieces between and around its runs of leader characters, or undefined when it has none beside other text. */
+  // Only a paragraph with a TAB of its own with a leader prints a leader beside its words.
+  const leaderEntries = new Set([...leaderAfterToken.keys(), ...leaderBeforeToken.keys()].map((index) => expected[index]!.entry));
+  const leaderWordSet = new Set(expected.filter((token) => leaderEntries.has(token.entry)).map((token) => token.word));
+  /**
+   * A token's pieces, word pieces and runs of leader characters in turn, or undefined when it is a source word or
+   * holds no leader beside other text. A source word may hold leader characters itself ("1.1", "Alpha."), so the
+   * cuts are chosen to cover the most characters with words of paragraphs that have a TAB with a leader, then with
+   * the fewest leader runs
+   * ("1.1.....1" as "1.1", ".....", "1"; "Alpha......" as "Alpha.", ".....").
+   */
   const leaderPieces = (word: string): string[] | undefined => {
     if (sourceWordSet.has(word)) return undefined;
-    const pieces = word.split(new RegExp(`([${[...sourceLeaders].join('').replace(/[\\\]^-]/gu, '\\$&')}]+)`, 'u')).filter(Boolean);
-    return pieces.length > 1 ? pieces : undefined;
+    const chars = Array.from(word);
+    const isLeader = (char: string) => sourceLeaders.has(char);
+    if (!chars.some(isLeader)) return undefined;
+    const leadersBefore = [0];
+    for (const char of chars) leadersBefore.push(leadersBefore.at(-1)! + (isLeader(char) ? 1 : 0));
+    // Cuts only at the ends of the token and beside a leader character.
+    const cuts = [...new Set([0, chars.length, ...chars.flatMap((char, at) => (isLeader(char) ? [at, at + 1] : []))])].sort((a, b) => a - b);
+    type Best = { covered: number; runs: number; from: number; kind: 'word' | 'leader' } | undefined;
+    // best[k][kind]: the best cut of the first cuts[k] characters whose last piece is of that kind.
+    const best: Array<{ word: Best; leader: Best }> = cuts.map(() => ({ word: undefined, leader: undefined }));
+    const better = (a: Best, covered: number, runs: number) => a === undefined || covered > a.covered || (covered === a.covered && runs < a.runs);
+    for (let j = 1; j < cuts.length; j += 1) {
+      for (let i = 0; i < j; i += 1) {
+        const from = cuts[i]!;
+        const to = cuts[j]!;
+        const piece = chars.slice(from, to).join('');
+        // A word piece follows a leader run or starts the token.
+        const afterLeader = i === 0 ? { covered: 0, runs: 0 } : best[i]!.leader;
+        if (afterLeader) {
+          const covered = afterLeader.covered + (leaderWordSet.has(piece) ? to - from : 0);
+          if (better(best[j]!.word, covered, afterLeader.runs)) best[j]!.word = { covered, runs: afterLeader.runs, from: i, kind: 'word' };
+        }
+        // A leader run follows a word piece or starts the token.
+        const afterWord = i === 0 ? { covered: 0, runs: 0 } : best[i]!.word;
+        if (afterWord && leadersBefore[to]! - leadersBefore[from]! === to - from) {
+          if (better(best[j]!.leader, afterWord.covered, afterWord.runs + 1)) best[j]!.leader = { covered: afterWord.covered, runs: afterWord.runs + 1, from: i, kind: 'leader' };
+        }
+      }
+    }
+    const last = best.length - 1;
+    const end = [best[last]!.word, best[last]!.leader].reduce<Best>((a, b) => (b && better(a, b.covered, b.runs) ? b : a), undefined);
+    if (!end || end.runs === 0) return undefined;
+    const pieces: string[] = [];
+    let at = last;
+    let kind: 'word' | 'leader' = end.kind;
+    while (at > 0) {
+      const step = best[at]![kind]!;
+      pieces.unshift(chars.slice(cuts[step.from]!, cuts[at]!).join(''));
+      at = step.from;
+      kind = kind === 'word' ? 'leader' : 'word';
+    }
+    return pieces;
   };
   const unexplainedCount = (ops: ReadonlyArray<Op<ExpectedToken, PdfPiece>>) => ops.filter((op) => op.kind !== 'equal').length;
   const leastUnexplained = (
@@ -1908,7 +1957,60 @@ export function comparePdfWords(source: SourceProjection, pageTexts: readonly st
     }
     const refit = piecesFit(whole, expected, pdf);
     const reexplained = explainLeaders(refit.ops, pdf);
-    return unexplainedCount(reexplained) < unexplainedCount(explained) ? { ops: reexplained, markSplits: refit.markSplits } : { ops: explained, markSplits: found.markSplits };
+    return unexplainedCount(reexplained) < unexplainedCount(explained)
+      ? { ops: widenUnexplained(refit.ops, reexplained, pdf), markSplits: refit.markSplits }
+      : { ops: widenUnexplained(found.ops, explained, pdf), markSplits: found.markSplits };
+  };
+  /**
+   * The last resort for a spelling still read two ways ("Alpha........." as "Alpha" or "Alpha." and a leader): in
+   * the alignment before leaders are explained, where every source word and PDF token appears once, each run of
+   * operations left unexplained takes in up to WIDEN matched words on each side, read as missing and extra again,
+   * and `explainLeaders` reads the whole alignment again; the result is kept only when fewer operations stay
+   * unexplained, so every word it matches passes `explainLeaders`' own rules. Bounded by MAX_WIDENINGS readings.
+   */
+  const WIDEN = 6;
+  const MAX_WIDENINGS = 200;
+  const touchesLeader = (op: Op<ExpectedToken, PdfPiece>) => op.kind !== 'insert' && (leaderAfterToken.has(op.ai!) || leaderBeforeToken.has(op.ai!) || leaderAfterToken.has(op.ai! - 1));
+  const widenUnexplained = (raw: Array<Op<ExpectedToken, PdfPiece>>, explainedRaw: Array<Op<ExpectedToken, PdfPiece>>, pdf: readonly PdfPiece[]): Array<Op<ExpectedToken, PdfPiece>> => {
+    let current = raw;
+    let explained = explainedRaw;
+    let cursor = 0;
+    for (let attempts = 0; attempts < MAX_WIDENINGS;) {
+      // Where, in the alignment before explanation, the next operation left unexplained sits.
+      const position = new Map<string, number>();
+      current.forEach((op, index) => {
+        if (op.kind === 'delete') position.set(`d${op.ai}`, index);
+        if (op.kind === 'insert') position.set(`i${op.bi}`, index);
+      });
+      const pending = explained.flatMap((op) => (op.kind === 'equal' ? [] : [position.get(op.kind === 'delete' ? `d${op.ai}` : `i${op.bi}`)!])).filter((index) => index >= cursor).sort((a, b) => a - b);
+      if (pending.length === 0) break;
+      const at = pending[0]!;
+      let end = at;
+      while (end < current.length && current[end]!.kind !== 'equal') end += 1;
+      let improved = false;
+      for (let width = 1; width <= WIDEN && attempts < MAX_WIDENINGS && !improved; width += 1) {
+        let left = at;
+        while (left > 0 && current[left - 1]!.kind !== 'equal') left -= 1;
+        for (let taken = 0; left > 0 && taken < width; left -= 1) if (current[left - 1]!.kind === 'equal') taken += 1;
+        let right = end;
+        for (let taken = 0; right < current.length && taken < width; right += 1) if (current[right]!.kind === 'equal') taken += 1;
+        const window = current.slice(left, right);
+        if (!window.some(touchesLeader)) continue;
+        attempts += 1;
+        const apart = window.flatMap((op): Array<Op<ExpectedToken, PdfPiece>> => (op.kind === 'equal' ? [{ kind: 'delete', a: op.a, ai: op.ai }, { kind: 'insert', b: op.b, bi: op.bi }] : [op]));
+        // Missing words before extra tokens within the window, each in order, as the alignment writes a run.
+        const candidate = [...current.slice(0, left), ...apart.filter((op) => op.kind === 'delete'), ...apart.filter((op) => op.kind === 'insert'), ...current.slice(right)];
+        const reread = explainLeaders(candidate, pdf);
+        if (unexplainedCount(reread) < unexplainedCount(explained)) {
+          current = candidate;
+          explained = reread;
+          improved = true;
+          cursor = left;
+        }
+      }
+      if (!improved) cursor = end;
+    }
+    return explained;
   };
   type Evaluation = { result: PdfWordComparison; extraIdx: number[]; pdf: PdfPiece[]; ops: Array<Op<ExpectedToken, PdfPiece>> | null };
   const evaluate = (read: readonly PdfToken[], split: ReturnType<typeof joinSplitRows>, recovered: Recovered): Evaluation => {
