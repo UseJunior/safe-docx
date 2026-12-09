@@ -1207,6 +1207,30 @@ such as an unclosed tag, and headings below `###`.
     `ARTICLE II(a)` and LibreOffice `Section 2.01(a)`. Relative xrefs to
     other targets may sit among such clauses (measured in
     `scripts/oracle/word/evidence/issue-1284-word-16.114.json`).
+- `{% xref to="s-org" number="bare" /%}` shows the number of a numbered
+  heading, or of a clause under a Section, without the word of its label, so one word can stand before several numbers:
+  `Sections {% xref to="s-org" number="bare" /%} and {% xref to="s-auth" number="bare" /%}`
+  reads "Sections 1.01 and 1.02". It is Word's `\t` switch on the full
+  number (` REF s_org \w \t \h `), which suppresses the label's words and
+  keeps its numbers and delimiters: a Section reads `1.01`, an Article
+  `II` and a clause under a Section `1.02(b)(iii)`. Each is a live REF field in the profile's cross-reference character
+  style, and it follows a renumbering once fields are updated. Only a heading
+  numbered by `heading-numbers: legal`, or a clause under one, has a word to drop: a bare xref to a
+  list item or a run-in paragraph fails with `XREF_BARE_WITHOUT_LABEL_WORD`
+  (use the default full number, which is the same), and `number="bare"`
+  takes no `format`. Word 16.115 gives these numbers both as
+  cached and after a field update that renumbers the targets
+  (`scripts/oracle/word/evidence/issue-1759-word-16.115.json`). A bare xref
+  to a clause directly under an Article, before any Section, fails with
+  `XREF_BARE_CLAUSE_UNSUPPORTED`: Word's result there is not verified.
+  LibreOffice ignores `\t` and shows the full number, so a document opened
+  there reads "Sections Section 1.01 and Section 1.02". The PDF `create`
+  renders is therefore made from a copy of the DOCX in which each bare REF
+  field is replaced by its cached text; the PDF reads "Sections 1.01 and
+  1.02", and the word check expects that. The delivered DOCX keeps the live
+  fields. The verification record's `pdf.renderCopy` and the summary line
+  give the number of fields replaced, so the PDF is not taken as
+  LibreOffice's own rendering of those fields.
 - `{% xref to="purchase-price-adjustment" show="text" /%}` shows the target's
   text instead of its number. This is a REF field with no number switch
   (` REF purchase_price_adjustment \h `), the field Word's Insert >

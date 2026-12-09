@@ -7,6 +7,7 @@ import { CliUsageError, DocxMarkdocError } from '../errors.js';
 import { isOption } from '../cli-options.js';
 import { createDocumentFromMarkdoc, type CreatedDocument, type CrossReferenceCheck } from './create.js';
 import { lowerCreationMarkdoc, NUMPAGES_FIELD_TOKEN, PAGE_FIELD_TOKEN, type CreationLowering } from './lower.js';
+import { bareReferenceRenderCopy } from './render-copy.js';
 import { capitalsAsShown, comparePdfWords, projectSourceText, type PdfWordComparison } from './oracle.js';
 import type { NotesCheck } from './create.js';
 import { bareCrossReferenceError, type BareCrossReference } from './bare-references.js';
@@ -38,7 +39,16 @@ export type CreateCliArgs = {
 };
 
 /** The PDF verdict as recorded: page texts are dropped, and `words` holds the word-level comparison when the PDF rendered. */
-export type RecordedPdfVerdict = Omit<PlainPdfVerdict, 'pageTexts' | 'layoutPageTexts'> & { words?: PdfWordComparison };
+export type RecordedPdfVerdict = Omit<PlainPdfVerdict, 'pageTexts' | 'layoutPageTexts'> & { words?: PdfWordComparison; renderCopy?: PdfRenderCopyRecord };
+
+/**
+ * Set when the PDF was rendered from a copy of the DOCX rather than the DOCX
+ * itself: LibreOffice ignores REF's `\t` switch, so each bare reference field
+ * (`{% xref number="bare" /%}`) was replaced in the copy by its cached text.
+ * Those numbers in the PDF are create's cached text, not LibreOffice's own
+ * rendering of the fields; the delivered DOCX keeps them as live fields.
+ */
+export type PdfRenderCopyRecord = { substitutedBareReferenceFields: number; note: string };
 
 export type CreateCliResult = {
   outputs: { docx: string; text: string; certificate: string; pdf?: string };
@@ -140,13 +150,17 @@ async function existingKind(target: string): Promise<'file' | 'symlink' | 'other
  * cross-reference shows LibreOffice's form of its number. LibreOffice
  * recalculates REF fields on load and keeps the period of `1.` before `(`, so
  * Word's cached `2(b)` renders as `2.(b)` (see
- * scripts/oracle/word/evidence/issue-1236-word-16.114.json).
+ * scripts/oracle/word/evidence/issue-1236-word-16.114.json). A bare
+ * reference (`\t`) is not a field in the copy LibreOffice renders: create
+ * replaces it there with its cached text (`bareReferenceRenderCopy`), so it
+ * shows as cached.
  */
 function paragraphsAsLibreOfficeRenders(readback: CreatedDocument['readback']): string[] {
   const inserts = new Map<number, Array<{ offset: number; text: string }>>();
   const add = (paragraph: number, offset: number, text: string) => inserts.set(paragraph, [...(inserts.get(paragraph) ?? []), { offset, text }]);
   readback.footnoteReferences.forEach(({ paragraph, offset }, index) => add(paragraph, offset, String(index + 1)));
   for (const { paragraph, offset, text, instruction } of readback.crossReferences ?? []) {
+    if (/\\t\b/u.test(instruction)) continue;
     // Only a full-context number, or a relative one that keeps its first
     // level ("2(b)"), has the period; a text reference shows its target's
     // text, which may itself start with "401(k)".
@@ -678,9 +692,9 @@ async function createInOutputDir(
 }
 
 /** Drop the bulky per-page text from a PDF verdict before recording it. */
-function recordedPdf(verdict: PlainPdfVerdict, words?: PdfWordComparison): RecordedPdfVerdict {
+function recordedPdf(verdict: PlainPdfVerdict, words?: PdfWordComparison, renderCopy?: PdfRenderCopyRecord): RecordedPdfVerdict {
   const { pageTexts: _pageTexts, layoutPageTexts: _layoutPageTexts, ...rest } = verdict;
-  return { ...rest, ...(words ? { words } : {}) };
+  return { ...rest, ...(words ? { words } : {}), ...(renderCopy ? { renderCopy } : {}) };
 }
 
 /**
@@ -782,18 +796,34 @@ async function createLocked(
     produced.set(outputs.docx, staged(outputs.docx));
     let pdf: CreateCliResult['pdf'] = { status: 'skipped' };
     if (options.pdf) {
+      // LibreOffice ignores REF's \t, so the PDF is rendered from a copy whose bare reference fields hold their cached text.
+      const renderCopy = await bareReferenceRenderCopy(created.docx);
+      let renderInput = staged(outputs.docx);
+      if (renderCopy.substitutedBareReferenceFields > 0) {
+        // Its own subdirectory, so no output name (the stem comes from the source file) can coincide with it.
+        const renderDirectory = path.join(staging, 'pdf-render');
+        await mkdir(renderDirectory);
+        renderInput = path.join(renderDirectory, 'render-copy.docx');
+        await writeFile(renderInput, renderCopy.docx, { flag: 'wx' });
+      }
+      const substitutionRecord: PdfRenderCopyRecord | undefined = renderCopy.substitutedBareReferenceFields === 0 ? undefined : {
+        substitutedBareReferenceFields: renderCopy.substitutedBareReferenceFields,
+        note: `${plural(renderCopy.substitutedBareReferenceFields, 'bare reference field')} (REF \\t) ${renderCopy.substitutedBareReferenceFields === 1 ? 'was' : 'were'} replaced by cached text in the copy of the DOCX prepared for the PDF render, because LibreOffice ignores \\t; a PDF made from that copy does not independently render those fields, and the DOCX create writes keeps them as live fields.`,
+      };
       const verdict = await renderPlainPdf({
-        docxPath: staged(outputs.docx),
+        docxPath: renderInput,
         outputPdfPath: staged(outputs.pdf),
         requiredText: requiredPdfText(created),
         ...(deps.renderTools ? { tools: deps.renderTools } : {}),
       });
+      // Recorded whenever a render with the copy was attempted, not when the PDF tools are missing.
+      const renderCopyRecord = verdict.status === 'not_run' ? undefined : substitutionRecord;
       if (verdict.status === 'failed' || (verdict.status === 'not_run' && options.requirePdf)) {
-        throw new DocxMarkdocError('CREATION_PDF_FAILED', `PDF check ${verdict.status}: ${verdict.reason ?? 'unknown'}${verdict.missingText ? ` (missing: ${verdict.missingText.join(' | ')})` : ''}.`, recordedPdf(verdict));
+        throw new DocxMarkdocError('CREATION_PDF_FAILED', `PDF check ${verdict.status}: ${verdict.reason ?? 'unknown'}${verdict.missingText ? ` (missing: ${verdict.missingText.join(' | ')})` : ''}.`, recordedPdf(verdict, undefined, renderCopyRecord));
       }
       // Every source word must reach the PDF text layer, and the PDF may add only known generated text.
       const words = verdict.status === 'passed' ? comparePdfWords(projectSourceText(source, { reader: 'libreoffice', notes: notesOptionsOf(options), ...(profile === undefined ? {} : { profile }) }), verdict.pageTexts ?? [], verdict.layoutPageTexts) : undefined;
-      pdf = recordedPdf(verdict, words);
+      pdf = recordedPdf(verdict, words, renderCopyRecord);
       if (words && !words.passed) {
         const first = words.missing[0] ?? words.unexplainedExtra[0];
         throw new DocxMarkdocError(
@@ -858,7 +888,7 @@ async function createLocked(
       `brownfield ok (${checks.brownfield.anchoredParagraphs} anchored)`,
       `round trip ok (${checks.roundTrip.body.expected} paragraphs; negative controls ok)`,
       ...(checks.roundTrip.paragraphLayout ? [`paragraph layout ok (${plural(checks.roundTrip.paragraphLayout.paragraphs.actual, 'paragraph')}; ${controlsSummary({ 'read-back': checks.readback.layouts?.negativeControlDetected ?? 'not applicable', 'changed layout': checks.roundTrip.paragraphLayout.negativeControls.changedLayout, 'dropped paragraph': checks.roundTrip.paragraphLayout.negativeControls.droppedParagraph, 'moved layout': checks.roundTrip.paragraphLayout.negativeControls.movedLayout })})`] : []),
-      pdf.status === 'skipped' ? 'pdf skipped' : `pdf ${pdf.status}${'pageCount' in pdf && pdf.pageCount ? ` (${pdf.pageCount} pages)` : ''}${pdf.status === 'not_run' ? ` (${pdf.reason})` : ''}${'words' in pdf && pdf.words ? `; pdf words ok (${pdf.words.expectedWords} source words)` : ''}`,
+      pdf.status === 'skipped' ? 'pdf skipped' : `pdf ${pdf.status}${'pageCount' in pdf && pdf.pageCount ? ` (${pdf.pageCount} pages)` : ''}${pdf.status === 'not_run' ? ` (${pdf.reason})` : ''}${'words' in pdf && pdf.words ? `; pdf words ok (${pdf.words.expectedWords} source words)` : ''}${'renderCopy' in pdf && pdf.renderCopy ? `; pdf rendered from a copy with ${plural(pdf.renderCopy.substitutedBareReferenceFields, 'bare reference field')} replaced by cached text` : ''}`,
       ...(overwritten?.pulled ? [`replaced the edited ${path.basename(outputs.docx)} that pull reconciled into this source; its previous bytes (sha256 ${overwritten.sha256}) are kept in ${overwritten.docx}`] : []),
       ...(overwritten && !overwritten.pulled ? [`WARNING: overwrote an edited ${path.basename(outputs.docx)} (${overwritten.reason}); its previous bytes (sha256 ${overwritten.sha256}) are kept in ${overwritten.docx}`] : []),
     ].join('; ');

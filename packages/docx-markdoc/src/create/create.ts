@@ -277,7 +277,7 @@ export type CrossReferenceCheck = CreationCheck & {
 };
 
 /** The number switch of each `{% xref number="…" %}` form. */
-const NUMBER_SWITCHES: Record<SourceCrossReference['number'], string> = { full: '\\w', paragraph: '\\n', relative: '\\r' };
+const NUMBER_SWITCHES: Record<SourceCrossReference['number'], string> = { full: '\\w', paragraph: '\\n', relative: '\\r', bare: '\\w \\t' };
 
 /** The REF instruction an `{% xref /%}` must become: a number switch for a number, none for text. */
 function expectedInstruction(xref: SourceCrossReference): string {

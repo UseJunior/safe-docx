@@ -351,7 +351,15 @@ export type FieldSpec = {
  *   Article's next clause. A relative reference in a footnote is refused
  *   when a footnote paragraph is numbered by its target's list: Word then
  *   counts from the footnotes' own paragraphs of that list, which is not
- *   modelled.
+ *   modelled. `bare` (`\w \t`) gives the full-context number without the
+ *   words of its level texts ("1.01" for "Section 1.01", "1.02(b)(iii)" for
+ *   "Section 1.02(b)(iii)", "II" for "ARTICLE II"), so a writer can put one
+ *   word before several numbers ("Sections 1.01 and 1.02"); a level text with
+ *   other literal characters, or a number in a word or ordinal format, is
+ *   refused. This cached result follows § 17.16.5.51's definition of `\t`
+ *   ("suppress non-delimiter and non-numerical text"); Word's after-update
+ *   result is not yet measured. LibreOffice ignores `\t` and shows the
+ *   full-context number.
  * - `show: 'text'`: the target's bookmarked text, as `REF <bookmark> \h`
  *   with no number switch, the instruction Word's Insert > Cross-reference
  *   writes for "Bookmark text". The cached result is a copy of the target
@@ -372,7 +380,7 @@ export type CrossReferenceSpec = {
   bookmark: string;
   /** Defaults to 'number'. */
   show?: CrossReferenceShow;
-  /** For `show: 'number'`: defaults to 'fullContext' (`\w`); 'paragraph' is `\n`, 'relative' is `\r`. */
+  /** For `show: 'number'`: defaults to 'fullContext' (`\w`); 'paragraph' is `\n`, 'relative' is `\r`, 'bare' is `\w \t`. */
   number?: CrossReferenceNumber;
   /**
    * For `show: 'number'`: a declared character style, written as `w:rStyle`
@@ -388,14 +396,14 @@ export type CrossReferenceSpec = {
 /**
  * What a cross-reference shows; see {@link CrossReferenceSpec}. Each value is
  * one REF instruction shape, so a reader can tell them apart: a number switch
- * (`\w`, `\n`, `\r`) for 'number', none for 'text'.
+ * (`\w`, `\n`, `\r`, `\w \t`) for 'number', none for 'text'.
  */
 export const CROSS_REFERENCE_SHOWS = ['number', 'text'] as const;
 
 export type CrossReferenceShow = (typeof CROSS_REFERENCE_SHOWS)[number];
 
 /** The number a number cross-reference shows; see {@link CrossReferenceSpec}. */
-export const CROSS_REFERENCE_NUMBERS = ['fullContext', 'paragraph', 'relative'] as const;
+export const CROSS_REFERENCE_NUMBERS = ['fullContext', 'paragraph', 'relative', 'bare'] as const;
 
 export type CrossReferenceNumber = (typeof CROSS_REFERENCE_NUMBERS)[number];
 

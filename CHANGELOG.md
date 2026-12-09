@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- `docx-markdoc create` writes bare legal numbers for grouped references
+  (#1759). With `heading-numbers: legal`, `{% xref number="bare" /%}` shows an
+  Article's or Section's number without its label word, so
+  `Sections {% xref to="s-org" number="bare" /%} and {% xref to="s-auth" number="bare" /%}`
+  reads "Sections 1.01 and 1.02" instead of repeating "Section". Each is a
+  live ` REF <name> \w \t \h ` field in the cross-reference character
+  style; an Article reads `II`. A bare xref to a list item or run-in
+  paragraph, whose number has no word, fails with
+  `XREF_BARE_WITHOUT_LABEL_WORD`. A clause under a Section reads
+  `1.02(b)(iii)`; Word 16.115 gives the same numbers after a field update
+  that renumbers them. A bare xref to a clause directly under an Article,
+  which Word was not checked for, fails with `XREF_BARE_CLAUSE_UNSUPPORTED`.
+  LibreOffice ignores `\t`, so `create` renders the PDF from a copy in which
+  each bare REF field is replaced by its cached text, and the PDF reads
+  "Sections 1.01 and 1.02"; the delivered DOCX keeps the live fields, and
+  the verification record (`pdf.renderCopy`) and summary give how many fields
+  were replaced. docx-core's `CrossReferenceSpec` gains `number: 'bare'`.
+
 - `docx-markdoc create` allows a `{% ntd %}` anchor inside another anchor,
   such as a note on a whole party description and a narrower note on
   `[Delaware]` within it. It failed with `INVALID_NTD: {% ntd %} may hold only
