@@ -52,9 +52,10 @@ label for a heading, and typing the numbers as text loses the live field
   reference never takes the style, and with `style="none"` the label would be
   plain text. Those, and a label value that is not one line of showable text
   without edge whitespace or tag delimiters, fail with
-  `INVALID_CROSS_REFERENCE`; a raw control character, tab or line break in
-  the source is refused earlier for the whole source (`INVALID_CHARACTER` or
-  `INVALID_CREATION_MARKDOC`). The oracle,
+  `INVALID_CROSS_REFERENCE`, except that a raw control character a Word
+  document cannot hold fails earlier for the whole source
+  (`INVALID_CHARACTER`) and a raw tab or line break inside the quotes fails
+  to parse (`INVALID_CREATION_MARKDOC`). The oracle,
   read-back, notes and style checks read the label as text before the field;
   `pull` keeps it.
 

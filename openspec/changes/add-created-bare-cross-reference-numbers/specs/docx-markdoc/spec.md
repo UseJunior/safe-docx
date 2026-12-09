@@ -85,11 +85,13 @@ whitespace, starts or ends with whitespace, holds a control character, tab,
 line or paragraph separator, lone surrogate, U+FFFE or U+FFFF, a Markdoc tag
 delimiter (`{%` or `%}`), or, under `fill-ins: brackets`, a bracket, SHALL
 fail with `INVALID_CROSS_REFERENCE`
-before any output, in `create` and in `validate --create` alike. This applies
-to the parsed attribute value (a line break or tab written as the Markdoc
-escape `\n` or `\t`); a raw control character, tab or line break in the
-source is refused earlier for the whole source, with `INVALID_CHARACTER` or
-`INVALID_CREATION_MARKDOC`, also before any output.
+before any output, in `create` and in `validate --create` alike, whether the character is
+written raw or as a Markdoc escape (`\n`, `\t`), with two exceptions that
+fail earlier, also before any output: a raw control character a Word document
+cannot hold (U+0000 to U+0008, U+000B, U+000C, U+000E to U+001F) is refused
+for the whole source with `INVALID_CHARACTER`, and a raw tab, line feed or
+carriage return inside the quoted label fails to parse with
+`INVALID_CREATION_MARKDOC`.
 
 Every check that rebuilds what the document shows SHALL read the label and
 its space as text before the field: the round-trip oracle's projection, the
@@ -115,9 +117,9 @@ the label, an attribute value, as typed text.
 - **AND** without the profile no run SHALL carry a character style and every check SHALL pass, and the `create --help` grammar SHALL describe `label`
 
 #### Scenario: [SDX-MDOC-XREFBARE-09] a label on another form, or one that is not one line of text, fails before any output
-- **GIVEN** a label on a full, paragraph and relative number, on `show="text"` and with `style="none"`, and labels that are empty, whitespace, padded, hold a line break, a tab, a line separator or a tag delimiter, and a bracket under `fill-ins: brackets`
+- **GIVEN** a label on a full, paragraph and relative number, on `show="text"` and with `style="none"`, and labels that are empty, whitespace, padded, hold a line break or tab written as an escape, a raw line separator or a tag delimiter, and a bracket under `fill-ins: brackets`, and a raw BEL (U+0007) in a label
 - **WHEN** each is created and validated with `validate --create`
-- **THEN** each SHALL fail with `INVALID_CROSS_REFERENCE`, with no output written, and a raw control character in the source with `INVALID_CHARACTER`
+- **THEN** each SHALL fail with `INVALID_CROSS_REFERENCE`, with no output written, except the raw BEL, which SHALL fail with `INVALID_CHARACTER`
 - **AND** a bracket in a label without `fill-ins: brackets` SHALL build
 
 #### Scenario: [SDX-MDOC-XREFBARE-10] a labelled bare reference inside a note-to-draft anchor is placed in every notes mode
