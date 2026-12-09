@@ -484,6 +484,22 @@ describe('Traceability: independent round-trip oracle for created documents', ()
       const opened: SourceProjection = { body: [{ text: 'Start', section: 0 }, { text: 're-evaluate End.', section: 1 }], footers: [['A'], ['B']] };
       expect(comparePdfWords(opened, ['A\nStart\n', 'B\nre-evaluate End.\n']).passed).toBe(true);
       expect(comparePdfWords(opened, ['A\nStart re-\n', 'B\nevaluate End.\n']).passed).toBe(false);
+      // A page break right after an opening quotation mark, before the defined term (#1777, seen in a real agreement): page 1 ends with a lone '"', page 2 starts with its footer, then the term.
+      const term: SourceProjection = { body: [{ text: 'Start.' }, { text: 'The period ending on the date (the "Lookback Date") applies.' }, { text: 'End.' }], footers: [[PAGE_NUMBER_FIELD]] };
+      expect(comparePdfWords(term, pages('The period ending on the date (the "', 'Lookback Date") applies.'))).toMatchObject({ passed: true, missing: [], unexplainedExtra: [], footerMismatches: [], knownGenerated: { wrappedHyphens: [{ page: 1, words: '" Lookback' }] } });
+      // The same wrap at a line end on one page, and curly quotation marks, match too.
+      expect(comparePdfWords(term, ['1\nStart.\nThe period ending on the date (the "\nLookback Date") applies.\nEnd.\n'])).toMatchObject({ passed: true, knownGenerated: { wrappedHyphens: [{ page: 1, words: '" Lookback' }] } });
+      const curly: SourceProjection = { body: [{ text: 'Start.' }, { text: 'The period (the “Lookback Date”) applies.' }, { text: 'End.' }], footers: [[PAGE_NUMBER_FIELD]] };
+      expect(comparePdfWords(curly, pages('The period (the “', 'Lookback Date”) applies.'))).toMatchObject({ passed: true, knownGenerated: { wrappedHyphens: [{ page: 1, words: '“ Lookback' }] } });
+      // Negative controls: a changed term, a dropped quotation mark, a stray quotation mark and a visible gap after the mark still fail.
+      expect(comparePdfWords(term, pages('The period ending on the date (the "', 'Lookahead Date") applies.'))).toMatchObject({ passed: false, missing: [{ words: '"Lookback' }], knownGenerated: { wrappedHyphens: [] } });
+      expect(comparePdfWords(term, pages('The period ending on the date (the', 'Lookback Date") applies.')).passed).toBe(false);
+      const unquoted: SourceProjection = { body: [{ text: 'Start.' }, { text: 'The period ending on the date (the Lookback Date) applies.' }, { text: 'End.' }], footers: [[PAGE_NUMBER_FIELD]] };
+      expect(comparePdfWords(unquoted, pages('The period ending on the date (the "', 'Lookback Date) applies.'))).toMatchObject({ passed: false, unexplainedExtra: [{ words: '"' }], knownGenerated: { wrappedHyphens: [] } });
+      expect(comparePdfWords(term, ['1\nStart.\nThe period ending on the date (the " Lookback Date") applies.\nEnd.\n'])).toMatchObject({ passed: false, knownGenerated: { wrappedHyphens: [] } });
+      // Control: a source that spaces the mark from the word matches it across the break with nothing rejoined.
+      const spacedMark: SourceProjection = { body: [{ text: 'Start.' }, { text: 'The period ending on the date (the " Lookback Date") applies.' }, { text: 'End.' }], footers: [[PAGE_NUMBER_FIELD]] };
+      expect(comparePdfWords(spacedMark, pages('The period ending on the date (the "', 'Lookback Date") applies.'))).toMatchObject({ passed: true, knownGenerated: { wrappedHyphens: [] } });
       // The word joined across the break must match a source word that may cross one, not another word spelled the same (peer review round 3).
       const twiceSectioned: SourceProjection = { body: [{ text: 'Start re-eval-uate', section: 0 }, { text: 'new-section re-eval-uate End', section: 1 }], footers: [['A'], ['B']] };
       expect(comparePdfWords(twiceSectioned, ['A\nStart re-\n', 'B\neval-uate new-\nsection re-eval-\nuate End\n']).passed).toBe(false);

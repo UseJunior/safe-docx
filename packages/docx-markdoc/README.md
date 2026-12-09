@@ -982,7 +982,9 @@ package, determinism, read-back and brownfield-import checks:
   and the alignment left exactly the joined word missing at that place; the
   certificate lists them under `knownGenerated.wrappedHyphens`. The same
   holds right before an opening parenthesis or bracket, as in the adjacent
-  alternatives `[Alpha][the Beta Company]` read back as `[Alpha]` and `[the`.
+  alternatives `[Alpha][the Beta Company]` read back as `[Alpha]` and `[the`,
+  and right after a lone opening quotation mark, as in the defined term
+  `(the "Lookback Date")` read back as `"` and `Lookback`.
   Such a wrap can also cross one page break, past the next page's footer
   region, when no repeated table header starts that page, the word holds no
   footnote number and it neither starts nor ends a section or the document
