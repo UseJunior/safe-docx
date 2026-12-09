@@ -984,8 +984,9 @@ package, determinism, read-back and brownfield-import checks:
   holds right before an opening parenthesis or bracket, as in the adjacent
   alternatives `[Alpha][the Beta Company]` read back as `[Alpha]` and `[the`.
   Such a wrap can also cross one page break, past the next page's footer
-  region, when no repeated table header starts that page; the joined word
-  then counts on the page that prints its end. A stray dash, or one whose joined form is not that source word,
+  region, when no repeated table header starts that page, the word holds no
+  footnote number and it neither starts nor ends a section or the document; the joined word
+  counts on the page where it starts. A stray dash, or one whose joined form is not that source word,
   still fails, and so does a word whose fragment the alignment matched to a
   neighbouring word spelled the same. The certificate's `pdf.words.limitations` states what the comparison cannot
   catch.

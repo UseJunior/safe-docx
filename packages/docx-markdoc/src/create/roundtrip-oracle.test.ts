@@ -464,17 +464,26 @@ describe('Traceability: independent round-trip oracle for created documents', ()
       const dashed: SourceProjection = { body: [{ text: 'Start.' }, { text: 'The parties will re-evaluate the plan.' }, { text: 'End.' }], footers: [[PAGE_NUMBER_FIELD]] };
       expect(comparePdfWords(dashed, pages('The parties will re-', 'evaluate the plan.'))).toMatchObject({ passed: true, knownGenerated: { wrappedHyphens: [{ page: 1, words: 're- evaluate' }] } });
       expect(comparePdfWords(dashed, pages('The parties will re-', 'examine the plan.')).passed).toBe(false);
-      // The joined word counts on the page that prints its last piece (peer review of #1777). A last page holding only that piece passes.
+      // The joined word counts on the page where it starts, so a heading starting with it is located there, and a page holding only its first piece passes.
+      const heading: SourceProjection = { body: [{ text: 'Start.' }, { text: 're-evaluate this heading' }], footers: [[PAGE_NUMBER_FIELD]] };
+      expect(comparePdfWords(heading, ['1\nStart. re-\n', '2\nevaluate this heading\n'], undefined, { locate: [1] })).toMatchObject({ passed: true, located: [{ entry: 1, page: 1, printed: '1' }] });
+      const opening: SourceProjection = { body: [{ text: 'Start.' }, { text: 're-evaluate End.' }], footers: [[PAGE_NUMBER_FIELD]] };
+      expect(comparePdfWords(opening, ['1\nStart.\n', '2\nre-\n', '3\nevaluate End.\n'])).toMatchObject({ passed: true, knownGenerated: { wrappedHyphens: [{ page: 2, words: 're- evaluate' }] } });
+      // Stated limitations (false failures, never a guess): a page holding only the last piece of the word...
       const ending: SourceProjection = { body: [{ text: 'Start re-evaluate' }], footers: [[PAGE_NUMBER_FIELD]] };
-      expect(comparePdfWords(ending, ['1\nStart re-\n', '2\nevaluate\n'])).toMatchObject({ passed: true, knownGenerated: { wrappedHyphens: [{ page: 1, words: 're- evaluate' }] } });
-      // A footnote number ending the word is printed on the next page, so its note must start there, not on the page before.
-      const noted: SourceProjection = { body: [{ text: 'Start re-evaluate', footnoteMarks: [17] }], footers: [[PAGE_NUMBER_FIELD]], footnotes: [{ id: 'n', paragraphs: ['Note.'] }] };
-      expect(comparePdfWords(noted, ['1\nStart re-\n', '2\nevaluate1\n1 Note.\n'])).toMatchObject({ passed: true, footnoteMismatches: [], knownGenerated: { wrappedHyphens: [{ page: 1, words: 're- evaluate1' }] } });
-      expect(comparePdfWords(noted, ['1\nStart re-\n1 Note.\n', '2\nevaluate1\n'])).toMatchObject({ passed: false, footnoteMismatches: [{ note: 1, page: 1 }] });
-      // The rest of a word from one section cannot open a page of the next section, which starts on a new page.
+      expect(comparePdfWords(ending, ['1\nStart re-\n', '2\nevaluate\n']).passed).toBe(false);
+      // ...and a word holding a footnote number, which is printed on the next page, is not rejoined across the break, wherever its note starts.
+      const noted: SourceProjection = { body: [{ text: 'Start re-evaluate now', footnoteMarks: [17] }], footers: [[PAGE_NUMBER_FIELD]], footnotes: [{ id: 'n', paragraphs: ['Note.'] }] };
+      expect(comparePdfWords(noted, ['1\nStart re-evaluate1 now\n1 Note.\n'])).toMatchObject({ passed: true });
+      expect(comparePdfWords(noted, ['1\nStart re-\n', '2\nevaluate1 now\n1 Note.\n'])).toMatchObject({ passed: false, knownGenerated: { wrappedHyphens: [] } });
+      expect(comparePdfWords(noted, ['1\nStart re-\n1 Note.\n', '2\nevaluate1 now\n']).passed).toBe(false);
+      // A word that ends or starts a section (or the text) is not rejoined across the break, so a section starting on the wrong page still fails.
       const sectioned: SourceProjection = { body: [{ text: 'Start re-evaluate', section: 0 }, { text: 'End.', section: 1 }], footers: [['A'], ['B']] };
       expect(comparePdfWords(sectioned, ['A\nStart re-evaluate\n', 'B\nEnd.\n']).passed).toBe(true);
       expect(comparePdfWords(sectioned, ['A\nStart re-\n', 'B\nevaluate End.\n']).passed).toBe(false);
+      const opened: SourceProjection = { body: [{ text: 'Start', section: 0 }, { text: 're-evaluate End.', section: 1 }], footers: [['A'], ['B']] };
+      expect(comparePdfWords(opened, ['A\nStart\n', 'B\nre-evaluate End.\n']).passed).toBe(true);
+      expect(comparePdfWords(opened, ['A\nStart re-\n', 'B\nevaluate End.\n']).passed).toBe(false);
       // Control: the source's spaced pair matches across the break with nothing rejoined, and is not satisfied by a joined pair.
       const spaced: SourceProjection = { body: [{ text: 'Start.' }, { text: 'between the landlord and [Alpha] [the Beta Company], as tenant.' }, { text: 'End.' }], footers: [[PAGE_NUMBER_FIELD]] };
       expect(comparePdfWords(spaced, pages('between the landlord and [Alpha]', '[the Beta Company], as tenant.'))).toMatchObject({ passed: true, knownGenerated: { wrappedHyphens: [] } });
