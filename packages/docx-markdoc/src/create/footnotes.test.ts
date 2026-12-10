@@ -624,6 +624,23 @@ describe('Traceability: footnotes in created documents', () => {
       expect(twoPages).toMatchObject({ passed: true, knownGenerated: { footnoteAreas: ['1 Start', 'Fully-Diluted', 'Fully-Diluted', 'Fully-Diluted End.'] } });
       expect(comparePdfWords(spread(['Fully- Diluted', 'Fully- Diluted', 'Omega ends.'], 'Start Fully-Diluted Fully-Diluted Fully-Diluted End.'), ['Alpha1 ends.\n1\nStart', 'Fully-\nDiluted\nFully-Diluted', 'Fully-\nDilated\nFully-Diluted', 'Omega ends.\nFully-Diluted End.']).passed).toBe(false);
 
+      // A page holding only such body words, with a real wrap in the continuation on the next page: the page is read
+      // with an empty area while joins stay on elsewhere. A changed letter in the continuation still fails.
+      const mixedSource = spread(['Fully- Diluted', 'Omega ends.'], 'Start Fully-Diluted End.');
+      expect(comparePdfWords(mixedSource, ['Alpha1 ends.\n1\nStart', 'Fully-\nDiluted', 'Omega ends.\nFully-\nDiluted End.'])).toMatchObject({
+        passed: true,
+        knownGenerated: { footnoteAreas: ['1 Start', '', 'Fully- Diluted End.'], wrappedHyphens: [{ page: 3, words: 'Fully- Diluted' }] },
+      });
+      expect(comparePdfWords(mixedSource, ['Alpha1 ends.\n1\nStart', 'Fully-\nDiluted', 'Omega ends.\nFully-\nDilated End.']).passed).toBe(false);
+      // Fifteen pages whose areas hold real joins come first, and only the page before the last needs another start:
+      // the repeats start nearest the first page with unexplained extra words, so the budget reaches it.
+      const decoys = Array.from({ length: 15 }, (_, index) => `Body${index}.`);
+      const terms = decoys.map((_, index) => `Word${index}-Tail`);
+      const lateSource = spread([...decoys, 'Fully- Diluted', 'Omega ends.'], `Start ${terms.map((term) => `${term} ${term}`).join(' ')} Fully-Diluted Fully-Diluted End.`);
+      const latePages = ['Alpha1 ends.\n1\nStart', ...decoys.map((body, index) => `${body}\n${terms[index]!.replace('-', '-\n')}\n${terms[index]}`), 'Fully-\nDiluted\nFully-Diluted', 'Omega ends.\nFully-\nDiluted End.'];
+      expect(comparePdfWords(lateSource, latePages)).toMatchObject({ passed: true, missing: [], unexplainedExtra: [] });
+      expect(comparePdfWords(lateSource, latePages.map((page, index) => (index === 16 ? page.replace('Diluted\nFully', 'Dilated\nFully') : page))).passed).toBe(false);
+
       // A body word wrapped across a page break, with a note at the foot of the first page: what sets the note apart
       // from the body's last line does not matter, since the word goes on on the next page.
       const crossing = projectSourceText(['Alpha{% fnref id="a" /%} ends. The parties will re-evaluate the plan.', '', '{% footnote id="a" %}Separate note.{% /footnote %}'].join('\n'));
