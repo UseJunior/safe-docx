@@ -233,6 +233,14 @@ const LIST_MEMBER_END_RE = /[ \t\u00A0]*(?:[,;](?![\p{L}\p{M}\p{N}])|[:.)\]](?![
  * after "this" is this document's ("as defined in this Agreement").
  */
 const QUALIFIER_WORDS = new Set(['other', 'than', 'subject', 'to', 'see', 'also', 'including', 'include', 'includes', 'excluding', 'exclude', 'excludes', 'except', 'for', 'as', 'limited', 'modified', 'qualified', 'set', 'forth', 'provided', 'described', 'defined', 'referred', 'in', 'by', 'under', 'pursuant', 'accordance', 'with', 'the', 'extent', 'that', 'if', 'unless', 'and', 'or', 'nor', 'but', 'not', 'without', 'limitation', 'notwithstanding', 'apply', 'applies', 'applied', 'shall', 'will', 'may', 'does', 'do', 'is', 'are', 'hereof', 'herein', 'hereunder', 'hereto', 'above', 'below']);
+/**
+ * A noun that names a document, not after "this" ("the Credit Agreement", "the credit facility", "the Code"; "this
+ * Agreement" is this document). A text that holds one anywhere may set the document of a citation in it before or
+ * after the citation ("Article II (including Section 1.01), as set forth in the Credit Agreement"), so the
+ * parentheticals of its citations are not read into (#1824): their references stay text, as before.
+ */
+const DOCUMENT_NOUN_RE = /(?<![\p{L}\p{M}\p{N}_])(?<!(?<![\p{L}\p{M}\p{N}_])this[ \t\n\u00A0]+)(?:[Aa]greements?|AGREEMENTS?|[Cc]ontracts?|[Ii]ndentures?|[Ii]nstruments?|[Dd]ocuments?|[Pp]lans?|Act|ACT|Code|CODE|[Ss]tatutes?|[Rr]egulations?|[Ll]eases?|[Dd]eeds?|[Cc]harters?|[Bb]ylaws|[Pp]olic(?:y|ies)|[Cc]ertificates?|[Nn]otes|[Ff]acilit(?:y|ies)|[Aa]mendments?|[Tt]reat(?:y|ies)|[Cc]onventions?|[Gg]uidelines?|[Pp]rotocols?)(?![\p{L}\p{M}\p{N}])/u;
+
 /** A run of spaces and punctuation, or a word, in a parenthetical; anything else (a digit, a quote) ends the read. */
 const QUALIFIER_TOKEN_RE = /[ \t\n\u00A0,;:()]+|([\p{L}\p{M}]+)/uy;
 
@@ -303,6 +311,7 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
     // Credit Agreement)").
     const inside = new Map<object, AutoReferenceText[]>();
     const tainted = new Set<object>();
+    let namesDocument: boolean | undefined;
     WORD_RE.lastIndex = 0;
     for (let match = WORD_RE.exec(text); match; match = WORD_RE.exec(text)) {
       while (guard < guards.length && guards[guard]!.end <= match.index) {
@@ -339,6 +348,9 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
       // After a singular word, how many numbers a conjunction joins: "Section 2.01, 2.02 is the rate" has none, so 2.02
       // may be a quantity and only Section 2.01 is linked; "Section 2.01(a)(i), 2.01(a)(ii) or 2.02(a)(i)" links all three.
       let coordinated = 1;
+      // After a singular word, whether a plain comma joined a number: ", or" and ", and" join a list only after one (a
+      // serial comma); in "Section 2.01, or 2.02 shall apply" the comma ends the citation and 2.02 starts a clause.
+      let serial = false;
       for (;;) {
         // A parenthetical title is read past, so an "of" after it still names the citation's document.
         const parenthetical = sticky(PARENTHETICAL_RE, text, end);
@@ -371,8 +383,9 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
           }
           if (linkable) numbers.pop();
           linkable = false;
-        } else if (!next || (!plural && !joinsSingularList(first.number, next, text, separator))) linkable = false;
+        } else if (!next || (!plural && (!joinsSingularList(first.number, next, text, separator) || (/,/u.test(separator) && /and|or/iu.test(separator) && !serial)))) linkable = false;
         else if (linkable) {
+          if (/^,[ \t\n\u00A0]+$/u.test(separator)) serial = true;
           numbers.push(next);
           if (/and|or|through/iu.test(separator)) coordinated = numbers.length;
         }
@@ -396,7 +409,8 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
       // another document's context opened before it ("(under the Credit Agreement, see Article II (subject to Section
       // 1.01))"). Such parentheticals follow every guard already taken, so the guards stay ascending.
       if (!otherDocument && parentheticals.length > 0) depths ??= parenthesisDepths(text);
-      const readsInto = !otherDocument && parentheticals.length > 0 && depths![match.index] === 0;
+      if (!otherDocument && parentheticals.length > 0) namesDocument ??= DOCUMENT_NOUN_RE.test(text);
+      const readsInto = !otherDocument && parentheticals.length > 0 && depths![match.index] === 0 && !namesDocument;
       // Adjacent parentheticals form one guard: a word naming a document in one ("(see Section 1.01) (of the Credit
       // Agreement)") may be the context of a reference in another. A guard a citation in a repeated label already took
       // ("Article II (…) and Section 2.01 (…)") is not taken again.

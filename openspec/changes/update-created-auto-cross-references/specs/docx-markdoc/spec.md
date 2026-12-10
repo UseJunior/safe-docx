@@ -59,7 +59,9 @@ numerals; a member of another form, an undotted count included, and a member
 followed by anything but punctuation, the end of the text or a word known to
 follow a citation ("and", "or", "of", "shall", "applies", …) SHALL end what is
 linked, only the numbers up to the last one joined by "and", "or" or "through"
-SHALL be linked ("Section 2.01, 2.02 is the rate" links 2.01 only), "and" alone
+SHALL be linked ("Section 2.01, 2.02 is the rate" links 2.01 only), ", or" and
+", and" SHALL join only after a plain comma ("Section 2.01, or 2.02 shall apply"
+links 2.01 only), "and" alone
 before a decimal without clause parts SHALL end what is linked ("Section 2.01
 and 2.02 is the maximum"), and after an
 undotted first number only it SHALL be linked), separated by ", ", " and ", " or ", ", and ", ", or " or " through ",
@@ -84,7 +86,9 @@ comma that ends a list SHALL end the citation. A parenthetical SHALL be part
 of a citation only when the citation is another document's, and a reference
 inside it SHALL then stay text; after a citation of this document, a
 reference inside a parenthetical SHALL be found and linked by its own rules
-when the citation is outside any parentheses, the inner reference has no
+when the citation is outside any parentheses, its paragraph names no document
+other than after "this" (a noun such as "Agreement", "facility", "Code" or
+"Plan"), the inner reference has no
 parenthetical of its own, and every word around it in the parenthetical (up
 to the edges of the parenthetical and of any parenthetical adjacent to it, or
 the references beside it) is a qualifier from a closed list ("other than",

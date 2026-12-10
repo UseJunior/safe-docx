@@ -204,9 +204,10 @@ describe('Traceability: auto-xref links plain-text references at build time', ()
       expect(mixedBuild.certificate.passed).toBe(true);
       expect(referenceFields(await part(mixedBuild.docx, 'word/document.xml'))).toEqual([]);
       // A repeated label or a parenthetical title carries a citation of this document on as well; a reference inside the
-      // parenthetical is found by its own rules (#1824): it links unless it names another document itself.
+      // parenthetical stays text here: the paragraph names another document, which may be its document (#1824 links it
+      // by its own rules otherwise).
       expect(linked('Section 1.01 and Section 2.01 of this Agreement; Section 2.01 (Orders) of this Agreement; Section 2.01 (Orders) applies; Section 2.01 (subject to Section 1.01) applies; Section 2.01 (subject to Sections 1.01 and 1.02, both of the Credit Agreement) applies.')).toBe(
-        '{% xref to="terms" /%} and {% xref to="orders" /%} of this Agreement; {% xref to="orders" /%} (Orders) of this Agreement; {% xref to="orders" /%} (Orders) applies; {% xref to="orders" /%} (subject to {% xref to="terms" /%}) applies; {% xref to="orders" /%} (subject to Sections 1.01 and 1.02, both of the Credit Agreement) applies.',
+        '{% xref to="terms" /%} and {% xref to="orders" /%} of this Agreement; {% xref to="orders" /%} (Orders) of this Agreement; {% xref to="orders" /%} (Orders) applies; {% xref to="orders" /%} (subject to Section 1.01) applies; {% xref to="orders" /%} (subject to Sections 1.01 and 1.02, both of the Credit Agreement) applies.',
       );
       expect(linked('Sections 1.01 and 1.02, both of this Agreement, survive; Section 1.01 hereof.')).toBe('{% xref to="terms" number="bare" label="Sections" /%} and {% xref to="interp" number="bare" /%}, both of this Agreement, survive; {% xref to="terms" /%} hereof.');
       // A backslash-escaped "{%" is text, so the text around it is still found.
