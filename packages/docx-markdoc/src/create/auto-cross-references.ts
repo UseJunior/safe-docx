@@ -253,7 +253,7 @@ const QUALIFIER_WORDS = new Set(['other', 'than', 'subject', 'to', 'see', 'also'
  * side). A word in capitals of two letters or more that is not a
  * Roman numeral, a reference word or a short function word counts too ("the MSA", "the CREDIT FACILITY").
  */
-const DOCUMENT_NOUN_RE = /(?<![\p{L}\p{M}\p{N}_])(?<!(?<![\p{L}\p{M}\p{N}_])(?:[Tt]his|THIS)[\s\p{Zs}]+)(?:(?:[Aa]greements?|AGREEMENTS?|[Cc]ontracts?|CONTRACTS?|[Ii]ndentures?|INDENTURES?|[Ss]tatutes?|STATUTES?|[Rr]egulations?|REGULATIONS?|[Ll]eases?|LEASES?|[Cc]harters?|[Dd]eeds?|DEEDS?|CHARTERS?|[Bb]y-?[Ll]aws|BY-?LAWS|[Ff]acilit(?:y|ies)|FACILIT(?:Y|IES)|[Tt]reat(?:y|ies)|TREAT(?:Y|IES))|(?:Documents?|DOCUMENTS?|Instruments?|INSTRUMENTS?|Deeds?|DEEDS?|Polic(?:y|ies)|POLIC(?:Y|IES)|Certificates?|CERTIFICATES?|Amendments?|AMENDMENTS?|Conventions?|CONVENTIONS?|Guidelines?|GUIDELINES?|Protocols?|PROTOCOLS?|Acts?|ACTS?|Codes?|CODES?|Plans?|PLANS?|Notes|NOTES|Terms|TERMS|Conditions|CONDITIONS|Rules|RULES|Standards|STANDARDS|Specifications?|SPECIFICATIONS?|Exhibits?|Annex(?:es)?|Appendix|Appendices|Attachments?|Addend(?:um|a)|Riders?|Supplements?|Letters?|Memorand(?:um|a)|Rule|Title|Statements?|Orders?|Notices?|Schedules?|SCHEDULES?|Debentures?|Constitutions?|Articles[\s\p{Zs}]+of[\s\p{Zs}]+(?:\p{Lu}[\p{L}\p{M}]*|Association|Incorporation)|Treaties|Ordinances?|Guarant(?:ee|ees|y|ies)|Confirmations?|Bonds?|Mortgages?|Pledges?|Licen[cs]es?|Permits?|Ordinances?|Directives?|Decrees?|Judgments?|Awards?|Prospectus(?:es)?|Invoices?|Reports?|Forms?|Warrants?|Waivers?|Consents?|Resolutions?)|(?!(?:[IVXLC]+|SECTIONS?|ARTICLES?|SCHEDULES?|AND|OR|NOR|THE|OF|TO|IN|ON|AT|BY|FOR|AS|IS|ARE|BE|NO|NOT|ANY|ALL|EACH|THIS|THAT|SUCH|WITH|FROM|HEREOF|HEREIN|HERETO|HEREUNDER)(?![\p{L}\p{M}\p{N}]))\p{Lu}{2,})(?![\p{L}\p{M}\p{N}])/u;
+const DOCUMENT_NOUN_RE = /(?<![\p{L}\p{M}\p{N}_])(?<!(?<![\p{L}\p{M}\p{N}_])(?:[Tt]his|THIS)[\s\p{Zs}]+)(?:(?:[Aa]greements?|AGREEMENTS?|[Cc]ontracts?|CONTRACTS?|[Ii]ndentures?|INDENTURES?|[Ss]tatutes?|STATUTES?|[Rr]egulations?|REGULATIONS?|[Ll]eases?|LEASES?|[Cc]harters?|[Dd]eeds?|DEEDS?|CHARTERS?|[Bb]y-?[Ll]aws|BY-?LAWS|[Ff]acilit(?:y|ies)|FACILIT(?:Y|IES)|[Tt]reat(?:y|ies)|TREAT(?:Y|IES))|(?:Documents?|DOCUMENTS?|Instruments?|INSTRUMENTS?|Deeds?|DEEDS?|Polic(?:y|ies)|POLIC(?:Y|IES)|Certificates?|CERTIFICATES?|Amendments?|AMENDMENTS?|Conventions?|CONVENTIONS?|Guidelines?|GUIDELINES?|Protocols?|PROTOCOLS?|Acts?|ACTS?|Codes?|CODES?|Plans?|PLANS?|Notes|NOTES|Terms|TERMS|Conditions|CONDITIONS|Rules|RULES|Standards|STANDARDS|Specifications?|SPECIFICATIONS?|Exhibits?|Annex(?:es)?|Appendix|Appendices|Attachments?|Addend(?:um|a)|Riders?|Supplements?|Letters?|Memorand(?:um|a)|Rule|Title|Statements?|Orders?|Notices?|Schedules?|SCHEDULES?|Debentures?|Constitutions?|Articles[\s\p{Zs}]+of[\s\p{Zs}]+(?:\p{Lu}[\p{L}\p{M}]*|Association|Incorporation)|[Aa]rticles[\s\p{Zs}]+of[\s\p{Zs}]+(?:[Aa]ssociation|[Ii]ncorporation|[Oo]rganization)|[Cc]ertificates?[\s\p{Zs}]+of[\s\p{Zs}]+(?:[Ii]ncorporation|[Ff]ormation)|[Mm]emorand(?:um|a)[\s\p{Zs}]+(?:and[\s\p{Zs}]+articles[\s\p{Zs}]+)?of[\s\p{Zs}]+[Aa]ssociation|Treaties|Ordinances?|Guarant(?:ee|ees|y|ies)|Confirmations?|Bonds?|Mortgages?|Pledges?|Licen[cs]es?|Permits?|Ordinances?|Directives?|Decrees?|Judgments?|Awards?|Prospectus(?:es)?|Invoices?|Reports?|Forms?|Warrants?|Waivers?|Consents?|Resolutions?)|(?!(?:[IVXLC]+|SECTIONS?|ARTICLES?|SCHEDULES?|AND|OR|NOR|THE|OF|TO|IN|ON|AT|BY|FOR|AS|IS|ARE|BE|NO|NOT|ANY|ALL|EACH|THIS|THAT|SUCH|WITH|FROM|HEREOF|HEREIN|HERETO|HEREUNDER)(?![\p{L}\p{M}\p{N}]))\p{Lu}{2,})(?![\p{L}\p{M}\p{N}])/u;
 
 /** A run of spaces and punctuation, or a word, in a parenthetical; anything else (a digit, a quote) ends the read. */
 const QUALIFIER_TOKEN_RE = /[ \t\n\u00A0,;:()]+|([\p{L}\p{M}]+)/uy;
@@ -341,6 +341,14 @@ function inlinesLedByDocument(document: MarkdocNode): Set<MarkdocNode> {
     return node.children.map(textOf).join(BLOCK_TYPES.has(node.type) ? ' ' : '');
   };
   const inlinesOf = (node: MarkdocNode): MarkdocNode[] => (node.type === 'inline' ? [node] : node.children.flatMap(inlinesOf));
+  const tagsIn = (node: MarkdocNode, name: string): MarkdocNode[] => [
+    ...(node.type === 'tag' && node.tag === name ? [node] : []),
+    ...node.children.flatMap((child) => tagsIn(child, name)),
+  ];
+  // The footnotes that name a document ("The section numbers in Section 3.01 refer to the Credit Agreement."): a block
+  // that refers to one names it too, for its section as for itself.
+  const namingNotes = new Set(tagsIn(document, 'footnote').filter((note) => namesDocument(textOf(note))).map((note) => String(note.attributes.id)));
+  const blockNamesDocument = (block: MarkdocNode): boolean => DOCUMENT_NOUN_RE.test(textOf(block)) || tagsIn(block, 'fnref').some((ref) => namingNotes.has(String(ref.attributes.id)));
   // Whether the heading of each level now open, or the blocks of its section, name a document; a heading closes every
   // deeper one. Index 0 is the text before any heading.
   const names: boolean[] = [false];
@@ -361,22 +369,16 @@ function inlinesLedByDocument(document: MarkdocNode): Set<MarkdocNode> {
       title = level === 1 && !titled;
       if (title) titled = true;
       names.length = level + 1;
-      names[level] = !title && DOCUMENT_NOUN_RE.test(textOf(child));
+      names[level] = !title && blockNamesDocument(child);
       // The heading's own text ("Survival under Section 2.01 or 2.02") is read with its section.
       if (!title) section.push(child);
       continue;
     }
     section.push(child);
-    if (DOCUMENT_NOUN_RE.test(textOf(child))) names[level] = true;
+    if (blockNamesDocument(child)) names[level] = true;
   }
   close();
-  // Footnotes: read with the block that refers to them.
-  const tagsIn = (node: MarkdocNode, name: string): MarkdocNode[] => [
-    ...(node.type === 'tag' && node.tag === name ? [node] : []),
-    ...node.children.flatMap((child) => tagsIn(child, name)),
-  ];
-  // and the other way: a block is read with the footnotes it refers to ("Both numbers refer to the Credit Agreement.").
-  const namingNotes = new Set(tagsIn(document, 'footnote').filter((note) => namesDocument(textOf(note))).map((note) => String(note.attributes.id)));
+  // Footnotes: read with the block that refers to them, and the block with the footnotes it refers to.
   const ledNotes = new Set<string>();
   for (const child of document.children) {
     const refs = tagsIn(child, 'fnref');

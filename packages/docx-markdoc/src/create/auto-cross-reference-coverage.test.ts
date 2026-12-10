@@ -279,6 +279,10 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
       // ... and a paragraph with the footnotes it refers to.
       const sourced = autoCrossReferencedSource(agreement(['The parties shall comply with Section 2.01 or 2.02, as applicable.{% fnref id="scope" /%}', '', '## ARTICLE IV — Delivery', '', '### Section 4.01 Delivery.', '', '{% footnote id="scope" %}Both section numbers refer to the Credit Agreement.{% /footnote %}'])).source;
       expect(sourced).toContain('The parties shall comply with {% xref to="s-2-01" /%} or 2.02, as applicable.{% fnref id="scope" /%}');
+      // A footnote that names a document names it for the section of the block that refers to it.
+      const scoped = autoCrossReferencedSource(agreement(['## ARTICLE IV — Survival', '', '### Section 4.01 Survival.', '', 'The following covenants survive termination.{% fnref id="scope" /%}', '', 'The borrower shall comply with Section 2.01 or 2.02, as applicable.', '', '### Section 4.02 Miscellaneous.', '', '{% footnote id="scope" %}The section numbers in Section 4.01 refer to the Credit Agreement.{% /footnote %}'])).source;
+      expect(scoped).toContain('The borrower shall comply with {% xref to="s-2-01" /%} or 2.02, as applicable.');
+      expect(linked('Under the articles of organization, Section 2.01 or 2.02 applies.')).toBe('Under the articles of organization, {% xref to="s-2-01" /%} or 2.02 applies.');
       // A heading's own text is read with its section.
       const heading = autoCrossReferencedSource(agreement(['## ARTICLE IV — Credit Agreement', '', '### Section 4.01 Survival under Section 2.01 or 2.02.', '', '## ARTICLE V — Other', '', '### Section 5.01 Survival under Section 2.01 or 2.02.'])).source;
       expect(heading).toContain('### Survival under {% xref to="s-2-01" /%} or 2.02. {% #s-4-01 %}');

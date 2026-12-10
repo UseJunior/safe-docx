@@ -119,8 +119,9 @@ the next, the heading's own text included, SHALL be read as naming one when
 such a noun appears in any block of
 it, in its heading, or in a heading or block of a section above it, the
 title, the first first-level heading, and its own blocks aside; a footnote
-SHALL also be read with the block that refers to it, and that block with the
-footnote); in
+SHALL also be read with the block that refers to it, and that block, and its
+section, with the footnote; "articles of organization" and like formation
+document names SHALL count in any case); in
 a text that names one, they SHALL
 be read as without them ("Under the Credit Agreement, Section 2.01 or 2.02
 shall apply" links Section 2.01 only).

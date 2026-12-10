@@ -858,7 +858,9 @@ word checks hold the fields to the source as for a hand-written xref.
   `facility`, `indenture` or `lease` in any case, by `Act`, `Code`, `Plan`,
   `Terms`, `Document`, `Certificate`, `Exhibit`, `Annex`, `Letter`,
   `Notice`, `Schedule`, `Debenture`, `Guarantee`, `Constitution` or
-  `Articles of` and a capitalised word capitalised, or by a
+  `Articles of` and a capitalised word capitalised (`articles of
+  organization`, `certificate of incorporation` and the like in any case),
+  or by a
   word in capitals such as `MSA` (Roman numerals, reference words and short
   words like `AND` aside); in the text itself, two capitalised words in a
   row (`the Master Confirmation`) count too. A section, the blocks between
@@ -869,7 +871,8 @@ word checks hold the fields to the source as for a hand-written xref.
   title (the first `#` heading) and its preamble aside, every block of the
   section, the heading's own text included, is read as before; a footnote
   is also read with the paragraph that refers to it, and the paragraph
-  with its footnotes. Keep citations of other
+  with its footnotes, a footnote that names a document naming it for the
+  paragraph's whole section. Keep citations of other
   documents in a section of their own to have the rest linked. In a paragraph that
   does name one (`Under the Credit Agreement, Section 2.01 or 2.02 shall
   apply`), that document may be the citation's, wherever it stands, so the
