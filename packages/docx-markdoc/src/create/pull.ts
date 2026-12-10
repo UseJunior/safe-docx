@@ -476,8 +476,15 @@ function describeFormat(signature: string): string {
   return signature.split(',').map((part) => (part.endsWith('=off') ? `explicitly not ${names[part.slice(0, -4)] ?? part.slice(0, -4)}` : names[part] ?? part)).join(', ');
 }
 
+/**
+ * How new bold and italic text is written: as `{% b %}` and `{% i %}` where the style profile's `emphasisFormats`
+ * (#1801) change what `**` and `*` set, so the text keeps the formatting it has in Word; else as `**` and `*`.
+ */
+type EmphasisTags = { bold: boolean; italic: boolean };
+const NO_EMPHASIS_TAGS: EmphasisTags = { bold: false, italic: false };
+
 /** The run formatting `pull` can write as markup: bold, italic, single underline and small caps. */
-function markupFor(signature: string): { open: string; close: string } | undefined {
+function markupFor(signature: string, tags: EmphasisTags = NO_EMPHASIS_TAGS): { open: string; close: string } | undefined {
   const parts = signature ? signature.split(',') : [];
   if (parts.some((part) => part !== 'b' && part !== 'i' && part !== 'u=single' && part !== 'smallCaps')) return undefined;
   let open = '';
@@ -491,12 +498,12 @@ function markupFor(signature: string): { open: string; close: string } | undefin
     close = `{% /smallcaps %}${close}`;
   }
   if (parts.includes('b')) {
-    open += '**';
-    close = `**${close}`;
+    open += tags.bold ? '{% b %}' : '**';
+    close = `${tags.bold ? '{% /b %}' : '**'}${close}`;
   }
   if (parts.includes('i')) {
-    open += '*';
-    close = `*${close}`;
+    open += tags.italic ? '{% i %}' : '*';
+    close = `${tags.italic ? '{% /i %}' : '*'}${close}`;
   }
   return { open, close };
 }
@@ -1011,7 +1018,7 @@ function requotedAfterEdits(source: string, paragraph: SourceParagraph, before: 
 }
 
 /** Inline creation markup for an added paragraph, from its runs: bold, italic, underline and small caps as markup, other formatting reported. */
-function addedInline(paragraph: PullParagraph, notes: PullDiagnostic[], where: string, smartQuotes = false): string {
+function addedInline(paragraph: PullParagraph, notes: PullDiagnostic[], where: string, smartQuotes = false, tags: EmphasisTags = NO_EMPHASIS_TAGS): string {
   let out = '';
   let index = 0;
   // Under smart quotes (#1801) each quote the rule would curl where it stands is written straight, as for new text in
@@ -1022,7 +1029,7 @@ function addedInline(paragraph: PullParagraph, notes: PullDiagnostic[], where: s
     let end = index + 1;
     while (end < text.length && (paragraph.formats[end] ?? '') === format) end += 1;
     const segment = text.slice(index, end);
-    let markup = markupFor(format);
+    let markup = markupFor(format, tags);
     if (!markup) {
       notes.push({ code: 'PULL_DIRECT_FORMATTING', message: `${where}: "${segment.trim()}" is ${describeFormat(format)}, which create does not express; it is written as plain text` });
       markup = { open: '', close: '' };
@@ -1133,7 +1140,7 @@ type AddedBlock = { kind: 'plain' | 'list' | 'quote'; markdown: string };
  * styles to its name: a paragraph in one is written in a
  * `{% paragraph-layout style="…" %}` tag, with its own layout as overrides.
  */
-function addedBlock(paragraph: PullParagraph, notes: PullDiagnostic[], where: string, next: PullParagraph | undefined, profileStyles: ReadonlyMap<string, string>, smartQuotes = false): AddedBlock | PlanProblem {
+function addedBlock(paragraph: PullParagraph, notes: PullDiagnostic[], where: string, next: PullParagraph | undefined, profileStyles: ReadonlyMap<string, string>, smartQuotes = false, tags: EmphasisTags = NO_EMPHASIS_TAGS): AddedBlock | PlanProblem {
   if (paragraph.equations) return new PlanProblem('PULL_UNSUPPORTED_CONTENT', 'the paragraph holds an equation, which create does not write');
   if (!paragraph.text.trim()) return new PlanProblem('PULL_UNMAPPED_INSERTION', 'an empty paragraph cannot be written in creation Markdoc');
   // A TAB may start or end it: the one-line `{% paragraph-layout %}` it is written in keeps it (checked below).
@@ -1141,7 +1148,7 @@ function addedBlock(paragraph: PullParagraph, notes: PullDiagnostic[], where: st
   if (core !== core.trim()) return new PlanProblem('PULL_UNEXPRESSIBLE_TEXT', 'the paragraph starts or ends with spaces, which creation Markdoc cannot write');
   if (paragraph.fields.length > 0 || paragraph.crossReferences.length > 0) return new PlanProblem('PULL_FIELD_CHANGED', `the paragraph holds fields (${[...paragraph.fields, ...paragraph.crossReferences.map(() => 'REF')].join(', ')}), which pull does not write`);
   if (paragraph.footnoteReferences.length > 0) return new PlanProblem('PULL_FOOTNOTES_CHANGED', 'the paragraph holds a footnote reference, which pull does not write');
-  const inline = addedInline(paragraph, notes, where, smartQuotes);
+  const inline = addedInline(paragraph, notes, where, smartQuotes, tags);
   const style = paragraph.style;
   const tabOutsideLayout = () => new PlanProblem('PULL_UNEXPRESSIBLE_TEXT', 'the paragraph holds a tab, which creation Markdoc writes only in a {% paragraph-layout %} paragraph (a body paragraph with its own layout or tab stops, or one in a profile style)');
   if (paragraph.text.includes('\t') && (paragraph.numbered || (style !== undefined && style !== CREATION_STYLE.body && !profileStyles.has(style)))) return tabOutsideLayout();
@@ -1510,6 +1517,8 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
   const { profile } = input;
   // Smart quotes (#1801): the build curled the source's straight quotes, which the source keeps.
   const smartQuotes = smartQuotesOn(input.base.lowering.profile);
+  // emphasisFormats (#1801): new bold or italic text is written in {% b %} or {% i %} where `**` or `*` sets otherwise.
+  const emphasisTags: EmphasisTags = { bold: input.base.lowering.profile.emphasisFormats?.strong !== undefined, italic: input.base.lowering.profile.emphasisFormats?.emphasis !== undefined };
   const lineEndings = readLineEndings(input.source);
   // Pull plans on the source as create reads it: literal heading numbers (#1798) checked and removed, and the ids
   // they give written out, each on its own line, so line endings and source lines stay in step. A pulled source
@@ -1901,7 +1910,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
     const blocks: AddedBlock[] = [];
     let problem: PlanProblem | undefined;
     for (const index of run.paragraphs) {
-      const block = addedBlock(E[index]!, notes, `the added paragraph ${quote(E[index]!.text, 40)}`, E[index + 1], profileStyles, smartQuotes);
+      const block = addedBlock(E[index]!, notes, `the added paragraph ${quote(E[index]!.text, 40)}`, E[index + 1], profileStyles, smartQuotes, emphasisTags);
       if (block instanceof PlanProblem) {
         problem = block;
         break;

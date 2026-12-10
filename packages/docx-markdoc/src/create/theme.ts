@@ -573,6 +573,9 @@ export function creationPlugins(
         colorHex: 'FFFFFF', sizePt: 1, characterScalePercent: 20,
       }],
     },
+    // `{% b %}` and `{% i %}` (#1801) always set bold and italic, whatever the profile's emphasisFormats make of `**` and `*`.
+    { tag: 'b', renderInline: (node, api, style) => api.renderInlineChildren(node, { ...style, bold: true }) },
+    { tag: 'i', renderInline: (node, api, style) => api.renderInlineChildren(node, { ...style, italic: true }) },
     { tag: 'literal', renderInline: (node, api, style) => theme.withLiteral(() => api.renderInlineChildren(node, style)) },
     { tag: 'fill', renderInline: (node, api, style) => theme.fill(style, () => api.renderInlineChildren(node, style)) },
     {

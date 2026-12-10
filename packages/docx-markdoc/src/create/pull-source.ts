@@ -12,7 +12,7 @@ import { curlSourceQuotes, straightQuoteOf } from './smart-quotes.js';
 export type SourceHolder = {
   id: number;
   parent: number | null;
-  kind: 'root' | 'strong' | 'em' | 'u' | 'smallcaps' | 'fill' | 'literal' | 'attribute';
+  kind: 'root' | 'strong' | 'em' | 'u' | 'smallcaps' | 'b' | 'i' | 'fill' | 'literal' | 'attribute';
   /** The container's extent in the paragraph's read-back text. */
   start: number;
   end: number;
@@ -350,6 +350,8 @@ function mapUnit(source: string, unit: ParagraphUnit, built: BuiltParagraph, aut
         case 'strong':
         case 'em': {
           const size = node.type === 'strong' ? 2 : 1;
+          // Emphasis that starts a table cell, list item or quote line: its delimiter follows the line's marker.
+          if (text === '') cursor += /^[ \t]*(?:(?:[-*+]|\d+[.)]|>)[ \t]+)*/u.exec(source.slice(cursor, regionEnd))![0].length;
           const delimiter = source.slice(cursor, cursor + size);
           if (!/^(\*+|_+)$/u.test(delimiter) || delimiter.length !== size) throw new MapFailure('an emphasis delimiter was not where its node is');
           const inner = openHolder(node.type, holder, cursor);
@@ -362,7 +364,7 @@ function mapUnit(source: string, unit: ParagraphUnit, built: BuiltParagraph, aut
           break;
         }
         case 'tag': {
-          if (node.tag === 'fill' || node.tag === 'u' || node.tag === 'smallcaps' || node.tag === 'literal') {
+          if (node.tag === 'fill' || node.tag === 'u' || node.tag === 'smallcaps' || node.tag === 'b' || node.tag === 'i' || node.tag === 'literal') {
             const [open] = consumeTag();
             const inner = openHolder(node.tag, holder, open);
             if (node.tag === 'fill') fixed('[', inner.id, 'fill-bracket');

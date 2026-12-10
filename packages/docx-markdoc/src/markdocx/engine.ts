@@ -14,6 +14,28 @@ import {throwUnhandledBlock, throwUnhandledTag} from './ast.js';
 export type InlineStyle = {bold?: boolean; italic?: boolean; underline?: 'single'; smallCaps?: boolean; breakLines?: boolean};
 
 /**
+ * How `**…**` (strong) or `*…*` (emphasis) formats its text: each key it names
+ * replaces that key of the formatting the text already has, and a key it
+ * leaves out keeps it. `underline: 'none'` takes underline off.
+ */
+export type EmphasisFormat = {bold?: boolean; italic?: boolean; underline?: 'single' | 'none'};
+
+/** The formats of strong and emphasis: by default strong sets bold and emphasis sets italic. */
+export type EmphasisFormats = {strong: EmphasisFormat; emphasis: EmphasisFormat};
+
+export const DEFAULT_EMPHASIS_FORMATS: EmphasisFormats = {strong: {bold: true}, emphasis: {italic: true}};
+
+/** `style` with the keys `format` names replaced, so an inner node wins on a key both name. */
+export function withEmphasisFormat(style: InlineStyle, format: EmphasisFormat): InlineStyle {
+  const out: InlineStyle = {...style};
+  if (format.bold !== undefined) out.bold = format.bold;
+  if (format.italic !== undefined) out.italic = format.italic;
+  if (format.underline === 'single') out.underline = 'single';
+  else if (format.underline === 'none') delete out.underline;
+  return out;
+}
+
+/**
  * The built-in underline and small-caps tags. Like `field`, they are reserved:
  * the engine renders them itself, before inline plugins, so every consumer
  * gets them without one.
@@ -42,6 +64,8 @@ export type BlockState = {listDepth: number; paragraphIndentTwips?: number};
 /** Per-render closures + recursion the engine exposes back to tag plugins. */
 export interface RenderApi {
   theme: Theme;
+  /** How strong and emphasis format their text. */
+  emphasisFormats: EmphasisFormats;
   /** Effective hard-break rendering for this renderer. */
   hardBreaks: 'space' | 'line';
   resolveField(name: string): {text: string; filled: boolean};
@@ -100,6 +124,11 @@ export interface RenderOptions {
    * break everywhere, including list items. Soft breaks are unaffected.
    */
   hardBreaks?: 'space' | 'line';
+  /**
+   * How `**…**` and `*…*` format their text. Default: strong sets bold and
+   * emphasis sets italic ({@link DEFAULT_EMPHASIS_FORMATS}).
+   */
+  emphasisFormats?: EmphasisFormats;
 }
 
 type TransformBlock = (node: Node, state: BlockState) => BlockSpec[] | null;
@@ -118,6 +147,7 @@ export function createMarkdocxRenderer(options: RenderOptions): RenderApi {
   const api: RenderApi = {
     theme: options.theme,
     hardBreaks: options.hardBreaks ?? 'space',
+    emphasisFormats: options.emphasisFormats ?? DEFAULT_EMPHASIS_FORMATS,
     resolveField,
     renderBlocks(nodes, state) {
       return nodes.flatMap((node) => renderBlock(node, api, blockTags, transformBlock, state));
@@ -230,8 +260,8 @@ function renderInline(
     if (style.breakLines || (node.type === 'hardbreak' && api.hardBreaks === 'line')) return [{kind: 'break', breakType: 'line'}];
     return [{kind: 'text', text: ' ', ...styleRunProps(style)}];
   }
-  if (node.type === 'strong') return api.renderInlineChildren(node, {...style, bold: true});
-  if (node.type === 'em') return api.renderInlineChildren(node, {...style, italic: true});
+  if (node.type === 'strong') return api.renderInlineChildren(node, withEmphasisFormat(style, api.emphasisFormats.strong));
+  if (node.type === 'em') return api.renderInlineChildren(node, withEmphasisFormat(style, api.emphasisFormats.emphasis));
   if (node.type === 'code') {
     const text = typeof node.attributes.content === 'string' ? node.attributes.content : '';
     return text ? [{kind: 'text', text, ...styleRunProps(style)}] : [];

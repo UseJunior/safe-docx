@@ -1,0 +1,267 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import JSZip from 'jszip';
+import { afterEach, describe, expect } from 'vitest';
+import { parseXml, serializeXml } from '@usejunior/docx-core';
+import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
+import { lintCreationSource } from './cli-create.js';
+import { createDocumentFromMarkdoc } from './create.js';
+import { emphasisFormatsCheck } from './emphasis-formats.js';
+import { resolveCreationProfile } from './profile.js';
+import { pullCreationEdits } from './pull.js';
+
+const TEST_FEATURE = 'add-created-emphasis-formats';
+const test = testAllure
+  .epic('DOCX Markdoc')
+  .withLabels({
+    feature: TEST_FEATURE,
+    story: 'Issue 1801 emphasis formats and bold and italic tags',
+    severity: 'critical',
+  });
+
+const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+/** Strong underlined and not bold: the issue's house style. */
+const PROFILE = { emphasisFormats: { strong: { bold: false, underline: 'single' } } };
+
+/** Synthetic text throughout. */
+const SOURCE = [
+  '# The Widget Agreement',
+  '',
+  '## The **Key** Terms',
+  '',
+  '"**Widget**" means the device described in Schedule 1. The Seller\'s widgets are sold "as is" and ***without exception***.',
+  '',
+  'A {% b %}plain bold{% /b %} lead, an {% i %}italic aside{% /i %}, {% b %}{% i %}both{% /i %}{% /b %} and {% u %}Purchase Price{% /u %} **means** the amount.{% fnref id="f1" /%}',
+  '',
+  '- A list item with **strong** words.',
+  '',
+  '{% table %}',
+  '* **Head**',
+  '* Meaning',
+  '---',
+  '* **Cell**',
+  '* the *device*',
+  '{% /table %}',
+  '',
+  '{% footnote id="f1" %}',
+  'The **note** and the {% b %}bold{% /b %} word.',
+  '{% /footnote %}',
+  '',
+].join('\n');
+
+const elements = (root: Document | Element, name: string): Element[] => Array.from(root.getElementsByTagNameNS(W, name));
+
+async function part(docx: Buffer, name: string): Promise<Document> {
+  return parseXml(await (await JSZip.loadAsync(docx)).file(name)!.async('string'));
+}
+
+type RunFormat = { b: boolean; i: boolean; u: boolean };
+
+/** The direct bold, italic and underline of the run showing `text` in a part. */
+async function formatOf(docx: Buffer, name: string, text: string): Promise<RunFormat> {
+  const run = elements(await part(docx, name), 'r').find((candidate) => elements(candidate, 't').map((t) => t.textContent ?? '').join('') === text);
+  if (!run) throw new Error(`no run shows ${JSON.stringify(text)} in ${name}`);
+  const rPr = elements(run, 'rPr')[0];
+  const flag = (local: string) => {
+    const element = rPr ? elements(rPr, local)[0] : undefined;
+    if (!element) return false;
+    const value = element.getAttributeNS(W, 'val');
+    return local === 'u' ? value !== 'none' : value !== '0' && value !== 'false';
+  };
+  return { b: flag('b'), i: flag('i'), u: flag('u') };
+}
+
+/** A copy of a DOCX with one part changed through the DOM. */
+async function withPart(docx: Buffer, name: string, change: (document: Document) => void): Promise<Buffer> {
+  const zip = await JSZip.loadAsync(docx);
+  const document = parseXml(await zip.file(name)!.async('string'));
+  change(document);
+  zip.file(name, serializeXml(document));
+  return zip.generateAsync({ type: 'nodebuffer' });
+}
+
+const directories: string[] = [];
+afterEach(async () => {
+  await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
+});
+
+describe('Traceability: emphasis formats and bold and italic tags', () => {
+  test.openspec('[SDX-MDOC-EMPH-01] {% b %} and {% i %} always set bold and italic')(
+    'Scenario: {% b %} and {% i %} always set bold and italic',
+    async () => {
+      for (const profile of [undefined, PROFILE, { emphasisFormats: { strong: { bold: false }, emphasis: { italic: false } } }]) {
+        const created = await createDocumentFromMarkdoc(SOURCE, profile ? { profile } : {});
+        expect(created.certificate.passed, JSON.stringify(profile)).toBe(true);
+        expect(await formatOf(created.docx, 'word/document.xml', 'plain bold')).toEqual({ b: true, i: false, u: false });
+        expect(await formatOf(created.docx, 'word/document.xml', 'italic aside')).toEqual({ b: false, i: true, u: false });
+        expect(await formatOf(created.docx, 'word/document.xml', 'both')).toEqual({ b: true, i: true, u: false });
+        expect(await formatOf(created.docx, 'word/footnotes.xml', 'bold')).toEqual({ b: true, i: false, u: false });
+      }
+      // In a note-to-draft anchor and a table-of-contents entry, as {% u %} may be.
+      const anchored = await createDocumentFromMarkdoc('# T\n\nThe {% ntd id="n" %}{% b %}Services{% /b %}{% /ntd %} apply.\n\n{% rationale for="n" visibility="external-facing" %}\nA note.\n{% /rationale %}\n', { notes: { mode: 'footnotes' } });
+      expect(anchored.certificate.passed).toBe(true);
+      const entry = await createDocumentFromMarkdoc('# T\n\n{% toc /%}\n\n{% tc level=1 %}{% i %}Recitals{% /i %}{% /tc %}\n\nText.\n', {});
+      expect(entry.certificate.passed).toBe(true);
+      // Empty tags fail, as an empty {% u %} does; neither takes attributes.
+      await expect(createDocumentFromMarkdoc('# T\n\nA {% b %}{% /b %} word.\n')).rejects.toMatchObject({ code: 'INVALID_BOLD', message: expect.stringMatching(/\{% b %\} needs text/u) });
+      await expect(createDocumentFromMarkdoc('# T\n\nA {% i /%} word.\n')).rejects.toMatchObject({ code: 'INVALID_ITALIC' });
+      await expect(createDocumentFromMarkdoc('# T\n\n{% tc level=1 %}**Term{% b /%}**{% /tc %}\n')).rejects.toMatchObject({ code: 'INVALID_BOLD' });
+      await expect(createDocumentFromMarkdoc('# T\n\nA {% b level=1 %}word{% /b %}.\n')).rejects.toMatchObject({ message: expect.stringContaining('level') });
+    },
+  );
+
+  test.openspec('[SDX-MDOC-EMPH-02] emphasisFormats sets how strong and emphasis format their text everywhere')(
+    'Scenario: emphasisFormats sets how strong and emphasis format their text everywhere',
+    async () => {
+      const created = await createDocumentFromMarkdoc(SOURCE, { profile: PROFILE });
+      expect(created.certificate.passed).toBe(true);
+      expect(created.certificate.checks.emphasisFormats).toMatchObject({ passed: true, mismatches: [], unmappedParagraphs: 0, negativeControlDetected: true });
+      expect(created.certificate.checks.emphasisFormats!.characters).toBeGreaterThan(30);
+      const body = 'word/document.xml';
+      // The issue's repro: Widget underlined and not bold; strong inside emphasis takes emphasis's italic and its own underline.
+      expect(await formatOf(created.docx, body, 'Widget')).toEqual({ b: false, i: false, u: true });
+      expect(await formatOf(created.docx, body, 'without exception')).toEqual({ b: false, i: true, u: true });
+      // A heading, a list item, a table cell (a header row's own bold gives way to strong's bold: false) and a footnote.
+      expect(await formatOf(created.docx, body, 'Key')).toMatchObject({ b: false, u: true });
+      expect(await formatOf(created.docx, body, 'strong')).toEqual({ b: false, i: false, u: true });
+      expect(await formatOf(created.docx, body, 'Head')).toEqual({ b: false, i: false, u: true });
+      expect(await formatOf(created.docx, body, 'Cell')).toEqual({ b: false, i: false, u: true });
+      expect(await formatOf(created.docx, body, 'device')).toEqual({ b: false, i: true, u: false });
+      expect(await formatOf(created.docx, 'word/footnotes.xml', 'note')).toEqual({ b: false, i: false, u: true });
+      // The text is unchanged.
+      const house = await createDocumentFromMarkdoc(SOURCE);
+      expect(created.text).toBe(house.text);
+      // Each format keeps the default's keys it does not name, and the inner node wins a key both name.
+      const both = await createDocumentFromMarkdoc('# T\n\nA **bold** and ***inner*** word.\n', { profile: { emphasisFormats: { strong: { underline: 'single', italic: false }, emphasis: { bold: false } } } });
+      expect(await formatOf(both.docx, body, 'bold')).toEqual({ b: true, i: false, u: true });
+      expect(await formatOf(both.docx, body, 'inner')).toEqual({ b: true, i: false, u: true });
+      // underline "none" takes off an enclosing {% u %}.
+      const plain = await createDocumentFromMarkdoc('# T\n\n{% u %}Under *plain* line{% /u %}.\n', { profile: { emphasisFormats: { emphasis: { underline: 'none' } } } });
+      expect(await formatOf(plain.docx, body, 'plain')).toEqual({ b: false, i: true, u: false });
+      expect(plain.certificate.checks.emphasisFormats).toMatchObject({ passed: true });
+      // The notes lead-in keeps its own style.
+      const notes = '# T\n\nThe {% ntd id="n" %}Services{% /ntd %} apply.\n\n{% rationale for="n" visibility="external-facing" %}\nA **firm** note.\n{% /rationale %}\n';
+      const noted = await createDocumentFromMarkdoc(notes, { profile: PROFILE, notes: { mode: 'footnotes' } });
+      expect(noted.certificate.passed).toBe(true);
+      expect(await formatOf(noted.docx, 'word/footnotes.xml', 'Note to Draft:')).toEqual({ b: true, i: false, u: false });
+      expect(await formatOf(noted.docx, 'word/footnotes.xml', 'firm')).toEqual({ b: false, i: false, u: true });
+
+      // A profile without the key, an empty one and one naming only the defaults build the same bytes and certificate.
+      expect(house.certificate.checks.emphasisFormats).toBeUndefined();
+      expect(house.lowering.profile).not.toHaveProperty('emphasisFormats');
+      for (const profile of [{ emphasisFormats: {} }, { emphasisFormats: { strong: { bold: true }, emphasis: { italic: true } } }, { emphasisFormats: { strong: {} } }]) {
+        const built = await createDocumentFromMarkdoc(SOURCE, { profile });
+        expect(Buffer.compare(built.docx, house.docx), JSON.stringify(profile)).toBe(0);
+        expect(JSON.stringify(built.certificate), JSON.stringify(profile)).toBe(JSON.stringify(house.certificate));
+      }
+      expect(resolveCreationProfile({ emphasisFormats: { strong: { bold: true, underline: 'single' } } }).emphasisFormats).toEqual({ strong: { underline: 'single' } });
+      // Invalid values fail closed, in create and in validate --create.
+      const directory = await mkdtemp(path.join(tmpdir(), 'emphasis-formats-'));
+      directories.push(directory);
+      await writeFile(path.join(directory, 'source.mdoc'), '# T\n\nText.\n');
+      for (const [emphasisFormats, message] of [
+        [true, 'emphasisFormats must be an object'],
+        [null, 'emphasisFormats must be an object'],
+        [{ bold: {} }, "emphasisFormats has unknown key 'bold'"],
+        [{ strong: null }, 'emphasisFormats.strong must be an object'],
+        [{ strong: { caps: true } }, "emphasisFormats.strong has unknown key 'caps'"],
+        [{ strong: { bold: 'no' } }, 'emphasisFormats.strong.bold must be true or false'],
+        [{ emphasis: { underline: 'double' } }, 'emphasisFormats.emphasis.underline must be one of'],
+        [{ emphasis: { underline: null } }, 'emphasisFormats.emphasis.underline must be one of'],
+      ] as const) {
+        await expect(createDocumentFromMarkdoc('# T\n\nText.\n', { profile: { emphasisFormats } }), JSON.stringify(emphasisFormats)).rejects.toMatchObject({ code: 'INVALID_CREATION_PROFILE', message: expect.stringContaining(message) });
+        await writeFile(path.join(directory, 'profile.json'), JSON.stringify({ emphasisFormats }));
+        await expect(lintCreationSource(path.join(directory, 'source.mdoc'), { profilePath: path.join(directory, 'profile.json') }), JSON.stringify(emphasisFormats)).rejects.toMatchObject({ code: 'INVALID_CREATION_PROFILE', message: expect.stringContaining(message) });
+      }
+    },
+  );
+
+  test.openspec('[SDX-MDOC-EMPH-03] verification catches emphasis not formatted as the profile sets')(
+    'Scenario: verification catches emphasis not formatted as the profile sets',
+    async () => {
+      const created = await createDocumentFromMarkdoc(SOURCE, { profile: PROFILE });
+      const profile = resolveCreationProfile(PROFILE);
+      expect(await emphasisFormatsCheck(SOURCE, profile, PROFILE, created.lowering, created.docx)).toMatchObject({ passed: true });
+      // Widget written bold, as the house style would: the check names it.
+      const bolded = await withPart(created.docx, 'word/document.xml', (document) => {
+        const run = elements(document, 'r').find((candidate) => elements(candidate, 't').some((t) => t.textContent === 'Widget'))!;
+        const rPr = elements(run, 'rPr')[0]!;
+        rPr.insertBefore(document.createElementNS(W, 'w:b'), rPr.firstChild);
+      });
+      const caught = await emphasisFormatsCheck(SOURCE, profile, PROFILE, created.lowering, bolded);
+      expect(caught).toMatchObject({ passed: false, mismatches: [{ text: 'Widget', expected: 'not bold underline', actual: 'bold underline' }] });
+      // A {% b %} word written plain is caught too.
+      const unbolded = await withPart(created.docx, 'word/document.xml', (document) => {
+        const run = elements(document, 'r').find((candidate) => elements(candidate, 't').some((t) => t.textContent === 'plain bold'))!;
+        for (const b of elements(run, 'b')) b.parentNode!.removeChild(b);
+      });
+      expect(await emphasisFormatsCheck(SOURCE, profile, PROFILE, created.lowering, unbolded)).toMatchObject({ passed: false, mismatches: [{ text: 'plain bold', expected: 'bold', actual: 'not bold' }] });
+    },
+  );
+
+  test.openspec('[SDX-MDOC-EMPH-04] pull reads the formats back as the source markup')(
+    'Scenario: pull reads the formats back as the source markup',
+    async () => {
+      const source = '# T\n\n"**Widget**" means the device and {% b %}Bold Term{% /b %} applies.\n\nAn anchor paragraph.\n';
+      const base = await createDocumentFromMarkdoc(source, { profile: PROFILE });
+      // An unchanged build pulls clean.
+      expect(await pullCreationEdits({ source, profile: PROFILE, base, edited: base.docx })).toMatchObject({ complete: true, changes: [], diagnostics: [] });
+      // An edit inside strong keeps its markup.
+      const edited = await withPart(base.docx, 'word/document.xml', (document) => {
+        const t = elements(document, 't').find((candidate) => candidate.textContent === 'Widget')!;
+        t.textContent = 'Gadget';
+      });
+      const pulled = await pullCreationEdits({ source, profile: PROFILE, base, edited });
+      expect(pulled).toMatchObject({ complete: true, diagnostics: [] });
+      expect(pulled.pulledSource).toBe(source.replace('**Widget**', '**Gadget**'));
+      // A paragraph added in Word with bold and underlined runs: bold is written {% b %} (strong is not bold here), underline {% u %}.
+      const added = await withPart(base.docx, 'word/document.xml', (document) => {
+        const anchor = elements(document, 'p').find((p) => (p.textContent ?? '').includes('An anchor paragraph.'))!;
+        const copy = anchor.cloneNode(true) as Element;
+        for (const run of elements(copy, 'r')) run.parentNode!.removeChild(run);
+        const run = (text: string, props: string[]) => {
+          const r = document.createElementNS(W, 'w:r');
+          if (props.length > 0) {
+            const rPr = document.createElementNS(W, 'w:rPr');
+            for (const prop of props) {
+              const element = document.createElementNS(W, `w:${prop}`);
+              if (prop === 'u') element.setAttributeNS(W, 'w:val', 'single');
+              rPr.appendChild(element);
+            }
+            r.appendChild(rPr);
+          }
+          const t = document.createElementNS(W, 'w:t');
+          t.setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:space', 'preserve');
+          t.textContent = text;
+          r.appendChild(t);
+          copy.appendChild(r);
+        };
+        run('New ', []);
+        run('bold', ['b']);
+        run(' and ', []);
+        run('lined', ['u']);
+        run(' words.', []);
+        anchor.parentNode!.insertBefore(copy, anchor.nextSibling);
+      });
+      const addedPulled = await pullCreationEdits({ source, profile: PROFILE, base, edited: added });
+      expect(addedPulled).toMatchObject({ complete: true, diagnostics: [] });
+      expect(addedPulled.pulledSource).toContain('New {% b %}bold{% /b %} and {% u %}lined{% /u %} words.');
+      // Under the house style the same paragraph writes bold as **.
+      const houseSource = '# T\n\nAn anchor paragraph.\n';
+      const houseBase = await createDocumentFromMarkdoc(houseSource);
+      const houseAdded = await withPart(houseBase.docx, 'word/document.xml', (document) => {
+        const anchor = elements(document, 'p').find((p) => (p.textContent ?? '').includes('An anchor paragraph.'))!;
+        const copy = anchor.cloneNode(true) as Element;
+        const t = elements(copy, 't')[0]!;
+        t.textContent = 'Bold';
+        const rPr = document.createElementNS(W, 'w:rPr');
+        rPr.appendChild(document.createElementNS(W, 'w:b'));
+        t.parentNode!.insertBefore(rPr, t);
+        anchor.parentNode!.insertBefore(copy, anchor.nextSibling);
+      });
+      const housePulled = await pullCreationEdits({ source: houseSource, base: houseBase, edited: houseAdded });
+      expect(housePulled.pulledSource).toContain('**Bold**');
+    },
+  );
+});

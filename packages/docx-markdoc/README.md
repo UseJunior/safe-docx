@@ -1410,6 +1410,10 @@ such as an unclosed tag, and headings below `###`.
   (`{% u %}less{% /u %} the Closing Debt Amount`). It nests with bold,
   italic, fill-ins and `{% literal %}`, and takes no attributes. An empty
   `{% u %}` fails with `INVALID_UNDERLINE`; `<u>…</u>` fails as HTML.
+- `{% b %}…{% /b %}` and `{% i %}…{% /i %}` set their content bold and
+  italic whatever the style profile's `emphasisFormats` make of `**` and `*`
+  (see [Emphasis formats](#emphasis-formats)). They nest and fail like
+  `{% u %}` (`INVALID_BOLD`, `INVALID_ITALIC`).
 - `{% smallcaps %}Certain Definitions{% /smallcaps %}` sets its content in
   small capitals (`w:smallCaps`) and nothing outside it, so an article title
   `ARTICLE I` then a tab, then
@@ -2567,6 +2571,62 @@ the source's straight quote the other way (deleting the space in `said
 A profile without `typography`, with `{}` or with `"smartQuotes": false`
 builds the same bytes, and the same certificate, as before (but for
 `profileSha256`, which records the bytes of the profile file given). Any other key or value fails with
+`INVALID_CREATION_PROFILE`.
+
+#### Emphasis formats
+
+`**text**` renders bold and `*text*` italic. A house style may set strong
+emphasis another way, such as underlined and not bold.
+`"emphasisFormats"` in the style profile sets how each formats its text:
+
+```json
+"emphasisFormats": {
+  "strong": { "bold": false, "underline": "single" },
+  "emphasis": { "italic": true }
+}
+```
+
+Each of `strong` (`**`) and `emphasis` (`*`) takes `bold` and `italic`
+(`true` or `false`) and `underline` (`"single"` or `"none"`), and names only
+the keys it changes: strong starts as `{"bold": true}` and emphasis as
+`{"italic": true}`, so `{"strong": {"underline": "single"}}` makes strong
+bold and underlined. A key it names replaces the formatting the text already
+has, and a key it leaves out keeps it: strong in a table's header row, which
+is bold, is not bold under `"bold": false`, and `"underline": "none"` takes an
+enclosing `{% u %}` off. `***text***` is emphasis wrapping strong, so
+emphasis's keys apply and then strong's, and strong wins a key both name.
+The formats apply wherever `**` and `*` appear: the body, headings, list
+items, quotes, table cells, footnotes and notes to draft. The note-to-draft
+lead-in keeps its own `noteLeadInStyle`. The formatting is direct run
+formatting (`w:b`, `w:i`, `w:u`), as `**`, `*` and `{% u %}` already write,
+not a character style: `pull` and the round trip read direct formatting, and
+a character style would read back as formatting `pull` does not write.
+
+- `{% b %}Note to Draft:{% /b %}` and `{% i %}pro rata{% /i %}` always set
+  bold and italic, whatever the profile says `**` and `*` mean, so a
+  document whose strong is underlined can keep a plain bold word. Like
+  `{% u %}`, they nest with `**`, `*`, `{% u %}`, `{% smallcaps %}`,
+  fill-ins and `{% literal %}`, may sit in footnotes, `{% tc %}` entries and
+  note-to-draft anchors, and take no attributes. An empty one fails with
+  `INVALID_BOLD` or `INVALID_ITALIC`.
+
+When the profile sets `emphasisFormats`, the `emphasisFormats` check maps the
+source onto the build as `pull` does and holds each character in `**`, `*`,
+`{% b %}`, `{% i %}` or `{% u %}` to the bold, italic and underline that
+markup sets, the inner markup winning a key both name; a key no markup sets
+(a heading's own formatting) is not compared. A paragraph whose markup does
+not map is counted in `unmappedParagraphs` and left out. Its negative control
+turns the first compared key over.
+
+`pull` keeps the source's markup for text it already holds: an edit inside
+`**Widget**` stays in `**`, and a word in `{% b %}` stays in `{% b %}`. New
+text typed in Word is written by its formatting: bold as `**` and italic as
+`*` where the profile leaves that markup at its default, and as `{% b %}` and
+`{% i %}` where it changes it, and underline as `{% u %}`.
+
+A profile without `emphasisFormats`, with `{}` or with formats equal to the
+defaults builds the same bytes and certificate as before (but for
+`profileSha256`). Any other key or value fails with
 `INVALID_CREATION_PROFILE`.
 
 ### Running headers, footers and first pages

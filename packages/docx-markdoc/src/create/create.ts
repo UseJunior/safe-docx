@@ -12,6 +12,7 @@ import { CREATION_EPOCH_ISO, lowerCreationMarkdoc, type CreationLowering, type C
 import { readCreatedDocx, type CreationReadback, type HeadingRunReadback } from './readback.js';
 import { CREATION_STYLE, FOOTNOTE_TEXT_STYLE_ID, HEADING_FORMAT_LEVELS, HOUSE_PARAGRAPH_STYLE_IDS, TITLE_HEADING_KINDS, TOC_STYLES, crossReferenceStyleId, footnoteFormatting, headingLevelFormatting, profileStyleIds, resolveCreationProfile, titleHeadingFormatting, titleHeadingStyleId, twipsFromPt, unnumberedHeadingStyled, type CreationProfile, type TitleHeadingKind } from './profile.js';
 import { creationTimestamp, parseCreationFrontmatter, type CreationFrontmatter } from './validate.js';
+import { emphasisFormatsCheck, type EmphasisFormatsCheck } from './emphasis-formats.js';
 import { curlSourceQuotes, ruleQuoteOffsets, smartQuoteMismatch, smartQuotesOn, type SmartQuoteMismatch, type SmartQuoteParagraph } from './smart-quotes.js';
 import { anchorCrossReferences, anchorShownText, noteFootnoteId, noteRendering, readSourceNotes, resolveNotesSettings, type CreationNotesOptions, type CreationNotesSettings, type NotesMode, type SourceAnchor } from './notes.js';
 
@@ -135,6 +136,11 @@ export type CreationCertificate = {
      * see {@link smartQuotesCheck}.
      */
     smartQuotes?: SmartQuotesCheck;
+    /**
+     * Present when the style profile sets `emphasisFormats` (#1801): see
+     * {@link emphasisFormatsCheck}.
+     */
+    emphasisFormats?: EmphasisFormatsCheck;
     /**
      * Independent round trip (#1185): the created DOCX re-imported through
      * `docx-markdoc import`, compared with plain text read straight from the
@@ -2050,6 +2056,7 @@ export async function createDocumentFromMarkdoc(source: string, options: CreateD
   const smartQuotes = smartQuotesOn(resolvedProfile)
     ? smartQuotesCheck(source, { notes: notesOptions, profile: options.profile, ...(options.tableOfContentsPages ? { tableOfContentsPages: options.tableOfContentsPages } : {}) }, sourceProjection)
     : undefined;
+  const emphasisFormats = resolvedProfile.emphasisFormats ? await emphasisFormatsCheck(source, resolvedProfile, options.profile, lowering, docx) : undefined;
   const placedReferences = readback.footnoteReferences.length;
   const referenceMismatches = footnoteReferenceMismatches(sourceProjection, placedReferences);
   const referenceControl = (sourceProjection.footnoteReferenceInventory?.length ?? 0) === 0
@@ -2130,6 +2137,7 @@ export async function createDocumentFromMarkdoc(source: string, options: CreateD
     ...(headingFormats ? { headingFormats } : {}),
     ...(footnoteFormat ? { footnoteFormat } : {}),
     ...(smartQuotes ? { smartQuotes } : {}),
+    ...(emphasisFormats ? { emphasisFormats } : {}),
   };
   const certificate: CreationCertificate = {
     version: 1,

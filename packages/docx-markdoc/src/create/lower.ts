@@ -12,6 +12,7 @@ import {
   TOC_STYLES,
   creationDefaults,
   creationStyles,
+  emphasisFormatsOf,
   FOOTNOTE_SEPARATOR_TEXT,
   footnoteTextStyle,
   paragraphStyleId,
@@ -1115,6 +1116,8 @@ function lowerSource(rawSource: string, profileInput: unknown, notesOptions: Cre
     theme,
     ...plugins,
     hardBreaks: 'line',
+    // `emphasisFormats` (#1801): how `**…**` and `*…*` format their text.
+    emphasisFormats: emphasisFormatsOf(profile),
     transformBlock: (node, state) => {
       if (node.type === 'list') theme.beginList(node);
       if (node.type === 'blockquote') {

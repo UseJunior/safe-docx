@@ -77,6 +77,13 @@ export type CreationProfile = {
    * {@link CreationTypography}.
    */
   typography?: CreationTypography;
+  /**
+   * How `**…**` (strong) and `*…*` (emphasis) format their text (#1801): each
+   * names only the keys it changes from its default (strong sets bold,
+   * emphasis sets italic). Absent when the profile changes neither. See
+   * {@link CreationEmphasisFormats}.
+   */
+  emphasisFormats?: CreationEmphasisFormats;
 };
 
 /**
@@ -90,6 +97,40 @@ export type CreationTypography = { smartQuotes?: boolean };
 
 /** The keys a profile's `typography` admits. */
 export const TYPOGRAPHY_KEYS = ['smartQuotes'] as const;
+
+/**
+ * One emphasis format: `bold` and `italic` (true or false) and `underline`
+ * (`"single"` or `"none"`), each replacing that key of the formatting the text
+ * already has. A key left out keeps it.
+ */
+export type CreationEmphasisFormat = { bold?: boolean; italic?: boolean; underline?: 'single' | 'none' };
+
+/**
+ * A profile's `emphasisFormats`: `strong` changes how `**…**` formats its
+ * text from the default `{"bold": true}`, and `emphasis` how `*…*` does from
+ * the default `{"italic": true}`. Each keeps the default's keys it does not
+ * name, so `{"strong": {"underline": "single"}}` makes strong bold and
+ * underlined. `***…***` is emphasis wrapping strong: emphasis's keys apply,
+ * then strong's, so strong wins a key both name. `{% b %}` and `{% i %}` always
+ * set bold and italic, whatever these say.
+ */
+export type CreationEmphasisFormats = { strong?: CreationEmphasisFormat; emphasis?: CreationEmphasisFormat };
+
+/** The kinds of emphasis `emphasisFormats` admits, and the keys and values of each. */
+export const EMPHASIS_FORMAT_KINDS = ['strong', 'emphasis'] as const;
+export const EMPHASIS_FORMAT_KEYS = ['bold', 'italic', 'underline'] as const;
+export const EMPHASIS_FORMAT_UNDERLINES = ['single', 'none'] as const;
+
+/** Each kind's default: the key it sets, which a profile naming it with the same value leaves as it was. */
+export const DEFAULT_EMPHASIS_FORMAT: Readonly<Record<(typeof EMPHASIS_FORMAT_KINDS)[number], { key: 'bold' | 'italic' }>> = { strong: { key: 'bold' }, emphasis: { key: 'italic' } };
+
+/** The formats strong and emphasis render with under `profile`: each default with the profile's keys over it. */
+export function emphasisFormatsOf(profile: { emphasisFormats?: CreationEmphasisFormats } | undefined): { strong: CreationEmphasisFormat; emphasis: CreationEmphasisFormat } {
+  return {
+    strong: { bold: true, ...profile?.emphasisFormats?.strong },
+    emphasis: { italic: true, ...profile?.emphasisFormats?.emphasis },
+  };
+}
 
 /**
  * What follows a footnote's number at the start of its text: a space (the
@@ -317,7 +358,7 @@ export const QUOTE_INDENT_TWIPS = 720;
 
 const POSITIVE_KEYS = ['sizePt', 'lineSpacing', 'titleSizePt'] as const;
 /** Profile keys that are not scalars of the house style, so they have no default. */
-const OPTIONAL_KEYS = ['paragraphStyles', 'crossReference', 'headingFormats', 'footnoteFormat', 'typography'] as const;
+const OPTIONAL_KEYS = ['paragraphStyles', 'crossReference', 'headingFormats', 'footnoteFormat', 'typography', 'emphasisFormats'] as const;
 const NON_NEGATIVE_KEYS = ['spacingAfterPt', 'marginsIn', 'signatureTabIn'] as const;
 
 export const twipsFromPt = (pt: number): number => Math.round(pt * 20);
@@ -389,7 +430,58 @@ export function resolveCreationProfile(input?: unknown): CreationProfile {
     if (typography === undefined) delete profile.typography;
     else profile.typography = typography;
   }
+  if ('emphasisFormats' in profile) {
+    const emphasisFormats = resolveEmphasisFormats(profile.emphasisFormats);
+    if (emphasisFormats === undefined) delete profile.emphasisFormats;
+    else profile.emphasisFormats = emphasisFormats;
+  }
   return profile;
+}
+
+/**
+ * Validate a profile's `emphasisFormats`: an object of `strong` and
+ * `emphasis`, each an object of `bold` and `italic` (booleans) and `underline`
+ * (`"single"` or `"none"`). Any other key or value, an explicit `null`
+ * included, fails. A key equal to its kind's default (`strong.bold: true`,
+ * `emphasis.italic: true`) is dropped, and so is a kind or the whole setting
+ * left empty, so a profile that changes nothing resolves as one without the
+ * key.
+ */
+function resolveEmphasisFormats(input: unknown): CreationEmphasisFormats | undefined {
+  const example = '{"strong": {"bold": false, "underline": "single"}}';
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) {
+    throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `emphasisFormats must be an object, such as ${example}.`);
+  }
+  const out: CreationEmphasisFormats = {};
+  for (const [kind, value] of Object.entries(input as Record<string, unknown>)) {
+    if (!(EMPHASIS_FORMAT_KINDS as readonly string[]).includes(kind)) {
+      throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `emphasisFormats has unknown key '${kind}'; it admits ${EMPHASIS_FORMAT_KINDS.join(', ')}.`);
+    }
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+      throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `emphasisFormats.${kind} must be an object of bold, italic and underline, such as {"bold": false, "underline": "single"}.`);
+    }
+    const format: CreationEmphasisFormat = {};
+    for (const [key, setting] of Object.entries(value as Record<string, unknown>)) {
+      if (!(EMPHASIS_FORMAT_KEYS as readonly string[]).includes(key)) {
+        throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `emphasisFormats.${kind} has unknown key '${key}'; it admits ${EMPHASIS_FORMAT_KEYS.join(', ')}.`);
+      }
+      if (key === 'underline') {
+        if (!(EMPHASIS_FORMAT_UNDERLINES as readonly unknown[]).includes(setting)) {
+          throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `emphasisFormats.${kind}.underline must be one of ${EMPHASIS_FORMAT_UNDERLINES.map((u) => `"${u}"`).join(', ')}, got ${JSON.stringify(setting)}.`);
+        }
+        format.underline = setting as 'single' | 'none';
+        continue;
+      }
+      if (typeof setting !== 'boolean') {
+        throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `emphasisFormats.${kind}.${key} must be true or false, got ${JSON.stringify(setting)}.`);
+      }
+      // The kind's own key at its default value changes nothing.
+      if (key === DEFAULT_EMPHASIS_FORMAT[kind as (typeof EMPHASIS_FORMAT_KINDS)[number]].key && setting) continue;
+      format[key as 'bold' | 'italic'] = setting;
+    }
+    if (Object.keys(format).length > 0) out[kind as (typeof EMPHASIS_FORMAT_KINDS)[number]] = format;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 /**
