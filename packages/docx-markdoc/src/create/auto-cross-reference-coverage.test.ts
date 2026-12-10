@@ -284,11 +284,19 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
       expect(scoped).toContain('The borrower shall comply with {% xref to="s-2-01" /%} or 2.02, as applicable.');
       expect(linked('Under the articles of organization, Section 2.01 or 2.02 applies.')).toBe('Under the articles of organization, {% xref to="s-2-01" /%} or 2.02 applies.');
       expect(linked('Under the declaration of trust, Section 2.01 or 2.02 applies.')).toBe('Under the declaration of trust, {% xref to="s-2-01" /%} or 2.02 applies.');
+      // An instrument named "certificate, plan, letter, … of" a word names a document in any case; "of the" does not.
+      expect(linked('Under the certificate of designation, Section 2.01 or 2.02 applies.')).toBe('Under the certificate of designation, {% xref to="s-2-01" /%} or 2.02 applies.');
+      expect(linked('Under the letter of the law, Section 2.01 or 2.02 applies.')).toBe('Under the letter of the law, {% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%} applies.');
+      // A cross-reference's label is read with its text.
+      expect(linked('Under {% xref to="s-2-01" number="bare" label="Schedule" /%}, Section 2.01 or 2.02 applies.')).toBe('Under {% xref to="s-2-01" number="bare" label="Schedule" /%}, {% xref to="s-2-01" /%} or 2.02 applies.');
       // A text cross-reference shows its target's text, which may name a document.
       const shown = autoCrossReferencedSource(agreement(['### Section 3.03 Credit Agreement {% #credit %}', '', '## ARTICLE IV — Misc', '', '### Section 4.01 Use.', '', 'Under the {% xref to="credit" show="text" /%}, Section 2.01 or 2.02 applies.', '', '### Section 4.02 Plain. {% #plain %}', '', 'Under the {% xref to="plain" show="text" /%}, Section 2.01 or 2.02 applies.', '', '### Section 4.03 Numbered.', '', 'Under the {% xref to="s-3-02" show="text" /%}, Section 2.01 or 2.02 applies.'])).source;
       expect(shown).toContain('Under the {% xref to="credit" show="text" /%}, {% xref to="s-2-01" /%} or 2.02 applies.');
       expect(shown).toContain('Under the {% xref to="plain" show="text" /%}, {% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%} applies.');
-      // A target whose text is not found in the source (an id the heading numbers give) is read as naming one.
+      // A target whose text is not found in the source (an id the heading numbers give) is read as naming one, and a
+      // footnote that shows a naming target names it for the paragraph that refers to it.
+      const noteShown = autoCrossReferencedSource(agreement(['### Section 3.03 Credit Agreement {% #credit %}', '', '## ARTICLE IV — Misc', '', '### Section 4.01 Use.', '', 'Section 2.01 or 2.02 applies.{% fnref id="scope" /%}', '', '### Section 4.02 Notes.', '', '{% footnote id="scope" %}The section numbers refer to the {% xref to="credit" show="text" /%}.{% /footnote %}'])).source;
+      expect(noteShown).toContain('{% xref to="s-2-01" /%} or 2.02 applies.{% fnref id="scope" /%}');
       expect(shown).toContain('Under the {% xref to="s-3-02" show="text" /%}, {% xref to="s-2-01" /%} or 2.02 applies.');
       // A heading's own text is read with its section.
       const heading = autoCrossReferencedSource(agreement(['## ARTICLE IV — Credit Agreement', '', '### Section 4.01 Survival under Section 2.01 or 2.02.', '', '## ARTICLE V — Other', '', '### Section 5.01 Survival under Section 2.01 or 2.02.'])).source;

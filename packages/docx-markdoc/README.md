@@ -859,9 +859,12 @@ word checks hold the fields to the source as for a hand-written xref.
   `Terms`, `Document`, `Certificate`, `Exhibit`, `Annex`, `Letter`,
   `Notice`, `Schedule`, `Debenture`, `Guarantee`, `Constitution` or
   `Articles of` and a capitalised word capitalised (`articles of
-  organization`, `certificate of incorporation`, `declaration of trust`
-  and the like in any case, and the text a `show="text"` cross-reference
-  shows, or may show when its target's text is not in the source),
+  organization`, `certificate of designation`, `plan of merger`,
+  `declaration of trust`: a certificate, plan, statement, letter, bill,
+  power, memorandum, declaration or articles "of" a word other than
+  `the`, `this` and the like, in any case; a cross-reference's `label`;
+  and the text a `show="text"` cross-reference shows, or may show when
+  its target's text is not in the source),
   or by a
   word in capitals such as `MSA` (Roman numerals, reference words and short
   words like `AND` aside); in the text itself, two capitalised words in a
