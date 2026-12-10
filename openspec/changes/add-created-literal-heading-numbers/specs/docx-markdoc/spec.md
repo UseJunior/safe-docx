@@ -48,7 +48,11 @@ be edited in place on its own source line, so source line numbers and line
 endings SHALL be unchanged. A number at the start of a heading that is not
 plain text at the very start, or is followed by another separator, SHALL be
 left to validation, which SHALL refuse it with `DUPLICATE_HEADING_NUMBER`,
-whose message SHALL name the form create reads. Without
+whose message SHALL name the form create reads; validation SHALL read a
+Section number by the same rule as the literal reader, so a number the reader
+would check is never kept as heading text. A wrong literal number SHALL be
+reported as `HEADING_NUMBER_MISMATCH` even when the id its heading would take
+is written elsewhere. Without
 `heading-numbers: legal`, a literal number SHALL stay heading text and give
 no id.
 

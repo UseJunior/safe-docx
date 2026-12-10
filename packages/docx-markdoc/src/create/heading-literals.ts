@@ -1,7 +1,7 @@
 import Markdoc, { type Node as MarkdocNode } from '@markdoc/markdoc';
 import { DocxMarkdocError } from '../errors.js';
 import { legalHeadingNumber } from './list-numbering.js';
-import { creationError, lineOf, parseCreationFrontmatter } from './validate.js';
+import { creationError, lineOf, parseCreationFrontmatter, readsAsSectionNumber } from './validate.js';
 
 /**
  * A canonical upper-case Roman numeral (I to MMMCMXCIX), as the `upperRoman`
@@ -30,21 +30,6 @@ const LITERAL: Record<2 | 3, RegExp> = {
   2: new RegExp(`^(${anyCase('article')})[ \\t]+(${ROMAN})(?:[ \\t]*[\\u2014\\u2013:][ \\t]*|[ \\t]*[-.][ \\t]+|[ \\t]+(?![-:.\\u2014\\u2013]))(?=\\S)`, 'u'),
   3: new RegExp(`^(${anyCase('section')})[ \\t]+(\\d+\\.\\d+)[ \\t]+(?=\\S)`, 'u'),
 };
-
-/**
- * Whether a Section literal that is not the computed number is still read as
- * one, and so fails, rather than as heading text. Two digits after the point
- * are the numbering's own form. One digit is the form without its zero
- * ("Section 1.2"), read as a literal when it names the current Article.
- * Three or more digits are read as one only once the Article's Sections
- * number from 100, so "Section 1.409 Regulations" names a regulation.
- */
-function sectionLiteral(typed: string, computed: string, article: number): boolean {
-  const [articlePart, sectionPart] = typed.split('.') as [string, string];
-  if (sectionPart.length === 2) return true;
-  if (sectionPart.length === 1) return articlePart === String(article);
-  return computed.split('.')[1]!.length >= 3;
-}
 
 /** An ATX heading's opening marker and the spaces after it. */
 const HEADING_MARKER = /^ {0,3}#{2,3}[ \t]+/u;
@@ -165,7 +150,8 @@ export function readLiteralHeadingNumbers(source: string): { source: string; mis
     const lineNumber = index + 1;
     const typed = literal[2]!;
     const computed = legalHeadingNumber([articles, sections], level === 2 ? 0 : 1);
-    if (typed !== computed && level === 3 && !sectionLiteral(typed, computed, articles)) continue;
+    // A Section number in another form is read as this heading's only where it plainly is one (see readsAsSectionNumber).
+    if (level === 3 && !readsAsSectionNumber(typed, articles, sections)) continue;
     if (typed !== computed) {
       const word = level === 2 ? 'ARTICLE' : 'Section';
       mismatch ??= new DocxMarkdocError(
@@ -184,12 +170,16 @@ export function readLiteralHeadingNumbers(source: string): { source: string; mis
         explicitIds(ast, undefined, found);
         return found;
       })();
-      if (ids.has(id)) {
+      if (ids.has(id) && typed !== computed) {
+        // The number fails anyway; the id waits for the right number rather than being reported first.
+      } else if (ids.has(id)) {
         creationError('DUPLICATE_ID', `Id '${id}', which this heading takes from its number ${typed}, is also written at line ${ids.get(id) ?? '?'}; give this heading its own {% #id %}, or rename the other.`, undefined, lineNumber);
       }
-      // Before an ATX closing sequence (`## Title ##`), which would otherwise become text.
-      const closing = /(?:[ \t]+#+)?[ \t]*$/u.exec(edited)!;
-      edited = `${edited.slice(0, closing.index)} {% #${id} %}${closing[0].trimEnd()}`;
+      if (!ids.has(id)) {
+        // Before an ATX closing sequence (`## Title ##`), which would otherwise become text.
+        const closing = /(?:[ \t]+#+)?[ \t]*$/u.exec(edited)!;
+        edited = `${edited.slice(0, closing.index)} {% #${id} %}${closing[0].trimEnd()}`;
+      }
     }
     pieces[index * 2] = edited;
     changed = true;

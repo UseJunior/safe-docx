@@ -196,6 +196,15 @@ describe('literal heading numbers in created documents (#1798)', () => {
       expect(resolveLiteralHeadingNumbers(hundred('Section 1.100 Payment')).split('\n').at(-2)).toBe('### Payment {% #s-1-100 %}');
       expect(() => resolveLiteralHeadingNumbers(hundred('Section 1.101 Payment'))).toThrow(expect.objectContaining({ code: 'HEADING_NUMBER_MISMATCH', details: { line: 204, typed: '1.101', computed: '1.100' } }));
 
+      // In a form create cannot read, the same numbers are refused rather than kept as heading text.
+      expect(await failure([...LEGAL, '## Definitions', '', '### **Section 1.1** Terms', ''].join('\n'))).toMatchObject({ code: 'DUPLICATE_HEADING_NUMBER', details: { line: 6 } });
+      expect(await failure(hundred('Section 1.101. Payment'))).toMatchObject({ code: 'DUPLICATE_HEADING_NUMBER', details: { line: 204 } });
+      expect(await failure(hundred('**Section 1.100** Payment'))).toMatchObject({ code: 'DUPLICATE_HEADING_NUMBER', details: { line: 204 } });
+      expect((await createDocumentFromMarkdoc([...LEGAL, '## Definitions', '', '### **Section 1.409** Regulations', ''].join('\n'))).readback.paragraphs).toEqual(['Definitions', 'Section 1.409 Regulations']);
+
+      // A wrong number is reported as one even when the id its heading would take is written elsewhere.
+      expect(await failure([...LEGAL, '## Definitions', '', '### Section 1.02 Terms', '', '### Scope {% #s-1-01 %}', ''].join('\n'))).toMatchObject({ code: 'HEADING_NUMBER_MISMATCH', details: { line: 6, typed: '1.02', computed: '1.01' } });
+
       // A structural error is reported before a number to retype: no Section number can follow clauses under its Article.
       expect(await failure([...LEGAL, '## Definitions', '', '1. A clause.', '', '### Section 1.02 Terms', ''].join('\n'))).toMatchObject({ code: 'SECTION_AFTER_ARTICLE_CLAUSES', details: { line: 8 } });
 
