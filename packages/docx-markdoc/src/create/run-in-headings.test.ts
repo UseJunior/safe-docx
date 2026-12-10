@@ -212,7 +212,7 @@ describe('Traceability: run-in headings and heading indents in created documents
       const directory = await mkdtemp(path.join(tmpdir(), 'run-in-headings-'));
       directories.push(directory);
       await writeFile(path.join(directory, 'source.mdoc'), source);
-      await writeFile(path.join(directory, 'profile.json'), JSON.stringify({ headingFormats: { 2: { indentFirstIn: 3 } } }));
+      await writeFile(path.join(directory, 'profile.json'), JSON.stringify({ headingFormats: { 2: { indentFirstIn: 6.75 } } }));
       expect(await failure(lintCreationSource(path.join(directory, 'source.mdoc'), { profilePath: path.join(directory, 'profile.json') }))).toMatchObject({ code: 'INVALID_CREATION_PROFILE' });
     },
   );

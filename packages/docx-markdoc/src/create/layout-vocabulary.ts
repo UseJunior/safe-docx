@@ -12,23 +12,56 @@
 export const PARAGRAPH_LAYOUT_ALIGNMENTS = ['left', 'center', 'right', 'justify'] as const;
 export type ParagraphLayoutAlignment = (typeof PARAGRAPH_LAYOUT_ALIGNMENTS)[number];
 /**
+ * The indent values every indent of the paragraph-layout vocabulary takes, in
+ * inches: 0.25 to 6.5 in steps of 0.25, up to the text width of a Letter page
+ * with the default 1-inch margins, so a signature block can set its party
+ * lines in a column at 3.5 inches (#1785). One list for `indent-left`,
+ * `indent-first` and `indent-hanging`, for `{% paragraph-layout %}`, a
+ * profile's `paragraphStyles` and its `headingFormats` alike, so the paths
+ * cannot drift apart. The list is the vocabulary; whether an indent leaves
+ * room for text on the document's page is {@link indentTextWidthProblem}'s rule.
+ */
+export const PARAGRAPH_LAYOUT_INDENTS: readonly string[] = Array.from({ length: 26 }, (_, index) => String((index + 1) / 4));
+/** {@link PARAGRAPH_LAYOUT_INDENTS} in words, for hints, errors and `--help`. */
+export const PARAGRAPH_LAYOUT_INDENT_RANGE = '0.25 to 6.5 in steps of 0.25';
+/**
  * `{% paragraph-layout indent-left="…" %}` values, in inches from the left margin: where
  * every line of the paragraph starts (with `indent-hanging`, every line but
  * the first).
  */
-export const PARAGRAPH_LAYOUT_LEFT_INDENTS = ['0.25', '0.5', '0.75', '1', '1.25', '1.5', '1.75', '2'] as const;
+export const PARAGRAPH_LAYOUT_LEFT_INDENTS = PARAGRAPH_LAYOUT_INDENTS;
 /**
  * `{% paragraph-layout indent-first="…" %}` values, in inches: how far the first line
  * starts to the right of the others (`w:ind w:firstLine`), the usual first-line
  * indent of a legal body paragraph. It cannot be combined with `indent-hanging`.
  */
-export const PARAGRAPH_LAYOUT_FIRST_LINE_INDENTS = ['0.25', '0.5', '0.75', '1', '1.25', '1.5', '1.75', '2'] as const;
+export const PARAGRAPH_LAYOUT_FIRST_LINE_INDENTS = PARAGRAPH_LAYOUT_INDENTS;
 /**
  * `{% paragraph-layout indent-hanging="…" %}` values, in inches: how far the first line
  * starts to the left of the others. It needs an `indent-left` at least as
  * large, so the first line never starts in the margin.
  */
-export const PARAGRAPH_LAYOUT_HANGING_INDENTS = ['0.25', '0.5', '0.75', '1', '1.25', '1.5', '1.75', '2'] as const;
+export const PARAGRAPH_LAYOUT_HANGING_INDENTS = PARAGRAPH_LAYOUT_INDENTS;
+
+/** Inches written for a reader: `6.5 in`, `0.25 in`. */
+const inchesText = (twips: number): string => `${Number((twips / 1440).toFixed(3))} in`;
+
+/**
+ * Why a paragraph's indents leave no room for its text, or undefined when
+ * they leave some. The line that starts furthest right is the first line
+ * with a first-line indent (`left` plus `first`) and every line otherwise
+ * (`left`; a hanging first line starts left of the others): it must start
+ * before the right margin, `textWidthTwips` from the left margin, or that
+ * line has zero or negative width for its text. Indents are in inches, the text width in
+ * twips, compared in twips as `w:ind` writes them.
+ */
+export function indentTextWidthProblem(indents: { left?: number; first?: number }, textWidthTwips: number): string | undefined {
+  const startTwips = Math.round(((indents.left ?? 0) + (indents.first ?? 0)) * 1440);
+  if (startTwips < textWidthTwips) return undefined;
+  const which = indents.first === undefined ? 'its lines start' : 'its first line starts';
+  return `${which} ${inchesText(startTwips)} from the left margin, which leaves no text width: the text is ${inchesText(textWidthTwips)} wide (a Letter page less the profile's marginsIn on each side), so an indent must leave its lines starting before ${inchesText(textWidthTwips)}`;
+}
+
 /**
  * `{% paragraph-layout tabs="…" %}` tab stop positions, in inches from the left
  * margin (`w:tab w:pos`, which is measured from the margin too): 0.25 to 7.5 in

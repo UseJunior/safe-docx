@@ -1423,13 +1423,22 @@ such as an unclosed tag, and headings below `###`.
   Word's `w:doNotExpandShiftReturn`, which LibreOffice honours too.
 - `{% paragraph-layout %}…{% /paragraph-layout %}` gives body paragraphs their own layout, from a
   closed vocabulary: `align` is `left`, `center`, `right` or `justify`;
-  `indent-left`, `indent-first` and `indent-hanging` are `0.25`, `0.5`,
-  `0.75`, `1`, `1.25`, `1.5`, `1.75` or `2` (inches). `indent-left` moves
+  `indent-left`, `indent-first` and `indent-hanging` are `0.25` to `6.5`
+  inches in steps of `0.25` (`0.25`, `0.5`, `0.75`, …, `6.5`). `indent-left` moves
   every line in from the left margin; with `indent-first` the first line
   starts that much further right (`w:firstLine`), and with `indent-hanging`
   that much further left. A hanging indent needs an `indent-left` at least as
   large, and a paragraph takes `indent-first` or `indent-hanging`, not both.
-  Numbers may be quoted or not (`indent-left=0.5`). Each paragraph
+  Every line must start before the right margin: `indent-left`, plus
+  `indent-first` for the first line, must be less than the text width,
+  which is 8.5 inches less twice the profile's `marginsIn` (6.5 with the
+  default 1-inch margins, so `6.25` is the widest indent there). An indent
+  that reaches the margin fails with `INVALID_PARAGRAPH_LAYOUT` before any
+  output. The rule only guarantees each line some width: a column narrower
+  than a word, such as the quarter inch `indent-left="6.25"` leaves, makes
+  the renderer split the word across lines, and the PDF word check then
+  refuses the build (`CREATION_PDF_FAILED` or `CREATION_PDF_WORDS_MISMATCH`)
+  and publishes nothing. Numbers may be quoted or not (`indent-left=0.5`). Each paragraph
   inside the tag gets the same layout, and the tag holds what
   `{% center %}` holds, line breaks included:
 
@@ -1623,6 +1632,28 @@ such as an unclosed tag, and headings below `###`.
   {% /table %}
   ```
 
+  A party's lines in a column, the traditional stacked form. With
+  `indent-left="3.5" indent-hanging="3.5"` the first line starts at the
+  margin, where the label sits, and every later line, a wrapped party name
+  included, starts at 3.5 inches, so a long name needs no hand-made breaks.
+  The stop at 3.5 inches takes the TAB after the label to the column, and
+  the stop at 6.25 ends the signature rule a quarter inch short of the right
+  margin (Letter with 1-inch margins); LibreOffice sets a rule that ends on
+  the margin itself on a line of its own. Indents go up to the text width, so the
+  column can sit anywhere short of the right margin:
+
+  ```markdoc
+  {% paragraph-layout align="left" indent-left="3.5" indent-hanging="3.5" tabs="3.5 left, 6.25 left" keep-lines=true %}BUYER:<TAB>NORTHWIND HOLDINGS AND INDUSTRIAL MANUFACTURING ACQUISITION COMPANY, LLC, a Delaware limited liability company\
+  By: {% u %}<TAB>{% /u %}\
+  Name: {% fill %}Name{% /fill %}\
+  Title: {% fill %}Title{% /fill %}{% /paragraph-layout %}
+  ```
+
+  The same layout as a named style, for a page of parties: `"Signature
+  Column": {"align": "left", "indentLeftIn": 3.5, "indentHangingIn": 3.5,
+  "tabs": "3.5 left, 6.25 left", "keepLines": true}`, used as
+  `{% paragraph-layout style="Signature Column" %}`.
+
   `{% signer %}` stays the one-line form, a name and a date. When a reviewer
   fills in a block in Word, `pull` writes a fill-in replaced with plain text
   back into the source. When text typed inside the highlighted fill-in keeps
@@ -1763,8 +1794,9 @@ source uses it or not, and each paragraph of the tag carries `w:pStyle`
 with no direct `w:ind`: the indents come from the style. A style takes the
 paragraph-layout vocabulary in the profile's units: `align` (`left`,
 `center`, `right`, `justify`), `indentLeftIn`, `indentFirstIn` and
-`indentHangingIn` (the same `0.25` to `2` inch values, under the same rules:
-a hanging indent at most the left indent, never with a first-line indent),
+`indentHangingIn` (the same `0.25` to `6.5` inch values, under the same rules:
+a hanging indent at most the left indent, never with a first-line indent,
+and every line starting before the right margin),
 `tabs` (a string in the tag's `tabs` syntax, such as `"0.5 left, 6.5 right
 dot"`),
 `spacingBeforePt` and `spacingAfterPt` (0 to 72 points; a style's space
@@ -1860,8 +1892,8 @@ sets each level's formatting, level `"1"` for `##` and `"2"` for `###`:
 | `caps` | `true`, `false` (shown in capitals, `w:caps`; the text stays as written) | `false` |
 | `underline` | `"none"`, `"text"` (the heading text only), `"label"` (the numbering label only), `"both"` | `"none"` |
 | `align` | `left`, `center`, `right`, `justify` | `left` (a run-in level: the body's) |
-| `indentLeftIn` | `0.25` to `2` in quarter inches, as `indent-left` | none |
-| `indentFirstIn` | `0.25` to `2` in quarter inches, as `indent-first` | none |
+| `indentLeftIn` | `0.25` to `6.5` in quarter inches, as `indent-left` (the line must start before the right margin) | none |
+| `indentFirstIn` | `0.25` to `6.5` in quarter inches, as `indent-first` (the first line must start before the right margin) | none |
 | `runIn` | `true`, `false` | `false` |
 | `labelBreak` | `"none"`, `"line"` (the label on a line of its own, the heading text on the next) | `"none"` |
 
