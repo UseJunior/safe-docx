@@ -1,6 +1,6 @@
 import Markdoc, { type Node as MarkdocNode } from '@markdoc/markdoc';
 import { RATIONALE_ATTRIBUTES } from '../markdoc.js';
-import { NOTES_MODES, checkParseErrors, creationError, lineOf, parseCreationFrontmatter, type NotesMode } from './validate.js';
+import { NOTES_MODES, checkParseErrors, creationError, lineOf, parseCreationFrontmatter, type CreationFrontmatter, type NotesMode } from './validate.js';
 
 /**
  * Notes to draft in created documents (#1708).
@@ -381,14 +381,19 @@ function leadInNodes(settings: CreationNotesSettings, lines: number[]): MarkdocN
  * mode each external-facing one is replaced in place by its footnote block.
  * `originalIndex` gets each remaining top-level node's index before the
  * rewrite, so blocks keep pointing at the source's own top-level nodes.
+ * `frontmatter`, when the caller has read it already, supplies the notes mode
+ * without reading the frontmatter again.
  */
 export function applyCreationNotes(
   ast: MarkdocNode,
   options: CreationNotesOptions,
   profile: { noteLeadIn: string; noteLeadInStyle: NoteLeadInStyle },
   originalIndex?: Map<MarkdocNode, number>,
+  frontmatter: Pick<CreationFrontmatter, 'notes'> = parseCreationFrontmatter(ast.attributes.frontmatter as string | undefined),
+  // Whether the grammar accepts a text cross-reference (#1746): one it refuses is reported there, once, and does
+  // not also refuse a comment on its target. Every one counts when not given.
+  acceptsTextReference: (xref: MarkdocNode) => boolean = () => true,
 ): AppliedNotes {
-  const frontmatter = parseCreationFrontmatter(ast.attributes.frontmatter as string | undefined);
   const settings = resolveNotesSettings(frontmatter.notes, options, profile);
   const notes = readSourceNotes(ast);
   const comments = new Map<string, string[]>();
@@ -407,7 +412,7 @@ export function applyCreationNotes(
   // range inside it is not measured, so a comment anchor there is refused (footnote references are measured).
   const textTargets = new Set<string>();
   const collectTargets = (current: MarkdocNode): void => {
-    if (current.type === 'tag' && current.tag === 'xref' && current.attributes.show === 'text') textTargets.add(String(current.attributes.to));
+    if (current.type === 'tag' && current.tag === 'xref' && current.attributes.show === 'text' && acceptsTextReference(current)) textTargets.add(String(current.attributes.to));
     current.children.forEach(collectTargets);
   };
   collectTargets(ast);
@@ -470,6 +475,29 @@ export function applyCreationNotes(
   });
   ast.children = children;
   return { ...notes, settings, comments };
+}
+
+/**
+ * Set every note to draft aside, in place, leaving the body as `none` mode
+ * would: each anchor's text stays where it stands and every rationale leaves
+ * the tree. Used only to go on checking the rest of a source after its notes
+ * failed to resolve, so the grammar is checked on the body text alone (#1746).
+ * The tree is never rendered. An anchor without text (itself a notes error)
+ * leaves the word "anchor" in its place, so the block it stood in is not
+ * reported again as empty.
+ */
+export function stripCreationNotes(ast: MarkdocNode): void {
+  ast.children = ast.children.filter((child) => !rationaleTag(child));
+  const strip = (current: MarkdocNode): void => {
+    current.children = current.children.flatMap((child) => {
+      if (child.type === 'tag' && child.tag === 'rationale') return [];
+      strip(child);
+      if (child.type !== 'tag' || child.tag !== 'ntd') return [child];
+      // An anchor whose text is an xref keeps it, so the xref is still checked.
+      return plainText(child).trim() || holdsCrossReference(child) ? child.children : [node('text', { content: 'anchor' }, [], child.lines)];
+    });
+  };
+  strip(ast);
 }
 
 /** Replace `target` among its parent's children with `replacement`. */

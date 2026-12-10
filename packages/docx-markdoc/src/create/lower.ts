@@ -26,17 +26,21 @@ import { HEADING_CLAUSE_ILVL, RUN_IN_NUM_ID_PREFIX, legalHeadingNumber, roman } 
 import { CreationTheme, creationPlugins } from './theme.js';
 import { readLiteralHeadingNumbers } from './heading-literals.js';
 import { findBareReferenceText, resolveBareReferences, type BareCrossReference } from './bare-references.js';
-import { applyCreationNotes, noteRendering, type CreationNotesOptions, type CreationNotesSettings } from './notes.js';
+import { applyCreationNotes, noteRendering, sourceHasNotes, stripCreationNotes, type AppliedNotes, type CreationNotesOptions, type CreationNotesSettings } from './notes.js';
+import { CreationErrorCollector } from './creation-errors.js';
 import { headingFormatLevel, runInHeadingJoins, type RunInHeadingWarning } from './run-in-headings.js';
 import {
   FIRST_PAGE_NONE,
+  PARSE_ERRORS_NOT_RUN,
   checkCreationSourceCharacters,
+  collectCreationAstErrors,
+  collectParseErrors,
+  type CreationAstValidationOptions,
   creationError,
   creationTimestamp,
   lineOf,
-  parseCreationFrontmatter,
+  readCreationFrontmatter,
   soleInlineTag,
-  validateCreationAst,
   type CreationFrontmatter,
   type FooterLayout,
   type PageNumberFormat,
@@ -762,6 +766,116 @@ function applyNeighbourRules(section: SectionState, profile: CreationProfile): v
   });
 }
 
+/** Said when the frontmatter's fill-ins line failed. */
+const FILL_INS_NOT_RUN = 'fill-ins could not be read, so bracket fill-ins (fill-ins: brackets) were not checked.';
+/** Said when the frontmatter's notes line failed and the source has notes to draft. */
+const NOTES_MODE_NOT_RUN = 'notes could not be read, so the notes to draft were not checked; the rest of the source was checked with them set aside.';
+/** Said when the notes to draft failed to resolve. */
+const NOTES_NOT_RUN = 'The notes to draft stopped at their first error, so the remaining notes were not checked; the rest of the source was checked with them set aside.';
+/** Said when a plain-text reference scan was asked for and the source has errors. */
+const LITERAL_NUMBERS_NOT_RUN = 'Whether each heading\'s literal number is the one heading-numbers gives it is reported only once the rest of the source has no error, so an error elsewhere is not reported as a number to retype; validate again after fixing the errors above.';
+const BARE_REFERENCES_NOT_RUN = 'The plain-text reference scan (--warn-on-bare-xref, --fail-on-bare-xref) did not run: it reads the numbers the document renders, and a source with errors is not rendered.';
+
+/**
+ * Where page breaks and sections stand among the top-level blocks, read off
+ * the tree before anything renders so these errors are reported with the
+ * grammar's (#1746): a page break is followed by a block that is not another
+ * page break, a section or a table; a section follows a block and is followed
+ * by one; and the document holds a block. A footnote body is no block of the
+ * body, so a page break carries over it. Each misplaced tag is reported once.
+ */
+/**
+ * The grammar's verdict on each text cross-reference, for the notes' rule
+ * that refuses a comment on a text reference's target (#1746): the grammar
+ * is run, for its verdict alone, on a fresh parse with the notes set aside,
+ * and a reference the grammar refused where it sits does not count. One it
+ * refuses is reported there, once. References are matched across the two
+ * parses by their line and attributes, in order; one the notes set aside (in
+ * a rationale's text) has no verdict and counts, as before. Undefined (every
+ * reference counts) when the source has no text reference or no notes.
+ */
+function textReferencesTheGrammarAccepts(ast: MarkdocNode, source: string, options: CreationAstValidationOptions): ((xref: MarkdocNode) => boolean) | undefined {
+  const key = (xref: MarkdocNode): string => JSON.stringify([xref.lines?.[0] ?? null, xref.attributes]);
+  const textReferencesIn = (root: MarkdocNode): MarkdocNode[] => {
+    const found: MarkdocNode[] = [];
+    const collect = (current: MarkdocNode): void => {
+      if (current.type === 'tag' && current.tag === 'xref' && current.attributes.show === 'text') found.push(current);
+      current.children.forEach(collect);
+    };
+    collect(root);
+    return found;
+  };
+  const textReferences = textReferencesIn(ast);
+  if (textReferences.length === 0 || !sourceHasNotes(ast)) return undefined;
+  const aside = Markdoc.parse(source);
+  stripCreationNotes(aside);
+  const accepted: MarkdocNode[] = [];
+  collectCreationAstErrors(aside.children, { ...options, acceptedCrossReferences: accepted }, new CreationErrorCollector());
+  const count = (nodes: readonly MarkdocNode[]): Map<string, number> => {
+    const counts = new Map<string, number>();
+    for (const xref of nodes) counts.set(key(xref), (counts.get(key(xref)) ?? 0) + 1);
+    return counts;
+  };
+  const checkedLeft = count(textReferencesIn(aside));
+  const acceptedLeft = count(accepted);
+  const refused = new Set<MarkdocNode>();
+  for (const xref of textReferences) {
+    const checked = checkedLeft.get(key(xref)) ?? 0;
+    if (checked === 0) continue;
+    checkedLeft.set(key(xref), checked - 1);
+    const passed = acceptedLeft.get(key(xref)) ?? 0;
+    if (passed > 0) acceptedLeft.set(key(xref), passed - 1);
+    else refused.add(xref);
+  }
+  return (xref) => !refused.has(xref);
+}
+
+function collectBlockSequenceErrors(children: MarkdocNode[], errors: CreationErrorCollector, refused: ReadonlySet<MarkdocNode>): void {
+  let pendingPageBreak: MarkdocNode | null = null;
+  let sectionBlocks = 0;
+  let blocks = 0;
+  let reported = false;
+  const report = (run: () => void): void => {
+    if (!errors.check(run)) reported = true;
+  };
+  for (const node of children) {
+    const tag = node.type === 'tag' ? node : soleInlineTag(node);
+    if (tag?.tag === 'footnote') continue;
+    // A block the grammar refused is reported there, once: it counts as a block, and a refused page break or
+    // section is not read as one (#1746).
+    if (refused.has(node)) {
+      pendingPageBreak = null;
+      sectionBlocks += 1;
+      blocks += 1;
+      continue;
+    }
+    if (tag?.tag === 'page-break') {
+      if (pendingPageBreak) report(() => creationError('DUPLICATE_PAGE_BREAK', 'Two consecutive {% page-break /%} tags.', node));
+      pendingPageBreak = node;
+      continue;
+    }
+    if (tag?.tag === 'section') {
+      // A redundant break and an empty section before it are two problems; fixing one leaves the other.
+      if (pendingPageBreak) report(() => creationError('PAGE_BREAK_BEFORE_SECTION', '{% page-break /%} directly before {% section /%} is redundant; a section starts a new page.', node));
+      if (sectionBlocks === 0) report(() => creationError('EMPTY_CREATION_SECTION', '{% section /%} must follow at least one block.', node));
+      pendingPageBreak = null;
+      sectionBlocks = 0;
+      continue;
+    }
+    // A table renders as a table, which cannot carry the page break; the rendered check in applyNeighbourRules backs this up.
+    if (pendingPageBreak && tag?.tag === 'table') report(() => creationError('PAGE_BREAK_BEFORE_TABLE', '{% page-break /%} cannot precede a table; put a paragraph first.', undefined, lineOf(node)));
+    pendingPageBreak = null;
+    sectionBlocks += 1;
+    blocks += 1;
+  }
+  if (pendingPageBreak) report(() => creationError('DANGLING_PAGE_BREAK', '{% page-break /%} must be followed by a block.', pendingPageBreak!));
+  // A source with no blocks is reported as such only when no break or section above was: a lone page break or
+  // section is one problem, already reported.
+  if (blocks === 0) {
+    if (!reported) report(() => creationError('EMPTY_CREATION_DOCUMENT', 'The source contains no blocks.'));
+  } else if (sectionBlocks === 0) report(() => creationError('EMPTY_CREATION_SECTION', 'The last {% section /%} is followed by no blocks.'));
+}
+
 /**
  * Lower creation Markdoc to a docx-core DocumentSpec through the generic
  * markdocx engine: the closed grammar is validated first, the creation theme
@@ -772,28 +886,69 @@ function applyNeighbourRules(section: SectionState, profile: CreationProfile): v
  */
 export function lowerCreationMarkdoc(rawSource: string, profileInput?: unknown, notesOptions: CreationNotesOptions = {}, options: CreationLoweringOptions = {}): CreationLowering {
   const profile = resolveCreationProfile(profileInput);
-  checkCreationSourceCharacters(rawSource);
+  // Every check records its errors and the next one runs, so one run reports them all (#1746); nothing
+  // renders until all have passed. A check that needs what an earlier error broke does not run, and the
+  // error says so.
+  const errors = new CreationErrorCollector();
+  errors.check(() => checkCreationSourceCharacters(rawSource));
   // Literal heading numbers (#1798) are removed first, so everything below reads the heading text alone; a number
-  // that is not its heading's fails once the rest of the source has validated.
-  const literals = readLiteralHeadingNumbers(rawSource);
-  const source = literals.source;
-  const ast = Markdoc.parse(source);
-  const frontmatter = parseCreationFrontmatter(ast.attributes.frontmatter as string | undefined);
+  // that is not its heading's is reported only when the rest of the source has no error, as before (#1746).
+  // When they cannot be read at all, that is reported and the rest is checked on the source as written.
+  const literals = errors.attempt(() => readLiteralHeadingNumbers(rawSource));
+  for (const collision of literals?.collisions ?? []) errors.add(collision.error);
+  const source = literals?.source ?? rawSource;
+  let ast = Markdoc.parse(source);
+  const { frontmatter, failedKeys } = readCreationFrontmatter(ast.attributes.frontmatter as string | undefined, errors);
+  if (failedKeys.has('fill-ins')) errors.notRun(FILL_INS_NOT_RUN);
+  const failed = (): never => {
+    // The plain-text reference scan reads the numbers the document renders, which a failing source never reaches.
+    if (options.scanBareReferences) errors.notRun(BARE_REFERENCES_NOT_RUN);
+    errors.throwIfFailed();
+    throw new Error('unreachable: a failed creation check recorded no error');
+  };
+  // A Markdoc parse error leaves a tree nothing else can be checked on (an unclosed tag swallows what follows).
+  if (collectParseErrors(ast.children, errors)) {
+    errors.notRun(PARSE_ERRORS_NOT_RUN);
+    return failed();
+  }
   // Read before notes resolution rewrites the tree: rationale blocks are skipped, anchors read through.
   // Only on request (--warn-on-bare-xref, --fail-on-bare-xref; #1741): by default typed references are the author's choice and are not scanned.
   const bareText = options.scanBareReferences ? findBareReferenceText(ast, source) : [];
   // Notes to draft resolve first, so the rest of the grammar sees footnotes, anchors or plain text (#1708).
   const originalIndex = new Map<MarkdocNode, number>();
-  const notes = applyCreationNotes(ast, notesOptions, profile, originalIndex);
-  validateCreationAst(ast.children, {
+  const notesModeUnread = failedKeys.has('notes') && notesOptions.mode === undefined && sourceHasNotes(ast);
+  const astOptions: CreationAstValidationOptions = {
     source,
     fillIns: frontmatter.fillIns ?? 'markup',
     ...(frontmatter.headingNumbers ? { headingNumbers: frontmatter.headingNumbers } : {}),
+    ...(failedKeys.has('heading-numbers') ? { headingNumbersUnread: true } : {}),
     ...(profile.paragraphStyles ? { paragraphStyles: profile.paragraphStyles } : {}),
     textWidthTwips: textWidthTwips(profile),
     labelBreakLevels: HEADING_FORMAT_LEVELS.filter((level) => profile.headingFormats?.[level]?.labelBreak === 'line'),
-  });
-  if (literals.mismatch) throw literals.mismatch;
+    ...(literals?.collisions ? { collidedIds: new Set(literals.collisions.map((collision) => collision.id)) } : {}),
+  };
+  const acceptsTextReference = notesModeUnread ? undefined : textReferencesTheGrammarAccepts(ast, source, astOptions);
+  const notes: AppliedNotes | undefined = notesModeUnread ? undefined : errors.attempt(() => applyCreationNotes(ast, notesOptions, profile, originalIndex, frontmatter, acceptsTextReference));
+  if (notesModeUnread) {
+    // The notes mode decides what the notes become, and its line failed: check the rest without them.
+    errors.notRun(NOTES_MODE_NOT_RUN);
+    stripCreationNotes(ast);
+  } else if (notes === undefined) {
+    // The resolution stopped at its first error, part way through rewriting the tree: check the rest of a
+    // fresh parse with the notes set aside.
+    errors.notRun(NOTES_NOT_RUN);
+    ast = Markdoc.parse(source);
+    stripCreationNotes(ast);
+  }
+  const refusedBlocks = collectCreationAstErrors(ast.children, astOptions, errors);
+  collectBlockSequenceErrors(ast.children, errors, refusedBlocks);
+  // A literal number that is not its heading's is reported once nothing else failed (id collisions from the same
+  // reading aside, which leave every number unchanged), as before #1746; otherwise a note says it waits.
+  if (literals?.mismatch) {
+    if (notes !== undefined && errors.count === (literals.collisions?.length ?? 0)) errors.add(literals.mismatch, (literals.mismatch.details as { line?: number } | undefined)?.line); // Its message names its line, as on main.
+    else errors.notRun(LITERAL_NUMBERS_NOT_RUN);
+  }
+  if (errors.failed || notes === undefined) return failed();
   normalizeSoftBreaks(ast);
   trimAnnotationSpace(ast);
   // Run-in headings (#1782): each joins the paragraph after it, which renders into the heading's paragraph.
@@ -850,14 +1005,12 @@ export function lowerCreationMarkdoc(rawSource: string, profileInput?: unknown, 
     // A footnote body is not a block of the body: a pending page break
     // carries over it to the next block.
     if (tag?.tag === 'footnote') continue;
+    // collectBlockSequenceErrors checked where page breaks and sections stand.
     if (tag?.tag === 'page-break') {
-      if (pendingPageBreak) creationError('DUPLICATE_PAGE_BREAK', 'Two consecutive {% page-break /%} tags.', node);
       pendingPageBreak = node;
       continue;
     }
     if (tag?.tag === 'section') {
-      if (pendingPageBreak) creationError('PAGE_BREAK_BEFORE_SECTION', '{% page-break /%} directly before {% section /%} is redundant; a section starts a new page.', node);
-      if (current.entries.length === 0) creationError('EMPTY_CREATION_SECTION', '{% section /%} must follow at least one block.', node);
       const footer = sectionFooter(tag.attributes);
       const header = sectionHeader(tag.attributes);
       const start = tag.attributes['page-number-start'] as number | undefined;
@@ -879,9 +1032,6 @@ export function lowerCreationMarkdoc(rawSource: string, profileInput?: unknown, 
     if (runIn.joins.has(node)) headingEntries.set(node, current.entries.at(-1)!);
     pendingPageBreak = null;
   }
-  if (pendingPageBreak) creationError('DANGLING_PAGE_BREAK', '{% page-break /%} must be followed by a block.', pendingPageBreak);
-  if (sections.every((section) => section.entries.length === 0)) creationError('EMPTY_CREATION_DOCUMENT', 'The source contains no blocks.');
-  if (sections.at(-1)!.entries.length === 0) creationError('EMPTY_CREATION_SECTION', 'The last {% section /%} is followed by no blocks.');
   for (const section of sections) applyNeighbourRules(section, profile);
 
   const margin = twipsFromIn(profile.marginsIn);

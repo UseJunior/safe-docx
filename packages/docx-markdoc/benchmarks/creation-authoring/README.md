@@ -336,8 +336,10 @@ so the markdoc arm's validity rates here are not directly comparable to the
 
 ## Scoring the markdoc source
 
-- **Pass.** `validate --create` exits 0. Validation stops at the first
-  error, so each failed attempt has one diagnostic.
+- **Pass.** `validate --create` exits 0. Validation reports every error it
+  finds in one run (#1746), so a failed attempt can have several diagnostics,
+  and the retry shows them all; results recorded before #1746 have one each,
+  since validation then stopped at the first error.
 - **First try / after retry.** First-try pass, and pass on either attempt.
 - **Matches the task pattern.** Of the passing sources, how many match the
   task's `expects` regex, e.g. a hanging-indent task must show
