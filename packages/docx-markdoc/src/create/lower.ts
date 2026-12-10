@@ -22,8 +22,9 @@ import {
   type CreationProfile,
 } from './profile.js';
 import { keepsPreviousWithNext, type KeepNextBlockKind } from './keep-next-rules.js';
-import { HEADING_CLAUSE_ILVL, RUN_IN_NUM_ID_PREFIX } from './list-numbering.js';
+import { HEADING_CLAUSE_ILVL, RUN_IN_NUM_ID_PREFIX, legalHeadingNumber, roman } from './list-numbering.js';
 import { CreationTheme, creationPlugins } from './theme.js';
+import { readLiteralHeadingNumbers } from './heading-literals.js';
 import { findBareReferenceText, resolveBareReferences, type BareCrossReference } from './bare-references.js';
 import { applyCreationNotes, noteRendering, type CreationNotesOptions, type CreationNotesSettings } from './notes.js';
 import { headingFormatLevel, runInHeadingJoins, type RunInHeadingWarning } from './run-in-headings.js';
@@ -352,15 +353,6 @@ function letters(n: number): string {
   return String.fromCharCode(97 + ((n - 1) % 26)).repeat(Math.floor((n - 1) / 26) + 1);
 }
 
-function roman(n: number): string {
-  const table: Array<[number, string]> = [[1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'], [100, 'c'], [90, 'xc'], [50, 'l'], [40, 'xl'], [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i']];
-  let out = '';
-  for (const [value, symbol] of table) {
-    while (n >= value) { out += symbol; n -= value; }
-  }
-  return out;
-}
-
 /**
  * What a cross-reference to a paragraph of the heading definition shows:
  * "ARTICLE II", "Section 2.06", and a clause in full as "Section 2.06(b)(ii)",
@@ -372,8 +364,8 @@ function roman(n: number): string {
  */
 function headingReferenceText(values: readonly number[], ilvl: number, sectionNumbered: boolean): { full: string; paragraph: string; bare: string; parts: Array<{ level: number; text: string }> } {
   const numbers = [
-    roman(values[0]!).toUpperCase(),
-    `${values[0]}.${String(values[1]).padStart(2, '0')}`,
+    legalHeadingNumber(values, 0),
+    legalHeadingNumber(values, 1),
     `(${letters(values[2]!)})`,
     `(${roman(values[3]!)})`,
     `(${letters(values[4]!).toUpperCase()})`,
@@ -778,9 +770,13 @@ function applyNeighbourRules(section: SectionState, profile: CreationProfile): v
  *
  * @see https://github.com/UseJunior/safe-docx/issues/1162
  */
-export function lowerCreationMarkdoc(source: string, profileInput?: unknown, notesOptions: CreationNotesOptions = {}, options: CreationLoweringOptions = {}): CreationLowering {
+export function lowerCreationMarkdoc(rawSource: string, profileInput?: unknown, notesOptions: CreationNotesOptions = {}, options: CreationLoweringOptions = {}): CreationLowering {
   const profile = resolveCreationProfile(profileInput);
-  checkCreationSourceCharacters(source);
+  checkCreationSourceCharacters(rawSource);
+  // Literal heading numbers (#1798) are removed first, so everything below reads the heading text alone; a number
+  // that is not its heading's fails once the rest of the source has validated.
+  const literals = readLiteralHeadingNumbers(rawSource);
+  const source = literals.source;
   const ast = Markdoc.parse(source);
   const frontmatter = parseCreationFrontmatter(ast.attributes.frontmatter as string | undefined);
   // Read before notes resolution rewrites the tree: rationale blocks are skipped, anchors read through.
@@ -797,6 +793,7 @@ export function lowerCreationMarkdoc(source: string, profileInput?: unknown, not
     textWidthTwips: textWidthTwips(profile),
     labelBreakLevels: HEADING_FORMAT_LEVELS.filter((level) => profile.headingFormats?.[level]?.labelBreak === 'line'),
   });
+  if (literals.mismatch) throw literals.mismatch;
   normalizeSoftBreaks(ast);
   trimAnnotationSpace(ast);
   // Run-in headings (#1782): each joins the paragraph after it, which renders into the heading's paragraph.

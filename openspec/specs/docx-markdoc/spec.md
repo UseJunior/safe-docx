@@ -1759,6 +1759,16 @@ its read-back, round-trip and PDF checks.
 - **AND** when every word matches but a note is out of place, the `CREATION_PDF_WORDS_MISMATCH` message SHALL count the notes out of place, each once, apart from notes whose text stops matching, and name the first note and its reason, not a word
 - **AND** a real LibreOffice PDF of sixty long paragraphs, each ending in a reference to a long note, SHALL pass and list each note set on the page after its reference
 
+#### Scenario: [SDX-MDOC-FOOTNOTE-10] the PDF word check rejoins a note word LibreOffice wraps inside the foot area
+- **GIVEN** PDF page texts where LibreOffice wraps a note word inside a page's footnote area right after its hyphen (`Fully-` ending one raw line, `Diluted` starting the next, for `Fully-Diluted`) or right before an opening parenthesis (`8.01(a)` then `(i)`, for `8.01(a)(i)`)
+- **WHEN** the PDF words are compared with the source
+- **THEN** the comparison SHALL pass, read each note from its page's foot area as before, list each rejoined word in `knownGenerated.wrappedHyphens`, and keep reading the notes after it from their pages' foot areas
+- **AND** when a page's last body words spell the words its continued area opens with, exactly or wrapped, the comparison SHALL pass with those words read as body words, where reading the areas with no join, or one or two pages' areas at another start that opens a raw line (or empty), within 16 readings, suffices; a page holding only such body words SHALL pass, also when a later page's continuation holds a real wrap
+- **AND** because `pdftotext -raw` shows no gap between paragraphs, a note word split across two of its paragraphs right after a dash SHALL read as a wrap, as in the body; the note's paragraphs are checked against the source in the DOCX
+- **AND** a body word wrapped across a page break SHALL still be rejoined when a blank line or a space sets the first page's footnote area apart from the body's last line
+- **AND** it SHALL fail when the word after the wrap is changed, when the piece before it is followed by a space before its line end or sits mid-line, when the piece after it follows a blank raw line or a space at the start of its raw line, when the pieces spell a word the note does not hold, when the note has a space where the PDF shows a wrapped hyphen, when a wrapped piece is lost, or when the word wraps from one page's foot area onto the next page's
+- **AND** real LibreOffice PDFs of a note wrapped at its hyphen, of the same note with a space for the hyphen, and of the same note not wrapped at the hyphen SHALL pass, and the wrapped one SHALL fail with `CREATION_PDF_WORDS_MISMATCH` when the word after the wrap is changed in its text layer
+
 #### Scenario: [SDX-MDOC-FOOTNOTE-08] every footnote reference in the source is placed in the DOCX
 - **GIVEN** a source with footnote references, and the same source built through a lowering that drops a reference and its note and projects the loss consistently
 - **WHEN** each is verified

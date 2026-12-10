@@ -27,6 +27,27 @@
   or cross-reference style takes it (or the ID `UnnumberedHeading`) fails
   with `INVALID_CREATION_PROFILE`. (#1796)
 
+- `docx-markdoc create` accepts literal Article and Section numbers in
+  headings under `heading-numbers: legal`: `## ARTICLE IV — Definitions`
+  and `### Section 4.02 Orders.`, as the reader of the agreement sees them.
+  Before, any such number failed with `DUPLICATE_HEADING_NUMBER`, so a
+  source had to drop every number (hard to review: a reader counted
+  headings to find Section 4.02) and hand-write an id on each heading an
+  xref names. The number must be the one create computes (upper Roman for
+  an Article, `N.NN` for a Section), else creation fails, once the rest of
+  the source has validated, with the new `HEADING_NUMBER_MISMATCH` (details
+  `{ line, typed, computed }`); it is
+  dropped with its word and separator, so the document is the same as from
+  the source without numbers; and a heading without a `{% #id %}` gets
+  `art-4` or `s-4-02` (an explicit id wins; an assigned id written
+  explicitly elsewhere fails with `DUPLICATE_ID`, naming both lines).
+  `DUPLICATE_HEADING_NUMBER` remains for a number-like start create cannot
+  read (`### Section 2.04. Terms`). Validation, the lowering, the read-back
+  and PDF oracles, the table of contents, the bare-reference scan and
+  `pull` all read the heading without its number; a source `pull` writes
+  after an edit holds the headings without numbers and with their ids.
+  Without the frontmatter key a literal number stays heading text. (#1798)
+
 - `docx-markdoc create` takes indents up to the text width:
   `indent-left`, `indent-first` and `indent-hanging` on
   `{% paragraph-layout %}`, `indentLeftIn`, `indentFirstIn` and

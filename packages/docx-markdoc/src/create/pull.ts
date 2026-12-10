@@ -1,4 +1,5 @@
 import Markdoc, { type Node as MarkdocNode } from '@markdoc/markdoc';
+import { resolveLiteralHeadingNumbers } from './heading-literals.js';
 import { DocxMarkdocError } from '../errors.js';
 import { createDocumentFromMarkdoc, type CreatedDocument } from './create.js';
 import { lowerCreationMarkdoc, NUMPAGES_FIELD_TOKEN, PAGE_FIELD_TOKEN, type CreationProjection } from './lower.js';
@@ -1436,7 +1437,10 @@ async function pullTableOfContentsPages(base: CreatedDocument, edited: Buffer): 
 export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
   const { profile } = input;
   const lineEndings = readLineEndings(input.source);
-  const source = lineEndings.text;
+  // Pull plans on the source as create reads it: literal heading numbers (#1798) checked and removed, and the ids
+  // they give written out, each on its own line, so line endings and source lines stay in step. A pulled source
+  // therefore writes its headings without the numbers, which builds the same document.
+  const source = resolveLiteralHeadingNumbers(lineEndings.text);
   assertPullableSource(source);
   // A page-numbered table of contents is compared with the edited DOCX's page numbers: the build is redone with them.
   const tocPages = await pullTableOfContentsPages(input.base, input.edited);
