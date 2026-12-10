@@ -541,6 +541,9 @@ describe('Traceability: independent round-trip oracle for created documents', ()
       // boxes (review shapes for #1819).
       expect(comparePdfWords(rowSource('Alpha Beta + -*'), ['Alpha Beta + -*'], undefined, { wordBoxes: [[at('Alpha', 72, 102.684, 83.384, 94.484), at('Beta', 160, 184.684, 83.384, 94.484), at('+', 102.684, 109.692, 83.384, 94.484), at('-', 190, 194, 83.384, 94.484), at('*', 194, 199, 83.384, 94.484)]] })).toMatchObject({ passed: false, unplacedGlyphs: [{ words: 'Alpha Beta + -*' }] });
       expect(comparePdfWords(rowSource('Alpha Beta +*'), ['Alpha Beta +*'], undefined, { wordBoxes: [[at('Alpha', 72, 102.684, 83.384, 94.484), at('Beta', 160, 184.684, 83.384, 94.484), at('+', 120, 127, 83.384, 94.484), at('*', 127, 132, 83.384, 94.484)]] })).toMatchObject({ passed: false, unplacedGlyphs: [{ words: 'Alpha Beta +*' }] });
+      // ...and one whose trailing glyphs the boxes show in the other order but too close to place (review shape for
+      // #1819: raw "+ *", boxes "* +" 1 pt apart).
+      expect(comparePdfWords(rowSource('Alpha Beta + *'), ['Alpha Beta + *'], undefined, { wordBoxes: [[at('Alpha', 72, 102.684, 83.384, 94.484), at('Beta', 160, 184.684, 83.384, 94.484), at('+', 208.2, 215.4, 83.384, 94.484), at('*', 200, 207.2, 83.384, 94.484)]] })).toMatchObject({ passed: false, unplacedGlyphs: [{ words: 'Alpha Beta + *' }] });
       // A raw word read whole over several boxes (a justified line exported without space glyphs, as in real
       // LibreOffice renders) stays one word: the glyph moves around it, and the word is compared as the raw text reads
       // it, as on main.
