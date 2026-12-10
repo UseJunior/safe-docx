@@ -828,9 +828,9 @@ word checks hold the fields to the source as for a hand-written xref.
   not itself a reference, such as a range or a code section
   (`Sections 1.01 and 1.02 – 1.03 of the Code`, `Sections 1.01 and 409A of
   the Code`), while a number with a word run on (`3M`) ends the list. A
-  range, with a dash or with "to" between numbers of one form
-  (`Sections 2.01 to 2.05`, not `Section 2.01 to 2 of the subsidiaries`),
-  stays text. Examples of other documents: `Section 3.02 of the Master Agreement`,
+  range, with a dash or "to", stays text (`Sections 2.01 to 2.05`,
+  `Sections 2.01 to 3`); after a singular word, "to" and a bare count is not
+  a range (`Section 2.01 to 2 of the subsidiaries` links Section 2.01). Examples of other documents: `Section 3.02 of the Master Agreement`,
   `Article 9 of the UCC`, `Sections 1.01 and 1.02 of the Credit Agreement`,
   and `Section 2.01 and 2.02 of the Credit Agreement` (after a singular word,
   only the first number of such a list is ever linked). "of this" is this

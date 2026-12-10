@@ -17,8 +17,9 @@ ending another word, one space or no-break space, and a number that does not
 run on into a longer citation or a range. A plural word SHALL take a list of
 numbers separated by ", ", " and ", " or ", ", and ", ", or " or " through ",
 any run of spaces, no-break spaces or line breaks counting as one space. A
-range (a dash, spaced or not, or "to" between numbers of one form) SHALL stay
-text, its first number included. A reference SHALL be read as another
+range (a dash, spaced or not, or "to", except "to" and a bare count after a
+singular word's number of another form) SHALL stay text, its first number
+included. A reference SHALL be read as another
 document's, and stay text without a warning, when "of" and anything but
 "this" follow its whole citation, read past ranges and list members that are
 not references themselves (a code section such as "409A").

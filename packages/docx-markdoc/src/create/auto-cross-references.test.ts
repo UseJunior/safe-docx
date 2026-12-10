@@ -190,12 +190,13 @@ describe('Traceability: auto-xref links plain-text references at build time', ()
       // run on ("3M") ends the list, so the reference before it is this document's.
       const ranges = 'Sections 1.01 and 1.02 – 1.03 of the Code; Sections 1.01 and 1.02– 1.03 of the Code; Sections 1.01 and 409A of the Code; Sections 1.01 and 12AB of the Code; Section 1.01 and 3M of Delaware.';
       expect(linked(ranges)).toBe('Sections 1.01 and 1.02 – 1.03 of the Code; Sections 1.01 and 1.02– 1.03 of the Code; Sections 1.01 and 409A of the Code; Sections 1.01 and 12AB of the Code; {% xref to="terms" /%} and 3M of Delaware.');
-      // "to" makes a range, which stays text, only between numbers of one form.
+      // "to" makes a range, which stays text, except a bare count after a singular word's number of another form.
       expect(linked('Section 2.01 to 2.05 of this Agreement; Sections 1.01 to 1.02; apply Section 2.01 to 2 of the subsidiaries; Section 2.01 to the Buyer; Section 2.01 - Orders.')).toBe(
         'Section 2.01 to 2.05 of this Agreement; Sections 1.01 to 1.02; apply {% xref to="orders" /%} to 2 of the subsidiaries; {% xref to="orders" /%} to the Buyer; {% xref to="orders" /%} - Orders.',
       );
-      // Ends of different depths make a range too, so the citation's "of" is read; the build holds no field.
-      const mixed = 'Sections 1.01 and 1.02 to 1.03.04 of the Credit Agreement; Section 1.01 to 1.03.04 of the Credit Agreement.';
+      // Ends of different depths make a range too, as does any "to" after a plural word, so the citation's "of" is read;
+      // the build holds no field.
+      const mixed = 'Sections 1.01 and 1.02 to 1.03.04 of the Credit Agreement; Section 1.01 to 1.03.04 of the Credit Agreement; the covenants in Sections 2.01 to 3 of the Credit Agreement survive.';
       expect(linked(mixed)).toBe(mixed);
       const mixedBuild = await createDocumentFromMarkdoc(legal([mixed]));
       expect(mixedBuild.certificate.passed).toBe(true);
