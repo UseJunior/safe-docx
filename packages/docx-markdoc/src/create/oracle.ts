@@ -1619,9 +1619,9 @@ function restoreMovedGlyphs(pageTexts: readonly string[], wordBoxes: ReadonlyArr
     // page as read.
     const all = lineTokens.flat();
     const boxes: PdfWordBox[] = [];
-    // How many -bbox words each raw word took (a glyph that took more than one is never moved), and the height of
-    // the first, the word itself rather than a footnote number glued to it.
-    const parts: number[] = [];
+    // The -bbox words each raw word took (a glyph that took more than one is never moved), and the height of the
+    // first, the word itself rather than a footnote number glued to it.
+    const parts: PdfWordBox[][] = [];
     const rows: Array<[number, number]> = [];
     let next = 0;
     for (const token of all) {
@@ -1635,7 +1635,7 @@ function restoreMovedGlyphs(pageTexts: readonly string[], wordBoxes: ReadonlyArr
       }
       if (spelled !== token) return text;
       boxes.push({ word: token, xMin: Math.min(...taken.map((box) => box.xMin)), xMax: Math.max(...taken.map((box) => box.xMax)), yMin: Math.min(...taken.map((box) => box.yMin)), yMax: Math.max(...taken.map((box) => box.yMax)) });
-      parts.push(taken.length);
+      parts.push(taken);
       rows.push([taken[0]!.yMin, taken[0]!.yMax]);
     }
     if (next !== wordBoxes[page]!.length) return text;
@@ -1649,17 +1649,18 @@ function restoreMovedGlyphs(pageTexts: readonly string[], wordBoxes: ReadonlyArr
       let tail = tokens.length;
       while (tail > 0 && !/[\p{L}\p{N}]/u.test(tokens[tail - 1]!)) tail -= 1;
       if (tail === tokens.length || tail === 0) return line;
-      if (ownParts.slice(tail).some((count) => count !== 1)) return line;
       const head = own.slice(0, tail);
       const centre = (box: PdfWordBox) => (box.xMin + box.xMax) / 2;
-      // Whether the page shows a trailing glyph before the line's last other word, on that word's row: then the line
-      // as read is not what the page shows, and a line that cannot be read as the page shows it cannot be checked.
+      // Whether the page shows a trailing glyph, or any box of one, before the line's last other word, on that word's
+      // row: then the line as read is not what the page shows, and a line that cannot be read as the page shows it
+      // cannot be checked.
       const lastRow = ownRows[tail - 1]!;
-      const shownEarlier = own.slice(tail).some((box) => centre(box) < centre(head[tail - 1]!) && (box.yMin + box.yMax) / 2 >= lastRow[0] && (box.yMin + box.yMax) / 2 <= lastRow[1]);
+      const shownEarlier = ownParts.slice(tail).flat().some((box) => centre(box) < centre(head[tail - 1]!) && (box.yMin + box.yMax) / 2 >= lastRow[0] && (box.yMin + box.yMax) / 2 <= lastRow[1]);
       const asRead = () => {
         if (shownEarlier) unplaced.push({ page: page + 1, words: tokens.join(' ') });
         return line;
       };
+      if (ownParts.slice(tail).some((boxesOfToken) => boxesOfToken.length !== 1)) return asRead();
       // Two boxes overlap when they share more than the slack, or more than half the narrower one (a glyph can be
       // narrower than the slack), or start at the same point.
       const overlaps = (a: PdfWordBox, b: PdfWordBox) => Math.min(a.xMax, b.xMax) - Math.max(a.xMin, b.xMin) > Math.min(SLACK, (Math.min(a.xMax - a.xMin, b.xMax - b.xMin)) / 2)
