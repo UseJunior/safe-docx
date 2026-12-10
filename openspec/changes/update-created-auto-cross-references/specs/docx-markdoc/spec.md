@@ -59,7 +59,8 @@ numerals; a member of another form, an undotted count included, and a member
 followed by anything but punctuation, the end of the text or a word known to
 follow a citation ("and", "or", "of", "applies", …; not an auxiliary such as
 "shall", after which the number may be a clause's subject, and a comma only
-before a number or such a word) SHALL end what is
+before a number, such a word or a known "as" phrase such as "as applicable")
+SHALL end what is
 linked, only the numbers up to the last one joined by "and", "or" or "through"
 SHALL be linked ("Section 2.01, 2.02 is the rate" links 2.01 only), ", or" and
 ", and" SHALL join only after a plain comma ("Section 2.01, or 2.02 shall apply"

@@ -881,9 +881,10 @@ word checks hold the fields to the source as for a hand-written xref.
   2.01 only, and after an undotted number (`Section 2 or 3`) only the first
   is linked. A member is linked only before punctuation, the end of the
   text or a word known to follow a citation (`and`, `or`, `of`, `except`,
-  `subject`, `applies`, `hereof`, …), and a comma only before a number or
-  such a word (`, as applicable`); anything else may make it a quantity or
-  a value (`Section 2.01 or 2.02, if no multiplier is specified`), or after
+  `subject`, `applies`, `hereof`, …), and a comma only before a number,
+  such a word or a known `as` phrase (`, as applicable`, `, as amended`);
+  anything else may make it a quantity or a value (`Section 2.01 or 2.02,
+  if no multiplier is specified`, `…, as a fixed fallback`), or after
   an auxiliary such as `shall` the subject of a clause of its own, so
   `Section 2.01 and 2.02 percent`, `… 2.02%`, `… 2.02:1`, `… 2.02 : 1` and
   `… 2.02 kg of resin` link Section 2.01 only. A list joined only by
