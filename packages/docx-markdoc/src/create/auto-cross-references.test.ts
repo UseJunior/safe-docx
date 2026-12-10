@@ -202,8 +202,8 @@ describe('Traceability: auto-xref links plain-text references at build time', ()
       expect(mixedBuild.certificate.passed).toBe(true);
       expect(referenceFields(await part(mixedBuild.docx, 'word/document.xml'))).toEqual([]);
       // A repeated label or a parenthetical title carries a citation of this document on as well.
-      expect(linked('Section 1.01 and Section 2.01 of this Agreement; Section 2.01 (Orders) of this Agreement; Section 2.01 (Orders) applies.')).toBe(
-        '{% xref to="terms" /%} and {% xref to="orders" /%} of this Agreement; {% xref to="orders" /%} (Orders) of this Agreement; {% xref to="orders" /%} (Orders) applies.',
+      expect(linked('Section 1.01 and Section 2.01 of this Agreement; Section 2.01 (Orders) of this Agreement; Section 2.01 (Orders) applies; Section 2.01 (subject to Section 1.01) applies.')).toBe(
+        '{% xref to="terms" /%} and {% xref to="orders" /%} of this Agreement; {% xref to="orders" /%} (Orders) of this Agreement; {% xref to="orders" /%} (Orders) applies; {% xref to="orders" /%} (subject to {% xref to="terms" /%}) applies.',
       );
       // A backslash-escaped "{%" is text, so the text around it is still found.
       expect(linked('Type \\{% literal %} before Section 1.02, and \\{% alone before Section 1.02.')).toBe('Type \\{% literal %} before {% xref to="interp" /%}, and \\{% alone before {% xref to="interp" /%}.');

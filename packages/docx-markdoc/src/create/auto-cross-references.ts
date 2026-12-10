@@ -184,12 +184,14 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
       let end = first.end;
       let last = first.number;
       let linkable = true;
-      // Where this reference ends and the next is looked for: before a repeated label, which starts a reference of its own.
+      // Where this reference ends and the next is looked for: before a parenthetical or a repeated label, which may hold
+      // or start a reference of its own ("Section 2.01 (subject to Section 1.01)").
       let ownEnd: number | undefined;
       for (;;) {
         // A parenthetical title is read past, so an "of" after it still names the citation's document.
         const parenthetical = sticky(PARENTHETICAL_RE, text, end);
         if (parenthetical !== undefined) {
+          ownEnd ??= end;
           end += parenthetical.length;
           continue;
         }
