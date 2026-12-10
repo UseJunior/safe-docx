@@ -195,6 +195,12 @@ describe('Traceability: a PDF word mismatch reported as a warning', () => {
         expect(stray!.message).toContain('entry 2 ("ARTICLE II Beta"): the PDF word check failed and its placement of the heading is uncertain (its aligned words are not printed together in the PDF)');
         // By default the same render refuses on its words.
         await expect(runCreateCommand([file, path.join(dir, 'stray-default'), '--require-pdf'], { renderTools: fakeRenderer({ alter: strayLabel }) })).rejects.toMatchObject({ code: 'CREATION_PDF_WORDS_MISMATCH' });
+        // The label alone at the foot of a page and the heading text at the head of the next: consecutive PDF words, but
+        // split by a page break, so the heading's page is not plain.
+        const split = (pages: string[]) => pages.map((page, index) => (index === 1 ? `${page}ARTICLE II\n` : index === 2 ? page.replace('ARTICLE II Beta', 'Beta') : page));
+        const splitError = await failureOf(runCreateCommand([file, path.join(dir, 'split'), ...warn], { renderTools: fakeRenderer({ alter: (pages) => extraWord(split(pages)) }) }));
+        expect(splitError).toMatchObject({ code: 'CREATION_PDF_TOC_PAGES_MISMATCH' });
+        expect(splitError!.message).toContain('(its aligned words run across a page break)');
         const doubled = await failureOf(runCreateCommand([file, path.join(dir, 'doubled'), ...warn], { renderTools: fakeRenderer({ alter: (pages) => pages.map((page, index) => (index === 1 ? `${page}ARTICLE II Beta\n` : page)) }) }));
         expect(doubled).toMatchObject({ code: 'CREATION_PDF_TOC_PAGES_MISMATCH' });
         expect(doubled!.message).toContain('placement of the heading is uncertain');

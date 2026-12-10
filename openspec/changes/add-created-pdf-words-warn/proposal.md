@@ -19,7 +19,7 @@ treating the word check as a warning (issue #1788).
   (`CREATION_PDF_FAILED`, `CREATION_PDF_TOC_PAGES_MISMATCH`). Only the word
   mismatch changes. Because the contents page numbers come from the same word
   alignment, a failed word check places a heading only on plain evidence
-  (every word aligned, consecutive in the PDF, no second printing among the
+  (every word aligned, consecutive in the PDF and on one page, no second printing among the
   unexplained words); the PDF word comparison records any other placement as
   `uncertain` and the contents check refuses it.
 - The warning is printed on stderr and lists the mismatches (missing and

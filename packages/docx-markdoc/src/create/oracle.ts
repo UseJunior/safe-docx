@@ -1856,7 +1856,7 @@ function comparePdfWordsOnce(
    *
    * An entry also records `uncertain` when the alignment's placement of it is not plain evidence of where it is
    * printed (#1788): some of its words did not align, its aligned words are not consecutive PDF words (a stray copy
-   * of some of them stood in for the heading), or every one of its words, in order, is also among the PDF words the
+   * of some of them stood in for the heading) or are not all on one page, or every one of its words, in order, is also among the PDF words the
    * alignment left unexplained (another printing of the heading). A passing comparison has neither missing nor
    * unexplained words, so only a failed one, as `create --pdf-words warn` publishes, can be misled; its page-numbered
    * table of contents refuses an uncertain entry rather than cache its page.
@@ -1898,6 +1898,7 @@ function comparePdfWordsOnce(
       if (words.length === 0) return undefined;
       if (at.length !== words.length) return `${words.length - at.length} of its ${words.length} words did not align with the PDF`;
       if (at.some((bi, index) => index > 0 && bi !== at[index - 1]! + 1)) return 'its aligned words are not printed together in the PDF';
+      if (at.some((bi) => pdf[bi]!.physicalPage !== pdf[at[0]!]!.physicalPage)) return 'its aligned words run across a page break';
       const copy = [...extra].some((start) => words.every((word, offset) => extra.has(start + offset) && pdf[start + offset]!.word === word));
       return copy ? 'its words are also printed elsewhere, among the PDF words the comparison could not explain' : undefined;
     };

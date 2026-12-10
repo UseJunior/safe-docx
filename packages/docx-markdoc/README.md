@@ -1130,8 +1130,8 @@ says `pdf words NOT verified`, and the certificate carries
 `pdf.wordCheck` with every mismatch beside the full comparison in
 `pdf.words`. The heading pages behind the contents numbers come from the same
 word alignment, so when the word check has failed a heading is placed only on
-plain evidence: every word of it aligned, those words consecutive in the PDF,
-and no second printing of all of them among the words the comparison could
+plain evidence: every word of it aligned, those words consecutive in the PDF
+and on one page, and no second printing of all of them among the words the comparison could
 not explain. Otherwise the contents check refuses with
 `CREATION_PDF_TOC_PAGES_MISMATCH` and says the placement is uncertain, rather
 than cache a page taken from a stray copy of the heading. The certificate's `passed` stays `true`, as every DOCX check passed,
