@@ -1088,7 +1088,9 @@ function addedBlock(paragraph: PullParagraph, notes: PullDiagnostic[], where: st
   if (paragraph.text.includes('\t') && (paragraph.numbered || (style !== undefined && style !== CREATION_STYLE.body && !profileStyles.has(style)))) return tabOutsideLayout();
   if (paragraph.numbered || style === CREATION_STYLE.list) return { kind: 'list', markdown: inline };
   switch (style) {
+    // A paragraph added in Unnumbered Heading (#1796) is a later `#` heading, as one in Title is.
     case CREATION_STYLE.title:
+    case CREATION_STYLE.unnumberedHeading:
       return paragraph.text.includes('\n') ? new PlanProblem('PULL_UNEXPRESSIBLE_TEXT', 'a heading cannot hold a line break') : { kind: 'plain', markdown: `# ${inline}` };
     case CREATION_STYLE.heading1:
       return paragraph.text.includes('\n') ? new PlanProblem('PULL_UNEXPRESSIBLE_TEXT', 'a heading cannot hold a line break') : { kind: 'plain', markdown: `## ${inline}` };

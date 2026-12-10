@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+- `docx-markdoc create` formats the `#` headings after the first apart from
+  the document title. Under `heading-numbers: legal` an extra `#` is how
+  RECITALS, AGREEMENT or an exhibit caption stays out of the numbering, but
+  every `#` took the Title style (centred, bold, `titleSizePt`), so a form
+  that sets RECITALS underlined and not bold at the body size had to write it
+  as a body paragraph and lose its keep-with-next, its id and its place in
+  the contents. The style profile's `headingFormats` now takes `"title"` and
+  `"unnumbered"`, each with `sizePt`, `spacingAfterPt`, `bold`, `italic`,
+  `caps`, `underline` (`"single"` or `"none"`) and `align`. With
+  `"unnumbered"`, every `#` after the first takes a new Unnumbered Heading
+  style, based on Title (so a key it leaves out is the title's, and it is
+  kept with the next paragraph, never numbered, takes ids and goes into the
+  contents through `{% tc %}`); without it every `#` stays in Title.
+  `title.sizePt` stands for `titleSizePt`, and the two set to different
+  sizes fail with `INVALID_CREATION_PROFILE`, as do the numbered-level keys
+  `indentLeftIn`, `indentFirstIn`, `runIn` and `labelBreak` and the label
+  underlines on a `#` kind. The `headingFormats` check resolves both styles
+  and checks which `#` is in which; the PDF word check expects a `#` in
+  capitals in capitals; `pull` reads the new style as a `#` heading. A
+  profile without the keys builds the same bytes as before. A profile
+  paragraph style may no longer be named "Unnumbered Heading". (#1796)
+
 - `docx-markdoc create` takes indents up to the text width:
   `indent-left`, `indent-first` and `indent-hanging` on
   `{% paragraph-layout %}`, `indentLeftIn`, `indentFirstIn` and
