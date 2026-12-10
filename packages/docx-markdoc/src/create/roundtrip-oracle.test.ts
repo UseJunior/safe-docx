@@ -582,6 +582,8 @@ describe('Traceability: independent round-trip oracle for created documents', ()
       const edge = (boxes: PdfWordBox[], text: string, raw: string) => comparePdfWords(rowSource(text), [raw], undefined, { wordBoxes: [boxes] });
       expect(edge([at('Gamma', 0, 30, 10, 20), at('Delta', 40, 70, 10, 20), at('Alpha', 280, 310, 10, 20), at('Beta', 320, 350, 10, 20), at('➔', 70.1, 80, 10, 20)], 'Gamma Delta ➔ Alpha Beta', 'Gamma Delta\nAlpha Beta ➔')).toMatchObject({ passed: false, unplacedGlyphs: [{ words: 'Alpha Beta ➔' }] });
       expect(edge([at('Alpha', 0, 30, 10, 20), at('Beta', 40, 70, 10, 20), at('➔', 290, 299.9, 10, 20), at('Gamma', 300, 330, 10, 20), at('Delta', 340, 370, 10, 20)], 'Alpha Beta ➔ Gamma Delta', 'Alpha Beta ➔\nGamma Delta')).toMatchObject({ passed: false, unplacedGlyphs: [{ words: 'Alpha Beta ➔' }] });
+      // ...judged by the glyph's own height against that word, not the line's row (mixed-height review shape).
+      expect(edge([at('Gamma', 0, 30, 18, 22), at('Delta', 40, 70, 18, 22), at('Alpha', 280, 310, 10, 20), at('Beta', 320, 350, 10, 20), at('➔', 70.1, 80, 18, 21)], 'Gamma Delta ➔ Alpha Beta', 'Gamma Delta\nAlpha Beta ➔')).toMatchObject({ passed: false });
       // A raw word read whole over several boxes (a justified line exported without space glyphs, as in real
       // LibreOffice renders) stays one word: the glyph moves around it, and the word is compared as the raw text reads
       // it, as on main.

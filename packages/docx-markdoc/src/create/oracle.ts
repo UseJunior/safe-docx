@@ -1773,7 +1773,7 @@ function restoreMovedGlyphs(pageTexts: readonly string[], wordBoxes: ReadonlyArr
       };
       // Nor may a glyph stand against a word of another line on its row, closer than a space's gap (an eighth of the
       // taller box): the page then prints it as part of that word.
-      const attached = (box: PdfWordBox) => otherLines.some((word) => Math.min(word.yMax, bottom) - Math.max(word.yMin, top) > Math.min(word.yMax - word.yMin, bottom - top) / 2
+      const attached = (box: PdfWordBox) => otherLines.some((word) => Math.min(word.yMax, box.yMax) - Math.max(word.yMin, box.yMin) > Math.min(word.yMax - word.yMin, box.yMax - box.yMin) / 2
         && Math.max(word.xMin - box.xMax, box.xMin - word.xMax) < Math.max(word.yMax - word.yMin, box.yMax - box.yMin) / 8);
       if (trailing.some(({ box, place }) => slotTaken(box, place) || attached(box))) {
         shownEarlier = true;
