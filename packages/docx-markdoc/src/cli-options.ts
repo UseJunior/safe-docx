@@ -1,6 +1,6 @@
 import path from 'node:path';
 import type { FootnoteRunStyle } from '@usejunior/docx-core';
-import { CliUsageError, DocxMarkdocError } from './errors.js';
+import { CliUsageError, CreationValidationError, DocxMarkdocError } from './errors.js';
 import type { AnnotationAudience, AnnotationPresentation, ValidationIssue } from './types.js';
 
 export type RenderingFlags = {
@@ -190,7 +190,9 @@ export function assertDistinctInternalPath(internalPath: string, paths: string[]
  * stack only when `debug` is set. A `DocxMarkdocError` prints one
  * `ERROR <code>: <message> (line N)` line per validation issue it carries, or
  * a single `ERROR <code>: <message>` line when it carries none, so an agent
- * reading the output learns why a document was rejected. Its stack is appended
+ * reading the output learns why a document was rejected. A
+ * {@link CreationValidationError} then prints one `NOTE <code>: <message>`
+ * line per check an earlier error kept from running. Its stack is appended
  * only when `debug` is set. Any other error keeps printing its stack.
  *
  * `DocxMarkdocError` exposes any array-valued `details` as `issues`, and not
@@ -236,6 +238,10 @@ export function formatCliError(error: unknown, debug: boolean): string {
     const line = typeof entry?.line === 'number' ? ` (line ${entry.line})` : '';
     return `ERROR ${code}: ${message}${line}`;
   });
+  // Checks an earlier error kept from running (#1746): a clean rerun may find more.
+  if (error instanceof CreationValidationError) {
+    for (const skipped of error.notRun) lines.push(`NOTE ${skipped.code}: ${skipped.message}`);
+  }
   if (debug && error.stack) lines.push(error.stack);
   return lines.join('\n');
 }

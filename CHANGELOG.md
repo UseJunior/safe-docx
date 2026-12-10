@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+- `docx-markdoc validate --create` and `create` report every error a creation
+  source has in one run, not only the first (#1746). Each prints one
+  `ERROR <code>: <message> (line N)` line per error, in source order
+  (frontmatter first), then exits 1; `create` runs the checks before it makes
+  the output directory or takes its lock, so a failing source writes nothing
+  and an output-path problem no longer hides its errors.
+  Each block, list item, table cell, inline text run or tag, frontmatter line
+  and running-text rule, footnote pairing, id and cross-reference is checked on
+  its own; within one the first problem still ends its checks, so one problem
+  gives one error (an xref to an id refused for its place is not also
+  `XREF_UNKNOWN_ID`, an empty fill-in is not also an empty block). The page-break and section
+  placement checks now run with the grammar's, before rendering. Where an error
+  leaves nothing reliable to check, the later checks do not run and a
+  `NOTE CREATION_CHECKS_NOT_RUN: <message>` line says so: after a Markdoc parse
+  error, a failed `heading-numbers`, `fill-ins` or `notes` line, notes to draft
+  that fail (the rest of the source is still checked, with the notes set
+  aside), and for the `--warn-on-bare-xref` / `--fail-on-bare-xref` scan, which
+  needs a source without errors. On a source without errors, and with either
+  flag, output is unchanged. No check was added or changed. Library: the
+  creation checks (`lowerCreationMarkdoc`, `createDocumentFromMarkdoc`,
+  `lintCreationSource`, `parseCreationFrontmatter`) throw a new
+  `CreationValidationError`, a `DocxMarkdocError` whose `code`, `message` and
+  `details` are the first error found, exactly as before, whose `issues` lists
+  every error in source order (message without the line suffix, `line` apart),
+  and whose `notRun` lists the checks that did not run. `DocxMarkdocError`'s
+  constructor takes an optional fourth `issues` argument, and
+  `applyCreationNotes` an optional fifth `frontmatter` argument.
 - `docx-markdoc create` formats the `#` headings after the first apart from
   the document title. Under `heading-numbers: legal` an extra `#` is how
   RECITALS, AGREEMENT or an exhibit caption stays out of the numbering, but

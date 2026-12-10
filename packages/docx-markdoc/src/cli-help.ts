@@ -75,7 +75,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     ],
     outputs: [
       'stdout: the parsed document as JSON (brownfield), or a summary with sections, blocks and frontmatter (--create), with a warnings array when --warn-on-bare-xref found any.',
-      'stderr: one ERROR <code>: <message> (line N) line per problem, the same lines compile or create would print; exit code 1.',
+      'stderr: one ERROR <code>: <message> (line N) line per problem, the same lines compile or create would print; exit code 1. With --create every error is reported in one run, in source order, then a NOTE CREATION_CHECKS_NOT_RUN: <message> line for each check an earlier error kept from running (a Markdoc parse error stops the grammar checks).',
       'stderr (--create --warn-on-bare-xref): one warning XREF_BARE_TEXT: <message> (line N) line per "Section 1.01" or "Article II" typed as plain text instead of an {% xref %}, naming the {% #id %} whose number it matches; exit code 0. With --fail-on-bare-xref each is an ERROR line instead.',
       'No file is written.',
     ],
@@ -186,6 +186,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       '<output-dir>/<stem>.verification.json: the certificate of every check.',
       '<output-dir>/<stem>.failed-verification.json: written instead when a check fails; nothing is published.',
       'stdout: a one-line summary of the checks.',
+      'stderr: on a source that fails its checks, every error at once, as validate --create prints them, before the output directory is made; nothing is written; exit code 1.',
       'stderr (--warn-on-bare-xref): one warning XREF_BARE_TEXT: <message> (line N) line per "Section 1.01" or "Article II" typed as plain text instead of an {% xref %}, naming the {% #id %} whose number it matches. Warnings never change the outputs.',
       'stderr (frontmatter auto-xref: true): one warning XREF_AUTO_UNRESOLVED or XREF_AUTO_UNLINKED: <message> (line N) line per typed reference left as text: no {% #id %} renders its number, or it cannot be linked where it stands. A reference auto-xref linked is not reported by --warn-on-bare-xref.',
     ],
