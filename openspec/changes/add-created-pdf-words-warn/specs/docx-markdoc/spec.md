@@ -14,7 +14,13 @@ With `warn`, a failed PDF word check SHALL NOT refuse the build. The PDF
 render, its required-text check, the rounds that measure a page-numbered
 table of contents and the contents page check SHALL run as without the
 option, and their failures (`CREATION_PDF_FAILED`,
-`CREATION_PDF_TOC_PAGES_MISMATCH`) SHALL still refuse the build. When every
+`CREATION_PDF_TOC_PAGES_MISMATCH`) SHALL still refuse the build. When the
+word check has failed, a contents entry's heading SHALL count as placed only
+when every one of its words aligned, those words are consecutive PDF words,
+and no run of the PDF words the comparison left unexplained spells all of
+them in order; any other entry SHALL fail the contents page check as
+uncertain, naming why, and no page number SHALL be cached from it. A refused
+build's failure report SHALL NOT carry the warning record. When every
 other check passes, the DOCX, its text mirror, the certificate and the PDF
 SHALL be published, the DOCX caching the contents page numbers the render
 printed, and the build SHALL report the warning `PDF_WORDS_MISMATCH`: on
@@ -41,6 +47,6 @@ no `pdfWordsVerified`, no `warnings` and no `pdf.wordCheck`.
 
 #### Scenario: [SDX-MDOC-PDFWORDS-02] --pdf-words warn still refuses a contents page mismatch, missing required text and a failed render
 - **GIVEN** a source with `{% toc page-numbers=true /%}` built with `--require-pdf --pdf-words warn`
-- **WHEN** its contents page numbers keep moving (with or without a word mismatch), a heading is missing from the render, the last paragraph is missing from the PDF, LibreOffice fails, or the PDF tools are missing
+- **WHEN** its contents page numbers keep moving (with or without a word mismatch), a heading is missing from the render, the alignment placed a heading on a stray copy of some of its words or beside a second printing of it, the last paragraph is missing from the PDF, LibreOffice fails, or the PDF tools are missing
 - **THEN** the build SHALL fail with `CREATION_PDF_TOC_PAGES_MISMATCH` or `CREATION_PDF_FAILED` and publish nothing
 - **AND** `--pdf-words` with a value other than `fail` or `warn`, without a value, twice, or with `--no-pdf` SHALL fail as a usage error

@@ -187,6 +187,21 @@ describe('Traceability: a PDF word mismatch reported as a warning', () => {
         const lostHeading = await failureOf(runCreateCommand([file, path.join(dir, 'lost'), ...warn], { renderTools: fakeRenderer({ alter: (pages) => pages.map((page, index) => (index === 2 ? page.replace('ARTICLE II Beta\n', '') : page)) }) }));
         expect(lostHeading).toMatchObject({ code: 'CREATION_PDF_TOC_PAGES_MISMATCH' });
         expect(lostHeading!.message).toContain('0 cached page numbers for 3 entries');
+        // A failed word check whose alignment placed a heading on a stray copy of some of its words (the label alone on
+        // the page before), or beside a second printing of it: the placement is uncertain, so no page is cached.
+        const strayLabel = (pages: string[]) => pages.map((page, index) => (index === 1 ? `${page}ARTICLE II\n` : page));
+        const stray = await failureOf(runCreateCommand([file, path.join(dir, 'stray'), ...warn], { renderTools: fakeRenderer({ alter: strayLabel }) }));
+        expect(stray).toMatchObject({ code: 'CREATION_PDF_TOC_PAGES_MISMATCH' });
+        expect(stray!.message).toContain('entry 2 ("ARTICLE II Beta"): the PDF word check failed and its placement of the heading is uncertain (its aligned words are not printed together in the PDF)');
+        // By default the same render refuses on its words.
+        await expect(runCreateCommand([file, path.join(dir, 'stray-default'), '--require-pdf'], { renderTools: fakeRenderer({ alter: strayLabel }) })).rejects.toMatchObject({ code: 'CREATION_PDF_WORDS_MISMATCH' });
+        const doubled = await failureOf(runCreateCommand([file, path.join(dir, 'doubled'), ...warn], { renderTools: fakeRenderer({ alter: (pages) => pages.map((page, index) => (index === 1 ? `${page}ARTICLE II Beta\n` : page)) }) }));
+        expect(doubled).toMatchObject({ code: 'CREATION_PDF_TOC_PAGES_MISMATCH' });
+        expect(doubled!.message).toContain('placement of the heading is uncertain');
+        // A refused build's report keeps the word comparison but carries no publication warning.
+        const strayReport = JSON.parse(await readFile(stray!.reportPath!, 'utf8'));
+        expect(strayReport).toMatchObject({ published: false, details: { words: { passed: false } } });
+        expect(strayReport.details).not.toHaveProperty('wordCheck');
         // The last paragraph missing from the PDF: the required-text check refuses (CREATION_PDF_FAILED).
         const truncated = await failureOf(runCreateCommand([file, path.join(dir, 'truncated'), ...warn], { renderTools: fakeRenderer({ alter: (pages) => pages.map((page) => page.replace('Also the Fee Schedule applies.\n', '')) }) }));
         expect(truncated).toMatchObject({ code: 'CREATION_PDF_FAILED' });

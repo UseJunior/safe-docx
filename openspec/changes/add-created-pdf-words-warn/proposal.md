@@ -17,7 +17,11 @@ treating the word check as a warning (issue #1788).
 - Under `warn` the render, the required-text check, the contents page
   rounds and the contents page check run unchanged and still refuse
   (`CREATION_PDF_FAILED`, `CREATION_PDF_TOC_PAGES_MISMATCH`). Only the word
-  mismatch changes.
+  mismatch changes. Because the contents page numbers come from the same word
+  alignment, a failed word check places a heading only on plain evidence
+  (every word aligned, consecutive in the PDF, no second printing among the
+  unexplained words); the PDF word comparison records any other placement as
+  `uncertain` and the contents check refuses it.
 - The warning is printed on stderr and lists the mismatches (missing and
   extra words with the words before them, wrong footers and unverified table
   headers by page, footnotes by number), the first 20 in the message. The
@@ -32,4 +36,4 @@ treating the word check as a warning (issue #1788).
 
 ## Impact
 - Affected specs: docx-markdoc
-- Affected code: `packages/docx-markdoc/src/create/{cli-create,pdf-words-warn}.ts`, `cli-help.ts`, README, CHANGELOG
+- Affected code: `packages/docx-markdoc/src/create/{cli-create,pdf-words-warn,oracle,toc-page-numbers}.ts`, `cli-help.ts`, README, CHANGELOG

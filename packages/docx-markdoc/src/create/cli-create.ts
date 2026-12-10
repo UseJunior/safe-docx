@@ -910,6 +910,7 @@ async function createLocked(
         if (warning) tocPageWarnings.push(warning);
       }
       pdf = recordedPdf(verdict, words, renderCopyRecord, tocPages);
+      let wordsWarning: ReturnType<typeof pdfWordsWarning> | undefined;
       if (words && !words.passed) {
         const first = words.missing[0] ?? words.unexplainedExtra[0];
         // A footnote out of place is reported under its own reason, not as a word mismatch (#1778). A note whose text
@@ -923,11 +924,9 @@ async function createLocked(
           `PDF text layer does not match the source word for word: ${words.missing.length} missing span(s), ${words.unexplainedExtra.length} unexplained extra span(s), ${words.footerMismatches.length} page(s) with the wrong footer, ${words.unverifiedTableHeaders.length} unverified table header(s), ${misplaced} footnote(s) out of place${noteText ? `, ${noteText} footnote text mismatch(es)` : ''}${words.alignment === 'over-budget' ? ' (too different to align)' : ''}${first ? `; first: "${first.words}" after "${first.before}"` : firstNote}.`,
           pdf,
         );
-        // --pdf-words warn (#1788): publish, with the mismatches listed; every check below still refuses.
+        // --pdf-words warn (#1788): publish, with the mismatches listed, once every check below has passed.
         if (options.pdfWords !== 'warn') throw mismatch;
-        const { warning, record } = pdfWordsWarning(words, mismatch.message);
-        pdfWordsWarnings.push(warning);
-        pdf = { ...pdf, wordCheck: record };
+        wordsWarning = pdfWordsWarning(words, mismatch.message);
       }
       if (tocPages && !tocPages.passed) {
         throw new DocxMarkdocError(
@@ -935,6 +934,10 @@ async function createLocked(
           `The table of contents' page numbers do not match where the headings are printed in the PDF after ${plural(tocPages.rounds, 'render')}${tocPages.rounds >= TOC_PAGE_ROUNDS ? ' (the page numbers kept moving)' : ''}: ${tocPages.detail ?? 'unknown'}.`,
           pdf,
         );
+      }
+      if (wordsWarning) {
+        pdfWordsWarnings.push(wordsWarning.warning);
+        pdf = { ...pdf, wordCheck: wordsWarning.record };
       }
       if (verdict.status === 'passed') produced.set(outputs.pdf, staged(outputs.pdf));
     } else {
