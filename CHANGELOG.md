@@ -8,8 +8,9 @@
   goes stale without a warning when a Section is inserted above it.
   The new link rules below apply only in a paragraph, footnote or note
   anchor that names no other document (a noun such as `agreement`,
-  `facility` or a capitalised `Code`, `Plan` or `Terms`, not after
-  `this`). A paragraph that does name one is read as before, since the
+  `facility`, a capitalised `Code`, `Plan`, `Terms`, `Exhibit` or
+  `Letter`, or a word in capitals such as `MSA`, not after `this`; a list
+  item is read with its list's lead-in paragraph). A paragraph that does name one is read as before, since the
   document may be the citation's wherever it stands.
   - A list after a singular word (`Section 2.01 or 2.02`, `Section
     2.01(a)(i), 2.01(a)(ii) or 2.02(a)(i)`, `Article II or III`) links each

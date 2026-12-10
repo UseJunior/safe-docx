@@ -148,6 +148,7 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
       expect(linked('Prepayment is made under either Section 2.01 or 2.02, as applicable, of the Credit Agreement.')).toBe(
         'Prepayment is made under either {% xref to="s-2-01" /%} or 2.02, as applicable, of the Credit Agreement.',
       );
+      expect(linked('Under Exhibit A, Section 2.01 or 2.02 shall apply.')).toBe('Under Exhibit A, {% xref to="s-2-01" /%} or 2.02 shall apply.');
       expect(linked('Under Section 2.01 or 2.02 of this Agreement, the Parties shall execute such further documents.')).toBe(
         'Under {% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%} of this Agreement, the Parties shall execute such further documents.',
       );
@@ -232,6 +233,13 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
       expect(linked('The Borrower shall comply with Article II (including Section 1.01), as set forth in the CREDIT FACILITY.')).toBe(
         'The Borrower shall comply with Article {% xref to="art-2" number="bare" /%} (including Section 1.01), as set forth in the CREDIT FACILITY.',
       );
+      expect(linked('The obligations in Article II (including Section 1.01), as set forth in the MSA, survive termination.')).toBe(
+        'The obligations in Article {% xref to="art-2" number="bare" /%} (including Section 1.01), as set forth in the MSA, survive termination.',
+      );
+      // A list's lead-in that names a document sets the document of its items.
+      const led = autoCrossReferencedSource(agreement(['The following provisions of the Credit Agreement survive termination:', '', '- Article II (including Section 1.01).', '', 'The following provisions survive termination:', '', '- Article II (including Section 2.01).'])).source;
+      expect(led).toContain('The following provisions of the Credit Agreement survive termination:\n\n- Article {% xref to="art-2" number="bare" /%} (including Section 1.01).');
+      expect(led).toContain('The following provisions survive termination:\n\n- Article {% xref to="art-2" number="bare" /%} (including {% xref to="s-2-01" /%}).');
       expect(linked('The Seller shall comply with Article II (including Section 1.01), as set forth in the Master Services Terms.')).toBe(
         'The Seller shall comply with Article {% xref to="art-2" number="bare" /%} (including Section 1.01), as set forth in the Master Services Terms.',
       );
@@ -263,6 +271,7 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
       );
       // In a paragraph that names a document, the comma clause is read as before: its "of" names a document.
       expect(linked('Under the Credit Agreement, Sections 2.01 and 2.02, each of the Parties hereby agrees.')).toBe('Under the Credit Agreement, Sections 2.01 and 2.02, each of the Parties hereby agrees.');
+      expect(linked('Under the Side Letter, Sections 2.01 and 2.02, each of which survives termination, continue to apply.')).toBe('Under the Side Letter, Sections 2.01 and 2.02, each of which survives termination, continue to apply.');
       // A pronoun that names the references or persons, or the parties ending the phrase, after the sharing word's "of"
       // name no document.
       expect(linked('Sections 2.01 and 2.02, each of which survives; Sections 1.01 and 3.01, any of whom; Section 3.02, all of the other parties hereto agree; Section 2.01, either of such Parties.')).toBe(

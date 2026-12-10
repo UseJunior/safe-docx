@@ -102,8 +102,11 @@ The numbers after a singular word's first, the references inside a
 parenthetical and the comma-clause reading of a sharing word SHALL be linked
 only in a text (a paragraph, footnote or note anchor) that names no document
 other than after "this" (a noun such as "agreement", "contract", "facility",
-"indenture" or "lease" in any case, or "Act", "Code", "Plan", "Terms",
-"Document" or "Certificate" capitalised); in a text that names one, they SHALL
+"indenture" or "lease" in any case, "Act", "Code", "Plan", "Terms",
+"Document", "Certificate", "Exhibit" or "Letter" capitalised, or a word in
+capitals such as "MSA" that is not a Roman numeral, a reference word or a short
+function word; a list item SHALL be read with the paragraph that leads into its
+list); in a text that names one, they SHALL
 be read as without them ("Under the Credit Agreement, Section 2.01 or 2.02
 shall apply" links Section 2.01 only).
 The target SHALL be the `{% #id %}` heading, list item or run-in paragraph
