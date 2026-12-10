@@ -248,10 +248,15 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
       // that of the paragraphs after it up to the next heading.
       const colon = autoCrossReferencedSource(agreement(['The following provisions of the Credit Agreement survive termination:', '', 'Article II (including Section 1.01) shall apply.'])).source;
       expect(colon).toContain('survive termination:\n\nArticle {% xref to="art-2" number="bare" /%} (including Section 1.01) shall apply.');
-      // Any block that names a document leads the blocks after it up to the next heading, not those before it.
-      const after = autoCrossReferencedSource(agreement(['Section 2.01 or 2.02 applies.', '', 'The following provisions of the Credit Agreement survive termination.', '', 'Article II (including Section 1.01) survives until payment in full.'])).source;
-      expect(after).toContain('{% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%} applies.\n\nThe following provisions');
-      expect(after).toContain('survive termination.\n\nArticle {% xref to="art-2" number="bare" /%} (including Section 1.01) survives until payment in full.');
+      // A block that names a document puts its whole section, before it, after it or beside it in a table row, on the
+      // pre-#1824 reading; the next heading ends the section.
+      const section = autoCrossReferencedSource(agreement(['Section 2.01 or 2.02 applies.', '', 'Article II (including Section 1.01) survives until payment in full.', '', 'The provisions above are those of the Credit Agreement.', '', '{% table %}', '* Surviving provisions', '* Source', '---', '* Article II (including Section 1.01)', '* Credit Agreement', '{% /table %}', '', '### Section 3.03 Delivery.', '', 'Section 2.01 or 2.02 applies.'])).source;
+      expect(section).toContain('{% xref to="s-2-01" /%} or 2.02 applies.\n\nArticle {% xref to="art-2" number="bare" /%} (including Section 1.01) survives');
+      expect(section).toContain('* Article {% xref to="art-2" number="bare" /%} (including Section 1.01)\n');
+      expect(section).toContain('{% #s-3-03 %}\n\n{% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%} applies.');
+      expect(linked('The Seller shall comply with Article II (including Section 1.01) as set forth in the Constitution.')).toBe(
+        'The Seller shall comply with Article {% xref to="art-2" number="bare" /%} (including Section 1.01) as set forth in the Constitution.',
+      );
       // Two capitalised words in a row name a document in the text itself ("the Master Confirmation").
       expect(linked('Under the Master Confirmation, Sections 2.01 and 2.02, each of which survives termination, continue to bind the parties.')).toBe(
         'Under the Master Confirmation, Sections 2.01 and 2.02, each of which survives termination, continue to bind the parties.',
@@ -281,7 +286,7 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
       // When "of" another document follows the parenthetical, the citation is passed whole, the parenthetical with it.
       const external = 'Section 2.01 (see Section 1.01) of the Credit Agreement; Section 2.01 (Orders (Including Backorders)) of the Credit Agreement; Sections 2.01 (subject to Section 1.01) and 2.02 of the Credit Agreement.';
       expect(linked(external)).toBe(external);
-      const created = await buildsAsTyped(agreement(['Article II (other than Section 2.01, to the extent Sections 2.02 and 3.01 apply) applies.', '', 'Sections 2.01(a) and 2.02(a) (other than Section 2.01(a)(i), as limited in Section 3.01(c)) apply.', '', external]));
+      const created = await buildsAsTyped(agreement(['Article II (other than Section 2.01, to the extent Sections 2.02 and 3.01 apply) applies.', '', 'Sections 2.01(a) and 2.02(a) (other than Section 2.01(a)(i), as limited in Section 3.01(c)) apply.', '', '### Section 3.03 External Citations.', '', external]));
       expect((await referenceFields(created.docx)).map(([, shown]) => shown)).toEqual(['II', 'Section 2.01', '2.02', '3.01', '2.01', '2.02', 'Section 2.01', 'Section 3.01']);
     },
   );
@@ -304,10 +309,10 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
       // possessive of the parties, a capitalised word after "Party", "thereof".
       const external = "Sections 1.01 and 2.01, both of the Credit Agreement, survive; Sections 1.01 and 2.01, each of the Credit Agreement; Sections 1.01 and 2.01, respectively, of the Credit Agreement; Sections 1.01 and 2.01, each of the Parties' Credit Agreements; Sections 1.01 and 2.01, each of the Party Agreements; Sections 1.01 and 2.01, all of Buyer and Seller; Sections 1.01 and 2.01, each of these agreements, survive; Sections 1.01 and 2.01, each of those Credit Agreements; Sections 1.01 and 2.01, any of them; Sections 1.01 and 2.01, each of these, survive; Sections 1.01 and 2.01, respectively, of these; Sections 1.01 and 2.01, respectively, of which; Sections 1.01 and 2.01, both of the third party supply agreements; Sections 1.01 and 2.01, each of which agreements governs a facility; Sections 1.01 and 2.01, both of the Charter Party, govern freight; Sections 1.01 and 2.01 thereof.";
       expect(linked(external)).toBe(external);
-      const created = await buildsAsTyped(agreement(['Any waiver of Sections 2.01, 2.02, 3.01(e) and 3.02, each of the Parties hereby agrees.', '', external]));
+      const created = await buildsAsTyped(agreement(['Any waiver of Sections 2.01, 2.02, 3.01(e) and 3.02, each of the Parties hereby agrees.', '', '### Section 3.03 External Citations.', '', external]));
       expect((await referenceFields(created.docx)).map(([, shown]) => shown)).toEqual(['2.01', '2.02', '3.01', '3.02']);
       // The trailing words stay text.
-      expect(created.readback.paragraphs.at(-2)).toBe('Any waiver of Sections 2.01, 2.02, 3.01(e) and 3.02, each of the Parties hereby agrees.');
+      expect(created.readback.paragraphs.at(-3)).toBe('Any waiver of Sections 2.01, 2.02, 3.01(e) and 3.02, each of the Parties hereby agrees.');
     },
   );
 
@@ -416,6 +421,9 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
         'Article II (other than Section 2.01, to the extent Sections 2.02 and 3.01 apply) and Sections 2.01(a) and 2.02(a) (other than Section 2.01(a)(i), as limited in Section 3.01(c)) apply.',
         '',
         'In any waiver of Sections 2.01, 2.02, 3.01(e) and 3.02, each of the Parties hereby agrees.',
+        '',
+        // A section that names another document is read as before #1824, so the external citations have their own.
+        '### Section 3.03 External Citations.',
         '',
         'Section 3.02 of the Master Agreement, Sections 1.01 to 1.02 of the Code, Section 2.01 (Orders (Including Backorders)) of the Credit Agreement, Sections 1.01 and 2.01, respectively, of the Credit Agreement, and Sections 1.01 and 2.01 thereof continue.',
       ];

@@ -106,13 +106,13 @@ only in a text (a paragraph, footnote or note anchor) that names no document
 other than after "this" (a noun such as "agreement", "contract", "facility",
 "indenture" or "lease" in any case, "Act", "Code", "Plan", "Terms",
 "Document", "Certificate", "Exhibit", "Letter", "Notice", "Schedule",
-"Debenture" or "Guarantee" capitalised, or a word in capitals such as "MSA"
+"Debenture", "Guarantee" or "Constitution" capitalised, or a word in capitals such as "MSA"
 that is not a Roman numeral, a reference word or a short function word, or in
 the text itself two capitalised words in a row such as "the Master
-Confirmation"; a block in which such a noun appears SHALL lead every block
-after it up to the next heading, and a heading in which one appears every
-block under it, the first-level title aside); in a text that names one or is
-led by one, they SHALL
+Confirmation"; every block of a section, the blocks between one heading and
+the next, SHALL be read as naming one when such a noun appears in any block of
+it, in its heading or in a heading above it, the first-level title aside); in
+a text that names one, they SHALL
 be read as without them ("Under the Credit Agreement, Section 2.01 or 2.02
 shall apply" links Section 2.01 only).
 The target SHALL be the `{% #id %}` heading, list item or run-in paragraph

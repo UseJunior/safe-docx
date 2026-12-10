@@ -250,7 +250,7 @@ const QUALIFIER_WORDS = new Set(['other', 'than', 'subject', 'to', 'see', 'also'
  * side). A word in capitals of two letters or more that is not a
  * Roman numeral, a reference word or a short function word counts too ("the MSA", "the CREDIT FACILITY").
  */
-const DOCUMENT_NOUN_RE = /(?<![\p{L}\p{M}\p{N}_])(?<!(?<![\p{L}\p{M}\p{N}_])(?:[Tt]his|THIS)[ \t\n\u00A0]+)(?:(?:[Aa]greements?|AGREEMENTS?|[Cc]ontracts?|CONTRACTS?|[Ii]ndentures?|INDENTURES?|[Ss]tatutes?|STATUTES?|[Rr]egulations?|REGULATIONS?|[Ll]eases?|LEASES?|[Cc]harters?|CHARTERS?|[Bb]ylaws|BYLAWS|[Ff]acilit(?:y|ies)|FACILIT(?:Y|IES)|[Tt]reat(?:y|ies)|TREAT(?:Y|IES))|(?:Documents?|DOCUMENTS?|Instruments?|INSTRUMENTS?|Deeds?|DEEDS?|Polic(?:y|ies)|POLIC(?:Y|IES)|Certificates?|CERTIFICATES?|Amendments?|AMENDMENTS?|Conventions?|CONVENTIONS?|Guidelines?|GUIDELINES?|Protocols?|PROTOCOLS?|Acts?|ACTS?|Codes?|CODES?|Plans?|PLANS?|Notes|NOTES|Terms|TERMS|Conditions|CONDITIONS|Rules|RULES|Standards|STANDARDS|Specifications?|SPECIFICATIONS?|Exhibits?|Annex(?:es)?|Appendix|Appendices|Attachments?|Addend(?:um|a)|Riders?|Supplements?|Letters?|Memorand(?:um|a)|Rule|Title|Statements?|Orders?|Notices?|Schedules?|SCHEDULES?|Debentures?|Guarant(?:ee|ees|y|ies)|Confirmations?|Bonds?|Mortgages?|Pledges?|Licen[cs]es?|Permits?|Ordinances?|Directives?|Decrees?|Judgments?|Awards?|Prospectus(?:es)?|Invoices?|Reports?|Forms?|Warrants?|Waivers?|Consents?|Resolutions?)|(?!(?:[IVXLC]+|SECTIONS?|ARTICLES?|SCHEDULES?|AND|OR|NOR|THE|OF|TO|IN|ON|AT|BY|FOR|AS|IS|ARE|BE|NO|NOT|ANY|ALL|EACH|THIS|THAT|SUCH|WITH|FROM|HEREOF|HEREIN|HERETO|HEREUNDER)(?![\p{L}\p{M}\p{N}]))\p{Lu}{2,})(?![\p{L}\p{M}\p{N}])/u;
+const DOCUMENT_NOUN_RE = /(?<![\p{L}\p{M}\p{N}_])(?<!(?<![\p{L}\p{M}\p{N}_])(?:[Tt]his|THIS)[ \t\n\u00A0]+)(?:(?:[Aa]greements?|AGREEMENTS?|[Cc]ontracts?|CONTRACTS?|[Ii]ndentures?|INDENTURES?|[Ss]tatutes?|STATUTES?|[Rr]egulations?|REGULATIONS?|[Ll]eases?|LEASES?|[Cc]harters?|CHARTERS?|[Bb]ylaws|BYLAWS|[Ff]acilit(?:y|ies)|FACILIT(?:Y|IES)|[Tt]reat(?:y|ies)|TREAT(?:Y|IES))|(?:Documents?|DOCUMENTS?|Instruments?|INSTRUMENTS?|Deeds?|DEEDS?|Polic(?:y|ies)|POLIC(?:Y|IES)|Certificates?|CERTIFICATES?|Amendments?|AMENDMENTS?|Conventions?|CONVENTIONS?|Guidelines?|GUIDELINES?|Protocols?|PROTOCOLS?|Acts?|ACTS?|Codes?|CODES?|Plans?|PLANS?|Notes|NOTES|Terms|TERMS|Conditions|CONDITIONS|Rules|RULES|Standards|STANDARDS|Specifications?|SPECIFICATIONS?|Exhibits?|Annex(?:es)?|Appendix|Appendices|Attachments?|Addend(?:um|a)|Riders?|Supplements?|Letters?|Memorand(?:um|a)|Rule|Title|Statements?|Orders?|Notices?|Schedules?|SCHEDULES?|Debentures?|Constitutions?|Articles of (?:Association|Incorporation)|Treaties|Ordinances?|Guarant(?:ee|ees|y|ies)|Confirmations?|Bonds?|Mortgages?|Pledges?|Licen[cs]es?|Permits?|Ordinances?|Directives?|Decrees?|Judgments?|Awards?|Prospectus(?:es)?|Invoices?|Reports?|Forms?|Warrants?|Waivers?|Consents?|Resolutions?)|(?!(?:[IVXLC]+|SECTIONS?|ARTICLES?|SCHEDULES?|AND|OR|NOR|THE|OF|TO|IN|ON|AT|BY|FOR|AS|IS|ARE|BE|NO|NOT|ANY|ALL|EACH|THIS|THAT|SUCH|WITH|FROM|HEREOF|HEREIN|HERETO|HEREUNDER)(?![\p{L}\p{M}\p{N}]))\p{Lu}{2,})(?![\p{L}\p{M}\p{N}])/u;
 
 /** A run of spaces and punctuation, or a word, in a parenthetical; anything else (a digit, a quote) ends the read. */
 const QUALIFIER_TOKEN_RE = /[ \t\n\u00A0,;:()]+|([\p{L}\p{M}]+)/uy;
@@ -317,11 +317,11 @@ function namesDocument(text: string): boolean {
 }
 
 /**
- * The inline runs whose context names a document (#1824), so they are read as if they named it. A block in which a
- * document noun ({@link DOCUMENT_NOUN_RE}) appears leads every later block beside it, up to the next heading ("The
- * following provisions of the Credit Agreement survive termination." before the paragraphs or list it governs); a
- * heading in which one appears, or one above it, leads every block under it ("### Section 3.02 Provisions of the
- * Credit Agreement"). Blocks before the one that names a document are read as they were. The title, a first-level
+ * The inline runs whose context names a document (#1824), so they are read as if they named it: every block of a
+ * section, the blocks between one heading and the next, when a document noun ({@link DOCUMENT_NOUN_RE}) appears in any
+ * of them, in its heading or in a heading above it. The source may stand before the citation ("The following
+ * provisions of the Credit Agreement survive termination."), after it ("The provisions above are those of the Credit
+ * Agreement.") or beside it in a table row, so the whole section is read as before #1824. The title, a first-level
  * heading, names this document.
  */
 function inlinesLedByDocument(document: MarkdocNode): Set<MarkdocNode> {
@@ -330,22 +330,25 @@ function inlinesLedByDocument(document: MarkdocNode): Set<MarkdocNode> {
   const inlinesOf = (node: MarkdocNode): MarkdocNode[] => (node.type === 'inline' ? [node] : node.children.flatMap(inlinesOf));
   // Whether the heading of each level now open names a document; a heading closes every deeper one.
   const headings: boolean[] = [];
-  const visit = (node: MarkdocNode): void => {
-    let ledIn = false;
-    for (const child of node.children) {
-      if (child.type === 'heading') {
-        ledIn = false;
-        const level = Number(child.attributes.level) || 1;
-        headings.length = level;
-        headings[level - 1] = level > 1 && DOCUMENT_NOUN_RE.test(textOf(child));
-        continue;
-      }
-      if (ledIn || headings.some(Boolean)) for (const inline of inlinesOf(child)) led.add(inline);
-      else visit(child);
-      if (DOCUMENT_NOUN_RE.test(textOf(child))) ledIn = true;
-    }
+  let section: MarkdocNode[] = [];
+  let names = false;
+  const close = (): void => {
+    if (names || headings.some(Boolean)) for (const block of section) for (const inline of inlinesOf(block)) led.add(inline);
+    section = [];
+    names = false;
   };
-  visit(document);
+  for (const child of document.children) {
+    if (child.type === 'heading') {
+      close();
+      const level = Number(child.attributes.level) || 1;
+      headings.length = level;
+      headings[level - 1] = level > 1 && DOCUMENT_NOUN_RE.test(textOf(child));
+      continue;
+    }
+    section.push(child);
+    if (DOCUMENT_NOUN_RE.test(textOf(child))) names = true;
+  }
+  close();
   return led;
 }
 

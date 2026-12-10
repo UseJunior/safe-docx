@@ -857,15 +857,16 @@ word checks hold the fields to the source as for a hand-written xref.
   A document is named by a noun such as `agreement`, `contract`,
   `facility`, `indenture` or `lease` in any case, by `Act`, `Code`, `Plan`,
   `Terms`, `Document`, `Certificate`, `Exhibit`, `Annex`, `Letter`,
-  `Notice`, `Schedule`, `Debenture` or `Guarantee` capitalised, or by a
+  `Notice`, `Schedule`, `Debenture`, `Guarantee` or `Constitution`
+  capitalised, or by a
   word in capitals such as `MSA` (Roman numerals, reference words and short
   words like `AND` aside); in the text itself, two capitalised words in a
-  row (`the Master Confirmation`) count too. A block in which such a noun
-  appears leads every block after it up to the next heading (`The
-  following provisions of the Credit Agreement survive termination.`, then
-  the paragraphs or list items it governs), and a heading that names one
-  leads every block under it, the title aside (`### Section 3.03
-  Provisions of the Credit Agreement.`). In a paragraph that
+  row (`the Master Confirmation`) count too. A section, the blocks between
+  one heading and the next, is read as a whole: when such a noun appears
+  in any of its blocks (before the citation, after it, or beside it in a
+  table row), in its heading or in a heading above it, the title aside,
+  every block of the section is read as before. Keep citations of other
+  documents in a section of their own to have the rest linked. In a paragraph that
   does name one (`Under the Credit Agreement, Section 2.01 or 2.02 shall
   apply`), that document may be the citation's, wherever it stands, so the
   paragraph is read as before: Section 2.01 is linked and 2.02 stays text.
