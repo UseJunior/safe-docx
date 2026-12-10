@@ -212,6 +212,12 @@ describe('Traceability: emphasis formats and bold and italic tags', () => {
       });
       const caught = await emphasisFormatsCheck(SOURCE, profile, PROFILE, created.lowering, bolded);
       expect(caught).toMatchObject({ passed: false, mismatches: [{ text: 'Widget', expected: 'not bold underline', actual: 'bold underline' }] });
+      // ... and written with a double underline, not the single one the profile sets.
+      const doubled = await withPart(created.docx, 'word/document.xml', (document) => {
+        const run = elements(document, 'r').find((candidate) => elements(candidate, 't').some((t) => t.textContent === 'Widget'))!;
+        elements(run, 'u')[0]!.setAttributeNS(W, 'w:val', 'double');
+      });
+      expect(await emphasisFormatsCheck(SOURCE, profile, PROFILE, created.lowering, doubled)).toMatchObject({ passed: false, unverifiedParagraphs: 0, mismatches: [{ text: 'Widget', expected: 'not bold underline', actual: 'not bold double underline' }] });
       // A {% b %} word written plain is caught too.
       const unbolded = await withPart(created.docx, 'word/document.xml', (document) => {
         const run = elements(document, 'r').find((candidate) => elements(candidate, 't').some((t) => t.textContent === 'plain bold'))!;

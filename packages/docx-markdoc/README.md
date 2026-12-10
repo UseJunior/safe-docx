@@ -2622,7 +2622,8 @@ its place there (a fill-in's brackets, a cross-reference's number), to the
 bold, italic and underline that markup sets, the inner markup winning a key
 both name, and a note's lead-in to its text and its `noteLeadInStyle`. A character is read as Word shows it: its direct
 formatting, else its character style's, else its paragraph style's, else the
-document defaults. A key no markup sets (a heading's own formatting) is not
+document defaults; an underline must be the single underline markup sets, not
+a double or dotted one. A key no markup sets (a heading's own formatting) is not
 compared. It reads through note-to-draft anchors and run-in headings. A
 paragraph whose markup does not map is counted in `unmappedParagraphs` and
 left out, and counted again in `unverifiedParagraphs` when it holds emphasis

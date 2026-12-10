@@ -53,7 +53,8 @@ export type EmphasisFormatsCheck = {
   negativeControlDetected: boolean | 'not applicable';
 };
 
-type Flags = { bold?: boolean; italic?: boolean; underline?: boolean };
+/** Bold and italic on or off; underline by its kind (`single`, `double`, …) or `none`, so a double underline is not a single one. */
+type Flags = { bold?: boolean; italic?: boolean; underline?: string };
 type Shown = Required<Flags>;
 const KEYS = ['bold', 'italic', 'underline'] as const;
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -67,14 +68,14 @@ function expectedFormat(holder: number, holders: readonly SourceHolder[], format
   const apply = (format: CreationEmphasisFormat) => {
     if (format.bold !== undefined) out.bold = format.bold;
     if (format.italic !== undefined) out.italic = format.italic;
-    if (format.underline !== undefined) out.underline = format.underline === 'single';
+    if (format.underline !== undefined) out.underline = format.underline;
   };
   for (const entry of chain) {
     if (entry.kind === 'strong') apply(formats.strong);
     else if (entry.kind === 'em') apply(formats.emphasis);
     else if (entry.kind === 'b') out.bold = true;
     else if (entry.kind === 'i') out.italic = true;
-    else if (entry.kind === 'u') out.underline = true;
+    else if (entry.kind === 'u') out.underline = 'single';
   }
   return out;
 }
@@ -85,7 +86,7 @@ function readFlags(signature: string): Flags & { style?: string } {
   for (const part of signature.split(',')) {
     if (part === 'b' || part === 'b=off') out.bold = part === 'b';
     else if (part === 'i' || part === 'i=off') out.italic = part === 'i';
-    else if (part.startsWith('u=')) out.underline = part !== 'u=off';
+    else if (part.startsWith('u=')) out.underline = part === 'u=off' ? 'none' : part.slice('u='.length);
     else if (part.startsWith('style=')) out.style = part.slice('style='.length);
   }
   return out;
@@ -120,7 +121,9 @@ class StyleFlags {
       visited.add(at);
       const style = this.own.get(at);
       if (!style) break;
-      for (const key of KEYS) if (out[key] === undefined && style.flags[key] !== undefined) out[key] = style.flags[key];
+      out.bold ??= style.flags.bold;
+      out.italic ??= style.flags.italic;
+      out.underline ??= style.flags.underline;
       at = style.basedOn;
     }
     return out;
@@ -131,13 +134,15 @@ class StyleFlags {
     const direct = readFlags(signature);
     const character = this.chain(direct.style, 'character');
     const paragraph = this.chain(paragraphStyle, 'paragraph');
-    const pick = (key: (typeof KEYS)[number]) => direct[key] ?? character[key] ?? paragraph[key] ?? this.defaults[key] ?? false;
-    return { bold: pick('bold'), italic: pick('italic'), underline: pick('underline') };
+    const pick = <K extends (typeof KEYS)[number]>(key: K) => direct[key] ?? character[key] ?? paragraph[key] ?? this.defaults[key];
+    return { bold: pick('bold') ?? false, italic: pick('italic') ?? false, underline: pick('underline') ?? 'none' };
   }
 }
 
 const describe = (format: Flags): string => KEYS
-  .filter((key) => format[key] !== undefined).map((key) => (format[key] ? key : `not ${key}`)).join(' ') || 'plain';
+  .filter((key) => format[key] !== undefined)
+  .map((key) => (key === 'underline' ? (format.underline === 'none' ? 'not underline' : format.underline === 'single' ? 'underline' : `${format.underline} underline`) : format[key] ? key : `not ${key}`))
+  .join(' ') || 'plain';
 
 /** Whether `shown` agrees with every key `expected` sets. */
 const agrees = (expected: Flags, shown: Shown): boolean => KEYS.every((key) => expected[key] === undefined || expected[key] === shown[key]);
@@ -326,7 +331,8 @@ export async function emphasisFormatsCheck(source: string, profile: CreationProf
   const control = tally.control;
   if (control) {
     const key = KEYS.find((name) => control.expected[name] !== undefined)!;
-    negativeControlDetected = !agrees(control.expected, { ...control.shown, [key]: !control.shown[key] });
+    const turned = key === 'underline' ? (control.shown.underline === 'none' ? 'single' : 'none') : !control.shown[key];
+    negativeControlDetected = !agrees(control.expected, { ...control.shown, [key]: turned });
   }
   const { mismatches, characters } = tally;
   const passed = mismatches.length === 0 && negativeControlDetected !== false;
