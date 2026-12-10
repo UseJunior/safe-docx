@@ -7,6 +7,7 @@ import { importDocxToMarkdoc } from '../import.js';
 import { requireMarkdoc } from '../markdoc.js';
 import { ORACLE_NORMALIZATION, PAGE_COUNT_FIELD, PAGE_NUMBER_FIELD, compareParagraphs, normalizeOracleText, projectSourceText, sourceCrossReferenceForm, type PageNumeral, type SequenceComparison, type SourceCrossReference, type SourceProjection } from './oracle.js';
 import { bareCrossReferenceError } from './bare-references.js';
+import { removeIgnorableTags } from './ignorable-tags.js';
 import { CREATION_EPOCH_ISO, lowerCreationMarkdoc, type CreationLowering, type CreationLoweringOptions, type CreationProjection, type FirstPageProjection, type FooterProjection } from './lower.js';
 import { readCreatedDocx, type CreationReadback, type HeadingRunReadback } from './readback.js';
 import { CREATION_STYLE, FOOTNOTE_TEXT_STYLE_ID, HEADING_FORMAT_LEVELS, HOUSE_PARAGRAPH_STYLE_IDS, TITLE_HEADING_KINDS, TOC_STYLES, crossReferenceStyleId, footnoteFormatting, headingLevelFormatting, profileStyleIds, resolveCreationProfile, titleHeadingFormatting, titleHeadingStyleId, twipsFromPt, unnumberedHeadingStyled, type CreationProfile, type TitleHeadingKind } from './profile.js';
@@ -1842,6 +1843,8 @@ export async function createDocumentFromMarkdoc(source: string, options: CreateD
   const anchored = imported.source.paragraphs;
   const editable = readback.paragraphs.filter((paragraph, index) => paragraph.length > 0 || readback.inTableCell[index]).length;
 
+  // The source as create reads it, ignorable x- tags (#1800) removed; the certificate still hashes the file as given.
+  const readSource = removeIgnorableTags(source).source;
   const sourceProjection = projectSourceText(source, { notes: notesOptions, profile: options.profile, ...(options.tableOfContentsPages ? { tableOfContentsPages: options.tableOfContentsPages } : {}) });
   const roundTrip = roundTripCheck(sourceProjection, imported.markdoc, readback.footers.length, readback);
   const crossReferences = crossReferenceCheck(sourceProjection, readback);
@@ -1852,7 +1855,7 @@ export async function createDocumentFromMarkdoc(source: string, options: CreateD
   const styles = namedStylesCheck(resolvedProfile, readback, sourceProjection);
   const crossReferenceStyles = crossReferenceStyleCheck(resolvedProfile, sourceProjection, readback);
   // The source alone decides whether headings are numbered: its frontmatter and a `##` or `###` heading.
-  const sourceAst = Markdoc.parse(source);
+  const sourceAst = Markdoc.parse(readSource);
   const headingsNumbered = parseCreationFrontmatter(sourceAst.attributes.frontmatter as string | undefined).headingNumbers === 'legal'
     && sourceAst.children.some((node) => node.type === 'heading' && (node.attributes.level === 2 || node.attributes.level === 3));
   // The source's `#` headings, every one a top-level block, and the block each paragraph came from (#1796).
@@ -1874,11 +1877,11 @@ export async function createDocumentFromMarkdoc(source: string, options: CreateD
   ];
 
   // The expected properties come from the source's own frontmatter, never from the lowering.
-  const sourceFrontmatter = parseCreationFrontmatter(Markdoc.parse(source).attributes.frontmatter as string | undefined);
+  const sourceFrontmatter = parseCreationFrontmatter(Markdoc.parse(readSource).attributes.frontmatter as string | undefined);
   const properties = propertiesCheck(sourceFrontmatter, await readDocumentProperties(await DocxZip.load(docx)));
 
   // The notes settings straight from the source's frontmatter, the caller's options and the profile, never from the lowering.
-  const notes = await notesCheck(source, resolveNotesSettings(sourceFrontmatter.notes, notesOptions, resolveCreationProfile(options.profile)), sourceProjection, readback, docx);
+  const notes = await notesCheck(readSource, resolveNotesSettings(sourceFrontmatter.notes, notesOptions, resolveCreationProfile(options.profile)), sourceProjection, readback, docx);
 
   const text = creationTextMirror(readback, options.mirrorLabel);
   const checks: CreationCertificate['checks'] = {
