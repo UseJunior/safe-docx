@@ -261,10 +261,15 @@ describe('creation validation reports every error in one run', () => {
       // A text xref the grammar refuses does not also refuse a comment on its target.
       const refusedText = loweringError('---\nnotes: comments\n---\n# A {% #target %}{% ntd id="c" %}Heading{% /ntd %}\n\n{% rationale for="c" visibility="external-facing" %}Why.{% /rationale %}\n\nSee {% xref to="target" show="text" number="bare" /%}.\n');
       expect(codes(refusedText).map(([code]) => code)).toEqual(['INVALID_CROSS_REFERENCE']);
-      // Nor does one refused only for where it sits (under bold); a page break before a section is one error, not also an empty section.
+      // Nor does one refused only for where it sits (under bold), for an attribute, or inside a link the walk refuses.
       const boldText = loweringError('---\nnotes: comments\n---\n# A {% #target %}{% ntd id="c" %}Heading{% /ntd %}\n\n{% rationale for="c" visibility="external-facing" %}Why.{% /rationale %}\n\nSee **{% xref to="target" show="text" /%}**.\n');
       expect(codes(boldText).map(([code]) => code)).toEqual(['INVALID_CROSS_REFERENCE']);
-      expect(codes(loweringError('{% page-break /%}\n\n{% section /%}\n\nBody.\n'))).toEqual([['PAGE_BREAK_BEFORE_SECTION', 3]]);
+      const notedTarget = '---\nnotes: comments\n---\n# A {% #target %}{% ntd id="c" %}Heading{% /ntd %}\n\n{% rationale for="c" visibility="external-facing" %}Why.{% /rationale %}\n\n';
+      expect(codes(loweringError(`${notedTarget}See {% xref to="target" show="text" extra="bad" /%}.\n`)).map(([code]) => code)).toEqual(['UNSUPPORTED_CREATION_ATTRIBUTE']);
+      expect(codes(loweringError(`${notedTarget}See [the {% xref to="target" show="text" /%}](https://example.com).\n`)).map(([code]) => code)).toEqual(['UNSUPPORTED_CREATION_SYNTAX']);
+      // A redundant break before a section and an empty section are two problems: fixing either leaves the other.
+      expect(codes(loweringError('{% page-break /%}\n\n{% section /%}\n\nBody.\n'))).toEqual([['PAGE_BREAK_BEFORE_SECTION', 3], ['EMPTY_CREATION_SECTION', 3]]);
+      expect(codes(loweringError('Body.\n\n{% section /%}\n\n{% page-break /%}\n\n{% section /%}\n\nNext.\n'))).toEqual([['PAGE_BREAK_BEFORE_SECTION', 7], ['EMPTY_CREATION_SECTION', 7]]);
       // A frontmatter footer that failed is not reported again as missing by footer-align.
       expect(codes(loweringError('---\nfooter:\nfooter-align: left\n---\n# A\n'))).toEqual([['UNSUPPORTED_CREATION_FRONTMATTER', undefined]]);
       // A running-text rule is skipped only for the keys it reads: a bad header-align leaves footer-align's need checked.

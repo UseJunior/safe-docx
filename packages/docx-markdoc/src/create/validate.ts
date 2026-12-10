@@ -1057,31 +1057,49 @@ function checkCrossReferenceTag(node: MarkdocNode, line: number | undefined, ins
 }
 
 /**
- * Whether an xref passes its own checks where it sits, read from the inline
- * nodes around it (`ancestors`, outermost first) as {@link checkInline} reads
- * them: inside `{% literal %}` (or any other tag that makes its content
- * literal) or `{% fill %}`, and under bold, italic, underline or small caps.
+ * Whether the grammar accepts an xref where it sits, read from the nodes
+ * around it (`ancestors`, outermost first) as {@link checkInline} reads them:
+ * the inline walk must reach it (every inline node around it admitted, with
+ * the attributes it allows), and its own attributes and options must pass in
+ * its placement (inside `{% literal %}` or another tag whose content is
+ * literal, inside `{% fill %}`, under bold, italic, underline or small caps).
  * A check run before the grammar's (the notes' text-target rule) then reads
  * only xrefs the grammar accepts, so one bad xref gives one error (#1746).
+ * Every check here is one the grammar runs; none is added.
  */
 export function crossReferenceAccepted(node: MarkdocNode, ancestors: readonly MarkdocNode[]): boolean {
+  const start = ancestors.map((around) => around.type).lastIndexOf('inline');
+  if (start < 0) return false;
   let literal = false;
   let fill = false;
   let formatted = false;
-  for (const around of ancestors) {
-    if (around.type === 'strong' || around.type === 'em') formatted = true;
-    if (around.type !== 'tag') continue;
-    if (around.tag === 'fill') {
-      // checkInline reads a fill-in's content as not literal, whatever is around it.
-      literal = false;
-      fill = true;
-    } else if (around.tag === 'u' || around.tag === 'smallcaps') {
-      formatted = true;
-    } else if (around.tag !== 'ntd' && CREATION_INLINE_TAGS[around.tag ?? '']) {
-      literal = true;
-    }
-  }
   try {
+    for (const around of ancestors.slice(start + 1)) {
+      if (around.type === 'strong' || around.type === 'em') {
+        formatted = true;
+        continue;
+      }
+      // Any other node type is refused by the walk before it reaches what it holds.
+      if (around.type !== 'tag') return false;
+      const allowed = CREATION_INLINE_TAGS[around.tag ?? ''];
+      if (!allowed) return false;
+      checkAttributes(around, allowed);
+      if (around.tag === 'fill') {
+        if (literal) return false;
+        if (!around.children.map((child) => inlineText(child)).join('').trim()) return false;
+        // checkInline reads a fill-in's content as not literal.
+        literal = false;
+        fill = true;
+      } else if (around.tag === 'u' || around.tag === 'smallcaps') {
+        checkFormattingTag(around, undefined);
+        formatted = true;
+      } else if (around.tag === 'ntd') {
+        if (literal || fill) return false;
+      } else {
+        literal = true;
+      }
+    }
+    checkAttributes(node, CREATION_INLINE_TAGS.xref!);
     checkCrossReferenceTagOptions(node, undefined, literal ? 'literal' : fill ? 'fill' : null, formatted);
     return true;
   } catch (error) {
