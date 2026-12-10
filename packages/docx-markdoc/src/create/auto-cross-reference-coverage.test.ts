@@ -132,27 +132,32 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
   test.openspec('[SDX-MDOC-AUTOXREF-08] a list after a singular word links every number of the first number form')(
     'Scenario: a list after a singular word links every number of the first number form',
     async () => {
-      expect(linked('Under Section 2.01 or 2.02; as set out in Section 2.01(a)(i), 2.01(a)(ii) or 2.02(a)(i); Article II or III; section 2.01 and 3.01.')).toBe(
-        'Under {% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%}; as set out in {% xref to="s-2-01" suffix="(a)(i)" /%}, {% xref to="s-2-01" number="bare" suffix="(a)(ii)" /%} or {% xref to="s-2-02" number="bare" suffix="(a)(i)" /%}; {% xref to="art-2" number="bare" label="Article" /%} or {% xref to="art-3" number="bare" /%}; {% xref to="s-2-01" number="bare" label="section" /%} and {% xref to="s-3-01" number="bare" /%}.',
+      expect(linked('Under Section 2.01 or 2.02; as set out in Section 2.01(a)(i), 2.01(a)(ii) or 2.02(a)(i); Article II or III; section 2.01 or 3.01; Section 2.01(a) and 2.02(b); Article II and III.')).toBe(
+        'Under {% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%}; as set out in {% xref to="s-2-01" suffix="(a)(i)" /%}, {% xref to="s-2-01" number="bare" suffix="(a)(ii)" /%} or {% xref to="s-2-02" number="bare" suffix="(a)(i)" /%}; {% xref to="art-2" number="bare" label="Article" /%} or {% xref to="art-3" number="bare" /%}; {% xref to="s-2-01" number="bare" label="section" /%} or {% xref to="s-3-01" number="bare" /%}; {% xref to="s-2-01" suffix="(a)" /%} and {% xref to="s-2-02" number="bare" suffix="(b)" /%}; {% xref to="art-2" number="bare" label="Article" /%} and {% xref to="art-3" number="bare" /%}.',
       );
       // The range and another-document rules read the whole list; a member of another form (an undotted count, a code
       // section) ends what is linked, as after a plural word.
       const kept = 'Section 2.01 or 2.02 of the Credit Agreement; Section 2.01 and 2.02, both of the Credit Agreement; Section 2.01 to 2.02 apply; Article II or III of the Credit Agreement.';
       expect(linked(kept)).toBe(kept);
-      expect(linked('Section 2.01, 2.02 to 3.01 apply; Section 2.01 and 2 other parties; Section 2.01 or 409A; Article II and 2.01.')).toBe(
-        '{% xref to="s-2-01" /%}, 2.02 to 3.01 apply; {% xref to="s-2-01" /%} and 2 other parties; {% xref to="s-2-01" /%} or 409A; Article {% xref to="art-2" number="bare" /%} and 2.01.',
+      expect(linked('Section 2.01, 2.02 to 3.01 apply; Section 2.01 or 2 other parties; Section 2.01 or 409A; Article II or 2.01.')).toBe(
+        '{% xref to="s-2-01" /%}, 2.02 to 3.01 apply; {% xref to="s-2-01" /%} or 2 other parties; {% xref to="s-2-01" /%} or 409A; Article {% xref to="art-2" number="bare" /%} or 2.01.',
+      );
+      // "and" before a bare decimal after a singular word may join two clauses or two operands: the decimal stays text.
+      expect(linked('The minimum is set under Section 2.01 and 2.02 is the maximum; the greater of the factor under Section 2.01 and 2.02.')).toBe(
+        'The minimum is set under {% xref to="s-2-01" /%} and 2.02 is the maximum; the greater of the factor under {% xref to="s-2-01" /%} and 2.02.',
       );
       // A number with a unit after it is a quantity, not a Section.
-      expect(linked('Under Section 2.01 and 2.02 percent is withheld; Section 2.01 and 2.02% apply; Section 2.01 or 2.02 million shares; Section 2.01 and 2.02 bps are added.')).toBe(
-        'Under {% xref to="s-2-01" /%} and 2.02 percent is withheld; {% xref to="s-2-01" /%} and 2.02% apply; {% xref to="s-2-01" /%} or 2.02 million shares; {% xref to="s-2-01" /%} and 2.02 bps are added.',
+      expect(linked('Under Section 2.01 or 2.02 percent is withheld; Section 2.01 or 2.02% apply; Section 2.01 or 2.02 million shares; Section 2.01 or 2.02 bps are added.')).toBe(
+        'Under {% xref to="s-2-01" /%} or 2.02 percent is withheld; {% xref to="s-2-01" /%} or 2.02% apply; {% xref to="s-2-01" /%} or 2.02 million shares; {% xref to="s-2-01" /%} or 2.02 bps are added.',
       );
       // A member is linked only before punctuation, the end of the text or a word known to follow a citation: an
-      // unknown word after it ("kg") or one after a line break may make it a quantity.
-      expect(linked('Under Section 2.01 and 2.02 kg of resin; Section 2.01 or 2.02 applies; Section 2.01 and 2.02 shall apply; Section 2.01 and 2.02:1 as the ratio; Section 2.01 or 2.02: the rest; Section 2.01 and 2.02 : 1 as the ratio; Section 2.01, 2.02 is the rate; Section 2.01, 2.02 or 3.01 applies.')).toBe(
-        'Under {% xref to="s-2-01" /%} and 2.02 kg of resin; {% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%} applies; {% xref to="s-2-01" /%} and {% xref to="s-2-02" number="bare" /%} shall apply; {% xref to="s-2-01" /%} and 2.02:1 as the ratio; {% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%}: the rest; {% xref to="s-2-01" /%} and 2.02 : 1 as the ratio; {% xref to="s-2-01" /%}, 2.02 is the rate; {% xref to="s-2-01" /%}, {% xref to="s-2-02" number="bare" /%} or {% xref to="s-3-01" number="bare" /%} applies.',
+      // unknown word after it ("kg") or one after a line break may make it a quantity, and so may a number after a
+      // colon. A comma alone does not make a list.
+      expect(linked('Under Section 2.01 or 2.02 kg of resin; Section 2.01 or 2.02 applies; Section 2.01 or 2.02 shall apply; Section 2.01 or 2.02:1 as the ratio; Section 2.01 or 2.02: the rest; Section 2.01 or 2.02 : 1 as the ratio; Section 2.01, 2.02 is the rate; Section 2.01, 2.02 or 3.01 applies.')).toBe(
+        'Under {% xref to="s-2-01" /%} or 2.02 kg of resin; {% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%} applies; {% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%} shall apply; {% xref to="s-2-01" /%} or 2.02:1 as the ratio; {% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%}: the rest; {% xref to="s-2-01" /%} or 2.02 : 1 as the ratio; {% xref to="s-2-01" /%}, 2.02 is the rate; {% xref to="s-2-01" /%}, {% xref to="s-2-02" number="bare" /%} or {% xref to="s-3-01" number="bare" /%} applies.',
       );
-      expect(autoCrossReferencedSource(agreement(['Under Section 2.01 and 2.02  \n bps are added.'])).source).toContain('Under {% xref to="s-2-01" /%} and 2.02  \n bps are added.');
-      expect(autoCrossReferencedSource(agreement(['Under Section 2.01 and 2.02 :  \n1 is the ratio.'])).source).toContain('Under {% xref to="s-2-01" /%} and 2.02 :  \n1 is the ratio.');
+      expect(autoCrossReferencedSource(agreement(['Under Section 2.01 or 2.02  \n bps are added.'])).source).toContain('Under {% xref to="s-2-01" /%} or 2.02  \n bps are added.');
+      expect(autoCrossReferencedSource(agreement(['Under Section 2.01 or 2.02 :  \n1 is the ratio.'])).source).toContain('Under {% xref to="s-2-01" /%} or 2.02 :  \n1 is the ratio.');
       const created = await buildsAsTyped(agreement(['Under Section 2.01 or 2.02; as set out in Section 2.01(a)(i), 2.01(a)(ii) or 2.02(a)(i); Article II or III.']));
       expect(await referenceFields(created.docx)).toEqual([['s_2_01', 'Section 2.01'], ['s_2_02', '2.02'], ['s_2_01', 'Section 2.01'], ['s_2_01', '2.01'], ['s_2_02', '2.02'], ['art_2', 'II'], ['art_3', 'III']]);
     },
@@ -206,6 +211,10 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
       );
       expect(linked('Article II (see Section 1.01 under the credit facility) applies; Article II (see Section 1.01 (under the credit facility)) applies.')).toBe(
         'Article {% xref to="art-2" number="bare" /%} (see Section 1.01 under the credit facility) applies; Article {% xref to="art-2" number="bare" /%} (see Section 1.01 (under the credit facility)) applies.',
+      );
+      // A reference that stays text in a parenthetical keeps every other one there text: its document may govern them.
+      expect(linked('Article II (see Section 1.01 and also Section 2.01 of the Credit Agreement) applies.')).toBe(
+        'Article {% xref to="art-2" number="bare" /%} (see Section 1.01 and also Section 2.01 of the Credit Agreement) applies.',
       );
       // A citation inside a parenthetical is not read into: the parenthetical around it may name another document.
       expect(linked('(under the Credit Agreement, see Article II (subject to Section 1.01)) applies.')).toBe(

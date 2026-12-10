@@ -863,7 +863,12 @@ word checks hold the fields to the source as for a hand-written xref.
   `Section 2.01 and 2.02 percent`, `… 2.02%`, `… 2.02:1`, `… 2.02 : 1` and
   `… 2.02 kg of resin` link Section 2.01 only. A list joined only by
   commas (`Under Section 2.01, 2.02 is the rate`) is not a list: only the
-  numbers up to the last one after `and`, `or` or `through` are linked. The range and another-document rules below read the whole list.
+  numbers up to the last one after `and`, `or` or `through` are linked.
+  Plain `and` before a bare decimal may join two clauses or two operands
+  (`Section 2.01 and 2.02 is the maximum`, `the greater of the factor under
+  Section 2.01 and 2.02`), so it ends the list too; clause parts and Roman
+  numerals join with `and` (`Section 2.01(a) and 2.02(b)`, `Article II and
+  III`). The range and another-document rules below read the whole list.
 - **Another document.** A reference followed by "of" (after any run of
   spaces or a line break) and anything but "this" stays text, with no
   warning; a number list reads on to its "of" even past a member that is
@@ -905,7 +910,10 @@ word checks hold the fields to the source as for a hand-written xref.
   facility)`, `Article II (see Section 1.01 therein)`. So does an inner
   reference with a parenthetical of its own, and a reference left as text
   keeps the next one in the parenthetical text (`(under the Credit
-  Agreement, see Section 1.01 as limited in Section 2.01)`). Adjacent parentheticals count
+  Agreement, see Section 1.01 as limited in Section 2.01)`); any inner
+  reference left as text keeps every other one in the parenthetical text,
+  since its document may govern them (`(see Section 1.01 and also Section
+  2.01 of the Credit Agreement)`). Adjacent parentheticals count
   as one: `Article II (see Section 1.01) (of the Credit Agreement)` keeps
   Section 1.01 text. A citation that is
   itself inside parentheses is not read into, since the parenthetical

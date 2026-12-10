@@ -59,7 +59,9 @@ numerals; a member of another form, an undotted count included, and a member
 followed by anything but punctuation, the end of the text or a word known to
 follow a citation ("and", "or", "of", "shall", "applies", …) SHALL end what is
 linked, only the numbers up to the last one joined by "and", "or" or "through"
-SHALL be linked ("Section 2.01, 2.02 is the rate" links 2.01 only), and after an
+SHALL be linked ("Section 2.01, 2.02 is the rate" links 2.01 only), "and" alone
+before a decimal without clause parts SHALL end what is linked ("Section 2.01
+and 2.02 is the maximum"), and after an
 undotted first number only it SHALL be linked), separated by ", ", " and ", " or ", ", and ", ", or " or " through ",
 any run of spaces, no-break spaces or line breaks counting as one space. A
 range (a dash, spaced or not, or "to", except "to" and a bare count after a
@@ -91,7 +93,9 @@ word after "this", reading a reference left as text before it in the
 parenthetical as one of those words; it SHALL otherwise stay text ("(under the
 Credit Agreement, see Section 1.01)", "(see Section 1.01 under the credit
 facility)", "(see Section 1.01 therein)", "(under the Credit Agreement, see
-Section 1.01 as limited in Section 2.01)").
+Section 1.01 as limited in Section 2.01)"), and when one inner reference of a
+parenthetical stays text, every inner reference of it SHALL stay text ("(see
+Section 1.01 and also Section 2.01 of the Credit Agreement)").
 The target SHALL be the `{% #id %}` heading, list item or run-in paragraph
 whose number, as create computes it for a REF field's cached result, equals
 the typed number; a clause suffix with no target of its own SHALL fall back

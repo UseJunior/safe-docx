@@ -13,7 +13,10 @@
     linked only before punctuation, the end of the text or a word known to
     follow a citation, so a quantity (`2.02 percent`, `2.02 kg`, `2.02 : 1`)
     stays text; a list joined only by commas (`Section 2.01, 2.02 is the
-    rate`) links the first number only. `therein`, `thereunder`, `thereto` and `thereby` after a citation
+    rate`) links the first number only, and so does `and` alone before a
+    bare decimal (`Section 2.01 and 2.02 is the maximum`); `or`, clause
+    parts and Roman numerals still join (`Section 2.01 or 2.02`,
+    `Section 2.01(a) and 2.02(b)`). `therein`, `thereunder`, `thereto` and `thereby` after a citation
     now name another document, as `thereof` did.
   - References inside a parenthetical after a reference (`Article VIII
     (other than Section 8.04, to the extent Sections 9.06 and 9.10 apply)`)
@@ -24,7 +27,8 @@
     `to the extent`, `apply`, …), so `(see Section 1.01 under the credit
     facility)` and `(under the Credit Agreement, see Section 1.01)` stay
     text, as does any reference in a citation that is itself inside
-    parentheses.
+    parentheses. One inner reference left as text keeps every other one
+    in the parenthetical text.
   - After a word sharing the qualifier (`each`, `both`, `any`, `all`, …),
     "of" and a pronoun that names the references or persons (`which`,
     `whom`) or the parties ending the phrase (`…, each of the Parties hereby

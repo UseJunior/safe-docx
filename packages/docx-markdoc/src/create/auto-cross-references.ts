@@ -208,8 +208,11 @@ function numberForm(number: string): string {
  * or III", #1824): a number of the same form, dotted or Roman. An undotted count is not ("Section 2.01 and 2 other
  * parties", "Section 2 and 3 days"): which list it would join is not clear enough, and a wrong link is worse than text.
  */
-function joinsSingularList(first: string, next: FoundNumber, text: string): boolean {
+function joinsSingularList(first: string, next: FoundNumber, text: string, separator: string): boolean {
   const form = numberForm(first);
+  // "and" before a bare decimal may join two clauses or two operands ("Section 2.01 and 2.02 is the maximum", "the
+  // greater of the factor under Section 2.01 and 2.02"); a clause part or a Roman numeral is never a quantity.
+  if (form !== 'roman' && !next.number.includes('(') && /and/iu.test(separator) && !/or/iu.test(separator)) return false;
   return form !== 'decimal0' && form === numberForm(next.number) && sticky(LIST_MEMBER_END_RE, text, next.end) !== undefined;
 }
 
@@ -295,6 +298,11 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
     let guard = 0;
     let innerFrom = 0;
     let depths: Int32Array | undefined;
+    // The references found inside each guard, and the guards one of whose references stays text: there every reference
+    // stays text, since what kept one text may govern the others too ("(see Section 1.01 and also Section 2.01 of the
+    // Credit Agreement)").
+    const inside = new Map<object, AutoReferenceText[]>();
+    const tainted = new Set<object>();
     WORD_RE.lastIndex = 0;
     for (let match = WORD_RE.exec(text); match; match = WORD_RE.exec(text)) {
       while (guard < guards.length && guards[guard]!.end <= match.index) {
@@ -363,7 +371,7 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
           }
           if (linkable) numbers.pop();
           linkable = false;
-        } else if (!next || (!plural && !joinsSingularList(first.number, next, text))) linkable = false;
+        } else if (!next || (!plural && !joinsSingularList(first.number, next, text, separator))) linkable = false;
         else if (linkable) {
           numbers.push(next);
           if (/and|or|through/iu.test(separator)) coordinated = numbers.length;
@@ -382,6 +390,7 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
         // A reference left as text stays in the words the next one is read with, so the context that kept it text
         // ("under the Credit Agreement, see Section 1.01 as limited in Section 2.01") keeps the next one text too.
         if (!otherDocument) innerFrom = end;
+        else tainted.add(within);
       }
       // Only a citation outside any parentheses has its parentheticals read into: one inside a parenthetical may sit in
       // another document's context opened before it ("(under the Credit Agreement, see Article II (subject to Section
@@ -401,7 +410,7 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
         if (guard < guards.length && guards[guard]!.start > match.index) innerFrom = guards[guard]!.start;
       }
       const line = lineOfOffset(scanned, match.index);
-      found.push({
+      const reference: AutoReferenceText = {
         scanned,
         ...(place ? { place } : {}),
         word,
@@ -413,12 +422,15 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
         end: ownEnd ?? end,
         otherDocument,
         ...(line === undefined ? {} : { line }),
-      });
+      };
+      found.push(reference);
+      if (within) inside.set(within, [...(inside.get(within) ?? []), reference]);
       // A citation of another document is passed whole: a reference in its parenthetical or after its repeated label
       // names that document too ("Section 2.01 (see Section 1.01) of the Credit Agreement"). Otherwise the scan resumes
       // before the first parenthetical or repeated label, so the references in them are found with their own "of".
       WORD_RE.lastIndex = otherDocument ? end : Math.min(ownEnd ?? end, readsInto ? parentheticalStart ?? end : end);
     }
+    for (const guarded of tainted) for (const reference of inside.get(guarded) ?? []) reference.otherDocument = true;
   });
   return found;
 }

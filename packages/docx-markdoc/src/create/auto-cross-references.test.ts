@@ -220,7 +220,7 @@ describe('Traceability: auto-xref links plain-text references at build time', ()
       // A list after a singular word is read to find "of"; its numbers of the first one's form are linked too (#1824).
       // Separators in any case.
       expect(linked('Section 2.01 and 1.02 of the Credit Agreement; Section 2.01 and 1.02; ARTICLES I AND II.')).toBe(
-        'Section 2.01 and 1.02 of the Credit Agreement; {% xref to="orders" /%} and {% xref to="interp" number="bare" /%}; {% xref to="defs" number="bare" label="ARTICLES" /%} AND {% xref to="supply" number="bare" /%}.',
+        'Section 2.01 and 1.02 of the Credit Agreement; {% xref to="orders" /%} and 1.02; {% xref to="defs" number="bare" label="ARTICLES" /%} AND {% xref to="supply" number="bare" /%}.',
       );
       // Not references, as for --warn-on-bare-xref: longer citations, ranges, another word.
       const untouched = 'Section 409A, Section 1.704-1(b)(2), Section 1.01–1.02, Article Ice, Subsection 2.01, Sections 1.01–1.02.';
