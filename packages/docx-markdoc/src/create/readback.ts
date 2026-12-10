@@ -895,12 +895,13 @@ async function readComments(read: (path: string) => Promise<string>, hasPart: bo
  * right after the run holding `w:footnoteRef`, read as `tab` (one `w:tab`
  * and nothing else but run properties, not followed by another such run),
  * `space` (one `w:t` holding exactly one space), or `none` when the note's
- * text starts there at once (a `w:t` opening with anything but a tab or a
- * line end, or a field),
- * else a description of what is there (`other(<content>)`, such as a break
- * or two tabs), or `no number` when the first paragraph has no
- * `w:footnoteRef`. A tab typed inside the text reads as `other`, never as
- * `tab`, so only the separator `create` writes passes for a tab.
+ * text starts there at once (a `w:t`, whatever it opens with, or a field),
+ * else a description of what is there (`other(<content>)`, such as a break,
+ * two tab runs, or anything but the mark in the number's own run), or `no
+ * number` when the first paragraph has no `w:footnoteRef`. A tab or space
+ * typed at the start of the text is not told apart here: the
+ * `footnoteFormat` check compares the paragraph's opening white space with
+ * the note's projected text for that.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.11.13
  */
@@ -911,6 +912,8 @@ export function footnoteNumberSeparator(note: Element): string {
   if (mark === -1) return 'no number';
   const named = (element: Element, localName: string): boolean => element.namespaceURI === W && element.localName === localName;
   const contentOf = (run: Element | undefined): Element[] => (run ? elementChildren(run).filter((child) => !named(child, 'rPr')) : []);
+  const extra = contentOf(runs[mark]).filter((child) => !named(child, 'footnoteRef'));
+  if (extra.length > 0) return `other(${extra.map((child) => child.localName).join(' ')} in the number's run)`;
   const tabOnly = (run: Element | undefined): boolean => { const content = contentOf(run); return content.length === 1 && named(content[0]!, 'tab'); };
   const next = runs[mark + 1];
   if (!next) return 'none';
@@ -921,9 +924,8 @@ export function footnoteNumberSeparator(note: Element): string {
   if (tabOnly(next)) return tabOnly(runs[mark + 2]) ? 'other(tab tab)' : 'tab';
   const text = named(head, 't') ? head.textContent ?? '' : undefined;
   if (content.length === 1 && text === ' ') return 'space';
-  // The note's text (a space it opens with included: an authored &#32; or no-break space) or a field; a tab or line
-  // end typed as text is no separator create writes.
-  if ((text !== undefined && !/^[\t\r\n]/u.test(text)) || named(head, 'fldChar')) return 'none';
+  // The note's text, whatever it opens with, or a field.
+  if (text !== undefined || named(head, 'fldChar')) return 'none';
   return `other(${content.map((child) => (named(child, 't') ? JSON.stringify(child.textContent ?? '') : child.localName)).join(' ')})`;
 }
 

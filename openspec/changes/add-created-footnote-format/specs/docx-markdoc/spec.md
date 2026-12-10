@@ -35,9 +35,12 @@ defaults), each note paragraph's style, that no note paragraph or run but the
 number sets its own `w:spacing`, `w:sz` or `w:szCs`, and the run after each
 note's `w:footnoteRef` mark run (one `w:tab` alone, not followed by another,
 for `"tab"`; a `w:t` of exactly one space for `"space"`; the note's text or a
-field at once for `"none"`, a note whose own text opens with a space or a
-no-break space included; a tab inside `w:t`, a break, two tabs or a missing
-separator SHALL NOT count). It SHALL be
+field at once for `"none"`; a tab inside `w:t`, a break, two tabs, anything
+but the mark in the mark's own run, or a missing separator SHALL NOT count).
+It SHALL also compare the white space each note's first paragraph opens with
+against the note's projected text, so a note whose own text opens with a
+space, a no-break space or a tab SHALL pass under every separator and a tab
+or space added beside the separator SHALL NOT. It SHALL be
 present when the profile sets `footnoteFormat` or the notes do not read as the
 house ones, absent for a document without footnotes, and its negative control
 SHALL expect the text half a point larger. The read-back and text mirror
@@ -54,7 +57,7 @@ included, as a footnote change it does not carry.
 - **THEN** every check of the certificate, `footnoteFormat` included, SHALL pass, `FootnoteText` SHALL be "footnote text" based on Normal with `w:sz` 22, `w:spacing` after 240, line 240, `auto`, and the body SHALL keep 12 pt
 - **AND** each note SHALL open with its mark, a tab run and its text, the read-back SHALL read every note's words after a tab, the note to draft SHALL read its lead-in after the tab, and the round trip SHALL keep every note's words with no tab in the import
 - **AND** `"none"` SHALL run the text on from the mark with styles.xml unchanged, and `sizePt` 10.5 alone SHALL give `w:sz` 21, no space after and the house space after the number
-- **AND** a note whose own text opens with `&#32;` or `&nbsp;` SHALL pass and keep that character under every separator
+- **AND** a note whose own text opens with `&#32;`, `&nbsp;` or `&#9;` SHALL pass and keep that character under every separator
 
 #### Scenario: [SDX-MDOC-FNFORMAT-02] without footnoteFormat the footnotes are unchanged, and invalid values fail closed
 - **GIVEN** a profile without `footnoteFormat`, an empty `footnoteFormat`, `{"numberSeparator": "space"}`, a source without footnotes, and invalid values (a non-object, an unknown key, sizes 0, 10.25, 73, `"11"` and `null`, spacing -1, 73 and `null`, separators `"Tab"`, `" "` and `null`)
@@ -65,8 +68,8 @@ included, as a footnote change it does not carry.
 
 #### Scenario: [SDX-MDOC-FNFORMAT-03] verification reads the footnote text style and each separator back
 - **GIVEN** a document built with the issue's format
-- **WHEN** its `FootnoteText` size is removed or its complex-script size changed, its first separator becomes a space, a tab inside `w:t`, a page break, two tabs in one run or in two runs, or nothing, a note paragraph sets its own space after and a note run its own size, or a note paragraph's style becomes Normal
-- **THEN** the `footnoteFormat` check SHALL report the style read through to the document's size, the separator as read, the direct formatting, or the paragraph style
+- **WHEN** its `FootnoteText` size is removed or its complex-script size changed, its first separator becomes a space, a tab inside `w:t`, a page break, two tabs in one run or in two runs, a tab in the mark's run, or nothing, a tab is typed at the start of the note's text after the tab run, a second space run is added under `"none"` to a note that opens with a space, a note paragraph sets its own space after and a note run its own size, or a note paragraph's style becomes Normal
+- **THEN** the `footnoteFormat` check SHALL report the style read through to the document's size, the separator as read, the opening white space against the projected note, the direct formatting, or the paragraph style
 - **AND** read against a profile without `footnoteFormat`, the check SHALL be absent for a house build and SHALL report the style and every separator of the formatted build
 
 #### Scenario: [SDX-MDOC-FNFORMAT-04] pull reads the formatted notes as built and reports a changed separator

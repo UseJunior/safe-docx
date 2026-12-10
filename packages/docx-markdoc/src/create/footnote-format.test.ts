@@ -164,14 +164,14 @@ describe('Traceability: footnote text formatting from the style profile', () => 
       expect(none.readback.footnoteSeparators).toEqual(['none', 'none']);
       const house = await createDocumentFromMarkdoc(SOURCE);
       expect(await partText(none.docx, 'word/styles.xml')).toBe(await partText(house.docx, 'word/styles.xml'));
-      // A note whose own text opens with a space or a no-break space keeps it, whatever follows the number.
-      for (const opening of ['&#32;', '&nbsp;']) {
+      // A note whose own text opens with a space, a no-break space or a tab keeps it, whatever follows the number.
+      for (const opening of ['&#32;', '&nbsp;', '&#9;']) {
         const authored = SOURCE.replace('Services means the work', `${opening}**Services** means the work`);
         for (const numberSeparator of ['space', 'tab', 'none']) {
           const built = await createDocumentFromMarkdoc(authored, { profile: { footnoteFormat: { numberSeparator } } });
           expect(built.certificate.passed, `${opening} ${numberSeparator}`).toBe(true);
           const separator = { space: ' ', tab: '\t', none: '' }[numberSeparator];
-          expect(built.readback.footnotes[0], `${opening} ${numberSeparator}`).toEqual([`${separator}${opening === '&nbsp;' ? '\u00a0' : ' '}Services means the work described in the schedule.`]);
+          expect(built.readback.footnotes[0], `${opening} ${numberSeparator}`).toEqual([`${separator}${{ '&#32;': ' ', '&nbsp;': '\u00a0', '&#9;': '\t' }[opening]}Services means the work described in the schedule.`]);
         }
       }
 
@@ -269,7 +269,7 @@ describe('Traceability: footnote text formatting from the style profile', () => 
           t.setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:space', 'preserve');
           t.textContent = '\t';
           run.replaceChild(t, first(run, 'tab')!);
-        }, 'other("\\t")'],
+        }, 'none'],
         ['page break', (document) => {
           const run = separatorRun(document);
           const br = document.createElementNS(W, 'w:br');
@@ -288,11 +288,35 @@ describe('Traceability: footnote text formatting from the style profile', () => 
           const run = separatorRun(document);
           run.parentNode!.insertBefore(run.cloneNode(true), run);
         }, 'other(tab tab)'],
+        ['a tab in the number run', (document) => {
+          const mark = document.getElementsByTagNameNS(W, 'footnoteRef')[0]!.parentNode as Element;
+          mark.appendChild(document.createElementNS(W, 'w:tab'));
+        }, "other(tab in the number's run)"],
       ];
       for (const [label, change, actual] of replaced) {
         const read = await readWith('word/footnotes.xml', change);
         expect(footnoteFormatCheck(profile, read)!.mismatches, label).toEqual([{ note: 1, part: 'separator', expected: 'tab', actual }]);
       }
+
+      // Against the notes' projected texts, white space added or lost around the separator shows as the opening: a
+      // tab typed at the start of the note's text after the tab run, or a second space run where the note opens with one.
+      const typedTab = await readWith('word/footnotes.xml', (document) => {
+        const run = separatorRun(document);
+        let next = run.nextSibling;
+        while (next && next.nodeType !== 1) next = next.nextSibling;
+        const t = first(next as Element, 't')!;
+        t.setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:space', 'preserve');
+        t.textContent = `\t${t.textContent}`;
+      });
+      expect(footnoteFormatCheck(profile, typedTab, created.lowering.projection)!.mismatches).toEqual([{ note: 1, part: 'opening', expected: '"\\t"', actual: '"\\t\\t"' }]);
+      const spaced = SOURCE.replace('Services means the work', '&#32;**Services** means the work');
+      const noneProfile = { footnoteFormat: { numberSeparator: 'none' } };
+      const spacedBuild = await createDocumentFromMarkdoc(spaced, { profile: noneProfile });
+      const doubled = await readCreatedDocx(await withPart(spacedBuild.docx, 'word/footnotes.xml', (document) => {
+        const run = separatorRun(document);
+        run.parentNode!.insertBefore(run.cloneNode(true), run);
+      }));
+      expect(footnoteFormatCheck(resolveCreationProfile(noneProfile), doubled, spacedBuild.lowering.projection)!.mismatches).toEqual([{ note: 1, part: 'opening', expected: '" "', actual: '"  "' }]);
 
       // The complex-script size of the style is read as well as the Latin one.
       const complex = await readWith('word/styles.xml', (styles) => {

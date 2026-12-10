@@ -959,9 +959,11 @@ package, determinism, read-back and brownfield-import checks:
   defaults), checks that every note paragraph is in it and that no note
   paragraph or run sets its own spacing or size over it, and reads the run
   after each note's `w:footnoteRef` mark: one `w:tab` alone, a `w:t` of one
-  space, or the note's text at once (a space or no-break space the note's
-  own text opens with stays the note's). A tab typed inside the text, a
-  break or two tabs in its place does not count. All of it is compared with the profile over the
+  space, or the note's text at once. A tab typed inside the text, a break,
+  two tabs or anything else in the mark's own run does not count. It also
+  compares the white space each note opens with against the note's text, so
+  a note that opens with its own space, no-break space or tab passes under
+  every separator, and a tab or space added beside the separator does not. All of it is compared with the profile over the
   house footnote text; the negative control expects the text half a point
   larger. Absent for a document without footnotes.
 - **PDF words.** When a PDF is rendered, its text layer (`pdftotext -raw`)

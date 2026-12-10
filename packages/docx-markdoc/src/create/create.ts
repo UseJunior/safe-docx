@@ -267,7 +267,7 @@ export type HeadingFormatsCheck = CreationCheck & {
  */
 export type FootnoteFormatCheck = CreationCheck & {
   notes: number;
-  mismatches: Array<{ note: number | null; part: 'style' | 'separator' | 'paragraphStyle' | 'direct'; expected: string; actual: string | null }>;
+  mismatches: Array<{ note: number | null; part: 'style' | 'separator' | 'opening' | 'paragraphStyle' | 'direct'; expected: string; actual: string | null }>;
   negativeControlDetected: boolean;
 };
 
@@ -1564,18 +1564,26 @@ function expectedFootnoteFormat(profile: CreationProfile): FootnoteExpectation {
   return { style: `sz=${halfPoints} szCs=${halfPoints} spacing.after=${Math.round(spacingAfterPt * 20)} spacing.line=240 spacing.lineRule=auto`, separator: numberSeparator };
 }
 
+/** The white space a note's first paragraph opens with (the separator's and the note's own), as one string. */
+const openingSpace = (paragraph: string | undefined): string => /^[\s\u00a0]*/u.exec(paragraph ?? '')![0];
+
 /**
- * `openings`: for each note, whether its own text opens with a space, so that with no separator its first run may
- * be a lone space that is the note's, not a separator.
+ * `projected`: each note's first paragraph as the projection reads it (the separator the profile asks for, then the
+ * note's text). Its opening white space must be the read-back's, so no tab or space is added or lost around the
+ * separator; and with no separator, a first run that is a lone space is the note's own when its text opens with one.
  */
-function footnoteFormatMismatches(expected: FootnoteExpectation, readback: CreationReadback, openings: readonly boolean[] = []): FootnoteFormatCheck['mismatches'] {
+function footnoteFormatMismatches(expected: FootnoteExpectation, readback: CreationReadback, projected?: ReadonlyArray<string | undefined>): FootnoteFormatCheck['mismatches'] {
   const out: FootnoteFormatCheck['mismatches'] = [];
   const style = readback.footnoteTextFormat ?? null;
   if (style !== expected.style) out.push({ note: null, part: 'style', expected: expected.style, actual: style });
-  readback.footnotes.forEach((_, index) => {
+  readback.footnotes.forEach((paragraphs, index) => {
     const separator = readback.footnoteSeparators?.[index] ?? null;
-    const authoredSpace = expected.separator === 'none' && separator === 'space' && openings[index] === true;
+    const authoredSpace = expected.separator === 'none' && separator === 'space' && (projected?.[index] ?? '').startsWith(' ');
     if (separator !== expected.separator && !authoredSpace) out.push({ note: index + 1, part: 'separator', expected: expected.separator, actual: separator });
+    if (projected) {
+      const [want, got] = [openingSpace(projected[index]), openingSpace(paragraphs[0])];
+      if (want !== got) out.push({ note: index + 1, part: 'opening', expected: JSON.stringify(want), actual: JSON.stringify(got) });
+    }
     // Every note paragraph is footnote text, so the style above is what it shows.
     const styles = readback.footnoteParagraphStyles?.[index] ?? [];
     const other = styles.find((styleId) => styleId !== FOOTNOTE_TEXT_STYLE_ID);
@@ -1597,8 +1605,9 @@ function footnoteFormatMismatches(expected: FootnoteExpectation, readback: Creat
  * run sets its own size or spacing, compared with what the profile's
  * `footnoteFormat`, over the house footnote text, asks for. Computed from
  * the profile, never from the lowering; `projection` (the notes' texts the
- * footnotes check compares with the read-back) only tells, with no
- * separator, whether a note's first run may be a lone space of its own.
+ * footnotes check compares with the read-back) gives the white space each
+ * note opens with, separator and the note's own, which the read-back's
+ * must match.
  * Undefined when the DOCX has no footnote, or when the profile sets no
  * `footnoteFormat` and the footnotes read as the house ones. The negative
  * control expects the text half a point larger, and must be detected.
@@ -1606,11 +1615,11 @@ function footnoteFormatMismatches(expected: FootnoteExpectation, readback: Creat
 export function footnoteFormatCheck(profile: CreationProfile, readback: CreationReadback, projection?: Pick<CreationProjection, 'footnotes'>): FootnoteFormatCheck | undefined {
   if (readback.footnotes.length === 0) return undefined;
   const expected = expectedFootnoteFormat(profile);
-  const openings = (projection?.footnotes ?? []).map((note) => (note[0] ?? '').startsWith(' '));
-  const mismatches = footnoteFormatMismatches(expected, readback, openings);
+  const projected = projection?.footnotes.map((note) => note[0]);
+  const mismatches = footnoteFormatMismatches(expected, readback, projected);
   if (profile.footnoteFormat === undefined && mismatches.length === 0) return undefined;
   const control = expectedFootnoteFormat({ ...profile, footnoteFormat: { ...profile.footnoteFormat, sizePt: footnoteFormatting(profile).sizePt + 0.5 } });
-  const negativeControlDetected = footnoteFormatMismatches(control, readback, openings).length > 0;
+  const negativeControlDetected = footnoteFormatMismatches(control, readback, projected).length > 0;
   const passed = mismatches.length === 0 && negativeControlDetected;
   const first = mismatches[0];
   return {
