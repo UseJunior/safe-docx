@@ -104,7 +104,7 @@ describe('Traceability: first-line indent on created paragraph layout', () => {
 
       const help = creationGrammarHelp().join('\n');
       expect(help).toContain('paragraph-layout (align, indent-left, indent-first, indent-hanging, tabs, keep-with-next, keep-lines, style)');
-      expect(help).toContain('indent-first=0.25 | 0.5 | 0.75 | 1 | 1.25 | 1.5 | 1.75 | 2 (inches, first line only, not with indent-hanging)');
+      expect(help).toContain('indent-left, indent-first and indent-hanging each 0.25 to 6.5 in steps of 0.25 (inches; indent-first moves the first line only, not with indent-hanging;');
     },
   );
 
@@ -149,8 +149,8 @@ describe('Traceability: first-line indent on created paragraph layout', () => {
       const cases: Array<[string, RegExp]> = [
         ['{% paragraph-layout indent-first="0.5" indent-hanging="0.5" %}Text.{% /paragraph-layout %}\n', /cannot combine indent-first and indent-hanging/u],
         ['{% paragraph-layout indent-left="1" indent-first="0.5" indent-hanging="0.5" %}Text.{% /paragraph-layout %}\n', /cannot combine indent-first and indent-hanging/u],
-        ['{% paragraph-layout indent-first="0.3" %}Text.{% /paragraph-layout %}\n', /paragraph-layout indent-first must be "0\.25", .* got "0\.3"/u],
-        ['{% paragraph-layout indent-first=3 %}Text.{% /paragraph-layout %}\n', /paragraph-layout indent-first must be "0\.25", .* got 3/u],
+        ['{% paragraph-layout indent-first="0.3" %}Text.{% /paragraph-layout %}\n', /paragraph-layout indent-first must be one of 0\.25 to 6\.5 in steps of 0\.25, got "0\.3"/u],
+        ['{% paragraph-layout indent-first=6.75 %}Text.{% /paragraph-layout %}\n', /paragraph-layout indent-first must be one of 0\.25 to 6\.5 in steps of 0\.25, got 6\.75/u],
       ];
       for (const [source, message] of cases) {
         const error = await failure(source);

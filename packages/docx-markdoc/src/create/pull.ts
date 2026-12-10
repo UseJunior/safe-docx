@@ -5,6 +5,7 @@ import { lowerCreationMarkdoc, NUMPAGES_FIELD_TOKEN, PAGE_FIELD_TOKEN, type Crea
 import { CREATION_STYLE, paragraphStyleId } from './profile.js';
 import { keptWithNextBeforeStyle } from './keep-next-rules.js';
 import { readPullDocx, type PullDocx, type PullParagraph, type PullStory } from './pull-docx.js';
+import { readCreatedDocx } from './readback.js';
 import { sourceHasNotes } from './notes.js';
 import { buildSourceMap, lineStartsOf, type SourceHolder, type SourceMap, type SourceParagraph, type SourcePiece } from './pull-source.js';
 import {
@@ -902,10 +903,10 @@ function planHunk(
       continue;
     }
     if (piece.kind === 'fixed') {
-      if (piece.what === 'generated' && touched[index + 1]?.what === 'cross-reference' && piece.text === 'Section ') continue;
+      if (piece.crossReferenceLead && touched[index + 1]?.what === 'cross-reference') continue;
       if (piece.what === 'cross-reference' && a <= piece.start && piece.end <= b) {
         const prefix = touched[index - 1];
-        const start = prefix?.what === 'generated' && prefix.text === 'Section ' && prefix.end === piece.start ? prefix.start : piece.start;
+        const start = prefix?.crossReferenceLead && prefix.end === piece.start ? prefix.start : piece.start;
         if (start < a) return new PlanProblem('PULL_EDIT_IN_CROSS_REFERENCE', `the edit changes part of a cross-reference ("${built.text.slice(start, piece.end)}")`);
         units.push({ parent: piece.holder, rawStart: piece.rawStart!, rawEnd: piece.rawEnd!, start, end: piece.end, crossReference: true });
         continue;
@@ -1379,6 +1380,15 @@ function applySplices(source: string, splices: readonly Splice[]): string {
   return out;
 }
 
+/**
+ * A paragraph's text as `create` projects and reads it back: with the line
+ * break `create` writes after a label that has no suffix (`headingFormats`
+ * `labelBreak: "line"`, #1783), which pull reads as the label's.
+ */
+function projectedText(paragraph: PullParagraph): string {
+  return paragraph.labelBreak ? `\n${paragraph.text}` : paragraph.text;
+}
+
 function expectedParagraphs(slots: Slots): string[] {
   return [...slots.before.map((added) => added.text), ...slots.items.flatMap((item) => [...(item.text === null ? [] : [item.text]), ...item.after.map((added) => added.text)])];
 }
@@ -1407,11 +1417,34 @@ const quote = (text: string, limit = 80) => JSON.stringify(text.length > limit ?
  * rejected view, since either would write a choice the reviewer has not
  * made. Accept or reject them in Word first.
  */
+/**
+ * The page numbers a page-numbered table of contents (#1781) is compared and rebuilt with: the edited DOCX's own,
+ * when its table lists as many entries as the build's (Word may have updated them, and page numbers are not source
+ * text, so a changed number is not an edit), else the build's. Undefined without a page-numbered table.
+ */
+async function pullTableOfContentsPages(base: CreatedDocument, edited: Buffer): Promise<string[] | undefined> {
+  const cached = base.lowering.tableOfContentsPages;
+  if (!cached) return undefined;
+  const entries = (await readCreatedDocx(edited)).tableOfContents?.entries ?? [];
+  const pages = entries.map((entry) => entry.pageReference?.result);
+  if (pages.length === cached.entries && pages.every((page): page is string => page !== undefined && /^[0-9A-Za-z]*$/u.test(page))) return pages;
+  return cached.cached ?? undefined;
+}
+
 export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
   const { profile } = input;
   const lineEndings = readLineEndings(input.source);
   const source = lineEndings.text;
   assertPullableSource(source);
+  // A page-numbered table of contents is compared with the edited DOCX's page numbers: the build is redone with them.
+  const tocPages = await pullTableOfContentsPages(input.base, input.edited);
+  const sameCachedPages = JSON.stringify(tocPages ?? null) === JSON.stringify(input.base.lowering.tableOfContentsPages?.cached ?? null);
+  input = sameCachedPages ? input : { ...input, base: await createDocumentFromMarkdoc(input.source, { ...(profile === undefined ? {} : { profile }), ...(tocPages ? { tableOfContentsPages: tocPages } : {}) }) };
+  // The page numbers go with a source whose table lists as many entries; another count builds without them.
+  const withPages = (text: string): { tableOfContentsPages?: string[] } => {
+    if (!tocPages) return {};
+    return lowerCreationMarkdoc(text, profile).tableOfContentsPages?.entries === tocPages.length ? { tableOfContentsPages: tocPages } : {};
+  };
   // The named paragraph styles of the profile the build used, by style ID.
   const profileStyles = new Map(Object.keys(input.base.lowering.profile.paragraphStyles ?? {}).map((name) => [paragraphStyleId(name), name]));
   // Profile styles with their own spacing before, which create leaves to the style after a table too.
@@ -1426,7 +1459,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
       `The edited DOCX holds tracked changes (${tracked.map(([name, count]) => `${count} w:${name}`).join(', ')}). Accept or reject them in Word, save, and pull again; pull does not choose between the two views.`,
     );
   }
-  if (JSON.stringify(built.paragraphs.map((paragraph) => paragraph.text)) !== JSON.stringify(input.base.readback.paragraphs)) {
+  if (JSON.stringify(built.paragraphs.map(projectedText)) !== JSON.stringify(input.base.readback.paragraphs)) {
     throw new Error('pull read the build differently from create\'s read-back');
   }
   const map = buildSourceMap(source, input.base.lowering.paragraphEntries, built.paragraphs);
@@ -1521,7 +1554,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
     }
     for (const note of notes) diagnostics.push({ ...note, message: `${where}: ${note.message}`, line: change.line, paragraph: pair.o + 1 });
     const index = pair.o;
-    const text = after.text;
+    const text = projectedText(after);
     plans.push({ changes: [change], splices, apply: (slots) => { slots.items[index]!.text = text; }, keepsSkeleton: !removesMarkup, where: { line: change.line, paragraph: index + 1 } });
   }
 
@@ -1851,7 +1884,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
       }
     }
     for (const note of notes) diagnostics.push({ ...note, message: `paragraph added after paragraph ${run.after + 1}: ${note.message}`, line: report.afterLine || undefined });
-    const texts = run.paragraphs.map((index) => E[index]!.text);
+    const texts = run.paragraphs.map((index) => projectedText(E[index]!));
     // The slot of the list item it replaces, when a deleted bridge or list lies between them.
     const after = listAfter;
     const order = run.paragraphs[0]!;
@@ -1933,12 +1966,12 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
   // Where each part of `current` came from, carried through every splice written to it, for its line endings.
   const newlines = [...source.matchAll(/\n/gu)].map((match) => match.index);
   let pieces: Piece[] = [{ from: 0, to: source.length }];
-  let slots: Slots = { before: [], items: O.map((paragraph) => ({ text: paragraph.text, after: [] })) };
+  let slots: Slots = { before: [], items: O.map((paragraph) => ({ text: projectedText(paragraph), after: [] })) };
   const builtStories = docStories(built);
   const editedStories = docStories(edited);
   const projectedNow = (text: string): { projection: CreationProjection } | { error: string } => {
     try {
-      return { projection: lowerCreationMarkdoc(text, profile).projection };
+      return { projection: lowerCreationMarkdoc(text, profile, {}, withPages(text)).projection };
     } catch (error) {
       return { error: error instanceof Error ? error.message : String(error) };
     }
@@ -2135,7 +2168,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
   const pulledSource = uniform ? current : writeLineEndings(current, pieceLineEndings(pieces, lineEndings, newlines));
   let rebuilt: CreatedDocument;
   try {
-    rebuilt = await createDocumentFromMarkdoc(pulledSource, profile === undefined ? {} : { profile });
+    rebuilt = await createDocumentFromMarkdoc(pulledSource, { ...(profile === undefined ? {} : { profile }), ...withPages(pulledSource) });
   } catch (error) {
     throw new DocxMarkdocError('PULL_REBUILD_FAILED', `The pulled source does not pass create's checks: ${error instanceof Error ? error.message : String(error)}`, error instanceof DocxMarkdocError ? error.details : undefined);
   }

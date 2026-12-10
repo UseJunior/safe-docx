@@ -72,7 +72,7 @@ const PROJECTORS: Readonly<Record<string, Projector>> = {
   }),
   ComparisonInputError: (error) => pick(error, ['detail']),
   // Counts and a limit: sizes, never document text.
-  DocumentTooLargeError: (error) => pick(error, ['detail', 'paragraphs', 'limit']),
+  DocumentTooLargeError: (error) => pick(error, ['detail', 'paragraphs', 'documentParagraphs', 'limit']),
   ComparisonTimeoutError: (error) => pick(error, ['detail']),
   ComparisonInternalError: (error) => ({
     detail: { causeName: error.cause instanceof Error ? error.cause.name : typeof error.cause },

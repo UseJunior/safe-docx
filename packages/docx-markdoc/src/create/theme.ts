@@ -1,29 +1,32 @@
 import type { Node as MarkdocNode } from '@markdoc/markdoc';
-import { bookmarkNameForSlug, type CrossReferenceNumber, type DraftingNoteSpec, type InlineSpec, type NumberingSpec, type ParagraphSpec, type TableSpec } from '@usejunior/docx-core';
+import { bookmarkNameForSlug, type CrossReferenceNumber, type DraftingNoteSpec, type InlineSpec, type NumberingSpec, type ParagraphSpec, type TableBorders, type TableSpec } from '@usejunior/docx-core';
 import type { BlockTagPlugin, InlineStyle, InlineTagPlugin, RenderApi, Theme } from '../markdocx/engine.js';
 import {
   CREATION_STYLE,
   SIGNATURE_LINE,
   crossReferenceStyleId,
+  footnoteFormatting,
+  headingLabelLayout,
+  headingLabelRunProps,
+  headingLevelFormatting,
   paragraphStyleId,
   tabStopSpecs,
   textWidthTwips,
   twipsFromIn,
   twipsFromPt,
   type CreationProfile,
+  type HeadingFormatLevel,
 } from './profile.js';
 import { runInKeepsWithNext } from './keep-next-rules.js';
 import { CreationListNumbering, type HeadingNumberScheme, type RunInLevel } from './list-numbering.js';
-import { RUN_IN_TOC_LEVEL, paragraphLayoutValue, parseParagraphLayoutTabs, type ParagraphLayoutAlignment } from './validate.js';
+import { CROSS_REFERENCE_STAND_IN, RUN_IN_HEADING_END } from './run-in-headings.js';
+import { RUN_IN_TOC_LEVEL, crossReferenceLead, paragraphLayoutValue, parseParagraphLayoutTabs, type ParagraphLayoutAlignment, type TableBordersValue } from './validate.js';
 
 type TextRun = Extract<InlineSpec, { kind: 'text' }>;
 type TableOfContentsEntryRun = Extract<InlineSpec, { kind: 'tableOfContentsEntry' }>;
 
-/** The punctuation that already ends a run-in heading; any other heading takes a period after it. */
-const RUN_IN_HEADING_END = /[.:;?!]$/u;
-
 /** The generation number form of each `{% xref number="…" %}` value (`XREF_NUMBERS`). */
-const XREF_NUMBER_FORMS: Readonly<Record<string, CrossReferenceNumber>> = { full: 'fullContext', paragraph: 'paragraph', relative: 'relative' };
+const XREF_NUMBER_FORMS: Readonly<Record<string, CrossReferenceNumber>> = { full: 'fullContext', paragraph: 'paragraph', relative: 'relative', bare: 'bare' };
 
 /** Merge adjacent text runs with identical formatting. */
 function coalesce(runs: InlineSpec[]): InlineSpec[] {
@@ -90,7 +93,15 @@ export class CreationTheme implements Theme {
    * headings are numbered, or undefined for unnumbered headings.
    */
   constructor(readonly profile: CreationProfile, readonly fillIns: 'markup' | 'brackets' = 'markup', headingNumbers?: HeadingNumberScheme) {
-    this.lists = new CreationListNumbering(headingNumbers);
+    const label1 = headingLabelRunProps(profile, '1');
+    const label2 = headingLabelRunProps(profile, '2');
+    const layout1 = headingLabelLayout(profile, '1');
+    const layout2 = headingLabelLayout(profile, '2');
+    this.lists = new CreationListNumbering(
+      headingNumbers,
+      { ...(label1 ? { 1: label1 } : {}), ...(label2 ? { 2: label2 } : {}) },
+      { ...(layout1 ? { 1: layout1 } : {}), ...(layout2 ? { 2: layout2 } : {}) },
+    );
   }
 
   /**
@@ -159,13 +170,79 @@ export class CreationTheme implements Theme {
   /** A `##` heading; with heading numbering, its style numbers it ("ARTICLE I"). */
   sectionHeadingParagraph(runs: InlineSpec[]): ParagraphSpec {
     this.lists.placeHeading();
-    return this.paragraph(CREATION_STYLE.heading1, [...runs, ...this.headingEntry(runs, 1, this.lists.headingNumId !== undefined)]);
+    const numbered = this.lists.headingNumId !== undefined;
+    return this.paragraph(CREATION_STYLE.heading1, [...this.labelBreak('1', numbered), ...runs, ...this.headingEntry(runs, 1, numbered)]);
   }
 
   /** A `###` heading; with heading numbering, its style numbers it ("Section 1.01"). */
   subHeadingParagraph(runs: InlineSpec[]): ParagraphSpec {
     this.lists.placeHeading();
-    return this.paragraph(CREATION_STYLE.heading2, [...runs, ...this.headingEntry(runs, 2, this.lists.headingNumId !== undefined)]);
+    const numbered = this.lists.headingNumId !== undefined;
+    return this.paragraph(CREATION_STYLE.heading2, [...this.labelBreak('2', numbered), ...runs, ...this.headingEntry(runs, 2, numbered)]);
+  }
+
+  /**
+   * The line break that starts a numbered heading paragraph at a level whose
+   * label stands on its own line (`labelBreak: "line"`, #1783): the
+   * numbering level's suffix is nothing, so the break follows the label
+   * directly and the heading text starts on the next line. Nothing for an
+   * unnumbered heading, which has no label to break after. The TC entry is
+   * built from the text runs, so it carries no break.
+   *
+   * @conformance ECMA-376 edition 5, Part 1 § 17.3.3.1
+   */
+  private labelBreak(level: HeadingFormatLevel, numbered: boolean): InlineSpec[] {
+    return numbered && headingLevelFormatting(this.profile, level).labelBreak ? [{ kind: 'break', breakType: 'line' }] : [];
+  }
+
+  /**
+   * Run a heading in to the paragraph after it (#1782): `heading` (a `##` or
+   * `###` paragraph at `level` of `headingFormats`) takes the heading text,
+   * a period unless it ends in punctuation, a space and every run of `body`,
+   * in that order, and keeps its style, so its live number, bookmark and TC
+   * entry stay. The period, the space and the body's runs switch off each
+   * run flag the heading style turns on (bold, italic, capitals, underline)
+   * that they do not set themselves, so the body reads as body text. The
+   * paragraph is not kept with the next one, as the heading style's would be.
+   *
+   * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.15
+   * @conformance ECMA-376 edition 5, Part 1 § 17.3.2.40
+   */
+  joinRunInHeading(heading: ParagraphSpec, body: ParagraphSpec, level: HeadingFormatLevel): void {
+    const { text: styled } = headingLevelFormatting(this.profile, level);
+    const off = {
+      ...(styled.bold ? { bold: false } : {}),
+      ...(styled.italic ? { italic: false } : {}),
+      ...(styled.caps ? { caps: false } : {}),
+      ...(styled.underline ? { underline: 'none' as const } : {}),
+    };
+    // The profile's cross-reference style underlines its runs itself; a direct underline off would hide that.
+    const referenceStyle = this.profile.crossReference?.underline === 'single' ? crossReferenceStyleId(this.profile) : undefined;
+    const plain = (run: InlineSpec): InlineSpec => {
+      // A text cross-reference takes no formatting of its own (Word writes its target's), nor do breaks, notes and markers.
+      if (!(run.kind === 'text' || run.kind === 'field' || run.kind === 'tab' || (run.kind === 'crossReference' && run.show !== 'text'))) return run;
+      const out: Record<string, unknown> = { ...run };
+      for (const [flag, value] of Object.entries(off)) {
+        if (flag === 'underline' && referenceStyle !== undefined && out.characterStyleId === referenceStyle) continue;
+        if (out[flag] === undefined) out[flag] = value;
+      }
+      return out as InlineSpec;
+    };
+    const own = (runs: readonly InlineSpec[]) => runs.filter((run) => run.kind !== 'tableOfContentsEntry');
+    const entries = (runs: readonly InlineSpec[]) => runs.filter((run) => run.kind === 'tableOfContentsEntry');
+    // What the heading shows at its end: a cross-reference counts as text without punctuation (a number never ends in it).
+    const headingText = own(heading.runs).map((run) => (run.kind === 'text' ? run.text : run.kind === 'crossReference' ? CROSS_REFERENCE_STAND_IN : '')).join('');
+    const close = RUN_IN_HEADING_END.test(headingText.trimEnd()) ? [] : [plain(textRun('.', {}, false))];
+    heading.runs = [
+      ...own(heading.runs),
+      ...close,
+      plain(textRun(' ', {}, false)),
+      ...own(body.runs).map(plain),
+      // TC entries trail every other run of their paragraph.
+      ...entries(heading.runs),
+      ...entries(body.runs),
+    ];
+    heading.keepNext = false;
   }
 
   /**
@@ -338,6 +415,29 @@ function columnWidths(raw: unknown, columns: number, total: number): number[] {
 }
 
 /**
+ * The `w:tblBorders` of a `{% table borders=… %}`. `all` (the default) draws
+ * all six edges as a single half-point black line; `outer` draws the top,
+ * left, bottom and right edges and no rule between rows or columns
+ * (`insideH`, `insideV`); `none` draws no line. An edge without a line is
+ * still written, as `w:val="none"` ("no border"), rather than left out: an
+ * omitted `w:tblBorders` or edge takes the borders of the table's style, so
+ * only an explicit one keeps a style's table borders from drawing it. Cell
+ * borders win over table borders, so a table style's `w:tcBorders` could
+ * still draw one; the created table has no style and no cell borders.
+ * `w:val="nil"` means the same as `none`, the value docx-core writes.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.4.38
+ * @conformance ECMA-376 edition 5, Part 1 § 17.18.2
+ */
+export function tableBordersOf(value: TableBordersValue | undefined): TableBorders {
+  const line = { style: 'single' as const, sizeEighthPt: 4, colorHex: '000000' };
+  const none = { style: 'none' as const };
+  const edge = value === 'none' ? none : line;
+  const inside = value === 'outer' || value === 'none' ? none : line;
+  return { top: edge, bottom: edge, left: edge, right: edge, insideH: inside, insideV: inside };
+}
+
+/**
  * A `{% paragraph-layout %}` paragraph's runs with each TAB character of its
  * text as a tab run (`w:tab`, which moves to the paragraph's next tab stop)
  * instead of a character inside `w:t`. The tab run and the text either side keep
@@ -416,12 +516,11 @@ export function creationPlugins(
       renderBlock: (node, api) => {
         const grid = node.children.find((child) => child.type === 'table')!;
         const rows = grid.children.flatMap((group) => group.children.map((row) => ({ header: group.type === 'thead', cells: row.children })));
-        const border = { style: 'single' as const, sizeEighthPt: 4, colorHex: '000000' };
         const table: TableSpec = {
           kind: 'table',
           layout: 'fixed',
           columnWidthsTwips: columnWidths(node.attributes.widths, rows[0]!.cells.length, textWidthTwips(theme.profile)),
-          borders: { top: border, bottom: border, left: border, right: border, insideH: border, insideV: border },
+          borders: tableBordersOf(node.attributes.borders as TableBordersValue | undefined),
           rows: rows.map((row) => ({
             ...(row.header ? { header: true } : {}),
             cells: row.cells.map((cell) => {
@@ -491,7 +590,9 @@ export function creationPlugins(
         if (!body) throw new Error(`footnote id="${String(node.attributes.id)}" reached rendering without a body`);
         const blocks = theme.footnote(() => contentParagraphs(body).map((paragraph) =>
           theme.footnoteParagraph(api.renderInlineChildren(paragraph, {}))));
-        return [{ kind: 'footnote', blocks }];
+        // The profile's footnoteFormat.numberSeparator; the house space is docx-core's default, so the spec keeps it unsaid.
+        const { numberSeparator } = footnoteFormatting(theme.profile);
+        return [{ kind: 'footnote', blocks, ...(numberSeparator === 'space' ? {} : { numberSeparator }) }];
       },
     },
     {
@@ -504,7 +605,8 @@ export function creationPlugins(
       // refuses emphasis around one; a bold table header row does not bold it).
       // A number reference takes the profile's cross-reference character
       // style, unless the tag says style="none": on every run of its field,
-      // and on the "Section " before it, so "Section 2(b)" reads as one.
+      // and on the "Section " before it, so "Section 2(b)" reads as one;
+      // a bare number's label and its space likewise ("Sections 1.01", #1780).
       tag: 'xref',
       renderInline: (node, _api, style) => {
         const bookmark = bookmarkNameForSlug(String(node.attributes.to));
@@ -519,7 +621,7 @@ export function creationPlugins(
           ...styled,
         };
         return [
-          ...(node.attributes.format === 'section' ? theme.renderText('Section ', style).map((run) => (run.kind === 'text' ? { ...run, ...styled } : run)) : []),
+          ...theme.renderText(crossReferenceLead(node.attributes), style).map((run) => (run.kind === 'text' ? { ...run, ...styled } : run)),
           { kind: 'crossReference', bookmark, number: XREF_NUMBER_FORMS[String(node.attributes.number ?? 'full')] ?? 'fullContext', ...formatting },
         ];
       },

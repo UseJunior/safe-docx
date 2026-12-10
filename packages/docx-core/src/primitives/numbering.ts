@@ -478,13 +478,15 @@ function substituteLevelText(
   numId: string,
   ilvl: number,
   levelValues: readonly number[],
-): { text: string; lvlText: string; usesUnusedLevel: boolean; namesDeeperLevel: boolean } | null {
+  bare = false,
+): { text: string; lvlText: string; usesUnusedLevel: boolean; namesDeeperLevel: boolean; unmeasuredBare: boolean } | null {
   const level = getNumberingLevel(model, numId, ilvl);
   if (!level) return null;
   const lvlText = effectiveLevelText(level, ilvl);
   let usesUnusedLevel = false;
   let namesDeeperLevel = false;
-  const text = lvlText.replace(/%(\d+)/g, (_m, nStr) => {
+  let unmeasuredBare = false;
+  const placeholder = (_m: string, nStr: string): string => {
     const levelNum = Number.parseInt(String(nStr), 10) - 1;
     if (Number.isNaN(levelNum) || levelNum < 0) return '';
     if (isDeeperListLevel(levelNum, ilvl)) namesDeeperLevel = true;
@@ -506,10 +508,30 @@ function substituteLevelText(
     if (level.isLgl && fmt !== 'decimalZero' && fmt !== 'bullet' && fmt !== 'none') {
       return formatCounter('decimal', v);
     }
+    if (bare && !BARE_MEASURED_FORMATS.has(fmt)) unmeasuredBare = true;
     return formatCounter(fmt, v);
-  });
-  return { text, lvlText, usesUnusedLevel, namesDeeperLevel };
+  };
+  // A bare number (`\t`) keeps the placeholders and the delimiters of the literal text between them, and drops
+  // the literal words and spaces: "Section %1.%2" reads "1.01", "ARTICLE %1" reads "II".
+  const text = bare
+    ? lvlText.split(/(%\d+)/g).map((segment, index) => {
+      if (index % 2 === 1) return segment.replace(/%(\d+)/g, placeholder);
+      // Each literal run between placeholders is measured only as words and spaces (dropped) or as periods and
+      // parentheses (kept); a run mixing them ("Sec. "), or holding any other character, is not.
+      if (/^[\p{L}\s]*$/u.test(segment)) return '';
+      if (!/^[.()]*$/u.test(segment)) unmeasuredBare = true;
+      return segment;
+    }).join('')
+    : lvlText.replace(/%(\d+)/g, placeholder);
+  return { text, lvlText, usesUnusedLevel, namesDeeperLevel, unmeasuredBare };
 }
+
+/**
+ * The number formats whose values a bare (`\t`) reference is measured to keep in Word: digits, letters and Roman
+ * numerals. A word or ordinal format ("First", "1st") mixes number and text, and what Word keeps of it is not
+ * measured.
+ */
+const BARE_MEASURED_FORMATS: ReadonlySet<string> = new Set(['decimal', 'decimalZero', 'lowerLetter', 'upperLetter', 'lowerRoman', 'upperRoman']);
 
 /** The lowest level a level text's placeholders name, or `ilvl` when it names none. */
 function lowestReferencedLevel(lvlText: string, ilvl: number): number {
@@ -528,11 +550,12 @@ function withoutTrailingPeriod(text: string): string {
 
 /**
  * Which paragraph number a `REF` field's number switch asks for: `\w` (the
- * number in full context), `\n` (the paragraph's own level text) or `\r`
+ * number in full context), `\n` (the paragraph's own level text), `\r`
  * (the number in relative context, which depends on where the field sits;
- * see {@link resolveReferenceNumber}).
+ * see {@link resolveReferenceNumber}) or `\w \t` (`bare`: the number in full
+ * context without its words).
  */
-export type ReferenceNumberForm = 'fullContext' | 'paragraph' | 'relative';
+export type ReferenceNumberForm = 'fullContext' | 'paragraph' | 'relative' | 'bare';
 
 /**
  * Where a `\r` (relative) reference sits, as its number depends on it: the
@@ -558,7 +581,13 @@ export type ReferenceNumberRefusal =
   /** The paragraph's own level text names a deeper level: Word then shows no number at all (a REF field shows 0). */
   | 'deeperLevel'
   /** The level or numbering instance is not defined. */
-  | 'undefinedLevel';
+  | 'undefinedLevel'
+  /**
+   * A bare number would keep or drop text whose treatment by `\t` is not measured: literal text between a level
+   * text's placeholders that is neither only words and spaces nor only periods and parentheses ("Sec. ", "-A"), or a
+   * placeholder in a format other than digits, letters or Roman numerals.
+   */
+  | 'unmeasuredBare';
 
 /**
  * The number a `REF` field shows for a numbered paragraph, as Word for Mac
@@ -585,6 +614,15 @@ export type ReferenceNumberRefusal =
  *   level 0, so it is kept whole); and from another Article in full. A
  *   reference to "Section 2.03" from inside it reads "Section 2.03". With no
  *   context, the number is the full-context one, as in a footnote.
+ * - `bare` (`\w \t`): the full-context number with the words and spaces of
+ *   each level text dropped and its delimiters (periods and parentheses) and
+ *   numbers kept: "Section 2.06(b)(ii)" reads "2.06(b)(ii)", "ARTICLE II"
+ *   reads "II", "2(b)" stays "2(b)". § 17.16.5.51 has `\t` suppress
+ *   "non-delimiter and non-numerical text". A level text whose literal text
+ *   between placeholders mixes words with delimiters ("Sec. %1") or holds
+ *   any other character, or a placeholder in a format other than digits,
+ *   letters or Roman numerals, is refused (`unmeasuredBare`): what Word keeps
+ *   of it is not measured.
  *
  * On the way up (in both context forms), two kinds of level are passed
  * over, and the walk continues with the level directly above them:
@@ -631,10 +669,12 @@ export function resolveReferenceNumber(
   form: ReferenceNumberForm,
   context: RelativeReferenceContext = null,
 ): { text: string } | { refused: ReferenceNumberRefusal } {
-  const own = substituteLevelText(model, snapshot.numId, snapshot.ilvl, snapshot.levelValues);
+  const bare = form === 'bare';
+  const own = substituteLevelText(model, snapshot.numId, snapshot.ilvl, snapshot.levelValues, bare);
   if (!own) return { refused: 'undefinedLevel' };
   if (own.namesDeeperLevel) return { refused: 'deeperLevel' };
   if (own.usesUnusedLevel) return { refused: 'unusedLevel' };
+  if (own.unmeasuredBare) return { refused: 'unmeasuredBare' };
   if (form === 'paragraph') return { text: withoutTrailingPeriod(own.text) };
 
   // A relative number keeps the levels from the first one the position does
@@ -655,13 +695,14 @@ export function resolveReferenceNumber(
   const parts = [own.text];
   let ilvl = lowestReferencedLevel(own.lvlText, snapshot.ilvl) - 1;
   while (ilvl >= keepFrom) {
-    const part = substituteLevelText(model, snapshot.numId, ilvl, snapshot.levelValues);
+    const part = substituteLevelText(model, snapshot.numId, ilvl, snapshot.levelValues, bare);
     if (!part) return { refused: 'undefinedLevel' };
     if (part.namesDeeperLevel || (atStartValue.has(ilvl) && numberedAbove(ilvl))) {
       ilvl -= 1;
       continue;
     }
     if (part.usesUnusedLevel) return { refused: 'unusedLevel' };
+    if (part.unmeasuredBare) return { refused: 'unmeasuredBare' };
     parts.unshift(part.text);
     ilvl = Math.min(lowestReferencedLevel(part.lvlText, ilvl), ilvl) - 1;
   }

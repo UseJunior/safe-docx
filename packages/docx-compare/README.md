@@ -237,16 +237,20 @@ and parse diagnostics go to the console. A caller can detect this:
 
 ## Document size and memory
 
-Comparison memory grows with document size. Before comparing, each input's
-paragraphs (`w:p` elements in `word/document.xml`, table cells and text
-boxes included) are counted. When either input has more than
+Comparison memory grows with the paragraphs it compares. Before comparing,
+long runs of unchanged paragraphs are set aside, so a long document with a
+few edits compares only the changed passages and some context around them
+(see [Unchanged runs](#unchanged-runs)). Each side's remaining paragraphs
+(`w:p` elements in `word/document.xml`, table cells and text boxes
+included) are then counted. When either side would compare more than
 `limits.maxParagraphs` (default 5,000), the call throws a
 `DocumentTooLargeError` (code `DOCUMENT_TOO_LARGE`, family
-`ComparisonInputError`) before any comparison work starts, so a document
+`ComparisonInputError`) before any comparison work starts, so a comparison
 far too large for the heap is a refusal the caller can handle rather than a
-process that dies with `Reached heap limit`. The error carries both
-counts and the limit applied, also under the default `errorDetail:
-'redacted'`:
+process that dies with `Reached heap limit`. The error carries the
+paragraphs each side would compare (`paragraphs`), each document's own
+count (`documentParagraphs`) and the limit applied, also under the default
+`errorDetail: 'redacted'`:
 
 ```ts
 import { compareDocuments, comparisonErrorInfo, type DocumentTooLargeError } from '@usejunior/docx-compare';
@@ -255,14 +259,16 @@ try {
   await compareDocuments(original, revised);
 } catch (error) {
   if (comparisonErrorInfo(error)?.code === 'DOCUMENT_TOO_LARGE') {
-    const { paragraphs, limit } = error as DocumentTooLargeError;
-    // paragraphs: { original: 12640, revised: 12634 }, limit: 5000
+    const { paragraphs, documentParagraphs, limit } = error as DocumentTooLargeError;
+    // paragraphs: { original: 11575, revised: 11569 },
+    // documentParagraphs: { original: 12640, revised: 12634 }, limit: 5000
   }
 }
 ```
 
 Measured on cuts of a 12,640-paragraph contract set (the GOV.UK Model
-Services Contract schedules), `compareDocuments` alone:
+Services Contract schedules) whose v2.2A revision changes paragraphs
+throughout, so little is set aside; `compareDocuments` alone:
 
 | Paragraphs | Live heap at peak | Outcome under `--max-old-space-size` |
 |---|---|---|
@@ -272,7 +278,7 @@ Services Contract schedules), `compareDocuments` alone:
 | 10,000 | 2.96 GB | finishes under 4096 |
 | 12,640 | 3.87 GB | finishes under 4096, barely; out of heap at Node 20's default (about 4 GB) |
 
-On these long contracts live heap grew by about 0.3 MB per paragraph, and
+On these long contracts live heap grew by about 0.3 MB per compared paragraph, and
 the default of 5,000 leaves headroom under a 2 GB heap. Node's default heap
 depends on its version and on the memory available to the process (on a
 machine with 8 GB, Node 20 allows about 2 GB).
@@ -285,8 +291,8 @@ the limit. To enforce a V8 heap limit, run the comparison in a worker with
 `resourceLimits` (see Time budget); running out of heap then ends the
 worker, not your process.
 
-To compare a larger document, raise both the limit and Node's heap limit,
-allowing roughly 0.4 MB of heap per paragraph for documents like these:
+To compare more paragraphs, raise both the limit and Node's heap limit,
+allowing roughly 0.4 MB of heap per compared paragraph for documents like these:
 
 ```ts
 // node --max-old-space-size=6144 compare.mjs
@@ -298,6 +304,85 @@ await compareDocuments(original, revised, { limits: { maxParagraphs: 15_000 } })
 In a worker, set `resourceLimits.maxOldGenerationSizeMb` instead (see Time
 budget). The `docx-comparison` CLI takes `--max-paragraphs <n>`, with
 `NODE_OPTIONS=--max-old-space-size=<MB>` for the heap.
+
+### Unchanged runs
+
+Before comparing, both bodies are split into top-level paragraphs and
+tables. Blocks whose XML is equal on both sides, apart from revision-session
+stamps (`w:rsid*`, `w14:paraId`, `w14:textId`), are paired: first the common
+start and end, then the longest in-order chain of blocks that occur once on
+each side. In each run of twelve or more consecutive paired blocks, two are
+kept at each end as context, and the rest are replaced on both sides by one
+placeholder paragraph. The comparison runs once on the reduced pair, so a
+move between changed passages is still found and the Accept/Reject proof
+still covers every change. Each placeholder in the redline is then replaced
+by the revised document's blocks.
+
+Only a self-contained block is set aside: none holding section properties,
+a footnote, endnote or comment reference, a comment range, a relationship
+reference (hyperlink, picture), a drawing, text box, embedded object or data
+binding, a revision already in the input, a field or bookmark that opens,
+separates or closes outside it, a position inside a complex field that
+opens in an earlier block (a TOC entry, an instruction-only paragraph), a bookmark id written other than as a plain
+decimal below 2^53, or a paragraph id or bookmark id or name found elsewhere in either
+document. A block is also compared when its markup is not written
+the plain way Word writes it (a namespace declared inside it,
+single-quoted or entity-bearing attribute values), or when a prefix it
+uses names different namespaces in the two documents. Documents whose main
+part holds a comment, CDATA section, processing instruction or document
+type declaration, or a field character outside the body's blocks, or
+declares a namespace on the body, are compared in full. When the comparison renames a bookmark (a range that neither
+document's name can carry in both Accept All and Reject All), it compares
+the full documents if a set-aside block names that bookmark in a field or
+link, so that reference is renamed too, if a set-aside block holds a
+bookmark already named like a generated one (`_safe_docx_original_…`), or
+if renaming changed the key of any kept block (a kept `REF` field naming
+the bookmark does). If a placeholder does not come back exactly once and
+unchanged, the full documents are compared instead; if the full documents
+are over the paragraph limit, that refusal comes after the reduced
+comparison.
+
+Because a reduced comparison that cannot be restored is followed by the
+full one, a plan is used only when the reduced pair keeps at most half of
+the paragraphs, or when the full documents exceed the paragraph limit.
+Otherwise the full documents are compared from the start, and a fallback
+costs at most about one and a half full comparisons.
+
+The comparison aligns top-level blocks by a key that leaves out most
+formatting: a paragraph with text is keyed by its text, its list and the
+field around it. Blocks with the same text and different spacing, bold
+and plain copies of one sentence, or empty paragraphs holding only
+paragraph properties share a key. Where several alignments are equally
+long, the comparison chooses one by its own rules, and list labels can
+decide it. A block is therefore set aside only when every longest
+alignment of the two bodies pairs it with its copy, every longest
+alignment of the reduced bodies pairs each placeholder with its
+counterpart, and setting the runs aside changes no kept block's key or
+list label preference. The planner reads those keys from the XML text
+without building a document tree, and the comparison reports the keys it
+actually used for the reduced bodies; if they differ from the plan's, the
+full documents are compared. Documents whose top-level block counts
+multiply past 10^9 (about 31,600 blocks a side) are compared in full,
+because the full comparison aligns those without the list-label
+preference.
+
+Accept All of the redline is always the revised document and Reject All
+the original, as for the full comparison. The redline and statistics are
+the same as comparing the full documents, apart from the numbering of
+revision identifiers (`w:id`, and a revision session id derived from one),
+which the comparison allocates as it goes and which only have to be
+unique. Set-aside blocks are put back as the revised document writes
+them, so an empty element the full comparison would drop (`<w:t/>`)
+stays.
+
+Measured on the same contract set, the
+v2.2A schedules against themselves with three words changed (live heap
+after garbage collection; ranges span separate runs on a shared machine):
+
+| | Paragraphs compared | Live heap | Resident memory | Time |
+|---|---|---|---|---|
+| Full documents | 12,634 | 1.13–1.76 GB | 5.0–5.4 GB | 126–131 s |
+| Unchanged runs set aside | 4,133 | 0.57 GB | 2.6 GB | 53 s |
 
 ## Time budget
 

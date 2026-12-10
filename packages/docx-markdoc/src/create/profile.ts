@@ -1,10 +1,12 @@
-import type { DocumentDefaultsSpec, ParagraphSpec, StyleSpec } from '@usejunior/docx-core';
+import { FOOTNOTE_NUMBER_SEPARATORS, type DocumentDefaultsSpec, type FootnoteNumberSeparator, type ParagraphSpec, type RunProps, type StyleSpec } from '@usejunior/docx-core';
 import { DocxMarkdocError } from '../errors.js';
 import {
   PARAGRAPH_LAYOUT_ALIGNMENTS,
   PARAGRAPH_LAYOUT_FIRST_LINE_INDENTS,
   PARAGRAPH_LAYOUT_HANGING_INDENTS,
+  PARAGRAPH_LAYOUT_INDENT_RANGE,
   PARAGRAPH_LAYOUT_LEFT_INDENTS,
+  indentTextWidthProblem,
   type ParagraphLayoutAlignment,
   parseParagraphLayoutTabs,
   type ParagraphLayoutTabStop,
@@ -46,7 +48,131 @@ export type CreationProfile = {
    * {@link CreationCrossReferenceStyle}.
    */
   crossReference?: CreationCrossReferenceStyle;
+  /**
+   * The formatting of the `##` (level 1) and `###` (level 2) headings, by
+   * level: bold, italic, capitals, underline (of the heading text, of its
+   * `heading-numbers: legal` label, or both), alignment, left and first-line
+   * indents, and whether the heading runs in to the paragraph after it.
+   * Absent when the profile sets none, and the headings then keep the house
+   * formatting. See {@link CreationHeadingFormat}.
+   */
+  headingFormats?: CreationHeadingFormats;
+  /**
+   * The formatting of every footnote's text, the source's own
+   * `{% footnote %}` notes and the notes to draft footnote notes mode makes
+   * alike (they share Word's "footnote text" style): its size, the space
+   * after each note paragraph, and what follows the note's number. Absent
+   * when the profile sets none, and the notes then keep the house formatting
+   * (10 pt, no space after, a space after the number). See
+   * {@link CreationFootnoteFormat}.
+   */
+  footnoteFormat?: CreationFootnoteFormat;
 };
+
+/**
+ * What follows a footnote's number at the start of its text: a space (the
+ * house default, as Word writes it), a tab (the text starts at the next tab
+ * stop, half an inch in), or nothing.
+ */
+export const FOOTNOTE_FORMAT_NUMBER_SEPARATORS = FOOTNOTE_NUMBER_SEPARATORS;
+export type FootnoteFormatNumberSeparator = FootnoteNumberSeparator;
+
+/**
+ * A profile's `footnoteFormat`, in the profile's text-format vocabulary
+ * (see {@link resolveTextFormat}): `sizePt`, the size of the note text in
+ * points, and `spacingAfterPt`, the space after each note paragraph in
+ * points, as `spacingAfterPt` is for the whole document and for a named
+ * paragraph style, both written to the "footnote text" style
+ * (`FootnoteText`), which stays single-spaced; and `numberSeparator`
+ * ({@link FOOTNOTE_FORMAT_NUMBER_SEPARATORS}), what follows the number at the
+ * start of each note. An omitted key keeps the house value. It covers every
+ * footnote of the document: the source's `{% footnote %}` notes and, under
+ * `--notes footnotes`, the notes to draft, whose lead-in `noteLeadIn` and
+ * `noteLeadInStyle` still set.
+ */
+export type CreationFootnoteFormat = {
+  sizePt?: number;
+  spacingAfterPt?: number;
+  numberSeparator?: FootnoteFormatNumberSeparator;
+};
+
+/**
+ * The house footnote text: docx-core's built-in "footnote text" style,
+ * Word's own (10 pt, single-spaced, no space after), and a space after the
+ * number. A profile's `footnoteFormat` overrides it key by key.
+ */
+export const HOUSE_FOOTNOTE_FORMAT: Readonly<Required<CreationFootnoteFormat>> = Object.freeze({ sizePt: 10, spacingAfterPt: 0, numberSeparator: 'space' });
+
+/** The heading levels a profile's `headingFormats` admits: `"1"` is a `##` heading (an Article), `"2"` a `###` (a Section). */
+export const HEADING_FORMAT_LEVELS = ['1', '2'] as const;
+export type HeadingFormatLevel = (typeof HEADING_FORMAT_LEVELS)[number];
+
+/**
+ * Where a heading level's underline falls: on the heading text only
+ * (`"text"`), on its numbering label only (`"label"`, the live "Section
+ * 1.01" of `heading-numbers: legal`), on both, or on neither (`"none"`, the
+ * house default).
+ */
+export const HEADING_FORMAT_UNDERLINES = ['none', 'text', 'label', 'both'] as const;
+export type HeadingFormatUnderline = (typeof HEADING_FORMAT_UNDERLINES)[number];
+
+/**
+ * What follows a heading level's `heading-numbers: legal` label: the house
+ * space (or a run-in level's tab) on the same line (`"none"`, the default),
+ * or a line break (`"line"`), so the label stands on a line of its own and
+ * the heading text starts on the next line of the same paragraph.
+ */
+export const HEADING_FORMAT_LABEL_BREAKS = ['none', 'line'] as const;
+export type HeadingFormatLabelBreak = (typeof HEADING_FORMAT_LABEL_BREAKS)[number];
+
+/**
+ * One heading level of a profile's `headingFormats`. `bold`, `italic` and
+ * `caps` (shown in capitals, `w:caps`) are flags of the heading's paragraph
+ * style, so the numbering label shows them too; an omitted flag keeps the
+ * house value (level 1 bold, level 2 bold italic, neither in capitals).
+ * `underline` places a single underline ({@link HeadingFormatUnderline}):
+ * on the text through the style, and on or off the label through the
+ * numbering level's own run properties, which Word applies over the
+ * paragraph style's. `align` takes the words of `{% paragraph-layout %}`.
+ * `indentLeftIn` and `indentFirstIn` take its closed lists of inches
+ * (`indent-left`, `indent-first`): the heading paragraph's left and
+ * first-line indents, written to the heading style and to the legal heading
+ * level, so the label starts there.
+ *
+ * `runIn: true` runs each heading of the level in to the paragraph after
+ * it (#1782): the heading text, a period unless it ends in punctuation, a
+ * space, then that paragraph's text, in one paragraph that keeps the
+ * heading's style, its live number and its bookmark. The label is followed
+ * by a tab (`w:suff`), and the level takes the body's alignment unless it
+ * sets `align`. A heading that cannot run in (one followed by anything but a
+ * plain paragraph, or the target of a text cross-reference) stands alone,
+ * with a `RUN_IN_HEADING_STANDS_ALONE` warning.
+ *
+ * `labelBreak: "line"` puts the level's numbering label on a line of its
+ * own (#1783), the traditional "ARTICLE VII" over its title: the numbering
+ * level's suffix becomes nothing (`w:suff w:val="nothing"`) and the heading
+ * paragraph starts with a line break (`w:br`), so the heading text starts on
+ * the next line of the same paragraph, which keeps one style, one number,
+ * one bookmark and one table-of-contents entry. The entry reads as before,
+ * the label, a space and the heading text, with no break. A Word numbering
+ * suffix cannot hold a break, hence the break in the paragraph. It has
+ * effect only where the source numbers its headings (`heading-numbers:
+ * legal`), and a level cannot set it with `runIn: true`, whose label must be
+ * followed by its heading on the same line.
+ */
+export type CreationHeadingFormat = {
+  bold?: boolean;
+  italic?: boolean;
+  caps?: boolean;
+  underline?: HeadingFormatUnderline;
+  align?: ParagraphLayoutAlignment;
+  indentLeftIn?: number;
+  indentFirstIn?: number;
+  runIn?: boolean;
+  labelBreak?: HeadingFormatLabelBreak;
+};
+
+export type CreationHeadingFormats = Readonly<Partial<Record<HeadingFormatLevel, CreationHeadingFormat>>>;
 
 /**
  * The character style a profile's `crossReference` defines: written to
@@ -55,8 +181,9 @@ export type CreationProfile = {
  * (`"none"`: the style carries no run properties, so a reader can still
  * restyle every cross-reference at once in Word). Applied through
  * `w:rStyle` to every run of each number `{% xref %}`'s REF field and to the
- * "Section " a `format="section"` reference writes before it, in the body
- * and in footnotes, unless the tag says `style="none"`.
+ * "Section " a `format="section"` reference, or the label and space a bare
+ * number's `label` (#1780), writes before it, in the body and in footnotes,
+ * unless the tag says `style="none"`.
  */
 export type CreationCrossReferenceStyle = {
   styleName: string;
@@ -122,7 +249,7 @@ export const QUOTE_INDENT_TWIPS = 720;
 
 const POSITIVE_KEYS = ['sizePt', 'lineSpacing', 'titleSizePt'] as const;
 /** Profile keys that are not scalars of the house style, so they have no default. */
-const OPTIONAL_KEYS = ['paragraphStyles', 'crossReference'] as const;
+const OPTIONAL_KEYS = ['paragraphStyles', 'crossReference', 'headingFormats', 'footnoteFormat'] as const;
 const NON_NEGATIVE_KEYS = ['spacingAfterPt', 'marginsIn', 'signatureTabIn'] as const;
 
 export const twipsFromPt = (pt: number): number => Math.round(pt * 20);
@@ -165,11 +292,21 @@ export function resolveCreationProfile(input?: unknown): CreationProfile {
   // Style names and IDs share one namespace across paragraph and character styles.
   const taken = new Set<string>();
   if ('paragraphStyles' in profile) {
-    const paragraphStyles = resolveParagraphStyles(profile.paragraphStyles, taken);
+    const paragraphStyles = resolveParagraphStyles(profile.paragraphStyles, taken, textWidthTwips(profile));
     if (paragraphStyles === undefined) delete profile.paragraphStyles;
     else profile.paragraphStyles = paragraphStyles;
   }
   if ('crossReference' in profile) profile.crossReference = resolveCrossReferenceStyle(profile.crossReference, taken);
+  if ('headingFormats' in profile) {
+    const headingFormats = resolveHeadingFormats(profile.headingFormats, textWidthTwips(profile));
+    if (headingFormats === undefined) delete profile.headingFormats;
+    else profile.headingFormats = headingFormats;
+  }
+  if ('footnoteFormat' in profile) {
+    const footnoteFormat = resolveFootnoteFormat(profile.footnoteFormat);
+    if (footnoteFormat === undefined) delete profile.footnoteFormat;
+    else profile.footnoteFormat = footnoteFormat;
+  }
   return profile;
 }
 
@@ -210,11 +347,26 @@ export const CREATION_STYLE = {
 export const TOC_STYLES = [CREATION_STYLE.toc1, CREATION_STYLE.toc2, CREATION_STYLE.toc3] as const;
 
 /**
+ * The tab stop a page-numbered table of contents' styles carry: right
+ * aligned, with a dot leader, at the right edge of the text area (the page
+ * width less both margins; every section of a created document has the same
+ * page and margins), so each page number ends at the right margin. A tab
+ * position is measured from the page margin, not from the paragraph's
+ * indent, so one stop serves every level.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.37
+ * @see #1781
+ */
+export function tableOfContentsPageTab(profile: CreationProfile): { posTwips: number; align: 'right'; leader: 'dot' } {
+  return { posTwips: textWidthTwips(profile), align: 'right', leader: 'dot' };
+}
+
+/**
  * Named paragraph styles over the document defaults. Built-in Word names
  * ("heading 1", "Title", "Quote", "footer") let Word and LibreOffice map
  * them to their own heading and quote semantics.
  */
-export function creationStyles(profile: CreationProfile, options: { header?: boolean; tableOfContents?: boolean } = {}): StyleSpec[] {
+export function creationStyles(profile: CreationProfile, options: { header?: boolean; tableOfContents?: boolean; tableOfContentsPageNumbers?: boolean } = {}): StyleSpec[] {
   const prose = profile.justify ? 'justify' : 'left';
   const style = (styleId: string, name: string, extra: Partial<StyleSpec>): StyleSpec => ({
     styleId,
@@ -229,16 +381,16 @@ export function creationStyles(profile: CreationProfile, options: { header?: boo
       paragraph: { alignment: 'center', keepNext: true },
       run: { bold: true, sizePt: profile.titleSizePt },
     }),
-    style(CREATION_STYLE.heading1, 'heading 1', {
+    style(CREATION_STYLE.heading1, 'heading 1', headingStyleFormatting(profile, '1', {
       next: CREATION_STYLE.body,
       paragraph: { keepNext: true, spacing: { beforeTwips: twipsFromPt(HEADING_BEFORE_PT) } },
       run: { bold: true },
-    }),
-    style(CREATION_STYLE.heading2, 'heading 2', {
+    })),
+    style(CREATION_STYLE.heading2, 'heading 2', headingStyleFormatting(profile, '2', {
       next: CREATION_STYLE.body,
       paragraph: { keepNext: true },
       run: { bold: true, italic: true },
-    }),
+    })),
     style(CREATION_STYLE.body, 'Body Text', { paragraph: { alignment: prose } }),
     style(CREATION_STYLE.quote, 'Quote', {
       paragraph: { alignment: prose, indent: { leftTwips: QUOTE_INDENT_TWIPS, rightTwips: QUOTE_INDENT_TWIPS } },
@@ -261,11 +413,17 @@ export function creationStyles(profile: CreationProfile, options: { header?: boo
     style(CREATION_STYLE.footer, 'footer', { paragraph: { alignment: 'center', spacing: { afterTwips: 0 } } }),
     // Declared only when a section has a header, so a document without one keeps its styles part unchanged.
     ...(options.header ? [style(CREATION_STYLE.header, 'header', { paragraph: { alignment: 'center', spacing: { afterTwips: 0 } } })] : []),
-    // Declared only with a {% toc /%}: one entry per line, each level indented a further quarter inch.
+    // Declared only with a {% toc /%}: one entry per line, each level indented a further quarter inch. With
+    // page-numbers=true each also has a right tab with a dot leader at the right margin, where the page number sits.
     ...(options.tableOfContents
       ? TOC_STYLES.map((styleId, level) => style(styleId, `toc ${level + 1}`, {
         next: CREATION_STYLE.body,
-        paragraph: { alignment: 'left', spacing: { afterTwips: 0 }, indent: { leftTwips: 360 * level } },
+        paragraph: {
+          alignment: 'left',
+          spacing: { afterTwips: 0 },
+          indent: { leftTwips: 360 * level },
+          ...(options.tableOfContentsPageNumbers ? { tabs: [tableOfContentsPageTab(profile)] } : {}),
+        },
       }))
       : []),
     // The profile's own named styles come last, each declared whether or not the source uses it, so a reader can
@@ -402,12 +560,28 @@ export function checkProfileStyleName(name: string, where: string, taken: Set<st
   taken.add(paragraphStyleId(name).toLowerCase());
 }
 
-/** An inch value from its closed list, as the list writes it ("0.5"), or a profile error. */
+/** An indent in inches from the paragraph-layout vocabulary, as the list writes it ("0.5"), or a profile error. */
 function profileInches(value: unknown, where: string, list: readonly string[]): number {
   if (typeof value !== 'number' || !list.includes(String(value))) {
-    throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `${where} must be one of ${list.join(', ')} (inches), got ${JSON.stringify(value)}.`);
+    throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `${where} must be one of ${PARAGRAPH_LAYOUT_INDENT_RANGE} (inches), got ${JSON.stringify(value)}.`);
   }
   return value;
+}
+
+/**
+ * A profile error when an indent pair leaves no text width on the profile's
+ * page, under the rule `{% paragraph-layout %}` applies
+ * ({@link indentTextWidthProblem}).
+ */
+function checkIndentTextWidth(where: string, indents: { indentLeftIn?: number; indentFirstIn?: number }, textWidth: number): void {
+  const problem = indentTextWidthProblem({
+    ...(indents.indentLeftIn === undefined ? {} : { left: indents.indentLeftIn }),
+    ...(indents.indentFirstIn === undefined ? {} : { first: indents.indentFirstIn }),
+  }, textWidth);
+  if (problem) {
+    const written = [indents.indentLeftIn === undefined ? '' : `indentLeftIn ${indents.indentLeftIn}`, indents.indentFirstIn === undefined ? '' : `indentFirstIn ${indents.indentFirstIn}`].filter(Boolean).join(' and ');
+    throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `${where} ${written}: ${problem}.`);
+  }
 }
 
 /**
@@ -418,7 +592,7 @@ function profileInches(value: unknown, where: string, list: readonly string[]): 
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.12
  */
-function resolveParagraphStyles(input: unknown, taken: Set<string>): Record<string, CreationParagraphStyle> | undefined {
+function resolveParagraphStyles(input: unknown, taken: Set<string>, textWidth: number): Record<string, CreationParagraphStyle> | undefined {
   if (typeof input !== 'object' || input === null || Array.isArray(input)) {
     throw new DocxMarkdocError('INVALID_CREATION_PROFILE', 'paragraphStyles must be an object of named paragraph styles, such as {"Definition": {"indentLeftIn": 0.5, "indentHangingIn": 0.5}}.');
   }
@@ -459,10 +633,7 @@ function resolveParagraphStyles(input: unknown, taken: Set<string>): Record<stri
     for (const key of ['spacingBeforePt', 'spacingAfterPt'] as const) {
       const value = definition[key];
       if (value === undefined) continue;
-      if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > PARAGRAPH_STYLE_SPACING_MAX_PT) {
-        throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `${where}.${key} must be a number of points from 0 to ${PARAGRAPH_STYLE_SPACING_MAX_PT}, got ${JSON.stringify(value)}.`);
-      }
-      style[key] = value;
+      style[key] = profileSpacingPt(value, `${where}.${key}`);
     }
     for (const key of ['keepWithNext', 'keepLines'] as const) {
       const value = definition[key];
@@ -477,6 +648,7 @@ function resolveParagraphStyles(input: unknown, taken: Set<string>): Record<stri
     if (style.indentHangingIn !== undefined && (style.indentLeftIn ?? 0) < style.indentHangingIn) {
       throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `${where}.indentHangingIn ${style.indentHangingIn} needs an indentLeftIn of at least ${style.indentHangingIn}, so the first line does not start in the margin.`);
     }
+    checkIndentTextWidth(where, style, textWidth);
     out[name] = style;
   }
   return Object.keys(out).length > 0 ? out : undefined;
@@ -525,6 +697,303 @@ function paragraphStyleSpec(name: string, style: CreationParagraphStyle): StyleS
  */
 export function tabStopSpecs(stops: readonly ParagraphLayoutTabStop[]): NonNullable<ParagraphSpec['tabs']> {
   return stops.map((stop) => ({ posTwips: twipsFromIn(Number(stop.position)), align: stop.align, ...(stop.leader === 'none' ? {} : { leader: stop.leader }) }));
+}
+
+/** The largest `sizePt` of the text-format vocabulary, in points. */
+export const TEXT_FORMAT_SIZE_MAX_PT = 72;
+
+/** A paragraph's space before or after, in points from 0 to {@link PARAGRAPH_STYLE_SPACING_MAX_PT}, or a profile error. */
+function profileSpacingPt(value: unknown, where: string): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > PARAGRAPH_STYLE_SPACING_MAX_PT) {
+    throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `${where} must be a number of points from 0 to ${PARAGRAPH_STYLE_SPACING_MAX_PT}, got ${JSON.stringify(value)}.`);
+  }
+  return value;
+}
+
+/**
+ * A text size in points, from 1 to {@link TEXT_FORMAT_SIZE_MAX_PT} in
+ * half-point steps (Word stores a size in half-points, `w:sz`, so 10.5 is
+ * written exactly and 10.25 could not be), or a profile error.
+ */
+function profileTextSizePt(value: unknown, where: string): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 1 || value > TEXT_FORMAT_SIZE_MAX_PT || !Number.isInteger(value * 2)) {
+    throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `${where} must be a number of points from 1 to ${TEXT_FORMAT_SIZE_MAX_PT} in half-point steps (such as 11 or 10.5), got ${JSON.stringify(value)}.`);
+  }
+  return value;
+}
+
+/** The keys of the profile's text-format vocabulary, shared by every key that formats a kind of text. */
+export const TEXT_FORMAT_KEYS = ['sizePt', 'spacingAfterPt'] as const;
+export type TextFormat = { sizePt?: number; spacingAfterPt?: number };
+
+/**
+ * Validate the text-format keys of one profile object (`where` names it):
+ * `sizePt` ({@link profileTextSizePt}) and `spacingAfterPt` (points from 0 to
+ * {@link PARAGRAPH_STYLE_SPACING_MAX_PT}, as for a named paragraph style).
+ * Each key present must be valid (an explicit `null` fails); absent keys are
+ * left out. A key that formats a kind of text (`footnoteFormat`, and later
+ * others) admits these names, so one vocabulary serves them all.
+ */
+export function resolveTextFormat(definition: Readonly<Record<string, unknown>>, where: string): TextFormat {
+  return {
+    ...('sizePt' in definition ? { sizePt: profileTextSizePt(definition.sizePt, `${where}.sizePt`) } : {}),
+    ...('spacingAfterPt' in definition ? { spacingAfterPt: profileSpacingPt(definition.spacingAfterPt, `${where}.spacingAfterPt`) } : {}),
+  };
+}
+
+/** The keys a profile's `footnoteFormat` admits, in the order diagnostics list them. */
+const FOOTNOTE_FORMAT_KEYS = [...TEXT_FORMAT_KEYS, 'numberSeparator'] as const;
+
+/**
+ * Validate a profile's `footnoteFormat`: an object of
+ * {@link CreationFootnoteFormat} keys, the text-format keys
+ * ({@link resolveTextFormat}) and `numberSeparator`, one of
+ * {@link FOOTNOTE_FORMAT_NUMBER_SEPARATORS}. Any other key or value, an
+ * explicit `null` included, fails. Undefined for an empty object.
+ */
+function resolveFootnoteFormat(input: unknown): CreationFootnoteFormat | undefined {
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) {
+    throw new DocxMarkdocError('INVALID_CREATION_PROFILE', 'footnoteFormat must be an object, such as {"sizePt": 11, "spacingAfterPt": 12, "numberSeparator": "tab"}.');
+  }
+  const definition = input as Record<string, unknown>;
+  for (const key of Object.keys(definition)) {
+    if (!(FOOTNOTE_FORMAT_KEYS as readonly string[]).includes(key)) {
+      throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `footnoteFormat has unknown key '${key}'; it admits ${FOOTNOTE_FORMAT_KEYS.join(', ')}.`);
+    }
+  }
+  const format: CreationFootnoteFormat = resolveTextFormat(definition, 'footnoteFormat');
+  if ('numberSeparator' in definition) {
+    const value = definition.numberSeparator;
+    if (typeof value !== 'string' || !(FOOTNOTE_FORMAT_NUMBER_SEPARATORS as readonly string[]).includes(value)) {
+      throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `footnoteFormat.numberSeparator must be ${FOOTNOTE_FORMAT_NUMBER_SEPARATORS.map((separator) => JSON.stringify(separator)).join(', ')}, got ${JSON.stringify(value)}.`);
+    }
+    format.numberSeparator = value as FootnoteFormatNumberSeparator;
+  }
+  return Object.keys(format).length > 0 ? format : undefined;
+}
+
+/** The footnote formatting the profile asks for: its `footnoteFormat` over {@link HOUSE_FOOTNOTE_FORMAT}, key by key. */
+export function footnoteFormatting(profile: Pick<CreationProfile, 'footnoteFormat'>): Required<CreationFootnoteFormat> {
+  return { ...HOUSE_FOOTNOTE_FORMAT, ...profile.footnoteFormat };
+}
+
+/** The text a note's number separator reads as: a space, a tab, or nothing. */
+export const FOOTNOTE_SEPARATOR_TEXT: Readonly<Record<FootnoteFormatNumberSeparator, string>> = { space: ' ', tab: '\t', none: '' };
+
+/**
+ * The "footnote text" style a profile that sets `footnoteFormat.sizePt` or
+ * `spacingAfterPt` declares in place of docx-core's built-in one, which a
+ * declared style with its ID replaces: the same name and parent, single
+ * spacing, and the profile's size and space after (the house value of the
+ * one it leaves out). Undefined when the profile sets neither, so the styles
+ * part keeps the built-in style byte for byte.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+ * @conformance ECMA-376 edition 5, Part 1 § 17.11.10
+ */
+export function footnoteTextStyle(profile: Pick<CreationProfile, 'footnoteFormat'>): StyleSpec | undefined {
+  if (profile.footnoteFormat?.sizePt === undefined && profile.footnoteFormat?.spacingAfterPt === undefined) return undefined;
+  const { sizePt, spacingAfterPt } = footnoteFormatting(profile);
+  return {
+    styleId: FOOTNOTE_TEXT_STYLE_ID,
+    name: 'footnote text',
+    type: 'paragraph',
+    basedOn: 'Normal',
+    paragraph: { spacing: { afterTwips: twipsFromPt(spacingAfterPt), lineTwips: 240, lineRule: 'auto' } },
+    run: { sizePt },
+  };
+}
+
+/** The style ID of footnote text, which docx-core applies to every note paragraph. */
+export const FOOTNOTE_TEXT_STYLE_ID = 'FootnoteText';
+
+/** The house run formatting of each heading level, which a profile's `headingFormats` overrides flag by flag. */
+export const HOUSE_HEADING_RUN: Readonly<Record<HeadingFormatLevel, Readonly<{ bold: boolean; italic: boolean }>>> = {
+  1: { bold: true, italic: false },
+  2: { bold: true, italic: true },
+};
+
+/** The keys one level of `headingFormats` admits, in the order diagnostics list them. */
+const HEADING_FORMAT_KEYS = ['bold', 'italic', 'caps', 'underline', 'align', 'indentLeftIn', 'indentFirstIn', 'runIn', 'labelBreak'] as const;
+
+/**
+ * Validate a profile's `headingFormats`: an object keyed by heading level
+ * (`"1"`, `"2"`), each an object of {@link CreationHeadingFormat} keys:
+ * `bold`, `italic`, `caps` and `runIn` true or false, `underline` one of
+ * {@link HEADING_FORMAT_UNDERLINES}, `align` one of the
+ * `{% paragraph-layout %}` alignments, `indentLeftIn` and `indentFirstIn`
+ * from its closed lists of inches, and `labelBreak` one of
+ * {@link HEADING_FORMAT_LABEL_BREAKS}. Any other key or value, an explicit
+ * `null` included, fails, and so does a level that sets both `runIn: true`
+ * and `labelBreak: "line"`. Undefined when no level sets anything.
+ */
+function resolveHeadingFormats(input: unknown, textWidth: number): CreationHeadingFormats | undefined {
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) {
+    throw new DocxMarkdocError('INVALID_CREATION_PROFILE', 'headingFormats must be an object keyed by heading level, such as {"2": {"underline": "text", "bold": false, "italic": false}}.');
+  }
+  const out: Partial<Record<HeadingFormatLevel, CreationHeadingFormat>> = {};
+  for (const [level, raw] of Object.entries(input)) {
+    if (!(HEADING_FORMAT_LEVELS as readonly string[]).includes(level)) {
+      throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `headingFormats has unknown heading level '${level}'; it admits "1" (a ## heading) and "2" (a ### heading).`);
+    }
+    const where = `headingFormats.${level}`;
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `${where} must be an object.`);
+    const definition = raw as Record<string, unknown>;
+    for (const key of Object.keys(definition)) {
+      if (!(HEADING_FORMAT_KEYS as readonly string[]).includes(key)) {
+        throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `${where} has unknown key '${key}'; a heading level admits ${HEADING_FORMAT_KEYS.join(', ')}.`);
+      }
+    }
+    const format: CreationHeadingFormat = {};
+    for (const key of ['bold', 'italic', 'caps', 'runIn'] as const) {
+      if (!(key in definition)) continue;
+      const value = definition[key];
+      if (typeof value !== 'boolean') throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `${where}.${key} must be true or false, got ${JSON.stringify(value)}.`);
+      format[key] = value;
+    }
+    if ('underline' in definition) {
+      const value = definition.underline;
+      if (typeof value !== 'string' || !(HEADING_FORMAT_UNDERLINES as readonly string[]).includes(value)) {
+        throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `${where}.underline must be ${HEADING_FORMAT_UNDERLINES.map((underline) => JSON.stringify(underline)).join(', ')}, got ${JSON.stringify(value)}.`);
+      }
+      format.underline = value as HeadingFormatUnderline;
+    }
+    if ('align' in definition) {
+      const value = definition.align;
+      if (typeof value !== 'string' || !(PARAGRAPH_LAYOUT_ALIGNMENTS as readonly string[]).includes(value)) {
+        throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `${where}.align must be one of ${PARAGRAPH_LAYOUT_ALIGNMENTS.join(', ')}, got ${JSON.stringify(value)}.`);
+      }
+      format.align = value as ParagraphLayoutAlignment;
+    }
+    if ('indentLeftIn' in definition) format.indentLeftIn = profileInches(definition.indentLeftIn, `${where}.indentLeftIn`, PARAGRAPH_LAYOUT_LEFT_INDENTS);
+    if ('indentFirstIn' in definition) format.indentFirstIn = profileInches(definition.indentFirstIn, `${where}.indentFirstIn`, PARAGRAPH_LAYOUT_FIRST_LINE_INDENTS);
+    if ('labelBreak' in definition) {
+      const value = definition.labelBreak;
+      if (typeof value !== 'string' || !(HEADING_FORMAT_LABEL_BREAKS as readonly string[]).includes(value)) {
+        throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `${where}.labelBreak must be ${HEADING_FORMAT_LABEL_BREAKS.map((labelBreak) => JSON.stringify(labelBreak)).join(' or ')}, got ${JSON.stringify(value)}.`);
+      }
+      format.labelBreak = value as HeadingFormatLabelBreak;
+    }
+    if (format.runIn === true && format.labelBreak === 'line') {
+      throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `${where} sets both runIn: true and labelBreak: "line"; a run-in heading follows its label on the same line, so drop one of them.`);
+    }
+    checkIndentTextWidth(where, format, textWidth);
+    if (Object.keys(format).length > 0) out[level as HeadingFormatLevel] = format;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+/**
+ * The effective run formatting of one heading level's text and of its
+ * numbering label, as the profile asks for them: the house flags with the
+ * profile's over them, and the underline split between text and label; its
+ * alignment (a run-in level without its own takes the body's); its indent
+ * when the profile sets one (the side it leaves out is 0); whether its
+ * headings run in; whether a line break follows its label; and the
+ * numbering level's suffix after the label (a tab when they run in,
+ * nothing when a line break follows it, a space otherwise).
+ */
+export function headingLevelFormatting(profile: Pick<CreationProfile, 'headingFormats'> & Partial<Pick<CreationProfile, 'justify'>>, level: HeadingFormatLevel): {
+  text: { bold: boolean; italic: boolean; caps: boolean; underline: boolean };
+  label: { bold: boolean; italic: boolean; caps: boolean; underline: boolean };
+  align: ParagraphLayoutAlignment;
+  indent?: { leftTwips: number; firstLineTwips: number };
+  runIn: boolean;
+  labelBreak: boolean;
+  suffix: 'tab' | 'space' | 'nothing';
+} {
+  const format = profile.headingFormats?.[level] ?? {};
+  const underline = format.underline ?? 'none';
+  const flags = {
+    bold: format.bold ?? HOUSE_HEADING_RUN[level].bold,
+    italic: format.italic ?? HOUSE_HEADING_RUN[level].italic,
+    caps: format.caps ?? false,
+  };
+  const runIn = format.runIn === true;
+  const labelBreak = format.labelBreak === 'line';
+  const indented = format.indentLeftIn !== undefined || format.indentFirstIn !== undefined;
+  return {
+    text: { ...flags, underline: underline === 'text' || underline === 'both' },
+    label: { ...flags, underline: underline === 'label' || underline === 'both' },
+    align: format.align ?? (runIn && profile.justify ? 'justify' : 'left'),
+    ...(indented ? { indent: { leftTwips: twipsFromIn(format.indentLeftIn ?? 0), firstLineTwips: twipsFromIn(format.indentFirstIn ?? 0) } } : {}),
+    runIn,
+    labelBreak,
+    suffix: runIn ? 'tab' : labelBreak ? 'nothing' : 'space',
+  };
+}
+
+/**
+ * A heading style's definition with the profile's `headingFormats` for its
+ * level over the house one: the run flags it sets true written in the
+ * style's `w:rPr` (a false flag is left out, since Normal sets none), a
+ * single underline when the text is underlined, the alignment as `w:jc`
+ * (a run-in level's default included), and the indent as `w:ind` (`w:left`
+ * and `w:firstLine`). Without a format for the level the house definition
+ * is returned as is, so the styles part is unchanged.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.12
+ */
+function headingStyleFormatting(profile: CreationProfile, level: HeadingFormatLevel, house: Partial<StyleSpec>): Partial<StyleSpec> {
+  const format = profile.headingFormats?.[level];
+  if (!format) return house;
+  const { text, align, indent } = headingLevelFormatting(profile, level);
+  const run: RunProps = {
+    ...(text.bold ? { bold: true } : {}),
+    ...(text.italic ? { italic: true } : {}),
+    ...(text.caps ? { caps: true } : {}),
+    ...(text.underline ? { underline: 'single' as const } : {}),
+  };
+  const { run: _houseRun, paragraph, ...rest } = house;
+  void _houseRun;
+  return {
+    ...rest,
+    paragraph: {
+      ...paragraph,
+      ...(format.align || format.runIn ? { alignment: align } : {}),
+      ...(indent ? { indent: { leftTwips: indent.leftTwips, firstLineTwips: indent.firstLineTwips } } : {}),
+    },
+    ...(Object.keys(run).length > 0 ? { run } : {}),
+  };
+}
+
+/**
+ * The run properties of one heading level's numbering label (`w:lvl/w:rPr`)
+ * under the profile's `headingFormats`: a single underline when the label is
+ * underlined and the text is not, or an explicit `w:u w:val="none"` when the
+ * text is underlined and the label is not, so the label does not take the
+ * underline from the paragraph style. Undefined when the label follows the
+ * style, so the numbering part is unchanged.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.9.24
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.2.40
+ */
+export function headingLabelRunProps(profile: Pick<CreationProfile, 'headingFormats'>, level: HeadingFormatLevel): RunProps | undefined {
+  const { text, label } = headingLevelFormatting(profile, level);
+  if (text.underline === label.underline) return undefined;
+  return { underline: label.underline ? 'single' : 'none' };
+}
+
+/**
+ * The paragraph properties of one heading level's numbering label
+ * (`w:lvl/w:pPr/w:ind` and `w:suff`) under the profile's `headingFormats`:
+ * the level's indent, the same as its heading style's, so the label starts
+ * at the indent whichever of the two a reader lets win, and a tab after the
+ * label when the level runs in, or nothing when a line break follows the
+ * label (`labelBreak: "line"`). Undefined when the level keeps the house
+ * label (no indent, a space), so the numbering part is unchanged.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.9.28
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.12
+ */
+export function headingLabelLayout(profile: Pick<CreationProfile, 'headingFormats'>, level: HeadingFormatLevel): { indentTwips?: { left: number; firstLine: number }; suffix?: 'tab' | 'nothing' } | undefined {
+  const { indent, suffix } = headingLevelFormatting(profile, level);
+  if (!indent && suffix === 'space') return undefined;
+  return {
+    ...(indent ? { indentTwips: { left: indent.leftTwips, firstLine: indent.firstLineTwips } } : {}),
+    ...(suffix === 'space' ? {} : { suffix }),
+  };
 }
 
 /**

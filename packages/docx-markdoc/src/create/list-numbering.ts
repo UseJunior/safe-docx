@@ -1,4 +1,4 @@
-import type { NumberingLevelSpec, NumberingSpec } from '@usejunior/docx-core';
+import type { NumberingLevelSpec, NumberingSpec, RunProps } from '@usejunior/docx-core';
 import { CREATION_STYLE } from './profile.js';
 
 /**
@@ -34,6 +34,13 @@ export type ListNumberingDecision =
 export const HEADING_NUMBER_SCHEMES = ['legal'] as const;
 export type HeadingNumberScheme = (typeof HEADING_NUMBER_SCHEMES)[number];
 
+/** The run properties of the `ARTICLE` (1) and `Section` (2) labels, where they differ from their heading style's. */
+export type HeadingLabelRunProps = { 1?: RunProps; 2?: RunProps };
+
+/** The indent and suffix of the `ARTICLE` (1) and `Section` (2) labels, where they differ from the house's (no indent, a space). */
+export type HeadingLabelLayouts = { 1?: HeadingLabelLayout; 2?: HeadingLabelLayout };
+export type HeadingLabelLayout = { indentTwips?: { left: number; firstLine: number }; suffix?: 'tab' | 'nothing' };
+
 /** First clause level of the heading definition: `(a)` sits below `Section %1.%2`. */
 export const HEADING_CLAUSE_ILVL = 2;
 
@@ -61,22 +68,31 @@ function listLevels(ordered: boolean, start: number): NumberingLevelSpec[] {
  * next Section. No level text ends with a period, so Word and LibreOffice
  * show the same full-context cross-reference ("Section 2.06(b)"; evidence:
  * scripts/oracle/word/evidence/issue-1236-word-16.114.json and
- * issue-1250-word-16.114.json).
+ * issue-1250-word-16.114.json). `labels` gives the heading levels' own run
+ * properties (`w:rPr`), which Word applies to the label over the paragraph
+ * style's: the style profile's `headingFormats` underline the text without
+ * the label, or the label without the text (#1758). `layouts` gives a
+ * heading level's indent, the same as its heading style's, and a tab after
+ * the label for a run-in level (#1782), or nothing after it for a level
+ * whose heading paragraphs start with a line break (#1783); otherwise a
+ * label starts at the margin and a space follows it.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.9.23
  * @conformance ECMA-376 edition 5, Part 1 § 17.9.4
  * @conformance ECMA-376 edition 5, Part 1 § 17.9.10
+ * @conformance ECMA-376 edition 5, Part 1 § 17.9.28
  * @see https://github.com/UseJunior/safe-docx/issues/1250
  */
-function legalHeadingLevels(): NumberingLevelSpec[] {
-  const heading = (ilvl: number, numFmt: 'upperRoman' | 'decimalZero', lvlText: string, pStyle: string): NumberingLevelSpec => ({
+function legalHeadingLevels(labels: HeadingLabelRunProps = {}, layouts: HeadingLabelLayouts = {}): NumberingLevelSpec[] {
+  const heading = (ilvl: number, numFmt: 'upperRoman' | 'decimalZero', lvlText: string, pStyle: string, runProps: RunProps | undefined, layout: HeadingLabelLayout | undefined): NumberingLevelSpec => ({
     ilvl,
     numFmt,
     lvlText,
     pStyle,
     ...(ilvl === 1 ? { isLgl: true } : {}),
-    suff: 'space',
-    indentTwips: { left: 0, firstLine: 0 },
+    suff: layout?.suffix ?? 'space',
+    indentTwips: layout?.indentTwips ?? { left: 0, firstLine: 0 },
+    ...(runProps ? { runProps } : {}),
   });
   const clauses = ([['lowerLetter', '(%3)'], ['lowerRoman', '(%4)'], ['upperLetter', '(%5)']] as const).map(([numFmt, lvlText], depth): NumberingLevelSpec => ({
     ilvl: HEADING_CLAUSE_ILVL + depth,
@@ -86,8 +102,8 @@ function legalHeadingLevels(): NumberingLevelSpec[] {
     indentTwips: { left: 720 * (depth + 1), hanging: 720 },
   }));
   return [
-    heading(0, 'upperRoman', 'ARTICLE %1', CREATION_STYLE.heading1),
-    heading(1, 'decimalZero', 'Section %1.%2', CREATION_STYLE.heading2),
+    heading(0, 'upperRoman', 'ARTICLE %1', CREATION_STYLE.heading1, labels[1], layouts[1]),
+    heading(1, 'decimalZero', 'Section %1.%2', CREATION_STYLE.heading2, labels[2], layouts[2]),
     ...clauses,
   ];
 }
@@ -179,8 +195,12 @@ export class CreationListNumbering {
     return { numId: this.runIn.numId, ilvl: RUN_IN_LEVELS.indexOf(level) };
   }
 
-  /** @param headingNumbers the frontmatter `heading-numbers` scheme, or undefined when headings are not numbered. */
-  constructor(private readonly headingNumbers?: HeadingNumberScheme) {}
+  /**
+   * @param headingNumbers the frontmatter `heading-numbers` scheme, or undefined when headings are not numbered.
+   * @param headingLabels the heading labels' own run properties, from the style profile's `headingFormats`.
+   * @param headingLayouts the heading labels' indents and suffixes, from the style profile's `headingFormats`.
+   */
+  constructor(private readonly headingNumbers?: HeadingNumberScheme, private readonly headingLabels: HeadingLabelRunProps = {}, private readonly headingLayouts: HeadingLabelLayouts = {}) {}
 
   /** The heading definition's handle, or undefined while no heading is numbered. */
   get headingNumId(): string | undefined {
@@ -197,7 +217,7 @@ export class CreationListNumbering {
   placeHeading(): void {
     if (!this.headingNumbers) return;
     if (!this.heading) {
-      this.heading = { numId: `headings-${this.definitions.length + 1}`, levels: legalHeadingLevels() };
+      this.heading = { numId: `headings-${this.definitions.length + 1}`, levels: legalHeadingLevels(this.headingLabels, this.headingLayouts) };
       this.definitions.push(this.heading);
     }
     this.clauseNext = 1;

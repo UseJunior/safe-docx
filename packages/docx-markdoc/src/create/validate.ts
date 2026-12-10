@@ -7,13 +7,15 @@ import {
   PARAGRAPH_LAYOUT_ALIGNMENTS,
   PARAGRAPH_LAYOUT_FIRST_LINE_INDENTS,
   PARAGRAPH_LAYOUT_HANGING_INDENTS,
+  PARAGRAPH_LAYOUT_INDENT_RANGE,
   PARAGRAPH_LAYOUT_LEFT_INDENTS,
   PARAGRAPH_LAYOUT_TAB_ALIGNMENTS,
   PARAGRAPH_LAYOUT_TAB_LEADERS,
+  indentTextWidthProblem,
   parseParagraphLayoutTabs,
   type ParagraphLayoutAlignment,
 } from './layout-vocabulary.js';
-import type { CreationParagraphStyle } from './profile.js';
+import { DEFAULT_CREATION_PROFILE, HEADING_FORMAT_LEVELS, textWidthTwips, type CreationParagraphStyle, type HeadingFormatLevel } from './profile.js';
 
 /**
  * The closed creation grammar, checked before any rendering so every
@@ -104,6 +106,8 @@ export {
   PARAGRAPH_LAYOUT_ALIGNMENTS,
   PARAGRAPH_LAYOUT_FIRST_LINE_INDENTS,
   PARAGRAPH_LAYOUT_HANGING_INDENTS,
+  PARAGRAPH_LAYOUT_INDENT_RANGE,
+  PARAGRAPH_LAYOUT_INDENTS,
   PARAGRAPH_LAYOUT_LEFT_INDENTS,
   PARAGRAPH_LAYOUT_TAB_ALIGNMENTS,
   PARAGRAPH_LAYOUT_TAB_LEADERS,
@@ -132,6 +136,12 @@ export type CreationAttributeSpec = {
    * {@link parseParagraphLayoutTabs}).
    */
   readonly values: readonly string[] | 'true-only' | 'profile-style' | 'tab-stops';
+  /**
+   * The closed list in words, for an error to name in place of every value
+   * (`0.25 to 6.5 in steps of 0.25` for an indent), when the list is too
+   * long to read.
+   */
+  readonly valuesInWords?: string;
   /**
    * OOXML local names (without the `w:` prefix, which Markdoc's tag grammar
    * cannot hold) accepted as a second spelling and renamed to `name` before
@@ -188,21 +198,24 @@ export const PARAGRAPH_LAYOUT_ATTRIBUTE_SPECS: readonly CreationAttributeSpec[] 
     name: 'indent-left',
     values: PARAGRAPH_LAYOUT_LEFT_INDENTS,
     ooxmlNames: ['left', 'start'],
-    hint: 'indent-left is in inches from the left margin, one of 0.25–2 in steps of 0.25; not twips like w:ind/@w:left',
+    valuesInWords: PARAGRAPH_LAYOUT_INDENT_RANGE,
+    hint: `indent-left is in inches from the left margin, one of ${PARAGRAPH_LAYOUT_INDENT_RANGE}; not twips like w:ind/@w:left`,
     ooxmlValue: inchesFromTwips('indent-left', PARAGRAPH_LAYOUT_LEFT_INDENTS),
   },
   {
     name: 'indent-first',
     values: PARAGRAPH_LAYOUT_FIRST_LINE_INDENTS,
     ooxmlNames: ['firstLine'],
-    hint: 'indent-first is in inches the first line starts right of the others, one of 0.25–2 in steps of 0.25, not with indent-hanging; not twips like w:ind/@w:firstLine',
+    valuesInWords: PARAGRAPH_LAYOUT_INDENT_RANGE,
+    hint: `indent-first is in inches the first line starts right of the others, one of ${PARAGRAPH_LAYOUT_INDENT_RANGE}, not with indent-hanging; not twips like w:ind/@w:firstLine`,
     ooxmlValue: inchesFromTwips('indent-first', PARAGRAPH_LAYOUT_FIRST_LINE_INDENTS),
   },
   {
     name: 'indent-hanging',
     values: PARAGRAPH_LAYOUT_HANGING_INDENTS,
     ooxmlNames: ['hanging'],
-    hint: 'indent-hanging is in inches the first line starts left of the others, one of 0.25–2 in steps of 0.25, at most indent-left; not twips like w:ind/@w:hanging',
+    valuesInWords: PARAGRAPH_LAYOUT_INDENT_RANGE,
+    hint: `indent-hanging is in inches the first line starts left of the others, one of ${PARAGRAPH_LAYOUT_INDENT_RANGE}, at most indent-left; not twips like w:ind/@w:hanging`,
     ooxmlValue: inchesFromTwips('indent-hanging', PARAGRAPH_LAYOUT_HANGING_INDENTS),
   },
   {
@@ -255,11 +268,18 @@ export const CREATION_BLOCK_TAGS: Record<string, ReadonlySet<string>> = {
   signer: new Set(['name', 'date']),
   'page-break': new Set(),
   section: new Set([...RUNNING_TEXT_KEYS, 'page-number-start']),
-  table: new Set(['widths']),
+  table: new Set(['widths', 'borders']),
   footnote: new Set(['id']),
   'run-in-paragraph': new Set(['level', 'heading', 'id']),
-  toc: new Set(),
+  toc: new Set(['page-numbers']),
 };
+/**
+ * The values of `{% table borders=… %}`, the default first: `all` draws every
+ * edge and the rules between rows and columns, `outer` only the four edges,
+ * and `none` no line, for a layout table such as side-by-side signature blocks.
+ */
+export const TABLE_BORDERS = ['all', 'outer', 'none'] as const;
+export type TableBordersValue = (typeof TABLE_BORDERS)[number];
 /** The largest `{% section page-number-start=… %}`: where a section's page numbers restart. */
 export const PAGE_NUMBER_START_MAX = 9999;
 /** The levels a `{% tc level=… %}` entry, and so a table of contents, may take. */
@@ -277,11 +297,15 @@ export const TOC_ENTRY_UNSUPPORTED_TEXT = /["\\\u0000-\u001f]/u;
  * `xref` places a cross-reference to the heading or list item whose `{% #id %}`
  * it names (`to`). It shows the target's number (`show="number"`, the
  * default): its full number (`number="full"`, the default), its own level's
- * number (`number="paragraph"`) or its number relative to where the xref sits
- * (`number="relative"`), the first two optionally preceded by the word
+ * number (`number="paragraph"`), its number relative to where the xref sits
+ * (`number="relative"`) or, for an Article, a Section or a clause under a Section, its full number without
+ * the word of its label (`number="bare"`: "1.01" for "Section 1.01", "1.01(b)" for "Section 1.01(b)"), the first two optionally preceded by the word
  * "Section " (`format="section"`). Or it shows the target's text (`show="text"`), which
  * takes neither `number` nor `format`. `style="none"` keeps the style
- * profile's cross-reference character style off a number reference. A new inline tag needs an entry here, a branch in `visit()` below, a renderer
+ * profile's cross-reference character style off a number reference. `label`
+ * (only with `number="bare"`) writes its literal text and one space just before
+ * the field, in the field's character style, so `label="Sections"` reads
+ * "Sections 1.01" styled as one reference; see {@link crossReferenceLead}. A new inline tag needs an entry here, a branch in `visit()` below, a renderer
  * (an engine branch or a creation theme plugin) and, when it changes the text,
  * a case in the round-trip oracle.
  */
@@ -292,7 +316,7 @@ export const CREATION_INLINE_TAGS: Record<string, ReadonlySet<string>> = {
   smallcaps: new Set(),
   'esign-anchor': new Set(),
   fnref: new Set(['id']),
-  xref: new Set(['to', 'show', 'number', 'format', 'style']),
+  xref: new Set(['to', 'show', 'number', 'format', 'style', 'label']),
   tc: new Set(['level']),
   ntd: new Set(['id']),
 };
@@ -305,10 +329,12 @@ export const CREATION_INLINE_TAGS: Record<string, ReadonlySet<string>> = {
 export const XREF_SHOWS: ReadonlySet<string> = new Set(['number', 'text']);
 /**
  * `{% xref number="…" %}` values: the full number ("2(b)"), the target
- * level's own ("(b)"), or the number relative to where the xref sits (Word's
- * `\r`: "(b)" from inside "2(a)", "2(b)" from inside "3(a)").
+ * level's own ("(b)"), the number relative to where the xref sits (Word's
+ * `\r`: "(b)" from inside "2(a)", "2(b)" from inside "3(a)"), or the full
+ * number without the words of its label (Word's `\w \t`: "1.01" for
+ * "Section 1.01", "II" for "ARTICLE II"), for "Sections 1.01 and 1.02".
  */
-export const XREF_NUMBERS: ReadonlySet<string> = new Set(['full', 'paragraph', 'relative']);
+export const XREF_NUMBERS: ReadonlySet<string> = new Set(['full', 'paragraph', 'relative', 'bare']);
 /** `{% xref format="…" %}` values: "section" puts the word "Section " before the number. */
 export const XREF_FORMATS: ReadonlySet<string> = new Set(['section']);
 /**
@@ -316,6 +342,28 @@ export const XREF_FORMATS: ReadonlySet<string> = new Set(['section']);
  * cross-reference character style off this reference.
  */
 export const XREF_STYLES: ReadonlySet<string> = new Set(['none']);
+/**
+ * Characters an `{% xref label="…" /%}` may not hold: control characters
+ * (tab and line breaks included, and the stand-ins the round-trip oracle
+ * uses inside its walker text), the Unicode line and paragraph separators,
+ * lone surrogates and the noncharacters U+FFFE and U+FFFF, none of which is
+ * text a run can show.
+ */
+const XREF_LABEL_UNSHOWABLE = /[\u0000-\u001F\u007F-\u009F\u2028\u2029\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u;
+
+/**
+ * The text a number `{% xref /%}` writes just before its field, in the
+ * field's character style, so updating the field never removes it: "Section "
+ * for `format="section"`, or its `label` and one space ("Sections 1.01",
+ * #1780). Empty for a text reference and for one with neither. Every walker
+ * that rebuilds what a reference shows (the lowering's theme, the round-trip
+ * oracle, the notes check, pull's source map) reads it from here.
+ */
+export function crossReferenceLead(attributes: Readonly<Record<string, unknown>>): string {
+  if (attributes.show === 'text') return '';
+  if (attributes.format === 'section') return 'Section ';
+  return typeof attributes.label === 'string' && attributes.label !== '' ? `${attributes.label} ` : '';
+}
 /** A target id: lowercase kebab-case starting with a letter, such as `purchase-price-adjustment`. */
 const TARGET_ID_RE = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 /** Tags that structure the document and may appear only at the top level. */
@@ -815,8 +863,21 @@ function inlineText(node: MarkdocNode, skipLiteral = false): string {
 
 /** True while validating a document whose frontmatter opts into bracket fill-ins (v0.24 behaviour). */
 let bracketFillIns = false;
+/**
+ * The text width of the document's page in twips while a source is
+ * validated: Letter less the style profile's margins, the same in every
+ * section of a created document. An indent must leave room for text in it.
+ */
+let documentTextWidthTwips = textWidthTwips(DEFAULT_CREATION_PROFILE);
 /** The style profile's named paragraph styles while a source is validated, by name. */
 let profileParagraphStyles: Readonly<Record<string, CreationParagraphStyle>> = {};
+/**
+ * The `headingFormats` levels (`"1"` for `##`, `"2"` for `###`) whose label
+ * the style profile puts on a line of its own (`labelBreak: "line"`, #1783),
+ * while a source with numbered headings is validated: each heading
+ * paragraph of such a level starts with a line break.
+ */
+let labelBreakLevels: ReadonlySet<HeadingFormatLevel> = new Set();
 /** True while validating the paragraphs of a `{% footnote %}` body. */
 let inFootnoteBody = false;
 /** The source's lines while a source is validated, when the caller passes the source. */
@@ -998,7 +1059,7 @@ function checkCrossReferenceTag(node: MarkdocNode, line: number | undefined, ins
 function checkCrossReferenceTagOptions(node: MarkdocNode, line: number | undefined, inside: 'literal' | 'fill' | null, formatted: boolean): void {
   if (node.children.length > 0) creationError('INVALID_CROSS_REFERENCE', '{% xref /%} is self-closing; its text is the target\'s number.', node, line);
   if (inside) creationError('INVALID_CROSS_REFERENCE', `{% xref /%} cannot appear inside {% ${inside} %}.`, node, line);
-  const { to, show, number, format, style } = node.attributes;
+  const { to, show, number, format, style, label } = node.attributes;
   if (typeof to !== 'string' || !TARGET_ID_RE.test(to)) {
     creationError('INVALID_CROSS_REFERENCE', `{% xref /%} needs to="…" naming a kebab-case id, such as to="purchase-price-adjustment"; got ${JSON.stringify(to ?? null)}.`, node, line);
   }
@@ -1013,11 +1074,15 @@ function checkCrossReferenceTagOptions(node: MarkdocNode, line: number | undefin
     creationError('INVALID_CROSS_REFERENCE', '{% xref show="text" /%} shows the target\'s text with the target\'s formatting, and Word drops bold, italic, underline or small caps around it when fields update; move it outside the emphasis.', node, line);
   }
   if (number !== undefined && (typeof number !== 'string' || !XREF_NUMBERS.has(number))) {
-    creationError('INVALID_CROSS_REFERENCE', `{% xref /%} number must be "full", "paragraph" or "relative", got ${JSON.stringify(number)}.`, node, line);
+    creationError('INVALID_CROSS_REFERENCE', `{% xref /%} number must be "full", "paragraph", "relative" or "bare", got ${JSON.stringify(number)}.`, node, line);
   }
   if (number === 'relative' && format !== undefined) {
     // A relative number reads "(b)" in one place and "2(b)" in another, so one fixed word before it does not fit both.
     creationError('INVALID_CROSS_REFERENCE', '{% xref number="relative" /%} changes with where it sits ("(b)" here, "2(b)" elsewhere), so it takes no format; write the word before it yourself, or use number="full".', node, line);
+  }
+  if (number === 'bare' && format !== undefined) {
+    // A bare number is for writing the word yourself, once before several numbers ("Sections 1.01 and 1.02").
+    creationError('INVALID_CROSS_REFERENCE', '{% xref number="bare" /%} shows the number without its words so you can write the word yourself ("Sections 1.01 and 1.02"), so it takes no format; drop format, or use number="full".', node, line);
   }
   if (format !== undefined && (typeof format !== 'string' || !XREF_FORMATS.has(format))) {
     creationError('INVALID_CROSS_REFERENCE', `{% xref /%} format must be "section", got ${JSON.stringify(format)}.`, node, line);
@@ -1028,6 +1093,53 @@ function checkCrossReferenceTagOptions(node: MarkdocNode, line: number | undefin
   if (show === 'text' && style !== undefined) {
     // Word writes a text reference's result with the target's formatting, so it never takes the cross-reference style.
     creationError('INVALID_CROSS_REFERENCE', '{% xref show="text" /%} shows the target\'s text with the target\'s formatting and never takes the cross-reference style, so it takes no style; drop it.', node, line);
+  }
+  if (label !== undefined) checkCrossReferenceLabel(node, line, label);
+}
+
+/**
+ * An `{% xref label="…" /%}` (#1780): literal text written with one space
+ * just before a bare number's field, in the field's character style, so
+ * "Sections 1.01" reads as one styled reference. Only a bare number takes
+ * one: every other number already shows its word ("Section 1.01", or "Section "
+ * from format="section") or changes with where it sits (relative), a text
+ * reference never takes the style, and with style="none" the label would be
+ * plain text the author can type. The label must be text a run can show, on
+ * one line, without edge whitespace (create writes the one space before the
+ * number), without a Markdoc tag delimiter ("{%", "%}") and, with fill-ins:
+ * brackets, without a bracket, which there opens a fill-in.
+ */
+function checkCrossReferenceLabel(node: MarkdocNode, line: number | undefined, label: unknown): void {
+  const { show, number, style } = node.attributes;
+  if (typeof label !== 'string' || label.trim() === '') {
+    creationError('INVALID_CROSS_REFERENCE', `{% xref label="…" /%} needs the word to write before the number, such as label="Sections"; got ${JSON.stringify(label)}.`, node, line);
+  }
+  if (show === 'text' || number !== 'bare') {
+    creationError(
+      'INVALID_CROSS_REFERENCE',
+      show === 'text'
+        ? '{% xref show="text" /%} shows the target\'s text and never takes the cross-reference style, so it takes no label; write the word as text.'
+        : `{% xref number="${String(number ?? 'full')}" /%} takes no label: label is for number="bare", whose number has no word ("1.01"); a full or paragraph number already shows it ("Section 1.01") and a relative one changes with where it sits. Use number="bare" label="Sections", or drop label.`,
+      node,
+      line,
+    );
+  }
+  if (style !== undefined) {
+    creationError('INVALID_CROSS_REFERENCE', '{% xref style="none" /%} keeps the cross-reference style off the reference, so a label would be plain text; drop label and write the word as text, or drop style.', node, line);
+  }
+  if (label !== label.trim()) {
+    creationError('INVALID_CROSS_REFERENCE', `{% xref label=${JSON.stringify(label)} /%} starts or ends with whitespace; create writes the one space between the label and the number, so drop it.`, node, line);
+  }
+  const unshowable = XREF_LABEL_UNSHOWABLE.exec(label);
+  if (unshowable) {
+    creationError('INVALID_CROSS_REFERENCE', `{% xref label=${JSON.stringify(label)} /%} holds U+${unshowable[0].codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}, which is not text a document can show on one line; a label is plain text such as "Sections".`, node, line);
+  }
+  if (label.includes('{%') || label.includes('%}')) {
+    // Tag delimiters inside a quoted attribute read as the tag's own end to pull's source map.
+    creationError('INVALID_CROSS_REFERENCE', `{% xref label=${JSON.stringify(label)} /%} holds a Markdoc tag delimiter ("{%" or "%}"); a label is plain text such as "Sections".`, node, line);
+  }
+  if (bracketFillIns && /[[\]]/u.test(label)) {
+    creationError('INVALID_CROSS_REFERENCE', `{% xref label=${JSON.stringify(label)} /%} holds a bracket, which opens or closes a fill-in under fill-ins: brackets; a label is plain text.`, node, line);
   }
 }
 
@@ -1110,6 +1222,12 @@ function checkTable(node: MarkdocNode): void {
     if (parts.length !== columns || parts.some((part) => !Number.isFinite(part) || part <= 0)) {
       creationError('INVALID_TABLE_WIDTHS', `widths must list ${columns} positive numbers, such as "30,70".`, node);
     }
+  }
+  const borders = node.attributes.borders;
+  if (borders !== undefined && !(TABLE_BORDERS as readonly unknown[]).includes(borders)) {
+    // w:val="nil" and "none" are the OOXML words for an edge with no line; both mean borders="none" here.
+    const hint = borders === 'nil' ? ' (w:val="nil" is borders="none")' : '';
+    creationError('INVALID_TABLE_BORDERS', `borders must be "all" (every edge and the rules between cells, the default), "outer" (the four edges only) or "none" (no lines); got ${JSON.stringify(borders)}${hint}.`, node);
   }
 }
 
@@ -1207,6 +1325,9 @@ function checkBlockTag(node: MarkdocNode, topLevel: boolean, line: number | unde
       return;
     case 'toc':
       if (node.children.length > 0) creationError('INVALID_TOC', '{% toc /%} is self-closing; its entries come from the headings, run-in paragraphs and {% tc %} entries.', node, line);
+      if (node.attributes['page-numbers'] !== undefined && typeof node.attributes['page-numbers'] !== 'boolean') {
+        creationError('INVALID_TOC', `{% toc page-numbers=… /%} takes true or false; got ${JSON.stringify(node.attributes['page-numbers'])}.`, node, line);
+      }
       return;
   }
 }
@@ -1321,7 +1442,9 @@ function checkLineEdgeTabs(node: MarkdocNode): void {
  * `true`, and a `style` the style profile defines. The paragraph's indents,
  * its own over its style's, never combine a first-line and a hanging indent,
  * and a hanging indent is no larger than the left indent, so the first line
- * never starts in the left margin. A value outside its list fails with the
+ * never starts in the left margin. Every line starts before the right margin
+ * of the profile's page ({@link indentTextWidthProblem}), so the paragraph
+ * keeps some text width. A value outside its list fails with the
  * attribute's hint, and with its reading as OOXML where it has one.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.12
@@ -1353,7 +1476,7 @@ function checkParagraphLayoutAttributes(node: MarkdocNode, line: number | undefi
     const value = paragraphLayoutValue(raw);
     if (value === undefined || !spec.values.includes(value)) {
       const reading = value === undefined ? undefined : spec.ooxmlValue?.(value);
-      creationError('INVALID_PARAGRAPH_LAYOUT', `paragraph-layout ${name} must be ${orList(spec.values.map((word) => `"${word}"`))}, got ${JSON.stringify(raw)}; ${spec.hint}${reading ? `; ${reading}` : ''}.`, node, line);
+      creationError('INVALID_PARAGRAPH_LAYOUT', `paragraph-layout ${name} must be ${spec.valuesInWords ? `one of ${spec.valuesInWords}` : orList(spec.values.map((word) => `"${word}"`))}, got ${JSON.stringify(raw)}; ${spec.hint}${reading ? `; ${reading}` : ''}.`, node, line);
     }
   }
   const own = (attribute: string) => paragraphLayoutValue(node.attributes[attribute]);
@@ -1368,6 +1491,12 @@ function checkParagraphLayoutAttributes(node: MarkdocNode, line: number | undefi
   }
   if (hanging !== undefined && (left === undefined || Number(left) < Number(hanging))) {
     creationError('INVALID_PARAGRAPH_LAYOUT', `paragraph-layout indent-hanging="${hanging}"${from('indent-hanging')} needs an indent-left of at least "${hanging}"${left === undefined ? '' : `, not "${left}"${from('indent-left')}`}, so the first line does not start in the margin.`, node, line);
+  }
+  // An indent from the vocabulary can still reach the right margin of the profile's page (#1785).
+  const noRoom = indentTextWidthProblem({ ...(left === undefined ? {} : { left: Number(left) }), ...(firstLine === undefined ? {} : { first: Number(firstLine) }) }, documentTextWidthTwips);
+  if (noRoom) {
+    const written = [left === undefined ? '' : `indent-left="${left}"${from('indent-left')}`, firstLine === undefined ? '' : `indent-first="${firstLine}"${from('indent-first')}`].filter(Boolean).join(' and ');
+    creationError('INVALID_PARAGRAPH_LAYOUT', `paragraph-layout ${written}: ${noRoom}.`, node, line);
   }
 }
 
@@ -1543,6 +1672,10 @@ export type CreationAstValidationOptions = {
    */
   headingNumbersUnread?: boolean;
   paragraphStyles?: Readonly<Record<string, CreationParagraphStyle>>;
+  /** The text width of the profile's page in twips (Letter less its margins); the default profile's when not given. */
+  textWidthTwips?: number;
+  /** The `headingFormats` levels whose label the style profile puts on a line of its own (`labelBreak: "line"`). */
+  labelBreakLevels?: readonly HeadingFormatLevel[];
 };
 
 /** Validate a parsed creation document, throwing every error found as one {@link CreationValidationError}. */
@@ -1571,6 +1704,8 @@ export function collectCreationAstErrors(children: MarkdocNode[], options: Creat
     bracketFillIns = options.fillIns === 'brackets';
     sourceLines = options.source?.split(/\r\n|\r|\n/u) ?? [];
     profileParagraphStyles = options.paragraphStyles ?? {};
+    documentTextWidthTwips = options.textWidthTwips ?? textWidthTwips(DEFAULT_CREATION_PROFILE);
+    labelBreakLevels = new Set(options.headingNumbers ? options.labelBreakLevels ?? [] : []);
     inlineTagChecks = new WeakMap();
     try {
       validateBlocks(children);
@@ -1584,6 +1719,8 @@ export function collectCreationAstErrors(children: MarkdocNode[], options: Creat
       bracketFillIns = false;
       inFootnoteBody = false;
       profileParagraphStyles = {};
+      documentTextWidthTwips = textWidthTwips(DEFAULT_CREATION_PROFILE);
+      labelBreakLevels = new Set();
       sourceLines = [];
       inlineTagChecks = new WeakMap();
     }
@@ -1736,7 +1873,7 @@ function checkRunInParagraphs(children: MarkdocNode[], headingNumbers: HeadingNu
     const tag = topLevelTag(node);
     if (tag?.tag !== 'run-in-paragraph') continue;
     if (headingNumbers) {
-      creationError('RUN_IN_WITH_HEADING_NUMBERS', 'Run-in paragraphs number their own outline; drop frontmatter heading-numbers, or write the Articles and Sections as ## and ### headings.', node);
+      creationError('RUN_IN_WITH_HEADING_NUMBERS', 'Run-in paragraphs number their own outline; drop frontmatter heading-numbers, or write the Articles and Sections as ## and ### headings (the style profile\'s headingFormats {"2": {"runIn": true}} runs each ### heading in to the paragraph after it).', node);
     }
     const level = tag.attributes.level as RunInLevel;
     // A level outside RUN_IN_LEVELS is refused by the tag check (INVALID_RUN_IN_PARAGRAPH) and takes no place in the outline.
@@ -1922,6 +2059,10 @@ function checkTextReferenceTarget(reference: CrossReferenceSite, target: TargetS
   );
   if (content.some((node) => holdsTag(node, 'xref'))) fail('holds a cross-reference; a text reference shows text only, so point it at a target without one');
   if (content.some((node) => holdsType(node, 'hardbreak'))) fail('holds a line break; a text reference shows one line of text');
+  const level = target.kind === 'heading' ? HEADING_FORMAT_LEVELS[Number(target.node.attributes.level) - 2] : undefined;
+  if (level !== undefined && labelBreakLevels.has(level)) {
+    fail(`is a ${'#'.repeat(Number(target.node.attributes.level))} heading whose label the style profile puts on a line of its own (headingFormats labelBreak "line"), so its paragraph starts with a line break; a text reference shows one line of text, so refer to its number instead`);
+  }
   const text = content.map((node) => inlineText(node).replace(/\[xref\]/gu, '')).join('');
   if (!text.trim()) fail('has no text to show');
 }
@@ -2103,6 +2244,24 @@ function checkCrossReference(reference: CrossReferenceSite, target: TargetSite |
       target.kind === 'heading'
         ? `{% xref to="${reference.to}" /%} names an unnumbered heading (line ${target.line ?? '?'}); number ## and ### headings with frontmatter heading-numbers: legal, or point it at a numbered list item.`
         : `{% xref to="${reference.to}" /%} names a bullet item (line ${target.line ?? '?'}), which has no number in a created document; point it at a numbered list item.`,
+      undefined,
+      reference.line,
+    );
+  }
+  if (reference.number === 'bare' && !target.headingNumbered) {
+    // Only a heading label ("Section 1.01", "ARTICLE II") has a word for `\t` to drop.
+    creationError(
+      'XREF_BARE_WITHOUT_LABEL_WORD',
+      `{% xref to="${reference.to}" number="bare" /%} names ${target.runIn ? 'a run-in paragraph' : 'a list item'} (line ${target.line ?? '?'}), whose number ("2(b)", "2.01") has no word for number="bare" to drop; use number="full". number="bare" is for Articles, Sections and clauses under a Section numbered by heading-numbers: legal ("1.01" for "Section 1.01").`,
+      undefined,
+      reference.line,
+    );
+  }
+  if (reference.number === 'bare' && target.articleClause) {
+    // Word was checked for clauses under a Section ("1.02(b)", #1759), not for a clause directly under an Article.
+    creationError(
+      'XREF_BARE_CLAUSE_UNSUPPORTED',
+      `{% xref to="${reference.to}" number="bare" /%} names a clause directly under an Article, before any Section (line ${target.line ?? '?'}); number="bare" is for Articles, Sections and clauses under a Section ("1.02(b)" for "Section 1.02(b)"), since Word's result for a clause under an Article is not verified. Use number="full" or number="paragraph".`,
       undefined,
       reference.line,
     );

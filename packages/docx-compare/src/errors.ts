@@ -75,30 +75,41 @@ export interface ComparisonParagraphCounts {
 }
 
 /**
- * An input has more paragraphs than `limits.maxParagraphs` (code
- * `DOCUMENT_TOO_LARGE`, family `ComparisonInputError`). Raised at admission,
- * before any comparison work, so a document far too large for the heap is a
- * typed refusal rather than a process that dies with `Reached heap limit`.
- * The count is a heuristic, not a memory bound (see `maxParagraphs`).
- * `paragraphs` carries both inputs' counts and `limit` the limit applied;
- * `detail` repeats them, so they survive redaction.
+ * An input would compare more paragraphs than `limits.maxParagraphs` (code
+ * `DOCUMENT_TOO_LARGE`, family `ComparisonInputError`). Raised before any
+ * comparison work, so a document far too large for the heap is a typed
+ * refusal rather than a process that dies with `Reached heap limit`. The
+ * count is a heuristic, not a memory bound (see `maxParagraphs`).
+ *
+ * Runs of unchanged paragraphs set aside before comparing do not count
+ * (#1740), so `paragraphs` is what each side would still compare and
+ * `documentParagraphs` what each document holds; they are equal when
+ * nothing was set aside. `limit` is the limit applied. `detail` repeats all
+ * three, so they survive redaction.
  */
 export class DocumentTooLargeError extends ComparisonInputError {
   readonly paragraphs: ComparisonParagraphCounts;
+  readonly documentParagraphs: ComparisonParagraphCounts;
   readonly limit: number;
 
-  constructor(paragraphs: ComparisonParagraphCounts, limit: number) {
+  constructor(paragraphs: ComparisonParagraphCounts, limit: number, documentParagraphs: ComparisonParagraphCounts = paragraphs) {
     const side = paragraphs.original > limit ? 'original' : 'revised';
+    const reduced = documentParagraphs.original !== paragraphs.original || documentParagraphs.revised !== paragraphs.revised;
     super('DOCUMENT_TOO_LARGE',
-      `The ${side} document has ${paragraphs[side]} paragraphs, over the ${limit}-paragraph limit ` +
-      `(original ${paragraphs.original}, revised ${paragraphs.revised}).`,
+      reduced
+        ? `The ${side} document has ${documentParagraphs[side]} paragraphs, and ${paragraphs[side]} still need ` +
+          `comparing after unchanged runs are set aside, over the ${limit}-paragraph limit ` +
+          `(compared: original ${paragraphs.original}, revised ${paragraphs.revised}).`
+        : `The ${side} document has ${paragraphs[side]} paragraphs, over the ${limit}-paragraph limit ` +
+          `(original ${paragraphs.original}, revised ${paragraphs.revised}).`,
       {
         hint: 'Raise limits.maxParagraphs together with Node\'s heap limit (--max-old-space-size) ' +
           'to compare larger documents; the README gives the heap each size needs.',
-        detail: { side, paragraphs: { ...paragraphs }, limit },
+        detail: { side, paragraphs: { ...paragraphs }, documentParagraphs: { ...documentParagraphs }, limit },
       });
     this.name = 'DocumentTooLargeError';
     this.paragraphs = { ...paragraphs };
+    this.documentParagraphs = { ...documentParagraphs };
     this.limit = limit;
   }
 }

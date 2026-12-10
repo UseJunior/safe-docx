@@ -1,8 +1,8 @@
 import JSZip from 'jszip';
-import { OOXML, assertSafeZipEntryNames, parseXml } from '@usejunior/docx-core';
+import { OOXML, assertSafeZipEntryNames, parseNumberingXml, parseStylesXml, parseXml, resolveParagraphNumbering, type NumberingModel, type StylesModel } from '@usejunior/docx-core';
 import { DocxMarkdocError } from '../errors.js';
 import { HOUSE_PARAGRAPH_STYLE_IDS } from './profile.js';
-import { paragraphReadbackText } from './readback.js';
+import { footnoteNumberSeparator, leadingBreakType, paragraphReadbackText } from './readback.js';
 
 const W = OOXML.W_NS;
 const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -51,6 +51,13 @@ export type PullParagraph = {
   bookmarkRanges: string[];
   /** The run formatting of each footnote mark, in order. */
   footnoteMarks: string[];
+  /**
+   * True when the paragraph's label has no suffix (`w:suff w:val="nothing"`):
+   * `create` writes a line break after such a label (`headingFormats`
+   * `labelBreak: "line"`, #1783), and a break read there is the label's, not
+   * part of `text` ({@link dropLabelBreak}).
+   */
+  labelBreak?: true;
 };
 
 /** A header or footer part's paragraphs, or null for a slot without a reference. */
@@ -71,7 +78,7 @@ export type PullDocx = {
   comments: number;
   /** Content `create` never writes and `pull` cannot carry, by element name, across the body and the running text. */
   unsupported: Record<string, number>;
-  /** Each note's paragraphs (text, properties and run formatting, as signatures), in reference order. */
+  /** Each note's separator after its number, then its paragraphs (text, properties and run formatting, as signatures), in reference order. */
   footnotes: string[][];
   /** The bookmark names every cross-reference targets, in the body, the notes and the running text, sorted. */
   referenceTargets: string[];
@@ -129,6 +136,8 @@ const elementChildren = (node: Node): Element[] => Array.from(node.childNodes).f
 const isW = (node: Node, localName: string): node is Element =>
   node.nodeType === 1 && (node as Element).namespaceURI === W && (node as Element).localName === localName;
 const attr = (element: Element, name: string): string | null => (element.hasAttributeNS(W, name) ? element.getAttributeNS(W, name) : element.getAttribute(`w:${name}`));
+/** The element children of an element that may be absent. */
+const childrenOf = (element: Element | undefined): Element[] => (element ? elementChildren(element) : []);
 const child = (element: Element | undefined, localName: string): Element | undefined =>
   element ? elementChildren(element).find((node) => isW(node, localName)) : undefined;
 
@@ -412,14 +421,14 @@ function readParagraph(paragraph: Element, inTableCell: boolean): PullParagraph 
  * content controls and custom XML, which Word writes around page-number
  * footers and which `create` never writes.
  */
-function readBlocks(container: Element, out: PullParagraph[], inTableCell = false, elements: Element[] = [], tables: string[] = []): PullParagraph[] {
+function readBlocks(container: Element, out: PullParagraph[], inTableCell = false, elements: Element[] = [], tables: Element[] = []): PullParagraph[] {
   for (const node of elementChildren(container)) {
     if (isW(node, 'p')) {
       out.push(readParagraph(node, inTableCell));
       elements.push(node);
     }
     else if (isW(node, 'tbl')) {
-      if (!inTableCell) tables.push(tableSignature(node));
+      if (!inTableCell) tables.push(node);
       for (const row of elementChildren(node)) {
         const wrapped = row.namespaceURI === W && (row.localName === 'sdt' || row.localName === 'customXml');
         const rows: Element[] = isW(row, 'tr') ? [row] : wrapped ? Array.from((row as Element).getElementsByTagNameNS(W, 'tr')) : [];
@@ -439,12 +448,110 @@ function readBlocks(container: Element, out: PullParagraph[], inTableCell = fals
 
 /** Counts of each named element under `root`, kept when non-zero. */
 /**
- * A table's structure and layout: its properties (but the cell margins Word
- * adds on save), its grid with the column widths, and per row its properties
- * and each cell's properties (span, merge, width, borders, shading,
- * alignment), nested tables included.
+ * What the default table style can draw: table edges (`w:tblBorders`) and cell
+ * borders (`w:tcBorders`); and the cell margins it sets (`w:tblCellMar`), by
+ * edge, the nearest style in its hierarchy winning.
  */
-function tableSignature(table: Element): string {
+type DefaultTableStyleBorders = { tableEdges: boolean; cellBorders: boolean; cellMargins: Map<string, string> };
+
+/** `w:start` and `w:end` are the transitional schema's other names for `w:left` and `w:right`. */
+const canonicalEdge = (name: string): string => (name === 'start' ? 'left' : name === 'end' ? 'right' : name);
+
+/** A cell margin (`CT_TblWidth`) as one comparable value: any zero width reads `0`, a width otherwise keeps its unit. */
+const cellMarginValue = (edge: Element): string => {
+  const type = attr(edge, 'type') ?? 'dxa';
+  const width = attr(edge, 'w') ?? '0';
+  return type === 'nil' || Number(width) === 0 ? '0' : `${width}${type}`;
+};
+
+/** Whether a border collection draws a line: an edge whose `w:val` is neither `none` nor `nil`. */
+const collectionDraws = (collection: Element): boolean =>
+  elementChildren(collection).some((edge) => !['none', 'nil'].includes(attr(edge, 'val') ?? ''));
+
+/**
+ * What the default table style (`w:default` on a `w:type="table"` style) can
+ * draw on a table that names no style of its own, over its whole style
+ * hierarchy: the style and each style it is `w:basedOn`, a cycle ending the
+ * walk. A border collection anywhere in a style (its conditional formats
+ * included) that draws a line counts, so a border that might show is never
+ * read as no line. A table that names a style of its own (`w:tblStyle`) is
+ * judged by that element instead, as its signature keeps it.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.4.38
+ * @conformance ECMA-376 edition 5, Part 1 § 17.7.2
+ */
+function defaultTableStyleBorders(stylesXml: string | null): DefaultTableStyleBorders {
+  const found: DefaultTableStyleBorders = { tableEdges: false, cellBorders: false, cellMargins: new Map() };
+  if (stylesXml === null) return found;
+  const tableStyles = Array.from(parseXml(stylesXml).getElementsByTagNameNS(W, 'style')).filter((style) => attr(style, 'type') === 'table');
+  const byId = new Map(tableStyles.map((style) => [attr(style, 'styleId') ?? '', style]));
+  const seen = new Set<Element>();
+  let style = tableStyles.find((candidate) => ['1', 'true', 'on'].includes(attr(candidate, 'default') ?? ''));
+  while (style && !seen.has(style)) {
+    seen.add(style);
+    if (Array.from(style.getElementsByTagNameNS(W, 'tblBorders')).some(collectionDraws)) found.tableEdges = true;
+    if (Array.from(style.getElementsByTagNameNS(W, 'tcBorders')).some(collectionDraws)) found.cellBorders = true;
+    for (const edge of childrenOf(child(child(style, 'tblPr'), 'tblCellMar'))) {
+      if (!found.cellMargins.has(canonicalEdge(edge.localName))) found.cellMargins.set(canonicalEdge(edge.localName), cellMarginValue(edge));
+    }
+    const basedOn = child(style, 'basedOn');
+    style = basedOn ? byId.get(attr(basedOn, 'val') ?? '') : undefined;
+  }
+  return found;
+}
+
+/** The `w:tblBorders` edges in schema order, each with the other name the transitional schema gives it. */
+const TABLE_EDGES: ReadonlyArray<readonly [string, string | undefined]> = [
+  ['top', undefined], ['left', 'start'], ['bottom', undefined], ['right', 'end'], ['insideH', undefined], ['insideV', undefined],
+];
+
+/**
+ * What each edge of a table's `w:tblBorders` draws, in schema order: its line,
+ * `none` for an edge with no line (`w:val` `none` or `nil`), and for an edge
+ * left out, what the table style draws there (`style`), or `none` when no
+ * table style draws a border. An omitted edge takes the table style's border
+ * and an explicit "no border" overrides it, so the two read the same only when
+ * no style supplies one: then Word, which drops a created table's all-`none`
+ * borders on save, has not changed the table. `w:start` and `w:end` read as
+ * `w:left` and `w:right`; an edge written under both names with different
+ * lines keeps both, so the conflict reads as a change. Cell borders the
+ * default table style draws win over the table's edges at zero cell spacing,
+ * so they are kept too (`cells(style)`). A table that names its own style
+ * (`w:tblStyle`) keeps its borders as written, under the left and right names.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.4.38
+ * @conformance ECMA-376 edition 5, Part 1 § 17.18.2
+ */
+function tableBordersSignature(tblPr: Element | undefined, style: DefaultTableStyleBorders): string {
+  const borders = child(tblPr, 'tblBorders');
+  if (child(tblPr, 'tblStyle')) return borders ? elementChildren(borders).map((edge) => `${canonicalEdge(edge.localName)}(${attributeSignature(edge)})`).join(' ') : '';
+  const edges = TABLE_EDGES.map(([name, alias]) => {
+    const written = [child(borders, name), alias ? child(borders, alias) : undefined].filter((edge): edge is Element => edge !== undefined);
+    if (written.length === 0) return `${name}(${style.tableEdges ? 'style' : 'none'})`;
+    const lines = [...new Set(written.map((edge) => (['none', 'nil'].includes(attr(edge, 'val') ?? '') ? 'none' : attributeSignature(edge))))];
+    return lines.length === 1 ? `${name}(${lines[0]})` : `${name}(conflict ${lines.join(' | ')})`;
+  });
+  return [...edges, ...(style.cellBorders ? ['cells(style)'] : [])].join(' ');
+}
+
+/**
+ * A table's structure and layout: its properties (but the cell margins Word
+ * adds on save, and its borders read as what each edge draws), its grid
+ * with the column widths, and per row its properties and each cell's
+ * properties (span, merge, width, borders, shading,
+ * alignment), nested tables included. A row's table-property exceptions
+ * (`w:tblPrEx`, borders among them) are kept with the row, as they override
+ * the table's properties for it; `w:tblLook`, display metadata, is left out,
+ * and of its cell margins only those that differ from the margin the default
+ * table style gives (else none): Word for Mac 16 writes a row's top and
+ * bottom margins on save of an unedited table, at the Normal Table style's
+ * values. A row margin is not matched against the table's own
+ * `w:tblCellMar`, which the signature leaves out, so a margin edited on the
+ * table and the row together is still read.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.4.60
+ */
+function tableSignature(table: Element, defaultStyle: DefaultTableStyleBorders): string {
   const grid = child(table, 'tblGrid');
   const columns = grid ? elementChildren(grid).filter((node) => isW(node, 'gridCol')).map((column) => attr(column, 'w') ?? '').join(',') : '';
   const properties = (element: Element | undefined, skip: readonly string[] = []): string => (element
@@ -452,7 +559,11 @@ function tableSignature(table: Element): string {
       .map((node) => `${node.localName}(${[attributeSignature(node), ...elementChildren(node).map((inner) => `${inner.localName}(${attributeSignature(inner)})`)].filter(Boolean).join(' ')})`).join(';')
     : '');
   // Word for Mac 16 writes w:tblCellMar on save of an unedited create table, and w:tblLook is display metadata: neither is an edit.
-  const tableProperties = properties(child(table, 'tblPr'), ['tblLook', 'tblCellMar']);
+  const tblPr = child(table, 'tblPr');
+  const tableProperties = `${properties(tblPr, ['tblLook', 'tblCellMar', 'tblBorders'])};borders(${tableBordersSignature(tblPr, defaultStyle)})`;
+  // The margin the default table style gives a cell on an edge, else none. The table's own w:tblCellMar is left out of
+  // the signature (Word writes it on save), so a row margin that only matched it could hide an edit made at both levels.
+  const styleMargin = (edge: string): string => defaultStyle.cellMargins.get(edge) ?? '0';
   const rows: string[] = [];
   const rowsOf = (container: Element): Element[] => elementChildren(container).flatMap((node: Element): Element[] => {
     if (node.namespaceURI !== W) return [];
@@ -465,16 +576,22 @@ function tableSignature(table: Element): string {
       const span = child(tcPr, 'gridSpan');
       const vMerge = child(tcPr, 'vMerge');
       const hMerge = child(tcPr, 'hMerge');
-      const nested = elementChildren(cell).filter((node) => isW(node, 'tbl')).map(tableSignature);
+      const nested = elementChildren(cell).filter((node) => isW(node, 'tbl')).map((node) => tableSignature(node, defaultStyle));
       const rest = properties(tcPr, ['gridSpan', 'vMerge', 'hMerge']);
       return `${span ? attr(span, 'val') : '1'}${vMerge ? `v${attr(vMerge, 'val') ?? 'continue'}` : ''}${hMerge ? `h${attr(hMerge, 'val') ?? 'continue'}` : ''}${rest ? `{${rest}}` : ''}${nested.length ? `[${nested.join(',')}]` : ''}`;
     });
-    rows.push(`${properties(child(row, 'trPr'))}<${cells.join(' ')}>`);
+    // A row's table-property exceptions (w:tblPrEx) override the table's own for that row, borders and cell margins included.
+    const tblPrEx = child(row, 'tblPrEx');
+    const rowMargins = childrenOf(child(tblPrEx, 'tblCellMar'))
+      .filter((edge) => cellMarginValue(edge) !== styleMargin(canonicalEdge(edge.localName)))
+      .map((edge) => `${canonicalEdge(edge.localName)}(${cellMarginValue(edge)})`);
+    const exceptions = [properties(tblPrEx, ['tblLook', 'tblCellMar']), ...(rowMargins.length ? [`tblCellMar(${rowMargins.join(' ')})`] : [])].filter(Boolean).join(';');
+    rows.push(`${exceptions ? `ex{${exceptions}}` : ''}${properties(child(row, 'trPr'))}<${cells.join(' ')}>`);
   }
   return `${tableProperties}|${columns}|${rows.join('/')}`;
 }
 
-type NumberingLevel = { start: number; format: string; text: string; restart?: number; legal: boolean; shape: string };
+type NumberingLevel = { start: number; format: string; text: string; restart?: number; legal: boolean; suffix: string; shape: string };
 
 /** The levels of each `w:num`, with its overrides applied, and the abstract definition it counts with. */
 function readNumbering(xml: string | null): Map<string, { abstract: string; levels: Map<number, NumberingLevel>; starts: Map<number, number> }> {
@@ -492,6 +609,7 @@ function readNumbering(xml: string | null): Map<string, { abstract: string; leve
       text: value('lvlText') ?? '',
       ...(restart !== null ? { restart: Number(restart) } : {}),
       legal: on(child(lvl, 'isLgl')),
+      suffix: value('suff') ?? 'tab',
       // The label's look: justification, suffix, the level's paragraph properties and its run formatting.
       shape: `${value('lvlJc') ?? ''}|${value('suff') ?? 'tab'}|${ind ? attributeSignature(ind) : ''}|${paragraphPropertySignature(pPr)}|${child(lvl, 'rPr') ? runFormatSignature(wrapRunProperties(child(lvl, 'rPr')!)) : ''}`,
     };
@@ -517,6 +635,15 @@ function readNumbering(xml: string | null): Map<string, { abstract: string; leve
     out.set(attr(num, 'numId') ?? '', { abstract, levels, starts });
   }
   return out;
+}
+
+/**
+ * The format a level placeholder shows in: under legal numbering (`w:isLgl`)
+ * Arabic numerals, which keep a zero-padded level's padding, as Word shows
+ * "Section 1.01" under an upper-Roman Article.
+ */
+function legalFormat(legal: boolean, format: string): string {
+  return legal && format !== 'decimalZero' ? 'decimal' : format;
 }
 
 function formatNumber(value: number, format: string): string {
@@ -545,16 +672,28 @@ function formatNumber(value: number, format: string): string {
  * abstract definition, a `w:startOverride` restarting it where its `w:num` is
  * first used, and a level restarting after a higher one. A model, not Word
  * itself, but it reads every input that shapes a label, so two documents
- * with the same labels have the same numbering inputs where they show.
+ * with the same labels have the same numbering inputs where they show. Which
+ * level a paragraph shows is docx-core's resolution (its own `w:numPr`, else
+ * its paragraph style chain's, linked back to the style as Word requires),
+ * so a heading numbered by its style, as a `heading-numbers: legal` heading
+ * is, is labelled too and a change to its label (its text or formatting)
+ * shows (#1758). A paragraph's own `w:numPr` that resolves to nothing keeps
+ * an empty label (`w:numId` 0) or an unresolved one.
  */
-function labelParagraphs(paragraphs: readonly Element[], read: PullParagraph[], numbering: ReturnType<typeof readNumbering>): void {
+function labelParagraphs(paragraphs: readonly Element[], read: PullParagraph[], numbering: ReturnType<typeof readNumbering>, models: { styles: StylesModel; numbering: NumberingModel }): void {
   const counters = new Map<string, number[]>();
   const started = new Set<string>();
   for (const [index, paragraph] of paragraphs.entries()) {
-    const numPr = child(child(paragraph, 'pPr'), 'numPr');
-    if (!numPr) continue;
-    const numId = child(numPr, 'numId') ? attr(child(numPr, 'numId')!, 'val') ?? '' : '';
-    const ilvl = Number(child(numPr, 'ilvl') ? attr(child(numPr, 'ilvl')!, 'val') ?? '0' : '0');
+    const direct = child(child(paragraph, 'pPr'), 'numPr');
+    const resolved = resolveParagraphNumbering(paragraph, models.styles, models.numbering);
+    if (!resolved) {
+      if (direct) {
+        const directId = child(direct, 'numId') ? attr(child(direct, 'numId')!, 'val') ?? '' : '';
+        read[index]!.label = directId === '0' ? '' : `?num${directId}`;
+      }
+      continue;
+    }
+    const { numId, ilvl } = resolved;
     const num = numbering.get(numId);
     if (numId === '0' || !num) {
       read[index]!.label = numId === '0' ? '' : `?num${numId}`;
@@ -578,9 +717,43 @@ function labelParagraphs(paragraphs: readonly Element[], read: PullParagraph[], 
       read[index]!.label = `?lvl${ilvl}`;
       continue;
     }
-    const text = level.text.replace(/%([1-9])/gu, (_, n: string) => formatNumber(counter[Number(n) - 1] ?? 0, level.legal ? 'decimal' : levels.get(Number(n) - 1)?.format ?? 'decimal'));
+    const text = level.text.replace(/%([1-9])/gu, (_, n: string) => formatNumber(counter[Number(n) - 1] ?? 0, legalFormat(level.legal, levels.get(Number(n) - 1)?.format ?? 'decimal')));
     read[index]!.label = `${level.format === 'bullet' ? `bullet(${level.text})` : text}|${level.shape}`;
+    if (level.suffix === 'nothing') {
+      read[index]!.labelBreak = true;
+      // Only a line break is the label's; a page or column break there stays text, which pull reports.
+      if (read[index]!.text.startsWith('\n') && leadingBreakType(paragraph) === 'textWrapping') dropLabelBreak(read[index]!);
+    }
   }
+}
+
+/**
+ * Read a line break that directly follows a label with no suffix (`w:suff
+ * w:val="nothing"`) as part of the label's layout, not the paragraph's text:
+ * the break `create` writes after the label of a heading level whose label
+ * stands on a line of its own (`headingFormats` `labelBreak: "line"`,
+ * #1783). The text, its formats and the offsets read against the text (cross-
+ * references, footnote references, fields) lose the break, so an edit to the
+ * heading text pulls as it does without the break; the paragraph's properties
+ * signature records it, so a break removed in Word is still a change pull
+ * reports. Bookmark offsets are compared, never read against the text, so
+ * they keep their raw offsets: a bookmark moved across the break still
+ * differs from the rebuild's. A paragraph with a footnote reference or field
+ * at the very start, before the break, is left as read, since `create` never
+ * writes one there; pull then reports its text as changed.
+ */
+function dropLabelBreak(paragraph: PullParagraph): void {
+  const atStart = paragraph.crossReferences.some((reference) => reference.offset === 0)
+    || paragraph.footnoteReferences.includes(0)
+    || paragraph.fieldPositions.some((position) => position.startsWith('0:'));
+  if (atStart) return;
+  const shift = (offset: number) => offset - 1;
+  paragraph.text = paragraph.text.slice(1);
+  paragraph.formats = paragraph.formats.slice(1);
+  paragraph.properties = `${paragraph.properties}|labelBreak`;
+  paragraph.crossReferences = paragraph.crossReferences.map((reference) => ({ ...reference, offset: shift(reference.offset) }));
+  paragraph.footnoteReferences = paragraph.footnoteReferences.map(shift);
+  paragraph.fieldPositions = paragraph.fieldPositions.map((position) => position.replace(/^(\d+)/u, (offset) => String(shift(Number(offset)))));
 }
 
 function countElements(roots: readonly Element[], names: readonly string[], into: Record<string, number>): void {
@@ -778,10 +951,16 @@ export async function readPullDocx(buffer: Buffer): Promise<PullDocx> {
   const body = document.getElementsByTagNameNS(W, 'body').item(0);
   if (!body) throw new DocxMarkdocError('PULL_UNREADABLE_DOCX', 'The DOCX has no w:body.');
   const bodyElements: Element[] = [];
-  const tables: string[] = [];
-  const paragraphs = readBlocks(body, [], false, bodyElements, tables);
+  const tableElements: Element[] = [];
+  const paragraphs = readBlocks(body, [], false, bodyElements, tableElements);
+  const stylesXml = await readOptional('word/styles.xml');
+  const defaultStyle = defaultTableStyleBorders(stylesXml);
+  const tables = tableElements.map((table) => tableSignature(table, defaultStyle));
   const numberingXml = await readOptional('word/numbering.xml');
-  labelParagraphs(bodyElements, paragraphs, readNumbering(numberingXml));
+  labelParagraphs(bodyElements, paragraphs, readNumbering(numberingXml), {
+    styles: parseStylesXml(stylesXml === null ? null : parseXml(stylesXml)),
+    numbering: parseNumberingXml(numberingXml === null ? null : parseXml(numberingXml)),
+  });
 
   const relsXml = await readOptional('word/_rels/document.xml.rels');
   const targets = new Map(relsXml === null ? [] : Array.from(parseXml(relsXml).getElementsByTagName('Relationship'))
@@ -831,7 +1010,8 @@ export async function readPullDocx(buffer: Buffer): Promise<PullDocx> {
     // Its fields too, each with where it reads: a cross-reference retargeted or moved keeps the note's text.
     const read = note ? readBlocks(note, []) : [];
     noteParagraphs.push(...read);
-    return read.map((paragraph) => `${paragraph.text}|${paragraph.properties}|${runLengths(paragraph.formats)}|${fieldPlacement(paragraph)}`);
+    // What follows its number too, by its markup: a tab typed as text reads the same as a w:tab but is not one.
+    return [...(note ? [`separator=${footnoteNumberSeparator(note)}`] : []), ...read.map((paragraph) => `${paragraph.text}|${paragraph.properties}|${runLengths(paragraph.formats)}|${fieldPlacement(paragraph)}`)];
   });
   const storyParagraphs = [...headers, ...footers, ...firstPage.flatMap((slots) => (slots ? [slots.header, slots.footer] : []))].flatMap((story) => story ?? []);
   const referenceTargets = [...new Set([...paragraphs, ...noteParagraphs, ...storyParagraphs]
@@ -876,7 +1056,7 @@ export async function readPullDocx(buffer: Buffer): Promise<PullDocx> {
     unsupported,
     footnotes,
     referenceTargets,
-    ...readStyles(await readOptional('word/styles.xml')),
+    ...readStyles(stylesXml),
     tables,
     evenPageStories,
     evenAndOddHeaders,

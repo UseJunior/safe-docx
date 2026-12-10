@@ -27,7 +27,8 @@ for them with the same alarming opt-in compile uses (#1708).
   rationale comments. No mode, and no frontmatter key, renders an internal
   note:
   - `comments`: each external-facing note becomes a native Word comment whose
-    range is exactly the anchor text (one comment per note; several notes on
+    range is exactly the anchor text, without whitespace at its edges, which
+    stays in the body beside it (one comment per note; several notes on
     one anchor give overlapping comments over the same text). Internal notes
     are added only with `--dangerously-include-internal-comments`, which only
     comments mode takes, and then every output's name gains
@@ -36,8 +37,8 @@ for them with the same alarming opt-in compile uses (#1708).
     date the frontmatter `date` (else the creation epoch), so builds stay
     byte-deterministic.
   - `footnotes`: internal notes are dropped; each external-facing note
-    becomes a footnote whose reference sits right after the anchor text,
-    opened by a lead-in. The style profile sets the lead-in text
+    becomes a footnote whose reference sits right after the anchor text
+    (before any whitespace that ends the anchor), opened by a lead-in. The style profile sets the lead-in text
     (`noteLeadIn`, default `Note to Draft:`, empty for none) and its style
     (`noteLeadInStyle`: `bold` (default), `italic`, `bold-italic`, `plain`).
     This reuses the `{% footnote %}`/`{% fnref /%}` path: the notes are
@@ -63,9 +64,10 @@ for them with the same alarming opt-in compile uses (#1708).
   anchor is almost always a mistyped id and create has no warning channel), a
   malformed rationale (`INVALID_RATIONALE`: missing or miscased attribute,
   misspelt attribute, non-text content, not at the top level), a malformed or
-  misplaced anchor (`INVALID_NTD`: nested anchors, an anchor inside a
+  misplaced anchor (`INVALID_NTD`: an anchor inside a
   footnote, fill-in, literal text, TC entry or signer, content other than text,
-  bold, italic, underline and small caps), and the opt-in outside comments
+  bold, italic, underline, small caps, nested anchors (#1755) and
+  cross-references (#1776)), and the opt-in outside comments
   mode (`INVALID_NOTES_MODE`).
 - **Verification:** the certificate gains a `notes` check, read from a fresh
   parse of the source and never from the lowering. It confirms each rendered
@@ -114,4 +116,8 @@ for them with the same alarming opt-in compile uses (#1708).
   that a text cross-reference (`show="text"`) shows (`INVALID_NTD`), because
   what Word shows for a comment range inside a REF result is not measured; comment bodies are plain text (a rationale's paragraphs are
   joined with a space and its bold and italic dropped), while footnote bodies
-  keep bold and italic; `pull` refuses notes sources.
+  keep bold and italic; `pull` refuses notes sources. An anchor may hold an
+  `{% xref /%}` (#1776): it stays a live REF field, which a comment range
+  spans whole (start before the field's begin, end after its end) and a
+  footnote reference follows; the notes check reads each field's number from
+  the source projection.

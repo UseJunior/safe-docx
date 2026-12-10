@@ -17,7 +17,15 @@ import { NOTES_MODES, checkParseErrors, creationError, lineOf, parseCreationFron
  *   notes are always dropped.
  * - `none`: every note is dropped.
  *
- * In every mode the anchor text stays in the body as ordinary text. Attributes
+ * In every mode the anchor text stays in the body as ordinary text, spaces
+ * included. Whitespace at the start or end of an anchor is not part of what
+ * the note covers (#1756): a comment's range and a footnote's reference sit on
+ * the anchor text without it, and the whitespace stays beside them. An anchor
+ * may sit inside another (#1755), at any depth and on the same boundaries:
+ * comment ranges then overlap, and each footnote follows its own anchor. An
+ * anchor may hold a cross-reference (`{% xref /%}`, #1776), which stays a live
+ * REF field inside it: a comment range spans the whole field and a footnote
+ * reference follows it. Attributes
  * of a rationale other than `for` and `visibility` are metadata: kept in the
  * source, never rendered.
  *
@@ -68,7 +76,11 @@ export type SourceRationale = {
 
 export type SourceAnchor = {
   id: string;
-  /** The anchor span's plain text, as the body shows it. */
+  /**
+   * The anchor span's plain text, as the body shows it, except that a
+   * cross-reference it holds (#1776) reads as nothing: its number depends on
+   * the document. {@link anchorShownText} fills it in.
+   */
   text: string;
   line?: number;
   node: MarkdocNode;
@@ -84,8 +96,45 @@ export type SourceNotes = { anchors: SourceAnchor[]; rationales: SourceRationale
 /** A rationale's `for` and `visibility` are its own; any other attribute is metadata. */
 const RATIONALE_KEYS = Object.keys(RATIONALE_ATTRIBUTES);
 
-/** Inline nodes an anchor may hold: text and soft breaks, under bold, italic, underline and small caps. */
+/** Inline nodes an anchor may hold: text, soft breaks and cross-references, under bold, italic, underline and small caps. */
 const ANCHOR_FORMATTING_TAGS = new Set(['u', 'smallcaps']);
+
+/** Whether a node is, or holds, a cross-reference, which shows its target's number or text (#1776). */
+function holdsCrossReference(node: MarkdocNode): boolean {
+  return (node.type === 'tag' && node.tag === 'xref') || node.children.some(holdsCrossReference);
+}
+
+/**
+ * The text an anchor shows: its plain text with each cross-reference it holds
+ * (#1776), in document order, read as `shown` gives it, and where in that text
+ * each reference's shown text starts. A number reference with format="section"
+ * shows "Section " before the number, and a bare number with a label (#1780)
+ * its label and one space, as create writes them; the number starts after it.
+ */
+export function anchorShownText(anchor: MarkdocNode, shown: readonly string[]): { text: string; offsets: number[] } {
+  let text = '';
+  const offsets: number[] = [];
+  const visit = (node: MarkdocNode): void => {
+    if (node.type === 'tag' && node.tag === 'xref') {
+      if (node.attributes.show !== 'text' && node.attributes.format === 'section') text += 'Section ';
+      else if (node.attributes.number === 'bare' && typeof node.attributes.label === 'string') text += `${node.attributes.label} `;
+      offsets.push(text.length);
+      text += shown[offsets.length - 1] ?? '';
+      return;
+    }
+    if (node.type === 'text') text += String(node.attributes.content ?? '');
+    else if (node.type === 'softbreak') text += ' ';
+    else node.children.forEach(visit);
+  };
+  anchor.children.forEach(visit);
+  return { text, offsets };
+}
+
+/** How many cross-references an anchor holds, nested anchors included. */
+export function anchorCrossReferences(anchor: MarkdocNode): number {
+  const count = (node: MarkdocNode): number => (node.type === 'tag' && node.tag === 'xref' ? 1 : 0) + node.children.reduce((sum, child) => sum + count(child), 0);
+  return anchor.children.reduce((sum, child) => sum + count(child), 0);
+}
 
 /** Tags whose content cannot hold an anchor: the anchor must sit in plain body text. */
 const NO_ANCHOR_INSIDE = new Set(['footnote', 'fill', 'literal', 'tc', 'xref', 'fnref', 'esign-anchor', 'rationale', 'signer']);
@@ -137,22 +186,29 @@ function misspelt(name: string, known: readonly string[]): string | undefined {
     || (candidate.length >= 4 && distance(fold(candidate), fold(name)) <= Math.min(2, Math.floor(candidate.length / 4))));
 }
 
-/** Check an anchor's content: text and soft breaks under bold, italic, underline or small caps, and some text. */
+/**
+ * Check an anchor's content: text, soft breaks and cross-references under
+ * bold, italic, underline or small caps, and some text (a cross-reference
+ * counts, as it shows its target's number or text). A nested `{% ntd %}`
+ * (#1755) is checked as an anchor of its own when the walk reaches it; an
+ * `{% xref /%}` (#1776) is checked by creation validation like any other.
+ */
 function checkAnchorContent(anchor: MarkdocNode): void {
   const visit = (node: MarkdocNode): void => {
     if (node.type === 'text' || node.type === 'softbreak') return;
+    if (node.type === 'tag' && (node.tag === 'ntd' || node.tag === 'xref')) return;
     if (node.type === 'strong' || node.type === 'em' || (node.type === 'tag' && ANCHOR_FORMATTING_TAGS.has(node.tag ?? ''))) {
       node.children.forEach(visit);
       return;
     }
     creationError(
       'INVALID_NTD',
-      `{% ntd %} may hold only text, bold, italic, underline and small caps, not ${node.type === 'tag' ? `{% ${node.tag} %}` : `'${node.type}'`}.`,
+      `{% ntd %} may hold only text, bold, italic, underline, small caps and cross-references ({% xref %}), not ${node.type === 'tag' ? `{% ${node.tag} %}` : `'${node.type}'`}.`,
       anchor,
     );
   };
   anchor.children.forEach(visit);
-  if (!plainText(anchor).trim()) creationError('INVALID_NTD', '{% ntd %} needs anchor text, such as {% ntd id="term" %}within 30 days{% /ntd %}.', anchor);
+  if (!plainText(anchor).trim() && !holdsCrossReference(anchor)) creationError('INVALID_NTD', '{% ntd %} needs anchor text, such as {% ntd id="term" %}within 30 days{% /ntd %}.', anchor);
 }
 
 /** A rationale's content: paragraphs of text, soft breaks, bold and italic. */
@@ -180,8 +236,8 @@ function rationaleParagraphs(tag: MarkdocNode): MarkdocNode[][] {
 
 /**
  * Read and check a source's notes to draft without changing the tree. Fails
- * closed on an anchor without an id, a duplicate id, an anchor inside another
- * anchor or outside plain body text, a rationale away from the top level, a
+ * closed on an anchor without an id, a duplicate id, an anchor outside plain
+ * body text (an anchor inside another anchor is allowed, #1755), a rationale away from the top level, a
  * rationale whose `for` names no anchor, an anchor no rationale attaches to,
  * and a missing, misspelt or wrongly cased `for` or `visibility` (validated
  * against compile's rationale schema).
@@ -198,13 +254,12 @@ export function readSourceNotes(ast: MarkdocNode): SourceNotes {
     const tag = rationaleTag(node);
     if (tag) topLevelRationales.add(tag);
   }
-  const visit = (node: MarkdocNode, blocked: string | null, inAnchor: boolean, target: string | null = null): void => {
+  const visit = (node: MarkdocNode, blocked: string | null, target: string | null = null): void => {
     if (node.type === 'tag' && node.tag === 'rationale') {
       if (!topLevelRationales.has(node)) creationError('INVALID_RATIONALE', '{% rationale %} must stand at the top level, as a block of its own.', node);
       return;
     }
     if (node.type === 'tag' && node.tag === 'ntd') {
-      if (inAnchor) creationError('INVALID_NTD', '{% ntd %} cannot contain another {% ntd %}.', node);
       if (blocked) creationError('INVALID_NTD', `{% ntd %} cannot appear inside {% ${blocked} %}.`, node);
       const id = node.attributes.id;
       if (typeof id !== 'string' || !ID_RE.test(id)) creationError('INVALID_NTD', '{% ntd %} requires id="…": letters, digits, ".", "_" or "-", such as id="delivery-term".', node);
@@ -214,15 +269,15 @@ export function readSourceNotes(ast: MarkdocNode): SourceNotes {
       if (anchors.some((anchor) => anchor.id === id)) creationError('DUPLICATE_NTD_ID', `{% ntd id="${id}" %} is used more than once; each anchor needs its own id.`, node);
       checkAnchorContent(node);
       anchors.push({ id, text: plainText(node), ...(lineOf(node) === undefined ? {} : { line: lineOf(node)! }), node, ...(target === null ? {} : { target }), rationales: [] });
-      node.children.forEach((child) => visit(child, blocked, true, target));
+      node.children.forEach((child) => visit(child, blocked, target));
       return;
     }
     const nowBlocked = node.type === 'tag' && NO_ANCHOR_INSIDE.has(node.tag ?? '') ? node.tag! : blocked;
     // Each heading and list item is its own bookmark target (or none): a nested item does not inherit its parent's.
     const nowTarget = node.type === 'heading' || node.type === 'item' ? (typeof node.attributes.id === 'string' ? node.attributes.id : null) : target;
-    node.children.forEach((child) => visit(child, nowBlocked, inAnchor, nowTarget));
+    node.children.forEach((child) => visit(child, nowBlocked, nowTarget));
   };
-  ast.children.forEach((node) => visit(node, null, false));
+  ast.children.forEach((node) => visit(node, null));
 
   for (const node of ast.children) {
     const tag = rationaleTag(node);
@@ -358,7 +413,14 @@ export function applyCreationNotes(
     current.children.forEach(collectTargets);
   };
   collectTargets(ast);
+  // Comment texts in document order, whatever order the anchors are rewritten in.
   for (const anchor of notes.anchors) {
+    const rendered = anchor.rationales.filter((rationale) => noteRendering(rationale, settings) === 'comment');
+    if (rendered.length > 0) comments.set(anchor.id, rendered.map((rationale) => rationale.paragraphs.join(' ')));
+  }
+  // Innermost anchors first (#1755): a nested anchor is trimmed or unwrapped before the anchor holding it, so the
+  // whitespace it moves out of itself is still inside the outer anchor and the outer trim moves it out in turn.
+  for (const anchor of [...notes.anchors].reverse()) {
     const rendered = anchor.rationales.filter((rationale) => noteRendering(rationale, settings) !== null);
     if (settings.mode === 'comments' && rendered.length > 0 && anchor.target !== undefined && textTargets.has(anchor.target)) {
       creationError(
@@ -368,10 +430,13 @@ export function applyCreationNotes(
       );
     }
     if (settings.mode === 'comments' && rendered.length > 0) {
-      comments.set(anchor.id, rendered.map((rationale) => rationale.paragraphs.join(' ')));
+      // The comment covers the anchor text without its edge whitespace, which stays in the body beside it (#1756).
+      const { leading, trailing } = trimAnchorEdges(anchor.node);
+      if (leading.length > 0 || trailing.length > 0) replaceInParent(ast, anchor.node, [...leading, anchor.node, ...trailing]);
       continue;
     }
-    // Footnote mode puts one reference mark per note right after the anchor text; otherwise the text stands alone.
+    // Footnote mode puts one reference mark per note right after the anchor text, before any whitespace that ends
+    // the anchor (#1756); otherwise the text stands alone.
     const marks = settings.mode === 'footnotes'
       ? rendered.map((rationale, index) => {
         const id = noteFootnoteId(anchor.id, index);
@@ -380,7 +445,12 @@ export function applyCreationNotes(
         return node('tag', { id }, [], anchor.node.lines, 'fnref');
       })
       : [];
-    replaceInParent(ast, anchor.node, [...anchor.node.children, ...marks]);
+    if (marks.length === 0) {
+      replaceInParent(ast, anchor.node, [...anchor.node.children]);
+      continue;
+    }
+    const { leading, trailing } = trimAnchorEdges(anchor.node);
+    replaceInParent(ast, anchor.node, [...leading, ...anchor.node.children, ...marks, ...trailing]);
   }
   const children: MarkdocNode[] = [];
   ast.children.forEach((child, index) => {
@@ -437,4 +507,65 @@ function replaceInParent(root: MarkdocNode, target: MarkdocNode, replacement: Ma
     return current.children.some(visit);
   };
   if (!visit(root)) throw new Error('a {% ntd %} anchor was not found in its tree');
+}
+
+/** Formatting an anchor may hold, which an edge's whitespace is split out of with the formatting it has. */
+function isFormattingWrapper(current: MarkdocNode): boolean {
+  return current.type === 'strong' || current.type === 'em' || (current.type === 'tag' && ANCHOR_FORMATTING_TAGS.has(current.tag ?? ''));
+}
+
+/**
+ * Whether an inline node shows only whitespace (a soft break shows as a space), as `String.prototype.trim` reads it.
+ * A cross-reference (#1776) is never blank, nor is formatting around one: it shows its target's number or text.
+ */
+function isBlank(current: MarkdocNode): boolean {
+  return (current.type === 'text' || current.type === 'softbreak' || isFormattingWrapper(current)) && !plainText(current).trim() && !holdsCrossReference(current);
+}
+
+/**
+ * Move the whitespace at the start of `children` out of them, in place, and
+ * return it as nodes of its own: blank text, soft breaks and blank formatting
+ * whole; a text node's leading spaces split from its text; and, inside the
+ * first formatting node, its own leading whitespace under a copy of that
+ * formatting. The node holding the rest keeps its identity. `end` reads from
+ * the end instead, returning the trailing whitespace in document order.
+ */
+function takeEdgeWhitespace(children: MarkdocNode[], end: 'start' | 'end'): MarkdocNode[] {
+  const taken: MarkdocNode[] = [];
+  const keep = (nodes: MarkdocNode[]) => (end === 'start' ? taken.push(...nodes) : taken.unshift(...nodes));
+  while (children.length > 0) {
+    const edge = end === 'start' ? 0 : children.length - 1;
+    const current = children[edge]!;
+    if (isBlank(current)) {
+      children.splice(edge, 1);
+      keep([current]);
+      continue;
+    }
+    if (current.type === 'text') {
+      const content = String(current.attributes.content ?? '');
+      const space = (end === 'start' ? /^\s+/u : /\s+$/u).exec(content)?.[0] ?? '';
+      if (space) {
+        current.attributes.content = end === 'start' ? content.slice(space.length) : content.slice(0, content.length - space.length);
+        keep([node('text', { ...current.attributes, content: space }, [], current.lines)]);
+      }
+    } else if (isFormattingWrapper(current)) {
+      const inner = takeEdgeWhitespace(current.children, end);
+      if (inner.length > 0) keep([node(current.type, { ...current.attributes }, inner, current.lines, current.tag)]);
+    }
+    break;
+  }
+  return taken;
+}
+
+/**
+ * Trim an anchor to its text without edge whitespace (#1756), in place: the
+ * anchor node keeps its identity and its trimmed content, and the whitespace
+ * that led and ended it is returned to stand in the body beside it, so the
+ * body text is unchanged while a comment range or footnote reference sits on
+ * the trimmed text. Each anchor is trimmed on its own.
+ */
+function trimAnchorEdges(anchor: MarkdocNode): { leading: MarkdocNode[]; trailing: MarkdocNode[] } {
+  const leading = takeEdgeWhitespace(anchor.children, 'start');
+  const trailing = takeEdgeWhitespace(anchor.children, 'end');
+  return { leading, trailing };
 }

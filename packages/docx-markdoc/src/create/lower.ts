@@ -4,12 +4,15 @@ import { createMarkdocxRenderer, type RenderApi } from '../markdocx/engine.js';
 import {
   CREATION_STYLE,
   FIRST_SIGNER_BEFORE_PT,
+  HEADING_FORMAT_LEVELS,
   HOUSE_PARAGRAPH_STYLE_IDS,
   PAGE_HEIGHT_TWIPS,
   PAGE_WIDTH_TWIPS,
   TOC_STYLES,
   creationDefaults,
   creationStyles,
+  FOOTNOTE_SEPARATOR_TEXT,
+  footnoteTextStyle,
   paragraphStyleId,
   resolveCreationProfile,
   styleAlignment,
@@ -24,6 +27,7 @@ import { CreationTheme, creationPlugins } from './theme.js';
 import { findBareReferenceText, resolveBareReferences, type BareCrossReference } from './bare-references.js';
 import { applyCreationNotes, noteRendering, sourceHasNotes, stripCreationNotes, type AppliedNotes, type CreationNotesOptions, type CreationNotesSettings } from './notes.js';
 import { CreationErrorCollector } from './creation-errors.js';
+import { headingFormatLevel, runInHeadingJoins, type RunInHeadingWarning } from './run-in-headings.js';
 import {
   FIRST_PAGE_NONE,
   PARSE_ERRORS_NOT_RUN,
@@ -125,7 +129,7 @@ export function paragraphLayoutToken(paragraph: Pick<ParagraphSpec, 'styleId' | 
   return parts.length > 0 ? parts.join(' ') : null;
 }
 
-/** The space docx-core writes between a note's number and its text. */
+/** The space docx-core writes between a note's number and its text unless the note asks for a tab or nothing. */
 export const FOOTNOTE_MARK_SPACE = ' ';
 
 export type CreationBlockKind =
@@ -159,10 +163,30 @@ export type CreationLowering = {
    * Empty unless the lowering ran with `scanBareReferences` (`--warn-on-bare-xref` or `--fail-on-bare-xref`, #1741).
    */
   bareReferences: BareCrossReference[];
+  /**
+   * `RUN_IN_HEADING_STANDS_ALONE` warnings (#1782): each heading of a level the style profile runs in that stands
+   * alone instead, and why. They never change the document; see `run-in-headings.ts`.
+   */
+  runInHeadings: RunInHeadingWarning[];
+  /**
+   * Present with `{% toc page-numbers=true /%}` (#1781): how many entries the table of contents lists, and the page
+   * number cached in each entry's PAGEREF field, in entry order, or null when none was supplied (each result is then
+   * empty until the reader updates fields).
+   */
+  tableOfContentsPages?: { entries: number; cached: string[] | null; line?: number };
 };
 
-/** Options of {@link lowerCreationMarkdoc} that change what it reports, never what it renders. */
+/**
+ * Options of {@link lowerCreationMarkdoc}. Each changes what it reports, never what it renders, except
+ * `tableOfContentsPages`, which supplies the page numbers a page-numbered table of contents caches.
+ */
 export type CreationLoweringOptions = {
+  /**
+   * With `{% toc page-numbers=true /%}` (#1781): the page number each table-of-contents entry's PAGEREF field
+   * caches, in entry order, as a reader shows it (in the numerals of the entry's section). create measures them from
+   * its LibreOffice render; without them every cached result is empty. There must be one per entry.
+   */
+  tableOfContentsPages?: readonly string[];
   /**
    * `--warn-on-bare-xref` and `--fail-on-bare-xref` (#1741): scan the source for section and article references
    * typed as plain text and report them in `bareReferences`. Off by default,
@@ -222,11 +246,14 @@ function paragraphsOf(blocks: BlockSpec[]): ParagraphSpec[] {
  * numbered target) and its text (for every target). A numbered target also
  * has its list (`numId`), the value of each of its levels, and the parts of
  * its full number with the level each stands for, so a relative number can
- * drop the leading parts it shares with where the reference sits.
+ * drop the leading parts it shares with where the reference sits. `bare`,
+ * for a target numbered by the heading definition, is the full number
+ * without the word of its heading label ("1.01" for "Section 1.01").
  */
 type ReferenceText = {
   full?: string;
   paragraph?: string;
+  bare?: string;
   text: string;
   numId?: string;
   values?: number[];
@@ -309,11 +336,13 @@ function runText(runs: InlineSpec[], references: ReferenceTexts = NO_REFERENCES,
     if (run.kind === 'tab') return '\t';
     if (run.kind === 'break') return '\n';
     if (run.kind === 'footnote' || run.kind === 'tableOfContentsEntry' || run.kind === 'commentRange') return '';
+    if (run.kind === 'pageReference') return run.cachedResult;
     if (run.kind === 'crossReference') {
       const target = references.texts.get(run.bookmark);
       const shown = run.show === 'text' ? target?.text
         : run.number === 'paragraph' ? target?.paragraph
         : run.number === 'relative' ? (target ? relativeText(target, position) : undefined)
+        : run.number === 'bare' ? target?.bare
         : target?.full;
       if (shown === undefined) throw new Error(`cross-reference to '${run.bookmark}' has no ${run.show === 'text' ? 'target' : 'numbered target'} in the lowering`);
       return shown;
@@ -341,19 +370,22 @@ function roman(n: number): string {
  * or as "ARTICLE II(b)" when no Section has been numbered under the Article
  * since it began (Word passes over a level shown at its start value). The
  * paragraph form of a heading is its whole label; of a clause, its own "(b)".
+ * The bare form (`\w \t`) is the full number without the words "ARTICLE "
+ * and "Section ": "II", "2.06", "2.06(b)(ii)".
  */
-function headingReferenceText(values: readonly number[], ilvl: number, sectionNumbered: boolean): { full: string; paragraph: string; parts: Array<{ level: number; text: string }> } {
-  const own = [
-    `ARTICLE ${roman(values[0]!).toUpperCase()}`,
-    `Section ${values[0]}.${String(values[1]).padStart(2, '0')}`,
+function headingReferenceText(values: readonly number[], ilvl: number, sectionNumbered: boolean): { full: string; paragraph: string; bare: string; parts: Array<{ level: number; text: string }> } {
+  const numbers = [
+    roman(values[0]!).toUpperCase(),
+    `${values[0]}.${String(values[1]).padStart(2, '0')}`,
     `(${letters(values[2]!)})`,
     `(${roman(values[3]!)})`,
     `(${letters(values[4]!).toUpperCase()})`,
   ];
-  if (ilvl < HEADING_CLAUSE_ILVL) return { full: own[ilvl]!, paragraph: own[ilvl]!, parts: [{ level: ilvl, text: own[ilvl]! }] };
+  const own = [`ARTICLE ${numbers[0]!}`, `Section ${numbers[1]!}`, ...numbers.slice(HEADING_CLAUSE_ILVL)];
+  if (ilvl < HEADING_CLAUSE_ILVL) return { full: own[ilvl]!, paragraph: own[ilvl]!, bare: numbers[ilvl]!, parts: [{ level: ilvl, text: own[ilvl]! }] };
   const context = sectionNumbered ? 1 : 0;
   const parts = [{ level: context, text: own[context]! }, ...own.slice(HEADING_CLAUSE_ILVL, ilvl + 1).map((text, index) => ({ level: HEADING_CLAUSE_ILVL + index, text }))];
-  return { full: parts.map((part) => part.text).join(''), paragraph: own[ilvl]!, parts };
+  return { full: parts.map((part) => part.text).join(''), paragraph: own[ilvl]!, bare: [numbers[context]!, ...numbers.slice(HEADING_CLAUSE_ILVL, ilvl + 1)].join(''), parts };
 }
 
 /**
@@ -495,7 +527,8 @@ function projectBlocks(blocks: BlockSpec[], out: BlockProjection = { paragraphs:
       if (run.kind === 'footnote') {
         out.footnoteReferences.push({ paragraph: out.paragraphs.length, offset });
         // A footnote has no list position: a relative reference in it shows the full number.
-        out.footnotes.push(run.blocks.map((paragraph, index) => (index === 0 ? FOOTNOTE_MARK_SPACE : '') + runText(paragraph.runs, references)));
+        // The first paragraph opens with what follows the note's number: the space, a tab, or nothing.
+        out.footnotes.push(run.blocks.map((paragraph, index) => (index === 0 ? FOOTNOTE_SEPARATOR_TEXT[run.numberSeparator ?? 'space'] : '') + runText(paragraph.runs, references)));
       }
       offset += runText([run], references, position).length;
     }
@@ -649,10 +682,22 @@ function sectionPageNumbering(footer: FooterDeclaration | undefined, start: numb
  * the `toc n` style of its level, its text the entry's. This is what Word
  * and LibreOffice list when they update a `TOC \f \l "1-3" \n` field: the
  * TC entries' text, without page numbers.
+ *
+ * With `page-numbers=true` (#1781) the field is `TOC \f \l "1-3"`, each
+ * paragraph holding a TC entry gets a hidden `_Toc` bookmark (numbered in
+ * document order), and each entry's text is followed by a tab, which the
+ * style's right tab leads with dots to the margin, and a PAGEREF field to
+ * its paragraph's bookmark, caching `pages[i]` (empty without pages). The
+ * bookmark encloses the paragraph from its start, so the number is the page
+ * where the heading starts.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.16.5.68
+ * @conformance ECMA-376 edition 5, Part 1 § 17.16.5.45
  */
-function fillTableOfContents(sections: SectionSpec[], theme: CreationTheme, references: ReferenceTexts): { placeholder: ParagraphSpec; paragraphs: ParagraphSpec[] } | undefined {
+function fillTableOfContents(sections: SectionSpec[], theme: CreationTheme, references: ReferenceTexts, pageNumbers = false, pages?: readonly string[]): { placeholder: ParagraphSpec; paragraphs: ParagraphSpec[] } | undefined {
   if (!theme.tableOfContents) return undefined;
-  const entries: Array<{ text: string; level: number }> = [];
+  const entries: Array<{ text: string; level: number; bookmark?: string }> = [];
+  const bookmarks = new Map<ParagraphSpec, string>();
   let placeholder: { blocks: BlockSpec[]; index: number } | undefined;
   const visit = (blocks: BlockSpec[]) => {
     blocks.forEach((block, index) => {
@@ -665,19 +710,28 @@ function fillTableOfContents(sections: SectionSpec[], theme: CreationTheme, refe
         if (run.kind !== 'tableOfContentsEntry') continue;
         const label = theme.numberedEntries.has(run) ? references.labels?.get(block) : undefined;
         if (label !== undefined) run.text = `${label} ${run.text}`;
-        entries.push({ text: run.text, level: run.level });
+        if (pageNumbers && !bookmarks.has(block)) {
+          const name = `_Toc${String(bookmarks.size + 1).padStart(9, '0')}`;
+          bookmarks.set(block, name);
+          block.tableOfContentsBookmark = name;
+        }
+        entries.push({ text: run.text, level: run.level, ...(pageNumbers ? { bookmark: bookmarks.get(block)! } : {}) });
       }
     });
   };
   for (const section of sections) visit(section.blocks);
   if (!placeholder) throw new Error('a {% toc /%} did not render its placeholder');
+  if (pages && pages.length !== entries.length) throw new Error(`the table of contents lists ${entries.length} entries but ${pages.length} page numbers were supplied`);
   // Validation requires at least one entry.
   const paragraphs: ParagraphSpec[] = entries.map((entry, index) => ({
     kind: 'paragraph',
     styleId: TOC_STYLES[entry.level - 1]!,
-    runs: [{ kind: 'text', text: entry.text }],
+    runs: [
+      { kind: 'text', text: entry.text },
+      ...(entry.bookmark === undefined ? [] : [{ kind: 'tab' as const }, { kind: 'pageReference' as const, bookmark: entry.bookmark, cachedResult: pages?.[index] ?? '' }]),
+    ],
     ...(index === 0 || index === entries.length - 1
-      ? { tableOfContents: { ...(index === 0 ? { opens: { levels: { from: 1, to: TOC_STYLES.length } } } : {}), ...(index === entries.length - 1 ? { closes: true as const } : {}) } }
+      ? { tableOfContents: { ...(index === 0 ? { opens: { levels: { from: 1, to: TOC_STYLES.length }, ...(pageNumbers ? { pageNumbers: true as const } : {}) } } : {}), ...(index === entries.length - 1 ? { closes: true as const } : {}) } }
       : {}),
   }));
   const replaced = placeholder.blocks[placeholder.index] as ParagraphSpec;
@@ -826,11 +880,17 @@ export function lowerCreationMarkdoc(source: string, profileInput?: unknown, not
     ...(frontmatter.headingNumbers ? { headingNumbers: frontmatter.headingNumbers } : {}),
     ...(failedKeys.has('heading-numbers') ? { headingNumbersUnread: true } : {}),
     ...(profile.paragraphStyles ? { paragraphStyles: profile.paragraphStyles } : {}),
+    textWidthTwips: textWidthTwips(profile),
+    labelBreakLevels: HEADING_FORMAT_LEVELS.filter((level) => profile.headingFormats?.[level]?.labelBreak === 'line'),
   }, errors);
   collectBlockSequenceErrors(ast.children, errors);
   if (errors.failed || notes === undefined) return failed();
   normalizeSoftBreaks(ast);
   trimAnnotationSpace(ast);
+  // Run-in headings (#1782): each joins the paragraph after it, which renders into the heading's paragraph.
+  const runIn = runInHeadingJoins(ast.children, profile);
+  const runInHeadingOf = new Map([...runIn.joins].map(([heading, body]) => [body, heading]));
+  const headingEntries = new Map<MarkdocNode, Entry>();
 
   // Footnote bodies render where their {% fnref /%} sits; the blocks
   // themselves add nothing to the body. Validation paired every id.
@@ -841,7 +901,10 @@ export function lowerCreationMarkdoc(source: string, profileInput?: unknown, not
   }
 
   const theme = new CreationTheme(profile, frontmatter.fillIns ?? 'markup', frontmatter.headingNumbers);
-  theme.tableOfContents = ast.children.some((node) => (node.type === 'tag' ? node : soleInlineTag(node))?.tag === 'toc');
+  const tocTag = ast.children.map((node) => (node.type === 'tag' ? node : soleInlineTag(node))).find((tag) => tag?.tag === 'toc');
+  theme.tableOfContents = tocTag !== undefined;
+  // `{% toc page-numbers=true /%}` (#1781): a page number after each entry, cached from options.tableOfContentsPages.
+  const tocPageNumbers = tocTag?.attributes['page-numbers'] === true;
   // Comments mode: each anchor's comments carry the document's author and creation date, never the clock.
   const createdIso = frontmatter.date ? creationTimestamp(frontmatter.date) : CREATION_EPOCH_ISO;
   const anchorNotes = new Map([...notes.comments].map(([id, texts]) => [id, texts.map((text) => ({ text, ...(frontmatter.author ? { author: frontmatter.author } : {}), dateIso: createdIso }))]));
@@ -892,9 +955,17 @@ export function lowerCreationMarkdoc(source: string, profileInput?: unknown, not
     }
     const blocks = api.renderBlocks([node], { listDepth: 0 });
     bookmarkTargets(node, blocks, targetIds);
+    const runInHeading = runInHeadingOf.get(node);
+    if (runInHeading) {
+      // Only footnote bodies, which make no entry, can sit between a run-in heading and its paragraph.
+      const heading = headingEntries.get(runInHeading)!;
+      theme.joinRunInHeading(heading.blocks[0] as ParagraphSpec, blocks[0] as ParagraphSpec, headingFormatLevel(runInHeading)!);
+      continue;
+    }
     const kind = kindOf(node);
     if (kind === 'title' && titleBlocks === undefined) titleBlocks = blocks;
     current.entries.push({ kind, ...(lineOf(node) === undefined ? {} : { line: lineOf(node)! }), blocks, pageBreakBefore: pendingPageBreak !== null, node: nodeIndex });
+    if (runIn.joins.has(node)) headingEntries.set(node, current.entries.at(-1)!);
     pendingPageBreak = null;
   }
   for (const section of sections) applyNeighbourRules(section, profile);
@@ -912,7 +983,7 @@ export function lowerCreationMarkdoc(source: string, profileInput?: unknown, not
     effective.push({ ...(header ? { header } : {}), ...(footer ? { footer } : {}) });
   }
   const firstPageOff = (index: number) => effective[index]!.header?.first !== undefined || effective[index]!.footer?.first !== undefined;
-  const styles = creationStyles(profile, { header: sections.some((section) => section.header !== undefined), tableOfContents: theme.tableOfContents });
+  const styles = creationStyles(profile, { header: sections.some((section) => section.header !== undefined), tableOfContents: theme.tableOfContents, tableOfContentsPageNumbers: tocPageNumbers });
   const specSections: SectionSpec[] = sections.map((section, index) => {
     const blocks = section.entries.flatMap((entry) => entry.blocks);
     const isFinal = index === sections.length - 1;
@@ -944,7 +1015,7 @@ export function lowerCreationMarkdoc(source: string, profileInput?: unknown, not
   // The numbers xref would show, from the same computation that writes each REF field's cached result.
   const numberedTargets = bareText.length === 0 ? [] : [...references.texts].flatMap(([bookmark, text]) => (text.full === undefined ? [] : [{ id: targetIds.get(bookmark) ?? bookmark, full: text.full }]));
   const bareReferences = resolveBareReferences(bareText, numberedTargets);
-  const toc = fillTableOfContents(specSections, theme, references);
+  const toc = fillTableOfContents(specSections, theme, references, tocPageNumbers, options.tableOfContentsPages);
   if (toc) {
     // The entry that rendered the placeholder holds its paragraphs too, for `paragraphEntries`.
     const entry = sections.flatMap((section) => section.entries).find((candidate) => candidate.blocks.includes(toc.placeholder))!;
@@ -972,6 +1043,9 @@ export function lowerCreationMarkdoc(source: string, profileInput?: unknown, not
       projected.layouts.push(null);
     }
   }
+  // The profile's footnote text style replaces docx-core's built-in one, declared only where a note uses it.
+  const footnoteStyle = footnoteTextStyle(profile);
+  if (footnoteStyle && projected.footnotes.length > 0) styles.push(footnoteStyle);
   const { paragraphs } = projected;
   const paragraphEntries: number[] = [];
   const countParagraphs = (blocks: readonly BlockSpec[]): number => blocks.reduce((sum, block) => sum
@@ -1027,5 +1101,7 @@ export function lowerCreationMarkdoc(source: string, profileInput?: unknown, not
       })),
     },
     bareReferences,
+    runInHeadings: runIn.warnings,
+    ...(toc && tocPageNumbers ? { tableOfContentsPages: { entries: toc.paragraphs.length, cached: options.tableOfContentsPages ? [...options.tableOfContentsPages] : null, ...(lineOf(tocTag!) === undefined ? {} : { line: lineOf(tocTag!)! }) } } : {}),
   };
 }

@@ -135,7 +135,7 @@ describe('Traceability: OOXML aliases and descriptive attribute errors on create
     'Scenario: an OOXML name or a near miss names the attribute meant',
     async () => {
       for (const [attributes, meant, hint] of [
-        ['left="0.5"', 'indent-left', /indent-left is in inches from the left margin, one of 0\.25–2/u],
+        ['left="0.5"', 'indent-left', /indent-left is in inches from the left margin, one of 0\.25 to 6\.5 in steps of 0\.25/u],
         ['firstLine="0.5"', 'indent-first', /indent-first is in inches the first line starts right/u],
         ['hanging="0.5"', 'indent-hanging', /indent-hanging is in inches the first line starts left/u],
         ['jc="left"', 'align', /align is the paragraph's own alignment \(w:jc\), in its own words, not w:jc's values/u],
@@ -164,7 +164,7 @@ describe('Traceability: OOXML aliases and descriptive attribute errors on create
     'Scenario: a value outside its list says what the attribute means and its unit',
     async () => {
       for (const [attributes, pattern] of [
-        ['indent-left="720"', /paragraph-layout indent-left must be "0\.25", .* got "720"; indent-left is in inches from the left margin, one of 0\.25–2 in steps of 0\.25; not twips like w:ind\/@w:left; 720 twips is indent-left="0\.5"/u],
+        ['indent-left="720"', /paragraph-layout indent-left must be one of 0\.25 to 6\.5 in steps of 0\.25, got "720"; indent-left is in inches from the left margin, one of 0\.25 to 6\.5 in steps of 0\.25; not twips like w:ind\/@w:left; 720 twips is indent-left="0\.5"/u],
         ['indent-first=1440', /got 1440; indent-first is in inches .*not twips like w:ind\/@w:firstLine; 1440 twips is indent-first="1"/u],
         ['indent-left="1" indent-hanging="0.3"', /got "0\.3"; indent-hanging is in inches .*not twips like w:ind\/@w:hanging\./u],
         ['align="both"', /paragraph-layout align must be "left", "center", "right" or "justify", got "both"; .*; w:jc="both" is align="justify"/u],

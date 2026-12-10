@@ -274,7 +274,7 @@ describe('Traceability: named paragraph styles in created documents', () => {
         [{ 'Recital Text': {}, RecitalText: {} }, /"RecitalText" is the same style name or ID/u],
         [{ Definition: 1 }, /paragraphStyles\.Definition must be an object/u],
         [{ Definition: { indentRightIn: 0.5 } }, /unknown key 'indentRightIn'; a paragraph style admits basedOn, align/u],
-        [{ Definition: { indentLeftIn: 720 } }, /indentLeftIn must be one of 0\.25, .* got 720/u],
+        [{ Definition: { indentLeftIn: 720 } }, /indentLeftIn must be one of 0\.25 to 6\.5 in steps of 0\.25 \(inches\), got 720/u],
         [{ Definition: { indentLeftIn: '0.5' } }, /indentLeftIn must be one of .* got "0\.5"/u],
         [{ Definition: { indentLeftIn: 0.25, indentHangingIn: 0.5 } }, /indentHangingIn 0\.5 needs an indentLeftIn of at least 0\.5/u],
         [{ Definition: { indentFirstIn: 0.5, indentHangingIn: 0.5, indentLeftIn: 1 } }, /cannot combine indentFirstIn and indentHangingIn/u],

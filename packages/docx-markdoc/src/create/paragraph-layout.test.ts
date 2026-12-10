@@ -208,7 +208,7 @@ describe('Traceability: paragraph layout in created documents', () => {
       const cases: Array<[string, string, RegExp]> = [
         ['{% paragraph-layout %}Text.{% /paragraph-layout %}\n', 'INVALID_PARAGRAPH_LAYOUT', /needs at least one of align, indent-left, indent-first, indent-hanging, tabs, keep-with-next, keep-lines or style/u],
         ['{% paragraph-layout align="both" %}Text.{% /paragraph-layout %}\n', 'INVALID_PARAGRAPH_LAYOUT', /paragraph-layout align must be "left", "center", "right" or "justify", got "both"/u],
-        ['{% paragraph-layout indent-left="0.3" %}Text.{% /paragraph-layout %}\n', 'INVALID_PARAGRAPH_LAYOUT', /paragraph-layout indent-left must be "0\.25", .* got "0\.3"/u],
+        ['{% paragraph-layout indent-left="0.3" %}Text.{% /paragraph-layout %}\n', 'INVALID_PARAGRAPH_LAYOUT', /paragraph-layout indent-left must be one of 0\.25 to 6\.5 in steps of 0\.25, got "0\.3"/u],
         ['{% paragraph-layout indent-left=0.5 indent-hanging=1 %}Text.{% /paragraph-layout %}\n', 'INVALID_PARAGRAPH_LAYOUT', /indent-hanging="1" needs an indent-left of at least "1"/u],
         ['{% paragraph-layout indent-hanging="0.5" %}Text.{% /paragraph-layout %}\n', 'INVALID_PARAGRAPH_LAYOUT', /indent-hanging="0\.5" needs an indent-left of at least "0\.5"/u],
         ['{% paragraph-layout align="left" %}\n{% /paragraph-layout %}\n', 'INVALID_PARAGRAPH_LAYOUT', /needs text/u],
