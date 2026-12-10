@@ -161,7 +161,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     ],
   },
   create: {
-    synopsis: ['create <document.mdoc> <output-dir> [--style-profile profile.json] [--notes comments|footnotes|none] [--dangerously-include-internal-comments] [--no-pdf] [--require-pdf] [--warn-on-bare-xref] [--fail-on-bare-xref] [--replace | --dangerously-overwrite-edited-docx]'],
+    synopsis: ['create <document.mdoc> <output-dir> [--style-profile profile.json] [--notes comments|footnotes|none] [--dangerously-include-internal-comments] [--no-pdf] [--require-pdf] [--pdf-words fail|warn] [--warn-on-bare-xref] [--fail-on-bare-xref] [--replace | --dangerously-overwrite-edited-docx]'],
     summary: 'Build a new Word document from creation Markdoc, with no template, and verify it before publishing anything. Lint a source first with validate --create.',
     arguments: [
       ['<document.mdoc>', 'The creation source; its file name (without .mdoc) is the <stem> of the outputs.'],
@@ -173,6 +173,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       ['--dangerously-include-internal-comments', 'Comments mode only: also write internal notes as comments; every output is named <stem> - INTERNAL COMMENTS INCLUDED.'],
       ['--no-pdf', 'Skip the PDF render and its word check.'],
       ['--require-pdf', 'Fail when LibreOffice or pdftotext is missing instead of skipping the PDF.'],
+      ['--pdf-words <mode>', 'fail (default) refuses a PDF whose text layer does not match the source word for word (CREATION_PDF_WORDS_MISMATCH); warn publishes it with warning PDF_WORDS_MISMATCH listing each mismatch, and marks the certificate "pdfWordsVerified": false. The required-text and contents page checks still refuse. Not with --no-pdf.'],
       ['--warn-on-bare-xref', 'Also report each section or article reference typed as plain text ("Section 1.01", "Article II") as warning XREF_BARE_TEXT. Off by default: typed references are not checked.'],
       ['--fail-on-bare-xref', 'Like --warn-on-bare-xref, but fail before writing anything when there is an XREF_BARE_TEXT.'],
       ['--replace', 'Rebuild over existing outputs, only when <stem>.docx is the DOCX the last build certified.'],
@@ -187,6 +188,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       '<output-dir>/<stem>.failed-verification.json: written instead when a check fails; nothing is published.',
       'stdout: a one-line summary of the checks.',
       'stderr: on a source that fails its checks, every error at once, as validate --create prints them, before the output directory is made; nothing is written; exit code 1.',
+      'stderr (--pdf-words warn): when the PDF word check fails, one warning PDF_WORDS_MISMATCH: <message> line listing the mismatches; the outputs are published, and the certificate says the PDF words are not verified.',
       'stderr (--warn-on-bare-xref): one warning XREF_BARE_TEXT: <message> (line N) line per "Section 1.01" or "Article II" typed as plain text instead of an {% xref %}, naming the {% #id %} whose number it matches. Warnings never change the outputs.',
     ],
     more: creationGrammarHelp,
