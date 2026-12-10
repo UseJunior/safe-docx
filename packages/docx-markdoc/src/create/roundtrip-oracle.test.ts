@@ -488,25 +488,33 @@ describe('Traceability: independent round-trip oracle for created documents', ()
       expect(comparePdfWords(joinedRow, [pieces[0]], [pieces[1]])).toMatchObject({ passed: false, knownGenerated: { movedGlyphs: [] } });
       const piecesNote = projectSourceText(['Alpha clause{% fnref id="a" /%} applies.', '', '{% footnote id="a" %}Alpha ( beta Alpha ( Gamma beta{% /footnote %}'].join('\n'));
       expect(comparePdfWords(piecesNote, [`Alpha clause1\napplies.\n1\n${pieces[0]}`], [`Alpha clause1\napplies.\n1\n${pieces[1]}`])).toMatchObject({ passed: false, knownGenerated: { movedGlyphs: [] } });
-      // Each layout token is evidence for one raw line: two rows moved onto places that share a "B" fail (real PDFs
-      // built for #1819: the second row prints ") C B" or joins the first), and disjoint places pass.
+      // Each layout line is evidence for its own row only: a second row printed ") C B" (real PDFs built for #1819), on
+      // its own line or joined to the first, fails, and the rows printed as the source has them pass.
       const shared: SourceProjection = { body: [{ text: '( A B B ) C' }], footers: [null] };
       expect(comparePdfWords(shared, ['A B (\nB C )'], ['(   A   B   )   C   B\n'])).toMatchObject({ passed: false, knownGenerated: { movedGlyphs: [] } });
-      expect(comparePdfWords(shared, ['A B (\nB C )'], ['(   A   B\n            )   C   B\n'])).toMatchObject({ passed: false, knownGenerated: { movedGlyphs: [] } });
+      expect(comparePdfWords(shared, ['A B (\nB C )'], ['(   A   B\n            )   C   B\n'])).toMatchObject({ passed: false, knownGenerated: { movedGlyphs: [{ placed: '( A B' }] } });
       expect(comparePdfWords(shared, ['A B (\nB C )'], ['(   A       B\n\n\n\nB       )       C\n'])).toMatchObject({ passed: true, knownGenerated: { movedGlyphs: [{ placed: '( A B' }, { placed: 'B ) C' }] } });
       // A very long line is matched without recursion.
       const long = Array(12000).fill('A').join(' ');
       expect(comparePdfWords({ body: [{ text: `➔ ${long}` }], footers: [null] }, [`${long} ➔`], [`➔ ${long}`]).passed).toBe(true);
-      // Where the layout text shows such a line in another order but does not settle which, the order cannot be
-      // checked and the comparison fails, though the raw text matches the source: two identical lines that LibreOffice
-      // 26.2 printed with their arrows in two different wrong places (and with one, the line is read as shown).
+      // Raw lines holding the same tokens pair with the layout lines holding them in page order. Two identical raw
+      // lines that LibreOffice 26.2 printed with their arrows in two different places match a source with the arrows
+      // there, and fail one with the arrows where -raw reads them (or with only one of them moved).
       const line = 'For more on this topic, see the material in folder 800000-PET Topics Misc. ➔';
-      const twice: SourceProjection = { body: [{ text: `${line} ${line}` }], footers: [null] };
+      const before = line.replace('800000-PET Topics Misc. ➔', '800000-PET ➔ Topics Misc.');
+      const after = line.replace('Topics Misc. ➔', 'Topics ➔ Misc.');
+      const asPrinted: SourceProjection = { body: [{ text: before }, { text: after }], footers: [null] };
+      expect(comparePdfWords(asPrinted, [`${line}\n${line}`], [`${before}\n${after}\n`])).toMatchObject({ passed: true, unplacedGlyphs: [], knownGenerated: { movedGlyphs: [{ placed: before }, { placed: after }] } });
+      const twice: SourceProjection = { body: [{ text: line }, { text: line }], footers: [null] };
       expect(comparePdfWords(twice, [`${line}\n${line}`], [`${line}\n${line}\n`])).toMatchObject({ passed: true, unplacedGlyphs: [], knownGenerated: { movedGlyphs: [] } });
-      const wrongBoth = comparePdfWords(twice, [`${line}\n${line}`], [`${line.replace('800000-PET Topics Misc. ➔', '800000-PET ➔ Topics Misc.')}\n${line.replace('Topics Misc. ➔', 'Topics ➔ Misc.')}\n`]);
-      expect(wrongBoth).toMatchObject({ passed: false, missing: [], unexplainedExtra: [], knownGenerated: { movedGlyphs: [] } });
-      expect(wrongBoth.unplacedGlyphs).toHaveLength(2);
-      expect(comparePdfWords(twice, [`${line}\n${line}`], [`${line.replace('800000-PET Topics Misc. ➔', '800000-PET ➔ Topics Misc.')}\n${line}\n`]).passed).toBe(false);
+      expect(comparePdfWords(twice, [`${line}\n${line}`], [`${before}\n${after}\n`]).passed).toBe(false);
+      expect(comparePdfWords(twice, [`${line}\n${line}`], [`${before}\n${line}\n`]).passed).toBe(false);
+      // The evidence is one printed row: a place spanning two rows cannot lend a word to a line.
+      const spanning: SourceProjection = { body: [{ text: 'A ➔ B B X Y' }], footers: [null] };
+      expect(comparePdfWords(spanning, ['A B ➔\nB X\nY'], ['B A ➔\nB X Y'])).toMatchObject({ passed: false, knownGenerated: { movedGlyphs: [] } });
+      expect(comparePdfWords(spanning, ['A B ➔\nB X\nY'], ['A ➔ B\nB X Y'])).toMatchObject({ passed: true, knownGenerated: { movedGlyphs: [{ placed: 'A ➔ B' }] } });
+      // A line that a free layout line shows in another order but that cannot be read so fails, and is listed.
+      expect(comparePdfWords(joinedRow, ['Alpha beta (\nAlpha (\nGamma\nbeta'], ['Alpha       beta   (   Gamma\n\n\nAlpha   (   beta\n'])).toMatchObject({ passed: false, unplacedGlyphs: [{ page: 1, words: 'Alpha beta (', shown: ['Alpha ( beta'] }] });
       // Two rows that each read their arrow at the end take a layout line each.
       const twin: SourceProjection = { body: [{ text: 'Alpha ➔ beta Alpha ➔ beta' }], footers: [null] };
       expect(comparePdfWords(twin, ['Alpha beta ➔\nAlpha beta ➔'], ['Alpha ➔ beta\nAlpha ➔ beta'])).toMatchObject({ passed: true, knownGenerated: { movedGlyphs: [{ page: 1 }, { page: 1 }] } });

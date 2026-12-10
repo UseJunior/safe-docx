@@ -1009,20 +1009,17 @@ package, determinism, read-back and brownfield-import checks:
   glyph the font lacks, such as `➔` in Times New Roman, is drawn in a fallback
   font after the rest of its line, so the raw text reads it at the line's
   end. A raw line that ends in tokens holding no letter or digit is read in
-  the order the page's layout text shows them: a run of consecutive layout
-  tokens (line breaks ignored) holding exactly the same tokens, with those
-  placed among the others. That needs every such run on the page to show the
-  same order and not the raw one, none of them taking in a layout line that
-  another raw line reads as (one run for each raw line waiting for those
-  tokens), the page's other raw lines that read as no layout line, those
-  holding the same tokens aside, not to hold all of its tokens between
-  them, and no layout token to serve as evidence for two raw lines. The line
-  keeps any space at either end, and the certificate lists it under
-  `knownGenerated.movedGlyphs`. A line the layout text shows in another order
-  but that cannot be read so is listed under `unplacedGlyphs`, and the check
-  fails: the PDF's order of its words cannot be checked. Any other line is
-  read as is, so a changed, missing or extra glyph fails. Row order is read
-  from the raw text, as for every line. A
+  the order of its own layout line (one printed row): raw lines that read
+  exactly as a layout line take it, and the rest pair, in page order, with
+  the free layout lines holding the same tokens. The layout line must hold
+  the others in their raw order with the trailing ones placed among them;
+  the line is read as is where the free layout text also holds its tokens
+  in the raw order, or where the page's other unpaired raw lines hold all of
+  its tokens between them. The line keeps any space at either end, and the
+  certificate lists it under `knownGenerated.movedGlyphs`. A line read as is
+  while a free layout line shows its tokens in such another order is listed
+  under `unplacedGlyphs`, and the check fails. Row order is read from the
+  raw text, as for every line. A
   word that holds a dash, such as `re-evaluate`, can wrap right after the
   dash, so the raw text ends one line with `re-` and starts the next with
   `evaluate`. These are rejoined only when the dash token ends its raw line
