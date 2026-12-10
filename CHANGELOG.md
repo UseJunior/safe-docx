@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- `docx-markdoc validate --create` and `create` report every error in a
+  source's notes to draft, not only the first (#1829); end each frontmatter
+  value error with ` (line N)` for its key's line (#1830); report a source of
+  footnote bodies alone once, as having no blocks (#1832); and run the
+  creation checks once per source and options, where `create` ran them two or
+  three times, with unchanged output (#1831). The README and the
+  literal-number note say a heading id collision does not hold back a
+  literal-number mismatch (#1833).
+
 - `compareDocuments` publishes a redline that inserts a paragraph directly
   before an empty paragraph the original already had. Before, the comparison
   refused with `TaggedPublicationSafetyError` (`formattingFidelity`): its
