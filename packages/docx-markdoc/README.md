@@ -1028,8 +1028,11 @@ package, determinism, read-back and brownfield-import checks:
   still fails, and so does a word whose fragment the alignment matched to a
   neighbouring word spelled the same. `pdftotext -raw` shows no gap between
   paragraphs, so a word split across two paragraphs right after a dash also
-  reads as a wrap; paragraphs are checked in the DOCX, not in the PDF. A note
-  word wraps the same ways
+  reads as a wrap; paragraphs are checked in the DOCX, not in the PDF. Nor
+  does the raw text show where a page's body ends and its footnote area
+  begins: a word that ends the body and also opens a continued note reads
+  the same printed once in each as printed twice in the body with the note
+  missing it. A note word wraps the same ways
   inside a page's footnote area (`Fully-` then `Diluted`, for
   `Fully-Diluted`); there the pieces are joined, and listed under
   `knownGenerated.wrappedHyphens`, when each piece but the last ends its raw
