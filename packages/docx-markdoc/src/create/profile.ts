@@ -70,7 +70,26 @@ export type CreationProfile = {
    * {@link CreationFootnoteFormat}.
    */
   footnoteFormat?: CreationFootnoteFormat;
+  /**
+   * How create sets the characters of the text: `smartQuotes: true` turns
+   * the source's straight quotes into curly ones (#1801). Absent when the
+   * profile sets none, and the text is written as typed. See
+   * {@link CreationTypography}.
+   */
+  typography?: CreationTypography;
 };
+
+/**
+ * A profile's `typography`: `smartQuotes`, when true, curls each straight
+ * `"` and `'` in the source's text by the rule of `smart-quotes.ts` (Word's
+ * AutoFormat rule: opening after the start of the text, white space, an
+ * opening bracket or a dash, closing otherwise). False or absent writes the
+ * text as typed.
+ */
+export type CreationTypography = { smartQuotes?: boolean };
+
+/** The keys a profile's `typography` admits. */
+export const TYPOGRAPHY_KEYS = ['smartQuotes'] as const;
 
 /**
  * What follows a footnote's number at the start of its text: a space (the
@@ -298,7 +317,7 @@ export const QUOTE_INDENT_TWIPS = 720;
 
 const POSITIVE_KEYS = ['sizePt', 'lineSpacing', 'titleSizePt'] as const;
 /** Profile keys that are not scalars of the house style, so they have no default. */
-const OPTIONAL_KEYS = ['paragraphStyles', 'crossReference', 'headingFormats', 'footnoteFormat'] as const;
+const OPTIONAL_KEYS = ['paragraphStyles', 'crossReference', 'headingFormats', 'footnoteFormat', 'typography'] as const;
 const NON_NEGATIVE_KEYS = ['spacingAfterPt', 'marginsIn', 'signatureTabIn'] as const;
 
 export const twipsFromPt = (pt: number): number => Math.round(pt * 20);
@@ -365,7 +384,36 @@ export function resolveCreationProfile(input?: unknown): CreationProfile {
     if (footnoteFormat === undefined) delete profile.footnoteFormat;
     else profile.footnoteFormat = footnoteFormat;
   }
+  if ('typography' in profile) {
+    const typography = resolveTypography(profile.typography);
+    if (typography === undefined) delete profile.typography;
+    else profile.typography = typography;
+  }
   return profile;
+}
+
+/**
+ * Validate a profile's `typography`: an object whose only key is
+ * `smartQuotes`, a boolean. Any other key or value, an explicit `null`
+ * included, fails. Undefined for an empty object and for
+ * `smartQuotes: false`, the default.
+ */
+function resolveTypography(input: unknown): CreationTypography | undefined {
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) {
+    throw new DocxMarkdocError('INVALID_CREATION_PROFILE', 'typography must be an object, such as {"smartQuotes": true}.');
+  }
+  const definition = input as Record<string, unknown>;
+  for (const key of Object.keys(definition)) {
+    if (!(TYPOGRAPHY_KEYS as readonly string[]).includes(key)) {
+      throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `typography has unknown key '${key}'; it admits ${TYPOGRAPHY_KEYS.join(', ')}.`);
+    }
+  }
+  if (!('smartQuotes' in definition)) return undefined;
+  if (typeof definition.smartQuotes !== 'boolean') {
+    throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `typography.smartQuotes must be true or false, got ${JSON.stringify(definition.smartQuotes)}.`);
+  }
+  // Off is the default: the resolved profile, and so the certificate, is the same as without the key.
+  return definition.smartQuotes ? { smartQuotes: true } : undefined;
 }
 
 export function textWidthTwips(profile: CreationProfile): number {

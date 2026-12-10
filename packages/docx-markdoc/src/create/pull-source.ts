@@ -1,6 +1,7 @@
 import Markdoc, { type Node as MarkdocNode } from '@markdoc/markdoc';
 import { SIGNATURE_LINE } from './profile.js';
 import { crossReferenceLead, soleInlineTag } from './validate.js';
+import { curlSourceQuotes, straightQuoteOf } from './smart-quotes.js';
 
 /**
  * A formatting container in a paragraph's inline markup: the paragraph
@@ -134,26 +135,29 @@ function entityAt(source: string, at: number): { char: string; length: number } 
  * or an entity for any character. Returns the source offset of each character
  * and one past the last, or undefined.
  */
-function matchAt(source: string, start: number, content: string, limit: number): number[] | undefined {
+function matchAt(source: string, start: number, content: string, limit: number, smartQuotes = false): number[] | undefined {
   const map: number[] = [];
   let at = start;
   for (const char of content) {
     if (at >= limit) return undefined;
     // A character outside the BMP is two code units in both strings.
     const units = char.length;
-    if (source[at] === '\\' && source.slice(at + 1, at + 1 + units) === char && ASCII_PUNCTUATION.test(char)) {
+    // Under smart quotes (#1801) a curly quote of the build stands for itself or for the straight quote it was curled from.
+    const straight = smartQuotes ? straightQuoteOf(char) : undefined;
+    const is = (candidate: string | undefined) => candidate === char || (straight !== undefined && candidate === straight);
+    if (source[at] === '\\' && is(source.slice(at + 1, at + 1 + units)) && ASCII_PUNCTUATION.test(source[at + 1]!)) {
       map.push(at);
       at += 2;
       continue;
     }
     // An entity first: `&amp;` stands for `&`, which would otherwise match its first character alone.
     const entity = source[at] === '&' ? entityAt(source, at) : undefined;
-    if (entity && entity.char === char && units === 1) {
+    if (entity && is(entity.char) && units === 1) {
       map.push(at);
       at += entity.length;
       continue;
     }
-    if (source.slice(at, at + units) === char) {
+    if (is(source.slice(at, at + units))) {
       for (let unit = 0; unit < units; unit += 1) map.push(at + unit);
       at += units;
       continue;
@@ -263,7 +267,7 @@ class MapFailure extends Error {}
  * consumed at the cursor, and every text is found before the next tag, so a
  * piece never takes its characters from markup.
  */
-function mapUnit(source: string, unit: ParagraphUnit, built: BuiltParagraph, autoReferences: readonly AutoReferenceSpan[]): { pieces: SourcePiece[]; holders: SourceHolder[] } {
+function mapUnit(source: string, unit: ParagraphUnit, built: BuiltParagraph, autoReferences: readonly AutoReferenceSpan[], smartQuotes = false): { pieces: SourcePiece[]; holders: SourceHolder[] } {
   if (!unit.lines) throw new MapFailure('the block has no source lines');
   const starts = lineStartsOf(source);
   const regionStart = starts[unit.lines[0]] ?? 0;
@@ -295,7 +299,7 @@ function mapUnit(source: string, unit: ParagraphUnit, built: BuiltParagraph, aut
     if (!content) return;
     const limit = nextTagStart();
     for (let start = cursor; start < limit; start += 1) {
-      const map = matchAt(source, start, content, limit);
+      const map = matchAt(source, start, content, limit, smartQuotes);
       if (!map) continue;
       cursor = map.at(-1)!;
       if (anchorStart !== undefined) {
@@ -445,8 +449,10 @@ function mapUnit(source: string, unit: ParagraphUnit, built: BuiltParagraph, aut
  * cannot be mapped keeps its lines and a `problem`; `pull` then reports its
  * edits instead of applying them.
  */
-export function buildSourceMap(source: string, paragraphEntries: readonly number[], built: readonly BuiltParagraph[], autoReferences: readonly AutoReferenceSpan[] = []): SourceMap {
+export function buildSourceMap(source: string, paragraphEntries: readonly number[], built: readonly BuiltParagraph[], autoReferences: readonly AutoReferenceSpan[] = [], smartQuotes = false): SourceMap {
   const ast = Markdoc.parse(source);
+  // Under smart quotes (#1801) the text reads as the build curls it; each curled quote maps to the straight one typed.
+  if (smartQuotes) curlSourceQuotes(ast);
   const lineStarts = lineStartsOf(source);
   const entryLines = ast.children.map((node) => {
     const lines = nodeLines(node);
@@ -490,7 +496,7 @@ export function buildSourceMap(source: string, paragraphEntries: readonly number
       if (marker) base.listItem = { indent: marker[1]!, marker: marker[2]!, list: unit.listItem.list, nested: [] };
     }
     try {
-      const mapped = mapUnit(source, unit, built[index] ?? { text: '', crossReferences: [] }, autoReferences);
+      const mapped = mapUnit(source, unit, built[index] ?? { text: '', crossReferences: [] }, autoReferences, smartQuotes);
       paragraphs.push({ ...base, ...mapped });
     } catch (error) {
       if (!(error instanceof MapFailure)) throw error;
