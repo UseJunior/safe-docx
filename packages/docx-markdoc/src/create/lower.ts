@@ -24,7 +24,7 @@ import {
 import { keepsPreviousWithNext, type KeepNextBlockKind } from './keep-next-rules.js';
 import { HEADING_CLAUSE_ILVL, RUN_IN_NUM_ID_PREFIX, legalHeadingNumber, roman } from './list-numbering.js';
 import { CreationTheme, creationPlugins } from './theme.js';
-import { resolveLiteralHeadingNumbers } from './heading-literals.js';
+import { readLiteralHeadingNumbers } from './heading-literals.js';
 import { findBareReferenceText, resolveBareReferences, type BareCrossReference } from './bare-references.js';
 import { applyCreationNotes, noteRendering, type CreationNotesOptions, type CreationNotesSettings } from './notes.js';
 import { headingFormatLevel, runInHeadingJoins, type RunInHeadingWarning } from './run-in-headings.js';
@@ -773,8 +773,10 @@ function applyNeighbourRules(section: SectionState, profile: CreationProfile): v
 export function lowerCreationMarkdoc(rawSource: string, profileInput?: unknown, notesOptions: CreationNotesOptions = {}, options: CreationLoweringOptions = {}): CreationLowering {
   const profile = resolveCreationProfile(profileInput);
   checkCreationSourceCharacters(rawSource);
-  // Literal heading numbers (#1798) are checked and removed first, so everything below reads the heading text alone.
-  const source = resolveLiteralHeadingNumbers(rawSource);
+  // Literal heading numbers (#1798) are removed first, so everything below reads the heading text alone; a number
+  // that is not its heading's fails once the rest of the source has validated.
+  const literals = readLiteralHeadingNumbers(rawSource);
+  const source = literals.source;
   const ast = Markdoc.parse(source);
   const frontmatter = parseCreationFrontmatter(ast.attributes.frontmatter as string | undefined);
   // Read before notes resolution rewrites the tree: rationale blocks are skipped, anchors read through.
@@ -790,6 +792,7 @@ export function lowerCreationMarkdoc(rawSource: string, profileInput?: unknown, 
     ...(profile.paragraphStyles ? { paragraphStyles: profile.paragraphStyles } : {}),
     labelBreakLevels: HEADING_FORMAT_LEVELS.filter((level) => profile.headingFormats?.[level]?.labelBreak === 'line'),
   });
+  if (literals.mismatch) throw literals.mismatch;
   normalizeSoftBreaks(ast);
   trimAnnotationSpace(ast);
   // Run-in headings (#1782): each joins the paragraph after it, which renders into the heading's paragraph.

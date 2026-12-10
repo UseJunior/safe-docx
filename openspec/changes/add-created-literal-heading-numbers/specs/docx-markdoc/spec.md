@@ -7,24 +7,27 @@ accept a `##` heading that starts with its own Article number and a `###`
 heading that starts with its own Section number, as plain text before the
 heading text. An Article number
 SHALL be the word "Article" in any letter case, one or more spaces, an
-upper-case Roman numeral, and then an em dash or en dash with optional
-spaces around it, a hyphen, colon or period with optional spaces before it
+upper-case Roman numeral, and then an em dash, en dash or colon with
+optional spaces around it, a hyphen or period with optional spaces before it
 and at least one space after it, or one or more spaces not followed by such a
 mark. A Section number SHALL be the word "Section" in any letter case, one or
-more spaces, a number with two or more digits after its point, and one or
-more spaces. Heading text SHALL follow the separator. A Section number with
-three or more digits after its point that is not the computed number SHALL
-be heading text, so that a regulation number ("Section 1.409 Regulations")
-is not read as one.
+more spaces, a number with one or more digits after its point, and one or
+more spaces. Heading text SHALL follow the separator. A Section number that
+is not the computed number SHALL be heading text when it has one digit after
+its point and names another Article, or three or more digits after its point
+while the computed number has two, so that a regulation number ("Section
+1.409 Regulations") is not read as one.
 
 The typed number SHALL equal the number the legal heading definition gives
 the heading, as computed by the code that computes cached cross-reference
 results: the Article's upper Roman numeral, and the Article's Arabic number,
 a point and the Section's number zero-padded to two digits. A different
-number SHALL fail with `HEADING_NUMBER_MISMATCH` before any output, its
-message naming the line, the typed number and the computed number, and its
-details holding `line`, `typed` and `computed`. A literal number SHALL never
-be renumbered.
+number, the same number without the numbering's zero included, SHALL fail
+with `HEADING_NUMBER_MISMATCH` before any output, its message naming the
+line, the typed number and the computed number, and its details holding
+`line`, `typed` and `computed`. The check SHALL run after the rest of the
+source has validated, so a structural error is reported first. A literal
+number SHALL never be renumbered.
 
 The word, the number and the separator SHALL be removed before validation,
 so the created document SHALL be byte-identical to the one built from the
@@ -61,10 +64,10 @@ and SHALL build the same document as the source with the literal numbers.
 - **AND** each separator, the word in any case and CRLF line endings SHALL give the same result, an explicit id SHALL win, headings without numbers SHALL mix with them, and markup after the number and an ATX closing sequence SHALL be kept
 
 #### Scenario: [SDX-MDOC-LITNUM-02] a literal that is not the computed number, or that cannot be read, fails closed
-- **GIVEN** `### Section 1.03` where the heading is Section 1.02, a wrong Article numeral, a Section number not zero-padded as the numbering writes it, a number followed by a period after a Section number, a number inside bold, a number with no text after it, an assigned id written explicitly elsewhere, and a source without `heading-numbers`
+- **GIVEN** `### Section 1.03` where the heading is Section 1.02, a wrong Article numeral, Section numbers not written as the numbering writes them (`01.02`, `1.1`, `1.101` for Section 1.100), a number followed by a period after a Section number, an Article number followed by a hyphen or period with no space, a number inside bold, a number with no text after it, an assigned id written explicitly elsewhere, a wrong number after clauses placed directly under its Article, and a source without `heading-numbers`
 - **WHEN** each is created
 - **THEN** the wrong numbers SHALL fail with `HEADING_NUMBER_MISMATCH` naming the line, the typed and the computed number, the unreadable forms with `DUPLICATE_HEADING_NUMBER` naming the form create reads, and the taken id with `DUPLICATE_ID` naming both lines
-- **AND** a regulation number SHALL stay heading text, and without the key a literal number SHALL stay heading text
+- **AND** the Section after Article clauses SHALL fail with `SECTION_AFTER_ARTICLE_CLAUSES`, `Section 1.100` SHALL be read as the 100th Section, a regulation number SHALL stay heading text, and without the key a literal number SHALL stay heading text
 
 #### Scenario: [SDX-MDOC-LITNUM-03] every reader of the source sees the heading text without its literal number
 - **GIVEN** a source with literal numbers, a table of contents, a text cross-reference to an assigned id and a typed "Section 1.01" in the body

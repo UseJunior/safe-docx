@@ -17,18 +17,34 @@ function anyCase(word: string): string {
 /**
  * A literal heading number at the start of a numbered heading's text, with
  * the separator after it (#1798). An Article is the word "Article" in any
- * case, an upper Roman numeral and an em dash, en dash, hyphen, colon or
- * period with the spaces around it, or only spaces ("ARTICLE IV — ",
- * "Article IV. ", "ARTICLE IV "). A hyphen, colon or period needs a space
- * after it, so "ARTICLE IV-A" is not read as one. A Section is the word
- * "Section" in any case, a number with two or more digits after its point
- * ("4.02"; the heading definition writes two below Section N.100) and
- * spaces. Text must follow.
+ * case, an upper Roman numeral and an em dash, en dash or colon with
+ * optional spaces around it, a hyphen or period with optional spaces before
+ * it and a space after it, or only spaces ("ARTICLE IV — ", "Article IV:",
+ * "Article IV. ", "ARTICLE IV "). A hyphen or period needs a space after it,
+ * since "Article IV-A" and "Article IV.A" cite a part of an Article. A
+ * Section is the word "Section" in any case, a number with one or more
+ * digits after its point ("4.02", or "4.2" written without the numbering's
+ * zero) and spaces. Text must follow.
  */
 const LITERAL: Record<2 | 3, RegExp> = {
-  2: new RegExp(`^(${anyCase('article')})[ \\t]+(${ROMAN})(?:[ \\t]*[\\u2014\\u2013][ \\t]*|[ \\t]*[-:.][ \\t]+|[ \\t]+(?![-:.\\u2014\\u2013]))(?=\\S)`, 'u'),
-  3: new RegExp(`^(${anyCase('section')})[ \\t]+(\\d+\\.\\d{2,})[ \\t]+(?=\\S)`, 'u'),
+  2: new RegExp(`^(${anyCase('article')})[ \\t]+(${ROMAN})(?:[ \\t]*[\\u2014\\u2013:][ \\t]*|[ \\t]*[-.][ \\t]+|[ \\t]+(?![-:.\\u2014\\u2013]))(?=\\S)`, 'u'),
+  3: new RegExp(`^(${anyCase('section')})[ \\t]+(\\d+\\.\\d+)[ \\t]+(?=\\S)`, 'u'),
 };
+
+/**
+ * Whether a Section literal that is not the computed number is still read as
+ * one, and so fails, rather than as heading text. Two digits after the point
+ * are the numbering's own form. One digit is the form without its zero
+ * ("Section 1.2"), read as a literal when it names the current Article.
+ * Three or more digits are read as one only once the Article's Sections
+ * number from 100, so "Section 1.409 Regulations" names a regulation.
+ */
+function sectionLiteral(typed: string, computed: string, article: number): boolean {
+  const [articlePart, sectionPart] = typed.split('.') as [string, string];
+  if (sectionPart.length === 2) return true;
+  if (sectionPart.length === 1) return articlePart === String(article);
+  return computed.split('.')[1]!.length >= 3;
+}
 
 /** An ATX heading's opening marker and the spaces after it. */
 const HEADING_MARKER = /^ {0,3}#{2,3}[ \t]+/u;
@@ -91,14 +107,29 @@ function explicitIds(node: MarkdocNode, line: number | undefined, out: Map<strin
  * @see https://github.com/UseJunior/safe-docx/issues/1798
  */
 export function resolveLiteralHeadingNumbers(source: string): string {
-  if (!/heading-numbers/u.test(source)) return source;
+  const resolved = readLiteralHeadingNumbers(source);
+  if (resolved.mismatch) throw resolved.mismatch;
+  return resolved.source;
+}
+
+/**
+ * {@link resolveLiteralHeadingNumbers}, with the first literal that is not
+ * its heading's number returned as `mismatch` rather than thrown, after
+ * removing it as if it matched: the lowering validates the rest of the
+ * source first, so a structural error (a Section after clauses placed
+ * directly under its Article, say) is reported for what it is, not as a
+ * number to retype.
+ */
+export function readLiteralHeadingNumbers(source: string): { source: string; mismatch?: DocxMarkdocError } {
+  if (!/heading-numbers/u.test(source)) return { source };
   const ast = Markdoc.parse(source);
   try {
-    if (parseCreationFrontmatter(ast.attributes.frontmatter as string | undefined).headingNumbers !== 'legal') return source;
+    if (parseCreationFrontmatter(ast.attributes.frontmatter as string | undefined).headingNumbers !== 'legal') return { source };
   } catch {
     // Validation reports the frontmatter.
-    return source;
+    return { source };
   }
+  let mismatch: DocxMarkdocError | undefined;
   // Lines at even indexes, each followed by its own line ending.
   const pieces = source.split(/(\r\n|\r|\n)/u);
   let ids: Map<string, number | undefined> | undefined;
@@ -134,12 +165,10 @@ export function resolveLiteralHeadingNumbers(source: string): string {
     const lineNumber = index + 1;
     const typed = literal[2]!;
     const computed = legalHeadingNumber([articles, sections], level === 2 ? 0 : 1);
-    // Three digits after the point are a Section number only from Section N.100 on: "Section 1.409 Regulations" names a
-    // regulation, and stays heading text.
-    if (typed !== computed && /\.\d{3,}$/u.test(typed)) continue;
+    if (typed !== computed && level === 3 && !sectionLiteral(typed, computed, articles)) continue;
     if (typed !== computed) {
       const word = level === 2 ? 'ARTICLE' : 'Section';
-      throw new DocxMarkdocError(
+      mismatch ??= new DocxMarkdocError(
         'HEADING_NUMBER_MISMATCH',
         `Heading '${rest.trim().slice(0, 40)}' starts with ${literal[1]} ${typed}, but heading-numbers: legal numbers it ${word} ${computed}; write ${computed}, or drop the number and let the numbering supply it (line ${lineNumber}).`,
         { line: lineNumber, typed, computed },
@@ -147,7 +176,9 @@ export function resolveLiteralHeadingNumbers(source: string): string {
     }
     let edited = `${marker[0]}${rest.slice(literal[0].length)}`;
     if (node.attributes.id === undefined) {
-      const id = level === 2 ? `art-${articles}` : `s-${typed.replace(/\./gu, '-')}`;
+      // The number as typed, which is the computed one; for a number that is not (and fails), the computed one, so a
+      // cross-reference to the heading's number does not fail first.
+      const id = level === 2 ? `art-${articles}` : `s-${computed.replace(/\./gu, '-')}`;
       ids ??= (() => {
         const found = new Map<string, number | undefined>();
         explicitIds(ast, undefined, found);
@@ -163,5 +194,5 @@ export function resolveLiteralHeadingNumbers(source: string): string {
     pieces[index * 2] = edited;
     changed = true;
   }
-  return changed ? pieces.join('') : source;
+  return { source: changed ? pieces.join('') : source, ...(mismatch ? { mismatch } : {}) };
 }

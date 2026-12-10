@@ -9,8 +9,9 @@
   source had to drop every number (hard to review: a reader counted
   headings to find Section 4.02) and hand-write an id on each heading an
   xref names. The number must be the one create computes (upper Roman for
-  an Article, `N.NN` for a Section), else creation fails with the new
-  `HEADING_NUMBER_MISMATCH` (details `{ line, typed, computed }`); it is
+  an Article, `N.NN` for a Section), else creation fails, once the rest of
+  the source has validated, with the new `HEADING_NUMBER_MISMATCH` (details
+  `{ line, typed, computed }`); it is
   dropped with its word and separator, so the document is the same as from
   the source without numbers; and a heading without a `{% #id %}` gets
   `art-4` or `s-4-02` (an explicit id wins; an assigned id written

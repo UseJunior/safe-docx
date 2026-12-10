@@ -1546,13 +1546,13 @@ function validateBlocks(children: MarkdocNode[]): void {
 const ROMAN_NUMERAL = '(?=[IVXLCDM])M{0,3}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})(?![\\p{L}\\p{M}\\p{N}])';
 /**
  * Heading text that already starts with the number the heading definition
- * generates ("ARTICLE IV", "Article IV", "Section 2.04": an Article
+ * generates, the word in any case ("ARTICLE IV", "Article IV", "Section 2.04": an Article
  * number, a period and two digits ending the number). Ordinary words after
  * "Article" ("Article Civil Rights", "Article Integrity") and statutory
  * references ("Section 409A", "Section 1.409A", "Section 1.409") are not.
  */
 const GENERATED_HEADING_NUMBER: Record<number, RegExp> = {
-  2: new RegExp(`^(?:ARTICLE|Article|article)\\s+${ROMAN_NUMERAL}`, 'u'),
+  2: new RegExp(`^[Aa][Rr][Tt][Ii][Cc][Ll][Ee]\\s+${ROMAN_NUMERAL}`, 'u'),
   3: /^Section\s+\d+\.\d{2}(?![\p{L}\p{M}\p{N}]|\.\p{N})/iu,
 };
 
@@ -1602,7 +1602,7 @@ function checkHeadingNumbering(children: MarkdocNode[]): void {
       if (GENERATED_HEADING_NUMBER[level]!.test(text)) {
         creationError(
           'DUPLICATE_HEADING_NUMBER',
-          `Heading '${text.slice(0, 40)}' starts with a number heading-numbers gives it, in a form create cannot read; write only the heading text, or start the heading with its own number as plain text followed by the text: ${level === 2 ? '"ARTICLE IV — Title" (after the number an em or en dash, a hyphen, colon or period and a space, or a space)' : '"Section 4.02 Title" (a space after the number)'}.`,
+          `Heading '${text.slice(0, 40)}' starts with a number heading-numbers gives it, in a form create cannot read; write only the heading text, or start the heading with its own number as plain text followed by the text: ${level === 2 ? '"ARTICLE IV — Title" (after the number an em dash, en dash or colon, a hyphen or period and a space, or a space)' : '"Section 4.02 Title" (a space after the number)'}.`,
           node,
         );
       }

@@ -112,7 +112,7 @@ describe('literal heading numbers in created documents (#1798)', () => {
       ]);
 
       // Every separator the issue names, and the word in any case, read the same.
-      const articleForms = ['ARTICLE I — Definitions', 'Article I – Definitions', 'article I - Definitions', 'ARTICLE I: Definitions', 'ARTICLE I. Definitions', 'ARTICLE I Definitions', 'ARTICLE I—Definitions', 'ArTiClE I   Definitions'];
+      const articleForms = ['ARTICLE I — Definitions', 'Article I – Definitions', 'article I - Definitions', 'ARTICLE I: Definitions', 'ARTICLE I. Definitions', 'ARTICLE I Definitions', 'ARTICLE I—Definitions', 'ARTICLE I:Definitions', 'ArTiClE I   Definitions'];
       const sectionForms = ['Section 1.01 Defined Terms.', 'SECTION 1.01 Defined Terms.', 'section 1.01\tDefined Terms.'];
       for (const article of articleForms) {
         for (const section of sectionForms) {
@@ -174,7 +174,10 @@ describe('literal heading numbers in created documents (#1798)', () => {
       expect(period.message).toContain('"Section 4.02 Title"');
       expect(await failure([...LEGAL, '## **ARTICLE I** Definitions', ''].join('\n'))).toMatchObject({ code: 'DUPLICATE_HEADING_NUMBER', details: { line: 4 } });
       expect(await failure([...LEGAL, '## ARTICLE I', ''].join('\n'))).toMatchObject({ code: 'DUPLICATE_HEADING_NUMBER', details: { line: 4 } });
+      // A hyphen or period with no space after it cites a part of an Article ("Article IV-A"): not read as a number.
       expect(await failure([...LEGAL, '## ARTICLE I.Definitions', ''].join('\n'))).toMatchObject({ code: 'DUPLICATE_HEADING_NUMBER', details: { line: 4 } });
+      expect(await failure([...LEGAL, '## ARTICLE I-Definitions', ''].join('\n'))).toMatchObject({ code: 'DUPLICATE_HEADING_NUMBER', details: { line: 4 } });
+      expect(await failure([...LEGAL, '## ArTiClE I {% #given %}', ''].join('\n'))).toMatchObject({ code: 'DUPLICATE_HEADING_NUMBER', details: { line: 4 } });
 
       // An assigned id that another block names explicitly fails, naming both lines.
       const taken = await failure([...LEGAL, '## ARTICLE I — Definitions', '', '### Terms {% #art-1 %}', ''].join('\n'));
@@ -183,9 +186,18 @@ describe('literal heading numbers in created documents (#1798)', () => {
       const takenByItem = await failure([...LEGAL, '## Definitions', '', '1. A clause. {% #s-2-01 %}', '', '## Supply', '', '### Section 2.01 Orders.', ''].join('\n'));
       expect(takenByItem.code).toBe('DUPLICATE_ID');
 
-      // A regulation number is heading text: three digits after the point are read only as the computed number.
+      // A Section number without the numbering's zero names its Article's Section: it fails with the computed number.
+      expect(await failure([...LEGAL, '## Definitions', '', '### Section 1.1 Terms', ''].join('\n'))).toMatchObject({ code: 'HEADING_NUMBER_MISMATCH', details: { line: 6, typed: '1.1', computed: '1.01' } });
+
+      // A regulation number is heading text: three digits after the point are read as a number only from Section N.100 on.
       const regulation = [...LEGAL, '## Definitions', '', '### Section 1.409 Regulations', ''].join('\n');
       expect(resolveLiteralHeadingNumbers(regulation)).toBe(regulation);
+      const hundred = (last: string) => [...LEGAL, '## Definitions', '', ...Array.from({ length: 99 }, (_, k) => [`### Heading ${k + 1}`, '']).flat(), `### ${last}`, ''].join('\n');
+      expect(resolveLiteralHeadingNumbers(hundred('Section 1.100 Payment')).split('\n').at(-2)).toBe('### Payment {% #s-1-100 %}');
+      expect(() => resolveLiteralHeadingNumbers(hundred('Section 1.101 Payment'))).toThrow(expect.objectContaining({ code: 'HEADING_NUMBER_MISMATCH', details: { line: 204, typed: '1.101', computed: '1.100' } }));
+
+      // A structural error is reported before a number to retype: no Section number can follow clauses under its Article.
+      expect(await failure([...LEGAL, '## Definitions', '', '1. A clause.', '', '### Section 1.02 Terms', ''].join('\n'))).toMatchObject({ code: 'SECTION_AFTER_ARTICLE_CLAUSES', details: { line: 8 } });
 
       // A Section before any Article keeps its own error.
       expect(await failure([...LEGAL, '### Section 1.01 Orphan', ''].join('\n'))).toMatchObject({ code: 'HEADING_NUMBER_SKIPS_LEVEL', details: { line: 4 } });
@@ -226,7 +238,7 @@ describe('literal heading numbers in created documents (#1798)', () => {
       expect(comparePdfWords(expected, [page]).passed).toBe(true);
       expect(comparePdfWords(expected, [page.replace('ARTICLE I Definitions', 'Definitions')]).passed).toBe(false);
 
-      // The lowering, and the lint create --check runs, read the same.
+      // The lowering, and the lint validate --create runs, read the same.
       expect(lowerCreationMarkdoc(source).projection.paragraphs).toEqual(lowerCreationMarkdoc(resolveLiteralHeadingNumbers(source)).projection.paragraphs);
       const directory = await mkdtemp(path.join(tmpdir(), 'literal-heading-numbers-'));
       directories.push(directory);

@@ -1398,13 +1398,17 @@ such as an unclosed tag, and headings below `###`.
   The word is matched in any case (`ARTICLE`, `Article`; `SECTION`,
   `Section`), and the number must be written as the numbering writes it:
   upper Roman for an Article, `N.NN` for a Section. After an Article number
-  comes an em dash, en dash, hyphen, colon or period and a space (spaces
-  before it are optional; a dash needs none after it), or only spaces; after
-  a Section number, spaces. The number must be the one create computes for
-  the heading: `### Section 1.03` where the heading is Section 1.02 fails
-  with `HEADING_NUMBER_MISMATCH`, which names the line, the typed number and
-  the computed one (details `{ line, typed, computed }`); create never
-  renumbers a literal. The word, the number and the separator are dropped,
+  comes an em dash, en dash or colon (spaces around it optional), a hyphen
+  or period and a space (`Article IV-A` and `Article IV.A` cite part of an
+  Article, so they are not read as numbers), or only spaces; after a Section
+  number, spaces. The number must be the one create computes for the
+  heading: `### Section 1.03` where the heading is Section 1.02, or
+  `### Section 1.2` without the numbering's zero, fails with
+  `HEADING_NUMBER_MISMATCH`, which names the line, the typed number and the
+  computed one (details `{ line, typed, computed }`); create never renumbers
+  a literal. The check runs once the rest of the source has validated, so a
+  structural error such as `SECTION_AFTER_ARTICLE_CLAUSES` is reported
+  first. The word, the number and the separator are dropped,
   so the document is the same as from the source without them; the rest of
   the heading keeps its own punctuation (`Defined Terms.`). A heading with a
   number and no `{% #id %}` gets one from its number: `art-1`, `art-2` for
@@ -1415,9 +1419,9 @@ such as an unclosed tag, and headings below `###`.
   start create cannot read as one, such as `### Section 2.04. Terms` (a
   period after a Section number), `## ARTICLE IV` with no text after it, or
   a number inside bold, fails with `DUPLICATE_HEADING_NUMBER`. A heading
-  that starts with a regulation number (`### Section 1.409 Regulations`),
-  three digits after the point that are not the computed number, is heading
-  text. `pull` reads such a source, and a source it writes after an edit
+  that starts with a regulation number (`### Section 1.409 Regulations`) is
+  heading text: three digits after the point are read as a Section number
+  only once the Article's Sections number from 100. `pull` reads such a source, and a source it writes after an edit
   holds the headings without their numbers and with their ids written out,
   which builds the same document.
 
