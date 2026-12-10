@@ -953,9 +953,10 @@ package, determinism, read-back and brownfield-import checks:
   other way. When the profile sets `headingFormats` `"title"` or
   `"unnumbered"`, it also resolves Title (and Unnumbered Heading with
   `"unnumbered"`): bold, italic, capitals, underline, alignment, size and
-  space after, and checks that the source's `#` headings read as one
-  Title, then Unnumbered Heading; a second negative control expects each
-  such style half a point larger.
+  space after, and checks that the first `#` heading's paragraph is in
+  Title, each later one's in Unnumbered Heading, and no other paragraph in
+  either; a second negative control expects each such style half a point
+  larger.
 - **Footnote format.** When the style profile sets `footnoteFormat`, or the
   footnotes do not read as the house ones, the `footnoteFormat` check
   resolves the `FootnoteText` style as Word does for a note paragraph (its
@@ -2071,9 +2072,11 @@ does: never numbered, kept with the next paragraph, an id through
 shows a named style a reader can apply. The first `#` is the title wherever
 it sits, after body text included, and the rule is the same with or without
 `heading-numbers`. Without `"unnumbered"` every `#` stays in Title, so a
-`"title"` format formats them all, as before the key; with it, a profile
-paragraph style may not be named "Unnumbered Heading" (it never may, as the
-name is create's).
+`"title"` format formats them all, as before the key. "Unnumbered Heading"
+is create's own style name, so a named paragraph style or the
+cross-reference style may not take it (or its ID `UnnumberedHeading`),
+with or without the key: a profile that named a style so before this
+change now fails with `INVALID_CREATION_PROFILE`.
 
 `title.sizePt` is the title's size, which `titleSizePt` also sets: set one
 of them, since two different sizes fail with `INVALID_CREATION_PROFILE`
@@ -2082,15 +2085,18 @@ of them, since two different sizes fail with `INVALID_CREATION_PROFILE`
 `"text"`, `"label"` and `"both"` fail, and so do the keys that place a
 label or run a heading in (`indentLeftIn`, `indentFirstIn`, `runIn`,
 `labelBreak`), with `INVALID_CREATION_PROFILE`. A profile without the two
-keys, or with them empty, builds the same bytes as before.
+keys, or with them empty, builds the same bytes as before, unless it names
+a style "Unnumbered Heading".
 
 The `headingFormats` check resolves Title, and Unnumbered Heading when the
 profile sets `"unnumbered"`, through the `w:basedOn` chain and the
 document defaults (bold, italic, capitals, underline, alignment, size and
 space after) and compares them with the profile. It requires Unnumbered
-Heading to be declared only then, and the source's `#` headings to read, in
-order, as one Title and then Unnumbered Heading (or all Title without the
-key), so a heading whose style was changed fails. The PDF word check
+Heading to be declared only then, the paragraph of the first `#` heading to
+be in Title and that of each later one in Unnumbered Heading (or Title
+without the key), and no other paragraph (a contents entry, a table cell, a
+body paragraph) to be in either, so a heading whose style was changed, or
+moved to another paragraph, fails. The PDF word check
 expects a `#` in capitals in capitals. `pull` reads a paragraph in
 Unnumbered Heading as a `#` heading: an unchanged build pulls with no
 change, an edit to its text pulls into its `#` line, and a paragraph added

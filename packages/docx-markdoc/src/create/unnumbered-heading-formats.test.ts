@@ -226,6 +226,9 @@ describe('Traceability: unnumbered # headings formatted apart from the document 
         await refused({ [kind]: null }, `headingFormats.${kind} must be an object`);
       }
       await refused({ caption: { bold: false } }, '"title" (the first # heading) and "unnumbered" (every later # heading)');
+      // "Unnumbered Heading" is create's own style name now, for a named paragraph style and the cross-reference style alike.
+      await expect(createDocumentFromMarkdoc(AGREEMENT, { profile: { paragraphStyles: { 'Unnumbered Heading': { spacingAfterPt: 12 } } } })).rejects.toMatchObject({ code: 'INVALID_CREATION_PROFILE', message: expect.stringContaining('"Unnumbered Heading" is a style create or Word already defines') });
+      await expect(createDocumentFromMarkdoc(AGREEMENT, { profile: { crossReference: { styleName: 'UnnumberedHeading' } } })).rejects.toMatchObject({ code: 'INVALID_CREATION_PROFILE', message: expect.stringContaining('is a style create or Word already defines') });
       // A numbered level still refuses the text-format keys it does not take.
       await refused({ 1: { sizePt: 12 } }, "headingFormats.1 has unknown key 'sizePt'");
 
@@ -251,7 +254,13 @@ describe('Traceability: unnumbered # headings formatted apart from the document 
     async () => {
       const created = await createDocumentFromMarkdoc(AGREEMENT, { profile: PROFILE });
       const profile = resolveCreationProfile(PROFILE);
-      const check = (readback: Awaited<ReturnType<typeof readCreatedDocx>>) => headingFormatsCheck(profile, readback, true, 4)!;
+      // Where the source's # headings are: the top-level blocks 0, 2, 4 and 8, and the block each paragraph came from.
+      const sites = { nodes: [0, 2, 4, 8], paragraphEntries: created.lowering.paragraphEntries };
+      const check = (readback: Awaited<ReturnType<typeof readCreatedDocx>>) => headingFormatsCheck(profile, readback, true, sites)!;
+      // Paragraph numbers in the build: the title, the contents' EXHIBIT A entry, AGREEMENT, the EXHIBIT A caption and the note after it.
+      const paragraphs = created.readback.paragraphs;
+      const [title, tocEntry, agreement, caption, note] = [paragraphs.indexOf('Alpha Agreement'), paragraphs.indexOf('EXHIBIT A'), paragraphs.indexOf('AGREEMENT'), paragraphs.lastIndexOf('EXHIBIT A'), paragraphs.indexOf('Form of Note.')].map((index) => index + 1);
+      expect(created.readback.paragraphStyleIds[tocEntry - 1]).toBe('TOC1');
       expect(check(created.readback).passed).toBe(true);
 
       // A style property changed by hand is read through the chain: the size, the bold switched back on, the space after.
@@ -276,13 +285,23 @@ describe('Traceability: unnumbered # headings formatted apart from the document 
         { level: 'unnumbered', part: 'spacingAfter', expected: '160', actual: '240' },
       ]);
 
-      // A later # heading swapped to Title, or the title swapped to Unnumbered Heading, fails the placement.
-      const swap = async (index: number, styleId: string) => readCreatedDocx(await withPart(created.docx, 'word/document.xml', (document) => {
-        const headings = Array.from(document.getElementsByTagNameNS(W, 'pStyle')).filter((pStyle) => val(pStyle) === 'Title' || val(pStyle) === 'UnnumberedHeading');
-        headings[index]!.setAttributeNS(W, 'w:val', styleId);
+      // A later # heading swapped to Title, the title swapped to Unnumbered Heading, or the style moved from a heading
+      // to a contents entry or a body paragraph, fails the placement, paragraph by paragraph.
+      const restyle = async (changes: Record<number, string>) => readCreatedDocx(await withPart(created.docx, 'word/document.xml', (document) => {
+        const body = elements(document.getElementsByTagNameNS(W, 'body')[0], 'p');
+        for (const [number, styleId] of Object.entries(changes)) first(first(body[Number(number) - 1], 'pPr'), 'pStyle')!.setAttributeNS(W, 'w:val', styleId);
       }));
-      expect(check(await swap(2, 'Title')).mismatches).toEqual([{ level: 'unnumbered', part: 'placement', expected: 'Title,UnnumberedHeading,UnnumberedHeading,UnnumberedHeading', actual: 'Title,UnnumberedHeading,Title,UnnumberedHeading' }]);
-      expect(check(await swap(0, 'UnnumberedHeading')).mismatches).toEqual([{ level: 'unnumbered', part: 'placement', expected: 'Title,UnnumberedHeading,UnnumberedHeading,UnnumberedHeading', actual: 'UnnumberedHeading,UnnumberedHeading,UnnumberedHeading,UnnumberedHeading' }]);
+      expect(check(await restyle({ [agreement]: 'Title' })).mismatches).toEqual([{ level: 'unnumbered', part: 'placement', expected: `paragraph ${agreement} in UnnumberedHeading`, actual: 'Title' }]);
+      expect(check(await restyle({ [title]: 'UnnumberedHeading' })).mismatches).toEqual([{ level: 'title', part: 'placement', expected: `paragraph ${title} in Title`, actual: 'UnnumberedHeading' }]);
+      expect(check(await restyle({ [caption]: 'BodyText', [tocEntry]: 'UnnumberedHeading' })).mismatches).toEqual([
+        { level: 'unnumbered', part: 'placement', expected: `paragraph ${tocEntry} in neither Title nor UnnumberedHeading`, actual: 'UnnumberedHeading' },
+        { level: 'unnumbered', part: 'placement', expected: `paragraph ${caption} in UnnumberedHeading`, actual: 'BodyText' },
+      ]);
+      expect(check(await restyle({ [caption]: 'BodyText', [note]: 'UnnumberedHeading' })).mismatches).toEqual([
+        { level: 'unnumbered', part: 'placement', expected: `paragraph ${caption} in UnnumberedHeading`, actual: 'BodyText' },
+        { level: 'unnumbered', part: 'placement', expected: `paragraph ${note} in neither Title nor UnnumberedHeading`, actual: 'UnnumberedHeading' },
+      ]);
+      expect(check(await restyle({ [note]: 'Title' })).mismatches).toEqual([{ level: 'title', part: 'placement', expected: `paragraph ${note} in neither Title nor UnnumberedHeading`, actual: 'Title' }]);
       // A missing Unnumbered Heading style fails, and so does one declared where the profile asks for none.
       const missing = await readCreatedDocx(await withPart(created.docx, 'word/styles.xml', (styles) => {
         const style = styleElement(styles, 'UnnumberedHeading')!;
@@ -290,9 +309,9 @@ describe('Traceability: unnumbered # headings formatted apart from the document 
       }));
       expect(check(missing).mismatches.map((mismatch) => `${mismatch.level} ${mismatch.part}`)).toEqual(['unnumbered text', 'unnumbered align', 'unnumbered size', 'unnumbered spacingAfter']);
       const titleOnly = resolveCreationProfile({ headingFormats: { title: { sizePt: 16 } } });
-      expect(headingFormatsCheck(titleOnly, created.readback, true, 4)!.mismatches).toEqual([
+      expect(headingFormatsCheck(titleOnly, created.readback, true, sites)!.mismatches).toEqual([
         { level: 'unnumbered', part: 'style', expected: 'not declared', actual: 'declared' },
-        { level: 'title', part: 'placement', expected: 'Title,Title,Title,Title', actual: 'Title,UnnumberedHeading,UnnumberedHeading,UnnumberedHeading' },
+        ...[paragraphs.indexOf('Recitals') + 1, agreement, caption].map((number) => ({ level: 'title', part: 'placement', expected: `paragraph ${number} in Title`, actual: 'UnnumberedHeading' })),
       ]);
 
       // The PDF word check expects an unnumbered heading in capitals, written in lower case, in capitals; the title as written.

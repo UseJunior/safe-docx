@@ -37,18 +37,24 @@ loses the heading's keep-with-next, its id and its place in the contents
   into the contents through `{% tc %}`. The rule is positional (the first
   `#` is the title wherever it sits) and holds with or without
   `heading-numbers`. Without `"unnumbered"` every `#` stays in Title, as
-  before. "Unnumbered Heading" becomes a reserved style name.
+  before.
+- **BREAKING** (narrow): "Unnumbered Heading" becomes a reserved style name,
+  so a profile whose named paragraph style or cross-reference style takes it
+  (or the ID `UnnumberedHeading`) now fails with `INVALID_CREATION_PROFILE`.
+  Reserving it always keeps the style ID with one meaning: house layout
+  tokens, the named-styles check and `pull` all treat `UnnumberedHeading` as
+  create's own.
 - Verification: the `headingFormats` check resolves Title and Unnumbered
   Heading through their `w:basedOn` chain and the document defaults (run
   flags, alignment, size, space after), checks that Unnumbered Heading is
-  declared only with `"unnumbered"` and that the source's `#` headings read
-  in order as Title then Unnumbered Heading, with a negative control per
-  style. The source oracle marks a `#` in capitals, so the PDF word check
+  declared only with `"unnumbered"`, and, paragraph by paragraph, that the
+  first `#` heading is in Title, each later one in Unnumbered Heading, and
+  no other paragraph in either, with a negative control per style. The source oracle marks a `#` in capitals, so the PDF word check
   expects its words in capitals.
 - `pull` reads a paragraph in Unnumbered Heading as a `#` heading; a style
   swapped by hand, direct formatting and a changed style are reported.
-- A profile without the two keys, or with them empty, builds the same bytes
-  and the same certificate as before.
+- Any other profile without the two keys, or with them empty, builds the
+  same bytes and the same certificate as before.
 
 ## Impact
 - Affected specs: docx-markdoc

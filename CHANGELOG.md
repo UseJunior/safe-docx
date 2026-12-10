@@ -19,10 +19,13 @@
   sizes fail with `INVALID_CREATION_PROFILE`, as do the numbered-level keys
   `indentLeftIn`, `indentFirstIn`, `runIn` and `labelBreak` and the label
   underlines on a `#` kind. The `headingFormats` check resolves both styles
-  and checks which `#` is in which; the PDF word check expects a `#` in
-  capitals in capitals; `pull` reads the new style as a `#` heading. A
-  profile without the keys builds the same bytes as before. A profile
-  paragraph style may no longer be named "Unnumbered Heading". (#1796)
+  and checks, paragraph by paragraph, that each `#` heading and nothing
+  else is in them; the PDF word check expects a `#` in capitals in
+  capitals; `pull` reads the new style as a `#` heading. A profile without
+  the keys builds the same bytes as before. Breaking: "Unnumbered Heading"
+  is now create's own style name, so a profile whose named paragraph style
+  or cross-reference style takes it (or the ID `UnnumberedHeading`) fails
+  with `INVALID_CREATION_PROFILE`. (#1796)
 
 - `docx-markdoc create` takes indents up to the text width:
   `indent-left`, `indent-first` and `indent-hanging` on

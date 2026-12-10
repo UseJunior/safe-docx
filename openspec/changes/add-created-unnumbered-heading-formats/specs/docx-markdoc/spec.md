@@ -27,17 +27,22 @@ first SHALL be in it; without `"unnumbered"` every `#` heading SHALL be in
 Title. The first `#` heading SHALL be the title wherever it sits, with or
 without `heading-numbers`. A `#` heading SHALL stay unnumbered, kept with the
 next paragraph, SHALL take its `{% #id %}` bookmark, and SHALL go into the
-table of contents through `{% tc %}`. A profile without `"title"` and
-`"unnumbered"`, or with both empty, SHALL build the same bytes and the same
-certificate as before.
+table of contents through `{% tc %}`. "Unnumbered Heading" SHALL be a
+reserved style name: a named paragraph style or a cross-reference style
+named so, or with the ID `UnnumberedHeading`, SHALL fail with
+`INVALID_CREATION_PROFILE`, with or without `"unnumbered"`. Any other
+profile without `"title"` and `"unnumbered"`, or with both empty, SHALL build
+the same bytes and the same certificate as before.
 
 The `headingFormats` check SHALL, when the profile sets `"title"` or
 `"unnumbered"`, resolve Title, and Unnumbered Heading with `"unnumbered"`,
 through the `w:basedOn` chain and the document defaults (bold, italic,
 capitals, underline, alignment, size and space after), compare them with the
 profile, fail when Unnumbered Heading is declared without `"unnumbered"`, and
-expect the source's `#` headings in reading order to be in Title, then in
-Unnumbered Heading (all in Title without `"unnumbered"`). Its negative
+expect, paragraph by paragraph, the paragraph of the source's first `#`
+heading in Title, that of each later `#` heading in Unnumbered Heading (in
+Title without `"unnumbered"`), and no other paragraph (a table-of-contents
+entry, a table cell, a body paragraph) in either. Its negative
 controls SHALL include each such style half a point larger. The PDF word
 check SHALL expect a `#` heading whose kind is in capitals in capitals.
 
@@ -62,15 +67,15 @@ heading. A heading's style changed by hand SHALL be reported as
 - **AND** a `"title"` size alone SHALL leave document.xml unchanged and build the same bytes as the same `titleSizePt`
 
 #### Scenario: [SDX-MDOC-UNNUMBERED-03] numbered-level keys, label underlines and a conflicting title size fail closed
-- **GIVEN** `"title"` and `"unnumbered"` with `runIn`, `labelBreak`, `indentLeftIn`, `indentFirstIn`, the underlines `"text"`, `"label"`, `"both"` and `"double"`, out-of-range sizes and spacing, `null` values and an unknown key, an unknown `headingFormats` key, and `titleSizePt` 14 with `title.sizePt` 16
+- **GIVEN** `"title"` and `"unnumbered"` with `runIn`, `labelBreak`, `indentLeftIn`, `indentFirstIn`, the underlines `"text"`, `"label"`, `"both"` and `"double"`, out-of-range sizes and spacing, `null` values and an unknown key, an unknown `headingFormats` key, `titleSizePt` 14 with `title.sizePt` 16, and a named paragraph style or cross-reference style named "Unnumbered Heading"
 - **WHEN** each is created or linted
 - **THEN** each SHALL fail with `INVALID_CREATION_PROFILE`
 - **AND** `titleSizePt` and `title.sizePt` of the same size SHALL be accepted, and resolving the resolved profile again SHALL give the same profile
 
 #### Scenario: [SDX-MDOC-UNNUMBERED-04] verification reads the # heading styles and their placement from the profile
 - **GIVEN** the build of SDX-MDOC-UNNUMBERED-01
-- **WHEN** a style's size, bold or space after is changed, Unnumbered Heading is removed or declared without `"unnumbered"`, or a `#` heading's style is swapped
-- **THEN** the `headingFormats` check SHALL fail with the property, the style or the placement
+- **WHEN** a style's size, bold or space after is changed, Unnumbered Heading is removed or declared without `"unnumbered"`, a `#` heading's style is swapped, or the style is moved from a caption to a table-of-contents entry or a body paragraph
+- **THEN** the `headingFormats` check SHALL fail with the property, the style or the placement of each paragraph concerned
 - **AND** the PDF word check SHALL expect `# Recitals` in capitals under `"unnumbered": {"caps": true}` and the title as written
 
 #### Scenario: [SDX-MDOC-UNNUMBERED-05] pull reads an unnumbered heading as a # heading

@@ -1533,15 +1533,25 @@ function expectedTitleHeadings(profile: CreationProfile): TitleHeadingExpectatio
 }
 
 /**
+ * Where the source's `#` headings are in the build, for the placement part of
+ * the `headingFormats` check (#1796): `nodes`, the index among the source's
+ * top-level blocks of each `#` heading, in reading order, and
+ * `paragraphEntries`, the block each body paragraph of the build came from
+ * (the lowering's record, which `pull` maps by too).
+ */
+export type TitleHeadingSites = { nodes: readonly number[]; paragraphEntries: readonly number[] };
+
+/**
  * The `#` heading styles read back against {@link expectedTitleHeadings}:
  * each style's formatting, Unnumbered Heading declared only when the profile
- * sets `unnumbered`, and, given the source's count of `#` headings
- * (`titleHeadings`), the body paragraphs in each style: the first `#` heading
- * in Title, every later one in Unnumbered Heading (or Title without
- * `unnumbered`), so a heading whose style was swapped, or a title that comes
- * after an unnumbered heading, fails.
+ * sets `unnumbered`, and, given where the `#` headings are (`sites`), the
+ * style of every body paragraph: the paragraph of the first `#` heading in
+ * Title, that of every later one in Unnumbered Heading (or Title without
+ * `unnumbered`), and no other paragraph (a table-of-contents entry, a table
+ * cell, a body paragraph) in either, so a heading whose style was swapped or
+ * moved to another paragraph fails.
  */
-function titleHeadingMismatches(expected: TitleHeadingExpectation, readback: CreationReadback, titleHeadings: number | undefined): HeadingFormatsCheck['mismatches'] {
+function titleHeadingMismatches(expected: TitleHeadingExpectation, readback: CreationReadback, sites: TitleHeadingSites | undefined): HeadingFormatsCheck['mismatches'] {
   const out: HeadingFormatsCheck['mismatches'] = [];
   for (const [styleId, want] of Object.entries(expected.styles)) {
     const read = readback.headingFormatting[styleId];
@@ -1555,11 +1565,15 @@ function titleHeadingMismatches(expected: TitleHeadingExpectation, readback: Cre
   if (!expected.unnumbered && readback.headingFormatting[CREATION_STYLE.unnumberedHeading] !== undefined) {
     out.push({ level: 'unnumbered', part: 'style', expected: 'not declared', actual: 'declared' });
   }
-  if (titleHeadings !== undefined) {
-    // The `#` heading paragraphs in reading order, by style: the title's then the later ones'.
-    const shown = readback.paragraphStyleIds.filter((styleId) => styleId === CREATION_STYLE.title || styleId === CREATION_STYLE.unnumberedHeading).join(',');
-    const want = Array.from({ length: titleHeadings }, (_, index) => (index > 0 && expected.unnumbered ? CREATION_STYLE.unnumberedHeading : CREATION_STYLE.title)).join(',');
-    if (shown !== want) out.push({ level: expected.unnumbered ? 'unnumbered' : 'title', part: 'placement', expected: want, actual: shown });
+  if (sites !== undefined) {
+    const titleStyles: ReadonlySet<string> = new Set([CREATION_STYLE.title, CREATION_STYLE.unnumberedHeading]);
+    readback.paragraphStyleIds.forEach((styleId, index) => {
+      const heading = sites.nodes.indexOf(sites.paragraphEntries[index] ?? -1);
+      const want = heading === -1 ? null : heading > 0 && expected.unnumbered ? CREATION_STYLE.unnumberedHeading : CREATION_STYLE.title;
+      if (want === null ? styleId !== null && titleStyles.has(styleId) : styleId !== want) {
+        out.push({ level: want === CREATION_STYLE.title || (want === null && styleId === CREATION_STYLE.title) ? 'title' : 'unnumbered', part: 'placement', expected: `paragraph ${index + 1} in ${want ?? 'neither Title nor UnnumberedHeading'}`, actual: styleId });
+      }
+    });
   }
   return out;
 }
@@ -1585,7 +1599,7 @@ function titleHeadingMismatches(expected: TitleHeadingExpectation, readback: Cre
  * negative control expects the first level's text underlined the other way,
  * and must be detected.
  */
-export function headingFormatsCheck(profile: CreationProfile, readback: CreationReadback, numbered: boolean, titleHeadings?: number): HeadingFormatsCheck | undefined {
+export function headingFormatsCheck(profile: CreationProfile, readback: CreationReadback, numbered: boolean, titleHeadings?: TitleHeadingSites): HeadingFormatsCheck | undefined {
   const read = [CREATION_STYLE.heading1, CREATION_STYLE.heading2].flatMap((styleId) => readback.headingFormatting[styleId] ?? []);
   const labelDiffers = read.some((entry) => entry.label !== null && headingRunToken(entry.label) !== headingRunToken(entry.text));
   // A numbered source whose heading lost its label, or an unnumbered one whose heading has one, is checked too.
@@ -1840,8 +1854,11 @@ export async function createDocumentFromMarkdoc(source: string, options: CreateD
   const sourceAst = Markdoc.parse(source);
   const headingsNumbered = parseCreationFrontmatter(sourceAst.attributes.frontmatter as string | undefined).headingNumbers === 'legal'
     && sourceAst.children.some((node) => node.type === 'heading' && (node.attributes.level === 2 || node.attributes.level === 3));
-  // The source's `#` headings, every one a top-level block: the first is the title, the rest unnumbered (#1796).
-  const titleHeadings = sourceAst.children.filter((node) => node.type === 'heading' && node.attributes.level === 1).length;
+  // The source's `#` headings, every one a top-level block, and the block each paragraph came from (#1796).
+  const titleHeadings: TitleHeadingSites = {
+    nodes: sourceAst.children.flatMap((node, index) => (node.type === 'heading' && node.attributes.level === 1 ? [index] : [])),
+    paragraphEntries: lowering.paragraphEntries,
+  };
   const headingFormats = headingFormatsCheck(resolvedProfile, readback, headingsNumbered, titleHeadings);
   const footnoteFormat = footnoteFormatCheck(resolvedProfile, readback, lowering.projection);
   const placedReferences = readback.footnoteReferences.length;
