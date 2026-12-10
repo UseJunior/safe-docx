@@ -1006,6 +1006,13 @@ package, determinism, read-back and brownfield-import checks:
   dropped from, added to or moved within that line still fails, unless the
   page's layout text shows the source reading in another place where the raw
   text does not (the evidence is counted per page, not tied to the line). A
+  glyph the font lacks, such as `➔` in Times New Roman, is drawn in a fallback
+  font after the rest of its line, so the raw text reads it at the line's
+  end. A raw line that ends in tokens holding no letter or digit is read in
+  the order of the page's layout line holding exactly the same tokens, with
+  those placed among the others; the certificate lists it under
+  `knownGenerated.movedGlyphs`. A changed, missing or extra glyph, or one the
+  page shows elsewhere, still fails. A
   word that holds a dash, such as `re-evaluate`, can wrap right after the
   dash, so the raw text ends one line with `re-` and starts the next with
   `evaluate`. These are rejoined only when the dash token ends its raw line

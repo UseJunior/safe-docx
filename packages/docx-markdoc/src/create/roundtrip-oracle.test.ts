@@ -438,6 +438,48 @@ describe('Traceability: independent round-trip oracle for created documents', ()
     },
   );
 
+  test.openspec('[SDX-MDOC-CREATE-12] a fallback-font glyph read at the end of its raw line matches where the layout text shows it')(
+    'Scenario: a fallback-font glyph read at the end of its raw line matches where the layout text shows it',
+    async () => {
+      // Shape captured from LibreOffice 26.2 and pdftotext 26.04 for the #1806 repro: Times New Roman has no "➔", so
+      // LibreOffice draws each arrow in a fallback font after the rest of its line, and -raw prints them there.
+      const text = 'For more on this topic, see the material in folder 800000-PET ➔ Topics ➔ Misc. Specific Deal Terms ➔ Damages and Limitations.';
+      const source: SourceProjection = { body: [{ text }], footers: [null] };
+      const raw = 'For more on this topic, see the material in folder 800000-PET Topics Misc. Specific Deal ➔ ➔\nTerms Damages and Limitations. ➔\n';
+      const layout = 'For more on this topic, see the material in folder 800000-PET ➔ Topics ➔ Misc. Specific Deal\nTerms ➔ Damages and Limitations.\n';
+      expect(comparePdfWords(source, [raw], [layout])).toMatchObject({
+        passed: true,
+        missing: [],
+        unexplainedExtra: [],
+        knownGenerated: {
+          movedGlyphs: [
+            { page: 1, words: 'For more on this topic, see the material in folder 800000-PET Topics Misc. Specific Deal ➔ ➔', placed: 'For more on this topic, see the material in folder 800000-PET ➔ Topics ➔ Misc. Specific Deal' },
+            { page: 1, words: 'Terms Damages and Limitations. ➔', placed: 'Terms ➔ Damages and Limitations.' },
+          ],
+        },
+      });
+      // Read in place already, nothing moves.
+      expect(comparePdfWords(source, [layout], [layout])).toMatchObject({ passed: true, knownGenerated: { movedGlyphs: [] } });
+      // Without layout text the raw order stands and fails.
+      expect(comparePdfWords(source, [raw]).passed).toBe(false);
+      // A changed, missing or extra arrow, or one the page shows elsewhere, still fails.
+      expect(comparePdfWords(source, [raw.replace('Deal ➔ ➔', 'Deal → ➔')], [layout.replace('800000-PET ➔', '800000-PET →')]).passed).toBe(false);
+      expect(comparePdfWords(source, [raw.replace('Deal ➔ ➔', 'Deal ➔')], [layout.replace('800000-PET ➔ ', '800000-PET ')]).passed).toBe(false);
+      expect(comparePdfWords(source, [raw.replace('Deal ➔ ➔', 'Deal ➔ ➔ ➔')], [layout.replace('Topics ➔', 'Topics ➔ ➔')]).passed).toBe(false);
+      expect(comparePdfWords(source, [raw], [layout.replace('800000-PET ➔ Topics', '800000-PET Topics ➔')]).passed).toBe(false);
+      // A layout line that differs in any other token is no evidence, so the raw order stands.
+      expect(comparePdfWords(source, [raw], [layout.replace('Specific Deal', 'Specific Deals')])).toMatchObject({ passed: false, knownGenerated: { movedGlyphs: [{ page: 1, words: 'Terms Damages and Limitations. ➔', placed: 'Terms ➔ Damages and Limitations.' }] } });
+      // A token holding a letter or digit is never moved.
+      const lettered: SourceProjection = { body: [{ text: 'Alpha beta gamma delta.' }], footers: [null] };
+      expect(comparePdfWords(lettered, ['beta gamma delta. Alpha\n'], ['Alpha beta gamma delta.\n'])).toMatchObject({ passed: false, knownGenerated: { movedGlyphs: [] } });
+
+      // In footnote text the same: the note matches its page's foot area once its arrows are in place.
+      const noted = projectSourceText(['Alpha clause{% fnref id="a" /%} applies.', '', `{% footnote id="a" %}${text}{% /footnote %}`].join('\n'));
+      const notePage = (area: string) => `Alpha clause1\napplies.\n1\n${area}`;
+      expect(comparePdfWords(noted, [notePage(raw)], [notePage(layout)])).toMatchObject({ passed: true, footnoteMismatches: [], knownGenerated: { movedGlyphs: [{ page: 1 }, { page: 1 }] } });
+      expect(comparePdfWords(noted, [notePage(raw)]).passed).toBe(false);
+    },
+  );
   test.openspec('[SDX-MDOC-CREATE-12] a word wrapped across a page break still matches when the next page starts with its footer, and a changed word still fails')(
     'Scenario: a word wrapped across a page break still matches when the next page starts with its footer, and a changed word still fails',
     async () => {
@@ -817,6 +859,48 @@ describeWithLibreOffice('Traceability: PDF word check with a real LibreOffice', 
       }
     },
     120_000,
+  );
+  test.openspec('[SDX-MDOC-CREATE-12] a real LibreOffice PDF with fallback-font arrows matches, and an arrow shown elsewhere fails')(
+    'Scenario: a real LibreOffice PDF with fallback-font arrows matches, and an arrow shown elsewhere fails',
+    async () => {
+      // The #1806 repro: Times New Roman has no "➔", so LibreOffice draws the arrows in a fallback font.
+      const dir = await realpath(await mkdtemp(path.join(os.tmpdir(), 'sdx-create-pdf-arrows-')));
+      try {
+        const profile = path.join(dir, 'p.json');
+        await writeFile(profile, JSON.stringify({ font: 'Times New Roman', sizePt: 12, justify: true }));
+        const text = 'For more on this topic, see the material in folder 800000-PET ➔ Topics ➔ Misc. Specific Deal Terms ➔ Damages and Limitations.';
+        const sources = {
+          body: ['---', 'title: Synthetic', 'page-numbers: true', '---', '', text, ''],
+          note: ['---', 'title: Synthetic', 'page-numbers: true', '---', '', 'Paragraph 0 refers to the share number.{% fnref id="f0" /%}', '', `{% footnote id="f0" %}${text}{% /footnote %}`, ''],
+        };
+        const pdftotext = realTools.resolve('pdftotext')!;
+        for (const [name, lines] of Object.entries(sources)) {
+          const file = path.join(dir, `${name}.mdoc`);
+          await writeFile(file, lines.join('\n'));
+          const result = await runCreateCommand([file, path.join(dir, 'out'), '--require-pdf', '--style-profile', profile]);
+          expect(result.pdf, name).toMatchObject({ status: 'passed', words: { passed: true, missing: [], unexplainedExtra: [], footnoteMismatches: [] } });
+          // Where this LibreOffice and pdftotext read the arrows at a line end, the certificate says so.
+          const rawText = execFileSync(pdftotext, ['-raw', path.join(dir, 'out', `${name}.pdf`), '-'], { encoding: 'utf8' });
+          if (!rawText.includes('800000-PET ➔')) {
+            expect((result.pdf as { words: { knownGenerated: { movedGlyphs: unknown[] } } }).words.knownGenerated.movedGlyphs.length, name).toBeGreaterThan(0);
+          }
+          // Negative control on the real render: the layout text showing an arrow in another place. In the body neither
+          // text layer then holds the paragraph as the source has it, so the required-text check refuses it first; the
+          // note, which that check does not cover, is refused by the word check.
+          const changed: PdfRenderTools = {
+            resolve: (tool) => realTools.resolve(tool),
+            async run(command, args) {
+              const ran = await realTools.run(command, args);
+              return command === pdftotext && args.includes('-layout') ? { ...ran, stdout: ran.stdout.replace(/800000-PET ➔ Topics/gu, '800000-PET Topics ➔') } : ran;
+            },
+          };
+          await expect(runCreateCommand([file, path.join(dir, 'changed'), '--require-pdf', '--style-profile', profile], { renderTools: changed }), name).rejects.toMatchObject({ code: name === 'body' ? 'CREATION_PDF_FAILED' : 'CREATION_PDF_WORDS_MISMATCH' });
+        }
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    },
+    180_000,
   );
   test.openspec('[SDX-MDOC-CREATE-12] a real LibreOffice PDF that breaks a page between bracketed alternatives matches, and a changed alternative fails')(
     'Scenario: a real LibreOffice PDF that breaks a page between bracketed alternatives matches, and a changed alternative fails',
