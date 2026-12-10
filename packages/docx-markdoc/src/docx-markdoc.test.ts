@@ -351,6 +351,40 @@ describe('brownfield Markdoc authoring', () => {
     });
   });
 
+  itAllure('refuses an edit in a paragraph holding a simple-field cross-reference, as for a complex-field one', async () => {
+    const target = '<w:p><w:bookmarkStart w:id="1" w:name="_Ref123"/><w:r><w:t>Target clause.</w:t></w:r><w:bookmarkEnd w:id="1"/></w:p>';
+    const simple = await importDocxToMarkdoc(await buildDocxFromBodyXml(target
+      + '<w:p><w:r><w:t xml:space="preserve">See </w:t></w:r><w:fldSimple w:instr=" REF _Ref123 \\h "><w:r><w:t>Target clause</w:t></w:r></w:fldSimple>'
+      + '<w:r><w:t xml:space="preserve"> for terms.</w:t></w:r></w:p>'));
+    const complex = await importDocxToMarkdoc(await buildDocxFromBodyXml(target
+      + '<w:p><w:r><w:t xml:space="preserve">See </w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r>'
+      + '<w:r><w:instrText xml:space="preserve"> REF _Ref123 \\h </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>'
+      + '<w:r><w:t>Target clause</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>'
+      + '<w:r><w:t xml:space="preserve"> for terms.</w:t></w:r></w:p>'));
+    // A complex-field REF is restored as cross-reference markup whose text an edit cannot change.
+    expect(complex.crossReferences.restored).toBe(1);
+    const complexParagraph = requireMarkdoc(complex.markdoc).scaffold.find((entry) => entry.originalText.startsWith('See '))!;
+    await expect(compileMarkdoc(complex.anchoredSource, withCanonicalChange(complex.markdoc, complexParagraph.originalText, 'See Other clause for terms.', 'edit-field')))
+      .rejects.toMatchObject({ code: 'XREF_EDIT_UNSUPPORTED' });
+    // A simple-field REF is not restored, so its paragraph is read-only: neither the field text nor the text beside it may change.
+    const simpleParagraph = requireMarkdoc(simple.markdoc).scaffold.find((entry) => entry.originalText.startsWith('See '))!;
+    for (const after of ['See Other clause for terms.', 'See Target clause for all terms.']) {
+      await expect(compileMarkdoc(simple.anchoredSource, withCanonicalChange(simple.markdoc, simpleParagraph.originalText, after, 'edit-simple')))
+        .rejects.toMatchObject({ code: 'UNSUPPORTED_EDIT_STRUCTURE', message: expect.stringContaining('fldSimple') });
+    }
+    for (const imported of [simple, complex]) {
+      const plain = withCanonicalChange(imported.markdoc, 'Target clause.', 'Target clause, as amended.', 'edit-target');
+      expect((await compileMarkdoc(imported.anchoredSource, plain)).certificate.passed).toBe(true);
+    }
+    // The simple-field paragraph may still lend its formatting to an insertion after it, and the field is kept as it is.
+    const inserted = await compileMarkdoc(simple.anchoredSource, `${simple.markdoc}\n{% insert-after anchor="${simpleParagraph.id}" edit="insert-after-field" %}\n{% after %}\nInserted.\n{% /after %}\n{% /insert-after %}\n`);
+    expect(inserted.certificate.passed).toBe(true);
+    const cleanXml = await (await JSZip.loadAsync(inserted.clean)).file('word/document.xml')!.async('string');
+    const fields = parseXml(cleanXml).getElementsByTagNameNS('http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'fldSimple');
+    expect(fields.length).toBe(1);
+    expect(fields[0]!.getAttributeNS('http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'instr')).toBe(' REF _Ref123 \\h ');
+  });
+
   itAllure('[SDX-MDOC-63] exports paired rationale records without collapsing visibility', async () => {
     const original = await buildSyntheticDocx({ paragraphs: ['Original provision.'] });
     const imported = await importDocxToMarkdoc(original);
