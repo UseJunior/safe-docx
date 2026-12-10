@@ -2,7 +2,7 @@ import Markdoc, { type Node as MarkdocNode } from '@markdoc/markdoc';
 import { resolveLiteralHeadingNumbers } from './heading-literals.js';
 import { DocxMarkdocError } from '../errors.js';
 import { createDocumentFromMarkdoc, type CreatedDocument } from './create.js';
-import { lowerCreationMarkdoc, NUMPAGES_FIELD_TOKEN, PAGE_FIELD_TOKEN, type CreationProjection } from './lower.js';
+import { autoCrossReferenceEdits, lowerCreationMarkdoc, NUMPAGES_FIELD_TOKEN, PAGE_FIELD_TOKEN, type CreationProjection } from './lower.js';
 import { CREATION_STYLE, paragraphStyleId } from './profile.js';
 import { keptWithNextBeforeStyle } from './keep-next-rules.js';
 import { readPullDocx, type PullDocx, type PullParagraph, type PullStory } from './pull-docx.js';
@@ -1468,7 +1468,8 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
   if (JSON.stringify(built.paragraphs.map(projectedText)) !== JSON.stringify(input.base.readback.paragraphs)) {
     throw new Error('pull read the build differently from create\'s read-back');
   }
-  const map = buildSourceMap(source, input.base.lowering.paragraphEntries, built.paragraphs);
+  // With auto-xref (#1799) the build holds a field where the source types a reference: the source keeps the text.
+  const map = buildSourceMap(source, input.base.lowering.paragraphEntries, built.paragraphs, autoCrossReferenceEdits(lineEndings.text, profile));
   const starts = lineStartsOf(source);
   const diagnostics: PullDiagnostic[] = [];
   const changes: PullChange[] = [];
