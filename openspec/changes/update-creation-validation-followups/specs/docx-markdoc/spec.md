@@ -110,7 +110,7 @@ behave as before.
 - **GIVEN** a source with a rationale naming no anchor, an anchor without text, a misspelt rationale attribute and HTML
 - **WHEN** its creation checks run
 - **THEN** all four SHALL be reported in source order, with no note, and the rationale of the failed anchor SHALL NOT be reported as naming no anchor
-- **AND** an anchor whose only rationale failed SHALL NOT be reported as having none, and a note's reserved footnote id held by an author footnote SHALL be reported
+- **AND** an anchor whose only rationale failed SHALL NOT be reported as having none, and a note's reserved footnote id held by an author footnote SHALL be reported, as SHALL a paired note's placement error beside an unrelated note error
 
 #### Scenario: [SDX-MDOC-ALLERR-10] frontmatter value errors name their line
 - **GIVEN** a frontmatter with a bad `fill-ins` value on line 3 and a bad `date` on line 4
@@ -129,3 +129,4 @@ behave as before.
 - **WHEN** it is lowered twice with the same options, then with another notes mode
 - **THEN** the second lowering SHALL give the same projection and spec as the first, and `create` SHALL print the same bytes and exit codes as before
 - **AND** the other notes mode SHALL be checked afresh, so a comment anchor the text cross-reference shows SHALL be refused
+- **AND** the verdict SHALL be keyed on the resolved profile, so a profile that serializes like another SHALL still be checked

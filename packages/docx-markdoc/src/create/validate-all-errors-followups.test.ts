@@ -14,9 +14,9 @@ const test = testAllure.epic('DOCX Markdoc').withLabels({
 });
 
 /** The error a source's creation checks throw, or undefined when it lowers. */
-function loweringError(source: string, notes: CreationNotesOptions = {}): CreationValidationError | undefined {
+function loweringError(source: string, notes: CreationNotesOptions = {}, profile?: unknown): CreationValidationError | undefined {
   try {
-    lowerCreationMarkdoc(source, undefined, notes);
+    lowerCreationMarkdoc(source, profile, notes);
     return undefined;
   } catch (error) {
     if (error instanceof CreationValidationError) return error;
@@ -77,6 +77,26 @@ describe('creation validation follow-ups to #1746', () => {
         '',
       ].join('\n');
       expect(codes(loweringError(placed, { mode: 'footnotes' }))).toEqual([['DUPLICATE_FOOTNOTE_ID', 9]]);
+      // A note's placement is still checked when an unrelated note fails.
+      const shown = [
+        '# Agreement',
+        '',
+        '## Payment of {% ntd id="fee" %}the fee{% /ntd %} {% #pay %}',
+        '',
+        '{% rationale for="fee" visibility="external-facing" %}About the fee.{% /rationale %}',
+        '',
+        'See {% xref to="pay" show="text" /%}.',
+        '',
+        '{% rationale for="missing" visibility="external-facing" %}Names no anchor.{% /rationale %}',
+        '',
+      ].join('\n');
+      expect(codes(loweringError(shown, { mode: 'comments' }))).toEqual([['INVALID_NTD', 3], ['ORPHAN_RATIONALE', 9]]);
+      // A rationale refused where it stands is not reported again as its anchor's missing rationale.
+      expect(codes(loweringError('# A\n\nSee {% ntd id="a" %}this{% /ntd %} {% rationale for="a" visibility="external-facing" %}N.{% /rationale %}.\n')))
+        .toEqual([['INVALID_RATIONALE', 3]]);
+      // A rationale naming no anchor at all does not hide other anchors' missing rationales.
+      const unnamed = loweringError('# A\n\n{% ntd id="a" %}one{% /ntd %} and {% ntd id="b" %}two{% /ntd %}.\n\n{% rationale visibility="external-facing" %}N.{% /rationale %}\n');
+      expect(codes(unnamed).map(([code]) => code).filter((code) => code === 'NTD_WITHOUT_RATIONALE')).toHaveLength(2);
     },
   );
 
@@ -142,6 +162,11 @@ describe('creation validation follow-ups to #1746', () => {
       const inHeading = source.replace('## Fees', '## Fees for {% ntd id="work" %}work{% /ntd %} {% #fees %}\n\n{% rationale for="work" visibility="external-facing" %}About the work.{% /rationale %}').replace('{% xref to="top"', '{% xref to="fees"');
       expect(() => lowerCreationMarkdoc(inHeading, undefined, { mode: 'footnotes' })).not.toThrow();
       expect(codes(loweringError(inHeading, { mode: 'comments' })).map(([code]) => code)).toEqual(['INVALID_NTD']);
+      // The verdict is keyed on the resolved profile: a profile that serializes like another is still checked.
+      const layout = '{% paragraph-layout align="left" indent-left="4" %}Indented.{% /paragraph-layout %}\n';
+      const disguised = (marginsIn: number) => Object.defineProperty({ marginsIn }, 'toJSON', { value: () => ({}), enumerable: false });
+      expect(loweringError(layout, {}, disguised(0.5))).toBeUndefined();
+      expect(codes(loweringError(layout, {}, disguised(2.5))).map(([code]) => code)).toEqual(['INVALID_PARAGRAPH_LAYOUT']);
       // A failing source fails the same way each time.
       expect(codes(loweringError(inHeading, { mode: 'comments' }))).toEqual(codes(loweringError(inHeading, { mode: 'comments' })));
     },

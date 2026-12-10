@@ -1028,8 +1028,12 @@ function resolveAutoCrossReferences(givenSource: string, profileInput: unknown, 
 const passedValidations: string[] = [];
 const PASSED_VALIDATIONS_KEPT = 16;
 
-function validationKey(rawSource: string, profileInput: unknown, notesOptions: CreationNotesOptions): string {
-  return JSON.stringify([rawSource, profileInput ?? null, notesOptions]);
+/**
+ * The inputs the checks read: the source, the resolved profile (not the caller's object, which could serialize
+ * as something other than what resolves) and the two notes options.
+ */
+function validationKey(rawSource: string, profile: CreationProfile, notesOptions: CreationNotesOptions): string {
+  return JSON.stringify([rawSource, profile, notesOptions.mode ?? null, notesOptions.dangerouslyIncludeInternalComments === true]);
 }
 
 function rememberPassedValidation(key: string): void {
@@ -1046,7 +1050,7 @@ function lowerSource(rawSource: string, profileInput: unknown, notesOptions: Cre
   // renders until all have passed. A check that needs what an earlier error broke does not run, and the
   // error says so.
   const errors = new CreationErrorCollector();
-  const key = validationKey(rawSource, profileInput, notesOptions);
+  const key = validationKey(rawSource, profile, notesOptions);
   const validated = passedValidations.includes(key);
   if (!validated) errors.check(() => checkCreationSourceCharacters(rawSource));
   // Literal heading numbers (#1798) are removed first, so everything below reads the heading text alone; a number

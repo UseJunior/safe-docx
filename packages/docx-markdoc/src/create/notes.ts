@@ -246,16 +246,27 @@ function rationaleParagraphs(tag: MarkdocNode): MarkdocNode[][] {
  * reported does not run.
  */
 export function readSourceNotes(ast: MarkdocNode): SourceNotes {
+  const errors = new CreationErrorCollector();
+  const notes = readSourceNotesInto(ast, errors);
+  errors.throwIfFailed();
+  return notes;
+}
+
+/**
+ * {@link readSourceNotes}, recording each error in `errors` and returning the anchors and rationales that read
+ * and paired, so the placement checks of the notes still run on them (#1829).
+ */
+function readSourceNotesInto(ast: MarkdocNode, errors: CreationErrorCollector): SourceNotes {
   // Parser diagnostics first, on the untouched tree: Markdoc keeps the last of
   // duplicate attributes (visibility="internal" visibility="external-facing"
   // would read as external-facing) and an unclosed tag swallows what follows.
   ast.children.forEach(checkParseErrors);
   // Each anchor, rationale and pairing is checked on its own, and every error is reported (#1829).
-  const errors = new CreationErrorCollector();
   const anchors: SourceAnchor[] = [];
   const rationales: SourceRationale[] = [];
-  // The id= of each anchor that failed, and the for= of each rationale that failed (null when it is not a string):
-  // a pairing check on them would only repeat an error already reported.
+  // The id= of each anchor that failed, and the anchor each failed rationale names: a pairing check on them would
+  // only repeat an error already reported. A rationale that names no anchor (no for=, not even misspelt)
+  // suppresses nothing.
   const failedAnchorIds = new Set<unknown>();
   const failedRationaleTargets = new Set<unknown>();
   const topLevelRationales = new Set<MarkdocNode>();
@@ -276,7 +287,9 @@ export function readSourceNotes(ast: MarkdocNode): SourceNotes {
   };
   const visit = (node: MarkdocNode, blocked: string | null, target: string | null = null): void => {
     if (node.type === 'tag' && node.tag === 'rationale') {
-      if (!topLevelRationales.has(node)) errors.check(() => creationError('INVALID_RATIONALE', '{% rationale %} must stand at the top level, as a block of its own.', node));
+      if (!topLevelRationales.has(node) && !errors.check(() => creationError('INVALID_RATIONALE', '{% rationale %} must stand at the top level, as a block of its own.', node))) {
+        failedRationaleTargets.add(namedAnchor(node));
+      }
       return;
     }
     if (node.type === 'tag' && node.tag === 'ntd') {
@@ -317,7 +330,7 @@ export function readSourceNotes(ast: MarkdocNode): SourceNotes {
   };
   for (const node of ast.children) {
     const tag = rationaleTag(node);
-    if (tag && !errors.check(() => readRationale(node, tag))) failedRationaleTargets.add(typeof tag.attributes.for === 'string' ? tag.attributes.for : null);
+    if (tag && !errors.check(() => readRationale(node, tag))) failedRationaleTargets.add(namedAnchor(tag));
   }
   for (const rationale of rationales) {
     const anchor = anchors.find((candidate) => candidate.id === rationale.for);
@@ -327,11 +340,18 @@ export function readSourceNotes(ast: MarkdocNode): SourceNotes {
     }
   }
   for (const anchor of anchors) {
-    if (anchor.rationales.length > 0 || failedRationaleTargets.has(anchor.id) || failedRationaleTargets.has(null)) continue;
+    if (anchor.rationales.length > 0 || failedRationaleTargets.has(anchor.id)) continue;
     errors.check(() => creationError('NTD_WITHOUT_RATIONALE', `{% ntd id="${anchor.id}" %} has no {% rationale for="${anchor.id}" %}; add a note or remove the anchor.`, anchor.node));
   }
-  errors.throwIfFailed();
   return { anchors, rationales };
+}
+
+/** The anchor id a rationale names: its for=, or the string value of an attribute misspelling for. */
+function namedAnchor(tag: MarkdocNode): string | undefined {
+  if (typeof tag.attributes.for === 'string') return tag.attributes.for;
+  const misspeltFor = Object.keys(tag.attributes).find((key) => key !== 'for' && misspelt(key, ['for']) === 'for');
+  const value = misspeltFor === undefined ? undefined : tag.attributes[misspeltFor];
+  return typeof value === 'string' ? value : undefined;
 }
 
 /** True when a source uses notes to draft at all. */
@@ -414,16 +434,14 @@ export function applyCreationNotes(
   // rewritten, so every independent error is reported together (#1829).
   const errors = new CreationErrorCollector();
   const settings = errors.attempt(() => resolveNotesSettings(frontmatter.notes, options, profile));
-  const notes = errors.attempt(() => readSourceNotes(ast));
-  if (!settings || !notes) {
-    errors.throwIfFailed();
-    throw new Error('unreachable: notes to draft failed with no error recorded');
-  }
+  // The anchors and rationales that read and paired, whatever else failed, so their placement is still checked.
+  const notes = readSourceNotesInto(ast, errors);
   const comments = new Map<string, string[]>();
   const footnoteIds = new Map<SourceRationale, string>();
   if (notes.anchors.length === 0 && notes.rationales.length === 0) {
+    errors.throwIfFailed();
     ast.children.forEach((child, index) => originalIndex?.set(child, index));
-    return { ...notes, settings, comments };
+    return { ...notes, settings: settings!, comments };
   }
   const authorFootnoteIds = new Set<string>();
   const collect = (current: MarkdocNode): void => {
@@ -439,16 +457,16 @@ export function applyCreationNotes(
     current.children.forEach(collectTargets);
   };
   collectTargets(ast);
-  for (const anchor of notes.anchors) {
-    const rendered = anchor.rationales.filter((rationale) => noteRendering(rationale, settings) !== null);
-    if (settings.mode === 'comments' && rendered.length > 0 && anchor.target !== undefined && textTargets.has(anchor.target)) {
+  for (const anchor of settings ? notes.anchors : []) {
+    const rendered = anchor.rationales.filter((rationale) => noteRendering(rationale, settings!) !== null);
+    if (settings!.mode === 'comments' && rendered.length > 0 && anchor.target !== undefined && textTargets.has(anchor.target)) {
       errors.check(() => creationError(
         'INVALID_NTD',
         `{% ntd id="${anchor.id}" %} sits in "${anchor.target}", which a text cross-reference ({% xref show="text" %}) shows; a comment cannot anchor there. Move the anchor, or use footnotes or none.`,
         anchor.node,
       ));
     }
-    if (settings.mode === 'footnotes') {
+    if (settings!.mode === 'footnotes') {
       rendered.forEach((_, index) => {
         const id = noteFootnoteId(anchor.id, index);
         if (authorFootnoteIds.has(id)) errors.check(() => creationError('DUPLICATE_FOOTNOTE_ID', `Footnote id="${id}" is reserved for the notes of {% ntd id="${anchor.id}" %}; rename the footnote.`, anchor.node));
@@ -456,6 +474,7 @@ export function applyCreationNotes(
     }
   }
   errors.throwIfFailed();
+  if (!settings) throw new Error('unreachable: the notes settings failed with no error recorded');
   // Comment texts in document order, whatever order the anchors are rewritten in.
   for (const anchor of notes.anchors) {
     const rendered = anchor.rationales.filter((rationale) => noteRendering(rationale, settings) === 'comment');

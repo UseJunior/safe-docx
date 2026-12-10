@@ -728,7 +728,8 @@ depend on its value; notes to draft report every error they find, and the
 rest of the source is checked with them set aside; a literal heading number
 that is not its heading's (`ARTICLE V` where the numbering gives `ARTICLE
 III`) is reported only once nothing else failed, though a heading id
-collision (`ID_COLLISION`) does not hold it back; and the
+collision (`DUPLICATE_ID` for an id a literal number gives its heading) does not
+hold it back; and the
 `--warn-on-bare-xref` or `--fail-on-bare-xref` scan reads the rendered numbers,
 so it runs only on a source without errors. Fix what is reported and validate
 again to see any errors those checks find. Plain `validate` reads only brownfield
