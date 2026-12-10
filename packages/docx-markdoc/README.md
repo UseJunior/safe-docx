@@ -871,7 +871,10 @@ word checks hold the fields to the source as for a hand-written xref.
   or by a
   word in capitals such as `MSA` (Roman numerals, reference words and short
   words like `AND` aside); in the text itself, two capitalised words in a
-  row (`the Master Confirmation`) count too. A section, the blocks between
+  row (`the Master Confirmation`) count too, and so does a source phrase
+  before a definite noun phrase (`under the third amendment`, `pursuant to
+  the court order`, `as set out in such instrument`; not `under this
+  Agreement` or `under Section 2.01`). A section, the blocks between
   one heading and the next, is read as a whole: when such a noun appears
   in any of its blocks (before the citation, after it, or beside it in a
   table row), in its heading, or in a heading or lead-in of a section
@@ -902,7 +905,7 @@ word checks hold the fields to the source as for a hand-written xref.
   the members before it, whatever its form: `Section 2.01 or 2.02 or 2.03
   percent`, `… or 3 percent` and `… or 2.02, 3, or 4 percent` link
   Section 2.01 only; so does a member whose figure also stands in the
-  same text outside every citation's numbers, a parenthetical's prose
+  document outside every citation's numbers, a parenthetical's prose
   included, `… use 2.02 if none is specified`, compared by value for one
   dot, `2.020`),
   or after

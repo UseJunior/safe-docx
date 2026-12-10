@@ -63,8 +63,8 @@ follow a citation ("and", "or", "of", …; "applies" only before punctuation,
 before a number, such a word or a known "as" phrase such as "as applicable";
 a number of any form followed by anything else SHALL also leave the members
 before it as text, "Section 2.01 or 2.02 or 3 percent", and so SHALL a member
-whose figure, compared by value when it has one dot, also stands in the same
-text outside the numbers every citation reads)
+whose figure, compared by value when it has one dot, also stands anywhere in
+the document outside the numbers every citation reads)
 SHALL end what is
 linked, only the numbers up to the last one joined by "and", "or" or "through"
 SHALL be linked ("Section 2.01, 2.02 is the rate" links 2.01 only), ", or" and
@@ -116,7 +116,8 @@ other than after "this" (a noun such as "agreement", "contract", "facility",
 capitalised, or a word in capitals such as "MSA"
 that is not a Roman numeral, a reference word or a short function word, or in
 the text itself two capitalised words in a row such as "the Master
-Confirmation"; every block of a section, the blocks between one heading and
+Confirmation", or a source phrase ("under", "pursuant to", "as set out in", …)
+before a definite noun phrase other than "this" or a reference; every block of a section, the blocks between one heading and
 the next, the heading's own text included, SHALL be read as naming one when
 such a noun appears in any block of
 it, in its heading, or in a heading or block of a section above it, the

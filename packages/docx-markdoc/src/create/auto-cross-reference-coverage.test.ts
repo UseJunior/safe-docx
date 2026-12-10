@@ -179,6 +179,9 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
       expect(linked('The rate is as set out in Section 2.01 or 2.02 or 2.03 percent, as elected.')).toBe('The rate is as set out in {% xref to="s-2-01" /%} or 2.02 or 2.03 percent, as elected.');
       // A member whose figure also stands in its text outside every citation may be a value there too.
       expect(linked('Use the multiplier in Section 2.01 or 2.02, subject to the cap. If none is specified, use 2.02.')).toBe('Use the multiplier in {% xref to="s-2-01" /%} or 2.02, subject to the cap. If none is specified, use 2.02.');
+      // ... anywhere in the document.
+      const elsewhere = autoCrossReferencedSource(agreement(['The fixed fallback multiplier is 2.02.', '', 'Use the multiplier specified under Section 2.01 or 2.02, subject to the cap below.'])).source;
+      expect(elsewhere).toContain('Use the multiplier specified under {% xref to="s-2-01" /%} or 2.02, subject to the cap below.');
       // A citation's parenthetical is prose for this check, and a figure of one dot is compared by value.
       expect(linked('Use the multiplier in Section 2.01 or 2.02, subject to Section 1.01 (which permits a fixed 2.02 only if none is specified).')).toBe('Use the multiplier in {% xref to="s-2-01" /%} or 2.02, subject to {% xref to="s-1-01" /%} (which permits a fixed 2.02 only if none is specified).');
       expect(linked('Use the multiplier in Section 2.01 or 2.02, subject to the cap. If none is specified, use 2.020.')).toBe('Use the multiplier in {% xref to="s-2-01" /%} or 2.02, subject to the cap. If none is specified, use 2.020.');
@@ -297,7 +300,11 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
       expect(linked('Under the declaration of trust, Section 2.01 or 2.02 applies.')).toBe('Under the declaration of trust, {% xref to="s-2-01" /%} or 2.02 applies.');
       // An instrument named "certificate, plan, letter, … of" a word names a document in any case; "of the" does not.
       expect(linked('Under the certificate of designation, Section 2.01 or 2.02 applies.')).toBe('Under the certificate of designation, {% xref to="s-2-01" /%} or 2.02 applies.');
-      expect(linked('Under the letter of the law, Section 2.01 or 2.02 applies.')).toBe('Under the letter of the law, {% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%} applies.');
+      expect(linked('By the letter of the law, Section 2.01 or 2.02 applies.')).toBe('By the letter of the law, {% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%} applies.');
+      // A source phrase before a definite noun phrase names a document in the text itself; "under this" and "under
+      // Section" do not.
+      expect(linked('Under the third amendment, Section 2.01 or 2.02 applies; pursuant to the court order, Section 2.01 or 2.02 applies.')).toBe('Under the third amendment, {% xref to="s-2-01" /%} or 2.02 applies; pursuant to the court order, {% xref to="s-2-01" /%} or 2.02 applies.');
+      expect(linked('Under this Agreement, Section 2.01 or 2.02 applies.')).toBe('Under this Agreement, {% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%} applies.');
       // A cross-reference's label is read with its text.
       expect(linked('Under {% xref to="s-2-01" number="bare" label="Schedule" /%}, Section 2.01 or 2.02 applies.')).toBe('Under {% xref to="s-2-01" number="bare" label="Schedule" /%}, {% xref to="s-2-01" /%} or 2.02 applies.');
       // A text cross-reference shows its target's text, which may name a document.

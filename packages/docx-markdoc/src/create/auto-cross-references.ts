@@ -287,6 +287,17 @@ function parenthesisDepths(text: string): Int32Array {
 }
 
 
+/**
+ * A phrase that gives a provision's source, followed by a definite noun phrase (#1824): "under the third amendment",
+ * "pursuant to the court order", "as set out in such instrument". Not "under this Agreement" or "under Section 2.01".
+ * Read in a citation's own text only, where most such phrases name a document; a phrase that names none ("under the
+ * cap") leaves the text as it was read before #1824, the safe side.
+ */
+const SOURCE_PHRASE_RE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])(?:under|pursuant[\s\p{Zs}]+to|in[\s\p{Zs}]+accordance[\s\p{Zs}]+with|governed[\s\p{Zs}]+by|(?:defined|set[\s\p{Zs}]+(?:out|forth)|provided|specified|described|contained|referred[\s\p{Zs}]+to)[\s\p{Zs}]+in)[\s\p{Zs}]+(?:the|such|that|any|each|its|their)[\s\p{Zs}]+(?!(?:sections?|articles?|schedules?|this)(?![\p{L}\p{M}]))\p{L}`,
+  'iu',
+);
+
 /** A word, for {@link namesDocument}. */
 const NAME_WORD_RE = /[\p{L}\p{M}][\p{L}\p{M}'\u2019-]*/gu;
 /** Capitalised words that do not make a name: function words, reference words and Roman numerals. */
@@ -300,7 +311,7 @@ const NOT_NAME_WORD_RE = /^(?:The|THE|This|THIS|That|These|Those|Each|EACH|Any|A
  * read this way: headings ("Further Assurances") and the rest of a section are read for document nouns alone.
  */
 function namesDocument(text: string): boolean {
-  if (DOCUMENT_NOUN_RE.test(text)) return true;
+  if (DOCUMENT_NOUN_RE.test(text) || SOURCE_PHRASE_RE.test(text)) return true;
   let run = 0;
   let previousEnd = -1;
   let afterThis = false;
@@ -424,6 +435,8 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
   const found: AutoReferenceText[] = [];
   const index = indexScannedSource(source);
   const ledByDocument = inlinesLedByDocument(document);
+  // Each scanned text and the references found in it, for the repeated-value check after the walk.
+  const regions: Array<{ references: AutoReferenceText[]; text: string }> = [];
   walkScannedInlines(document, (inline, place) => {
     const foundBefore = found.length;
     const scanned = assembleInline(inline, index, options);
@@ -584,8 +597,9 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
       WORD_RE.lastIndex = otherDocument ? end : Math.min(ownEnd ?? end, readsInto ? parentheticalStart ?? end : end);
     }
     for (const guarded of tainted) for (const reference of inside.get(guarded) ?? []) reference.otherDocument = true;
-    keepRepeatedValuesText(found.slice(foundBefore), text);
+    regions.push({ references: found.slice(foundBefore), text });
   });
+  keepRepeatedValuesText(regions);
   return found;
 }
 
@@ -593,36 +607,42 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
 const chainSpans = new WeakMap<AutoReferenceText, Array<[number, number]>>();
 
 /**
- * A number after a singular word's first (#1824) whose figure also stands in its text outside every citation ("Use the
- * multiplier in Section 2.01 or 2.02, subject to the cap. If none is specified, use 2.02.") may be a value there too,
- * so the numbers after the first stay text.
+ * A number after a singular word's first (#1824) whose figure also stands outside every citation, in its text or
+ * anywhere in the document ("Use the multiplier in Section 2.01 or 2.02, subject to the cap. If none is specified, use
+ * 2.02."), may be a value there too, so the numbers after the first stay text.
  */
-function keepRepeatedValuesText(references: AutoReferenceText[], text: string): void {
-  if (!references.some((reference) => !reference.plural && reference.numbers.length > 1)) return;
-  // The citations' own words and numbers, merged in text order (not their parentheticals, whose prose may state the
-  // value: "subject to Section 3.01 (which permits the fixed fallback of 2.02)"), and the dotted figures standing
-  // outside them: one pass over each. A figure of one dot is compared by value ("2.020" is 2.02).
+function keepRepeatedValuesText(regions: ReadonlyArray<{ references: AutoReferenceText[]; text: string }>): void {
+  if (!regions.some(({ references }) => references.some((reference) => !reference.plural && reference.numbers.length > 1))) return;
+  // A figure of one dot is compared by value ("2.020" is 2.02).
   const figure = (number: string): string => {
     const bare = number.replace(/\(.*$/su, '');
     return /^\p{N}+\.\p{N}+$/u.test(bare) ? String(Number(bare)) : bare;
   };
-  const spans = references.flatMap((reference) => chainSpans.get(reference) ?? []).sort((a, b) => a[0] - b[0]);
-  const merged: Array<[number, number]> = [];
-  for (const span of spans) {
-    const last = merged.at(-1);
-    if (last && span[0] <= last[1]) last[1] = Math.max(last[1], span[1]);
-    else merged.push([...span]);
-  }
+  // In each text, the numbers its citations read, linked or not, merged in text order (not their parentheticals,
+  // whose prose may state the value: "subject to Section 3.01 (which permits the fixed fallback of 2.02)"), and the
+  // dotted figures standing outside them, anywhere in the document ("The fixed fallback multiplier is 2.02." in the
+  // paragraph before): one pass over each text.
   const loose = new Set<string>();
-  let at = 0;
-  for (const match of text.matchAll(/(?<![\p{L}\p{N}.])\p{N}+(?:\.\p{N}+)+(?!\p{N}|\.\p{N})/gu)) {
-    while (at < merged.length && merged[at]![1] <= match.index) at += 1;
-    if (at < merged.length && merged[at]![0] <= match.index) continue;
-    loose.add(figure(match[0]));
+  for (const { references, text } of regions) {
+    const spans = references.flatMap((reference) => chainSpans.get(reference) ?? []).sort((a, b) => a[0] - b[0]);
+    const merged: Array<[number, number]> = [];
+    for (const span of spans) {
+      const last = merged.at(-1);
+      if (last && span[0] <= last[1]) last[1] = Math.max(last[1], span[1]);
+      else merged.push([...span]);
+    }
+    let at = 0;
+    for (const match of text.matchAll(/(?<![\p{L}\p{N}.])\p{N}+(?:\.\p{N}+)+(?!\p{N}|\.\p{N})/gu)) {
+      while (at < merged.length && merged[at]![1] <= match.index) at += 1;
+      if (at < merged.length && merged[at]![0] <= match.index) continue;
+      loose.add(figure(match[0]));
+    }
   }
-  for (const reference of references) {
-    if (reference.plural || reference.numbers.length < 2) continue;
-    if (reference.numbers.slice(1).some(({ number }) => loose.has(figure(number)))) reference.numbers.splice(1);
+  for (const { references } of regions) {
+    for (const reference of references) {
+      if (reference.plural || reference.numbers.length < 2) continue;
+      if (reference.numbers.slice(1).some(({ number }) => loose.has(figure(number)))) reference.numbers.splice(1);
+    }
   }
 }
 
