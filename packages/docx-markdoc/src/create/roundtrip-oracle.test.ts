@@ -538,6 +538,10 @@ describe('Traceability: independent round-trip oracle for created documents', ()
       expect(comparePdfWords(spanning, ['A B ➔\nB X\nY'], ['A ➔ B\nB X Y'])).toMatchObject({ passed: true, knownGenerated: { movedGlyphs: [{ placed: 'A ➔ B' }] } });
       // A line that a free layout line shows in another order but that cannot be read so fails, and is listed.
       expect(comparePdfWords(joinedRow, ['Alpha beta (\nAlpha (\nGamma\nbeta'], ['Alpha       beta   (   Gamma\n\n\nAlpha   (   beta\n'])).toMatchObject({ passed: false, unplacedGlyphs: [{ page: 1, words: 'Alpha beta (', shown: ['Alpha ( beta'] }] });
+      // The pieces count every other raw line, paired or not: here the second row's "beta" pairs with a third row that
+      // -raw splits ("ta be"), and must still count against borrowing the second row's order (a real PDF built for #1819).
+      const masked: SourceProjection = { body: ['Alpha ( beta', 'Alpha (', 'Gamma', 'beta', 'ta be'].map((text) => ({ text })), footers: [null] };
+      expect(comparePdfWords(masked, ['Alpha beta (\nAlpha (\nGamma\nbeta\nta be'], ['Alpha beta   Gamma (\n\n\n\n\nAlpha (   beta\n\n\n\n\nbeta\n'])).toMatchObject({ passed: false, knownGenerated: { movedGlyphs: [] } });
       // Two rows that each read their arrow at the end take a layout line each.
       const twin: SourceProjection = { body: [{ text: 'Alpha ➔ beta Alpha ➔ beta' }], footers: [null] };
       expect(comparePdfWords(twin, ['Alpha beta ➔\nAlpha beta ➔'], ['Alpha ➔ beta\nAlpha ➔ beta'])).toMatchObject({ passed: true, knownGenerated: { movedGlyphs: [{ page: 1 }, { page: 1 }] } });

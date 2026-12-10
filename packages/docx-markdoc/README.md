@@ -1019,8 +1019,8 @@ package, determinism, read-back and brownfield-import checks:
   with the trailing ones placed among them in any order (a closing dash
   drawn in place can end the line);
   the line is read as is where the free layout text also holds its tokens
-  in the raw order, or where the page's other unpaired raw lines hold all of
-  its tokens between them. The line keeps any space at either end, and the
+  in the raw order, or where the page's other raw lines hold all of its
+  tokens between them. The line keeps any space at either end, and the
   certificate lists it under `knownGenerated.movedGlyphs`. A line read as is
   while a free layout line shows its tokens in such another order is listed
   under `unplacedGlyphs`, and the check fails. Row order is read from the
