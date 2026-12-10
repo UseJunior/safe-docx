@@ -1017,7 +1017,8 @@ package, determinism, read-back and brownfield-import checks:
   defined term `(the "Lookback Date")` read back as `"` and `Lookback` (a
   straight mark looks the same opening or closing, so only its spelling and
   position count). A piece other than the last that is followed by a space
-  before its line ends is not rejoined.
+  before its line ends, or whose next piece follows a blank line or a space
+  at the start of its line, is not rejoined.
   Such a wrap can also cross one page break, past the next page's footer
   region, when no repeated table header starts that page, the word holds no
   footnote number and it neither starts nor ends a section or the document
@@ -1029,9 +1030,11 @@ package, determinism, read-back and brownfield-import checks:
   inside a page's footnote area (`Fully-` then `Diluted`, for
   `Fully-Diluted`); there the pieces are joined, and listed under
   `knownGenerated.wrappedHyphens`, when each piece but the last ends its raw
-  line and they spell exactly the note word the area must show next. A note
-  word wrapped from one page's footnote area onto the next page's still
-  fails. The certificate's `pdf.words.limitations` states what the comparison cannot
+  line and they spell exactly the note word the area must show next. When a
+  page's last body words spell, wrapped, the note word its area continues
+  with and the comparison fails, it is repeated once with that area starting
+  after them, and counts only if it then passes. A note word wrapped from one
+  page's footnote area onto the next page's still fails. The certificate's `pdf.words.limitations` states what the comparison cannot
   catch.
 - **Footnotes.** Each note read back from `word/footnotes.xml`, and where
   its reference sits, must match the source, with a negative control. The

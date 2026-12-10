@@ -577,6 +577,8 @@ describe('Traceability: footnotes in created documents', () => {
       };
       fails(wrapped.replace('Diluted', 'Dilluted'));
       fails(wrapped.replace('Fully-\n', 'Fully- \n'));
+      fails(wrapped.replace('Fully-\n', 'Fully-\n '));
+      fails(wrapped.replace('Fully-\n', 'Fully-\n\n'));
       fails(wrapped.replace('Fully-\n', 'Fully- '));
       fails(wrapped.replace('8.01(a)\n(i)', '8.01(a)\n(ii)'));
       fails(wrapped.replace('Fully-\nDiluted', 'Fully-\n\nDiluted').replace('Fully-', 'Fully'));
@@ -585,6 +587,20 @@ describe('Traceability: footnotes in created documents', () => {
       expect(comparePdfWords(spaced, ['Draft\n1\nAlpha clause1\napplies.\n1\nFor purposes of deriving the Fully Diluted Common Share Number.\n']).passed).toBe(true);
       expect(comparePdfWords(spaced, ['Draft\n1\nAlpha clause1\napplies.\n1\nFor purposes of deriving the Fully-\nDiluted Common Share Number.\n']).passed).toBe(false);
       fails('For purposes of deriving the Fully-', 'Draft\n2\nBeta clause2\napplies.\nDiluted Common Share Number (see Sections 8.01(a)(i) and 8.02).\n2\nSecond note.\n');
+
+      // A page's last body words can spell, wrapped, the note word its continued area opens with. The area read
+      // first takes them; the comparison is then repeated with that area starting after them, and passes.
+      const repeated = projectSourceText(['Alpha{% fnref id="n" /%} ends.', '', '{% page-break /%}', '', 'Fully- Diluted', '', '{% page-break /%}', '', 'Omega ends.', '', '{% footnote id="n" %}Start Fully-Diluted Fully-Diluted End.{% /footnote %}'].join('\n'));
+      for (const body of ['Fully- Diluted', 'Fully-\nDiluted']) {
+        expect(comparePdfWords(repeated, ['Alpha1 ends.\n1\nStart\n', `${body}\nFully-Diluted\n`, 'Omega ends.\nFully-Diluted End.\n']), body).toMatchObject({
+          passed: true,
+          missing: [],
+          unexplainedExtra: [],
+          knownGenerated: { footnoteAreas: ['1 Start', 'Fully-Diluted', 'Fully-Diluted End.'], wrappedHyphens: [] },
+        });
+      }
+      // The repeat still needs every word: with a body word changed, both readings fail.
+      expect(comparePdfWords(repeated, ['Alpha1 ends.\n1\nStart\n', 'Fully-\nDilated\nFully-Diluted\n', 'Omega ends.\nFully-Diluted End.\n']).passed).toBe(false);
     },
   );
 
