@@ -1012,7 +1012,8 @@ package, determinism, read-back and brownfield-import checks:
   holds a word with a letter or digit and ends in tokens holding none is
   read with each of those tokens put back among the line's other words by
   the centre of its own box, when the line's other words run left to
-  right without overlapping (they keep their order) and the token has a box
+  right without overlapping one another by the same rule (they keep their
+  order) and the token has a box
   of its own, stands on their row (its vertical middle within the height
   every one of them spans by its own box) and overlaps none of them nor
   another such token by more than 0.5 pt or half the narrower box, nor

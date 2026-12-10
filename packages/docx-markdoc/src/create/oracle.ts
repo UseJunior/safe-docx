@@ -1641,16 +1641,29 @@ function restoreMovedGlyphs(pageTexts: readonly string[], wordBoxes: ReadonlyArr
       if (ownParts.slice(tail).some((count) => count !== 1)) return line;
       const head = own.slice(0, tail);
       const centre = (box: PdfWordBox) => (box.xMin + box.xMax) / 2;
-      if (head.some((box, at) => at > 0 && (box.xMin < head[at - 1]!.xMin || centre(box) <= centre(head[at - 1]!) || box.xMin < head[at - 1]!.xMax - SLACK))) return line;
+      // Two boxes overlap when they share more than the slack, or more than half the narrower one (a glyph can be
+      // narrower than the slack), or start at the same point.
+      const overlaps = (a: PdfWordBox, b: PdfWordBox) => Math.min(a.xMax, b.xMax) - Math.max(a.xMin, b.xMin) > Math.min(SLACK, (Math.min(a.xMax - a.xMin, b.xMax - b.xMin)) / 2)
+        || Math.abs(a.xMin - b.xMin) < 1e-6;
+      // The boxes, in left-edge order, overlap none of those before them: each is checked against the one before it
+      // and the one reaching furthest right so far.
+      const apart = (sorted: readonly PdfWordBox[]) => {
+        let reach = sorted[0];
+        return sorted.every((box, at) => {
+          if (at === 0) return true;
+          if (overlaps(box, sorted[at - 1]!) || overlaps(box, reach!)) return false;
+          if (box.xMax > reach!.xMax) reach = box;
+          return true;
+        });
+      };
+      // The other words run left to right without overlapping, so a glyph clear of its two neighbours at its place
+      // is clear of all of them.
+      if (head.some((box, at) => at > 0 && (box.xMin < head[at - 1]!.xMin || centre(box) <= centre(head[at - 1]!))) || !apart(head)) return line;
       // The line's row: the height every one of the other words spans (each word's own box, not a footnote number
       // glued to it); none means they do not stand on one row.
       const top = Math.max(...ownRows.slice(0, tail).map(([yMin]) => yMin));
       const bottom = Math.min(...ownRows.slice(0, tail).map(([, yMax]) => yMax));
       if (top > bottom) return line;
-      // Two boxes overlap when they share more than the slack, or more than half the narrower one (a glyph can be
-      // narrower than the slack).
-      const overlaps = (a: PdfWordBox, b: PdfWordBox) => Math.min(a.xMax, b.xMax) - Math.max(a.xMin, b.xMin) > Math.min(SLACK, (Math.min(a.xMax - a.xMin, b.xMax - b.xMin)) / 2)
-        || Math.abs(a.xMin - b.xMin) < 1e-6;
       // Each trailing token's place among the other words: how many of their boxes have their centre left of its
       // centre (the centres rise, so a binary search finds it), and it must overlap neither neighbour there.
       const placeOf = (box: PdfWordBox) => {
@@ -1669,8 +1682,7 @@ function restoreMovedGlyphs(pageTexts: readonly string[], wordBoxes: ReadonlyArr
         if (middle < top || middle > bottom) return line;
         if ((place > 0 && overlaps(box, head[place - 1]!)) || (place < head.length && overlaps(box, head[place]!))) return line;
       }
-      const byEdge = [...trailing].sort((a, b) => a.box.xMin - b.box.xMin);
-      if (byEdge.some((item, at) => at > 0 && overlaps(item.box, byEdge[at - 1]!.box))) return line;
+      if (!apart([...trailing].map((item) => item.box).sort((a, b) => a.xMin - b.xMin))) return line;
       // The other words keep their order; each trailing token goes in at its place, those at one place by centre.
       const queue = [...trailing].sort((a, b) => a.place - b.place || centre(a.box) - centre(b.box));
       const out: string[] = [];

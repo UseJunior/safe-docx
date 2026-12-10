@@ -514,6 +514,10 @@ describe('Traceability: independent round-trip oracle for created documents', ()
       expect(comparePdfWords(rowSource('Alpha1 + Beta Gamma'), ['Alpha1 Beta +\nGamma'], undefined, { wordBoxes: [[at('Alpha', 0, 30), at('1', 30, 32, 30, 40), at('Beta', 60, 90), at('+', 40, 50, 20, 26), at('Gamma', 60, 90, 20, 26)]] }).passed).toBe(false);
       expect(comparePdfWords(rowSource('Alpha + Beta'), ['Alpha Beta +'], undefined, { wordBoxes: [[at('Alpha', 0, 30, 0, 9), at('Beta', 60, 90, 30, 39), at('+', 40, 50, 15, 24)]] }).passed).toBe(false);
       expect(comparePdfWords(rowSource('Alpha1 + Beta'), ['Alpha1 Beta +'], undefined, { wordBoxes: [[at('Alpha', 0, 30), at('1', 30, 32, -3, 4), at('Beta', 60, 90), at('+', 40, 50)]] }).passed).toBe(true);
+      // The other words must not overlap by the same rule, so a glyph inside an earlier word is not moved (review
+      // shape for #1819); with clearance it is.
+      expect(comparePdfWords(rowSource('Alpha i + Beta'), ['Alpha i Beta +'], undefined, { wordBoxes: [[at('Alpha', 0, 10), at('i', 9.5, 9.625), at('Beta', 20, 30), at('+', 9.75, 9.875)]] }).passed).toBe(false);
+      expect(comparePdfWords(rowSource('Alpha i + Beta'), ['Alpha i Beta +'], undefined, { wordBoxes: [[at('Alpha', 0, 9), at('i', 9.5, 9.625), at('Beta', 20, 30), at('+', 10, 10.5)]] })).toMatchObject({ passed: true, knownGenerated: { movedGlyphs: [{ placed: 'Alpha i + Beta' }] } });
       // Many trailing glyphs are placed in time.
       const many = Array.from({ length: 4000 }, (_, at) => `w${at}`);
       const manyBoxes = [...many.map((word, at) => ({ word, xMin: at * 20, xMax: at * 20 + 8, yMin: 0, yMax: 12 })), ...many.map((_, at) => ({ word: '+', xMin: at * 20 + 10, xMax: at * 20 + 16, yMin: 0, yMax: 12 }))];
