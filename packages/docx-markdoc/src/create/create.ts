@@ -12,7 +12,7 @@ import { CREATION_EPOCH_ISO, lowerCreationMarkdoc, type CreationLowering, type C
 import { readCreatedDocx, type CreationReadback, type HeadingRunReadback } from './readback.js';
 import { CREATION_STYLE, FOOTNOTE_TEXT_STYLE_ID, HEADING_FORMAT_LEVELS, HOUSE_PARAGRAPH_STYLE_IDS, TITLE_HEADING_KINDS, TOC_STYLES, crossReferenceStyleId, footnoteFormatting, headingLevelFormatting, profileStyleIds, resolveCreationProfile, titleHeadingFormatting, titleHeadingStyleId, twipsFromPt, unnumberedHeadingStyled, type CreationProfile, type TitleHeadingKind } from './profile.js';
 import { creationTimestamp, parseCreationFrontmatter, type CreationFrontmatter } from './validate.js';
-import { curlSourceQuotes, markedQuote, smartQuoteMismatch, smartQuotesOn, type SmartQuoteMismatch } from './smart-quotes.js';
+import { curlSourceQuotes, ruleQuoteOffsets, smartQuoteMismatch, smartQuotesOn, type SmartQuoteMismatch, type SmartQuoteParagraph } from './smart-quotes.js';
 import { anchorCrossReferences, anchorShownText, noteFootnoteId, noteRendering, readSourceNotes, resolveNotesSettings, type CreationNotesOptions, type CreationNotesSettings, type NotesMode, type SourceAnchor } from './notes.js';
 
 export type CreationCheck = { passed: boolean; detail?: string };
@@ -931,7 +931,10 @@ export async function notesCheck(
     // A header or footer line holds the oracle's page-field markers (`Page \u0000PAGE of \u0000NUMPAGES`), which the
     // DOCX shows as numbers: each marker is a boundary between literal spans, so its field name shields nothing.
   ].map((text) => text.replaceAll(PAGE_NUMBER_FIELD, '\u0000').replaceAll(PAGE_COUNT_FIELD, '\u0000')).map(collapse).filter(Boolean).join('\u0000');
-  const isShown = (fragment: string): boolean => shown.includes(fragment);
+  // Under smart quotes (#1801) a fragment is shown whatever its quotes, as the search below reads them (a note curls
+  // where it was written, a {% literal %} keeps its straight quotes).
+  const shownRead = smartQuotes ? foldQuotes(shown) : shown;
+  const isShown = (fragment: string): boolean => shownRead.includes(smartQuotes ? foldQuotes(fragment) : fragment);
   const droppedNotes = rendered.filter((note) => note.as === null).map(({ rationale }) => rationale.paragraphs.map(collapse).filter(Boolean));
   const droppedParagraphs = [...new Set(droppedNotes.flat())];
   const fragments = [...new Set(droppedParagraphs.flatMap(leakFragments))];
@@ -1791,46 +1794,64 @@ function perturbFooters(footers: readonly FooterProjection[]): FooterProjection[
  * the family is checked. The negative control turns the first curled quote back to straight and must be detected.
  */
 export function smartQuotesCheck(source: string, options: { notes?: CreationNotesOptions; profile?: unknown; tableOfContentsPages?: readonly string[] }, curled: SourceProjection): SmartQuotesCheck {
+  const plain = projectSourceText(source, { ...options, quotes: 'straight' });
   const marked = projectSourceText(source, { ...options, quotes: 'marked' });
-  const pairs: Array<{ where: string; marked: string; curled: string; free: Array<[number, number]> }> = [];
-  const freeSpans = (matches: (xref: SourceCrossReference) => boolean): Array<[number, number]> =>
-    (curled.crossReferences ?? []).filter((xref) => xref.show === 'text' && matches(xref)).map((xref) => [xref.offset, xref.offset + xref.length]);
-  const bodyCount = Math.max(marked.body.length, curled.body.length);
+  // Each paragraph's cross-references, read once: a text reference copies quotes its target curls, and the
+  // character before a quote right after any reference's field reads as a word.
+  const references = new Map<string, { copied: Array<[number, number]>; fieldEnds: Set<number> }>();
+  for (const xref of curled.crossReferences ?? []) {
+    const key = xref.story === 'body' ? `b${xref.entry}` : `f${xref.note}.${xref.paragraph}`;
+    const entry = references.get(key) ?? { copied: [], fieldEnds: new Set<number>() };
+    if (xref.show === 'text') entry.copied.push([xref.offset, xref.offset + xref.length]);
+    entry.fieldEnds.add(xref.offset + xref.length);
+    references.set(key, entry);
+  }
+  const pairs: SmartQuoteParagraph[] = [];
+  const bodyCount = Math.max(plain.body.length, marked.body.length, curled.body.length);
   for (let index = 0; index < bodyCount; index += 1) {
+    const text = curled.body[index]?.text ?? '';
+    const here = references.get(`b${index}`);
     pairs.push({
       where: `body paragraph ${index + 1}`,
+      plain: plain.body[index]?.text ?? '',
       marked: marked.body[index]?.text ?? '',
-      curled: curled.body[index]?.text ?? '',
-      free: freeSpans((xref) => xref.story === 'body' && xref.entry === index),
+      curled: text,
+      // A table-of-contents entry copies the text of its heading or {% tc %}, whose quotes are curled where it stands.
+      copied: curled.body[index]?.tableOfContents ? [[0, text.length]] : here?.copied ?? [],
+      fieldEnds: here?.fieldEnds ?? new Set(),
     });
   }
-  const noteCount = Math.max(marked.footnotes?.length ?? 0, curled.footnotes?.length ?? 0);
+  const noteCount = Math.max(plain.footnotes?.length ?? 0, marked.footnotes?.length ?? 0, curled.footnotes?.length ?? 0);
   for (let note = 0; note < noteCount; note += 1) {
+    const plainNote = plain.footnotes?.[note]?.paragraphs ?? [];
     const markedNote = marked.footnotes?.[note]?.paragraphs ?? [];
     const curledNote = curled.footnotes?.[note]?.paragraphs ?? [];
-    for (let paragraph = 0; paragraph < Math.max(markedNote.length, curledNote.length); paragraph += 1) {
+    for (let paragraph = 0; paragraph < Math.max(plainNote.length, markedNote.length, curledNote.length); paragraph += 1) {
+      const here = references.get(`f${note}.${paragraph}`);
       pairs.push({
         where: `footnote ${note + 1} paragraph ${paragraph + 1}`,
+        plain: plainNote[paragraph] ?? '',
         marked: markedNote[paragraph] ?? '',
         curled: curledNote[paragraph] ?? '',
-        free: freeSpans((xref) => xref.story === 'footnote' && xref.note === note && xref.paragraph === paragraph),
+        copied: here?.copied ?? [],
+        fieldEnds: here?.fieldEnds ?? new Set(),
       });
     }
   }
-  const mismatchesOf = (list: typeof pairs) => list.flatMap((pair) => {
-    const mismatch = smartQuoteMismatch(pair.marked, pair.curled, pair.where, pair.free);
+  const mismatchesOf = (list: readonly SmartQuoteParagraph[]) => list.flatMap((pair) => {
+    const mismatch = smartQuoteMismatch(pair);
     return mismatch ? [mismatch] : [];
   });
   const mismatches = mismatchesOf(pairs);
-  const quotes = pairs.reduce((sum, pair) => sum + [...pair.marked].filter((char) => markedQuote(char) !== undefined).length, 0);
+  const offsets = pairs.map(ruleQuoteOffsets);
+  const quotes = offsets.reduce((sum, list) => sum + list.length, 0);
   // The control: the first quote the rule curled, written straight again.
-  const markAt = (text: string) => Array.from({ length: text.length }, (_, index) => index).find((index) => markedQuote(text[index]!) !== undefined) ?? -1;
-  const first = pairs.findIndex((pair) => markAt(pair.marked) !== -1);
+  const first = offsets.findIndex((list) => list.length > 0);
   let negativeControlDetected: boolean | 'not applicable' = 'not applicable';
   if (first !== -1) {
     const pair = pairs[first]!;
-    const at = markAt(pair.marked);
-    const perturbed = { ...pair, curled: `${pair.curled.slice(0, at)}${markedQuote(pair.marked[at]!)!}${pair.curled.slice(at + 1)}`, free: [] };
+    const at = offsets[first]![0]!;
+    const perturbed = { ...pair, curled: `${pair.curled.slice(0, at)}${pair.plain[at]!}${pair.curled.slice(at + 1)}`, copied: [] };
     negativeControlDetected = mismatchesOf([perturbed]).length > 0;
   }
   const passed = mismatches.length === 0 && negativeControlDetected !== false;

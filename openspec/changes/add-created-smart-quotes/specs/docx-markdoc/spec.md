@@ -18,24 +18,28 @@ U+2015) or an opening curly quote, and a closing one (`”`, `’`) otherwise.
 The character before a quote SHALL be the one the paragraph shows before it,
 across bold, italic, `{% u %}`, `{% smallcaps %}` and `{% ntd %}` anchors; a
 `{% fill %}` SHALL read as its brackets, a cross-reference as a word, a
-footnote reference as nothing, and a line break as white space. It SHALL
+footnote reference as nothing, a line break as white space, and the text of
+a `{% tc %}` entry where it stands in its paragraph. It SHALL
 apply to the text of the body, headings, list items, quotes, table cells,
 footnotes, notes to draft and table-of-contents entries, and SHALL leave as
 typed a curly quote the author typed, `{% literal %}` text, an
 `{% esign-anchor %}` marker and every attribute and frontmatter value. It
 SHALL run after `auto-xref` links the source's references and SHALL change
-no character other than a straight quote. A source holding U+E000 or U+E001
-SHALL fail with `INVALID_CHARACTER` under `smartQuotes`.
+no character other than a straight quote, and SHALL reserve no character.
 
 The source projection behind the round trip, the notes check and the PDF
 word check SHALL read the curled text. A `smartQuotes` certificate check,
 present when the profile sets `smartQuotes: true`, SHALL compare every body
-and footnote paragraph of that projection with a projection in which each
-quote the rule reads is marked: the same length, each marked quote curled as
-the rule reads it from the character before it in the curled paragraph
-(within the text of a `show="text"` cross-reference, only its family), and
-every other character unchanged. Its negative control SHALL write the first
-curled quote straight and SHALL be detected.
+and footnote paragraph of that projection with a projection without smart
+quotes and one in which each quote the rule reads is marked: the same
+length, each marked quote curled as the rule reads it from the character
+before it in the curled paragraph (a word right after a cross-reference's
+field; within the text of a `show="text"` cross-reference or a
+table-of-contents entry, only its family), and every other character
+unchanged. Its negative control SHALL write the first curled quote straight
+and SHALL be detected. Under `smartQuotes` the notes check SHALL read a note
+as shown, and search for a leaked note, with curly and straight quotes
+alike.
 
 `pull` SHALL pull an unchanged smartQuotes build with no change. New text
 typed in Word SHALL be written with each curly quote the rule would make at
@@ -53,20 +57,22 @@ edited DOCX shows.
 - **THEN** every check of the certificate, `smartQuotes` included, SHALL pass
 - **AND** the body, title, table cells and footnote SHALL read with curly quotes by the rule, `Section 1.01’s` and `“Section 1.01”` SHALL keep their digits and words, `'90s` and `rock 'n' roll` SHALL read `‘90s` and `rock ‘n’ roll`, and the literal, the signer's name and the footer SHALL keep their straight quotes
 - **AND** notes to draft SHALL curl in footnotes and in comments, with the notes check passing
+- **AND** a `{% tc %}` entry SHALL curl where it stands in its paragraph and a quote right after a text cross-reference whose text ends in `(` SHALL close, with the check passing, and a backslash in a `{% tc %}` entry SHALL still fail
 
 #### Scenario: [SDX-MDOC-SMARTQ-02] without smartQuotes the text is written as typed, and invalid values fail closed
 - **GIVEN** the same source without `typography`, with `{}` and with `{"smartQuotes": false}`, and invalid values (`true`, `null`, an unknown key, `"yes"`, `null` for `smartQuotes`)
 - **WHEN** each is created, and each invalid value is also linted
 - **THEN** the three builds SHALL be byte-identical, with straight quotes and no `smartQuotes` check
-- **AND** every invalid value SHALL fail with `INVALID_CREATION_PROFILE`, and U+E000 SHALL fail with `INVALID_CHARACTER` only under `smartQuotes`
+- **AND** every invalid value SHALL fail with `INVALID_CREATION_PROFILE`, and a source holding U+E000, typed or as an entity, SHALL build and pass under `smartQuotes`
 
 #### Scenario: [SDX-MDOC-SMARTQ-03] verification catches quotes not curled by the rule
 - **GIVEN** a smartQuotes build whose lowering writes one apostrophe straight, and projections with a quote left straight, turned the wrong way, or an attribute value curled
 - **WHEN** the build is verified and the `smartQuotes` check reads each projection
 - **THEN** the build SHALL fail the round trip, and the check SHALL report each projection's paragraph
+- **AND** a dropped note repeating with straight quotes a phrase the document shows in `{% literal %}` SHALL NOT be reported as a leak
 
 #### Scenario: [SDX-MDOC-SMARTQ-04] pull writes the source back with straight quotes
 - **GIVEN** a smartQuotes build
-- **WHEN** it is pulled unchanged, with new text holding curly quotes the rule makes and one it would not, with a straight quote typed in Word, with the space before an opening quote deleted, and with an edit next to a linked reference
-- **THEN** the unchanged build SHALL pull with no change, the new text SHALL land with straight quotes but for `’90s`, kept as typed, the opening quote after the deleted space SHALL be written curly, and the edit next to the reference SHALL keep the reference typed
+- **WHEN** it is pulled unchanged, with new text holding curly quotes the rule makes and one it would not, with a straight quote typed in Word, with the space before an opening quote deleted, with the quote before a nested quote replaced, and with an edit next to a linked reference
+- **THEN** the unchanged build SHALL pull with no change, the new text SHALL land with straight quotes but for `’90s`, kept as typed, the opening quote after the deleted space and the nested quote SHALL be written curly, and the edit next to the reference SHALL keep the reference typed
 - **AND** the straight quote SHALL be reported as `PULL_STRAIGHT_QUOTE`

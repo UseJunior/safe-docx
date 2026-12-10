@@ -142,6 +142,38 @@ describe('Traceability: curly quotes from the style profile', () => {
       // A notes-to-draft anchor is read through; its rationale paragraph is a run of its own.
       expect(curled('The {% ntd id="t" %}"term"{% /ntd %}\'s end.\n\n{% rationale for="t" visibility="external-facing" %}\n"Check" it.\n{% /rationale %}')).toEqual(['The “term”’s end.', '“Check” it.']);
       expect(straightenTypedQuotes('The “A” and ’90s', 4, '“A” and ’90s')).toBe('"A" and ’90s');
+      // A {% tc %} entry's text is read where it stands in its paragraph.
+      expect(curled('See{% tc level=1 %}"Index"{% /tc %} and {% tc level=1 %}Index{% /tc %}"quote".')).toEqual(['See”Index” and Index”quote”.']);
+      // Right after a cross-reference's field the character before a quote reads as a word.
+      expect(straightenTypedQuotes('Target (’s', 8, '’s', new Set([8]))).toBe("'s");
+      expect(straightenTypedQuotes('Target (’s', 8, '’s')).toBe('’s');
+    },
+  );
+
+  test.openspec('[SDX-MDOC-SMARTQ-01] smartQuotes curls the text by the rule, across inline markup and next to cross-references')(
+    'Scenario: table-of-contents entries and text cross-references keep the quotes of the text they copy',
+    async () => {
+      const source = [
+        '# T',
+        '',
+        '{% toc /%}',
+        '',
+        '## Target ( {% #t %}',
+        '',
+        'See{% tc level=1 %}"Index"{% /tc %} and {% tc level=1 %}Entry{% /tc %}"quote".',
+        '',
+        'See {% xref to="t" show="text" /%}"up" and {% xref to="t" show="text" /%} "down".',
+        '',
+      ].join('\n');
+      const created = await createDocumentFromMarkdoc(source, { profile: PROFILE });
+      expect(created.certificate.passed).toBe(true);
+      expect(created.certificate.checks.smartQuotes).toMatchObject({ passed: true, negativeControlDetected: true });
+      const body = created.readback.paragraphs;
+      expect(body).toContain('See”Index” and Entry”quote”.');
+      expect(body).toContain('See Target (”up” and Target ( “down”.');
+      expect(body).toContain('”Index”');
+      // A TC entry still cannot hold a backslash under smart quotes.
+      await expect(createDocumentFromMarkdoc('# T\n\n{% toc /%}\n\nSee{% tc level=1 %}a\\\\b{% /tc %}.\n', { profile: PROFILE })).rejects.toMatchObject({ code: 'INVALID_TOC_ENTRY' });
     },
   );
 
@@ -196,9 +228,12 @@ describe('Traceability: curly quotes from the style profile', () => {
         await writeFile(path.join(directory, 'profile.json'), JSON.stringify({ typography }));
         await expect(lintCreationSource(path.join(directory, 'source.mdoc'), { profilePath: path.join(directory, 'profile.json') }), JSON.stringify(typography)).rejects.toMatchObject({ code: 'INVALID_CREATION_PROFILE', message: expect.stringContaining(message) });
       }
-      // The two characters the check reserves are refused under smartQuotes only.
-      await expect(createDocumentFromMarkdoc('# T\n\nA  b.\n', { profile: PROFILE })).rejects.toMatchObject({ code: 'INVALID_CHARACTER' });
-      expect((await createDocumentFromMarkdoc('# T\n\nA  b.\n')).certificate.passed).toBe(true);
+      // The check reserves no character: the stand-in it marks quotes with may be typed, or written as an entity.
+      for (const text of ['A  "b" .', 'A &#57344; "b".']) {
+        const kept = await createDocumentFromMarkdoc(`# T\n\n${text}\n`, { profile: PROFILE });
+        expect(kept.certificate.passed, text).toBe(true);
+        expect(kept.readback.paragraphs[1], text).toMatch(/^A  “b”/u);
+      }
     },
   );
 
@@ -228,9 +263,32 @@ describe('Traceability: curly quotes from the style profile', () => {
       const signer = projection.body.findIndex((entry) => entry.text.includes("O'Brien"));
       const curledName = { ...projection, body: projection.body.map((entry, i) => (i === signer ? { ...entry, text: entry.text.replace("O'Brien", 'O’Brien') } : entry)) };
       expect(smartQuotesCheck(SOURCE, { profile: PROFILE }, curledName).passed).toBe(false);
-      expect(smartQuoteMismatch('a', '“a”', 'p')).toBeUndefined();
-      expect(smartQuoteMismatch('a', '"a”', 'p')).toMatchObject({ offset: 0, expected: '“', actual: '"' });
-      expect(smartQuoteMismatch('ab', 'abc', 'p')).toMatchObject({ offset: 2 });
+      const mark = '';
+      const paragraph = (plain: string, marked: string, curledText: string, more = {}) => ({ where: 'p', plain, marked, curled: curledText, ...more });
+      expect(smartQuoteMismatch(paragraph('"a"', `${mark}a${mark}`, '“a”'))).toBeUndefined();
+      expect(smartQuoteMismatch(paragraph('"a"', `${mark}a${mark}`, '"a”'))).toMatchObject({ offset: 0, expected: '“', actual: '"' });
+      expect(smartQuoteMismatch(paragraph('ab', 'ab', 'abc'))).toMatchObject({ offset: 2 });
+      // A quote the rule does not read (a literal's) must stay as projected; one right after a field reads a word.
+      expect(smartQuoteMismatch(paragraph('"a"', '"a"', '“a”'))).toMatchObject({ offset: 0, expected: '"' });
+      expect(smartQuoteMismatch(paragraph("('s", `(${mark}s`, '(’s', { fieldEnds: new Set([1]) }))).toBeUndefined();
+      expect(smartQuoteMismatch(paragraph("('s", `(${mark}s`, '(’s'))).toMatchObject({ offset: 1, expected: '‘' });
+      // A copied span (a text cross-reference, a table-of-contents entry) needs only the family.
+      expect(smartQuoteMismatch(paragraph('"a"', `${mark}a${mark}`, '”a“', { copied: [[0, 3]] }))).toBeUndefined();
+      expect(smartQuoteMismatch(paragraph('"a"', `${mark}a${mark}`, '’a“', { copied: [[0, 3]] }))).toMatchObject({ offset: 0, expected: '”' });
+
+      // A dropped note repeating, with straight quotes, a phrase the document shows in {% literal %} is not a leak.
+      const repeated = [
+        '# T',
+        '',
+        'See {% ntd id="t" %}the provider{% /ntd %}. {% literal %}"Displayed phrase here"{% /literal %}.',
+        '',
+        '{% rationale for="t" visibility="internal" %}',
+        '"Displayed phrase here".',
+        '{% /rationale %}',
+        '',
+      ].join('\n');
+      const quiet = await createDocumentFromMarkdoc(repeated, { profile: PROFILE });
+      expect(quiet.certificate.checks.notes).toMatchObject({ passed: true });
     },
   );
 
@@ -260,6 +318,13 @@ describe('Traceability: curly quotes from the style profile', () => {
       expect(joinedPulled.diagnostics).toEqual([]);
       expect(joinedPulled.complete).toBe(true);
       expect(joinedPulled.pulledSource).toBe(SOURCE.replace('sold "as is"', 'sold\u201cas is"'));
+
+      // Replacing the quote before a nested one: the kept quote now reads a word, so it is written as the DOCX shows it.
+      const nested = '# T\n\n"\'Hi" she said.\n';
+      const nestedBase = await createDocumentFromMarkdoc(nested, { profile: PROFILE });
+      const nestedPulled = await pullCreationEdits({ source: nested, profile: PROFILE, base: nestedBase, edited: await editText(nestedBase.docx, '\u201c\u2018Hi', 'x\u2018Hi') });
+      expect(nestedPulled).toMatchObject({ complete: true, diagnostics: [] });
+      expect(nestedPulled.pulledSource).toBe('# T\n\nx\u2018Hi" she said.\n');
 
       // An edit in a paragraph with a linked reference keeps the reference typed and the quotes straight.
       const near = await editText(base.docx, 'the Buyer’s note applies', 'the Seller’s note applies');

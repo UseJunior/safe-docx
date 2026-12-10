@@ -1,5 +1,4 @@
 import type { Node as MarkdocNode } from '@markdoc/markdoc';
-import { creationError } from './validate.js';
 
 /**
  * Curly quotes from straight ones (`typography.smartQuotes`, #1801).
@@ -23,7 +22,9 @@ import { creationError } from './validate.js';
  * `{% fill %}` shows its brackets (a quote just inside one opens, one just
  * after it closes); a cross-reference (`{% xref /%}`) reads as a word, so
  * `{% xref to="s1" /%}'s` takes an apostrophe; a footnote reference mark
- * reads as nothing. A soft or hard line break reads as white space.
+ * reads as nothing. A soft or hard line break reads as white space. A
+ * `{% tc %}` entry's text is read where it stands in its paragraph, and the
+ * table of contents lists it as curled there.
  *
  * Left as typed: a curly quote the author typed; the text of a
  * `{% literal %}` tag, the one way to keep a straight quote in text; an
@@ -85,6 +86,15 @@ export function smartQuotesOn(profile: { typography?: { smartQuotes?: boolean } 
 
 /** Stands in for a cross-reference's text when the character before a quote is read: a word. */
 const WORD = 'x';
+
+/**
+ * The character the rule reads before position `at` of a paragraph's shown `text`: none at its start, a word right
+ * after a cross-reference's field (`fieldEnds` holds where each field's text ends), else the character before.
+ */
+export function shownBefore(text: string, at: number, fieldEnds: ReadonlySet<number> = new Set()): string | undefined {
+  if (at === 0) return undefined;
+  return fieldEnds.has(at) ? WORD : text[at - 1];
+}
 
 /** Tags whose text is written as typed: its quotes stay straight. */
 const VERBATIM_TAGS: ReadonlySet<string> = new Set(['literal', 'esign-anchor']);
@@ -150,14 +160,6 @@ function curlRun(node: MarkdocNode, state: RunState): void {
         state.previous = ']';
         return;
       }
-      if (tag === 'tc') {
-        // A table-of-contents entry is not shown in its paragraph: its text is a run of its own, read from its start.
-        const outer = state.previous;
-        const own: RunState = { previous: undefined };
-        node.children.forEach((child) => curlRun(child, own));
-        state.previous = outer;
-        return;
-      }
       node.children.forEach((child) => curlRun(child, state));
       return;
     }
@@ -189,32 +191,23 @@ export function curlSourceQuotes(document: MarkdocNode): void {
   walk(document);
 }
 
-/**
- * Stand-ins for the straight quotes the rule curls, used by the smart-quotes check: `"` and `'` in text the rule
- * reads, marked so that the check can tell them from a straight quote it leaves as typed (an attribute value, a
- * `{% literal %}`). Private-use characters, which no creation source holds in its text (the check refuses one).
- */
-export const QUOTE_MARKS = { '"': '', "'": '' } as const;
-
-/** The straight quote a {@link QUOTE_MARKS} stand-in marks, or undefined. */
-export function markedQuote(char: string): StraightQuote | undefined {
-  if (char === QUOTE_MARKS['"']) return '"';
-  if (char === QUOTE_MARKS["'"]) return "'";
-  return undefined;
-}
+/** The stand-in {@link markSourceQuotes} writes for each straight quote the rule reads. */
+const QUOTE_MARK = '\uE000';
 
 /**
- * Mark, in place, each straight quote of the text the rule reads with its {@link QUOTE_MARKS} stand-in. Written
- * apart from {@link curlSourceQuotes} on purpose: it decides only which quotes are the rule's (every text node
- * outside `{% literal %}`, `{% esign-anchor %}` and code), not which way each turns, so the check that uses it
- * compares the rule's text-wide decisions with the rule read on the paragraph as it is shown.
+ * Mark, in place, each straight quote of the text the rule reads with a stand-in. Written apart from
+ * {@link curlSourceQuotes} on purpose: it decides only which quotes are the rule's (every text node outside
+ * `{% literal %}`, `{% esign-anchor %}` and code), not which way each turns, so the check that uses it compares the
+ * rule's text-wide decisions with the rule read on the paragraph as it is shown. The check reads a quote as marked
+ * only where the same paragraph projected without smart quotes holds a straight quote, so a source that holds the
+ * stand-in character itself is read correctly.
  */
 export function markSourceQuotes(document: MarkdocNode): void {
   const walk = (node: MarkdocNode): void => {
     if (node.type === 'tag' && VERBATIM_TAGS.has(node.tag ?? '')) return;
     if (node.type === 'code' || node.type === 'fence') return;
     if (node.type === 'text') {
-      node.attributes.content = String(node.attributes.content ?? '').replaceAll('"', QUOTE_MARKS['"']).replaceAll("'", QUOTE_MARKS["'"]);
+      node.attributes.content = String(node.attributes.content ?? '').replaceAll('"', QUOTE_MARK).replaceAll("'", QUOTE_MARK);
       return;
     }
     node.children.forEach(walk);
@@ -222,29 +215,59 @@ export function markSourceQuotes(document: MarkdocNode): void {
   walk(document);
 }
 
+/** One paragraph three ways: projected without smart quotes, with the rule's quotes marked, and as the build shows it. */
+export type SmartQuoteParagraph = {
+  where: string;
+  plain: string;
+  marked: string;
+  curled: string;
+  /** Spans (`[start, end)`) whose quotes are copies of text curled elsewhere: a `show="text"` cross-reference, a table-of-contents entry. */
+  copied?: ReadonlyArray<readonly [number, number]>;
+  /** Where each cross-reference's field text ends: the character before a quote there reads as a word. */
+  fieldEnds?: ReadonlySet<number>;
+};
+
+/** Offsets of the quotes the rule curls in a paragraph: straight in `plain`, marked in `marked`. */
+export function ruleQuoteOffsets(paragraph: Pick<SmartQuoteParagraph, 'plain' | 'marked'>): number[] {
+  const out: number[] = [];
+  for (let index = 0; index < paragraph.plain.length; index += 1) {
+    if (paragraph.marked[index] === QUOTE_MARK && isStraightQuote(paragraph.plain[index]!)) out.push(index);
+  }
+  return out;
+}
+
 /** One place where a paragraph's quotes are not curled by the rule. */
 export type SmartQuoteMismatch = { where: string; offset: number; expected: string; actual: string };
 
 /**
- * Compare one paragraph as the build shows it (`curled`) with the same paragraph with each quote the rule reads
- * marked (`marked`, see {@link markSourceQuotes}): they must have the same length, every marked quote must be
- * curled the way the rule reads it from the character `curled` shows before it, and every other character must be
- * unchanged. `free` spans (`[start, end)`, the text of a `show="text"` cross-reference, which copies its target's
- * quotes as the target's own paragraph curls them) need only the right family. Returns the first mismatch, or
- * undefined.
+ * Check one paragraph as the build shows it (`curled`) against the same paragraph projected without smart quotes
+ * (`plain`) and with each quote the rule reads marked (`marked`, see {@link markSourceQuotes}): all three must have
+ * the same length, every quote the rule reads must be curled the way the rule reads it from the character `curled`
+ * shows before it (a word right after a cross-reference's field), and every other character must be unchanged.
+ * Quotes in `copied` spans need only the right family. Linear in the paragraph and its spans. Returns the first
+ * mismatch, or undefined.
  */
-export function smartQuoteMismatch(marked: string, curled: string, where: string, free: ReadonlyArray<readonly [number, number]> = []): SmartQuoteMismatch | undefined {
-  if (marked.length !== curled.length) return { where, offset: Math.min(marked.length, curled.length), expected: `${marked.length} characters`, actual: `${curled.length} characters` };
-  for (let index = 0; index < marked.length; index += 1) {
-    const quote = markedQuote(marked[index]!);
+export function smartQuoteMismatch(paragraph: SmartQuoteParagraph): SmartQuoteMismatch | undefined {
+  const { where, plain, marked, curled } = paragraph;
+  if (plain.length !== curled.length || marked.length !== curled.length) {
+    const shortest = Math.min(plain.length, marked.length, curled.length);
+    return { where, offset: shortest, expected: `${plain.length} characters`, actual: `${curled.length} characters` };
+  }
+  const copied = new Uint8Array(curled.length);
+  for (const [start, end] of paragraph.copied ?? []) copied.fill(1, Math.max(0, start), Math.min(curled.length, end));
+  const quotes = ruleQuoteOffsets(paragraph);
+  let next = 0;
+  for (let index = 0; index < curled.length; index += 1) {
     const actual = curled[index]!;
-    if (quote === undefined) {
-      if (actual !== marked[index]) return { where, offset: index, expected: marked[index]!, actual };
+    if (quotes[next] !== index) {
+      if (actual !== plain[index]) return { where, offset: index, expected: plain[index]!, actual };
       continue;
     }
-    const inFree = free.some(([start, end]) => start <= index && index < end);
-    const family = CURLY_QUOTES[quote];
-    const expected = inFree ? (actual === family.open ? family.open : family.close) : curlQuote(quote, index === 0 ? undefined : curled[index - 1]);
+    next += 1;
+    const family = CURLY_QUOTES[plain[index] as StraightQuote];
+    const expected = copied[index] === 1
+      ? (actual === family.open ? family.open : family.close)
+      : curlQuote(plain[index] as StraightQuote, shownBefore(curled, index, paragraph.fieldEnds));
     if (actual !== expected) return { where, offset: index, expected, actual };
   }
   return undefined;
@@ -255,15 +278,14 @@ export function smartQuoteMismatch(marked: string, curled: string, where: string
  * straight one at the same place (read from the character before it in the edited paragraph, `context` its text)
  * becomes that straight quote, so the source keeps straight quotes and rebuilds to the same characters; every other
  * character, a curly quote the rule would not make included, is kept as typed. `start` is where `text` sits in
- * `context`.
+ * `context`; `fieldEnds`, where its cross-references' fields end.
  */
-export function straightenTypedQuotes(context: string, start: number, text: string): string {
+export function straightenTypedQuotes(context: string, start: number, text: string, fieldEnds: ReadonlySet<number> = new Set()): string {
   let out = '';
   for (let index = 0; index < text.length; index += 1) {
     const char = text[index]!;
     const quote = straightQuoteOf(char);
-    const at = start + index;
-    out += quote !== undefined && curlQuote(quote, at === 0 ? undefined : context[at - 1]) === char ? quote : char;
+    out += quote !== undefined && curlQuote(quote, shownBefore(context, start + index, fieldEnds)) === char ? quote : char;
   }
   return out;
 }
@@ -271,14 +293,4 @@ export function straightenTypedQuotes(context: string, start: number, text: stri
 /** Whether `text` holds a straight quote. */
 export function holdsStraightQuote(text: string): boolean {
   return text.includes('"') || text.includes("'");
-}
-
-/** Refuse a source holding a {@link QUOTE_MARKS} character under smart quotes: the check could not tell it from a marked quote. */
-export function checkSmartQuoteMarks(source: string): void {
-  for (const mark of Object.values(QUOTE_MARKS)) {
-    const at = source.indexOf(mark);
-    if (at === -1) continue;
-    const line = source.slice(0, at).split('\n').length;
-    creationError('INVALID_CHARACTER', `The source holds U+${mark.codePointAt(0)!.toString(16).toUpperCase()}, a private-use character the smartQuotes check reserves; remove it or turn typography.smartQuotes off.`, undefined, line);
-  }
 }

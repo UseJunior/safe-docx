@@ -2482,7 +2482,13 @@ quote is the one the paragraph shows before it, across bold, italic,
 `{% u %}`, `{% smallcaps %}` and note-to-draft anchors, so `**"Widget"**` and
 `"**Widget**"` curl alike. A `{% fill %}` shows its brackets, a
 cross-reference reads as a word (`{% xref to="s1" /%}'s` takes an
-apostrophe), and a footnote mark reads as nothing.
+apostrophe, even when the text it shows ends in a bracket), and a footnote
+mark reads as nothing. A `{% tc %}` entry's text is read where it stands in
+its paragraph, and the table of contents lists it as curled there:
+`See{% tc level=1 %}"Index"{% /tc %}` shows `See”Index”` and lists
+`”Index”`. A double quote in a `{% tc %}` entry, which a TC field cannot
+carry straight, is therefore accepted under `smartQuotes`; a backslash is
+still refused.
 
 Like Word, the rule reads only the character before the quote. A leading
 apostrophe after a space therefore opens: `'90s` and `rock 'n' roll` build
@@ -2503,9 +2509,12 @@ The read-back, the text mirror, the round trip, the notes check and the PDF
 word check compare against the curled text. The `smartQuotes` check projects
 the source a second time with each quote the rule reads marked and holds every
 body and footnote paragraph to the rule, read on the paragraph as it is
-shown; its negative control writes the first curled quote straight. Under
-`smartQuotes` a source may not hold U+E000 or U+E001, which the check
-reserves (`INVALID_CHARACTER`).
+shown; a table-of-contents entry and the text of a `show="text"`
+cross-reference, which copy text curled where it stands, need only the right
+family of quote. It also projects the source without smart quotes, so it
+reserves no character. Its negative control writes the first curled quote
+straight. Under `smartQuotes` the notes check reads a note as shown, and
+searches for a leaked note, with curly and straight quotes alike.
 
 `pull` reads the curled text as the source's straight quotes, so an unchanged
 build pulls with no change and the source keeps its straight quotes. New

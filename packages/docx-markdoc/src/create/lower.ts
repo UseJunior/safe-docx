@@ -1,7 +1,7 @@
 import Markdoc, { type Node as MarkdocNode } from '@markdoc/markdoc';
 import { bookmarkNameForSlug, type BlockSpec, type DocumentSpec, type HeaderFooterSpec, type InlineSpec, type NumberingLevelSpec, type NumberingSpec, type ParagraphSpec, type SectionSpec } from '@usejunior/docx-core';
 import { createMarkdocxRenderer, type RenderApi } from '../markdocx/engine.js';
-import { checkSmartQuoteMarks, curlSourceQuotes, smartQuotesOn } from './smart-quotes.js';
+import { curlSourceQuotes, smartQuotesOn } from './smart-quotes.js';
 import {
   CREATION_STYLE,
   FIRST_SIGNER_BEFORE_PT,
@@ -1020,9 +1020,6 @@ function lowerSource(rawSource: string, profileInput: unknown, notesOptions: Cre
   // error says so.
   const errors = new CreationErrorCollector();
   errors.check(() => checkCreationSourceCharacters(rawSource));
-  // The smart-quotes check marks the quotes it reads with two private-use characters (#1801), so a source that
-  // holds one cannot be checked under smartQuotes.
-  if (smartQuotesOn(profile)) errors.check(() => checkSmartQuoteMarks(rawSource));
   // Literal heading numbers (#1798) are removed first, so everything below reads the heading text alone; a number
   // that is not its heading's is reported only when the rest of the source has no error, as before (#1746).
   // When they cannot be read at all, that is reported and the rest is checked on the source as written.

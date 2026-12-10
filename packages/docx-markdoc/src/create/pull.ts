@@ -9,7 +9,7 @@ import { keptWithNextBeforeStyle } from './keep-next-rules.js';
 import { readPullDocx, type PullDocx, type PullParagraph, type PullStory } from './pull-docx.js';
 import { readCreatedDocx } from './readback.js';
 import { sourceHasNotes } from './notes.js';
-import { curlQuote, holdsStraightQuote, smartQuotesOn, straightQuoteOf, straightenTypedQuotes } from './smart-quotes.js';
+import { curlQuote, holdsStraightQuote, shownBefore, smartQuotesOn, straightQuoteOf, straightenTypedQuotes } from './smart-quotes.js';
 import { buildSourceMap, lineStartsOf, type SourceHolder, type SourceMap, type SourceParagraph, type SourcePiece } from './pull-source.js';
 import {
   PARAGRAPH_LAYOUT_FIRST_LINE_INDENTS,
@@ -819,7 +819,7 @@ function planHunk(
   const { oStart: a, oEnd: b } = hunk;
   const inserted = edited.text.slice(hunk.eStart, hunk.eEnd);
   // Under smart quotes (#1801) new text goes into curled text with each quote the rule would curl there written straight.
-  const straightened = smartQuotes ? straightenTypedQuotes(edited.text, hunk.eStart, inserted) : inserted;
+  const straightened = smartQuotes ? straightenTypedQuotes(edited.text, hunk.eStart, inserted, fieldEnds(edited)) : inserted;
   const insertedFormats = edited.formats.slice(hunk.eStart, hunk.eEnd);
   const wanted = inserted ? leadingFormat(insertedFormats, inserted) : undefined;
   // A `{% paragraph-layout %}` paragraph writes a TAB as typed (it lowers to a tab run); no other paragraph can.
@@ -977,6 +977,11 @@ function planHunk(
   return { splices, crossReferences: units.filter((unit) => unit.crossReference).length, ...(removesMarkup ? { removesMarkup: true as const } : {}) };
 }
 
+/** Where each cross-reference's field text ends in a paragraph, where smart quotes read the character before as a word. */
+function fieldEnds(paragraph: PullParagraph): Set<number> {
+  return new Set(paragraph.crossReferences.map((reference) => reference.offset + reference.text.length));
+}
+
 /**
  * Under smart quotes (#1801), the source edits that keep each quote right after an edit as the edited DOCX shows
  * it: a curly quote both sides show, after the edit, that the rule would now curl the other way from the straight
@@ -985,13 +990,14 @@ function planHunk(
  */
 function requotedAfterEdits(source: string, paragraph: SourceParagraph, before: PullParagraph, after: PullParagraph, hunks: readonly Hunk[]): Splice[] {
   const splices: Splice[] = [];
+  const ends = fieldEnds(after);
   hunks.forEach((hunk, index) => {
     const next = hunks[index + 1];
     if (next && next.oStart <= hunk.oEnd) return;
     const char = after.text[hunk.eEnd];
     if (char === undefined || before.text[hunk.oEnd] !== char) return;
     const straight = straightQuoteOf(char);
-    if (straight === undefined || curlQuote(straight, hunk.eEnd === 0 ? undefined : after.text[hunk.eEnd - 1]) === char) return;
+    if (straight === undefined || curlQuote(straight, shownBefore(after.text, hunk.eEnd, ends)) === char) return;
     const piece = paragraph.pieces?.find((candidate) => candidate.kind === 'text' && candidate.start <= hunk.oEnd && hunk.oEnd < candidate.end);
     if (!piece?.raw) return;
     const from = piece.raw[hunk.oEnd - piece.start]!;
@@ -1008,7 +1014,7 @@ function addedInline(paragraph: PullParagraph, notes: PullDiagnostic[], where: s
   let index = 0;
   // Under smart quotes (#1801) each quote the rule would curl where it stands is written straight, as for new text in
   // a paragraph; a straight quote typed in Word is written as typed and reported, since the build curls it.
-  const text = smartQuotes ? straightenTypedQuotes(paragraph.text, 0, paragraph.text) : paragraph.text;
+  const text = smartQuotes ? straightenTypedQuotes(paragraph.text, 0, paragraph.text, fieldEnds(paragraph)) : paragraph.text;
   if (smartQuotes && holdsStraightQuote(paragraph.text)) {
     notes.push({ code: 'PULL_STRAIGHT_QUOTE', message: `${where} holds a straight quote, which the style profile's smartQuotes curls when the source is built; it is written as typed (wrap it in {% literal %} to keep it straight)` });
   }
@@ -1583,11 +1589,14 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
     let removedReferences = 0;
     let removesMarkup = false;
     let problem: PlanProblem | undefined;
+    // The hunks as planned: a word hunk, or the narrower one planned in its place.
+    const plannedHunks: Hunk[] = [];
     for (const hunk of hunks) {
       // A word hunk that crosses markup may still be expressible once the characters it keeps are trimmed
       // ("Plain **bold**" to "Plai**ld**" deletes from each side): plan that narrower edit when the word one fails.
       const wordNotes: PullDiagnostic[] = [];
       let planned = planHunk(source, sp, before, after, hunk, wordNotes, smartQuotes);
+      let plannedHunk = hunk;
       const narrow = trimHunk(before, after, hunk);
       // A word plan that removes markup is also retried narrowly: "foo{% literal %}bar" to "quxbar" edits "foo" only.
       const removes = !(planned instanceof PlanProblem) && planned.removesMarkup === true;
@@ -1597,8 +1606,10 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
         if (!(retry instanceof PlanProblem) && narrowNotes.length === 0) {
           planned = retry;
           wordNotes.length = 0;
+          plannedHunk = narrow;
         }
       }
+      plannedHunks.push(plannedHunk);
       notes.push(...wordNotes);
       if (planned instanceof PlanProblem) {
         problem = planned;
@@ -1611,7 +1622,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
     // Smart quotes (#1801): an edit just before a quote it keeps can change how the rule reads that quote ("said “Hi”"
     // to "said“Hi”" would rebuild as "said”Hi”"). The quote keeps the character the edited DOCX shows: where the
     // source's straight quote would now curl the other way, the curly one is written in its place.
-    if (smartQuotes && !problem) splices.push(...requotedAfterEdits(source, sp, before, after, hunks));
+    if (smartQuotes && !problem) splices.push(...requotedAfterEdits(source, sp, before, after, plannedHunks));
     if (!problem && removedReferences !== before.crossReferences.length - after.crossReferences.length) {
       problem = new PlanProblem('PULL_EDIT_IN_CROSS_REFERENCE', 'the text of a cross-reference changed while its field stayed');
     }
