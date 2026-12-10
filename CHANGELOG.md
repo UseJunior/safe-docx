@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+- `docx-markdoc create` formats the `#` headings after the first apart from
+  the document title. Under `heading-numbers: legal` an extra `#` is how
+  RECITALS, AGREEMENT or an exhibit caption stays out of the numbering, but
+  every `#` took the Title style (centred, bold, `titleSizePt`), so a form
+  that sets RECITALS underlined and not bold at the body size had to write it
+  as a body paragraph and lose its keep-with-next, its id and its place in
+  the contents. The style profile's `headingFormats` now takes `"title"` and
+  `"unnumbered"`, each with `sizePt`, `spacingAfterPt`, `bold`, `italic`,
+  `caps`, `underline` (`"single"` or `"none"`) and `align`. With
+  `"unnumbered"`, every `#` after the first takes a new Unnumbered Heading
+  style, based on Title (so a key it leaves out is the title's, and it is
+  kept with the next paragraph, never numbered, takes ids and goes into the
+  contents through `{% tc %}`); without it every `#` stays in Title.
+  `title.sizePt` stands for `titleSizePt`, and the two set to different
+  sizes fail with `INVALID_CREATION_PROFILE`, as do the numbered-level keys
+  `indentLeftIn`, `indentFirstIn`, `runIn` and `labelBreak` and the label
+  underlines on a `#` kind. The `headingFormats` check resolves both styles
+  and checks, paragraph by paragraph, that each `#` heading and nothing
+  else is in them; the PDF word check expects a `#` in capitals in
+  capitals; `pull` reads the new style as a `#` heading. A profile without
+  the keys builds the same bytes as before. Breaking: "Unnumbered Heading"
+  is now create's own style name, so a profile whose named paragraph style
+  or cross-reference style takes it (or the ID `UnnumberedHeading`) fails
+  with `INVALID_CREATION_PROFILE`. (#1796)
 - `docx-markdoc create` links typed references at build time under the new
   frontmatter key `auto-xref: true`. Agreements refer to their own parts in
   plain text ("subject to Section 4.02"), and converting each one to an

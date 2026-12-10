@@ -4,7 +4,7 @@ import { parseCreationFrontmatter } from './validate.js';
 import { resolveLiteralHeadingNumbers } from './heading-literals.js';
 import { autoCrossReferencedSource } from './lower.js';
 import { applyCreationNotes, type CreationNotesOptions } from './notes.js';
-import { HEADING_FORMAT_LEVELS, resolveCreationProfile } from './profile.js';
+import { HEADING_FORMAT_LEVELS, resolveCreationProfile, titleHeadingFormatting } from './profile.js';
 import { CROSS_REFERENCE_STAND_IN, RUN_IN_HEADING_END, runInHeadingJoins } from './run-in-headings.js';
 
 /**
@@ -169,7 +169,8 @@ export type SourceBodyEntry = {
   /**
    * A `##` or `###` heading whose level the style profile's `headingFormats`
    * shows in capitals (`w:caps`): the text stays as written, and a rendered
-   * PDF shows it, and its label, upper-cased (#1758).
+   * PDF shows it, and its label, upper-cased (#1758). Likewise a `#` heading
+   * whose kind, `title` or `unnumbered`, does (#1796).
    */
   caps?: true;
   /**
@@ -906,6 +907,8 @@ export function projectSourceText(source: string, options: { reader?: Projection
   const runIn = runInPlaces(ast);
   // Run-in headings (#1782): each heading's paragraph holds the paragraph after it, which adds no paragraph of its own.
   const runInJoins = runInHeadingJoins(ast.children, profile).joins;
+  // The document title: the first `#` heading, every one a top-level block (#1796).
+  const firstTitleHeading = ast.children.find((node) => node.type === 'heading' && node.attributes.level === 1);
   const runInBodies = new Set(runInJoins.values());
   // Each section's page numerals: the format of the footer it shows, a section that declares none inheriting.
   const numeralOf = (format: unknown): PageNumeral => (format === 'lower-roman' || format === 'upper-roman' ? format : 'decimal');
@@ -1054,7 +1057,9 @@ export function projectSourceText(source: string, options: { reader?: Projection
       const text = runInBody === undefined ? own : `${heading} ${textOf(runInBody)}`;
       if (node.type === 'heading' && node.attributes.id !== undefined) targets[String(node.attributes.id)] = scanMarks(text).text;
       const level = node.type === 'heading' ? HEADING_FORMAT_LEVELS[Number(node.attributes.level) - 2] : undefined;
-      const caps = level !== undefined && profile.headingFormats?.[level]?.caps === true;
+      // A `#` heading shows in capitals when its kind does: the first is the title, every later one unnumbered (#1796).
+      const titleKind = node.type === 'heading' && node.attributes.level === 1 ? (node === firstTitleHeading ? 'title' : 'unnumbered') : undefined;
+      const caps = level !== undefined ? profile.headingFormats?.[level]?.caps === true : titleKind !== undefined && titleHeadingFormatting(profile, titleKind).caps;
       // Its TC entries and its run-in body's, then its own entry as a `##` or `###` heading: one paragraph holds them all.
       hold(countTcs(node) + (runInBody === undefined ? 0 : countTcs(runInBody)) + (node.type === 'heading' && Number(node.attributes.level) >= 2 ? 1 : 0));
       push(text, node, {

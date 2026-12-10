@@ -12,6 +12,7 @@ import {
   paragraphStyleId,
   tabStopSpecs,
   textWidthTwips,
+  titleHeadingStyleId,
   twipsFromIn,
   twipsFromPt,
   type CreationProfile,
@@ -84,6 +85,8 @@ export class CreationTheme implements Theme {
   private literalDepth = 0;
   private highlightOff = 0;
   private fillDepth = 0;
+  /** The `#` headings rendered so far. */
+  private titleHeadings = 0;
 
   /**
    * @param fillIns 'markup' (default): only {% fill %} content is highlighted
@@ -163,8 +166,15 @@ export class CreationTheme implements Theme {
     return this.paragraph(CREATION_STYLE.body, runs, overrides);
   }
 
+  /**
+   * A `#` heading: the first of the source is the document title, in Title;
+   * each later one is in Unnumbered Heading when the style profile sets
+   * `headingFormats.unnumbered` (#1796), and in Title otherwise. Never
+   * numbered. The lowering renders the top-level blocks in reading order,
+   * and a `#` heading is only ever one of them.
+   */
   titleHeadingParagraph(runs: InlineSpec[]): ParagraphSpec {
-    return this.paragraph(CREATION_STYLE.title, runs);
+    return this.paragraph(titleHeadingStyleId(this.profile, this.titleHeadings++), runs);
   }
 
   /** A `##` heading; with heading numbering, its style numbers it ("ARTICLE I"). */

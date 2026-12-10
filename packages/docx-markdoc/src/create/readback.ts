@@ -552,10 +552,29 @@ export type HeadingRunReadback = { bold: boolean; italic: boolean; caps: boolean
  * to the style, `label.ind(<attributes>)` for the level's own `w:ind` and
  * `suff=<value>` for its `w:suff` (`tab` when absent, the spec default).
  */
-export type HeadingFormattingReadback = { text: HeadingRunReadback; label: HeadingRunReadback | null; align: string; layout: string };
+export type HeadingFormattingReadback = {
+  text: HeadingRunReadback;
+  label: HeadingRunReadback | null;
+  align: string;
+  layout: string;
+  /**
+   * For the `#` heading styles (#1796), which the check compares by them:
+   * the text's size in half-points (`w:sz`) and its paragraph's space after
+   * in twips (`w:spacing/@w:after`), each the nearest declaration of the
+   * style chain, then the document defaults (Word's own 20 and 0 without
+   * one).
+   */
+  size?: number;
+  spacingAfter?: number;
+};
 
-/** The heading styles {@link headingFormattingReadback} reads. */
-const HEADING_STYLE_IDS = [CREATION_STYLE.heading1, CREATION_STYLE.heading2] as const;
+/**
+ * The heading styles {@link headingFormattingReadback} reads: the numbered
+ * levels' Heading1 and Heading2, and the `#` headings' Title and Unnumbered
+ * Heading (#1796).
+ */
+const HEADING_STYLE_IDS = [CREATION_STYLE.heading1, CREATION_STYLE.heading2, CREATION_STYLE.title, CREATION_STYLE.unnumberedHeading] as const;
+const TITLE_HEADING_STYLE_IDS: ReadonlySet<string> = new Set([CREATION_STYLE.title, CREATION_STYLE.unnumberedHeading]);
 
 /** An ST_OnOff toggle property's value: on when present without `w:val` or with a true value. */
 function onOff(element: Element): boolean {
@@ -605,13 +624,18 @@ function layRunProperties(format: HeadingRunReadback, rPr: Element | undefined):
  * so a label that keeps the text's underline, or loses it, shows. The
  * style's indent and the level's indent and suffix are read as written
  * (#1782): create writes the same indent to both, so the heading starts at
- * it whichever a reader lets win.
+ * it whichever a reader lets win. The `#` heading styles, Title and
+ * Unnumbered Heading, are read the same way (#1796), with no label, and
+ * with their text size (`w:sz`) and space after (`w:spacing/@w:after`,
+ * attribute by attribute), each the nearest declaration of the chain, then
+ * the document defaults.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.9.28
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.12
  * @conformance-gap ECMA-376 edition 5, Part 1 § 17.7.3 — follows Word: a toggle property declared on in two styles of one basedOn chain stays on
  * @conformance ECMA-376 edition 5, Part 1 § 17.9.24
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.2.40
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.2.38
  */
 export function headingFormattingReadback(styles: Document, numbering: Document | undefined): Record<string, HeadingFormattingReadback> {
   const byId = new Map<string, Element>();
@@ -654,6 +678,14 @@ export function headingFormattingReadback(styles: Document, numbering: Document 
     for (const style of chain) text = layRunProperties(text, own(style, 'rPr'));
     const jc = [...chain].reverse().map((style) => value(own(own(style, 'pPr'), 'jc'))).find((candidate) => candidate !== undefined)
       ?? value(own(own(own(defaults, 'pPrDefault'), 'pPr'), 'jc'));
+    const sz = [...chain].reverse().map((style) => value(own(own(style, 'rPr'), 'sz'))).find((candidate) => candidate !== undefined)
+      ?? value(own(own(own(defaults, 'rPrDefault'), 'rPr'), 'sz'));
+    const spacingOf = (pPr: Element | undefined) => {
+      const spacing = own(pPr, 'spacing');
+      return spacing ? spacing.getAttributeNS(W, 'after') || spacing.getAttribute('w:after') || undefined : undefined;
+    };
+    const after = [...chain].reverse().map((style) => spacingOf(own(style, 'pPr'))).find((candidate) => candidate !== undefined)
+      ?? spacingOf(own(own(defaults, 'pPrDefault'), 'pPr'));
     const lvl = levelOf(styleId);
     const ind = [...chain].reverse().map((style) => own(own(style, 'pPr'), 'ind')).find((candidate) => candidate !== undefined);
     const labelInd = lvl ? own(own(lvl, 'pPr'), 'ind') : undefined;
@@ -666,6 +698,7 @@ export function headingFormattingReadback(styles: Document, numbering: Document 
       text,
       label: lvl ? layRunProperties(text, own(lvl, 'rPr')) : null,
       align: jc === undefined || jc === '' || jc === 'start' ? 'left' : jc === 'both' ? 'justify' : jc === 'end' ? 'right' : jc,
+      ...(TITLE_HEADING_STYLE_IDS.has(styleId) ? { size: sz === undefined || sz === '' ? 20 : Number(sz), spacingAfter: after === undefined ? 0 : Number(after) } : {}),
     };
   }
   return out;
