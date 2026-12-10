@@ -497,28 +497,32 @@ describe('Traceability: independent round-trip oracle for created documents', ()
       // A very long line is matched without recursion.
       const long = Array(12000).fill('A').join(' ');
       expect(comparePdfWords({ body: [{ text: `➔ ${long}` }], footers: [null] }, [`${long} ➔`], [`➔ ${long}`]).passed).toBe(true);
-      // Raw lines holding the same tokens pair with the layout lines holding them in page order. Two identical raw
-      // lines that LibreOffice 26.2 printed with their arrows in two different places match a source with the arrows
-      // there, and fail one with the arrows where -raw reads them (or with only one of them moved).
+      // Identical raw lines pair with their layout lines only when those are identical too: the raw order is not the
+      // page order (LibreOffice writes the footer first and -layout puts it at the foot), so nothing ties each raw line
+      // to its row. Two identical raw lines that LibreOffice 26.2 printed with their arrows in different places, body
+      // and body or footer and body, fail as unplaced whichever source they are checked against (a false failure, never
+      // a swapped placement).
       const line = 'For more on this topic, see the material in folder 800000-PET Topics Misc. ➔';
       const before = line.replace('800000-PET Topics Misc. ➔', '800000-PET ➔ Topics Misc.');
       const after = line.replace('Topics Misc. ➔', 'Topics ➔ Misc.');
-      const asPrinted: SourceProjection = { body: [{ text: before }, { text: after }], footers: [null] };
-      expect(comparePdfWords(asPrinted, [`${line}\n${line}`], [`${before}\n${after}\n`])).toMatchObject({ passed: true, unplacedGlyphs: [], knownGenerated: { movedGlyphs: [{ placed: before }, { placed: after }] } });
       const twice: SourceProjection = { body: [{ text: line }, { text: line }], footers: [null] };
       expect(comparePdfWords(twice, [`${line}\n${line}`], [`${line}\n${line}\n`])).toMatchObject({ passed: true, unplacedGlyphs: [], knownGenerated: { movedGlyphs: [] } });
-      expect(comparePdfWords(twice, [`${line}\n${line}`], [`${before}\n${after}\n`]).passed).toBe(false);
-      expect(comparePdfWords(twice, [`${line}\n${line}`], [`${before}\n${line}\n`]).passed).toBe(false);
-      // Rows that read exactly as their layout line pair in page order too, so two such paragraphs cannot swap their
-      // arrows (real LibreOffice 26.2 renders, both orientations): each source passes its own render and fails the other.
+      const asPrinted: SourceProjection = { body: [{ text: before }, { text: after }], footers: [null] };
+      for (const [source, layout] of [[asPrinted, `${before}\n${after}\n`], [twice, `${before}\n${after}\n`], [twice, `${before}\n${line}\n`]] as const) {
+        const result = comparePdfWords(source, [`${line}\n${line}`], [layout]);
+        expect(result).toMatchObject({ passed: false, knownGenerated: { movedGlyphs: [] } });
+        expect(result.unplacedGlyphs.length).toBeGreaterThan(0);
+      }
       const terminalFirst: SourceProjection = { body: [{ text: line }, { text: before }], footers: [null] };
       const interiorFirst: SourceProjection = { body: [{ text: before }, { text: line }], footers: [null] };
-      const terminalFirstLayout = `${line}\n${before}\n`;
-      const interiorFirstLayout = `${before}\n${line}\n`;
-      expect(comparePdfWords(terminalFirst, [`${line}\n${line}`], [terminalFirstLayout])).toMatchObject({ passed: true, knownGenerated: { movedGlyphs: [{ placed: before }] } });
-      expect(comparePdfWords(interiorFirst, [`${line}\n${line}`], [interiorFirstLayout])).toMatchObject({ passed: true, knownGenerated: { movedGlyphs: [{ placed: before }] } });
-      expect(comparePdfWords(terminalFirst, [`${line}\n${line}`], [interiorFirstLayout]).passed).toBe(false);
-      expect(comparePdfWords(interiorFirst, [`${line}\n${line}`], [terminalFirstLayout]).passed).toBe(false);
+      for (const source of [terminalFirst, interiorFirst]) {
+        for (const layout of [`${line}\n${before}\n`, `${before}\n${line}\n`]) expect(comparePdfWords(source, [`${line}\n${line}`], [layout]).passed).toBe(false);
+      }
+      // A footer line and a body line holding the same tokens (real LibreOffice 26.2 renders: the footer comes first in
+      // the raw text and last in the layout text) cannot swap placements either.
+      const footed: SourceProjection = { body: [{ text: after }], footers: [[...before.split(' ')]] };
+      expect(comparePdfWords(footed, [`${line}\n${line}`], [`${before}\n${after}\n`]).passed).toBe(false);
+      expect(comparePdfWords(footed, [`${line}\n${line}`], [`${after}\n${before}\n`]).passed).toBe(false);
       // A glyph drawn in place at the end of the line, such as a closing dash, stays there while the arrow moves (real
       // LibreOffice 26.2 renders); a changed dash still fails.
       const dashed = line.replace('Misc. ➔', 'Misc. — ➔');

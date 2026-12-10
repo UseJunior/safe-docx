@@ -1009,9 +1009,12 @@ package, determinism, read-back and brownfield-import checks:
   glyph the font lacks, such as `➔` in Times New Roman, is drawn in a fallback
   font after the rest of its line, so the raw text reads it at the line's
   end. A raw line that ends in tokens holding no letter or digit is read in
-  the order of its own layout line (one printed row): raw lines pair, in
-  page order, with the layout lines holding the same tokens, when there are
-  as many of each. The layout line must hold the others in their raw order
+  the order of its own layout line (one printed row): a raw line pairs with
+  the layout line holding the same tokens when there is one of each, and
+  identical raw lines pair only when their layout lines are identical too
+  (the raw order is not the page order: LibreOffice writes the footer
+  first), so two identical raw lines printed with their glyphs in different
+  places fail. The layout line must hold the others in their raw order
   with the trailing ones placed among them in any order (a closing dash
   drawn in place can end the line);
   the line is read as is where the free layout text also holds its tokens
