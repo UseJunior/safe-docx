@@ -953,8 +953,8 @@ house.json` overrides any of `font`, `sizePt`, `spacingAfterPt`,
 and may define [named paragraph styles](#named-paragraph-styles) under
 `paragraphStyles`, a [cross-reference style](#cross-reference-style) under
 `crossReference`, [heading formats](#heading-formats) under
-`headingFormats` and the [footnote format](#footnote-format) under
-`footnoteFormat`. The default is Times New Roman 11pt on all four font
+`headingFormats`, the [footnote format](#footnote-format) under
+`footnoteFormat` and [curly quotes](#curly-quotes) under `typography`. The default is Times New Roman 11pt on all four font
 channels, 8pt after, 1.15 lines and 1" margins.
 
 The frontmatter also sets the document properties a reader sees in Word's
@@ -1173,6 +1173,15 @@ package, determinism, read-back and brownfield-import checks:
   every separator, and a tab or space added beside the separator does not. All of it is compared with the profile over the
   house footnote text; the negative control expects the text half a point
   larger. Absent for a document without footnotes.
+- **Smart quotes.** When the style profile sets `typography.smartQuotes`,
+  the `smartQuotes` check projects the source a second time with each
+  quote the [curly-quote rule](#curly-quotes) reads marked, and holds every
+  body and footnote paragraph of the curled projection (the one the round
+  trip and the PDF word check compare with the DOCX) to the rule read on the
+  paragraph as it is shown: the same length, each marked quote curled the
+  way the character before it says, every other character unchanged (within
+  a `show="text"` cross-reference only the family is checked). Its negative
+  control writes the first curled quote straight.
 - **PDF words.** When a PDF is rendered, its text layer (`pdftotext -raw`)
   must match the source word for word. Generated text is worked out from the
   source, not guessed from its shape: list labels (`1.`, `(a)`, `(i)`,
@@ -2454,6 +2463,66 @@ reads the notes as built, so an unchanged build pulls with no change, and a
 separator or footnote size changed in Word (a tab typed as text in place
 of the tab character included) is reported as a footnote change it does not
 carry.
+
+#### Curly quotes
+
+A source is typed with straight quotes; a typeset agreement shows curly ones.
+`"typography": {"smartQuotes": true}` in the style profile curls each straight
+`"` and `'` in the source's text when it is created, apostrophes included:
+
+```markdoc
+"**Widget**" means the device. The Seller's widgets are sold "as is".
+```
+
+builds as “**Widget**” means the device. The Seller’s widgets are sold “as
+is”. The rule is Word's AutoFormat rule. A quote opens (`“`, `‘`) at the start
+of a paragraph's text or after white space, `(`, `[`, `{`, a dash or an
+opening quote; every other quote closes (`”`, `’`). The character before a
+quote is the one the paragraph shows before it, across bold, italic,
+`{% u %}`, `{% smallcaps %}` and note-to-draft anchors, so `**"Widget"**` and
+`"**Widget**"` curl alike. A `{% fill %}` shows its brackets, a
+cross-reference reads as a word (`{% xref to="s1" /%}'s` takes an
+apostrophe), and a footnote mark reads as nothing.
+
+Like Word, the rule reads only the character before the quote. A leading
+apostrophe after a space therefore opens: `'90s` and `rock 'n' roll` build
+as `‘90s` and `rock ‘n’ roll`, and `5'10"` builds as `5’10”`. Type the curly
+character where you mean another (`’90s`): a curly quote the author typed is
+kept as typed. `{% literal %}"x"{% /literal %}` keeps a straight quote.
+
+The text of the body, headings, list items, quotes, table cells,
+footnotes, notes to draft (footnotes and comments) and table-of-contents
+entries is curled. Attribute and frontmatter values are written as typed:
+running headers and footers, signer names and dates, a run-in paragraph's
+heading, an xref `label`, and the document properties. So is an
+`{% esign-anchor %}` marker. With `auto-xref: true` the references are linked
+first, and the quotes then read each linked reference as the word it was
+(`Section 2.01's`, `"Section 2.01"`). Nothing but a straight quote changes.
+
+The read-back, the text mirror, the round trip, the notes check and the PDF
+word check compare against the curled text. The `smartQuotes` check projects
+the source a second time with each quote the rule reads marked and holds every
+body and footnote paragraph to the rule, read on the paragraph as it is
+shown; its negative control writes the first curled quote straight. Under
+`smartQuotes` a source may not hold U+E000 or U+E001, which the check
+reserves (`INVALID_CHARACTER`).
+
+`pull` reads the curled text as the source's straight quotes, so an unchanged
+build pulls with no change and the source keeps its straight quotes. New
+text typed in Word is written with each curly quote that the rule would make
+at that place as a straight quote, so the source stays straight; a curly
+quote the rule would not make there (a `’90s` typed with care) is kept as
+typed, and rebuilds as typed. A straight quote typed in Word is written as
+typed and reported as `PULL_STRAIGHT_QUOTE`, since the build would curl it;
+wrap it in `{% literal %}` to keep it straight. Text going into a
+`{% literal %}` or an attribute value is written as typed. An edit that
+changes the character before a quote it keeps, so that the rule would curl
+the source's straight quote the other way (deleting the space in `said
+“Hi”`), writes that quote as the curly one the DOCX shows.
+
+A profile without `typography`, with `{}` or with `"smartQuotes": false`
+builds the same bytes as before. Any other key or value fails with
+`INVALID_CREATION_PROFILE`.
 
 ### Running headers, footers and first pages
 

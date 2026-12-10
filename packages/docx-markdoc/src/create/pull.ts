@@ -9,6 +9,7 @@ import { keptWithNextBeforeStyle } from './keep-next-rules.js';
 import { readPullDocx, type PullDocx, type PullParagraph, type PullStory } from './pull-docx.js';
 import { readCreatedDocx } from './readback.js';
 import { sourceHasNotes } from './notes.js';
+import { curlQuote, holdsStraightQuote, smartQuotesOn, straightQuoteOf, straightenTypedQuotes } from './smart-quotes.js';
 import { buildSourceMap, lineStartsOf, type SourceHolder, type SourceMap, type SourceParagraph, type SourcePiece } from './pull-source.js';
 import {
   PARAGRAPH_LAYOUT_FIRST_LINE_INDENTS,
@@ -811,11 +812,14 @@ function planHunk(
   edited: PullParagraph,
   hunk: Hunk,
   notes: PullDiagnostic[],
+  smartQuotes = false,
 ): { splices: Splice[]; crossReferences: number; removesMarkup?: true } | PlanProblem {
   const pieces = paragraph.pieces!;
   const holders = paragraph.holders!;
   const { oStart: a, oEnd: b } = hunk;
   const inserted = edited.text.slice(hunk.eStart, hunk.eEnd);
+  // Under smart quotes (#1801) new text goes into curled text with each quote the rule would curl there written straight.
+  const straightened = smartQuotes ? straightenTypedQuotes(edited.text, hunk.eStart, inserted) : inserted;
   const insertedFormats = edited.formats.slice(hunk.eStart, hunk.eEnd);
   const wanted = inserted ? leadingFormat(insertedFormats, inserted) : undefined;
   // A `{% paragraph-layout %}` paragraph writes a TAB as typed (it lowers to a tab run); no other paragraph can.
@@ -832,6 +836,17 @@ function planHunk(
     return out;
   };
   const depth = (id: number) => chain(id).length;
+  // The text written for inserted[from, to) in `holder`: a {% literal %} and an attribute value are written as typed,
+  // since create does not curl them; elsewhere a straight quote typed in Word is written as typed and reported.
+  const written = (holder: number, from = 0, to = inserted.length): string => {
+    const verbatim = chain(holder).some((candidate) => candidate.kind === 'literal' || candidate.kind === 'attribute');
+    if (!smartQuotes || verbatim) return inserted.slice(from, to);
+    const text = straightened.slice(from, to);
+    if (holdsStraightQuote(inserted.slice(from, to))) {
+      notes.push({ code: 'PULL_STRAIGHT_QUOTE', message: `the new text "${inserted.slice(from, to).trim()}" holds a straight quote, which the style profile's smartQuotes curls when the source is built; it is written as typed (wrap it in {% literal %} to keep it straight)` });
+    }
+    return text;
+  };
   const escape = (holder: number, at: number, text: string, end = at) => {
     if (holderById.get(holder)?.kind === 'attribute') return escapeAttribute(text);
     const escaped = escapeInline(text, atLineStart(source, at));
@@ -852,7 +867,7 @@ function planHunk(
       const at = inside.raw![a - inside.start]!;
       mixed();
       notFormatted(inside.holder);
-      return { splices: [{ start: at, end: at, text: escape(inside.holder, at, inserted) }], crossReferences: 0 };
+      return { splices: [{ start: at, end: at, text: escape(inside.holder, at, written(inside.holder)) }], crossReferences: 0 };
     }
     const left = [...pieces].reverse().find((piece) => piece.end === a && piece.end > piece.start && piece.kind !== 'fixed');
     const right = pieces.find((piece) => piece.start === a && piece.end > piece.start && piece.kind !== 'fixed');
@@ -877,8 +892,8 @@ function planHunk(
         const rightAt = right.raw![0]!;
         return {
           splices: [
-            { start: leftAt, end: leftAt, text: escape(left.holder, leftAt, inserted.slice(0, cut)) },
-            { start: rightAt, end: rightAt, text: escape(right.holder, rightAt, inserted.slice(cut)) },
+            { start: leftAt, end: leftAt, text: escape(left.holder, leftAt, written(left.holder, 0, cut)) },
+            { start: rightAt, end: rightAt, text: escape(right.holder, rightAt, written(right.holder, cut)) },
           ],
           crossReferences: 0,
         };
@@ -888,7 +903,7 @@ function planHunk(
     const target = ranked[0]!;
     const at = target === left ? target.raw!.at(-1)! : target.raw![0]!;
     notFormatted(target.holder);
-    return { splices: [{ start: at, end: at, text: escape(target.holder, at, inserted) }], crossReferences: 0 };
+    return { splices: [{ start: at, end: at, text: escape(target.holder, at, written(target.holder)) }], crossReferences: 0 };
   }
 
   mixed();
@@ -955,18 +970,48 @@ function planHunk(
   const splices = groups.map((group) => {
     const start = group[0]!.rawStart;
     const end = group.at(-1)!.rawEnd;
-    return { start, end, text: group === target ? escape(group[0]!.parent, start, inserted, end) : '' };
+    return { start, end, text: group === target ? escape(group[0]!.parent, start, written(group[0]!.parent), end) : '' };
   });
   // Replacing a whole container or cross-reference removes its markup on purpose; the skeleton check then does not apply.
   const removesMarkup = units.some((unit) => unit.holder !== undefined || unit.crossReference);
   return { splices, crossReferences: units.filter((unit) => unit.crossReference).length, ...(removesMarkup ? { removesMarkup: true as const } : {}) };
 }
 
+/**
+ * Under smart quotes (#1801), the source edits that keep each quote right after an edit as the edited DOCX shows
+ * it: a curly quote both sides show, after the edit, that the rule would now curl the other way from the straight
+ * quote typed in the source, is written curly in its place (an escape or entity included). A quote the author typed
+ * curly, one in `{% literal %}` or an attribute (never curled) and generated text are left alone.
+ */
+function requotedAfterEdits(source: string, paragraph: SourceParagraph, before: PullParagraph, after: PullParagraph, hunks: readonly Hunk[]): Splice[] {
+  const splices: Splice[] = [];
+  hunks.forEach((hunk, index) => {
+    const next = hunks[index + 1];
+    if (next && next.oStart <= hunk.oEnd) return;
+    const char = after.text[hunk.eEnd];
+    if (char === undefined || before.text[hunk.oEnd] !== char) return;
+    const straight = straightQuoteOf(char);
+    if (straight === undefined || curlQuote(straight, hunk.eEnd === 0 ? undefined : after.text[hunk.eEnd - 1]) === char) return;
+    const piece = paragraph.pieces?.find((candidate) => candidate.kind === 'text' && candidate.start <= hunk.oEnd && hunk.oEnd < candidate.end);
+    if (!piece?.raw) return;
+    const from = piece.raw[hunk.oEnd - piece.start]!;
+    const to = piece.raw[hunk.oEnd - piece.start + 1]!;
+    if (source.slice(from, to) === char) return;
+    splices.push({ start: from, end: to, text: char });
+  });
+  return splices;
+}
+
 /** Inline creation markup for an added paragraph, from its runs: bold, italic, underline and small caps as markup, other formatting reported. */
-function addedInline(paragraph: PullParagraph, notes: PullDiagnostic[], where: string): string {
+function addedInline(paragraph: PullParagraph, notes: PullDiagnostic[], where: string, smartQuotes = false): string {
   let out = '';
   let index = 0;
-  const text = paragraph.text;
+  // Under smart quotes (#1801) each quote the rule would curl where it stands is written straight, as for new text in
+  // a paragraph; a straight quote typed in Word is written as typed and reported, since the build curls it.
+  const text = smartQuotes ? straightenTypedQuotes(paragraph.text, 0, paragraph.text) : paragraph.text;
+  if (smartQuotes && holdsStraightQuote(paragraph.text)) {
+    notes.push({ code: 'PULL_STRAIGHT_QUOTE', message: `${where} holds a straight quote, which the style profile's smartQuotes curls when the source is built; it is written as typed (wrap it in {% literal %} to keep it straight)` });
+  }
   while (index < text.length) {
     const format = paragraph.formats[index] ?? '';
     let end = index + 1;
@@ -1083,14 +1128,14 @@ type AddedBlock = { kind: 'plain' | 'list' | 'quote'; markdown: string };
  * styles to its name: a paragraph in one is written in a
  * `{% paragraph-layout style="…" %}` tag, with its own layout as overrides.
  */
-function addedBlock(paragraph: PullParagraph, notes: PullDiagnostic[], where: string, next: PullParagraph | undefined, profileStyles: ReadonlyMap<string, string>): AddedBlock | PlanProblem {
+function addedBlock(paragraph: PullParagraph, notes: PullDiagnostic[], where: string, next: PullParagraph | undefined, profileStyles: ReadonlyMap<string, string>, smartQuotes = false): AddedBlock | PlanProblem {
   if (!paragraph.text.trim()) return new PlanProblem('PULL_UNMAPPED_INSERTION', 'an empty paragraph cannot be written in creation Markdoc');
   // A TAB may start or end it: the one-line `{% paragraph-layout %}` it is written in keeps it (checked below).
   const core = paragraph.text.replace(/^\t+|\t+$/gu, '');
   if (core !== core.trim()) return new PlanProblem('PULL_UNEXPRESSIBLE_TEXT', 'the paragraph starts or ends with spaces, which creation Markdoc cannot write');
   if (paragraph.fields.length > 0 || paragraph.crossReferences.length > 0) return new PlanProblem('PULL_FIELD_CHANGED', `the paragraph holds fields (${[...paragraph.fields, ...paragraph.crossReferences.map(() => 'REF')].join(', ')}), which pull does not write`);
   if (paragraph.footnoteReferences.length > 0) return new PlanProblem('PULL_FOOTNOTES_CHANGED', 'the paragraph holds a footnote reference, which pull does not write');
-  const inline = addedInline(paragraph, notes, where);
+  const inline = addedInline(paragraph, notes, where, smartQuotes);
   const style = paragraph.style;
   const tabOutsideLayout = () => new PlanProblem('PULL_UNEXPRESSIBLE_TEXT', 'the paragraph holds a tab, which creation Markdoc writes only in a {% paragraph-layout %} paragraph (a body paragraph with its own layout or tab stops, or one in a profile style)');
   if (paragraph.text.includes('\t') && (paragraph.numbered || (style !== undefined && style !== CREATION_STYLE.body && !profileStyles.has(style)))) return tabOutsideLayout();
@@ -1443,6 +1488,8 @@ async function pullTableOfContentsPages(base: CreatedDocument, edited: Buffer): 
 
 export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
   const { profile } = input;
+  // Smart quotes (#1801): the build curled the source's straight quotes, which the source keeps.
+  const smartQuotes = smartQuotesOn(input.base.lowering.profile);
   const lineEndings = readLineEndings(input.source);
   // Pull plans on the source as create reads it: literal heading numbers (#1798) checked and removed, and the ids
   // they give written out, each on its own line, so line endings and source lines stay in step. A pulled source
@@ -1478,7 +1525,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
     throw new Error('pull read the build differently from create\'s read-back');
   }
   // With auto-xref (#1799) the build holds a field where the source types a reference: the source keeps the text.
-  const map = buildSourceMap(source, input.base.lowering.paragraphEntries, built.paragraphs, autoCrossReferenceEdits(lineEndings.text, profile));
+  const map = buildSourceMap(source, input.base.lowering.paragraphEntries, built.paragraphs, autoCrossReferenceEdits(lineEndings.text, profile), smartQuotes);
   const starts = lineStartsOf(source);
   const diagnostics: PullDiagnostic[] = [];
   const changes: PullChange[] = [];
@@ -1540,13 +1587,13 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
       // A word hunk that crosses markup may still be expressible once the characters it keeps are trimmed
       // ("Plain **bold**" to "Plai**ld**" deletes from each side): plan that narrower edit when the word one fails.
       const wordNotes: PullDiagnostic[] = [];
-      let planned = planHunk(source, sp, before, after, hunk, wordNotes);
+      let planned = planHunk(source, sp, before, after, hunk, wordNotes, smartQuotes);
       const narrow = trimHunk(before, after, hunk);
       // A word plan that removes markup is also retried narrowly: "foo{% literal %}bar" to "quxbar" edits "foo" only.
       const removes = !(planned instanceof PlanProblem) && planned.removesMarkup === true;
       if ((planned instanceof PlanProblem || wordNotes.length > 0 || removes) && narrow) {
         const narrowNotes: PullDiagnostic[] = [];
-        const retry = planHunk(source, sp, before, after, narrow, narrowNotes);
+        const retry = planHunk(source, sp, before, after, narrow, narrowNotes, smartQuotes);
         if (!(retry instanceof PlanProblem) && narrowNotes.length === 0) {
           planned = retry;
           wordNotes.length = 0;
@@ -1561,6 +1608,10 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
       removedReferences += planned.crossReferences;
       if (planned.removesMarkup) removesMarkup = true;
     }
+    // Smart quotes (#1801): an edit just before a quote it keeps can change how the rule reads that quote ("said “Hi”"
+    // to "said“Hi”" would rebuild as "said”Hi”"). The quote keeps the character the edited DOCX shows: where the
+    // source's straight quote would now curl the other way, the curly one is written in its place.
+    if (smartQuotes && !problem) splices.push(...requotedAfterEdits(source, sp, before, after, hunks));
     if (!problem && removedReferences !== before.crossReferences.length - after.crossReferences.length) {
       problem = new PlanProblem('PULL_EDIT_IN_CROSS_REFERENCE', 'the text of a cross-reference changed while its field stayed');
     }
@@ -1821,7 +1872,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
     const blocks: AddedBlock[] = [];
     let problem: PlanProblem | undefined;
     for (const index of run.paragraphs) {
-      const block = addedBlock(E[index]!, notes, `the added paragraph ${quote(E[index]!.text, 40)}`, E[index + 1], profileStyles);
+      const block = addedBlock(E[index]!, notes, `the added paragraph ${quote(E[index]!.text, 40)}`, E[index + 1], profileStyles, smartQuotes);
       if (block instanceof PlanProblem) {
         problem = block;
         break;

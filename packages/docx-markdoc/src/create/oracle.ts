@@ -5,6 +5,7 @@ import { resolveLiteralHeadingNumbers } from './heading-literals.js';
 import { autoCrossReferencedSource } from './lower.js';
 import { applyCreationNotes, type CreationNotesOptions } from './notes.js';
 import { HEADING_FORMAT_LEVELS, resolveCreationProfile, titleHeadingFormatting } from './profile.js';
+import { curlSourceQuotes, markSourceQuotes, smartQuotesOn } from './smart-quotes.js';
 import { CROSS_REFERENCE_STAND_IN, RUN_IN_HEADING_END, runInHeadingJoins } from './run-in-headings.js';
 
 /**
@@ -830,11 +831,15 @@ function tableOfContentsEntries(ast: MarkdocNode, headings: ReadonlyMap<MarkdocN
  * footnote mode each external-facing note is a footnote after it. The notes
  * check of create verifies the notes themselves against the source.
  */
-export function projectSourceText(source: string, options: { reader?: ProjectionReader; notes?: CreationNotesOptions; profile?: unknown; tableOfContentsPages?: readonly string[] } = {}): SourceProjection {
+export function projectSourceText(source: string, options: { reader?: ProjectionReader; notes?: CreationNotesOptions; profile?: unknown; tableOfContentsPages?: readonly string[]; quotes?: 'marked' } = {}): SourceProjection {
   // A heading's literal number (#1798) is the live number's, which the projection gives as generated text. With
   // auto-xref (#1799) the references the build links are xrefs here too, so the checks expect their REF fields.
   const ast = Markdoc.parse(resolveLiteralHeadingNumbers(autoCrossReferencedSource(source, options.profile, options.notes ?? {}).source));
   const profile = resolveCreationProfile(options.profile);
+  // Smart quotes (#1801) curl the text as the lowering does, before notes to draft move any of it. `quotes: 'marked'`
+  // instead marks each quote the rule reads, for the smart-quotes check (see smartQuoteMismatch).
+  if (options.quotes === 'marked') markSourceQuotes(ast);
+  else if (smartQuotesOn(profile)) curlSourceQuotes(ast);
   applyCreationNotes(ast, options.notes ?? {}, profile);
   const reader = options.reader ?? 'word';
   // The characters of the tab leaders the source's paragraphs use, their own or their profile style's.

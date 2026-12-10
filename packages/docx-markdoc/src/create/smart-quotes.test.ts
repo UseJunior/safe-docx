@@ -1,0 +1,271 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import Markdoc from '@markdoc/markdoc';
+import JSZip from 'jszip';
+import { afterEach, describe, expect } from 'vitest';
+import { parseXml, serializeXml } from '@usejunior/docx-core';
+import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
+import { lintCreationSource } from './cli-create.js';
+import { createDocumentFromMarkdoc, smartQuotesCheck } from './create.js';
+import { projectSourceText } from './oracle.js';
+import { pullCreationEdits } from './pull.js';
+import { curlSourceQuotes, smartQuoteMismatch, straightenTypedQuotes } from './smart-quotes.js';
+
+const TEST_FEATURE = 'add-created-smart-quotes';
+const test = testAllure
+  .epic('DOCX Markdoc')
+  .withLabels({
+    feature: TEST_FEATURE,
+    story: 'Issue 1801 curly quotes from the style profile',
+    severity: 'critical',
+  });
+
+const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+const PROFILE = { typography: { smartQuotes: true } };
+
+/** Synthetic text throughout. */
+const SOURCE = [
+  '---',
+  'heading-numbers: legal',
+  'auto-xref: true',
+  'footer: "The Seller\'s Copy"',
+  '---',
+  '# The "Widget" Agreement',
+  '',
+  '## Definitions {% #defs %}',
+  '',
+  '### Defined Terms {% #terms %}',
+  '',
+  '"**Widget**" means the device described in Schedule 1. The Seller\'s widgets are sold "as is" and ***without exception***.',
+  '',
+  'Under Section 1.01\'s terms and "Section 1.01", and {% xref to="terms" /%}\'s heading, the Buyer\'s note applies.{% fnref id="f1" /%}',
+  '',
+  'A \'90s design, rock \'n\' roll, a 5\'10" frame, a dash -"quote" and (‘typed’ ’90s), {% literal %}"kept"{% /literal %} and {% fill %}"Name"{% /fill %}\'s seal.',
+  '',
+  '{% table %}',
+  '* Term',
+  '* Meaning',
+  '---',
+  '* "Widget"',
+  '* the Seller\'s device',
+  '{% /table %}',
+  '',
+  '{% footnote id="f1" %}',
+  'The "note" is the Buyer\'s.',
+  '{% /footnote %}',
+  '',
+  '{% signer name="Pat O\'Brien" date="Date: ____" /%}',
+  '',
+].join('\n');
+
+const elements = (root: Document | Element, name: string): Element[] => Array.from(root.getElementsByTagNameNS(W, name));
+
+async function part(docx: Buffer, name: string): Promise<Document> {
+  return parseXml(await (await JSZip.loadAsync(docx)).file(name)!.async('string'));
+}
+
+/** Each paragraph of a part as its w:t text. */
+async function paragraphTexts(docx: Buffer, name: string): Promise<string[]> {
+  return elements(await part(docx, name), 'p').map((paragraph) => elements(paragraph, 't').map((t) => t.textContent ?? '').join(''));
+}
+
+/** A copy of a DOCX with one part changed through the DOM. */
+async function withPart(docx: Buffer, name: string, change: (document: Document) => void): Promise<Buffer> {
+  const zip = await JSZip.loadAsync(docx);
+  const document = parseXml(await zip.file(name)!.async('string'));
+  change(document);
+  zip.file(name, serializeXml(document));
+  return zip.generateAsync({ type: 'nodebuffer' });
+}
+
+/** Replace text in the first w:t of word/document.xml holding `find`. */
+async function editText(docx: Buffer, find: string, replace: string): Promise<Buffer> {
+  return withPart(docx, 'word/document.xml', (document) => {
+    const node = elements(document, 't').find((t) => (t.textContent ?? '').includes(find));
+    if (!node) throw new Error(`no w:t holds ${find}`);
+    node.textContent = node.textContent!.replace(find, replace);
+  });
+}
+
+/** A source parsed and curled, as each paragraph's text. */
+function curled(source: string): string[] {
+  const ast = Markdoc.parse(source);
+  curlSourceQuotes(ast);
+  const texts: string[] = [];
+  for (const node of ast.walk()) {
+    if (node.type === 'inline') texts.push([...node.walk()].filter((child) => child.type === 'text').map((child) => String(child.attributes.content)).join(''));
+  }
+  return texts;
+}
+
+const directories: string[] = [];
+afterEach(async () => {
+  await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
+});
+
+describe('Traceability: curly quotes from the style profile', () => {
+  test.openspec('[SDX-MDOC-SMARTQ-01] smartQuotes curls the text by the rule, across inline markup and next to cross-references')(
+    'Scenario: smartQuotes curls the text by the rule, across inline markup and next to cross-references',
+    async () => {
+      const created = await createDocumentFromMarkdoc(SOURCE, { profile: PROFILE });
+      expect(created.certificate.passed).toBe(true);
+      expect(created.certificate.checks.smartQuotes).toMatchObject({ passed: true, mismatches: [], negativeControlDetected: true });
+      expect(created.certificate.checks.smartQuotes!.quotes).toBeGreaterThan(20);
+      const body = await paragraphTexts(created.docx, 'word/document.xml');
+      // The issue's repro, the title, a table cell.
+      expect(body).toContain('The “Widget” Agreement');
+      expect(body).toContain('“Widget” means the device described in Schedule 1. The Seller’s widgets are sold “as is” and without exception.');
+      expect(body).toContain('“Widget”');
+      expect(body).toContain('the Seller’s device');
+      // Next to linked references (auto-xref and a typed xref): the digits and the word Section are unchanged.
+      expect(body.find((text) => text.startsWith('Under '))).toBe('Under Section 1.01’s terms and “Section 1.01”, and Section 1.01’s heading, the Buyer’s note applies.');
+      // The documented edge cases, a typed curly quote, a literal, and a fill-in's brackets.
+      expect(body.find((text) => text.startsWith('A '))).toBe('A ‘90s design, rock ‘n’ roll, a 5’10” frame, a dash -“quote” and (‘typed’ ’90s), "kept" and [“Name”]’s seal.');
+      // An attribute value (the signer's name) and the frontmatter's footer are written as typed.
+      expect(body.some((text) => text.includes("Pat O'Brien"))).toBe(true);
+      expect((await paragraphTexts(created.docx, 'word/footer1.xml')).join('')).toContain("The Seller's Copy");
+      // The footnote.
+      expect((await paragraphTexts(created.docx, 'word/footnotes.xml')).some((text) => text.includes('The “note” is the Buyer’s.'))).toBe(true);
+      // The text mirror reads the curled text.
+      expect(created.text).toContain('The Seller’s widgets');
+    },
+  );
+
+  test.openspec('[SDX-MDOC-SMARTQ-01] smartQuotes curls the text by the rule, across inline markup and next to cross-references')(
+    'Scenario: the rule reads the character before each quote across inline nodes',
+    async () => {
+      expect(curled('**"Widget"** and "**Widget**" and *\'x\'*')).toEqual(['“Widget” and “Widget” and ‘x’']);
+      expect(curled('"\'Hi,\' she said."')).toEqual(['“‘Hi,’ she said.”']);
+      expect(curled('a—"b" [\'c\'] {% u %}"d"{% /u %}')).toEqual(['a—“b” [‘c’] “d”']);
+      expect(curled('A\n"c"')).toEqual(['A\u201cc\u201d']);
+      // A notes-to-draft anchor is read through; its rationale paragraph is a run of its own.
+      expect(curled('The {% ntd id="t" %}"term"{% /ntd %}\'s end.\n\n{% rationale for="t" visibility="external-facing" %}\n"Check" it.\n{% /rationale %}')).toEqual(['The “term”’s end.', '“Check” it.']);
+      expect(straightenTypedQuotes('The “A” and ’90s', 4, '“A” and ’90s')).toBe('"A" and ’90s');
+    },
+  );
+
+  test.openspec('[SDX-MDOC-SMARTQ-01] smartQuotes curls the text by the rule, across inline markup and next to cross-references')(
+    'Scenario: notes to draft curl in footnotes and in comments',
+    async () => {
+      const source = [
+        '# T',
+        '',
+        'The Provider will deliver the {% ntd id="term" %}"Services" within 30 days{% /ntd %}.',
+        '',
+        '{% rationale for="term" visibility="external-facing" %}',
+        'The Buyer\'s "delivery" period is open.',
+        '{% /rationale %}',
+        '',
+      ].join('\n');
+      for (const mode of ['footnotes', 'comments'] as const) {
+        const created = await createDocumentFromMarkdoc(source, { profile: PROFILE, notes: { mode } });
+        expect(created.certificate.passed, mode).toBe(true);
+        expect(created.certificate.checks.notes?.passed, mode).toBe(true);
+        expect(created.readback.paragraphs.join('\n')).toContain('the “Services” within 30 days.');
+        const notes = mode === 'footnotes' ? created.readback.footnotes.flat() : created.readback.comments.flatMap((comment) => comment.body);
+        expect(notes.join('\n'), mode).toContain('The Buyer’s “delivery” period is open.');
+      }
+    },
+  );
+
+  test.openspec('[SDX-MDOC-SMARTQ-02] without smartQuotes the text is written as typed, and invalid values fail closed')(
+    'Scenario: without smartQuotes the text is written as typed, and invalid values fail closed',
+    async () => {
+      const house = await createDocumentFromMarkdoc(SOURCE);
+      expect(house.certificate.passed).toBe(true);
+      expect(house.certificate.checks.smartQuotes).toBeUndefined();
+      expect(house.text).toContain('The Seller\'s widgets are sold "as is"');
+      expect(house.lowering.profile).not.toHaveProperty('typography');
+      for (const profile of [{ typography: {} }, { typography: { smartQuotes: false } }]) {
+        const built = await createDocumentFromMarkdoc(SOURCE, { profile });
+        expect(Buffer.compare(built.docx, house.docx), JSON.stringify(profile)).toBe(0);
+        expect(built.text).toBe(house.text);
+      }
+      const directory = await mkdtemp(path.join(tmpdir(), 'smart-quotes-'));
+      directories.push(directory);
+      await writeFile(path.join(directory, 'source.mdoc'), '# T\n\nText.\n');
+      for (const [typography, message] of [
+        [true, 'typography must be an object'],
+        [null, 'typography must be an object'],
+        [{ curlyQuotes: true }, "typography has unknown key 'curlyQuotes'"],
+        [{ smartQuotes: 'yes' }, 'typography.smartQuotes must be true or false'],
+        [{ smartQuotes: null }, 'typography.smartQuotes must be true or false'],
+      ] as const) {
+        await expect(createDocumentFromMarkdoc('# T\n\nText.\n', { profile: { typography } }), JSON.stringify(typography)).rejects.toMatchObject({ code: 'INVALID_CREATION_PROFILE', message: expect.stringContaining(message) });
+        await writeFile(path.join(directory, 'profile.json'), JSON.stringify({ typography }));
+        await expect(lintCreationSource(path.join(directory, 'source.mdoc'), { profilePath: path.join(directory, 'profile.json') }), JSON.stringify(typography)).rejects.toMatchObject({ code: 'INVALID_CREATION_PROFILE', message: expect.stringContaining(message) });
+      }
+      // The two characters the check reserves are refused under smartQuotes only.
+      await expect(createDocumentFromMarkdoc('# T\n\nA  b.\n', { profile: PROFILE })).rejects.toMatchObject({ code: 'INVALID_CHARACTER' });
+      expect((await createDocumentFromMarkdoc('# T\n\nA  b.\n')).certificate.passed).toBe(true);
+    },
+  );
+
+  test.openspec('[SDX-MDOC-SMARTQ-03] verification catches quotes not curled by the rule')(
+    'Scenario: verification catches quotes not curled by the rule',
+    async () => {
+      // A lowering that leaves one quote straight fails the round trip against the curled source projection.
+      const straight = createDocumentFromMarkdoc(SOURCE, {
+        profile: PROFILE,
+        transformLowering: (lowering) => {
+          const spec = JSON.parse(JSON.stringify(lowering.spec).replace('Seller\\u2019s widgets', "Seller's widgets").replace('Seller’s widgets', "Seller's widgets"));
+          return { ...lowering, spec };
+        },
+      });
+      await expect(straight).rejects.toMatchObject({ code: 'CREATION_VERIFICATION_FAILED', message: expect.stringContaining('roundTrip') });
+      // The check reads the projection against the rule: a quote turned the wrong way, left straight, or a changed
+      // attribute value is reported, and a correct projection passes.
+      const projection = projectSourceText(SOURCE, { profile: PROFILE });
+      expect(smartQuotesCheck(SOURCE, { profile: PROFILE }, projection)).toMatchObject({ passed: true, negativeControlDetected: true });
+      const index = projection.body.findIndex((entry) => entry.text.includes('Seller’s widgets'));
+      for (const [from, to] of [['Seller’s', "Seller's"], ['“as is”', '”as is”'], ['Seller’s', 'Seller‘s']] as const) {
+        const wrong = { ...projection, body: projection.body.map((entry, i) => (i === index ? { ...entry, text: entry.text.replace(from, to) } : entry)) };
+        const check = smartQuotesCheck(SOURCE, { profile: PROFILE }, wrong);
+        expect(check.passed, to).toBe(false);
+        expect(check.mismatches[0]).toMatchObject({ where: `body paragraph ${index + 1}` });
+      }
+      const signer = projection.body.findIndex((entry) => entry.text.includes("O'Brien"));
+      const curledName = { ...projection, body: projection.body.map((entry, i) => (i === signer ? { ...entry, text: entry.text.replace("O'Brien", 'O’Brien') } : entry)) };
+      expect(smartQuotesCheck(SOURCE, { profile: PROFILE }, curledName).passed).toBe(false);
+      expect(smartQuoteMismatch('a', '“a”', 'p')).toBeUndefined();
+      expect(smartQuoteMismatch('a', '"a”', 'p')).toMatchObject({ offset: 0, expected: '“', actual: '"' });
+      expect(smartQuoteMismatch('ab', 'abc', 'p')).toMatchObject({ offset: 2 });
+    },
+  );
+
+  test.openspec('[SDX-MDOC-SMARTQ-04] pull writes the source back with straight quotes')(
+    'Scenario: pull writes the source back with straight quotes',
+    async () => {
+      const base = await createDocumentFromMarkdoc(SOURCE, { profile: PROFILE });
+      expect(await pullCreationEdits({ source: SOURCE, profile: PROFILE, base, edited: base.docx })).toMatchObject({ complete: true, diagnostics: [], changes: [] });
+
+      // New text typed in Word with curly quotes the rule makes lands straight; one the rule would not make is kept.
+      const typed = await editText(base.docx, 'sold “as is”', 'sold “where is” and the Buyer’s ’90s');
+      const pulled = await pullCreationEdits({ source: SOURCE, profile: PROFILE, base, edited: typed });
+      expect(pulled.diagnostics).toEqual([]);
+      expect(pulled.complete).toBe(true);
+      expect(pulled.pulledSource).toBe(SOURCE.replace('sold "as is"', 'sold "where is" and the Buyer\'s ’90s'));
+
+      // A straight quote typed in Word is written as typed and reported: the build curls it.
+      const straight = await editText(base.docx, 'sold “as is”', 'sold "as is"');
+      const reported = await pullCreationEdits({ source: SOURCE, profile: PROFILE, base, edited: straight });
+      expect(reported.diagnostics.map((diagnostic) => diagnostic.code)).toEqual(['PULL_STRAIGHT_QUOTE', 'PULL_STRAIGHT_QUOTE', 'PULL_EDIT_NOT_VERIFIED']);
+      expect(reported.complete).toBe(false);
+      expect(reported.pulledSource ?? SOURCE).toBe(SOURCE);
+
+      // An edit that changes how a kept quote reads: the quote keeps what the DOCX shows, written curly in the source.
+      const joined = await editText(base.docx, 'sold \u201cas is\u201d', 'sold\u201cas is\u201d');
+      const joinedPulled = await pullCreationEdits({ source: SOURCE, profile: PROFILE, base, edited: joined });
+      expect(joinedPulled.diagnostics).toEqual([]);
+      expect(joinedPulled.complete).toBe(true);
+      expect(joinedPulled.pulledSource).toBe(SOURCE.replace('sold "as is"', 'sold\u201cas is"'));
+
+      // An edit in a paragraph with a linked reference keeps the reference typed and the quotes straight.
+      const near = await editText(base.docx, 'the Buyer’s note applies', 'the Seller’s note applies');
+      const nearPulled = await pullCreationEdits({ source: SOURCE, profile: PROFILE, base, edited: near });
+      expect(nearPulled.complete).toBe(true);
+      expect(nearPulled.pulledSource).toBe(SOURCE.replace("the Buyer's note applies", "the Seller's note applies"));
+    },
+  );
+});

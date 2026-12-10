@@ -12,6 +12,7 @@ import { CREATION_EPOCH_ISO, lowerCreationMarkdoc, type CreationLowering, type C
 import { readCreatedDocx, type CreationReadback, type HeadingRunReadback } from './readback.js';
 import { CREATION_STYLE, FOOTNOTE_TEXT_STYLE_ID, HEADING_FORMAT_LEVELS, HOUSE_PARAGRAPH_STYLE_IDS, TITLE_HEADING_KINDS, TOC_STYLES, crossReferenceStyleId, footnoteFormatting, headingLevelFormatting, profileStyleIds, resolveCreationProfile, titleHeadingFormatting, titleHeadingStyleId, twipsFromPt, unnumberedHeadingStyled, type CreationProfile, type TitleHeadingKind } from './profile.js';
 import { creationTimestamp, parseCreationFrontmatter, type CreationFrontmatter } from './validate.js';
+import { curlSourceQuotes, markedQuote, smartQuoteMismatch, smartQuotesOn, type SmartQuoteMismatch } from './smart-quotes.js';
 import { anchorCrossReferences, anchorShownText, noteFootnoteId, noteRendering, readSourceNotes, resolveNotesSettings, type CreationNotesOptions, type CreationNotesSettings, type NotesMode, type SourceAnchor } from './notes.js';
 
 export type CreationCheck = { passed: boolean; detail?: string };
@@ -129,6 +130,11 @@ export type CreationCertificate = {
      * (#1784): see {@link footnoteFormatCheck}.
      */
     footnoteFormat?: FootnoteFormatCheck;
+    /**
+     * Present when the style profile sets `typography.smartQuotes` (#1801):
+     * see {@link smartQuotesCheck}.
+     */
+    smartQuotes?: SmartQuotesCheck;
     /**
      * Independent round trip (#1185): the created DOCX re-imported through
      * `docx-markdoc import`, compared with plain text read straight from the
@@ -273,6 +279,12 @@ export type FootnoteFormatCheck = CreationCheck & {
   mismatches: Array<{ note: number | null; part: 'style' | 'separator' | 'opening' | 'paragraphStyle' | 'direct'; expected: string; actual: string | null }>;
   negativeControlDetected: boolean;
 };
+
+/**
+ * The quotes of a smartQuotes build against the rule: see {@link smartQuotesCheck}. `paragraphs` counts the body and
+ * footnote paragraphs compared, `quotes` the straight quotes the rule curled.
+ */
+export type SmartQuotesCheck = CreationCheck & { paragraphs: number; quotes: number; mismatches: SmartQuoteMismatch[]; negativeControlDetected: boolean | 'not applicable' };
 
 /** The cached table of contents against the document's TC entries: see {@link tableOfContentsCheck}. */
 export type TableOfContentsCheck = CreationCheck & {
@@ -721,12 +733,23 @@ function leakFragments(paragraph: string): string[] {
 
 const escapeXml = (value: string): string => value.replace(/&/gu, '&amp;').replace(/</gu, '&lt;').replace(/>/gu, '&gt;').replace(/"/gu, '&quot;');
 
-/** The parts (by name) whose text, attribute values or raw XML hold one of `texts`. */
-function leakingParts(parts: ReadonlyMap<string, string>, texts: readonly string[]): string[] {
+/** Every curly quote as its straight one, so a search finds text whatever smart quotes did to it (#1801). */
+const foldQuotes = (value: string): string => value.replace(/[\u2018\u2019]/gu, "'").replace(/[\u201c\u201d]/gu, '"');
+
+/**
+ * The parts (by name) whose text, attribute values or raw XML hold one of `texts`. With `quotesFolded` (smart
+ * quotes, #1801) both sides are searched with their curly quotes read as straight, so a note leaked with its quotes
+ * curled, or not, is found either way.
+ */
+function leakingParts(parts: ReadonlyMap<string, string>, givenTexts: readonly string[], quotesFolded = false): string[] {
   const leaked: string[] = [];
+  const fold = quotesFolded ? foldQuotes : (value: string) => value;
+  const texts = givenTexts.map(fold);
   for (const [name, xml] of parts) {
-    const { text, attributes } = partViews(xml);
-    const raw = collapse(xml);
+    const views = partViews(xml);
+    const text = fold(views.text);
+    const attributes = fold(views.attributes);
+    const raw = fold(collapse(xml));
     if (texts.some((secret) => text.includes(secret) || attributes.includes(secret) || raw.includes(collapse(escapeXml(secret))) || raw.includes(secret))) leaked.push(name);
   }
   return leaked;
@@ -750,8 +773,11 @@ export async function notesCheck(
   expected: SourceProjection,
   readback: CreationReadback,
   docx: Buffer,
+  smartQuotes = false,
 ): Promise<NotesCheck | undefined> {
   const ast = Markdoc.parse(source);
+  // Under smart quotes (#1801) the notes read as the build curls them, on the same tree before notes are resolved.
+  if (smartQuotes) curlSourceQuotes(ast);
   const notes = readSourceNotes(ast);
   if (notes.anchors.length === 0 && readback.comments.length === 0) return undefined;
   const rendered = notes.anchors.flatMap((anchor) => anchor.rationales.map((rationale) => ({ anchor, rationale, as: noteRendering(rationale, settings) })));
@@ -914,7 +940,7 @@ export async function notesCheck(
   // A paragraph within rendered text has every sentence within it too, so such a note has nothing left to search.
   const fullyShownNotes = droppedNotes.filter((paragraphs) => paragraphs.every(isShown)).length;
   const parts = await packageParts(docx);
-  const leakedParts = secrets.length === 0 ? [] : leakingParts(parts, secrets);
+  const leakedParts = secrets.length === 0 ? [] : leakingParts(parts, secrets, smartQuotes);
   // Leak negative controls, one per channel, each of which must be detected in word/document.xml: a dropped note
   // split over two runs; the same as an attribute value whose first character is a character reference; and the
   // shortest certified fragment alone, in a paragraph with other text.
@@ -923,7 +949,7 @@ export async function notesCheck(
     const plant = (markup: string): boolean => {
       const planted = new Map(parts);
       planted.set('word/document.xml', (parts.get('word/document.xml') ?? '').replace('</w:body>', `${markup}</w:body>`));
-      return leakingParts(planted, secrets).includes('word/document.xml');
+      return leakingParts(planted, secrets, smartQuotes).includes('word/document.xml');
     };
     // The first dropped paragraph still searched (one exists whenever any fragment is, since a paragraph within
     // rendered text has every sentence within it), never a paragraph left out as rendered text.
@@ -1752,6 +1778,73 @@ function perturbFooters(footers: readonly FooterProjection[]): FooterProjection[
   return copy;
 }
 
+/**
+ * The smart-quotes check (#1801), present when the style profile sets `typography.smartQuotes`. The round trip and
+ * the PDF word check compare the DOCX with the source projection, whose quotes are curled on the syntax tree as the
+ * lowering curls them; this check holds that projection to the rule itself. The source is projected a second time
+ * with each straight quote the rule reads marked instead (`markSourceQuotes`, which decides only which quotes are
+ * the rule's: text outside `{% literal %}` and `{% esign-anchor %}`), and every body and footnote paragraph of the
+ * two must agree: the same length, every marked quote curled the way the rule reads it from the character the
+ * paragraph shows before it, every other character unchanged, so a straight quote left in text, a quote turned the
+ * wrong way, a curled attribute value or literal, and any other changed character all fail. The text of a
+ * `show="text"` cross-reference copies its target's quotes as the target's own paragraph curls them, so there only
+ * the family is checked. The negative control turns the first curled quote back to straight and must be detected.
+ */
+export function smartQuotesCheck(source: string, options: { notes?: CreationNotesOptions; profile?: unknown; tableOfContentsPages?: readonly string[] }, curled: SourceProjection): SmartQuotesCheck {
+  const marked = projectSourceText(source, { ...options, quotes: 'marked' });
+  const pairs: Array<{ where: string; marked: string; curled: string; free: Array<[number, number]> }> = [];
+  const freeSpans = (matches: (xref: SourceCrossReference) => boolean): Array<[number, number]> =>
+    (curled.crossReferences ?? []).filter((xref) => xref.show === 'text' && matches(xref)).map((xref) => [xref.offset, xref.offset + xref.length]);
+  const bodyCount = Math.max(marked.body.length, curled.body.length);
+  for (let index = 0; index < bodyCount; index += 1) {
+    pairs.push({
+      where: `body paragraph ${index + 1}`,
+      marked: marked.body[index]?.text ?? '',
+      curled: curled.body[index]?.text ?? '',
+      free: freeSpans((xref) => xref.story === 'body' && xref.entry === index),
+    });
+  }
+  const noteCount = Math.max(marked.footnotes?.length ?? 0, curled.footnotes?.length ?? 0);
+  for (let note = 0; note < noteCount; note += 1) {
+    const markedNote = marked.footnotes?.[note]?.paragraphs ?? [];
+    const curledNote = curled.footnotes?.[note]?.paragraphs ?? [];
+    for (let paragraph = 0; paragraph < Math.max(markedNote.length, curledNote.length); paragraph += 1) {
+      pairs.push({
+        where: `footnote ${note + 1} paragraph ${paragraph + 1}`,
+        marked: markedNote[paragraph] ?? '',
+        curled: curledNote[paragraph] ?? '',
+        free: freeSpans((xref) => xref.story === 'footnote' && xref.note === note && xref.paragraph === paragraph),
+      });
+    }
+  }
+  const mismatchesOf = (list: typeof pairs) => list.flatMap((pair) => {
+    const mismatch = smartQuoteMismatch(pair.marked, pair.curled, pair.where, pair.free);
+    return mismatch ? [mismatch] : [];
+  });
+  const mismatches = mismatchesOf(pairs);
+  const quotes = pairs.reduce((sum, pair) => sum + [...pair.marked].filter((char) => markedQuote(char) !== undefined).length, 0);
+  // The control: the first quote the rule curled, written straight again.
+  const markAt = (text: string) => Array.from({ length: text.length }, (_, index) => index).find((index) => markedQuote(text[index]!) !== undefined) ?? -1;
+  const first = pairs.findIndex((pair) => markAt(pair.marked) !== -1);
+  let negativeControlDetected: boolean | 'not applicable' = 'not applicable';
+  if (first !== -1) {
+    const pair = pairs[first]!;
+    const at = markAt(pair.marked);
+    const perturbed = { ...pair, curled: `${pair.curled.slice(0, at)}${markedQuote(pair.marked[at]!)!}${pair.curled.slice(at + 1)}`, free: [] };
+    negativeControlDetected = mismatchesOf([perturbed]).length > 0;
+  }
+  const passed = mismatches.length === 0 && negativeControlDetected !== false;
+  const shown = (mismatch: SmartQuoteMismatch) => `${mismatch.where} at ${mismatch.offset + 1}: expected ${JSON.stringify(mismatch.expected)}, read ${JSON.stringify(mismatch.actual)}`;
+  return {
+    passed,
+    paragraphs: pairs.length,
+    quotes,
+    mismatches,
+    negativeControlDetected,
+    ...(passed ? {} : { detail: mismatches.length > 0 ? `${mismatches.length} paragraph(s) not curled by the rule; first: ${shown(mismatches[0]!)}` : 'a negative control was not detected' }),
+  };
+}
+
 export function creationTextMirror(readback: CreationReadback, label = 'document.docx'): string {
   // Footnotes follow the body, each opening with its number; a note's text
   // already starts with the space that follows the number mark.
@@ -1865,6 +1958,9 @@ export async function createDocumentFromMarkdoc(source: string, options: CreateD
   };
   const headingFormats = headingFormatsCheck(resolvedProfile, readback, headingsNumbered, titleHeadings);
   const footnoteFormat = footnoteFormatCheck(resolvedProfile, readback, lowering.projection);
+  const smartQuotes = smartQuotesOn(resolvedProfile)
+    ? smartQuotesCheck(source, { notes: notesOptions, profile: options.profile, ...(options.tableOfContentsPages ? { tableOfContentsPages: options.tableOfContentsPages } : {}) }, sourceProjection)
+    : undefined;
   const placedReferences = readback.footnoteReferences.length;
   const referenceMismatches = footnoteReferenceMismatches(sourceProjection, placedReferences);
   const referenceControl = (sourceProjection.footnoteReferenceInventory?.length ?? 0) === 0
@@ -1881,7 +1977,7 @@ export async function createDocumentFromMarkdoc(source: string, options: CreateD
   const properties = propertiesCheck(sourceFrontmatter, await readDocumentProperties(await DocxZip.load(docx)));
 
   // The notes settings straight from the source's frontmatter, the caller's options and the profile, never from the lowering.
-  const notes = await notesCheck(readSource, resolveNotesSettings(sourceFrontmatter.notes, notesOptions, resolveCreationProfile(options.profile)), sourceProjection, readback, docx);
+  const notes = await notesCheck(readSource, resolveNotesSettings(sourceFrontmatter.notes, notesOptions, resolveCreationProfile(options.profile)), sourceProjection, readback, docx, smartQuotesOn(resolvedProfile));
 
   const text = creationTextMirror(readback, options.mirrorLabel);
   const checks: CreationCertificate['checks'] = {
@@ -1944,6 +2040,7 @@ export async function createDocumentFromMarkdoc(source: string, options: CreateD
     ...(styles ? { styles } : {}),
     ...(headingFormats ? { headingFormats } : {}),
     ...(footnoteFormat ? { footnoteFormat } : {}),
+    ...(smartQuotes ? { smartQuotes } : {}),
   };
   const certificate: CreationCertificate = {
     version: 1,
