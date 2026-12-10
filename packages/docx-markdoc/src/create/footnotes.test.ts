@@ -883,6 +883,15 @@ describe('Traceability: footnotes in created documents', () => {
       const ownRepeatRead = comparePdfWords(ownRepeat, ['Alpha1\napplies.\nBeta2\napplies.\n1\nfirst stable words\n1 first stable words\ntail words remain\n2\nred green blue\n']);
       expect(ownRepeatRead).toMatchObject({ passed: false, alignment: 'complete', missing: [], unexplainedExtra: [] });
       expect(ownRepeatRead.footnoteMismatches).toEqual([lost(1, 1, 'unique omitted paragraph')]);
+      // The same opening printed in the body, with the lost paragraph ending in it (raw text of a real render): the
+      // reading that keeps the body whole and loses one paragraph explains more words than the one that takes the
+      // body's printing as the note's opening, and so is kept; past the edit budget, the body is still over budget.
+      const bodyOpening = (lostWords: string) => projectSourceText(['Alpha{% fnref id="a" /%} applies.', '', 'Beta{% fnref id="b" /%} applies.', '', '1 first stable words', '', 'body sentinel', '', '{% footnote id="a" %}', 'first stable words', '', `${lostWords} 1 first stable words`, '', 'tail words remain', '{% /footnote %}', '', '{% footnote id="b" %}red green blue{% /footnote %}'].join('\n'));
+      const imitationPage = (inserted: string) => `Alpha1\napplies.\nBeta2\napplies.\n1 first stable words\nbody sentinel\n${inserted}1\nfirst stable words\ntail words remain\n2\nred green blue\n`;
+      const imitated = comparePdfWords(bodyOpening('unique omitted paragraph'), [imitationPage('')]);
+      expect(imitated).toMatchObject({ passed: false, alignment: 'complete', missing: [], unexplainedExtra: [] });
+      expect(imitated.footnoteMismatches).toEqual([lost(1, 1, 'unique omitted paragraph 1 first stable words')]);
+      expect(comparePdfWords(bodyOpening(lostLong), [imitationPage(`${junk}\n`)])).toMatchObject({ passed: false, alignment: 'over-budget' });
       // A short note with a changed word after a lost paragraph is still read from its foot area, and an extra token
       // after a note read whole is reported against that note.
       const three = projectSourceText(['Alpha{% fnref id="a" /%}.', '', 'Beta{% fnref id="b" /%}. Gamma{% fnref id="c" /%}.', '', '{% footnote id="a" %}', 'first stable words', '', 'lost paragraph', '{% /footnote %}', '', '{% footnote id="b" %}red green blue{% /footnote %}', '', '{% footnote id="c" %}gold silver bronze{% /footnote %}'].join('\n'));

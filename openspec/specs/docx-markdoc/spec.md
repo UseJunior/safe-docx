@@ -1778,6 +1778,7 @@ its read-back, round-trip and PDF checks.
 - **AND** a changed word in a later note SHALL still be reported, as the word lost and the word in its place; a note dropped entirely, with no deferral to the next page, SHALL still be reported whole, on the page of its reference; a body line that spells the opening words of the lost paragraph SHALL stay an extra body word; and a body too different to align SHALL still be `over-budget`, also when a body line before it spells the start of a note and the lost paragraph is longer than the edit budget
 - **AND** a short note with a changed word after the lost paragraph SHALL be reported as the word lost and the word in its place, and an extra token after a note read whole SHALL be reported against that note
 - **AND** a page holding nothing but the rest of a note that lost a paragraph SHALL be read as a foot area
+- **AND** when a note's number and opening words are printed twice on a page (in the body, or in the note's own later paragraph), the area SHALL open at the printing whose reading explains more of the words
 - **AND** a real LibreOffice PDF that lost a note paragraph SHALL refuse with `CREATION_PDF_WORDS_MISMATCH` naming the note, and under `--pdf-words warn` SHALL publish with that paragraph listed in the warning and every contents page number cached and verified
 
 #### Scenario: [SDX-MDOC-FOOTNOTE-08] every footnote reference in the source is placed in the DOCX
