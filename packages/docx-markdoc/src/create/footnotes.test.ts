@@ -892,6 +892,23 @@ describe('Traceability: footnotes in created documents', () => {
       expect(imitated).toMatchObject({ passed: false, alignment: 'complete', missing: [], unexplainedExtra: [] });
       expect(imitated.footnoteMismatches).toEqual([lost(1, 1, 'unique omitted paragraph 1 first stable words')]);
       expect(comparePdfWords(bodyOpening(lostLong), [imitationPage(`${junk}\n`)])).toMatchObject({ passed: false, alignment: 'over-budget' });
+      // Body errors spread over pages, under the edit budget on each page but over it in all, with a body line
+      // imitating the opening of a note that lost a long paragraph: still over budget.
+      const spread = (imitate: boolean) => {
+        const filler = (label: string, length: number) => Array.from({ length }, (_, index) => `${label}${index}`).join(' ');
+        const bodyLines: string[] = [];
+        const noteBlocks: string[] = [];
+        const pages: string[] = [];
+        for (let page = 0; page < 3; page += 1) {
+          const n = page * 2 + 1;
+          bodyLines.push(`Clause{% fnref id="a${page}" /%} applies. Schedule{% fnref id="b${page}" /%} follows.`);
+          noteBlocks.push(`{% footnote id="a${page}" %}\nfirst stable words${page === 0 ? `\n\n${filler('omitted', 704)}` : ''}\n\ntail words remain\n{% /footnote %}`, `{% footnote id="b${page}" %}red green blue{% /footnote %}`);
+          pages.push(`Clause${n} applies. Schedule${n + 1} follows.\n${imitate && page === 0 ? `${n} first stable words\n` : ''}${filler('junk', 700)}\n${n}\nfirst stable words\ntail words remain\n${n + 1}\nred green blue\n`);
+        }
+        return comparePdfWords(projectSourceText([...bodyLines, ...noteBlocks].join('\n\n')), pages);
+      };
+      expect(spread(true)).toMatchObject({ passed: false, alignment: 'over-budget' });
+      expect(spread(false)).toMatchObject({ passed: false, alignment: 'over-budget' });
       // A short note with a changed word after a lost paragraph is still read from its foot area, and an extra token
       // after a note read whole is reported against that note.
       const three = projectSourceText(['Alpha{% fnref id="a" /%}.', '', 'Beta{% fnref id="b" /%}. Gamma{% fnref id="c" /%}.', '', '{% footnote id="a" %}', 'first stable words', '', 'lost paragraph', '{% /footnote %}', '', '{% footnote id="b" %}red green blue{% /footnote %}', '', '{% footnote id="c" %}gold silver bronze{% /footnote %}'].join('\n'));
