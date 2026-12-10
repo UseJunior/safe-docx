@@ -32,6 +32,23 @@ const LITERAL: Record<2 | 3, RegExp> = {
   3: new RegExp(`^(${anyCase('section')})[ \\t]+(\\d+\\.\\d+)[ \\t]+(?![-:.\\u2014\\u2013])(?=\\S)`, 'u'),
 };
 
+const isSpace = (character: string | undefined): boolean => character === ' ' || character === '\t';
+
+/**
+ * A heading line without its trailing spaces, split before its ATX closing
+ * sequence (spaces and `#`s at the end): `["## Title", " ##"]`, or
+ * `["## Title", ""]` without one. Scanned from the end, in linear time.
+ */
+function splitClosingSequence(line: string): [string, string] {
+  let end = line.length;
+  while (end > 0 && isSpace(line[end - 1])) end -= 1;
+  let hashes = end;
+  while (hashes > 0 && line[hashes - 1] === '#') hashes -= 1;
+  let start = hashes;
+  while (start > 0 && isSpace(line[start - 1])) start -= 1;
+  return hashes < end && start < hashes ? [line.slice(0, start), line.slice(start, end)] : [line.slice(0, end), ''];
+}
+
 /** An ATX heading's opening marker and the spaces after it. */
 const HEADING_MARKER = /^ {0,3}#{2,3}[ \t]+/u;
 
@@ -178,8 +195,8 @@ export function readLiteralHeadingNumbers(source: string): { source: string; mis
       }
       if (!ids.has(id)) {
         // Before an ATX closing sequence (`## Title ##`), which would otherwise become text.
-        const closing = /(?:[ \t]+#+)?[ \t]*$/u.exec(edited)!;
-        edited = `${edited.slice(0, closing.index)} {% #${id} %}${closing[0].trimEnd()}`;
+        const [text, closing] = splitClosingSequence(edited);
+        edited = `${text} {% #${id} %}${closing}`;
       }
     }
     pieces[index * 2] = edited;
