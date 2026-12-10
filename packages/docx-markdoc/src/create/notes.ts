@@ -274,14 +274,20 @@ function readSourceNotesInto(ast: MarkdocNode, errors: CreationErrorCollector): 
     const tag = rationaleTag(node);
     if (tag) topLevelRationales.add(tag);
   }
+  // Every well-formed anchor id seen so far, whether or not its anchor passed: a duplicate is reported even when
+  // the first anchor with that id failed for another reason.
+  const seenIds = new Set<string>();
   const readAnchor = (node: MarkdocNode, blocked: string | null, target: string | null): void => {
+    const written = node.attributes.id;
+    const duplicate = typeof written === 'string' && ID_RE.test(written) && seenIds.has(written);
+    if (typeof written === 'string' && ID_RE.test(written)) seenIds.add(written);
     if (blocked) creationError('INVALID_NTD', `{% ntd %} cannot appear inside {% ${blocked} %}.`, node);
     const id = node.attributes.id;
     if (typeof id !== 'string' || !ID_RE.test(id)) creationError('INVALID_NTD', '{% ntd %} requires id="…": letters, digits, ".", "_" or "-", such as id="delivery-term".', node);
     for (const key of Object.keys(node.attributes)) {
       if (key !== 'id') creationError('INVALID_NTD', `{% ntd %} admits only id=; put metadata such as ${key}= on its {% rationale %}.`, node);
     }
-    if (anchors.some((anchor) => anchor.id === id)) creationError('DUPLICATE_NTD_ID', `{% ntd id="${id}" %} is used more than once; each anchor needs its own id.`, node);
+    if (duplicate) creationError('DUPLICATE_NTD_ID', `{% ntd id="${id}" %} is used more than once; each anchor needs its own id.`, node);
     checkAnchorContent(node);
     anchors.push({ id, text: plainText(node), ...(lineOf(node) === undefined ? {} : { line: lineOf(node)! }), node, ...(target === null ? {} : { target }), rationales: [] });
   };
@@ -348,7 +354,10 @@ function readSourceNotesInto(ast: MarkdocNode, errors: CreationErrorCollector): 
 
 /** The anchor id a rationale names: its for=, or the string value of an attribute misspelling for. */
 function namedAnchor(tag: MarkdocNode): string | undefined {
-  if (typeof tag.attributes.for === 'string') return tag.attributes.for;
+  const written = tag.attributes.for;
+  if (typeof written === 'string') return written;
+  // An unquoted for=123 names the anchor "123": its type error is the one problem.
+  if (typeof written === 'number' || typeof written === 'boolean') return String(written);
   const misspeltFor = Object.keys(tag.attributes).find((key) => key !== 'for' && misspelt(key, ['for']) === 'for');
   const value = misspeltFor === undefined ? undefined : tag.attributes[misspeltFor];
   return typeof value === 'string' ? value : undefined;

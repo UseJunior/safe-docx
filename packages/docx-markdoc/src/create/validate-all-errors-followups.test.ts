@@ -94,6 +94,11 @@ describe('creation validation follow-ups to #1746', () => {
       // A rationale refused where it stands is not reported again as its anchor's missing rationale.
       expect(codes(loweringError('# A\n\nSee {% ntd id="a" %}this{% /ntd %} {% rationale for="a" visibility="external-facing" %}N.{% /rationale %}.\n')))
         .toEqual([['INVALID_RATIONALE', 3]]);
+      // A duplicate id is reported even when its first anchor failed, and an unquoted for= still names its anchor.
+      expect(codes(loweringError('# A\n\n{% ntd id="a" %}{% /ntd %}\n\n{% ntd id="a" %}two{% /ntd %}\n\n{% rationale for="a" visibility="external-facing" %}N.{% /rationale %}\n')))
+        .toEqual([['INVALID_NTD', 3], ['DUPLICATE_NTD_ID', 5]]);
+      expect(codes(loweringError('# A\n\n{% ntd id="123" %}one{% /ntd %}\n\n{% rationale for=123 visibility="external-facing" %}N.{% /rationale %}\n')))
+        .toEqual([['INVALID_RATIONALE', 5]]);
       // A rationale naming no anchor at all does not hide other anchors' missing rationales.
       const unnamed = loweringError('# A\n\n{% ntd id="a" %}one{% /ntd %} and {% ntd id="b" %}two{% /ntd %}.\n\n{% rationale visibility="external-facing" %}N.{% /rationale %}\n');
       expect(codes(unnamed).map(([code]) => code).filter((code) => code === 'NTD_WITHOUT_RATIONALE')).toHaveLength(2);
