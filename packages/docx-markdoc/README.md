@@ -907,9 +907,11 @@ word checks hold the fields to the source as for a hand-written xref.
   the members before it, whatever its form: `Section 2.01 or 2.02 or 2.03
   percent`, `… or 3 percent` and `… or 2.02, 3, or 4 percent` link
   Section 2.01 only; so does a member whose figure also stands in the
-  document outside every citation's numbers, a parenthetical's prose
-  included, `… use 2.02 if none is specified`, compared by value for one
-  dot, `2.020`),
+  document outside every citation's numbers, a parenthetical's prose and
+  a `{% literal %}` tag's text included, `… use 2.02 if none is
+  specified`, compared by value for one dot, `2.020`; `and`, `or` or `nor`
+  before a word of comparison does not follow a citation: `Section 2.01 or
+  2.02 or higher`, `… and above`, `… or later` link Section 2.01 only),
   or after
   an auxiliary such as `shall` the subject of a clause of its own, so
   `Section 2.01 and 2.02 percent`, `… 2.02%`, `… 2.02:1`, `… 2.02 : 1` and

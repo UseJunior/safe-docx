@@ -24,8 +24,10 @@
     number of the first number's form, as a plural does; an undotted count
     (`Section 2.01 and 2 other parties`) ends the list, and a member is
     linked only before punctuation, the end of the text or a word known to
-    follow a citation, so a quantity (`2.02 percent`, `2.02 kg`, `2.02 : 1`)
-    stays text; a list joined only by commas (`Section 2.01, 2.02 is the
+    follow a citation, so a quantity (`2.02 percent`, `2.02 kg`, `2.02 : 1`,
+    `2.02 or higher`) stays text, and so does a member whose figure stands
+    elsewhere in the document as a value, a `{% literal %}` tag's text
+    included; a list joined only by commas (`Section 2.01, 2.02 is the
     rate`, `Section 2.01, or 2.02 shall apply`) links the first number
     only, and so does `and` alone before a
     bare decimal (`Section 2.01 and 2.02 is the maximum`); `or`, clause

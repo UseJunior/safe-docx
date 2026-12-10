@@ -1,5 +1,6 @@
 import type { Node as MarkdocNode } from '@markdoc/markdoc';
 import {
+  OPAQUE_TAGS,
   XREF_HOSTILE_PLACES,
   assembleInline,
   indexScannedSource,
@@ -230,8 +231,15 @@ function joinsSingularList(first: string, next: FoundNumber, text: string, separ
  * ("determined under Section 2.01 or 2.02 shall apply as the default multiplier").
  * A comma counts only before a number or a connective ("as applicable", "as amended", "except", "subject", "and", …):
  * "Section 2.01 or 2.02, if no multiplier is specified" and "…, as a fixed fallback" may give 2.02 as a value. A semicolon, like a full stop, ends the clause.
+ * A connective before a word of comparison ({@link COMPARATIVE}) counts for nothing: "Section 2.01 or 2.02 or higher"
+ * and "… and above" place the number on a scale.
  */
-const LIST_MEMBER_END_RE = /[\p{Zs}\t]*(?:;(?![\p{L}\p{M}\p{N}])|,(?=[\s\p{Zs}]+(?:\p{N}|(?:as[\s\p{Zs}]+(?:applicable|appropriate|relevant|the[\s\p{Zs}]+case|amended|modified|supplemented|restated|in[\s\p{Zs}]+effect|set|described|provided|defined|specified|referred|limited|qualified|adjusted|so)|except|subject|provided|notwithstanding|unless|and|or|nor)(?![\p{L}\p{M}\p{N}])))|[:.)\]](?![\p{L}\p{M}\p{N}]|[\s\p{Zs}]*\p{N})|$)|[\s\p{Zs}]+(?:applies|apply)(?=[\p{Zs}\t]*(?:[.,;:)\]]|$)|[\s\p{Zs}]+(?:only|equally|mutatis)(?![\p{L}\p{M}\p{N}]))|[\s\p{Zs}]+(?:and|or|nor|of|except|unless|subject|provided|notwithstanding|hereof|herein|hereunder|hereto|above|below|that|which|provides|requires|states|sets|governs|controls)(?![\p{L}\p{M}\p{N}])/uy;
+/**
+ * After "and", "or" or "nor", a word that places the number before it on a scale ("or higher", "and above", "or more",
+ * "or later", "or any greater multiplier"), so the number is a value. Linear: an optional determiner, fixed words.
+ */
+const COMPARATIVE = String.raw`(?![\s\p{Zs}]+(?:(?:a|an|any|such|some|the)[\s\p{Zs}]+)?(?:higher|highest|lower|lowest|greater|greatest|less|lesser|least|more|most|fewer|fewest|above|below|over|under|beyond|up|upwards?|down|downwards?|larger|largest|smaller|smallest|bigger|later|earlier|newer|older|thereabouts|so|better|worse|plus|minus|exceeding|in[\s\p{Zs}]+excess)(?![\p{L}\p{M}\p{N}]))`;
+const LIST_MEMBER_END_RE = new RegExp(String.raw`[\p{Zs}\t]*(?:;(?![\p{L}\p{M}\p{N}])|,(?=[\s\p{Zs}]+(?:\p{N}|(?:as[\s\p{Zs}]+(?:applicable|appropriate|relevant|the[\s\p{Zs}]+case|amended|modified|supplemented|restated|in[\s\p{Zs}]+effect|set|described|provided|defined|specified|referred|limited|qualified|adjusted|so)|except|subject|provided|notwithstanding|unless|(?:and|or|nor)(?![\p{L}\p{M}\p{N}])${COMPARATIVE})(?![\p{L}\p{M}\p{N}])))|[:.)\]](?![\p{L}\p{M}\p{N}]|[\s\p{Zs}]*\p{N})|$)|[\s\p{Zs}]+(?:applies|apply)(?=[\p{Zs}\t]*(?:[.,;:)\]]|$)|[\s\p{Zs}]+(?:only|equally|mutatis)(?![\p{L}\p{M}\p{N}]))|[\s\p{Zs}]+(?:(?:and|or|nor)(?![\p{L}\p{M}\p{N}])${COMPARATIVE}|of|except|unless|subject|provided|notwithstanding|hereof|herein|hereunder|hereto|above|below|that|which|provides|requires|states|sets|governs|controls)(?![\p{L}\p{M}\p{N}])`, 'uy');
 
 /**
  * The words that may stand around a reference inside a parenthetical read into (#1824): qualifiers ("other than",
@@ -605,8 +613,18 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
     for (const guarded of tainted) for (const reference of inside.get(guarded) ?? []) reference.otherDocument = true;
     regions.push({ references: found.slice(foundBefore), text });
   });
+  // The texts the scan sets aside, which hold no reference it may link: a figure there is loose ("The fixed fallback
+  // multiplier is {% literal %}2.02{% /literal %}.").
+  for (const text of setAsideTexts(document)) regions.push({ references: [], text });
   keepRepeatedValuesText(regions);
   return found;
+}
+
+/** The text of every tag whose content the scan does not read ({% literal %}, {% fill %}, …), save a cross-reference's. */
+function setAsideTexts(node: MarkdocNode): string[] {
+  const textOf = (inner: MarkdocNode): string => (inner.type === 'text' ? String(inner.attributes.content ?? '') : inner.children.map(textOf).join(' '));
+  if (node.type === 'tag' && node.tag !== 'xref' && OPAQUE_TAGS.has(node.tag ?? '')) return [textOf(node)];
+  return node.children.flatMap(setAsideTexts);
 }
 
 /** The spans of each found reference's word and the numbers its citation reads, linked or not (#1824). */

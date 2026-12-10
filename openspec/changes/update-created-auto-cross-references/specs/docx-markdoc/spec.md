@@ -64,7 +64,9 @@ before a number, such a word or a known "as" phrase such as "as applicable";
 a number of any form followed by anything else SHALL also leave the members
 before it as text, "Section 2.01 or 2.02 or 3 percent", and so SHALL a member
 whose figure, compared by value when it has one dot, also stands anywhere in
-the document outside the numbers every citation reads)
+the document outside the numbers every citation reads, a literal tag's text
+included; "and", "or" or "nor" before a word of comparison, "Section 2.01 or
+2.02 or higher", SHALL NOT count as a word that follows a citation)
 SHALL end what is
 linked, only the numbers up to the last one joined by "and", "or" or "through"
 SHALL be linked ("Section 2.01, 2.02 is the rate" links 2.01 only), ", or" and

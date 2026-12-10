@@ -182,6 +182,14 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
       // ... anywhere in the document.
       const elsewhere = autoCrossReferencedSource(agreement(['The fixed fallback multiplier is 2.02.', '', 'Use the multiplier specified under Section 2.01 or 2.02, subject to the cap below.'])).source;
       expect(elsewhere).toContain('Use the multiplier specified under {% xref to="s-2-01" /%} or 2.02, subject to the cap below.');
+      // ... in a literal tag, which the scan sets aside.
+      const setAside = autoCrossReferencedSource(agreement(['Use the multiplier specified in Section 2.01 or 2.02, subject to the cap below.', '', 'The fixed fallback multiplier is {% literal %}2.02{% /literal %}.'])).source;
+      expect(setAside).toContain('Use the multiplier specified in {% xref to="s-2-01" /%} or 2.02, subject to the cap below.');
+      // A connective before a word of comparison places the number before it on a scale.
+      expect(linked('Use the conversion factor specified in Section 2.01 or 2.02 or higher, as elected; Section 2.01 or 2.02 and above apply; Section 2.01 or 2.02, or any greater multiplier, applies; Section 2.01 or 2.02 or later applies.')).toBe(
+        'Use the conversion factor specified in {% xref to="s-2-01" /%} or 2.02 or higher, as elected; {% xref to="s-2-01" /%} or 2.02 and above apply; {% xref to="s-2-01" /%} or 2.02, or any greater multiplier, applies; {% xref to="s-2-01" /%} or 2.02 or later applies.',
+      );
+      expect(linked('Section 2.01 or 2.02 or 3.01 applies; Section 2.01 or 2.02 or other provisions apply.')).toBe('{% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%} or {% xref to="s-3-01" number="bare" /%} applies; {% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%} or other provisions apply.');
       // A citation's parenthetical is prose for this check, and a figure of one dot is compared by value.
       expect(linked('Use the multiplier in Section 2.01 or 2.02, subject to Section 1.01 (which permits a fixed 2.02 only if none is specified).')).toBe('Use the multiplier in {% xref to="s-2-01" /%} or 2.02, subject to {% xref to="s-1-01" /%} (which permits a fixed 2.02 only if none is specified).');
       expect(linked('Use the multiplier in Section 2.01 or 2.02, subject to the cap. If none is specified, use 2.020.')).toBe('Use the multiplier in {% xref to="s-2-01" /%} or 2.02, subject to the cap. If none is specified, use 2.020.');
