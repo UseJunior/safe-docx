@@ -44,6 +44,26 @@ export type HeadingLabelLayout = { indentTwips?: { left: number; firstLine: numb
 /** First clause level of the heading definition: `(a)` sits below `Section %1.%2`. */
 export const HEADING_CLAUSE_ILVL = 2;
 
+/** `n` as a lower-case Roman numeral, as Word writes a `lowerRoman` level ("iv"). */
+export function roman(n: number): string {
+  const table: Array<[number, string]> = [[1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'], [100, 'c'], [90, 'xc'], [50, 'l'], [40, 'xl'], [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i']];
+  let out = '';
+  for (const [value, symbol] of table) {
+    while (n >= value) { out += symbol; n -= value; }
+  }
+  return out;
+}
+
+/**
+ * The number the `legal` heading definition shows for an Article (`ilvl`
+ * 0: "IV", its `upperRoman` level) or a Section (`ilvl` 1: "4.02", its legal
+ * `decimalZero` level, so the Article reads in Arabic numerals), without the
+ * word of its label. `values` are the level values, the Article's first.
+ */
+export function legalHeadingNumber(values: readonly number[], ilvl: 0 | 1): string {
+  return ilvl === 0 ? roman(values[0]!).toUpperCase() : `${values[0]}.${String(values[1]).padStart(2, '0')}`;
+}
+
 const ORDERED_FORMATS = [['decimal', '%1.'], ['lowerLetter', '(%2)'], ['lowerRoman', '(%3)']] as const;
 const BULLET_FORMATS = [['bullet', '•'], ['bullet', '◦'], ['bullet', '▪']] as const;
 

@@ -1,6 +1,7 @@
 import Markdoc, { type Node as MarkdocNode } from '@markdoc/markdoc';
 import { keepsPreviousWithNext, runInKeepsWithNext } from './keep-next-rules.js';
 import { parseCreationFrontmatter } from './validate.js';
+import { resolveLiteralHeadingNumbers } from './heading-literals.js';
 import { applyCreationNotes, type CreationNotesOptions } from './notes.js';
 import { HEADING_FORMAT_LEVELS, resolveCreationProfile } from './profile.js';
 import { CROSS_REFERENCE_STAND_IN, RUN_IN_HEADING_END, runInHeadingJoins } from './run-in-headings.js';
@@ -828,7 +829,8 @@ function tableOfContentsEntries(ast: MarkdocNode, headings: ReadonlyMap<MarkdocN
  * check of create verifies the notes themselves against the source.
  */
 export function projectSourceText(source: string, options: { reader?: ProjectionReader; notes?: CreationNotesOptions; profile?: unknown; tableOfContentsPages?: readonly string[] } = {}): SourceProjection {
-  const ast = Markdoc.parse(source);
+  // A heading's literal number (#1798) is the live number's, which the projection gives as generated text.
+  const ast = Markdoc.parse(resolveLiteralHeadingNumbers(source));
   const profile = resolveCreationProfile(options.profile);
   applyCreationNotes(ast, options.notes ?? {}, profile);
   const reader = options.reader ?? 'word';

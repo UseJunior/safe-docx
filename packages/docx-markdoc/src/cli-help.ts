@@ -315,7 +315,7 @@ const CREATION_KEY_VALUES: Readonly<Record<string, string>> = {
   'page-number-align': `${alignments}; needs page-numbers`,
   'page-number-format': `${either(PAGE_NUMBER_FORMATS)} (default ${PAGE_NUMBER_FORMATS[0]}): "1", "- 1 -", "Page 1 of N", "i" or "I"; needs page-numbers`,
   'fill-ins': `${either(FILL_IN_MODES)} (default ${FILL_IN_MODES[0]}): only {% fill %} is a fill-in, or every [...] is`,
-  'heading-numbers': `${either(HEADING_NUMBER_SCHEMES)}: ## is ARTICLE I, ### is Section 1.01`,
+  'heading-numbers': `${either(HEADING_NUMBER_SCHEMES)}: ## is ARTICLE I, ### is Section 1.01; a heading may start with its own number ("## ARTICLE IV — Title", "### Section 4.02 Title"), which must be the computed one (HEADING_NUMBER_MISMATCH), is not repeated in the output and gives the heading the id art-4 or s-4-02 unless it has one`,
   notes: `${either(NOTES_MODES)} (default ${NOTES_MODES[0]}): notes to draft become comments over their anchor, footnotes after it (external-facing only), or nothing; create --notes overrides it`,
 };
 

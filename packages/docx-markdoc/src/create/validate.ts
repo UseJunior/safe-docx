@@ -1559,8 +1559,10 @@ const GENERATED_HEADING_NUMBER: Record<number, RegExp> = {
 /**
  * With `heading-numbers` on, `##` and `###` headings are numbered and the
  * ordered lists under them are their clauses. A `###` needs a `##` before it
- * (a Section number names its Article). A heading must not repeat the
- * number it is given. The clauses restart at `(a)` under each heading, so
+ * (a Section number names its Article). A heading may start with its own
+ * number ("ARTICLE IV — ", "Section 4.02 "), which `resolveLiteralHeadingNumbers`
+ * checks and removes before validation (#1798); one still starting with a
+ * number in a form it cannot read is refused. The clauses restart at `(a)` under each heading, so
  * the first ordered list under a heading starts at `1.` and a later one
  * continues the previous list under the same heading: the numbers Word
  * shows then equal the markers (`3.` is `(c)`).
@@ -1598,7 +1600,11 @@ function checkHeadingNumbering(children: MarkdocNode[]): void {
       inArticleScope = level === 2;
       const text = node.children.map((child) => inlineText(child)).join('').trim();
       if (GENERATED_HEADING_NUMBER[level]!.test(text)) {
-        creationError('DUPLICATE_HEADING_NUMBER', `Heading '${text.slice(0, 40)}' repeats the number heading-numbers gives it; write only the heading text.`, node);
+        creationError(
+          'DUPLICATE_HEADING_NUMBER',
+          `Heading '${text.slice(0, 40)}' starts with a number heading-numbers gives it, in a form create cannot read; write only the heading text, or start the heading with its own number as plain text followed by the text: ${level === 2 ? '"ARTICLE IV — Title" (after the number an em or en dash, a hyphen, colon or period and a space, or a space)' : '"Section 4.02 Title" (a space after the number)'}.`,
+          node,
+        );
       }
       next = 1;
       continue;
