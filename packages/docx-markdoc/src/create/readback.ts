@@ -912,8 +912,9 @@ export function footnoteNumberSeparator(note: Element): string {
   if (mark === -1) return 'no number';
   const named = (element: Element, localName: string): boolean => element.namespaceURI === W && element.localName === localName;
   const contentOf = (run: Element | undefined): Element[] => (run ? elementChildren(run).filter((child) => !named(child, 'rPr')) : []);
-  const extra = contentOf(runs[mark]).filter((child) => !named(child, 'footnoteRef'));
-  if (extra.length > 0) return `other(${extra.map((child) => child.localName).join(' ')} in the number's run)`;
+  // The number's run holds the one mark and nothing else.
+  const own = contentOf(runs[mark]);
+  if (own.length !== 1) return `other(${own.map((child) => child.localName).join(' ')} in the number's run)`;
   const tabOnly = (run: Element | undefined): boolean => { const content = contentOf(run); return content.length === 1 && named(content[0]!, 'tab'); };
   const next = runs[mark + 1];
   if (!next) return 'none';

@@ -291,7 +291,11 @@ describe('Traceability: footnote text formatting from the style profile', () => 
         ['a tab in the number run', (document) => {
           const mark = document.getElementsByTagNameNS(W, 'footnoteRef')[0]!.parentNode as Element;
           mark.appendChild(document.createElementNS(W, 'w:tab'));
-        }, "other(tab in the number's run)"],
+        }, "other(footnoteRef tab in the number's run)"],
+        ['a second number', (document) => {
+          const mark = document.getElementsByTagNameNS(W, 'footnoteRef')[0]!.parentNode as Element;
+          mark.appendChild(document.createElementNS(W, 'w:footnoteRef'));
+        }, "other(footnoteRef footnoteRef in the number's run)"],
       ];
       for (const [label, change, actual] of replaced) {
         const read = await readWith('word/footnotes.xml', change);

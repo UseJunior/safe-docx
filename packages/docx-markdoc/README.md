@@ -1035,6 +1035,9 @@ package, determinism, read-back and brownfield-import checks:
   The text mirror lists the notes after the body. A note's text opens with
   what follows its number (a space, or the tab or nothing of the profile's
   `footnoteFormat`); the round trip reads that separator as no note text.
+  Under `"none"`, a note whose own text opens with a lone space run (such as
+  `&#32;**Term**`) builds as a house note does, so `import` reads that space
+  as the separator and drops it.
 - **Cross-references.** The read-back reads each REF field as its cached
   number or text. The round trip compares it with the number the source gives its
   target, counted from the source's own lists, or with the target's text as
