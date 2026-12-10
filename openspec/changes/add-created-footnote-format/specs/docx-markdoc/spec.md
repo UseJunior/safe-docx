@@ -1,0 +1,71 @@
+## ADDED Requirements
+
+### Requirement: Footnote text formatting in created documents
+
+The creation style profile SHALL admit `footnoteFormat`, an object of
+`sizePt` (a number of points from 1 to 72 in half-point steps),
+`spacingAfterPt` (a number of points from 0 to 72) and `numberSeparator`
+(`"space"`, `"tab"` or `"none"`), each optional. Any other key or value, an
+explicit `null` included, and a `footnoteFormat` that is not an object, SHALL
+fail with `INVALID_CREATION_PROFILE` before any output, in `create` and in
+`validate --create` alike. `sizePt` and `spacingAfterPt` SHALL be validated
+by the profile's text-format vocabulary, under the same names and limits as
+other profile keys that format a kind of text.
+
+The format SHALL apply to every footnote of the document: the source's
+`{% footnote %}` notes and, under `--notes footnotes`, the notes to draft,
+which keep their `noteLeadIn` and `noteLeadInStyle`. With `sizePt` or
+`spacingAfterPt`, a document with a footnote SHALL declare the paragraph
+style `FootnoteText` named "footnote text", based on Normal, single-spaced
+(`w:line` 240, `auto`), with the size and space after the profile asks for and
+the house value (10 pt, no space after) of the one it leaves out. Each note's
+first paragraph SHALL open with its number followed by a single-space run
+(`"space"`, the house default), a run holding one `w:tab` (`"tab"`), or its
+text at once (`"none"`). A profile without `footnoteFormat`, or whose
+`footnoteFormat` is empty or sets only `numberSeparator: "space"`, SHALL build
+the same bytes as before; one that sets only `numberSeparator` SHALL leave
+styles.xml as without the key; and a document without footnotes SHALL build
+as without the key.
+
+The `footnoteFormat` check SHALL compare, with the profile over the house
+footnote text: the `FootnoteText` style as Word resolves it for a note
+paragraph (its `w:sz`, and `w:spacing`'s `after`, `line` and `lineRule`,
+each from the nearest of its `basedOn` chain, else the document defaults),
+each note paragraph's style, and the run after each note's `w:footnoteRef`
+mark run (one `w:tab` alone for `"tab"`, a `w:t` of exactly one space for
+`"space"`, the note's text or a field at once for `"none"`; a tab inside
+`w:t`, a break, two tabs or a missing separator SHALL NOT count). It SHALL be
+present when the profile sets `footnoteFormat` or the notes do not read as the
+house ones, absent for a document without footnotes, and its negative control
+SHALL expect the text half a point larger. The read-back and text mirror
+SHALL read a tab separator as a tab before the note's text; import SHALL
+admit only that tab run of a note and read it as no note text, so the round
+trip compares the notes' words alone. `pull` SHALL pull an unchanged build
+with no change, a body edit as without the key, and SHALL report a separator
+or footnote size changed in Word as a footnote change it does not carry.
+
+#### Scenario: [SDX-MDOC-FNFORMAT-01] footnoteFormat sets the size, the space after and a tab after the number for every footnote
+- **GIVEN** a 12 pt profile with `{"footnoteFormat": {"sizePt": 11, "spacingAfterPt": 12, "numberSeparator": "tab"}}`, a source with two notes, and a source with a note and a note to draft under `--notes footnotes`
+- **WHEN** each is created
+- **THEN** every check of the certificate, `footnoteFormat` included, SHALL pass, `FootnoteText` SHALL be "footnote text" based on Normal with `w:sz` 22, `w:spacing` after 240, line 240, `auto`, and the body SHALL keep 12 pt
+- **AND** each note SHALL open with its mark, a tab run and its text, the read-back SHALL read every note's words after a tab, the note to draft SHALL read its lead-in after the tab, and the round trip SHALL keep every note's words with no tab in the import
+- **AND** `"none"` SHALL run the text on from the mark with styles.xml unchanged, and `sizePt` 10.5 alone SHALL give `w:sz` 21, no space after and the house space after the number
+
+#### Scenario: [SDX-MDOC-FNFORMAT-02] without footnoteFormat the footnotes are unchanged, and invalid values fail closed
+- **GIVEN** a profile without `footnoteFormat`, an empty `footnoteFormat`, `{"numberSeparator": "space"}`, a source without footnotes, and invalid values (a non-object, an unknown key, sizes 0, 10.25, 73, `"11"` and `null`, spacing -1, 73 and `null`, separators `"Tab"`, `" "` and `null`)
+- **WHEN** each is created or linted
+- **THEN** the house build SHALL carry no `footnoteFormat` check, no profile `FootnoteText` style and no `numberSeparator` in its spec, and SHALL keep the built-in 10 pt style and the single-space run
+- **AND** the empty and `"space"` formats SHALL build the same bytes as the house build, as SHALL the source without footnotes under the full format
+- **AND** every invalid value SHALL fail with `INVALID_CREATION_PROFILE`
+
+#### Scenario: [SDX-MDOC-FNFORMAT-03] verification reads the footnote text style and each separator back
+- **GIVEN** a document built with the issue's format
+- **WHEN** its `FootnoteText` size is removed, its first separator becomes a space, a tab inside `w:t`, a page break, two tabs or nothing, or a note paragraph's style becomes Normal
+- **THEN** the `footnoteFormat` check SHALL report the style read through to the document's size, the separator as read, or the paragraph style
+- **AND** read against a profile without `footnoteFormat`, the check SHALL be absent for a house build and SHALL report the style and every separator of the formatted build
+
+#### Scenario: [SDX-MDOC-FNFORMAT-04] pull reads the formatted notes as built and reports a changed separator
+- **GIVEN** a document built with the issue's format
+- **WHEN** it is pulled unchanged, with a body edit, with its first tab separator replaced by a space, and with its footnote size changed
+- **THEN** the unchanged build SHALL pull with no change and the body edit SHALL pull into a source that builds the same notes
+- **AND** the replaced separator SHALL be reported as `PULL_FOOTNOTES_CHANGED` and the changed size reported, neither carried

@@ -11,6 +11,8 @@ import {
   TOC_STYLES,
   creationDefaults,
   creationStyles,
+  FOOTNOTE_SEPARATOR_TEXT,
+  footnoteTextStyle,
   paragraphStyleId,
   resolveCreationProfile,
   styleAlignment,
@@ -124,7 +126,7 @@ export function paragraphLayoutToken(paragraph: Pick<ParagraphSpec, 'styleId' | 
   return parts.length > 0 ? parts.join(' ') : null;
 }
 
-/** The space docx-core writes between a note's number and its text. */
+/** The space docx-core writes between a note's number and its text unless the note asks for a tab or nothing. */
 export const FOOTNOTE_MARK_SPACE = ' ';
 
 export type CreationBlockKind =
@@ -522,7 +524,8 @@ function projectBlocks(blocks: BlockSpec[], out: BlockProjection = { paragraphs:
       if (run.kind === 'footnote') {
         out.footnoteReferences.push({ paragraph: out.paragraphs.length, offset });
         // A footnote has no list position: a relative reference in it shows the full number.
-        out.footnotes.push(run.blocks.map((paragraph, index) => (index === 0 ? FOOTNOTE_MARK_SPACE : '') + runText(paragraph.runs, references)));
+        // The first paragraph opens with what follows the note's number: the space, a tab, or nothing.
+        out.footnotes.push(run.blocks.map((paragraph, index) => (index === 0 ? FOOTNOTE_SEPARATOR_TEXT[run.numberSeparator ?? 'space'] : '') + runText(paragraph.runs, references)));
       }
       offset += runText([run], references, position).length;
     }
@@ -956,6 +959,9 @@ export function lowerCreationMarkdoc(source: string, profileInput?: unknown, not
       projected.layouts.push(null);
     }
   }
+  // The profile's footnote text style replaces docx-core's built-in one, declared only where a note uses it.
+  const footnoteStyle = footnoteTextStyle(profile);
+  if (footnoteStyle && projected.footnotes.length > 0) styles.push(footnoteStyle);
   const { paragraphs } = projected;
   const paragraphEntries: number[] = [];
   const countParagraphs = (blocks: readonly BlockSpec[]): number => blocks.reduce((sum, block) => sum

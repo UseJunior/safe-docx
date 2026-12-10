@@ -48,6 +48,7 @@ import type {
 import {
   CROSS_REFERENCE_NUMBERS,
   CROSS_REFERENCE_SHOWS,
+  FOOTNOTE_NUMBER_SEPARATORS,
   HIGHLIGHT_COLORS,
   NUMBERING_LEVEL_FORMATS,
   NUMBERING_LEVEL_JUSTIFICATIONS,
@@ -959,6 +960,13 @@ function validateFootnote(
   }
   if (!Array.isArray(footnote.blocks) || footnote.blocks.length === 0) {
     throw new GenerationSpecError('invalid_value', `${path}/blocks`, 'A footnote needs at least one paragraph');
+  }
+  if (footnote.numberSeparator !== undefined && !(FOOTNOTE_NUMBER_SEPARATORS as readonly unknown[]).includes(footnote.numberSeparator)) {
+    throw new GenerationSpecError(
+      'invalid_value',
+      `${path}/numberSeparator`,
+      `A footnote's numberSeparator must be one of ${FOOTNOTE_NUMBER_SEPARATORS.join(', ')}`,
+    );
   }
   footnote.blocks.forEach((block, blockIndex) => {
     const blockPath = `${path}/blocks/${blockIndex}`;

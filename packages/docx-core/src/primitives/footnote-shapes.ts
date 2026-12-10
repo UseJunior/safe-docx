@@ -84,6 +84,19 @@ export function buildFootnoteRefMarkRun(doc: Document): Element {
   return run;
 }
 
+/**
+ * The run holding one tab that a generated note puts between its number and
+ * its text when asked for a tab instead of the space: the text then starts at
+ * the paragraph's next tab stop.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.3.32
+ */
+export function buildFootnoteMarkTabRun(doc: Document): Element {
+  const run = doc.createElementNS(OOXML.W_NS, 'w:r');
+  run.appendChild(doc.createElementNS(OOXML.W_NS, 'w:tab'));
+  return run;
+}
+
 /** The single-space run Word puts between a note's number and its text. */
 export function buildFootnoteMarkSpaceRun(doc: Document): Element {
   const run = doc.createElementNS(OOXML.W_NS, 'w:r');

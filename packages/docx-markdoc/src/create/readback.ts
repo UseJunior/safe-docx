@@ -64,6 +64,18 @@ export type CreationReadback = {
   footnoteReferences: FootnoteReferencePosition[];
   /** The note each reference names, in the same order: its paragraph texts (the number mark reads as nothing). */
   footnotes: string[][];
+  /**
+   * What follows each note's number, in the same order ({@link footnoteNumberSeparator}): `space`, `tab`, `none`, or
+   * a description of anything else. Absent without footnotes.
+   */
+  footnoteSeparators?: string[];
+  /** Each note's paragraph styles (`w:pStyle`, null without one), in the same order. Absent without footnotes. */
+  footnoteParagraphStyles?: Array<Array<string | null>>;
+  /**
+   * The "footnote text" style (`FootnoteText`) as Word resolves it for a note paragraph
+   * ({@link footnoteTextFormatReadback}), or null when styles.xml does not define it.
+   */
+  footnoteTextFormat?: string | null;
   /** Every body REF field (a cross-reference), in document order: its paragraph, offset, cached result and instruction. Absent when there are none. */
   crossReferences?: CrossReferenceSite[];
   /** Every REF field in the notes, note by note in reference order; `paragraph` counts within its note. Absent when there are none. */
@@ -873,29 +885,98 @@ async function readComments(read: (path: string) => Promise<string>, hasPart: bo
   });
 }
 
-/** The note each reference names, read from word/footnotes.xml. */
+/**
+ * What follows a note's number at the start of its first paragraph: the run
+ * right after the run holding `w:footnoteRef`, read as `tab` (one `w:tab`
+ * and nothing else but run properties), `space` (one `w:t` holding exactly
+ * one space), or `none` when the note's text starts there at once (a `w:t`
+ * starting with anything but white space, or a field), else a description of
+ * what is there (`other(<content>)`), or `no number` when the first
+ * paragraph has no `w:footnoteRef`. A tab or space inside the text run, a
+ * second separator, or a line break reads as `other`, so only the separator
+ * `create` writes passes for it.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.11.13
+ */
+export function footnoteNumberSeparator(note: Element): string {
+  const paragraph = elementChildren(note).find((child) => isW(child, 'p'));
+  const runs = paragraph ? Array.from(paragraph.getElementsByTagNameNS(W, 'r')) : [];
+  const mark = runs.findIndex((run) => run.getElementsByTagNameNS(W, 'footnoteRef').length > 0);
+  if (mark === -1) return 'no number';
+  const next = runs[mark + 1];
+  if (!next) return 'none';
+  const content: Element[] = elementChildren(next).filter((child) => !isW(child, 'rPr'));
+  const head: Element | undefined = content[0];
+  if (!head) return 'other(an empty run)';
+  const named = (element: Element, localName: string): boolean => element.namespaceURI === W && element.localName === localName;
+  if (content.length === 1 && named(head, 'tab')) return 'tab';
+  const text = named(head, 't') ? head.textContent ?? '' : undefined;
+  if (content.length === 1 && text === ' ') return 'space';
+  if ((text !== undefined && /^[^\s\u00a0]/u.test(text)) || named(head, 'fldChar')) return 'none';
+  return `other(${content.map((child) => (named(child, 't') ? JSON.stringify(child.textContent ?? '') : child.localName)).join(' ')})`;
+}
+
+type FootnotesReadback = { notes: string[][]; separators: string[]; paragraphStyles: Array<Array<string | null>> };
+
+/** The note each reference names, read from word/footnotes.xml: its paragraph texts, its separator and its paragraph styles. */
 async function readFootnotes(
   read: (path: string) => Promise<string>,
   hasPart: boolean,
   references: readonly FootnoteReferenceSite[],
   crossReferences: Array<CrossReferenceSite & { note: number }> = [],
   runStyles?: RunStyleSink,
-): Promise<string[][]> {
-  if (references.length === 0) return [];
+): Promise<FootnotesReadback> {
+  const out: FootnotesReadback = { notes: [], separators: [], paragraphStyles: [] };
+  if (references.length === 0) return out;
   if (!hasPart) throw new DocxMarkdocError('CREATION_READBACK_FAILED', 'The document references footnotes but has no word/footnotes.xml.');
   const notes = new Map<string, Element>();
   for (const note of Array.from(parseXml(await read('word/footnotes.xml')).getElementsByTagNameNS(W, 'footnote'))) {
     notes.set(note.getAttributeNS(W, 'id') || note.getAttribute('w:id') || '', note);
   }
-  return references.map(({ id }, index) => {
+  references.forEach(({ id }, index) => {
     const note = notes.get(id);
     if (!note) throw new DocxMarkdocError('CREATION_READBACK_FAILED', `Footnote reference ${id} does not resolve.`);
     const lines: string[] = [];
     const sites: CrossReferenceSite[] = [];
-    blockParagraphs(note, lines, [], false, [], sites, [], [], [], runStyles);
+    const styleIds: Array<string | null> = [];
+    blockParagraphs(note, lines, [], false, [], sites, [], [], [], runStyles, styleIds);
     crossReferences.push(...sites.map((site) => ({ ...site, note: index + 1 })));
-    return lines;
+    out.notes.push(lines);
+    out.separators.push(footnoteNumberSeparator(note));
+    out.paragraphStyles.push(styleIds);
   });
+  return out;
+}
+
+/**
+ * The "footnote text" style (`FootnoteText`) as Word resolves it for a note
+ * paragraph in it, as one token: `sz=<half-points>` from the nearest `w:sz`
+ * of its `w:basedOn` chain, else the document defaults' (`sz=none` without
+ * one), then `spacing.<attribute>=<value>` for `after`, `line` and
+ * `lineRule`, each from the nearest `w:spacing` of the chain that sets it,
+ * else the document defaults' (`none` without one). Null when styles.xml
+ * does not define the style.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.7.2
+ */
+export function footnoteTextFormatReadback(styles: Document): string | null {
+  const byId = new Map<string, Element>();
+  for (const style of Array.from(styles.getElementsByTagNameNS(W, 'style'))) {
+    const id = style.getAttributeNS(W, 'styleId') || style.getAttribute('w:styleId') || '';
+    if (!byId.has(id)) byId.set(id, style);
+  }
+  if (!byId.has('FootnoteText')) return null;
+  const own = (element: Element | undefined, localName: string) => (element ? elementChildren(element).find((child) => isW(child, localName)) : undefined);
+  const attribute = (element: Element | undefined, name: string) => (element ? element.getAttributeNS(W, name) || element.getAttribute(`w:${name}`) || undefined : undefined);
+  // The basedOn chain, nearest first, then the document defaults.
+  const chain: Element[] = [];
+  for (let id: string | undefined = 'FootnoteText'; id !== undefined && byId.has(id) && !chain.includes(byId.get(id)!); id = attribute(own(byId.get(id), 'basedOn'), 'val')) chain.push(byId.get(id)!);
+  const defaults = styles.getElementsByTagNameNS(W, 'docDefaults').item(0) ?? undefined;
+  const runLayers = [...chain.map((style) => own(style, 'rPr')), own(own(defaults, 'rPrDefault'), 'rPr')];
+  const paragraphLayers = [...chain.map((style) => own(style, 'pPr')), own(own(defaults, 'pPrDefault'), 'pPr')];
+  const size = runLayers.map((rPr) => attribute(own(rPr, 'sz'), 'val')).find((value) => value !== undefined);
+  const spacing = ['after', 'line', 'lineRule'].map((name) => `spacing.${name}=${paragraphLayers.map((pPr) => attribute(own(pPr, 'spacing'), name)).find((value) => value !== undefined) ?? 'none'}`);
+  return [`sz=${size ?? 'none'}`, ...spacing].join(' ');
 }
 
 /** Read a created DOCX back: body paragraph text and each section's footer. */
@@ -943,7 +1024,7 @@ export async function readCreatedDocx(buffer: Buffer): Promise<CreationReadback>
     }
   }
   const footnoteCrossReferences: Array<CrossReferenceSite & { note: number }> = [];
-  const footnotes = await readFootnotes(read, zip.file('word/footnotes.xml') !== null, references, footnoteCrossReferences, runStyles);
+  const { notes: footnotes, separators: footnoteSeparators, paragraphStyles: footnoteParagraphStyles } = await readFootnotes(read, zip.file('word/footnotes.xml') !== null, references, footnoteCrossReferences, runStyles);
 
   const rels = parseXml(await read('word/_rels/document.xml.rels'));
   const targets = new Map(Array.from(rels.getElementsByTagName('Relationship'))
@@ -986,6 +1067,7 @@ export async function readCreatedDocx(buffer: Buffer): Promise<CreationReadback>
     firstPage,
     footnoteReferences: references.map(({ paragraph, offset }) => ({ paragraph, offset })),
     footnotes,
+    ...(footnotes.length ? { footnoteSeparators, footnoteParagraphStyles, footnoteTextFormat: stylesPart ? footnoteTextFormatReadback(stylesPart) : null } : {}),
     ...(crossReferences.length ? { crossReferences } : {}),
     ...(footnoteCrossReferences.length ? { footnoteCrossReferences } : {}),
     ...(bookmarks.length ? { bookmarks } : {}),

@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- `docx-markdoc create` takes the footnote text format from the style
+  profile: `"footnoteFormat": {"sizePt": 11, "spacingAfterPt": 12,
+  "numberSeparator": "tab"}` sets the size of every footnote, the space
+  after each note paragraph and what follows the note's number (`"space"`,
+  the default, `"tab"` or `"none"`). Before, notes were always 10 pt with
+  no space after and a space after the number, and a source could not
+  change them. It covers the source's own notes and notes to draft under
+  `--notes footnotes`. With a size or space after, the document declares
+  its own "footnote text" style in place of the built-in one; the
+  separator is a run holding one tab, or none, after the number (docx-core
+  `FootnoteSpec.numberSeparator`). A profile without the key builds the
+  same bytes as before; any other key or value fails with
+  `INVALID_CREATION_PROFILE`. A new `footnoteFormat` check reads the
+  resolved style, each note's style and each separator back; import reads
+  only that tab as the separator, so the round trip compares the notes'
+  words, and `pull` reports a changed separator or size. (#1784)
+
 - `docx-markdoc create` can put a heading's numbering label on a line of its
   own, the traditional "ARTICLE VII" over its title: the style profile's
   `headingFormats` takes `"labelBreak": "line"` for a level (default
