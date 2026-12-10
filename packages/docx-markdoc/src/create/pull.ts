@@ -1208,16 +1208,19 @@ function lineDeletion(source: string, starts: readonly number[], [first, end]: [
   return { start: starts[first]!, end: starts[Math.min(stop, lineCount)]!, text: '' };
 }
 
-/** The `{% literal %}` tags of a source holding only straight quotes (see {@link isQuoteLiteral}), and the quotes in them. */
-function quoteLiterals(source: string): { tags: number; quotes: number } {
+/** How many `{% literal %}` tags of a source hold only straight quotes (see {@link isQuoteLiteral}). */
+function quoteLiterals(source: string): number {
   let tags = 0;
-  let quotes = 0;
-  for (const node of Markdoc.parse(source).walk()) {
-    if (!isQuoteLiteral(node)) continue;
-    tags += 1;
-    quotes += node.children.reduce((sum, child) => sum + String(child.attributes.content).length, 0);
-  }
-  return { tags, quotes };
+  for (const node of Markdoc.parse(source).walk()) if (isQuoteLiteral(node)) tags += 1;
+  return tags;
+}
+
+/**
+ * How many straight quotes typed in Word a splice's new text keeps in `{% literal %}` tags of their own: new text is
+ * escaped, so every literal tag in it is one {@link literalStraightQuotes} wrote.
+ */
+function keptQuotesWritten(text: string): number {
+  return [...text.matchAll(/\{% literal %\}(["']+)\{% \/literal %\}/gu)].reduce((sum, match) => sum + match[1]!.length, 0);
 }
 
 /** Markup skeleton of a source: every node's type, tag and attributes, with adjacent text merged. */
@@ -2087,12 +2090,13 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
     }
     if (JSON.stringify(projectedStories(lowered.projection)) !== JSON.stringify(stories)) return 'the running text would change';
     // Quote-only literals pull writes are text; one the source holds is not removed.
-    if (plan?.keepsSkeleton && (skeleton(candidate, smartQuotes) !== skeleton(current, smartQuotes) || (smartQuotes && quoteLiterals(candidate).tags < quoteLiterals(current).tags))) return 'the edit would change the markup around it';
+    if (plan?.keepsSkeleton && (skeleton(candidate, smartQuotes) !== skeleton(current, smartQuotes) || (smartQuotes && quoteLiterals(candidate) < quoteLiterals(current)))) return 'the edit would change the markup around it';
     return undefined;
   };
   // Each plan's splices are in the original source's offsets: they are moved past the splices already applied, and a
   // plan that would edit inside one is not written.
   const applied: Splice[] = [];
+  let straightQuotesKept = 0;
   const moved = (offset: number) => offset + applied.reduce((sum, splice) => sum + (splice.start < splice.end && splice.end <= offset ? splice.text.length - (splice.end - splice.start) : splice.start === splice.end && splice.start < offset ? splice.text.length : 0), 0);
   const lastStart = (plan: Plan) => Math.max(...plan.splices.map((s) => s.start));
   for (const plan of [...plans].sort((x, y) => lastStart(y) - lastStart(x) || (x.order !== undefined && y.order !== undefined ? y.order - x.order : 0))) {
@@ -2114,6 +2118,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
     current = candidate;
     slots = expected;
     applied.push(...plan.splices);
+    if (smartQuotes) straightQuotesKept += plan.splices.reduce((sum, splice) => sum + keptQuotesWritten(splice.text), 0);
     for (const change of plan.changes) change.applied = true;
   }
 
@@ -2334,8 +2339,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
   }
   if (!differs) diagnostics.push(...structureDiagnostics(rebuiltDoc));
   if (differs && allApplied && diagnostics.length === 0) diagnostics.push({ code: 'PULL_REBUILD_DIFFERS', message: `${differs}; create --replace will not accept the rebuild over the edited DOCX` });
-  const straightQuotesKept = smartQuotes && pulledSource !== undefined ? Math.max(0, quoteLiterals(pulledSource).quotes - quoteLiterals(source).quotes) : 0;
-  return { changes, diagnostics, pulledSource, complete: allApplied && diagnostics.length === 0 && differs === undefined, ignorableTagsDropped: ignorable.removed, straightQuotesKept };
+  return { changes, diagnostics, pulledSource, complete: allApplied && diagnostics.length === 0 && differs === undefined, ignorableTagsDropped: ignorable.removed, straightQuotesKept: pulledSource === undefined ? 0 : straightQuotesKept };
 }
 
 export { pairParagraphs, readLineEndings, slideCuts, spliceLineEndings, wordDiff, writeLineEndings };

@@ -416,6 +416,18 @@ describe('Traceability: curly quotes from the style profile', () => {
       });
       const addedPulled = await pullCreationEdits({ source: SOURCE, profile: PROFILE, base, edited: added });
       expect(addedPulled).toMatchObject({ complete: true, diagnostics: [], straightQuotesKept: 2 });
+      // Only quotes the pull writes are counted: deleting a paragraph with one does not offset a new one.
+      const twoParagraphs = '# T\n\nRemove this {% literal %}"{% /literal %} quote.\n\nA contract applies.\n';
+      const twoBase = await createDocumentFromMarkdoc(twoParagraphs, { profile: PROFILE });
+      const swapped = await withPart(twoBase.docx, 'word/document.xml', (document) => {
+        const paragraphs = elements(document, 'p');
+        const removed = paragraphs.find((p) => (p.textContent ?? '').includes('Remove this'))!;
+        removed.parentNode!.removeChild(removed);
+        const kept = elements(paragraphs.find((p) => (p.textContent ?? '').includes('A contract applies.'))!, 't').find((t) => (t.textContent ?? '').includes('A contract applies.'))!;
+        kept.textContent = 'A contract applies. New "terms apply.';
+      });
+      const swappedPulled = await pullCreationEdits({ source: twoParagraphs, profile: PROFILE, base: twoBase, edited: swapped });
+      expect(swappedPulled).toMatchObject({ complete: true, diagnostics: [], straightQuotesKept: 1 });
       const mixed = await editText(added, 'A "plain" paragraph.', 'A "plain\uE002" paragraph.');
       const mixedPulled = await pullCreationEdits({ source: SOURCE, profile: PROFILE, base, edited: mixed });
       expect(mixedPulled).toMatchObject({ complete: true, diagnostics: [] });

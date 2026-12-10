@@ -297,7 +297,8 @@ export type StraightStandIns = Readonly<Record<StraightQuote, string>>;
  * New text for the source: `straightened` (the rule's curly quotes written straight) with each quote that `typed`
  * holds straight replaced by a stand-in, so that once the text is escaped {@link literalStraightQuotes} writes it in a
  * `{% literal %}`, since the build would otherwise curl it. The stand-ins are the first two private-use characters
- * `typed` does not hold; `standIns` is undefined, and the text is `straightened`, when `typed` holds no straight quote.
+ * `typed` does not hold; `standIns` is undefined, and the text is `straightened`, when `typed` holds no straight quote
+ * (or no two such characters are left).
  */
 export function keptStraight(typed: string, straightened: string): { text: string; standIns?: StraightStandIns } {
   if (!holdsStraightQuote(typed)) return { text: straightened };
@@ -305,6 +306,9 @@ export function keptStraight(typed: string, straightened: string): { text: strin
   for (let code = 0xe000; code <= 0xf8ff && free.length < 2; code += 1) {
     if (!typed.includes(String.fromCharCode(code))) free.push(String.fromCharCode(code));
   }
+  // Text holding nearly every private-use character has none to spare: its straight quotes stay as typed, and the
+  // rebuild check refuses the edit.
+  if (free.length < 2) return { text: straightened };
   const standIns: StraightStandIns = { '"': free[0]!, "'": free[1]! };
   let out = '';
   for (let index = 0; index < straightened.length; index += 1) {
