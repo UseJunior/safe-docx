@@ -428,6 +428,15 @@ describe('Traceability: curly quotes from the style profile', () => {
       });
       const swappedPulled = await pullCreationEdits({ source: twoParagraphs, profile: PROFILE, base: twoBase, edited: swapped });
       expect(swappedPulled).toMatchObject({ complete: true, diagnostics: [], straightQuotesKept: 1 });
+      // A signer name is written as typed: text shaped like a literal tag in it counts nothing.
+      const signer = '# T\n\n{% signer name="Jane Roe" /%}\n';
+      const signerBase = await createDocumentFromMarkdoc(signer, { profile: PROFILE });
+      const signerPulled = await pullCreationEdits({ source: signer, profile: PROFILE, base: signerBase, edited: await editText(signerBase.docx, 'Jane Roe', "Jane Roe {% literal %}'{% /literal %}") });
+      expect(signerPulled).toMatchObject({ complete: true, diagnostics: [], straightQuotesKept: 0 });
+      // With fewer than two private-use characters free, quotes stay as typed (and the rebuild check refuses the edit).
+      const privateUseAll = Array.from({ length: 0xf8ff - 0xe000 + 1 }, (_, k) => String.fromCharCode(0xe000 + k)).join('');
+      expect(keptStraight(`${privateUseAll}"`, `${privateUseAll}"`)).toEqual({ text: `${privateUseAll}"` });
+      expect(keptStraight(`${privateUseAll.slice(1)}"`, `${privateUseAll.slice(1)}"`)).toEqual({ text: `${privateUseAll.slice(1)}"` });
       const mixed = await editText(added, 'A "plain" paragraph.', 'A "plain\uE002" paragraph.');
       const mixedPulled = await pullCreationEdits({ source: SOURCE, profile: PROFILE, base, edited: mixed });
       expect(mixedPulled).toMatchObject({ complete: true, diagnostics: [] });

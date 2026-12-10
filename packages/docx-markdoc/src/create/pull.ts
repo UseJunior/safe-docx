@@ -88,7 +88,8 @@ export type PullInput = {
  * given, names for each line `text` ends with a break the line of the replaced text it rewrites (by index), or
  * undefined for a new line, so the rewritten line keeps that line's ending (see {@link spliceLineEndings}).
  */
-type Splice = { start: number; end: number; text: string; block?: string; lineSources?: ReadonlyArray<number | undefined> };
+/** `kept`: under smart quotes (#1801), how many straight quotes typed in Word `text` keeps in `{% literal %}` tags. */
+type Splice = { start: number; end: number; text: string; block?: string; lineSources?: ReadonlyArray<number | undefined>; kept?: number };
 
 /** The paragraphs a pulled source must read back as: each build paragraph (or null once deleted) with what was added after it. */
 /** Paragraphs added after a slot, each with its index in the edited document: they read back in that order. */
@@ -845,13 +846,13 @@ function planHunk(
   // The source text for inserted[from, to) in `holder`, written at `at` (to `end`): a {% literal %} and an attribute
   // value are written as typed, since create does not curl them; elsewhere, under smart quotes, a straight quote typed
   // in Word is kept straight in a {% literal %} of its own, since the build would curl it.
-  const put = (holder: number, at: number, from = 0, to = inserted.length, end = at): string => {
-    if (holderById.get(holder)?.kind === 'attribute') return escapeAttribute(inserted.slice(from, to));
+  const put = (holder: number, at: number, from = 0, to = inserted.length, end = at): { text: string; kept?: number } => {
+    if (holderById.get(holder)?.kind === 'attribute') return { text: escapeAttribute(inserted.slice(from, to)) };
     const verbatim = chain(holder).some((candidate) => candidate.kind === 'literal');
     const { text, standIns } = !smartQuotes || verbatim ? { text: inserted.slice(from, to) } : keptStraight(inserted.slice(from, to), straightened.slice(from, to));
     const escaped = escapeInline(text, atLineStart(source, at));
     const laidOut = paragraph.kind === 'laid-out' ? tabsAtLineEdges(escaped, source, at, end) : escaped;
-    return standIns ? literalStraightQuotes(laidOut, standIns) : laidOut;
+    return standIns ? { text: literalStraightQuotes(laidOut, standIns), kept: countStraightQuotes(inserted.slice(from, to)) } : { text: laidOut };
   };
   const notFormatted = (holder: number) => {
     const format = holderFormat(paragraph, built, holder);
@@ -868,7 +869,7 @@ function planHunk(
       const at = inside.raw![a - inside.start]!;
       mixed();
       notFormatted(inside.holder);
-      return { splices: [{ start: at, end: at, text: put(inside.holder, at) }], crossReferences: 0 };
+      return { splices: [{ start: at, end: at, ...put(inside.holder, at) }], crossReferences: 0 };
     }
     const left = [...pieces].reverse().find((piece) => piece.end === a && piece.end > piece.start && piece.kind !== 'fixed');
     const right = pieces.find((piece) => piece.start === a && piece.end > piece.start && piece.kind !== 'fixed');
@@ -893,8 +894,8 @@ function planHunk(
         const rightAt = right.raw![0]!;
         return {
           splices: [
-            { start: leftAt, end: leftAt, text: put(left.holder, leftAt, 0, cut) },
-            { start: rightAt, end: rightAt, text: put(right.holder, rightAt, cut) },
+            { start: leftAt, end: leftAt, ...put(left.holder, leftAt, 0, cut) },
+            { start: rightAt, end: rightAt, ...put(right.holder, rightAt, cut) },
           ],
           crossReferences: 0,
         };
@@ -904,7 +905,7 @@ function planHunk(
     const target = ranked[0]!;
     const at = target === left ? target.raw!.at(-1)! : target.raw![0]!;
     notFormatted(target.holder);
-    return { splices: [{ start: at, end: at, text: put(target.holder, at) }], crossReferences: 0 };
+    return { splices: [{ start: at, end: at, ...put(target.holder, at) }], crossReferences: 0 };
   }
 
   mixed();
@@ -971,7 +972,7 @@ function planHunk(
   const splices = groups.map((group) => {
     const start = group[0]!.rawStart;
     const end = group.at(-1)!.rawEnd;
-    return { start, end, text: group === target ? put(group[0]!.parent, start, 0, inserted.length, end) : '' };
+    return group === target ? { start, end, ...put(group[0]!.parent, start, 0, inserted.length, end) } : { start, end, text: '' };
   });
   // Replacing a whole container or cross-reference removes its markup on purpose; the skeleton check then does not apply.
   const removesMarkup = units.some((unit) => unit.holder !== undefined || unit.crossReference);
@@ -1215,12 +1216,9 @@ function quoteLiterals(source: string): number {
   return tags;
 }
 
-/**
- * How many straight quotes typed in Word a splice's new text keeps in `{% literal %}` tags of their own: new text is
- * escaped, so every literal tag in it is one {@link literalStraightQuotes} wrote.
- */
-function keptQuotesWritten(text: string): number {
-  return [...text.matchAll(/\{% literal %\}(["']+)\{% \/literal %\}/gu)].reduce((sum, match) => sum + match[1]!.length, 0);
+/** How many straight quotes `text` holds. */
+function countStraightQuotes(text: string): number {
+  return [...text].filter((char) => char === '"' || char === "'").length;
 }
 
 /** Markup skeleton of a source: every node's type, tag and attributes, with adjacent text merged. */
@@ -1991,7 +1989,9 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
       const at = into.findIndex((added) => added.order > order);
       into.splice(at === -1 ? into.length : at, 0, ...texts.map((text, k) => ({ text, order: order + k })));
     };
-    plans.push({ changes: [report], splices: [splice], apply, keepsSkeleton: false, where: { line: report.afterLine }, order });
+    // Under smart quotes each straight quote typed in an added paragraph is kept in a {% literal %} (see addedInline).
+    const kept = smartQuotes ? run.paragraphs.reduce((sum, index) => sum + (keptStraight(E[index]!.text, E[index]!.text).standIns ? countStraightQuotes(E[index]!.text) : 0), 0) : 0;
+    plans.push({ changes: [report], splices: [kept > 0 ? { ...splice, kept } : splice], apply, keepsSkeleton: false, where: { line: report.afterLine }, order });
   }
 
   // An insertion where a deleted block was goes where the block started, so the deletion cannot swallow it.
@@ -2118,7 +2118,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
     current = candidate;
     slots = expected;
     applied.push(...plan.splices);
-    if (smartQuotes) straightQuotesKept += plan.splices.reduce((sum, splice) => sum + keptQuotesWritten(splice.text), 0);
+    straightQuotesKept += plan.splices.reduce((sum, splice) => sum + (splice.kept ?? 0), 0);
     for (const change of plan.changes) change.applied = true;
   }
 
