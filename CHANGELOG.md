@@ -10,7 +10,7 @@
   anchor that names no other document (a noun such as `agreement`,
   `facility`, a capitalised `Code`, `Plan`, `Terms`, `Exhibit` or
   `Letter`, `Notice`, `Schedule`, `Debenture`, `Guarantee` or
-  `Constitution`, or a word in
+  `Constitution`, `Articles of` a capitalised word, or a word in
   capitals such as `MSA`, not after `this`, or in the text itself two
   capitalised words in a row such as `the Master Confirmation`; a section,
   from one heading to the next, is read as a whole, so a document named in

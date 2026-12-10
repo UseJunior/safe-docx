@@ -107,11 +107,13 @@ only in a text (a paragraph, footnote or note anchor) that names no document
 other than after "this" (a noun such as "agreement", "contract", "facility",
 "indenture" or "lease" in any case, "Act", "Code", "Plan", "Terms",
 "Document", "Certificate", "Exhibit", "Letter", "Notice", "Schedule",
-"Debenture", "Guarantee" or "Constitution" capitalised, or a word in capitals such as "MSA"
+"Debenture", "Guarantee", "Constitution" or "Articles of" and a capitalised word,
+capitalised, or a word in capitals such as "MSA"
 that is not a Roman numeral, a reference word or a short function word, or in
 the text itself two capitalised words in a row such as "the Master
 Confirmation"; every block of a section, the blocks between one heading and
-the next, SHALL be read as naming one when such a noun appears in any block of
+the next, the heading's own text included, SHALL be read as naming one when
+such a noun appears in any block of
 it, in its heading, or in a heading or block of a section above it, the
 first-level title and its own blocks aside); in
 a text that names one, they SHALL

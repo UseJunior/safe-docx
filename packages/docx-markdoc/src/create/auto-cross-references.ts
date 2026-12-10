@@ -228,7 +228,7 @@ function joinsSingularList(first: string, next: FoundNumber, text: string, separ
  * A comma counts only before a number or a connective ("as applicable", "as amended", "except", "subject", "and", …):
  * "Section 2.01 or 2.02, if no multiplier is specified" and "…, as a fixed fallback" may give 2.02 as a value. A semicolon, like a full stop, ends the clause.
  */
-const LIST_MEMBER_END_RE = /[ \t\u00A0]*(?:;(?![\p{L}\p{M}\p{N}])|,(?=[ \t\n\u00A0]+(?:\p{N}|(?:as[ \t\n\u00A0]+(?:applicable|appropriate|relevant|the[ \t\n\u00A0]+case|amended|modified|supplemented|restated|in[ \t\n\u00A0]+effect|set|described|provided|defined|specified|referred|limited|qualified|adjusted|so)|except|subject|provided|notwithstanding|unless|and|or|nor)(?![\p{L}\p{M}\p{N}])))|[:.)\]](?![\p{L}\p{M}\p{N}]|[ \t\n\u00A0]*\p{N})|$)|[ \t\n\u00A0]+(?:and|or|nor|of|except|unless|subject|provided|notwithstanding|applies|apply|hereof|herein|hereunder|hereto|above|below|that|which|provides|requires|states|sets|governs|controls)(?![\p{L}\p{M}\p{N}])/uy;
+const LIST_MEMBER_END_RE = /[ \t\u00A0]*(?:;(?![\p{L}\p{M}\p{N}])|,(?=[ \t\n\u00A0]+(?:\p{N}|(?:as[ \t\n\u00A0]+(?:applicable|appropriate|relevant|the[ \t\n\u00A0]+case|amended|modified|supplemented|restated|in[ \t\n\u00A0]+effect|set|described|provided|defined|specified|referred|limited|qualified|adjusted|so)|except|subject|provided|notwithstanding|unless|and|or|nor)(?![\p{L}\p{M}\p{N}])))|[:.)\]](?![\p{L}\p{M}\p{N}]|[ \t\n\u00A0]*\p{N})|$)|[ \t\n\u00A0]+(?:and|or|nor|of|except|unless|subject|provided|notwithstanding|(?:applies|apply)(?![\s\p{Zs}]+as(?![\p{L}\p{M}\p{N}]))|hereof|herein|hereunder|hereto|above|below|that|which|provides|requires|states|sets|governs|controls)(?![\p{L}\p{M}\p{N}])/uy;
 
 /**
  * The words that may stand around a reference inside a parenthetical read into (#1824): qualifiers ("other than",
@@ -250,7 +250,7 @@ const QUALIFIER_WORDS = new Set(['other', 'than', 'subject', 'to', 'see', 'also'
  * side). A word in capitals of two letters or more that is not a
  * Roman numeral, a reference word or a short function word counts too ("the MSA", "the CREDIT FACILITY").
  */
-const DOCUMENT_NOUN_RE = /(?<![\p{L}\p{M}\p{N}_])(?<!(?<![\p{L}\p{M}\p{N}_])(?:[Tt]his|THIS)[ \t\n\u00A0]+)(?:(?:[Aa]greements?|AGREEMENTS?|[Cc]ontracts?|CONTRACTS?|[Ii]ndentures?|INDENTURES?|[Ss]tatutes?|STATUTES?|[Rr]egulations?|REGULATIONS?|[Ll]eases?|LEASES?|[Cc]harters?|CHARTERS?|[Bb]y-?[Ll]aws|BY-?LAWS|[Ff]acilit(?:y|ies)|FACILIT(?:Y|IES)|[Tt]reat(?:y|ies)|TREAT(?:Y|IES))|(?:Documents?|DOCUMENTS?|Instruments?|INSTRUMENTS?|Deeds?|DEEDS?|Polic(?:y|ies)|POLIC(?:Y|IES)|Certificates?|CERTIFICATES?|Amendments?|AMENDMENTS?|Conventions?|CONVENTIONS?|Guidelines?|GUIDELINES?|Protocols?|PROTOCOLS?|Acts?|ACTS?|Codes?|CODES?|Plans?|PLANS?|Notes|NOTES|Terms|TERMS|Conditions|CONDITIONS|Rules|RULES|Standards|STANDARDS|Specifications?|SPECIFICATIONS?|Exhibits?|Annex(?:es)?|Appendix|Appendices|Attachments?|Addend(?:um|a)|Riders?|Supplements?|Letters?|Memorand(?:um|a)|Rule|Title|Statements?|Orders?|Notices?|Schedules?|SCHEDULES?|Debentures?|Constitutions?|Articles[ \t\n\u00A0]+of[ \t\n\u00A0]+(?:Association|Incorporation)|Treaties|Ordinances?|Guarant(?:ee|ees|y|ies)|Confirmations?|Bonds?|Mortgages?|Pledges?|Licen[cs]es?|Permits?|Ordinances?|Directives?|Decrees?|Judgments?|Awards?|Prospectus(?:es)?|Invoices?|Reports?|Forms?|Warrants?|Waivers?|Consents?|Resolutions?)|(?!(?:[IVXLC]+|SECTIONS?|ARTICLES?|SCHEDULES?|AND|OR|NOR|THE|OF|TO|IN|ON|AT|BY|FOR|AS|IS|ARE|BE|NO|NOT|ANY|ALL|EACH|THIS|THAT|SUCH|WITH|FROM|HEREOF|HEREIN|HERETO|HEREUNDER)(?![\p{L}\p{M}\p{N}]))\p{Lu}{2,})(?![\p{L}\p{M}\p{N}])/u;
+const DOCUMENT_NOUN_RE = /(?<![\p{L}\p{M}\p{N}_])(?<!(?<![\p{L}\p{M}\p{N}_])(?:[Tt]his|THIS)[\s\p{Zs}]+)(?:(?:[Aa]greements?|AGREEMENTS?|[Cc]ontracts?|CONTRACTS?|[Ii]ndentures?|INDENTURES?|[Ss]tatutes?|STATUTES?|[Rr]egulations?|REGULATIONS?|[Ll]eases?|LEASES?|[Cc]harters?|CHARTERS?|[Bb]y-?[Ll]aws|BY-?LAWS|[Ff]acilit(?:y|ies)|FACILIT(?:Y|IES)|[Tt]reat(?:y|ies)|TREAT(?:Y|IES))|(?:Documents?|DOCUMENTS?|Instruments?|INSTRUMENTS?|Deeds?|DEEDS?|Polic(?:y|ies)|POLIC(?:Y|IES)|Certificates?|CERTIFICATES?|Amendments?|AMENDMENTS?|Conventions?|CONVENTIONS?|Guidelines?|GUIDELINES?|Protocols?|PROTOCOLS?|Acts?|ACTS?|Codes?|CODES?|Plans?|PLANS?|Notes|NOTES|Terms|TERMS|Conditions|CONDITIONS|Rules|RULES|Standards|STANDARDS|Specifications?|SPECIFICATIONS?|Exhibits?|Annex(?:es)?|Appendix|Appendices|Attachments?|Addend(?:um|a)|Riders?|Supplements?|Letters?|Memorand(?:um|a)|Rule|Title|Statements?|Orders?|Notices?|Schedules?|SCHEDULES?|Debentures?|Constitutions?|Articles[\s\p{Zs}]+of[\s\p{Zs}]+(?:\p{Lu}[\p{L}\p{M}]*|Association|Incorporation)|Treaties|Ordinances?|Guarant(?:ee|ees|y|ies)|Confirmations?|Bonds?|Mortgages?|Pledges?|Licen[cs]es?|Permits?|Ordinances?|Directives?|Decrees?|Judgments?|Awards?|Prospectus(?:es)?|Invoices?|Reports?|Forms?|Warrants?|Waivers?|Consents?|Resolutions?)|(?!(?:[IVXLC]+|SECTIONS?|ARTICLES?|SCHEDULES?|AND|OR|NOR|THE|OF|TO|IN|ON|AT|BY|FOR|AS|IS|ARE|BE|NO|NOT|ANY|ALL|EACH|THIS|THAT|SUCH|WITH|FROM|HEREOF|HEREIN|HERETO|HEREUNDER)(?![\p{L}\p{M}\p{N}]))\p{Lu}{2,})(?![\p{L}\p{M}\p{N}])/u;
 
 /** A run of spaces and punctuation, or a word, in a parenthetical; anything else (a digit, a quote) ends the read. */
 const QUALIFIER_TOKEN_RE = /[ \t\n\u00A0,;:()]+|([\p{L}\p{M}]+)/uy;
@@ -303,7 +303,7 @@ function namesDocument(text: string): boolean {
   let afterThis = false;
   for (const match of text.matchAll(NAME_WORD_RE)) {
     const word = match[0];
-    const joined = previousEnd >= 0 && /^[ \t\u00A0]+$/u.test(text.slice(previousEnd, match.index));
+    const joined = previousEnd >= 0 && /^[\s\p{Zs}]+$/u.test(text.slice(previousEnd, match.index));
     const name = /^\p{Lu}/u.test(word) && !NOT_NAME_WORD_RE.test(word);
     if (!name || !joined) run = 0;
     if (name) {
@@ -353,6 +353,8 @@ function inlinesLedByDocument(document: MarkdocNode): Set<MarkdocNode> {
       level = Number(child.attributes.level) || 1;
       names.length = level + 1;
       names[level] = level > 1 && DOCUMENT_NOUN_RE.test(textOf(child));
+      // The heading's own text ("Survival under Section 2.01 or 2.02") is read with its section.
+      if (level > 1) section.push(child);
       continue;
     }
     section.push(child);
