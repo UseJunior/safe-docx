@@ -1335,23 +1335,26 @@ function withFootnoteMarks(text: string, offsets: readonly number[] | undefined,
  * line (`lineEnds`, per page token, as for the body) and continues the word on the next line by the body's rule
  * (`continuesWord`), and their concatenation is exactly the note word. A token equal to the note word is never
  * joined. The joins are listed in `wrapped` (the tokens as read). A join never crosses a page break, so a note word
- * wrapped from one page's area onto the next still fails. A page's last body words can spell, wrapped, the note
- * word its area continues with; the pages whose area opens with a join are listed in `leadingJoins`, and on the
- * pages in `noLeadingJoin` such an opening is passed over for a shorter suffix (see `comparePdfWords`).
+ * wrapped from one page's area onto the next still fails.
+ *
+ * The longest suffix is not always the area: a page's last body words can spell the words its area continues with
+ * (exactly, or wrapped). `ambiguous` lists the pages where more than one start spells to the page end, and how many;
+ * `choice` maps a page to the rank of the start to take there (0, the default, is the longest suffix) for a repeated
+ * reading (see `comparePdfWords`).
  */
 function stripFootnoteAreas(
   pages: string[][],
   notes: readonly SourceFootnote[],
   words: (text: string) => string[],
   lineEnds: ReadonlyArray<readonly boolean[]>,
-  noLeadingJoin: ReadonlySet<number> = new Set(),
+  choice: ReadonlyMap<number, number> = new Map(),
 ): {
   bodies: string[][];
   areas: string[][];
   /** Note words rejoined from tokens wrapped inside a page's area (1-based page, the tokens as read). */
   wrapped: Array<{ page: number; words: string }>;
-  /** 0-based pages whose area opens with a join; on the pages in `noLeadingJoin` an area never does. */
-  leadingJoins: number[];
+  /** 0-based pages where more than one start spells the sequence to the page end, and how many starts do. */
+  ambiguous: Array<{ page: number; starts: number }>;
   /** 0-based page where each note's number was found, or -1. */
   notePages: number[];
   /** 0-based page where each note's last word was found, or -1 when the note was not found whole. */
@@ -1373,7 +1376,7 @@ function stripFootnoteAreas(
   const areas: string[][] = [];
   const continues: boolean[] = [];
   const wrapped: Array<{ page: number; words: string }> = [];
-  const leadingJoins: number[] = [];
+  const ambiguous: Array<{ page: number; starts: number }> = [];
   pages.forEach((tokens, page) => {
     const ends = lineEnds[page] ?? [];
     // The page's tokens from `start` to its end spell the sequence from `cursor` on: how many sequence words they
@@ -1400,14 +1403,16 @@ function stripFootnoteAreas(
       }
       return { count: at - cursor, joins };
     };
-    let found: ReturnType<typeof spell>;
-    let start = 0;
-    for (; start < tokens.length; start += 1) {
-      found = spell(start);
-      if (found && noLeadingJoin.has(page) && found.joins[0]?.[0] === start) found = undefined;
-      if (found) break;
+    // Every start that spells to the page end, longest suffix first; the chosen one, or none.
+    const viable: Array<{ start: number; spelled: NonNullable<ReturnType<typeof spell>> }> = [];
+    for (let at = 0; at < tokens.length; at += 1) {
+      const spelled = spell(at);
+      if (spelled) viable.push({ start: at, spelled });
     }
-    if (found?.joins[0]?.[0] === start) leadingJoins.push(page);
+    if (viable.length > 1) ambiguous.push({ page, starts: viable.length });
+    const chosen = viable[choice.get(page) ?? 0];
+    const start = chosen?.start ?? tokens.length;
+    const found = chosen?.spelled;
     const length = found?.count ?? 0;
     for (let offset = 0; offset < length; offset += 1) {
       const token = sequence[cursor + offset]!;
@@ -1420,7 +1425,7 @@ function stripFootnoteAreas(
     continues.push(length > 0 && !sequence[cursor]!.number);
     cursor += length;
   });
-  return { bodies, areas, wrapped, leadingJoins, notePages, noteEndPages, consumed: cursor, continues, sequence };
+  return { bodies, areas, wrapped, ambiguous, notePages, noteEndPages, consumed: cursor, continues, sequence };
 }
 
 /**
@@ -1462,7 +1467,7 @@ export const PDF_WORD_LIMITATIONS =
   'List labels are expected words, and so is each footnote number, joined to the text around its reference (LibreOffice sets it as a superscript with no space). pdftotext can break such a word right after the number when text follows it on the baseline ("Closing1 ." for "Closing1."); such a word, and any word spelled like it or like a run of its pieces, is compared on both sides as pieces broken after its numbers, and then each must come out as pdftotext can print it: a word holding the numbers whole or broken only there, into consecutive tokens on one page; any other such word whole. A word holding a footnote number in a table row split across pages must come out whole, or the row is not read back. Footnote text is read from the foot of each page, after the body: the rest of a note continued from the page before, then each note that starts there (its number, then its text); read in page order these areas must spell every note exactly once and in order (a note word wrapped inside one page\'s area is rejoined as a body word is, see below, but one wrapped from a page\'s area onto the next page\'s fails), and each note must start on the page holding its reference (for a table row split across pages, the page where the mark is printed), or be set whole on the page right after it, its number and all of its text in that page\'s area (LibreOffice can move a note whose reference sits in a page\'s last lines; Word keeps the first line on the reference\'s page); such a note is listed as deferred, and a note on an earlier page, two or more pages later, or running on past the next page fails. A page holding nothing but footnote text (the rest of a continued note, or a note set whole after the page holding its reference) belongs to the content before it and must show that section\'s footer and continue its page numbering. A repeated table header is expected without its footnote numbers, as LibreOffice draws it. ' +
   'Every page break is explained from the source: the checker searches for where each page can start between the source words around it (including inside wordless content such as empty table rows), and a start fixes what the page must show first, namely its section\'s footer and page number, the table header LibreOffice repeats when a table continues across the break, and the source words at the top of the page. Sections start on new pages. ' +
   'A justified line that LibreOffice exported without space glyphs reads back as one token. Such a token is split back into words only when it spells, character for character, a run of two or more consecutive source words and that is its one reading which the pdftotext -layout text of the same page (word boundaries by glyph position) shows more often than the raw text does, each split needing an occurrence of its own; without layout text, or with a different page count, nothing is split. The evidence is counted per page rather than tied to the line\'s position, so a changed run-together line passes only if the page\'s layout text shows the source reading in a place the raw text does not, which another run-together line that alignment placed as a single source word could supply. ' +
-  'A source word holding a dash (Unicode Pd, as in "re-evaluate") can wrap right after the dash, so that one raw line ends with "re-" and the next starts with "evaluate". Such tokens are rejoined only when they are consecutive in the body (not in a table row read back across pages, and not compared as pieces), on one page or across a page break: the last word of one page\'s body, then the first word of the next page\'s body, past that page\'s footer region and with no repeated table header there, and only for a source word that holds no footnote number and whose neighbouring source words are in its own section, which the repeated comparison must then match the joined word to (the joined word counts on the page where it starts, and the next page then starts with the word after it), every one but the last ends in a dash and is the last word of its raw line, and, within one maximal run of alignment operations that are not matches (including a run at the start or end of the text), none of them was placed and a missing source word is exactly their concatenation; each missing word is used once, and the whole comparison is then repeated on the rejoined words. The same holds for a word that wraps right before an opening parenthesis ("1.02(b)" ending one line, "(i)." starting the next, for the cross-reference "1.02(b)(i).") or bracket ("[Alpha]" ending one line or page, "[the" starting the next, for the adjacent alternatives "[Alpha][the Beta Company]"), and for a word that opens with a quotation mark and wraps right after it (a lone straight or curly opening quotation mark ending one line or page and Lookback starting the next, for the source word \"Lookback in a defined term). A piece other than the last that is followed by a space before its line ends, or whose next piece follows a blank line or a space at the start of its line, is not a wrap. A straight quotation mark looks the same opening or closing, so it is taken by its spelling and position alone, like the other wraps. A dash followed by a space on one line, and a dash at a line end whose joined form is not the missing source word, are not rejoined and fail; so do a word holding a footnote number, or starting or ending a section or the text, that wraps across a page break, and a page holding nothing but the last piece of a word wrapped onto it. So does a wrap whose fragment the first alignment matched to a neighbouring source word spelled the same ("re-" then "evaluate" for the source words "re-evaluate evaluate"), because only unplaced tokens are rejoined. The raw text cannot tell such a wrap from a line break after the dash, just as no line break between words is checked. In a footnote area, where the note words are matched in order rather than aligned, a token that differs from the note word it must spell is joined with the tokens after it in that area when each piece but the last ends its raw line and continues the word by the same rule (a dash, an opening parenthesis or bracket next, or a lone opening quotation mark) and the pieces spell exactly that note word; a token equal to its note word is never joined. A page\'s last body words can spell, wrapped, the note word that page\'s area continues with; when the comparison then fails, it is repeated once with each such area starting after them, and the repeat counts only if it passes. ' +
+  'A source word holding a dash (Unicode Pd, as in "re-evaluate") can wrap right after the dash, so that one raw line ends with "re-" and the next starts with "evaluate". Such tokens are rejoined only when they are consecutive in the body (not in a table row read back across pages, and not compared as pieces), on one page or across a page break: the last word of one page\'s body, then the first word of the next page\'s body, past that page\'s footer region and with no repeated table header there, and only for a source word that holds no footnote number and whose neighbouring source words are in its own section, which the repeated comparison must then match the joined word to (the joined word counts on the page where it starts, and the next page then starts with the word after it), every one but the last ends in a dash and is the last word of its raw line, and, within one maximal run of alignment operations that are not matches (including a run at the start or end of the text), none of them was placed and a missing source word is exactly their concatenation; each missing word is used once, and the whole comparison is then repeated on the rejoined words. The same holds for a word that wraps right before an opening parenthesis ("1.02(b)" ending one line, "(i)." starting the next, for the cross-reference "1.02(b)(i).") or bracket ("[Alpha]" ending one line or page, "[the" starting the next, for the adjacent alternatives "[Alpha][the Beta Company]"), and for a word that opens with a quotation mark and wraps right after it (a lone straight or curly opening quotation mark ending one line or page and Lookback starting the next, for the source word \"Lookback in a defined term). A piece other than the last that is followed by a space before its line ends, or whose next piece follows a blank line or a space at the start of its line, is not a wrap. A straight quotation mark looks the same opening or closing, so it is taken by its spelling and position alone, like the other wraps. A dash followed by a space on one line, and a dash at a line end whose joined form is not the missing source word, are not rejoined and fail; so do a word holding a footnote number, or starting or ending a section or the text, that wraps across a page break, and a page holding nothing but the last piece of a word wrapped onto it. So does a wrap whose fragment the first alignment matched to a neighbouring source word spelled the same ("re-" then "evaluate" for the source words "re-evaluate evaluate"), because only unplaced tokens are rejoined. The raw text cannot tell such a wrap from a line break after the dash, just as no line break between words is checked. In a footnote area, where the note words are matched in order rather than aligned, a token that differs from the note word it must spell is joined with the tokens after it in that area when each piece but the last ends its raw line and continues the word by the same rule (a dash, an opening parenthesis or bracket next, or a lone opening quotation mark) and the pieces spell exactly that note word; a token equal to its note word is never joined. Each page\'s area is read first as the longest such suffix; a page\'s last body words can spell the words its area continues with (exactly or wrapped), and that suffix then takes them, so when the comparison fails it is repeated with one page\'s area at another start that also spells to the page end, each such start of each such page in turn, up to 16 readings in all; a repeat counts only if it passes, so a PDF that needs two pages read at other starts, or more readings, still fails. ' +
   'Two observed LibreOffice behaviours are assumed: a header row is never left alone at a page bottom (it stays with the first body row), and a table\'s last row can spill its empty remainder onto the next page, repeating the header there. ' +
   'The check passes only when every start that fits explains the same source words; if none fits, or starts that fit disagree (for example, a table with empty trailing rows followed by a table with the same header, or two such tables back to back at a page start), it fails. The text alone cannot always show layout, so such cases fail even when the PDF is right (a false failure); an ambiguity is never settled by a guess.';
 
@@ -1504,30 +1509,43 @@ export function capitalsAsShown(text: string): string {
 }
 
 export function comparePdfWords(source: SourceProjection, pageTexts: readonly string[], layoutTexts?: readonly string[], options: { locate?: readonly number[] } = {}): PdfWordComparison {
-  // A page's footnote area is the longest suffix that continues the note words (`stripFootnoteAreas`), fixed before
-  // the body is aligned. A join can let that suffix open with the page's last body words when they spell, wrapped,
-  // the note word the area must continue with ("Fully-" ending a line, then "Diluted", when the note goes on with
-  // "Fully-Diluted"). When the comparison fails and some page's area opens with a join, it is repeated once with
-  // those areas made to start after such an opening; the repeat counts only if it passes. Either reading accounts
-  // for every token exactly once, as a body word the alignment places or as a note word in order.
-  const found: { leadingJoins?: number[] } = {};
-  const first = comparePdfWordsOnce(source, pageTexts, layoutTexts, options, new Set(), found);
-  if (first.passed || !found.leadingJoins?.length) return first;
-  const repeated = comparePdfWordsOnce(source, pageTexts, layoutTexts, options, new Set(found.leadingJoins), {});
-  return repeated.passed ? repeated : first;
+  // A page's footnote area is read first as the longest suffix that continues the note words
+  // (`stripFootnoteAreas`), fixed before the body is aligned. A page's last body words can spell the words its area
+  // continues with, exactly or wrapped ("Fully-" ending a line, then "Diluted", when the note goes on with
+  // "Fully-Diluted"), and that suffix then takes them. When the comparison fails, it is repeated with one page's
+  // area at another start that also spells to the page end (each such start of each such page in turn, the pages
+  // after it read as before), up to `MAX_PDF_WORD_READINGS` readings in all; a repeat counts only if it passes, and
+  // otherwise the first reading's result stands. Every reading accounts for every token exactly once, as a body word
+  // the alignment places or as a note word in order, and runs every check.
+  const found: { ambiguous?: Array<{ page: number; starts: number }> } = {};
+  const first = comparePdfWordsOnce(source, pageTexts, layoutTexts, options, new Map(), found);
+  if (first.passed) return first;
+  let readings = 1;
+  for (const { page, starts } of found.ambiguous ?? []) {
+    for (let rank = 1; rank < starts; rank += 1) {
+      if (readings >= MAX_PDF_WORD_READINGS) return first;
+      readings += 1;
+      const repeated = comparePdfWordsOnce(source, pageTexts, layoutTexts, options, new Map([[page, rank]]), {});
+      if (repeated.passed) return repeated;
+    }
+  }
+  return first;
 }
 
+/** The most readings of one PDF's words `comparePdfWords` tries, the first included. */
+const MAX_PDF_WORD_READINGS = 16;
+
 /**
- * One reading of the PDF words (see `comparePdfWords`). `noLeadingJoin`: 0-based pages whose footnote area may not
- * open with a join; `found.leadingJoins` receives the pages whose area as read does.
+ * One reading of the PDF words (see `comparePdfWords`). `choice`: per 0-based page, the rank of the footnote area
+ * start to take (see `stripFootnoteAreas`); `found.ambiguous` receives the pages where more than one start spells.
  */
 function comparePdfWordsOnce(
   source: SourceProjection,
   pageTexts: readonly string[],
   layoutTexts: readonly string[] | undefined,
   options: { locate?: readonly number[] },
-  noLeadingJoin: ReadonlySet<number>,
-  found: { leadingJoins?: number[] },
+  choice: ReadonlyMap<number, number>,
+  found: { ambiguous?: Array<{ page: number; starts: number }> },
 ): PdfWordComparison {
   const words = (text: string) => text.normalize('NFKC').split(/[\s\u00a0]+/u).filter(Boolean);
   // A tab leader is drawn as a run of its character joined to the words around the TAB ("Definitions.....17"),
@@ -1733,23 +1751,29 @@ function comparePdfWordsOnce(
     if (entry.table?.row === 0) headers.set(entry.table.id, [...(headers.get(entry.table.id) ?? []), ...words(entry.text)]);
   });
 
-  // Per page word: whether it is the last word of its line in the raw text, with the next word starting the very
-  // next line. pdftotext builds raw lines from glyph baselines, so a line end there is where the PDF breaks the
-  // line. A space (anything `words` splits on) after the word before its line ends, or before the next word at the
-  // start of the next line, or a blank line between them, is in the text layer, so the line breaks between words,
-  // not inside one, and the word is not counted (pdftotext does not otherwise end or start a raw line with a space,
-  // or leave a blank line inside a page). The last word of the page counts when its line ends bare. If a page's
-  // lines do not tokenize to its words, no word on it counts as ending a line.
+  // Per page word: whether it is the last word of its line in the raw text (`bare`), and whether the next word also
+  // starts the very next line (`next`). pdftotext builds raw lines from glyph baselines, so a line end there is
+  // where the PDF breaks the line. A space (anything `words` splits on) after the word before its line ends, or
+  // before the next word at the start of the next line, or a blank line between them, is in the text layer, so the
+  // line breaks between words, not inside one, and the word is not counted (pdftotext does not otherwise end or
+  // start a raw line with a space, or leave a blank line inside a page). The last word of the page counts in `next`
+  // when its line ends bare. If a page's lines do not tokenize to its words, no word on it counts as ending a line.
   const pageLineEnds = pageTexts.map((text) => {
     const lines = text.normalize('NFKC').split('\n');
-    const rest = (index: number) => lines.slice(index + 1).every((line) => words(line).length === 0);
-    const ends = lines.flatMap((line, index) => words(line).map((_, at, all) => at === all.length - 1 && !/[\s\u00a0]$/u.test(line)
-      && (rest(index) || (words(lines[index + 1] ?? '').length > 0 && !/^[\s\u00a0]/u.test(lines[index + 1]!)))));
-    return ends.length === words(text).length ? ends : words(text).map(() => false);
+    const lastWordLine = lines.reduce((last, line, index) => (words(line).length > 0 ? index : last), -1);
+    const bare: boolean[] = [];
+    const next: boolean[] = [];
+    lines.forEach((line, index) => words(line).forEach((_, at, all) => {
+      const end = at === all.length - 1 && !/[\s\u00a0]$/u.test(line);
+      bare.push(end);
+      next.push(end && (index === lastWordLine || (words(lines[index + 1] ?? '').length > 0 && !/^[\s\u00a0]/u.test(lines[index + 1]!))));
+    }));
+    const none = words(text).map(() => false);
+    return bare.length === none.length ? { bare, next } : { bare: none, next: none };
   });
   const notes = source.footnotes ?? [];
-  const footnoteAreas = stripFootnoteAreas(pageTexts.map(words), notes, words, pageLineEnds, noLeadingJoin);
-  found.leadingJoins = footnoteAreas.leadingJoins;
+  const footnoteAreas = stripFootnoteAreas(pageTexts.map(words), notes, words, pageLineEnds.map((ends) => ends.next), choice);
+  found.ambiguous = footnoteAreas.ambiguous;
   const pages = footnoteAreas.bodies;
   // Footer region at each page head: the longest candidate region that matches; checked by the break model.
   const candidates = (page: number) => [...new Set(effective.flatMap((_, section) => [regionFor(section, page).join('\u0001'), regionFor(section, page, true).join('\u0001')]))].map((key) => (key ? key.split('\u0001') : []))
@@ -2305,9 +2329,12 @@ function comparePdfWordsOnce(
   };
 
   // Per page body word: whether it is the last word of its raw line (`pageLineEnds`).
+  // The last body word of a page can only wrap onto the next page, so its next raw line on this page (the footnote
+  // area, set aside) does not count against it, and it needs only a bare line end.
   const bodyLineEnds = pageLineEnds.map((ends, page) => {
     const offset = regions[page]!.length + headRuns[page]!.length;
-    return ends.slice(offset, offset + bodies[page]!.length);
+    const count = bodies[page]!.length;
+    return ends.next.slice(offset, offset + count).map((end, index) => (index === count - 1 ? ends.bare[offset + index]! : end));
   });
 
   // A reading of the page bodies: the words as read (possibly split or rejoined below), where their lines end, and

@@ -1763,7 +1763,8 @@ its read-back, round-trip and PDF checks.
 - **GIVEN** PDF page texts where LibreOffice wraps a note word inside a page's footnote area right after its hyphen (`Fully-` ending one raw line, `Diluted` starting the next, for `Fully-Diluted`) or right before an opening parenthesis (`8.01(a)` then `(i)`, for `8.01(a)(i)`)
 - **WHEN** the PDF words are compared with the source
 - **THEN** the comparison SHALL pass, read each note from its page's foot area as before, list each rejoined word in `knownGenerated.wrappedHyphens`, and keep reading the notes after it from their pages' foot areas
-- **AND** when a page's last body words spell, wrapped, the note word its continued area opens with, the comparison SHALL pass with those words read as body words
+- **AND** when a page's last body words spell the words its continued area opens with, exactly or wrapped, the comparison SHALL pass with those words read as body words, where one page's area read at another start suffices
+- **AND** a body word wrapped across a page break SHALL still be rejoined when a blank line or a space sets the first page's footnote area apart from the body's last line
 - **AND** it SHALL fail when the word after the wrap is changed, when the piece before it is followed by a space before its line end or sits mid-line, when the piece after it follows a blank line or a space at the start of its line, when the pieces spell a word the note does not hold, when the note has a space where the PDF shows a wrapped hyphen, when a wrapped piece is lost, or when the word wraps from one page's foot area onto the next page's
 - **AND** real LibreOffice PDFs of a note wrapped at its hyphen, of the same note with a space for the hyphen, and of the same note not wrapped at the hyphen SHALL pass, and the wrapped one SHALL fail with `CREATION_PDF_WORDS_MISMATCH` when the word after the wrap is changed in its text layer
 

@@ -1030,10 +1030,12 @@ package, determinism, read-back and brownfield-import checks:
   inside a page's footnote area (`Fully-` then `Diluted`, for
   `Fully-Diluted`); there the pieces are joined, and listed under
   `knownGenerated.wrappedHyphens`, when each piece but the last ends its raw
-  line and they spell exactly the note word the area must show next. When a
-  page's last body words spell, wrapped, the note word its area continues
-  with and the comparison fails, it is repeated once with that area starting
-  after them, and counts only if it then passes. A note word wrapped from one
+  line and they spell exactly the note word the area must show next. A
+  page's last body words can spell the words its footnote area continues
+  with, exactly or wrapped, and the area read first then takes them. When the
+  comparison fails it is repeated with one page's area at another start that
+  also spells to the page end, one page and start at a time, up to 16
+  readings; a repeat counts only if it passes. A note word wrapped from one
   page's footnote area onto the next page's still fails. The certificate's `pdf.words.limitations` states what the comparison cannot
   catch.
 - **Footnotes.** Each note read back from `word/footnotes.xml`, and where

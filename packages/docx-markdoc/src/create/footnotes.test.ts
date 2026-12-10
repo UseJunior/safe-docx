@@ -588,19 +588,39 @@ describe('Traceability: footnotes in created documents', () => {
       expect(comparePdfWords(spaced, ['Draft\n1\nAlpha clause1\napplies.\n1\nFor purposes of deriving the Fully-\nDiluted Common Share Number.\n']).passed).toBe(false);
       fails('For purposes of deriving the Fully-', 'Draft\n2\nBeta clause2\napplies.\nDiluted Common Share Number (see Sections 8.01(a)(i) and 8.02).\n2\nSecond note.\n');
 
-      // A page's last body words can spell, wrapped, the note word its continued area opens with. The area read
-      // first takes them; the comparison is then repeated with that area starting after them, and passes.
-      const repeated = projectSourceText(['Alpha{% fnref id="n" /%} ends.', '', '{% page-break /%}', '', 'Fully- Diluted', '', '{% page-break /%}', '', 'Omega ends.', '', '{% footnote id="n" %}Start Fully-Diluted Fully-Diluted End.{% /footnote %}'].join('\n'));
-      for (const body of ['Fully- Diluted', 'Fully-\nDiluted']) {
-        expect(comparePdfWords(repeated, ['Alpha1 ends.\n1\nStart\n', `${body}\nFully-Diluted\n`, 'Omega ends.\nFully-Diluted End.\n']), body).toMatchObject({
+      // A page's last body words can spell the words its continued area opens with, exactly or wrapped. The area
+      // read first takes them; the comparison is then repeated with that page's area at a later start that also
+      // spells to the page end, and passes.
+      const continuation = (body: string, note: string) => projectSourceText(['Alpha{% fnref id="n" /%} ends.', '', '{% page-break /%}', '', body, '', '{% page-break /%}', '', 'Omega ends.', '', `{% footnote id="n" %}Start ${note} End.{% /footnote %}`].join('\n'));
+      // [body source, note words after "Start", page 2 text, page 2 area, page 3 area before "End.", joins on page 2]
+      const page2Cases: Array<[string, string, string, string, string, string[]]> = [
+        ['Fully- Diluted', 'Fully-Diluted Fully-Diluted', 'Fully- Diluted\nFully-Diluted', 'Fully-Diluted', 'Fully-Diluted', []],
+        ['Fully- Diluted', 'Fully-Diluted Fully-Diluted', 'Fully-\nDiluted\nFully-Diluted', 'Fully-Diluted', 'Fully-Diluted', []],
+        ['Fully- Diluted', 'Fully-Diluted Fully-Diluted', 'Fully-\nDiluted\nFully-\nDiluted', 'Fully- Diluted', 'Fully-Diluted', ['Fully- Diluted']],
+        ['Echo Fully- Diluted', 'Echo Fully-Diluted Echo Fully-Diluted', 'Echo Fully-\nDiluted\nEcho Fully-Diluted', 'Echo Fully-Diluted', 'Echo Fully-Diluted', []],
+        ['Echo Fully-Diluted', 'Echo Fully-Diluted Echo Fully-Diluted', 'Echo Fully-Diluted\nEcho Fully-Diluted', 'Echo Fully-Diluted', 'Echo Fully-Diluted', []],
+      ];
+      for (const [body, note, page2, area2, rest, joins] of page2Cases) {
+        expect(comparePdfWords(continuation(body, note), ['Alpha1 ends.\n1\nStart\n', `${page2}\n`, `Omega ends.\n${rest} End.\n`]), page2).toMatchObject({
           passed: true,
           missing: [],
           unexplainedExtra: [],
-          knownGenerated: { footnoteAreas: ['1 Start', 'Fully-Diluted', 'Fully-Diluted End.'], wrappedHyphens: [] },
+          knownGenerated: { footnoteAreas: ['1 Start', area2, `${rest} End.`], wrappedHyphens: joins.map((words) => ({ page: 2, words })) },
         });
       }
-      // The repeat still needs every word: with a body word changed, both readings fail.
+      // Every reading still needs every word: a changed body word, a lost note word, a changed later note word.
+      const repeated = continuation('Fully- Diluted', 'Fully-Diluted Fully-Diluted');
       expect(comparePdfWords(repeated, ['Alpha1 ends.\n1\nStart\n', 'Fully-\nDilated\nFully-Diluted\n', 'Omega ends.\nFully-Diluted End.\n']).passed).toBe(false);
+      expect(comparePdfWords(repeated, ['Alpha1 ends.\n1\nStart\n', 'Fully-\nDiluted\n', 'Omega ends.\nFully-Diluted End.\n']).passed).toBe(false);
+      expect(comparePdfWords(repeated, ['Alpha1 ends.\n1\nStart\n', 'Fully-\nDiluted\nFully-Diluted\n', 'Omega ends.\nFully-Dilated End.\n']).passed).toBe(false);
+
+      // A body word wrapped across a page break, with a note at the foot of the first page: what sets the note apart
+      // from the body's last line does not matter, since the word goes on on the next page.
+      const crossing = projectSourceText(['Alpha{% fnref id="a" /%} ends. The parties will re-evaluate the plan.', '', '{% footnote id="a" %}Separate note.{% /footnote %}'].join('\n'));
+      for (const separator of ['\n', '\n\n', '\n ']) {
+        expect(comparePdfWords(crossing, [`Alpha1 ends. The parties will re-${separator}1\nSeparate note.\n`, 'evaluate the plan.\n']), JSON.stringify(separator))
+          .toMatchObject({ passed: true, knownGenerated: { wrappedHyphens: [{ page: 1, words: 're- evaluate' }] } });
+      }
     },
   );
 
