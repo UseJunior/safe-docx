@@ -1017,8 +1017,8 @@ package, determinism, read-back and brownfield-import checks:
   defined term `(the "Lookback Date")` read back as `"` and `Lookback` (a
   straight mark looks the same opening or closing, so only its spelling and
   position count). A piece other than the last that is followed by a space
-  before its line ends, or whose next piece follows a blank line or a space
-  at the start of its line, is not rejoined.
+  before its line ends is not rejoined, and on one page neither is one whose
+  next piece follows a blank line or a space at the start of its line.
   Such a wrap can also cross one page break, past the next page's footer
   region, when no repeated table header starts that page, the word holds no
   footnote number and it neither starts nor ends a section or the document
@@ -1033,10 +1033,12 @@ package, determinism, read-back and brownfield-import checks:
   line and they spell exactly the note word the area must show next. A
   page's last body words can spell the words its footnote area continues
   with, exactly or wrapped, and the area read first then takes them. When the
-  comparison fails it is repeated with one page's area at another start that
-  also spells to the page end, one page and start at a time, up to 16
-  readings; a repeat counts only if it passes. A note word wrapped from one
-  page's footnote area onto the next page's still fails. The certificate's `pdf.words.limitations` states what the comparison cannot
+  comparison fails it is repeated, breadth first and up to 16 readings: with
+  no join in any footnote area, then with one page's area at another start
+  that also spells to the page end, then with such starts on two pages, and so
+  on. A repeat counts only if it passes, so a PDF that needs more readings
+  still fails. A note word wrapped from one page's footnote area onto the next
+  page's still fails. The certificate's `pdf.words.limitations` states what the comparison cannot
   catch.
 - **Footnotes.** Each note read back from `word/footnotes.xml`, and where
   its reference sits, must match the source, with a negative control. The

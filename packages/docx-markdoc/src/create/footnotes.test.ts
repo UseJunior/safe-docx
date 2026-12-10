@@ -614,6 +614,16 @@ describe('Traceability: footnotes in created documents', () => {
       expect(comparePdfWords(repeated, ['Alpha1 ends.\n1\nStart\n', 'Fully-\nDiluted\n', 'Omega ends.\nFully-Diluted End.\n']).passed).toBe(false);
       expect(comparePdfWords(repeated, ['Alpha1 ends.\n1\nStart\n', 'Fully-\nDiluted\nFully-Diluted\n', 'Omega ends.\nFully-Dilated End.\n']).passed).toBe(false);
 
+      // A page holding only body words that a join lets spell the continuation passes as it did before footnote
+      // joins (the reading with no join in any area), and so do two pages that each need a later area start.
+      const pageBreak = '\n\n{% page-break /%}\n\n';
+      const spread = (bodies: string[], note: string) => projectSourceText(`${['Alpha{% fnref id="n" /%} ends.', ...bodies].join(pageBreak)}\n\n{% footnote id="n" %}${note}{% /footnote %}`);
+      const bodyOnly = comparePdfWords(spread(['Fully- Diluted', 'Omega ends.'], 'Start Fully-Diluted End.'), ['Alpha1 ends.\n1\nStart', 'Fully-\nDiluted', 'Omega ends.\nFully-Diluted End.']);
+      expect(bodyOnly).toMatchObject({ passed: true, knownGenerated: { footnoteAreas: ['1 Start', '', 'Fully-Diluted End.'], wrappedHyphens: [] } });
+      const twoPages = comparePdfWords(spread(['Fully- Diluted', 'Fully- Diluted', 'Omega ends.'], 'Start Fully-Diluted Fully-Diluted Fully-Diluted End.'), ['Alpha1 ends.\n1\nStart', 'Fully-\nDiluted\nFully-Diluted', 'Fully-\nDiluted\nFully-Diluted', 'Omega ends.\nFully-Diluted End.']);
+      expect(twoPages).toMatchObject({ passed: true, knownGenerated: { footnoteAreas: ['1 Start', 'Fully-Diluted', 'Fully-Diluted', 'Fully-Diluted End.'] } });
+      expect(comparePdfWords(spread(['Fully- Diluted', 'Fully- Diluted', 'Omega ends.'], 'Start Fully-Diluted Fully-Diluted Fully-Diluted End.'), ['Alpha1 ends.\n1\nStart', 'Fully-\nDiluted\nFully-Diluted', 'Fully-\nDilated\nFully-Diluted', 'Omega ends.\nFully-Diluted End.']).passed).toBe(false);
+
       // A body word wrapped across a page break, with a note at the foot of the first page: what sets the note apart
       // from the body's last line does not matter, since the word goes on on the next page.
       const crossing = projectSourceText(['Alpha{% fnref id="a" /%} ends. The parties will re-evaluate the plan.', '', '{% footnote id="a" %}Separate note.{% /footnote %}'].join('\n'));
