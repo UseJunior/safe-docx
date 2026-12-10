@@ -1577,21 +1577,41 @@ function validateBlocks(children: MarkdocNode[]): void {
 const ROMAN_NUMERAL = '(?=[IVXLCDM])M{0,3}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})(?![\\p{L}\\p{M}\\p{N}])';
 /**
  * Heading text that already starts with the number the heading definition
- * generates ("ARTICLE IV", "Article IV", "Section 2.04": an Article
+ * generates, the word in any case ("ARTICLE IV", "Article IV", "Section 2.04": an Article
  * number, a period and two digits ending the number). Ordinary words after
  * "Article" ("Article Civil Rights", "Article Integrity") and statutory
  * references ("Section 409A", "Section 1.409A", "Section 1.409") are not.
  */
 const GENERATED_HEADING_NUMBER: Record<number, RegExp> = {
-  2: new RegExp(`^(?:ARTICLE|Article|article)\\s+${ROMAN_NUMERAL}`, 'u'),
-  3: /^Section\s+\d+\.\d{2}(?![\p{L}\p{M}\p{N}]|\.\p{N})/iu,
+  2: new RegExp(`^[Aa][Rr][Tt][Ii][Cc][Ll][Ee]\\s+${ROMAN_NUMERAL}`, 'u'),
+  3: /^Section\s+(\d+\.\d+)(?![\p{L}\p{M}\p{N}]|\.\p{N})/iu,
 };
+
+/**
+ * Whether "Section <typed>" at the start of the `section`th `###` heading of
+ * Article `article` is a Section number in the heading definition's sense
+ * (#1798), rather than heading text such as a regulation number. Two digits
+ * after the point are the definition's own form. One digit is that form
+ * without its zero ("Section 1.2"), read as a number when it names the
+ * current Article. Three or more digits are read as a number only once the
+ * Article's Sections number from 100, so "Section 1.409 Regulations" early in
+ * an Article is text. The reader of literal numbers and the check for an
+ * unreadable one share this rule.
+ */
+export function readsAsSectionNumber(typed: string, article: number, section: number): boolean {
+  const [articlePart, sectionPart] = typed.split('.') as [string, string];
+  if (sectionPart.length === 2) return true;
+  if (sectionPart.length === 1) return articlePart === String(article);
+  return section >= 100;
+}
 
 /**
  * With `heading-numbers` on, `##` and `###` headings are numbered and the
  * ordered lists under them are their clauses. A `###` needs a `##` before it
- * (a Section number names its Article). A heading must not repeat the
- * number it is given. The clauses restart at `(a)` under each heading, so
+ * (a Section number names its Article). A heading may start with its own
+ * number ("ARTICLE IV — ", "Section 4.02 "), which `resolveLiteralHeadingNumbers`
+ * checks and removes before validation (#1798); one still starting with a
+ * number in a form it cannot read is refused. The clauses restart at `(a)` under each heading, so
  * the first ordered list under a heading starts at `1.` and a later one
  * continues the previous list under the same heading: the numbers Word
  * shows then equal the markers (`3.` is `(c)`).
@@ -1605,6 +1625,7 @@ const GENERATED_HEADING_NUMBER: Record<number, RegExp> = {
  */
 function checkHeadingNumbering(children: MarkdocNode[]): void {
   let articles = 0;
+  let sections = 0;
   let next: number | null = null;
   // Line of an ordered list placed directly under the current Article, before any of its Sections.
   let articleClauses: number | undefined | null = null;
@@ -1624,12 +1645,22 @@ function checkHeadingNumbering(children: MarkdocNode[]): void {
           node,
         );
       }
-      if (level === 2) articles += 1;
+      if (level === 2) {
+        articles += 1;
+        sections = 0;
+      } else {
+        sections += 1;
+      }
       articleClauses = null;
       inArticleScope = level === 2;
       const text = node.children.map((child) => inlineText(child)).join('').trim();
-      if (GENERATED_HEADING_NUMBER[level]!.test(text)) {
-        creationError('DUPLICATE_HEADING_NUMBER', `Heading '${text.slice(0, 40)}' repeats the number heading-numbers gives it; write only the heading text.`, node);
+      const generated = GENERATED_HEADING_NUMBER[level]!.exec(text);
+      if (generated && (level === 2 || readsAsSectionNumber(generated[1]!, articles, sections))) {
+        creationError(
+          'DUPLICATE_HEADING_NUMBER',
+          `Heading '${text.slice(0, 40)}' starts with a number heading-numbers gives it, in a form create cannot read; write only the heading text, or start the heading with its own number as plain text followed by the text: ${level === 2 ? '"ARTICLE IV — Title" (after the number an em dash, en dash or colon, a hyphen or period and a space, or a space)' : '"Section 4.02 Title" (a space after the number)'}.`,
+          node,
+        );
       }
       next = 1;
       continue;

@@ -1374,8 +1374,8 @@ such as an unclosed tag, and headings below `###`.
 - Frontmatter `heading-numbers: legal` numbers the headings. Each `##` is
   `ARTICLE I`, `ARTICLE II`, …, and each `###` is `Section 1.01`,
   `Section 1.02`, …, restarting under each Article. The title (`#`) is not
-  numbered. Write only the heading text: `## ARTICLE IV Definitions` fails
-  with `DUPLICATE_HEADING_NUMBER`. The numbers come from the Heading 1 and
+  numbered. A heading may hold only its text, or start with its own number
+  as the reader sees it (see below). The numbers come from the Heading 1 and
   Heading 2 styles, so a paragraph set to Heading 2 in Word becomes the next
   Section, and every later number and cross-reference follows when fields
   are updated. Ordered lists under a numbered heading are its clauses:
@@ -1394,6 +1394,59 @@ such as an unclosed tag, and headings below `###`.
   `ARTICLE II(a)` and LibreOffice as `Section 2.01(a)`. Without the key,
   headings are unnumbered and a literal number (`## 2.04 Purchase Price`) is
   plain text.
+
+  So that the source reads like the agreement, a `##` heading may start with
+  its own Article number and a `###` heading with its Section number:
+
+  ```markdoc
+  ---
+  heading-numbers: legal
+  ---
+  # Sample Supply Agreement
+
+  ## ARTICLE I — Definitions
+
+  ### Section 1.01 Defined Terms.
+
+  ### Section 1.02 Interpretation.
+
+  ## ARTICLE II — Supply
+
+  ### Section 2.01 Orders.
+
+  Orders are placed under {% xref to="art-2" /%}, as {% xref to="s-1-01" /%} defines them.
+  ```
+
+  The word is matched in any case (`ARTICLE`, `Article`; `SECTION`,
+  `Section`), and the number must be written as the numbering writes it:
+  upper Roman for an Article, `N.NN` for a Section. After an Article number
+  comes an em dash, en dash or colon (spaces around it optional), a hyphen
+  or period and a space (`Article IV-A` and `Article IV.A` cite part of an
+  Article, so they are not read as numbers), or only spaces; after a Section
+  number, spaces (`### Section 4.02 - Title` is refused, not read as the
+  title "- Title"). The number must be the one create computes for the
+  heading: `### Section 1.03` where the heading is Section 1.02, or
+  `### Section 1.2` without the numbering's zero, fails with
+  `HEADING_NUMBER_MISMATCH`, which names the line, the typed number and the
+  computed one (details `{ line, typed, computed }`); create never renumbers
+  a literal. The check runs once the rest of the source has validated, so a
+  structural error such as `SECTION_AFTER_ARTICLE_CLAUSES` is reported
+  first. The word, the number and the separator are dropped,
+  so the document is the same as from the source without them; the rest of
+  the heading keeps its own punctuation (`Defined Terms.`). A heading with a
+  number and no `{% #id %}` gets one from its number: `art-1`, `art-2` for
+  Articles and `s-1-01`, `s-2-01` for Sections (the number with its point as
+  a hyphen). An explicit `{% #id %}` wins. An assigned id that another
+  heading or list item names explicitly fails with `DUPLICATE_ID`, naming
+  both lines. Headings with and without numbers mix freely. A number-like
+  start create cannot read as one, such as `### Section 2.04. Terms` (a
+  period after a Section number), `## ARTICLE IV` with no text after it, or
+  a number inside bold, fails with `DUPLICATE_HEADING_NUMBER`. A heading
+  that starts with a regulation number (`### Section 1.409 Regulations`) is
+  heading text: three digits after the point are read as a Section number
+  only once the Article's Sections number from 100. `pull` reads such a source, and a source it writes after an edit
+  holds the headings without their numbers and with their ids written out,
+  which builds the same document.
 
   A heading that should not be numbered, such as RECITALS, AGREEMENT or an
   exhibit caption, is written as another `#`. Every `#` takes the Title
