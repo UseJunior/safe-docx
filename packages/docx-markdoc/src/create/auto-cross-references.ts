@@ -141,15 +141,22 @@ function isRangeWithTo(start: string, end: string, plural: boolean): boolean {
 /** "of" after a reference, across any whitespace (a line break included), then "this" for a self-reference. */
 const OF_RE = /[ \t\n\u00A0]+of[ \t\n\u00A0]+/iy;
 const THIS_RE = /this(?![\p{L}\p{N}])/iuy;
-/** A word sharing the qualifier between a list and its "of" ("Sections 1.01 and 1.02, both of the Credit Agreement"). */
-const SHARED_RE = /,?[ \t\n\u00A0]+(?:both|each|all|any|either|neither)(?=[ \t\n\u00A0]+of[ \t\n\u00A0])/iuy;
+/**
+ * A word sharing the qualifier between a list and its "of" ("Sections 1.01 and 1.02, both of the Credit Agreement",
+ * "…, respectively, of the Code").
+ */
+const SHARED_RE = /,?[ \t\n\u00A0]+(?:both|each|all|any|either|neither|respectively,?)(?=[ \t\n\u00A0]+of[ \t\n\u00A0])/iuy;
+/** "thereof" after a citation: of a document named before it, not this one ("hereof" is this one). */
+const THEREOF_RE = /,?[ \t\n\u00A0]+thereof(?![\p{L}\p{N}])/iuy;
 
 /**
  * Whether a citation ending at `at` names another document: "of" and anything but "this" follow it, past a
- * parenthetical title and a word sharing the qualifier ("(Defaults) of the Credit Agreement", ", both of the Code").
+ * parenthetical title and a word sharing the qualifier ("(Defaults) of the Credit Agreement", ", both of the Code"),
+ * or "thereof" follows it.
  */
 function namesOtherDocument(text: string, at: number): boolean {
   let end = at + (sticky(PARENTHETICAL_RE, text, at)?.length ?? 0);
+  if (sticky(THEREOF_RE, text, end) !== undefined) return true;
   end += sticky(SHARED_RE, text, end)?.length ?? 0;
   const of = sticky(OF_RE, text, end);
   return of !== undefined && sticky(THIS_RE, text, end + of.length) === undefined;

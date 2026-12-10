@@ -826,7 +826,7 @@ word checks hold the fields to the source as for a hand-written xref.
   spaces or a line break) and anything but "this" stays text, with no
   warning; a number list reads on to its "of" even past a member that is
   not itself a reference, a word sharing the qualifier (`Sections 1.01
-  and 1.02, both of the Credit Agreement`), a repeated label (`Section 1.01 and Section
+  and 1.02, both of the Credit Agreement`, `…, respectively, of`), a repeated label (`Section 1.01 and Section
   2.01 of the Credit Agreement`) or a parenthetical title (`Section 2.01
   (Orders) of the Credit Agreement`), such as a range or a code section
   (`Sections 1.01 and 1.02 – 1.03 of the Code`, `Sections 1.01 and 409A of
@@ -842,7 +842,7 @@ word checks hold the fields to the source as for a hand-written xref.
   and `Section 2.01 and 2.02 of the Credit Agreement` (after a singular word,
   only the first number of such a list is ever linked). "of this" is this
   document, whatever follows (`of this Agreement`, `of this Amendment`), and
-  `hereof` needs no rule. "of the Agreement" is read as another document; type
+  `hereof` needs no rule; `thereof` after a citation names another document. "of the Agreement" is read as another document; type
   "of this Agreement" or write the `{% xref %}`. A reference before which the
   other document is named ("the Master Agreement's Section 3.02") is linked:
   wrap it in `{% literal %}`.
