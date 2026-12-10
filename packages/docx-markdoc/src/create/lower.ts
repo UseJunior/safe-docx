@@ -843,12 +843,13 @@ function resolveAutoCrossReferences(rawSource: string, profileInput: unknown, no
   }
   if (!enabled) return unchanged;
   const key = JSON.stringify([rawSource, profileInput ?? null, notesOptions]);
-  if (lastAutoCrossReferences?.key === key) return { source: lastAutoCrossReferences.source, warnings: [...lastAutoCrossReferences.warnings], edits: [...lastAutoCrossReferences.edits] };
+  // Each caller gets its own copy, so changing a returned warning or edit never changes what a later caller reads.
+  if (lastAutoCrossReferences?.key === key) return structuredClone({ source: lastAutoCrossReferences.source, warnings: lastAutoCrossReferences.warnings, edits: lastAutoCrossReferences.edits });
   const remember = (result: { source: string; warnings: AutoCrossReferenceWarning[]; edits: AutoCrossReferenceEdit[] }) => {
     const warnings = [...result.warnings].sort((a, b) => (a.line ?? 0) - (b.line ?? 0));
     const edits = [...result.edits].sort((a, b) => a.start - b.start);
-    lastAutoCrossReferences = { key, source: result.source, warnings, edits };
-    return { source: result.source, warnings: [...warnings], edits: [...edits] };
+    lastAutoCrossReferences = structuredClone({ key, source: result.source, warnings, edits });
+    return structuredClone({ source: result.source, warnings, edits });
   };
   let base: string;
   let planned: { lowering: CreationLowering; plan?: AutoCrossReferencePlan };

@@ -107,10 +107,12 @@ const ROMAN_RE = /[IVXLC]+/y;
  */
 const AFTER_NUMBER_RE = /[\p{L}\p{N}(\-\u2010-\u2013\u2212]|\.\d|[ \t\u00A0]*[\u2010-\u2015\u2212-][ \t\u00A0]*(?:\d|[IVXLC]+(?![\p{L}\p{N}]))/uy;
 const AFTER_CLAUSE_RE = /[\p{L}\p{N}(\-\u2010-\u2013\u2212]|\.\d|[ \t\u00A0]*[\u2010-\u2015\u2212-][ \t\u00A0]*(?:[\d(]|[IVXLC]+(?![\p{L}\p{N}]))/uy;
-/** Between two numbers of a plural reference. */
-const LIST_SEPARATOR_RE = /,[ \u00A0](?:and[ \u00A0]|or[ \u00A0])?|[ \u00A0](?:and|or|through)[ \u00A0]/iy;
-/** "of" after a reference, then "this" for a self-reference. */
-const OF_RE = /[ \u00A0]of[ \u00A0]/iy;
+/** Between two numbers of a plural reference: any run of spaces, tabs or no-break spaces where one is shown. */
+const LIST_SEPARATOR_RE = /,[ \t\u00A0]+(?:(?:and|or)[ \t\u00A0]+)?|[ \t\u00A0]+(?:and|or|through)[ \t\u00A0]+/iy;
+/** Something a list separator leads to that is a number of some form, though not one read as a reference ("1.02–1.03"). */
+const NUMBER_LIKE_RE = /\d[\p{L}\p{N}.()\u2010-\u2015\u2212-]*|[IVXLC]+(?![\p{L}\p{N}])/uy;
+/** "of" after a reference, across any whitespace (a line break included), then "this" for a self-reference. */
+const OF_RE = /[ \t\n\u00A0]+of[ \t\n\u00A0]+/iy;
 const THIS_RE = /this(?![\p{L}\p{N}])/iuy;
 
 function sticky(pattern: RegExp, text: string, at: number): string | undefined {
@@ -147,15 +149,25 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
       if (!first) continue;
       // A list of numbers follows a plural word; after a singular word ("Section 2.01 and 2.02 of the Credit Agreement")
       // it is read only to find where the reference ends, and only the first number is linked.
+      // A number of the list that is not read as a reference ("1.02–1.03", "409A") ends the numbers linked, but the
+      // reference reads on past it, so "of" after the whole citation still names its document.
       const numbers = [first];
+      let end = first.end;
+      let linkable = true;
       for (;;) {
-        const last = numbers.at(-1)!;
-        const separator = sticky(LIST_SEPARATOR_RE, text, last.end);
-        const next = separator === undefined ? undefined : readNumber(text, last.end + separator.length, kind);
-        if (!next) break;
-        numbers.push(next);
+        const separator = sticky(LIST_SEPARATOR_RE, text, end);
+        if (separator === undefined) break;
+        const next = readNumber(text, end + separator.length, kind);
+        if (next) {
+          if (linkable) numbers.push(next);
+          end = next.end;
+          continue;
+        }
+        const other = sticky(NUMBER_LIKE_RE, text, end + separator.length);
+        if (other === undefined) break;
+        linkable = false;
+        end += separator.length + other.length;
       }
-      const end = numbers.at(-1)!.end;
       if (!plural) numbers.length = 1;
       const of = sticky(OF_RE, text, end);
       const otherDocument = of !== undefined && sticky(THIS_RE, text, end + of.length) === undefined;
@@ -263,7 +275,9 @@ export function planAutoCrossReferences(references: readonly AutoReferenceText[]
         warn(AUTO_XREF_UNLINKED_CODE, `it names {% #${target.id} %}, whose reference reads "${target.full}", not the typed number.`, [target.id]);
         return;
       }
-      const hostile = placeOfSpan(scanned, forms.at(-1)!.start, forms.at(-1)!.end, reference.place);
+      // The typed reference as a whole (its word too, for the first number) must stand where a field may: one whose word
+      // sits inside a note-to-draft anchor and number outside crosses the anchor's edge, though its number alone does not.
+      const hostile = placeOfSpan(scanned, first ? reference.wordStart : found.start, prefixEnd, reference.place);
       if (hostile) {
         warn(AUTO_XREF_UNLINKED_CODE, `it is the number of {% #${target.id} %}, but ${XREF_HOSTILE_PLACES[hostile]}.`, [target.id]);
         return;
@@ -275,7 +289,7 @@ export function planAutoCrossReferences(references: readonly AutoReferenceText[]
         edits.push({ ...span, replacement: form.tag, ...(line === undefined ? {} : { line }), text: scanned.text.slice(form.start, form.end), target: target.id });
         return;
       }
-      warn(AUTO_XREF_UNLINKED_CODE, `it is the number of {% #${target.id} %}, but formatting, a line break or a character escape splits it in the source, so create cannot put a field in its place; use {% xref to="${target.id}" /%}.`, [target.id]);
+      warn(AUTO_XREF_UNLINKED_CODE, `it is the number of {% #${target.id} %}, but formatting, a line break, a character escape or an HTML entity splits it in the source, so create cannot put a field in its place; use {% xref to="${target.id}" /%}.`, [target.id]);
     });
   }
   return { edits, warnings };

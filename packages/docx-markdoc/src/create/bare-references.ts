@@ -223,7 +223,9 @@ export type ScannedInline = {
   /** Spans of text inside a `[…]` fill-in under `fill-ins: brackets`, [start, end). */
   fillIns: Array<[number, number]>;
   /** Where each text node starts in `text`, its length, the breaks before it and, when found, where it starts in `plain`. */
-  pieces: Array<{ at: number; length: number; breaks: number; plain?: number }>;
+  pieces: Array<{ at: number; length: number; breaks: number; plain?: number; window?: [number, number] }>;
+  /** The region's text with backslash escapes resolved, which `sourceOffsets` maps to the source. */
+  plain: string;
   /** The source offset of each character of the region's escape-resolved text. */
   sourceOffsets: number[];
   first: number | undefined;
@@ -249,6 +251,8 @@ export function assembleInline(inline: MarkdocNode, index: SourceIndex, options:
   }
   // Text nodes and tags are found in order, so a text node is never found in an earlier tag's attributes.
   let cursor = 0;
+  // Where the search for each text node not found verbatim (an HTML entity) started.
+  const searchedFrom = new Map<number, number>();
   const locate = (content: string): number | undefined => {
     if (!content) return undefined;
     const at = plain.indexOf(content, cursor);
@@ -279,6 +283,7 @@ export function assembleInline(inline: MarkdocNode, index: SourceIndex, options:
       const content = String(node.attributes.content ?? '');
       const at = locate(content);
       pieces.push({ at: text.length, length: content.length, breaks: breaks.length, ...(at === undefined ? {} : { plain: at }) });
+      if (at === undefined && content) searchedFrom.set(pieces.length - 1, cursor);
       text += content;
     } else if (node.type === 'softbreak' || node.type === 'hardbreak') {
       breaks.push(text.length);
@@ -313,7 +318,18 @@ export function assembleInline(inline: MarkdocNode, index: SourceIndex, options:
     }
     if (depth > 0) fillIns.push([open, text.length]);
   }
-  return { text, breaks, anchors, fillIns, pieces, sourceOffsets, first: lineOf(inline), index };
+  // A text node not found verbatim lies after where its search started and before the next tag and the next node that
+  // was found. That window is kept when no other such node shares it, so a part of the node that is typed verbatim can
+  // still be found in it ({@link sourceSpanOf}).
+  const starts = [...searchedFrom.values()];
+  for (const [piece, from] of searchedFrom) {
+    if (starts.filter((start) => start === from).length > 1) continue;
+    const next = pieces.slice(piece + 1).find((entry) => entry.plain !== undefined);
+    const tagAt = plain.indexOf('{%', from);
+    const end = Math.min(tagAt === -1 ? plain.length : tagAt, next?.plain ?? plain.length);
+    pieces[piece]!.window = [from, end];
+  }
+  return { text, breaks, anchors, fillIns, pieces, plain, sourceOffsets, first: lineOf(inline), index };
 }
 
 /** The index of the last entry of an ascending list at or below `value` (`strict`: below), or -1. */
@@ -361,9 +377,25 @@ export function sourceSpanOf(scanned: ScannedInline, from: number, to: number): 
   let piece = lastAtOrBelow(scanned.pieces.map((entry) => entry.at), from);
   while (piece > 0 && scanned.pieces[piece]!.length === 0) piece -= 1;
   const holder = scanned.pieces[piece];
-  if (holder?.plain === undefined || to > holder.at + holder.length) return undefined;
-  const start = scanned.sourceOffsets[holder.plain + from - holder.at]!;
-  const end = scanned.sourceOffsets[holder.plain + to - 1 - holder.at]! + 1;
+  if (holder === undefined || to > holder.at + holder.length) return undefined;
+  let plainStart = holder.plain === undefined ? undefined : holder.plain + from - holder.at;
+  if (plainStart === undefined && holder.window) {
+    // The node holds an HTML entity, so it is not found verbatim: the text is found in the node's window when it occurs
+    // there as often as in the node, so each occurrence in the node is one typed verbatim, in the same order.
+    const needle = scanned.text.slice(from, to);
+    const occurrences = (haystack: string): number[] => {
+      const out: number[] = [];
+      for (let at = haystack.indexOf(needle); at !== -1; at = haystack.indexOf(needle, at + 1)) out.push(at);
+      return out;
+    };
+    const inNode = occurrences(scanned.text.slice(holder.at, holder.at + holder.length));
+    const inWindow = occurrences(scanned.plain.slice(...holder.window));
+    const which = inNode.indexOf(from - holder.at);
+    if (which !== -1 && inNode.length === inWindow.length) plainStart = holder.window[0] + inWindow[which]!;
+  }
+  if (plainStart === undefined) return undefined;
+  const start = scanned.sourceOffsets[plainStart]!;
+  const end = scanned.sourceOffsets[plainStart + (to - from) - 1]! + 1;
   let read = '';
   for (let at = start; at < end; at += 1) {
     if (scanned.index.source[at] === '\\' && at + 1 < end && ASCII_PUNCTUATION.test(scanned.index.source[at + 1]!)) at += 1;

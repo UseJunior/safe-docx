@@ -822,8 +822,10 @@ word checks hold the fields to the source as for a hand-written xref.
 | `Schedule 2.01` | the word as text, then a `number="bare"` field to Section 2.01 |
 | `Section 2.01` for a run-in section, `Section 2` for a list item | the word as text, then a full-number field |
 
-- **Another document.** A reference followed by "of" and anything but "this"
-  stays text, with no warning: `Section 3.02 of the Master Agreement`,
+- **Another document.** A reference followed by "of" (after any run of
+  spaces or a line break) and anything but "this" stays text, with no
+  warning; a number list reads on to its "of" even past a member that is
+  not itself a reference (`Sections 1.01 and 1.02–1.03 of the Code`): `Section 3.02 of the Master Agreement`,
   `Article 9 of the UCC`, `Sections 1.01 and 1.02 of the Credit Agreement`,
   and `Section 2.01 and 2.02 of the Credit Agreement` (after a singular word,
   only the first number of such a list is ever linked). "of this" is this
@@ -846,7 +848,8 @@ word checks hold the fields to the source as for a hand-written xref.
   text and prints `warning XREF_AUTO_UNLINKED` with the reason: in a heading
   listed by `{% toc /%}`, in a target a `show="text"` xref shows, across a
   note-to-draft anchor's edge, in a `[bracketed]` fill-in under `fill-ins:
-  brackets`, split by formatting or an escape (`Section 2.*01*`), with several
+  brackets`, split by formatting, an escape or an HTML entity
+  (`Section 2.*01*`, `Section 1&#46;01`), with several
   targets, a plain list's `2(b)` (which LibreOffice shows as `2.(b)`), or
   where validation refuses the field. No warning fails the build. An undotted
   number with no target (`Section 2`, `Article 9`) and a Schedule number no
