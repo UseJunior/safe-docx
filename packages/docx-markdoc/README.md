@@ -1017,7 +1017,8 @@ package, determinism, read-back and brownfield-import checks:
   defined term `(the "Lookback Date")` read back as `"` and `Lookback` (a
   straight mark looks the same opening or closing, so only its spelling and
   position count). A piece other than the last that is followed by a space
-  before its line ends is not rejoined.
+  before its line ends is not rejoined, and on one page neither is one whose
+  next piece follows a blank line or a space at the start of its line.
   Such a wrap can also cross one page break, past the next page's footer
   region, when no repeated table header starts that page, the word holds no
   footnote number and it neither starts nor ends a section or the document
@@ -1025,7 +1026,28 @@ package, determinism, read-back and brownfield-import checks:
   not to another spelled the same); the joined word counts on the page where
   it starts. A stray dash, or one whose joined form is not that source word,
   still fails, and so does a word whose fragment the alignment matched to a
-  neighbouring word spelled the same. The certificate's `pdf.words.limitations` states what the comparison cannot
+  neighbouring word spelled the same. `pdftotext -raw` shows no gap between
+  paragraphs, so a word split across two paragraphs right after a dash also
+  reads as a wrap; paragraphs are checked in the DOCX, not in the PDF. Nor
+  does the raw text show where a page's body ends and its footnote area
+  begins: a word that ends the body and also opens a continued note reads
+  the same printed once in each as printed twice in the body with the note
+  missing it. A note word wraps the same ways
+  inside a page's footnote area (`Fully-` then `Diluted`, for
+  `Fully-Diluted`); there the pieces are joined, and listed under
+  `knownGenerated.wrappedHyphens`, when each piece but the last ends its raw
+  line and they spell exactly the note word the area must show next. A
+  page's last body words can spell the words its footnote area continues
+  with, exactly or wrapped, and the area read first then takes them. When the
+  comparison fails it is repeated, breadth first and up to 16 readings: with
+  no join in any footnote area, then with one page's area at another start
+  that also spells to the page end and opens a raw line (LibreOffice sets
+  the area below the body), or empty, then with such starts on two pages,
+  and so on: first the pages nearest at or before the first page with
+  unexplained extra words, then the pages after it, in page order (all
+  pages in page order when there are none). A repeat counts only if it
+  passes, so a PDF that needs more readings still fails. A note word wrapped from one page's footnote area onto the next
+  page's still fails. The certificate's `pdf.words.limitations` states what the comparison cannot
   catch.
 - **Footnotes.** Each note read back from `word/footnotes.xml`, and where
   its reference sits, must match the source, with a negative control. The
