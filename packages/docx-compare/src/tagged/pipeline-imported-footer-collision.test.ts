@@ -14,7 +14,7 @@
  * @see https://github.com/UseJunior/safe-docx/issues/1797
  */
 
-import { describe, expect } from 'vitest';
+import { describe, expect, vi } from 'vitest';
 import { DocxArchive } from '@usejunior/docx-core';
 import { COMPLETE_PAGE_FIELD, buildDocxFromBodyXml, resultText } from '../testing/ooxml-fixtures.js';
 import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
@@ -100,6 +100,21 @@ async function buildPackage(options: {
   return archive.save();
 }
 
+/** The two-renderer pair: the original's footer is copied aside on import. */
+async function collidingPair(): Promise<{ original: Buffer; revised: Buffer }> {
+  return {
+    original: await buildPackage({
+      relationshipId: 'rIdFooterA',
+      footer: footerXml(resultText('- ') + COMPLETE_PAGE_FIELD),
+      exhibit: { relationshipId: 'rIdFooterB' },
+    }),
+    revised: await buildPackage({
+      relationshipId: 'rId2',
+      footer: footerXml(COMPLETE_PAGE_FIELD),
+    }),
+  };
+}
+
 describe('imported footer under a collision name', () => {
   test.openspec('[SDX-ANC-EVIDENCE-04] Created parts and collision outcomes have defined provenance')(
     'publishes when the original footer is copied aside, keeping both PAGE fields',
@@ -109,15 +124,7 @@ describe('imported footer under a collision name', () => {
       let result!: Awaited<ReturnType<typeof compareDocuments>>;
 
       await given('an original whose footer has its own relationship id and text, under the revised footer name', async () => {
-        original = await buildPackage({
-          relationshipId: 'rIdFooterA',
-          footer: footerXml(resultText('- ') + COMPLETE_PAGE_FIELD),
-          exhibit: { relationshipId: 'rIdFooterB' },
-        });
-        revised = await buildPackage({
-          relationshipId: 'rId2',
-          footer: footerXml(COMPLETE_PAGE_FIELD),
-        });
+        ({ original, revised } = await collidingPair());
       });
 
       await when('the two documents are compared', async () => {
@@ -140,6 +147,52 @@ describe('imported footer under a collision name', () => {
         const accepted = await shownFooterSlots(redline, acceptAllChanges);
         expect(rejected[0]).toBe('0:default="- 1" fields=[PAGE]');
         expect(accepted).toEqual(['0:default="1" fields=[PAGE]']);
+      });
+    },
+  );
+
+  test.openspec('[SDX-ANC-EVIDENCE-01] Selected header and footer source inventories match exactly')(
+    'still refuses when the copied-aside footer loses its PAGE field during assembly',
+    async ({ given, when, then }: AllureBddContext) => {
+      let pair!: { original: Buffer; revised: Buffer };
+      let outcome!: Promise<unknown>;
+
+      await given('the two-renderer pair, with assembly writing the copied-aside footer without its PAGE field', async () => {
+        pair = await collidingPair();
+        const setFile = DocxArchive.prototype.setFile;
+        vi.spyOn(DocxArchive.prototype, 'setFile').mockImplementation(function (
+          this: DocxArchive,
+          path: string,
+          content: string | Uint8Array,
+          options?: { date?: Date },
+        ) {
+          if (path !== 'word/footer1_merged1.xml') return setFile.call(this, path, content, options);
+          const xml = typeof content === 'string' ? content : Buffer.from(content).toString('utf8');
+          return setFile.call(this, path, xml.replace(COMPLETE_PAGE_FIELD, resultText('1')), options);
+        });
+      });
+
+      await when('the two documents are compared', () => {
+        outcome = compareDocuments(pair.original, pair.revised, COMPARE_OPTIONS);
+        outcome.catch(() => undefined);
+      });
+
+      await then('the comparison refuses at the copied-aside footer field', async () => {
+        try {
+          await expect(outcome).rejects.toMatchObject({
+            code: 'ANCILLARY_STORY_UNSAFE',
+            issues: [expect.objectContaining({
+              code: 'FIELD_RANGE_MISSING',
+              locator: expect.objectContaining({
+                locatorType: 'field_range',
+                normalizedPartPath: 'word/footer1_merged1.xml',
+                instructionKind: 'PAGE',
+              }),
+            })],
+          });
+        } finally {
+          vi.restoreAllMocks();
+        }
       });
     },
   );
