@@ -290,6 +290,29 @@ export function straightenTypedQuotes(context: string, start: number, text: stri
   return out;
 }
 
+/** Stand-ins, between straightening and escaping, for straight quotes typed in Word: see {@link keptStraight}. */
+const KEPT_STRAIGHT = { '"': '\uE002', "'": '\uE003' } as const;
+
+/**
+ * `straightened` (new text with the rule's curly quotes written straight) with each quote that `typed` holds straight
+ * replaced by a stand-in, so that once the text is escaped {@link literalStraightQuotes} writes it in a
+ * `{% literal %}`: the build would otherwise curl it. `typed` as straightened if it holds a stand-in itself.
+ */
+export function keptStraight(typed: string, straightened: string): string {
+  if (typed.includes(KEPT_STRAIGHT['"']) || typed.includes(KEPT_STRAIGHT["'"])) return straightened;
+  let out = '';
+  for (let index = 0; index < straightened.length; index += 1) {
+    const char = typed[index]!;
+    out += isStraightQuote(char) ? KEPT_STRAIGHT[char] : straightened[index]!;
+  }
+  return out;
+}
+
+/** Escaped source text with each {@link keptStraight} stand-in written as its straight quote in a `{% literal %}`. */
+export function literalStraightQuotes(escaped: string): string {
+  return escaped.replace(/[\uE002\uE003]+/gu, (run) => `{% literal %}${run.replaceAll(KEPT_STRAIGHT['"'], '"').replaceAll(KEPT_STRAIGHT["'"], "'")}{% /literal %}`);
+}
+
 /** Whether `text` holds a straight quote. */
 export function holdsStraightQuote(text: string): boolean {
   return text.includes('"') || text.includes("'");

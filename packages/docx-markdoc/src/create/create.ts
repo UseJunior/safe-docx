@@ -748,8 +748,11 @@ function holdsOtherSpelling(view: string, folded: string, needle: string, allowe
   return false;
 }
 
-/** Raw XML with each character reference or entity for a straight quote written as the quote. */
-const decodeQuoteReferences = (raw: string): string => raw.replace(/&(?:quot|#34|#x22);/giu, '"').replace(/&(?:apos|#39|#x27);/giu, "'");
+/** Raw XML with each entity or character reference for a straight or curly quote written as the quote itself. */
+const decodeQuoteReferences = (raw: string): string => raw
+  .replace(/&quot;/giu, '"')
+  .replace(/&apos;/giu, "'")
+  .replace(/&#(?:0*(34|39|8216|8217|8220|8221)|[xX]0*(22|27|2018|2019|201[cdCD]));/gu, (_, decimal: string | undefined, hex: string | undefined) => String.fromCodePoint(decimal === undefined ? Number.parseInt(hex!, 16) : Number(decimal)));
 
 /**
  * The parts (by name) whose text, attribute values or raw XML hold one of `texts`. With `quotesFolded` (smart

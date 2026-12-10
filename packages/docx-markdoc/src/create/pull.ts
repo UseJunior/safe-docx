@@ -9,7 +9,7 @@ import { keptWithNextBeforeStyle } from './keep-next-rules.js';
 import { readPullDocx, type PullDocx, type PullParagraph, type PullStory } from './pull-docx.js';
 import { readCreatedDocx } from './readback.js';
 import { sourceHasNotes } from './notes.js';
-import { curlQuote, holdsStraightQuote, shownBefore, smartQuotesOn, straightQuoteOf, straightenTypedQuotes } from './smart-quotes.js';
+import { curlQuote, holdsStraightQuote, keptStraight, literalStraightQuotes, shownBefore, smartQuotesOn, straightQuoteOf, straightenTypedQuotes } from './smart-quotes.js';
 import { buildSourceMap, lineStartsOf, type SourceHolder, type SourceMap, type SourceParagraph, type SourcePiece } from './pull-source.js';
 import {
   PARAGRAPH_LAYOUT_FIRST_LINE_INDENTS,
@@ -837,20 +837,21 @@ function planHunk(
   };
   const depth = (id: number) => chain(id).length;
   // The text written for inserted[from, to) in `holder`: a {% literal %} and an attribute value are written as typed,
-  // since create does not curl them; elsewhere a straight quote typed in Word is written as typed and reported.
+  // since create does not curl them; elsewhere a straight quote typed in Word is kept straight in a {% literal %}
+  // (see `escape`) and reported, since the build would curl it.
   const written = (holder: number, from = 0, to = inserted.length): string => {
     const verbatim = chain(holder).some((candidate) => candidate.kind === 'literal' || candidate.kind === 'attribute');
     if (!smartQuotes || verbatim) return inserted.slice(from, to);
-    const text = straightened.slice(from, to);
     if (holdsStraightQuote(inserted.slice(from, to))) {
-      notes.push({ code: 'PULL_STRAIGHT_QUOTE', message: `the new text "${inserted.slice(from, to).trim()}" holds a straight quote, which the style profile's smartQuotes curls when the source is built; it is written as typed (wrap it in {% literal %} to keep it straight)` });
+      notes.push({ code: 'PULL_STRAIGHT_QUOTE', message: `the new text "${inserted.slice(from, to).trim()}" holds a straight quote, which the style profile's smartQuotes would curl; it is written in {% literal %} to keep it straight` });
     }
-    return text;
+    return keptStraight(inserted.slice(from, to), straightened.slice(from, to));
   };
   const escape = (holder: number, at: number, text: string, end = at) => {
     if (holderById.get(holder)?.kind === 'attribute') return escapeAttribute(text);
     const escaped = escapeInline(text, atLineStart(source, at));
-    return paragraph.kind === 'laid-out' ? tabsAtLineEdges(escaped, source, at, end) : escaped;
+    const laidOut = paragraph.kind === 'laid-out' ? tabsAtLineEdges(escaped, source, at, end) : escaped;
+    return smartQuotes ? literalStraightQuotes(laidOut) : laidOut;
   };
   const notFormatted = (holder: number) => {
     const format = holderFormat(paragraph, built, holder);
@@ -1013,10 +1014,11 @@ function addedInline(paragraph: PullParagraph, notes: PullDiagnostic[], where: s
   let out = '';
   let index = 0;
   // Under smart quotes (#1801) each quote the rule would curl where it stands is written straight, as for new text in
-  // a paragraph; a straight quote typed in Word is written as typed and reported, since the build curls it.
-  const text = smartQuotes ? straightenTypedQuotes(paragraph.text, 0, paragraph.text, fieldEnds(paragraph)) : paragraph.text;
+  // a paragraph; a straight quote typed in Word is kept straight in a {% literal %} and reported, since the build would
+  // curl it.
+  const text = smartQuotes ? keptStraight(paragraph.text, straightenTypedQuotes(paragraph.text, 0, paragraph.text, fieldEnds(paragraph))) : paragraph.text;
   if (smartQuotes && holdsStraightQuote(paragraph.text)) {
-    notes.push({ code: 'PULL_STRAIGHT_QUOTE', message: `${where} holds a straight quote, which the style profile's smartQuotes curls when the source is built; it is written as typed (wrap it in {% literal %} to keep it straight)` });
+    notes.push({ code: 'PULL_STRAIGHT_QUOTE', message: `${where} holds a straight quote, which the style profile's smartQuotes would curl; it is written in {% literal %} to keep it straight` });
   }
   while (index < text.length) {
     const format = paragraph.formats[index] ?? '';
@@ -1037,7 +1039,7 @@ function addedInline(paragraph: PullParagraph, notes: PullDiagnostic[], where: s
     out += escapeInline(trailing, false);
     index = end;
   }
-  return out;
+  return smartQuotes ? literalStraightQuotes(out) : out;
 }
 
 /**
@@ -1210,9 +1212,12 @@ function lineDeletion(source: string, starts: readonly number[], [first, end]: [
 }
 
 /** Markup skeleton of a source: every node's type, tag and attributes, with adjacent text merged. */
-function skeleton(source: string): string {
+function skeleton(source: string, quoteLiteralsAsText = false): string {
   const walk = (node: MarkdocNode): string => {
     if (node.type === 'text' || node.type === 'softbreak') return 'T';
+    // Under smart quotes (#1801) pull keeps a straight quote typed in Word in a {% literal %} of its own: text, not markup.
+    if (quoteLiteralsAsText && node.type === 'tag' && node.tag === 'literal' && node.children.length > 0
+      && node.children.every((child) => child.type === 'text' && /^["']+$/u.test(String(child.attributes.content)))) return 'T';
     // A signer's name and date are text pull edits in place; their values are not markup.
     const attributes = Object.entries(node.attributes)
       .filter(([key]) => key !== 'content')
@@ -2066,7 +2071,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
       return `the source would read back ${quote(got[at] ?? '(nothing)')} where ${quote(want[at] ?? '(nothing)')} is expected`;
     }
     if (JSON.stringify(projectedStories(lowered.projection)) !== JSON.stringify(stories)) return 'the running text would change';
-    if (plan?.keepsSkeleton && skeleton(candidate) !== skeleton(current)) return 'the edit would change the markup around it';
+    if (plan?.keepsSkeleton && skeleton(candidate, smartQuotes) !== skeleton(current, smartQuotes)) return 'the edit would change the markup around it';
     return undefined;
   };
   // Each plan's splices are in the original source's offsets: they are moved past the splices already applied, and a

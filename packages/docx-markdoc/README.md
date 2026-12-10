@@ -2523,9 +2523,10 @@ build pulls with no change and the source keeps its straight quotes. New
 text typed in Word is written with each curly quote that the rule would make
 at that place as a straight quote, so the source stays straight; a curly
 quote the rule would not make there (a `’90s` typed with care) is kept as
-typed, and rebuilds as typed. A straight quote typed in Word is written as
-typed and reported as `PULL_STRAIGHT_QUOTE`, since the build would curl it;
-wrap it in `{% literal %}` to keep it straight. Text going into a
+typed, and rebuilds as typed. A straight quote typed in Word, which the
+build would curl, is kept straight: it is written in a `{% literal %}` of its
+own (`{% literal %}"{% /literal %}`) and reported as `PULL_STRAIGHT_QUOTE`.
+Text going into a
 `{% literal %}` or an attribute value is written as typed. An edit that
 changes the character before a quote it keeps, so that the rule would curl
 the source's straight quote the other way (deleting the space in `said

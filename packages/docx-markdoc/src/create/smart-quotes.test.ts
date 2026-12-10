@@ -339,6 +339,7 @@ describe('Traceability: curly quotes from the style profile', () => {
         '<w:p><w:r><w:t>"Displayed phrase here" \u201cAdditional words here\u201d.</w:t></w:r></w:p>',
         '<w:p><w:bookmarkStart w:id="999" w:name="&quot;Displayed phrase here&quot; \u201cAdditional words here\u201d."/></w:p>',
         '<!--&quot;Displayed phrase here&#34; \u201cAdditional words here\u201d.-->',
+        '<!--&#0034;Displayed phrase here&#x22; &#8220;Additional words here&#x201D;.-->',
       ]) {
         const zip = await JSZip.loadAsync(nestedBuilt.docx);
         zip.file('word/document.xml', (await zip.file('word/document.xml')!.async('string')).replace('</w:body>', `${markup}</w:body>`));
@@ -366,12 +367,30 @@ describe('Traceability: curly quotes from the style profile', () => {
       expect(pulled.complete).toBe(true);
       expect(pulled.pulledSource).toBe(SOURCE.replace('sold "as is"', 'sold "where is" and the Buyer\'s ’90s'));
 
-      // A straight quote typed in Word is written as typed and reported: the build curls it.
+      // A straight quote typed in Word is kept straight in a {% literal %} and reported: the build would curl it.
       const straight = await editText(base.docx, 'sold “as is”', 'sold "as is"');
       const reported = await pullCreationEdits({ source: SOURCE, profile: PROFILE, base, edited: straight });
-      expect(reported.diagnostics.map((diagnostic) => diagnostic.code)).toEqual(['PULL_STRAIGHT_QUOTE', 'PULL_STRAIGHT_QUOTE', 'PULL_EDIT_NOT_VERIFIED']);
-      expect(reported.complete).toBe(false);
-      expect(reported.pulledSource ?? SOURCE).toBe(SOURCE);
+      expect(reported.diagnostics.map((diagnostic) => diagnostic.code)).toEqual(['PULL_STRAIGHT_QUOTE', 'PULL_STRAIGHT_QUOTE']);
+      expect(reported.changes.every((change) => change.applied)).toBe(true);
+      expect(reported.pulledSource).toBe(SOURCE.replace('sold "as is"', 'sold {% literal %}"{% /literal %}as is{% literal %}"{% /literal %}'));
+      const inserted = await editText(base.docx, 'sold “as is”', 'sold “as is” on "new" terms');
+      const insertedPulled = await pullCreationEdits({ source: SOURCE, profile: PROFILE, base, edited: inserted });
+      expect(insertedPulled.diagnostics.map((diagnostic) => diagnostic.code)).toEqual(['PULL_STRAIGHT_QUOTE']);
+      const rebuilt = await createDocumentFromMarkdoc(insertedPulled.pulledSource!, { profile: PROFILE });
+      expect(rebuilt.readback.paragraphs.join('\n')).toContain('sold “as is” on "new" terms');
+      // A new paragraph typed with straight quotes keeps them too.
+      const added = await withPart(base.docx, 'word/document.xml', (document) => {
+        const paragraph = elements(document, 'p').find((p) => elements(p, 't').some((t) => (t.textContent ?? '').includes('sold “as is”')))!;
+        const copy = paragraph.cloneNode(true) as Element;
+        const texts = elements(copy, 't');
+        texts.forEach((t, index) => { t.textContent = index === 0 ? 'A "plain" paragraph.' : ''; });
+        paragraph.parentNode!.insertBefore(copy, paragraph.nextSibling);
+      });
+      const addedPulled = await pullCreationEdits({ source: SOURCE, profile: PROFILE, base, edited: added });
+      expect(addedPulled.diagnostics.map((diagnostic) => diagnostic.code)).toEqual(['PULL_STRAIGHT_QUOTE']);
+      expect(addedPulled.changes.every((change) => change.applied)).toBe(true);
+      const addedRebuilt = await createDocumentFromMarkdoc(addedPulled.pulledSource!, { profile: PROFILE });
+      expect(addedRebuilt.readback.paragraphs).toContain('A "plain" paragraph.');
 
       // An edit that changes how a kept quote reads: the quote keeps what the DOCX shows, written curly in the source.
       const joined = await editText(base.docx, 'sold \u201cas is\u201d', 'sold\u201cas is\u201d');
