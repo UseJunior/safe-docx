@@ -1012,8 +1012,9 @@ package, determinism, read-back and brownfield-import checks:
   holds a word with a letter or digit and ends in tokens holding none is
   read with each of those tokens put back among the line's other words by
   the left edge of its own box, when the line's other words run left to
-  right without overlapping (they keep their order) and the token stands on
-  their line and overlaps none of them nor another such token. The line keeps any space at either end, and the certificate
+  right without overlapping (they keep their order) and the token has a box
+  of its own, stands on their line and overlaps none of them nor another
+  such token. The line keeps any space at either end, and the certificate
   lists it under `knownGenerated.movedGlyphs`. Every other line is read as
   is, so a glyph whose box stands elsewhere than the source puts it fails,
   and row order is read from the raw text, as for every line. A glyph drawn

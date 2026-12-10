@@ -493,6 +493,17 @@ describe('Traceability: independent round-trip oracle for created documents', ()
       const stacked: SourceProjection = { body: [{ text: 'Alpha + * Beta' }], footers: [null] };
       const stackedBoxes = [['Alpha', 0, 30], ['Beta', 60, 90], ['+', 40, 50], ['*', 42, 48]].map(([word, xMin, xMax]) => ({ word: word as string, xMin: xMin as number, xMax: xMax as number, yMin: 0, yMax: 12 }));
       expect(comparePdfWords(stacked, ['Alpha Beta + *'], undefined, { wordBoxes: [stackedBoxes] })).toMatchObject({ passed: false, knownGenerated: { movedGlyphs: [] } });
+      // A glyph token made of several boxes (here "+*" from two glyphs printed over each other, a real PDF built for
+      // #1819) is never moved, and narrow boxes starting at one point overlap however thin they are.
+      const overprinted: SourceProjection = { body: [{ text: 'Alpha +* Beta' }], footers: [null] };
+      const overprintBoxes = [['Alpha', 72, 102.684], ['Beta', 160, 184.684], ['+', 120, 120.3504], ['*', 120, 120.2334]].map(([word, xMin, xMax]) => ({ word: word as string, xMin: xMin as number, xMax: xMax as number, yMin: 83.384, yMax: 94.484 }));
+      expect(comparePdfWords(overprinted, ['Alpha Beta +*'], undefined, { wordBoxes: [overprintBoxes] })).toMatchObject({ passed: false, knownGenerated: { movedGlyphs: [] } });
+      const thin: SourceProjection = { body: [{ text: 'Alpha + * Beta' }], footers: [null] };
+      expect(comparePdfWords(thin, ['Alpha Beta + *'], undefined, { wordBoxes: [overprintBoxes] })).toMatchObject({ passed: false, knownGenerated: { movedGlyphs: [] } });
+      // Many trailing glyphs are placed in time.
+      const many = Array.from({ length: 4000 }, (_, at) => `w${at}`);
+      const manyBoxes = [...many.map((word, at) => ({ word, xMin: at * 20, xMax: at * 20 + 8, yMin: 0, yMax: 12 })), ...many.map((_, at) => ({ word: '+', xMin: at * 20 + 10, xMax: at * 20 + 16, yMin: 0, yMax: 12 }))];
+      expect(comparePdfWords({ body: [{ text: many.map((word) => `${word} +`).join(' ') }], footers: [null] }, [`${many.join(' ')} ${many.map(() => '+').join(' ')}`], undefined, { wordBoxes: [manyBoxes] }).passed).toBe(true);
       // Trailing glyphs reordered among themselves only are put in their boxes' order too.
       const suffix: SourceProjection = { body: [{ text: 'Alpha Beta + *' }], footers: [null] };
       expect(comparePdfWords(suffix, ['Alpha Beta * +'], undefined, { wordBoxes: [boxes([['Alpha Beta * +', 'Alpha Beta + *']])] })).toMatchObject({ passed: true, knownGenerated: { movedGlyphs: [{ placed: 'Alpha Beta + *' }] } });
