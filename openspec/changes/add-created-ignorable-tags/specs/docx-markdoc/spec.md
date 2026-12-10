@@ -28,7 +28,9 @@ spaces or tabs where markers were removed SHALL be removed when a line that is
 not blank stands on each side of it, and as many empty lines SHALL be added
 after the smallest Markdown block holding the line before the run; a run next
 to a blank line, the start or the end of the source, or after a line no block
-holds SHALL be left as empty lines. The stripped source SHALL therefore have
+holds SHALL be left as empty lines, and every run SHALL be left as empty lines
+when the source with the runs removed would not read the same as the source
+(below) while the source with them left empty would. The stripped source SHALL therefore have
 the same number of lines as the source, and no empty paragraph SHALL be
 written. The build SHALL be byte-identical to the build of the stripped
 source. The tags SHALL be removed before every other reader of the source:
@@ -47,8 +49,8 @@ other tags and their attributes, headings, list items, links, images, rules,
 line breaks and inline formatting, with paragraph and list boundaries and
 whitespace beside them not compared). Otherwise none SHALL be removed. An
 unclosed or mismatched pair SHALL therefore fail as a Markdoc parse error; a
-removal that would turn text into frontmatter, a link definition or a list
-marker, or a tag Markdoc reads inside a code fence, SHALL leave the tags in
+removal that would turn text into frontmatter or a link definition, or a tag
+Markdoc reads inside a code fence, SHALL leave the tags in
 the source, and each tag validation reaches SHALL fail with
 `IGNORABLE_TAG_UNREAD`. A tag inside a code span, after a backslash escape or
 in the frontmatter SHALL not be read as a tag.
@@ -68,7 +70,7 @@ the pull is complete nor its exit code.
 #### Scenario: [SDX-MDOC-XTAG-02] the whitespace around a removed tag follows one rule and line numbers are kept
 - **GIVEN** tags between words with and without spaces, at the start and end of lines, before a hard break, on lines of their own inside and between paragraphs, after a heading and inside a list item, side by side, paired, spanning a CRLF line break, with CRLF line endings and before an error
 - **WHEN** they are removed
-- **THEN** `word {% x-a /%} word` and `word {% x-a /%}word` SHALL read `word word`, `word{% x-a /%}word` SHALL read `wordword`, a hard break SHALL stay, a line of tags between two lines of text SHALL join them into one paragraph or list item, and each SHALL build exactly as its stripped source
+- **THEN** `word {% x-a /%} word` and `word {% x-a /%}word` SHALL read `word word`, `word{% x-a /%}word` SHALL read `wordword`, a hard break SHALL stay, a line of tags between two lines of text SHALL join them into one paragraph or list item, one between two quotes or before a `2.` list item SHALL be left empty, and each SHALL build exactly as its stripped source
 - **AND** backticks in two headings SHALL stay text, and the error SHALL name its line in the source as written
 
 #### Scenario: [SDX-MDOC-XTAG-03] x- tags are accepted everywhere text is and every reader of the source sets them aside
@@ -81,7 +83,7 @@ the pull is complete nor its exit code.
 - **GIVEN** a paired tag around formatting and an xref, a tag with attributes of every kind, `{% xreff to="a" /%}` inline and at block level, `{% x-_a /%}`, an unclosed and a mismatched pair, an escaped tag, a tag in a code span and one in a code fence
 - **WHEN** each is created
 - **THEN** the paired content SHALL be kept, the attributes SHALL not be checked, `xreff` and `x-_a` SHALL fail as unsupported, and the unclosed and mismatched pairs SHALL fail as Markdoc parse errors
-- **AND** a removal that would turn text into frontmatter, a link definition or a list marker SHALL remove nothing and fail with `IGNORABLE_TAG_UNREAD`, the escaped and code-span tags SHALL stay text, and the fence SHALL leave every tag in place and fail with `IGNORABLE_TAG_UNREAD`
+- **AND** a removal that would turn text into frontmatter or a link definition SHALL remove nothing and fail with `IGNORABLE_TAG_UNREAD`, the escaped and code-span tags SHALL stay text, and the fence SHALL leave every tag in place and fail with `IGNORABLE_TAG_UNREAD`
 
 #### Scenario: [SDX-MDOC-XTAG-05] pull leaves the tags out of a pulled source and says so
 - **GIVEN** a build of the issue's sample

@@ -247,7 +247,8 @@ function removeMarkers(source: string, markers: readonly Marker[]): { text: stri
  * Join each run of lines left holding nothing but the removed markers (between two lines that are not blank) to
  * the text around it, as the source reads without them: the lines are removed, and as many empty lines are put
  * at the end of the block the line before them belongs to, so every later block keeps its line number. A run
- * after a blank line, before one, or after a line no block holds (the frontmatter) is left as empty lines.
+ * after a blank line, before one, or after a line no block holds (the frontmatter) is left as empty lines, and so
+ * is every run when joining would change how the source reads (two block quotes either side become one).
  */
 function joinMarkerLines(text: string, markedLines: ReadonlySet<number>): string {
   const lines = text.split('\n');
@@ -259,21 +260,41 @@ function joinMarkerLines(text: string, markedLines: ReadonlySet<number>): string
     if (from > 0 && index + 1 < lines.length && !isBlankLine(lines[from - 1]!) && !isBlankLine(lines[index + 1]!)) runs.push({ from, to: index + 1 });
   }
   if (runs.length === 0) return text;
-  const kept = lines.filter((_line, index) => !runs.some((run) => index >= run.from && index < run.to));
+  const removed = new Uint8Array(lines.length);
+  for (const run of runs) removed.fill(1, run.from, run.to);
+  const kept = lines.filter((_line, index) => removed[index] === 0);
   // Where each run's empty lines go, read from the tokens of the joined text: after the smallest block holding the
-  // line before the run.
-  const blocks = new Markdoc.Tokenizer().tokenize(kept.join('\n')).flatMap((token) => (token.map ? [token.map as [number, number]] : []));
-  const inserts: { at: number; count: number }[] = [];
+  // line before the run. Each block's lines are visited once, for the lines a run needs.
+  const wanted = new Map<number, [number, number] | undefined>();
   let removedBefore = 0;
-  for (const run of runs) {
+  const befores = runs.map((run) => {
     const before = run.from - 1 - removedBefore;
-    const holder = blocks.filter(([start, end]) => start <= before && before < end).sort((a, b) => (a[1] - a[0]) - (b[1] - b[0]))[0];
-    inserts.push({ at: holder ? holder[1] : before + 1, count: run.to - run.from });
     removedBefore += run.to - run.from;
+    wanted.set(before, undefined);
+    return before;
+  });
+  for (const token of new Markdoc.Tokenizer().tokenize(kept.join('\n'))) {
+    const map = token.map as [number, number] | null;
+    if (!map) continue;
+    for (let line = map[0]; line < map[1]; line += 1) {
+      if (!wanted.has(line)) continue;
+      const held = wanted.get(line);
+      if (!held || map[1] - map[0] < held[1] - held[0]) wanted.set(line, map);
+    }
   }
-  const crlf = kept.some((line) => line.endsWith('\r'));
-  for (const insert of inserts.sort((a, b) => b.at - a.at)) kept.splice(insert.at, 0, ...Array.from({ length: insert.count }, () => (crlf ? '\r' : '')));
-  return kept.join('\n');
+  const inserts = new Map<number, number>();
+  runs.forEach((run, index) => {
+    const before = befores[index]!;
+    const at = wanted.get(before)?.[1] ?? before + 1;
+    inserts.set(at, (inserts.get(at) ?? 0) + run.to - run.from);
+  });
+  const empty = kept.some((line) => line.endsWith('\r')) ? '\r' : '';
+  const out: string[] = [];
+  for (let index = 0; index <= kept.length; index += 1) {
+    for (let count = inserts.get(index) ?? 0; count > 0; count -= 1) out.push(empty);
+    if (index < kept.length) out.push(kept[index]!);
+  }
+  return out.join('\n');
 }
 
 /** The last {@link removeIgnorableTags} result: create, its oracle and the CLI read one source several times. */
@@ -324,10 +345,17 @@ export function removeIgnorableTags(source: string): IgnorableTagRemoval {
   });
   if (!placed) return remember(unchanged);
   const removal = removeMarkers(source, markers);
-  const stripped = joinMarkerLines(removal.text, removal.markedLines);
   const before = Markdoc.parse(tokens);
-  const after = Markdoc.parse(stripped);
-  if (parseErrors(after) !== parseErrors(before) || reading(after) !== reading(before)) return remember(unchanged);
-  if ([...after.walk()].some((node) => node.type === 'tag' && isIgnorableTagName(node.tag))) return remember(unchanged);
+  const expected = { errors: parseErrors(before), reading: reading(before) };
+  const readsTheSame = (candidate: string) => {
+    const after = Markdoc.parse(candidate);
+    return parseErrors(after) === expected.errors && reading(after) === expected.reading
+      && ![...after.walk()].some((node) => node.type === 'tag' && isIgnorableTagName(node.tag));
+  };
+  // The lines left holding nothing are joined to the text around them; where that changes how the source reads
+  // (two quotes either side of the line become one), they are left as empty lines instead.
+  const joined = joinMarkerLines(removal.text, removal.markedLines);
+  const stripped = readsTheSame(joined) ? joined : joined !== removal.text && readsTheSame(removal.text) ? removal.text : undefined;
+  if (stripped === undefined) return remember(unchanged);
   return remember({ source: stripped, removed: markers.filter((marker) => marker.kind !== 'close').length });
 }

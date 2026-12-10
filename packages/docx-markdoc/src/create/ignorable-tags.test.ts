@@ -239,6 +239,12 @@ describe('ignorable x- tags in creation sources (#1800)', () => {
       // A tag line inside a paragraph or a list item leaves it one paragraph, as the source without the line reads.
       expect((await createDocumentFromMarkdoc('One.\n{% x-a /%}\nTwo.\n')).readback.paragraphs).toEqual(['One. Two.']);
       expect((await createDocumentFromMarkdoc('- First\n  {% x-a %}\n  Second\n  {% /x-a %}\n')).readback.paragraphs).toEqual(['First Second']);
+      // Where joining would change how the source reads (two quotes either side of the line would become one), the
+      // line is left empty instead.
+      expect(removed('> A\n{% x-a /%}\n> B\n')).toBe('> A\n\n> B\n');
+      expect((await createDocumentFromMarkdoc('> A\n{% x-a /%}\n> B\n')).readback.paragraphs).toEqual(['A', 'B']);
+      // So is a line whose join would make a list's "2." text of the paragraph before it.
+      expect(removed('Para.\n{% x-a /%}\n2. Item.\n')).toBe('Para.\n\n2. Item.\n');
       // Backticks in two headings are text, not a code span across them.
       expect((await createDocumentFromMarkdoc('## A ` {% x-a /%}\n## B `\n')).readback.paragraphs).toEqual(['A `', 'B `']);
 
@@ -319,8 +325,8 @@ describe('ignorable x- tags in creation sources (#1800)', () => {
       expect(await failure('Text {% x-a n= /%} here.\n')).toBeDefined();
 
       // A removal that would change how the rest of the source reads removes nothing: text that would become
-      // frontmatter, a link definition or a list marker is never dropped or reread.
-      for (const source of ['{% x-a %}---\ntitle: Keep this text\n---{% /x-a %}\n\nBody.\n', '{% x-a /%} [word]: somewhere\n\nBody.\n', 'Para.\n{% x-a /%}\n2. Item.\n']) {
+      // frontmatter or a link definition is never dropped.
+      for (const source of ['{% x-a %}---\ntitle: Keep this text\n---{% /x-a %}\n\nBody.\n', '{% x-a /%} [word]: somewhere\n\nBody.\n']) {
         expect(removeIgnorableTags(source), source).toEqual({ source, removed: 0 });
         expect(await failure(source), source).toMatchObject({ code: 'IGNORABLE_TAG_UNREAD' });
       }

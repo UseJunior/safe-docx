@@ -1063,8 +1063,10 @@ The Buyer may place orders. Each order is binding once accepted.
   - a line left holding nothing between two lines of text is removed, so the
     text around it reads as one paragraph or list item, as it would without
     the line, and an empty line is added after that block; a line left
-    holding nothing next to a blank line stays empty. No empty paragraph is
-    written.
+    holding nothing next to a blank line stays empty, and so do all such
+    lines when joining would change how the source reads (two quotes on
+    either side becoming one, a `2.` list item becoming paragraph text). No
+    empty paragraph is written.
 
   Line numbers in messages stay those of the source as written, except that
   the lines of a paragraph after a removed line read one line up.
@@ -1076,8 +1078,8 @@ The Buyer may place orders. Each order is binding once accepted.
   is still complete, and its exit code unchanged.
 - A tag inside a code span is not a tag. If the tags cannot all be removed
   without changing how the rest of the source reads (a tag Markdoc reads in a
-  code fence, or a removal that would turn text into frontmatter, a link
-  definition or a list), `create` removes none and reports each tag outside
+  code fence, or a removal that would turn text into frontmatter or a link
+  definition), `create` removes none and reports each tag outside
   the fence as `IGNORABLE_TAG_UNREAD`.
 
 Before anything is published, every build checks its own output. Besides the

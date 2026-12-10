@@ -67,7 +67,7 @@ export const CREATION_METADATA_KEY_RE = /^[xX]-[A-Za-z0-9][A-Za-z0-9_-]*:/u;
  * the source's tags to their text, or removing them would change how the rest of the source reads.
  */
 function ignorableTagUnread(tag: string): string {
-  return `'{% ${tag} %}' is an ignorable tag, but create could not remove the source's ignorable tags without changing how the rest of it reads (a tag in a code fence, or one whose removal turns text into frontmatter, a link definition or a list), so none was removed; move that tag beside text or onto a line between blank lines.`;
+  return `'{% ${tag} %}' is an ignorable tag, but create could not remove the source's ignorable tags without changing how the rest of it reads (a tag in a code fence, or one whose removal turns text into frontmatter or a link definition), so none was removed; move that tag beside text or onto a line between blank lines.`;
 }
 
 /** `header-align`, `footer-align` and `page-number-align` values. */
