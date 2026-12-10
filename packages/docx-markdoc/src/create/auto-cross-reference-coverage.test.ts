@@ -149,7 +149,7 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
         'Prepayment is made under either {% xref to="s-2-01" /%} or 2.02, as applicable, of the Credit Agreement.',
       );
       expect(linked('Under Exhibit A, Section 2.01 or 2.02 applies; under Schedule 4, Section 2.01 or 2.02 applies.')).toBe('Under Exhibit A, {% xref to="s-2-01" /%} or 2.02 applies; under Schedule 4, {% xref to="s-2-01" /%} or 2.02 applies.');
-      for (const lead of ['The following provisions of the purchase order continue after cancellation.', 'The following provisions of the data processing addendum survive termination.', 'The following provisions of the master confirmation survive early termination.', 'The terms of such instrument continue.', 'The following provisions of Seller\u2019s standard terms and conditions survive termination.', "The terms of Buyer's purchase order apply.", 'The following provisions of the parties\u2019 standard terms and conditions survive termination.']) {
+      for (const lead of ['The following provisions of the purchase order continue after cancellation.', 'The following provisions of the data processing addendum survive termination.', 'The following provisions of the master confirmation survive early termination.', 'The terms of such instrument continue.', 'The following provisions of Seller\u2019s standard terms and conditions survive termination.', "The terms of Buyer's purchase order apply.", 'The following provisions of the parties\u2019 standard terms and conditions survive termination.', 'The provisions of both parties\u2019 jointly issued standard terms identified below survive Closing.']) {
         const ordered = autoCrossReferencedSource(agreement([lead, '', 'Section 2.01 or 2.02 applies.'])).source;
         expect(ordered).toContain('\n\n{% xref to="s-2-01" /%} or 2.02 applies.');
       }
@@ -199,6 +199,8 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
       );
       expect(linked('Section 2.01 or 2.02 or 3.01 applies; Section 2.01 or 2.02 or Article III applies.')).toBe('{% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%} or {% xref to="s-3-01" number="bare" /%} applies; {% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%} or Article {% xref to="art-3" number="bare" /%} applies.');
       expect(linked('Under Seller\u2019s standard terms and conditions, Section 2.01 or 2.02 applies.')).toBe('Under Seller\u2019s standard terms and conditions, {% xref to="s-2-01" /%} or 2.02 applies.');
+      expect(linked('Subject to Seller\u2019s standard terms, Section 2.01 or 2.02 applies; subject to the cap, Section 2.01 or 2.02 applies.')).toBe('Subject to Seller\u2019s standard terms, {% xref to="s-2-01" /%} or 2.02 applies; subject to the cap, {% xref to="s-2-01" /%} or 2.02 applies.');
+      expect(linked('Subject to the cap, Section 2.01 or 2.02 applies.')).toBe('Subject to the cap, {% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%} applies.');
       // A title that gives the source of what follows names it for the whole document; a plain title does not.
       const sourced = autoCrossReferencedSource(agreement(['Section 2.01 or 2.02 applies.']).replace('# Sample Agreement', '# Survival under the Credit Agreement')).source;
       expect(sourced).toContain('\n{% xref to="s-2-01" /%} or 2.02 applies.');

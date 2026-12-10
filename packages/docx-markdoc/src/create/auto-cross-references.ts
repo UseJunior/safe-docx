@@ -302,24 +302,26 @@ function parenthesisDepths(text: string): Int32Array {
 
 /**
  * A phrase that gives a provision's source, followed by a definite noun phrase (#1824): "under the third amendment",
- * "pursuant to the court order", "as set out in such instrument", "under Seller's standard terms". Not "under this Agreement" or "under Section 2.01".
+ * "pursuant to the court order", "as set out in such instrument", "under Seller's standard terms"; "subject to" before a
+ * possessive only ("subject to Seller's standard terms", not "subject to the cap"). Not "under this Agreement" or
+ * "under Section 2.01".
  * Read in a citation's own text only, where most such phrases name a document; a phrase that names none ("under the
  * cap") leaves the text as it was read before #1824, the safe side.
  */
 const SOURCE_PHRASE_RE = new RegExp(
-  String.raw`(?<![\p{L}\p{M}])(?:under|pursuant[\s\p{Zs}]+to|in[\s\p{Zs}]+accordance[\s\p{Zs}]+with|governed[\s\p{Zs}]+by|(?:defined|set[\s\p{Zs}]+(?:out|forth)|provided|specified|described|contained|referred[\s\p{Zs}]+to)[\s\p{Zs}]+in)[\s\p{Zs}]+(?:(?:the|such|that|any|each|its|their)[\s\p{Zs}]+(?!(?:sections?|articles?|schedules?|this)(?![\p{L}\p{M}]))|[\p{L}\p{M}]+['\u2019]s?[\s\p{Zs}]+)\p{L}`,
+  String.raw`(?<![\p{L}\p{M}])subject[\s\p{Zs}]+to[\s\p{Zs}]+(?:(?:both|all|each|either|any|the|such|its|their)[\s\p{Zs}]+)?[\p{L}\p{M}]+['\u2019]s?[\s\p{Zs}]+\p{L}|(?<![\p{L}\p{M}])(?:under|pursuant[\s\p{Zs}]+to|in[\s\p{Zs}]+accordance[\s\p{Zs}]+with|governed[\s\p{Zs}]+by|(?:defined|set[\s\p{Zs}]+(?:out|forth)|provided|specified|described|contained|referred[\s\p{Zs}]+to)[\s\p{Zs}]+in)[\s\p{Zs}]+(?:(?:the|such|that|any|each|its|their)[\s\p{Zs}]+(?!(?:sections?|articles?|schedules?|this)(?![\p{L}\p{M}]))|(?:(?:both|all|each|either|any|the|such|its|their)[\s\p{Zs}]+)?[\p{L}\p{M}]+['\u2019]s?[\s\p{Zs}]+)\p{L}`,
   'iu',
 );
 
 /**
  * Provisions of a definite noun phrase (#1824): "the following provisions of the master confirmation survive", "the
- * terms of such instrument", "the provisions of Seller's standard terms"). Read in every block of a section, as a document noun is: the noun phrase most often names
+ * terms of such instrument", "the provisions of Seller's standard terms", "of both parties' standard terms"). Read in every block of a section, as a document noun is: the noun phrase most often names
  * the document whose numbers follow, in another block or the same one. Not "of this Agreement", "of Section 2.01" or
  * "of the Parties"; a phrase that names no document ("the terms of the cap") only leaves the section as it was read
  * before #1824, the safe side.
  */
 const PROVISIONS_OF_RE = new RegExp(
-  String.raw`(?<![\p{L}\p{M}])(?:provisions?|sections?|articles?|clauses?|paragraphs?|terms)[\s\p{Zs}]+of[\s\p{Zs}]+(?:the|such|that|any|each|its|their|[\p{L}\p{M}]+['\u2019]s?)[\s\p{Zs}]+(?!(?:sections?|articles?|schedules?|this|part(?:y|ies)|following|foregoing|preceding|same)(?![\p{L}\p{M}'\u2019]))\p{L}`,
+  String.raw`(?<![\p{L}\p{M}])(?:provisions?|sections?|articles?|clauses?|paragraphs?|terms)[\s\p{Zs}]+of[\s\p{Zs}]+(?:(?:(?:both|all|each|either|any|the|such|its|their)[\s\p{Zs}]+)?[\p{L}\p{M}]+['\u2019]s?|the|such|that|any|each|its|their)[\s\p{Zs}]+(?!(?:sections?|articles?|schedules?|this|part(?:y|ies)|following|foregoing|preceding|same)(?![\p{L}\p{M}'\u2019]))\p{L}`,
   'iu',
 );
 

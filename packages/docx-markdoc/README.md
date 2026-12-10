@@ -859,7 +859,8 @@ word checks hold the fields to the source as for a hand-written xref.
   `side letter`, `addendum`, `annex` or `appendix` in any case, by
   the provisions, terms or sections of a definite or possessive noun
   phrase (`the following provisions of the master confirmation`, `of
-  Seller's standard terms`, `of the parties' standard terms`; not `of this
+  Seller's standard terms`, `of the parties' standard terms`, `of both
+  parties' standard terms`; not `of this
   Agreement`, `of Section 2.01` or `of the Parties`), by `Act`, `Code`, `Plan`,
   `Terms`, `Document`, `Certificate`, `Exhibit`, `Annex`, `Letter`,
   `Notice`, `Schedule`, `Debenture`, `Guarantee`, `Constitution` or
@@ -879,7 +880,8 @@ word checks hold the fields to the source as for a hand-written xref.
   row (`the Master Confirmation`) count too, and so does a source phrase
   before a definite or possessive noun phrase (`under the third amendment`,
   `pursuant to the court order`, `as set out in such instrument`, `under
-  Seller's standard terms`; not `under this
+  Seller's standard terms`; `subject to` before a possessive only,
+  `subject to Seller's standard terms`; not `under this
   Agreement` or `under Section 2.01`); words in a `{% literal %}` tag count.
   A Schedule citation (`schedule 2.01 or 2.02`) is always read as before,
   since a schedule may be an attachment with numbers of its own. A section, the blocks between
