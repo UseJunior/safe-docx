@@ -765,13 +765,103 @@ before it makes the output directory. The rules below apply to both flags.
   may hold an xref, so a reference wholly inside one gets markup like any
   other; one that crosses an anchor's edge gets none, since the field must
   sit wholly inside or outside the note.
-- Not matched: plural and range forms (`Sections 1.01 and 1.02`,
+- Not matched: plural and range forms (`Sections 1.01 and 1.02`, which
+  `auto-xref: true` links, below;
   `Section 1.01–1.02`), `§ 1.01`, `subsection 1.01`, and numbers that run on
   into a letter, a digit, `(`, a hyphen (ASCII, Unicode or non-breaking), an
   en dash or a minus sign (`Section 409A`, the Treasury Regulations citation
   `Section 1.704-1(b)(2)`), and the first end of a range through a dash of
   any kind, spaced or not (`Section 1.01 – 1.03`, `Article IV—VI`), or,
   after a clause suffix, to another clause (`Section 1.01(a) – (c)`).
+
+#### Linking typed references at build time (`auto-xref: true`)
+
+Frontmatter `auto-xref: true` (#1799) turns the typed references to this
+document's own parts into live cross-references when `create` builds, so a
+long agreement keeps its plain-text references in the source and still gets
+REF fields that follow renumbering. The source file is not changed. The key
+takes `true` or `false`; absent or `false`, nothing is linked and the build is
+byte-identical to the same source without the key.
+
+```markdoc
+---
+heading-numbers: legal
+auto-xref: true
+---
+# Sample Supply Agreement
+
+## ARTICLE I — Definitions
+
+### Section 1.01 Defined Terms.
+
+### Section 1.02 Interpretation.
+
+## ARTICLE II — Supply
+
+### Section 2.01 Orders.
+
+The Buyer may place orders under Section 2.01(a), subject to Sections 1.01, 1.02 and 2.01 and Articles I and II. Schedule 2.01 lists the products. Section 3.02 of the Master Agreement continues to apply, as does Section 1.01 of this Agreement.
+```
+
+The references are found as `--warn-on-bare-xref` finds them (the same text,
+the same words and numbers, the same places an xref cannot stand), plus
+plural and Schedule forms. Each one's target is the `{% #id %}` heading, list
+item or run-in paragraph whose number create computes for the field's cached
+result; a heading with a literal number (#1798) has its id (`s-2-01`,
+`art-2`) without one written by hand. A reference is linked only where the
+field shows exactly the typed text, so every paragraph reads the same with
+and without the key, and the read-back, round-trip, cross-reference and PDF
+word checks hold the fields to the source as for a hand-written xref.
+
+| Typed | Built as |
+|---|---|
+| `Section 2.01`, `ARTICLE II` (as create numbers them) | one field showing the whole reference |
+| `Article II`, `section 2.01`, `Section`+no-break space+`2.01` | the word as text, then a `number="bare"` field |
+| `Section 2.01(a)` | a field to the list item numbered `Section 2.01(a)` when it has an id; else a field to Section 2.01, `(a)` as text |
+| `Sections 1.01, 1.02 and 2.01`, `Articles I and II` | a `number="bare" label="Sections"` field (the word in the field's style), then one `number="bare"` field per number; the separators `, `, ` and `, ` or `, `, and `, `, or `, ` through ` stay text |
+| `Schedule 2.01` | the word as text, then a `number="bare"` field to Section 2.01 |
+| `Section 2.01` for a run-in section, `Section 2` for a list item | the word as text, then a full-number field |
+
+- **Another document.** A reference followed by "of" and anything but "this"
+  stays text, with no warning: `Section 3.02 of the Master Agreement`,
+  `Article 9 of the UCC`, `Sections 1.01 and 1.02 of the Credit Agreement`,
+  and `Section 2.01 and 2.02 of the Credit Agreement` (after a singular word,
+  only the first number of such a list is ever linked). "of this" is this
+  document, whatever follows (`of this Agreement`, `of this Amendment`), and
+  `hereof` needs no rule. "of the Agreement" is read as another document; type
+  "of this Agreement" or write the `{% xref %}`. A reference before which the
+  other document is named ("the Master Agreement's Section 3.02") is linked:
+  wrap it in `{% literal %}`.
+- **Places.** Body text, list items, quotes, table cells, footnotes and the
+  text of note-to-draft anchors are linked, in a heading too where the grammar
+  allows an xref. `{% rationale %}` notes hold only text, so references in
+  them stay text. The text inside `{% xref %}`, `{% literal %}` (the escape
+  hatch for one reference), `{% fill %}`, `{% tc %}`, `{% esign-anchor %}`,
+  attribute values, frontmatter and code is never read, and a heading's own
+  literal number is removed before the references are found.
+- **Not linked, with a warning.** A dotted Section number or Roman Article
+  numeral that no `{% #id %}` renders stays text and prints `warning
+  XREF_AUTO_UNRESOLVED: "Section 9.01" stays plain text (auto-xref): … (line
+  N)`. A reference with a target that cannot be linked where it stands stays
+  text and prints `warning XREF_AUTO_UNLINKED` with the reason: in a heading
+  listed by `{% toc /%}`, in a target a `show="text"` xref shows, across a
+  note-to-draft anchor's edge, in a `[bracketed]` fill-in under `fill-ins:
+  brackets`, split by formatting or an escape (`Section 2.*01*`), with several
+  targets, a plain list's `2(b)` (which LibreOffice shows as `2.(b)`), or
+  where validation refuses the field. No warning fails the build. An undotted
+  number with no target (`Section 2`, `Article 9`) and a Schedule number no
+  Section has stay text without a warning, as such numbers usually belong to
+  a statute, another document or a schedule numbered on its own.
+- **Not linked, no warning.** Everything `--warn-on-bare-xref` does not match:
+  `Section 409A`, `Section 1.704-1(b)(2)`, ranges (`Sections 1.01–1.03`).
+- **With `--warn-on-bare-xref`.** A reference auto-xref linked is no longer
+  plain text, so it is not reported; one it left as text still is.
+- **Formatting.** A clause suffix left as text (`(a)` in `Section 2.01(a)`)
+  keeps the surrounding text's formatting, not the cross-reference style.
+- **`pull`.** A source pulled after an edit keeps its references typed and the
+  key, and builds the same fields. Editing the text a field shows in Word (or
+  updating it after a renumbering) is written back as text, and pull reports
+  the paragraph if the rebuild no longer links it the same way.
 
 `create` writes four files:
 

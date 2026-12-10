@@ -48,7 +48,7 @@ import { lineOf } from './validate.js';
  *
  * Where an xref cannot stand (a heading listed by `{% toc /%}`, a heading
  * or list item a `show="text"` xref shows, across a note-to-draft anchor's
- * edge), the
+ * edge, in a `[…]` fill-in under `fill-ins: brackets`), the
  * reference is still reported with its target, but no markup is offered and
  * the warning says why.
  *
@@ -87,12 +87,18 @@ export type BareReferenceText = {
  * note-to-draft anchor may hold an xref (#1776), so a reference wholly inside
  * or outside one gets markup like any other; one that crosses an anchor's edge
  * gets none, since the field would have to go wholly inside or outside the
- * note, which changes what the note covers.
+ * note, which changes what the note covers. Under `fill-ins: brackets` every
+ * `[…]` is a fill-in, which refuses an xref like `{% fill %}`.
+ *
+ * `auto-xref: true` (#1799, `auto-cross-references.ts`) reads the same text
+ * through {@link walkScannedInlines} and {@link assembleInline}, and leaves a
+ * reference in any of these places as text.
  */
 export const XREF_HOSTILE_PLACES = {
   'ntd-anchor-edge': 'it crosses the edge of a {% ntd %} anchor; move the edge so the reference sits wholly inside or outside the anchor, then use an {% xref %}',
   'toc-heading': 'it sits in a heading listed by {% toc /%}, which cannot hold an {% xref %}',
   'text-target': 'it sits in a heading or list item that a {% xref show="text" /%} shows, which cannot hold an {% xref %}',
+  'fill-in': 'it sits in a [bracketed] fill-in (fill-ins: brackets), which cannot hold an {% xref %}',
 } as const;
 export type XrefHostilePlace = keyof typeof XREF_HOSTILE_PLACES;
 
@@ -135,7 +141,7 @@ const REFERENCE_RE = /(?<![\p{L}\p{M}\p{N}_])(Section|section|SECTION|Article|ar
 const ASCII_PUNCTUATION = /^[!-/:-@[-`{-~]$/u;
 
 /** The source and the offset at which each of its lines starts, for lines by offset. */
-type SourceIndex = { source: string; lineStarts: number[] };
+export type SourceIndex = { source: string; lineStarts: number[] };
 
 function indexSource(source: string): SourceIndex {
   const lineStarts = [0];
@@ -155,6 +161,36 @@ function lineAt(index: SourceIndex, offset: number): number {
   return low + 1;
 }
 
+/** Options of the source scans: under `fill-ins: brackets` a `[…]` fill-in cannot hold an `{% xref %}`. */
+export type ReferenceScanOptions = { bracketFillIns?: boolean };
+
+/**
+ * Visit each run of inline content of a parsed creation source that the
+ * scans read, in document order, with the hostile place it sits in, if any:
+ * opaque tags are passed over, a heading listed by `{% toc /%}` or shown by a
+ * `show="text"` xref is marked. Shared by the bare-reference scan and the
+ * `auto-xref` scan (#1799), so both read the same text.
+ */
+export function walkScannedInlines(document: MarkdocNode, visit: (inline: MarkdocNode, place: XrefHostilePlace | undefined) => void): void {
+  const all = (node: MarkdocNode): MarkdocNode[] => [node, ...node.children.flatMap(all)];
+  const nodes = all(document);
+  const tableOfContents = nodes.some((node) => node.type === 'tag' && node.tag === 'toc');
+  const textTargets = new Set(nodes.filter((node) => node.type === 'tag' && node.tag === 'xref' && node.attributes.show === 'text').map((node) => String(node.attributes.to)));
+  const walk = (node: MarkdocNode, place: XrefHostilePlace | undefined): void => {
+    if (node.type === 'tag' && OPAQUE_TAGS.has(node.tag ?? '')) return;
+    if (node.type === 'inline') {
+      visit(node, place);
+      return;
+    }
+    let own = place;
+    if ((node.type === 'heading' || node.type === 'item') && node.attributes.id !== undefined && textTargets.has(String(node.attributes.id))) own = 'text-target';
+    else if (node.type === 'heading' && tableOfContents && Number(node.attributes.level) >= 2) own = 'toc-heading';
+    // A list item's own text is its target content; its nested lists are items of their own.
+    node.children.forEach((child) => walk(child, child.type === 'list' ? undefined : own));
+  };
+  walk(document, undefined);
+}
+
 /**
  * The plain-text section and article references in a parsed creation source,
  * in document order. Given the source, each match's line is found from where
@@ -165,47 +201,51 @@ function lineAt(index: SourceIndex, offset: number): number {
  * diagnostic aid: a text node holding an HTML entity is not found verbatim,
  * and after a tag split over lines it may then report an earlier line.
  */
-export function findBareReferenceText(document: MarkdocNode, source = ''): BareReferenceText[] {
+export function findBareReferenceText(document: MarkdocNode, source = '', options: ReferenceScanOptions = {}): BareReferenceText[] {
   const found: BareReferenceText[] = [];
   const index = indexSource(source);
-  const all = (node: MarkdocNode): MarkdocNode[] => [node, ...node.children.flatMap(all)];
-  const nodes = all(document);
-  const tableOfContents = nodes.some((node) => node.type === 'tag' && node.tag === 'toc');
-  const textTargets = new Set(nodes.filter((node) => node.type === 'tag' && node.tag === 'xref' && node.attributes.show === 'text').map((node) => String(node.attributes.to)));
-  const walk = (node: MarkdocNode, place: XrefHostilePlace | undefined): void => {
-    if (node.type === 'tag' && OPAQUE_TAGS.has(node.tag ?? '')) return;
-    if (node.type === 'inline') {
-      scanInline(node, found, place, index);
-      return;
-    }
-    let own = place;
-    if ((node.type === 'heading' || node.type === 'item') && node.attributes.id !== undefined && textTargets.has(String(node.attributes.id))) own = 'text-target';
-    else if (node.type === 'heading' && tableOfContents && Number(node.attributes.level) >= 2) own = 'toc-heading';
-    // A list item's own text is its target content; its nested lists are items of their own.
-    node.children.forEach((child) => walk(child, child.type === 'list' ? undefined : own));
-  };
-  walk(document, undefined);
+  walkScannedInlines(document, (inline, place) => scanInline(assembleInline(inline, index, options), found, place));
   return found;
 }
 
-/** Scan one run of inline content and locate each match's line. */
-function scanInline(inline: MarkdocNode, found: BareReferenceText[], place: XrefHostilePlace | undefined, index: SourceIndex): void {
+/**
+ * One run of inline content as the scans read it: its text (text nodes, a
+ * soft break as a space, a hard break as a line feed, an opaque tag or code
+ * as {@link STOP}), and what is needed to find a position of that text in the
+ * source and its line.
+ */
+export type ScannedInline = {
+  text: string;
+  /** Offsets in `text` of each soft or hard break. */
+  breaks: number[];
+  /** Spans of text inside a {% ntd %} anchor, [start, end): a match crossing one's edge gets no markup (#1776). */
+  anchors: Array<[number, number]>;
+  /** Spans of text inside a `[…]` fill-in under `fill-ins: brackets`, [start, end). */
+  fillIns: Array<[number, number]>;
+  /** Where each text node starts in `text`, its length, the breaks before it and, when found, where it starts in `plain`. */
+  pieces: Array<{ at: number; length: number; breaks: number; plain?: number }>;
+  /** The source offset of each character of the region's escape-resolved text. */
+  sourceOffsets: number[];
+  first: number | undefined;
+  index: SourceIndex;
+};
+
+/** Read one run of inline content and locate each text node in the source. */
+export function assembleInline(inline: MarkdocNode, index: SourceIndex, options: ReferenceScanOptions = {}): ScannedInline {
   let text = '';
   const breaks: number[] = [];
-  // Spans of text inside a {% ntd %} anchor, [start, end): a match crossing one's edge gets no markup (#1776).
   const anchors: Array<[number, number]> = [];
-  // Where each text node starts in `text`, the breaks before it and, when found, where it starts in the source.
-  const pieces: Array<{ at: number; breaks: number; plain?: number }> = [];
+  const pieces: ScannedInline['pieces'] = [];
   const [firstLine, lastLine] = [inline.lines[0], inline.lines.at(-1)];
   const regionStart = firstLine === undefined ? 0 : index.lineStarts[firstLine] ?? index.source.length;
   const region = firstLine === undefined ? '' : index.source.slice(regionStart, lastLine === undefined ? undefined : index.lineStarts[lastLine]);
-  // The region with Markdown backslash escapes resolved, as text nodes hold it, and each character's offset in the region.
+  // The region with Markdown backslash escapes resolved, as text nodes hold it, and each character's offset in the source.
   let plain = '';
-  const offsets: number[] = [];
+  const sourceOffsets: number[] = [];
   for (let at = 0; at < region.length; at += 1) {
     if (region[at] === '\\' && at + 1 < region.length && ASCII_PUNCTUATION.test(region[at + 1]!)) at += 1;
     plain += region[at];
-    offsets.push(at);
+    sourceOffsets.push(regionStart + at);
   }
   // Text nodes and tags are found in order, so a text node is never found in an earlier tag's attributes.
   let cursor = 0;
@@ -238,7 +278,7 @@ function scanInline(inline: MarkdocNode, found: BareReferenceText[], place: Xref
     if (node.type === 'text') {
       const content = String(node.attributes.content ?? '');
       const at = locate(content);
-      pieces.push({ at: text.length, breaks: breaks.length, ...(at === undefined ? {} : { plain: at }) });
+      pieces.push({ at: text.length, length: content.length, breaks: breaks.length, ...(at === undefined ? {} : { plain: at }) });
       text += content;
     } else if (node.type === 'softbreak' || node.type === 'hardbreak') {
       breaks.push(text.length);
@@ -257,34 +297,106 @@ function scanInline(inline: MarkdocNode, found: BareReferenceText[], place: Xref
     }
   };
   inline.children.forEach(read);
-  const first = lineOf(inline);
-  /** The line of a position in a located text node; else of the last located one before it, plus the breaks between. */
-  const lineOfMatch = (piece: number, offset: number, breaksBefore: number): number | undefined => {
-    const holder = pieces[piece];
-    if (holder?.plain !== undefined) return lineAt(index, regionStart + offsets[holder.plain + offset - holder.at]!);
-    for (let earlier = piece - 1; earlier >= 0; earlier -= 1) {
-      const located = pieces[earlier]!;
-      if (located.plain !== undefined) return lineAt(index, regionStart + offsets[located.plain]!) + breaksBefore - located.breaks;
+  // Under fill-ins: brackets every […] of the text is a fill-in; a literal bracket sits in {% literal %}, read as STOP.
+  const fillIns: Array<[number, number]> = [];
+  if (options.bracketFillIns) {
+    let depth = 0;
+    let open = 0;
+    for (let at = 0; at < text.length; at += 1) {
+      if (text[at] === '[') {
+        if (depth === 0) open = at;
+        depth += 1;
+      } else if (text[at] === ']' && depth > 0) {
+        depth -= 1;
+        if (depth === 0) fillIns.push([open, at + 1]);
+      }
     }
-    return first === undefined ? undefined : first + breaksBefore;
-  };
-  // Matches come in order, so cursors through the breaks and the text nodes advance with them.
-  let passed = 0;
-  let piece = -1;
-  for (const match of text.matchAll(REFERENCE_RE)) {
+    if (depth > 0) fillIns.push([open, text.length]);
+  }
+  return { text, breaks, anchors, fillIns, pieces, sourceOffsets, first: lineOf(inline), index };
+}
+
+/** The index of the last entry of an ascending list at or below `value` (`strict`: below), or -1. */
+function lastAtOrBelow(values: readonly number[], value: number, strict = false): number {
+  let low = 0;
+  let high = values.length - 1;
+  let found = -1;
+  while (low <= high) {
+    const middle = (low + high) >> 1;
+    if (strict ? values[middle]! < value : values[middle]! <= value) {
+      found = middle;
+      low = middle + 1;
+    } else high = middle - 1;
+  }
+  return found;
+}
+
+/**
+ * The line of the character at `offset` of a scanned inline's text: from
+ * where its text node sits in the source when found; else from the last
+ * located text node before it, plus the breaks between; else the block's first
+ * line plus the breaks before it.
+ */
+export function lineOfOffset(scanned: ScannedInline, offset: number): number | undefined {
+  const piece = lastAtOrBelow(scanned.pieces.map((entry) => entry.at), offset);
+  const breaksBefore = lastAtOrBelow(scanned.breaks, offset, true) + 1;
+  const holder = scanned.pieces[piece];
+  if (holder?.plain !== undefined) return lineAt(scanned.index, scanned.sourceOffsets[holder.plain + offset - holder.at]!);
+  for (let earlier = piece - 1; earlier >= 0; earlier -= 1) {
+    const located = scanned.pieces[earlier]!;
+    if (located.plain !== undefined) return lineAt(scanned.index, scanned.sourceOffsets[located.plain]!) + breaksBefore - located.breaks;
+  }
+  return scanned.first === undefined ? undefined : scanned.first + breaksBefore;
+}
+
+/**
+ * The source span `[start, end)` holding the text `[from, to)` of a scanned
+ * inline, when that text lies within one text node found in the source and
+ * the span reads back as the same text once escapes are resolved; else
+ * undefined (the text spans markup, a break or an unlocated node).
+ */
+export function sourceSpanOf(scanned: ScannedInline, from: number, to: number): { start: number; end: number } | undefined {
+  if (to <= from) return undefined;
+  // An empty text node starts where the next one does: the holder is the last non-empty node starting at or before `from`.
+  let piece = lastAtOrBelow(scanned.pieces.map((entry) => entry.at), from);
+  while (piece > 0 && scanned.pieces[piece]!.length === 0) piece -= 1;
+  const holder = scanned.pieces[piece];
+  if (holder?.plain === undefined || to > holder.at + holder.length) return undefined;
+  const start = scanned.sourceOffsets[holder.plain + from - holder.at]!;
+  const end = scanned.sourceOffsets[holder.plain + to - 1 - holder.at]! + 1;
+  let read = '';
+  for (let at = start; at < end; at += 1) {
+    if (scanned.index.source[at] === '\\' && at + 1 < end && ASCII_PUNCTUATION.test(scanned.index.source[at + 1]!)) at += 1;
+    read += scanned.index.source[at];
+  }
+  return read === scanned.text.slice(from, to) ? { start, end } : undefined;
+}
+
+/** Index a source for {@link assembleInline}. */
+export function indexScannedSource(source: string): SourceIndex {
+  return indexSource(source);
+}
+
+/** The hostile place of the text `[start, end)`: the block's own, else a crossed anchor edge, else a bracket fill-in. */
+export function placeOfSpan(scanned: ScannedInline, start: number, end: number, place: XrefHostilePlace | undefined): XrefHostilePlace | undefined {
+  if (place) return place;
+  if (scanned.anchors.some(([from, to]) => start < to && end > from && (start < from || end > to))) return 'ntd-anchor-edge';
+  if (scanned.fillIns.some(([from, to]) => start < to && end > from)) return 'fill-in';
+  return undefined;
+}
+
+/** Report each reference match of one scanned inline. */
+function scanInline(scanned: ScannedInline, found: BareReferenceText[], place: XrefHostilePlace | undefined): void {
+  for (const match of scanned.text.matchAll(REFERENCE_RE)) {
     const [whole, word, decimal, roman] = match;
     const kind = /^section$/iu.test(word!) ? 'section' : 'article';
     const number = (decimal ?? roman)!;
     const always = kind === 'section' ? decimal !== undefined && number.includes('.') : roman !== undefined;
     // Roman numerals name Articles only.
     if (kind === 'section' && roman !== undefined) continue;
-    while (passed < breaks.length && breaks[passed]! < match.index) passed += 1;
-    while (piece + 1 < pieces.length && pieces[piece + 1]!.at <= match.index) piece += 1;
     // The word starts in a text node: the match starts with it.
-    const line = lineOfMatch(piece, match.index, passed);
-    const end = match.index + whole.length;
-    const crossesAnchor = anchors.some(([start, stop]) => match.index < stop && end > start && (match.index < start || end > stop));
-    const at = place ?? (crossesAnchor ? 'ntd-anchor-edge' : undefined);
+    const line = lineOfOffset(scanned, match.index);
+    const at = placeOfSpan(scanned, match.index, match.index + whole.length, place);
     found.push({ text: whole.replace(/\u00A0/gu, ' '), word: word!, kind, number, always, ...(line === undefined ? {} : { line }), ...(at ? { place: at } : {}) });
   }
 }

@@ -11,6 +11,7 @@ import { bareReferenceRenderCopy } from './render-copy.js';
 import { capitalsAsShown, comparePdfWords, projectSourceText, type PdfWordComparison } from './oracle.js';
 import type { NotesCheck } from './create.js';
 import { bareCrossReferenceError, type BareCrossReference } from './bare-references.js';
+import type { AutoCrossReferenceWarning } from './auto-cross-references.js';
 import type { RunInHeadingWarning } from './run-in-headings.js';
 import { TOC_PAGE_ROUNDS, measuredTableOfContentsPages, samePages, tableOfContentsPagesCheck, tableOfContentsPagesWarning, type TableOfContentsPagesCheck, type TableOfContentsPagesWarning } from './toc-page-numbers.js';
 import { NOTES_MODES, type CreationNotesOptions, type NotesMode } from './notes.js';
@@ -58,7 +59,7 @@ export type RecordedPdfVerdict = Omit<PlainPdfVerdict, 'pageTexts' | 'layoutPage
 export type PdfRenderCopyRecord = { substitutedBareReferenceFields: number; note: string };
 
 /** A warning a creation build prints on stderr: it never changes the outputs. */
-export type CreationWarning = BareCrossReference | RunInHeadingWarning | TableOfContentsPagesWarning;
+export type CreationWarning = BareCrossReference | AutoCrossReferenceWarning | RunInHeadingWarning | TableOfContentsPagesWarning;
 
 export type CreateCliResult = {
   outputs: { docx: string; text: string; certificate: string; pdf?: string };
@@ -72,7 +73,8 @@ export type CreateCliResult = {
   pdf: RecordedPdfVerdict | { status: 'skipped' };
   summary: string;
   /**
-   * `XREF_BARE_TEXT` warnings (#1711; only with `--warn-on-bare-xref`, #1741) and `RUN_IN_HEADING_STANDS_ALONE`
+   * `XREF_BARE_TEXT` warnings (#1711; only with `--warn-on-bare-xref`, #1741), `XREF_AUTO_UNRESOLVED` and
+   * `XREF_AUTO_UNLINKED` warnings (#1799; only with `auto-xref: true`) and `RUN_IN_HEADING_STANDS_ALONE`
    * warnings (#1782), printed on stderr. They never change the outputs.
    */
   warnings: CreationWarning[];
@@ -564,8 +566,9 @@ export type CreationLintResult = {
   blocks: number;
   frontmatter: CreationLowering['frontmatter'];
   /**
-   * `XREF_BARE_TEXT` warnings (#1711; scanned for only with `warnOnBareXref` or `failOnBareXref`, #1741) and
-   * `RUN_IN_HEADING_STANDS_ALONE` warnings (#1782); present only when there is one.
+   * `XREF_BARE_TEXT` warnings (#1711; scanned for only with `warnOnBareXref` or `failOnBareXref`, #1741),
+   * `XREF_AUTO_*` warnings (#1799; only with `auto-xref: true`) and `RUN_IN_HEADING_STANDS_ALONE` warnings (#1782);
+   * present only when there is one.
    */
   warnings?: CreationWarning[];
 };
@@ -587,7 +590,7 @@ export async function lintCreationSource(markdocPath: string, options: { profile
   const scanBareReferences = options.warnOnBareXref === true || options.failOnBareXref === true;
   const lowering = lowerCreationMarkdoc(await readFile(markdocPath, 'utf8'), profile, options.notes ?? {}, { scanBareReferences });
   if (options.failOnBareXref && lowering.bareReferences.length > 0) throw bareCrossReferenceError(lowering.bareReferences);
-  const warnings = [...lowering.bareReferences, ...lowering.runInHeadings];
+  const warnings = [...lowering.bareReferences, ...lowering.autoCrossReferences, ...lowering.runInHeadings];
   return {
     grammar: 'creation',
     valid: true,
@@ -984,7 +987,7 @@ async function createLocked(
       created,
       pdf,
       summary,
-      warnings: [...created.lowering.bareReferences, ...created.lowering.runInHeadings, ...tocPageWarnings],
+      warnings: [...created.lowering.bareReferences, ...created.lowering.autoCrossReferences, ...created.lowering.runInHeadings, ...tocPageWarnings],
     };
   } catch (error) {
     // Keep staging when it holds originals that could not be restored or moved out.

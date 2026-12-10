@@ -1,0 +1,355 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import JSZip from 'jszip';
+import { afterEach, describe, expect } from 'vitest';
+import { parseXml, serializeXml } from '@usejunior/docx-core';
+import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
+import { creationGrammarHelp } from '../cli-help.js';
+import { lintCreationSource } from './cli-create.js';
+import { createDocumentFromMarkdoc } from './create.js';
+import { resolveLiteralHeadingNumbers } from './heading-literals.js';
+import { autoCrossReferencedSource, lowerCreationMarkdoc } from './lower.js';
+import { projectSourceText } from './oracle.js';
+import { pullCreationEdits } from './pull.js';
+
+const TEST_FEATURE = 'add-created-auto-cross-references';
+const test = testAllure
+  .epic('DOCX Markdoc')
+  .withLabels({
+    feature: TEST_FEATURE,
+    story: 'Issue 1799 auto-xref links plain-text Section, Article and Schedule references',
+    severity: 'normal',
+  })
+  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.5.51' });
+
+const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+
+/** The issue's sample. */
+const SAMPLE = [
+  '---',
+  'heading-numbers: legal',
+  'auto-xref: true',
+  '---',
+  '# Sample Supply Agreement',
+  '',
+  '## ARTICLE I — Definitions {% #defs %}',
+  '',
+  '### Section 1.01 Defined Terms. {% #terms %}',
+  '',
+  '### Section 1.02 Interpretation. {% #interp %}',
+  '',
+  '## ARTICLE II — Supply {% #supply %}',
+  '',
+  '### Section 2.01 Orders. {% #orders %}',
+  '',
+  'The Buyer may place orders under Section 2.01(a), subject to Sections 1.01, 1.02 and 2.01 and Articles I and II. Schedule 2.01 lists the products. Section 3.02 of the Master Agreement continues to apply, as does Section 1.01 of this Agreement.',
+  '',
+].join('\n');
+
+/** The sample's body paragraph as the build must read it, with and without auto-xref. */
+const SAMPLE_TEXT = 'The Buyer may place orders under Section 2.01(a), subject to Sections 1.01, 1.02 and 2.01 and Articles I and II. Schedule 2.01 lists the products. Section 3.02 of the Master Agreement continues to apply, as does Section 1.01 of this Agreement.';
+
+/** A legal-numbered source with ids written by hand, `auto-xref: true`, and `body` after Section 2.01. */
+function legal(body: string[], frontmatter: string[] = []): string {
+  return [
+    '---',
+    'heading-numbers: legal',
+    'auto-xref: true',
+    ...frontmatter,
+    '---',
+    '# Agreement',
+    '',
+    '## Definitions {% #defs %}',
+    '',
+    '### Defined Terms {% #terms %}',
+    '',
+    '### Interpretation {% #interp %}',
+    '',
+    '## Supply {% #supply %}',
+    '',
+    '### Orders {% #orders %}',
+    '',
+    ...body,
+    '',
+  ].join('\n');
+}
+
+/** The last paragraph of a source as auto-xref rewrites it. */
+function linked(body: string, frontmatter: string[] = []): string {
+  return autoCrossReferencedSource(legal([body], frontmatter)).source.trimEnd().split('\n').at(-1)!;
+}
+
+/** Each auto-xref warning of a source as `[code, line, text]`. */
+function warned(source: string): Array<[string, number | undefined, string]> {
+  return autoCrossReferencedSource(source).warnings.map((warning) => [warning.code, warning.line, warning.text]);
+}
+
+/**
+ * The REF fields of a part, read through the DOM: for each, its instruction and its cached result.
+ */
+function referenceFields(xml: string): Array<[string, string]> {
+  const fields: Array<[string, string]> = [];
+  let instruction: string | undefined;
+  let result = '';
+  let inResult = false;
+  for (const node of Array.from(parseXml(xml).getElementsByTagNameNS(W, '*'))) {
+    if (node.localName === 'fldChar') {
+      const type = node.getAttributeNS(W, 'fldCharType');
+      if (type === 'begin') {
+        instruction = '';
+        result = '';
+        inResult = false;
+      } else if (type === 'separate') inResult = true;
+      else if (type === 'end' && instruction !== undefined) {
+        if (instruction.trim().startsWith('REF ')) fields.push([instruction.trim(), result]);
+        instruction = undefined;
+        inResult = false;
+      }
+    } else if (node.localName === 'instrText' && instruction !== undefined && !inResult) instruction += node.textContent ?? '';
+    else if (node.localName === 't' && inResult) result += node.textContent ?? '';
+  }
+  return fields;
+}
+
+async function part(docx: Buffer, name: string): Promise<string> {
+  return (await JSZip.loadAsync(docx)).file(name)!.async('string');
+}
+
+/** `docx` with document.xml changed through the DOM. */
+async function withDocument(docx: Buffer, edit: (document: Document) => void): Promise<Buffer> {
+  const zip = await JSZip.loadAsync(docx);
+  const document = parseXml(await zip.file('word/document.xml')!.async('string'));
+  edit(document);
+  zip.file('word/document.xml', serializeXml(document));
+  return zip.generateAsync({ type: 'nodebuffer' });
+}
+
+const directories: string[] = [];
+afterEach(async () => {
+  await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
+});
+
+describe('Traceability: auto-xref links plain-text references at build time', () => {
+  test.openspec('[SDX-MDOC-AUTOXREF-01] the issue sample builds with live references whose cached results are the typed text')(
+    'Scenario: the issue sample builds with live references whose cached results are the typed text',
+    async () => {
+      const created = await createDocumentFromMarkdoc(SAMPLE);
+      expect(created.certificate.passed).toBe(true);
+      expect(created.readback.paragraphs.at(-1)).toBe(SAMPLE_TEXT);
+      const fields = referenceFields(await part(created.docx, 'word/document.xml'));
+      expect(fields.map(([, shown]) => shown)).toEqual(['Section 2.01', '1.01', '1.02', '2.01', 'I', 'II', '2.01', 'Section 1.01']);
+      // Each field names its target's bookmark, so it follows renumbering when fields update.
+      expect(fields.every(([instruction]) => instruction.startsWith('REF '))).toBe(true);
+      // The labelled first number of each plural reads its word in the field's style; the separators stay text.
+      expect(autoCrossReferencedSource(SAMPLE).source.trimEnd().split('\n').at(-1)).toBe(
+        'The Buyer may place orders under {% xref to="orders" /%}(a), subject to {% xref to="terms" number="bare" label="Sections" /%}, {% xref to="interp" number="bare" /%} and {% xref to="orders" number="bare" /%} and {% xref to="defs" number="bare" label="Articles" /%} and {% xref to="supply" number="bare" /%}. Schedule {% xref to="orders" number="bare" /%} lists the products. Section 3.02 of the Master Agreement continues to apply, as does {% xref to="terms" /%} of this Agreement.',
+      );
+      // No warning: the reference to another document is left alone, and every other reference is linked.
+      expect(created.lowering.autoCrossReferences).toEqual([]);
+
+      // The same text as the build without auto-xref, which has no field.
+      const plain = await createDocumentFromMarkdoc(SAMPLE.replace('auto-xref: true\n', ''));
+      expect(plain.certificate.passed).toBe(true);
+      expect(created.readback.paragraphs).toEqual(plain.readback.paragraphs);
+      expect(referenceFields(await part(plain.docx, 'word/document.xml'))).toEqual([]);
+      // The PDF word check reads the same words.
+      expect(projectSourceText(SAMPLE, { reader: 'libreoffice' }).body.map((entry) => entry.text)).toEqual(projectSourceText(SAMPLE.replace('auto-xref: true\n', ''), { reader: 'libreoffice' }).body.map((entry) => entry.text));
+    },
+  );
+
+  test.openspec('[SDX-MDOC-AUTOXREF-02] each typed form becomes the field that shows its text')(
+    'Scenario: each typed form becomes the field that shows its text',
+    async () => {
+      expect(linked('See Section 2.01 and ARTICLE II.')).toBe('See {% xref to="orders" /%} and {% xref to="supply" /%}.');
+      // Another case or a no-break space keeps the word as text before a bare number.
+      expect(linked('See Article II, section 2.01 and Section\u00A01.02.')).toBe('See Article {% xref to="supply" number="bare" /%}, section {% xref to="orders" number="bare" /%} and Section\u00A0{% xref to="interp" number="bare" /%}.');
+      // A clause suffix names the list item that renders it; else the Section, the suffix kept as text.
+      expect(linked('Under Section 2.01(a) and Section 2.01(b)(ii).')).toBe('Under {% xref to="orders" /%}(a) and {% xref to="orders" /%}(b)(ii).');
+      expect(autoCrossReferencedSource(legal(['(a) is above.', '', '1. First {% #first %}', '2. Second {% #second %}', '', 'Under Section 2.01(b) and Section 2.01(c).'])).source).toContain('Under {% xref to="second" /%} and {% xref to="orders" /%}(c).');
+      // Plurals: every separator, and the Oxford comma.
+      expect(linked('Sections 1.01, 1.02, and 2.01; Sections 1.01 or 1.02; Sections 1.01 through 2.01; Articles I, or II.')).toBe(
+        '{% xref to="terms" number="bare" label="Sections" /%}, {% xref to="interp" number="bare" /%}, and {% xref to="orders" number="bare" /%}; {% xref to="terms" number="bare" label="Sections" /%} or {% xref to="interp" number="bare" /%}; {% xref to="terms" number="bare" label="Sections" /%} through {% xref to="orders" number="bare" /%}; {% xref to="defs" number="bare" label="Articles" /%}, or {% xref to="supply" number="bare" /%}.',
+      );
+      // Schedule: the word as text and a bare number; a Schedule number no Section has stays text, unwarned.
+      expect(linked('Schedule 2.01 and Schedules 1.01 and 1.02; Schedule 7.1 is separate.')).toBe('Schedule {% xref to="orders" number="bare" /%} and Schedules {% xref to="terms" number="bare" /%} and {% xref to="interp" number="bare" /%}; Schedule 7.1 is separate.');
+      expect(warned(legal(['Schedule 7.1 is separate.']))).toEqual([]);
+      // Another document; this one.
+      expect(linked('Section 3.02 of the Master Agreement, Article 9 of the UCC, Sections 1.01 and 1.02 of the Credit Agreement, Section 2.01 OF THIS AGREEMENT and Section 1.02 hereof.')).toBe(
+        'Section 3.02 of the Master Agreement, Article 9 of the UCC, Sections 1.01 and 1.02 of the Credit Agreement, {% xref to="orders" /%} OF THIS AGREEMENT and {% xref to="interp" /%} hereof.',
+      );
+      // A list after a singular word is read to find "of"; only its first number is linked. Separators in any case.
+      expect(linked('Section 2.01 and 1.02 of the Credit Agreement; Section 2.01 and 1.02; ARTICLES I AND II.')).toBe(
+        'Section 2.01 and 1.02 of the Credit Agreement; {% xref to="orders" /%} and 1.02; {% xref to="defs" number="bare" label="ARTICLES" /%} AND {% xref to="supply" number="bare" /%}.',
+      );
+      // Not references, as for --warn-on-bare-xref: longer citations, ranges, another word.
+      const untouched = 'Section 409A, Section 1.704-1(b)(2), Section 1.01–1.02, Article Ice, Subsection 2.01, Sections 1.01–1.02.';
+      expect(linked(untouched)).toBe(untouched);
+      // Run-in paragraphs and numbered list items: the word as text, the number as a full-number field.
+      const listed = ['---', 'auto-xref: true', '---', '# Agreement', '', '1. Alpha {% #alpha %}', '2. Beta {% #beta %}', '   1. Inner {% #inner %}', '', 'See Section 2, Section 2(a) and Article 2.', ''].join('\n');
+      expect(autoCrossReferencedSource(listed).source).toContain('See Section {% xref to="beta" /%}, Section 2(a) and Article 2.');
+      expect(warned(listed)).toEqual([['XREF_AUTO_UNLINKED', 10, 'Section 2(a)']]);
+      const runIn = ['---', 'auto-xref: true', '---', '# Agreement', '', '{% run-in-paragraph level="article" heading="Supply" #run-supply /%}', '', '{% run-in-paragraph level="section" heading="Orders" #run-orders %}', 'Text.', '{% /run-in-paragraph %}', '', 'See Article 1 and Section 1.01.', ''].join('\n');
+      expect(autoCrossReferencedSource(runIn).source).toContain('See Article {% xref to="run-supply" /%} and Section {% xref to="run-orders" /%}.');
+      expect((await createDocumentFromMarkdoc(runIn)).certificate.passed).toBe(true);
+      // Inside bold and small capitals the field keeps the formatting; read through, the word may sit apart.
+      expect(linked('**Section 2.01** and {% smallcaps %}Section 1.01{% /smallcaps %} and **Section** 1.02.')).toBe('**{% xref to="orders" /%}** and {% smallcaps %}{% xref to="terms" /%}{% /smallcaps %} and **Section** {% xref to="interp" number="bare" /%}.');
+
+      // Each builds, and reads the typed text.
+      for (const body of ['See Article II, section 2.01 and Section\u00A01.02.', 'Under Section 2.01(a) and Section 2.01(b)(ii).', '**Section 2.01** and {% smallcaps %}Section 1.01{% /smallcaps %} and **Section** 1.02.', 'Schedule 2.01 and Schedules 1.01 and 1.02; Sections 1.01, 1.02, and 2.01.']) {
+        const created = await createDocumentFromMarkdoc(legal([body]));
+        expect(created.certificate.passed).toBe(true);
+        expect(created.readback.paragraphs.at(-1)).toBe((await createDocumentFromMarkdoc(legal([body]).replace('auto-xref: true\n', ''))).readback.paragraphs.at(-1));
+        expect(referenceFields(await part(created.docx, 'word/document.xml')).length).toBeGreaterThan(0);
+      }
+    },
+  );
+
+  test.openspec('[SDX-MDOC-AUTOXREF-03] a reference that cannot be linked stays text and warns, and never fails the build')(
+    'Scenario: a reference that cannot be linked stays text and warns, and never fails the build',
+    async () => {
+      const source = legal([
+        'Section 9.01 and Article IX are not in this document, nor is the 9.02 of Sections 1.01 and 9.02.',
+        '',
+        'An escape: Section 2.*01* is split by formatting; {% literal %}Section 9.03{% /literal %} is literal.',
+      ]);
+      expect(warned(source)).toEqual([
+        ['XREF_AUTO_UNRESOLVED', 17, 'Section 9.01'],
+        ['XREF_AUTO_UNRESOLVED', 17, 'Article IX'],
+        ['XREF_AUTO_UNRESOLVED', 17, 'Sections 1.01 and 9.02'],
+        ['XREF_AUTO_UNLINKED', 19, 'Section 2.01'],
+      ]);
+      const created = await createDocumentFromMarkdoc(source);
+      expect(created.certificate.passed).toBe(true);
+      expect(created.lowering.autoCrossReferences.map((warning) => warning.code)).toEqual(['XREF_AUTO_UNRESOLVED', 'XREF_AUTO_UNRESOLVED', 'XREF_AUTO_UNRESOLVED', 'XREF_AUTO_UNLINKED']);
+      expect(created.lowering.autoCrossReferences[0]!.message).toContain('"Section 9.01" stays plain text (auto-xref)');
+      expect(referenceFields(await part(created.docx, 'word/document.xml')).map(([, shown]) => shown)).toEqual(['1.01']);
+
+      // Places an xref cannot stand: a heading listed by the table of contents, a [bracketed] fill-in, an anchor's edge.
+      const hostile = [
+        '---',
+        'heading-numbers: legal',
+        'auto-xref: true',
+        'fill-ins: brackets',
+        '---',
+        '# Agreement',
+        '',
+        '{% toc /%}',
+        '',
+        '## Definitions {% #defs %}',
+        '',
+        '### Terms of Section 1.02 {% #terms %}',
+        '',
+        '### Interpretation {% #interp %}',
+        '',
+        'A fill-in [Section 1.01] and {% ntd id="n1" %}the edge of Section 1.{% /ntd %}02 and Section 1.01, and {% ntd id="n2" %}Section{% /ntd %} 1.02.',
+        '',
+        '{% rationale for="n2" visibility="external-facing" %}Check.{% /rationale %}',
+        '',
+        '{% rationale for="n1" visibility="external-facing" %}Confirm Section 1.02.{% /rationale %}',
+        '',
+      ].join('\n');
+      expect(warned(hostile)).toEqual([
+        ['XREF_AUTO_UNLINKED', 12, 'Section 1.02'],
+        ['XREF_AUTO_UNLINKED', 16, 'Section 1.01'],
+        ['XREF_AUTO_UNLINKED', 16, 'Section 1.02'],
+      ]);
+      expect(autoCrossReferencedSource(hostile).warnings.map((warning) => warning.message.split(': ').slice(1).join(': ').split(', but ')[1])).toEqual([
+        'it sits in a heading listed by {% toc /%}, which cannot hold an {% xref %}.',
+        'it sits in a [bracketed] fill-in (fill-ins: brackets), which cannot hold an {% xref %}.',
+        'it crosses the edge of a {% ntd %} anchor; move the edge so the reference sits wholly inside or outside the anchor, then use an {% xref %}.',
+      ]);
+      // The number alone may stand outside the anchor, the word inside it.
+      expect(autoCrossReferencedSource(hostile).source).toContain('02 and {% xref to="terms" /%}, and {% ntd id="n2" %}Section{% /ntd %} {% xref to="interp" number="bare" /%}.');
+      const built = await createDocumentFromMarkdoc(hostile);
+      expect(built.certificate.passed).toBe(true);
+
+      // A heading's own literal number is removed before the scan, so it is never linked.
+      const literal = ['---', 'heading-numbers: legal', 'auto-xref: true', '---', '# Agreement', '', '## ARTICLE I — Definitions', '', '### Section 1.01 Terms.', '', 'See Section 1.01 and Article I.', ''].join('\n');
+      expect(autoCrossReferencedSource(literal).source).toBe(resolveLiteralHeadingNumbers(literal).replace('See Section 1.01 and Article I.', 'See {% xref to="s-1-01" /%} and Article {% xref to="art-1" number="bare" /%}.'));
+
+      // A value other than true or false is refused.
+      await expect(createDocumentFromMarkdoc(legal(['Text.']).replace('auto-xref: true', 'auto-xref: yes'))).rejects.toMatchObject({ code: 'UNSUPPORTED_CREATION_FRONTMATTER' });
+    },
+  );
+
+  test.openspec('[SDX-MDOC-AUTOXREF-04] references in footnotes and in note-to-draft anchors are linked')(
+    'Scenario: references in footnotes and in note-to-draft anchors are linked',
+    async () => {
+      const source = legal([
+        'Orders follow {% ntd id="n1" %}the terms of Section 1.01{% /ntd %}.{% fnref id="f1" /%}',
+        '',
+        '{% rationale for="n1" visibility="external-facing" %}Confirm the terms.{% /rationale %}',
+        '',
+        '{% footnote id="f1" %}See also Section 1.02 and Articles I and II.{% /footnote %}',
+      ]);
+      expect(autoCrossReferencedSource(source).source).toContain('{% ntd id="n1" %}the terms of {% xref to="terms" /%}{% /ntd %}');
+      expect(autoCrossReferencedSource(source).source).toContain('{% footnote id="f1" %}See also {% xref to="interp" /%} and {% xref to="defs" number="bare" label="Articles" /%} and {% xref to="supply" number="bare" /%}.{% /footnote %}');
+      for (const mode of ['comments', 'footnotes'] as const) {
+        const created = await createDocumentFromMarkdoc(source, { notes: { mode } });
+        expect(created.certificate.passed).toBe(true);
+        expect(referenceFields(await part(created.docx, 'word/document.xml')).map(([, shown]) => shown)).toEqual(['Section 1.01']);
+        expect(referenceFields(await part(created.docx, 'word/footnotes.xml')).map(([, shown]) => shown)).toEqual(['Section 1.02', 'I', 'II']);
+      }
+    },
+  );
+
+  test.openspec('[SDX-MDOC-AUTOXREF-05] without auto-xref nothing changes')(
+    'Scenario: without auto-xref nothing changes',
+    async () => {
+      const without = SAMPLE.replace('auto-xref: true\n', '');
+      expect(autoCrossReferencedSource(without)).toEqual({ source: without, warnings: [] });
+      const off = SAMPLE.replace('auto-xref: true', 'auto-xref: false');
+      expect(autoCrossReferencedSource(off)).toEqual({ source: off, warnings: [] });
+      const plain = await createDocumentFromMarkdoc(without);
+      expect((await createDocumentFromMarkdoc(off)).docx.equals(plain.docx)).toBe(true);
+      expect(plain.lowering.autoCrossReferences).toEqual([]);
+      // The key alone changes nothing when there is no reference to link.
+      const noReferences = legal(['Plain text.']);
+      expect(autoCrossReferencedSource(noReferences).source).toBe(noReferences);
+      expect((await createDocumentFromMarkdoc(noReferences)).docx.equals((await createDocumentFromMarkdoc(noReferences.replace('auto-xref: true\n', ''))).docx)).toBe(true);
+    },
+  );
+
+  test.openspec('[SDX-MDOC-AUTOXREF-06] a reference auto-xref linked is not reported by the bare-reference scan')(
+    'Scenario: a reference auto-xref linked is not reported by the bare-reference scan',
+    async () => {
+      const source = legal(['See Section 2.01 and Section 9.01.']);
+      const lowering = lowerCreationMarkdoc(source, undefined, {}, { scanBareReferences: true });
+      expect(lowering.bareReferences.map((warning) => warning.text)).toEqual(['Section 9.01']);
+      expect(lowering.autoCrossReferences.map((warning) => [warning.code, warning.text])).toEqual([['XREF_AUTO_UNRESOLVED', 'Section 9.01']]);
+      // Without the key, the scan reports both, as before.
+      expect(lowerCreationMarkdoc(source.replace('auto-xref: true\n', ''), undefined, {}, { scanBareReferences: true }).bareReferences.map((warning) => warning.text)).toEqual(['Section 2.01', 'Section 9.01']);
+
+      // validate --create (the lint) reports the auto-xref warnings too.
+      const directory = await mkdtemp(path.join(tmpdir(), 'auto-xref-'));
+      directories.push(directory);
+      await writeFile(path.join(directory, 'source.mdoc'), source);
+      const lint = await lintCreationSource(path.join(directory, 'source.mdoc'));
+      expect(lint.frontmatter.autoXref).toBe(true);
+      expect(lint.warnings?.map((warning) => warning.code)).toEqual(['XREF_AUTO_UNRESOLVED']);
+      expect(creationGrammarHelp().find((line) => line.trimStart().startsWith('auto-xref '))).toMatch(/^ {2}auto-xref +true \| false \(default false\)/u);
+    },
+  );
+
+  test.openspec('[SDX-MDOC-AUTOXREF-07] pull keeps the typed references and the key')(
+    'Scenario: pull keeps the typed references and the key',
+    async () => {
+      const base = await createDocumentFromMarkdoc(SAMPLE);
+      expect(await pullCreationEdits({ source: SAMPLE, base, edited: base.docx })).toMatchObject({ complete: true, diagnostics: [], changes: [] });
+      const edited = await withDocument(base.docx, (document) => {
+        const text = Array.from(document.getElementsByTagNameNS(W, 't')).find((node) => (node.textContent ?? '').startsWith('The Buyer may place'))!;
+        text.textContent = text.textContent!.replace('The Buyer may place', 'The Buyer may at any time place');
+      });
+      const pulled = await pullCreationEdits({ source: SAMPLE, base, edited });
+      expect(pulled.diagnostics).toEqual([]);
+      expect(pulled.complete).toBe(true);
+      // As for any source with literal heading numbers (#1798), the headings are written without them; the references stay typed.
+      expect(pulled.pulledSource).toBe(resolveLiteralHeadingNumbers(SAMPLE).replace('The Buyer may place', 'The Buyer may at any time place'));
+      expect(pulled.pulledSource).toContain('auto-xref: true');
+      const rebuilt = await createDocumentFromMarkdoc(pulled.pulledSource!);
+      expect(rebuilt.certificate.passed).toBe(true);
+      expect(referenceFields(await part(rebuilt.docx, 'word/document.xml')).length).toBe(8);
+    },
+  );
+});
