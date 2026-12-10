@@ -86,9 +86,7 @@ comma that ends a list SHALL end the citation. A parenthetical SHALL be part
 of a citation only when the citation is another document's, and a reference
 inside it SHALL then stay text; after a citation of this document, a
 reference inside a parenthetical SHALL be found and linked by its own rules
-when the citation is outside any parentheses, its paragraph names no document
-other than after "this" (a noun such as "Agreement", "facility", "Code" or
-"Plan"), the inner reference has no
+when the citation is outside any parentheses, the inner reference has no
 parenthetical of its own, and every word around it in the parenthetical (up
 to the edges of the parenthetical and of any parenthetical adjacent to it, or
 the references beside it) is a qualifier from a closed list ("other than",
@@ -100,6 +98,14 @@ facility)", "(see Section 1.01 therein)", "(under the Credit Agreement, see
 Section 1.01 as limited in Section 2.01)"), and when one inner reference of a
 parenthetical stays text, every inner reference of it SHALL stay text ("(see
 Section 1.01 and also Section 2.01 of the Credit Agreement)").
+The numbers after a singular word's first, the references inside a
+parenthetical and the comma-clause reading of a sharing word SHALL be linked
+only in a text (a paragraph, footnote or note anchor) that names no document
+other than after "this" (a noun such as "agreement", "contract", "facility",
+"indenture" or "lease" in any case, or "Act", "Code", "Plan", "Terms",
+"Document" or "Certificate" capitalised); in a text that names one, they SHALL
+be read as without them ("Under the Credit Agreement, Section 2.01 or 2.02
+shall apply" links Section 2.01 only).
 The target SHALL be the `{% #id %}` heading, list item or run-in paragraph
 whose number, as create computes it for a REF field's cached result, equals
 the typed number; a clause suffix with no target of its own SHALL fall back

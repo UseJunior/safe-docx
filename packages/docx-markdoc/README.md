@@ -850,6 +850,16 @@ word checks hold the fields to the source as for a hand-written xref.
 | `Schedule 2.01` | the word as text, then a `number="bare"` field to Section 2.01 |
 | `Section 2.01` for a run-in section, `Section 2` for a list item | the word as text, then a full-number field |
 
+- **Where the #1824 links apply.** The three link rules #1824 adds (a
+  list after a singular word, references inside a parenthetical, and a
+  comma clause whose "of" names the parties) apply only in a paragraph,
+  footnote or note anchor that names no document other than after `this`.
+  A document is named by a noun such as `agreement`, `contract`,
+  `facility`, `indenture` or `lease` in any case, or `Act`, `Code`, `Plan`,
+  `Terms`, `Document` or `Certificate` capitalised. In a paragraph that
+  does name one (`Under the Credit Agreement, Section 2.01 or 2.02 shall
+  apply`), that document may be the citation's, wherever it stands, so the
+  paragraph is read as before: Section 2.01 is linked and 2.02 stays text.
 - **A list after a singular word** (#1824). After `Section` or `Article`,
   the numbers that follow in a list are linked when they have the first
   number's form: dotted numbers of as many dots, clause parts set aside
@@ -915,12 +925,10 @@ word checks hold the fields to the source as for a hand-written xref.
   Agreement, see Section 1.01 as limited in Section 2.01)`); any inner
   reference left as text keeps every other one in the parenthetical text,
   since its document may govern them (`(see Section 1.01 and also Section
-  2.01 of the Credit Agreement)`). A paragraph that names a document
-  anywhere, other than after `this` (`the Credit Agreement`, `the credit
-  facility`, `the Code`), is not read into at all, since that document may
-  be the parenthetical's: in `Article II (including Section 1.01), as set
-  forth in the Credit Agreement` Section 1.01 stays text, as before.
-  Adjacent parentheticals count
+  2.01 of the Credit Agreement)`). In a paragraph that names a document
+  (see above) the parenthetical is not read into: in `Article II
+  (including Section 1.01), as set forth in the Credit Agreement` Section
+  1.01 stays text, as before. Adjacent parentheticals count
   as one: `Article II (see Section 1.01) (of the Credit Agreement)` keeps
   Section 1.01 text. A citation that is
   itself inside parentheses is not read into, since the parenthetical

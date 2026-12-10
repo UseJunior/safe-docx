@@ -142,6 +142,15 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
       expect(linked('Section 2.01, 2.02 to 3.01 apply; Section 2.01 or 2 other parties; Section 2.01 or 409A; Article II or 2.01.')).toBe(
         '{% xref to="s-2-01" /%}, 2.02 to 3.01 apply; {% xref to="s-2-01" /%} or 2 other parties; {% xref to="s-2-01" /%} or 409A; Article {% xref to="art-2" number="bare" /%} or 2.01.',
       );
+      // In a paragraph that names a document (not after "this"), a singular word's list is read as before: only its first
+      // number is linked, since the document may be the list's.
+      expect(linked('Under the Credit Agreement, Section 2.01 or 2.02 shall apply.')).toBe('Under the Credit Agreement, {% xref to="s-2-01" /%} or 2.02 shall apply.');
+      expect(linked('Prepayment is made under either Section 2.01 or 2.02, as applicable, of the Credit Agreement.')).toBe(
+        'Prepayment is made under either {% xref to="s-2-01" /%} or 2.02, as applicable, of the Credit Agreement.',
+      );
+      expect(linked('Under Section 2.01 or 2.02 of this Agreement, the Parties shall execute such further documents.')).toBe(
+        'Under {% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%} of this Agreement, the Parties shall execute such further documents.',
+      );
       // "and" before a bare decimal after a singular word may join two clauses or two operands: the decimal stays text.
       expect(linked('The minimum is set under Section 2.01 and 2.02 is the maximum; the greater of the factor under Section 2.01 and 2.02.')).toBe(
         'The minimum is set under {% xref to="s-2-01" /%} and 2.02 is the maximum; the greater of the factor under {% xref to="s-2-01" /%} and 2.02.',
@@ -220,6 +229,12 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
       expect(linked('The Borrower shall comply with Article II (including Section 1.01), as set forth in the Credit Agreement; under the credit facility, Article II (including Section 1.01) applies.')).toBe(
         'The Borrower shall comply with Article {% xref to="art-2" number="bare" /%} (including Section 1.01), as set forth in the Credit Agreement; under the credit facility, Article {% xref to="art-2" number="bare" /%} (including Section 1.01) applies.',
       );
+      expect(linked('The Borrower shall comply with Article II (including Section 1.01), as set forth in the CREDIT FACILITY.')).toBe(
+        'The Borrower shall comply with Article {% xref to="art-2" number="bare" /%} (including Section 1.01), as set forth in the CREDIT FACILITY.',
+      );
+      expect(linked('The Seller shall comply with Article II (including Section 1.01), as set forth in the Master Services Terms.')).toBe(
+        'The Seller shall comply with Article {% xref to="art-2" number="bare" /%} (including Section 1.01), as set forth in the Master Services Terms.',
+      );
       // A reference that stays text in a parenthetical keeps every other one there text: its document may govern them.
       expect(linked('Article II (see Section 1.01 and also Section 2.01 of the Credit Agreement) applies.')).toBe(
         'Article {% xref to="art-2" number="bare" /%} (see Section 1.01 and also Section 2.01 of the Credit Agreement) applies.',
@@ -246,6 +261,8 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
       expect(linked('Any waiver of Sections 2.01, 2.02, 3.01(e) and 3.02, each of the Parties hereby agrees.')).toBe(
         'Any waiver of {% xref to="s-2-01" number="bare" label="Sections" /%}, {% xref to="s-2-02" number="bare" /%}, {% xref to="s-3-01" number="bare" suffix="(e)" /%} and {% xref to="s-3-02" number="bare" /%}, each of the Parties hereby agrees.',
       );
+      // In a paragraph that names a document, the comma clause is read as before: its "of" names a document.
+      expect(linked('Under the Credit Agreement, Sections 2.01 and 2.02, each of the Parties hereby agrees.')).toBe('Under the Credit Agreement, Sections 2.01 and 2.02, each of the Parties hereby agrees.');
       // A pronoun that names the references or persons, or the parties ending the phrase, after the sharing word's "of"
       // name no document.
       expect(linked('Sections 2.01 and 2.02, each of which survives; Sections 1.01 and 3.01, any of whom; Section 3.02, all of the other parties hereto agree; Section 2.01, either of such Parties.')).toBe(

@@ -180,9 +180,10 @@ const NON_DOCUMENT_RE = new RegExp(String.raw`(?:which|whom|us|you|WHICH|WHOM)` 
  * Whether a citation ending at `at` names another document: "of" and anything but "this" follow it, past a
  * parenthetical title and a word sharing the qualifier ("(Defaults) of the Credit Agreement", ", both of the Code"),
  * or "thereof" follows it. After a sharing word, "of" and a pronoun or the parties name no document: the sharing
- * word starts a clause of its own ("Sections 2.06 and 10.13, each of the Parties hereby agrees", #1824).
+ * word starts a clause of its own ("Sections 2.06 and 10.13, each of the Parties hereby agrees", #1824), unless
+ * `readsClauses` is false (the text names a document, {@link DOCUMENT_NOUN_RE}), when any "of" after it does.
  */
-function namesOtherDocument(text: string, at: number): boolean {
+function namesOtherDocument(text: string, at: number, readsClauses = true): boolean {
   let end = at + (sticky(PARENTHETICAL_RE, text, at)?.length ?? 0);
   if (sticky(THEREOF_RE, text, end) !== undefined) return true;
   const shared = sticky(SHARED_RE, text, end);
@@ -190,7 +191,7 @@ function namesOtherDocument(text: string, at: number): boolean {
   const of = sticky(OF_RE, text, end);
   if (of === undefined || sticky(THIS_RE, text, end + of.length) !== undefined) return false;
   // "respectively" shares the "of" itself: what follows it is the citation's document ("…, respectively, of these").
-  if (shared === undefined || /respectively/iu.test(shared)) return true;
+  if (shared === undefined || /respectively/iu.test(shared) || !readsClauses) return true;
   return sticky(NON_DOCUMENT_RE, text, end + of.length) === undefined;
 }
 
@@ -234,12 +235,14 @@ const LIST_MEMBER_END_RE = /[ \t\u00A0]*(?:[,;](?![\p{L}\p{M}\p{N}])|[:.)\]](?![
  */
 const QUALIFIER_WORDS = new Set(['other', 'than', 'subject', 'to', 'see', 'also', 'including', 'include', 'includes', 'excluding', 'exclude', 'excludes', 'except', 'for', 'as', 'limited', 'modified', 'qualified', 'set', 'forth', 'provided', 'described', 'defined', 'referred', 'in', 'by', 'under', 'pursuant', 'accordance', 'with', 'the', 'extent', 'that', 'if', 'unless', 'and', 'or', 'nor', 'but', 'not', 'without', 'limitation', 'notwithstanding', 'apply', 'applies', 'applied', 'shall', 'will', 'may', 'does', 'do', 'is', 'are', 'hereof', 'herein', 'hereunder', 'hereto', 'above', 'below']);
 /**
- * A noun that names a document, not after "this" ("the Credit Agreement", "the credit facility", "the Code"; "this
- * Agreement" is this document). A text that holds one anywhere may set the document of a citation in it before or
- * after the citation ("Article II (including Section 1.01), as set forth in the Credit Agreement"), so the
- * parentheticals of its citations are not read into (#1824): their references stay text, as before.
+ * A noun that names a document, not after "this" ("the Credit Agreement", "the CREDIT FACILITY", "the Master Services
+ * Terms", "the Code"; "this Agreement" is this document). The links #1824 adds (a list after a singular word, the
+ * references inside a parenthetical, a comma clause whose "of" names the parties) are made only in a text that holds
+ * none: a document named anywhere in it may be theirs, before or after them ("Under the Credit Agreement, Section 2.01
+ * or 2.02 shall apply"), and there the text is read as before. Nouns that are common words in lower case ("act",
+ * "code", "plan", "terms", "documents", "instruments", "certificates") count only capitalised.
  */
-const DOCUMENT_NOUN_RE = /(?<![\p{L}\p{M}\p{N}_])(?<!(?<![\p{L}\p{M}\p{N}_])this[ \t\n\u00A0]+)(?:[Aa]greements?|AGREEMENTS?|[Cc]ontracts?|[Ii]ndentures?|[Ii]nstruments?|[Dd]ocuments?|[Pp]lans?|Act|ACT|Code|CODE|[Ss]tatutes?|[Rr]egulations?|[Ll]eases?|[Dd]eeds?|[Cc]harters?|[Bb]ylaws|[Pp]olic(?:y|ies)|[Cc]ertificates?|[Nn]otes|[Ff]acilit(?:y|ies)|[Aa]mendments?|[Tt]reat(?:y|ies)|[Cc]onventions?|[Gg]uidelines?|[Pp]rotocols?)(?![\p{L}\p{M}\p{N}])/u;
+const DOCUMENT_NOUN_RE = /(?<![\p{L}\p{M}\p{N}_])(?<!(?<![\p{L}\p{M}\p{N}_])this[ \t\n\u00A0]+)(?:(?:[Aa]greements?|AGREEMENTS?|[Cc]ontracts?|CONTRACTS?|[Ii]ndentures?|INDENTURES?|[Ss]tatutes?|STATUTES?|[Rr]egulations?|REGULATIONS?|[Ll]eases?|LEASES?|[Cc]harters?|CHARTERS?|[Bb]ylaws|BYLAWS|[Ff]acilit(?:y|ies)|FACILIT(?:Y|IES)|[Tt]reat(?:y|ies)|TREAT(?:Y|IES))|(?:Documents?|DOCUMENTS?|Instruments?|INSTRUMENTS?|Deeds?|DEEDS?|Polic(?:y|ies)|POLIC(?:Y|IES)|Certificates?|CERTIFICATES?|Amendments?|AMENDMENTS?|Conventions?|CONVENTIONS?|Guidelines?|GUIDELINES?|Protocols?|PROTOCOLS?|Acts?|ACTS?|Codes?|CODES?|Plans?|PLANS?|Notes|NOTES|Terms|TERMS|Conditions|CONDITIONS|Rules|RULES|Standards|STANDARDS|Specifications?|SPECIFICATIONS?))(?![\p{L}\p{M}\p{N}])/u;
 
 /** A run of spaces and punctuation, or a word, in a parenthetical; anything else (a digit, a quote) ends the read. */
 const QUALIFIER_TOKEN_RE = /[ \t\n\u00A0,;:()]+|([\p{L}\p{M}]+)/uy;
@@ -311,7 +314,7 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
     // Credit Agreement)").
     const inside = new Map<object, AutoReferenceText[]>();
     const tainted = new Set<object>();
-    let namesDocument: boolean | undefined;
+    const namesDocument = DOCUMENT_NOUN_RE.test(text);
     WORD_RE.lastIndex = 0;
     for (let match = WORD_RE.exec(text); match; match = WORD_RE.exec(text)) {
       while (guard < guards.length && guards[guard]!.end <= match.index) {
@@ -392,8 +395,8 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
         end = read ? read.end : at + member.length;
         last = member;
       }
-      if (!plural) numbers.splice(coordinated);
-      let otherDocument = namesOtherDocument(text, end);
+      if (!plural) numbers.splice(namesDocument ? 1 : coordinated);
+      let otherDocument = namesOtherDocument(text, end, !namesDocument);
       if (within) {
         // An inner reference with a parenthetical of its own, or with any word but a qualifier around it, stays text.
         REFERENCE_WORD_RE.lastIndex = end;
@@ -409,7 +412,6 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
       // another document's context opened before it ("(under the Credit Agreement, see Article II (subject to Section
       // 1.01))"). Such parentheticals follow every guard already taken, so the guards stay ascending.
       if (!otherDocument && parentheticals.length > 0) depths ??= parenthesisDepths(text);
-      if (!otherDocument && parentheticals.length > 0) namesDocument ??= DOCUMENT_NOUN_RE.test(text);
       const readsInto = !otherDocument && parentheticals.length > 0 && depths![match.index] === 0 && !namesDocument;
       // Adjacent parentheticals form one guard: a word naming a document in one ("(see Section 1.01) (of the Credit
       // Agreement)") may be the context of a reference in another. A guard a citation in a repeated label already took
