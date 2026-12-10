@@ -111,24 +111,35 @@ export type CreationEmphasisFormat = { bold?: boolean; italic?: boolean; underli
  * the default `{"italic": true}`. Each keeps the default's keys it does not
  * name, so `{"strong": {"underline": "single"}}` makes strong bold and
  * underlined. `***…***` is emphasis wrapping strong: emphasis's keys apply,
- * then strong's, so strong wins a key both name. `{% b %}` and `{% i %}` always
- * set bold and italic, whatever these say.
+ * then strong's, so strong wins a key both name. `strongEmphasis` sets how
+ * `***…***` formats its text where strong and emphasis cover the same text (an
+ * emphasis whose only child is a strong, or the reverse): its keys replace
+ * those of that combined result, so `{"strongEmphasis": {"bold": false,
+ * "italic": false, "underline": "single"}}` makes it underlined only. Partial
+ * nesting such as `*a **b** c*` keeps the combined result. `{% b %}` and
+ * `{% i %}` always set bold and italic, whatever these say.
  */
-export type CreationEmphasisFormats = { strong?: CreationEmphasisFormat; emphasis?: CreationEmphasisFormat };
+export type CreationEmphasisFormats = { strong?: CreationEmphasisFormat; emphasis?: CreationEmphasisFormat; strongEmphasis?: CreationEmphasisFormat };
 
 /** The kinds of emphasis `emphasisFormats` admits, and the keys and values of each. */
-export const EMPHASIS_FORMAT_KINDS = ['strong', 'emphasis'] as const;
+export const EMPHASIS_FORMAT_KINDS = ['strong', 'emphasis', 'strongEmphasis'] as const;
 export const EMPHASIS_FORMAT_KEYS = ['bold', 'italic', 'underline'] as const;
 export const EMPHASIS_FORMAT_UNDERLINES = ['single', 'none'] as const;
 
 /** Each kind's default: the key it sets, which a profile naming it with the same value leaves as it was. */
-export const DEFAULT_EMPHASIS_FORMAT: Readonly<Record<(typeof EMPHASIS_FORMAT_KINDS)[number], { key: 'bold' | 'italic' }>> = { strong: { key: 'bold' }, emphasis: { key: 'italic' } };
+export const DEFAULT_EMPHASIS_FORMAT: Readonly<Record<'strong' | 'emphasis', { key: 'bold' | 'italic' }>> = { strong: { key: 'bold' }, emphasis: { key: 'italic' } };
 
-/** The formats strong and emphasis render with under `profile`: each default with the profile's keys over it. */
-export function emphasisFormatsOf(profile: { emphasisFormats?: CreationEmphasisFormats } | undefined): { strong: CreationEmphasisFormat; emphasis: CreationEmphasisFormat } {
+/**
+ * The formats strong and emphasis render with under `profile`: each default
+ * with the profile's keys over it; and `strongEmphasis` as the profile sets
+ * it, absent when it does not.
+ */
+export function emphasisFormatsOf(profile: { emphasisFormats?: CreationEmphasisFormats } | undefined): { strong: CreationEmphasisFormat; emphasis: CreationEmphasisFormat; strongEmphasis?: CreationEmphasisFormat } {
+  const strongEmphasis = profile?.emphasisFormats?.strongEmphasis;
   return {
     strong: { bold: true, ...profile?.emphasisFormats?.strong },
     emphasis: { italic: true, ...profile?.emphasisFormats?.emphasis },
+    ...(strongEmphasis ? { strongEmphasis } : {}),
   };
 }
 
@@ -443,9 +454,10 @@ export function resolveCreationProfile(input?: unknown): CreationProfile {
  * `emphasis`, each an object of `bold` and `italic` (booleans) and `underline`
  * (`"single"` or `"none"`). Any other key or value, an explicit `null`
  * included, fails. A key equal to its kind's default (`strong.bold: true`,
- * `emphasis.italic: true`) is dropped, and so is a kind or the whole setting
- * left empty, so a profile that changes nothing resolves as one without the
- * key.
+ * `emphasis.italic: true`) is dropped, and so is a `strongEmphasis` key equal
+ * to what strong and emphasis already combine to, in either nesting order;
+ * a kind or the whole setting left empty is dropped too, so a profile that
+ * changes nothing resolves as one without the key.
  */
 function resolveEmphasisFormats(input: unknown): CreationEmphasisFormats | undefined {
   const example = '{"strong": {"bold": false, "underline": "single"}}';
@@ -476,10 +488,25 @@ function resolveEmphasisFormats(input: unknown): CreationEmphasisFormats | undef
         throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `emphasisFormats.${kind}.${key} must be true or false, got ${JSON.stringify(setting)}.`);
       }
       // The kind's own key at its default value changes nothing.
-      if (key === DEFAULT_EMPHASIS_FORMAT[kind as (typeof EMPHASIS_FORMAT_KINDS)[number]].key && setting) continue;
+      if (kind !== 'strongEmphasis' && key === DEFAULT_EMPHASIS_FORMAT[kind as 'strong' | 'emphasis'].key && setting) continue;
       format[key as 'bold' | 'italic'] = setting;
     }
     if (Object.keys(format).length > 0) out[kind as (typeof EMPHASIS_FORMAT_KINDS)[number]] = format;
+  }
+  if (out.strongEmphasis) {
+    // A strongEmphasis key equal to the combined result, whichever of strong and emphasis is outer, changes nothing.
+    const { strong, emphasis } = emphasisFormatsOf({ emphasisFormats: out });
+    const format: CreationEmphasisFormat = {};
+    for (const key of EMPHASIS_FORMAT_KEYS) {
+      const setting = out.strongEmphasis[key];
+      if (setting === undefined) continue;
+      const strongWins = strong[key] ?? emphasis[key];
+      const emphasisWins = emphasis[key] ?? strong[key];
+      if (strongWins === setting && emphasisWins === setting) continue;
+      (format as Record<string, unknown>)[key] = setting;
+    }
+    if (Object.keys(format).length > 0) out.strongEmphasis = format;
+    else delete out.strongEmphasis;
   }
   return Object.keys(out).length > 0 ? out : undefined;
 }

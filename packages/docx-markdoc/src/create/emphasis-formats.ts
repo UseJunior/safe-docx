@@ -3,8 +3,9 @@
  * `**…**` and `*…*` format their text, each character of the body and the
  * footnotes that sits in strong, emphasis or a formatting tag must show what
  * that markup sets: the keys strong and emphasis name, in the profile's
- * formats, and bold, italic and underline for `{% b %}`, `{% i %}` and
- * `{% u %}`, the inner markup winning a key both name. A note to draft's
+ * formats, with `strongEmphasis`'s keys over both where they cover the same
+ * text (`***…***`), and bold, italic and underline for `{% b %}`, `{% i %}`
+ * and `{% u %}`, the inner markup winning a key both name. A note to draft's
  * lead-in must show its `noteLeadInStyle`.
  *
  * What a character shows is read as Word reads it: its run's direct
@@ -59,8 +60,11 @@ type Shown = Required<Flags>;
 const KEYS = ['bold', 'italic', 'underline'] as const;
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
+/** The formats the check holds the build to: see `emphasisFormatsOf`. */
+type EmphasisFormatsOf = ReturnType<typeof emphasisFormatsOf>;
+
 /** What the markup chain from the paragraph down to `holder` sets, outermost first, so an inner holder wins. */
-function expectedFormat(holder: number, holders: readonly SourceHolder[], formats: { strong: CreationEmphasisFormat; emphasis: CreationEmphasisFormat }): Flags {
+function expectedFormat(holder: number, holders: readonly SourceHolder[], formats: EmphasisFormatsOf): Flags {
   const byId = new Map(holders.map((entry) => [entry.id, entry]));
   const chain: SourceHolder[] = [];
   for (let at: SourceHolder | undefined = byId.get(holder); at; at = at.parent === null ? undefined : byId.get(at.parent)) chain.unshift(at);
@@ -71,8 +75,11 @@ function expectedFormat(holder: number, holders: readonly SourceHolder[], format
     if (format.underline !== undefined) out.underline = format.underline;
   };
   for (const entry of chain) {
-    if (entry.kind === 'strong') apply(formats.strong);
-    else if (entry.kind === 'em') apply(formats.emphasis);
+    if (entry.kind === 'strong' || entry.kind === 'em') {
+      apply(entry.kind === 'strong' ? formats.strong : formats.emphasis);
+      // `***text***`: the inner of the pair, so strongEmphasis's keys go over the combined result.
+      if (entry.strongEmphasis && formats.strongEmphasis) apply(formats.strongEmphasis);
+    }
     else if (entry.kind === 'b') out.bold = true;
     else if (entry.kind === 'i') out.italic = true;
     else if (entry.kind === 'u') out.underline = 'single';
@@ -184,7 +191,7 @@ type Tally = {
  */
 function compareParagraph(
   pieces: readonly SourcePiece[], holders: readonly SourceHolder[], read: PullParagraph, offset: number, styles: StyleFlags,
-  formats: { strong: CreationEmphasisFormat; emphasis: CreationEmphasisFormat }, where: Pick<EmphasisFormatsMismatch, 'story' | 'paragraph'>, tally: Tally,
+  formats: EmphasisFormatsOf, where: Pick<EmphasisFormatsMismatch, 'story' | 'paragraph'>, tally: Tally,
   expectedOf: (piece: SourcePiece) => Flags = (piece) => expectedFormat(piece.holder, holders, formats),
 ): boolean {
   let compared = false;

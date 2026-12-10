@@ -2597,6 +2597,25 @@ enclosing `{% u %}` off. A key set to `false` or `"none"` is written as an
 explicit off (`w:b w:val="0"`, `w:u w:val="none"`), so it also turns off what
 a heading's style sets. `***text***` is emphasis wrapping strong, so
 emphasis's keys apply and then strong's, and strong wins a key both name.
+
+`strongEmphasis` sets how `***text***` formats its text, as a kind of its
+own, where strong and emphasis cover exactly the same text (an emphasis whose
+only child is a strong, or the reverse). Unset, `***text***` takes the
+combined result above. Set, the keys it names replace those of that combined
+result, so a source can write every defined term as `***Purchase Price***`
+and switch them all to underlined, not bold or italic, with one profile
+change:
+
+```json
+"emphasisFormats": {
+  "strongEmphasis": { "bold": false, "italic": false, "underline": "single" }
+}
+```
+
+Partial nesting such as `*a **b** c*` keeps the combined result. It takes the
+same keys and values as `strong` and `emphasis`; a key equal to what strong
+and emphasis already combine to, in either nesting order, changes nothing.
+
 The formats apply wherever `**` and `*` appear: the body, headings, list
 items, quotes, table cells, footnotes and notes to draft rendered as
 footnotes. The note-to-draft lead-in keeps its own `noteLeadInStyle`. Notes
@@ -2620,7 +2639,7 @@ notes in the order the body refers to them. It holds each character in `**`,
 `*`, `{% b %}`, `{% i %}` or `{% u %}`, and each character markup shows in
 its place there (a fill-in's brackets, a cross-reference's number), to the
 bold, italic and underline that markup sets, the inner markup winning a key
-both name, and a note's lead-in to its text and its `noteLeadInStyle`. A character is read as Word shows it: its direct
+both name and `strongEmphasis` going over both in `***text***`, and a note's lead-in to its text and its `noteLeadInStyle`. A character is read as Word shows it: its direct
 formatting, else its character style's, else its paragraph style's, else the
 document defaults; an underline must be the single underline markup sets, not
 a double or dotted one. A key no markup sets (a heading's own formatting) is not
@@ -2634,7 +2653,11 @@ negative control turns the first compared key over.
 `**Widget**` stays in `**`, and a word in `{% b %}` stays in `{% b %}`. New
 text typed in Word is written by its formatting: bold as `**` and italic as
 `*` where the profile leaves that markup at its default, and as `{% b %}` and
-`{% i %}` where it changes it, and underline as `{% u %}`.
+`{% i %}` where it changes it, and underline as `{% u %}`. An edit inside
+`***Widget***` stays in `***`. Where the profile sets `strongEmphasis`, new
+bold italic text is written `{% b %}*text*{% /b %}`, since `***text***` would
+take `strongEmphasis`; new text shown as `strongEmphasis` formats it (such as
+underlined only) is written by that formatting (`{% u %}`), as for strong.
 
 A profile without `emphasisFormats`, with `{}` or with formats equal to the
 defaults builds the same bytes and certificate as before (but for

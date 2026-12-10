@@ -367,4 +367,85 @@ describe('Traceability: emphasis formats and bold and italic tags', () => {
       expect(housePulled.pulledSource).toContain('**Bold**');
     },
   );
+  test.openspec('[SDX-MDOC-EMPH-05] strongEmphasis sets how strong emphasis formats its text')(
+    'Scenario: strongEmphasis sets how strong emphasis formats its text',
+    async () => {
+      const profileInput = { emphasisFormats: { strongEmphasis: { bold: false, italic: false, underline: 'single' } } };
+      const source = '# T\n\n"***Widget***" means the device and **_Gadget_** the part. **Note:** read *see* below and *a **partial** nest*.\n\nAn anchor paragraph.\n';
+      const created = await createDocumentFromMarkdoc(source, { profile: profileInput });
+      expect(created.certificate.passed).toBe(true);
+      expect(created.certificate.checks.emphasisFormats).toMatchObject({ passed: true, mismatches: [], unmappedParagraphs: 0, unverifiedParagraphs: 0, negativeControlDetected: true });
+      const body = 'word/document.xml';
+      // Widget, in either nesting order, is underlined and not bold or italic; Note stays bold and see italic.
+      expect(await formatOf(created.docx, body, 'Widget')).toEqual({ b: false, i: false, u: true });
+      expect(await formatOf(created.docx, body, 'Gadget')).toEqual({ b: false, i: false, u: true });
+      expect(await formatOf(created.docx, body, 'Note:')).toEqual({ b: true, i: false, u: false });
+      expect(await formatOf(created.docx, body, 'see')).toEqual({ b: false, i: true, u: false });
+      // Partial nesting keeps the combined bold italic.
+      expect(await formatOf(created.docx, body, 'partial')).toEqual({ b: true, i: true, u: false });
+      // Under the house profile, ***Widget*** is bold italic as before.
+      const house = await createDocumentFromMarkdoc(source);
+      expect(await formatOf(house.docx, body, 'Widget')).toEqual({ b: true, i: true, u: false });
+      expect(created.text).toBe(house.text);
+      // A strongEmphasis equal to what strong and emphasis already combine to changes nothing.
+      expect(resolveCreationProfile({ emphasisFormats: { strongEmphasis: { bold: true, italic: true } } })).not.toHaveProperty('emphasisFormats');
+      expect(resolveCreationProfile({ emphasisFormats: { strongEmphasis: { bold: true, underline: 'single' } } }).emphasisFormats).toEqual({ strongEmphasis: { underline: 'single' } });
+      // A key the two nesting orders disagree on is kept.
+      expect(resolveCreationProfile({ emphasisFormats: { strong: { italic: false }, strongEmphasis: { italic: false } } }).emphasisFormats).toEqual({ strong: { italic: false }, strongEmphasis: { italic: false } });
+      const same = await createDocumentFromMarkdoc(source, { profile: { emphasisFormats: { strongEmphasis: { bold: true, italic: true } } } });
+      expect(Buffer.compare(same.docx, house.docx)).toBe(0);
+      expect(JSON.stringify(same.certificate)).toBe(JSON.stringify(house.certificate));
+      for (const [strongEmphasis, message] of [
+        [null, 'emphasisFormats.strongEmphasis must be an object'],
+        [{ caps: true }, "emphasisFormats.strongEmphasis has unknown key 'caps'"],
+        [{ bold: 'no' }, 'emphasisFormats.strongEmphasis.bold must be true or false'],
+        [{ underline: 'double' }, 'emphasisFormats.strongEmphasis.underline must be one of'],
+      ] as const) {
+        await expect(createDocumentFromMarkdoc('# T\n\nText.\n', { profile: { emphasisFormats: { strongEmphasis } } }), JSON.stringify(strongEmphasis)).rejects.toMatchObject({ code: 'INVALID_CREATION_PROFILE', message: expect.stringContaining(message) });
+      }
+
+      // The check holds Widget to strongEmphasis: written bold italic, as the combined result would be, it is named.
+      const resolved = resolveCreationProfile(profileInput);
+      const combined = await withPart(created.docx, body, (document) => {
+        const run = elements(document, 'r').find((candidate) => elements(candidate, 't').some((t) => t.textContent === 'Widget'))!;
+        for (const local of ['b', 'i']) elements(run, local)[0]!.removeAttributeNS(W, 'val');
+      });
+      expect(await emphasisFormatsCheck(source, resolved, profileInput, created.lowering, combined)).toMatchObject({ passed: false, mismatches: [{ text: 'Widget', expected: 'not bold not italic underline', actual: 'bold italic underline' }] });
+
+      // An unchanged build pulls clean; an edit inside ***Widget*** stays in ***.
+      expect(await pullCreationEdits({ source, profile: profileInput, base: created, edited: created.docx })).toMatchObject({ complete: true, changes: [], diagnostics: [] });
+      const renamed = await withPart(created.docx, body, (document) => {
+        elements(document, 't').find((candidate) => candidate.textContent === 'Widget')!.textContent = 'Sprocket';
+      });
+      const pulled = await pullCreationEdits({ source, profile: profileInput, base: created, edited: renamed });
+      expect(pulled).toMatchObject({ complete: true, diagnostics: [] });
+      expect(pulled.pulledSource).toBe(source.replace('***Widget***', '***Sprocket***'));
+      // A bold italic run added in Word is not written as ***, which strongEmphasis would format.
+      const added = await withPart(created.docx, body, (document) => {
+        const anchor = elements(document, 'p').find((p) => (p.textContent ?? '').includes('An anchor paragraph.'))!;
+        const copy = anchor.cloneNode(true) as Element;
+        for (const run of elements(copy, 'r')) run.parentNode!.removeChild(run);
+        const run = (text: string, props: string[]) => {
+          const r = document.createElementNS(W, 'w:r');
+          const rPr = document.createElementNS(W, 'w:rPr');
+          for (const prop of props) rPr.appendChild(document.createElementNS(W, `w:${prop}`));
+          r.appendChild(rPr);
+          const t = document.createElementNS(W, 'w:t');
+          t.setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:space', 'preserve');
+          t.textContent = text;
+          r.appendChild(t);
+          copy.appendChild(r);
+        };
+        run('New ', []);
+        run('both', ['b', 'i']);
+        run(' words.', []);
+        anchor.parentNode!.insertBefore(copy, anchor.nextSibling);
+      });
+      const addedPulled = await pullCreationEdits({ source, profile: profileInput, base: created, edited: added });
+      expect(addedPulled).toMatchObject({ complete: true, diagnostics: [] });
+      expect(addedPulled.pulledSource).toContain('New {% b %}*both*{% /b %} words.');
+      const rebuilt = await createDocumentFromMarkdoc(addedPulled.pulledSource!, { profile: profileInput });
+      expect(await formatOf(rebuilt.docx, body, 'both')).toEqual({ b: true, i: true, u: false });
+    },
+  );
 });

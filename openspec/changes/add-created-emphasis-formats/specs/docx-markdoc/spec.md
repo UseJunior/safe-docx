@@ -18,7 +18,12 @@ output, in `create` and in `validate --create` alike. Strong (`**`) SHALL
 default to `{"bold": true}` and emphasis (`*`) to `{"italic": true}`; a key a
 format names SHALL replace that key of the formatting the text already has,
 and a key it leaves out SHALL keep it, so that in `***text***` (emphasis
-wrapping strong) strong wins a key both name. The formats SHALL apply to the
+wrapping strong) strong wins a key both name. `emphasisFormats` SHALL also
+admit `strongEmphasis`, with the same keys and values: where an emphasis's
+only child is a strong, or a strong's only child is an emphasis, so both
+cover the same text (`***text***`), the keys it names SHALL replace those of
+the combined result; unset, or where the nesting is partial (`*a **b** c*`),
+the combined result SHALL stand. The formats SHALL apply to the
 body, headings, list items, quotes, table cells, footnotes and notes to
 draft rendered as footnotes, as direct run formatting, and SHALL NOT change
 the text. A key set to false or `"none"` SHALL be written as an explicit off,
@@ -32,7 +37,8 @@ carry no `emphasisFormats` unless it changes a format.
 When the profile sets `emphasisFormats`, the certificate SHALL carry an
 `emphasisFormats` check that maps the source onto the build's body and
 footnotes and holds each non-space character in `**`, `*`, `{% b %}`,
-`{% i %}` or `{% u %}` to the bold, italic and underline that markup sets, as
+`{% i %}` or `{% u %}` to the bold, italic and underline that markup sets,
+`strongEmphasis` going over both in `***text***`, as
 Word shows it through the run's direct formatting and the styles, and a
 note's lead-in to its `noteLeadInStyle`. It SHALL count the paragraphs it
 could not map, and among them those holding emphasis markup, and SHALL carry
@@ -41,7 +47,9 @@ a negative control.
 `pull` SHALL keep the source's markup for text the source holds, and SHALL
 write new bold and italic text as `**` and `*` where the profile leaves that
 markup at its default and as `{% b %}` and `{% i %}` where it changes it,
-and new underlined text as `{% u %}`.
+and new underlined text as `{% u %}`. An edit inside `***text***` SHALL stay
+in `***`. Where the profile sets `strongEmphasis`, new bold italic text SHALL
+NOT be written as `***text***`.
 
 #### Scenario: [SDX-MDOC-EMPH-01] {% b %} and {% i %} always set bold and italic
 - **GIVEN** a source with `{% b %}`, `{% i %}` and both nested, in the body and in a footnote, built with no profile, with strong made underlined and not bold, and with strong and emphasis made plain
@@ -66,3 +74,9 @@ and new underlined text as `{% u %}`.
 - **WHEN** it is pulled unchanged, with a word inside `**` changed, and with a paragraph added in Word holding a bold and an underlined run
 - **THEN** the unchanged build SHALL pull with no change, the changed word SHALL stay in `**`, and the added paragraph SHALL be written with `{% b %}` and `{% u %}`
 - **AND** under the house profile a bold run added in Word SHALL be written as `**`
+
+#### Scenario: [SDX-MDOC-EMPH-05] strongEmphasis sets how strong emphasis formats its text
+- **GIVEN** `"***Widget***" means the device. **Note:** see *see* below.` built with `{"strongEmphasis": {"bold": false, "italic": false, "underline": "single"}}`
+- **WHEN** it is created and pulled
+- **THEN** Widget SHALL be underlined and not bold or italic, Note SHALL stay bold and see SHALL stay italic, the `emphasisFormats` check SHALL pass and SHALL fail when Widget is written bold italic in the DOCX, and the unchanged build SHALL pull with no change
+- **AND** partial nesting SHALL keep the combined bold italic, unset `strongEmphasis` or one equal to the combined result SHALL build the same bytes as the house build, an invalid value SHALL fail with `INVALID_CREATION_PROFILE`, an edit inside `***Widget***` SHALL stay in `***`, and a bold italic run added in Word SHALL NOT be written as `***`

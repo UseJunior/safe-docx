@@ -20,8 +20,13 @@ export type InlineStyle = {bold?: boolean; italic?: boolean; underline?: 'single
  */
 export type EmphasisFormat = {bold?: boolean; italic?: boolean; underline?: 'single' | 'none'};
 
-/** The formats of strong and emphasis: by default strong sets bold and emphasis sets italic. */
-export type EmphasisFormats = {strong: EmphasisFormat; emphasis: EmphasisFormat};
+/**
+ * The formats of strong and emphasis: by default strong sets bold and emphasis
+ * sets italic. `strongEmphasis`, when set, applies where strong and emphasis
+ * cover the same text (`***text***`: an emphasis whose only child is a strong,
+ * or the reverse): its keys replace those of the combined result.
+ */
+export type EmphasisFormats = {strong: EmphasisFormat; emphasis: EmphasisFormat; strongEmphasis?: EmphasisFormat};
 
 export const DEFAULT_EMPHASIS_FORMATS: EmphasisFormats = {strong: {bold: true}, emphasis: {italic: true}};
 
@@ -33,6 +38,19 @@ export function withEmphasisFormat(style: InlineStyle, format: EmphasisFormat): 
   // 'none' is kept, not dropped: written as `w:u w:val="none"` it turns off an underline the paragraph's style sets.
   if (format.underline !== undefined) out.underline = format.underline;
   return out;
+}
+
+/**
+ * The inner node of a strong emphasis: when `node` is an emphasis whose only
+ * child is a strong, or a strong whose only child is an emphasis, so both
+ * cover the same text (`***text***`), that child; else undefined. Partial
+ * nesting such as `*a **b** c*` is not one.
+ */
+export function strongEmphasisInner(node: Node): Node | undefined {
+  if (node.type !== 'strong' && node.type !== 'em') return undefined;
+  const [only] = node.children;
+  if (node.children.length !== 1 || !only) return undefined;
+  return only.type === (node.type === 'strong' ? 'em' : 'strong') ? only : undefined;
 }
 
 /**
@@ -260,8 +278,17 @@ function renderInline(
     if (style.breakLines || (node.type === 'hardbreak' && api.hardBreaks === 'line')) return [{kind: 'break', breakType: 'line'}];
     return [{kind: 'text', text: ' ', ...styleRunProps(style)}];
   }
-  if (node.type === 'strong') return api.renderInlineChildren(node, withEmphasisFormat(style, api.emphasisFormats.strong));
-  if (node.type === 'em') return api.renderInlineChildren(node, withEmphasisFormat(style, api.emphasisFormats.emphasis));
+  if (node.type === 'strong' || node.type === 'em') {
+    const formats = api.emphasisFormats;
+    const own = node.type === 'strong' ? formats.strong : formats.emphasis;
+    const inner = strongEmphasisInner(node);
+    if (formats.strongEmphasis && inner) {
+      // `***text***`: the outer format, the inner one, then strongEmphasis's keys over the result.
+      const other = inner.type === 'strong' ? formats.strong : formats.emphasis;
+      return api.renderInlineChildren(inner, withEmphasisFormat(withEmphasisFormat(withEmphasisFormat(style, own), other), formats.strongEmphasis));
+    }
+    return api.renderInlineChildren(node, withEmphasisFormat(style, own));
+  }
   if (node.type === 'code') {
     const text = typeof node.attributes.content === 'string' ? node.attributes.content : '';
     return text ? [{kind: 'text', text, ...styleRunProps(style)}] : [];

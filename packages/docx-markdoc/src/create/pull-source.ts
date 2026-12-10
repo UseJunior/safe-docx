@@ -2,6 +2,7 @@ import Markdoc, { type Node as MarkdocNode } from '@markdoc/markdoc';
 import { SIGNATURE_LINE } from './profile.js';
 import { crossReferenceLead, soleInlineTag } from './validate.js';
 import { curlSourceQuotes, straightQuoteOf } from './smart-quotes.js';
+import { strongEmphasisInner } from '../markdocx/engine.js';
 
 /**
  * A formatting container in a paragraph's inline markup: the paragraph
@@ -19,6 +20,12 @@ export type SourceHolder = {
   /** The container's extent in the source, its markup included; absent for the root. */
   rawStart?: number;
   rawEnd?: number;
+  /**
+   * Set on the inner of a strong and an emphasis that cover the same text
+   * (`***text***`), which the profile's `emphasisFormats.strongEmphasis`
+   * formats (#1801).
+   */
+  strongEmphasis?: true;
 };
 
 /**
@@ -370,7 +377,11 @@ function mapUnit(source: string, unit: ParagraphUnit, built: BuiltParagraph, aut
           if (!/^(\*+|_+)$/u.test(delimiter) || delimiter.length !== size) throw new MapFailure('an emphasis delimiter was not where its node is');
           const inner = openHolder(node.type, holder, cursor);
           cursor += size;
+          const pairedWith = holders.length;
           walk(node.children, inner.id);
+          // `***text***`: the only child is the other kind, so its holder is the next one opened.
+          const paired = holders[pairedWith];
+          if (strongEmphasisInner(node) && paired?.parent === inner.id) paired.strongEmphasis = true;
           if (source.slice(cursor, cursor + size) !== delimiter) throw new MapFailure('an emphasis does not close where its node ends');
           cursor += size;
           inner.end = text.length;

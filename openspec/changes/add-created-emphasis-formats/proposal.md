@@ -19,6 +19,12 @@ keeps bold) needs a way to say so that no profile setting remaps.
   already has (defaults: strong is `{"bold": true}`, emphasis is
   `{"italic": true}`); an inner node wins on a shared key, so `***text***`
   (emphasis wrapping strong) takes emphasis's keys, then strong's.
+- `emphasisFormats.strongEmphasis`, with the same keys, formats `***text***`
+  where strong and emphasis cover the same text (an emphasis whose only child
+  is a strong, or the reverse): its keys replace the combined result. Unset,
+  or under partial nesting, the combined result stands. `pull` keeps an edit
+  inside `***` in `***` and does not write new bold italic text as `***`
+  where it is set.
 - The formats apply wherever `**`/`*` render: body, headings, list items,
   quotes, table cells (header rows included), footnotes and notes to draft
   rendered as footnotes (notes rendered as comments stay plain text). A key

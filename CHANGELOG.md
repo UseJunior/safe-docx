@@ -9,7 +9,10 @@
   sets the `bold`, `italic` and `underline` (`"single"` or `"none"`) each
   writes, naming only the keys it changes from its default (strong bold,
   emphasis italic); `***text***` is emphasis wrapping strong, and strong wins
-  a key both name. The formats apply in the body, headings, lists, quotes,
+  a key both name. `"strongEmphasis"` formats `***text***` as a kind of its
+  own where strong and emphasis cover the same text, its keys replacing the
+  combined result, so every `***defined term***` can be switched to
+  underlined only with one profile change. The formats apply in the body, headings, lists, quotes,
   table cells, footnotes and notes to draft rendered as footnotes, as direct
   run formatting; a key set to `false` or `"none"` is written as an explicit
   off, so it turns off a heading style's bold or underline too. New

@@ -478,9 +478,10 @@ function describeFormat(signature: string): string {
 
 /**
  * How new bold and italic text is written: as `{% b %}` and `{% i %}` where the style profile's `emphasisFormats`
- * (#1801) change what `**` and `*` set, so the text keeps the formatting it has in Word; else as `**` and `*`.
+ * (#1801) change what `**` and `*` set, so the text keeps the formatting it has in Word; else as `**` and `*`. Where it
+ * sets `strongEmphasis`, bold and italic text is written `{% b %}*…*{% /b %}`, not `***…***`, which that would format.
  */
-type EmphasisTags = { bold: boolean; italic: boolean };
+type EmphasisTags = { bold: boolean; italic: boolean; strongEmphasis?: boolean };
 const NO_EMPHASIS_TAGS: EmphasisTags = { bold: false, italic: false };
 
 /** The run formatting `pull` can write as markup: bold, italic, single underline and small caps. */
@@ -497,9 +498,11 @@ function markupFor(signature: string, tags: EmphasisTags = NO_EMPHASIS_TAGS): { 
     open += '{% smallcaps %}';
     close = `{% /smallcaps %}${close}`;
   }
+  // Bold and italic text written `***…***` would take `strongEmphasis` (#1801) where the profile sets it: bold is then `{% b %}`.
+  const boldTag = tags.bold || (tags.strongEmphasis === true && parts.includes('i'));
   if (parts.includes('b')) {
-    open += tags.bold ? '{% b %}' : '**';
-    close = `${tags.bold ? '{% /b %}' : '**'}${close}`;
+    open += boldTag ? '{% b %}' : '**';
+    close = `${boldTag ? '{% /b %}' : '**'}${close}`;
   }
   if (parts.includes('i')) {
     open += tags.italic ? '{% i %}' : '*';
@@ -1518,7 +1521,8 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
   // Smart quotes (#1801): the build curled the source's straight quotes, which the source keeps.
   const smartQuotes = smartQuotesOn(input.base.lowering.profile);
   // emphasisFormats (#1801): new bold or italic text is written in {% b %} or {% i %} where `**` or `*` sets otherwise.
-  const emphasisTags: EmphasisTags = { bold: input.base.lowering.profile.emphasisFormats?.strong !== undefined, italic: input.base.lowering.profile.emphasisFormats?.emphasis !== undefined };
+  const emphasisFormats = input.base.lowering.profile.emphasisFormats;
+  const emphasisTags: EmphasisTags = { bold: emphasisFormats?.strong !== undefined, italic: emphasisFormats?.emphasis !== undefined, strongEmphasis: emphasisFormats?.strongEmphasis !== undefined };
   const lineEndings = readLineEndings(input.source);
   // Pull plans on the source as create reads it: literal heading numbers (#1798) checked and removed, and the ids
   // they give written out, each on its own line, so line endings and source lines stay in step. A pulled source
