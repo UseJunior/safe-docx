@@ -35,8 +35,10 @@ function coalesce(runs: InlineSpec[]): InlineSpec[] {
   for (const run of runs) {
     const previous = out.at(-1);
     if (run.kind === 'text' && previous?.kind === 'text'
-      && Boolean(previous.bold) === Boolean(run.bold)
-      && Boolean(previous.italic) === Boolean(run.italic)
+      // An explicit bold or italic off (an `emphasisFormats` key set to false, #1801) is kept apart from none: it
+      // turns off what a heading style sets.
+      && previous.bold === run.bold
+      && previous.italic === run.italic
       && previous.underline === run.underline
       && Boolean(previous.smallCaps) === Boolean(run.smallCaps)
       && previous.highlight === run.highlight
@@ -56,8 +58,8 @@ function textRun(text: string, style: InlineStyle, highlighted: boolean): TextRu
   return {
     kind: 'text',
     text,
-    ...(style.bold ? { bold: true } : {}),
-    ...(style.italic ? { italic: true } : {}),
+    ...(style.bold !== undefined ? { bold: style.bold } : {}),
+    ...(style.italic !== undefined ? { italic: style.italic } : {}),
     ...(style.underline ? { underline: style.underline } : {}),
     ...(style.smallCaps ? { smallCaps: true } : {}),
     ...(highlighted ? { highlight: 'yellow' as const } : {}),
@@ -627,8 +629,8 @@ export function creationPlugins(
         const characterStyleId = node.attributes.style === 'none' ? undefined : crossReferenceStyleId(theme.profile);
         const styled = characterStyleId === undefined ? {} : { characterStyleId };
         const formatting = {
-          ...(style.bold ? { bold: true } : {}),
-          ...(style.italic ? { italic: true } : {}),
+          ...(style.bold !== undefined ? { bold: style.bold } : {}),
+          ...(style.italic !== undefined ? { italic: style.italic } : {}),
           ...(style.underline ? { underline: style.underline } : {}),
           ...(style.smallCaps ? { smallCaps: true } : {}),
           ...styled,

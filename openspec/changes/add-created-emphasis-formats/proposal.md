@@ -20,10 +20,15 @@ keeps bold) needs a way to say so that no profile setting remaps.
   `{"italic": true}`); an inner node wins on a shared key, so `***text***`
   (emphasis wrapping strong) takes emphasis's keys, then strong's.
 - The formats apply wherever `**`/`*` render: body, headings, list items,
-  quotes, table cells (header rows included), footnotes and notes to draft.
-  The notes lead-in (`noteLeadInStyle`) is written with `{% b %}`/`{% i %}`, so
+  quotes, table cells (header rows included), footnotes and notes to draft
+  rendered as footnotes (notes rendered as comments stay plain text). A key
+  set to false or `"none"` is written as an explicit off, so it also turns off
+  what a heading style sets. The notes lead-in (`noteLeadInStyle`) is written with `{% b %}`/`{% i %}`, so
   it keeps its own look.
 - Direct run formatting (`w:b`, `w:i`, `w:u`), not character styles.
+- A new `emphasisFormats` certificate check over the body and the footnotes,
+  reading each character as Word shows it through the styles, with counts of
+  the paragraphs it could not map or verify and a negative control.
 - `pull` keeps the source's markup for unchanged text, writes new bold or
   italic text as `**`/`*` when the profile leaves that markup at its default
   and as `{% b %}`/`{% i %}` when it remaps it, and new underlined text as
@@ -33,4 +38,4 @@ keeps bold) needs a way to say so that no profile setting remaps.
 
 ## Impact
 - Affected specs: docx-markdoc
-- Affected code: `packages/docx-markdoc/src/markdocx/engine.ts`, `src/create/{profile,lower,validate,notes,pull,pull-source,theme}.ts`, `cli-help.ts`, README, CHANGELOG
+- Affected code: `packages/docx-markdoc/src/markdocx/engine.ts`, `src/create/{profile,lower,validate,notes,pull,pull-source,pull-docx,theme,emphasis-formats,create}.ts`, `cli-help.ts`, README, CHANGELOG

@@ -2593,11 +2593,15 @@ the keys it changes: strong starts as `{"bold": true}` and emphasis as
 bold and underlined. A key it names replaces the formatting the text already
 has, and a key it leaves out keeps it: strong in a table's header row, which
 is bold, is not bold under `"bold": false`, and `"underline": "none"` takes an
-enclosing `{% u %}` off. `***text***` is emphasis wrapping strong, so
+enclosing `{% u %}` off. A key set to `false` or `"none"` is written as an
+explicit off (`w:b w:val="0"`, `w:u w:val="none"`), so it also turns off what
+a heading's style sets. `***text***` is emphasis wrapping strong, so
 emphasis's keys apply and then strong's, and strong wins a key both name.
 The formats apply wherever `**` and `*` appear: the body, headings, list
-items, quotes, table cells, footnotes and notes to draft. The note-to-draft
-lead-in keeps its own `noteLeadInStyle`. The formatting is direct run
+items, quotes, table cells, footnotes and notes to draft rendered as
+footnotes. The note-to-draft lead-in keeps its own `noteLeadInStyle`. Notes
+rendered as comments are plain text, without bold or italic, under any
+profile. The formatting is direct run
 formatting (`w:b`, `w:i`, `w:u`), as `**`, `*` and `{% u %}` already write,
 not a character style: `pull` and the round trip read direct formatting, and
 a character style would read back as formatting `pull` does not write.
@@ -2611,12 +2615,18 @@ a character style would read back as formatting `pull` does not write.
   `INVALID_BOLD` or `INVALID_ITALIC`.
 
 When the profile sets `emphasisFormats`, the `emphasisFormats` check maps the
-source onto the build as `pull` does and holds each character in `**`, `*`,
-`{% b %}`, `{% i %}` or `{% u %}` to the bold, italic and underline that
-markup sets, the inner markup winning a key both name; a key no markup sets
-(a heading's own formatting) is not compared. A paragraph whose markup does
-not map is counted in `unmappedParagraphs` and left out. Its negative control
-turns the first compared key over.
+source onto the build as `pull` does, and each footnote's paragraphs onto the
+notes in the order the body refers to them. It holds each character in `**`,
+`*`, `{% b %}`, `{% i %}` or `{% u %}` to the bold, italic and underline that
+markup sets, the inner markup winning a key both name, and a note's lead-in
+to its `noteLeadInStyle`. A character is read as Word shows it: its direct
+formatting, else its character style's, else its paragraph style's, else the
+document defaults. A key no markup sets (a heading's own formatting) is not
+compared. It reads through note-to-draft anchors and run-in headings. A
+paragraph whose markup does not map is counted in `unmappedParagraphs` and
+left out, and counted again in `unverifiedParagraphs` when it holds emphasis
+markup. `footnoteParagraphs` counts the footnote paragraphs compared. Its
+negative control turns the first compared key over.
 
 `pull` keeps the source's markup for text it already holds: an edit inside
 `**Widget**` stays in `**`, and a word in `{% b %}` stays in `{% b %}`. New

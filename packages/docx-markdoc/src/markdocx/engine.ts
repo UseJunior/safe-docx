@@ -11,7 +11,7 @@ import {throwUnhandledBlock, throwUnhandledTag} from './ast.js';
  * `smallCaps` onto the runs they emit; a theme that copies only bold and
  * italic drops them.
  */
-export type InlineStyle = {bold?: boolean; italic?: boolean; underline?: 'single'; smallCaps?: boolean; breakLines?: boolean};
+export type InlineStyle = {bold?: boolean; italic?: boolean; underline?: 'single' | 'none'; smallCaps?: boolean; breakLines?: boolean};
 
 /**
  * How `**…**` (strong) or `*…*` (emphasis) formats its text: each key it names
@@ -30,8 +30,8 @@ export function withEmphasisFormat(style: InlineStyle, format: EmphasisFormat): 
   const out: InlineStyle = {...style};
   if (format.bold !== undefined) out.bold = format.bold;
   if (format.italic !== undefined) out.italic = format.italic;
-  if (format.underline === 'single') out.underline = 'single';
-  else if (format.underline === 'none') delete out.underline;
+  // 'none' is kept, not dropped: written as `w:u w:val="none"` it turns off an underline the paragraph's style sets.
+  if (format.underline !== undefined) out.underline = format.underline;
   return out;
 }
 
@@ -44,7 +44,7 @@ const UNDERLINE_TAG = 'u';
 const SMALL_CAPS_TAG = 'smallcaps';
 
 /** The direct run formatting an engine-built text run carries for `style`. */
-function styleRunProps(style: InlineStyle): {bold?: boolean; italic?: boolean; underline?: 'single'; smallCaps?: boolean} {
+function styleRunProps(style: InlineStyle): {bold?: boolean; italic?: boolean; underline?: 'single' | 'none'; smallCaps?: boolean} {
   return {
     bold: style.bold,
     italic: style.italic,

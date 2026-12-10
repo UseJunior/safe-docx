@@ -116,7 +116,7 @@ describe('Traceability: emphasis formats and bold and italic tags', () => {
     async () => {
       const created = await createDocumentFromMarkdoc(SOURCE, { profile: PROFILE });
       expect(created.certificate.passed).toBe(true);
-      expect(created.certificate.checks.emphasisFormats).toMatchObject({ passed: true, mismatches: [], unmappedParagraphs: 0, negativeControlDetected: true });
+      expect(created.certificate.checks.emphasisFormats).toMatchObject({ passed: true, mismatches: [], footnoteParagraphs: 1, unmappedParagraphs: 0, unverifiedParagraphs: 0, negativeControlDetected: true });
       expect(created.certificate.checks.emphasisFormats!.characters).toBeGreaterThan(30);
       const body = 'word/document.xml';
       // The issue's repro: Widget underlined and not bold; strong inside emphasis takes emphasis's italic and its own underline.
@@ -140,12 +140,33 @@ describe('Traceability: emphasis formats and bold and italic tags', () => {
       const plain = await createDocumentFromMarkdoc('# T\n\n{% u %}Under *plain* line{% /u %}.\n', { profile: { emphasisFormats: { emphasis: { underline: 'none' } } } });
       expect(await formatOf(plain.docx, body, 'plain')).toEqual({ b: false, i: true, u: false });
       expect(plain.certificate.checks.emphasisFormats).toMatchObject({ passed: true });
+      // ... written as an explicit off, so an underlined heading style's underline is off too; a {% u %} inside still underlines.
+      const headed = await createDocumentFromMarkdoc('# T\n\n## *Plain* and *{% u %}lined{% /u %}*\n\nText.\n', { profile: { emphasisFormats: { emphasis: { underline: 'none' } }, headingFormats: { 1: { underline: 'text' } } } });
+      const underlineOf = async (text: string) => {
+        const run = elements(await part(headed.docx, body), 'r').find((candidate) => elements(candidate, 't').some((t) => t.textContent === text))!;
+        return elements(run, 'u')[0]?.getAttributeNS(W, 'val');
+      };
+      expect(await underlineOf('Plain')).toBe('none');
+      expect(await underlineOf('lined')).toBe('single');
+      expect(headed.certificate.checks.emphasisFormats).toMatchObject({ passed: true, paragraphs: 1, unmappedParagraphs: 0 });
       // The notes lead-in keeps its own style.
       const notes = '# T\n\nThe {% ntd id="n" %}Services{% /ntd %} apply.\n\n{% rationale for="n" visibility="external-facing" %}\nA **firm** note.\n{% /rationale %}\n';
       const noted = await createDocumentFromMarkdoc(notes, { profile: PROFILE, notes: { mode: 'footnotes' } });
       expect(noted.certificate.passed).toBe(true);
       expect(await formatOf(noted.docx, 'word/footnotes.xml', 'Note to Draft:')).toEqual({ b: true, i: false, u: false });
       expect(await formatOf(noted.docx, 'word/footnotes.xml', 'firm')).toEqual({ b: false, i: false, u: true });
+      // The check reads the anchor's paragraph, the note's lead-in and text, a run-in heading, and markup that opens a
+      // heading, list item, quote or table cell; notes rendered as comments are plain text, without formatting.
+      const reach = [
+        '---', 'heading-numbers: legal', '---', '', '# *Terms*', '', '## Covenants', '', '### *Notices*', '',
+        'All **notices** in writing.', '', '- {% b %}List{% /b %} item', '', '> {% i %}Quote{% /i %} line', '',
+        '{% table %}', '* {% u %}Cell{% /u %} x', '{% /table %}', '',
+        'The {% ntd id="n" %}**Services**{% /ntd %} apply.', '',
+        '{% rationale for="n" visibility="external-facing" %}', 'A **firm** note.', '', 'Second *para*.', '{% /rationale %}', '',
+      ].join('\n');
+      const reached = await createDocumentFromMarkdoc(reach, { profile: { ...PROFILE, headingFormats: { 2: { runIn: true } } }, notes: { mode: 'footnotes' } });
+      expect(reached.certificate.checks.emphasisFormats).toMatchObject({ passed: true, footnoteParagraphs: 2, unmappedParagraphs: 0, unverifiedParagraphs: 0 });
+      expect((await part(reached.docx, body)).documentElement!.textContent).toContain('Notices. All notices in writing.');
 
       // A profile without the key, an empty one and one naming only the defaults build the same bytes and certificate.
       expect(house.certificate.checks.emphasisFormats).toBeUndefined();
@@ -197,6 +218,23 @@ describe('Traceability: emphasis formats and bold and italic tags', () => {
         for (const b of elements(run, 'b')) b.parentNode!.removeChild(b);
       });
       expect(await emphasisFormatsCheck(SOURCE, profile, PROFILE, created.lowering, unbolded)).toMatchObject({ passed: false, mismatches: [{ text: 'plain bold', expected: 'bold', actual: 'not bold' }] });
+      // A footnote's strong word written without its underline.
+      const footnote = await withPart(created.docx, 'word/footnotes.xml', (document) => {
+        const run = elements(document, 'r').find((candidate) => elements(candidate, 't').some((t) => t.textContent === 'note'))!;
+        for (const u of elements(run, 'u')) u.parentNode!.removeChild(u);
+      });
+      expect(await emphasisFormatsCheck(SOURCE, profile, PROFILE, created.lowering, footnote)).toMatchObject({ passed: false, mismatches: [{ story: 'footnote', paragraph: 1, text: 'note', expected: 'not bold underline', actual: 'not bold not underline' }] });
+      // A run-in heading's emphasis, and a note's lead-in, written plain.
+      const runIn = '---\nheading-numbers: legal\n---\n\n# T\n\n## Covenants\n\n### **Notices**\n\nAll {% ntd id="n" %}notices{% /ntd %} in writing.\n\n{% rationale for="n" visibility="external-facing" %}\nA note.\n{% /rationale %}\n';
+      const runInProfile = { ...PROFILE, headingFormats: { 2: { runIn: true } } };
+      const ran = await createDocumentFromMarkdoc(runIn, { profile: runInProfile, notes: { mode: 'footnotes' } });
+      expect(ran.certificate.checks.emphasisFormats).toMatchObject({ passed: true, paragraphs: 1, footnoteParagraphs: 1, unmappedParagraphs: 0 });
+      const strip = (name: string, text: string, local: string) => withPart(ran.docx, name, (document) => {
+        const run = elements(document, 'r').find((candidate) => elements(candidate, 't').some((t) => t.textContent === text))!;
+        for (const element of elements(run, local)) element.parentNode!.removeChild(element);
+      });
+      expect(await emphasisFormatsCheck(runIn, resolveCreationProfile(runInProfile), runInProfile, ran.lowering, await strip('word/document.xml', 'Notices', 'u'))).toMatchObject({ passed: false, mismatches: [{ story: 'body', text: 'Notices' }] });
+      expect(await emphasisFormatsCheck(runIn, resolveCreationProfile(runInProfile), runInProfile, ran.lowering, await strip('word/footnotes.xml', 'Note to Draft:', 'b'))).toMatchObject({ passed: false, mismatches: [{ story: 'footnote', text: 'Note to Draft:', expected: 'bold', actual: 'not bold' }] });
     },
   );
 
