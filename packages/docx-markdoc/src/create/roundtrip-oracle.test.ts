@@ -488,6 +488,15 @@ describe('Traceability: independent round-trip oracle for created documents', ()
       expect(comparePdfWords(joinedRow, [pieces[0]], [pieces[1]])).toMatchObject({ passed: false, knownGenerated: { movedGlyphs: [] } });
       const piecesNote = projectSourceText(['Alpha clause{% fnref id="a" /%} applies.', '', '{% footnote id="a" %}Alpha ( beta Alpha ( Gamma beta{% /footnote %}'].join('\n'));
       expect(comparePdfWords(piecesNote, [`Alpha clause1\napplies.\n1\n${pieces[0]}`], [`Alpha clause1\napplies.\n1\n${pieces[1]}`])).toMatchObject({ passed: false, knownGenerated: { movedGlyphs: [] } });
+      // Each layout token is evidence for one raw line: two rows moved onto places that share a "B" fail (real PDFs
+      // built for #1819: the second row prints ") C B" or joins the first), and disjoint places pass.
+      const shared: SourceProjection = { body: [{ text: '( A B B ) C' }], footers: [null] };
+      expect(comparePdfWords(shared, ['A B (\nB C )'], ['(   A   B   )   C   B\n'])).toMatchObject({ passed: false, knownGenerated: { movedGlyphs: [] } });
+      expect(comparePdfWords(shared, ['A B (\nB C )'], ['(   A   B\n            )   C   B\n'])).toMatchObject({ passed: false, knownGenerated: { movedGlyphs: [] } });
+      expect(comparePdfWords(shared, ['A B (\nB C )'], ['(   A       B\n\n\n\nB       )       C\n'])).toMatchObject({ passed: true, knownGenerated: { movedGlyphs: [{ placed: '( A B' }, { placed: 'B ) C' }] } });
+      // A very long line is matched without recursion.
+      const long = Array(12000).fill('A').join(' ');
+      expect(comparePdfWords({ body: [{ text: `➔ ${long}` }], footers: [null] }, [`${long} ➔`], [`➔ ${long}`]).passed).toBe(true);
       // Two rows that each read their arrow at the end take a layout line each.
       const twin: SourceProjection = { body: [{ text: 'Alpha ➔ beta Alpha ➔ beta' }], footers: [null] };
       expect(comparePdfWords(twin, ['Alpha beta ➔\nAlpha beta ➔'], ['Alpha ➔ beta\nAlpha ➔ beta'])).toMatchObject({ passed: true, knownGenerated: { movedGlyphs: [{ page: 1 }, { page: 1 }] } });

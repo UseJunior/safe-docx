@@ -1014,10 +1014,13 @@ package, determinism, read-back and brownfield-import checks:
   placed among the others. That needs every such run on the page to show the
   same order and not the raw one, none of them taking in a layout line that
   another raw line reads as (one run for each raw line waiting for those
-  tokens), and the page's other raw lines not to hold all of its tokens
-  between them. The line keeps any space at either end, and the certificate
-  lists it under `knownGenerated.movedGlyphs`. A changed, missing or extra
-  glyph, or one the layout text shows elsewhere, still fails. A
+  tokens), the page's other raw lines that read as no layout line, those
+  holding the same tokens aside, not to hold all of its tokens between
+  them, and no layout token to serve as evidence for two raw lines. The line
+  keeps any space at either end, and the certificate lists it under
+  `knownGenerated.movedGlyphs`. Otherwise the line is read as is, so a
+  changed, missing or extra glyph fails, and so does one the layout text
+  shows elsewhere whenever these conditions hold. A
   word that holds a dash, such as `re-evaluate`, can wrap right after the
   dash, so the raw text ends one line with `re-` and starts the next with
   `evaluate`. These are rejoined only when the dash token ends its raw line
