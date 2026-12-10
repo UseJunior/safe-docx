@@ -35,6 +35,7 @@ import {
   checkCreationSourceCharacters,
   collectCreationAstErrors,
   collectParseErrors,
+  type CreationAstValidationOptions,
   creationError,
   creationTimestamp,
   lineOf,
@@ -782,6 +783,52 @@ const BARE_REFERENCES_NOT_RUN = 'The plain-text reference scan (--warn-on-bare-x
  * by one; and the document holds a block. A footnote body is no block of the
  * body, so a page break carries over it. Each misplaced tag is reported once.
  */
+/**
+ * The grammar's verdict on each text cross-reference, for the notes' rule
+ * that refuses a comment on a text reference's target (#1746): the grammar
+ * is run, for its verdict alone, on a fresh parse with the notes set aside,
+ * and a reference the grammar refused where it sits does not count. One it
+ * refuses is reported there, once. References are matched across the two
+ * parses by their line and attributes, in order; one the notes set aside (in
+ * a rationale's text) has no verdict and counts, as before. Undefined (every
+ * reference counts) when the source has no text reference or no notes.
+ */
+function textReferencesTheGrammarAccepts(ast: MarkdocNode, source: string, options: CreationAstValidationOptions): ((xref: MarkdocNode) => boolean) | undefined {
+  const key = (xref: MarkdocNode): string => JSON.stringify([xref.lines?.[0] ?? null, xref.attributes]);
+  const textReferencesIn = (root: MarkdocNode): MarkdocNode[] => {
+    const found: MarkdocNode[] = [];
+    const collect = (current: MarkdocNode): void => {
+      if (current.type === 'tag' && current.tag === 'xref' && current.attributes.show === 'text') found.push(current);
+      current.children.forEach(collect);
+    };
+    collect(root);
+    return found;
+  };
+  const textReferences = textReferencesIn(ast);
+  if (textReferences.length === 0 || !sourceHasNotes(ast)) return undefined;
+  const aside = Markdoc.parse(source);
+  stripCreationNotes(aside);
+  const accepted: MarkdocNode[] = [];
+  collectCreationAstErrors(aside.children, { ...options, acceptedCrossReferences: accepted }, new CreationErrorCollector());
+  const count = (nodes: readonly MarkdocNode[]): Map<string, number> => {
+    const counts = new Map<string, number>();
+    for (const xref of nodes) counts.set(key(xref), (counts.get(key(xref)) ?? 0) + 1);
+    return counts;
+  };
+  const checkedLeft = count(textReferencesIn(aside));
+  const acceptedLeft = count(accepted);
+  const refused = new Set<MarkdocNode>();
+  for (const xref of textReferences) {
+    const checked = checkedLeft.get(key(xref)) ?? 0;
+    if (checked === 0) continue;
+    checkedLeft.set(key(xref), checked - 1);
+    const passed = acceptedLeft.get(key(xref)) ?? 0;
+    if (passed > 0) acceptedLeft.set(key(xref), passed - 1);
+    else refused.add(xref);
+  }
+  return (xref) => !refused.has(xref);
+}
+
 function collectBlockSequenceErrors(children: MarkdocNode[], errors: CreationErrorCollector, refused: ReadonlySet<MarkdocNode>): void {
   let pendingPageBreak: MarkdocNode | null = null;
   let sectionBlocks = 0;
@@ -847,6 +894,7 @@ export function lowerCreationMarkdoc(rawSource: string, profileInput?: unknown, 
   // that is not its heading's is reported only when the rest of the source has no error, as before (#1746).
   // When they cannot be read at all, that is reported and the rest is checked on the source as written.
   const literals = errors.attempt(() => readLiteralHeadingNumbers(rawSource));
+  for (const collision of literals?.collisions ?? []) errors.add(collision);
   const source = literals?.source ?? rawSource;
   let ast = Markdoc.parse(source);
   const { frontmatter, failedKeys } = readCreationFrontmatter(ast.attributes.frontmatter as string | undefined, errors);
@@ -868,7 +916,17 @@ export function lowerCreationMarkdoc(rawSource: string, profileInput?: unknown, 
   // Notes to draft resolve first, so the rest of the grammar sees footnotes, anchors or plain text (#1708).
   const originalIndex = new Map<MarkdocNode, number>();
   const notesModeUnread = failedKeys.has('notes') && notesOptions.mode === undefined && sourceHasNotes(ast);
-  const notes: AppliedNotes | undefined = notesModeUnread ? undefined : errors.attempt(() => applyCreationNotes(ast, notesOptions, profile, originalIndex, frontmatter));
+  const astOptions: CreationAstValidationOptions = {
+    source,
+    fillIns: frontmatter.fillIns ?? 'markup',
+    ...(frontmatter.headingNumbers ? { headingNumbers: frontmatter.headingNumbers } : {}),
+    ...(failedKeys.has('heading-numbers') ? { headingNumbersUnread: true } : {}),
+    ...(profile.paragraphStyles ? { paragraphStyles: profile.paragraphStyles } : {}),
+    textWidthTwips: textWidthTwips(profile),
+    labelBreakLevels: HEADING_FORMAT_LEVELS.filter((level) => profile.headingFormats?.[level]?.labelBreak === 'line'),
+  };
+  const acceptsTextReference = notesModeUnread ? undefined : textReferencesTheGrammarAccepts(ast, source, astOptions);
+  const notes: AppliedNotes | undefined = notesModeUnread ? undefined : errors.attempt(() => applyCreationNotes(ast, notesOptions, profile, originalIndex, frontmatter, acceptsTextReference));
   if (notesModeUnread) {
     // The notes mode decides what the notes become, and its line failed: check the rest without them.
     errors.notRun(NOTES_MODE_NOT_RUN);
@@ -880,15 +938,7 @@ export function lowerCreationMarkdoc(rawSource: string, profileInput?: unknown, 
     ast = Markdoc.parse(source);
     stripCreationNotes(ast);
   }
-  const refusedBlocks = collectCreationAstErrors(ast.children, {
-    source,
-    fillIns: frontmatter.fillIns ?? 'markup',
-    ...(frontmatter.headingNumbers ? { headingNumbers: frontmatter.headingNumbers } : {}),
-    ...(failedKeys.has('heading-numbers') ? { headingNumbersUnread: true } : {}),
-    ...(profile.paragraphStyles ? { paragraphStyles: profile.paragraphStyles } : {}),
-    textWidthTwips: textWidthTwips(profile),
-    labelBreakLevels: HEADING_FORMAT_LEVELS.filter((level) => profile.headingFormats?.[level]?.labelBreak === 'line'),
-  }, errors);
+  const refusedBlocks = collectCreationAstErrors(ast.children, astOptions, errors);
   collectBlockSequenceErrors(ast.children, errors, refusedBlocks);
   if (!errors.failed && notes !== undefined && literals?.mismatch) errors.add(literals.mismatch);
   if (errors.failed || notes === undefined) return failed();

@@ -267,6 +267,12 @@ describe('creation validation reports every error in one run', () => {
       const notedTarget = '---\nnotes: comments\n---\n# A {% #target %}{% ntd id="c" %}Heading{% /ntd %}\n\n{% rationale for="c" visibility="external-facing" %}Why.{% /rationale %}\n\n';
       expect(codes(loweringError(`${notedTarget}See {% xref to="target" show="text" extra="bad" /%}.\n`)).map(([code]) => code)).toEqual(['UNSUPPORTED_CREATION_ATTRIBUTE']);
       expect(codes(loweringError(`${notedTarget}See [the {% xref to="target" show="text" /%}](https://example.com).\n`)).map(([code]) => code)).toEqual(['UNSUPPORTED_CREATION_SYNTAX']);
+      // Nor one the grammar never reaches, in a refused block; a text xref the grammar accepts still refuses the comment.
+      expect(codes(loweringError(`${notedTarget}#### Deep {% xref to="target" show="text" /%}\n`))).toEqual([['UNSUPPORTED_HEADING_LEVEL', 8]]);
+      expect(codes(loweringError(`${notedTarget}See {% xref to="target" show="text" /%}.\n`)).map(([code]) => code)).toEqual(['INVALID_NTD']);
+      // A literal heading number whose id collides is one error; the other headings keep their numbers and ids.
+      expect(codes(loweringError('---\nheading-numbers: legal\n---\n# Agreement\n\n## ARTICLE I Intro\n\n## ARTICLE II Terms\n\nSee {% xref to="art-1" /%}.\n\n1. A clause. {% #art-2 %}\n\nSome <b>bold</b>.\n')))
+        .toEqual([['DUPLICATE_ID', 8], ['UNSUPPORTED_HTML', 14]]);
       // A redundant break before a section and an empty section are two problems: fixing either leaves the other.
       expect(codes(loweringError('{% page-break /%}\n\n{% section /%}\n\nBody.\n'))).toEqual([['PAGE_BREAK_BEFORE_SECTION', 3], ['EMPTY_CREATION_SECTION', 3]]);
       expect(codes(loweringError('Body.\n\n{% section /%}\n\n{% page-break /%}\n\n{% section /%}\n\nNext.\n'))).toEqual([['PAGE_BREAK_BEFORE_SECTION', 7], ['EMPTY_CREATION_SECTION', 7]]);

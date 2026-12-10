@@ -111,6 +111,7 @@ function explicitIds(node: MarkdocNode, line: number | undefined, out: Map<strin
  */
 export function resolveLiteralHeadingNumbers(source: string): string {
   const resolved = readLiteralHeadingNumbers(source);
+  if (resolved.collisions?.[0]) throw resolved.collisions[0];
   if (resolved.mismatch) throw resolved.mismatch;
   return resolved.source;
 }
@@ -121,9 +122,13 @@ export function resolveLiteralHeadingNumbers(source: string): string {
  * removing it as if it matched: the lowering validates the rest of the
  * source first, so a structural error (a Section after clauses placed
  * directly under its Article, say) is reported for what it is, not as a
- * number to retype.
+ * number to retype. Each id collision (`DUPLICATE_ID`) is returned in
+ * `collisions` rather than thrown, its heading's number removed without the
+ * id, so the other headings keep their rewrites and the rest of the source
+ * is checked on them (#1746); {@link resolveLiteralHeadingNumbers} throws the
+ * first, as before.
  */
-export function readLiteralHeadingNumbers(source: string): { source: string; mismatch?: DocxMarkdocError } {
+export function readLiteralHeadingNumbers(source: string): { source: string; mismatch?: DocxMarkdocError; collisions?: DocxMarkdocError[] } {
   if (!/heading-numbers/u.test(source)) return { source };
   const ast = Markdoc.parse(source);
   try {
@@ -133,6 +138,7 @@ export function readLiteralHeadingNumbers(source: string): { source: string; mis
     return { source };
   }
   let mismatch: DocxMarkdocError | undefined;
+  const collisions: DocxMarkdocError[] = [];
   // Lines at even indexes, each followed by its own line ending.
   const pieces = source.split(/(\r\n|\r|\n)/u);
   let ids: Map<string, number | undefined> | undefined;
@@ -191,7 +197,12 @@ export function readLiteralHeadingNumbers(source: string): { source: string; mis
       if (ids.has(id) && typed !== computed) {
         // The number fails anyway; the id waits for the right number rather than being reported first.
       } else if (ids.has(id)) {
-        creationError('DUPLICATE_ID', `Id '${id}', which this heading takes from its number ${typed}, is also written at line ${ids.get(id) ?? '?'}; give this heading its own {% #id %}, or rename the other.`, undefined, lineNumber);
+        try {
+          creationError('DUPLICATE_ID', `Id '${id}', which this heading takes from its number ${typed}, is also written at line ${ids.get(id) ?? '?'}; give this heading its own {% #id %}, or rename the other.`, undefined, lineNumber);
+        } catch (error) {
+          if (!(error instanceof DocxMarkdocError)) throw error;
+          collisions.push(error);
+        }
       }
       if (!ids.has(id)) {
         // Before an ATX closing sequence (`## Title ##`), which would otherwise become text.
@@ -202,5 +213,5 @@ export function readLiteralHeadingNumbers(source: string): { source: string; mis
     pieces[index * 2] = edited;
     changed = true;
   }
-  return { source: changed ? pieces.join('') : source, ...(mismatch ? { mismatch } : {}) };
+  return { source: changed ? pieces.join('') : source, ...(mismatch ? { mismatch } : {}), ...(collisions.length > 0 ? { collisions } : {}) };
 }

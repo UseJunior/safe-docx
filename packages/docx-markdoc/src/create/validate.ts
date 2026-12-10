@@ -1049,63 +1049,15 @@ function checkFormattingTag(node: MarkdocNode, line: number | undefined): void {
  */
 let inlineTagChecks = new WeakMap<MarkdocNode, boolean>();
 
+/** While {@link collectCreationAstErrors} runs with `acceptedCrossReferences`, each xref the grammar accepted. */
+let acceptedCrossReferences: MarkdocNode[] | undefined;
+
 /** One `{% xref /%}`: self-closing, outside literal text and fill-ins, with a well-formed id and options. */
 function checkCrossReferenceTag(node: MarkdocNode, line: number | undefined, inside: 'literal' | 'fill' | null, formatted = false): void {
   inlineTagChecks.set(node, false);
   checkCrossReferenceTagOptions(node, line, inside, formatted);
   inlineTagChecks.set(node, true);
-}
-
-/**
- * Whether the grammar accepts an xref where it sits, read from the nodes
- * around it (`ancestors`, outermost first) as {@link checkInline} reads them:
- * the inline walk must reach it (every inline node around it admitted, with
- * the attributes it allows), and its own attributes and options must pass in
- * its placement (inside `{% literal %}` or another tag whose content is
- * literal, inside `{% fill %}`, under bold, italic, underline or small caps).
- * A check run before the grammar's (the notes' text-target rule) then reads
- * only xrefs the grammar accepts, so one bad xref gives one error (#1746).
- * Every check here is one the grammar runs; none is added.
- */
-export function crossReferenceAccepted(node: MarkdocNode, ancestors: readonly MarkdocNode[]): boolean {
-  const start = ancestors.map((around) => around.type).lastIndexOf('inline');
-  if (start < 0) return false;
-  let literal = false;
-  let fill = false;
-  let formatted = false;
-  try {
-    for (const around of ancestors.slice(start + 1)) {
-      if (around.type === 'strong' || around.type === 'em') {
-        formatted = true;
-        continue;
-      }
-      // Any other node type is refused by the walk before it reaches what it holds.
-      if (around.type !== 'tag') return false;
-      const allowed = CREATION_INLINE_TAGS[around.tag ?? ''];
-      if (!allowed) return false;
-      checkAttributes(around, allowed);
-      if (around.tag === 'fill') {
-        if (literal) return false;
-        if (!around.children.map((child) => inlineText(child)).join('').trim()) return false;
-        // checkInline reads a fill-in's content as not literal.
-        literal = false;
-        fill = true;
-      } else if (around.tag === 'u' || around.tag === 'smallcaps') {
-        checkFormattingTag(around, undefined);
-        formatted = true;
-      } else if (around.tag === 'ntd') {
-        if (literal || fill) return false;
-      } else {
-        literal = true;
-      }
-    }
-    checkAttributes(node, CREATION_INLINE_TAGS.xref!);
-    checkCrossReferenceTagOptions(node, undefined, literal ? 'literal' : fill ? 'fill' : null, formatted);
-    return true;
-  } catch (error) {
-    if (error instanceof DocxMarkdocError) return false;
-    throw error;
-  }
+  acceptedCrossReferences?.push(node);
 }
 
 function checkCrossReferenceTagOptions(node: MarkdocNode, line: number | undefined, inside: 'literal' | 'fill' | null, formatted: boolean): void {
@@ -1728,6 +1680,11 @@ export type CreationAstValidationOptions = {
   textWidthTwips?: number;
   /** The `headingFormats` levels whose label the style profile puts on a line of its own (`labelBreak: "line"`). */
   labelBreakLevels?: readonly HeadingFormatLevel[];
+  /**
+   * Receives every `{% xref /%}` the grammar accepted where it sits (#1746),
+   * so a check that runs before the grammar's can read the grammar's verdict.
+   */
+  acceptedCrossReferences?: MarkdocNode[];
 };
 
 /** Validate a parsed creation document, throwing every error found as one {@link CreationValidationError}. */
@@ -1762,6 +1719,7 @@ export function collectCreationAstErrors(children: MarkdocNode[], options: Creat
     documentTextWidthTwips = options.textWidthTwips ?? textWidthTwips(DEFAULT_CREATION_PROFILE);
     labelBreakLevels = new Set(options.headingNumbers ? options.labelBreakLevels ?? [] : []);
     inlineTagChecks = new WeakMap();
+    acceptedCrossReferences = options.acceptedCrossReferences;
     try {
       validateBlocks(children, refusedBlocks);
       if (options.headingNumbersUnread) errors.notRun(HEADING_NUMBERS_NOT_RUN);
@@ -1778,6 +1736,7 @@ export function collectCreationAstErrors(children: MarkdocNode[], options: Creat
       labelBreakLevels = new Set();
       sourceLines = [];
       inlineTagChecks = new WeakMap();
+      acceptedCrossReferences = undefined;
     }
   });
   return refusedBlocks;

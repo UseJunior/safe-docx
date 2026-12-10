@@ -10,3 +10,4 @@
 - [x] 1.9 Review round 2: bracket count after a failed run, refused fnref's body, lone page break, create --warn-on-bare-xref note, cleanup tests reach removal
 - [x] 1.10 Review round 3: xref-only anchors keep their xref in the notes fallback, refused text xrefs do not refuse a comment, refused page breaks are not read as breaks
 - [x] 1.11 Review rounds 4–5: the text-target rule reads only xrefs the grammar accepts where they sit; a redundant break and an empty section are reported as the two problems they are
+- [x] 1.12 Review round 6: the comment rule reads the grammar's own verdict on text xrefs; literal-heading id collisions are collected and keep the other headings' rewrites
