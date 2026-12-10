@@ -140,6 +140,16 @@ describe('Traceability: a PDF word mismatch reported as a warning', () => {
       const projection = projectSourceText(SHORT, { tableOfContentsPages: ['2', '3', '3'] });
       const pages = ['T\nARTICLE I Alpha.....2\nARTICLE II Beta.....3\nFee Schedule.....3\n', 'ARTICLE I Alpha\nBody one.\n', 'ARTICLE II Beta\nAlso the Fee Schedule applies.\n'];
       expect(pdfWordMismatches(comparePdfWords(projection, pages))).toEqual([]);
+      // A passing comparison records no uncertain placement, even for a heading split across a page break; a failing
+      // one records it.
+      const splitPages = [pages[0]!, `${pages[1]!}ARTICLE II\n`, pages[2]!.replace('ARTICLE II Beta', 'Beta')];
+      const holders = { locate: projection.tableOfContentsPageNumbers!.holders };
+      const splitPassing = comparePdfWords(projection, splitPages, undefined, holders);
+      expect(splitPassing.passed).toBe(true);
+      expect(splitPassing.located!.every((entry) => !('uncertain' in entry))).toBe(true);
+      const splitFailing = comparePdfWords(projection, splitPages.map((page, index) => (index === 1 ? page.replace('Body one.\n', 'Body one.\nstray\n') : page)), undefined, holders);
+      expect(splitFailing.passed).toBe(false);
+      expect(splitFailing.located![1]).toMatchObject({ uncertain: 'its aligned words run across a page break' });
       const dropped = comparePdfWords(projection, [pages[0]!, 'ARTICLE I Alpha\nBody.\n', pages[2]!]);
       expect(pdfWordMismatches(dropped)).toEqual(['missing from the PDF: "Body one." after "3 ARTICLE I Alpha"', 'extra in the PDF: "Body." after "Schedule.....3 ARTICLE I Alpha"']);
       const many = { ...dropped, unexplainedExtra: [], missing: Array.from({ length: LISTED_PDF_WORD_MISMATCHES + 5 }, (_, index) => ({ words: `w${index}`, before: '', after: '' })) };

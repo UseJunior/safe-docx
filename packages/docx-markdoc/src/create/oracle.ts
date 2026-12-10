@@ -1859,7 +1859,7 @@ function comparePdfWordsOnce(
    * of some of them stood in for the heading) or are not all on one page, or every one of its words, in order, is also among the PDF words the
    * alignment left unexplained (another printing of the heading). A passing comparison has neither missing nor
    * unexplained words, so only a failed one, as `create --pdf-words warn` publishes, can be misled; its page-numbered
-   * table of contents refuses an uncertain entry rather than cache its page.
+   * table of contents refuses an uncertain entry rather than cache its page. A passing comparison drops the marks.
    */
   const locateEntries = (
     entries: readonly number[],
@@ -2389,6 +2389,8 @@ function comparePdfWordsOnce(
       ...(options.locate ? { located: located ?? options.locate.map((entry) => ({ entry, page: null, printed: null })) } : {}),
     };
     extraPagesOf.set(result, extraIdx.map((index) => pdf[index]!.physicalPage));
+    // An uncertain placement matters only to a failed comparison (#1788); a passing one records none.
+    if (result.passed && result.located) result.located = result.located.map(({ uncertain: _uncertain, ...placed }) => placed);
     return { result, extraIdx, pdf, ops };
   };
 
