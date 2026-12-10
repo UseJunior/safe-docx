@@ -870,6 +870,21 @@ describe('Traceability: footnotes in created documents', () => {
       expect(continued.footnoteMismatches).toEqual([lost(1, 1, 'lost paragraph')]);
       const wholeLater = comparePdfWords(short, ['Alpha1.\n1 first stable words\nlost paragraph\ntail words remain\nfinal lines survive\n', 'Beta2.\n']);
       expect(wholeLater.footnoteMismatches).toEqual([lost(2, 2, '2 red green blue')]);
+      // A note's opening printed in the body and again in the foot area: the area, below the body, opens at the later
+      // one, so a lost paragraph longer than the body's edit budget cannot hide the body text after the first.
+      const lostLong = Array.from({ length: 2206 }, (_, index) => `lost${index}`).join(' ');
+      const repeated = projectSourceText(['Alpha{% fnref id="a" /%}.', '', 'Beta{% fnref id="b" /%}.', '', '1 first stable words', '', 'body sentinel', '', '{% footnote id="a" %}', 'first stable words', '', lostLong, '', 'tail words remain', '{% /footnote %}', '', '{% footnote id="b" %}red green blue{% /footnote %}'].join('\n'));
+      const tail = '1 first stable words\ntail words remain\n2 red green blue\n';
+      expect(comparePdfWords(repeated, [`Alpha1. Beta2.\n1 first stable words\nbody sentinel\n${tail}`])).toMatchObject({ passed: false, alignment: 'complete', missing: [], unexplainedExtra: [] });
+      expect(comparePdfWords(repeated, [`Alpha1. Beta2.\n1 first stable words\nbody sentinel\n${junk}\n${tail}`])).toMatchObject({ passed: false, alignment: 'over-budget' });
+      // A short note with a changed word after a lost paragraph is still read from its foot area, and an extra token
+      // after a note read whole is reported against that note.
+      const three = projectSourceText(['Alpha{% fnref id="a" /%}.', '', 'Beta{% fnref id="b" /%}. Gamma{% fnref id="c" /%}.', '', '{% footnote id="a" %}', 'first stable words', '', 'lost paragraph', '{% /footnote %}', '', '{% footnote id="b" %}red green blue{% /footnote %}', '', '{% footnote id="c" %}gold silver bronze{% /footnote %}'].join('\n'));
+      const teal = comparePdfWords(three, ['Alpha1.\n1 first stable words\n', 'Beta2. Gamma3.\n2 red green teal\n3 gold silver bronze\n']);
+      expect(teal).toMatchObject({ passed: false, missing: [], unexplainedExtra: [] });
+      expect(teal.footnoteMismatches).toEqual([lost(1, 1, 'lost paragraph'), lost(2, 2, 'blue'), { note: 2, page: 2, reason: 'these words in the page foot area are not in the note', words: 'teal' }]);
+      const trailing = comparePdfWords(projectSourceText(['Alpha{% fnref id="a" /%}.', '', 'Beta{% fnref id="b" /%}.', '', '{% footnote id="a" %}first stable words{% /footnote %}', '', '{% footnote id="b" %}red green blue{% /footnote %}'].join('\n')), ['Alpha1.\n1 first stable words\nextra\n', 'Beta2.\n2 red green blue\n']);
+      expect(trailing.footnoteMismatches).toEqual([{ note: 1, page: 1, reason: 'these words in the page foot area are not in the note', words: 'extra' }]);
     },
   );
 });

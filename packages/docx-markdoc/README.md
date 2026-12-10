@@ -1293,7 +1293,9 @@ package, determinism, read-back and brownfield-import checks:
   runs to the page end, or from the next note words. Between runs there may
   be tokens no run takes, at most as many as the note words skipped there (a
   changed word); where there are none, the skipped words must open a
-  paragraph, as LibreOffice drops whole ones. Every later foot area is read as
+  paragraph, as LibreOffice drops whole ones. A note's opening printed again
+  further down the page opens the area there, since the area is below the
+  body. Every later foot area is read as
   before, so the body after the gap still aligns, and the note words no area
   holds are listed by note under `footnoteMismatches`, as are the area tokens
   no note holds (a changed word shows as both). Body text that does not spell
