@@ -38,6 +38,11 @@ export type PullReport = {
   changes: PullChange[];
   diagnostics: PullDiagnostic[];
   complete: boolean;
+  /**
+   * How many ignorable `x-` tags (#1800) of the source the pulled source leaves out, when there is a pulled source
+   * and it leaves any out. Reported as one notice line; it changes neither `complete` nor the exit code.
+   */
+  ignorableTagsDropped?: number;
   /** The pulled `.mdoc`, when `--apply` wrote one. */
   output?: string;
   /** The pull record, when `--apply` wrote one. */
@@ -103,6 +108,9 @@ export function formatPullReport(report: PullReport, apply: boolean): string {
   }
   for (const diagnostic of report.diagnostics) {
     lines.push(`DIAGNOSTIC ${diagnostic.code}: ${diagnostic.message}${diagnostic.line === undefined ? '' : ` (line ${diagnostic.line})`}`);
+  }
+  if (report.ignorableTagsDropped) {
+    lines.push(`NOTE IGNORABLE_TAGS_NOT_CARRIED: ${report.ignorableTagsDropped} ignorable {% x-… %} tag(s) in ${path.basename(report.source)} ${apply ? 'are' : 'would be'} left out of the pulled source; pull reads the source as create does, without them`);
   }
   if (report.output) lines.push(`wrote ${report.output}`);
   if (report.record) {
@@ -175,6 +183,7 @@ export async function runPullCommand(args: readonly string[]): Promise<{ exitCod
     changes: result.changes,
     diagnostics: result.diagnostics,
     complete: result.complete,
+    ...(result.pulledSource !== undefined && result.ignorableTagsDropped > 0 ? { ignorableTagsDropped: result.ignorableTagsDropped } : {}),
   };
   if (apply && result.pulledSource !== undefined) {
     const output = parsed.values.get('--output') ?? path.join(path.dirname(markdocPath), `${path.basename(markdocPath, path.extname(markdocPath))}.pulled.mdoc`);

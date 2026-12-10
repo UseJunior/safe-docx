@@ -1,6 +1,7 @@
 import type { Node as MarkdocNode } from '@markdoc/markdoc';
 import { BookmarkNameError, bookmarkNamesForSlugs } from '@usejunior/docx-core';
 import { DocxMarkdocError } from '../errors.js';
+import { isIgnorableTagName } from './ignorable-tags.js';
 import { CreationErrorCollector, independently, makeCreationError, withCollector } from './creation-errors.js';
 import { HEADING_NUMBER_SCHEMES, RUN_IN_LEVELS, type HeadingNumberScheme, type RunInLevel } from './list-numbering.js';
 import {
@@ -60,6 +61,14 @@ export const CREATION_FRONTMATTER_KEYS: ReadonlySet<string> = new Set(['title', 
  * @see https://github.com/UseJunior/safe-docx/issues/1707
  */
 export const CREATION_METADATA_KEY_RE = /^[xX]-[A-Za-z0-9][A-Za-z0-9_-]*:/u;
+
+/**
+ * An ignorable `x-` tag (#1800) reaches validation only when `removeIgnorableTags` could not match the source's
+ * tags to their text, and so removed none; every other `x-` tag is removed before the source is read.
+ */
+function ignorableTagUnread(tag: string): string {
+  return `'{% ${tag} %}' is an ignorable tag, but create could not find every ignorable tag in the source text, so none was removed; move any {% x-… %} tag out of a code fence.`;
+}
 
 /** `header-align`, `footer-align` and `page-number-align` values. */
 export const RUNNING_TEXT_ALIGNMENTS = ['left', 'center', 'right'] as const;
@@ -976,6 +985,7 @@ function checkInline(children: MarkdocNode[], line: number | undefined, highligh
           creationError('NESTED_FOOTNOTE', 'A footnote cannot contain another footnote or a footnote reference.', node, line);
         }
         const allowed = CREATION_INLINE_TAGS[node.tag ?? ''];
+        if (!allowed && isIgnorableTagName(node.tag)) creationError('IGNORABLE_TAG_UNREAD', ignorableTagUnread(node.tag!), node, line);
         if (!allowed) creationError('UNSUPPORTED_CREATION_SYNTAX', `Tag '{% ${node.tag} %}' cannot appear inside text.`, node, line);
         checkAttributes(node, allowed);
         if (node.tag === 'fnref') {
@@ -1246,6 +1256,7 @@ function checkTable(node: MarkdocNode): void {
 
 function checkBlockTag(node: MarkdocNode, topLevel: boolean, line: number | undefined): void {
   const allowed = CREATION_BLOCK_TAGS[node.tag ?? ''];
+  if (!allowed && isIgnorableTagName(node.tag)) creationError('IGNORABLE_TAG_UNREAD', ignorableTagUnread(node.tag!), node, line);
   if (!allowed) creationError('UNSUPPORTED_CREATION_TAG', `Unsupported tag '{% ${node.tag} %}'.`, node, line);
   // Aliases become canonical names first, so every later check and the lowering read one spelling.
   const described = CREATION_ATTRIBUTE_SPECS[node.tag!];

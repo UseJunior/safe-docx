@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+- `docx-markdoc create`, `validate --create` and the lint accept ignorable
+  body tags (#1800). A tool that produces or checks a creation source can leave
+  markers in it, such as `{% x-source-page n=12 file="precedent-a" /%}`, without
+  a script to strip them before `create`. Every tag the grammar did not know
+  used to fail the build. A tag named like an `x-` frontmatter key
+  (`x-` or `X-`, an ASCII letter or digit, then letters, digits, `-` or `_`)
+  is now never rendered, at block level or inline, in paragraphs, headings,
+  list items, table cells, footnotes and notes to draft. `{% x-… /%}` renders
+  nothing and its attributes are not checked. `{% x-… %}…{% /x-… %}` keeps
+  what it holds, so a marker never deletes words. The DOCX is byte-identical to
+  the build of the source without the tags. A tag takes the spaces after it
+  when it follows a space or starts its line, or those before it when only
+  spaces follow it on its line. A line that held only tags is left empty, so
+  no empty paragraph is written and line numbers in messages are unchanged.
+  The tags are removed in one step (`removeIgnorableTags`) before the literal
+  heading numbers, `auto-xref` and everything else read the source. A tag
+  inside a typed reference therefore does not stop `auto-xref` linking it.
+  `{% xreff %}` still fails. An unclosed or mismatched pair is a Markdoc parse
+  error. `pull` writes a pulled source without the tags and says so in one
+  `NOTE IGNORABLE_TAGS_NOT_CARRIED` line (`ignorableTagsDropped` in `--json`
+  and in `pullCreationEdits`' result). A tag inside a code fence, which create
+  refuses, stops the removal, and each tag is then reported as
+  `IGNORABLE_TAG_UNREAD`.
 - `docx-markdoc validate --create` and `create` report every error a creation
   source has in one run, not only the first (#1746). Each prints one
   `ERROR <code>: <message> (line N)` line per error, in source order

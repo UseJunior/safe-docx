@@ -1,0 +1,84 @@
+## ADDED Requirements
+
+### Requirement: Ignorable x- tags in creation sources
+
+`docx-markdoc create`, `validate --create` and `lintCreationSource` SHALL
+accept, and never render, a tag whose name is `x-` or `X-`, an ASCII letter or
+digit, then ASCII letters, digits, `-` or `_` (the rule of an `x-` frontmatter
+key). Such a tag SHALL be accepted at block level and inline, in body
+paragraphs, headings, list items, table cells, footnotes, note-to-draft
+anchors and rationales. A self-closing tag `{% x-… /%}` SHALL render nothing
+and its attributes SHALL not be checked beyond parsing as Markdoc. A paired
+tag `{% x-… %}…{% /x-… %}` SHALL render its content as the same content
+without the two markers. A tag whose name does not start `x-` (`{% xreff %}`)
+SHALL fail as before.
+
+The stripped source SHALL be the source with each ignorable tag's marker text
+removed (a paired tag's opening and closing markers each removed), in source
+order, and on the marker's own line:
+
+- when only spaces or tabs follow the marker on its line, those and the spaces
+  or tabs before it SHALL be removed too, so a line that held only markers is
+  left empty;
+- otherwise, when the marker starts its line or follows a space or tab (after
+  the earlier removals), the spaces or tabs after it SHALL be removed too;
+- otherwise only the marker SHALL be removed.
+
+A line break inside a marker SHALL be kept, so the stripped source has the
+same lines as the source. The build SHALL be byte-identical to the build of
+the stripped source. The tags SHALL be removed before every other reader of
+the source: literal heading numbers, `auto-xref`, validation, the lowering
+(table of contents, bookmarks), the read-back, round-trip, cross-reference and
+PDF word checks, `--warn-on-bare-xref` and `pull`. Line numbers in messages
+SHALL be those of the source as written. A typed reference with a tag inside
+it SHALL be found by `auto-xref` and `--warn-on-bare-xref` as the stripped
+text reads.
+
+The markers SHALL be removed only when the tags found in the source text are,
+in order, the ignorable tags Markdoc's tokenizer reads, and removing them
+changes no Markdoc parse error; otherwise none SHALL be removed. An unclosed
+or mismatched pair SHALL therefore fail as a Markdoc parse error, and an
+ignorable tag left in the source SHALL fail with `IGNORABLE_TAG_UNREAD`. A tag
+inside a code span, after a backslash escape or in the frontmatter SHALL not
+be read as a tag.
+
+`pull` SHALL plan on the stripped source, so a pulled source SHALL not hold
+the tags. When a pulled source is written without tags the source held, pull
+SHALL print one line `NOTE IGNORABLE_TAGS_NOT_CARRIED` with their count and
+report it as `ignorableTagsDropped`; the notice SHALL change neither whether
+the pull is complete nor its exit code.
+
+#### Scenario: [SDX-MDOC-XTAG-01] the issue sample builds byte-identical to the source without its x- tags
+- **GIVEN** the issue's sample with a block-level, an inline and a list-item `x-` tag
+- **WHEN** it is created
+- **THEN** the certificate SHALL pass and every DOCX part SHALL equal those of the build of the same source written without the tags, with no empty paragraph where the block tag stood
+- **AND** the certificate SHALL record the hash of the source as given
+
+#### Scenario: [SDX-MDOC-XTAG-02] the whitespace around a removed tag follows one rule and line numbers are kept
+- **GIVEN** tags between words with and without spaces, at the start and end of lines, on lines of their own, side by side, paired, with CRLF line endings and before an error
+- **WHEN** they are removed
+- **THEN** `word {% x-a /%} word` and `word {% x-a /%}word` SHALL read `word word`, `word{% x-a /%}word` SHALL read `wordword`, a line of tags SHALL be left empty, and each SHALL build exactly as its stripped source
+- **AND** the error SHALL name its line in the source as written
+
+#### Scenario: [SDX-MDOC-XTAG-03] x- tags are accepted everywhere text is and every reader of the source sets them aside
+- **GIVEN** a source with literal heading numbers, auto-xref, a table of contents and tags in the title, headings, a typed reference, a footnote, a note-to-draft anchor and its rationale, list items, table cells and around blocks
+- **WHEN** it is created in comments mode with `--warn-on-bare-xref`, projected for the PDF word check, lowered and validated
+- **THEN** the build SHALL pass and equal, part for part, the build of the source written without the tags, the reference SHALL be linked, the footnote and contents SHALL read without them, and the source projection SHALL equal that of the stripped source
+- **AND** `validate --create` SHALL exit 0, and without auto-xref the bare-reference scan SHALL report the typed reference on its own line
+
+#### Scenario: [SDX-MDOC-XTAG-04] a paired x- tag keeps its content and a malformed or misspelled tag still fails
+- **GIVEN** a paired tag around formatting and an xref, a tag with attributes of every kind, `{% xreff to="a" /%}` inline and at block level, `{% x-_a /%}`, an unclosed and a mismatched pair, an escaped tag, a tag in a code span and one in a code fence
+- **WHEN** each is created
+- **THEN** the paired content SHALL be kept, the attributes SHALL not be checked, `xreff` and `x-_a` SHALL fail as unsupported, and the unclosed and mismatched pairs SHALL fail as Markdoc parse errors
+- **AND** the escaped and code-span tags SHALL stay text, and the fence SHALL leave every tag in place and fail with `IGNORABLE_TAG_UNREAD`
+
+#### Scenario: [SDX-MDOC-XTAG-05] pull leaves the tags out of a pulled source and says so
+- **GIVEN** a build of the issue's sample
+- **WHEN** it is pulled unchanged and with a list item edited
+- **THEN** the unchanged pull SHALL be complete with no change, and the edited pull SHALL be complete, its pulled source the stripped source with the edit, building as the sample with the edit
+- **AND** `ignorableTagsDropped` SHALL be 3 and the report SHALL hold one `NOTE IGNORABLE_TAGS_NOT_CARRIED` line
+
+#### Scenario: [SDX-MDOC-XTAG-06] create --help names the ignorable tag namespace
+- **GIVEN** the creation grammar help
+- **WHEN** it is printed
+- **THEN** it SHALL name the self-closing and paired forms of an `x-` tag
