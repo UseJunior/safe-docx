@@ -506,9 +506,9 @@ describe('Traceability: independent round-trip oracle for created documents', ()
       const tinyBoxes = [['Alpha', 72, 102.684, 83.384, 94.484], ['i', 120, 120.1776, 91.4256, 92.1656], ['Beta', 160, 184.684, 83.384, 94.484], ['+', 119.75, 119.8084, 91.9282, 92.0207]].map(([word, xMin, xMax, yMin, yMax]) => ({ word: word as string, xMin: xMin as number, xMax: xMax as number, yMin: yMin as number, yMax: yMax as number }));
       expect(comparePdfWords(tiny('Alpha i + Beta'), ['Alpha i Beta +'], undefined, { wordBoxes: [tinyBoxes] }).passed).toBe(false);
       // That shrunken "i" is not on the row of the other words either, so the line is read as is; a narrow "i" of the
-      // row's height puts the "+" before it.
+      // row's height, a space after a "+", puts the "+" before it.
       expect(comparePdfWords(tiny('Alpha + i Beta'), ['Alpha i Beta +'], undefined, { wordBoxes: [tinyBoxes] }).passed).toBe(false);
-      const narrowBoxes = tinyBoxes.map((box) => (box.word === 'i' ? { ...box, yMin: 83.384, yMax: 94.484 } : box));
+      const narrowBoxes = tinyBoxes.map((box) => (box.word === 'i' ? { ...box, xMin: 121, xMax: 123, yMin: 83.384, yMax: 94.484 } : box.word === '+' ? { ...box, xMin: 110, xMax: 116 } : box));
       expect(comparePdfWords(tiny('Alpha + i Beta'), ['Alpha i Beta +'], undefined, { wordBoxes: [narrowBoxes] })).toMatchObject({ passed: true, knownGenerated: { movedGlyphs: [{ placed: 'Alpha + i Beta' }] } });
       // The row is the height every other word spans by its own box: a footnote number glued to a word does not
       // stretch it, so a glyph on another row is not moved, and nor is one beside words on two rows (review shapes for
@@ -524,7 +524,11 @@ describe('Traceability: independent round-trip oracle for created documents', ()
       // The other words must not overlap by the same rule, so a glyph inside an earlier word is not moved (review
       // shape for #1819); with clearance it is.
       expect(comparePdfWords(rowSource('Alpha i + Beta'), ['Alpha i Beta +'], undefined, { wordBoxes: [[at('Alpha', 0, 10), at('i', 9.5, 9.625), at('Beta', 20, 30), at('+', 9.75, 9.875)]] }).passed).toBe(false);
-      expect(comparePdfWords(rowSource('Alpha i + Beta'), ['Alpha i Beta +'], undefined, { wordBoxes: [[at('Alpha', 0, 9), at('i', 9.5, 9.625), at('Beta', 20, 30), at('+', 10, 10.5)]] })).toMatchObject({ passed: true, knownGenerated: { movedGlyphs: [{ placed: 'Alpha i + Beta' }] } });
+      expect(comparePdfWords(rowSource('Alpha i + Beta'), ['Alpha i Beta +'], undefined, { wordBoxes: [[at('Alpha', 0, 9), at('i', 10.5, 11), at('Beta', 20, 30), at('+', 13, 14)]] })).toMatchObject({ passed: true, knownGenerated: { movedGlyphs: [{ placed: 'Alpha i + Beta' }] } });
+      // A glyph touching the word before it belongs to that word, which the raw text does not show, so the line is
+      // read as is (review shape for #1819: "Alpha+" printed with the "+" drawn last); with a space's gap it moves.
+      expect(comparePdfWords(rowSource('Alpha + Beta'), ['Alpha Beta +'], undefined, { wordBoxes: [[at('Alpha', 72, 102.684, 83.384, 94.484), at('Beta', 160, 184.684, 83.384, 94.484), at('+', 102.684, 109.692, 83.384, 94.484)]] }).passed).toBe(false);
+      expect(comparePdfWords(rowSource('Alpha + Beta'), ['Alpha Beta +'], undefined, { wordBoxes: [[at('Alpha', 72, 102.684, 83.384, 94.484), at('Beta', 160, 184.684, 83.384, 94.484), at('+', 106, 113, 83.384, 94.484)]] })).toMatchObject({ passed: true, knownGenerated: { movedGlyphs: [{ placed: 'Alpha + Beta' }] } });
       // Many trailing glyphs are placed in time.
       const many = Array.from({ length: 4000 }, (_, at) => `w${at}`);
       const manyBoxes = [...many.map((word, at) => ({ word, xMin: at * 20, xMax: at * 20 + 8, yMin: 0, yMax: 12 })), ...many.map((_, at) => ({ word: '+', xMin: at * 20 + 10, xMax: at * 20 + 16, yMin: 0, yMax: 12 }))];

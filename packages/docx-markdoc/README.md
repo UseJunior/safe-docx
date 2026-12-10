@@ -1017,7 +1017,9 @@ package, determinism, read-back and brownfield-import checks:
   of its own, stands on their row (its vertical middle, like each of
   theirs, within the height every one of them spans by its own box) and overlaps none of them nor
   another such token by more than 0.5 pt or half the narrower box, nor
-  starts at the same point as one. The line keeps any space at either end, and the certificate
+  starts at the same point as one, and leaves a gap of at least an eighth
+  of the row's height on each side where it lands (a glyph touching a word
+  belongs to that word). The line keeps any space at either end, and the certificate
   lists it under `knownGenerated.movedGlyphs`. Every other line is read as
   is, so a glyph whose box stands elsewhere than the source puts it fails,
   and row order is read from the raw text, as for every line. A glyph drawn
