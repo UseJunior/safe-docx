@@ -748,11 +748,16 @@ function holdsOtherSpelling(view: string, folded: string, needle: string, allowe
   return false;
 }
 
+/** Raw XML with each character reference or entity for a straight quote written as the quote. */
+const decodeQuoteReferences = (raw: string): string => raw.replace(/&(?:quot|#34|#x22);/giu, '"').replace(/&(?:apos|#39|#x27);/giu, "'");
+
 /**
  * The parts (by name) whose text, attribute values or raw XML hold one of `texts`. With `quotesFolded` (smart
  * quotes, #1801) both sides are searched with their curly quotes read as straight, so a note leaked with its quotes
- * curled, or not, is found either way. A text with `shownSpellings` (the spellings the document shows of it) is
- * found only where it is spelled otherwise, so the document's own text is not reported.
+ * curled, or not, is found either way, and the raw XML is also read with its straight quotes' references decoded, so
+ * one written with escaped straight and literal curly quotes is found too. A text with `shownSpellings` (the
+ * spellings the document shows of it) is found only where it is spelled otherwise, so the document's own text is
+ * not reported.
  */
 function leakingParts(parts: ReadonlyMap<string, string>, givenTexts: readonly string[], quotesFolded = false, shownSpellings: ReadonlyMap<string, ReadonlySet<string>> = new Map()): string[] {
   const leaked: string[] = [];
@@ -768,10 +773,13 @@ function leakingParts(parts: ReadonlyMap<string, string>, givenTexts: readonly s
     const views = partViews(xml);
     const raw = collapse(xml);
     const [text, attributes, foldedRaw] = [fold(views.text), fold(views.attributes), fold(raw)];
+    const decoded = quotesFolded ? decodeQuoteReferences(raw) : undefined;
+    const foldedDecoded = decoded === undefined ? undefined : fold(decoded);
     if (searches.some(({ secret, escaped, allowed, rawAllowed }) => holdsOtherSpelling(views.text, text, secret, allowed)
       || holdsOtherSpelling(views.attributes, attributes, secret, allowed)
       || holdsOtherSpelling(raw, foldedRaw, escaped, rawAllowed)
-      || holdsOtherSpelling(raw, foldedRaw, secret, rawAllowed))) leaked.push(name);
+      || holdsOtherSpelling(raw, foldedRaw, secret, rawAllowed)
+      || (decoded !== undefined && holdsOtherSpelling(decoded, foldedDecoded!, secret, allowed)))) leaked.push(name);
   }
   return leaked;
 }

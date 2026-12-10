@@ -338,12 +338,18 @@ describe('Traceability: curly quotes from the style profile', () => {
       for (const markup of [
         '<w:p><w:r><w:t>"Displayed phrase here" \u201cAdditional words here\u201d.</w:t></w:r></w:p>',
         '<w:p><w:bookmarkStart w:id="999" w:name="&quot;Displayed phrase here&quot; \u201cAdditional words here\u201d."/></w:p>',
+        '<!--&quot;Displayed phrase here&#34; \u201cAdditional words here\u201d.-->',
       ]) {
         const zip = await JSZip.loadAsync(nestedBuilt.docx);
         zip.file('word/document.xml', (await zip.file('word/document.xml')!.async('string')).replace('</w:body>', `${markup}</w:body>`));
         const check = await notesCheck(nested, nestedBuilt.lowering.notes.settings, projectSourceText(nested, { profile: PROFILE }), nestedBuilt.readback, await zip.generateAsync({ type: 'nodebuffer' }), true);
         expect(check, markup).toMatchObject({ passed: false, leak: { leakedParts: ['word/document.xml'] } });
       }
+      // The document's own spelling, escaped in raw XML only, is not reported.
+      const ownZip = await JSZip.loadAsync(nestedBuilt.docx);
+      ownZip.file('word/document.xml', (await ownZip.file('word/document.xml')!.async('string')).replace('</w:body>', '<!--&quot;Displayed phrase here&quot; &quot;Additional words here&quot;.--></w:body>'));
+      const own = await notesCheck(nested, nestedBuilt.lowering.notes.settings, projectSourceText(nested, { profile: PROFILE }), nestedBuilt.readback, await ownZip.generateAsync({ type: 'nodebuffer' }), true);
+      expect(own).toMatchObject({ passed: true, leak: { leakedParts: [] } });
     },
   );
 
