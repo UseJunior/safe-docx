@@ -862,7 +862,9 @@ word checks hold the fields to the source as for a hand-written xref.
   organization`, `certificate of designation`, `plan of merger`,
   `declaration of trust`: a certificate, plan, statement, letter, bill,
   power, memorandum, declaration or articles "of" a word other than
-  `the`, `this` and the like, in any case; a cross-reference's `label`;
+  `the`, `this` and the like, in any case; `promissory note`,
+  `debenture`, `bond`, `mortgage` and `guaranty` in any case; a
+  cross-reference's `label`;
   and the text a `show="text"` cross-reference shows, or may show when
   its target's text is not in the source),
   or by a
@@ -897,7 +899,8 @@ word checks hold the fields to the source as for a hand-written xref.
   anything else may make it a quantity or a value (`Section 2.01 or 2.02,
   if no multiplier is specified`, `…, as a fixed fallback`, and with it
   the members before it, whatever its form: `Section 2.01 or 2.02 or 2.03
-  percent` and `… or 3 percent` link Section 2.01 only), or after
+  percent`, `… or 3 percent` and `… or 2.02, 3, or 4 percent` link
+  Section 2.01 only), or after
   an auxiliary such as `shall` the subject of a clause of its own, so
   `Section 2.01 and 2.02 percent`, `… 2.02%`, `… 2.02:1`, `… 2.02 : 1` and
   `… 2.02 kg of resin` link Section 2.01 only. A list joined only by

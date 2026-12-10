@@ -123,7 +123,8 @@ SHALL also be read with the block that refers to it, and that block, and its
 section, with the footnote; a certificate, plan, statement, letter, bill,
 power, memorandum, declaration or articles "of" a word other than a determiner
 such as "the" ("articles of organization", "declaration of trust") SHALL count
-in any case, and so SHALL a cross-reference's label and the text a show="text"
+in any case, as SHALL "promissory note", "debenture", "bond", "mortgage" and
+"guaranty", a cross-reference's label and the text a show="text"
 cross-reference shows); in
 a text that names one, they SHALL
 be read as without them ("Under the Credit Agreement, Section 2.01 or 2.02
