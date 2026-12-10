@@ -790,7 +790,7 @@ const BARE_REFERENCES_NOT_RUN = 'The plain-text reference scan (--warn-on-bare-x
  * by one; and the document holds a block. A footnote body is no block of the
  * body, so a page break carries over it. Each misplaced tag is reported once.
  */
-function collectBlockSequenceErrors(children: MarkdocNode[], errors: CreationErrorCollector): void {
+function collectBlockSequenceErrors(children: MarkdocNode[], errors: CreationErrorCollector, refused: ReadonlySet<MarkdocNode>): void {
   let pendingPageBreak: MarkdocNode | null = null;
   let sectionBlocks = 0;
   let blocks = 0;
@@ -801,6 +801,14 @@ function collectBlockSequenceErrors(children: MarkdocNode[], errors: CreationErr
   for (const node of children) {
     const tag = node.type === 'tag' ? node : soleInlineTag(node);
     if (tag?.tag === 'footnote') continue;
+    // A block the grammar refused is reported there, once: it counts as a block, and a refused page break or
+    // section is not read as one (#1746).
+    if (refused.has(node)) {
+      pendingPageBreak = null;
+      sectionBlocks += 1;
+      blocks += 1;
+      continue;
+    }
     if (tag?.tag === 'page-break') {
       if (pendingPageBreak) report(() => creationError('DUPLICATE_PAGE_BREAK', 'Two consecutive {% page-break /%} tags.', node));
       pendingPageBreak = node;
@@ -874,7 +882,7 @@ export function lowerCreationMarkdoc(source: string, profileInput?: unknown, not
     ast = Markdoc.parse(source);
     stripCreationNotes(ast);
   }
-  collectCreationAstErrors(ast.children, {
+  const refusedBlocks = collectCreationAstErrors(ast.children, {
     source,
     fillIns: frontmatter.fillIns ?? 'markup',
     ...(frontmatter.headingNumbers ? { headingNumbers: frontmatter.headingNumbers } : {}),
@@ -883,7 +891,7 @@ export function lowerCreationMarkdoc(source: string, profileInput?: unknown, not
     textWidthTwips: textWidthTwips(profile),
     labelBreakLevels: HEADING_FORMAT_LEVELS.filter((level) => profile.headingFormats?.[level]?.labelBreak === 'line'),
   }, errors);
-  collectBlockSequenceErrors(ast.children, errors);
+  collectBlockSequenceErrors(ast.children, errors, refusedBlocks);
   if (errors.failed || notes === undefined) return failed();
   normalizeSoftBreaks(ast);
   trimAnnotationSpace(ast);

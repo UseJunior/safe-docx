@@ -1,6 +1,6 @@
 import Markdoc, { type Node as MarkdocNode } from '@markdoc/markdoc';
 import { RATIONALE_ATTRIBUTES } from '../markdoc.js';
-import { NOTES_MODES, checkParseErrors, creationError, lineOf, parseCreationFrontmatter, type CreationFrontmatter, type NotesMode } from './validate.js';
+import { NOTES_MODES, checkParseErrors, creationError, crossReferenceOptionsPass, lineOf, parseCreationFrontmatter, type CreationFrontmatter, type NotesMode } from './validate.js';
 
 /**
  * Notes to draft in created documents (#1708).
@@ -409,7 +409,8 @@ export function applyCreationNotes(
   // range inside it is not measured, so a comment anchor there is refused (footnote references are measured).
   const textTargets = new Set<string>();
   const collectTargets = (current: MarkdocNode): void => {
-    if (current.type === 'tag' && current.tag === 'xref' && current.attributes.show === 'text') textTargets.add(String(current.attributes.to));
+    // An xref the grammar refuses is reported there, once; it does not refuse a comment here as well (#1746).
+    if (current.type === 'tag' && current.tag === 'xref' && current.attributes.show === 'text' && crossReferenceOptionsPass(current)) textTargets.add(String(current.attributes.to));
     current.children.forEach(collectTargets);
   };
   collectTargets(ast);
@@ -490,7 +491,8 @@ export function stripCreationNotes(ast: MarkdocNode): void {
       if (child.type === 'tag' && child.tag === 'rationale') return [];
       strip(child);
       if (child.type !== 'tag' || child.tag !== 'ntd') return [child];
-      return plainText(child).trim() ? child.children : [node('text', { content: 'anchor' }, [], child.lines)];
+      // An anchor whose text is an xref keeps it, so the xref is still checked.
+      return plainText(child).trim() || holdsCrossReference(child) ? child.children : [node('text', { content: 'anchor' }, [], child.lines)];
     });
   };
   strip(ast);

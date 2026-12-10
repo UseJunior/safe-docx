@@ -8,3 +8,4 @@
 - [x] 1.7 Tests in their own file: the issue repro, the library error, frontmatter with body and structure errors, a parse error, dependent checks, unreadable frontmatter values, failing notes, the bare-reference flags
 - [x] 1.8 Review round 1: independent inline nodes, fnref pairing skips refused references, running-text rules gated per key, textless anchors in the notes fallback, checks before mkdir
 - [x] 1.9 Review round 2: bracket count after a failed run, refused fnref's body, lone page break, create --warn-on-bare-xref note, cleanup tests reach removal
+- [x] 1.10 Review round 3: xref-only anchors keep their xref in the notes fallback, refused text xrefs do not refuse a comment, refused page breaks are not read as breaks

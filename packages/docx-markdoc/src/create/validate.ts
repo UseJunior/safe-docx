@@ -1056,6 +1056,21 @@ function checkCrossReferenceTag(node: MarkdocNode, line: number | undefined, ins
   inlineTagChecks.set(node, true);
 }
 
+/**
+ * Whether an xref's own options pass, apart from where it sits, so a check
+ * run before the grammar's (the notes' text-target rule) reads only what the
+ * grammar will accept and one bad xref gives one error (#1746).
+ */
+export function crossReferenceOptionsPass(node: MarkdocNode): boolean {
+  try {
+    checkCrossReferenceTagOptions(node, undefined, null, false);
+    return true;
+  } catch (error) {
+    if (error instanceof DocxMarkdocError) return false;
+    throw error;
+  }
+}
+
 function checkCrossReferenceTagOptions(node: MarkdocNode, line: number | undefined, inside: 'literal' | 'fill' | null, formatted: boolean): void {
   if (node.children.length > 0) creationError('INVALID_CROSS_REFERENCE', '{% xref /%} is self-closing; its text is the target\'s number.', node, line);
   if (inside) creationError('INVALID_CROSS_REFERENCE', `{% xref /%} cannot appear inside {% ${inside} %}.`, node, line);
@@ -1694,8 +1709,11 @@ export function validateCreationAst(children: MarkdocNode[], options: CreationAs
  * contents, footnote pairs, and each id and cross-reference. A Markdoc parse
  * error leaves a tree the grammar cannot be checked on, so only the parse
  * errors are recorded then, with a note that the grammar checks did not run.
+ * Returns the top-level blocks the grammar refused, so a later pass over the
+ * block sequence does not read them as what they failed to be.
  */
-export function collectCreationAstErrors(children: MarkdocNode[], options: CreationAstValidationOptions, errors: CreationErrorCollector): void {
+export function collectCreationAstErrors(children: MarkdocNode[], options: CreationAstValidationOptions, errors: CreationErrorCollector): ReadonlySet<MarkdocNode> {
+  const refusedBlocks = new Set<MarkdocNode>();
   withCollector(errors, () => {
     if (collectParseErrors(children, errors)) {
       errors.notRun(PARSE_ERRORS_NOT_RUN);
@@ -1708,7 +1726,7 @@ export function collectCreationAstErrors(children: MarkdocNode[], options: Creat
     labelBreakLevels = new Set(options.headingNumbers ? options.labelBreakLevels ?? [] : []);
     inlineTagChecks = new WeakMap();
     try {
-      validateBlocks(children);
+      validateBlocks(children, refusedBlocks);
       if (options.headingNumbersUnread) errors.notRun(HEADING_NUMBERS_NOT_RUN);
       else if (options.headingNumbers) errors.check(() => checkHeadingNumbering(children));
       errors.check(() => checkRunInParagraphs(children, options.headingNumbers));
@@ -1725,6 +1743,7 @@ export function collectCreationAstErrors(children: MarkdocNode[], options: Creat
       inlineTagChecks = new WeakMap();
     }
   });
+  return refusedBlocks;
 }
 
 /** Said when a Markdoc parse error stops the grammar checks. */
@@ -1733,8 +1752,10 @@ export const PARSE_ERRORS_NOT_RUN = 'Markdoc could not parse the source, so the 
 const HEADING_NUMBERS_NOT_RUN = 'heading-numbers could not be read, so the checks that depend on heading numbering (numbered headings, list starts under them, and the numbers cross-references show) did not run.';
 
 /** Check every top-level block, each on its own (#1746): an error in one block never stops the next. */
-function validateBlocks(children: MarkdocNode[]): void {
-  for (const node of children) independently(() => validateBlock(node), lineOf(node));
+function validateBlocks(children: MarkdocNode[], refused: Set<MarkdocNode>): void {
+  for (const node of children) {
+    if (!independently(() => validateBlock(node), lineOf(node))) refused.add(node);
+  }
 }
 
 function validateBlock(node: MarkdocNode): void {

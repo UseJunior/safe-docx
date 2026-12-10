@@ -256,6 +256,11 @@ describe('creation validation reports every error in one run', () => {
       // A lone page break is one problem: dangling, not also an empty document.
       expect(codes(loweringError('{% page-break /%}\n'))).toEqual([['DANGLING_PAGE_BREAK', 1]]);
       expect(codes(loweringError(''))).toEqual([['EMPTY_CREATION_DOCUMENT', undefined]]);
+      // A page break the grammar refused is not also read as a dangling one.
+      expect(codes(loweringError('{% page-break extra=true /%}\n'))).toEqual([['UNSUPPORTED_CREATION_ATTRIBUTE', 1]]);
+      // A text xref the grammar refuses does not also refuse a comment on its target.
+      const refusedText = loweringError('---\nnotes: comments\n---\n# A {% #target %}{% ntd id="c" %}Heading{% /ntd %}\n\n{% rationale for="c" visibility="external-facing" %}Why.{% /rationale %}\n\nSee {% xref to="target" show="text" number="bare" /%}.\n');
+      expect(codes(refusedText).map(([code]) => code)).toEqual(['INVALID_CROSS_REFERENCE']);
       // A frontmatter footer that failed is not reported again as missing by footer-align.
       expect(codes(loweringError('---\nfooter:\nfooter-align: left\n---\n# A\n'))).toEqual([['UNSUPPORTED_CREATION_FRONTMATTER', undefined]]);
       // A running-text rule is skipped only for the keys it reads: a bad header-align leaves footer-align's need checked.
@@ -330,6 +335,8 @@ describe('creation validation reports every error in one run', () => {
       expect(error!.code).toBe('ORPHAN_RATIONALE');
       expect(error!.notRun.map((entry) => entry.message)).toEqual([expect.stringMatching(/^The notes to draft stopped at their first error/u)]);
       // An anchor without text is one error: its paragraph is not reported again as empty once the notes are set aside.
+      // An anchor whose only text is an xref keeps the xref, which is still checked.
+      expect(codes(loweringError('# A\n\n{% ntd id="a" %}{% xref to="missing" /%}{% /ntd %}\n')).map(([code]) => code)).toContain('XREF_UNKNOWN_ID');
       expect(codes(loweringError('# A\n\n{% ntd id="empty" %}{% /ntd %}\n\n{% rationale for="empty" visibility="external-facing" %}Note.{% /rationale %}\n')))
         .toEqual([['INVALID_NTD', 3]]);
     },
