@@ -1025,7 +1025,13 @@ package, determinism, read-back and brownfield-import checks:
   not to another spelled the same); the joined word counts on the page where
   it starts. A stray dash, or one whose joined form is not that source word,
   still fails, and so does a word whose fragment the alignment matched to a
-  neighbouring word spelled the same. The certificate's `pdf.words.limitations` states what the comparison cannot
+  neighbouring word spelled the same. A note word wraps the same ways
+  inside a page's footnote area (`Fully-` then `Diluted`, for
+  `Fully-Diluted`); there the pieces are joined, and listed under
+  `knownGenerated.wrappedHyphens`, when each piece but the last ends its raw
+  line and they spell exactly the note word the area must show next. A note
+  word wrapped from one page's footnote area onto the next page's still
+  fails. The certificate's `pdf.words.limitations` states what the comparison cannot
   catch.
 - **Footnotes.** Each note read back from `word/footnotes.xml`, and where
   its reference sits, must match the source, with a negative control. The

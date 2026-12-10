@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -533,6 +534,60 @@ describe('Traceability: footnotes in created documents', () => {
     },
   );
 
+  test.openspec('[SDX-MDOC-FOOTNOTE-10] the PDF word check rejoins a note word LibreOffice wraps inside the foot area')(
+    'Scenario: the PDF word check rejoins a note word LibreOffice wraps inside the foot area',
+    async () => {
+      // Issue 1779: "Fully-Diluted" wrapped right after its hyphen inside a note, and "8.01(a)(i)" right before its
+      // second parenthesis. pdftotext -raw ends one line with "Fully-" and starts the next with "Diluted".
+      const source = projectSourceText([
+        '---', 'footer: Draft', 'page-numbers: true', '---', '',
+        'Alpha clause{% fnref id="a" /%} applies.', '',
+        '{% page-break /%}', '',
+        'Beta clause{% fnref id="b" /%} applies.', '',
+        '{% footnote id="a" %}For purposes of deriving the Fully-Diluted Common Share Number (see Sections 8.01(a)(i) and 8.02).{% /footnote %}', '',
+        '{% footnote id="b" %}Second note.{% /footnote %}',
+      ].join('\n'));
+      const page1 = (area: string) => `Draft\n1\nAlpha clause1\napplies.\n1\n${area}\n`;
+      const wrapped = 'For purposes of deriving the Fully-\nDiluted Common Share Number (see Sections 8.01(a)\n(i) and 8.02).';
+      const page2 = 'Draft\n2\nBeta clause2\napplies.\n2\nSecond note.\n';
+      expect(comparePdfWords(source, [page1(wrapped), page2])).toMatchObject({
+        passed: true,
+        missing: [],
+        unexplainedExtra: [],
+        footnoteMismatches: [],
+        knownGenerated: {
+          footnoteAreas: ['1 For purposes of deriving the Fully- Diluted Common Share Number (see Sections 8.01(a) (i) and 8.02).', '2 Second note.'],
+          wrappedHyphens: [{ page: 1, words: 'Fully- Diluted' }, { page: 1, words: '8.01(a) (i)' }],
+        },
+      });
+      // The note's words read unwrapped pass as before and list no join.
+      expect(comparePdfWords(source, [page1(wrapped.replace('Fully-\n', 'Fully-').replace('8.01(a)\n', '8.01(a)')), page2])).toMatchObject({ passed: true, knownGenerated: { wrappedHyphens: [] } });
+      // A note continued onto the next page still matches after the join, and the notes after it are still read
+      // from their pages' foot areas.
+      const continued = comparePdfWords(source, [page1('For purposes of deriving the Fully-\nDiluted Common Share'), 'Draft\n2\nBeta clause2\napplies.\nNumber (see Sections 8.01(a)(i) and 8.02).\n2\nSecond note.\n']);
+      expect(continued).toMatchObject({ passed: true, footnoteMismatches: [], knownGenerated: { wrappedHyphens: [{ page: 1, words: 'Fully- Diluted' }] } });
+
+      // Negative controls: a changed word after the wrap, a hyphen followed by a space before the line end, a hyphen
+      // in the middle of a line, a wrap spelling a word the note does not hold, a stray hyphen where the note has a
+      // space, a lost wrapped piece, and a note word wrapped from one page's foot area onto the next page's.
+      const fails = (area: string, second = page2) => {
+        const result = comparePdfWords(source, [page1(area), second]);
+        expect(result.passed).toBe(false);
+        expect(result.footnoteMismatches).toContainEqual(expect.objectContaining({ note: 1 }));
+      };
+      fails(wrapped.replace('Diluted', 'Dilluted'));
+      fails(wrapped.replace('Fully-\n', 'Fully- \n'));
+      fails(wrapped.replace('Fully-\n', 'Fully- '));
+      fails(wrapped.replace('8.01(a)\n(i)', '8.01(a)\n(ii)'));
+      fails(wrapped.replace('Fully-\nDiluted', 'Fully-\n\nDiluted').replace('Fully-', 'Fully'));
+      fails(wrapped.replace('Fully-\nDiluted', 'Fully-\n'));
+      const spaced = projectSourceText(['---', 'footer: Draft', 'page-numbers: true', '---', '', 'Alpha clause{% fnref id="a" /%} applies.', '', '{% footnote id="a" %}For purposes of deriving the Fully Diluted Common Share Number.{% /footnote %}'].join('\n'));
+      expect(comparePdfWords(spaced, ['Draft\n1\nAlpha clause1\napplies.\n1\nFor purposes of deriving the Fully Diluted Common Share Number.\n']).passed).toBe(true);
+      expect(comparePdfWords(spaced, ['Draft\n1\nAlpha clause1\napplies.\n1\nFor purposes of deriving the Fully-\nDiluted Common Share Number.\n']).passed).toBe(false);
+      fails('For purposes of deriving the Fully-', 'Draft\n2\nBeta clause2\napplies.\nDiluted Common Share Number (see Sections 8.01(a)(i) and 8.02).\n2\nSecond note.\n');
+    },
+  );
+
   test.openspec('[SDX-MDOC-FOOTNOTE-06] the round trip checks where each reference sits against the source')(
     'Scenario: the round trip checks where each reference sits against the source',
     async () => {
@@ -762,6 +817,53 @@ describeWithLibreOffice('Traceability: footnotes in a real LibreOffice PDF', () 
         expect(deferredNotes.length).toBeGreaterThan(0);
         for (const { referencePage, notePage } of deferredNotes) expect(notePage).toBe(referencePage + 1);
         expect(result.summary).toMatch(/on the page after (?:its|their) reference/u);
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    },
+    180_000,
+  );
+
+  test.openspec('[SDX-MDOC-FOOTNOTE-10] a real LibreOffice PDF of a note wrapped at its hyphen passes the word check')(
+    'Scenario: a real LibreOffice PDF of a note wrapped at its hyphen passes the word check',
+    async () => {
+      const dir = await mkdtemp(path.join(os.tmpdir(), 'sdx-create-note-hyphen-'));
+      try {
+        // The issue 1779 repro: with twelve leading words the note wraps as "... deriving the Fully-" then "Diluted
+        // Common Share Number." in LibreOffice 26.2. Controls: a space for the hyphen, and five more leading words so
+        // the line does not break at the hyphen. Where LibreOffice breaks depends on its version, so the wrap itself
+        // is asserted only when the raw text shows it.
+        const profile = path.join(dir, 'p.json');
+        await writeFile(profile, JSON.stringify({ font: 'Times New Roman', sizePt: 12, justify: true }));
+        const sourceFor = (lead: number, term: string) => [
+          '---', 'title: Synthetic', 'page-numbers: true', '---', '',
+          'Paragraph 0 refers to the share number.{% fnref id="f0" /%}', '',
+          `{% footnote id="f0" %}${Array.from({ length: lead }, () => 'lorem').join(' ')} for purposes of deriving the ${term} Common Share Number.{% /footnote %}`,
+        ].join('\n');
+        const pdftotext = realTools.resolve('pdftotext')!;
+        const create = async (name: string, lead: number, term: string, tools?: PdfRenderTools) => {
+          const file = path.join(dir, `${name}.mdoc`);
+          await writeFile(file, sourceFor(lead, term));
+          return runCreateCommand([file, path.join(dir, 'out'), '--require-pdf', '--style-profile', profile], tools ? { renderTools: tools } : {});
+        };
+        const wrapsAtHyphen = (name: string) => /Fully-\nDiluted/u.test(execFileSync(pdftotext, ['-raw', path.join(dir, 'out', `${name}.pdf`), '-'], { encoding: 'utf8' }));
+        const wrapped = await create('wrapped', 12, 'Fully-Diluted');
+        expect(wrapped.pdf).toMatchObject({ status: 'passed', words: { passed: true, missing: [], unexplainedExtra: [], footnoteMismatches: [] } });
+        if (wrapsAtHyphen('wrapped')) expect(wrapped.pdf).toMatchObject({ words: { knownGenerated: { wrappedHyphens: [{ page: 1, words: 'Fully- Diluted' }] } } });
+        expect((await create('spaced', 12, 'Fully Diluted')).pdf).toMatchObject({ status: 'passed', words: { passed: true, knownGenerated: { wrappedHyphens: [] } } });
+        const unwrapped = await create('unwrapped', 17, 'Fully-Diluted');
+        expect(unwrapped.pdf).toMatchObject({ status: 'passed', words: { passed: true } });
+        if (!wrapsAtHyphen('unwrapped')) expect(unwrapped.pdf).toMatchObject({ words: { knownGenerated: { wrappedHyphens: [] } } });
+
+        // Negative control on the real render: the wrapped word changed in its text layer fails.
+        const changed: PdfRenderTools = {
+          resolve: (name) => realTools.resolve(name),
+          async run(command, args) {
+            const ran = await realTools.run(command, args);
+            return command === pdftotext ? { ...ran, stdout: ran.stdout.replaceAll('Diluted', 'Dilated') } : ran;
+          },
+        };
+        await expect(create('changed', 12, 'Fully-Diluted', changed)).rejects.toMatchObject({ code: 'CREATION_PDF_WORDS_MISMATCH' });
       } finally {
         await rm(dir, { recursive: true, force: true });
       }
