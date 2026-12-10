@@ -65,6 +65,30 @@
   is now create's own style name, so a profile whose named paragraph style
   or cross-reference style takes it (or the ID `UnnumberedHeading`) fails
   with `INVALID_CREATION_PROFILE`. (#1796)
+- `docx-markdoc create` links typed references at build time under the new
+  frontmatter key `auto-xref: true`. Agreements refer to their own parts in
+  plain text ("subject to Section 4.02"), and converting each one to an
+  `{% xref %}` by hand is a lot of markup in a long agreement; with the key,
+  each reference to an Article, Section or Schedule of the document becomes a
+  live REF field whose cached result is the typed text, in body text,
+  footnotes and note-to-draft anchors: `Section 2.01` and `ARTICLE II` as
+  one field, `Article II` as the word and a bare-number field,
+  `Section 2.01(a)` to the list item numbered so or else to Section 2.01
+  with `(a)` as text, `Sections 1.01, 1.02 and 2.01` and `Articles I and
+  II` as a labelled first field and one bare-number field per number, and
+  `Schedule 2.01` as the word and a bare-number field to Section 2.01. A
+  reference followed by "of" and anything but "this" ("Section 3.02 of the
+  Master Agreement") stays text. A reference is linked only where the field
+  shows exactly the typed text, so every paragraph reads the same with and
+  without the key. A number no `{% #id %}` renders stays text and warns
+  `XREF_AUTO_UNRESOLVED`; a reference that cannot be linked where it stands
+  (a table-of-contents heading, an anchor's edge, a bracketed fill-in, split
+  by formatting, several targets) stays text and warns
+  `XREF_AUTO_UNLINKED`; neither fails the build. The source file is not
+  changed, and `pull` keeps the typed references. Without the key the build
+  is byte-identical. `--warn-on-bare-xref` no longer offers markup for a
+  reference inside a `[bracketed]` fill-in under `fill-ins: brackets`, where
+  an xref is refused. (#1799)
 
 - `docx-markdoc create` accepts literal Article and Section numbers in
   headings under `heading-numbers: legal`: `## ARTICLE IV — Definitions`

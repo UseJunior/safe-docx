@@ -43,7 +43,7 @@ export const RUNNING_TEXT_KEYS = [
 ] as const;
 
 /** Every frontmatter key the creation grammar admits, in the order diagnostics list them. */
-export const CREATION_FRONTMATTER_KEYS: ReadonlySet<string> = new Set(['title', 'author', 'date', 'modified', 'last-modified-by', 'application', ...RUNNING_TEXT_KEYS, 'fill-ins', 'heading-numbers', 'notes']);
+export const CREATION_FRONTMATTER_KEYS: ReadonlySet<string> = new Set(['title', 'author', 'date', 'modified', 'last-modified-by', 'application', ...RUNNING_TEXT_KEYS, 'fill-ins', 'heading-numbers', 'notes', 'auto-xref']);
 
 /**
  * A frontmatter line in the reserved metadata namespace: a key that starts
@@ -420,6 +420,11 @@ export type CreationFrontmatter = {
   headingNumbers?: HeadingNumberScheme;
   /** What notes to draft become; see {@link NOTES_MODES}. Absent, a caller's mode or comments. */
   notes?: NotesMode;
+  /**
+   * `auto-xref: true` (#1799): plain-text references to this document's Articles, Sections and Schedules become
+   * live cross-references at build time; see `auto-cross-references.ts`. Absent or false, nothing is linked.
+   */
+  autoXref?: boolean;
 };
 
 export function lineOf(node: MarkdocNode | undefined): number | undefined {
@@ -539,6 +544,11 @@ function readFrontmatterLine(line: string, match: RegExpExecArray | null, lineNu
       throw new DocxMarkdocError('UNSUPPORTED_CREATION_FRONTMATTER', `heading-numbers must be ${HEADING_NUMBER_SCHEMES.join(' or ')}, got '${value}'.`);
     }
     result.headingNumbers = value as HeadingNumberScheme;
+  } else if (key === 'auto-xref') {
+    if (value !== 'true' && value !== 'false') {
+      throw new DocxMarkdocError('UNSUPPORTED_CREATION_FRONTMATTER', `auto-xref must be true or false, got '${value}'.`);
+    }
+    result.autoXref = value === 'true';
   } else if (key === 'page-numbers' || key === 'footer-italic') {
     if (value !== 'true' && value !== 'false') {
       throw new DocxMarkdocError('UNSUPPORTED_CREATION_FRONTMATTER', `${key} must be true or false, got '${value}'.`);
