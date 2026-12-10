@@ -904,7 +904,7 @@ async function createLocked(
         const misplaced = new Set(words.footnoteMismatches.filter((mismatch) => mismatch.words === undefined).map((mismatch) => mismatch.note)).size;
         throw new DocxMarkdocError(
           'CREATION_PDF_WORDS_MISMATCH',
-          `PDF text layer does not match the source word for word: ${words.missing.length} missing span(s), ${words.unexplainedExtra.length} unexplained extra span(s), ${words.footerMismatches.length} page(s) with the wrong footer, ${words.unverifiedTableHeaders.length} unverified table header(s), ${misplaced} footnote(s) out of place${noteText ? `, ${noteText} footnote text mismatch(es)` : ''}${words.alignment === 'over-budget' ? ' (too different to align)' : ''}${first ? `; first: "${first.words}" after "${first.before}"` : firstNote}.`,
+          `PDF text layer does not match the source word for word: ${words.missing.length} missing span(s), ${words.unexplainedExtra.length} unexplained extra span(s), ${words.footerMismatches.length} page(s) with the wrong footer, ${words.unverifiedTableHeaders.length} unverified table header(s), ${misplaced} footnote(s) out of place${noteText ? `, ${noteText} footnote text mismatch(es)` : ''}${words.unplacedGlyphs.length ? `, ${words.unplacedGlyphs.length} line(s) whose glyph order the layout text does not settle (first: "${words.unplacedGlyphs[0]!.words}" on page ${words.unplacedGlyphs[0]!.page})` : ''}${words.alignment === 'over-budget' ? ' (too different to align)' : ''}${first ? `; first: "${first.words}" after "${first.before}"` : firstNote}.`,
           pdf,
         );
       }

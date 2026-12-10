@@ -497,6 +497,16 @@ describe('Traceability: independent round-trip oracle for created documents', ()
       // A very long line is matched without recursion.
       const long = Array(12000).fill('A').join(' ');
       expect(comparePdfWords({ body: [{ text: `➔ ${long}` }], footers: [null] }, [`${long} ➔`], [`➔ ${long}`]).passed).toBe(true);
+      // Where the layout text shows such a line in another order but does not settle which, the order cannot be
+      // checked and the comparison fails, though the raw text matches the source: two identical lines that LibreOffice
+      // 26.2 printed with their arrows in two different wrong places (and with one, the line is read as shown).
+      const line = 'For more on this topic, see the material in folder 800000-PET Topics Misc. ➔';
+      const twice: SourceProjection = { body: [{ text: `${line} ${line}` }], footers: [null] };
+      expect(comparePdfWords(twice, [`${line}\n${line}`], [`${line}\n${line}\n`])).toMatchObject({ passed: true, unplacedGlyphs: [], knownGenerated: { movedGlyphs: [] } });
+      const wrongBoth = comparePdfWords(twice, [`${line}\n${line}`], [`${line.replace('800000-PET Topics Misc. ➔', '800000-PET ➔ Topics Misc.')}\n${line.replace('Topics Misc. ➔', 'Topics ➔ Misc.')}\n`]);
+      expect(wrongBoth).toMatchObject({ passed: false, missing: [], unexplainedExtra: [], knownGenerated: { movedGlyphs: [] } });
+      expect(wrongBoth.unplacedGlyphs).toHaveLength(2);
+      expect(comparePdfWords(twice, [`${line}\n${line}`], [`${line.replace('800000-PET Topics Misc. ➔', '800000-PET ➔ Topics Misc.')}\n${line}\n`]).passed).toBe(false);
       // Two rows that each read their arrow at the end take a layout line each.
       const twin: SourceProjection = { body: [{ text: 'Alpha ➔ beta Alpha ➔ beta' }], footers: [null] };
       expect(comparePdfWords(twin, ['Alpha beta ➔\nAlpha beta ➔'], ['Alpha ➔ beta\nAlpha ➔ beta'])).toMatchObject({ passed: true, knownGenerated: { movedGlyphs: [{ page: 1 }, { page: 1 }] } });
