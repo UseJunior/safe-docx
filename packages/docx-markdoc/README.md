@@ -1008,26 +1008,17 @@ package, determinism, read-back and brownfield-import checks:
   text does not (the evidence is counted per page, not tied to the line). A
   glyph the font lacks, such as `➔` in Times New Roman, is drawn in a fallback
   font after the rest of its line, so the raw text reads it at the line's
-  end. A raw line that holds a word with a letter or digit and ends in
-  tokens holding none is read in
-  the order of its own layout line (one printed row): a raw line pairs with
-  the layout line holding the same tokens when there is one of each, and
-  raw lines holding the same tokens (in any order) pair only when their
-  layout lines are identical (the raw order is not the page order:
-  LibreOffice writes the footer first), so two such lines printed with
-  their glyphs in different places fail. The layout line must hold the others in their raw order
-  with the trailing ones placed among them in any order (a closing dash
-  drawn in place can end the line);
-  the line is read as is where the free layout text also holds its tokens
-  in the raw order, or where the page's other raw lines hold all of its
-  tokens between them. The line keeps any space at either end, and the
-  certificate lists it under `knownGenerated.movedGlyphs`. A line read as is
-  while a free layout line shows its tokens in such another order is listed
-  under `unplacedGlyphs`, and the check fails. Row order is read from the
-  raw text, as for every line. A glyph drawn in a table cell other than its
-  row's last (the raw line then ends in the next cell's words), or one that
-  `-layout` joins to a neighbouring digit, is not recovered, and such a
-  correct page can fail. A
+  end. `pdftotext -raw -bbox` gives each raw word's box, so a raw line that
+  holds a word with a letter or digit and ends in tokens holding none is
+  read with each of those tokens put back among the line's other words by
+  the left edge of its own box, when the line's other words run left to
+  right without overlapping and the token stands on their line and overlaps
+  none of them. The line keeps any space at either end, and the certificate
+  lists it under `knownGenerated.movedGlyphs`. Every other line is read as
+  is, so a glyph whose box stands elsewhere than the source puts it fails,
+  and row order is read from the raw text, as for every line. A glyph drawn
+  in a table cell other than its row's last (the raw line then ends in the
+  next cell's words) is not recovered, and such a correct page can fail. A
   word that holds a dash, such as `re-evaluate`, can wrap right after the
   dash, so the raw text ends one line with `re-` and starts the next with
   `evaluate`. These are rejoined only when the dash token ends its raw line

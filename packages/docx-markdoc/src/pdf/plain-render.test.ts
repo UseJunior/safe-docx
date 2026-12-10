@@ -6,7 +6,7 @@ import path from 'node:path';
 import { afterEach, describe, expect } from 'vitest';
 import { itAllure } from '../../../docx-core/src/testing/allure-test.js';
 import { defaultPdfRenderTools, describeSofficeFailure } from './tools.js';
-import { renderPlainPdf, splitPdfTextPages } from './plain-render.js';
+import { parseBboxPages, renderPlainPdf, splitPdfTextPages } from './plain-render.js';
 import type { PdfRenderTools } from './tools.js';
 
 const dirs: string[] = [];
@@ -79,6 +79,32 @@ describe('plain PDF render for finished non-tracked documents', () => {
     const rawOnly = await renderPlainPdf({ docxPath: docx, outputPdfPath: `${pdf}.c`, requiredText: ['Title'], tools: noLayout });
     expect(rawOnly.status).toBe('passed');
     expect(rawOnly.layoutPageTexts).toBeUndefined();
+  });
+
+  itAllure('reads word boxes from pdftotext -raw -bbox, page by page, and keeps them only when every page has some', async () => {
+    const { docx, pdf } = await workspace();
+    const bbox = [
+      '<doc>',
+      '  <page width="612" height="792">',
+      '    <word xMin="72.1" yMin="72" xMax="88.7" yMax="85.3">A&amp;B</word>',
+      '    <word xMin="378.5" yMin="72.9" xMax="389.2" yMax="84.4">&#x2794;</word>',
+      '  </page>',
+      '  <page width="612" height="792">',
+      '    <word xMin="72" yMin="90" xMax="80" yMax="100">&lt;x&gt;&#34;</word>',
+      '  </page>',
+      '</doc>',
+    ].join('\n');
+    expect(parseBboxPages(bbox)).toEqual([
+      [{ word: 'A&B', xMin: 72.1, yMin: 72, xMax: 88.7, yMax: 85.3 }, { word: '\u2794', xMin: 378.5, yMin: 72.9, xMax: 389.2, yMax: 84.4 }],
+      [{ word: '<x>"', xMin: 72, yMin: 90, xMax: 80, yMax: 100 }],
+    ]);
+    const tools = fakeTools('one\n\ftwo\n\f');
+    const byMode = (stdout: string, code = 0): PdfRenderTools => ({ ...tools, run: async (command, args) => (args.includes('-bbox') ? { code, stdout, stderr: '' } : tools.run(command, args)) });
+    const boxed = await renderPlainPdf({ docxPath: docx, outputPdfPath: pdf, requiredText: [], tools: byMode(bbox) });
+    expect(boxed.wordBoxes).toHaveLength(2);
+    // A failed extraction, or one with a different page count, is no evidence: the verdict carries no boxes.
+    expect((await renderPlainPdf({ docxPath: docx, outputPdfPath: `${pdf}.b`, requiredText: [], tools: byMode(bbox, 1) })).wordBoxes).toBeUndefined();
+    expect((await renderPlainPdf({ docxPath: docx, outputPdfPath: `${pdf}.c`, requiredText: [], tools: byMode('<doc><page></page></doc>') })).wordBoxes).toBeUndefined();
   });
 
   itAllure('renders a private copy in a fresh profile and removes the workspace afterwards', async () => {
