@@ -733,6 +733,9 @@ function leakFragments(paragraph: string): string[] {
 
 const escapeXml = (value: string): string => value.replace(/&/gu, '&amp;').replace(/</gu, '&lt;').replace(/>/gu, '&gt;').replace(/"/gu, '&quot;');
 
+/** A quote of the other spelling: a straight quote's opening curly one, a curly quote's straight one. */
+const OTHER_QUOTE: Readonly<Record<string, string>> = { '"': '\u201c', "'": '\u2018', '\u201c': '"', '\u201d': '"', '\u2018': "'", '\u2019': "'" };
+
 /** Every curly quote as its straight one, so a search finds text whatever smart quotes did to it (#1801). */
 const foldQuotes = (value: string): string => value.replace(/[\u2018\u2019]/gu, "'").replace(/[\u201c\u201d]/gu, '"');
 
@@ -965,11 +968,11 @@ export async function notesCheck(
   ].map((text) => text.replaceAll(PAGE_NUMBER_FIELD, '\u0000').replaceAll(PAGE_COUNT_FIELD, '\u0000')).map(collapse).filter(Boolean).join('\u0000');
   const isShown = (fragment: string): boolean => shown.includes(fragment);
   // Under smart quotes (#1801) a note's quotes are curled where it was written and a {% literal %} keeps its straight
-  // ones, so a fragment the document shows with other quotes is shown in its words, and searching for it with quotes
-  // folded would find the document's own text. Such a fragment is searched for with quotes folded, and found wherever
-  // it is spelled otherwise than the document shows it.
+  // ones, so a fragment with quotes the document shows, with these quotes or others, is shown in its words, and
+  // searching for it with quotes folded would find the document's own text. Such a fragment is searched for with quotes
+  // folded, and found wherever it is spelled otherwise than the document shows it.
   const shownFolded = smartQuotes ? foldQuotes(shown) : shown;
-  const isRespelled = (fragment: string): boolean => smartQuotes && !isShown(fragment) && shownFolded.includes(foldQuotes(fragment));
+  const isRespelled = (fragment: string): boolean => smartQuotes && /["'\u2018\u2019\u201c\u201d]/u.test(fragment) && shownFolded.includes(foldQuotes(fragment));
   const droppedNotes = rendered.filter((note) => note.as === null).map(({ rationale }) => rationale.paragraphs.map(collapse).filter(Boolean));
   const droppedParagraphs = [...new Set(droppedNotes.flat())];
   const fragments = [...new Set(droppedParagraphs.flatMap(leakFragments))];
@@ -1003,9 +1006,17 @@ export async function notesCheck(
     };
     // The first dropped paragraph still searched (one exists whenever any fragment is, since a paragraph within
     // rendered text has every sentence within it), never a paragraph left out as rendered text.
-    const secret = droppedParagraphs.find((paragraph) => checked.includes(paragraph)) ?? checked[0]!;
+    // A fragment the document shows is planted in a spelling the document does not show, as a leak of it would be.
+    const leaked = (text: string): string => {
+      const allowed = shownSpellings.get(text);
+      if (!allowed) return text;
+      const quote = /["'\u2018\u2019\u201c\u201d]/u.exec(text);
+      const swapped = quote ? `${text.slice(0, quote.index)}${OTHER_QUOTE[quote[0]]}${text.slice(quote.index + 1)}` : text;
+      return [text, foldQuotes(text), swapped].find((spelling) => !allowed.has(spelling)) ?? text;
+    };
+    const secret = leaked(droppedParagraphs.find((paragraph) => checked.includes(paragraph)) ?? checked[0]!);
     const half = Math.max(1, Math.floor(secret.length / 2));
-    const fragment = [...checked].sort((a, b) => a.length - b.length)[0]!;
+    const fragment = leaked([...checked].sort((a, b) => a.length - b.length)[0]!);
     leakControl = plant(`<w:p><w:r><w:t xml:space="preserve">${escapeXml(secret.slice(0, half))}</w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">${escapeXml(secret.slice(half))}</w:t></w:r></w:p>`)
       && plant(`<w:p><w:bookmarkStart w:id="999999" w:name="&#${secret.codePointAt(0)!};${escapeXml(secret.slice(String.fromCodePoint(secret.codePointAt(0)!).length))}"/></w:p>`)
       && plant(`<w:p><w:r><w:t xml:space="preserve">Before. ${escapeXml(fragment)} After.</w:t></w:r></w:p>`);

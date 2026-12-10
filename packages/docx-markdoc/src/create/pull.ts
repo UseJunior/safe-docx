@@ -9,7 +9,7 @@ import { keptWithNextBeforeStyle } from './keep-next-rules.js';
 import { readPullDocx, type PullDocx, type PullParagraph, type PullStory } from './pull-docx.js';
 import { readCreatedDocx } from './readback.js';
 import { sourceHasNotes } from './notes.js';
-import { curlQuote, holdsStraightQuote, keptStraight, literalStraightQuotes, shownBefore, smartQuotesOn, straightQuoteOf, straightenTypedQuotes } from './smart-quotes.js';
+import { curlQuote, isQuoteLiteral, keptStraight, literalStraightQuotes, shownBefore, smartQuotesOn, straightQuoteOf, straightenTypedQuotes } from './smart-quotes.js';
 import { buildSourceMap, lineStartsOf, type SourceHolder, type SourceMap, type SourceParagraph, type SourcePiece } from './pull-source.js';
 import {
   PARAGRAPH_LAYOUT_FIRST_LINE_INDENTS,
@@ -57,6 +57,12 @@ export type PullResult = {
    * reach the document, so `complete` does not depend on them.
    */
   ignorableTagsDropped: number;
+  /**
+   * Under smart quotes (#1801), how many `{% literal %}` tags the pulled source gains to keep a straight quote typed in
+   * Word straight (the build would curl it). 0 when no pulled source is written. A notice, not a diagnostic: the
+   * rebuild shows the quotes as typed, so `complete` does not depend on it.
+   */
+  straightQuotesKept: number;
   /**
    * True when every change applied, no diagnostic was raised, and the
    * pulled source builds (every `create` check passing) to a DOCX whose body
@@ -836,22 +842,16 @@ function planHunk(
     return out;
   };
   const depth = (id: number) => chain(id).length;
-  // The text written for inserted[from, to) in `holder`: a {% literal %} and an attribute value are written as typed,
-  // since create does not curl them; elsewhere a straight quote typed in Word is kept straight in a {% literal %}
-  // (see `escape`) and reported, since the build would curl it.
-  const written = (holder: number, from = 0, to = inserted.length): string => {
-    const verbatim = chain(holder).some((candidate) => candidate.kind === 'literal' || candidate.kind === 'attribute');
-    if (!smartQuotes || verbatim) return inserted.slice(from, to);
-    if (holdsStraightQuote(inserted.slice(from, to))) {
-      notes.push({ code: 'PULL_STRAIGHT_QUOTE', message: `the new text "${inserted.slice(from, to).trim()}" holds a straight quote, which the style profile's smartQuotes would curl; it is written in {% literal %} to keep it straight` });
-    }
-    return keptStraight(inserted.slice(from, to), straightened.slice(from, to));
-  };
-  const escape = (holder: number, at: number, text: string, end = at) => {
-    if (holderById.get(holder)?.kind === 'attribute') return escapeAttribute(text);
+  // The source text for inserted[from, to) in `holder`, written at `at` (to `end`): a {% literal %} and an attribute
+  // value are written as typed, since create does not curl them; elsewhere, under smart quotes, a straight quote typed
+  // in Word is kept straight in a {% literal %} of its own, since the build would curl it.
+  const put = (holder: number, at: number, from = 0, to = inserted.length, end = at): string => {
+    if (holderById.get(holder)?.kind === 'attribute') return escapeAttribute(inserted.slice(from, to));
+    const verbatim = chain(holder).some((candidate) => candidate.kind === 'literal');
+    const { text, standIns } = !smartQuotes || verbatim ? { text: inserted.slice(from, to), standIns: false } : keptStraight(inserted.slice(from, to), straightened.slice(from, to));
     const escaped = escapeInline(text, atLineStart(source, at));
     const laidOut = paragraph.kind === 'laid-out' ? tabsAtLineEdges(escaped, source, at, end) : escaped;
-    return smartQuotes ? literalStraightQuotes(laidOut) : laidOut;
+    return standIns ? literalStraightQuotes(laidOut) : laidOut;
   };
   const notFormatted = (holder: number) => {
     const format = holderFormat(paragraph, built, holder);
@@ -868,7 +868,7 @@ function planHunk(
       const at = inside.raw![a - inside.start]!;
       mixed();
       notFormatted(inside.holder);
-      return { splices: [{ start: at, end: at, text: escape(inside.holder, at, written(inside.holder)) }], crossReferences: 0 };
+      return { splices: [{ start: at, end: at, text: put(inside.holder, at) }], crossReferences: 0 };
     }
     const left = [...pieces].reverse().find((piece) => piece.end === a && piece.end > piece.start && piece.kind !== 'fixed');
     const right = pieces.find((piece) => piece.start === a && piece.end > piece.start && piece.kind !== 'fixed');
@@ -893,8 +893,8 @@ function planHunk(
         const rightAt = right.raw![0]!;
         return {
           splices: [
-            { start: leftAt, end: leftAt, text: escape(left.holder, leftAt, written(left.holder, 0, cut)) },
-            { start: rightAt, end: rightAt, text: escape(right.holder, rightAt, written(right.holder, cut)) },
+            { start: leftAt, end: leftAt, text: put(left.holder, leftAt, 0, cut) },
+            { start: rightAt, end: rightAt, text: put(right.holder, rightAt, cut) },
           ],
           crossReferences: 0,
         };
@@ -904,7 +904,7 @@ function planHunk(
     const target = ranked[0]!;
     const at = target === left ? target.raw!.at(-1)! : target.raw![0]!;
     notFormatted(target.holder);
-    return { splices: [{ start: at, end: at, text: escape(target.holder, at, written(target.holder)) }], crossReferences: 0 };
+    return { splices: [{ start: at, end: at, text: put(target.holder, at) }], crossReferences: 0 };
   }
 
   mixed();
@@ -971,7 +971,7 @@ function planHunk(
   const splices = groups.map((group) => {
     const start = group[0]!.rawStart;
     const end = group.at(-1)!.rawEnd;
-    return { start, end, text: group === target ? escape(group[0]!.parent, start, written(group[0]!.parent), end) : '' };
+    return { start, end, text: group === target ? put(group[0]!.parent, start, 0, inserted.length, end) : '' };
   });
   // Replacing a whole container or cross-reference removes its markup on purpose; the skeleton check then does not apply.
   const removesMarkup = units.some((unit) => unit.holder !== undefined || unit.crossReference);
@@ -1014,12 +1014,8 @@ function addedInline(paragraph: PullParagraph, notes: PullDiagnostic[], where: s
   let out = '';
   let index = 0;
   // Under smart quotes (#1801) each quote the rule would curl where it stands is written straight, as for new text in
-  // a paragraph; a straight quote typed in Word is kept straight in a {% literal %} and reported, since the build would
-  // curl it.
-  const text = smartQuotes ? keptStraight(paragraph.text, straightenTypedQuotes(paragraph.text, 0, paragraph.text, fieldEnds(paragraph))) : paragraph.text;
-  if (smartQuotes && holdsStraightQuote(paragraph.text)) {
-    notes.push({ code: 'PULL_STRAIGHT_QUOTE', message: `${where} holds a straight quote, which the style profile's smartQuotes would curl; it is written in {% literal %} to keep it straight` });
-  }
+  // a paragraph; a straight quote typed in Word is kept straight in a {% literal %}, since the build would curl it.
+  const { text, standIns } = smartQuotes ? keptStraight(paragraph.text, straightenTypedQuotes(paragraph.text, 0, paragraph.text, fieldEnds(paragraph))) : { text: paragraph.text, standIns: false };
   while (index < text.length) {
     const format = paragraph.formats[index] ?? '';
     let end = index + 1;
@@ -1039,7 +1035,7 @@ function addedInline(paragraph: PullParagraph, notes: PullDiagnostic[], where: s
     out += escapeInline(trailing, false);
     index = end;
   }
-  return smartQuotes ? literalStraightQuotes(out) : out;
+  return standIns ? literalStraightQuotes(out) : out;
 }
 
 /**
@@ -1212,13 +1208,19 @@ function lineDeletion(source: string, starts: readonly number[], [first, end]: [
   return { start: starts[first]!, end: starts[Math.min(stop, lineCount)]!, text: '' };
 }
 
+/** How many `{% literal %}` tags holding only straight quotes a source has (see {@link isQuoteLiteral}). */
+function quoteLiterals(source: string): number {
+  let count = 0;
+  for (const node of Markdoc.parse(source).walk()) if (isQuoteLiteral(node)) count += 1;
+  return count;
+}
+
 /** Markup skeleton of a source: every node's type, tag and attributes, with adjacent text merged. */
 function skeleton(source: string, quoteLiteralsAsText = false): string {
   const walk = (node: MarkdocNode): string => {
     if (node.type === 'text' || node.type === 'softbreak') return 'T';
     // Under smart quotes (#1801) pull keeps a straight quote typed in Word in a {% literal %} of its own: text, not markup.
-    if (quoteLiteralsAsText && node.type === 'tag' && node.tag === 'literal' && node.children.length > 0
-      && node.children.every((child) => child.type === 'text' && /^["']+$/u.test(String(child.attributes.content)))) return 'T';
+    if (quoteLiteralsAsText && isQuoteLiteral(node)) return 'T';
     // A signer's name and date are text pull edits in place; their values are not markup.
     const attributes = Object.entries(node.attributes)
       .filter(([key]) => key !== 'content')
@@ -2079,7 +2081,8 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
       return `the source would read back ${quote(got[at] ?? '(nothing)')} where ${quote(want[at] ?? '(nothing)')} is expected`;
     }
     if (JSON.stringify(projectedStories(lowered.projection)) !== JSON.stringify(stories)) return 'the running text would change';
-    if (plan?.keepsSkeleton && skeleton(candidate, smartQuotes) !== skeleton(current, smartQuotes)) return 'the edit would change the markup around it';
+    // Quote-only literals pull writes are text; one the source holds is not removed.
+    if (plan?.keepsSkeleton && (skeleton(candidate, smartQuotes) !== skeleton(current, smartQuotes) || (smartQuotes && quoteLiterals(candidate) < quoteLiterals(current)))) return 'the edit would change the markup around it';
     return undefined;
   };
   // Each plan's splices are in the original source's offsets: they are moved past the splices already applied, and a
@@ -2247,7 +2250,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
   const appliedAny = changes.some((change) => change.applied);
   if (!appliedAny) {
     if (changes.length === 0) diagnostics.push(...structureDiagnostics(built));
-    return { changes, diagnostics, complete: changes.length === 0 && diagnostics.length === 0, ignorableTagsDropped: 0 };
+    return { changes, diagnostics, complete: changes.length === 0 && diagnostics.length === 0, ignorableTagsDropped: 0, straightQuotesKept: 0 };
   }
 
   // The pulled source, in the source's own line endings, must build with every create check, and read back as the
@@ -2326,7 +2329,8 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
   }
   if (!differs) diagnostics.push(...structureDiagnostics(rebuiltDoc));
   if (differs && allApplied && diagnostics.length === 0) diagnostics.push({ code: 'PULL_REBUILD_DIFFERS', message: `${differs}; create --replace will not accept the rebuild over the edited DOCX` });
-  return { changes, diagnostics, pulledSource, complete: allApplied && diagnostics.length === 0 && differs === undefined, ignorableTagsDropped: ignorable.removed };
+  const straightQuotesKept = smartQuotes && pulledSource !== undefined ? Math.max(0, quoteLiterals(pulledSource) - quoteLiterals(source)) : 0;
+  return { changes, diagnostics, pulledSource, complete: allApplied && diagnostics.length === 0 && differs === undefined, ignorableTagsDropped: ignorable.removed, straightQuotesKept };
 }
 
 export { pairParagraphs, readLineEndings, slideCuts, spliceLineEndings, wordDiff, writeLineEndings };

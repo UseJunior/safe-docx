@@ -294,23 +294,31 @@ export function straightenTypedQuotes(context: string, start: number, text: stri
 const KEPT_STRAIGHT = { '"': '\uE002', "'": '\uE003' } as const;
 
 /**
- * `straightened` (new text with the rule's curly quotes written straight) with each quote that `typed` holds straight
- * replaced by a stand-in, so that once the text is escaped {@link literalStraightQuotes} writes it in a
- * `{% literal %}`: the build would otherwise curl it. `typed` as straightened if it holds a stand-in itself.
+ * New text for the source: `straightened` (the rule's curly quotes written straight) with each quote that `typed`
+ * holds straight replaced by a stand-in, so that once the text is escaped {@link literalStraightQuotes} writes it in a
+ * `{% literal %}`, since the build would otherwise curl it. `standIns` is false, and the text is `straightened`, when
+ * `typed` itself holds a stand-in character: the straight quotes then stay as typed and the rebuild check refuses
+ * the edit.
  */
-export function keptStraight(typed: string, straightened: string): string {
-  if (typed.includes(KEPT_STRAIGHT['"']) || typed.includes(KEPT_STRAIGHT["'"])) return straightened;
+export function keptStraight(typed: string, straightened: string): { text: string; standIns: boolean } {
+  if (typed.includes(KEPT_STRAIGHT['"']) || typed.includes(KEPT_STRAIGHT["'"]) || !holdsStraightQuote(typed)) return { text: straightened, standIns: false };
   let out = '';
   for (let index = 0; index < straightened.length; index += 1) {
     const char = typed[index]!;
     out += isStraightQuote(char) ? KEPT_STRAIGHT[char] : straightened[index]!;
   }
-  return out;
+  return { text: out, standIns: true };
 }
 
 /** Escaped source text with each {@link keptStraight} stand-in written as its straight quote in a `{% literal %}`. */
 export function literalStraightQuotes(escaped: string): string {
   return escaped.replace(/[\uE002\uE003]+/gu, (run) => `{% literal %}${run.replaceAll(KEPT_STRAIGHT['"'], '"').replaceAll(KEPT_STRAIGHT["'"], "'")}{% /literal %}`);
+}
+
+/** Whether a Markdoc node is a `{% literal %}` holding nothing but straight quotes, as pull writes one (see {@link keptStraight}). */
+export function isQuoteLiteral(node: MarkdocNode): boolean {
+  return node.type === 'tag' && node.tag === 'literal' && node.children.length > 0
+    && node.children.every((child) => child.type === 'text' && /^["']+$/u.test(String(child.attributes.content)));
 }
 
 /** Whether `text` holds a straight quote. */

@@ -44,6 +44,11 @@ export type PullReport = {
    * and it leaves any out. Reported as one notice line; it changes neither `complete` nor the exit code.
    */
   ignorableTagsDropped?: number;
+  /**
+   * Under smart quotes (#1801), how many `{% literal %}` tags the pulled source gains to keep a straight quote typed
+   * in Word straight, when it gains any. Reported as one notice line; it changes neither `complete` nor the exit code.
+   */
+  straightQuotesKept?: number;
   /** The pulled `.mdoc`, when `--apply` wrote one. */
   output?: string;
   /** The pull record, when `--apply` wrote one. */
@@ -112,6 +117,9 @@ export function formatPullReport(report: PullReport, apply: boolean): string {
   }
   if (report.ignorableTagsDropped) {
     lines.push(`NOTE IGNORABLE_TAGS_NOT_CARRIED: ${report.ignorableTagsDropped} ignorable {% x-… %} tag(s) in ${path.basename(report.source)} ${apply ? 'are' : 'would be'} left out of the pulled source; pull reads the source as create does, without them`);
+  }
+  if (report.straightQuotesKept) {
+    lines.push(`NOTE STRAIGHT_QUOTES_KEPT: ${report.straightQuotesKept} straight quote(s) typed in the edited DOCX ${apply ? 'are' : 'would be'} written in {% literal %} in the pulled source, since the style profile's smartQuotes would curl them`);
   }
   if (report.output) lines.push(`wrote ${report.output}`);
   if (report.record) {
@@ -186,6 +194,7 @@ export async function runPullCommand(args: readonly string[]): Promise<{ exitCod
     diagnostics: result.diagnostics,
     complete: result.complete,
     ...(result.pulledSource !== undefined && result.ignorableTagsDropped > 0 ? { ignorableTagsDropped: result.ignorableTagsDropped } : {}),
+    ...(result.straightQuotesKept > 0 ? { straightQuotesKept: result.straightQuotesKept } : {}),
   };
   if (apply && result.pulledSource !== undefined) {
     const output = parsed.values.get('--output') ?? path.join(path.dirname(markdocPath), `${path.basename(markdocPath, path.extname(markdocPath))}.pulled.mdoc`);

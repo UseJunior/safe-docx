@@ -28,7 +28,7 @@
   no change, new text typed in Word lands with straight quotes where the rule
   would curl them back, a curly quote the rule would not make is kept as
   typed, and a straight quote typed in Word is kept straight in a
-  `{% literal %}` and reported as `PULL_STRAIGHT_QUOTE`. A profile without the key, with `{}` or with
+  `{% literal %}` (counted in the new `straightQuotesKept` notice). A profile without the key, with `{}` or with
   `"smartQuotes": false` builds the same bytes and certificate as before
   (but for the profile file's hash).
 - `docx-markdoc create`, `validate --create` and the lint accept ignorable

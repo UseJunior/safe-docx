@@ -34,17 +34,18 @@ matches what an author types, and every later edit has to be curled again
   comparison, the notes check and the PDF word check reads the curled text,
   so a smartQuotes build passes them and a build whose quotes were not
   curled fails them. A new `smartQuotes` certificate check projects the
-  source a second time with each quote the rule reads marked, and holds the
-  curled projection to the rule read on each paragraph as it is shown, with
-  a negative control.
+  source without smart quotes and with each quote the rule reads marked, and
+  holds the curled projection to the rule read on each paragraph as it is
+  shown, with a negative control.
 - `pull` reads curled text as the source's straight quotes, so an unchanged
   build pulls with no change. New text typed in Word is written with each
   curly quote the rule would make at that place as a straight quote, and any
-  other character as typed; a straight quote typed in Word is written as
-  typed and reported as `PULL_STRAIGHT_QUOTE`, since the build curls it.
+  other character as typed; a straight quote typed in Word, which the build
+  would curl, is written in a `{% literal %}` of its own and counted in the
+  `straightQuotesKept` notice.
 - A profile without `typography`, or with `smartQuotes: false` or an empty
   `typography`, builds the same DOCX as before.
 
 ## Impact
 - Affected specs: docx-markdoc
-- Affected code: `packages/docx-markdoc/src/create/{smart-quotes,profile,lower,oracle,create,pull,pull-source}.ts`, `cli-help.ts`, README, CHANGELOG
+- Affected code: `packages/docx-markdoc/src/create/{smart-quotes,profile,lower,oracle,create,pull,pull-source,cli-pull}.ts`, `cli-help.ts`, README, CHANGELOG

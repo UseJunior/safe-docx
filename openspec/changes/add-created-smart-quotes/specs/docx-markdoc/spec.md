@@ -40,8 +40,8 @@ table-of-contents entry, only its family), and every other character
 unchanged. Its negative control SHALL write the first curled quote straight
 and SHALL be detected. Under `smartQuotes` the notes check SHALL search for
 a dropped note's text with curly and straight quotes alike, SHALL NOT report
-text the document shows with other quotes, and SHALL search for any other
-spelling of such text.
+a note's text with quotes where the document shows it, with these quotes or
+others, and SHALL search for any other spelling of such text.
 
 `pull` SHALL pull an unchanged smartQuotes build with no change. New text
 typed in Word SHALL be written with each curly quote the rule would make at
@@ -49,7 +49,8 @@ that place in the edited paragraph as its straight quote and any other
 character as typed, except in `{% literal %}` text and attribute values,
 which SHALL be written as typed. A straight quote typed in Word outside them
 SHALL be written in a `{% literal %}` of its own, so that the rebuild shows it
-straight, and reported as `PULL_STRAIGHT_QUOTE`. A quote an
+straight, and counted in the result's `straightQuotesKept` notice, which
+SHALL NOT make the pull incomplete. A quote an
 edit keeps whose character before it changes so that the rule would curl the
 source's straight quote the other way SHALL be written as the curly quote the
 edited DOCX shows.
@@ -78,4 +79,4 @@ edited DOCX shows.
 - **GIVEN** a smartQuotes build
 - **WHEN** it is pulled unchanged, with new text holding curly quotes the rule makes and one it would not, with a straight quote typed in Word, with the space before an opening quote deleted, with the quote before a nested quote replaced, and with an edit next to a linked reference
 - **THEN** the unchanged build SHALL pull with no change, the new text SHALL land with straight quotes but for `’90s`, kept as typed, the opening quote after the deleted space and the nested quote SHALL be written curly, and the edit next to the reference SHALL keep the reference typed
-- **AND** a straight quote typed in Word, in changed text, in new text and in a new paragraph, SHALL be written in a `{% literal %}`, rebuild straight and be reported as `PULL_STRAIGHT_QUOTE`
+- **AND** a straight quote typed in Word, in changed text, in new text, inside a one-word bold span and in a new paragraph, SHALL be written in a `{% literal %}`, rebuild straight and be counted in `straightQuotesKept`, with the pull complete

@@ -7,10 +7,11 @@ import { afterEach, describe, expect } from 'vitest';
 import { parseXml, serializeXml } from '@usejunior/docx-core';
 import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
 import { lintCreationSource } from './cli-create.js';
+import { formatPullReport } from './cli-pull.js';
 import { createDocumentFromMarkdoc, notesCheck, smartQuotesCheck } from './create.js';
 import { projectSourceText } from './oracle.js';
 import { pullCreationEdits } from './pull.js';
-import { curlSourceQuotes, smartQuoteMismatch, straightenTypedQuotes } from './smart-quotes.js';
+import { curlSourceQuotes, keptStraight, smartQuoteMismatch, straightenTypedQuotes } from './smart-quotes.js';
 
 const TEST_FEATURE = 'add-created-smart-quotes';
 const test = testAllure
@@ -346,6 +347,14 @@ describe('Traceability: curly quotes from the style profile', () => {
         const check = await notesCheck(nested, nestedBuilt.lowering.notes.settings, projectSourceText(nested, { profile: PROFILE }), nestedBuilt.readback, await zip.generateAsync({ type: 'nodebuffer' }), true);
         expect(check, markup).toMatchObject({ passed: false, leak: { leakedParts: ['word/document.xml'] } });
       }
+      // A note whose curled text the document shows exactly: another spelling of it is still found.
+      const visible = ['# T', '', 'See {% ntd id="v" %}the provider{% /ntd %}. The "Widget" is sold here.', '', '{% rationale for="v" visibility="internal" %}', 'The "Widget" is sold here.', '{% /rationale %}', ''].join('\n');
+      const visibleBuilt = await createDocumentFromMarkdoc(visible, { profile: PROFILE });
+      expect(visibleBuilt.certificate.checks.notes).toMatchObject({ passed: true, leak: { leakedParts: [] } });
+      const visibleZip = await JSZip.loadAsync(visibleBuilt.docx);
+      visibleZip.file('word/document.xml', (await visibleZip.file('word/document.xml')!.async('string')).replace('</w:body>', '<!--The "Widget" is sold here.--></w:body>'));
+      const visibleLeak = await notesCheck(visible, visibleBuilt.lowering.notes.settings, projectSourceText(visible, { profile: PROFILE }), visibleBuilt.readback, await visibleZip.generateAsync({ type: 'nodebuffer' }), true);
+      expect(visibleLeak).toMatchObject({ passed: false, leak: { leakedParts: ['word/document.xml'] } });
       // The document's own spelling, escaped in raw XML only, is not reported.
       const ownZip = await JSZip.loadAsync(nestedBuilt.docx);
       ownZip.file('word/document.xml', (await ownZip.file('word/document.xml')!.async('string')).replace('</w:body>', '<!--&quot;Displayed phrase here&quot; &quot;Additional words here&quot;.--></w:body>'));
@@ -367,17 +376,27 @@ describe('Traceability: curly quotes from the style profile', () => {
       expect(pulled.complete).toBe(true);
       expect(pulled.pulledSource).toBe(SOURCE.replace('sold "as is"', 'sold "where is" and the Buyer\'s ’90s'));
 
-      // A straight quote typed in Word is kept straight in a {% literal %} and reported: the build would curl it.
+      // A straight quote typed in Word is kept straight in a {% literal %}, and counted: the build would curl it.
       const straight = await editText(base.docx, 'sold “as is”', 'sold "as is"');
       const reported = await pullCreationEdits({ source: SOURCE, profile: PROFILE, base, edited: straight });
-      expect(reported.diagnostics.map((diagnostic) => diagnostic.code)).toEqual(['PULL_STRAIGHT_QUOTE', 'PULL_STRAIGHT_QUOTE']);
-      expect(reported.changes.every((change) => change.applied)).toBe(true);
+      expect(reported).toMatchObject({ complete: true, diagnostics: [], straightQuotesKept: 2 });
+      const report = { edited: 'edited.docx', source: 'sample.mdoc', certificate: 'sample.verification.json', changes: reported.changes, diagnostics: [], complete: true, straightQuotesKept: 2 };
+      expect(formatPullReport(report, true)).toContain('NOTE STRAIGHT_QUOTES_KEPT: 2 straight quote(s)');
+      expect(formatPullReport({ ...report, straightQuotesKept: undefined }, true)).not.toContain('STRAIGHT_QUOTES_KEPT');
       expect(reported.pulledSource).toBe(SOURCE.replace('sold "as is"', 'sold {% literal %}"{% /literal %}as is{% literal %}"{% /literal %}'));
       const inserted = await editText(base.docx, 'sold “as is”', 'sold “as is” on "new" terms');
       const insertedPulled = await pullCreationEdits({ source: SOURCE, profile: PROFILE, base, edited: inserted });
-      expect(insertedPulled.diagnostics.map((diagnostic) => diagnostic.code)).toEqual(['PULL_STRAIGHT_QUOTE']);
+      expect(insertedPulled).toMatchObject({ complete: true, diagnostics: [], straightQuotesKept: 2 });
       const rebuilt = await createDocumentFromMarkdoc(insertedPulled.pulledSource!, { profile: PROFILE });
       expect(rebuilt.readback.paragraphs.join('\n')).toContain('sold “as is” on "new" terms');
+      // Inside a one-word bold span, as text and markup both stay.
+      const word = '# T\n\nKeep **Target** safe.\n';
+      const wordBase = await createDocumentFromMarkdoc(word, { profile: PROFILE });
+      const wordPulled = await pullCreationEdits({ source: word, profile: PROFILE, base: wordBase, edited: await editText(wordBase.docx, 'Target', 'Ta"rg"et') });
+      expect(wordPulled).toMatchObject({ complete: true, diagnostics: [], straightQuotesKept: 2 });
+      expect(wordPulled.pulledSource).toBe('# T\n\nKeep **Ta{% literal %}"{% /literal %}rg{% literal %}"{% /literal %}et** safe.\n');
+      // A stand-in character typed in Word turns no straight quote into a literal.
+      expect(keptStraight('a\uE002"b', 'a\uE002"b')).toEqual({ text: 'a\uE002"b', standIns: false });
       // A new paragraph typed with straight quotes keeps them too.
       const added = await withPart(base.docx, 'word/document.xml', (document) => {
         const paragraph = elements(document, 'p').find((p) => elements(p, 't').some((t) => (t.textContent ?? '').includes('sold “as is”')))!;
@@ -387,8 +406,7 @@ describe('Traceability: curly quotes from the style profile', () => {
         paragraph.parentNode!.insertBefore(copy, paragraph.nextSibling);
       });
       const addedPulled = await pullCreationEdits({ source: SOURCE, profile: PROFILE, base, edited: added });
-      expect(addedPulled.diagnostics.map((diagnostic) => diagnostic.code)).toEqual(['PULL_STRAIGHT_QUOTE']);
-      expect(addedPulled.changes.every((change) => change.applied)).toBe(true);
+      expect(addedPulled).toMatchObject({ complete: true, diagnostics: [], straightQuotesKept: 2 });
       const addedRebuilt = await createDocumentFromMarkdoc(addedPulled.pulledSource!, { profile: PROFILE });
       expect(addedRebuilt.readback.paragraphs).toContain('A "plain" paragraph.');
 

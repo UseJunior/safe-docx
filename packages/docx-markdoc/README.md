@@ -2543,9 +2543,10 @@ cross-reference, which copy text curled where it stands, need only the right
 family of quote. It also projects the source without smart quotes, so it
 reserves no character. Its negative control writes the first curled quote
 straight. Under `smartQuotes` the notes check searches for a dropped note's
-text with curly and straight quotes alike; text of a note the document shows
-only with other quotes (a `{% literal %}` phrase the note repeats) is not
-reported, and any other spelling of it is searched for.
+text with curly and straight quotes alike; a note's text with quotes that the
+document shows, with the same quotes or others (a `{% literal %}` phrase the
+note repeats), is not reported, and any other spelling of it is searched
+for.
 
 `pull` reads the curled text as the source's straight quotes, so an unchanged
 build pulls with no change and the source keeps its straight quotes. New
@@ -2554,7 +2555,9 @@ at that place as a straight quote, so the source stays straight; a curly
 quote the rule would not make there (a `’90s` typed with care) is kept as
 typed, and rebuilds as typed. A straight quote typed in Word, which the
 build would curl, is kept straight: it is written in a `{% literal %}` of its
-own (`{% literal %}"{% /literal %}`) and reported as `PULL_STRAIGHT_QUOTE`.
+own (`{% literal %}"{% /literal %}`) and counted in the
+`straightQuotesKept` notice (`NOTE STRAIGHT_QUOTES_KEPT`), which, like the
+ignorable-tags notice, leaves the pull complete.
 Text going into a
 `{% literal %}` or an attribute value is written as typed. An edit that
 changes the character before a quote it keeps, so that the rule would curl
