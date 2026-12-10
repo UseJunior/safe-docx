@@ -398,6 +398,9 @@ function inlinesLedByDocument(document: MarkdocNode): Set<MarkdocNode> {
     if (blockNamesDocument(child)) names[level] = true;
   }
   close();
+  // An inline run read whole, the words a {% literal %} tag holds included ("Under {% literal %}the third
+  // amendment{% /literal %}, …"): the scanned text sets those words aside.
+  for (const inline of all(document)) if (inline.type === 'inline' && !led.has(inline) && namesDocument(textOf(inline))) led.add(inline);
   // Footnotes: read with the block that refers to them, and the block with the footnotes it refers to.
   const ledNotes = new Set<string>();
   for (const child of document.children) {
@@ -469,6 +472,9 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
       const kind: WordKind = lower.startsWith('section') ? 'section' : lower.startsWith('article') ? 'article' : 'schedule';
       const first = readNumber(text, match.index + match[0].length, kind);
       if (!first) continue;
+      // The #1824 rules read a Section or Article citation; a Schedule may be an attachment with numbers of its own
+      // ("described in schedule 2.01 or 2.02"), so a Schedule citation is read as before #1824.
+      const baseReading = textNamesDocument || kind === 'schedule';
       // A list of numbers follows a plural word; after a singular word ("Section 2.01 or 2.02", #1824) its numbers of the
       // first number's form are linked too, and the list is read to find where the citation ends ("Section 2.01 and 2.02
       // of the Credit Agreement" stays text).
@@ -525,7 +531,7 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
         if (range !== undefined) {
           if (/to/iu.test(range) && label === undefined && !isRangeWithTo(last, member, plural)) {
             // Not a range, unless "of" and another document follow the count, which leaves the whole citation as text.
-            if (!namesOtherDocument(text, read ? read.end : at + member.length, !textNamesDocument)) break;
+            if (!namesOtherDocument(text, read ? read.end : at + member.length, !baseReading)) break;
           }
           if (linkable) numbers.pop();
           linkable = false;
@@ -544,8 +550,8 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
         end = read ? read.end : at + member.length;
         last = member;
       }
-      if (!plural) numbers.splice(textNamesDocument ? 1 : coordinated);
-      let otherDocument = namesOtherDocument(text, end, !textNamesDocument);
+      if (!plural) numbers.splice(baseReading ? 1 : coordinated);
+      let otherDocument = namesOtherDocument(text, end, !baseReading);
       if (within) {
         // An inner reference with a parenthetical of its own, or with any word but a qualifier around it, stays text.
         REFERENCE_WORD_RE.lastIndex = end;
@@ -561,7 +567,7 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
       // another document's context opened before it ("(under the Credit Agreement, see Article II (subject to Section
       // 1.01))"). Such parentheticals follow every guard already taken, so the guards stay ascending.
       if (!otherDocument && parentheticals.length > 0) depths ??= parenthesisDepths(text);
-      const readsInto = !otherDocument && parentheticals.length > 0 && depths![match.index] === 0 && !textNamesDocument;
+      const readsInto = !otherDocument && parentheticals.length > 0 && depths![match.index] === 0 && !baseReading;
       // Adjacent parentheticals form one guard: a word naming a document in one ("(see Section 1.01) (of the Credit
       // Agreement)") may be the context of a reference in another. A guard a citation in a repeated label already took
       // ("Article II (…) and Section 2.01 (…)") is not taken again.

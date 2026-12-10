@@ -304,6 +304,9 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
       // A source phrase before a definite noun phrase names a document in the text itself; "under this" and "under
       // Section" do not.
       expect(linked('Under the third amendment, Section 2.01 or 2.02 applies; pursuant to the court order, Section 2.01 or 2.02 applies.')).toBe('Under the third amendment, {% xref to="s-2-01" /%} or 2.02 applies; pursuant to the court order, {% xref to="s-2-01" /%} or 2.02 applies.');
+      expect(linked('Under {% literal %}the third amendment{% /literal %}, Section 2.01 or 2.02 applies.')).toBe('Under {% literal %}the third amendment{% /literal %}, {% xref to="s-2-01" /%} or 2.02 applies.');
+      // A Schedule may be an attachment with numbers of its own: its citations are read as before #1824.
+      expect(linked('The properties are described in schedule 2.01 or 2.02.')).toBe('The properties are described in schedule {% xref to="s-2-01" number="bare" /%} or 2.02.');
       expect(linked('Under this Agreement, Section 2.01 or 2.02 applies.')).toBe('Under this Agreement, {% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%} applies.');
       // A cross-reference's label is read with its text.
       expect(linked('Under {% xref to="s-2-01" number="bare" label="Schedule" /%}, Section 2.01 or 2.02 applies.')).toBe('Under {% xref to="s-2-01" number="bare" label="Schedule" /%}, {% xref to="s-2-01" /%} or 2.02 applies.');

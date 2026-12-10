@@ -874,7 +874,9 @@ word checks hold the fields to the source as for a hand-written xref.
   row (`the Master Confirmation`) count too, and so does a source phrase
   before a definite noun phrase (`under the third amendment`, `pursuant to
   the court order`, `as set out in such instrument`; not `under this
-  Agreement` or `under Section 2.01`). A section, the blocks between
+  Agreement` or `under Section 2.01`); words in a `{% literal %}` tag count.
+  A Schedule citation (`schedule 2.01 or 2.02`) is always read as before,
+  since a schedule may be an attachment with numbers of its own. A section, the blocks between
   one heading and the next, is read as a whole: when such a noun appears
   in any of its blocks (before the citation, after it, or beside it in a
   table row), in its heading, or in a heading or lead-in of a section

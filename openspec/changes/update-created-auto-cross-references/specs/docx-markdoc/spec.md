@@ -117,7 +117,9 @@ capitalised, or a word in capitals such as "MSA"
 that is not a Roman numeral, a reference word or a short function word, or in
 the text itself two capitalised words in a row such as "the Master
 Confirmation", or a source phrase ("under", "pursuant to", "as set out in", …)
-before a definite noun phrase other than "this" or a reference; every block of a section, the blocks between one heading and
+before a definite noun phrase other than "this" or a reference, words in a
+literal tag included; a Schedule citation SHALL always be read as without
+them; every block of a section, the blocks between one heading and
 the next, the heading's own text included, SHALL be read as naming one when
 such a noun appears in any block of
 it, in its heading, or in a heading or block of a section above it, the
