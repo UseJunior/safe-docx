@@ -7,9 +7,9 @@ key is `smartQuotes`, a boolean. Any other key or value, an explicit `null`
 included, and a `typography` that is not an object, SHALL fail with
 `INVALID_CREATION_PROFILE` before any output, in `create` and in
 `validate --create` alike. A profile without `typography`, with an empty
-`typography` or with `smartQuotes: false` SHALL build the same DOCX as a
-profile without the key, and the resolved profile SHALL carry no
-`typography` when it sets none.
+`typography` or with `smartQuotes: false` SHALL build the same DOCX and
+certificate as a profile without the key, and the resolved profile SHALL
+carry no `typography` unless it sets `smartQuotes: true`.
 
 With `smartQuotes: true`, create SHALL turn each straight `"` and `'` in the
 source's text into a curly quote: an opening one (`“`, `‘`) at the start of a
@@ -37,9 +37,10 @@ before it in the curled paragraph (a word right after a cross-reference's
 field; within the text of a `show="text"` cross-reference or a
 table-of-contents entry, only its family), and every other character
 unchanged. Its negative control SHALL write the first curled quote straight
-and SHALL be detected. Under `smartQuotes` the notes check SHALL read a note
-as shown, and search for a leaked note, with curly and straight quotes
-alike.
+and SHALL be detected. Under `smartQuotes` the notes check SHALL search for
+a dropped note's text with curly and straight quotes alike, SHALL NOT report
+text the document shows with other quotes, and SHALL search for such text in
+the note's own spelling.
 
 `pull` SHALL pull an unchanged smartQuotes build with no change. New text
 typed in Word SHALL be written with each curly quote the rule would make at
@@ -62,14 +63,14 @@ edited DOCX shows.
 #### Scenario: [SDX-MDOC-SMARTQ-02] without smartQuotes the text is written as typed, and invalid values fail closed
 - **GIVEN** the same source without `typography`, with `{}` and with `{"smartQuotes": false}`, and invalid values (`true`, `null`, an unknown key, `"yes"`, `null` for `smartQuotes`)
 - **WHEN** each is created, and each invalid value is also linted
-- **THEN** the three builds SHALL be byte-identical, with straight quotes and no `smartQuotes` check
+- **THEN** the three builds SHALL be byte-identical, with the same certificate, straight quotes and no `smartQuotes` check
 - **AND** every invalid value SHALL fail with `INVALID_CREATION_PROFILE`, and a source holding U+E000, typed or as an entity, SHALL build and pass under `smartQuotes`
 
 #### Scenario: [SDX-MDOC-SMARTQ-03] verification catches quotes not curled by the rule
 - **GIVEN** a smartQuotes build whose lowering writes one apostrophe straight, and projections with a quote left straight, turned the wrong way, or an attribute value curled
 - **WHEN** the build is verified and the `smartQuotes` check reads each projection
 - **THEN** the build SHALL fail the round trip, and the check SHALL report each projection's paragraph
-- **AND** a dropped note repeating with straight quotes a phrase the document shows in `{% literal %}` SHALL NOT be reported as a leak
+- **AND** a dropped note repeating with straight quotes a phrase the document shows in `{% literal %}` SHALL NOT be reported as a leak, and the note's curled spelling planted in an attribute SHALL be
 
 #### Scenario: [SDX-MDOC-SMARTQ-04] pull writes the source back with straight quotes
 - **GIVEN** a smartQuotes build

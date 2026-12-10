@@ -7,7 +7,7 @@ import { afterEach, describe, expect } from 'vitest';
 import { parseXml, serializeXml } from '@usejunior/docx-core';
 import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
 import { lintCreationSource } from './cli-create.js';
-import { createDocumentFromMarkdoc, smartQuotesCheck } from './create.js';
+import { createDocumentFromMarkdoc, notesCheck, smartQuotesCheck } from './create.js';
 import { projectSourceText } from './oracle.js';
 import { pullCreationEdits } from './pull.js';
 import { curlSourceQuotes, smartQuoteMismatch, straightenTypedQuotes } from './smart-quotes.js';
@@ -213,6 +213,8 @@ describe('Traceability: curly quotes from the style profile', () => {
         const built = await createDocumentFromMarkdoc(SOURCE, { profile });
         expect(Buffer.compare(built.docx, house.docx), JSON.stringify(profile)).toBe(0);
         expect(built.text).toBe(house.text);
+        expect(built.lowering.profile).not.toHaveProperty('typography');
+        expect(JSON.stringify(built.certificate), JSON.stringify(profile)).toBe(JSON.stringify(house.certificate));
       }
       const directory = await mkdtemp(path.join(tmpdir(), 'smart-quotes-'));
       directories.push(directory);
@@ -268,6 +270,7 @@ describe('Traceability: curly quotes from the style profile', () => {
       expect(smartQuoteMismatch(paragraph('"a"', `${mark}a${mark}`, '“a”'))).toBeUndefined();
       expect(smartQuoteMismatch(paragraph('"a"', `${mark}a${mark}`, '"a”'))).toMatchObject({ offset: 0, expected: '“', actual: '"' });
       expect(smartQuoteMismatch(paragraph('ab', 'ab', 'abc'))).toMatchObject({ offset: 2 });
+      expect(smartQuoteMismatch(paragraph('ab', 'a', 'ab'))).toMatchObject({ offset: 1, expected: '2 characters', actual: '1 characters marked' });
       // A quote the rule does not read (a literal's) must stay as projected; one right after a field reads a word.
       expect(smartQuoteMismatch(paragraph('"a"', '"a"', '“a”'))).toMatchObject({ offset: 0, expected: '"' });
       expect(smartQuoteMismatch(paragraph("('s", `(${mark}s`, '(’s', { fieldEnds: new Set([1]) }))).toBeUndefined();
@@ -288,7 +291,19 @@ describe('Traceability: curly quotes from the style profile', () => {
         '',
       ].join('\n');
       const quiet = await createDocumentFromMarkdoc(repeated, { profile: PROFILE });
-      expect(quiet.certificate.checks.notes).toMatchObject({ passed: true });
+      expect(quiet.certificate.checks.notes).toMatchObject({ passed: true, leak: { checkedTexts: 1, negativeControlDetected: true } });
+      // The note's own spelling, with its quotes curled, is still searched for exactly: planted in an attribute, it is found.
+      const planted = await withPart(quiet.docx, 'word/document.xml', (document) => {
+        const body = elements(document, 'body')[0]!;
+        const paragraph = document.createElementNS(W, 'w:p');
+        const bookmark = document.createElementNS(W, 'w:bookmarkStart');
+        bookmark.setAttributeNS(W, 'w:id', '999');
+        bookmark.setAttributeNS(W, 'w:name', '\u201cDisplayed phrase here\u201d.');
+        paragraph.appendChild(bookmark);
+        body.insertBefore(paragraph, body.lastChild);
+      });
+      const found = await notesCheck(repeated, quiet.lowering.notes.settings, projectSourceText(repeated, { profile: PROFILE }), quiet.readback, planted, true);
+      expect(found).toMatchObject({ passed: false, leak: { leakedParts: ['word/document.xml'] } });
     },
   );
 

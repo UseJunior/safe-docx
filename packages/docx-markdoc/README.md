@@ -2513,8 +2513,10 @@ shown; a table-of-contents entry and the text of a `show="text"`
 cross-reference, which copy text curled where it stands, need only the right
 family of quote. It also projects the source without smart quotes, so it
 reserves no character. Its negative control writes the first curled quote
-straight. Under `smartQuotes` the notes check reads a note as shown, and
-searches for a leaked note, with curly and straight quotes alike.
+straight. Under `smartQuotes` the notes check searches for a dropped note's
+text with curly and straight quotes alike; text of a note the document shows
+only with other quotes (a `{% literal %}` phrase the note repeats) is not
+reported, and is searched for in the note's own spelling.
 
 `pull` reads the curled text as the source's straight quotes, so an unchanged
 build pulls with no change and the source keeps its straight quotes. New
@@ -2530,7 +2532,7 @@ the source's straight quote the other way (deleting the space in `said
 “Hi”`), writes that quote as the curly one the DOCX shows.
 
 A profile without `typography`, with `{}` or with `"smartQuotes": false`
-builds the same bytes as before. Any other key or value fails with
+builds the same bytes, and the same certificate, as before. Any other key or value fails with
 `INVALID_CREATION_PROFILE`.
 
 ### Running headers, footers and first pages

@@ -931,34 +931,42 @@ export async function notesCheck(
     // A header or footer line holds the oracle's page-field markers (`Page \u0000PAGE of \u0000NUMPAGES`), which the
     // DOCX shows as numbers: each marker is a boundary between literal spans, so its field name shields nothing.
   ].map((text) => text.replaceAll(PAGE_NUMBER_FIELD, '\u0000').replaceAll(PAGE_COUNT_FIELD, '\u0000')).map(collapse).filter(Boolean).join('\u0000');
-  // Under smart quotes (#1801) a fragment is shown whatever its quotes, as the search below reads them (a note curls
-  // where it was written, a {% literal %} keeps its straight quotes).
-  const shownRead = smartQuotes ? foldQuotes(shown) : shown;
-  const isShown = (fragment: string): boolean => shownRead.includes(smartQuotes ? foldQuotes(fragment) : fragment);
+  const isShown = (fragment: string): boolean => shown.includes(fragment);
+  // Under smart quotes (#1801) a note's quotes are curled where it was written and a {% literal %} keeps its straight
+  // ones, so a fragment the document shows with other quotes is shown in its words, and searching for it with quotes
+  // folded would find the document's own text. Such a fragment is searched for in its exact spelling instead.
+  const shownFolded = smartQuotes ? foldQuotes(shown) : shown;
+  const isRespelled = (fragment: string): boolean => smartQuotes && !isShown(fragment) && shownFolded.includes(foldQuotes(fragment));
   const droppedNotes = rendered.filter((note) => note.as === null).map(({ rationale }) => rationale.paragraphs.map(collapse).filter(Boolean));
   const droppedParagraphs = [...new Set(droppedNotes.flat())];
   const fragments = [...new Set(droppedParagraphs.flatMap(leakFragments))];
-  const secrets = fragments.filter((fragment) => !isShown(fragment));
-  const shownTexts = fragments.length - secrets.length;
+  const respelled = fragments.filter(isRespelled);
+  const secrets = fragments.filter((fragment) => !isShown(fragment) && !isRespelled(fragment));
+  const checked = [...secrets, ...respelled];
+  const shownTexts = fragments.length - checked.length;
   // A paragraph within rendered text has every sentence within it too, so such a note has nothing left to search.
   const fullyShownNotes = droppedNotes.filter((paragraphs) => paragraphs.every(isShown)).length;
   const parts = await packageParts(docx);
-  const leakedParts = secrets.length === 0 ? [] : leakingParts(parts, secrets, smartQuotes);
+  const search = (from: ReadonlyMap<string, string>): string[] => {
+    const found = new Set([...(secrets.length === 0 ? [] : leakingParts(from, secrets, smartQuotes)), ...(respelled.length === 0 ? [] : leakingParts(from, respelled))]);
+    return [...from.keys()].filter((name) => found.has(name));
+  };
+  const leakedParts = checked.length === 0 ? [] : search(parts);
   // Leak negative controls, one per channel, each of which must be detected in word/document.xml: a dropped note
   // split over two runs; the same as an attribute value whose first character is a character reference; and the
   // shortest certified fragment alone, in a paragraph with other text.
   let leakControl: boolean | 'not applicable' = 'not applicable';
-  if (secrets.length > 0) {
+  if (checked.length > 0) {
     const plant = (markup: string): boolean => {
       const planted = new Map(parts);
       planted.set('word/document.xml', (parts.get('word/document.xml') ?? '').replace('</w:body>', `${markup}</w:body>`));
-      return leakingParts(planted, secrets, smartQuotes).includes('word/document.xml');
+      return search(planted).includes('word/document.xml');
     };
     // The first dropped paragraph still searched (one exists whenever any fragment is, since a paragraph within
     // rendered text has every sentence within it), never a paragraph left out as rendered text.
-    const secret = droppedParagraphs.find((paragraph) => secrets.includes(paragraph)) ?? secrets[0]!;
+    const secret = droppedParagraphs.find((paragraph) => checked.includes(paragraph)) ?? checked[0]!;
     const half = Math.max(1, Math.floor(secret.length / 2));
-    const fragment = [...secrets].sort((a, b) => a.length - b.length)[0]!;
+    const fragment = [...checked].sort((a, b) => a.length - b.length)[0]!;
     leakControl = plant(`<w:p><w:r><w:t xml:space="preserve">${escapeXml(secret.slice(0, half))}</w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">${escapeXml(secret.slice(half))}</w:t></w:r></w:p>`)
       && plant(`<w:p><w:bookmarkStart w:id="999999" w:name="&#${secret.codePointAt(0)!};${escapeXml(secret.slice(String.fromCodePoint(secret.codePointAt(0)!).length))}"/></w:p>`)
       && plant(`<w:p><w:r><w:t xml:space="preserve">Before. ${escapeXml(fragment)} After.</w:t></w:r></w:p>`);
@@ -985,7 +993,7 @@ export async function notesCheck(
       metadataAttributes: [...new Set(all.flatMap((rationale) => Object.keys(rationale.metadata)))].sort(),
     },
     placed: { expected: comments.length + footnotes.length, actual: readback.comments.length + Math.max(0, readback.footnotes.length - authorFootnotes), mismatches, negativeControlDetected: placedControl },
-    leak: { checkedTexts: secrets.length, shownTexts, fullyShownNotes, parts: parts.size, leakedParts, negativeControlDetected: leakControl },
+    leak: { checkedTexts: checked.length, shownTexts, fullyShownNotes, parts: parts.size, leakedParts, negativeControlDetected: leakControl },
     ...(passed ? {} : { detail: details.slice(0, 4).join('; ') }),
   };
 }

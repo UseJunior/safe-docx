@@ -395,7 +395,8 @@ export function resolveCreationProfile(input?: unknown): CreationProfile {
 /**
  * Validate a profile's `typography`: an object whose only key is
  * `smartQuotes`, a boolean. Any other key or value, an explicit `null`
- * included, fails. Undefined for an empty object.
+ * included, fails. Undefined for an empty object and for
+ * `smartQuotes: false`, the default.
  */
 function resolveTypography(input: unknown): CreationTypography | undefined {
   if (typeof input !== 'object' || input === null || Array.isArray(input)) {
@@ -411,7 +412,8 @@ function resolveTypography(input: unknown): CreationTypography | undefined {
   if (typeof definition.smartQuotes !== 'boolean') {
     throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `typography.smartQuotes must be true or false, got ${JSON.stringify(definition.smartQuotes)}.`);
   }
-  return { smartQuotes: definition.smartQuotes };
+  // Off is the default: the resolved profile, and so the certificate, is the same as without the key.
+  return definition.smartQuotes ? { smartQuotes: true } : undefined;
 }
 
 export function textWidthTwips(profile: CreationProfile): number {

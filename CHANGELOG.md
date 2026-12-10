@@ -29,7 +29,7 @@
   would curl them back, a curly quote the rule would not make is kept as
   typed, and a straight quote typed in Word is reported as
   `PULL_STRAIGHT_QUOTE`. A profile without the key, with `{}` or with
-  `"smartQuotes": false` builds the same bytes as before.
+  `"smartQuotes": false` builds the same bytes and certificate as before.
 - `docx-markdoc create`, `validate --create` and the lint accept ignorable
   body tags (#1800). A tool that produces or checks a creation source can leave
   markers in it, such as `{% x-source-page n=12 file="precedent-a" /%}`, without
