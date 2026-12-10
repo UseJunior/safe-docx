@@ -149,6 +149,9 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
         'Prepayment is made under either {% xref to="s-2-01" /%} or 2.02, as applicable, of the Credit Agreement.',
       );
       expect(linked('Under Exhibit A, Section 2.01 or 2.02 applies; under Schedule 4, Section 2.01 or 2.02 applies.')).toBe('Under Exhibit A, {% xref to="s-2-01" /%} or 2.02 applies; under Schedule 4, {% xref to="s-2-01" /%} or 2.02 applies.');
+      const ordered = autoCrossReferencedSource(agreement(['The following provisions of the purchase order continue after cancellation.', '', 'Section 2.01 or 2.02 applies.'])).source;
+      expect(ordered).toContain('\n\n{% xref to="s-2-01" /%} or 2.02 applies.');
+      expect(linked('Under Section 2.01 or 2.02, each statement of work and side letter is amended.')).toBe('Under {% xref to="s-2-01" /%} or 2.02, each statement of work and side letter is amended.');
       expect(linked('Under the Disclosure Schedule, Section 2.01 or 2.02 applies; under the Privacy Notice, Section 2.01 or 2.02 applies.')).toBe(
         'Under the Disclosure Schedule, {% xref to="s-2-01" /%} or 2.02 applies; under the Privacy Notice, {% xref to="s-2-01" /%} or 2.02 applies.',
       );
@@ -188,6 +191,9 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
       // A connective before a word of comparison places the number before it on a scale.
       expect(linked('Use the conversion factor specified in Section 2.01 or 2.02 or higher, as elected; Section 2.01 or 2.02 and above apply; Section 2.01 or 2.02, or any greater multiplier, applies; Section 2.01 or 2.02 or later applies.')).toBe(
         'Use the conversion factor specified in {% xref to="s-2-01" /%} or 2.02 or higher, as elected; {% xref to="s-2-01" /%} or 2.02 and above apply; {% xref to="s-2-01" /%} or 2.02, or any greater multiplier, applies; {% xref to="s-2-01" /%} or 2.02 or later applies.',
+      );
+      expect(linked('The fallback multiplier is the factor prescribed by Section 2.01 or 2.02, or, if lower, the applicable cap; Section 2.01 or 2.02 or if higher the cap applies.')).toBe(
+        'The fallback multiplier is the factor prescribed by {% xref to="s-2-01" /%} or 2.02, or, if lower, the applicable cap; {% xref to="s-2-01" /%} or 2.02 or if higher the cap applies.',
       );
       expect(linked('Section 2.01 or 2.02 or 3.01 applies; Section 2.01 or 2.02 or other provisions apply.')).toBe('{% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%} or {% xref to="s-3-01" number="bare" /%} applies; {% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%} or other provisions apply.');
       // A citation's parenthetical is prose for this check, and a figure of one dot is compared by value.

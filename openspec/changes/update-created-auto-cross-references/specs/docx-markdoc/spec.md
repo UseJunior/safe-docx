@@ -65,8 +65,8 @@ a number of any form followed by anything else SHALL also leave the members
 before it as text, "Section 2.01 or 2.02 or 3 percent", and so SHALL a member
 whose figure, compared by value when it has one dot, also stands anywhere in
 the document outside the numbers every citation reads, a literal tag's text
-included; "and", "or" or "nor" before a word of comparison, "Section 2.01 or
-2.02 or higher", SHALL NOT count as a word that follows a citation)
+included; "and", "or" or "nor" before a word of comparison or punctuation, "Section
+2.01 or 2.02 or higher", "…, or, if lower, the cap", SHALL NOT count as a word that follows a citation)
 SHALL end what is
 linked, only the numbers up to the last one joined by "and", "or" or "through"
 SHALL be linked ("Section 2.01, 2.02 is the rate" links 2.01 only), ", or" and
@@ -112,7 +112,7 @@ The numbers after a singular word's first, the references inside a
 parenthetical and the comma-clause reading of a sharing word SHALL be linked
 only in a text (a paragraph, footnote or note anchor) that names no document
 other than after "this" (a noun such as "agreement", "contract", "facility",
-"indenture" or "lease" in any case, "Act", "Code", "Plan", "Terms",
+"indenture", "lease", "purchase order", "statement of work" or "side letter" in any case, "Act", "Code", "Plan", "Terms",
 "Document", "Certificate", "Exhibit", "Letter", "Notice", "Schedule",
 "Debenture", "Guarantee", "Constitution" or "Articles of" and a capitalised word,
 capitalised, or a word in capitals such as "MSA"
