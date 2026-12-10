@@ -2484,3 +2484,747 @@ the anchor.
 - **THEN** the emitted comment SHALL cover the same text at its new offsets
 - **AND** the annotation's `sourceAnchor` SHALL remain the imported range
 
+### Requirement: Plain-text section references in creation sources
+
+`create` and `validate --create` SHALL scan a creation source for section and
+article references typed as plain text when given `--warn-on-bare-xref` or
+`--fail-on-bare-xref`. With `--warn-on-bare-xref` each reference SHALL be
+reported as an `XREF_BARE_TEXT` warning with its source line; with
+`--fail-on-bare-xref` each SHALL be an error, as set out below. Without
+either flag they SHALL NOT scan for such references: no warning is printed,
+the `validate --create` JSON has no `warnings` key, and stdout, stderr and the
+exit code are those of the same command on a build without the scan. The
+library SHALL follow the same rule: `createDocumentFromMarkdoc` and
+`lintCreationSource` scan only with their `warnOnBareXref` or `failOnBareXref`
+option, and `lowerCreationMarkdoc` only with `scanBareReferences`, leaving
+`bareReferences` empty otherwise. An `{% xref %}` naming no target SHALL
+remain an `XREF_UNKNOWN_ID` error in every mode. A reference is the word `Section` or `Article`
+(capitalised, lower case or all capitals), not ending another word, one space or no-break space, and a
+number that does not run on into a letter, a digit, `(`, a hyphen (ASCII,
+Unicode or non-breaking), an en dash or a minus sign, nor through a dash of any kind,
+spaced or not, into another number or Roman numeral
+(so a Treasury Regulations citation such as `Section 1.704-1(b)(2)` or a range
+`Section 1.01–1.02` is not a reference, and no match stops short inside a
+longer citation). `Section` with a dotted
+number and optional clause parts in parentheses (`Section 1.01`,
+`Section 2.04(b)(ii)`, `Section 1.01(a)(A)`, `Section 14.8.1`) and `Article` with an upper-case Roman numeral not
+followed by `(` SHALL always be reported; `Section` with an undotted number
+and `Article` with a decimal SHALL be reported only when a target matches.
+The text of headings, paragraphs, list items, quotes, table cells and
+footnotes SHALL be scanned, reading through bold, italic, `{% u %}`,
+`{% smallcaps %}` and note-to-draft anchors; the content of `{% xref %}`,
+`{% literal %}`, `{% fill %}`, `{% tc %}` and `{% esign-anchor %}`,
+`{% rationale %}` notes, attribute values and the frontmatter SHALL NOT be.
+
+A target matches when the full number an `{% xref %}` to it shows, as create
+computes it for the REF field's cached result, equals the reference with its
+word as heading numbers write it ("Section 1.01", "ARTICLE II"), the
+suggestion then being `{% xref to="<id>" /%}`, or equals the reference's
+number alone, the suggestion then being the typed word followed by
+`{% xref to="<id>" /%}`. The warning SHALL name every matching target, and a
+reference no target matches SHALL say so, SHALL say that a reference to
+another document can stay as typed, and SHALL name `{% literal %}` as a way to
+silence the warning. Where the grammar refuses an xref (a `##`/`###`
+heading of a document with `{% toc /%}`, or the heading or list item a
+`show="text"` xref shows), the warning SHALL name the target and say why, and
+SHALL offer no markup. A note-to-draft anchor may hold an xref (#1776), so a
+reference wholly inside or outside one SHALL get markup like any other, and a
+reference that crosses an anchor's edge SHALL name the target and say why,
+with no markup.
+
+Warnings SHALL NOT change any output: no text is rewritten, `create` exits 0
+and writes the outputs of the same build without the check, and the
+certificate does not record them. With `--warn-on-bare-xref`, `validate --create` SHALL print one
+`warning XREF_BARE_TEXT: <message> (line N)` line per reference on stderr and
+add the warnings to its JSON only when there is one; `create` SHALL print the
+same lines on stderr. With `--fail-on-bare-xref`, each reference SHALL
+instead be an `ERROR XREF_BARE_TEXT` line, the command SHALL exit 1, and
+`create` SHALL fail before it makes the output directory, writing nothing.
+`--warn-on-bare-xref` and `--fail-on-bare-xref` without `--create` SHALL each be a
+usage error for `validate`.
+
+#### Scenario: [SDX-MDOC-BAREXREF-01] the issue repro warns once and names sec-delivery
+- **GIVEN** the issue's source: `heading-numbers: legal`, `## Services {% #art-services %}`, `### Delivery {% #sec-delivery %}` and `As set out in Section 1.01, and see {% xref to="sec-delivery" /%}.`
+- **WHEN** `validate --create --warn-on-bare-xref` runs on it
+- **THEN** it SHALL exit 0 with exactly one `warning XREF_BARE_TEXT` line, for "Section 1.01" at line 10, suggesting `{% xref to="sec-delivery" /%}`
+- **AND** the xref'd reference SHALL NOT be reported
+- **AND** the JSON SHALL hold that one warning, and the source with the suggestion pasted in SHALL report nothing and carry no `warnings` key
+
+#### Scenario: [SDX-MDOC-BAREXREF-02] create warns on stderr and the outputs are unchanged by the warning
+- **GIVEN** the issue's source
+- **WHEN** `create --no-pdf --warn-on-bare-xref` builds it
+- **THEN** it SHALL exit 0 and print the same warning line on stderr
+- **AND** the DOCX SHALL keep "Section 1.01" as text beside one REF field, be byte-identical to the library build of the same source, and the certificate SHALL NOT record the warning
+
+#### Scenario: [SDX-MDOC-BAREXREF-03] --fail-on-bare-xref fails with every reference and writes nothing
+- **GIVEN** the issue's source
+- **WHEN** `validate --create --fail-on-bare-xref` and `create --fail-on-bare-xref` run on it
+- **THEN** each SHALL exit 1 with one `ERROR XREF_BARE_TEXT` line per reference and nothing on stdout
+- **AND** `create` SHALL NOT make its output directory
+- **AND** a source that gains a bare reference after the early check, before the build reads it, SHALL still fail with `XREF_BARE_TEXT` before verification, leaving no output directory and no failure report
+- **AND** a source without bare references SHALL build the same bytes with the flag as without it
+- **AND** `validate --fail-on-bare-xref` without `--create` SHALL be a usage error
+
+#### Scenario: [SDX-MDOC-BAREXREF-04] what is scanned and what matches
+- **GIVEN** legal-numbered sources with references in every scanned and unscanned place and in forms that are not references
+- **WHEN** each is lowered with the scan on
+- **THEN** a number no target renders SHALL be reported with no suggestion, saying a reference to another document can stay as typed and that `{% literal %}` silences the warning
+- **AND** `ARTICLE I`, `section 1.01(a)` and `SECTION 1.01` SHALL resolve to the Article, clause and Section ids, through formatting, line breaks and no-break spaces, with the line of each
+- **AND** footnotes, quotes and table cells SHALL be scanned, and literal, fill-in, rationale and frontmatter text SHALL NOT be
+- **AND** each match SHALL carry the line of its own text, past skipped content, tags spanning lines, repeated numbers and numbers split by formatting, and `Section 1.01(a)(A)` and `Section 3.03(1)` SHALL match whole
+- **AND** in a heading listed by `{% toc /%}` and a heading shown by a text xref, the warning SHALL name the target with no suggestion, in a note-to-draft anchor it SHALL offer the xref markup, which SHALL build, and across an anchor's edge it SHALL name the target with no suggestion
+- **AND** plural, range (`Section 1.01–1.02`, `Section 1.01(a) – (c)`), statute (`Section 409A`), Treasury Regulations (`Section 1.704-1(b)(2)`), `subsection`, `Article IVé`, `Article I.1`, `préSection 1.01`, `Section 1.01(a)word` and unmatched undotted forms SHALL NOT be reported, and none SHALL fail
+
+#### Scenario: [SDX-MDOC-BAREXREF-05] list and run-in numbers resolve and the suggestion builds
+- **GIVEN** a list whose item `2(b)` has an id, and run-in paragraphs whose article and section have ids
+- **WHEN** each is lowered with the scan on
+- **THEN** `Section 2(b)`, `Section 1.01` and `Article 1` SHALL each suggest the typed word followed by an xref to the matching id
+- **AND** each suggestion, pasted over the reference, SHALL build with every check passing and render the same text
+
+#### Scenario: [SDX-MDOC-BAREXREF-06] by default nothing is scanned and nothing is reported
+- **GIVEN** the issue's source, which types "Section 1.01" as plain text
+- **WHEN** `validate --create` and `create --no-pdf` run on it without `--warn-on-bare-xref` or `--fail-on-bare-xref`
+- **THEN** each SHALL exit 0 with nothing on stderr
+- **AND** the `validate --create` JSON SHALL carry no `warnings` key
+- **AND** the lowering and the library build SHALL report no `bareReferences`, and `lintCreationSource` SHALL return no `warnings`
+- **AND** the DOCX SHALL be byte-identical to the one `create --warn-on-bare-xref` writes
+- **AND** an `{% xref %}` naming a missing id SHALL still fail with `XREF_UNKNOWN_ID`
+
+#### Scenario: [SDX-MDOC-BAREXREF-07] --warn-on-bare-xref reports the warnings and exits 0
+- **GIVEN** a source with two plain-text references, one matching a target and one naming another document
+- **WHEN** `validate --create --warn-on-bare-xref` and `create --no-pdf --warn-on-bare-xref` run on it, and the library runs with `warnOnBareXref`
+- **THEN** each command SHALL exit 0 with one `warning XREF_BARE_TEXT` line per reference
+- **AND** the JSON and the library results SHALL list the same two warnings
+- **AND** the same reference wrapped in `{% literal %}` SHALL no longer be reported
+- **AND** `validate --warn-on-bare-xref` without `--create` SHALL be a usage error, and both commands' help SHALL document `--warn-on-bare-xref`
+- **AND** `--strict` SHALL be an unknown option on both commands
+
+### Requirement: Cross-reference character style in created documents
+
+The creation style profile SHALL admit `crossReference`, an object with only
+`styleName` and `underline`. `styleName` SHALL default to "Cross Reference"
+and follow the name rules of `paragraphStyles` (its style ID the name without
+its spaces); a name or ID that is reserved, or that equals a profile
+paragraph style's name or ID apart from case and spaces, SHALL fail with
+`INVALID_CREATION_PROFILE`. `underline` SHALL be `"single"` (the default) or
+`"none"`; any other key or value, an explicit `null` included, SHALL fail
+with `INVALID_CREATION_PROFILE`.
+
+When the profile defines `crossReference`, styles.xml SHALL hold a character
+style with that ID and name, no `w:basedOn`, and in its own `w:rPr` exactly
+`w:u w:val="single"` for `"single"`, or no `w:rPr` for `"none"`. When the
+profile does not define it, no such style SHALL be written and no run SHALL
+carry it, so a document built without it is unchanged.
+
+Every number `{% xref %}` (`number` full, paragraph or relative), in the
+body and in footnotes, SHALL carry the style as `w:rStyle` on every run of its
+REF field (begin, instruction, separator, result and end), and on the
+"Section " a `format="section"` reference, or the label and space a bare
+reference's `label` (see "Labels on bare cross-reference numbers in created
+documents"), writes before the field. The REF
+instruction SHALL be unchanged (no `\* MERGEFORMAT` switch). A text
+reference (`show="text"`) SHALL carry no style, since Word rewrites its result
+with the target's runs when fields update. `{% xref %}` SHALL admit
+`style="none"`, which keeps the style off that reference; any other value,
+and a `style` on a text reference, SHALL fail with `INVALID_CROSS_REFERENCE`
+before any output, in `create` and in `validate --create` alike.
+
+The build SHALL read back, for every REF field of the body and the notes, the
+character style of all its runs and of the eight characters before it (and
+the run of same-styled characters just before it, for a label), and
+SHALL count the characters of body and note text carrying the profile's
+style. A `crossReferenceStyles` check SHALL compare them with the source and
+the profile, never the lowering: each styled reference's field (and its
+"Section " or label) in the style, every other REF field in none, the styled
+characters exactly those of the styled references, no body or note run
+outside a REF field that shows no text (such as a footnote reference mark or
+a run of another field) in the style, each REF field's style read from its
+runs even when its result is empty, and the style applied in no header, footer or endnote; with negative controls that expect a styled
+reference unstyled and an unstyled one styled. The named-style check SHALL
+compare the character style's run properties property by property. The check
+SHALL be present when the profile defines `crossReference` or a REF field
+carries a character style.
+
+Importing a created document SHALL restore each `{% xref %}` tag without a
+`style` attribute. `pull` SHALL keep a source tag's `style="none"` when it
+rewrites the wording around it, and SHALL report a change to the
+cross-reference style's type, name or underline as `PULL_STYLE_CHANGED`.
+
+#### Scenario: [SDX-MDOC-XREFSTYLE-01] number cross-references in the body and footnotes carry the Cross Reference style
+- **GIVEN** a style profile with `"crossReference": {}` and a source with `heading-numbers: legal`, a number `{% xref %}` in the body, one in a footnote, a `format="section"` reference to a list item, a relative reference and a text reference
+- **WHEN** the source is created
+- **THEN** styles.xml SHALL hold a character style `CrossReference` named "Cross Reference" whose `w:rPr` is exactly `w:u w:val="single"`
+- **AND** every run of each number reference's REF field, in the body and in the footnote, and the "Section " before the `format="section"` reference SHALL carry `w:rStyle w:val="CrossReference"`, with REF instructions unchanged, and the text reference's runs SHALL carry no `w:rStyle`
+- **AND** the read-back, cross-reference, named-style and `crossReferenceStyles` checks SHALL pass with their negative controls detected
+- **AND** `create --help` SHALL list `style` on `xref` and `crossReference` in the style profile
+
+#### Scenario: [SDX-MDOC-XREFSTYLE-02] underline none, a per-tag override and a profile without the style
+- **GIVEN** the same source under `"crossReference": {"styleName": "Section Reference", "underline": "none"}`, a source with `{% xref to="..." style="none" /%}` under `"crossReference": {}`, and the source under no profile
+- **WHEN** each is created
+- **THEN** the `SectionReference` style SHALL have no `w:rPr` and the references SHALL carry it
+- **AND** the `style="none"` reference's runs SHALL carry no `w:rStyle` while the others carry the style
+- **AND** without the profile no run SHALL carry a character style but the footnote reference mark's, styles.xml SHALL hold no cross-reference style, and the certificate SHALL have no `crossReferenceStyles` check
+
+#### Scenario: [SDX-MDOC-XREFSTYLE-03] a malformed crossReference profile or style attribute fails before any output
+- **GIVEN** profiles whose `crossReference` is not an object, has an unknown key, an `underline` other than single or none, a reserved or malformed `styleName`, or a `styleName` equal to a profile paragraph style's apart from case and spaces; and sources with `style="underline"` and with `style="none"` on a text reference
+- **WHEN** each is created, and the sources are validated with `validate --create`
+- **THEN** each profile SHALL fail with `INVALID_CREATION_PROFILE` and each source with `INVALID_CROSS_REFERENCE`, with no output written
+
+#### Scenario: [SDX-MDOC-XREFSTYLE-04] verification fails when the cross-reference style is lost, leaks or changes
+- **GIVEN** a lowering that drops the style from a reference, one that styles the `style="none"` reference, one that styles plain text, one that styles a header run, a DOCX whose field begin run lost its `w:rStyle`, a DOCX whose footnote reference mark, an empty run or a PAGE field's run takes the style, and a lowering that underlines the style twice
+- **WHEN** each is created or read back
+- **THEN** the build SHALL fail with `CREATION_VERIFICATION_FAILED`: the style changes in the `crossReferenceStyles` check (the partly styled field read as `mixed`), the double underline in the named-style check, each naming what it expected
+
+#### Scenario: [SDX-MDOC-XREFSTYLE-05] import and pull keep the cross-references and their style
+- **GIVEN** a created document with styled references and one `style="none"` reference
+- **WHEN** it is imported, and pulled unedited, with a word changed in the paragraph holding the `style="none"` reference, and with the Cross Reference style's underline removed or its name changed
+- **THEN** the import SHALL restore every `{% xref %}` tag without a `style` attribute
+- **AND** the unedited and reworded pulls SHALL be complete, the reworded source keeping `style="none"` and building under the same profile with every check passing
+- **AND** the style changes SHALL be reported as `PULL_STYLE_CHANGED`
+
+#### Scenario: [SDX-MDOC-XREFSTYLE-06] the style survives a field update
+- **GIVEN** a created document with styled references in the body and a footnote, whose cached results are replaced with a wrong value
+- **WHEN** LibreOffice, where it can run, refreshes every field and saves the document as DOCX
+- **THEN** each number reference's result SHALL be recomputed and its runs SHALL still carry the `CrossReference` style, which SHALL still underline single
+
+### Requirement: Unrendered metadata keys in creation frontmatter
+
+The creation frontmatter SHALL admit, besides its fixed keys, any key that
+starts `x-` (in either case) followed by an ASCII letter or digit and then
+ASCII letters, digits, `-` or `_` (`x-version`, `x-description`), with any
+one-line value, empty included. Such a line SHALL be metadata for the
+author's own bookkeeping: it SHALL NOT be rendered, validated as a key,
+written to the document properties or carried into the parsed frontmatter, so a source SHALL build the
+same DOCX bytes with or without it. `validate --create` SHALL admit it exactly
+as `create` does, and `pull` SHALL keep the line when it rewrites the
+frontmatter. Every other key outside the fixed list SHALL still fail with
+`UNSUPPORTED_CREATION_FRONTMATTER` before anything is written; when the key,
+with case, `-` and `_` set aside, equals a fixed key or misses one by one edit
+(keys of four to seven characters) or two (eight or more), a swap of two
+neighbouring letters counting as one edit, the message SHALL name that key,
+and otherwise it SHALL say how to keep the line as `x-` metadata, offering
+the line rewritten with the `x-` spelling of the key only when that spelling
+is itself a metadata key. The source-wide character check SHALL still apply to a metadata line, as
+to every line of the source (`INVALID_CHARACTER`). The frontmatter SHALL stay
+flat `key: value` lines: there SHALL be no nested metadata map.
+
+#### Scenario: [SDX-MDOC-FMMETA-01] x- metadata keys build the same bytes as the source without them
+- **GIVEN** a creation source with `title`, `x-version: 3` and `x-description: Placeholder agreement for testing`, and the same source without the two `x-` lines
+- **WHEN** each is created
+- **THEN** both SHALL build, and the DOCX packages SHALL be byte-identical
+- **AND** the parsed frontmatter SHALL hold only the title, with no trace of the `x-` keys
+
+#### Scenario: [SDX-MDOC-FMMETA-02] a misspelled or unknown real key still fails, with a hint
+- **GIVEN** frontmatter lines `titel: X`, `Title: X`, `description: X`, `version: 3` and `x-: X`
+- **WHEN** each is created
+- **THEN** each SHALL fail with `UNSUPPORTED_CREATION_FRONTMATTER` before anything is written
+- **AND** `titel` and `Title` SHALL be told they most likely mean `title`, without an `x-` suggestion
+- **AND** `description` and `version` SHALL be told to write the line as `x-description: 3` or `x-version: 3` to keep it as metadata, and `version : 3` SHALL be told `x-version: 3`
+- **AND** `_owner` SHALL NOT be offered `x-_owner`, which is not a metadata key, but the general rule
+- **AND** an `x-` value holding a control character SHALL fail with `INVALID_CHARACTER` and its line, as any source line does
+
+#### Scenario: [SDX-MDOC-FMMETA-03] validate --create admits x- keys exactly as create does
+- **GIVEN** the source with `x-version` and `x-description`, and the same source with `titel:` added
+- **WHEN** `validate --create` and `create --no-pdf` each run on them
+- **THEN** both SHALL pass the first source, the validate summary listing only the fixed keys in its frontmatter
+- **AND** both SHALL fail the second with the same `ERROR UNSUPPORTED_CREATION_FRONTMATTER` line
+
+#### Scenario: [SDX-MDOC-FMMETA-04] pull keeps x- metadata lines
+- **GIVEN** a document created from a source with `x-` metadata lines, whose body wording and running header are then edited in Word
+- **WHEN** the edits are pulled back into the source
+- **THEN** the pulled source SHALL keep each `x-` line unchanged and SHALL rebuild
+
+### Requirement: Named paragraph styles in created documents
+
+The creation style profile SHALL admit `paragraphStyles`, an object of named
+paragraph styles. Each style SHALL take only `basedOn` (`"Body Text"`, the
+default, or `"Normal"`), `align` (`left`, `center`, `right` or `justify`),
+`indentLeftIn`, `indentFirstIn` and `indentHangingIn` (each from the closed
+list `{% paragraph-layout %}` takes for `indent-left`, `indent-first` and
+`indent-hanging`), `spacingBeforePt` and `spacingAfterPt` (0 to 72 points),
+and `keepWithNext` and `keepLines` (booleans). A style SHALL not combine a
+first-line and a hanging indent, and its hanging indent SHALL not exceed its
+left indent. A style name SHALL be letters and digits starting with a letter,
+with single spaces between words, at most 40 characters; its style ID SHALL
+be the name without its spaces. A name or ID that is a style `create`
+declares itself, `Normal`, a footnote style, or Word's `heading 1`-`9` or
+`toc 1`-`9`, or that equals another profile style's name or ID apart from
+case, SHALL fail with `INVALID_CREATION_PROFILE`, as SHALL any other key or
+value.
+
+Every named style SHALL be written to styles.xml as a paragraph style,
+whether or not the source uses it, with its name, its `w:basedOn`, no
+`w:next`, and in its own `w:pPr` exactly its alignment as `w:jc`, its indents
+as `w:ind` in twips, its spacing as `w:spacing` in twips and its keep flags
+as `w:keepNext` and `w:keepLines`.
+
+`{% paragraph-layout %}` SHALL admit `style`, naming one of the profile's
+named paragraph styles exactly as the profile spells it. Each paragraph of
+the tag SHALL then carry `w:pStyle` with that style's ID in place of Body
+Text, and SHALL carry a direct `w:jc`, `w:ind`, `w:keepNext` or `w:keepLines`
+only for an attribute the tag itself gives, which overrides the style, or
+for a `w:keepNext` that `create` sets by its own rule (before a legend or a
+first signer), as on any body paragraph. The space `create` puts above the
+first paragraph after a table SHALL not be written on a paragraph whose style
+sets `spacingBeforePt`, so the style's space before stands there too. The
+indent rules SHALL apply to the paragraph's indents as a whole, each of the
+tag's own over the style's: a first-line and a hanging indent SHALL not
+combine, and a hanging indent SHALL not exceed the left indent, else the tag
+SHALL fail with `INVALID_PARAGRAPH_LAYOUT`. A `style` the profile does not
+define SHALL fail with `UNKNOWN_PARAGRAPH_STYLE` before any output, in
+`create` and in `validate --create` alike.
+
+The read-back and the round trip SHALL compare a styled paragraph's
+`w:pStyle` as part of its layout, the round trip reading the style name
+straight from the source; a keep flag written switched off, which cancels
+the style's, SHALL read as such, not as absent. The build SHALL read back from styles.xml every
+named style, the styles it inherits from (Normal always, and Body Text
+when a named style is based on it, each of which SHALL carry only what
+`create` gives it), the document defaults (the profile's
+font, size and spacing) and every style `create` does not declare for
+itself, and compare them with the profile, failing on a missing,
+changed or extra style, with a negative control that must be detected.
+The styles `create` declares for itself SHALL be read from the source,
+not the lowering: the header style only when the source declares a
+header, the table of contents styles only with a `{% toc /%}`, and the
+footnote styles only with a footnote. The document defaults SHALL be
+compared apart from the style IDs, so no style ID can stand in for them,
+and a style ID defined twice, a house style's included, SHALL fail the
+named-style check, so a second definition cannot replace the first unseen.
+A named profile style applied (`w:pStyle`) in a header, footer or note
+part SHALL fail the named-style check, since the source applies one only
+to body paragraphs.
+`pull` SHALL report `PULL_STYLE_CHANGED` when a reader changes a named
+style's type, name, next style, linked style, default flag, hidden,
+semi-hidden or locked flag, any other style-level setting but Word's
+style-list metadata (priority, gallery membership, unhide-when-used,
+revision IDs) or alignment, as for its other properties. Alignment is compared as `create` would
+rebuild it: an explicit alignment equal to the inherited one is no change,
+but a style's own `distribute` is not `both`, for any compared style,
+Body Text included. The
+named-style check SHALL read each style's default flag, next style,
+linked style, hidden, semi-hidden and locked flags and any other
+style-level child but Word's style-list metadata too. `pull` SHALL write an added paragraph in a
+named profile style as `{% paragraph-layout style="<name>" %}`, with its
+direct layout as further attributes; a paragraph pull matches to its source
+by its words SHALL keep its source tag. A paragraph added between two
+paragraphs of one block tag stays `PULL_UNMAPPED_INSERTION`, as for every
+block tag. A second style definition with the ID of one the build
+defines SHALL be reported as `PULL_STYLE_CHANGED`.
+
+#### Scenario: [SDX-MDOC-PARASTYLE-01] a named style is declared in styles.xml and applied by pStyle
+- **GIVEN** a style profile with `"paragraphStyles": {"Definition": {"basedOn": "Normal", "indentLeftIn": 0.5, "indentHangingIn": 0.5}, "Recital Text": {"align": "left"}}` and a source with two definitions in `{% paragraph-layout style="Definition" %}` and a plain paragraph
+- **WHEN** the source is created
+- **THEN** styles.xml SHALL hold a paragraph style `Definition` named "Definition", based on `Normal`, whose `w:pPr` has `w:ind` `w:left="720"` `w:hanging="720"`, and a style `RecitalText` named "Recital Text" based on `BodyText` though the source never uses it
+- **AND** each definition SHALL carry `w:pStyle w:val="Definition"` and no direct `w:ind`, and the plain paragraph SHALL stay in Body Text
+- **AND** the read-back, round-trip and named-style checks SHALL pass with their negative controls detected, the source oracle listing `pStyle=Definition` in each definition's layout token
+- **AND** `create --help` SHALL list `style` on `paragraph-layout`
+
+#### Scenario: [SDX-MDOC-PARASTYLE-02] direct attributes override a named style and the style vocabulary is complete
+- **GIVEN** a profile style using every key (`align`, `indentLeftIn`, `indentFirstIn`, `spacingBeforePt`, `spacingAfterPt`, `keepWithNext`, `keepLines`) and a tag `{% paragraph-layout style="Definition" indent-left=1 keep-with-next=true %}`
+- **WHEN** the source is created
+- **THEN** the style's `w:pPr` SHALL hold exactly those properties in twips, and the overriding paragraph SHALL carry `w:pStyle` with a direct `w:ind w:left="1440"` and `w:keepNext`
+- **AND** a section that ends on a paragraph in a style that inherits Body Text's justification SHALL put its section break in its own paragraph, as for a justified body paragraph
+- **AND** after a table, a paragraph in a style with `spacingBeforePt` SHALL carry no direct spacing, while one in a style without it SHALL take the house space above it
+
+#### Scenario: [SDX-MDOC-PARASTYLE-03] an unknown style name or an indent conflict with the style fails before any output
+- **GIVEN** a `style` the profile does not define, a style written in another case, a profile with no `paragraphStyles`, a tag whose `indent-first` meets its style's hanging indent, and a tag whose `indent-left` is smaller than its style's hanging indent
+- **WHEN** each is created, and validated with `validate --create`
+- **THEN** each unknown name SHALL fail with `UNKNOWN_PARAGRAPH_STYLE`, naming the styles the profile defines (and the one meant when only case differs), and each indent conflict with `INVALID_PARAGRAPH_LAYOUT`
+- **AND** `create` SHALL write no output for any of them
+
+#### Scenario: [SDX-MDOC-PARASTYLE-04] a malformed paragraphStyles profile fails closed
+- **GIVEN** profiles whose `paragraphStyles` is not an object, names a reserved or malformed style, repeats a name apart from case or spaces, has an unknown key, an indent outside its list, a hanging indent larger than the left indent, a first-line with a hanging indent, an unknown `basedOn`, spacing outside 0 to 72 points or a non-boolean flag
+- **WHEN** a source is created with each
+- **THEN** each SHALL fail with `INVALID_CREATION_PROFILE`
+
+#### Scenario: [SDX-MDOC-PARASTYLE-05] verification fails when a named style is lost or changed
+- **GIVEN** a lowering that writes a styled paragraph in Body Text, one that drops the hanging indent from the style's definition, one that adds an indent to Body Text, which a named style is based on, one that enlarges the default font size, one that switches a style's keep-with-next off on its paragraph, one that declares a style the profile does not define, and one that declares the header style, a table of contents style, a footnote style, or a style with the ID `__proto__` or `(document defaults)` in a source with no header, no `{% toc /%}` and no footnote
+- **WHEN** each is created
+- **THEN** the build SHALL fail with `CREATION_VERIFICATION_FAILED`: the styled paragraph in Body Text in the read-back and round-trip layout comparisons, the switched-off keep in the round-trip layout comparison, the others in the named-style check, each naming what it expected
+- **AND** the same profile with a header, a `{% toc /%}` and a footnote in the source SHALL pass the named-style check, and a lowering that applies `Definition` to that header's paragraph SHALL fail it
+
+#### Scenario: [SDX-MDOC-PARASTYLE-06] pull keeps a named style
+- **GIVEN** a created document with definitions in `{% paragraph-layout style="Definition" %}`, edited in Word by changing a word of one definition, retyping another, and adding a paragraph in the Definition style
+- **WHEN** the edits are pulled with the build's profile
+- **THEN** the pulled source SHALL keep the tag around the edited definition, write the retyped and the added paragraph as `{% paragraph-layout style="Definition" %}`, and the pull SHALL be complete
+- **AND** the pulled source SHALL build under the same profile with every check passing
+- **AND** a change to the Definition style's type, name, next style, linked style or default flag, and Body Text's justification changed to `distribute`, SHALL be reported as `PULL_STYLE_CHANGED`, while Word's style metadata (`w:customStyle`, `w:uiPriority`, `w:rsid`), a next style naming the style itself, an explicit alignment equal to the inherited one (left from Normal, justified from Body Text) and a style whose ID is `(document defaults)` SHALL not, the document defaults being compared apart from the style IDs
+- **AND** a paragraph added after a table in a profile style with its own spacing before, carrying Word's direct post-table spacing, SHALL be reported as `PULL_PARAGRAPH_FORMATTING`, since a rebuild leaves that spacing to the style
+
+### Requirement: Notes to draft in created documents
+
+The creation grammar SHALL admit an inline `{% ntd id="…" %}…{% /ntd %}`
+anchor and top-level `{% rationale for="<id>" visibility="internal|external-facing" %}`
+blocks that attach notes to it. A notes mode (`comments`, `footnotes` or
+`none`) SHALL decide what the notes become; it SHALL be set by the
+`create --notes` option or API option, else the `notes:` frontmatter key, else
+`comments`. The anchor text SHALL stay in the body as ordinary text in every
+mode. An internal note SHALL reach the DOCX only in comments mode with the
+`--dangerously-include-internal-comments` opt-in, and every output's name
+SHALL then end in ` - INTERNAL COMMENTS INCLUDED`. The certificate SHALL
+verify the rendered notes and that the text of every note that is not
+rendered appears in no part of the package, each with a negative control.
+Text the source renders anyway SHALL not count as the text of a note that is
+not rendered, so a note may quote it. An anchor MAY hold a cross-reference
+(`{% xref /%}`), which SHALL stay a live REF field: a comment range SHALL
+span the whole field and a footnote reference SHALL follow it.
+
+#### Scenario: [SDX-MDOC-NTD-01] comments mode puts one comment over exactly the anchor and no internal text in the package
+- **GIVEN** the issue repro: "The Provider will deliver the {% ntd id="term" %}Services within 30 days{% /ntd %}." with an external-facing rationale "Confirm the delivery period." and an internal rationale "Market range is 30 to 60 days."
+- **WHEN** it is created in comments mode (the default)
+- **THEN** the DOCX SHALL hold exactly one comment, whose range covers exactly "Services within 30 days", whose body is "Confirm the delivery period." and whose reference sits in the body
+- **AND** the body paragraph SHALL read "The Provider will deliver the Services within 30 days."
+- **AND** "Market range is 30 to 60 days." SHALL appear in no part of the package
+- **AND** the certificate's notes check SHALL pass with its placement and leak negative controls detected
+
+#### Scenario: [SDX-MDOC-NTD-02] footnotes mode puts one lead-in footnote after the anchor and drops internal notes
+- **GIVEN** the issue repro
+- **WHEN** it is created in footnotes mode
+- **THEN** the DOCX SHALL hold no comment and exactly one footnote, whose reference follows "Services within 30 days" and whose text is "Note to Draft: Confirm the delivery period." with "Note to Draft:" bold
+- **AND** "Market range is 30 to 60 days." SHALL appear in no part of the package
+- **AND** a style profile with `noteLeadIn` "Drafting Note:" and `noteLeadInStyle` "italic" SHALL give that lead-in in italic, and `noteLeadIn` "" SHALL give the note text alone
+- **AND** the footnote, round-trip and notes checks SHALL pass
+
+#### Scenario: [SDX-MDOC-NTD-03] none mode strips every note and keeps the anchor text
+- **GIVEN** the issue repro
+- **WHEN** it is created in none mode
+- **THEN** the DOCX SHALL hold no comment and no footnote, and the body paragraph SHALL read "The Provider will deliver the Services within 30 days."
+- **AND** neither note's text SHALL appear in any part of the package
+
+#### Scenario: [SDX-MDOC-NTD-04] the option overrides the frontmatter and comments is the default
+- **GIVEN** the repro with frontmatter `notes: footnotes`, and the repro without the key
+- **WHEN** each is created with and without a notes mode option
+- **THEN** without the option the first SHALL build in footnotes mode and the second in comments mode
+- **AND** with `--notes none` (or the API mode) both SHALL build in none mode
+- **AND** a `notes:` value outside comments, footnotes and none, and a `--notes` value outside them, SHALL fail
+
+#### Scenario: [SDX-MDOC-NTD-05] internal notes need the opt-in, only in comments mode, and are announced in the output names
+- **GIVEN** the issue repro
+- **WHEN** it is created in comments mode with `--dangerously-include-internal-comments`
+- **THEN** the DOCX SHALL hold two comments over "Services within 30 days", the external one and then the internal one
+- **AND** every output SHALL be named `<stem> - INTERNAL COMMENTS INCLUDED.<ext>` and the summary SHALL warn that internal notes are included
+- **AND** the opt-in SHALL fail with `--notes footnotes`, `--notes none` and frontmatter `notes: footnotes`
+
+#### Scenario: [SDX-MDOC-NTD-06] malformed notes fail closed
+- **GIVEN** sources with a rationale whose `for` names no anchor, two anchors with one id, an anchor without a rationale, a rationale without `visibility`, with `visibility="Internal"`, with a misspelt `visibilty=` attribute, an anchor inside a fill-in and inside a footnote, an anchor holding a footnote reference, an anchor without text, a rationale inside a list item, an anchor with an attribute other than `id`, a transposed `fro=` attribute, a duplicate `visibility` (in either order) or `for` attribute, and an unclosed rationale (external-facing or internal)
+- **WHEN** each is created, in each notes mode
+- **THEN** creation SHALL fail before writing any output with `ORPHAN_RATIONALE`, `DUPLICATE_NTD_ID`, `NTD_WITHOUT_RATIONALE`, `INVALID_RATIONALE` (three times), `INVALID_NTD` (four times), `INVALID_RATIONALE`, `INVALID_NTD` and `INVALID_RATIONALE` respectively, and `INVALID_CREATION_MARKDOC` for the duplicate attributes and unclosed rationales, whose parser diagnostics are read before any note is classified or removed
+- **AND** `create` on the command line SHALL refuse a duplicate `visibility` without printing the note and without writing any file
+- **AND** in comments mode an anchor in a heading that a text cross-reference shows SHALL fail with `INVALID_NTD`, while footnotes and none modes build it
+- **AND** an anchor in a nested list item whose parent (not itself) a text cross-reference shows SHALL build in comments mode
+- **AND** an anchor with bold, italic, underline and small caps text, in a heading, a list item and a table cell, SHALL build
+
+#### Scenario: [SDX-MDOC-NTD-07] metadata attributes are kept but never rendered
+- **GIVEN** an external-facing rationale with `precedent="Acme MSA s.4"` and an internal one with `source="call notes"`
+- **WHEN** the source is created in each mode
+- **THEN** neither attribute value SHALL appear in any part of the package
+- **AND** the certificate's notes check SHALL list the metadata attribute names `precedent` and `source`
+
+#### Scenario: [SDX-MDOC-NTD-08] a leak of internal text fails the build
+- **GIVEN** the issue repro and a lowering transform that appends the internal note's text to the body as a new paragraph, and one that turns the internal note into a second comment
+- **WHEN** each is created in comments mode without the opt-in
+- **THEN** creation SHALL fail with `CREATION_VERIFICATION_FAILED`, the notes check naming the leaked part (`word/document.xml`, `word/comments.xml`)
+- **AND** neither the error message nor the certificate SHALL contain the internal note's text, including when the leak also fails the read-back checks and when it replaces a note footnote's text, whose diagnostics are then withheld
+- **AND** a comment range moved within its paragraph onto the same text, even text holding U+2038, SHALL fail the placement check
+- **AND** a comment range moved, with its reference, to an identical span in another paragraph SHALL fail the placement check
+- **AND** one sentence of a two-sentence internal note leaked into the body, and an internal sentence leaked into an attribute value written with a character reference, SHALL each be named as a leak
+- **AND** an author footnote with the same text as a note footnote SHALL not be taken for the note
+
+#### Scenario: [SDX-MDOC-NTD-11] a dropped note may quote text the source renders and the rest of it is still searched
+- **GIVEN** the clause "The Provider will perform the {% ntd id="term" %}Services within 30 days{% /ntd %} of the Effective Date." and an internal rationale "Client asked about this line: The Provider will perform the Services within 30 days of the Effective Date. Push for 45."
+- **WHEN** it is created in comments, footnotes and none modes
+- **THEN** each build SHALL pass, the notes check leaving the quoted sentence out of the leak search (`shownTexts` 1) and still searching the whole note and "Client asked about this line:" (`checkedTexts` 2), with its leak negative controls detected
+- **AND** an internal note "<the clause> Push for 45 days and walk away at 60." whose unquoted sentence, or whole text, a lowering transform appends to the body SHALL fail with `CREATION_VERIFICATION_FAILED`, the notes check naming `word/document.xml`, and neither the error nor the certificate SHALL contain that sentence
+- **AND** an internal note that is only the clause SHALL build, the certificate recording nothing searched (`checkedTexts` 0, `fullyShownNotes` 1) and its leak negative control as not applicable, and the CLI summary SHALL say that the note only quotes text the document shows
+- **AND** a sentence that wraps the clause in internal words, and the clause in other letter case, SHALL be searched and found when leaked, while the clause typed with doubled spaces SHALL count as the clause
+- **AND** a note quoting the frontmatter `title` or `header` SHALL count as quoting rendered text, while a note "legal" under `heading-numbers: legal`, a setting never written as text, SHALL be searched and found when leaked, as SHALL a note "PAGE of" under a `page-of-total` footer, whose page fields the DOCX shows as numbers
+- **AND** a note quoting a body sentence without its author footnote's reference mark SHALL count as quoting rendered text
+- **AND** one dropped note that is only the clause beside another with internal text SHALL run the leak negative controls
+- **AND** an internal note whose first paragraph is only the clause and whose second is internal text SHALL pass with its leak negative controls detected
+- **AND** an internal note quoting an external-facing note SHALL leave the quote out in comments and footnotes modes, and search it in none mode, where the external note is dropped too
+
+#### Scenario: [SDX-MDOC-NTD-12] edge whitespace of an anchor stays in the body outside the note range
+- **GIVEN** "The Buyer shall pay the Purchase Price, in cash." with "the Purchase Price," anchored with a trailing space, with a leading space, and with both, and an external-facing rationale "Confirm the amount."
+- **WHEN** each is created in comments, footnotes and none modes
+- **THEN** each build SHALL pass and the body paragraph SHALL read "The Buyer shall pay the Purchase Price, in cash."
+- **AND** in comments mode the one comment's body SHALL be "Confirm the amount." and its range SHALL start right after "The Buyer shall pay " and end right after "the Purchase Price,", the comment reference following the range end, and the source projection SHALL place the anchor on the same span
+- **AND** in footnotes mode the note footnote's reference SHALL follow "the Purchase Price," directly, before the space
+- **AND** edge whitespace inside underline or bold formatting, and a soft break, SHALL stay in the body with their formatting outside the range
+- **AND** an anchor whose trailing space ends a heading or list item with a `{% #id %}` annotation SHALL read, in every mode, as the same heading or item without notes does, the space before the annotation dropped
+- **AND** a comment range widened over the space SHALL still fail the placement check
+
+#### Scenario: [SDX-MDOC-NTD-13] an anchor nested inside another anchor gets its own note range
+- **GIVEN** "The Provider is Sample Provider LLC, a [Delaware] limited liability company." with "Sample Provider LLC, a [Delaware] limited liability company" anchored as `outer`, "[Delaware]" anchored inside it as `inner`, and an external-facing rationale on each
+- **WHEN** it is created in comments, footnotes and none modes
+- **THEN** each build SHALL pass and the body paragraph SHALL read as the source without notes
+- **AND** in comments mode the outer comment SHALL cover the whole phrase and the inner comment exactly "[Delaware]", the ranges overlapping, each reference following its own range end, and the source projection SHALL place both anchors on the same spans
+- **AND** in footnotes mode the inner note's reference SHALL follow "[Delaware]" and the outer note's reference SHALL follow "limited liability company"
+- **AND** anchors nested three deep, anchors sharing both boundaries, and edge whitespace at the start or end of either anchor SHALL build with each range on its own trimmed text
+- **AND** a source with nested anchors SHALL still be refused by `pull`
+- **AND** the outer comment expected over only the inner text SHALL fail the placement check
+
+#### Scenario: [SDX-MDOC-NTD-14] a cross-reference inside an anchor stays a live field under the note
+- **GIVEN** "Text as adjusted under Section 1.01 here." with "as adjusted under" and an `{% xref %}` to Section 1.01 anchored as `n1`, once for each of the default number, `number="bare"` and `number="relative"`, with an external-facing rationale and with an internal one
+- **WHEN** each is created in comments, footnotes and none modes
+- **THEN** each build SHALL pass, the paragraph SHALL read with the field's number, and the paragraph SHALL hold one REF field with that style's switches
+- **AND** in comments mode the comment range SHALL open before the field's begin character and close after its end character, with the reference after the range and the comment covering "as adjusted under" and the number
+- **AND** in footnotes mode the footnote reference SHALL follow the field's end character, and in none mode and for the internal note the field SHALL stay as plain body text
+- **AND** an anchor holding only a reference, edge whitespace around one, a bold reference, a text reference (`show="text"`), a relative clause number in a list item, and a bare reference inside a nested anchor SHALL build in every mode, each range or footnote reference on its own trimmed text with the field's number
+- **AND** a comment range closed before the field, a range start moved inside the field (which reads back at the same text offset), and a source projection that does not place the anchor's cross-reference, even when the same reference appears earlier in the paragraph or its number is projected over the same literal text inside the anchor (in comments and footnotes modes), SHALL each fail the placement check, and the PDF render copy SHALL keep the comment range around a bare field's cached result
+
+#### Scenario: [SDX-MDOC-NTD-09] pull refuses a source with notes and leaves it untouched
+- **GIVEN** a created document whose source holds notes, edited in Word
+- **WHEN** `pull` runs on it, with and without `--apply`
+- **THEN** it SHALL fail with `PULL_NOTES_UNSUPPORTED`, and the source SHALL be unchanged and no pulled source or pull record SHALL be written
+- **AND** the refusal SHALL come before the certificate is read, so it is the same with no certificate beside the edited DOCX
+
+#### Scenario: [SDX-MDOC-NTD-10] docx-core comment ranges cover a span of a body paragraph
+- **GIVEN** a DocumentSpec whose body paragraph holds a `commentRange` start with two notes, text runs and the matching end
+- **WHEN** it is generated
+- **THEN** each note SHALL be one comment whose `w:commentRangeStart` precedes the span's first run and whose `w:commentRangeEnd` and reference run follow its last, with ids from the sequence bookmarks share
+- **AND** with drafting notes disabled the paragraph SHALL hold no comment markers and no comments part
+- **AND** a range in a footnote or header, an unpaired edge, an edge opened twice and a start without notes SHALL fail spec validation
+
+### Requirement: Text beside inline content controls is editable
+
+Compile SHALL admit an edit of a body or table-cell paragraph that holds
+inline content controls (`w:sdt` children of the paragraph) when no hunk of
+the edit reaches inside a control. Each such control SHALL be kept as one
+opaque atom: its `w:sdt` element, including `w:sdtPr` (alias, tag,
+placeholder and data binding) and its content, SHALL be byte-identical in the
+clean output and the tracked output, which compile SHALL verify, failing
+with `CONTENT_CONTROL_PROJECTION_FAILED` otherwise, and no revision SHALL be
+written inside it. A pure insertion at a control's edge SHALL be written outside the
+control, and the diff SHALL align each control as one unit rather than
+by its tokens. Generated text SHALL take its run formatting from runs
+outside every control, or from the paragraph mark when the paragraph has no
+other text. An edit that changes a control's text, inserts strictly inside it,
+removes text across its edge, deletes its paragraph or retains formatting
+inside it SHALL fail before mutation, in compile and in validation against
+the source, with `CONTENT_CONTROL_EDIT_UNSUPPORTED` naming the control's
+alias and tag. A control nested in another inline container SHALL keep its
+paragraph read-only. Import SHALL report each control compile protects and
+each paragraph compile refuses, so import and compile agree on what is
+editable.
+
+#### Scenario: [SDX-MDOC-SDT-01] text before and after an inline control in a body paragraph compiles and the control is kept byte for byte
+- **GIVEN** an imported paragraph "This Agreement is entered into by Acme Holdings, Inc. (the "Company") and the Investor named below." whose "Acme Holdings, Inc." is an inline plain-text control with alias, tag, placeholder and data binding
+- **WHEN** canonical Markdoc changes words before the control, after it, or removes the whole run before it
+- **THEN** the certificate SHALL pass, and the clean and tracked outputs SHALL hold the source's inline control byte for byte with no revision inside it
+- **AND** the clean output and the accept-all projection SHALL hold the revised text, and the reject-all projection the source text
+- **AND** an edit of plain text that shares a word with the control, or that repeats the control's text before or after it, or beside an empty control placed by its neighbours, SHALL compile the same way
+- **AND** where a control's text repeats so often that placing the controls exceeds a fixed bound, compile and validate SHALL both refuse with `FORMATTING_ALIGNMENT_TOO_COMPLEX`
+- **AND** where the tracked comparison rewrites a control's markup without changing its text or revisions, in an edited paragraph or an untouched one, the tracked output SHALL hold the source control instead
+- **AND** a tracked output whose control differs from the source control in any other way SHALL fail with `CONTENT_CONTROL_PROJECTION_FAILED`
+
+#### Scenario: [SDX-MDOC-SDT-02] an insertion at either edge of an inline control is written outside the control
+- **GIVEN** the imported paragraph, and a signature line "By: " whose control ends the paragraph and is its longest run
+- **WHEN** words are inserted right after the control, right before it, and after the control that ends the paragraph
+- **THEN** each control SHALL be byte-identical in every output
+- **AND** the inserted words SHALL sit in runs outside the control without the control's bold formatting
+
+#### Scenario: [SDX-MDOC-SDT-03] an edit inside an inline control or across its edge is refused naming the control
+- **GIVEN** the imported paragraph
+- **WHEN** an edit replaces the control's text, inserts a word inside it, removes text spanning its edge, retains formatting inside it, or deletes the paragraph
+- **THEN** compile and validation SHALL fail with `CONTENT_CONTROL_EDIT_UNSUPPORTED` and reason `inside`, `crosses-edge`, `retain-format` or `delete-paragraph`
+- **AND** the diagnostic SHALL name the control as "Company Name" with tag "company_name" and carry its text
+
+#### Scenario: [SDX-MDOC-SDT-04] an inline control in a table cell is kept while the text beside it changes, and block controls stay editable
+- **GIVEN** a table cell paragraph "Name: Acme Holdings, Inc., a Delaware corporation" with an inline control, a neighbouring cell holding a block control, and a body block control around a whole paragraph
+- **WHEN** text before and after the cell's control is edited, its text is edited, and text inside each block control is edited
+- **THEN** the edits beside the inline control and inside the block controls SHALL compile with every control's properties preserved
+- **AND** the edit of the inline control's text SHALL fail with `CONTENT_CONTROL_EDIT_UNSUPPORTED`
+- **AND** deleting a table row whose cell holds an inline control SHALL compile: the clean output SHALL drop that control, the tracked output SHALL show it deleted with its source properties and text, and every other control SHALL stay byte for byte in both outputs
+- **AND** inserting a table column beside cells that hold inline controls SHALL compile, with each control's properties and text the same in the clean output and in the accept-all and reject-all projections
+- **AND** a tracked output that shows a different control deleted SHALL fail with `CONTENT_CONTROL_PROJECTION_FAILED`
+
+#### Scenario: [SDX-MDOC-SDT-05] a paragraph inserted beside a paragraph with an inline control takes formatting from text outside the control
+- **GIVEN** the imported paragraph and the signature line
+- **WHEN** a paragraph is inserted after each of them
+- **THEN** the inserted paragraph SHALL hold no content control and none of the control's run formatting, and every source control SHALL be byte-identical in the tracked output
+- **AND** an insertion whose formatting source holds text only inside a control SHALL fail with `MIXED_FORMATTING_REQUIRES_DETAIL`
+
+#### Scenario: [SDX-MDOC-SDT-06] import reports each inline control compile protects and each paragraph it cannot edit
+- **GIVEN** the imported paragraph, and a paragraph whose control sits inside a smart tag
+- **WHEN** each is imported and compiled
+- **THEN** `ImportResult.contentControls.protected` SHALL list the first control with its paragraph, offsets, text, alias and tag
+- **AND** `ImportResult.contentControls.readOnly` SHALL list the second paragraph with reason `nested-content-control`, an edit of it SHALL fail with `CONTENT_CONTROL_EDIT_UNSUPPORTED`, and the paragraph left unedited SHALL compile
+
+### Requirement: Pull keeps the source's line endings
+
+`docx-markdoc pull` SHALL read a creation source whose lines end in CRLF, a
+lone CR, LF or a mix of them as Markdoc reads it, and SHALL find its
+frontmatter where Markdoc's tokenizer finds it: the first line, trimmed, is
+`---`, and the block closes at the first later line that, trimmed, is `---`.
+A header or footer edit SHALL rewrite that block's running-text keys and
+SHALL NOT add a second frontmatter block; one pull cannot express SHALL be
+reported as a diagnostic and not written. The pulled source SHALL keep the
+source's line endings: a source with one kind of ending SHALL get it on every
+line. In a mixed source every newline pull copies from the source SHALL keep
+its own ending, however far apart the edits are. Each changed region (the
+source text pull replaces between two copied runs, against everything
+written there) SHALL be aligned on its lines of text: a line of text written
+unchanged SHALL keep its ending; between two such lines, the written lines of
+text SHALL take the endings of the removed lines of text in order (so a
+paragraph or list item retyped from scratch takes its old line's ending),
+and the written blank lines those of the removed blank lines in order; any
+other written line SHALL take the ending of the line before it. The
+alignment is bounded: after the unchanged lines of text at the region's
+start and end are set aside, if the count of removed lines left times the
+count of written lines left passes 4,000,000 (about 2,000 on each side), only
+those start and end lines anchor the region, and the lines between are
+paired by class in order. A
+running-text key written again SHALL keep the ending of the declaration that
+sets it, its last. Where a kept lone CR would come right
+before an empty line ending in LF, which would read as one CRLF break, that
+empty line SHALL be written with CRLF. The written source SHALL always read
+back, line endings aside, as exactly the pulled text; when it cannot, pull
+SHALL fail with `PULL_LINE_ENDINGS` and write nothing. The pulled source
+SHALL be rebuilt and recorded in those endings.
+An LF source SHALL pull exactly as before.
+
+#### Scenario: [SDX-MDOC-PULLEOL-01] a CRLF source takes its header and footer edits and stays CRLF
+- **GIVEN** a CRLF creation source with legal headings, a running header and a footer over page numbers, whose build's header and footer text are then edited
+- **WHEN** the edits are pulled, alone, beside a body wording edit, and beside an added paragraph
+- **THEN** each pull SHALL be complete, the `header:` and `footer:` keys SHALL hold the edited text in the one frontmatter block, and every line of the pulled source SHALL end in CRLF
+- **AND** pulling the pulled source against its own build SHALL report no changes
+
+#### Scenario: [SDX-MDOC-PULLEOL-02] an LF source pulls exactly as before
+- **GIVEN** the same source with LF line endings and the same edit
+- **WHEN** it is pulled
+- **THEN** the pull SHALL be complete, the pulled source SHALL hold no CR, and it SHALL equal the CRLF pull's source with CRLF read as LF
+
+#### Scenario: [SDX-MDOC-PULLEOL-03] a mixed source keeps each line its own ending
+- **GIVEN** the source with CRLF and LF endings alternating (the opening fence in CRLF, and then in LF), and the source with lone CR endings
+- **WHEN** the header and footer edit is pulled
+- **THEN** each pull SHALL be complete and the pulled source SHALL have the source's endings line for line, the rewritten `header:` and `footer:` lines keeping the endings of the lines they replace
+- **AND** a source mixing CRLF, a lone CR and LF whose footer is removed in Word SHALL keep the blank line after the lone CR, written with CRLF, and SHALL pull complete
+- **AND** a mixed source with `x-` metadata lines between its running-text keys, whose header is removed and footer text changed in Word, SHALL pull complete with the rewritten `footer:` line keeping its own ending and every metadata line keeping its own
+- **AND** a header declared twice SHALL be rewritten with the ending of its last declaration, the one that sets it
+
+#### Scenario: [SDX-MDOC-PULLEOL-04] a CRLF source with no frontmatter gains one CRLF frontmatter block
+- **GIVEN** a CRLF creation source with no frontmatter, whose build gains a header in Word
+- **WHEN** the edit is pulled
+- **THEN** the pull SHALL be complete and the pulled source SHALL be one CRLF frontmatter block holding the `header:` key above the unchanged source
+
+#### Scenario: [SDX-MDOC-PULLEOL-05] frontmatter is found where Markdoc finds it, so no second block is written
+- **GIVEN** the CRLF source with a byte-order mark before its opening fence, and the CRLF source with whitespace around its fences
+- **WHEN** the header and footer edit is pulled
+- **THEN** each pull SHALL be complete and SHALL rewrite the keys in the existing block, leaving the mark and the fences as written
+
+#### Scenario: [SDX-MDOC-PULLEOL-06] pull --apply writes the CRLF file the pull record names and create builds it unchanged
+- **GIVEN** a CRLF source created with the CLI, whose DOCX's header and footer are then edited
+- **WHEN** `pull --apply` runs, and the pulled source is created and pulled against its own build
+- **THEN** the written `.pulled.mdoc` SHALL be the CRLF source with the edited keys, the source SHALL be unchanged, and the pull record SHALL hash exactly the written bytes
+- **AND** the second pull SHALL exit 0 with no changes
+
+#### Scenario: [SDX-MDOC-PULLEOL-07] untouched lines keep their endings however far apart the edits are
+- **GIVEN** 2,001 and 50,000 lines alternating CRLF and LF, each pulled with lines added at the top (1 and 1,999) and the last line replaced, a CRLF/LF source whose first word is changed in Word into a copy of the next line, an LF paragraph and an LF list item after CRLF lines retyped from scratch, an LF paragraph retyped right before a `{% section %}` tag (alone and with the section's header rewritten), an LF and a CRLF paragraph retyped together before such a tag, a line deleted by one batch of splices and written again in its place by a later one, and 500 random sources in CRLF, lone CR and LF under random splices, insertions sharing a start with another splice included, checked against an oracle that tracks each original newline
+- **WHEN** the pulled source is written in the source's endings
+- **THEN** every line outside the edits SHALL keep its own ending, an added line SHALL take the ending of the line before it and a replacing line the ending of the line it replaces, the changed line SHALL keep its own ending rather than its twin's, the retyped paragraphs and list item and the line written again SHALL keep the endings of the lines they replace, a blank separator pull writes taking a blank line's ending, and every written text SHALL read back as exactly the pulled text
+- **AND** an unchanged text SHALL be written back byte for byte
+
+### Requirement: Creation validation reports every error in one run
+
+`validate --create` and `create` SHALL report every error a creation source's
+checks find in one run, rather than stopping at the first. Each top-level
+block, list item, table cell, quoted or footnote paragraph, inline text run
+or tag, frontmatter line, footnote pairing, id and cross-reference SHALL be
+checked on its own, so an error in one never keeps another from being
+reported; a check of a whole paragraph (an empty block, an unclosed bracket)
+SHALL run only when its parts passed. Within one of them, the
+first error SHALL end its checks, so a check that depends on an earlier one
+never reports a consequence of the earlier error, and one problem SHALL give
+one error: a cross-reference whose own options were refused, or that names an
+id refused for its place or spelling, SHALL NOT also be reported as naming no
+target, and a footnote reference without a valid id or refused where it
+sits SHALL NOT also be reported as unpaired. The heading-numbering and run-in outline rules SHALL each stop at
+their first error. Each of the frontmatter's checks across keys SHALL run
+only when the lines it reads parsed. The page-break and section placement rules SHALL
+be reported with the grammar's errors. No check SHALL be added or changed, and
+each error's code, message and line SHALL be those the check reported when it
+was the only error.
+
+Each command SHALL print one `ERROR <code>: <message> (line N)` line per error
+(without ` (line N)` for an error with no line), in source order: frontmatter
+errors by the line they sit on, errors with a line by that line, and
+document-wide errors without a line last; errors on one line keep the order
+they were found in, and an identical error SHALL be printed once. It SHALL
+then exit 1. `create` SHALL print the same lines as `validate --create`
+before it makes its output directory or takes its lock, and SHALL write
+nothing.
+
+Where an error leaves nothing reliable for a later check to read, that check
+SHALL NOT run on a guess, and the command SHALL print one
+`NOTE CREATION_CHECKS_NOT_RUN: <message>` line per such check after the
+errors: a Markdoc parse error SHALL stop the grammar checks; a failed
+`heading-numbers` line (or an unknown key taken for it) SHALL stop the checks
+that depend on heading numbering, while an `{% xref %}` naming no target is
+still reported; a failed `fill-ins` line SHALL stop the bracket fill-in
+checks; a failed `notes` line on a source with notes to draft and no notes
+mode from the caller SHALL stop the notes checks; notes to draft that fail
+SHALL report their first error, and the rest of the source SHALL be checked
+with the notes set aside; and with `--warn-on-bare-xref` or
+`--fail-on-bare-xref`, the plain-text reference scan, which reads the rendered
+numbers, SHALL run only on a source without errors.
+
+The library SHALL throw a `CreationValidationError`, a `DocxMarkdocError`
+whose `code`, `message` and `details` are those of the first error found, as
+a run that stopped there threw it, whose `issues` list every error in the
+order printed (each message without the ` (line N)` suffix, its line apart),
+and whose `notRun` lists the checks that did not run.
+`parseCreationFrontmatter` SHALL throw every bad frontmatter line the same
+way. A source without errors, and the bare-reference flags on one, SHALL
+behave as before.
+
+#### Scenario: [SDX-MDOC-ALLERR-01] the issue repro reports all three errors in source order and create writes nothing
+- **GIVEN** the issue's source: an `{% xref %}` to a missing id on line 8, HTML on line 10 and an image on line 12
+- **WHEN** `validate --create` runs on it
+- **THEN** stderr SHALL hold exactly `ERROR XREF_UNKNOWN_ID … (line 8)`, `ERROR UNSUPPORTED_HTML … (line 10)` and `ERROR UNSUPPORTED_CREATION_SYNTAX … (line 12)`, in that order, stdout SHALL be empty and the exit code 1
+- **AND** `create --no-pdf` SHALL print the same stderr, exit 1 and leave the source's directory as it was
+
+#### Scenario: [SDX-MDOC-ALLERR-02] the first error found stays the error code message and details
+- **GIVEN** the issue's source
+- **WHEN** `lowerCreationMarkdoc`, `lintCreationSource` and `createDocumentFromMarkdoc` run on it
+- **THEN** each SHALL throw a `CreationValidationError`, which is a `DocxMarkdocError`, with the first error found (the HTML on line 10) as its code, message and details, and its three issues in source order without the line suffix
+- **AND** a source with one error SHALL print exactly the one line it printed before
+
+#### Scenario: [SDX-MDOC-ALLERR-03] frontmatter body and structure errors are all reported
+- **GIVEN** a source with a misspelt frontmatter key, two bad frontmatter values, two consecutive page breaks, HTML in a list item, an empty fill-in in a centred block, an xref to a bullet item and an xref to a missing id
+- **WHEN** its creation checks run
+- **THEN** every one SHALL be reported, the frontmatter lines first in their order, then the rest by line
+- **AND** a `NOTE CREATION_CHECKS_NOT_RUN` line SHALL say the bracket fill-ins were not checked
+- **AND** `parseCreationFrontmatter` SHALL throw all three frontmatter errors, the first as its code and message
+
+#### Scenario: [SDX-MDOC-ALLERR-04] a Markdoc parse error stops the later checks and says so
+- **GIVEN** a source with a misspelt frontmatter key, an unclosed `{% center %}` and HTML after it
+- **WHEN** `validate --create` runs on it
+- **THEN** it SHALL report the frontmatter error and the Markdoc parse errors, and SHALL NOT report the HTML
+- **AND** a `NOTE CREATION_CHECKS_NOT_RUN` line SHALL say the grammar checks did not run, and with the bare-reference scan asked for, another SHALL say the scan did not run
+
+#### Scenario: [SDX-MDOC-ALLERR-05] a check that depends on an earlier one stops and one bad thing gives one error
+- **GIVEN** an xref with a bad `show` naming a missing id, an xref with a malformed id, an xref to an id on a paragraph, a footnote without an id, a run-in paragraph with a bad level before an article and a section, a `####` heading under heading numbers, a text run with two HTML tags, an empty fill-in alone in a paragraph, a footnote reference inside literal text (with and without its body), HTML before a balanced bracket fill-in, a lone page break, and a frontmatter `footer-align` beside an empty `footer`
+- **WHEN** the creation checks run on each
+- **THEN** each SHALL report exactly one error for its one problem
+- **AND** two paragraphs with HTML SHALL report one error each, two bad xrefs in one paragraph SHALL each be reported, an ordinary footnote reference without a body beside the refused one SHALL still be reported, and a bad `header-align` SHALL NOT keep `footer-align`'s need for footer text from being reported
+
+#### Scenario: [SDX-MDOC-ALLERR-06] a frontmatter value later checks depend on stops them and says so
+- **GIVEN** a source whose `heading-numbers` value is misspelt (or whose key is), with an xref to a heading, an xref to a missing id and HTML
+- **WHEN** its creation checks run
+- **THEN** the frontmatter error, the missing id and the HTML SHALL be reported, the xref to the heading SHALL NOT be reported as unnumbered, and a note SHALL say the heading-numbering checks did not run
+- **AND** a bad `notes` value on a source with notes to draft SHALL report the frontmatter error and the HTML, with a note that the notes were not checked
+
+#### Scenario: [SDX-MDOC-ALLERR-07] notes to draft that fail leave the rest of the source checked
+- **GIVEN** a source with a rationale naming no anchor, HTML and an xref to a missing id
+- **WHEN** its creation checks run
+- **THEN** the orphan rationale, the HTML and the missing id SHALL all be reported, with the orphan rationale as the error's code
+- **AND** a note SHALL say the remaining notes were not checked
+- **AND** an anchor without text SHALL be one error, its paragraph not reported again as empty
+
+#### Scenario: [SDX-MDOC-ALLERR-08] bare-reference flags keep their behaviour and say when the scan did not run
+- **GIVEN** a clean source with a typed section reference, and the same source with HTML added
+- **WHEN** `validate --create` runs on each, with no flag, `--warn-on-bare-xref` and `--fail-on-bare-xref`
+- **THEN** the clean source SHALL behave as before: no output and exit 0, one warning and exit 0, one error and exit 1
+- **AND** the source with HTML SHALL report its error, with a note that the scan did not run only when a flag asked for it
+

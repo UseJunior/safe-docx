@@ -3,8 +3,9 @@ import type { PdfWordBox } from '../pdf/plain-render.js';
 import { keepsPreviousWithNext, runInKeepsWithNext } from './keep-next-rules.js';
 import { parseCreationFrontmatter } from './validate.js';
 import { resolveLiteralHeadingNumbers } from './heading-literals.js';
+import { autoCrossReferencedSource } from './lower.js';
 import { applyCreationNotes, type CreationNotesOptions } from './notes.js';
-import { HEADING_FORMAT_LEVELS, resolveCreationProfile } from './profile.js';
+import { HEADING_FORMAT_LEVELS, resolveCreationProfile, titleHeadingFormatting } from './profile.js';
 import { CROSS_REFERENCE_STAND_IN, RUN_IN_HEADING_END, runInHeadingJoins } from './run-in-headings.js';
 
 /**
@@ -169,7 +170,8 @@ export type SourceBodyEntry = {
   /**
    * A `##` or `###` heading whose level the style profile's `headingFormats`
    * shows in capitals (`w:caps`): the text stays as written, and a rendered
-   * PDF shows it, and its label, upper-cased (#1758).
+   * PDF shows it, and its label, upper-cased (#1758). Likewise a `#` heading
+   * whose kind, `title` or `unnumbered`, does (#1796).
    */
   caps?: true;
   /**
@@ -830,8 +832,9 @@ function tableOfContentsEntries(ast: MarkdocNode, headings: ReadonlyMap<MarkdocN
  * check of create verifies the notes themselves against the source.
  */
 export function projectSourceText(source: string, options: { reader?: ProjectionReader; notes?: CreationNotesOptions; profile?: unknown; tableOfContentsPages?: readonly string[] } = {}): SourceProjection {
-  // A heading's literal number (#1798) is the live number's, which the projection gives as generated text.
-  const ast = Markdoc.parse(resolveLiteralHeadingNumbers(source));
+  // A heading's literal number (#1798) is the live number's, which the projection gives as generated text. With
+  // auto-xref (#1799) the references the build links are xrefs here too, so the checks expect their REF fields.
+  const ast = Markdoc.parse(resolveLiteralHeadingNumbers(autoCrossReferencedSource(source, options.profile, options.notes ?? {}).source));
   const profile = resolveCreationProfile(options.profile);
   applyCreationNotes(ast, options.notes ?? {}, profile);
   const reader = options.reader ?? 'word';
@@ -905,6 +908,8 @@ export function projectSourceText(source: string, options: { reader?: Projection
   const runIn = runInPlaces(ast);
   // Run-in headings (#1782): each heading's paragraph holds the paragraph after it, which adds no paragraph of its own.
   const runInJoins = runInHeadingJoins(ast.children, profile).joins;
+  // The document title: the first `#` heading, every one a top-level block (#1796).
+  const firstTitleHeading = ast.children.find((node) => node.type === 'heading' && node.attributes.level === 1);
   const runInBodies = new Set(runInJoins.values());
   // Each section's page numerals: the format of the footer it shows, a section that declares none inheriting.
   const numeralOf = (format: unknown): PageNumeral => (format === 'lower-roman' || format === 'upper-roman' ? format : 'decimal');
@@ -1053,7 +1058,9 @@ export function projectSourceText(source: string, options: { reader?: Projection
       const text = runInBody === undefined ? own : `${heading} ${textOf(runInBody)}`;
       if (node.type === 'heading' && node.attributes.id !== undefined) targets[String(node.attributes.id)] = scanMarks(text).text;
       const level = node.type === 'heading' ? HEADING_FORMAT_LEVELS[Number(node.attributes.level) - 2] : undefined;
-      const caps = level !== undefined && profile.headingFormats?.[level]?.caps === true;
+      // A `#` heading shows in capitals when its kind does: the first is the title, every later one unnumbered (#1796).
+      const titleKind = node.type === 'heading' && node.attributes.level === 1 ? (node === firstTitleHeading ? 'title' : 'unnumbered') : undefined;
+      const caps = level !== undefined ? profile.headingFormats?.[level]?.caps === true : titleKind !== undefined && titleHeadingFormatting(profile, titleKind).caps;
       // Its TC entries and its run-in body's, then its own entry as a `##` or `###` heading: one paragraph holds them all.
       hold(countTcs(node) + (runInBody === undefined ? 0 : countTcs(runInBody)) + (node.type === 'heading' && Number(node.attributes.level) >= 2 ? 1 : 0));
       push(text, node, {
@@ -1318,7 +1325,7 @@ export type PdfWordComparison = {
    * section's numerals, counted from where the aligned words put each section's pages), or null for both when no
    * word of the entry aligned. Not part of `passed`.
    */
-  located?: Array<{ entry: number; page: number | null; printed: string | null }>;
+  located?: Array<{ entry: number; page: number | null; printed: string | null; uncertain?: string }>;
 };
 
 /** Brackets a footnote number spliced into the expected text; private-use characters, untouched by NFKC. */
@@ -2101,6 +2108,13 @@ function comparePdfWordsOnce(
    * the section the aligned words put it in: a page with none continues the page before; the first page and each
    * page that starts a section take that section's `page-number-start`, any other page one more than the page
    * before; and the section's numerals write it.
+   *
+   * An entry also records `uncertain` when the alignment's placement of it is not plain evidence of where it is
+   * printed (#1788): some of its words did not align, its aligned words are not consecutive PDF words (a stray copy
+   * of some of them stood in for the heading) or are not all on one page, or every one of its words, in order, is also among the PDF words the
+   * alignment left unexplained (another printing of the heading). A passing comparison has neither missing nor
+   * unexplained words, so only a failed one, as `create --pdf-words warn` publishes, can be misled; its page-numbered
+   * table of contents refuses an uncertain entry rather than cache its page. A passing comparison drops the marks.
    */
   const locateEntries = (
     entries: readonly number[],
@@ -2121,14 +2135,33 @@ function comparePdfWordsOnce(
       printed.push(pageNumeral(value, declared?.numeral ?? 'decimal'));
     });
     const firstPage = new Map<number, number>();
+    const requested = new Set(entries);
+    const alignedAt = new Map<number, number[]>();
+    const extra = new Set<number>();
     for (const op of aligned) {
+      if (op.kind === 'insert') extra.add(op.bi!);
       if (op.kind !== 'equal') continue;
       const entry = expected[op.ai!]!.entry;
       if (!firstPage.has(entry)) firstPage.set(entry, pdf[op.bi!]!.physicalPage);
+      if (requested.has(entry)) alignedAt.set(entry, [...(alignedAt.get(entry) ?? []), op.bi!]);
     }
+    const wordsOf = new Map<number, string[]>();
+    for (const token of expected) if (requested.has(token.entry)) wordsOf.set(token.entry, [...(wordsOf.get(token.entry) ?? []), token.word]);
+    const uncertainty = (entry: number): string | undefined => {
+      const words = wordsOf.get(entry) ?? [];
+      const at = alignedAt.get(entry) ?? [];
+      if (words.length === 0) return undefined;
+      if (at.length !== words.length) return `${words.length - at.length} of its ${words.length} words did not align with the PDF`;
+      if (at.some((bi, index) => index > 0 && bi !== at[index - 1]! + 1)) return 'its aligned words are not printed together in the PDF';
+      if (at.some((bi) => pdf[bi]!.physicalPage !== pdf[at[0]!]!.physicalPage)) return 'its aligned words run across a page break';
+      const copy = [...extra].some((start) => words.every((word, offset) => extra.has(start + offset) && pdf[start + offset]!.word === word));
+      return copy ? 'its words are also printed elsewhere, among the PDF words the comparison could not explain' : undefined;
+    };
     return entries.map((entry) => {
       const page = firstPage.get(entry);
-      return page === undefined ? { entry, page: null, printed: null } : { entry, page: page + 1, printed: printed[page] ?? null };
+      if (page === undefined) return { entry, page: null, printed: null };
+      const uncertain = uncertainty(entry);
+      return { entry, page: page + 1, printed: printed[page] ?? null, ...(uncertain ? { uncertain } : {}) };
     });
   };
 
@@ -2613,6 +2646,8 @@ function comparePdfWordsOnce(
       ...(options.locate ? { located: located ?? options.locate.map((entry) => ({ entry, page: null, printed: null })) } : {}),
     };
     extraPagesOf.set(result, extraIdx.map((index) => pdf[index]!.physicalPage));
+    // An uncertain placement matters only to a failed comparison (#1788); a passing one records none.
+    if (result.passed && result.located) result.located = result.located.map(({ uncertain: _uncertain, ...placed }) => placed);
     return { result, extraIdx, pdf, ops };
   };
 

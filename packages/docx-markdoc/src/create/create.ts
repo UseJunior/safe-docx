@@ -7,9 +7,10 @@ import { importDocxToMarkdoc } from '../import.js';
 import { requireMarkdoc } from '../markdoc.js';
 import { ORACLE_NORMALIZATION, PAGE_COUNT_FIELD, PAGE_NUMBER_FIELD, compareParagraphs, normalizeOracleText, projectSourceText, sourceCrossReferenceForm, type PageNumeral, type SequenceComparison, type SourceCrossReference, type SourceProjection } from './oracle.js';
 import { bareCrossReferenceError } from './bare-references.js';
+import { removeIgnorableTags } from './ignorable-tags.js';
 import { CREATION_EPOCH_ISO, lowerCreationMarkdoc, type CreationLowering, type CreationLoweringOptions, type CreationProjection, type FirstPageProjection, type FooterProjection } from './lower.js';
 import { readCreatedDocx, type CreationReadback, type HeadingRunReadback } from './readback.js';
-import { CREATION_STYLE, FOOTNOTE_TEXT_STYLE_ID, HEADING_FORMAT_LEVELS, HOUSE_PARAGRAPH_STYLE_IDS, TOC_STYLES, crossReferenceStyleId, footnoteFormatting, headingLevelFormatting, profileStyleIds, resolveCreationProfile, type CreationProfile } from './profile.js';
+import { CREATION_STYLE, FOOTNOTE_TEXT_STYLE_ID, HEADING_FORMAT_LEVELS, HOUSE_PARAGRAPH_STYLE_IDS, TITLE_HEADING_KINDS, TOC_STYLES, crossReferenceStyleId, footnoteFormatting, headingLevelFormatting, profileStyleIds, resolveCreationProfile, titleHeadingFormatting, titleHeadingStyleId, twipsFromPt, unnumberedHeadingStyled, type CreationProfile, type TitleHeadingKind } from './profile.js';
 import { creationTimestamp, parseCreationFrontmatter, type CreationFrontmatter } from './validate.js';
 import { anchorCrossReferences, anchorShownText, noteFootnoteId, noteRendering, readSourceNotes, resolveNotesSettings, type CreationNotesOptions, type CreationNotesSettings, type NotesMode, type SourceAnchor } from './notes.js';
 
@@ -257,7 +258,9 @@ export type NamedStylesCheck = CreationCheck & { styles: number; mismatches: Arr
 export type HeadingFormatsCheck = CreationCheck & {
   levels: number;
   labels: number;
-  mismatches: Array<{ level: string; part: 'text' | 'label' | 'align' | 'layout' | 'labelBreak'; expected: string; actual: string | null }>;
+  /** The `#` heading styles compared (Title, Unnumbered Heading), present when the profile sets `headingFormats.title` or `unnumbered` (#1796). */
+  titleStyles?: number;
+  mismatches: Array<{ level: string; part: 'text' | 'label' | 'align' | 'layout' | 'labelBreak' | 'size' | 'spacingAfter' | 'style' | 'placement'; expected: string; actual: string | null }>;
   negativeControlDetected: boolean;
 };
 
@@ -1503,6 +1506,81 @@ function headingFormatMismatches(expected: HeadingExpectation, readback: Creatio
 }
 
 /**
+ * What the `#` heading styles must read as (#1796): for Title, and for
+ * Unnumbered Heading when the profile sets `headingFormats.unnumbered`, the
+ * run flags as one word list, the alignment, the size in half-points and the
+ * space after in twips, from {@link titleHeadingFormatting}; and whether the
+ * later `#` headings take Unnumbered Heading.
+ */
+type TitleHeadingExpectation = {
+  styles: Record<string, { level: TitleHeadingKind; text: string; align: string; size: number; spacingAfter: number }>;
+  unnumbered: boolean;
+};
+
+function expectedTitleHeadings(profile: CreationProfile): TitleHeadingExpectation {
+  const unnumbered = unnumberedHeadingStyled(profile);
+  const styles: TitleHeadingExpectation['styles'] = {};
+  for (const level of unnumbered ? TITLE_HEADING_KINDS : (['title'] as const)) {
+    const format = titleHeadingFormatting(profile, level);
+    styles[titleHeadingStyleId(profile, level === 'title' ? 0 : 1)] = {
+      level,
+      text: headingRunToken(format),
+      align: format.align,
+      size: Math.round(format.sizePt * 2),
+      spacingAfter: twipsFromPt(format.spacingAfterPt),
+    };
+  }
+  return { styles, unnumbered };
+}
+
+/**
+ * Where the source's `#` headings are in the build, for the placement part of
+ * the `headingFormats` check (#1796): `nodes`, the index among the source's
+ * top-level blocks of each `#` heading, in reading order, and
+ * `paragraphEntries`, the block each body paragraph of the build came from
+ * (the lowering's record, which `pull` maps by too).
+ */
+export type TitleHeadingSites = { nodes: readonly number[]; paragraphEntries: readonly number[] };
+
+/**
+ * The `#` heading styles read back against {@link expectedTitleHeadings}:
+ * each style's formatting, Unnumbered Heading declared only when the profile
+ * sets `unnumbered`, and, given where the `#` headings are (`sites`), the
+ * style of every body paragraph: the paragraph of the first `#` heading in
+ * Title, that of every later one in Unnumbered Heading (or Title without
+ * `unnumbered`), and no other paragraph (a table-of-contents entry, a table
+ * cell, a body paragraph) in either, so a heading whose style was swapped or
+ * moved to another paragraph fails.
+ */
+function titleHeadingMismatches(expected: TitleHeadingExpectation, readback: CreationReadback, sites: TitleHeadingSites | undefined): HeadingFormatsCheck['mismatches'] {
+  const out: HeadingFormatsCheck['mismatches'] = [];
+  for (const [styleId, want] of Object.entries(expected.styles)) {
+    const read = readback.headingFormatting[styleId];
+    const level = want.level;
+    const text = read ? headingRunToken(read.text) : null;
+    if (text !== want.text) out.push({ level, part: 'text', expected: want.text, actual: text });
+    if ((read?.align ?? null) !== want.align) out.push({ level, part: 'align', expected: want.align, actual: read?.align ?? null });
+    if ((read?.size ?? null) !== want.size) out.push({ level, part: 'size', expected: String(want.size), actual: read ? String(read.size) : null });
+    if ((read?.spacingAfter ?? null) !== want.spacingAfter) out.push({ level, part: 'spacingAfter', expected: String(want.spacingAfter), actual: read ? String(read.spacingAfter) : null });
+  }
+  if (!expected.unnumbered && readback.headingFormatting[CREATION_STYLE.unnumberedHeading] !== undefined) {
+    out.push({ level: 'unnumbered', part: 'style', expected: 'not declared', actual: 'declared' });
+  }
+  if (sites !== undefined) {
+    const titleStyles: ReadonlySet<string> = new Set([CREATION_STYLE.title, CREATION_STYLE.unnumberedHeading]);
+    // Every position either side has, so a heading paragraph missing from the end of the build fails too.
+    Array.from({ length: Math.max(readback.paragraphStyleIds.length, sites.paragraphEntries.length) }, (_, index) => readback.paragraphStyleIds[index] ?? null).forEach((styleId, index) => {
+      const heading = sites.nodes.indexOf(sites.paragraphEntries[index] ?? -1);
+      const want = heading === -1 ? null : heading > 0 && expected.unnumbered ? CREATION_STYLE.unnumberedHeading : CREATION_STYLE.title;
+      if (want === null ? styleId !== null && titleStyles.has(styleId) : styleId !== want) {
+        out.push({ level: want === CREATION_STYLE.title || (want === null && styleId === CREATION_STYLE.title) ? 'title' : 'unnumbered', part: 'placement', expected: `paragraph ${index + 1} in ${want ?? 'neither Title nor UnnumberedHeading'}`, actual: styleId });
+      }
+    });
+  }
+  return out;
+}
+
+/**
  * The heading styles read back against the style profile (#1758): for each
  * heading level, the effective run formatting of heading text in its style,
  * its alignment and its indent, and, when a numbering level links to the
@@ -1523,8 +1601,8 @@ function headingFormatMismatches(expected: HeadingExpectation, readback: Creatio
  * negative control expects the first level's text underlined the other way,
  * and must be detected.
  */
-export function headingFormatsCheck(profile: CreationProfile, readback: CreationReadback, numbered: boolean): HeadingFormatsCheck | undefined {
-  const read = Object.values(readback.headingFormatting);
+export function headingFormatsCheck(profile: CreationProfile, readback: CreationReadback, numbered: boolean, titleHeadings?: TitleHeadingSites): HeadingFormatsCheck | undefined {
+  const read = [CREATION_STYLE.heading1, CREATION_STYLE.heading2].flatMap((styleId) => readback.headingFormatting[styleId] ?? []);
   const labelDiffers = read.some((entry) => entry.label !== null && headingRunToken(entry.label) !== headingRunToken(entry.text));
   // A numbered source whose heading lost its label, or an unnumbered one whose heading has one, is checked too.
   // Both heading styles are checked by ID, so a numbered source whose heading style is missing altogether fails too.
@@ -1539,15 +1617,20 @@ export function headingFormatsCheck(profile: CreationProfile, readback: Creation
     // A level whose label stands on its own line starts each numbered heading paragraph with a line break (#1783).
     expected[level] = { text: headingRunToken(text), label: numbered ? headingRunToken(label) : NO_LABEL, align, layout, labelBreak: numbered && labelBreak ? 'line' : 'none' };
   }
-  const mismatches = headingFormatMismatches(expected, readback);
+  // The `#` heading styles are compared when the profile formats them (#1796), so a certificate without them is unchanged.
+  const titles = profile.headingFormats?.title !== undefined || profile.headingFormats?.unnumbered !== undefined ? expectedTitleHeadings(profile) : undefined;
+  const mismatches = [...headingFormatMismatches(expected, readback), ...(titles ? titleHeadingMismatches(titles, readback, titleHeadings) : [])];
   const { text: firstText } = headingLevelFormatting(profile, '1');
   const control: HeadingExpectation = { ...expected, 1: { ...expected[1]!, text: headingRunToken({ ...firstText, underline: !firstText.underline }) } };
-  const negativeControlDetected = headingFormatMismatches(control, readback).length > 0;
+  // Each compared `#` heading style must also show a size half a point off its expected one.
+  const titleControlDetected = !titles || Object.keys(titles.styles).every((styleId) => titleHeadingMismatches({ ...titles, styles: { ...titles.styles, [styleId]: { ...titles.styles[styleId]!, size: titles.styles[styleId]!.size + 1 } } }, readback, titleHeadings).length > 0);
+  const negativeControlDetected = headingFormatMismatches(control, readback).length > 0 && titleControlDetected;
   const passed = mismatches.length === 0 && negativeControlDetected;
   return {
     passed,
     levels: read.length,
     labels: read.filter((entry) => entry.label !== null).length,
+    ...(titles ? { titleStyles: Object.keys(titles.styles).length } : {}),
     mismatches,
     negativeControlDetected,
     ...(passed ? {} : { detail: mismatches.length > 0 ? `heading level ${mismatches[0]!.level} ${mismatches[0]!.part}: expected ${JSON.stringify(mismatches[0]!.expected)}, read ${JSON.stringify(mismatches[0]!.actual)}` : 'a negative control was not detected' }),
@@ -1760,6 +1843,8 @@ export async function createDocumentFromMarkdoc(source: string, options: CreateD
   const anchored = imported.source.paragraphs;
   const editable = readback.paragraphs.filter((paragraph, index) => paragraph.length > 0 || readback.inTableCell[index]).length;
 
+  // The source as create reads it, ignorable x- tags (#1800) removed; the certificate still hashes the file as given.
+  const readSource = removeIgnorableTags(source).source;
   const sourceProjection = projectSourceText(source, { notes: notesOptions, profile: options.profile, ...(options.tableOfContentsPages ? { tableOfContentsPages: options.tableOfContentsPages } : {}) });
   const roundTrip = roundTripCheck(sourceProjection, imported.markdoc, readback.footers.length, readback);
   const crossReferences = crossReferenceCheck(sourceProjection, readback);
@@ -1770,10 +1855,15 @@ export async function createDocumentFromMarkdoc(source: string, options: CreateD
   const styles = namedStylesCheck(resolvedProfile, readback, sourceProjection);
   const crossReferenceStyles = crossReferenceStyleCheck(resolvedProfile, sourceProjection, readback);
   // The source alone decides whether headings are numbered: its frontmatter and a `##` or `###` heading.
-  const sourceAst = Markdoc.parse(source);
+  const sourceAst = Markdoc.parse(readSource);
   const headingsNumbered = parseCreationFrontmatter(sourceAst.attributes.frontmatter as string | undefined).headingNumbers === 'legal'
     && sourceAst.children.some((node) => node.type === 'heading' && (node.attributes.level === 2 || node.attributes.level === 3));
-  const headingFormats = headingFormatsCheck(resolvedProfile, readback, headingsNumbered);
+  // The source's `#` headings, every one a top-level block, and the block each paragraph came from (#1796).
+  const titleHeadings: TitleHeadingSites = {
+    nodes: sourceAst.children.flatMap((node, index) => (node.type === 'heading' && node.attributes.level === 1 ? [index] : [])),
+    paragraphEntries: lowering.paragraphEntries,
+  };
+  const headingFormats = headingFormatsCheck(resolvedProfile, readback, headingsNumbered, titleHeadings);
   const footnoteFormat = footnoteFormatCheck(resolvedProfile, readback, lowering.projection);
   const placedReferences = readback.footnoteReferences.length;
   const referenceMismatches = footnoteReferenceMismatches(sourceProjection, placedReferences);
@@ -1787,11 +1877,11 @@ export async function createDocumentFromMarkdoc(source: string, options: CreateD
   ];
 
   // The expected properties come from the source's own frontmatter, never from the lowering.
-  const sourceFrontmatter = parseCreationFrontmatter(Markdoc.parse(source).attributes.frontmatter as string | undefined);
+  const sourceFrontmatter = parseCreationFrontmatter(Markdoc.parse(readSource).attributes.frontmatter as string | undefined);
   const properties = propertiesCheck(sourceFrontmatter, await readDocumentProperties(await DocxZip.load(docx)));
 
   // The notes settings straight from the source's frontmatter, the caller's options and the profile, never from the lowering.
-  const notes = await notesCheck(source, resolveNotesSettings(sourceFrontmatter.notes, notesOptions, resolveCreationProfile(options.profile)), sourceProjection, readback, docx);
+  const notes = await notesCheck(readSource, resolveNotesSettings(sourceFrontmatter.notes, notesOptions, resolveCreationProfile(options.profile)), sourceProjection, readback, docx);
 
   const text = creationTextMirror(readback, options.mirrorLabel);
   const checks: CreationCertificate['checks'] = {

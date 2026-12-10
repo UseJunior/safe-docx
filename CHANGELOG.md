@@ -2,6 +2,121 @@
 
 ## Unreleased
 
+- `docx-markdoc create`, `validate --create` and the lint accept ignorable
+  body tags (#1800). A tool that produces or checks a creation source can leave
+  markers in it, such as `{% x-source-page n=12 file="precedent-a" /%}`, without
+  a script to strip them before `create`. Every tag the grammar did not know
+  used to fail the build. A tag named like an `x-` frontmatter key
+  (`x-` or `X-`, an ASCII letter or digit, then letters, digits, `-` or `_`)
+  is now never rendered, at block level or inline, in paragraphs, headings,
+  list items, table cells, footnotes and notes to draft. `{% x-… /%}` renders
+  nothing and its attributes are not checked. `{% x-… %}…{% /x-… %}` keeps
+  what it holds, so a marker never deletes words. The DOCX is byte-identical to
+  the build of the source without the tags. A tag takes the spaces after it
+  when it follows a space or starts its line, or those before it at the end of
+  its line. A line left holding nothing between two lines of text is removed,
+  so the text reads as one paragraph, and an empty line goes after its block;
+  next to a blank line, or where joining would change how the source reads
+  (two quotes becoming one), it stays empty. No empty paragraph is written, and the
+  line numbers in messages are unchanged for every later block.
+  The tags are removed in one step (`removeIgnorableTags`) before the literal
+  heading numbers, `auto-xref` and everything else read the source. A tag
+  inside a typed reference therefore does not stop `auto-xref` linking it.
+  `{% xreff %}` still fails. An unclosed or mismatched pair is a Markdoc parse
+  error. `pull` writes a pulled source without the tags and says so in one
+  `NOTE IGNORABLE_TAGS_NOT_CARRIED` line (`ignorableTagsDropped` in `--json`
+  and in `pullCreationEdits`' result). When the tags cannot all be removed
+  without changing how the rest of the source reads (one in a code fence, or a
+  removal that would turn text into frontmatter or a link definition),
+  none is removed and each is reported as `IGNORABLE_TAG_UNREAD`.
+- `docx-markdoc create --pdf-words warn` publishes a build whose PDF word
+  check fails, reporting the mismatch as the warning `PDF_WORDS_MISMATCH`
+  instead of refusing with `CREATION_PDF_WORDS_MISMATCH` (#1788). Before, the
+  only way past a word check that failed (falsely, on a layout it cannot read
+  yet, or truly, where LibreOffice dropped text) was `--no-pdf`, which also
+  gave up the PDF and left every `{% toc page-numbers=true /%}` page number
+  blank. The render, the required-text check and the contents page check run
+  as before and still refuse. The warning lists the mismatches on stderr; the
+  summary says `pdf words NOT verified`; the certificate carries
+  `"pdfWordsVerified": false`, the warning under `warnings` and every
+  mismatch under `pdf.wordCheck`. `--pdf-words fail` is the default, so
+  builds without the option are unchanged.
+- `docx-markdoc validate --create` and `create` report every error a creation
+  source has in one run, not only the first (#1746). Each prints one
+  `ERROR <code>: <message> (line N)` line per error, in source order
+  (frontmatter first), then exits 1; `create` runs the checks before it makes
+  the output directory or takes its lock, so a failing source writes nothing
+  and an output-path problem no longer hides its errors.
+  Each block, list item, table cell, inline text run or tag, frontmatter line
+  and running-text rule, footnote pairing, id and cross-reference is checked on
+  its own; within one the first problem still ends its checks, so one problem
+  gives one error (an xref to an id refused for its place is not also
+  `XREF_UNKNOWN_ID`, an empty fill-in is not also an empty block). The page-break and section
+  placement checks now run with the grammar's, before rendering. Where an error
+  leaves nothing reliable to check, the later checks do not run and a
+  `NOTE CREATION_CHECKS_NOT_RUN: <message>` line says so: after a Markdoc parse
+  error, a failed `heading-numbers`, `fill-ins` or `notes` line, notes to draft
+  that fail (the rest of the source is still checked, with the notes set
+  aside), and for the `--warn-on-bare-xref` / `--fail-on-bare-xref` scan, which
+  needs a source without errors. On a source without errors, and with either
+  flag, output is unchanged. No check was added or changed. Library: the
+  creation checks (`lowerCreationMarkdoc`, `createDocumentFromMarkdoc`,
+  `lintCreationSource`, `parseCreationFrontmatter`) throw a new
+  `CreationValidationError`, a `DocxMarkdocError` whose `code`, `message` and
+  `details` are the first error found, exactly as before, whose `issues` lists
+  every error in source order (message without the line suffix, `line` apart),
+  and whose `notRun` lists the checks that did not run. `DocxMarkdocError`'s
+  constructor takes an optional fourth `issues` argument, and
+  `applyCreationNotes` an optional fifth `frontmatter` argument.
+- `docx-markdoc create` formats the `#` headings after the first apart from
+  the document title. Under `heading-numbers: legal` an extra `#` is how
+  RECITALS, AGREEMENT or an exhibit caption stays out of the numbering, but
+  every `#` took the Title style (centred, bold, `titleSizePt`), so a form
+  that sets RECITALS underlined and not bold at the body size had to write it
+  as a body paragraph and lose its keep-with-next, its id and its place in
+  the contents. The style profile's `headingFormats` now takes `"title"` and
+  `"unnumbered"`, each with `sizePt`, `spacingAfterPt`, `bold`, `italic`,
+  `caps`, `underline` (`"single"` or `"none"`) and `align`. With
+  `"unnumbered"`, every `#` after the first takes a new Unnumbered Heading
+  style, based on Title (so a key it leaves out is the title's, and it is
+  kept with the next paragraph, never numbered, takes ids and goes into the
+  contents through `{% tc %}`); without it every `#` stays in Title.
+  `title.sizePt` stands for `titleSizePt`, and the two set to different
+  sizes fail with `INVALID_CREATION_PROFILE`, as do the numbered-level keys
+  `indentLeftIn`, `indentFirstIn`, `runIn` and `labelBreak` and the label
+  underlines on a `#` kind. The `headingFormats` check resolves both styles
+  and checks, paragraph by paragraph, that each `#` heading and nothing
+  else is in them; the PDF word check expects a `#` in capitals in
+  capitals; `pull` reads the new style as a `#` heading. A profile without
+  the keys builds the same bytes as before. Breaking: "Unnumbered Heading"
+  is now create's own style name, so a profile whose named paragraph style
+  or cross-reference style takes it (or the ID `UnnumberedHeading`) fails
+  with `INVALID_CREATION_PROFILE`. (#1796)
+- `docx-markdoc create` links typed references at build time under the new
+  frontmatter key `auto-xref: true`. Agreements refer to their own parts in
+  plain text ("subject to Section 4.02"), and converting each one to an
+  `{% xref %}` by hand is a lot of markup in a long agreement; with the key,
+  each reference to an Article, Section or Schedule of the document becomes a
+  live REF field whose cached result is the typed text, in body text,
+  footnotes and note-to-draft anchors: `Section 2.01` and `ARTICLE II` as
+  one field, `Article II` as the word and a bare-number field,
+  `Section 2.01(a)` to the list item numbered so or else to Section 2.01
+  with `(a)` as text, `Sections 1.01, 1.02 and 2.01` and `Articles I and
+  II` as a labelled first field and one bare-number field per number, and
+  `Schedule 2.01` as the word and a bare-number field to Section 2.01. A
+  reference followed by "of" and anything but "this" ("Section 3.02 of the
+  Master Agreement") stays text. A reference is linked only where the field
+  shows exactly the typed text, so every paragraph reads the same with and
+  without the key. A number no `{% #id %}` renders stays text and warns
+  `XREF_AUTO_UNRESOLVED`; a reference that cannot be linked where it stands
+  (a table-of-contents heading, an anchor's edge, a bracketed fill-in, split
+  by formatting, several targets) stays text and warns
+  `XREF_AUTO_UNLINKED`; neither fails the build. The source file is not
+  changed, and `pull` keeps the typed references. Without the key the build
+  is byte-identical. `--warn-on-bare-xref` no longer offers markup for a
+  reference inside a `[bracketed]` fill-in under `fill-ins: brackets`, where
+  an xref is refused. (#1799)
+
 - `docx-markdoc create` accepts literal Article and Section numbers in
   headings under `heading-numbers: legal`: `## ARTICLE IV — Definitions`
   and `### Section 4.02 Orders.`, as the reader of the agreement sees them.

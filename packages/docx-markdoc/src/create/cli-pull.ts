@@ -7,6 +7,7 @@ import { writeNewFiles } from '../output.js';
 import { pullRecordPath } from './cli-create.js';
 import { createDocumentFromMarkdoc } from './create.js';
 import { assertPullableSource, pullCreationEdits, type PullChange, type PullDiagnostic } from './pull.js';
+import { removeIgnorableTags } from './ignorable-tags.js';
 
 /** `pull` exit codes: nothing changed, changes or diagnostics reported, and (from the CLI's error path) an error. */
 export const PULL_EXIT = { unchanged: 0, changed: 2, error: 1 } as const;
@@ -38,6 +39,11 @@ export type PullReport = {
   changes: PullChange[];
   diagnostics: PullDiagnostic[];
   complete: boolean;
+  /**
+   * How many ignorable `x-` tags (#1800) of the source the pulled source leaves out, when there is a pulled source
+   * and it leaves any out. Reported as one notice line; it changes neither `complete` nor the exit code.
+   */
+  ignorableTagsDropped?: number;
   /** The pulled `.mdoc`, when `--apply` wrote one. */
   output?: string;
   /** The pull record, when `--apply` wrote one. */
@@ -104,6 +110,9 @@ export function formatPullReport(report: PullReport, apply: boolean): string {
   for (const diagnostic of report.diagnostics) {
     lines.push(`DIAGNOSTIC ${diagnostic.code}: ${diagnostic.message}${diagnostic.line === undefined ? '' : ` (line ${diagnostic.line})`}`);
   }
+  if (report.ignorableTagsDropped) {
+    lines.push(`NOTE IGNORABLE_TAGS_NOT_CARRIED: ${report.ignorableTagsDropped} ignorable {% x-… %} tag(s) in ${path.basename(report.source)} ${apply ? 'are' : 'would be'} left out of the pulled source; pull reads the source as create does, without them`);
+  }
   if (report.output) lines.push(`wrote ${report.output}`);
   if (report.record) {
     lines.push(`wrote ${report.record}: create --replace accepts the edited ${path.basename(report.edited)} when it builds exactly this pulled source into that output directory`);
@@ -139,8 +148,9 @@ export async function runPullCommand(args: readonly string[]): Promise<{ exitCod
   const certificatePath = parsed.values.get('--certificate')
     ?? path.join(path.dirname(editedPath), `${path.basename(editedPath, path.extname(editedPath))}.verification.json`);
   const source = await readFile(markdocPath, 'utf8');
-  // A notes source is refused first, before the certificate or the edited DOCX is read (#1708).
-  assertPullableSource(source);
+  // A notes source is refused first, before the certificate or the edited DOCX is read (#1708), read as create reads
+  // it, without its ignorable x- tags (#1800).
+  assertPullableSource(removeIgnorableTags(source).source);
   const certificate = await readCertificate(certificatePath);
   if (sha256(source) !== certificate.sourceSha256) {
     throw new DocxMarkdocError('PULL_SOURCE_CHANGED', `${markdocPath} is not the source ${path.basename(certificatePath)} certifies (its SHA-256 differs), so the edits cannot be placed against it. Pull against the .mdoc the last build was made from.`);
@@ -175,6 +185,7 @@ export async function runPullCommand(args: readonly string[]): Promise<{ exitCod
     changes: result.changes,
     diagnostics: result.diagnostics,
     complete: result.complete,
+    ...(result.pulledSource !== undefined && result.ignorableTagsDropped > 0 ? { ignorableTagsDropped: result.ignorableTagsDropped } : {}),
   };
   if (apply && result.pulledSource !== undefined) {
     const output = parsed.values.get('--output') ?? path.join(path.dirname(markdocPath), `${path.basename(markdocPath, path.extname(markdocPath))}.pulled.mdoc`);

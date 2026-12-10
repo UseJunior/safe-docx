@@ -52,9 +52,12 @@ export type CreationProfile = {
    * The formatting of the `##` (level 1) and `###` (level 2) headings, by
    * level: bold, italic, capitals, underline (of the heading text, of its
    * `heading-numbers: legal` label, or both), alignment, left and first-line
-   * indents, and whether the heading runs in to the paragraph after it.
-   * Absent when the profile sets none, and the headings then keep the house
-   * formatting. See {@link CreationHeadingFormat}.
+   * indents, and whether the heading runs in to the paragraph after it;
+   * and the formatting of the `#` headings, `"title"` for the first (the
+   * document title) and `"unnumbered"` for every later one (RECITALS, an
+   * exhibit caption). Absent when the profile sets none, and the headings
+   * then keep the house formatting. See {@link CreationHeadingFormat} and
+   * {@link CreationTitleHeadingFormat}.
    */
   headingFormats?: CreationHeadingFormats;
   /**
@@ -103,9 +106,29 @@ export type CreationFootnoteFormat = {
  */
 export const HOUSE_FOOTNOTE_FORMAT: Readonly<Required<CreationFootnoteFormat>> = Object.freeze({ sizePt: 10, spacingAfterPt: 0, numberSeparator: 'space' });
 
-/** The heading levels a profile's `headingFormats` admits: `"1"` is a `##` heading (an Article), `"2"` a `###` (a Section). */
+/**
+ * The numbered heading levels of a profile's `headingFormats`: `"1"` is a
+ * `##` heading (an Article, style Heading1), `"2"` a `###` (a Section,
+ * style Heading2). Emission and the certificate map each to its heading
+ * style and its legal numbering level; the `#` headings' keys
+ * ({@link TITLE_HEADING_KINDS}) sit beside them and are styles only.
+ */
 export const HEADING_FORMAT_LEVELS = ['1', '2'] as const;
 export type HeadingFormatLevel = (typeof HEADING_FORMAT_LEVELS)[number];
+
+/**
+ * The `#` heading keys of a profile's `headingFormats` (#1796): `"title"`
+ * formats the first `#` heading of the source, the document title (style
+ * Title), and `"unnumbered"` every later `#` heading (style Unnumbered
+ * Heading, based on Title), such as RECITALS, AGREEMENT or an exhibit
+ * caption. A `#` heading is never numbered, so these keys format a style
+ * only: they admit no key that places or runs in a numbering label.
+ */
+export const TITLE_HEADING_KINDS = ['title', 'unnumbered'] as const;
+export type TitleHeadingKind = (typeof TITLE_HEADING_KINDS)[number];
+
+/** Every key a profile's `headingFormats` admits: the numbered levels, then the `#` heading kinds. */
+export const HEADING_FORMATS_KEYS = [...HEADING_FORMAT_LEVELS, ...TITLE_HEADING_KINDS] as const;
 
 /**
  * Where a heading level's underline falls: on the heading text only
@@ -172,7 +195,33 @@ export type CreationHeadingFormat = {
   labelBreak?: HeadingFormatLabelBreak;
 };
 
-export type CreationHeadingFormats = Readonly<Partial<Record<HeadingFormatLevel, CreationHeadingFormat>>>;
+/**
+ * The formatting of the `#` headings of one kind ({@link TitleHeadingKind})
+ * in a profile's `headingFormats`: the text-format keys
+ * ({@link resolveTextFormat}: `sizePt`, `spacingAfterPt`), the run flags
+ * `bold`, `italic` and `caps` of a numbered level, `underline` `"single"`
+ * or `"none"` (a `#` heading has no label, so its text takes the whole
+ * underline, as the cross-reference style's does), and `align` in the words
+ * of `{% paragraph-layout %}`. Each goes on the kind's paragraph style.
+ * An omitted key keeps the house title's value (bold, centred, at
+ * `titleSizePt`, the body's space after) for `"title"`, and the title's
+ * value for `"unnumbered"`, whose style is based on Title.
+ */
+export type CreationTitleHeadingFormat = {
+  sizePt?: number;
+  spacingAfterPt?: number;
+  bold?: boolean;
+  italic?: boolean;
+  caps?: boolean;
+  underline?: TitleHeadingUnderline;
+  align?: ParagraphLayoutAlignment;
+};
+
+/** The underline of a `#` heading's text: a single underline or none, as the cross-reference style takes it. */
+export const TITLE_HEADING_UNDERLINES = ['single', 'none'] as const;
+export type TitleHeadingUnderline = (typeof TITLE_HEADING_UNDERLINES)[number];
+
+export type CreationHeadingFormats = Readonly<Partial<Record<HeadingFormatLevel, CreationHeadingFormat>> & Partial<Record<TitleHeadingKind, CreationTitleHeadingFormat>>>;
 
 /**
  * The character style a profile's `crossReference` defines: written to
@@ -301,6 +350,15 @@ export function resolveCreationProfile(input?: unknown): CreationProfile {
     const headingFormats = resolveHeadingFormats(profile.headingFormats, textWidthTwips(profile));
     if (headingFormats === undefined) delete profile.headingFormats;
     else profile.headingFormats = headingFormats;
+    // The title's size is set in one place: two different sizes are a conflict, not a precedence. The resolved
+    // profile carries the size in both, so resolving it again finds them equal.
+    const titleSize = headingFormats?.title?.sizePt;
+    if (titleSize !== undefined) {
+      if ('titleSizePt' in input && profile.titleSizePt !== titleSize) {
+        throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `titleSizePt ${profile.titleSizePt} and headingFormats.title.sizePt ${titleSize} both set the document title's size; keep one of them.`);
+      }
+      profile.titleSizePt = titleSize;
+    }
   }
   if ('footnoteFormat' in profile) {
     const footnoteFormat = resolveFootnoteFormat(profile.footnoteFormat);
@@ -327,6 +385,8 @@ export function creationDefaults(profile: CreationProfile): DocumentDefaultsSpec
 /** Style IDs the lowering references; every one is declared by {@link creationStyles}. */
 export const CREATION_STYLE = {
   title: 'Title',
+  /** Every `#` heading after the first, when the profile sets `headingFormats.unnumbered` (#1796). */
+  unnumberedHeading: 'UnnumberedHeading',
   heading1: 'Heading1',
   heading2: 'Heading2',
   body: 'BodyText',
@@ -376,11 +436,13 @@ export function creationStyles(profile: CreationProfile, options: { header?: boo
     ...extra,
   });
   return [
-    style(CREATION_STYLE.title, 'Title', {
+    style(CREATION_STYLE.title, 'Title', titleStyleFormatting(profile, {
       next: CREATION_STYLE.body,
       paragraph: { alignment: 'center', keepNext: true },
       run: { bold: true, sizePt: profile.titleSizePt },
-    }),
+    })),
+    // Declared only when the profile formats the later `#` headings apart, so a document without it is unchanged.
+    ...unnumberedHeadingStyles(profile),
     style(CREATION_STYLE.heading1, 'heading 1', headingStyleFormatting(profile, '1', {
       next: CREATION_STYLE.body,
       paragraph: { keepNext: true, spacing: { beforeTwips: twipsFromPt(HEADING_BEFORE_PT) } },
@@ -529,7 +591,7 @@ const PROFILE_STYLE_NAME_MAX = 40;
  * would read as its own built-in styles.
  */
 const RESERVED_STYLE_NAMES: ReadonlySet<string> = new Set([
-  'normal', 'title', 'body text', 'quote', 'centered', 'legend', 'signature', 'list paragraph', 'table text', 'footer', 'header',
+  'normal', 'title', 'unnumbered heading', 'body text', 'quote', 'centered', 'legend', 'signature', 'list paragraph', 'table text', 'footer', 'header',
   'footnote text', 'footnote reference', 'footnotetext', 'footnotereference',
   ...Object.values(CREATION_STYLE).map((id) => id.toLowerCase()),
 ]);
@@ -816,29 +878,63 @@ export const HOUSE_HEADING_RUN: Readonly<Record<HeadingFormatLevel, Readonly<{ b
 /** The keys one level of `headingFormats` admits, in the order diagnostics list them. */
 const HEADING_FORMAT_KEYS = ['bold', 'italic', 'caps', 'underline', 'align', 'indentLeftIn', 'indentFirstIn', 'runIn', 'labelBreak'] as const;
 
+/** The keys a `#` heading kind of `headingFormats` admits: the text-format keys, then a level's run flags and alignment. */
+const TITLE_HEADING_FORMAT_KEYS = [...TEXT_FORMAT_KEYS, 'bold', 'italic', 'caps', 'underline', 'align'] as const;
+
+/**
+ * The keys of a numbered level that a `#` heading kind refuses: each places
+ * the level's numbering label (its indents, the tab after it, the break
+ * after it) or runs the heading in to the next paragraph, and a `#` heading
+ * has no label and always stands alone.
+ */
+const NUMBERED_LEVEL_ONLY_KEYS: ReadonlySet<string> = new Set(['indentLeftIn', 'indentFirstIn', 'runIn', 'labelBreak']);
+
+/** A `true` or `false` flag of one `headingFormats` entry, or a profile error. */
+function headingFlag(definition: Readonly<Record<string, unknown>>, key: string, where: string): boolean {
+  const value = definition[key];
+  if (typeof value !== 'boolean') throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `${where}.${key} must be true or false, got ${JSON.stringify(value)}.`);
+  return value;
+}
+
+/** An `align` of one `headingFormats` entry, in the words of `{% paragraph-layout %}`, or a profile error. */
+function headingAlign(value: unknown, where: string): ParagraphLayoutAlignment {
+  if (typeof value !== 'string' || !(PARAGRAPH_LAYOUT_ALIGNMENTS as readonly string[]).includes(value)) {
+    throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `${where}.align must be one of ${PARAGRAPH_LAYOUT_ALIGNMENTS.join(', ')}, got ${JSON.stringify(value)}.`);
+  }
+  return value as ParagraphLayoutAlignment;
+}
+
 /**
  * Validate a profile's `headingFormats`: an object keyed by heading level
- * (`"1"`, `"2"`), each an object of {@link CreationHeadingFormat} keys:
+ * (`"1"`, `"2"`) or `#` heading kind (`"title"`, `"unnumbered"`). A level is
+ * an object of {@link CreationHeadingFormat} keys:
  * `bold`, `italic`, `caps` and `runIn` true or false, `underline` one of
  * {@link HEADING_FORMAT_UNDERLINES}, `align` one of the
  * `{% paragraph-layout %}` alignments, `indentLeftIn` and `indentFirstIn`
  * from its closed lists of inches, and `labelBreak` one of
- * {@link HEADING_FORMAT_LABEL_BREAKS}. Any other key or value, an explicit
- * `null` included, fails, and so does a level that sets both `runIn: true`
- * and `labelBreak: "line"`. Undefined when no level sets anything.
+ * {@link HEADING_FORMAT_LABEL_BREAKS}; a level that sets both `runIn: true`
+ * and `labelBreak: "line"` fails. A `#` heading kind is an object of
+ * {@link CreationTitleHeadingFormat} keys ({@link resolveTitleHeadingFormat}).
+ * Any other key or value, an explicit `null` included, fails. Undefined when
+ * no entry sets anything.
  */
 function resolveHeadingFormats(input: unknown, textWidth: number): CreationHeadingFormats | undefined {
   if (typeof input !== 'object' || input === null || Array.isArray(input)) {
     throw new DocxMarkdocError('INVALID_CREATION_PROFILE', 'headingFormats must be an object keyed by heading level, such as {"2": {"underline": "text", "bold": false, "italic": false}}.');
   }
-  const out: Partial<Record<HeadingFormatLevel, CreationHeadingFormat>> = {};
+  const out: Partial<Record<HeadingFormatLevel, CreationHeadingFormat> & Record<TitleHeadingKind, CreationTitleHeadingFormat>> = {};
   for (const [level, raw] of Object.entries(input)) {
-    if (!(HEADING_FORMAT_LEVELS as readonly string[]).includes(level)) {
-      throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `headingFormats has unknown heading level '${level}'; it admits "1" (a ## heading) and "2" (a ### heading).`);
+    if (!(HEADING_FORMATS_KEYS as readonly string[]).includes(level)) {
+      throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `headingFormats has unknown heading level '${level}'; it admits "1" (a ## heading), "2" (a ### heading), "title" (the first # heading) and "unnumbered" (every later # heading).`);
     }
     const where = `headingFormats.${level}`;
     if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `${where} must be an object.`);
     const definition = raw as Record<string, unknown>;
+    if ((TITLE_HEADING_KINDS as readonly string[]).includes(level)) {
+      const format = resolveTitleHeadingFormat(definition, where);
+      if (Object.keys(format).length > 0) out[level as TitleHeadingKind] = format;
+      continue;
+    }
     for (const key of Object.keys(definition)) {
       if (!(HEADING_FORMAT_KEYS as readonly string[]).includes(key)) {
         throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `${where} has unknown key '${key}'; a heading level admits ${HEADING_FORMAT_KEYS.join(', ')}.`);
@@ -846,10 +942,7 @@ function resolveHeadingFormats(input: unknown, textWidth: number): CreationHeadi
     }
     const format: CreationHeadingFormat = {};
     for (const key of ['bold', 'italic', 'caps', 'runIn'] as const) {
-      if (!(key in definition)) continue;
-      const value = definition[key];
-      if (typeof value !== 'boolean') throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `${where}.${key} must be true or false, got ${JSON.stringify(value)}.`);
-      format[key] = value;
+      if (key in definition) format[key] = headingFlag(definition, key, where);
     }
     if ('underline' in definition) {
       const value = definition.underline;
@@ -858,13 +951,7 @@ function resolveHeadingFormats(input: unknown, textWidth: number): CreationHeadi
       }
       format.underline = value as HeadingFormatUnderline;
     }
-    if ('align' in definition) {
-      const value = definition.align;
-      if (typeof value !== 'string' || !(PARAGRAPH_LAYOUT_ALIGNMENTS as readonly string[]).includes(value)) {
-        throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `${where}.align must be one of ${PARAGRAPH_LAYOUT_ALIGNMENTS.join(', ')}, got ${JSON.stringify(value)}.`);
-      }
-      format.align = value as ParagraphLayoutAlignment;
-    }
+    if ('align' in definition) format.align = headingAlign(definition.align, where);
     if ('indentLeftIn' in definition) format.indentLeftIn = profileInches(definition.indentLeftIn, `${where}.indentLeftIn`, PARAGRAPH_LAYOUT_LEFT_INDENTS);
     if ('indentFirstIn' in definition) format.indentFirstIn = profileInches(definition.indentFirstIn, `${where}.indentFirstIn`, PARAGRAPH_LAYOUT_FIRST_LINE_INDENTS);
     if ('labelBreak' in definition) {
@@ -881,6 +968,166 @@ function resolveHeadingFormats(input: unknown, textWidth: number): CreationHeadi
     if (Object.keys(format).length > 0) out[level as HeadingFormatLevel] = format;
   }
   return Object.keys(out).length > 0 ? out : undefined;
+}
+
+/**
+ * Validate one `#` heading kind of `headingFormats` (`where` names it): the
+ * text-format keys ({@link resolveTextFormat}), `bold`, `italic` and `caps`
+ * true or false, `underline` one of {@link TITLE_HEADING_UNDERLINES}, and
+ * `align` one of the `{% paragraph-layout %}` alignments. A key of a
+ * numbered level that places its label or runs it in
+ * ({@link NUMBERED_LEVEL_ONLY_KEYS}), the label underlines `"text"`,
+ * `"label"` and `"both"`, any other key or value, and an explicit `null`,
+ * fail.
+ */
+function resolveTitleHeadingFormat(definition: Readonly<Record<string, unknown>>, where: string): CreationTitleHeadingFormat {
+  for (const key of Object.keys(definition)) {
+    if (NUMBERED_LEVEL_ONLY_KEYS.has(key)) {
+      throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `${where} cannot set '${key}': it places a numbered heading's label or runs the heading in, and a # heading is never numbered and stands alone; ${where} admits ${TITLE_HEADING_FORMAT_KEYS.join(', ')}.`);
+    }
+    if (!(TITLE_HEADING_FORMAT_KEYS as readonly string[]).includes(key)) {
+      throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `${where} has unknown key '${key}'; a # heading admits ${TITLE_HEADING_FORMAT_KEYS.join(', ')}.`);
+    }
+  }
+  const format: CreationTitleHeadingFormat = resolveTextFormat(definition, where);
+  for (const key of ['bold', 'italic', 'caps'] as const) {
+    if (key in definition) format[key] = headingFlag(definition, key, where);
+  }
+  if ('underline' in definition) {
+    const value = definition.underline;
+    if (typeof value !== 'string' || !(TITLE_HEADING_UNDERLINES as readonly string[]).includes(value)) {
+      const label = typeof value === 'string' && (HEADING_FORMAT_UNDERLINES as readonly string[]).includes(value) ? ' (a # heading has no numbering label, so its text takes the whole underline)' : '';
+      throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `${where}.underline must be ${TITLE_HEADING_UNDERLINES.map((underline) => JSON.stringify(underline)).join(' or ')}, got ${JSON.stringify(value)}${label}.`);
+    }
+    format.underline = value as TitleHeadingUnderline;
+  }
+  if ('align' in definition) format.align = headingAlign(definition.align, where);
+  return format;
+}
+
+/** The effective formatting of one kind of `#` heading: its run flags, size and alignment, and its space after. */
+export type TitleHeadingFormatting = {
+  bold: boolean;
+  italic: boolean;
+  caps: boolean;
+  underline: boolean;
+  sizePt: number;
+  spacingAfterPt: number;
+  align: ParagraphLayoutAlignment;
+};
+
+/**
+ * Whether the profile formats the `#` headings after the first apart from
+ * the title (`headingFormats.unnumbered`): then each takes the Unnumbered
+ * Heading style; otherwise every `#` heading takes the Title style, as
+ * without the key.
+ */
+export function unnumberedHeadingStyled(profile: Pick<CreationProfile, 'headingFormats'>): boolean {
+  return profile.headingFormats?.unnumbered !== undefined;
+}
+
+/**
+ * The effective formatting of a `#` heading of `kind` as the profile asks
+ * for it. The title: the house title (bold, not italic, not in capitals, not
+ * underlined, `titleSizePt`, centred, the document's space after) with
+ * `headingFormats.title` over it, key by key. An unnumbered heading: the
+ * title's with `headingFormats.unnumbered` over it, as its style is based on
+ * Title; without that key it is the title's, as every `#` heading then takes
+ * the Title style.
+ */
+export function titleHeadingFormatting(profile: Pick<CreationProfile, 'headingFormats' | 'titleSizePt' | 'spacingAfterPt'>, kind: TitleHeadingKind): TitleHeadingFormatting {
+  const lay = (base: TitleHeadingFormatting, format: CreationTitleHeadingFormat | undefined): TitleHeadingFormatting => ({
+    bold: format?.bold ?? base.bold,
+    italic: format?.italic ?? base.italic,
+    caps: format?.caps ?? base.caps,
+    underline: format?.underline === undefined ? base.underline : format.underline === 'single',
+    sizePt: format?.sizePt ?? base.sizePt,
+    spacingAfterPt: format?.spacingAfterPt ?? base.spacingAfterPt,
+    align: format?.align ?? base.align,
+  });
+  const house: TitleHeadingFormatting = { bold: true, italic: false, caps: false, underline: false, sizePt: profile.titleSizePt, spacingAfterPt: profile.spacingAfterPt, align: 'center' };
+  const title = lay(house, profile.headingFormats?.title);
+  return kind === 'title' ? title : lay(title, profile.headingFormats?.unnumbered);
+}
+
+/**
+ * The paragraph style of the `#` heading at `index` among the source's `#`
+ * headings in reading order (0 for the first): the first is the document
+ * title, in Title; a later one is in Unnumbered Heading when the profile
+ * sets `headingFormats.unnumbered`, and in Title otherwise.
+ */
+export function titleHeadingStyleId(profile: Pick<CreationProfile, 'headingFormats'>, index: number): string {
+  return index > 0 && unnumberedHeadingStyled(profile) ? CREATION_STYLE.unnumberedHeading : CREATION_STYLE.title;
+}
+
+/**
+ * The Title style with the profile's `headingFormats.title` over the house
+ * one: the run flags it leaves true written in the style's `w:rPr` (a false
+ * flag is left out, since Normal sets none), a single underline when the
+ * text is underlined, the size (`titleSizePt`, which the title's `sizePt`
+ * sets), the alignment as `w:jc`, and the space after when the title sets
+ * one. It keeps with the next paragraph. Without a title format the house
+ * definition is returned as is, so the styles part is unchanged.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.2.38
+ */
+function titleStyleFormatting(profile: CreationProfile, house: Partial<StyleSpec>): Partial<StyleSpec> {
+  const format = profile.headingFormats?.title;
+  if (!format) return house;
+  const title = titleHeadingFormatting(profile, 'title');
+  return {
+    ...house,
+    paragraph: {
+      ...house.paragraph,
+      alignment: title.align,
+      ...(format.spacingAfterPt === undefined ? {} : { spacing: { afterTwips: twipsFromPt(format.spacingAfterPt) } }),
+    },
+    run: {
+      ...(title.bold ? { bold: true } : {}),
+      ...(title.italic ? { italic: true } : {}),
+      ...(title.caps ? { caps: true } : {}),
+      ...(title.underline ? { underline: 'single' as const } : {}),
+      sizePt: title.sizePt,
+    },
+  };
+}
+
+/**
+ * The Unnumbered Heading style (#1796) when the profile sets
+ * `headingFormats.unnumbered`, else nothing: based on Title, so it keeps the
+ * title's keep-with-next and every key the profile leaves out, followed by
+ * Body Text, and its own `w:rPr` and `w:pPr` holding each key the profile
+ * sets, a false flag included (`w:b w:val="0"` turns off the Title's bold),
+ * as are an underline of `"none"` (`w:u w:val="none"`), the size, the
+ * alignment as `w:jc` and the space after.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.2.38
+ */
+function unnumberedHeadingStyles(profile: CreationProfile): StyleSpec[] {
+  const format = profile.headingFormats?.unnumbered;
+  if (!format) return [];
+  const run: RunProps = {
+    ...(format.bold === undefined ? {} : { bold: format.bold }),
+    ...(format.italic === undefined ? {} : { italic: format.italic }),
+    ...(format.caps === undefined ? {} : { caps: format.caps }),
+    ...(format.underline === undefined ? {} : { underline: format.underline }),
+    ...(format.sizePt === undefined ? {} : { sizePt: format.sizePt }),
+  };
+  const paragraph: NonNullable<StyleSpec['paragraph']> = {
+    ...(format.align === undefined ? {} : { alignment: format.align }),
+    ...(format.spacingAfterPt === undefined ? {} : { spacing: { afterTwips: twipsFromPt(format.spacingAfterPt) } }),
+  };
+  return [{
+    styleId: CREATION_STYLE.unnumberedHeading,
+    name: 'Unnumbered Heading',
+    type: 'paragraph',
+    basedOn: CREATION_STYLE.title,
+    next: CREATION_STYLE.body,
+    ...(Object.keys(paragraph).length > 0 ? { paragraph } : {}),
+    ...(Object.keys(run).length > 0 ? { run } : {}),
+  }];
 }
 
 /**

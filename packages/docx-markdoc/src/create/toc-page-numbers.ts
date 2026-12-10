@@ -42,10 +42,19 @@ export type TableOfContentsPagesCheck = {
   detail?: string;
 };
 
+/**
+ * Why the word check's placement of a contents entry's heading is not evidence of its page, or undefined when it is.
+ * Only a failed word check (published under `--pdf-words warn`, #1788) can misplace a heading, so only then does an
+ * `uncertain` placement count.
+ */
+function unconfirmed(words: PdfWordComparison | undefined, entry: { uncertain?: string } | undefined): string | undefined {
+  return words && !words.passed ? entry?.uncertain : undefined;
+}
+
 /** The page numbers a render printed for the entries, in entry order, or null when a heading could not be placed. */
 export function measuredTableOfContentsPages(words: PdfWordComparison | undefined): string[] | null {
   const located = words?.located;
-  if (!located || located.some((entry) => entry.printed === null)) return null;
+  if (!located || located.some((entry) => entry.printed === null || unconfirmed(words, entry))) return null;
   return located.map((entry) => entry.printed!);
 }
 
@@ -70,10 +79,22 @@ export function tableOfContentsPagesCheck(source: SourceProjection, words: PdfWo
     printed: located[index]?.printed ?? null,
     cached: cached[index] ?? '',
   }));
-  const mismatchesOf = (rows: typeof entries): string[] => rows.flatMap((row, index) => (row.printed === null
-    ? [`entry ${index + 1} ("${row.entry}"): its heading was not found in the PDF`]
-    : row.printed !== row.cached ? [`entry ${index + 1} ("${row.entry}"): cached page ${JSON.stringify(row.cached)}, but the heading is printed on page ${row.printed} (PDF page ${row.page})`] : []));
-  const mismatches = holders.length !== cached.length ? [`${cached.length} cached page numbers for ${holders.length} entries`] : mismatchesOf(entries);
+  // A heading the failed word check placed without plain evidence is not placed at all (#1788).
+  const unplaced = (index: number): string | undefined => {
+    const doubt = unconfirmed(words, located[index]);
+    if (doubt) return `the PDF word check failed and its placement of the heading is uncertain (${doubt})`;
+    return entries[index]!.printed === null ? 'its heading was not found in the PDF' : undefined;
+  };
+  const mismatchesOf = (rows: typeof entries): string[] => rows.flatMap((row, index) => {
+    const reason = unplaced(index);
+    if (reason) return [`entry ${index + 1} ("${row.entry}"): ${reason}`];
+    return row.printed !== row.cached ? [`entry ${index + 1} ("${row.entry}"): cached page ${JSON.stringify(row.cached)}, but the heading is printed on page ${row.printed} (PDF page ${row.page})`] : [];
+  });
+  const unplacedRows = entries.flatMap((row, index) => {
+    const reason = unplaced(index);
+    return reason ? [`entry ${index + 1} ("${row.entry}"): ${reason}`] : [];
+  });
+  const mismatches = holders.length !== cached.length ? [...unplacedRows, `${cached.length} cached page numbers for ${holders.length} entries`] : mismatchesOf(entries);
   const negativeControlDetected = entries.length > 0 && mismatchesOf([{ ...entries[0]!, cached: `${entries[0]!.cached}0` }, ...entries.slice(1)]).length > 0;
   const passed = mismatches.length === 0 && negativeControlDetected;
   return {

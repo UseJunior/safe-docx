@@ -1,8 +1,9 @@
 import Markdoc, { type Node as MarkdocNode } from '@markdoc/markdoc';
 import { resolveLiteralHeadingNumbers } from './heading-literals.js';
+import { removeIgnorableTags } from './ignorable-tags.js';
 import { DocxMarkdocError } from '../errors.js';
 import { createDocumentFromMarkdoc, type CreatedDocument } from './create.js';
-import { lowerCreationMarkdoc, NUMPAGES_FIELD_TOKEN, PAGE_FIELD_TOKEN, type CreationProjection } from './lower.js';
+import { autoCrossReferenceEdits, lowerCreationMarkdoc, NUMPAGES_FIELD_TOKEN, PAGE_FIELD_TOKEN, type CreationProjection } from './lower.js';
 import { CREATION_STYLE, paragraphStyleId } from './profile.js';
 import { keptWithNextBeforeStyle } from './keep-next-rules.js';
 import { readPullDocx, type PullDocx, type PullParagraph, type PullStory } from './pull-docx.js';
@@ -49,6 +50,12 @@ export type PullResult = {
   diagnostics: PullDiagnostic[];
   /** The source with every applied change; absent when no change applies. */
   pulledSource?: string;
+  /**
+   * How many ignorable `x-` tags (#1800) the source holds that `pulledSource` does not: pull plans on the source as
+   * create reads it, without them. 0 when no pulled source is written. A notice, not a diagnostic: the tags never
+   * reach the document, so `complete` does not depend on them.
+   */
+  ignorableTagsDropped: number;
   /**
    * True when every change applied, no diagnostic was raised, and the
    * pulled source builds (every `create` check passing) to a DOCX whose body
@@ -1089,7 +1096,9 @@ function addedBlock(paragraph: PullParagraph, notes: PullDiagnostic[], where: st
   if (paragraph.text.includes('\t') && (paragraph.numbered || (style !== undefined && style !== CREATION_STYLE.body && !profileStyles.has(style)))) return tabOutsideLayout();
   if (paragraph.numbered || style === CREATION_STYLE.list) return { kind: 'list', markdown: inline };
   switch (style) {
+    // A paragraph added in Unnumbered Heading (#1796) is a later `#` heading, as one in Title is.
     case CREATION_STYLE.title:
+    case CREATION_STYLE.unnumberedHeading:
       return paragraph.text.includes('\n') ? new PlanProblem('PULL_UNEXPRESSIBLE_TEXT', 'a heading cannot hold a line break') : { kind: 'plain', markdown: `# ${inline}` };
     case CREATION_STYLE.heading1:
       return paragraph.text.includes('\n') ? new PlanProblem('PULL_UNEXPRESSIBLE_TEXT', 'a heading cannot hold a line break') : { kind: 'plain', markdown: `## ${inline}` };
@@ -1437,8 +1446,10 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
   const lineEndings = readLineEndings(input.source);
   // Pull plans on the source as create reads it: literal heading numbers (#1798) checked and removed, and the ids
   // they give written out, each on its own line, so line endings and source lines stay in step. A pulled source
-  // therefore writes its headings without the numbers, which builds the same document.
-  const source = resolveLiteralHeadingNumbers(lineEndings.text);
+  // therefore writes its headings without the numbers, which builds the same document. Ignorable x- tags (#1800) are
+  // removed before that, as create removes them, and are not written back: the result counts them.
+  const ignorable = removeIgnorableTags(lineEndings.text);
+  const source = resolveLiteralHeadingNumbers(ignorable.source);
   assertPullableSource(source);
   // A page-numbered table of contents is compared with the edited DOCX's page numbers: the build is redone with them.
   const tocPages = await pullTableOfContentsPages(input.base, input.edited);
@@ -1466,7 +1477,8 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
   if (JSON.stringify(built.paragraphs.map(projectedText)) !== JSON.stringify(input.base.readback.paragraphs)) {
     throw new Error('pull read the build differently from create\'s read-back');
   }
-  const map = buildSourceMap(source, input.base.lowering.paragraphEntries, built.paragraphs);
+  // With auto-xref (#1799) the build holds a field where the source types a reference: the source keeps the text.
+  const map = buildSourceMap(source, input.base.lowering.paragraphEntries, built.paragraphs, autoCrossReferenceEdits(lineEndings.text, profile));
   const starts = lineStartsOf(source);
   const diagnostics: PullDiagnostic[] = [];
   const changes: PullChange[] = [];
@@ -2160,7 +2172,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
   const appliedAny = changes.some((change) => change.applied);
   if (!appliedAny) {
     if (changes.length === 0) diagnostics.push(...structureDiagnostics(built));
-    return { changes, diagnostics, complete: changes.length === 0 && diagnostics.length === 0 };
+    return { changes, diagnostics, complete: changes.length === 0 && diagnostics.length === 0, ignorableTagsDropped: 0 };
   }
 
   // The pulled source, in the source's own line endings, must build with every create check, and read back as the
@@ -2239,7 +2251,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
   }
   if (!differs) diagnostics.push(...structureDiagnostics(rebuiltDoc));
   if (differs && allApplied && diagnostics.length === 0) diagnostics.push({ code: 'PULL_REBUILD_DIFFERS', message: `${differs}; create --replace will not accept the rebuild over the edited DOCX` });
-  return { changes, diagnostics, pulledSource, complete: allApplied && diagnostics.length === 0 && differs === undefined };
+  return { changes, diagnostics, pulledSource, complete: allApplied && diagnostics.length === 0 && differs === undefined, ignorableTagsDropped: ignorable.removed };
 }
 
 export { pairParagraphs, readLineEndings, slideCuts, spliceLineEndings, wordDiff, writeLineEndings };
