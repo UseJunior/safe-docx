@@ -1008,7 +1008,8 @@ package, determinism, read-back and brownfield-import checks:
   text does not (the evidence is counted per page, not tied to the line). A
   glyph the font lacks, such as `➔` in Times New Roman, is drawn in a fallback
   font after the rest of its line, so the raw text reads it at the line's
-  end. A raw line that ends in tokens holding no letter or digit is read in
+  end. A raw line that holds a word with a letter or digit and ends in
+  tokens holding none is read in
   the order of its own layout line (one printed row): a raw line pairs with
   the layout line holding the same tokens when there is one of each, and
   identical raw lines pair only when their layout lines are identical too
@@ -1023,7 +1024,10 @@ package, determinism, read-back and brownfield-import checks:
   certificate lists it under `knownGenerated.movedGlyphs`. A line read as is
   while a free layout line shows its tokens in such another order is listed
   under `unplacedGlyphs`, and the check fails. Row order is read from the
-  raw text, as for every line. A
+  raw text, as for every line. A glyph drawn in a table cell other than its
+  row's last (the raw line then ends in the next cell's words), or one that
+  `-layout` joins to a neighbouring digit, is not recovered, and such a
+  correct page can fail. A
   word that holds a dash, such as `re-evaluate`, can wrap right after the
   dash, so the raw text ends one line with `re-` and starts the next with
   `evaluate`. These are rejoined only when the dash token ends its raw line

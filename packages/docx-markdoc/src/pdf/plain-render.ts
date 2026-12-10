@@ -34,7 +34,8 @@ export type PlainPdfVerdict = {
   /**
    * The `pdftotext -layout` text of each page, when that extraction succeeded. Layout mode places words by glyph
    * position, so it shows word boundaries that the raw text can lose (LibreOffice can export a justified line
-   * without space glyphs); its reading order is not used.
+   * without space glyphs), and the order of the glyphs within one printed row, which the word check uses for a glyph
+   * drawn in a fallback font after the rest of its line; its order of rows is not used.
    */
   layoutPageTexts?: string[];
   missingText?: string[];
