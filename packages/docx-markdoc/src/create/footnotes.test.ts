@@ -877,6 +877,12 @@ describe('Traceability: footnotes in created documents', () => {
       const tail = '1 first stable words\ntail words remain\n2 red green blue\n';
       expect(comparePdfWords(repeated, [`Alpha1. Beta2.\n1 first stable words\nbody sentinel\n${tail}`])).toMatchObject({ passed: false, alignment: 'complete', missing: [], unexplainedExtra: [] });
       expect(comparePdfWords(repeated, [`Alpha1. Beta2.\n1 first stable words\nbody sentinel\n${junk}\n${tail}`])).toMatchObject({ passed: false, alignment: 'over-budget' });
+      // A note whose own later paragraph repeats its number and opening words (raw text of a real LibreOffice render
+      // with the second paragraph removed): that later printing is read as the note's own words, not as the opening.
+      const ownRepeat = projectSourceText(['Alpha{% fnref id="a" /%} applies.', '', 'Beta{% fnref id="b" /%} applies.', '', '{% footnote id="a" %}', 'first stable words', '', 'unique omitted paragraph', '', '1 first stable words', '', 'tail words remain', '{% /footnote %}', '', '{% footnote id="b" %}red green blue{% /footnote %}'].join('\n'));
+      const ownRepeatRead = comparePdfWords(ownRepeat, ['Alpha1\napplies.\nBeta2\napplies.\n1\nfirst stable words\n1 first stable words\ntail words remain\n2\nred green blue\n']);
+      expect(ownRepeatRead).toMatchObject({ passed: false, alignment: 'complete', missing: [], unexplainedExtra: [] });
+      expect(ownRepeatRead.footnoteMismatches).toEqual([lost(1, 1, 'unique omitted paragraph')]);
       // A short note with a changed word after a lost paragraph is still read from its foot area, and an extra token
       // after a note read whole is reported against that note.
       const three = projectSourceText(['Alpha{% fnref id="a" /%}.', '', 'Beta{% fnref id="b" /%}. Gamma{% fnref id="c" /%}.', '', '{% footnote id="a" %}', 'first stable words', '', 'lost paragraph', '{% /footnote %}', '', '{% footnote id="b" %}red green blue{% /footnote %}', '', '{% footnote id="c" %}gold silver bronze{% /footnote %}'].join('\n'));
