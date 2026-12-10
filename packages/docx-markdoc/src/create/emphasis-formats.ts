@@ -147,6 +147,26 @@ const EMPHASIS_MARKUP = /[*_]|\{%\s*\/?(?:b|i|u)\s*%\}/u;
 
 const SHOWN_UNDER_EMPHASIS = new Set(['fill-bracket', 'cross-reference', 'generated']);
 
+/**
+ * The run format a character is displayed with. A field's characters carry the whole field's signature (see
+ * `fieldFormatSignature`): one format when its runs agree, else each run format with the length of displayed text it
+ * covers (`format#length`, `&`-joined). Here the character takes the format of the run that displays it.
+ */
+function displayedFormat(read: PullParagraph, at: number): string {
+  const signature = read.formats[at] ?? '';
+  if (!signature.includes('#')) return signature;
+  const field = read.crossReferences.find((reference) => at >= reference.offset && at < reference.offset + reference.text.length);
+  if (!field) return signature;
+  let left = at - field.offset;
+  for (const segment of signature.split('&')) {
+    const hash = segment.lastIndexOf('#');
+    const length = segment.slice(hash + 1).split('/').reduce((sum, part) => sum + (/^\d+$/u.test(part) ? Number(part) : 0), 0);
+    if (left < length) return segment.slice(0, hash);
+    left -= length;
+  }
+  return signature;
+}
+
 type Tally = {
   characters: number;
   mismatches: EmphasisFormatsMismatch[];
@@ -174,7 +194,7 @@ function compareParagraph(
     for (let at = piece.start + offset; at < piece.end + offset; at += 1) {
       // White space shows no formatting: Word and the build may set it either way at a run's edge.
       if (/\s/u.test(read.text[at] ?? '')) continue;
-      const shown = styles.shown(read.formats[at] ?? '', read.style);
+      const shown = styles.shown(displayedFormat(read, at), read.style);
       compared = true;
       tally.characters += 1;
       tally.control ??= { expected, shown };
