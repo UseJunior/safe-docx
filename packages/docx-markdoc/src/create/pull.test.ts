@@ -606,6 +606,7 @@ describe('Traceability: pull brings Word edits on a create output back into its 
       const display = `<w:p><w:pPr><w:pStyle w:val="BodyText"/></w:pPr><m:oMathPara ${M}><m:oMathParaPr><m:jc m:val="centerGroup"/></m:oMathParaPr><m:oMath><m:sSup><m:e>${mathRun('E')}</m:e><m:sup>${mathRun('2')}</m:sup></m:sSup></m:oMath></m:oMathPara></w:p>`;
       const cases: Array<{ name: string; surgery: Surgery; names: string[] }> = [
         { name: 'an inline equation', surgery: { document: (xml) => once(xml, '>Dear Client:</w:t></w:r>', `>Dear Client:</w:t></w:r>${inline}`) }, names: ['"x=2"', '"Dear Client:"'] },
+        { name: 'an equation at block level, between paragraphs', surgery: { document: (xml) => once(xml, paragraphHolding(xml, 'Dear Client:'), `${paragraphHolding(xml, 'Dear Client:')}<m:oMathPara ${M}><m:oMath>${mathRun('y')}</m:oMath></m:oMathPara>`) }, names: ['"y" outside any paragraph after "Dear Client:"'] },
         { name: 'a display equation', surgery: { document: (xml) => once(xml, paragraphHolding(xml, 'Dear Client:'), `${paragraphHolding(xml, 'Dear Client:')}${display}`) }, names: ['"E2"', 'after "Dear Client:"'] },
       ];
       for (const { name, surgery, names } of cases) {

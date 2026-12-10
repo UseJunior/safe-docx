@@ -768,19 +768,26 @@ const M = 'http://schemas.openxmlformats.org/officeDocument/2006/math';
  */
 function findEquations(roots: readonly Element[]): string[] {
   const quote = (text: string) => `"${text.length > 60 ? `${text.slice(0, 57)}...` : text}"`;
+  const textOf = (paragraph: Element) => Array.from(paragraph.getElementsByTagNameNS(W, 't')).map((t) => t.textContent ?? '').join('').trim();
   const found: string[] = [];
   for (const root of roots) {
+    // In document order, so "after" names the nearest paragraph with text before the equation.
     let previous = '';
-    for (const paragraph of Array.from(root.getElementsByTagNameNS(W, 'p'))) {
-      const text = Array.from(paragraph.getElementsByTagNameNS(W, 't')).map((t) => t.textContent ?? '').join('').trim();
-      // An m:oMath inside an m:oMathPara is the display equation's one line; an m:oMath inside another is not separate.
-      for (const equation of Array.from(paragraph.getElementsByTagNameNS(M, 'oMath'))) {
-        const math = Array.from(equation.getElementsByTagNameNS(M, 't')).map((t) => t.textContent ?? '').join('');
-        const where = text ? `in the paragraph ${quote(text)}` : previous ? `in a paragraph of its own after ${quote(previous)}` : 'in a paragraph of its own at the start';
-        found.push(`${quote(math)} ${where}`);
+    const visit = (element: Element, paragraph: Element | null): void => {
+      if (element.namespaceURI === M && element.localName === 'oMath') {
+        // Wherever it sits: in a paragraph as Word writes it, or at block level, which the schema also allows.
+        // An m:oMath inside it is part of this equation, so the walk stops here.
+        const math = Array.from(element.getElementsByTagNameNS(M, 't')).map((t) => t.textContent ?? '').join('');
+        const text = paragraph ? textOf(paragraph) : '';
+        const after = previous ? `after ${quote(previous)}` : 'at the start';
+        found.push(`${quote(math)} ${text ? `in the paragraph ${quote(text)}` : `${paragraph ? 'in a paragraph of its own' : 'outside any paragraph'} ${after}`}`);
+        return;
       }
-      if (text) previous = text;
-    }
+      const isParagraph = element.namespaceURI === W && element.localName === 'p';
+      for (const node of Array.from(element.childNodes)) if (node.nodeType === 1) visit(node as Element, isParagraph ? element : paragraph);
+      if (isParagraph && textOf(element)) previous = textOf(element);
+    };
+    visit(root, null);
   }
   return found;
 }
