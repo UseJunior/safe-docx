@@ -482,6 +482,12 @@ describe('Traceability: independent round-trip oracle for created documents', ()
       expect(comparePdfWords(arrows, ['Alpha beta ➔\nAlpha ➔\nbeta'], ['Alpha beta\n➔\nAlpha ➔ beta'])).toMatchObject({ passed: false, knownGenerated: { movedGlyphs: [] } });
       const arrowsGamma: SourceProjection = { body: [{ text: 'Alpha ➔ beta Gamma Alpha ➔ beta' }], footers: [null] };
       expect(comparePdfWords(arrowsGamma, ['Alpha beta ➔\nGamma\nAlpha ➔\nbeta'], ['Alpha beta ➔   Gamma\nAlpha ➔ beta'])).toMatchObject({ passed: false, knownGenerated: { movedGlyphs: [] } });
+      // Nor when other raw lines hold all of the line's tokens between them, since the place could be theirs, read in
+      // pieces (a real PDF built for #1819, whose first row prints "Alpha beta Gamma ("), in body text and in a note.
+      const pieces = ['Alpha beta (\nAlpha (\nGamma\nbeta', 'Alpha beta     Gamma   (\n\n\n\nAlpha ( beta\n'] as const;
+      expect(comparePdfWords(joinedRow, [pieces[0]], [pieces[1]])).toMatchObject({ passed: false, knownGenerated: { movedGlyphs: [] } });
+      const piecesNote = projectSourceText(['Alpha clause{% fnref id="a" /%} applies.', '', '{% footnote id="a" %}Alpha ( beta Alpha ( Gamma beta{% /footnote %}'].join('\n'));
+      expect(comparePdfWords(piecesNote, [`Alpha clause1\napplies.\n1\n${pieces[0]}`], [`Alpha clause1\napplies.\n1\n${pieces[1]}`])).toMatchObject({ passed: false, knownGenerated: { movedGlyphs: [] } });
       // Two rows that each read their arrow at the end take a layout line each.
       const twin: SourceProjection = { body: [{ text: 'Alpha ➔ beta Alpha ➔ beta' }], footers: [null] };
       expect(comparePdfWords(twin, ['Alpha beta ➔\nAlpha beta ➔'], ['Alpha ➔ beta\nAlpha ➔ beta'])).toMatchObject({ passed: true, knownGenerated: { movedGlyphs: [{ page: 1 }, { page: 1 }] } });

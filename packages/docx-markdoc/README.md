@@ -1009,14 +1009,15 @@ package, determinism, read-back and brownfield-import checks:
   glyph the font lacks, such as `➔` in Times New Roman, is drawn in a fallback
   font after the rest of its line, so the raw text reads it at the line's
   end. A raw line that ends in tokens holding no letter or digit is read in
-  the order of the page's layout line holding exactly the same tokens, with
-  those placed among the others, when every place in the page's layout text
-  holding those tokens shows that same order and not the raw one, none of
-  them a layout line that another raw line reads as (one place for each raw
-  line waiting for it); the line
-  keeps any space at either end, and the certificate lists it under
-  `knownGenerated.movedGlyphs`. A changed, missing or extra glyph, or one the
-  page shows elsewhere, still fails. A
+  the order the page's layout text shows them: a run of consecutive layout
+  tokens (line breaks ignored) holding exactly the same tokens, with those
+  placed among the others. That needs every such run on the page to show the
+  same order and not the raw one, none of them taking in a layout line that
+  another raw line reads as (one run for each raw line waiting for those
+  tokens), and the page's other raw lines not to hold all of its tokens
+  between them. The line keeps any space at either end, and the certificate
+  lists it under `knownGenerated.movedGlyphs`. A changed, missing or extra
+  glyph, or one the layout text shows elsewhere, still fails. A
   word that holds a dash, such as `re-evaluate`, can wrap right after the
   dash, so the raw text ends one line with `re-` and starts the next with
   `evaluate`. These are rejoined only when the dash token ends its raw line
