@@ -57,7 +57,8 @@ numbers, and so SHALL a singular word followed by numbers of its first number's
 form (dotted numbers with as many dots, clause parts set aside, or Roman
 numerals; a member of another form, an undotted count included, and a member
 followed by anything but punctuation, the end of the text or a word known to
-follow a citation ("and", "or", "of", "applies", …; not an auxiliary such as
+follow a citation ("and", "or", "of", …; "applies" only before punctuation,
+"to", "only", "equally" or "mutatis"; not an auxiliary such as
 "shall", after which the number may be a clause's subject, and a comma only
 before a number, such a word or a known "as" phrase such as "as applicable")
 SHALL end what is
@@ -115,7 +116,8 @@ Confirmation"; every block of a section, the blocks between one heading and
 the next, the heading's own text included, SHALL be read as naming one when
 such a noun appears in any block of
 it, in its heading, or in a heading or block of a section above it, the
-first-level title and its own blocks aside); in
+title, the first first-level heading, and its own blocks aside; a footnote
+SHALL also be read with the block that refers to it); in
 a text that names one, they SHALL
 be read as without them ("Under the Credit Agreement, Section 2.01 or 2.02
 shall apply" links Section 2.01 only).

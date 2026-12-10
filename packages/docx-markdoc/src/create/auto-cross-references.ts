@@ -228,7 +228,7 @@ function joinsSingularList(first: string, next: FoundNumber, text: string, separ
  * A comma counts only before a number or a connective ("as applicable", "as amended", "except", "subject", "and", …):
  * "Section 2.01 or 2.02, if no multiplier is specified" and "…, as a fixed fallback" may give 2.02 as a value. A semicolon, like a full stop, ends the clause.
  */
-const LIST_MEMBER_END_RE = /[ \t\u00A0]*(?:;(?![\p{L}\p{M}\p{N}])|,(?=[ \t\n\u00A0]+(?:\p{N}|(?:as[ \t\n\u00A0]+(?:applicable|appropriate|relevant|the[ \t\n\u00A0]+case|amended|modified|supplemented|restated|in[ \t\n\u00A0]+effect|set|described|provided|defined|specified|referred|limited|qualified|adjusted|so)|except|subject|provided|notwithstanding|unless|and|or|nor)(?![\p{L}\p{M}\p{N}])))|[:.)\]](?![\p{L}\p{M}\p{N}]|[ \t\n\u00A0]*\p{N})|$)|[ \t\n\u00A0]+(?:and|or|nor|of|except|unless|subject|provided|notwithstanding|(?:applies|apply)(?![\s\p{Zs}]+as(?![\p{L}\p{M}\p{N}]))|hereof|herein|hereunder|hereto|above|below|that|which|provides|requires|states|sets|governs|controls)(?![\p{L}\p{M}\p{N}])/uy;
+const LIST_MEMBER_END_RE = /[ \t\u00A0]*(?:;(?![\p{L}\p{M}\p{N}])|,(?=[ \t\n\u00A0]+(?:\p{N}|(?:as[ \t\n\u00A0]+(?:applicable|appropriate|relevant|the[ \t\n\u00A0]+case|amended|modified|supplemented|restated|in[ \t\n\u00A0]+effect|set|described|provided|defined|specified|referred|limited|qualified|adjusted|so)|except|subject|provided|notwithstanding|unless|and|or|nor)(?![\p{L}\p{M}\p{N}])))|[:.)\]](?![\p{L}\p{M}\p{N}]|[ \t\n\u00A0]*\p{N})|$)|[ \t\n\u00A0]+(?:applies|apply)(?=[ \t\u00A0]*(?:[.,;:)\]]|$)|[\s\p{Zs}]+(?:to|only|equally|mutatis)(?![\p{L}\p{M}\p{N}]))|[ \t\n\u00A0]+(?:and|or|nor|of|except|unless|subject|provided|notwithstanding|hereof|herein|hereunder|hereto|above|below|that|which|provides|requires|states|sets|governs|controls)(?![\p{L}\p{M}\p{N}])/uy;
 
 /**
  * The words that may stand around a reference inside a parenthetical read into (#1824): qualifiers ("other than",
@@ -325,8 +325,10 @@ const BLOCK_TYPES = new Set(['document', 'paragraph', 'heading', 'list', 'item',
  * of them, in its heading, or in a heading or section above it ("## ARTICLE IV — Survival", then "The provisions of
  * the Credit Agreement identified below survive termination.", then "### Section 4.01 Payment." and its citations).
  * The source may stand before the citation, after it or beside it in a table row, so the whole section is read as
- * before #1824. The title, a first-level heading, names this document, and its own blocks (a preamble that names other
- * documents) do not carry into the sections under it.
+ * before #1824. The title, the first first-level heading, names this document, and its own blocks (a preamble that
+ * names other documents) do not carry into the sections under it; a later first-level heading ("# Credit Agreement",
+ * over an appended summary) is read as any other. A footnote is read with the paragraph that refers to it as well as
+ * with the section its text stands in.
  */
 function inlinesLedByDocument(document: MarkdocNode): Set<MarkdocNode> {
   const led = new Set<MarkdocNode>();
@@ -340,27 +342,46 @@ function inlinesLedByDocument(document: MarkdocNode): Set<MarkdocNode> {
   // deeper one. Index 0 is the text before any heading.
   const names: boolean[] = [false];
   let level = 0;
+  let title = false;
+  let titled = false;
   let section: MarkdocNode[] = [];
   const close = (): void => {
     if (names.some(Boolean)) for (const block of section) for (const inline of inlinesOf(block)) led.add(inline);
-    // The title's section (level 1) and the text before any heading keep what they name to themselves.
-    if (level <= 1) names[level] = false;
+    // The title's section and the text before any heading keep what they name to themselves.
+    if (level === 0 || title) names[level] = false;
     section = [];
   };
   for (const child of document.children) {
     if (child.type === 'heading') {
       close();
       level = Number(child.attributes.level) || 1;
+      title = level === 1 && !titled;
+      if (title) titled = true;
       names.length = level + 1;
-      names[level] = level > 1 && DOCUMENT_NOUN_RE.test(textOf(child));
+      names[level] = !title && DOCUMENT_NOUN_RE.test(textOf(child));
       // The heading's own text ("Survival under Section 2.01 or 2.02") is read with its section.
-      if (level > 1) section.push(child);
+      if (!title) section.push(child);
       continue;
     }
     section.push(child);
     if (DOCUMENT_NOUN_RE.test(textOf(child))) names[level] = true;
   }
   close();
+  // Footnotes: read with the block that refers to them.
+  const tagsIn = (node: MarkdocNode, name: string): MarkdocNode[] => [
+    ...(node.type === 'tag' && node.tag === name ? [node] : []),
+    ...node.children.flatMap((child) => tagsIn(child, name)),
+  ];
+  const ledNotes = new Set<string>();
+  for (const child of document.children) {
+    const refs = tagsIn(child, 'fnref');
+    if (refs.length === 0) continue;
+    if (inlinesOf(child).some((inline) => led.has(inline)) || namesDocument(textOf(child))) for (const ref of refs) ledNotes.add(String(ref.attributes.id));
+  }
+  // A one-line footnote is a tag inside a paragraph's inline run, which is the run read; a block one holds its own.
+  for (const child of document.children) {
+    if (tagsIn(child, 'footnote').some((note) => ledNotes.has(String(note.attributes.id)))) for (const inline of inlinesOf(child)) led.add(inline);
+  }
   return led;
 }
 

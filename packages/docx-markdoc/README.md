@@ -866,8 +866,9 @@ word checks hold the fields to the source as for a hand-written xref.
   in any of its blocks (before the citation, after it, or beside it in a
   table row), in its heading, or in a heading or lead-in of a section
   above it (an Article's opening paragraph carries into its Sections), the
-  title and its preamble aside, every block of the section, the heading's
-  own text included, is read as before. Keep citations of other
+  title (the first `#` heading) and its preamble aside, every block of the
+  section, the heading's own text included, is read as before; a footnote
+  is also read with the paragraph that refers to it. Keep citations of other
   documents in a section of their own to have the rest linked. In a paragraph that
   does name one (`Under the Credit Agreement, Section 2.01 or 2.02 shall
   apply`), that document may be the citation's, wherever it stands, so the
@@ -881,7 +882,8 @@ word checks hold the fields to the source as for a hand-written xref.
   2.01 only, and after an undotted number (`Section 2 or 3`) only the first
   is linked. A member is linked only before punctuation, the end of the
   text or a word known to follow a citation (`and`, `or`, `of`, `except`,
-  `subject`, `applies`, `hereof`, …), and a comma only before a number,
+  `subject`, `hereof`, …; `applies` only before punctuation, `to`, `only`,
+  `equally` or `mutatis`), and a comma only before a number,
   such a word or a known `as` phrase (`, as applicable`, `, as amended`);
   anything else may make it a quantity or a value (`Section 2.01 or 2.02,
   if no multiplier is specified`, `…, as a fixed fallback`), or after

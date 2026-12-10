@@ -15,8 +15,9 @@
   capitalised words in a row such as `the Master Confirmation`; a section,
   from one heading to the next, is read as a whole, so a document named in
   any of its blocks, its heading, or a heading or block of a section
-  above it, the title and preamble aside, puts every block of it on the
-  earlier reading). A paragraph that does name one is read as before, since the
+  above it, the title (the first `#` heading) and preamble aside, puts
+  every block of it on the earlier reading; a footnote is also read with
+  the paragraph that refers to it). A paragraph that does name one is read as before, since the
   document may be the citation's wherever it stands.
   - A list after a singular word (`Section 2.01 or 2.02`, `Section
     2.01(a)(i), 2.01(a)(ii) or 2.02(a)(i)`, `Article II or III`) links each
