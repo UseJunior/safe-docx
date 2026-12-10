@@ -237,7 +237,9 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
         otherDocument,
         ...(line === undefined ? {} : { line }),
       });
-      WORD_RE.lastIndex = ownEnd ?? end;
+      // A citation of another document is passed whole: a reference in its parenthetical or after its repeated label
+      // names that document too ("Section 2.01 (see Section 1.01) of the Credit Agreement").
+      WORD_RE.lastIndex = otherDocument ? end : ownEnd ?? end;
     }
   });
   return found;
