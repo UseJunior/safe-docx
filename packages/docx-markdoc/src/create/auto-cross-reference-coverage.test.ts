@@ -254,6 +254,14 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
       expect(section).toContain('{% xref to="s-2-01" /%} or 2.02 applies.\n\nArticle {% xref to="art-2" number="bare" /%} (including Section 1.01) survives');
       expect(section).toContain('* Article {% xref to="art-2" number="bare" /%} (including Section 1.01)\n');
       expect(section).toContain('{% #s-3-03 %}\n\n{% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%} applies.');
+      // A section's document carries into the sections under it, and formatting inside a name does not split it; the
+      // title's own blocks (a preamble) carry nothing.
+      const nested = autoCrossReferencedSource(agreement(['## ARTICLE IV — Survival', '', 'The provisions of the Articles of **Association** identified below survive termination.', '', '### Section 4.01 Payment.', '', 'Article II (including Section 1.01) survives until payment in full.', '', '## ARTICLE V — Other', '', '### Section 5.01 Other.', '', 'Article II (including Section 1.01) survives.'])).source;
+      expect(nested).toContain('Article {% xref to="art-2" number="bare" /%} (including Section 1.01) survives until payment in full.');
+      expect(nested).toContain('Article {% xref to="art-2" number="bare" /%} (including {% xref to="s-1-01" /%}) survives.');
+      expect(linked('Under the Credit Agreement, Section 2.01 to 3, each of which survives termination, remains enforceable.')).toBe(
+        'Under the Credit Agreement, Section 2.01 to 3, each of which survives termination, remains enforceable.',
+      );
       expect(linked('The Seller shall comply with Article II (including Section 1.01) as set forth in the Constitution.')).toBe(
         'The Seller shall comply with Article {% xref to="art-2" number="bare" /%} (including Section 1.01) as set forth in the Constitution.',
       );

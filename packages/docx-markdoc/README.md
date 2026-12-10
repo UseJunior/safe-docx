@@ -864,8 +864,10 @@ word checks hold the fields to the source as for a hand-written xref.
   row (`the Master Confirmation`) count too. A section, the blocks between
   one heading and the next, is read as a whole: when such a noun appears
   in any of its blocks (before the citation, after it, or beside it in a
-  table row), in its heading or in a heading above it, the title aside,
-  every block of the section is read as before. Keep citations of other
+  table row), in its heading, or in a heading or lead-in of a section
+  above it (an Article's opening paragraph carries into its Sections), the
+  title and its preamble aside, every block of the section is read as
+  before. Keep citations of other
   documents in a section of their own to have the rest linked. In a paragraph that
   does name one (`Under the Credit Agreement, Section 2.01 or 2.02 shall
   apply`), that document may be the citation's, wherever it stands, so the

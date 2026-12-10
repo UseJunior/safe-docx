@@ -316,37 +316,47 @@ function namesDocument(text: string): boolean {
   return false;
 }
 
+/** Block nodes, whose texts {@link inlinesLedByDocument} joins with a space; inline nodes join as written. */
+const BLOCK_TYPES = new Set(['document', 'paragraph', 'heading', 'list', 'item', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'blockquote', 'tag', 'fence', 'hr']);
+
 /**
  * The inline runs whose context names a document (#1824), so they are read as if they named it: every block of a
  * section, the blocks between one heading and the next, when a document noun ({@link DOCUMENT_NOUN_RE}) appears in any
- * of them, in its heading or in a heading above it. The source may stand before the citation ("The following
- * provisions of the Credit Agreement survive termination."), after it ("The provisions above are those of the Credit
- * Agreement.") or beside it in a table row, so the whole section is read as before #1824. The title, a first-level
- * heading, names this document.
+ * of them, in its heading, or in a heading or section above it ("## ARTICLE IV — Survival", then "The provisions of
+ * the Credit Agreement identified below survive termination.", then "### Section 4.01 Payment." and its citations).
+ * The source may stand before the citation, after it or beside it in a table row, so the whole section is read as
+ * before #1824. The title, a first-level heading, names this document, and its own blocks (a preamble that names other
+ * documents) do not carry into the sections under it.
  */
 function inlinesLedByDocument(document: MarkdocNode): Set<MarkdocNode> {
   const led = new Set<MarkdocNode>();
-  const textOf = (node: MarkdocNode): string => (node.type === 'text' ? String(node.attributes.content ?? '') : node.children.map(textOf).join(' '));
+  const textOf = (node: MarkdocNode): string => {
+    if (node.type === 'text') return String(node.attributes.content ?? '');
+    if (node.type === 'softbreak' || node.type === 'hardbreak') return ' ';
+    return node.children.map(textOf).join(BLOCK_TYPES.has(node.type) ? ' ' : '');
+  };
   const inlinesOf = (node: MarkdocNode): MarkdocNode[] => (node.type === 'inline' ? [node] : node.children.flatMap(inlinesOf));
-  // Whether the heading of each level now open names a document; a heading closes every deeper one.
-  const headings: boolean[] = [];
+  // Whether the heading of each level now open, or the blocks of its section, name a document; a heading closes every
+  // deeper one. Index 0 is the text before any heading.
+  const names: boolean[] = [false];
+  let level = 0;
   let section: MarkdocNode[] = [];
-  let names = false;
   const close = (): void => {
-    if (names || headings.some(Boolean)) for (const block of section) for (const inline of inlinesOf(block)) led.add(inline);
+    if (names.some(Boolean)) for (const block of section) for (const inline of inlinesOf(block)) led.add(inline);
+    // The title's section (level 1) and the text before any heading keep what they name to themselves.
+    if (level <= 1) names[level] = false;
     section = [];
-    names = false;
   };
   for (const child of document.children) {
     if (child.type === 'heading') {
       close();
-      const level = Number(child.attributes.level) || 1;
-      headings.length = level;
-      headings[level - 1] = level > 1 && DOCUMENT_NOUN_RE.test(textOf(child));
+      level = Number(child.attributes.level) || 1;
+      names.length = level + 1;
+      names[level] = level > 1 && DOCUMENT_NOUN_RE.test(textOf(child));
       continue;
     }
     section.push(child);
-    if (DOCUMENT_NOUN_RE.test(textOf(child))) names = true;
+    if (DOCUMENT_NOUN_RE.test(textOf(child))) names[level] = true;
   }
   close();
   return led;
@@ -459,7 +469,7 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
         if (range !== undefined) {
           if (/to/iu.test(range) && label === undefined && !isRangeWithTo(last, member, plural)) {
             // Not a range, unless "of" and another document follow the count, which leaves the whole citation as text.
-            if (!namesOtherDocument(text, read ? read.end : at + member.length)) break;
+            if (!namesOtherDocument(text, read ? read.end : at + member.length, !textNamesDocument)) break;
           }
           if (linkable) numbers.pop();
           linkable = false;

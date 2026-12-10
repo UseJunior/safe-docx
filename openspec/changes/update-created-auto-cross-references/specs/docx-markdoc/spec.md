@@ -111,7 +111,8 @@ that is not a Roman numeral, a reference word or a short function word, or in
 the text itself two capitalised words in a row such as "the Master
 Confirmation"; every block of a section, the blocks between one heading and
 the next, SHALL be read as naming one when such a noun appears in any block of
-it, in its heading or in a heading above it, the first-level title aside); in
+it, in its heading, or in a heading or block of a section above it, the
+first-level title and its own blocks aside); in
 a text that names one, they SHALL
 be read as without them ("Under the Credit Agreement, Section 2.01 or 2.02
 shall apply" links Section 2.01 only).
