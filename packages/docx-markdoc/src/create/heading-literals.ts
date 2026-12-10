@@ -24,11 +24,12 @@ function anyCase(word: string): string {
  * since "Article IV-A" and "Article IV.A" cite a part of an Article. A
  * Section is the word "Section" in any case, a number with one or more
  * digits after its point ("4.02", or "4.2" written without the numbering's
- * zero) and spaces. Text must follow.
+ * zero) and spaces, not followed by a dash, colon or period ("Section 4.02
+ * - Title" is refused, not read as the title "- Title"). Text must follow.
  */
 const LITERAL: Record<2 | 3, RegExp> = {
   2: new RegExp(`^(${anyCase('article')})[ \\t]+(${ROMAN})(?:[ \\t]*[\\u2014\\u2013:][ \\t]*|[ \\t]*[-.][ \\t]+|[ \\t]+(?![-:.\\u2014\\u2013]))(?=\\S)`, 'u'),
-  3: new RegExp(`^(${anyCase('section')})[ \\t]+(\\d+\\.\\d+)[ \\t]+(?=\\S)`, 'u'),
+  3: new RegExp(`^(${anyCase('section')})[ \\t]+(\\d+\\.\\d+)[ \\t]+(?![-:.\\u2014\\u2013])(?=\\S)`, 'u'),
 };
 
 /** An ATX heading's opening marker and the spaces after it. */

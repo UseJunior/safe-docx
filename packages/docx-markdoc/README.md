@@ -1401,7 +1401,8 @@ such as an unclosed tag, and headings below `###`.
   comes an em dash, en dash or colon (spaces around it optional), a hyphen
   or period and a space (`Article IV-A` and `Article IV.A` cite part of an
   Article, so they are not read as numbers), or only spaces; after a Section
-  number, spaces. The number must be the one create computes for the
+  number, spaces (`### Section 4.02 - Title` is refused, not read as the
+  title "- Title"). The number must be the one create computes for the
   heading: `### Section 1.03` where the heading is Section 1.02, or
   `### Section 1.2` without the numbering's zero, fails with
   `HEADING_NUMBER_MISMATCH`, which names the line, the typed number and the

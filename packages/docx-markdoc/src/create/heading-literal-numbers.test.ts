@@ -172,6 +172,7 @@ describe('literal heading numbers in created documents (#1798)', () => {
       const period = await failure([...LEGAL, '## Definitions', '', '### Section 1.01. Terms', ''].join('\n'));
       expect(period).toMatchObject({ code: 'DUPLICATE_HEADING_NUMBER', details: { line: 6 } });
       expect(period.message).toContain('"Section 4.02 Title"');
+      expect(await failure([...LEGAL, '## Definitions', '', '### Section 1.01 - Terms', ''].join('\n'))).toMatchObject({ code: 'DUPLICATE_HEADING_NUMBER', details: { line: 6 } });
       expect(await failure([...LEGAL, '## **ARTICLE I** Definitions', ''].join('\n'))).toMatchObject({ code: 'DUPLICATE_HEADING_NUMBER', details: { line: 4 } });
       expect(await failure([...LEGAL, '## ARTICLE I', ''].join('\n'))).toMatchObject({ code: 'DUPLICATE_HEADING_NUMBER', details: { line: 4 } });
       // A hyphen or period with no space after it cites a part of an Article ("Article IV-A"): not read as a number.
