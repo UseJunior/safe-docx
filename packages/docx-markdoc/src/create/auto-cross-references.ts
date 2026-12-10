@@ -151,8 +151,11 @@ const THIS_RE = /this(?![\p{L}\p{N}])/iuy;
  * "…, respectively, of the Code").
  */
 const SHARED_RE = /,?[ \t\n\u00A0]+(?:both|each|all|any|either|neither|respectively,?)(?=[ \t\n\u00A0]+of[ \t\n\u00A0])/iuy;
-/** "thereof" after a citation: of a document named before it, not this one ("hereof" is this one). */
-const THEREOF_RE = /,?[ \t\n\u00A0]+thereof(?![\p{L}\p{N}])/iuy;
+/**
+ * "thereof", "therein", "thereunder", "thereto" or "thereby" after a citation: of a document named before it, not this
+ * one ("hereof" is this one).
+ */
+const THEREOF_RE = /,?[ \t\n\u00A0]+there(?:of|in|under|to|by)(?![\p{L}\p{N}])/iuy;
 /**
  * What may follow a sharing word's "of" and name no document (#1824): a pronoun that names the references or persons,
  * never documents ("each of which", "any of whom"; "them", "these" and "those" may be documents named before, so they
@@ -198,21 +201,23 @@ function numberForm(number: string): string {
  */
 function joinsSingularList(first: string, next: FoundNumber, text: string): boolean {
   const form = numberForm(first);
-  return form !== 'decimal0' && form === numberForm(next.number) && sticky(QUANTITY_RE, text, next.end) === undefined;
+  return form !== 'decimal0' && form === numberForm(next.number) && sticky(LIST_MEMBER_END_RE, text, next.end) !== undefined;
 }
 
 /**
- * A unit after a number: the number is a quantity, not a Section ("Section 2.01 and 2.02 percent", "2.50%"). The list
- * is closed; an unknown unit is the residual risk. Linear: one optional run of spaces, then fixed words.
+ * What may follow a list member after a singular word (#1824): punctuation or the end of the text, or a word of a short
+ * list that a citation is often followed by ("and", "or", "of", "shall", "applies", "hereof", …). Anything else may
+ * make the number a quantity ("2.02 percent", "2.02 kg", "2.02%"), so the member stays text: the list is of what is
+ * known to end a citation, not of units, and a wrong link is worse than text. Linear: one run of spaces, fixed words.
  */
-const QUANTITY_RE = /[ \t\u00A0]*(?:%|(?:percent|per[ \t\u00A0]+cent|percentage|dollars?|cents?|euros?|pounds?|million|billion|thousand|hundred|shares?|units?|days?|weeks?|months?|years?|hours?|minutes?|times|acres?|feet|foot|miles?|meters?|metres?|kilometers?|kilograms?|grams?|tons?|tonnes?|points?|basis|bps?|pct|ppts?|usd|eur|gbp)(?![\p{L}\p{M}\p{N}]))/iuy;
+const LIST_MEMBER_END_RE = /[ \t\u00A0]*(?:[,;:.)\]]|$)|[ \t\n\u00A0]+(?:and|or|nor|of|shall|will|may|must|is|are|was|were|has|have|had|does|do|would|should|could|can|cannot|applies|apply|applied|hereof|herein|hereunder|hereto|above|below|that|which|provides?|requires?|states?|sets|governs?|controls?)(?![\p{L}\p{M}\p{N}])/uy;
 
 /**
  * A word that names a document or another person's text inside a parenthetical before a reference (#1824): a word
  * with a capital letter first, of two characters or more, other than the reference words and Roman numerals, and not
  * after "this" ("this Agreement" is this document). "(under the Credit Agreement, see Section 1.01)" holds two.
  */
-const CAPITAL_WORD_RE = /(?<![\p{L}\p{M}\p{N}_])(?:\p{Lu}[\p{L}\p{M}\p{N}]+|(?:agreements?|contracts?|indentures?|instruments?|documents?|plans?|acts?|codes?|statutes?|regulations?|rules?|laws?|leases?|deeds?|charters?|bylaws|policy|policies|certificates?|notes?)(?![\p{L}\p{M}\p{N}]))/gu;
+const CAPITAL_WORD_RE = /(?<![\p{L}\p{M}\p{N}_])(?:\p{Lu}[\p{L}\p{M}\p{N}]+|(?:agreements?|contracts?|indentures?|instruments?|documents?|plans?|acts?|codes?|statutes?|regulations?|rules?|laws?|leases?|deeds?|charters?|bylaws|policy|policies|certificates?|notes?|there(?:of|in|under|to|by))(?![\p{L}\p{M}\p{N}]))/gu;
 const NOT_NAMING_RE = /^(?:Sections?|SECTIONS?|Articles?|ARTICLES?|Schedules?|SCHEDULES?|[IVXLC]+|See|Subject|Other|Including|Excluding|Except|Notwithstanding|As|In|To|For|Pursuant|Provided|But|And|Or|If|Unless|Than|Under)$/u;
 const AFTER_THIS_RE = /(?<![\p{L}\p{M}\p{N}_])this[ \t\n\u00A0]+$/iu;
 
@@ -349,7 +354,9 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
       // 1.01))"). Such parentheticals follow every guard already taken, so the guards stay ascending.
       if (!otherDocument && parentheticals.length > 0) depths ??= parenthesisDepths(text);
       const readsInto = !otherDocument && parentheticals.length > 0 && depths![match.index] === 0;
-      if (readsInto) guards.push(...parentheticals);
+      // One guard spans all of the citation's parentheticals: a word naming a document in one ("(see Section 1.01) (of
+      // the Credit Agreement)") may be the context of a reference in another.
+      if (readsInto) guards.push({ start: parentheticals[0]!.start, end: parentheticals[parentheticals.length - 1]!.end });
       const line = lineOfOffset(scanned, match.index);
       found.push({
         scanned,

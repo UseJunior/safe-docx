@@ -146,6 +146,12 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
       expect(linked('Under Section 2.01 and 2.02 percent is withheld; Section 2.01 and 2.02% apply; Section 2.01 or 2.02 million shares; Section 2.01 and 2.02 bps are added.')).toBe(
         'Under {% xref to="s-2-01" /%} and 2.02 percent is withheld; {% xref to="s-2-01" /%} and 2.02% apply; {% xref to="s-2-01" /%} or 2.02 million shares; {% xref to="s-2-01" /%} and 2.02 bps are added.',
       );
+      // A member is linked only before punctuation, the end of the text or a word known to follow a citation: an
+      // unknown word after it ("kg") or one after a line break may make it a quantity.
+      expect(linked('Under Section 2.01 and 2.02 kg of resin; Section 2.01 or 2.02 applies; Section 2.01 and 2.02 shall apply.')).toBe(
+        'Under {% xref to="s-2-01" /%} and 2.02 kg of resin; {% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%} applies; {% xref to="s-2-01" /%} and {% xref to="s-2-02" number="bare" /%} shall apply.',
+      );
+      expect(autoCrossReferencedSource(agreement(['Under Section 2.01 and 2.02  \n bps are added.'])).source).toContain('Under {% xref to="s-2-01" /%} and 2.02  \n bps are added.');
       const created = await buildsAsTyped(agreement(['Under Section 2.01 or 2.02; as set out in Section 2.01(a)(i), 2.01(a)(ii) or 2.02(a)(i); Article II or III.']));
       expect(await referenceFields(created.docx)).toEqual([['s_2_01', 'Section 2.01'], ['s_2_02', '2.02'], ['s_2_01', 'Section 2.01'], ['s_2_01', '2.01'], ['s_2_02', '2.02'], ['art_2', 'II'], ['art_3', 'III']]);
     },
@@ -186,6 +192,11 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
       );
       expect(linked('Article II (see Section 1.01 under the Credit Agreement) applies; Article II (under the credit agreement (see Section 1.01)) applies.')).toBe(
         'Article {% xref to="art-2" number="bare" /%} (see Section 1.01 under the Credit Agreement) applies; Article {% xref to="art-2" number="bare" /%} (under the credit agreement (see Section 1.01)) applies.',
+      );
+      // "therein" after the inner reference, or a document named in another parenthetical of the same citation, keeps it
+      // text.
+      expect(linked('The Master Agreement remains effective. Article II (see Section 1.01 therein) applies; Article II (see Section 1.01) (of the Credit Agreement) applies.')).toBe(
+        'The Master Agreement remains effective. Article {% xref to="art-2" number="bare" /%} (see Section 1.01 therein) applies; Article {% xref to="art-2" number="bare" /%} (see Section 1.01) (of the Credit Agreement) applies.',
       );
       // A citation inside a parenthetical is not read into: the parenthetical around it may name another document.
       expect(linked('(under the Credit Agreement, see Article II (subject to Section 1.01)) applies.')).toBe(

@@ -857,9 +857,11 @@ word checks hold the fields to the source as for a hand-written xref.
   (`Article II or III`). A member of another form ends what is linked:
   `Section 2.01 and 2 other parties` and `Section 2.01 or 409A` link Section
   2.01 only, and after an undotted number (`Section 2 or 3`) only the first
-  is linked. So does a number with a unit after it (`%`, `percent`,
-  `dollars`, `million`, `shares`, `days`, `bps`, …): `Section 2.01 and 2.02 percent`
-  links Section 2.01 only. The range and another-document rules below read the whole list.
+  is linked. A member is linked only before punctuation, the end of the
+  text or a word known to follow a citation (`and`, `or`, `of`, `shall`,
+  `applies`, `hereof`, …); anything else may make it a quantity, so
+  `Section 2.01 and 2.02 percent`, `… 2.02%` and `… 2.02 kg of resin` link
+  Section 2.01 only. The range and another-document rules below read the whole list.
 - **Another document.** A reference followed by "of" (after any run of
   spaces or a line break) and anything but "this" stays text, with no
   warning; a number list reads on to its "of" even past a member that is
@@ -877,7 +879,8 @@ word checks hold the fields to the source as for a hand-written xref.
   `Article 9 of the UCC`, `Sections 1.01 and 1.02 of the Credit Agreement`,
   and `Section 2.01 and 2.02 of the Credit Agreement`. "of this" is this
   document, whatever follows (`of this Agreement`, `of this Amendment`), and
-  `hereof` needs no rule; `thereof` after a citation names another document. "of the Agreement" is read as another document; type
+  `hereof` needs no rule; `thereof`, `therein`, `thereunder`, `thereto` or
+  `thereby` after a citation names another document. "of the Agreement" is read as another document; type
   "of this Agreement" or write the `{% xref %}`. A reference before which the
   other document is named ("the Master Agreement's Section 3.02") is linked:
   wrap it in `{% literal %}`.
@@ -893,7 +896,10 @@ word checks hold the fields to the source as for a hand-written xref.
   word that may name another document or person: a capitalised word
   (`Article II (under the Credit Agreement, see Section 1.01)`, `Article II
   (see Section 1.01 under the Credit Agreement)`) or a document noun such
-  as `agreement`, `contract`, `plan` or `code` in lower case. The words
+  as `agreement`, `contract`, `plan` or `code` in lower case, or `therein`,
+  `thereof` and the like. A citation's parentheticals count as one:
+  `Article II (see Section 1.01) (of the Credit Agreement)` keeps Section
+  1.01 text. The words
   Section, Article and Schedule, Roman numerals, one-letter words, a few
   capitalised connectives (`See`, `Subject`, `Other`, `Including`, …) and a
   word after "this" (`this Agreement`) do not count. A citation that is

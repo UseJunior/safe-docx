@@ -55,9 +55,10 @@ ending another word, one space or no-break space, and a number that does not
 run on into a longer citation or a range. A plural word SHALL take a list of
 numbers, and so SHALL a singular word followed by numbers of its first number's
 form (dotted numbers with as many dots, clause parts set aside, or Roman
-numerals; a member of another form, an undotted count included, and a number
-followed by a unit such as "%", "percent", "dollars" or "shares" SHALL end what
-is linked, and after an undotted first number only it SHALL be linked),
+numerals; a member of another form, an undotted count included, and a member
+followed by anything but punctuation, the end of the text or a word known to
+follow a citation ("and", "or", "of", "shall", "applies", …) SHALL end what is
+linked, and after an undotted first number only it SHALL be linked),
 separated by ", ", " and ", " or ", ", and ", ", or " or " through ",
 any run of spaces, no-break spaces or line breaks counting as one space. A
 range (a dash, spaced or not, or "to", except "to" and a bare count after a
@@ -67,7 +68,8 @@ document's, and stay text without a warning, when "of" and anything but
 "this" follow its whole citation, read past ranges, list members that are
 not references themselves (a code section such as "409A"), a repeated label
 ("and Section 2.01"), a parenthetical title ("(Orders)") and a word sharing
-the qualifier (", both of"). After a word sharing the qualifier other than
+the qualifier (", both of"), or when "thereof", "therein", "thereunder",
+"thereto" or "thereby" follows it. After a word sharing the qualifier other than
 "respectively", "of" and a pronoun (which, whom, us, you) or the parties ("the"
 or "such", at most two words, then Party or Parties in any case, followed by
 punctuation, the end of the text or a word such as "hereto", "hereby", "shall"
@@ -80,8 +82,9 @@ reference inside a parenthetical SHALL be found and linked by its own rules
 when the citation is outside any parentheses and the parenthetical holds no
 word that may name a document or person (a capitalised word other than
 Section, Article, Schedule, a Roman numeral, a one-letter word, a connective
-such as "See" or a word after "this", or a lower-case document noun such as
-"agreement"), and SHALL otherwise stay text ("(under the Credit Agreement, see
+such as "See" or a word after "this", a lower-case document noun such as
+"agreement", or "therein" and the like) in any of the citation's
+parentheticals, and SHALL otherwise stay text ("(under the Credit Agreement, see
 Section 1.01)", "(see Section 1.01 under the Credit Agreement)").
 The target SHALL be the `{% #id %}` heading, list item or run-in paragraph
 whose number, as create computes it for a REF field's cached result, equals
@@ -183,7 +186,7 @@ fields.
 - **GIVEN** "Section 2.01 or 2.02", "Section 2.01(a)(i), 2.01(a)(ii) or 2.02(a)(i)", "Article II or III" and "section 2.01 and 3.01", and such lists followed by "of" another document, a range, an undotted count, a code section and a number of another form
 - **WHEN** the source is linked and created
 - **THEN** every number of the first number's form SHALL be a field, the first one full or labelled, the others bare, with clause suffixes as suffixes
-- **AND** the lists of another document and the ranges SHALL stay text, a member of another form or followed by a unit ("percent", "%", "million") SHALL end what is linked, and the build SHALL pass and read as without the key
+- **AND** the lists of another document and the ranges SHALL stay text, a member of another form or followed by a unit ("percent", "%", "million", "kg") SHALL end what is linked, and the build SHALL pass and read as without the key
 
 #### Scenario: [SDX-MDOC-AUTOXREF-09] a body reference to the Section or Article it sits in is linked
 - **GIVEN** body text under the heading "Section 3.02 Further Assurances." reading "this Section 3.02", "this Article III", "Section 3.02(a)" and "this Section 3.02, each of the Parties shall"
@@ -195,7 +198,7 @@ fields.
 - **GIVEN** "Article II (other than Section 2.01, to the extent Sections 2.02 and 3.01 apply)", "Sections 2.01(a) and 2.02(a) (other than Section 2.01(a)(i), as limited in Section 3.01(c))", "Sections 2.01 (subject to Section 1.01) and 2.02", inner references of another document, and parentheticals followed by "of the Credit Agreement"
 - **WHEN** the source is linked and created
 - **THEN** the outer and inner references of this document SHALL each be a field, a reference inside the parenthetical falling between a list's numbers included
-- **AND** an inner reference of another document, in a parenthetical that holds a word that may name one ("under the Credit Agreement" before or after it, "under the credit agreement"), or after a citation that is itself in parentheses, SHALL stay text, one after "this Agreement" SHALL be linked, a citation whose parenthetical "of" another document follows SHALL stay text whole, and the build SHALL pass and read as without the key
+- **AND** an inner reference of another document, in a parenthetical that holds a word that may name one ("under the Credit Agreement" before or after it, "under the credit agreement", "therein", or "of the Credit Agreement" in a second parenthetical of the citation), or after a citation that is itself in parentheses, SHALL stay text, one after "this Agreement" SHALL be linked, a citation whose parenthetical "of" another document follows SHALL stay text whole, and the build SHALL pass and read as without the key
 
 #### Scenario: [SDX-MDOC-AUTOXREF-11] a comma clause after a citation names another document only when its object can be one
 - **GIVEN** "any waiver of Sections 2.01, 2.02, 3.01(e) and 3.02, each of the Parties hereby agrees", lists followed by "each of which", "any of whom", "all of the other parties hereto" and "either of such Parties", and lists followed by "both of the Credit Agreement", "each of the Credit Agreement", "respectively, of the Credit Agreement", "each of the Parties' Credit Agreements", "each of the Party Agreements", "all of Buyer and Seller", "each of these agreements", "each of those Credit Agreements", "any of them", "each of these,", "respectively, of these", "respectively, of which", "both of the third party supply agreements" and "thereof"
