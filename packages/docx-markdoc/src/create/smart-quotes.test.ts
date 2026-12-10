@@ -270,7 +270,8 @@ describe('Traceability: curly quotes from the style profile', () => {
       expect(smartQuoteMismatch(paragraph('"a"', `${mark}a${mark}`, '“a”'))).toBeUndefined();
       expect(smartQuoteMismatch(paragraph('"a"', `${mark}a${mark}`, '"a”'))).toMatchObject({ offset: 0, expected: '“', actual: '"' });
       expect(smartQuoteMismatch(paragraph('ab', 'ab', 'abc'))).toMatchObject({ offset: 2 });
-      expect(smartQuoteMismatch(paragraph('ab', 'a', 'ab'))).toMatchObject({ offset: 1, expected: '2 characters', actual: '1 characters marked' });
+      expect(smartQuoteMismatch(paragraph('ab', 'a', 'ab'))).toMatchObject({ offset: 1, expected: '2 characters', actual: '2 characters (1 marked)' });
+      expect(smartQuoteMismatch(paragraph('ab', 'a', 'abc'))).toMatchObject({ offset: 1, expected: '2 characters', actual: '3 characters (1 marked)' });
       // A quote the rule does not read (a literal's) must stay as projected; one right after a field reads a word.
       expect(smartQuoteMismatch(paragraph('"a"', '"a"', '“a”'))).toMatchObject({ offset: 0, expected: '"' });
       expect(smartQuoteMismatch(paragraph("('s", `(${mark}s`, '(’s', { fieldEnds: new Set([1]) }))).toBeUndefined();
@@ -304,6 +305,18 @@ describe('Traceability: curly quotes from the style profile', () => {
       });
       const found = await notesCheck(repeated, quiet.lowering.notes.settings, projectSourceText(repeated, { profile: PROFILE }), quiet.readback, planted, true);
       expect(found).toMatchObject({ passed: false, leak: { leakedParts: ['word/document.xml'] } });
+      // So is any other spelling of it than the document's own: one straight and one curly quote.
+      const mixed = await withPart(quiet.docx, 'word/document.xml', (document) => {
+        const body = elements(document, 'body')[0]!;
+        const paragraph = document.createElementNS(W, 'w:p');
+        const bookmark = document.createElementNS(W, 'w:bookmarkStart');
+        bookmark.setAttributeNS(W, 'w:id', '999');
+        bookmark.setAttributeNS(W, 'w:name', '"Displayed phrase here\u201d.');
+        paragraph.appendChild(bookmark);
+        body.insertBefore(paragraph, body.lastChild);
+      });
+      const mixedFound = await notesCheck(repeated, quiet.lowering.notes.settings, projectSourceText(repeated, { profile: PROFILE }), quiet.readback, mixed, true);
+      expect(mixedFound).toMatchObject({ passed: false, leak: { leakedParts: ['word/document.xml'] } });
     },
   );
 

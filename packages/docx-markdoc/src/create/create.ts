@@ -739,17 +739,20 @@ const foldQuotes = (value: string): string => value.replace(/[\u2018\u2019]/gu, 
 /**
  * The parts (by name) whose text, attribute values or raw XML hold one of `texts`. With `quotesFolded` (smart
  * quotes, #1801) both sides are searched with their curly quotes read as straight, so a note leaked with its quotes
- * curled, or not, is found either way.
+ * curled, or not, is found either way. Each of `shownSpellings`, text the document shows, is taken out of each part
+ * before it is searched, so only another spelling of it is found.
  */
-function leakingParts(parts: ReadonlyMap<string, string>, givenTexts: readonly string[], quotesFolded = false): string[] {
+function leakingParts(parts: ReadonlyMap<string, string>, givenTexts: readonly string[], quotesFolded = false, shownSpellings: readonly string[] = []): string[] {
   const leaked: string[] = [];
   const fold = quotesFolded ? foldQuotes : (value: string) => value;
   const texts = givenTexts.map(fold);
+  const strip = (value: string, forms: readonly string[]) => forms.reduce((out, form) => out.replaceAll(form, '\u0000'), value);
+  const rawForms = shownSpellings.flatMap((spelling) => [collapse(escapeXml(spelling)), spelling]);
   for (const [name, xml] of parts) {
     const views = partViews(xml);
-    const text = fold(views.text);
-    const attributes = fold(views.attributes);
-    const raw = fold(collapse(xml));
+    const text = fold(strip(views.text, shownSpellings));
+    const attributes = fold(strip(views.attributes, shownSpellings));
+    const raw = fold(strip(collapse(xml), rawForms));
     if (texts.some((secret) => text.includes(secret) || attributes.includes(secret) || raw.includes(collapse(escapeXml(secret))) || raw.includes(secret))) leaked.push(name);
   }
   return leaked;
@@ -934,7 +937,8 @@ export async function notesCheck(
   const isShown = (fragment: string): boolean => shown.includes(fragment);
   // Under smart quotes (#1801) a note's quotes are curled where it was written and a {% literal %} keeps its straight
   // ones, so a fragment the document shows with other quotes is shown in its words, and searching for it with quotes
-  // folded would find the document's own text. Such a fragment is searched for in its exact spelling instead.
+  // folded would find the document's own text. Such a fragment is searched for, with quotes folded, in each part with
+  // the spellings the document shows taken out: any other spelling of it is found.
   const shownFolded = smartQuotes ? foldQuotes(shown) : shown;
   const isRespelled = (fragment: string): boolean => smartQuotes && !isShown(fragment) && shownFolded.includes(foldQuotes(fragment));
   const droppedNotes = rendered.filter((note) => note.as === null).map(({ rationale }) => rationale.paragraphs.map(collapse).filter(Boolean));
@@ -943,12 +947,18 @@ export async function notesCheck(
   const respelled = fragments.filter(isRespelled);
   const secrets = fragments.filter((fragment) => !isShown(fragment) && !isRespelled(fragment));
   const checked = [...secrets, ...respelled];
+  const shownSpellings = [...new Set(respelled.flatMap((fragment) => {
+    const spellings: string[] = [];
+    const folded = foldQuotes(fragment);
+    for (let at = shownFolded.indexOf(folded); at !== -1; at = shownFolded.indexOf(folded, at + 1)) spellings.push(shown.slice(at, at + fragment.length));
+    return spellings;
+  }))];
   const shownTexts = fragments.length - checked.length;
   // A paragraph within rendered text has every sentence within it too, so such a note has nothing left to search.
   const fullyShownNotes = droppedNotes.filter((paragraphs) => paragraphs.every(isShown)).length;
   const parts = await packageParts(docx);
   const search = (from: ReadonlyMap<string, string>): string[] => {
-    const found = new Set([...(secrets.length === 0 ? [] : leakingParts(from, secrets, smartQuotes)), ...(respelled.length === 0 ? [] : leakingParts(from, respelled))]);
+    const found = new Set([...(secrets.length === 0 ? [] : leakingParts(from, secrets, smartQuotes)), ...(respelled.length === 0 ? [] : leakingParts(from, respelled, true, shownSpellings))]);
     return [...from.keys()].filter((name) => found.has(name));
   };
   const leakedParts = checked.length === 0 ? [] : search(parts);

@@ -251,8 +251,7 @@ export function smartQuoteMismatch(paragraph: SmartQuoteParagraph): SmartQuoteMi
   const { where, plain, marked, curled } = paragraph;
   if (plain.length !== curled.length || marked.length !== curled.length) {
     const shortest = Math.min(plain.length, marked.length, curled.length);
-    const diverged = plain.length !== curled.length ? `${curled.length} characters` : `${marked.length} characters marked`;
-    return { where, offset: shortest, expected: `${plain.length} characters`, actual: diverged };
+    return { where, offset: shortest, expected: `${plain.length} characters`, actual: `${curled.length} characters (${marked.length} marked)` };
   }
   const copied = new Uint8Array(curled.length);
   for (const [start, end] of paragraph.copied ?? []) copied.fill(1, Math.max(0, start), Math.min(curled.length, end));
