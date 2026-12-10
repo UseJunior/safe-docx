@@ -112,23 +112,23 @@ const ROMAN_RE = /[IVXLC]+/y;
  * range), ".digit", or a dash of any kind leading to another number or Roman
  * numeral (after a clause suffix, to another clause too).
  */
-const AFTER_NUMBER_RE = /[\p{L}\p{N}(\-\u2010-\u2013\u2212]|\.\d|[ \t\u00A0]*[\u2010-\u2015\u2212-][ \t\u00A0]*(?:\d|[IVXLC]+(?![\p{L}\p{N}]))/uy;
-const AFTER_CLAUSE_RE = /[\p{L}\p{N}(\-\u2010-\u2013\u2212]|\.\d|[ \t\u00A0]*[\u2010-\u2015\u2212-][ \t\u00A0]*(?:[\d(]|[IVXLC]+(?![\p{L}\p{N}]))/uy;
+const AFTER_NUMBER_RE = /[\p{L}\p{N}(\-\u2010-\u2013\u2212]|\.\d|[\p{Zs}\t]*[\u2010-\u2015\u2212-][\p{Zs}\t]*(?:\d|[IVXLC]+(?![\p{L}\p{N}]))/uy;
+const AFTER_CLAUSE_RE = /[\p{L}\p{N}(\-\u2010-\u2013\u2212]|\.\d|[\p{Zs}\t]*[\u2010-\u2015\u2212-][\p{Zs}\t]*(?:[\d(]|[IVXLC]+(?![\p{L}\p{N}]))/uy;
 /**
  * Between two numbers of a list: a comma, "and", "or" or "through", with any run of spaces, tabs, no-break spaces or
  * line breaks (a hard break reads as one) where one is shown.
  */
-const LIST_SEPARATOR_RE = /,[ \t\n\u00A0]+(?:(?:and|or)[ \t\n\u00A0]+)?|[ \t\n\u00A0]+(?:and|or|through)[ \t\n\u00A0]+/iy;
+const LIST_SEPARATOR_RE = /,[\s\p{Zs}]+(?:(?:and|or)[\s\p{Zs}]+)?|[\s\p{Zs}]+(?:and|or|through)[\s\p{Zs}]+/iyu;
 /** A label repeated before a later number of the citation ("Section 2.01 to Section 3"). */
-const LABEL_RE = /(?:Sections?|Articles?|Schedules?)[ \u00A0]/iy;
+const LABEL_RE = /(?:Sections?|Articles?|Schedules?)[\p{Zs}]/iuy;
 /**
  * A parenthetical after a number, such as its title ("Section 2.01 (Orders) of the Credit Agreement"), with balanced
  * parentheses nested up to three deep ("(Orders (Including Backorders))"), on one line. Each alternative starts with a
  * different character, so matching is linear.
  */
-const PARENTHETICAL_RE = /[ \t\n\u00A0]*\((?:[^()\n]|\((?:[^()\n]|\([^()\n]*\))*\))+\)/y;
+const PARENTHETICAL_RE = /[\s\p{Zs}]*\((?:[^()\n]|\((?:[^()\n]|\([^()\n]*\))*\))+\)/yu;
 /** Between the two ends of a range: "to" or a dash, spaced or not. */
-const RANGE_SEPARATOR_RE = /[ \t\n\u00A0]+to[ \t\n\u00A0]+|[ \t\n\u00A0]*[\u2010-\u2015\u2212-][ \t\n\u00A0]*/iy;
+const RANGE_SEPARATOR_RE = /[\s\p{Zs}]+to[\s\p{Zs}]+|[\s\p{Zs}]*[\u2010-\u2015\u2212-][\s\p{Zs}]*/iyu;
 /**
  * A list member that is a number though not one read as a reference: the end of a range ("1.02–1.03") or a code section
  * ("409A", "12AB": two digits or more and up to three capitals). A number with a word run on ("3M") is not one, so it
@@ -146,18 +146,18 @@ function isRangeWithTo(start: string, end: string, plural: boolean): boolean {
   return plural || !/^\d+$/u.test(end) || /^\d+$/u.test(start);
 }
 /** "of" after a reference, across any whitespace (a line break included), then "this" for a self-reference. */
-const OF_RE = /[ \t\n\u00A0]+of[ \t\n\u00A0]+/iy;
+const OF_RE = /[\s\p{Zs}]+of[\s\p{Zs}]+/iyu;
 const THIS_RE = /this(?![\p{L}\p{N}])/iuy;
 /**
  * A word sharing the qualifier between a list and its "of" ("Sections 1.01 and 1.02, both of the Credit Agreement",
  * "…, respectively, of the Code").
  */
-const SHARED_RE = /,?[ \t\n\u00A0]+(?:both|each|all|any|either|neither|respectively,?)(?=[ \t\n\u00A0]+of[ \t\n\u00A0])/iuy;
+const SHARED_RE = /,?[\s\p{Zs}]+(?:both|each|all|any|either|neither|respectively,?)(?=[\s\p{Zs}]+of[\s\p{Zs}])/iuy;
 /**
  * "thereof", "therein", "thereunder", "thereto" or "thereby" after a citation: of a document named before it, not this
  * one ("hereof" is this one).
  */
-const THEREOF_RE = /,?[ \t\n\u00A0]+there(?:of|in|under|to|by)(?![\p{L}\p{N}])/iuy;
+const THEREOF_RE = /,?[\s\p{Zs}]+there(?:of|in|under|to|by)(?![\p{L}\p{N}])/iuy;
 /**
  * What may follow a sharing word's "of" and name no document (#1824): a pronoun that names the references or persons,
  * never documents, standing alone ("each of which survives", "any of whom"; not "each of which agreements"; "them",
@@ -169,12 +169,12 @@ const THEREOF_RE = /,?[ \t\n\u00A0]+there(?:of|in|under|to|by)(?![\p{L}\p{N}])/i
  * name documents. Linear: the words, the spaces and the noun start with different characters and the repetition is
  * bounded.
  */
-const CLAUSE_FOLLOWER = String.raw`(?:(?=[ \t\u00A0]*(?:[,;:.)]|$))|(?=[ \t\n\u00A0]+(?:hereto|hereby|hereunder|herein|shall|will|may|must|can|cannot|would|should|could|agrees?|acknowledges?|represents?|warrants?|covenants?|consents?|waives?|survives?|remains?|continues?|applies|apply|governs?|is|are|was|were|has|have|had|does|do)(?![\p{L}\p{M}\p{N}])))`;
+const CLAUSE_FOLLOWER = String.raw`(?:(?=[\p{Zs}\t]*(?:[,;:.)]|$))|(?=[\s\p{Zs}]+(?:hereto|hereby|hereunder|herein|shall|will|may|must|can|cannot|would|should|could|agrees?|acknowledges?|represents?|warrants?|covenants?|consents?|waives?|survives?|remains?|continues?|applies|apply|governs?|is|are|was|were|has|have|had|does|do)(?![\p{L}\p{M}\p{N}])))`;
 /** The words that may stand between "the" or "such" and the parties: a document's name may not ("the Charter Party"). */
 const PARTY_MODIFIERS = ['other', 'respective', 'applicable', 'relevant', 'affected', 'remaining', 'defaulting', 'non-defaulting', 'breaching', 'non-breaching', 'indemnified', 'indemnifying', 'receiving', 'disclosing', 'contracting']
   .flatMap((word) => [word, word[0]!.toUpperCase() + word.slice(1), word.toUpperCase()])
   .join('|');
-const NON_DOCUMENT_RE = new RegExp(String.raw`(?:which|whom|us|you|WHICH|WHOM)` + CLAUSE_FOLLOWER + String.raw`|(?:[Tt]he|THE|[Ss]uch|SUCH)[ \t\n\u00A0]+(?:(?:` + PARTY_MODIFIERS + String.raw`)[ \t\n\u00A0]+){0,2}(?:[Pp]arties|[Pp]arty|PARTIES|PARTY)` + CLAUSE_FOLLOWER, 'uy');
+const NON_DOCUMENT_RE = new RegExp(String.raw`(?:which|whom|us|you|WHICH|WHOM)` + CLAUSE_FOLLOWER + String.raw`|(?:[Tt]he|THE|[Ss]uch|SUCH)[\s\p{Zs}]+(?:(?:` + PARTY_MODIFIERS + String.raw`)[\s\p{Zs}]+){0,2}(?:[Pp]arties|[Pp]arty|PARTIES|PARTY)` + CLAUSE_FOLLOWER, 'uy');
 
 /**
  * Whether a citation ending at `at` names another document: "of" and anything but "this" follow it, past a
@@ -209,12 +209,15 @@ function numberForm(number: string): string {
  * or III", #1824): a number of the same form, dotted or Roman. An undotted count is not ("Section 2.01 and 2 other
  * parties", "Section 2 and 3 days"): which list it would join is not clear enough, and a wrong link is worse than text.
  */
-function joinsSingularList(first: string, next: FoundNumber, text: string, separator: string): boolean {
+function joinsSingularList(first: string, next: FoundNumber, text: string, separator: string): 'member' | 'other' | 'value' {
   const form = numberForm(first);
   // "and" before a bare decimal may join two clauses or two operands ("Section 2.01 and 2.02 is the maximum", "the
   // greater of the factor under Section 2.01 and 2.02"); a clause part or a Roman numeral is never a quantity.
-  if (form !== 'roman' && !next.number.includes('(') && /and/iu.test(separator) && !/or/iu.test(separator)) return false;
-  return form !== 'decimal0' && form === numberForm(next.number) && sticky(LIST_MEMBER_END_RE, text, next.end) !== undefined;
+  if (form !== 'roman' && !next.number.includes('(') && /and/iu.test(separator) && !/or/iu.test(separator)) return 'other';
+  if (form === 'decimal0' || form !== numberForm(next.number)) return 'other';
+  // A member of the list's form followed by anything else may be a value with a unit, and so may the members before it
+  // ("Section 2.01 or 2.02 or 2.03 percent"): the whole list after the first number stays text.
+  return sticky(LIST_MEMBER_END_RE, text, next.end) !== undefined ? 'member' : 'value';
 }
 
 /**
@@ -250,7 +253,7 @@ const QUALIFIER_WORDS = new Set(['other', 'than', 'subject', 'to', 'see', 'also'
  * side). A word in capitals of two letters or more that is not a
  * Roman numeral, a reference word or a short function word counts too ("the MSA", "the CREDIT FACILITY").
  */
-const DOCUMENT_NOUN_RE = /(?<![\p{L}\p{M}\p{N}_])(?<!(?<![\p{L}\p{M}\p{N}_])(?:[Tt]his|THIS)[\s\p{Zs}]+)(?:(?:[Aa]greements?|AGREEMENTS?|[Cc]ontracts?|CONTRACTS?|[Ii]ndentures?|INDENTURES?|[Ss]tatutes?|STATUTES?|[Rr]egulations?|REGULATIONS?|[Ll]eases?|LEASES?|[Cc]harters?|CHARTERS?|[Bb]y-?[Ll]aws|BY-?LAWS|[Ff]acilit(?:y|ies)|FACILIT(?:Y|IES)|[Tt]reat(?:y|ies)|TREAT(?:Y|IES))|(?:Documents?|DOCUMENTS?|Instruments?|INSTRUMENTS?|Deeds?|DEEDS?|Polic(?:y|ies)|POLIC(?:Y|IES)|Certificates?|CERTIFICATES?|Amendments?|AMENDMENTS?|Conventions?|CONVENTIONS?|Guidelines?|GUIDELINES?|Protocols?|PROTOCOLS?|Acts?|ACTS?|Codes?|CODES?|Plans?|PLANS?|Notes|NOTES|Terms|TERMS|Conditions|CONDITIONS|Rules|RULES|Standards|STANDARDS|Specifications?|SPECIFICATIONS?|Exhibits?|Annex(?:es)?|Appendix|Appendices|Attachments?|Addend(?:um|a)|Riders?|Supplements?|Letters?|Memorand(?:um|a)|Rule|Title|Statements?|Orders?|Notices?|Schedules?|SCHEDULES?|Debentures?|Constitutions?|Articles[\s\p{Zs}]+of[\s\p{Zs}]+(?:\p{Lu}[\p{L}\p{M}]*|Association|Incorporation)|Treaties|Ordinances?|Guarant(?:ee|ees|y|ies)|Confirmations?|Bonds?|Mortgages?|Pledges?|Licen[cs]es?|Permits?|Ordinances?|Directives?|Decrees?|Judgments?|Awards?|Prospectus(?:es)?|Invoices?|Reports?|Forms?|Warrants?|Waivers?|Consents?|Resolutions?)|(?!(?:[IVXLC]+|SECTIONS?|ARTICLES?|SCHEDULES?|AND|OR|NOR|THE|OF|TO|IN|ON|AT|BY|FOR|AS|IS|ARE|BE|NO|NOT|ANY|ALL|EACH|THIS|THAT|SUCH|WITH|FROM|HEREOF|HEREIN|HERETO|HEREUNDER)(?![\p{L}\p{M}\p{N}]))\p{Lu}{2,})(?![\p{L}\p{M}\p{N}])/u;
+const DOCUMENT_NOUN_RE = /(?<![\p{L}\p{M}\p{N}_])(?<!(?<![\p{L}\p{M}\p{N}_])(?:[Tt]his|THIS)[\s\p{Zs}]+)(?:(?:[Aa]greements?|AGREEMENTS?|[Cc]ontracts?|CONTRACTS?|[Ii]ndentures?|INDENTURES?|[Ss]tatutes?|STATUTES?|[Rr]egulations?|REGULATIONS?|[Ll]eases?|LEASES?|[Cc]harters?|[Dd]eeds?|DEEDS?|CHARTERS?|[Bb]y-?[Ll]aws|BY-?LAWS|[Ff]acilit(?:y|ies)|FACILIT(?:Y|IES)|[Tt]reat(?:y|ies)|TREAT(?:Y|IES))|(?:Documents?|DOCUMENTS?|Instruments?|INSTRUMENTS?|Deeds?|DEEDS?|Polic(?:y|ies)|POLIC(?:Y|IES)|Certificates?|CERTIFICATES?|Amendments?|AMENDMENTS?|Conventions?|CONVENTIONS?|Guidelines?|GUIDELINES?|Protocols?|PROTOCOLS?|Acts?|ACTS?|Codes?|CODES?|Plans?|PLANS?|Notes|NOTES|Terms|TERMS|Conditions|CONDITIONS|Rules|RULES|Standards|STANDARDS|Specifications?|SPECIFICATIONS?|Exhibits?|Annex(?:es)?|Appendix|Appendices|Attachments?|Addend(?:um|a)|Riders?|Supplements?|Letters?|Memorand(?:um|a)|Rule|Title|Statements?|Orders?|Notices?|Schedules?|SCHEDULES?|Debentures?|Constitutions?|Articles[\s\p{Zs}]+of[\s\p{Zs}]+(?:\p{Lu}[\p{L}\p{M}]*|Association|Incorporation)|Treaties|Ordinances?|Guarant(?:ee|ees|y|ies)|Confirmations?|Bonds?|Mortgages?|Pledges?|Licen[cs]es?|Permits?|Ordinances?|Directives?|Decrees?|Judgments?|Awards?|Prospectus(?:es)?|Invoices?|Reports?|Forms?|Warrants?|Waivers?|Consents?|Resolutions?)|(?!(?:[IVXLC]+|SECTIONS?|ARTICLES?|SCHEDULES?|AND|OR|NOR|THE|OF|TO|IN|ON|AT|BY|FOR|AS|IS|ARE|BE|NO|NOT|ANY|ALL|EACH|THIS|THAT|SUCH|WITH|FROM|HEREOF|HEREIN|HERETO|HEREUNDER)(?![\p{L}\p{M}\p{N}]))\p{Lu}{2,})(?![\p{L}\p{M}\p{N}])/u;
 
 /** A run of spaces and punctuation, or a word, in a parenthetical; anything else (a digit, a quote) ends the read. */
 const QUALIFIER_TOKEN_RE = /[ \t\n\u00A0,;:()]+|([\p{L}\p{M}]+)/uy;
@@ -307,7 +310,7 @@ function namesDocument(text: string): boolean {
     const name = /^\p{Lu}/u.test(word) && !NOT_NAME_WORD_RE.test(word);
     if (!name || !joined) run = 0;
     if (name) {
-      if (run === 0) afterThis = /(?:^|[^\p{L}])(?:this|This|THIS)[ \t\u00A0]+$/u.test(text.slice(Math.max(0, match.index - 6), match.index));
+      if (run === 0) afterThis = /(?:^|[^\p{L}])(?:this|This|THIS)[\p{Zs}\t]+$/u.test(text.slice(Math.max(0, match.index - 6), match.index));
       run += 1;
       if (run >= 2 && !afterThis) return true;
     }
@@ -496,9 +499,12 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
           }
           if (linkable) numbers.pop();
           linkable = false;
-        } else if (!next || (!plural && (!joinsSingularList(first.number, next, text, separator) || (/,/u.test(separator) && /and|or/iu.test(separator) && !serial)))) linkable = false;
-        else if (linkable) {
-          if (/^,[ \t\n\u00A0]+$/u.test(separator)) serial = true;
+        } else if (!next || (!plural && (joinsSingularList(first.number, next, text, separator) !== 'member' || (/,/u.test(separator) && /and|or/iu.test(separator) && !serial)))) {
+          // A value with a unit takes the members before it with it ("Section 2.01 or 2.02 or 2.03 percent").
+          if (next && !plural && linkable && joinsSingularList(first.number, next, text, separator) === 'value') coordinated = 1;
+          linkable = false;
+        } else if (linkable) {
+          if (/^,[\s\p{Zs}]+$/u.test(separator)) serial = true;
           numbers.push(next);
           if (/and|or|through/iu.test(separator)) coordinated = numbers.length;
         }
@@ -530,7 +536,7 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
         for (const parenthetical of parentheticals) {
           const last = guards[guards.length - 1];
           if (last && parenthetical.start < last.end) continue;
-          if (last && /^[ \t\n\u00A0]*$/u.test(text.slice(last.end, parenthetical.start)) && guards.length - 1 >= guard) last.end = parenthetical.end;
+          if (last && /^[\s\p{Zs}]*$/u.test(text.slice(last.end, parenthetical.start)) && guards.length - 1 >= guard) last.end = parenthetical.end;
           else guards.push({ ...parenthetical });
         }
         if (guard < guards.length && guards[guard]!.start > match.index) innerFrom = guards[guard]!.start;
@@ -660,7 +666,7 @@ export function planAutoCrossReferences(references: readonly AutoReferenceText[]
       // the field. A tag that would be the whole text ("Section 2.01(a)" alone in a paragraph) would stand on its own line,
       // where Markdoc reads it as a block tag, so there the suffix stays text after the field and keeps it inline.
       const suffix = found.number.slice(prefix.length);
-      const whole = (start: number) => /^[ \t\n\u00A0]*$/u.test(scanned.text.slice(0, start)) && /^[ \t\n\u00A0]*$/u.test(scanned.text.slice(found.end));
+      const whole = (start: number) => /^[\s\p{Zs}]*$/u.test(scanned.text.slice(0, start)) && /^[\s\p{Zs}]*$/u.test(scanned.text.slice(found.end));
       const forms = fields.flatMap(({ start, attributes }) => [
         ...(suffix === '' || whole(start) ? [] : [{ start, end: found.end, tag: xrefTag(target.id, `${attributes} suffix="${suffix}"`) }]),
         { start, end: prefixEnd, tag: xrefTag(target.id, attributes) },

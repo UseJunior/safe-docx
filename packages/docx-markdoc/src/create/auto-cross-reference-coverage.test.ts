@@ -176,6 +176,9 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
       );
       expect(autoCrossReferencedSource(agreement(['Under Section 2.01 or 2.02  \n bps are added.'])).source).toContain('Under {% xref to="s-2-01" /%} or 2.02  \n bps are added.');
       expect(autoCrossReferencedSource(agreement(['Under Section 2.01 or 2.02 :  \n1 is the ratio.'])).source).toContain('Under {% xref to="s-2-01" /%} or 2.02 :  \n1 is the ratio.');
+      expect(linked('The rate is as set out in Section 2.01 or 2.02 or 2.03 percent, as elected.')).toBe('The rate is as set out in {% xref to="s-2-01" /%} or 2.02 or 2.03 percent, as elected.');
+      expect(linked('Article II (including Section 1.01)\u202Fthereof survives; Section 2.01 or 2.02\u202Fof those apply.')).toBe('Article II (including Section 1.01)\u202Fthereof survives; Section 2.01 or 2.02\u202Fof those apply.');
+      expect(linked('Under the trust deed, Article II (including Section 1.01) survives repayment.')).toBe('Under the trust deed, Article {% xref to="art-2" number="bare" /%} (including Section 1.01) survives repayment.');
       expect(linked('The ratio is that prescribed by Section 2.01 or 2.02 :\u202F1, whichever is higher.')).toBe('The ratio is that prescribed by {% xref to="s-2-01" /%} or 2.02 :\u202F1, whichever is higher.');
       const created = await buildsAsTyped(agreement(['Under Section 2.01 or 2.02; as set out in Section 2.01(a)(i), 2.01(a)(ii) or 2.02(a)(i); Article II or III.']));
       expect(await referenceFields(created.docx)).toEqual([['s_2_01', 'Section 2.01'], ['s_2_02', '2.02'], ['s_2_01', 'Section 2.01'], ['s_2_01', '2.01'], ['s_2_02', '2.02'], ['art_2', 'II'], ['art_3', 'III']]);

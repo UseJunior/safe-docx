@@ -60,7 +60,9 @@ followed by anything but punctuation, the end of the text or a word known to
 follow a citation ("and", "or", "of", …; "applies" only before punctuation,
 "to", "only", "equally" or "mutatis"; not an auxiliary such as
 "shall", after which the number may be a clause's subject, and a comma only
-before a number, such a word or a known "as" phrase such as "as applicable")
+before a number, such a word or a known "as" phrase such as "as applicable";
+a member of the list's form followed by anything else SHALL also leave the
+members before it as text, "Section 2.01 or 2.02 or 2.03 percent")
 SHALL end what is
 linked, only the numbers up to the last one joined by "and", "or" or "through"
 SHALL be linked ("Section 2.01, 2.02 is the rate" links 2.01 only), ", or" and

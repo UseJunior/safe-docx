@@ -886,7 +886,9 @@ word checks hold the fields to the source as for a hand-written xref.
   `equally` or `mutatis`), and a comma only before a number,
   such a word or a known `as` phrase (`, as applicable`, `, as amended`);
   anything else may make it a quantity or a value (`Section 2.01 or 2.02,
-  if no multiplier is specified`, `…, as a fixed fallback`), or after
+  if no multiplier is specified`, `…, as a fixed fallback`, and with it
+  the members before it: `Section 2.01 or 2.02 or 2.03 percent` links
+  Section 2.01 only), or after
   an auxiliary such as `shall` the subject of a clause of its own, so
   `Section 2.01 and 2.02 percent`, `… 2.02%`, `… 2.02:1`, `… 2.02 : 1` and
   `… 2.02 kg of resin` link Section 2.01 only. A list joined only by
