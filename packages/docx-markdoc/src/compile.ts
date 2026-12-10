@@ -671,7 +671,7 @@ function directRunPropertySignature(run: Element): string {
 
 /**
  * The paragraph an edit or a formatting source names, if compile can work in
- * it. Fields and hyperlinks still close the whole paragraph. An inline
+ * it. Fields (complex or simple) and hyperlinks still close the whole paragraph. An inline
  * content control does not: it is an opaque atom the edit must leave alone
  * (see `assertContentControlHunks`), unless it is nested in another inline
  * container, where text cannot be placed beside it.
@@ -682,7 +682,7 @@ function directRunPropertySignature(run: Element): string {
 function assertAdmittedStructure(document: DocxDocument, id: string): Element {
   const paragraph = document.getParagraphElementById(id);
   if (!paragraph) throw new DocxMarkdocError('MISSING_ANCHOR', `Paragraph ${id} was not found.`);
-  const unsupportedDescendants = new Set(['fldChar', 'instrText', 'hyperlink']);
+  const unsupportedDescendants = new Set(['fldChar', 'instrText', 'fldSimple', 'hyperlink']);
   const encountered = Array.from(paragraph.getElementsByTagName('*'))
     .map((element) => element.localName)
     .filter((name) => unsupportedDescendants.has(name));
