@@ -66,7 +66,7 @@ edited DOCX shows.
 #### Scenario: [SDX-MDOC-SMARTQ-02] without smartQuotes the text is written as typed, and invalid values fail closed
 - **GIVEN** the same source without `typography`, with `{}` and with `{"smartQuotes": false}`, and invalid values (`true`, `null`, an unknown key, `"yes"`, `null` for `smartQuotes`)
 - **WHEN** each is created, and each invalid value is also linted
-- **THEN** the three builds SHALL be byte-identical, with the same certificate, straight quotes and no `smartQuotes` check
+- **THEN** the three builds SHALL be byte-identical, with the same certificate (apart from `profileSha256` when the profile is read from a file, which hashes its bytes), straight quotes and no `smartQuotes` check
 - **AND** every invalid value SHALL fail with `INVALID_CREATION_PROFILE`, and a source holding U+E000, typed or as an entity, SHALL build and pass under `smartQuotes`
 
 #### Scenario: [SDX-MDOC-SMARTQ-03] verification catches quotes not curled by the rule
