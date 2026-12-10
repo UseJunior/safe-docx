@@ -24,13 +24,14 @@ import Markdoc, { type Node as MarkdocNode } from '@markdoc/markdoc';
 import JSZip from 'jszip';
 import { parseXml } from '@usejunior/docx-core';
 import { autoCrossReferenceEdits, type CreationLowering } from './lower.js';
-import { noteRendering, readSourceNotes } from './notes.js';
+import { noteRendering, rationaleTag, readSourceNotes } from './notes.js';
 import { emphasisFormatsOf, type CreationEmphasisFormat, type CreationProfile } from './profile.js';
 import { buildSourceMap, mapSourceParagraph, type AutoReferenceSpan, type SourceHolder, type SourcePiece } from './pull-source.js';
 import { readPullDocx, runFormatSignature, type PullParagraph } from './pull-docx.js';
 import { removeIgnorableTags } from './ignorable-tags.js';
 import { resolveLiteralHeadingNumbers } from './heading-literals.js';
 import { curlSourceQuotes, smartQuotesOn } from './smart-quotes.js';
+import { soleInlineTag } from './validate.js';
 
 export type EmphasisFormatsMismatch = { story: 'body' | 'footnote'; paragraph: number; text: string; expected: string; actual: string };
 
@@ -157,12 +158,13 @@ type Tally = {
 function compareParagraph(
   pieces: readonly SourcePiece[], holders: readonly SourceHolder[], read: PullParagraph, offset: number, styles: StyleFlags,
   formats: { strong: CreationEmphasisFormat; emphasis: CreationEmphasisFormat }, where: Pick<EmphasisFormatsMismatch, 'story' | 'paragraph'>, tally: Tally,
+  expectedOf: (piece: SourcePiece) => Flags = (piece) => expectedFormat(piece.holder, holders, formats),
 ): boolean {
   let compared = false;
   let first: EmphasisFormatsMismatch | undefined;
   for (const piece of pieces) {
     if (piece.kind !== 'text' || piece.end <= piece.start) continue;
-    const expected = expectedFormat(piece.holder, holders, formats);
+    const expected = expectedOf(piece);
     if (Object.keys(expected).length === 0) continue;
     for (let at = piece.start + offset; at < piece.end + offset; at += 1) {
       // White space shows no formatting: Word and the build may set it either way at a run's edge.
@@ -185,8 +187,18 @@ function sourceFootnotes(ast: MarkdocNode, lowering: CreationLowering): Array<{ 
   const settings = lowering.notes.settings;
   const notes = readSourceNotes(ast);
   const definitions = new Map<string, MarkdocNode>();
-  for (const child of ast.children) if (child.type === 'tag' && child.tag === 'footnote' && typeof child.attributes.id === 'string') definitions.set(child.attributes.id, child);
-  const paragraphsOf = (tag: MarkdocNode | undefined): MarkdocNode[] | undefined => (tag && tag.children.length > 0 && tag.children.every((child) => child.type === 'paragraph') ? tag.children : undefined);
+  // A block tag, or one written on one line, which parses as a paragraph holding only it.
+  const tagOf = (node: MarkdocNode): MarkdocNode | undefined => (node.type === 'tag' ? node : soleInlineTag(node));
+  for (const child of ast.children) {
+    const tag = tagOf(child);
+    if (tag?.tag === 'footnote' && typeof tag.attributes.id === 'string') definitions.set(tag.attributes.id, tag);
+  }
+  // A tag's paragraphs, or the tag itself when its content is written on its line (one paragraph).
+  const paragraphsOf = (tag: MarkdocNode | undefined): MarkdocNode[] | undefined => {
+    if (!tag || tag.children.length === 0) return undefined;
+    if (tag.children.every((child) => child.type === 'paragraph')) return tag.children;
+    return tag.children.some((child) => child.type === 'paragraph') ? undefined : [tag];
+  };
   const out: Array<{ paragraphs: MarkdocNode[] | undefined; leadIn: boolean }> = [];
   const walk = (node: MarkdocNode): void => {
     if (node.type === 'tag' && (node.tag === 'footnote' || node.tag === 'rationale')) return;
@@ -199,8 +211,9 @@ function sourceFootnotes(ast: MarkdocNode, lowering: CreationLowering): Array<{ 
     const anchor = node.type === 'tag' && node.tag === 'ntd' ? notes.anchors.find((candidate) => candidate.node === node) : undefined;
     for (const rationale of anchor?.rationales ?? []) {
       if (noteRendering(rationale, settings) !== 'footnote') continue;
-      // Its paragraphs with text, as the footnote renders them.
-      const paragraphs = paragraphsOf(rationale.node)?.filter((paragraph) => /\S/u.test(Markdoc.format(paragraph)));
+      // Its paragraphs with text, as the footnote renders them (see `rationaleParagraphs`).
+      const tag = rationaleTag(rationale.node);
+      const paragraphs = paragraphsOf(tag)?.filter((paragraph) => paragraph === tag || /\S/u.test(Markdoc.format(paragraph)));
       out.push({ paragraphs: paragraphs && paragraphs.length === rationale.inlines.length ? paragraphs : undefined, leadIn: settings.leadIn !== '' });
     }
   };
@@ -266,11 +279,9 @@ export async function emphasisFormatsCheck(source: string, profile: CreationProf
           unmapped(markupOf(node));
           return;
         }
-        // The lead-in shows its own style whatever strong and emphasis set: it is read as the `{% b %}` and `{% i %}` it is written with.
-        const holders: SourceHolder[] = [{ id: 0, parent: null, kind: 'root', start: 0, end: 0 }];
-        for (const kind of [...(leadInBold ? ['b' as const] : []), ...(leadInItalic ? ['i' as const] : [])]) holders.push({ id: holders.length, parent: holders.length - 1, kind, start: 0, end: 0 });
-        const piece: SourcePiece = { kind: 'text', text: leadIn, start: 0, end: leadIn.length, holder: holders.length - 1 };
-        compared = compareParagraph([piece], holders, paragraph, offset, styles, formats, { story: 'footnote', paragraph: index + 1 }, tally);
+        // The lead-in shows its own style, bold and italic each on or off, whatever strong and emphasis set.
+        const piece: SourcePiece = { kind: 'text', text: leadIn, start: 0, end: leadIn.length, holder: 0 };
+        compared = compareParagraph([piece], [], paragraph, offset, styles, formats, { story: 'footnote', paragraph: index + 1 }, tally, () => ({ bold: leadInBold, italic: leadInItalic }));
         offset += leadIn.length + 1;
       }
       const mapped = mapSourceParagraph(text, node, { text: paragraph.text.slice(offset), crossReferences: paragraph.crossReferences }, autoReferences, smartQuotes, options);

@@ -142,7 +142,7 @@ const NO_ANCHOR_INSIDE = new Set(['footnote', 'fill', 'literal', 'tc', 'xref', '
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/u;
 
 /** The rationale tag a top-level node stands for: the block itself, or a paragraph whose only content is one. */
-function rationaleTag(node: MarkdocNode): MarkdocNode | undefined {
+export function rationaleTag(node: MarkdocNode): MarkdocNode | undefined {
   if (node.type === 'tag' && node.tag === 'rationale') return node;
   if (node.type !== 'paragraph') return undefined;
   const inline = node.children.length === 1 && node.children[0]!.type === 'inline' ? node.children[0]! : undefined;

@@ -172,6 +172,15 @@ function matchAt(source: string, start: number, content: string, limit: number, 
 /** A unit of a top-level block that renders one read-back paragraph. */
 const NO_TAGS: ReadonlySet<string> = new Set();
 
+/** The marker that opens a paragraph of each kind in the source, before its text. */
+const BLOCK_MARKERS: Partial<Record<SourceParagraphKind, RegExp>> = {
+  title: /^[ \t]*#{1,6}[ \t]+/u,
+  heading: /^[ \t]*#{1,6}[ \t]+/u,
+  'list-item': /^[ \t]*(?:>[ \t]?)*[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+/u,
+  quote: /^[ \t]*(?:>[ \t]?)+[ \t]*/u,
+  'table-cell': /^[ \t]*[-*+][ \t]+/u,
+};
+
 type ParagraphUnit = {
   kind: SourceParagraphKind;
   children: MarkdocNode[];
@@ -278,9 +287,11 @@ function mapUnit(source: string, unit: ParagraphUnit, built: BuiltParagraph, aut
   const tags = tagRegions(source, regionStart, regionEnd);
   const pieces: SourcePiece[] = [];
   const holders: SourceHolder[] = [{ id: 0, parent: null, kind: 'root', start: 0, end: 0 }];
-  // The block's own marker before its text (`## `, `- `, `1. `, `> `, a table cell's `* `), so markup that opens the
-  // text (`- **Term**`, `## {% b %}Term{% /b %}`) is found where its node is.
-  let cursor = regionStart + /^[ \t]*(?:>[ \t]?|(?:#{1,6}|[-*+]|\d{1,9}[.)])[ \t]+)*/u.exec(source.slice(regionStart, regionEnd))![0].length;
+  // The block's own marker before its text (a heading's `## `, a list item's `- ` or `1. `, a quote's `> `, a table
+  // cell's `* `), and only that one, so markup that opens the text (`- **Term**`, `## {% b %}Term{% /b %}`) is found
+  // where its node is and text that looks like a marker (`## 1. Term`) stays text.
+  const marker = BLOCK_MARKERS[unit.kind];
+  let cursor = regionStart + (marker ? marker.exec(source.slice(regionStart, regionEnd))?.[0].length ?? 0 : 0);
   let text = '';
   let crossReference = 0;
   const trimmed = trimmedTextNode(unit.trim);
@@ -487,12 +498,15 @@ function mapRunIn(source: string, heading: ParagraphUnit, body: ParagraphUnit, b
 }
 
 /**
- * Map one paragraph node of the source (a footnote's or a note to draft's paragraph) onto a read-back paragraph, or
- * say why it does not map. `source` must be the text `node` was parsed from.
+ * Map one paragraph node of the source (a footnote's or a note to draft's paragraph, or the tag itself when its
+ * content is written on the tag's line) onto a read-back paragraph, or say why it does not map. `source` must be the
+ * text `node` was parsed from.
  */
 export function mapSourceParagraph(source: string, node: MarkdocNode, built: BuiltParagraph, autoReferences: readonly AutoReferenceSpan[] = [], smartQuotes = false, options: MapOptions = {}): { pieces: SourcePiece[]; holders: SourceHolder[] } | { problem: string } {
   try {
-    const { pieces, holders } = mapUnit(source, { kind: 'body', children: node.children, lines: nodeLines(node) }, built, autoReferences, smartQuotes, options);
+    // A tag written on one line (`{% footnote id="f1" %}Text.{% /footnote %}`): its text sits between the tags.
+    const unit: ParagraphUnit = { kind: 'body', children: node.children, lines: nodeLines(node), ...(node.type === 'tag' ? { inlineTag: true } : {}) };
+    const { pieces, holders } = mapUnit(source, unit, built, autoReferences, smartQuotes, options);
     return { pieces, holders };
   } catch (error) {
     if (!(error instanceof MapFailure)) throw error;

@@ -234,7 +234,34 @@ describe('Traceability: emphasis formats and bold and italic tags', () => {
         for (const element of elements(run, local)) element.parentNode!.removeChild(element);
       });
       expect(await emphasisFormatsCheck(runIn, resolveCreationProfile(runInProfile), runInProfile, ran.lowering, await strip('word/document.xml', 'Notices', 'u'))).toMatchObject({ passed: false, mismatches: [{ story: 'body', text: 'Notices' }] });
-      expect(await emphasisFormatsCheck(runIn, resolveCreationProfile(runInProfile), runInProfile, ran.lowering, await strip('word/footnotes.xml', 'Note to Draft:', 'b'))).toMatchObject({ passed: false, mismatches: [{ story: 'footnote', text: 'Note to Draft:', expected: 'bold', actual: 'not bold' }] });
+      expect(await emphasisFormatsCheck(runIn, resolveCreationProfile(runInProfile), runInProfile, ran.lowering, await strip('word/footnotes.xml', 'Note to Draft:', 'b'))).toMatchObject({ passed: false, mismatches: [{ story: 'footnote', text: 'Note to Draft:', expected: 'bold not italic', actual: 'not bold not italic' }] });
+      // A footnote and a note written on their tag's line, and a lead-in given formatting its style does not set.
+      const oneLine = '# T\n\nAll {% ntd id="n" %}notices{% /ntd %} in writing.{% fnref id="f1" /%}\n\n{% rationale for="n" visibility="external-facing" %}A **firm** note.{% /rationale %}\n\n{% footnote id="f1" %}The **note** text.{% /footnote %}\n';
+      for (const noteLeadInStyle of ['plain', 'italic', 'bold'] as const) {
+        const input = { ...PROFILE, noteLeadInStyle };
+        const resolved = resolveCreationProfile(input);
+        const one = await createDocumentFromMarkdoc(oneLine, { profile: input, notes: { mode: 'footnotes' } });
+        expect(one.certificate.checks.emphasisFormats, noteLeadInStyle).toMatchObject({ passed: true, footnoteParagraphs: 2, unmappedParagraphs: 0, unverifiedParagraphs: 0 });
+        const change = (text: string, change: (document: Document, rPr: Element) => void) => withPart(one.docx, 'word/footnotes.xml', (document) => {
+          // A plain lead-in shares its run with the text after it.
+          const run = elements(document, 'r').find((candidate) => elements(candidate, 't').some((t) => (t.textContent ?? '').startsWith(text)))!;
+          let rPr = elements(run, 'rPr')[0];
+          if (!rPr) {
+            rPr = document.createElementNS(W, 'w:rPr');
+            run.insertBefore(rPr, run.firstChild);
+          }
+          change(document, rPr);
+        });
+        const removeUnderline = (_document: Document, rPr: Element) => { for (const u of elements(rPr, 'u')) rPr.removeChild(u); };
+        expect(await emphasisFormatsCheck(oneLine, resolved, input, one.lowering, await change('note', removeUnderline))).toMatchObject({ passed: false, mismatches: [{ story: 'footnote', text: 'note' }] });
+        expect(await emphasisFormatsCheck(oneLine, resolved, input, one.lowering, await change('firm', removeUnderline))).toMatchObject({ passed: false, mismatches: [{ story: 'footnote', text: 'firm' }] });
+        const flip = noteLeadInStyle === 'bold' ? 'i' : 'b';
+        const toggled = await change('Note to Draft:', (document, rPr) => {
+          for (const element of elements(rPr, flip)) rPr.removeChild(element);
+          rPr.insertBefore(document.createElementNS(W, `w:${flip}`), rPr.firstChild);
+        });
+        expect(await emphasisFormatsCheck(oneLine, resolved, input, one.lowering, toggled), noteLeadInStyle).toMatchObject({ passed: false, mismatches: [{ story: 'footnote', text: 'Note to Draft:' }] });
+      }
     },
   );
 
@@ -286,6 +313,14 @@ describe('Traceability: emphasis formats and bold and italic tags', () => {
       expect(addedPulled).toMatchObject({ complete: true, diagnostics: [] });
       expect(addedPulled.pulledSource).toContain('New {% b %}bold{% /b %} and {% u %}lined{% /u %} words.');
       // Under the house style the same paragraph writes bold as **.
+      // A heading whose text starts like a list marker keeps it as text: an edit to it pulls.
+      const numbered = '# T\n\n## 1. Word\n';
+      const numberedBase = await createDocumentFromMarkdoc(numbered, { profile: PROFILE });
+      const renamed = await withPart(numberedBase.docx, 'word/document.xml', (document) => {
+        const t = elements(document, 't').find((candidate) => (candidate.textContent ?? '').includes('Word'))!;
+        t.textContent = t.textContent!.replace('Word', 'New');
+      });
+      expect(await pullCreationEdits({ source: numbered, profile: PROFILE, base: numberedBase, edited: renamed })).toMatchObject({ complete: true, pulledSource: '# T\n\n## 1. New\n' });
       const houseSource = '# T\n\nAn anchor paragraph.\n';
       const houseBase = await createDocumentFromMarkdoc(houseSource);
       const houseAdded = await withPart(houseBase.docx, 'word/document.xml', (document) => {
