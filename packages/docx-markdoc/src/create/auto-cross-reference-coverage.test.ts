@@ -149,8 +149,10 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
         'Prepayment is made under either {% xref to="s-2-01" /%} or 2.02, as applicable, of the Credit Agreement.',
       );
       expect(linked('Under Exhibit A, Section 2.01 or 2.02 applies; under Schedule 4, Section 2.01 or 2.02 applies.')).toBe('Under Exhibit A, {% xref to="s-2-01" /%} or 2.02 applies; under Schedule 4, {% xref to="s-2-01" /%} or 2.02 applies.');
-      const ordered = autoCrossReferencedSource(agreement(['The following provisions of the purchase order continue after cancellation.', '', 'Section 2.01 or 2.02 applies.'])).source;
-      expect(ordered).toContain('\n\n{% xref to="s-2-01" /%} or 2.02 applies.');
+      for (const lead of ['The following provisions of the purchase order continue after cancellation.', 'The following provisions of the data processing addendum survive termination.']) {
+        const ordered = autoCrossReferencedSource(agreement([lead, '', 'Section 2.01 or 2.02 applies.'])).source;
+        expect(ordered).toContain('\n\n{% xref to="s-2-01" /%} or 2.02 applies.');
+      }
       expect(linked('Under Section 2.01 or 2.02, each statement of work and side letter is amended.')).toBe('Under {% xref to="s-2-01" /%} or 2.02, each statement of work and side letter is amended.');
       expect(linked('Under the Disclosure Schedule, Section 2.01 or 2.02 applies; under the Privacy Notice, Section 2.01 or 2.02 applies.')).toBe(
         'Under the Disclosure Schedule, {% xref to="s-2-01" /%} or 2.02 applies; under the Privacy Notice, {% xref to="s-2-01" /%} or 2.02 applies.',
@@ -195,7 +197,11 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
       expect(linked('The fallback multiplier is the factor prescribed by Section 2.01 or 2.02, or, if lower, the applicable cap; Section 2.01 or 2.02 or if higher the cap applies.')).toBe(
         'The fallback multiplier is the factor prescribed by {% xref to="s-2-01" /%} or 2.02, or, if lower, the applicable cap; {% xref to="s-2-01" /%} or 2.02 or if higher the cap applies.',
       );
-      expect(linked('Section 2.01 or 2.02 or 3.01 applies; Section 2.01 or 2.02 or other provisions apply.')).toBe('{% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%} or {% xref to="s-3-01" number="bare" /%} applies; {% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%} or other provisions apply.');
+      expect(linked('Section 2.01 or 2.02 or 3.01 applies; Section 2.01 or 2.02 or Article III applies.')).toBe('{% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%} or {% xref to="s-3-01" number="bare" /%} applies; {% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%} or Article {% xref to="art-3" number="bare" /%} applies.');
+      // ... and so does an alternative value.
+      expect(linked('Use the multiplier specified in Section 2.01 or 2.02 or such other numerical value as the parties may agree; Section 2.01 or 2.02 or any amount applies; Section 2.01 or 2.02 or another applies.')).toBe(
+        'Use the multiplier specified in {% xref to="s-2-01" /%} or 2.02 or such other numerical value as the parties may agree; {% xref to="s-2-01" /%} or 2.02 or any amount applies; {% xref to="s-2-01" /%} or 2.02 or another applies.',
+      );
       // A citation's parenthetical is prose for this check, and a figure of one dot is compared by value.
       expect(linked('Use the multiplier in Section 2.01 or 2.02, subject to Section 1.01 (which permits a fixed 2.02 only if none is specified).')).toBe('Use the multiplier in {% xref to="s-2-01" /%} or 2.02, subject to {% xref to="s-1-01" /%} (which permits a fixed 2.02 only if none is specified).');
       expect(linked('Use the multiplier in Section 2.01 or 2.02, subject to the cap. If none is specified, use 2.020.')).toBe('Use the multiplier in {% xref to="s-2-01" /%} or 2.02, subject to the cap. If none is specified, use 2.020.');

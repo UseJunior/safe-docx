@@ -855,8 +855,8 @@ word checks hold the fields to the source as for a hand-written xref.
   comma clause whose "of" names the parties) apply only in a paragraph,
   footnote or note anchor that names no document other than after `this`.
   A document is named by a noun such as `agreement`, `contract`,
-  `facility`, `indenture`, `lease`, `purchase order`, `statement of work`
-  or `side letter` in any case, by `Act`, `Code`, `Plan`,
+  `facility`, `indenture`, `lease`, `purchase order`, `statement of work`,
+  `side letter`, `addendum`, `annex` or `appendix` in any case, by `Act`, `Code`, `Plan`,
   `Terms`, `Document`, `Certificate`, `Exhibit`, `Annex`, `Letter`,
   `Notice`, `Schedule`, `Debenture`, `Guarantee`, `Constitution` or
   `Articles of` and a capitalised word capitalised (`articles of
@@ -911,9 +911,10 @@ word checks hold the fields to the source as for a hand-written xref.
   document outside every citation's numbers, a parenthetical's prose and
   a `{% literal %}` tag's text included, `… use 2.02 if none is
   specified`, compared by value for one dot, `2.020`; `and`, `or` or `nor`
-  before a word of comparison or punctuation does not follow a citation:
-  `Section 2.01 or 2.02 or higher`, `… and above`, `… or later`, `…, or,
-  if lower, the cap` link Section 2.01 only),
+  before a word of comparison, an alternative value or punctuation does
+  not follow a citation: `Section 2.01 or 2.02 or higher`, `… and above`,
+  `… or later`, `… or such other numerical value`, `…, or, if lower, the
+  cap` link Section 2.01 only),
   or after
   an auxiliary such as `shall` the subject of a clause of its own, so
   `Section 2.01 and 2.02 percent`, `… 2.02%`, `… 2.02:1`, `… 2.02 : 1` and
