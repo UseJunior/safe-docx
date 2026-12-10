@@ -1479,7 +1479,7 @@ export const PDF_WORD_LIMITATIONS =
   'The text layer is read with pdftotext -raw (content-stream order; LibreOffice writes each page\'s footer first, then the body in document order, except that a table row split across pages comes out as each cell\'s fragment on each page; such a row is read back in cell order only when its words partition exactly into those fragments, every cell starting on the first page, and the pages after the first stay pinned to that row and its section). ' +
   'List labels are expected words, and so is each footnote number, joined to the text around its reference (LibreOffice sets it as a superscript with no space). pdftotext can break such a word right after the number when text follows it on the baseline ("Closing1 ." for "Closing1."); such a word, and any word spelled like it or like a run of its pieces, is compared on both sides as pieces broken after its numbers, and then each must come out as pdftotext can print it: a word holding the numbers whole or broken only there, into consecutive tokens on one page; any other such word whole. A word holding a footnote number in a table row split across pages must come out whole, or the row is not read back. Footnote text is read from the foot of each page, after the body: the rest of a note continued from the page before, then each note that starts there (its number, then its text); read in page order these areas must spell every note exactly once and in order (a note word wrapped inside one page\'s area is rejoined as a body word is, see below, but one wrapped from a page\'s area onto the next page\'s fails), and each note must start on the page holding its reference (for a table row split across pages, the page where the mark is printed), or be set whole on the page right after it, its number and all of its text in that page\'s area (LibreOffice can move a note whose reference sits in a page\'s last lines; Word keeps the first line on the reference\'s page); such a note is listed as deferred, and a note on an earlier page, two or more pages later, or running on past the next page fails. A page holding nothing but footnote text (the rest of a continued note, or a note set whole after the page holding its reference) belongs to the content before it and must show that section\'s footer and continue its page numbering. A repeated table header is expected without its footnote numbers, as LibreOffice draws it. ' +
   'Every page break is explained from the source: the checker searches for where each page can start between the source words around it (including inside wordless content such as empty table rows), and a start fixes what the page must show first, namely its section\'s footer and page number, the table header LibreOffice repeats when a table continues across the break, and the source words at the top of the page. Sections start on new pages. ' +
-  'A glyph the font lacks (such as "➔" in Times New Roman) is drawn in a fallback font as a run of its own after the rest of its line, so the raw text reads it at the line\'s end. A raw line ending in one or more tokens with no letter or digit is read in the order of the page\'s pdftotext -layout line holding exactly the same tokens, the others in their raw order and those trailing tokens placed among them, when the layout lines holding those tokens and not already matched, in order, by another raw line are all that same line, one for each raw line still waiting for them; the line keeps any space at either end; otherwise, without layout text, or with a different page count, it is read as is. The rewritten lines are listed in knownGenerated.movedGlyphs. ' +
+  'A glyph the font lacks (such as "➔" in Times New Roman) is drawn in a fallback font as a run of its own after the rest of its line, so the raw text reads it at the line\'s end. A raw line ending in one or more tokens with no letter or digit is read in the order of the page\'s pdftotext -layout line holding exactly the same tokens, the others in their raw order and those trailing tokens placed among them, when every run of consecutive layout tokens (line breaks ignored, a layout line that a raw line reads as exactly left out) holding those tokens so shows the same order, not the raw one, one such run for each raw line still waiting for them; the line keeps any space at either end; otherwise, without layout text, or with a different page count, it is read as is. The rewritten lines are listed in knownGenerated.movedGlyphs. ' +
   'A justified line that LibreOffice exported without space glyphs reads back as one token. Such a token is split back into words only when it spells, character for character, a run of two or more consecutive source words and that is its one reading which the pdftotext -layout text of the same page (word boundaries by glyph position) shows more often than the raw text does, each split needing an occurrence of its own; without layout text, or with a different page count, nothing is split. The evidence is counted per page rather than tied to the line\'s position, so a changed run-together line passes only if the page\'s layout text shows the source reading in a place the raw text does not, which another run-together line that alignment placed as a single source word could supply. ' +
   'A source word holding a dash (Unicode Pd, as in "re-evaluate") can wrap right after the dash, so that one raw line ends with "re-" and the next starts with "evaluate". Such tokens are rejoined only when they are consecutive in the body (not in a table row read back across pages, and not compared as pieces), on one page or across a page break: the last word of one page\'s body, then the first word of the next page\'s body, past that page\'s footer region and with no repeated table header there, and only for a source word that holds no footnote number and whose neighbouring source words are in its own section, which the repeated comparison must then match the joined word to (the joined word counts on the page where it starts, and the next page then starts with the word after it), every one but the last ends in a dash and is the last word of its raw line, and, within one maximal run of alignment operations that are not matches (including a run at the start or end of the text), none of them was placed and a missing source word is exactly their concatenation; each missing word is used once, and the whole comparison is then repeated on the rejoined words. The same holds for a word that wraps right before an opening parenthesis ("1.02(b)" ending one line, "(i)." starting the next, for the cross-reference "1.02(b)(i).") or bracket ("[Alpha]" ending one line or page, "[the" starting the next, for the adjacent alternatives "[Alpha][the Beta Company]"), and for a word that opens with a quotation mark and wraps right after it (a lone straight or curly opening quotation mark ending one line or page and Lookback starting the next, for the source word \"Lookback in a defined term). A piece other than the last that is followed by a space before its line ends is not a wrap, and on one page neither is one whose next piece follows a blank line or a space at the start of its line. A straight quotation mark looks the same opening or closing, so it is taken by its spelling and position alone, like the other wraps. A dash followed by a space on one line, and a dash at a line end whose joined form is not the missing source word, are not rejoined and fail; so do a word holding a footnote number, or starting or ending a section or the text, that wraps across a page break, and a page holding nothing but the last piece of a word wrapped onto it. So does a wrap whose fragment the first alignment matched to a neighbouring source word spelled the same ("re-" then "evaluate" for the source words "re-evaluate evaluate"), because only unplaced tokens are rejoined. The raw text cannot tell such a wrap from a line break after the dash, just as no line break between words is checked; pdftotext -raw shows no gap between paragraphs either, so a word split across two paragraphs right after a dash also reads as a wrap, in the body or in a note (the paragraphs themselves are checked against the source in the DOCX, from which the PDF is rendered). The raw text does not show where a page\'s body ends and its footnote area begins either, so a word that ends the body and also opens a continued note reads the same whether it is printed once in each or twice in the body with the note missing it, whole or wrapped. In a footnote area, where the note words are matched in order rather than aligned, a token that differs from the note word it must spell is joined with the tokens after it in that area when each piece but the last ends its raw line and continues the word by the same rule (a dash, an opening parenthesis or bracket next, or a lone opening quotation mark) and the pieces spell exactly that note word; a token equal to its note word is never joined. A join never crosses a page break, so a note word wrapped from one page\'s area onto the next fails. Each page\'s area is read first as the longest such suffix; a page\'s last body words can spell the words its area continues with (exactly or wrapped), and that suffix then takes them, so when the comparison fails it is repeated, breadth first and up to 16 readings in all: with no join in any footnote area, then with one page\'s area at another start that also spells to the page end and opens a raw line (LibreOffice sets the area below the body), or empty, then with such starts on two pages, and so on, trying first the pages nearest at or before the first page with unexplained extra words in the first reading and then the pages after it in page order (all pages in page order when there are none); a repeat counts only if it passes, so a PDF that needs more readings still fails. ' +
   'Two observed LibreOffice behaviours are assumed: a header row is never left alone at a page bottom (it stays with the first body row), and a table\'s last row can spill its empty remainder onto the next page, repeating the header there. ' +
@@ -1574,10 +1574,12 @@ const extraPagesOf = new WeakMap<PdfWordComparison, number[]>();
  * own after the rest of the line, so `pdftotext -raw`, which reads in content-stream order, prints it at the end of
  * the line (#1806). The page's `pdftotext -layout` text places words by glyph position and shows it where it stands.
  * A raw line is rewritten in the layout order only when it ends in one or more tokens holding no letter or digit,
- * and the page's layout lines holding exactly its tokens, once every raw line read in the layout order as is has
- * taken its own, are all the same, one for each raw line still waiting for those tokens, and hold the line's other
- * tokens in their raw order with the trailing ones, in their raw order, placed among them. So a layout line that
- * shows another raw line is never borrowed. Nothing else changes: the same tokens are compared, in the order the
+ * and every place in the page's layout text that holds exactly its tokens, the others in their raw order with the
+ * trailing ones placed among them, shows the same order, not the raw one, with one such place for each raw line
+ * still waiting for those tokens. The places are runs of consecutive layout tokens, line breaks ignored (-layout can
+ * split one printed row or join two), and never take in a layout line that a raw line reads as exactly. So a layout
+ * line that shows another raw line is never borrowed, and where the page might show the line as read, it is read
+ * as is. Nothing else changes: the same tokens are compared, in the order the
  * page shows them, and the line keeps the space at either end, so a changed, missing or extra glyph, or one the page
  * shows in the wrong place, still fails. Without layout text, or with a different page count, no line is rewritten.
  */
@@ -1588,25 +1590,28 @@ function restoreMovedGlyphs(pageTexts: readonly string[], layoutTexts: readonly 
   if (!layoutTexts || layoutTexts.length !== pageTexts.length) return { pageTexts, moved: [] };
   const words = (text: string) => text.normalize('NFKC').split(/[\s\u00a0]+/u).filter(Boolean);
   const moved: PdfWordComparison['knownGenerated']['movedGlyphs'] = [];
-  // Lines are matched by the tokens they hold, in any order.
+  // Lines are compared by the tokens they hold, in any order.
   const key = (tokens: readonly string[]) => [...tokens].sort().join('\u0001');
   const restored = pageTexts.map((text, page) => {
     const lines = text.split('\n');
     const rawTokens = lines.map(words);
-    // The page's layout lines, by key, not yet taken by a raw line. A raw line read in the layout order takes its
-    // layout line first, so no other raw line can borrow it.
-    const free = new Map<string, string[]>();
-    for (const tokens of layoutTexts[page]!.split('\n').map(words)) {
-      if (tokens.length > 0) free.set(key(tokens), [...(free.get(key(tokens)) ?? []), tokens.join(' ')]);
-    }
-    const take = (tokens: readonly string[], line: string) => {
-      const left = free.get(key(tokens)) ?? [];
-      const at = left.indexOf(line);
-      if (at >= 0) left.splice(at, 1);
-      return at >= 0;
-    };
-    const pending = rawTokens.map((tokens) => tokens.length > 0 && !take(tokens, tokens.join(' ')));
-    // The raw lines still without a layout line, by key.
+    const layoutLines = layoutTexts[page]!.split('\n').map(words).filter((tokens) => tokens.length > 0);
+    // A raw line that reads exactly as a layout line takes it (each layout line once), so no other raw line can
+    // borrow it.
+    const taken = layoutLines.map(() => false);
+    const pending = rawTokens.map((tokens) => {
+      if (tokens.length === 0) return false;
+      const at = layoutLines.findIndex((layout, index) => !taken[index] && layout.join(' ') === tokens.join(' '));
+      if (at >= 0) taken[at] = true;
+      return at < 0;
+    });
+    // The rest of the layout text as runs of consecutive tokens, line breaks ignored (pdftotext -layout can split one
+    // printed row or join two), cut wherever a taken line was.
+    const runs: string[][] = [[]];
+    layoutLines.forEach((tokens, index) => {
+      if (taken[index]) runs.push([]);
+      else runs.at(-1)!.push(...tokens);
+    });
     const waiting = new Map<string, number>();
     rawTokens.forEach((tokens, index) => {
       if (pending[index]) waiting.set(key(tokens), (waiting.get(key(tokens)) ?? 0) + 1);
@@ -1617,12 +1622,20 @@ function restoreMovedGlyphs(pageTexts: readonly string[], layoutTexts: readonly 
       let tail = tokens.length;
       while (tail > 0 && !/[\p{L}\p{N}]/u.test(tokens[tail - 1]!)) tail -= 1;
       if (tail === tokens.length || tail === 0) return line;
-      // Every layout line left with these tokens must be the same, one for each raw line still waiting for them, and
-      // it must be this line's tokens with the trailing ones placed among the others.
-      const left = free.get(key(tokens)) ?? [];
-      const placed = left[0];
-      if (placed === undefined || left.some((other) => other !== placed) || left.length !== waiting.get(key(tokens))) return line;
-      if (!interleaves(tokens.slice(0, tail), tokens.slice(tail), placed.split(' '))) return line;
+      // Every place in those runs that holds this line's tokens, the others in their raw order with the trailing ones
+      // placed among them, must show them in the same order, one place for each raw line still waiting for these
+      // tokens, and not in the raw order: where the page might show the line as read, it is read as is.
+      const head = tokens.slice(0, tail);
+      const trailing = tokens.slice(tail);
+      const places: string[] = [];
+      for (const run of runs) {
+        for (let at = 0; at + tokens.length <= run.length; at += 1) {
+          const window = run.slice(at, at + tokens.length);
+          if (interleaves(head, trailing, window)) places.push(window.join(' '));
+        }
+      }
+      const placed = places[0];
+      if (placed === undefined || places.some((other) => other !== placed) || places.length !== waiting.get(key(tokens)) || placed === tokens.join(' ')) return line;
       moved.push({ page: page + 1, words: tokens.join(' '), placed });
       // The line keeps the space around it: a space at either end shows that the line breaks between words.
       const lead = /^[\s\u00a0]*/u.exec(line)![0];

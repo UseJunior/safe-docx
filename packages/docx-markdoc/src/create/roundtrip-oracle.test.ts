@@ -473,6 +473,15 @@ describe('Traceability: independent round-trip oracle for created documents', ()
       // "Alpha ( beta" and the first row, drawn "beta Alpha (", reads "Alpha beta (" (a real PDF built for #1819).
       const rows: SourceProjection = { body: [{ text: 'Alpha ( beta Alpha ( beta' }], footers: [null] };
       expect(comparePdfWords(rows, ['Alpha beta (\nAlpha ( beta'], ['beta               Alpha   (\n\n\nAlpha   (   beta\n'])).toMatchObject({ passed: false, knownGenerated: { movedGlyphs: [] } });
+      // Where the layout text might also show the line as read, it is read as is: a printed row that -layout joins
+      // with a word of another row (a real PDF built for #1819) or splits in two, beside a row that does show the
+      // other order.
+      const joinedRow: SourceProjection = { body: [{ text: 'Alpha ( beta Alpha ( Gamma beta' }], footers: [null] };
+      expect(comparePdfWords(joinedRow, ['Alpha beta (\nAlpha (\nGamma\nbeta'], ['Alpha       beta   (   Gamma\n\n\nAlpha   (   beta\n'])).toMatchObject({ passed: false, knownGenerated: { movedGlyphs: [] } });
+      const arrows: SourceProjection = { body: [{ text: 'Alpha ➔ beta Alpha ➔ beta' }], footers: [null] };
+      expect(comparePdfWords(arrows, ['Alpha beta ➔\nAlpha ➔\nbeta'], ['Alpha beta\n➔\nAlpha ➔ beta'])).toMatchObject({ passed: false, knownGenerated: { movedGlyphs: [] } });
+      const arrowsGamma: SourceProjection = { body: [{ text: 'Alpha ➔ beta Gamma Alpha ➔ beta' }], footers: [null] };
+      expect(comparePdfWords(arrowsGamma, ['Alpha beta ➔\nGamma\nAlpha ➔\nbeta'], ['Alpha beta ➔   Gamma\nAlpha ➔ beta'])).toMatchObject({ passed: false, knownGenerated: { movedGlyphs: [] } });
       // Two rows that each read their arrow at the end take a layout line each.
       const twin: SourceProjection = { body: [{ text: 'Alpha ➔ beta Alpha ➔ beta' }], footers: [null] };
       expect(comparePdfWords(twin, ['Alpha beta ➔\nAlpha beta ➔'], ['Alpha ➔ beta\nAlpha ➔ beta'])).toMatchObject({ passed: true, knownGenerated: { movedGlyphs: [{ page: 1 }, { page: 1 }] } });
