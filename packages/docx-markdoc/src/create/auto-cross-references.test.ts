@@ -188,8 +188,12 @@ describe('Traceability: auto-xref links plain-text references at build time', ()
       expect(referenceFields(await part(spacedBuild.docx, 'word/document.xml')).map(([instruction, shown]) => `${instruction.split(' ')[1]}|${shown}`)).toEqual(['orders|Section 2.01', 'terms|1.01', 'interp|1.02']);
       // A range spaced around its dash, a code section and a hard break read on to the citation's "of"; a number with a word
       // run on ("3M") ends the list, so the reference before it is this document's.
-      const ranges = 'Sections 1.01 and 1.02 – 1.03 of the Code; Sections 1.01 and 1.02– 1.03 of the Code; Sections 1.01 and 409A of the Code; Section 1.01 and 3M of Delaware.';
-      expect(linked(ranges)).toBe('Sections 1.01 and 1.02 – 1.03 of the Code; Sections 1.01 and 1.02– 1.03 of the Code; Sections 1.01 and 409A of the Code; {% xref to="terms" /%} and 3M of Delaware.');
+      const ranges = 'Sections 1.01 and 1.02 – 1.03 of the Code; Sections 1.01 and 1.02– 1.03 of the Code; Sections 1.01 and 409A of the Code; Sections 1.01 and 12AB of the Code; Section 1.01 and 3M of Delaware.';
+      expect(linked(ranges)).toBe('Sections 1.01 and 1.02 – 1.03 of the Code; Sections 1.01 and 1.02– 1.03 of the Code; Sections 1.01 and 409A of the Code; Sections 1.01 and 12AB of the Code; {% xref to="terms" /%} and 3M of Delaware.');
+      // "to" makes a range, which stays text, only between numbers of one form.
+      expect(linked('Section 2.01 to 2.05 of this Agreement; Sections 1.01 to 1.02; apply Section 2.01 to 2 of the subsidiaries; Section 2.01 to the Buyer; Section 2.01 - Orders.')).toBe(
+        'Section 2.01 to 2.05 of this Agreement; Sections 1.01 to 1.02; apply {% xref to="orders" /%} to 2 of the subsidiaries; {% xref to="orders" /%} to the Buyer; {% xref to="orders" /%} - Orders.',
+      );
       const hardBreak = legal(['See Sections 1.01,  ', '1.02 of the Code, and Section 1.01  ', 'of the Code.']);
       expect(autoCrossReferenceEdits(hardBreak)).toEqual([]);
       expect(warned(hardBreak)).toEqual([]);
@@ -293,6 +297,10 @@ describe('Traceability: auto-xref links plain-text references at build time', ()
       const nbsp = legal(['See Section&nbsp;1.01 and Section 1.02.']);
       expect(autoCrossReferencedSource(nbsp).source).toContain('See Section&nbsp;{% xref to="terms" number="bare" /%} and {% xref to="interp" /%}.');
       expect(warned(nbsp)).toEqual([]);
+      // An entity is decoded as Markdoc decodes it, named ones included, so the text around it is still found.
+      expect(linked('Buyer &amp; Seller agree that Section 1.02 applies; see &ngE; and Section 1.02; \\&amp; Section 1.02.')).toBe(
+        'Buyer &amp; Seller agree that {% xref to="interp" /%} applies; see &ngE; and {% xref to="interp" /%}; \\&amp; {% xref to="interp" /%}.',
+      );
       const roman = legal(['See Article &#73; &Iacute;. See Section 1.02 and Article &#73;&#73;.']);
       expect(autoCrossReferencedSource(roman).source).toContain('See Article &#73; &Iacute;. See {% xref to="interp" /%} and Article &#73;&#73;.');
       expect(warned(roman)).toEqual([['XREF_AUTO_UNLINKED', 17, 'Article I'], ['XREF_AUTO_UNLINKED', 17, 'Article II']]);

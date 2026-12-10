@@ -1,4 +1,4 @@
-import type { Node as MarkdocNode } from '@markdoc/markdoc';
+import Markdoc, { type Node as MarkdocNode } from '@markdoc/markdoc';
 import { DocxMarkdocError } from '../errors.js';
 import { lineOf } from './validate.js';
 
@@ -223,8 +223,10 @@ export type ScannedInline = {
   /** Spans of text inside a `[…]` fill-in under `fill-ins: brackets`, [start, end). */
   fillIns: Array<[number, number]>;
   /** Where each text node starts in `text`, its length, the breaks before it and, when found, where it starts in `plain`. */
-  /** `map`, for a node that holds an HTML entity: where each of its characters is in `plain`, or -1 for one an entity gave. */
+  /** `map`, for a node that holds an HTML entity: where each of its characters is in the region's escape-resolved text, or -1 for one an entity gave. */
   pieces: Array<{ at: number; length: number; breaks: number; plain?: number; map?: number[] }>;
+  /** Each piece's `at`, ascending, for binary search. */
+  pieceStarts: number[];
   /** The source offset of each character of the region's escape-resolved text. */
   sourceOffsets: number[];
   first: number | undefined;
@@ -243,32 +245,49 @@ export function assembleInline(inline: MarkdocNode, index: SourceIndex, options:
   // The region with Markdown backslash escapes resolved, as text nodes hold it, and each character's offset in the source.
   let plain = '';
   const sourceOffsets: number[] = [];
+  // Which characters of `plain` a backslash escaped: an escaped "&" never starts an entity.
+  const escaped: boolean[] = [];
   for (let at = 0; at < region.length; at += 1) {
-    if (region[at] === '\\' && at + 1 < region.length && ASCII_PUNCTUATION.test(region[at + 1]!)) at += 1;
+    const isEscape = region[at] === '\\' && at + 1 < region.length && ASCII_PUNCTUATION.test(region[at + 1]!);
+    if (isEscape) at += 1;
     plain += region[at];
     sourceOffsets.push(regionStart + at);
+    escaped.push(isEscape);
   }
   // Text nodes and tags are found in order, so a text node is never found in an earlier tag's attributes.
   let cursor = 0;
-  const locate = (content: string): number | undefined => {
+  // Where each `{% … %}` token starts and ends, so the next one after any point is found by binary search.
+  const tagStarts: number[] = [];
+  const tagEnds: number[] = [];
+  for (let open = plain.indexOf('{%'); open !== -1; ) {
+    const close = plain.indexOf('%}', open + 2);
+    tagStarts.push(open);
+    tagEnds.push(close === -1 ? plain.length : close + 2);
+    open = close === -1 ? -1 : plain.indexOf('{%', close + 2);
+  }
+  /**
+   * Find a text node in the source from the cursor, character by character (an HTML entity standing for what it decodes
+   * to), stepping over tag tokens. Work is bounded: a node is looked for at no more than LOCATE_ATTEMPTS places within
+   * LOCATE_REACH characters of markup; one not found is left unplaced, so no field goes in its place.
+   */
+  const locate = (content: string): { at: number; map?: number[] } | undefined => {
     if (!content) return undefined;
-    const at = plain.indexOf(content, cursor);
-    if (at === -1) return undefined;
-    cursor = at + content.length;
-    return at;
-  };
-  // A text node holding an HTML entity is not found verbatim: it is matched character by character from the first place
-  // before the next tag where its text and the source agree, an entity standing for the characters it decodes to.
-  const locateWithEntities = (content: string): number[] | undefined => {
-    if (!content) return undefined;
-    const tagAt = plain.indexOf('{%', cursor);
-    const limit = tagAt === -1 ? plain.length : tagAt;
-    for (let start = cursor; start < limit; start += 1) {
+    let tag = lastAtOrBelow(tagStarts, cursor, true) + 1;
+    let attempts = 0;
+    let gap = 0;
+    for (let start = cursor; start < plain.length && gap <= LOCATE_REACH; start += 1, gap += 1) {
+      if (start === tagStarts[tag]) {
+        start = tagEnds[tag]! - 1;
+        tag += 1;
+        continue;
+      }
       if (plain[start] !== content[0] && plain[start] !== '&') continue;
-      const map = matchWithEntities(content, plain, start, limit);
-      if (map) {
-        cursor = map.end;
-        return map.offsets;
+      attempts += 1;
+      if (attempts > LOCATE_ATTEMPTS) break;
+      const match = matchWithEntities(content, plain, escaped, start, tagStarts[tag] ?? plain.length);
+      if (match) {
+        cursor = match.end;
+        return { at: start, ...(match.entities ? { map: match.offsets } : {}) };
       }
     }
     return undefined;
@@ -294,9 +313,8 @@ export function assembleInline(inline: MarkdocNode, index: SourceIndex, options:
   const read = (node: MarkdocNode): void => {
     if (node.type === 'text') {
       const content = String(node.attributes.content ?? '');
-      const at = locate(content);
-      const map = at === undefined ? locateWithEntities(content) : undefined;
-      pieces.push({ at: text.length, length: content.length, breaks: breaks.length, ...(at === undefined ? {} : { plain: at }), ...(map ? { map } : {}) });
+      const located = locate(content);
+      pieces.push({ at: text.length, length: content.length, breaks: breaks.length, ...(located ? { plain: located.at } : {}), ...(located?.map ? { map: located.map } : {}) });
       text += content;
     } else if (node.type === 'softbreak' || node.type === 'hardbreak') {
       breaks.push(text.length);
@@ -331,45 +349,58 @@ export function assembleInline(inline: MarkdocNode, index: SourceIndex, options:
     }
     if (depth > 0) fillIns.push([open, text.length]);
   }
-  return { text, breaks, anchors, fillIns, pieces, sourceOffsets, first: lineOf(inline), index };
+  return { text, breaks, anchors, fillIns, pieces, pieceStarts: pieces.map((entry) => entry.at), sourceOffsets, first: lineOf(inline), index };
 }
 
-/** An HTML entity as Markdown reads one: a decimal or hexadecimal character reference, or a name. */
-const ENTITY_RE = /&(?:#([0-9]{1,7})|#[xX]([0-9a-fA-F]{1,6})|[A-Za-z][A-Za-z0-9]{1,31});/y;
+/** How far past the cursor, and at how many places, a text node is looked for in the source. */
+const LOCATE_REACH = 4096;
+const LOCATE_ATTEMPTS = 64;
+
+/** An HTML entity as Markdown may read one: a decimal or hexadecimal character reference, or a name. */
+const ENTITY_RE = /&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});/y;
+const decodedEntities = new Map<string, string>();
+
+/** What Markdoc's parser reads an entity as: the text it decodes to, or the entity itself when it is not one. */
+function decodeEntity(entity: string): string {
+  let decoded = decodedEntities.get(entity);
+  if (decoded === undefined) {
+    decoded = '';
+    for (const node of Markdoc.parse(entity).walk()) if (node.type === 'text') decoded += String(node.attributes.content ?? '');
+    if (decodedEntities.size >= 4096) decodedEntities.clear();
+    decodedEntities.set(entity, decoded);
+  }
+  return decoded;
+}
 
 /**
- * Match `content` against `plain` from `start`, before `limit`: each character is typed verbatim or comes from an entity.
- * A numeric entity must decode to the node's characters; a named one stands for one character that is not "&" (a name
- * Markdown does not know stays literal text, so "&" there is typed). Each entity character maps to -1, so a span holding
- * one is never put in a field's place; a wrong guess for a named entity can only make the match fail.
+ * Match `content` against `plain` from `start`, before `limit`: each character is typed verbatim or comes from an
+ * entity, decoded as Markdoc's parser decodes it. Each character an entity gives maps to -1, so a span holding one is
+ * never put in a field's place.
  */
-function matchWithEntities(content: string, plain: string, start: number, limit: number): { offsets: number[]; end: number } | undefined {
+function matchWithEntities(content: string, plain: string, escaped: readonly boolean[], start: number, limit: number): { offsets: number[]; end: number; entities: boolean } | undefined {
   const offsets: number[] = [];
+  let entities = false;
   let at = start;
   for (let index = 0; index < content.length; ) {
     if (at >= limit) return undefined;
-    ENTITY_RE.lastIndex = at;
-    const entity = plain[at] === '&' ? ENTITY_RE.exec(plain) : null;
-    let decoded: string | undefined;
-    if (entity && (entity[1] !== undefined || entity[2] !== undefined)) {
-      const code = entity[1] !== undefined ? Number.parseInt(entity[1], 10) : Number.parseInt(entity[2]!, 16);
-      decoded = code > 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff) ? String.fromCodePoint(code) : '\uFFFD';
-      if (!content.startsWith(decoded, index)) decoded = undefined;
-    } else if (entity && content[index] !== '&') {
-      const unit = content.charCodeAt(index);
-      decoded = content.slice(index, index + (unit >= 0xd800 && unit <= 0xdbff ? 2 : 1));
+    if (plain[at] === '&' && !escaped[at]) {
+      ENTITY_RE.lastIndex = at;
+      const entity = ENTITY_RE.exec(plain)?.[0];
+      const decoded = entity !== undefined && at + entity.length <= limit ? decodeEntity(entity) : undefined;
+      if (entity !== undefined && decoded && decoded !== entity && content.startsWith(decoded, index)) {
+        for (let unit = 0; unit < decoded.length; unit += 1) offsets.push(-1);
+        index += decoded.length;
+        at += entity.length;
+        entities = true;
+        continue;
+      }
     }
-    if (entity && decoded !== undefined && at + entity[0].length <= limit) {
-      for (let unit = 0; unit < decoded.length; unit += 1) offsets.push(-1);
-      index += decoded.length;
-      at += entity[0].length;
-    } else if (plain[at] === content[index]) {
-      offsets.push(at);
-      index += 1;
-      at += 1;
-    } else return undefined;
+    if (plain[at] !== content[index]) return undefined;
+    offsets.push(at);
+    index += 1;
+    at += 1;
   }
-  return { offsets, end: at };
+  return { offsets, end: at, entities };
 }
 
 /** The index of the last entry of an ascending list at or below `value` (`strict`: below), or -1. */
@@ -394,7 +425,7 @@ function lastAtOrBelow(values: readonly number[], value: number, strict = false)
  * line plus the breaks before it.
  */
 export function lineOfOffset(scanned: ScannedInline, offset: number): number | undefined {
-  const piece = lastAtOrBelow(scanned.pieces.map((entry) => entry.at), offset);
+  const piece = lastAtOrBelow(scanned.pieceStarts, offset);
   const breaksBefore = lastAtOrBelow(scanned.breaks, offset, true) + 1;
   const holder = scanned.pieces[piece];
   if (holder?.plain !== undefined) return lineAt(scanned.index, scanned.sourceOffsets[holder.plain + offset - holder.at]!);
@@ -414,12 +445,12 @@ export function lineOfOffset(scanned: ScannedInline, offset: number): number | u
 export function sourceSpanOf(scanned: ScannedInline, from: number, to: number): { start: number; end: number } | undefined {
   if (to <= from) return undefined;
   // An empty text node starts where the next one does: the holder is the last non-empty node starting at or before `from`.
-  let piece = lastAtOrBelow(scanned.pieces.map((entry) => entry.at), from);
+  let piece = lastAtOrBelow(scanned.pieceStarts, from);
   while (piece > 0 && scanned.pieces[piece]!.length === 0) piece -= 1;
   const holder = scanned.pieces[piece];
   if (holder === undefined || to > holder.at + holder.length) return undefined;
-  let plainStart = holder.plain === undefined ? undefined : holder.plain + from - holder.at;
-  if (plainStart === undefined && holder.map) {
+  let plainStart = holder.plain === undefined || holder.map ? undefined : holder.plain + from - holder.at;
+  if (holder.map) {
     // A node holding an HTML entity: the span must be typed verbatim, every character in a row in the source.
     const first = holder.map[from - holder.at]!;
     const last = holder.map[to - 1 - holder.at]!;

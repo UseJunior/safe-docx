@@ -15,7 +15,13 @@ with the same places an xref cannot stand: the word Section, Article or
 Schedule (capitalised, lower case or all capitals; singular or plural) not
 ending another word, one space or no-break space, and a number that does not
 run on into a longer citation or a range. A plural word SHALL take a list of
-numbers separated by ", ", " and ", " or ", ", and ", ", or " or " through ".
+numbers separated by ", ", " and ", " or ", ", and ", ", or " or " through ",
+any run of spaces, no-break spaces or line breaks counting as one space. A
+range (a dash, spaced or not, or "to" between numbers of one form) SHALL stay
+text, its first number included. A reference SHALL be read as another
+document's, and stay text without a warning, when "of" and anything but
+"this" follow its whole citation, read past ranges and list members that are
+not references themselves (a code section such as "409A").
 The target SHALL be the `{% #id %}` heading, list item or run-in paragraph
 whose number, as create computes it for a REF field's cached result, equals
 the typed number; a clause suffix with no target of its own SHALL fall back
@@ -52,7 +58,8 @@ SHALL stay text and be reported as an `XREF_AUTO_UNRESOLVED` warning with its
 line. A reference with a target that cannot be linked where it stands (a
 heading listed by `{% toc /%}`, a target a `show="text"` xref shows, across a
 note-to-draft anchor's edge, in a `[bracketed]` fill-in under `fill-ins:
-brackets`, split by formatting or a character escape, with several targets,
+brackets`, split by formatting, a character escape or an HTML entity, with
+several targets,
 or where validation refuses the field) SHALL stay text and be reported as an
 `XREF_AUTO_UNLINKED` warning with its line and the reason. No warning SHALL
 fail the build.

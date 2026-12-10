@@ -108,15 +108,23 @@ const ROMAN_RE = /[IVXLC]+/y;
 const AFTER_NUMBER_RE = /[\p{L}\p{N}(\-\u2010-\u2013\u2212]|\.\d|[ \t\u00A0]*[\u2010-\u2015\u2212-][ \t\u00A0]*(?:\d|[IVXLC]+(?![\p{L}\p{N}]))/uy;
 const AFTER_CLAUSE_RE = /[\p{L}\p{N}(\-\u2010-\u2013\u2212]|\.\d|[ \t\u00A0]*[\u2010-\u2015\u2212-][ \t\u00A0]*(?:[\d(]|[IVXLC]+(?![\p{L}\p{N}]))/uy;
 /**
- * Between two numbers of a list: a comma, "and", "or", "through" or "to", or a dash of a range, with any run of spaces,
- * tabs, no-break spaces or line breaks (a hard break reads as one) where one is shown.
+ * Between two numbers of a list: a comma, "and", "or" or "through", with any run of spaces, tabs, no-break spaces or
+ * line breaks (a hard break reads as one) where one is shown.
  */
-const LIST_SEPARATOR_RE = /,[ \t\n\u00A0]+(?:(?:and|or)[ \t\n\u00A0]+)?|[ \t\n\u00A0]+(?:and|or|through|to)[ \t\n\u00A0]+|[ \t\n\u00A0]*[\u2010-\u2015\u2212-][ \t\n\u00A0]*/iy;
+const LIST_SEPARATOR_RE = /,[ \t\n\u00A0]+(?:(?:and|or)[ \t\n\u00A0]+)?|[ \t\n\u00A0]+(?:and|or|through)[ \t\n\u00A0]+/iy;
+/** Between the two ends of a range: "to" or a dash, spaced or not. */
+const RANGE_SEPARATOR_RE = /[ \t\n\u00A0]+to[ \t\n\u00A0]+|[ \t\n\u00A0]*[\u2010-\u2015\u2212-][ \t\n\u00A0]*/iy;
 /**
  * A list member that is a number though not one read as a reference: the end of a range ("1.02–1.03") or a code section
- * ("409A": two digits or more and one capital). A number with a word run on ("3M") is not one, so it ends the list.
+ * ("409A", "12AB": two digits or more and up to three capitals). A number with a word run on ("3M") is not one, so it
+ * ends the list.
  */
-const NUMBER_LIKE_RE = /(?:\d+(?:\.\d+)*(?:\([A-Za-z0-9]+\))*|\d{2,}[A-Z](?:\([A-Za-z0-9]+\))*|[IVXLC]+)(?![\p{L}\p{N}])/uy;
+const NUMBER_LIKE_RE = /(?:\d+(?:\.\d+)*(?:\([A-Za-z0-9]+\))*|\d{2,}[A-Z]{1,3}(?:\([A-Za-z0-9]+\))*|[IVXLC]+)(?![\p{L}\p{N}])/uy;
+
+/** The form of a number, which the two ends of a range written with "to" share: Roman, or its count of dotted parts. */
+function numberForm(number: string): string {
+  return /^[IVXLC]+$/u.test(number) ? 'roman' : String(number.split('(')[0]!.split('.').length);
+}
 /** "of" after a reference, across any whitespace (a line break included), then "this" for a self-reference. */
 const OF_RE = /[ \t\n\u00A0]+of[ \t\n\u00A0]+/iy;
 const THIS_RE = /this(?![\p{L}\p{N}])/iuy;
@@ -155,26 +163,32 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
       if (!first) continue;
       // A list of numbers follows a plural word; after a singular word ("Section 2.01 and 2.02 of the Credit Agreement")
       // it is read only to find where the reference ends, and only the first number is linked.
-      // A number of the list that is not read as a reference ("1.02–1.03", "409A") ends the numbers linked, but the
-      // reference reads on past it, so "of" after the whole citation still names its document.
+      // A number of the list that is not read as a reference ("409A") and a range ("1.02 – 1.03", "2.01 to 2.05") end the
+      // numbers linked, the range's start among them, but the reference reads on past them, so "of" after the whole
+      // citation still names its document. "to" makes a range only between numbers of one form: "Section 2.01 to 2 of
+      // the Buyer's subsidiaries" is Section 2.01, then other words.
       const numbers = [first];
       let end = first.end;
+      let last = first.number;
       let linkable = true;
       for (;;) {
-        const separator = sticky(LIST_SEPARATOR_RE, text, end);
+        const list = sticky(LIST_SEPARATOR_RE, text, end);
+        const range = list === undefined ? sticky(RANGE_SEPARATOR_RE, text, end) : undefined;
+        const separator = list ?? range;
         if (separator === undefined) break;
         const next = readNumber(text, end + separator.length, kind);
-        if (next) {
-          if (linkable) numbers.push(next);
-          end = next.end;
-          continue;
-        }
-        const other = sticky(NUMBER_LIKE_RE, text, end + separator.length);
-        if (other === undefined) break;
-        linkable = false;
-        end += separator.length + other.length;
+        const member = next?.number ?? sticky(NUMBER_LIKE_RE, text, end + separator.length);
+        if (member === undefined) break;
+        if (range !== undefined) {
+          if (/to/iu.test(range) && numberForm(last) !== numberForm(member)) break;
+          if (linkable) numbers.pop();
+          linkable = false;
+        } else if (!next) linkable = false;
+        else if (linkable) numbers.push(next);
+        end = next ? next.end : end + separator.length + member.length;
+        last = member;
       }
-      if (!plural) numbers.length = 1;
+      if (!plural) numbers.splice(1);
       const of = sticky(OF_RE, text, end);
       const otherDocument = of !== undefined && sticky(THIS_RE, text, end + of.length) === undefined;
       const line = lineOfOffset(scanned, match.index);
@@ -236,9 +250,17 @@ const xrefTag = (to: string, attributes = ''): string => `{% xref to="${to}"${at
 export function planAutoCrossReferences(references: readonly AutoReferenceText[], targets: readonly AutoTarget[]): AutoCrossReferencePlan {
   const edits: AutoCrossReferenceEdit[] = [];
   const warnings: AutoCrossReferenceWarning[] = [];
+  // Where the last edit of the text region ends: references are found region by region, in source order, so an edit
+  // that starts before it would overlap one already planned or run backwards, and is not made.
+  let region: AutoReferenceText['scanned'] | undefined;
+  let regionEnd = -1;
   for (const reference of references) {
     if (reference.otherDocument) continue;
     const { scanned } = reference;
+    if (scanned !== region) {
+      region = scanned;
+      regionEnd = -1;
+    }
     const typed = scanned.text.slice(reference.wordStart, reference.end).replace(/\u00A0/gu, ' ');
     reference.numbers.forEach((found, position) => {
       const shown = reference.numbers.length === 1 ? `"${typed}"` : `"${found.number}" in "${typed}"`;
@@ -294,8 +316,9 @@ export function planAutoCrossReferences(references: readonly AutoReferenceText[]
         const span = sourceSpanOf(scanned, form.start, form.end);
         if (!span) continue;
         // Two references never share source text; one that would is left as text rather than guessed at.
-        if (edits.some((edit) => edit.start < span.end && span.start < edit.end)) continue;
+        if (span.start < regionEnd) continue;
         edits.push({ ...span, replacement: form.tag, ...(line === undefined ? {} : { line }), text: scanned.text.slice(form.start, form.end), target: target.id });
+        regionEnd = span.end;
         return;
       }
       warn(AUTO_XREF_UNLINKED_CODE, `it is the number of {% #${target.id} %}, but formatting, a line break, a character escape or an HTML entity splits it in the source, so create cannot put a field in its place; use {% xref to="${target.id}" /%}.`, [target.id]);
