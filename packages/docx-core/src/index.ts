@@ -106,8 +106,10 @@ export {
   type BookmarkNameErrorCode,
   CROSS_REFERENCE_NUMBERS,
   CROSS_REFERENCE_SHOWS,
+  FOOTNOTE_NUMBER_SEPARATORS,
   tableOfContentsEntryInstruction,
   tableOfContentsInstruction,
+  pageReferenceInstruction,
 } from './generation/index.js';
 
 export {
@@ -128,6 +130,7 @@ export type {
   DocumentSpec,
   DraftingNoteSpec,
   FieldSpec,
+  FootnoteNumberSeparator,
   FootnoteSpec,
   HeaderFooterSet,
   HeaderFooterSpec,
@@ -144,6 +147,7 @@ export type {
   StyleSpec,
   TableBorders,
   TableCellSpec,
+  PageReferenceSpec,
   TableOfContentsEntrySpec,
   TableOfContentsFieldSpec,
   TableRowSpec,

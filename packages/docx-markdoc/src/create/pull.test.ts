@@ -595,6 +595,59 @@ describe('Traceability: pull brings Word edits on a create output back into its 
     60_000,
   );
 
+  test.openspec('[SDX-MDOC-PULL-01] each known edit is reported at its source line and nothing is dropped silently')(
+    'Scenario: a Word equation, inline or on its own line, is refused with the paragraph that holds it (issue 1827)',
+    async () => {
+      const base = await build();
+      // Word's markup for an equation typed into a sentence (m:oMath in the paragraph) and for one on its own line (m:oMathPara).
+      const M = 'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"';
+      const mathRun = (text: string) => `<m:r><w:rPr><w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/></w:rPr><m:t>${text}</m:t></m:r>`;
+      const inline = `<m:oMath ${M}>${mathRun('x=2')}</m:oMath>`;
+      const display = `<w:p><w:pPr><w:pStyle w:val="BodyText"/></w:pPr><m:oMathPara ${M}><m:oMathParaPr><m:jc m:val="centerGroup"/></m:oMathParaPr><m:oMath><m:sSup><m:e>${mathRun('E')}</m:e><m:sup>${mathRun('2')}</m:sup></m:sSup></m:oMath></m:oMathPara></w:p>`;
+      const cases: Array<{ name: string; surgery: Surgery; names: string[] }> = [
+        { name: 'an inline equation', surgery: { document: (xml) => once(xml, '>Dear Client:</w:t></w:r>', `>Dear Client:</w:t></w:r>${inline}`) }, names: ['"x=2"', '"Dear Client:"'] },
+        { name: 'an equation at block level, between paragraphs', surgery: { document: (xml) => once(xml, paragraphHolding(xml, 'Dear Client:'), `${paragraphHolding(xml, 'Dear Client:')}<m:oMathPara ${M}><m:oMath>${mathRun('y')}</m:oMath></m:oMathPara>`) }, names: ['"y" outside any paragraph after "Dear Client:"'] },
+        { name: 'a display equation', surgery: { document: (xml) => once(xml, paragraphHolding(xml, 'Dear Client:'), `${paragraphHolding(xml, 'Dear Client:')}${display}`) }, names: ['"E2"', 'after "Dear Client:"'] },
+      ];
+      for (const { name, surgery, names } of cases) {
+        const result = await pullCreationEdits({ source: LETTER, base, edited: await edit(base.docx, surgery) });
+        // The document-level diagnostic names every equation; an added paragraph holding one is also refused on its own.
+        const refused = result.diagnostics.filter((diagnostic) => diagnostic.code === 'PULL_UNSUPPORTED_CONTENT' && diagnostic.message.includes('equation(s)'));
+        expect(refused, name).toHaveLength(1);
+        for (const expected of names) expect(refused[0]!.message, name).toContain(expected);
+        expect(result.complete, name).toBe(false);
+      }
+      // A first-page header without w:titlePg is not shown or read, but Word keeps it: its equation is still named.
+      const firstPageHeader: Surgery = {
+        document: (xml) => xml.replace('<w:sectPr>', '<w:sectPr><w:headerReference w:type="first" r:id="rIdPullFirst"/>'),
+        add: { 'word/headerFirstPull.xml': `<w:hdr ${W_NS}><w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr><w:r><w:t>Cover</w:t></w:r>${inline}</w:p></w:hdr>` },
+        relationships: [['rIdPullFirst', 'header', 'headerFirstPull.xml']],
+      };
+      const hidden = await pullCreationEdits({ source: LETTER, base, edited: await edit(base.docx, firstPageHeader) });
+      expect(hidden.diagnostics.find((diagnostic) => diagnostic.code === 'PULL_UNSUPPORTED_CONTENT')?.message).toContain('"x=2" in the paragraph "Cover"');
+      expect(hidden.complete).toBe(false);
+      // A paragraph that gained an equation is held as it was, even when its wording changed too; other edits still apply.
+      const reworded: Surgery = { document: (xml) => once(once(xml, '>Dear Client:</w:t></w:r>', `>Dear Customer:</w:t></w:r>${inline}`), 'the fees we charge for the work', 'the charges we bill for the work') };
+      const held = await pullCreationEdits({ source: LETTER, base, edited: await edit(base.docx, reworded) });
+      expect(held.diagnostics.some((diagnostic) => diagnostic.code === 'PULL_UNSUPPORTED_CONTENT' && diagnostic.line === lineOf(LETTER, 'Dear Client:'))).toBe(true);
+      expect(held.complete).toBe(false);
+      expect(held.pulledSource).toContain('Dear Client:');
+      expect(held.pulledSource).not.toContain('Dear Customer:');
+      expect(held.pulledSource).toContain('the charges we bill for the work');
+      // A paragraph inside a text box is named on its own, not as part of the paragraph that holds the text box.
+      const boxed: Surgery = { document: (xml) => once(xml, '>Dear Client:</w:t></w:r>', `>Dear Client:</w:t></w:r><w:r><w:pict><v:shape xmlns:v="urn:schemas-microsoft-com:vml"><v:textbox><w:txbxContent><w:p><w:r><w:t>Boxed</w:t></w:r>${inline}</w:p></w:txbxContent></v:textbox></v:shape></w:pict></w:r>`) };
+      // The text box's equation holds no edit in the paragraph around it: that wording change still applies.
+      const boxedReworded = await pullCreationEdits({ source: LETTER, base, edited: await edit(base.docx, all(boxed, { document: (xml) => once(xml, '>Dear Client:<', '>Dear Customer:<') })) });
+      expect(boxedReworded.complete).toBe(false);
+      expect(boxedReworded.diagnostics.filter((diagnostic) => diagnostic.line === lineOf(LETTER, 'Dear Client:')).map((diagnostic) => diagnostic.code)).not.toContain('PULL_UNSUPPORTED_CONTENT');
+      const boxedMessage = (await pullCreationEdits({ source: LETTER, base, edited: await edit(base.docx, boxed) })).diagnostics.find((diagnostic) => diagnostic.message.includes('equation'))?.message;
+      expect(boxedMessage).toContain('"x=2" in the paragraph "Boxed"');
+      // The unedited build holds no equation and pulls clean.
+      expect(await pullCreationEdits({ source: LETTER, base, edited: base.docx })).toMatchObject({ changes: [], diagnostics: [], complete: true });
+    },
+    60_000,
+  );
+
   test('pulls edits beside a fixed e-signature anchor while preserving its source markup', async () => {
     const marker = '{{sig:Alice}}';
     const source = `Signature: {% esign-anchor %}${marker}{% /esign-anchor %}______________________`;

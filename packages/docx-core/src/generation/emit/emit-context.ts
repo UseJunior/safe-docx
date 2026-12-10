@@ -235,7 +235,7 @@ export class CrossReferenceResolver {
         `Bookmark '${bookmark}' is on a paragraph without a list number, so a cross-reference to it would show 0 in Word`,
       );
     }
-    const form = reference.number === 'paragraph' ? 'paragraph' : reference.number === 'relative' ? 'relative' : 'fullContext';
+    const form = reference.number === 'paragraph' || reference.number === 'relative' || reference.number === 'bare' ? reference.number : 'fullContext';
     const context = form === 'relative' ? this.relativeContext(label.numId, paragraph) : null;
     const result = resolveReferenceNumber(this.numbering, label, form, context);
     if ('refused' in result) {
@@ -247,6 +247,9 @@ export class CrossReferenceResolver {
           `The number of bookmark '${bookmark}' uses a level text that names a deeper list level; ` +
           'Word shows no number for such a level, so a cross-reference to it would show 0',
         undefinedLevel: `The list level of bookmark '${bookmark}' is not defined`,
+        unmeasuredBare:
+          `The number of bookmark '${bookmark}' holds text other than words, spaces, periods, parentheses, digits, ` +
+          'letters or Roman numerals; what Word keeps of it in a bare (\\t) reference is not measured',
       };
       throw new GenerationSpecError('invalid_value', path, reasons[result.refused]);
     }

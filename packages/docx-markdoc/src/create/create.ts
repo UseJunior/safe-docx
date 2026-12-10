@@ -7,11 +7,12 @@ import { importDocxToMarkdoc } from '../import.js';
 import { requireMarkdoc } from '../markdoc.js';
 import { ORACLE_NORMALIZATION, PAGE_COUNT_FIELD, PAGE_NUMBER_FIELD, compareParagraphs, normalizeOracleText, projectSourceText, sourceCrossReferenceForm, type PageNumeral, type SequenceComparison, type SourceCrossReference, type SourceProjection } from './oracle.js';
 import { bareCrossReferenceError } from './bare-references.js';
-import { CREATION_EPOCH_ISO, FOOTNOTE_MARK_SPACE, lowerCreationMarkdoc, type CreationLowering, type CreationProjection, type FirstPageProjection, type FooterProjection } from './lower.js';
-import { readCreatedDocx, type CreationReadback } from './readback.js';
-import { CREATION_STYLE, HOUSE_PARAGRAPH_STYLE_IDS, TOC_STYLES, crossReferenceStyleId, profileStyleIds, resolveCreationProfile, type CreationProfile } from './profile.js';
+import { removeIgnorableTags } from './ignorable-tags.js';
+import { CREATION_EPOCH_ISO, lowerCreationMarkdoc, type CreationLowering, type CreationLoweringOptions, type CreationProjection, type FirstPageProjection, type FooterProjection } from './lower.js';
+import { readCreatedDocx, type CreationReadback, type HeadingRunReadback } from './readback.js';
+import { CREATION_STYLE, FOOTNOTE_TEXT_STYLE_ID, HEADING_FORMAT_LEVELS, HOUSE_PARAGRAPH_STYLE_IDS, TITLE_HEADING_KINDS, TOC_STYLES, crossReferenceStyleId, footnoteFormatting, headingLevelFormatting, profileStyleIds, resolveCreationProfile, titleHeadingFormatting, titleHeadingStyleId, twipsFromPt, unnumberedHeadingStyled, type CreationProfile, type TitleHeadingKind } from './profile.js';
 import { creationTimestamp, parseCreationFrontmatter, type CreationFrontmatter } from './validate.js';
-import { noteRendering, readSourceNotes, resolveNotesSettings, type CreationNotesOptions, type CreationNotesSettings, type NotesMode } from './notes.js';
+import { anchorCrossReferences, anchorShownText, noteFootnoteId, noteRendering, readSourceNotes, resolveNotesSettings, type CreationNotesOptions, type CreationNotesSettings, type NotesMode, type SourceAnchor } from './notes.js';
 
 export type CreationCheck = { passed: boolean; detail?: string };
 
@@ -117,6 +118,18 @@ export type CreationCertificate = {
     /** Present when the style profile or the DOCX has a named style beyond create's own (#1712). */
     styles?: NamedStylesCheck;
     /**
+     * Present when the style profile sets `headingFormats` or a heading's
+     * numbering label reads back formatted unlike its text (#1758): see
+     * {@link headingFormatsCheck}.
+     */
+    headingFormats?: HeadingFormatsCheck;
+    /**
+     * Present when the style profile sets `footnoteFormat`, or the DOCX has
+     * footnotes whose text style or number separator is not the house one
+     * (#1784): see {@link footnoteFormatCheck}.
+     */
+    footnoteFormat?: FootnoteFormatCheck;
+    /**
      * Independent round trip (#1185): the created DOCX re-imported through
      * `docx-markdoc import`, compared with plain text read straight from the
      * original Markdoc, never from the lowering or the DocumentSpec.
@@ -186,6 +199,11 @@ export type CreationCertificate = {
   headers?: FooterProjection[];
   /** Present when a section has a first-page header: per section, as read back. */
   firstPage?: FirstPageProjection[];
+  /**
+   * Present with `{% toc page-numbers=true /%}` (#1781): the page number each table-of-contents entry caches, in
+   * entry order, or null when none was measured (each is then empty). `pull` rebuilds the DOCX with these.
+   */
+  tableOfContentsPages?: string[] | null;
 };
 
 /**
@@ -232,8 +250,42 @@ export type PageNumberingCheck = CreationCheck & { sections: Array<{ format?: st
  */
 export type NamedStylesCheck = CreationCheck & { styles: number; mismatches: Array<{ style: string; expected: string | null; actual: string | null }>; negativeControlDetected: boolean };
 
+/**
+ * The heading styles' text and label formatting against the style profile's
+ * `headingFormats`: see {@link headingFormatsCheck}. `levels` counts the
+ * heading styles compared, `labels` those with a numbering label.
+ */
+export type HeadingFormatsCheck = CreationCheck & {
+  levels: number;
+  labels: number;
+  /** The `#` heading styles compared (Title, Unnumbered Heading), present when the profile sets `headingFormats.title` or `unnumbered` (#1796). */
+  titleStyles?: number;
+  mismatches: Array<{ level: string; part: 'text' | 'label' | 'align' | 'layout' | 'labelBreak' | 'size' | 'spacingAfter' | 'style' | 'placement'; expected: string; actual: string | null }>;
+  negativeControlDetected: boolean;
+};
+
+/**
+ * The footnote text against the style profile's `footnoteFormat`: see
+ * {@link footnoteFormatCheck}. `notes` counts the notes compared.
+ */
+export type FootnoteFormatCheck = CreationCheck & {
+  notes: number;
+  mismatches: Array<{ note: number | null; part: 'style' | 'separator' | 'opening' | 'paragraphStyle' | 'direct'; expected: string; actual: string | null }>;
+  negativeControlDetected: boolean;
+};
+
 /** The cached table of contents against the document's TC entries: see {@link tableOfContentsCheck}. */
-export type TableOfContentsCheck = CreationCheck & { entries: number; tcEntries: number; negativeControlDetected: boolean };
+export type TableOfContentsCheck = CreationCheck & {
+  entries: number;
+  tcEntries: number;
+  negativeControlDetected: boolean;
+  /**
+   * With `{% toc page-numbers=true /%}` (#1781): whether each entry's PAGEREF field names the `_Toc` bookmark of
+   * the paragraph holding its TC entry and caches the page number the build supplied (`measured`), or caches
+   * nothing because no page numbers were measured (`empty`).
+   */
+  pageNumbers?: 'measured' | 'empty';
+};
 
 /** Laid-out paragraphs from the source against those of the DOCX: see `roundTrip.paragraphLayout`. */
 export type ParagraphLayoutComparison = {
@@ -259,7 +311,7 @@ export type CrossReferenceCheck = CreationCheck & {
 };
 
 /** The number switch of each `{% xref number="…" %}` form. */
-const NUMBER_SWITCHES: Record<SourceCrossReference['number'], string> = { full: '\\w', paragraph: '\\n', relative: '\\r' };
+const NUMBER_SWITCHES: Record<SourceCrossReference['number'], string> = { full: '\\w', paragraph: '\\n', relative: '\\r', bare: '\\w \\t' };
 
 /** The REF instruction an `{% xref /%}` must become: a number switch for a number, none for text. */
 function expectedInstruction(xref: SourceCrossReference): string {
@@ -377,9 +429,9 @@ function expectedReferenceStyle(xref: SourceCrossReference, styleId: string | un
   return styleId !== undefined && xref.show === 'number' && !xref.unstyled ? styleId : null;
 }
 
-/** How many characters the styled references show, each with the "Section " written before it. */
+/** How many characters the styled references show, each with the "Section " or the label and its space written before it. */
 function expectedStyledCharacters(xrefs: readonly SourceCrossReference[], styleId: string | undefined): number {
-  return xrefs.reduce((sum, xref) => sum + (expectedReferenceStyle(xref, styleId) === null ? 0 : xref.length + (xref.sectionPrefix ? 'Section '.length : 0)), 0);
+  return xrefs.reduce((sum, xref) => sum + (expectedReferenceStyle(xref, styleId) === null ? 0 : xref.length + (xref.sectionPrefix ? 'Section '.length : 0) + (xref.label === undefined ? 0 : xref.label.length + 1)), 0);
 }
 
 /** Mismatches between the styles the source calls for and those read back, reference by reference and in total. */
@@ -401,6 +453,20 @@ function crossReferenceStyleMismatches(
     if (site.field !== want) mismatches.push({ reference: index + 1, expected: `field style ${want ?? 'none'}`, actual: `field style ${site.field ?? 'none'}` });
     // The "Section " a format="section" reference writes before the field takes the field's style.
     if (xref.sectionPrefix && site.prefix !== want) mismatches.push({ reference: index + 1, expected: `"Section " style ${want ?? 'none'}`, actual: `"Section " style ${site.prefix ?? 'none'}` });
+    // So do a bare number's label and the space after it (#1780): every one of those characters, up to the field,
+    // read exactly (a line break or tab in their place is not the label, though the text checks normalize it).
+    if (xref.label !== undefined) {
+      const lead = `${xref.label} `;
+      if (site.lead !== want || site.leadLength < lead.length) {
+        mismatches.push({
+          reference: index + 1,
+          expected: `label "${lead}" style ${want ?? 'none'}`,
+          actual: site.lead === want ? `only the last ${site.leadLength} character(s) before the field in style ${want ?? 'none'}` : `label style ${site.lead ?? 'none'}`,
+        });
+      } else if (!site.leadText.endsWith(lead)) {
+        mismatches.push({ reference: index + 1, expected: `label ${JSON.stringify(lead)} before the field`, actual: `${JSON.stringify(site.leadText.slice(-lead.length))} before the field` });
+      }
+    }
   }
   if (styleId !== undefined) {
     // No other text carries the style: its characters are exactly the styled references and their "Section ".
@@ -419,14 +485,14 @@ function crossReferenceStyleMismatches(
  * The cross-reference character style (#1713): every number
  * `{% xref /%}` without `style="none"`, in the body and in notes, must be a
  * REF field all of whose runs (begin, instruction, separator, result, end)
- * carry the profile's style, with the "Section " of `format="section"`
- * before it; every other REF field (a text reference, `style="none"`, or
+ * carry the profile's style, with the "Section " of `format="section"`, or a
+ * bare number's label and its space (#1780), before it; every other REF field (a text reference, `style="none"`, or
  * any reference when the profile defines no style) none. The characters of
  * body and note text carrying the style must be exactly those, and no
  * header, footer or endnote may apply it. The expectation is read from the
  * source and the profile, never from the lowering; the style's own
  * definition is compared by the named-style check. Undefined when the
- * profile defines no style and no REF field carries one. Negative controls
+ * profile defines no style, no REF field carries one and no reference has a label. Negative controls
  * expect the first styled reference unstyled, and the first unstyled one
  * styled.
  *
@@ -436,7 +502,9 @@ function crossReferenceStyleMismatches(
 export function crossReferenceStyleCheck(profile: Pick<CreationProfile, 'crossReference'>, expected: SourceProjection, readback: CreationReadback): CrossReferenceStyleCheck | undefined {
   const styleId = crossReferenceStyleId(profile);
   const xrefs = expected.crossReferences ?? [];
-  if (styleId === undefined && readback.crossReferenceRunStyles.every((site) => site.field === null)) return undefined;
+  // Without the style, a labelled reference still needs its label unstyled and exact (#1780), so the check runs.
+  const labelled = xrefs.some((xref) => xref.label !== undefined);
+  if (styleId === undefined && !labelled && readback.crossReferenceRunStyles.every((site) => site.field === null)) return undefined;
   const mismatches = crossReferenceStyleMismatches(xrefs, styleId, readback);
   const styledIndex = xrefs.findIndex((xref) => expectedReferenceStyle(xref, styleId) !== null);
   const unstyledIndex = xrefs.findIndex((xref) => expectedReferenceStyle(xref, styleId) === null);
@@ -519,20 +587,37 @@ export function pageNumberingCheck(expected: SourceProjection, readback: Creatio
  * LibreOffice list when they update the field, so a stale cached result
  * fails; the negative control expects a changed first entry and must fail.
  * The source oracle checks the entries themselves (the round trip).
+ *
+ * With `pageNumbers` (`{% toc page-numbers=true /%}`, #1781) the
+ * instruction has no `\n`, and each entry reads its text, a tab and its
+ * page number: a PAGEREF to the hidden `_Toc` bookmark of the paragraph
+ * holding its TC entry, caching `pages[i]` (empty without pages). Whether
+ * that number is the page the heading lands on is the PDF check's to say.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.16.5.68
+ * @conformance ECMA-376 edition 5, Part 1 § 17.16.5.45
  */
-export function tableOfContentsCheck(readback: CreationReadback): TableOfContentsCheck | undefined {
+export function tableOfContentsCheck(readback: CreationReadback, options: { pageNumbers?: boolean; pages?: readonly string[] } = {}): TableOfContentsCheck | undefined {
   const toc = readback.tableOfContents;
   if (!toc?.instruction) return undefined;
-  const instruction = tableOfContentsInstruction({ levels: { from: 1, to: TOC_STYLES.length } });
+  const pageNumbers = options.pageNumbers === true;
+  const instruction = tableOfContentsInstruction({ levels: { from: 1, to: TOC_STYLES.length }, ...(pageNumbers ? { pageNumbers: true as const } : {}) });
   const listed = toc.tcEntries.filter((entry) => entry.level >= 1 && entry.level <= TOC_STYLES.length);
-  const expected = listed.map((entry) => ({ text: entry.text, style: TOC_STYLES[entry.level - 1]! }));
+  const expected = listed.map((entry, index) => {
+    const page = options.pages?.[index] ?? '';
+    return pageNumbers
+      ? { text: `${entry.text}\t${page}`, style: TOC_STYLES[entry.level - 1]!, pageReference: { bookmark: entry.bookmark ?? '(no _Toc bookmark on its paragraph)', result: page } }
+      : { text: entry.text, style: TOC_STYLES[entry.level - 1]! };
+  });
   const mismatchesOf = (want: typeof expected): string[] => {
     const out: string[] = [];
     if (toc.instruction !== instruction) out.push(`instruction ${JSON.stringify(toc.instruction)}, expected ${JSON.stringify(instruction)}`);
+    if (pageNumbers && options.pages && options.pages.length !== listed.length) out.push(`${options.pages.length} page numbers for ${listed.length} entries`);
     for (let index = 0; index < Math.max(want.length, toc.entries.length); index += 1) {
       const entry = want[index];
       const read = toc.entries[index];
-      if (!entry || !read || normalizeOracleText(entry.text) !== normalizeOracleText(read.text) || entry.style !== read.style) {
+      if (!entry || !read || normalizeOracleText(entry.text) !== normalizeOracleText(read.text) || entry.style !== read.style
+        || JSON.stringify(entry.pageReference ?? null) !== JSON.stringify(read.pageReference ?? null)) {
         out.push(`entry ${index + 1}: expected ${JSON.stringify(entry ?? null)}, cached ${JSON.stringify(read ?? null)}`);
       }
     }
@@ -546,6 +631,7 @@ export function tableOfContentsCheck(readback: CreationReadback): TableOfContent
     entries: toc.entries.length,
     tcEntries: toc.tcEntries.length,
     negativeControlDetected,
+    ...(pageNumbers ? { pageNumbers: options.pages ? 'measured' as const : 'empty' as const } : {}),
     ...(passed ? {} : { detail: mismatches.length > 0 ? mismatches.slice(0, 3).join('; ') : 'a negative control was not detected' }),
   };
 }
@@ -672,29 +758,58 @@ export async function notesCheck(
   // Where each anchor kept for comments sits in the source projection: paragraph (non-empty paragraphs counted) and
   // the text before, inside and after it, compared with where each comment range reads back (#1708).
   const bodyTexts = expected.body.map((entry) => entry.text);
-  const anchorPlaces = new Map<string, { paragraph: number; text: string; start: number; end: number }>();
+  const anchorPlaces = new Map<string, { entry: number; paragraph: number; text: string; start: number; end: number }>();
   expected.body.forEach((entry, index) => (entry.noteAnchors ?? []).forEach((anchor) => {
-    anchorPlaces.set(anchor.id, { paragraph: nonEmptyOrdinal(bodyTexts, index), text: entry.text, start: anchor.start, end: anchor.end });
+    anchorPlaces.set(anchor.id, { entry: index, paragraph: nonEmptyOrdinal(bodyTexts, index), text: entry.text, start: anchor.start, end: anchor.end });
   }));
+  // The text an anchor shows. One holding cross-references (#1776) shows their numbers, which the source projection
+  // gives: they are the last ones of the anchor's paragraph before where its text ends, the end of its comment range
+  // or, in footnote mode, its first note's reference mark (footnote marks and ids pair up in reference order). The
+  // anchor then spans from where its comment range starts, or, in footnote mode, as far back as its text reaches; each
+  // reference taken must lie in that span and the projection must read the same text there, so a reference before
+  // the anchor never stands in for one the projection lacks, and each must sit where its tag does in the anchor.
+  const marks = expected.body.flatMap((entry, index) => (entry.footnoteMarks ?? []).map((offset) => ({ entry: index, offset })));
+  const markOf = new Map((expected.footnotes ?? []).map((note, index) => [note.id, marks[index]] as const));
+  // Null when the projection does not place every one of them: the note is then reported as misplaced (fails closed).
+  const anchorText = (anchor: SourceAnchor): string | null => {
+    const count = anchorCrossReferences(anchor.node);
+    if (count === 0) return collapse(anchor.text);
+    const place = anchorPlaces.get(anchor.id);
+    const end = place ? { entry: place.entry, offset: place.end } : markOf.get(noteFootnoteId(anchor.id, 0));
+    if (end === undefined) return null;
+    const taken = (expected.crossReferences ?? [])
+      .filter((xref) => xref.story === 'body' && xref.entry === end.entry && xref.offset + xref.length <= end.offset)
+      .slice(-count);
+    if (taken.length !== count) return null;
+    // The whitespace at an anchor's edges is outside its range and before its footnote reference (#1756).
+    const shown = anchorShownText(anchor.node, taken.map((xref) => xref.shown));
+    const text = shown.text.trim();
+    const leading = shown.text.length - shown.text.trimStart().length;
+    const start = place ? place.start : end.offset - text.length;
+    if (start < 0 || taken.some((xref, index) => xref.offset !== start + shown.offsets[index]! - leading)) return null;
+    if (normalizeOracleText(expected.body[end.entry]!.text.slice(start, end.offset)) !== normalizeOracleText(text)) return null;
+    return collapse(text);
+  };
   // A JSON tuple, so no character in the text can make two places read alike.
   const placeKey = (paragraph: number, text: string, start: number, end: number): string =>
     JSON.stringify([paragraph, normalizeOracleText(text.slice(0, start)), normalizeOracleText(text.slice(start, end)), normalizeOracleText(text.slice(end))]);
   const comments = rendered.filter((note) => note.as === 'comment').map(({ anchor, rationale }) => {
     const place = anchorPlaces.get(anchor.id);
     return {
-      text: collapse(anchor.text),
+      text: anchorText(anchor),
       body: collapse(rationale.paragraphs.join(' ')),
       place: place ? placeKey(place.paragraph, place.text, place.start, place.end) : null,
     };
   });
   const footnotes = rendered.filter((note) => note.as === 'footnote').map(({ anchor, rationale }) => ({
-    anchor: collapse(anchor.text),
+    anchor: anchorText(anchor),
     paragraphs: rationale.paragraphs.map((paragraph, index) => collapse(index === 0 ? `${settings.leadIn ? `${settings.leadIn} ` : ''}${paragraph}` : paragraph)),
   }));
   // Footnotes in reference order, read from the fresh parse: null for one of the source's own, else the index of the
   // note footnote, which follows its anchor. A note footnote is then matched by number, never by its text.
+  // Walked children first, so a nested anchor's notes (#1755) come before those of the anchor holding it.
   const sequence: Array<number | null> = [];
-  let noteFootnotes = 0;
+  const footnoteSlot = new Map(rendered.filter((note) => note.as === 'footnote').map(({ rationale }, index) => [rationale, index]));
   const walk = (node: typeof ast): void => {
     if (node.type === 'tag' && (node.tag === 'footnote' || node.tag === 'rationale')) return;
     if (node.type === 'tag' && node.tag === 'fnref') {
@@ -704,7 +819,7 @@ export async function notesCheck(
     node.children.forEach(walk);
     const anchor = node.type === 'tag' && node.tag === 'ntd' ? notes.anchors.find((candidate) => candidate.node === node) : undefined;
     for (const rationale of anchor?.rationales ?? []) {
-      if (noteRendering(rationale, settings) === 'footnote') sequence.push(noteFootnotes++);
+      if (noteRendering(rationale, settings) === 'footnote') sequence.push(footnoteSlot.get(rationale)!);
     }
   };
   walk(ast);
@@ -718,6 +833,7 @@ export async function notesCheck(
     wantComments.forEach((want, index) => {
       const got = readback.comments[index];
       if (!got) return;
+      if (want.text === null) out.push(`comment ${index + 1} is on an anchor whose cross-references the source projection does not place`);
       if (got.text === null || collapse(got.text) !== want.text) out.push(`comment ${index + 1} does not cover exactly its anchor ${JSON.stringify(want.text)}`);
       else if (got.text !== got.text.trim()) out.push(`comment ${index + 1} covers space outside its anchor ${JSON.stringify(want.text)}`);
       const gotPlace = got.start && got.end && got.start.paragraph === got.end.paragraph
@@ -725,6 +841,8 @@ export async function notesCheck(
         : null;
       if (want.place === null || gotPlace !== want.place) out.push(`comment ${index + 1} is not on its anchor ${JSON.stringify(want.text)} where the source places it`);
       if (collapse(got.body.join(' ')) !== want.body) out.push(`comment ${index + 1} does not read as its note`);
+      // A field's result reads back at the field's end, so a marker inside a field reads like one beside it (#1776).
+      if (got.insideField) out.push(`comment ${index + 1} opens, closes or is referenced inside a field instead of around it`);
       if (!got.reference) out.push(`comment ${index + 1} has no reference in the body`);
       else if (!got.end || got.reference.paragraph !== got.end.paragraph || got.reference.offset !== got.end.offset) out.push(`comment ${index + 1} is referenced away from the end of its anchor`);
     });
@@ -736,11 +854,14 @@ export async function notesCheck(
       const want = wantFootnotes[slot];
       const paragraphs = readback.footnotes[index];
       if (!want || !paragraphs) return;
-      const got = paragraphs.map((paragraph, p) => collapse(p === 0 ? paragraph.replace(new RegExp(`^${FOOTNOTE_MARK_SPACE}`, 'u'), '') : paragraph));
+      // The first paragraph opens with what follows the note's number, as the read-back finds it: a space, a tab or nothing.
+      const separator = { space: ' ', tab: '\t' }[readback.footnoteSeparators?.[index] ?? ''] ?? '';
+      const got = paragraphs.map((paragraph, p) => collapse(p === 0 && separator !== '' && paragraph.startsWith(separator) ? paragraph.slice(separator.length) : paragraph));
       if (JSON.stringify(got) !== JSON.stringify(want.paragraphs)) out.push(`footnote ${index + 1} does not read as note ${slot + 1} with its lead-in`);
       const reference = readback.footnoteReferences[index];
       const before = reference ? collapse((readback.paragraphs[reference.paragraph] ?? '').slice(0, reference.offset)) : '';
-      if (!before.endsWith(want.anchor)) out.push(`footnote ${index + 1} (note ${slot + 1}) is not referenced right after its anchor ${JSON.stringify(want.anchor)}`);
+      if (want.anchor === null) out.push(`footnote ${index + 1} (note ${slot + 1}) is on an anchor whose cross-references the source projection does not place`);
+      else if (!before.endsWith(want.anchor)) out.push(`footnote ${index + 1} (note ${slot + 1}) is not referenced right after its anchor ${JSON.stringify(want.anchor)}`);
     });
     return out;
   };
@@ -872,6 +993,12 @@ export type CreateDocumentOptions = {
    * comments.
    */
   notes?: CreationNotesOptions;
+  /**
+   * With `{% toc page-numbers=true /%}` (#1781): the page number each table-of-contents entry caches, one per entry
+   * in entry order (see {@link CreationLoweringOptions.tableOfContentsPages}). The create command measures them
+   * from its LibreOffice render; without them each entry's page number is empty until the reader updates fields.
+   */
+  tableOfContentsPages?: readonly string[];
 };
 
 export type CreatedDocument = {
@@ -1053,8 +1180,10 @@ function paragraphLayoutRoundTrip(expected: SourceProjection, readback: Creation
   // aside only on a paragraph the oracle marks, so an authored keep that is missing and a keep anywhere else both fail.
   const found: BodyLayout[] = raw.map((entry, index) => {
     if (entry.layout === null || !wanted[index]?.generatedKeepNext || wanted[index]?.layout?.split(' ').includes('keepNext')) return entry;
-    const rest = entry.layout.split(' ').filter((part) => part !== 'keepNext').join(' ');
-    return { ...entry, layout: rest === '' ? null : rest };
+    const rest = entry.layout.split(' ').filter((part) => part !== 'keepNext');
+    // Read-back counts tab runs only beside another layout part, so with the keep set aside a count alone goes too
+    // (a page-numbered contents entry kept with a signer, #1781).
+    return { ...entry, layout: rest.every((part) => part.startsWith('tabRuns=')) ? null : rest.join(' ') };
   });
   const laidOut = (entries: readonly BodyLayout[]) => entries.filter((entry) => entry.layout !== null).length;
   if (laidOut(wanted) === 0 && laidOut(found) === 0) return undefined;
@@ -1325,6 +1454,266 @@ function namedStylesCheck(profile: CreationProfile, readback: CreationReadback, 
   };
 }
 
+/** A heading's run formatting as one word list, such as "bold underline", or "plain". */
+function headingRunToken(format: HeadingRunReadback): string {
+  const flags = (['bold', 'italic', 'caps', 'underline'] as const).filter((flag) => format[flag]);
+  return flags.length > 0 ? flags.join(' ') : 'plain';
+}
+
+type HeadingExpectation = Record<string, { text: string; label: string; align: string; layout: string; labelBreak: 'line' | 'none' }>;
+
+/**
+ * Whether the heading paragraphs in `styleId` start with a line break (a
+ * `w:br` of no type or `textWrapping`), as read back: `line` when every one
+ * does, `none` when none starts with any break (or the document has none in
+ * the style), else how many start with a line break and which other breaks
+ * there are, so a page or column break never counts as the label's line.
+ */
+function headingLabelBreaks(readback: CreationReadback, styleId: string): string {
+  // A text starting with a newline that no leading w:br wrote (a newline inside w:t, or a w:cr before the break) is no label break.
+  const kinds = readback.paragraphs.flatMap((text, index) => (readback.paragraphStyleIds[index] === styleId ? [text.startsWith('\n') ? readback.leadingBreaks?.[index] ?? 'newline not from a leading w:br' : null] : []));
+  const lines = kinds.filter((kind) => kind === 'textWrapping').length;
+  const others = kinds.filter((kind) => kind !== null && kind !== 'textWrapping');
+  if (lines === 0 && others.length === 0) return 'none';
+  if (lines === kinds.length) return 'line';
+  return [`line in ${lines} of ${kinds.length}`, ...others.map((kind) => (kind === 'newline not from a leading w:br' ? kind : `${kind} break`))].join(', ');
+}
+
+/** What a heading level's label must read as when the source does not number its headings: no label at all. */
+const NO_LABEL = 'no label';
+
+function headingFormatMismatches(expected: HeadingExpectation, readback: CreationReadback): HeadingFormatsCheck['mismatches'] {
+  return Object.entries(expected).flatMap(([level, want]) => {
+    const read = readback.headingFormatting[level === '1' ? CREATION_STYLE.heading1 : CREATION_STYLE.heading2];
+    const out: HeadingFormatsCheck['mismatches'] = [];
+    const text = read ? headingRunToken(read.text) : null;
+    if (text !== want.text) out.push({ level, part: 'text', expected: want.text, actual: text });
+    // A label is read where a numbering level links to the style; the source decides whether one must.
+    const label = read?.label ? headingRunToken(read.label) : want.label === NO_LABEL ? NO_LABEL : null;
+    if (label !== want.label) out.push({ level, part: 'label', expected: want.label, actual: label });
+    if ((read?.align ?? null) !== want.align) out.push({ level, part: 'align', expected: want.align, actual: read?.align ?? null });
+    // The label's indent and suffix are compared where a label is both expected and read; its presence is the label part's.
+    const layout = read && read.label !== null && want.label === NO_LABEL ? read.layout.replace(/ label\.ind\(.*$/u, '') : read?.layout ?? null;
+    const wanted = read && read.label === null && want.label !== NO_LABEL ? want.layout.replace(/ label\.ind\(.*$/u, '') : want.layout;
+    if (layout !== wanted) out.push({ level, part: 'layout', expected: wanted, actual: layout });
+    // A level with no heading paragraph reads as none whatever it asks for.
+    const styleId = level === '1' ? CREATION_STYLE.heading1 : CREATION_STYLE.heading2;
+    const breaks = headingLabelBreaks(readback, styleId);
+    const present = readback.paragraphStyleIds.includes(styleId);
+    if (present && breaks !== want.labelBreak) out.push({ level, part: 'labelBreak', expected: want.labelBreak, actual: breaks });
+    return out;
+  });
+}
+
+/**
+ * What the `#` heading styles must read as (#1796): for Title, and for
+ * Unnumbered Heading when the profile sets `headingFormats.unnumbered`, the
+ * run flags as one word list, the alignment, the size in half-points and the
+ * space after in twips, from {@link titleHeadingFormatting}; and whether the
+ * later `#` headings take Unnumbered Heading.
+ */
+type TitleHeadingExpectation = {
+  styles: Record<string, { level: TitleHeadingKind; text: string; align: string; size: number; spacingAfter: number }>;
+  unnumbered: boolean;
+};
+
+function expectedTitleHeadings(profile: CreationProfile): TitleHeadingExpectation {
+  const unnumbered = unnumberedHeadingStyled(profile);
+  const styles: TitleHeadingExpectation['styles'] = {};
+  for (const level of unnumbered ? TITLE_HEADING_KINDS : (['title'] as const)) {
+    const format = titleHeadingFormatting(profile, level);
+    styles[titleHeadingStyleId(profile, level === 'title' ? 0 : 1)] = {
+      level,
+      text: headingRunToken(format),
+      align: format.align,
+      size: Math.round(format.sizePt * 2),
+      spacingAfter: twipsFromPt(format.spacingAfterPt),
+    };
+  }
+  return { styles, unnumbered };
+}
+
+/**
+ * Where the source's `#` headings are in the build, for the placement part of
+ * the `headingFormats` check (#1796): `nodes`, the index among the source's
+ * top-level blocks of each `#` heading, in reading order, and
+ * `paragraphEntries`, the block each body paragraph of the build came from
+ * (the lowering's record, which `pull` maps by too).
+ */
+export type TitleHeadingSites = { nodes: readonly number[]; paragraphEntries: readonly number[] };
+
+/**
+ * The `#` heading styles read back against {@link expectedTitleHeadings}:
+ * each style's formatting, Unnumbered Heading declared only when the profile
+ * sets `unnumbered`, and, given where the `#` headings are (`sites`), the
+ * style of every body paragraph: the paragraph of the first `#` heading in
+ * Title, that of every later one in Unnumbered Heading (or Title without
+ * `unnumbered`), and no other paragraph (a table-of-contents entry, a table
+ * cell, a body paragraph) in either, so a heading whose style was swapped or
+ * moved to another paragraph fails.
+ */
+function titleHeadingMismatches(expected: TitleHeadingExpectation, readback: CreationReadback, sites: TitleHeadingSites | undefined): HeadingFormatsCheck['mismatches'] {
+  const out: HeadingFormatsCheck['mismatches'] = [];
+  for (const [styleId, want] of Object.entries(expected.styles)) {
+    const read = readback.headingFormatting[styleId];
+    const level = want.level;
+    const text = read ? headingRunToken(read.text) : null;
+    if (text !== want.text) out.push({ level, part: 'text', expected: want.text, actual: text });
+    if ((read?.align ?? null) !== want.align) out.push({ level, part: 'align', expected: want.align, actual: read?.align ?? null });
+    if ((read?.size ?? null) !== want.size) out.push({ level, part: 'size', expected: String(want.size), actual: read ? String(read.size) : null });
+    if ((read?.spacingAfter ?? null) !== want.spacingAfter) out.push({ level, part: 'spacingAfter', expected: String(want.spacingAfter), actual: read ? String(read.spacingAfter) : null });
+  }
+  if (!expected.unnumbered && readback.headingFormatting[CREATION_STYLE.unnumberedHeading] !== undefined) {
+    out.push({ level: 'unnumbered', part: 'style', expected: 'not declared', actual: 'declared' });
+  }
+  if (sites !== undefined) {
+    const titleStyles: ReadonlySet<string> = new Set([CREATION_STYLE.title, CREATION_STYLE.unnumberedHeading]);
+    // Every position either side has, so a heading paragraph missing from the end of the build fails too.
+    Array.from({ length: Math.max(readback.paragraphStyleIds.length, sites.paragraphEntries.length) }, (_, index) => readback.paragraphStyleIds[index] ?? null).forEach((styleId, index) => {
+      const heading = sites.nodes.indexOf(sites.paragraphEntries[index] ?? -1);
+      const want = heading === -1 ? null : heading > 0 && expected.unnumbered ? CREATION_STYLE.unnumberedHeading : CREATION_STYLE.title;
+      if (want === null ? styleId !== null && titleStyles.has(styleId) : styleId !== want) {
+        out.push({ level: want === CREATION_STYLE.title || (want === null && styleId === CREATION_STYLE.title) ? 'title' : 'unnumbered', part: 'placement', expected: `paragraph ${index + 1} in ${want ?? 'neither Title nor UnnumberedHeading'}`, actual: styleId });
+      }
+    });
+  }
+  return out;
+}
+
+/**
+ * The heading styles read back against the style profile (#1758): for each
+ * heading level, the effective run formatting of heading text in its style,
+ * its alignment and its indent, and, when a numbering level links to the
+ * style, the effective run formatting of its label and the level's indent
+ * and suffix (#1782), each resolved from the DOCX as Word
+ * resolves it ({@link CreationReadback.headingFormatting}), and whether its
+ * heading paragraphs start with the line break of a label on its own line
+ * (#1783: every one when the profile's `labelBreak` is `"line"` and the
+ * source numbers its headings, none otherwise), compared with
+ * what the profile's `headingFormats` (over the house formatting) asks for.
+ * Both levels must read a label when the source numbers its headings
+ * (`numbered`: `heading-numbers: legal` and a `##` or `###` heading), and
+ * neither may otherwise, so a lost label binding (a heading style missing
+ * altogether included), a label that keeps the text's underline, or a text that loses it, fails.
+ * Computed from the profile and the source, never from the lowering.
+ * Undefined when the profile sets no `headingFormats`, every label reads as
+ * its text and the labels are where the source numbers its headings. The
+ * negative control expects the first level's text underlined the other way,
+ * and must be detected.
+ */
+export function headingFormatsCheck(profile: CreationProfile, readback: CreationReadback, numbered: boolean, titleHeadings?: TitleHeadingSites): HeadingFormatsCheck | undefined {
+  const read = [CREATION_STYLE.heading1, CREATION_STYLE.heading2].flatMap((styleId) => readback.headingFormatting[styleId] ?? []);
+  const labelDiffers = read.some((entry) => entry.label !== null && headingRunToken(entry.label) !== headingRunToken(entry.text));
+  // A numbered source whose heading lost its label, or an unnumbered one whose heading has one, is checked too.
+  // Both heading styles are checked by ID, so a numbered source whose heading style is missing altogether fails too.
+  const labelBinding = [CREATION_STYLE.heading1, CREATION_STYLE.heading2].some((styleId) => ((readback.headingFormatting[styleId]?.label ?? null) === null) === numbered);
+  if (profile.headingFormats === undefined && !labelDiffers && !labelBinding) return undefined;
+  const expected: HeadingExpectation = {};
+  for (const level of HEADING_FORMAT_LEVELS) {
+    const { text, label, align, indent, suffix, labelBreak } = headingLevelFormatting(profile, level);
+    // The style's indent and the level's are the profile's; without one the style has none and the level starts at the margin.
+    const ind = indent ? `firstLine=${indent.firstLineTwips} left=${indent.leftTwips}` : undefined;
+    const layout = [`ind(${ind ?? 'none'})`, ...(numbered ? [`label.ind(${ind ?? 'firstLine=0 left=0'})`, `suff=${suffix}`] : [])].join(' ');
+    // A level whose label stands on its own line starts each numbered heading paragraph with a line break (#1783).
+    expected[level] = { text: headingRunToken(text), label: numbered ? headingRunToken(label) : NO_LABEL, align, layout, labelBreak: numbered && labelBreak ? 'line' : 'none' };
+  }
+  // The `#` heading styles are compared when the profile formats them (#1796), so a certificate without them is unchanged.
+  const titles = profile.headingFormats?.title !== undefined || profile.headingFormats?.unnumbered !== undefined ? expectedTitleHeadings(profile) : undefined;
+  const mismatches = [...headingFormatMismatches(expected, readback), ...(titles ? titleHeadingMismatches(titles, readback, titleHeadings) : [])];
+  const { text: firstText } = headingLevelFormatting(profile, '1');
+  const control: HeadingExpectation = { ...expected, 1: { ...expected[1]!, text: headingRunToken({ ...firstText, underline: !firstText.underline }) } };
+  // Each compared `#` heading style must also show a size half a point off its expected one.
+  const titleControlDetected = !titles || Object.keys(titles.styles).every((styleId) => titleHeadingMismatches({ ...titles, styles: { ...titles.styles, [styleId]: { ...titles.styles[styleId]!, size: titles.styles[styleId]!.size + 1 } } }, readback, titleHeadings).length > 0);
+  const negativeControlDetected = headingFormatMismatches(control, readback).length > 0 && titleControlDetected;
+  const passed = mismatches.length === 0 && negativeControlDetected;
+  return {
+    passed,
+    levels: read.length,
+    labels: read.filter((entry) => entry.label !== null).length,
+    ...(titles ? { titleStyles: Object.keys(titles.styles).length } : {}),
+    mismatches,
+    negativeControlDetected,
+    ...(passed ? {} : { detail: mismatches.length > 0 ? `heading level ${mismatches[0]!.level} ${mismatches[0]!.part}: expected ${JSON.stringify(mismatches[0]!.expected)}, read ${JSON.stringify(mismatches[0]!.actual)}` : 'a negative control was not detected' }),
+  };
+}
+
+/** What the footnote check expects: the "footnote text" style as {@link footnoteTextFormatReadback} reads it, and each note's separator. */
+type FootnoteExpectation = { style: string; separator: string };
+
+/** The footnote text the profile asks for, as the read-back reads it: the size in half-points (Latin and complex script), the space after in twips, single spacing. */
+function expectedFootnoteFormat(profile: CreationProfile): FootnoteExpectation {
+  const { sizePt, spacingAfterPt, numberSeparator } = footnoteFormatting(profile);
+  const halfPoints = Math.round(sizePt * 2);
+  return { style: `sz=${halfPoints} szCs=${halfPoints} spacing.after=${Math.round(spacingAfterPt * 20)} spacing.line=240 spacing.lineRule=auto`, separator: numberSeparator };
+}
+
+/** The white space a note's first paragraph opens with (the separator's and the note's own), as one string. */
+const openingSpace = (paragraph: string | undefined): string => /^[\s\u00a0]*/u.exec(paragraph ?? '')![0];
+
+/**
+ * `projected`: each note's first paragraph as the projection reads it (the separator the profile asks for, then the
+ * note's text). Its opening white space must be the read-back's, so no tab or space is added or lost around the
+ * separator; and with no separator, a first run that is a lone space is the note's own when its text opens with one.
+ */
+function footnoteFormatMismatches(expected: FootnoteExpectation, readback: CreationReadback, projected?: ReadonlyArray<string | undefined>): FootnoteFormatCheck['mismatches'] {
+  const out: FootnoteFormatCheck['mismatches'] = [];
+  const style = readback.footnoteTextFormat ?? null;
+  if (style !== expected.style) out.push({ note: null, part: 'style', expected: expected.style, actual: style });
+  readback.footnotes.forEach((paragraphs, index) => {
+    const separator = readback.footnoteSeparators?.[index] ?? null;
+    const authoredSpace = expected.separator === 'none' && separator === 'space' && (projected?.[index] ?? '').startsWith(' ');
+    if (separator !== expected.separator && !authoredSpace) out.push({ note: index + 1, part: 'separator', expected: expected.separator, actual: separator });
+    if (projected) {
+      const [want, got] = [openingSpace(projected[index]), openingSpace(paragraphs[0])];
+      if (want !== got) out.push({ note: index + 1, part: 'opening', expected: JSON.stringify(want), actual: JSON.stringify(got) });
+    }
+    // Every note paragraph is footnote text, so the style above is what it shows.
+    const styles = readback.footnoteParagraphStyles?.[index] ?? [];
+    const other = styles.find((styleId) => styleId !== FOOTNOTE_TEXT_STYLE_ID);
+    if (styles.length === 0 || other !== undefined) out.push({ note: index + 1, part: 'paragraphStyle', expected: FOOTNOTE_TEXT_STYLE_ID, actual: styles.length === 0 ? null : other ?? null });
+    // Nor does any note paragraph or run set its own size or spacing over the style's.
+    const direct = (readback.footnoteDirectFormats?.[index] ?? []).find((format) => format !== '');
+    if (direct !== undefined) out.push({ note: index + 1, part: 'direct', expected: 'none', actual: direct });
+  });
+  return out;
+}
+
+/**
+ * The footnotes' text formatting read back against the style profile
+ * (#1784): the "footnote text" style as Word resolves it for a note
+ * paragraph (its size, space after and line spacing, through its `basedOn`
+ * chain and the document defaults), each note paragraph in that style, and
+ * what follows each note's number (the run after its `w:footnoteRef` mark:
+ * one space, one tab, or the text at once), and that no note paragraph or
+ * run sets its own size or spacing, compared with what the profile's
+ * `footnoteFormat`, over the house footnote text, asks for. Computed from
+ * the profile, never from the lowering; `projection` (the notes' texts the
+ * footnotes check compares with the read-back) gives the white space each
+ * note opens with, separator and the note's own, which the read-back's
+ * must match.
+ * Undefined when the DOCX has no footnote, or when the profile sets no
+ * `footnoteFormat` and the footnotes read as the house ones. The negative
+ * control expects the text half a point larger, and must be detected.
+ */
+export function footnoteFormatCheck(profile: CreationProfile, readback: CreationReadback, projection?: Pick<CreationProjection, 'footnotes'>): FootnoteFormatCheck | undefined {
+  if (readback.footnotes.length === 0) return undefined;
+  const expected = expectedFootnoteFormat(profile);
+  const projected = projection?.footnotes.map((note) => note[0]);
+  const mismatches = footnoteFormatMismatches(expected, readback, projected);
+  if (profile.footnoteFormat === undefined && mismatches.length === 0) return undefined;
+  const control = expectedFootnoteFormat({ ...profile, footnoteFormat: { ...profile.footnoteFormat, sizePt: footnoteFormatting(profile).sizePt + 0.5 } });
+  const negativeControlDetected = footnoteFormatMismatches(control, readback, projected).length > 0;
+  const passed = mismatches.length === 0 && negativeControlDetected;
+  const first = mismatches[0];
+  return {
+    passed,
+    notes: readback.footnotes.length,
+    mismatches,
+    negativeControlDetected,
+    ...(passed ? {} : { detail: first ? `${first.note === null ? 'footnote text style' : `footnote ${first.note}`} ${first.part}: expected ${JSON.stringify(first.expected)}, read ${JSON.stringify(first.actual)}` : 'a negative control was not detected' }),
+  };
+}
+
 /** First index where two layout lists differ, or -1 when they are equal. */
 function firstLayoutMismatch(expected: ReadonlyArray<string | null>, actual: ReadonlyArray<string | null>): number {
   const length = Math.max(expected.length, actual.length);
@@ -1420,7 +1809,7 @@ function propertiesCheck(frontmatter: CreationFrontmatter, actual: DocumentPrope
 export async function createDocumentFromMarkdoc(source: string, options: CreateDocumentOptions = {}): Promise<CreatedDocument> {
   const transform = options.transformLowering ?? ((value: CreationLowering) => value);
   const notesOptions = options.notes ?? {};
-  const loweringOptions = { scanBareReferences: options.warnOnBareXref === true || options.failOnBareXref === true };
+  const loweringOptions = { scanBareReferences: options.warnOnBareXref === true || options.failOnBareXref === true, ...(options.tableOfContentsPages ? { tableOfContentsPages: options.tableOfContentsPages } : {}) };
   const lowered = lowerCreationMarkdoc(source, options.profile, notesOptions, loweringOptions);
   // Before the diagnostic transform, which could otherwise drop the warnings.
   if (options.failOnBareXref && lowered.bareReferences.length > 0) throw bareCrossReferenceError(lowered.bareReferences);
@@ -1454,14 +1843,28 @@ export async function createDocumentFromMarkdoc(source: string, options: CreateD
   const anchored = imported.source.paragraphs;
   const editable = readback.paragraphs.filter((paragraph, index) => paragraph.length > 0 || readback.inTableCell[index]).length;
 
-  const sourceProjection = projectSourceText(source, { notes: notesOptions, profile: options.profile });
+  // The source as create reads it, ignorable x- tags (#1800) removed; the certificate still hashes the file as given.
+  const readSource = removeIgnorableTags(source).source;
+  const sourceProjection = projectSourceText(source, { notes: notesOptions, profile: options.profile, ...(options.tableOfContentsPages ? { tableOfContentsPages: options.tableOfContentsPages } : {}) });
   const roundTrip = roundTripCheck(sourceProjection, imported.markdoc, readback.footers.length, readback);
   const crossReferences = crossReferenceCheck(sourceProjection, readback);
   const pageNumbering = pageNumberingCheck(sourceProjection, readback);
-  const tableOfContents = tableOfContentsCheck(readback);
+  // Whether the table of contents shows page numbers, from the source's own tag; the pages are the caller's.
+  const tableOfContents = tableOfContentsCheck(readback, { pageNumbers: sourceProjection.tableOfContentsPageNumbers !== undefined, ...(options.tableOfContentsPages ? { pages: options.tableOfContentsPages } : {}) });
   const resolvedProfile = resolveCreationProfile(options.profile);
   const styles = namedStylesCheck(resolvedProfile, readback, sourceProjection);
   const crossReferenceStyles = crossReferenceStyleCheck(resolvedProfile, sourceProjection, readback);
+  // The source alone decides whether headings are numbered: its frontmatter and a `##` or `###` heading.
+  const sourceAst = Markdoc.parse(readSource);
+  const headingsNumbered = parseCreationFrontmatter(sourceAst.attributes.frontmatter as string | undefined).headingNumbers === 'legal'
+    && sourceAst.children.some((node) => node.type === 'heading' && (node.attributes.level === 2 || node.attributes.level === 3));
+  // The source's `#` headings, every one a top-level block, and the block each paragraph came from (#1796).
+  const titleHeadings: TitleHeadingSites = {
+    nodes: sourceAst.children.flatMap((node, index) => (node.type === 'heading' && node.attributes.level === 1 ? [index] : [])),
+    paragraphEntries: lowering.paragraphEntries,
+  };
+  const headingFormats = headingFormatsCheck(resolvedProfile, readback, headingsNumbered, titleHeadings);
+  const footnoteFormat = footnoteFormatCheck(resolvedProfile, readback, lowering.projection);
   const placedReferences = readback.footnoteReferences.length;
   const referenceMismatches = footnoteReferenceMismatches(sourceProjection, placedReferences);
   const referenceControl = (sourceProjection.footnoteReferenceInventory?.length ?? 0) === 0
@@ -1474,11 +1877,11 @@ export async function createDocumentFromMarkdoc(source: string, options: CreateD
   ];
 
   // The expected properties come from the source's own frontmatter, never from the lowering.
-  const sourceFrontmatter = parseCreationFrontmatter(Markdoc.parse(source).attributes.frontmatter as string | undefined);
+  const sourceFrontmatter = parseCreationFrontmatter(Markdoc.parse(readSource).attributes.frontmatter as string | undefined);
   const properties = propertiesCheck(sourceFrontmatter, await readDocumentProperties(await DocxZip.load(docx)));
 
   // The notes settings straight from the source's frontmatter, the caller's options and the profile, never from the lowering.
-  const notes = await notesCheck(source, resolveNotesSettings(sourceFrontmatter.notes, notesOptions, resolveCreationProfile(options.profile)), sourceProjection, readback, docx);
+  const notes = await notesCheck(readSource, resolveNotesSettings(sourceFrontmatter.notes, notesOptions, resolveCreationProfile(options.profile)), sourceProjection, readback, docx);
 
   const text = creationTextMirror(readback, options.mirrorLabel);
   const checks: CreationCertificate['checks'] = {
@@ -1539,6 +1942,8 @@ export async function createDocumentFromMarkdoc(source: string, options: CreateD
     ...(tableOfContents ? { tableOfContents } : {}),
     ...(notes ? { notes } : {}),
     ...(styles ? { styles } : {}),
+    ...(headingFormats ? { headingFormats } : {}),
+    ...(footnoteFormat ? { footnoteFormat } : {}),
   };
   const certificate: CreationCertificate = {
     version: 1,
@@ -1555,6 +1960,7 @@ export async function createDocumentFromMarkdoc(source: string, options: CreateD
     footers: readback.footers,
     ...(readback.headers.some((entry) => entry !== null) ? { headers: readback.headers } : {}),
     ...(readback.firstPage.some((entry) => entry !== null) ? { firstPage: readback.firstPage } : {}),
+    ...(lowering.tableOfContentsPages ? { tableOfContentsPages: lowering.tableOfContentsPages.cached } : {}),
   };
   if (!certificate.passed) {
     if (notes && notes.leak.leakedParts.length > 0) {

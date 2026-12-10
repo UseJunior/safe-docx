@@ -1,10 +1,11 @@
 import JSZip from 'jszip';
-import { OOXML, assertSafeZipEntryNames, parseXml } from '@usejunior/docx-core';
+import { OOXML, assertSafeZipEntryNames, parseNumberingXml, parseStylesXml, parseXml, resolveParagraphNumbering, type NumberingModel, type StylesModel } from '@usejunior/docx-core';
 import { DocxMarkdocError } from '../errors.js';
 import { HOUSE_PARAGRAPH_STYLE_IDS } from './profile.js';
-import { paragraphReadbackText } from './readback.js';
+import { footnoteNumberSeparator, leadingBreakType, paragraphReadbackText } from './readback.js';
 
 const W = OOXML.W_NS;
+const M = 'http://schemas.openxmlformats.org/officeDocument/2006/math';
 const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 
 /**
@@ -51,6 +52,15 @@ export type PullParagraph = {
   bookmarkRanges: string[];
   /** The run formatting of each footnote mark, in order. */
   footnoteMarks: string[];
+  /**
+   * True when the paragraph's label has no suffix (`w:suff w:val="nothing"`):
+   * `create` writes a line break after such a label (`headingFormats`
+   * `labelBreak: "line"`, #1783), and a break read there is the label's, not
+   * part of `text` ({@link dropLabelBreak}).
+   */
+  labelBreak?: true;
+  /** The equations (`m:oMath`) in the paragraph; set only when it holds one. `create` writes none. */
+  equations?: number;
 };
 
 /** A header or footer part's paragraphs, or null for a slot without a reference. */
@@ -71,7 +81,9 @@ export type PullDocx = {
   comments: number;
   /** Content `create` never writes and `pull` cannot carry, by element name, across the body and the running text. */
   unsupported: Record<string, number>;
-  /** Each note's paragraphs (text, properties and run formatting, as signatures), in reference order. */
+  /** Each equation (`m:oMath`, inline or inside `m:oMathPara`) in the body and the running text, named by its text and its paragraph's. */
+  equations: string[];
+  /** Each note's separator after its number, then its paragraphs (text, properties and run formatting, as signatures), in reference order. */
   footnotes: string[][];
   /** The bookmark names every cross-reference targets, in the body, the notes and the running text, sorted. */
   referenceTargets: string[];
@@ -332,6 +344,18 @@ export function fieldPlacement(paragraph: Pick<PullParagraph, 'crossReferences' 
   return [...paragraph.crossReferences.map((reference) => `${reference.offset}:${reference.instruction}`), ...paragraph.fieldPositions].join('+');
 }
 
+/** The outermost equations a paragraph holds itself, not those of a paragraph nested in it (a text box's). */
+function ownEquations(element: Element): number {
+  let count = 0;
+  for (const node of Array.from(element.childNodes)) {
+    if (node.nodeType !== 1) continue;
+    const inner = node as Element;
+    if (inner.namespaceURI === M && inner.localName === 'oMath') count += 1;
+    else if (!(inner.namespaceURI === W && inner.localName === 'p')) count += ownEquations(inner);
+  }
+  return count;
+}
+
 /** Read one paragraph: its read-back text, the formatting of each character and its properties. */
 function readParagraph(paragraph: Element, inTableCell: boolean): PullParagraph {
   const formats: string[] = [];
@@ -387,7 +411,9 @@ function readParagraph(paragraph: Element, inTableCell: boolean): PullParagraph 
   const alignment = alignmentOf(pPr);
   const jc = child(pPr, 'jc');
   const alignmentValue = jc ? attr(jc, 'val') ?? undefined : undefined;
+  const equations = ownEquations(paragraph);
   return {
+    ...(equations > 0 ? { equations } : {}),
     text,
     inTableCell,
     formats: Array.from({ length: text.length }, (_, index) => formats[index] ?? ''),
@@ -584,7 +610,7 @@ function tableSignature(table: Element, defaultStyle: DefaultTableStyleBorders):
   return `${tableProperties}|${columns}|${rows.join('/')}`;
 }
 
-type NumberingLevel = { start: number; format: string; text: string; restart?: number; legal: boolean; shape: string };
+type NumberingLevel = { start: number; format: string; text: string; restart?: number; legal: boolean; suffix: string; shape: string };
 
 /** The levels of each `w:num`, with its overrides applied, and the abstract definition it counts with. */
 function readNumbering(xml: string | null): Map<string, { abstract: string; levels: Map<number, NumberingLevel>; starts: Map<number, number> }> {
@@ -602,6 +628,7 @@ function readNumbering(xml: string | null): Map<string, { abstract: string; leve
       text: value('lvlText') ?? '',
       ...(restart !== null ? { restart: Number(restart) } : {}),
       legal: on(child(lvl, 'isLgl')),
+      suffix: value('suff') ?? 'tab',
       // The label's look: justification, suffix, the level's paragraph properties and its run formatting.
       shape: `${value('lvlJc') ?? ''}|${value('suff') ?? 'tab'}|${ind ? attributeSignature(ind) : ''}|${paragraphPropertySignature(pPr)}|${child(lvl, 'rPr') ? runFormatSignature(wrapRunProperties(child(lvl, 'rPr')!)) : ''}`,
     };
@@ -627,6 +654,15 @@ function readNumbering(xml: string | null): Map<string, { abstract: string; leve
     out.set(attr(num, 'numId') ?? '', { abstract, levels, starts });
   }
   return out;
+}
+
+/**
+ * The format a level placeholder shows in: under legal numbering (`w:isLgl`)
+ * Arabic numerals, which keep a zero-padded level's padding, as Word shows
+ * "Section 1.01" under an upper-Roman Article.
+ */
+function legalFormat(legal: boolean, format: string): string {
+  return legal && format !== 'decimalZero' ? 'decimal' : format;
 }
 
 function formatNumber(value: number, format: string): string {
@@ -655,16 +691,28 @@ function formatNumber(value: number, format: string): string {
  * abstract definition, a `w:startOverride` restarting it where its `w:num` is
  * first used, and a level restarting after a higher one. A model, not Word
  * itself, but it reads every input that shapes a label, so two documents
- * with the same labels have the same numbering inputs where they show.
+ * with the same labels have the same numbering inputs where they show. Which
+ * level a paragraph shows is docx-core's resolution (its own `w:numPr`, else
+ * its paragraph style chain's, linked back to the style as Word requires),
+ * so a heading numbered by its style, as a `heading-numbers: legal` heading
+ * is, is labelled too and a change to its label (its text or formatting)
+ * shows (#1758). A paragraph's own `w:numPr` that resolves to nothing keeps
+ * an empty label (`w:numId` 0) or an unresolved one.
  */
-function labelParagraphs(paragraphs: readonly Element[], read: PullParagraph[], numbering: ReturnType<typeof readNumbering>): void {
+function labelParagraphs(paragraphs: readonly Element[], read: PullParagraph[], numbering: ReturnType<typeof readNumbering>, models: { styles: StylesModel; numbering: NumberingModel }): void {
   const counters = new Map<string, number[]>();
   const started = new Set<string>();
   for (const [index, paragraph] of paragraphs.entries()) {
-    const numPr = child(child(paragraph, 'pPr'), 'numPr');
-    if (!numPr) continue;
-    const numId = child(numPr, 'numId') ? attr(child(numPr, 'numId')!, 'val') ?? '' : '';
-    const ilvl = Number(child(numPr, 'ilvl') ? attr(child(numPr, 'ilvl')!, 'val') ?? '0' : '0');
+    const direct = child(child(paragraph, 'pPr'), 'numPr');
+    const resolved = resolveParagraphNumbering(paragraph, models.styles, models.numbering);
+    if (!resolved) {
+      if (direct) {
+        const directId = child(direct, 'numId') ? attr(child(direct, 'numId')!, 'val') ?? '' : '';
+        read[index]!.label = directId === '0' ? '' : `?num${directId}`;
+      }
+      continue;
+    }
+    const { numId, ilvl } = resolved;
     const num = numbering.get(numId);
     if (numId === '0' || !num) {
       read[index]!.label = numId === '0' ? '' : `?num${numId}`;
@@ -688,9 +736,83 @@ function labelParagraphs(paragraphs: readonly Element[], read: PullParagraph[], 
       read[index]!.label = `?lvl${ilvl}`;
       continue;
     }
-    const text = level.text.replace(/%([1-9])/gu, (_, n: string) => formatNumber(counter[Number(n) - 1] ?? 0, level.legal ? 'decimal' : levels.get(Number(n) - 1)?.format ?? 'decimal'));
+    const text = level.text.replace(/%([1-9])/gu, (_, n: string) => formatNumber(counter[Number(n) - 1] ?? 0, legalFormat(level.legal, levels.get(Number(n) - 1)?.format ?? 'decimal')));
     read[index]!.label = `${level.format === 'bullet' ? `bullet(${level.text})` : text}|${level.shape}`;
+    if (level.suffix === 'nothing') {
+      read[index]!.labelBreak = true;
+      // Only a line break is the label's; a page or column break there stays text, which pull reports.
+      if (read[index]!.text.startsWith('\n') && leadingBreakType(paragraph) === 'textWrapping') dropLabelBreak(read[index]!);
+    }
   }
+}
+
+/**
+ * Read a line break that directly follows a label with no suffix (`w:suff
+ * w:val="nothing"`) as part of the label's layout, not the paragraph's text:
+ * the break `create` writes after the label of a heading level whose label
+ * stands on a line of its own (`headingFormats` `labelBreak: "line"`,
+ * #1783). The text, its formats and the offsets read against the text (cross-
+ * references, footnote references, fields) lose the break, so an edit to the
+ * heading text pulls as it does without the break; the paragraph's properties
+ * signature records it, so a break removed in Word is still a change pull
+ * reports. Bookmark offsets are compared, never read against the text, so
+ * they keep their raw offsets: a bookmark moved across the break still
+ * differs from the rebuild's. A paragraph with a footnote reference or field
+ * at the very start, before the break, is left as read, since `create` never
+ * writes one there; pull then reports its text as changed.
+ */
+function dropLabelBreak(paragraph: PullParagraph): void {
+  const atStart = paragraph.crossReferences.some((reference) => reference.offset === 0)
+    || paragraph.footnoteReferences.includes(0)
+    || paragraph.fieldPositions.some((position) => position.startsWith('0:'));
+  if (atStart) return;
+  const shift = (offset: number) => offset - 1;
+  paragraph.text = paragraph.text.slice(1);
+  paragraph.formats = paragraph.formats.slice(1);
+  paragraph.properties = `${paragraph.properties}|labelBreak`;
+  paragraph.crossReferences = paragraph.crossReferences.map((reference) => ({ ...reference, offset: shift(reference.offset) }));
+  paragraph.footnoteReferences = paragraph.footnoteReferences.map(shift);
+  paragraph.fieldPositions = paragraph.fieldPositions.map((position) => position.replace(/^(\d+)/u, (offset) => String(shift(Number(offset)))));
+}
+
+/**
+ * Each equation in the roots, named by its own text and the text of the
+ * paragraph that holds it, or the paragraph before when it holds only the
+ * equation. `create` writes no equations, and neither paragraph reader reads
+ * one, so `pull` refuses them rather than dropping them.
+ */
+function findEquations(roots: readonly Element[]): string[] {
+  const quote = (text: string) => `"${text.length > 60 ? `${text.slice(0, 57)}...` : text}"`;
+  // A paragraph's own text: a paragraph nested in it (a text box's) is named on its own.
+  const ownText = (element: Element): string => Array.from(element.childNodes).map((node) => {
+    if (node.nodeType !== 1) return '';
+    const inner = node as Element;
+    if (inner.namespaceURI === W && inner.localName === 'p') return '';
+    if (inner.namespaceURI === W && inner.localName === 't') return inner.textContent ?? '';
+    return ownText(inner);
+  }).join('');
+  const textOf = (paragraph: Element) => ownText(paragraph).trim();
+  const found: string[] = [];
+  for (const root of roots) {
+    // In document order, so "after" names the nearest paragraph with text before the equation.
+    let previous = '';
+    const visit = (element: Element, paragraph: Element | null): void => {
+      if (element.namespaceURI === M && element.localName === 'oMath') {
+        // Wherever it sits: in a paragraph as Word writes it, or at block level, which the schema also allows.
+        // An m:oMath inside it is part of this equation, so the walk stops here.
+        const math = Array.from(element.getElementsByTagNameNS(M, 't')).map((t) => t.textContent ?? '').join('');
+        const text = paragraph ? textOf(paragraph) : '';
+        const after = previous ? `after ${quote(previous)}` : 'at the start';
+        found.push(`${quote(math)} ${text ? `in the paragraph ${quote(text)}` : `${paragraph ? 'in a paragraph of its own' : 'outside any paragraph'} ${after}`}`);
+        return;
+      }
+      const isParagraph = element.namespaceURI === W && element.localName === 'p';
+      for (const node of Array.from(element.childNodes)) if (node.nodeType === 1) visit(node as Element, isParagraph ? element : paragraph);
+      if (isParagraph && textOf(element)) previous = textOf(element);
+    };
+    visit(root, null);
+  }
+  return found;
 }
 
 function countElements(roots: readonly Element[], names: readonly string[], into: Record<string, number>): void {
@@ -894,7 +1016,10 @@ export async function readPullDocx(buffer: Buffer): Promise<PullDocx> {
   const defaultStyle = defaultTableStyleBorders(stylesXml);
   const tables = tableElements.map((table) => tableSignature(table, defaultStyle));
   const numberingXml = await readOptional('word/numbering.xml');
-  labelParagraphs(bodyElements, paragraphs, readNumbering(numberingXml));
+  labelParagraphs(bodyElements, paragraphs, readNumbering(numberingXml), {
+    styles: parseStylesXml(stylesXml === null ? null : parseXml(stylesXml)),
+    numbering: parseNumberingXml(numberingXml === null ? null : parseXml(numberingXml)),
+  });
 
   const relsXml = await readOptional('word/_rels/document.xml.rels');
   const targets = new Map(relsXml === null ? [] : Array.from(parseXml(relsXml).getElementsByTagName('Relationship'))
@@ -944,7 +1069,8 @@ export async function readPullDocx(buffer: Buffer): Promise<PullDocx> {
     // Its fields too, each with where it reads: a cross-reference retargeted or moved keeps the note's text.
     const read = note ? readBlocks(note, []) : [];
     noteParagraphs.push(...read);
-    return read.map((paragraph) => `${paragraph.text}|${paragraph.properties}|${runLengths(paragraph.formats)}|${fieldPlacement(paragraph)}`);
+    // What follows its number too, by its markup: a tab typed as text reads the same as a w:tab but is not one.
+    return [...(note ? [`separator=${footnoteNumberSeparator(note)}`] : []), ...read.map((paragraph) => `${paragraph.text}|${paragraph.properties}|${runLengths(paragraph.formats)}|${fieldPlacement(paragraph)}`)];
   });
   const storyParagraphs = [...headers, ...footers, ...firstPage.flatMap((slots) => (slots ? [slots.header, slots.footer] : []))].flatMap((story) => story ?? []);
   const referenceTargets = [...new Set([...paragraphs, ...noteParagraphs, ...storyParagraphs]
@@ -973,6 +1099,8 @@ export async function readPullDocx(buffer: Buffer): Promise<PullDocx> {
   // wrapper carries nothing create expresses, so only the body's count.
   countElements([body], UNSUPPORTED_ELEMENTS, unsupported);
   countElements(storyRoots, UNSUPPORTED_ELEMENTS.filter((name) => name !== 'sdt' && name !== 'customXml'), unsupported);
+  // Every related header, footer and note part, as for tracked changes: an inactive first-page header is not read but still saved.
+  const equations = findEquations(trackedRoots);
   const commentsXml = await readOptional('word/comments.xml');
   const comments = body.getElementsByTagNameNS(W, 'commentRangeStart').length
     + body.getElementsByTagNameNS(W, 'commentReference').length
@@ -987,6 +1115,7 @@ export async function readPullDocx(buffer: Buffer): Promise<PullDocx> {
     trackedChanges,
     comments,
     unsupported,
+    equations,
     footnotes,
     referenceTargets,
     ...readStyles(stylesXml),

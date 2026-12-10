@@ -700,10 +700,37 @@ docx-markdoc validate --create consent.mdoc --style-profile house.json
 
 It runs the checks `create` runs before rendering anything: the source
 characters, the frontmatter, the closed tag grammar, the running-text keys and
-the section structure. It prints the same `ERROR <code>: <message> (line N)`
-lines `create` would and exits 1 on any problem, or prints a JSON summary
-(sections, blocks and the parsed frontmatter) and exits 0. It writes nothing:
-no DOCX, no output directory, no lock. Plain `validate` reads only brownfield
+the section structure. It reports every error it finds in one run, not only
+the first (#1746): one `ERROR <code>: <message> (line N)` line per error, in
+source order (frontmatter errors first), the same lines `create` prints, and
+exits 1; or it prints a JSON summary (sections, blocks and the parsed
+frontmatter) and exits 0. It writes nothing: no DOCX, no output directory, no
+lock. `create` runs the same checks before it makes its output directory or
+takes its lock and, on any error, prints the same lines and writes nothing.
+
+```text
+ERROR XREF_UNKNOWN_ID: {% xref to="missing-clause" /%} names no {% #missing-clause %} target. (line 8)
+ERROR UNSUPPORTED_HTML: HTML is not supported in created documents ('<b>'); use Markdoc, or wrap literal text in {% literal %}. (line 10)
+ERROR UNSUPPORTED_CREATION_SYNTAX: Unsupported inline syntax 'image'. (line 12)
+```
+
+Each block, list item, table cell, inline text run or tag and frontmatter line
+is checked on its own, and so is each cross-reference and footnote pairing, so
+one problem gives one error: within one of them the first problem ends its
+checks (a tag's content is not checked once the tag is refused), a check of a
+whole paragraph (an empty block) runs only when its parts passed, and a
+cross-reference to an id already refused is not reported again. Where an error
+leaves nothing reliable for a later check to read, that check does not run and
+a `NOTE CREATION_CHECKS_NOT_RUN: <message>` line after the errors says which: a
+Markdoc parse error (an unclosed tag) stops the grammar checks; a
+`heading-numbers`, `fill-ins` or `notes` line that fails stops the checks that
+depend on its value; notes to draft that fail stop at their first error, and
+the rest of the source is checked with them set aside; a literal heading
+number that is not its heading's (`ARTICLE V` where the numbering gives
+`ARTICLE III`) is reported only once nothing else failed; and the
+`--warn-on-bare-xref` or `--fail-on-bare-xref` scan reads the rendered numbers,
+so it runs only on a source without errors. Fix what is reported and validate
+again to see any errors those checks find. Plain `validate` reads only brownfield
 Markdoc from `import` and does not detect creation sources, so its results
 are unchanged; a creation source fails it with `tag-undefined` and
 `MISSING_SOURCE`.
@@ -759,16 +786,124 @@ before it makes the output directory. The rules below apply to both flags.
   and footers). Under `--warn-on-bare-xref`, one way to silence the warning for a
   reference to another document is to wrap it in `{% literal %}`
   (`{% literal %}Section 2.01 of the Credit Agreement{% /literal %}`).
-- In a note-to-draft anchor, a heading listed by `{% toc /%}`, or a heading
-  or list item that a `{% xref show="text" /%}` shows, an xref is refused, so
-  the warning names the target and says why, with no markup to paste.
-- Not matched: plural and range forms (`Sections 1.01 and 1.02`,
+- In a heading listed by `{% toc /%}`, or a heading or list item that a
+  `{% xref show="text" /%}` shows, an xref is refused, so the warning names
+  the target and says why, with no markup to paste. A note-to-draft anchor
+  may hold an xref, so a reference wholly inside one gets markup like any
+  other; one that crosses an anchor's edge gets none, since the field must
+  sit wholly inside or outside the note.
+- Not matched: plural and range forms (`Sections 1.01 and 1.02`, which
+  `auto-xref: true` links, below;
   `Section 1.01–1.02`), `§ 1.01`, `subsection 1.01`, and numbers that run on
   into a letter, a digit, `(`, a hyphen (ASCII, Unicode or non-breaking), an
   en dash or a minus sign (`Section 409A`, the Treasury Regulations citation
   `Section 1.704-1(b)(2)`), and the first end of a range through a dash of
   any kind, spaced or not (`Section 1.01 – 1.03`, `Article IV—VI`), or,
   after a clause suffix, to another clause (`Section 1.01(a) – (c)`).
+
+#### Linking typed references at build time (`auto-xref: true`)
+
+Frontmatter `auto-xref: true` (#1799) turns the typed references to this
+document's own parts into live cross-references when `create` builds, so a
+long agreement keeps its plain-text references in the source and still gets
+REF fields that follow renumbering. The source file is not changed. The key
+takes `true` or `false`; absent or `false`, nothing is linked and the build is
+byte-identical to the same source without the key.
+
+```markdoc
+---
+heading-numbers: legal
+auto-xref: true
+---
+# Sample Supply Agreement
+
+## ARTICLE I — Definitions
+
+### Section 1.01 Defined Terms.
+
+### Section 1.02 Interpretation.
+
+## ARTICLE II — Supply
+
+### Section 2.01 Orders.
+
+The Buyer may place orders under Section 2.01(a), subject to Sections 1.01, 1.02 and 2.01 and Articles I and II. Schedule 2.01 lists the products. Section 3.02 of the Master Agreement continues to apply, as does Section 1.01 of this Agreement.
+```
+
+The references are found as `--warn-on-bare-xref` finds them (the same text,
+the same words and numbers, the same places an xref cannot stand), plus
+plural and Schedule forms. Each one's target is the `{% #id %}` heading, list
+item or run-in paragraph whose number create computes for the field's cached
+result; a heading with a literal number (#1798) has its id (`s-2-01`,
+`art-2`) without one written by hand. A reference is linked only where the
+field shows exactly the typed text, so every paragraph reads the same with
+and without the key, and the read-back, round-trip, cross-reference and PDF
+word checks hold the fields to the source as for a hand-written xref.
+
+| Typed | Built as |
+|---|---|
+| `Section 2.01`, `ARTICLE II` (as create numbers them) | one field showing the whole reference |
+| `Article II`, `section 2.01`, `Section`+no-break space+`2.01` | the word as text, then a `number="bare"` field |
+| `Section 2.01(a)` | a field to the list item numbered `Section 2.01(a)` when it has an id; else a field to Section 2.01, `(a)` as text |
+| `Sections 1.01, 1.02 and 2.01`, `Articles I and II` | a `number="bare" label="Sections"` field (the word in the field's style), then one `number="bare"` field per number; the separators `, `, ` and `, ` or `, `, and `, `, or `, ` through ` stay text |
+| `Schedule 2.01` | the word as text, then a `number="bare"` field to Section 2.01 |
+| `Section 2.01` for a run-in section, `Section 2` for a list item | the word as text, then a full-number field |
+
+- **Another document.** A reference followed by "of" (after any run of
+  spaces or a line break) and anything but "this" stays text, with no
+  warning; a number list reads on to its "of" even past a member that is
+  not itself a reference, a word sharing the qualifier (`Sections 1.01
+  and 1.02, both of the Credit Agreement`, `…, respectively, of`), a repeated label (`Section 1.01 and Section
+  2.01 of the Credit Agreement`) or a parenthetical title (`Section 2.01
+  (Orders) of the Credit Agreement`), such as a range or a code section
+  (`Sections 1.01 and 1.02 – 1.03 of the Code`, `Sections 1.01 and 409A of
+  the Code`), while a number with a word run on (`3M`) ends the list. A
+  range, with a dash or "to", stays text (`Sections 2.01 to 2.05`,
+  `Sections 2.01 to 3`); after a singular word, "to" and a bare count is not
+  a range (`Section 2.01 to 2 parties` links Section 2.01) unless "of" and
+  another document follow the count (`Section 2.01 to 2 of the
+  subsidiaries` stays text). A reference inside a parenthetical that a
+  citation is read past stays text (`Section 2.01 (subject to Section
+  1.01)` links Section 2.01 only). Examples of other documents: `Section 3.02 of the Master Agreement`,
+  `Article 9 of the UCC`, `Sections 1.01 and 1.02 of the Credit Agreement`,
+  and `Section 2.01 and 2.02 of the Credit Agreement` (after a singular word,
+  only the first number of such a list is ever linked). "of this" is this
+  document, whatever follows (`of this Agreement`, `of this Amendment`), and
+  `hereof` needs no rule; `thereof` after a citation names another document. "of the Agreement" is read as another document; type
+  "of this Agreement" or write the `{% xref %}`. A reference before which the
+  other document is named ("the Master Agreement's Section 3.02") is linked:
+  wrap it in `{% literal %}`.
+- **Places.** Body text, list items, quotes, table cells, footnotes and the
+  text of note-to-draft anchors are linked, in a heading too where the grammar
+  allows an xref. `{% rationale %}` notes hold only text, so references in
+  them stay text. The text inside `{% xref %}`, `{% literal %}` (the escape
+  hatch for one reference), `{% fill %}`, `{% tc %}`, `{% esign-anchor %}`,
+  attribute values, frontmatter and code is never read, and a heading's own
+  literal number is removed before the references are found.
+- **Not linked, with a warning.** A dotted Section number or Roman Article
+  numeral that no `{% #id %}` renders stays text and prints `warning
+  XREF_AUTO_UNRESOLVED: "Section 9.01" stays plain text (auto-xref): … (line
+  N)`. A reference with a target that cannot be linked where it stands stays
+  text and prints `warning XREF_AUTO_UNLINKED` with the reason: in a heading
+  listed by `{% toc /%}`, in a target a `show="text"` xref shows, across a
+  note-to-draft anchor's edge, in a `[bracketed]` fill-in under `fill-ins:
+  brackets`, split by formatting, an escape or an HTML entity
+  (`Section 2.*01*`, `Section 1&#46;01`), with several
+  targets, a plain list's `2(b)` (which LibreOffice shows as `2.(b)`), or
+  where validation refuses the field. No warning fails the build. An undotted
+  number with no target (`Section 2`, `Article 9`) and a Schedule number no
+  Section has stay text without a warning, as such numbers usually belong to
+  a statute, another document or a schedule numbered on its own.
+- **Not linked, no warning.** Everything `--warn-on-bare-xref` does not match:
+  `Section 409A`, `Section 1.704-1(b)(2)`, ranges (`Sections 1.01–1.03`).
+- **With `--warn-on-bare-xref`.** A reference auto-xref linked is no longer
+  plain text, so it is not reported; one it left as text still is.
+- **Formatting.** A clause suffix left as text (`(a)` in `Section 2.01(a)`)
+  keeps the surrounding text's formatting, not the cross-reference style.
+- **`pull`.** A source pulled after an edit keeps its references typed and the
+  key, and builds the same fields. Editing the text a field shows in Word (or
+  updating it after a renumbering) is written back as text, and pull reports
+  the paragraph if the rebuild no longer links it the same way.
 
 `create` writes four files:
 
@@ -816,8 +951,10 @@ symlinked directory or a hard link, is refused. Use `--no-pdf` to skip the PDF, 
 house.json` overrides any of `font`, `sizePt`, `spacingAfterPt`,
 `lineSpacing`, `marginsIn`, `titleSizePt`, `signatureTabIn` and `justify`,
 and may define [named paragraph styles](#named-paragraph-styles) under
-`paragraphStyles` and a [cross-reference style](#cross-reference-style) under
-`crossReference`. The default is Times New Roman 11pt on all four font
+`paragraphStyles`, a [cross-reference style](#cross-reference-style) under
+`crossReference`, [heading formats](#heading-formats) under
+`headingFormats` and the [footnote format](#footnote-format) under
+`footnoteFormat`. The default is Times New Roman 11pt on all four font
 channels, 8pt after, 1.15 lines and 1" margins.
 
 The frontmatter also sets the document properties a reader sees in Word's
@@ -876,6 +1013,75 @@ ignored, so a value cannot continue on the next line; `validate --create` admits
 way, and `pull` keeps the line when it rewrites the frontmatter. There is no
 nested `meta:` map: the frontmatter is flat `key: value` lines, one per key.
 
+The body has the same namespace for tags. Tools that produce or check a
+source can leave markers in it, such as the precedent page a paragraph came
+from, and `create`, `validate --create` and the lint never render them:
+
+```markdoc
+# Sample Supply Agreement
+
+{% x-source-page n=12 file="precedent-a" /%}
+
+The Buyer may place orders. {% x-source-page n=13 /%}Each order is binding once accepted.
+
+1. Delivery is DAP. {% x-reviewed by="tooling" /%}
+```
+
+builds the same bytes as
+
+```markdoc
+# Sample Supply Agreement
+
+The Buyer may place orders. Each order is binding once accepted.
+
+1. Delivery is DAP.
+```
+
+- A tag is ignorable when its name follows the `x-` key rule: `x-` (or
+  `X-`), an ASCII letter or digit, then ASCII letters, digits, `-` or `_`.
+  `{% xreff %}` does not start `x-`, so a misspelled tag of the grammar still
+  fails.
+- It may stand at block level or inline, anywhere text may: paragraphs,
+  headings (beside a `{% #id %}` or a literal number), list items, table
+  cells, footnotes, note-to-draft anchors and rationales.
+- The self-closing form `{% x-… /%}` renders nothing. Its attributes are not
+  checked, beyond parsing as Markdoc.
+- The paired form `{% x-… %}…{% /x-… %}` renders what it holds as if the two
+  markers were not there, so a marker never deletes words. An unclosed or
+  mismatched pair is a Markdoc parse error.
+- The tags are removed before anything else reads the source (literal heading
+  numbers, `auto-xref`, validation, the table of contents, bookmarks, the
+  read-back, round trip and PDF word checks, `--warn-on-bare-xref`), and the
+  DOCX is byte-identical to the build of the source with each tag removed this
+  way:
+  - a tag at the end of its line takes the spaces or tabs before it (any after
+    it stay, so two of them still make a hard line break);
+  - otherwise a tag at the start of its line or after a space or tab takes the
+    spaces or tabs after it: `word {% x-a /%} word` and `word {% x-a /%}word`
+    both read `word word`;
+  - otherwise only the tag goes: `word{% x-a /%}word` reads `wordword`;
+  - a line left holding nothing between two lines of text is removed, so the
+    text around it reads as one paragraph or list item, as it would without
+    the line, and an empty line is added after that block; a line left
+    holding nothing next to a blank line stays empty, and so do all such
+    lines when joining would change how the source reads (two quotes on
+    either side becoming one, a `2.` list item becoming paragraph text). No
+    empty paragraph is written.
+
+  Line numbers in messages stay those of the source as written, except that
+  the lines of a paragraph after a removed line read one line up.
+- Since `auto-xref` reads the source without the tags, a tag inside a typed
+  reference (`Section {% x-a /%}2.01`) does not stop it from linking.
+- `pull` reads the source without them, so a pulled source does not hold
+  them; it prints one line, `NOTE IGNORABLE_TAGS_NOT_CARRIED: N ignorable
+  {% x-… %} tag(s) …`, and `--json` reports `ignorableTagsDropped`. The pull
+  is still complete, and its exit code unchanged.
+- A tag inside a code span is not a tag. If the tags cannot all be removed
+  without changing how the rest of the source reads (a tag Markdoc reads in a
+  code fence, or a removal that would turn text into frontmatter or a link
+  definition), `create` removes none and reports each tag outside
+  the fence as `IGNORABLE_TAG_UNREAD`.
+
 Before anything is published, every build checks its own output. Besides the
 package, determinism, read-back and brownfield-import checks:
 
@@ -917,17 +1123,56 @@ package, determinism, read-back and brownfield-import checks:
   `crossReference` style is compared the same way: its name and exactly its
   run properties (a single underline, or none).
 - **Cross-reference style.** When the style profile defines
-  `crossReference` (or a REF field carries a character style), the
+  `crossReference` (or a REF field carries a character style, or a
+  reference has a `label`), the
   `crossReferenceStyles` check reads the character style of every run of
-  each REF field, in the body and the notes, and of the eight characters
-  before it, and compares them with the source: each number `{% xref /%}`
+  each REF field, in the body and the notes, of the eight characters
+  before it, and of the run of same-styled characters just before it (where
+  a bare number's label sits), and compares them with the source: each number `{% xref /%}`
   without `style="none"` in the profile's style (with the `Section ` of
-  `format="section"`), every other field in none. The characters of body
+  `format="section"`, or a bare number's label and its space), every other field in none. The characters of body
   and note text in the style must be exactly those, no body or note run
   outside a REF field that shows no text (an empty run, a footnote
   reference mark, a run of another field) may carry it, and no header, footer or endnote may apply it. A field whose runs disagree reads as `mixed`.
   The negative controls expect one styled reference unstyled and one
   unstyled reference styled.
+- **Heading formats.** When the style profile sets `headingFormats`, a
+  heading's numbering label reads back formatted unlike its text, or a
+  label is missing where the source numbers its headings (or present where
+  it does not), the
+  `headingFormats` check resolves, for Heading1 and Heading2, the effective
+  bold, italic, capitals and underline of text in the style (through its
+  `w:basedOn` chain and the document defaults) and its alignment, and,
+  for the numbering level a paragraph in the style shows (the style's
+  `w:numPr`, honoured only when the level links back to the style), the
+  label's (the level's own `w:rPr` over the style's), each on its own, and
+  compares them with the profile, with the style's `w:ind` and the level's
+  `w:ind` and `w:suff` as written, and, for a level with `labelBreak:
+  "line"`, that every heading paragraph in the style starts with a line
+  break (and, for any other level, that none does). A source that numbers its headings needs a
+  label at both levels, and one that does not may have none. The negative control expects the Article text underlined the
+  other way. When the profile sets `headingFormats` `"title"` or
+  `"unnumbered"`, it also resolves Title (and Unnumbered Heading with
+  `"unnumbered"`): bold, italic, capitals, underline, alignment, size and
+  space after, and checks that the first `#` heading's paragraph is in
+  Title, each later one's in Unnumbered Heading, and no other paragraph in
+  either; a second negative control expects each such style half a point
+  larger.
+- **Footnote format.** When the style profile sets `footnoteFormat`, or the
+  footnotes do not read as the house ones, the `footnoteFormat` check
+  resolves the `FootnoteText` style as Word does for a note paragraph (its
+  `w:sz` and `w:szCs`, and `w:spacing`'s `after`, `line` and `lineRule`,
+  each from the nearest of its `w:basedOn` chain, else the document
+  defaults), checks that every note paragraph is in it and that no note
+  paragraph or run sets its own spacing or size over it, and reads the run
+  after each note's `w:footnoteRef` mark: one `w:tab` alone, a `w:t` of one
+  space, or the note's text at once. A tab typed inside the text, a break,
+  two tabs or anything else in the mark's own run does not count. It also
+  compares the white space each note opens with against the note's text, so
+  a note that opens with its own space, no-break space or tab passes under
+  every separator, and a tab or space added beside the separator does not. All of it is compared with the profile over the
+  house footnote text; the negative control expects the text half a point
+  larger. Absent for a document without footnotes.
 - **PDF words.** When a PDF is rendered, its text layer (`pdftotext -raw`)
   must match the source word for word. Generated text is worked out from the
   source, not guessed from its shape: list labels (`1.`, `(a)`, `(i)`,
@@ -939,7 +1184,14 @@ package, determinism, read-back and brownfield-import checks:
   trailing rows followed by a table with the same header. Each footnote
   number is expected where its reference sits, and each note's text is read
   from the foot of the page (a long note may continue at the foot of the
-  next); a note must start on the page that holds its reference. A tab
+  next); a note must start on the page that holds its reference, or be set
+  whole on the next page. LibreOffice does that when a reference falls in a
+  page's last lines (Word keeps the note's first line on that page); the
+  certificate lists such a note in `knownGenerated.deferredNotes` and the
+  summary names it; a page holding nothing but such a note keeps the footer
+  of the content before it. A note two or more pages later, on an earlier page, or
+  running on past the next page fails, and when the words all match the
+  error message names the note out of place rather than a word. A tab
   leader is drawn as a run of its character joined to the words around the
   TAB (`Definitions.....17`) or on its own, and the text layer may break the
   line beside it. After the words are aligned, a stretch where the PDF
@@ -961,21 +1213,89 @@ package, determinism, read-back and brownfield-import checks:
   dropped from, added to or moved within that line still fails, unless the
   page's layout text shows the source reading in another place where the raw
   text does not (the evidence is counted per page, not tied to the line). A
+  glyph the font lacks, such as `➔` in Times New Roman, is drawn in a fallback
+  font after the rest of its line, so the raw text reads it at the line's
+  end. `pdftotext -raw -bbox` gives each raw word's box, so a raw line that
+  holds a word with a letter or digit and ends in tokens holding none is
+  read with each of those tokens put back among the line's other words by
+  the centre of its own box, when the line's other words run left to
+  right without overlapping one another by the same rule (they keep their
+  order) and the token has a box
+  of its own, stands on their row (its vertical middle, like each of
+  theirs, within the height every one of them spans by its own box) and overlaps none of them nor
+  another such token by more than 0.5 pt or half the narrower box, nor
+  starts at the same point as one, and leaves a gap of at least an eighth
+  of the taller box beside it on each side where it lands (a glyph touching a word
+  belongs to that word). A line whose glyph boxes show another order than
+  the raw text on the row of its last word (a glyph before that word,
+  trailing glyphs in the other order, a glyph against the token before it
+  with no space's gap, a glyph whose middle is off the row, printed on
+  another row or raised or lowered, a glyph whose box covers a word of
+  another line, one nearer the row of another line reaching it than its
+  own, one whose gap on the row holds another line's word, as in another
+  column, or one against another line's word with no space's gap) but
+  cannot be placed so is listed
+  under `unplacedGlyphs`, and the check fails. The line keeps
+  any space at either end, and the certificate
+  lists it under `knownGenerated.movedGlyphs`. Every other line is read as
+  is, so a glyph whose box stands elsewhere than the source puts it fails,
+  and row order is read from the raw text, as for every line. A glyph drawn
+  in a table cell other than its row's last (the raw line then ends in the
+  next cell's words) is not recovered, and such a correct page can fail. A
   word that holds a dash, such as `re-evaluate`, can wrap right after the
   dash, so the raw text ends one line with `re-` and starts the next with
   `evaluate`. These are rejoined only when the dash token ends its raw line
   and the alignment left exactly the joined word missing at that place; the
-  certificate lists them under `knownGenerated.wrappedHyphens`. A stray dash,
-  or one whose joined form is not that source word, still fails, and so does
-  a word wrapped across a page break or one whose fragment the alignment
-  matched to a neighbouring word spelled the same. The certificate's `pdf.words.limitations` states what the comparison cannot
+  certificate lists them under `knownGenerated.wrappedHyphens`. The same
+  holds right before an opening parenthesis or bracket, as in the adjacent
+  alternatives `[Alpha][the Beta Company]` read back as `[Alpha]` and `[the`,
+  and right after a lone straight or curly opening quotation mark, as in the
+  defined term `(the "Lookback Date")` read back as `"` and `Lookback` (a
+  straight mark looks the same opening or closing, so only its spelling and
+  position count). A piece other than the last that is followed by a space
+  before its line ends is not rejoined, and on one page neither is one whose
+  next piece follows a blank line or a space at the start of its line.
+  Such a wrap can also cross one page break, past the next page's footer
+  region, when no repeated table header starts that page, the word holds no
+  footnote number and it neither starts nor ends a section or the document
+  (the repeated comparison must match the joined word to such a source word,
+  not to another spelled the same); the joined word counts on the page where
+  it starts. A stray dash, or one whose joined form is not that source word,
+  still fails, and so does a word whose fragment the alignment matched to a
+  neighbouring word spelled the same. `pdftotext -raw` shows no gap between
+  paragraphs, so a word split across two paragraphs right after a dash also
+  reads as a wrap; paragraphs are checked in the DOCX, not in the PDF. Nor
+  does the raw text show where a page's body ends and its footnote area
+  begins: a word that ends the body and also opens a continued note reads
+  the same printed once in each as printed twice in the body with the note
+  missing it. A note word wraps the same ways
+  inside a page's footnote area (`Fully-` then `Diluted`, for
+  `Fully-Diluted`); there the pieces are joined, and listed under
+  `knownGenerated.wrappedHyphens`, when each piece but the last ends its raw
+  line and they spell exactly the note word the area must show next. A
+  page's last body words can spell the words its footnote area continues
+  with, exactly or wrapped, and the area read first then takes them. When the
+  comparison fails it is repeated, breadth first and up to 16 readings: with
+  no join in any footnote area, then with one page's area at another start
+  that also spells to the page end and opens a raw line (LibreOffice sets
+  the area below the body), or empty, then with such starts on two pages,
+  and so on: first the pages nearest at or before the first page with
+  unexplained extra words, then the pages after it, in page order (all
+  pages in page order when there are none). A repeat counts only if it
+  passes, so a PDF that needs more readings still fails. A note word wrapped from one page's footnote area onto the next
+  page's still fails. The certificate's `pdf.words.limitations` states what the comparison cannot
   catch.
 - **Footnotes.** Each note read back from `word/footnotes.xml`, and where
   its reference sits, must match the source, with a negative control. The
   round trip re-imports the notes as footnote annotations and compares their
   paragraphs, and where each reference sits (which non-empty body paragraph,
   and the text on either side of it), with the source.
-  The text mirror lists the notes after the body.
+  The text mirror lists the notes after the body. A note's text opens with
+  what follows its number (a space, or the tab or nothing of the profile's
+  `footnoteFormat`); the round trip reads that separator as no note text.
+  Under `"none"`, a note whose own text opens with a lone space run (such as
+  `&#32;**Term**`) builds as a house note does, so `import` reads that space
+  as the separator and drops it.
 - **Cross-references.** The read-back reads each REF field as its cached
   number or text. The round trip compares it with the number the source gives its
   target, counted from the source's own lists, or with the target's text as
@@ -996,6 +1316,31 @@ including an earlier `<stem>.verification.json`, as they were. It writes
 the error names that file. The next failed build replaces the report and the
 next successful build removes it. Missing PDF tools under `--require-pdf` are
 not a mismatch and leave no report.
+
+`--pdf-words warn` reports a failed PDF word check as a warning instead of
+refusing the build. Use it when the word check fails on a correct PDF (a
+layout the check cannot read yet) or when LibreOffice itself dropped text the
+DOCX holds, and you still want the PDF and the page numbers a
+`{% toc page-numbers=true /%}` caches from it; `--no-pdf` gives up both. The
+render, the required-text check and the contents page check run as before and
+still refuse (`CREATION_PDF_FAILED`, `CREATION_PDF_TOC_PAGES_MISMATCH`); only
+`CREATION_PDF_WORDS_MISMATCH` becomes the warning `PDF_WORDS_MISMATCH`. The
+warning goes to stderr with the mismatches listed (missing and extra words
+with the words before them, wrong footers and table headers by page,
+footnotes by number; the first 20, the rest in the certificate), the summary
+says `pdf words NOT verified`, and the certificate carries
+`"pdfWordsVerified": false`, the warning under `warnings`, and
+`pdf.wordCheck` with every mismatch beside the full comparison in
+`pdf.words`. The heading pages behind the contents numbers come from the same
+word alignment, so when the word check has failed a heading is placed only on
+plain evidence: every word of it aligned, those words consecutive in the PDF
+and on one page, and no second printing of all of them among the words the comparison could
+not explain. Otherwise the contents check refuses with
+`CREATION_PDF_TOC_PAGES_MISMATCH` and says the placement is uncertain, rather
+than cache a page taken from a stray copy of the heading. The certificate's `passed` stays `true`, as every DOCX check passed,
+so `--replace` rebuilds over a warned build. A word check that passes under
+`--pdf-words warn` leaves no warning and no mark. `--pdf-words fail` is the
+default; `--pdf-words` cannot be combined with `--no-pdf`.
 
 ```markdoc
 ---
@@ -1080,7 +1425,10 @@ such as an unclosed tag, and headings below `###`.
   are `INVALID_FOOTNOTE`, `NESTED_FOOTNOTE`, `DUPLICATE_FOOTNOTE_ID`,
   `DUPLICATE_FOOTNOTE_REFERENCE`, `FOOTNOTE_REFERENCE_WITHOUT_BODY` and
   `FOOTNOTE_BODY_WITHOUT_REFERENCE`, each with its line. Markdown `[^1]`
-  footnotes are not part of the grammar.
+  footnotes are not part of the grammar. A note's size, the space after it
+  and what follows its number are the style profile's
+  [footnote format](#footnote-format), not the source's:
+  `{% paragraph-layout %}` is not allowed in a footnote.
 - **Notes to draft.** `{% ntd id="term" %}Services within 30 days{% /ntd %}`
   marks an anchor span in body text, and top-level
   `{% rationale for="term" visibility="external-facing" %}Confirm the delivery period.{% /rationale %}`
@@ -1110,9 +1458,27 @@ such as an unclosed tag, and headings below `###`.
   comma, before the space. (As without notes, the space before a heading's or
   list item's `{% #id %}` annotation is dropped.)
 
-  An anchor holds text, bold, italic, `{% u %}` and `{% smallcaps %}`, and
+  An anchor may sit inside another anchor, at any depth and even on the same
+  boundaries:
+  `{% ntd id="outer" %}Sample Provider LLC, a {% ntd id="inner" %}[Delaware]{% /ntd %} limited liability company{% /ntd %}`.
+  In comments mode the comments overlap: the outer one covers the whole
+  phrase and the inner one "[Delaware]". In footnotes mode each footnote
+  follows its own anchor, so the inner reference comes right after
+  "[Delaware]" and the outer one after "company".
+
+  An anchor may hold a cross-reference, which stays a live REF field in the
+  body:
+  `Text {% ntd id="n1" %}as adjusted under {% xref to="s-1-01" /%}{% /ntd %} here.`
+  In comments mode the comment covers "as adjusted under Section 1.01", its
+  range opening before the field and closing after it; in footnotes mode the
+  reference follows the field; in none mode the field simply stays. Every
+  number style (`number="bare"`, `number="relative"` and the rest) and
+  `show="text"` work there, as does an xref in a nested anchor.
+
+  An anchor holds text, bold, italic, `{% u %}`, `{% smallcaps %}` and
+  `{% xref /%}`, and
   may sit in a heading, list item, quote or table cell, but not in a footnote,
-  fill-in, literal text, TC entry or signer, nor in another anchor. A comment
+  fill-in, literal text, TC entry or signer; it may also sit in another anchor. A comment
   body is the note's paragraphs as plain text joined by spaces; a footnote
   keeps their bold and italic. Errors are `ORPHAN_RATIONALE` (a `for` with no
   anchor), `DUPLICATE_NTD_ID`, `NTD_WITHOUT_RATIONALE`, `INVALID_RATIONALE`,
@@ -1185,6 +1551,55 @@ such as an unclosed tag, and headings below `###`.
     `ARTICLE II(a)` and LibreOffice `Section 2.01(a)`. Relative xrefs to
     other targets may sit among such clauses (measured in
     `scripts/oracle/word/evidence/issue-1284-word-16.114.json`).
+- `{% xref to="s-org" number="bare" /%}` shows the number of a numbered
+  heading, or of a clause under a Section, without the word of its label, so one word can stand before several numbers:
+  `Sections {% xref to="s-org" number="bare" /%} and {% xref to="s-auth" number="bare" /%}`
+  reads "Sections 1.01 and 1.02". It is Word's `\t` switch on the full
+  number (` REF s_org \w \t \h `), which suppresses the label's words and
+  keeps its numbers and delimiters: a Section reads `1.01`, an Article
+  `II` and a clause under a Section `1.02(b)(iii)`. Each is a live REF field in the profile's cross-reference character
+  style, and it follows a renumbering once fields are updated. Only a heading
+  numbered by `heading-numbers: legal`, or a clause under one, has a word to drop: a bare xref to a
+  list item or a run-in paragraph fails with `XREF_BARE_WITHOUT_LABEL_WORD`
+  (use the default full number, which is the same), and `number="bare"`
+  takes no `format`. Word 16.115 gives these numbers both as
+  cached and after a field update that renumbers the targets
+  (`scripts/oracle/word/evidence/issue-1759-word-16.115.json`). A bare xref
+  to a clause directly under an Article, before any Section, fails with
+  `XREF_BARE_CLAUSE_UNSUPPORTED`: Word's result there is not verified.
+  LibreOffice ignores `\t` and shows the full number, so a document opened
+  there reads "Sections Section 1.01 and Section 1.02". The PDF `create`
+  renders is therefore made from a copy of the DOCX in which each bare REF
+  field is replaced by its cached text; the PDF reads "Sections 1.01 and
+  1.02", and the word check expects that. The delivered DOCX keeps the live
+  fields. The verification record's `pdf.renderCopy` and the summary line
+  give the number of fields replaced, so the PDF is not taken as
+  LibreOffice's own rendering of those fields.
+- `{% xref to="s-org" number="bare" label="Sections" /%}` writes its label
+  and one space just before the field, in the same cross-reference
+  character style, so `{% xref to="s-org" number="bare" label="Sections" /%} and {% xref to="s-auth" number="bare" /%}`
+  reads "Sections 1.01 and 1.02" with "Sections 1.01" styled as one
+  reference, as house styles that underline the keyword with the first number
+  ("Sections 1.01", "Article II") want. The label is literal text outside the
+  field: it never renumbers or pluralizes, and it follows the profile's style
+  (none without `crossReference`). Only `number="bare"` takes a label: a
+  full or paragraph number already shows its word ("Section 1.01"), a
+  relative one changes with where it sits, a text reference never takes the
+  style, and with `style="none"` the label would be plain text you can type;
+  each fails with `INVALID_CROSS_REFERENCE`, as does an empty label, one with
+  edge whitespace (create writes the one space), a control character, tab or
+  line break (raw or as `\n`/`\t`; a raw control character a Word document
+  cannot hold fails earlier for the whole source as `INVALID_CHARACTER`, and
+  a raw tab or line break inside the quotes as `INVALID_CREATION_MARKDOC`), a Markdoc tag delimiter (`{%`, `%}`), and,
+  under `fill-ins: brackets`, a bracket. The verification
+  checks read the label as text of the paragraph (and of a note-to-draft
+  anchor holding it), and the `crossReferenceStyles` check expects every
+  character of the label and its space in the style, read exactly (so a line
+  break in place of its space fails); with a label it runs even without
+  `crossReference` in the profile, then expecting the label unstyled. `pull` keeps the tag
+  when it rewrites the words around it; an edit to the label's own text is
+  refused as `PULL_EDIT_IN_GENERATED_TEXT`, like the `Section ` of
+  `format="section"`.
 - `{% xref to="purchase-price-adjustment" show="text" /%}` shows the target's
   text instead of its number. This is a REF field with no number switch
   (` REF purchase_price_adjustment \h `), the field Word's Insert >
@@ -1220,8 +1635,8 @@ such as an unclosed tag, and headings below `###`.
 - Frontmatter `heading-numbers: legal` numbers the headings. Each `##` is
   `ARTICLE I`, `ARTICLE II`, …, and each `###` is `Section 1.01`,
   `Section 1.02`, …, restarting under each Article. The title (`#`) is not
-  numbered. Write only the heading text: `## ARTICLE IV Definitions` fails
-  with `DUPLICATE_HEADING_NUMBER`. The numbers come from the Heading 1 and
+  numbered. A heading may hold only its text, or start with its own number
+  as the reader sees it (see below). The numbers come from the Heading 1 and
   Heading 2 styles, so a paragraph set to Heading 2 in Word becomes the next
   Section, and every later number and cross-reference follows when fields
   are updated. Ordered lists under a numbered heading are its clauses:
@@ -1237,10 +1652,113 @@ such as an unclosed tag, and headings below `###`.
   (`SECTION_AFTER_ARTICLE_CLAUSES`: Word would number that Section N.02).
   An xref to such a clause must use `number="paragraph"`
   (`XREF_FULL_NUMBER_UNDER_ARTICLE`), because Word shows its full number as
-  `ARTICLE II(a)` and LibreOffice as `Section 2.01(a)`. Use
-  `{% center %}**EXHIBIT A**{% /center %}` for a heading that should not be
-  numbered. Without the key, headings are unnumbered and a literal number
-  (`## 2.04 Purchase Price`) is plain text.
+  `ARTICLE II(a)` and LibreOffice as `Section 2.01(a)`. Without the key,
+  headings are unnumbered and a literal number (`## 2.04 Purchase Price`) is
+  plain text.
+
+  So that the source reads like the agreement, a `##` heading may start with
+  its own Article number and a `###` heading with its Section number:
+
+  ```markdoc
+  ---
+  heading-numbers: legal
+  ---
+  # Sample Supply Agreement
+
+  ## ARTICLE I — Definitions
+
+  ### Section 1.01 Defined Terms.
+
+  ### Section 1.02 Interpretation.
+
+  ## ARTICLE II — Supply
+
+  ### Section 2.01 Orders.
+
+  Orders are placed under {% xref to="art-2" /%}, as {% xref to="s-1-01" /%} defines them.
+  ```
+
+  The word is matched in any case (`ARTICLE`, `Article`; `SECTION`,
+  `Section`), and the number must be written as the numbering writes it:
+  upper Roman for an Article, `N.NN` for a Section. After an Article number
+  comes an em dash, en dash or colon (spaces around it optional), a hyphen
+  or period and a space (`Article IV-A` and `Article IV.A` cite part of an
+  Article, so they are not read as numbers), or only spaces; after a Section
+  number, spaces (`### Section 4.02 - Title` is refused, not read as the
+  title "- Title"). The number must be the one create computes for the
+  heading: `### Section 1.03` where the heading is Section 1.02, or
+  `### Section 1.2` without the numbering's zero, fails with
+  `HEADING_NUMBER_MISMATCH`, which names the line, the typed number and the
+  computed one (details `{ line, typed, computed }`); create never renumbers
+  a literal. The check runs once the rest of the source has validated, so a
+  structural error such as `SECTION_AFTER_ARTICLE_CLAUSES` is reported
+  first. The word, the number and the separator are dropped,
+  so the document is the same as from the source without them; the rest of
+  the heading keeps its own punctuation (`Defined Terms.`). A heading with a
+  number and no `{% #id %}` gets one from its number: `art-1`, `art-2` for
+  Articles and `s-1-01`, `s-2-01` for Sections (the number with its point as
+  a hyphen). An explicit `{% #id %}` wins. An assigned id that another
+  heading or list item names explicitly fails with `DUPLICATE_ID`, naming
+  both lines. Headings with and without numbers mix freely. A number-like
+  start create cannot read as one, such as `### Section 2.04. Terms` (a
+  period after a Section number), `## ARTICLE IV` with no text after it, or
+  a number inside bold, fails with `DUPLICATE_HEADING_NUMBER`. A heading
+  that starts with a regulation number (`### Section 1.409 Regulations`) is
+  heading text: three digits after the point are read as a Section number
+  only once the Article's Sections number from 100. `pull` reads such a source, and a source it writes after an edit
+  holds the headings without their numbers and with their ids written out,
+  which builds the same document.
+
+  A heading that should not be numbered, such as RECITALS, AGREEMENT or an
+  exhibit caption, is written as another `#`. The first `#` is the document
+  title, in the Title style: centered, bold, 14 pt (the profile's
+  `titleSizePt`). Every later `#` takes the Title style too, unless the style
+  profile formats it apart (below). Each is kept with the next paragraph and
+  never numbered, so it does not move the Article and Section count. The table of contents does
+  not list a `#`; wrap its text in `{% tc level=1 %}` to add it. It takes an
+  id like any heading, so `{% xref to="recitals" show="text" /%}` shows
+  `RECITALS`:
+
+  ```markdoc
+  ---
+  heading-numbers: legal
+  ---
+  # Asset Purchase Agreement
+
+  {% toc /%}
+
+  # RECITALS {% #recitals %}
+
+  The Seller owns the Business.
+
+  # AGREEMENT
+
+  The parties agree as follows.
+
+  ## Definitions
+
+  # {% tc level=1 %}EXHIBIT A{% /tc %}
+  ```
+
+  `{% center %}**EXHIBIT A**{% /center %}` is a body paragraph instead: it
+  keeps the body font size and has no heading style.
+
+  Many forms set these captions apart from the title, such as RECITALS
+  centred, underlined and not bold at the body size. The style profile's
+  `headingFormats` formats the title and every later `#` separately (see
+  [Heading formats](#heading-formats)):
+
+  ```json
+  {
+    "headingFormats": {
+      "title": { "sizePt": 16, "bold": true },
+      "unnumbered": { "sizePt": 12, "bold": false, "underline": "single", "align": "center", "caps": true }
+    }
+  }
+  ```
+
+  With this profile, RECITALS, AGREEMENT and EXHIBIT A above take the
+  Unnumbered Heading style, based on Title, and keep everything a `#` does.
 - A source holding a control character that a Word document cannot hold
   (U+0000–U+001F other than tab, line feed and carriage return) fails with
   `INVALID_CHARACTER` and its line.
@@ -1259,13 +1777,22 @@ such as an unclosed tag, and headings below `###`.
   Word's `w:doNotExpandShiftReturn`, which LibreOffice honours too.
 - `{% paragraph-layout %}…{% /paragraph-layout %}` gives body paragraphs their own layout, from a
   closed vocabulary: `align` is `left`, `center`, `right` or `justify`;
-  `indent-left`, `indent-first` and `indent-hanging` are `0.25`, `0.5`,
-  `0.75`, `1`, `1.25`, `1.5`, `1.75` or `2` (inches). `indent-left` moves
+  `indent-left`, `indent-first` and `indent-hanging` are `0.25` to `6.5`
+  inches in steps of `0.25` (`0.25`, `0.5`, `0.75`, …, `6.5`). `indent-left` moves
   every line in from the left margin; with `indent-first` the first line
   starts that much further right (`w:firstLine`), and with `indent-hanging`
   that much further left. A hanging indent needs an `indent-left` at least as
   large, and a paragraph takes `indent-first` or `indent-hanging`, not both.
-  Numbers may be quoted or not (`indent-left=0.5`). Each paragraph
+  Every line must start before the right margin: `indent-left`, plus
+  `indent-first` for the first line, must be less than the text width,
+  which is 8.5 inches less twice the profile's `marginsIn` (6.5 with the
+  default 1-inch margins, so `6.25` is the widest indent there). An indent
+  that reaches the margin fails with `INVALID_PARAGRAPH_LAYOUT` before any
+  output. The rule only guarantees each line some width: a column narrower
+  than a word, such as the quarter inch `indent-left="6.25"` leaves, makes
+  the renderer split the word across lines, and the PDF word check then
+  refuses the build (`CREATION_PDF_FAILED` or `CREATION_PDF_WORDS_MISMATCH`)
+  and publishes nothing. Numbers may be quoted or not (`indent-left=0.5`). Each paragraph
   inside the tag gets the same layout, and the tag holds what
   `{% center %}` holds, line breaks included:
 
@@ -1459,6 +1986,28 @@ such as an unclosed tag, and headings below `###`.
   {% /table %}
   ```
 
+  A party's lines in a column, the traditional stacked form. With
+  `indent-left="3.5" indent-hanging="3.5"` the first line starts at the
+  margin, where the label sits, and every later line, a wrapped party name
+  included, starts at 3.5 inches, so a long name needs no hand-made breaks.
+  The stop at 3.5 inches takes the TAB after the label to the column, and
+  the stop at 6.25 ends the signature rule a quarter inch short of the right
+  margin (Letter with 1-inch margins); LibreOffice sets a rule that ends on
+  the margin itself on a line of its own. Indents go up to the text width, so the
+  column can sit anywhere short of the right margin:
+
+  ```markdoc
+  {% paragraph-layout align="left" indent-left="3.5" indent-hanging="3.5" tabs="3.5 left, 6.25 left" keep-lines=true %}BUYER:<TAB>NORTHWIND HOLDINGS AND INDUSTRIAL MANUFACTURING ACQUISITION COMPANY, LLC, a Delaware limited liability company\
+  By: {% u %}<TAB>{% /u %}\
+  Name: {% fill %}Name{% /fill %}\
+  Title: {% fill %}Title{% /fill %}{% /paragraph-layout %}
+  ```
+
+  The same layout as a named style, for a page of parties: `"Signature
+  Column": {"align": "left", "indentLeftIn": 3.5, "indentHangingIn": 3.5,
+  "tabs": "3.5 left, 6.25 left", "keepLines": true}`, used as
+  `{% paragraph-layout style="Signature Column" %}`.
+
   `{% signer %}` stays the one-line form, a name and a date. When a reviewer
   fills in a block in Word, `pull` writes a fill-in replaced with plain text
   back into the source. When text typed inside the highlighted fill-in keeps
@@ -1507,7 +2056,9 @@ such as an unclosed tag, and headings below `###`.
   ```
 
   Each level needs the level above it (`RUN_IN_SKIPS_LEVEL`), run-in paragraphs
-  do not mix with `heading-numbers` (`RUN_IN_WITH_HEADING_NUMBERS`), and a text
+  do not mix with `heading-numbers` (`RUN_IN_WITH_HEADING_NUMBERS`; there,
+  `headingFormats` `runIn` runs `###` headings in, see [Heading
+  formats](#heading-formats)), and a text
   or relative xref to one fails with `XREF_RUN_IN_FORM_UNSUPPORTED`. `pull`
   does not yet map edits inside run-in paragraphs; it reports them unmapped.
 - `{% table widths="50,50" borders="none" %}` holds one Markdoc table, each
@@ -1532,6 +2083,36 @@ such as an unclosed tag, and headings below `###`.
   Engagement"), and each `{% tc level=1 %}…{% /tc %}` entry, whose content also
   shows where it sits. The build checks the cached entries against the
   document's TC fields (`checks.tableOfContents`), so a stale one fails.
+  `{% toc page-numbers=true /%}` adds page numbers: the field is
+  `TOC \f \l "1-3"`, each entry ends in a tab, which the `toc 1`–`toc 3`
+  styles lead with dots to a right tab at the right margin, and a
+  `PAGEREF _Toc… \h` field to a hidden bookmark on the paragraph holding the
+  entry's TC field. The page numbers come from the LibreOffice render the PDF
+  check makes: the first build caches none, each later build caches the page
+  each heading was printed on in the render before (in its section's
+  numerals, restarts included), and the build stops when a render prints
+  every heading on the page its DOCX caches. The published PDF is that last
+  render, and the PDF word check expects each number after its leader. When
+  three renders do not agree, or a heading cannot be found in the PDF, the
+  build fails with `CREATION_PDF_TOC_PAGES_MISMATCH` and publishes nothing;
+  `pdf.tableOfContentsPages` in the certificate or failure report gives each
+  entry's PDF page, printed number and cached number. A number is the page
+  where the heading's paragraph starts; Word's own "Update entire table"
+  takes it from the TC field at the end of that paragraph, which differs only
+  when the paragraph itself breaks across pages. A contents entry made only
+  of the leader's character (a heading `...`) reads the same as a leader in
+  the PDF text, so the word check may fail such a document rather than
+  guess. The pagination is
+  LibreOffice's, and Word may lay the document out differently; updating
+  fields in Word recomputes the numbers. With `--no-pdf`, or without
+  LibreOffice or pdftotext (and no `--require-pdf`), the DOCX is still built,
+  every page number is empty, and the build warns
+  `TOC_PAGE_NUMBERS_NOT_CACHED` (also when a later render does not run, as
+  none of the measured numbers is then confirmed): the reader fills them by updating fields
+  (in Word, Update Field, then Update page numbers only). No field is marked
+  dirty, so Word opens the file without a prompt. The certificate records the
+  cached numbers (`tableOfContentsPages`), and `pull` rebuilds with them;
+  page numbers Word updated in the edited DOCX are not edits.
 - `{% page-break /%}` starts the next block on a new page.
 - `{% section %}` starts a next-page section. With no `footer` or
   `page-numbers` attribute, the section keeps the previous section's footer.
@@ -1567,8 +2148,9 @@ source uses it or not, and each paragraph of the tag carries `w:pStyle`
 with no direct `w:ind`: the indents come from the style. A style takes the
 paragraph-layout vocabulary in the profile's units: `align` (`left`,
 `center`, `right`, `justify`), `indentLeftIn`, `indentFirstIn` and
-`indentHangingIn` (the same `0.25` to `2` inch values, under the same rules:
-a hanging indent at most the left indent, never with a first-line indent),
+`indentHangingIn` (the same `0.25` to `6.5` inch values, under the same rules:
+a hanging indent at most the left indent, never with a first-line indent,
+and every line starting before the right margin),
 `tabs` (a string in the tag's `tabs` syntax, such as `"0.5 left, 6.5 right
 dot"`),
 `spacingBeforePt` and `spacingAfterPt` (0 to 72 points; a style's space
@@ -1620,7 +2202,8 @@ not be the name or ID of one of them, apart from case and spaces.
 The style goes on every run of each number reference's REF field (begin,
 instruction, separator, result and end) as `w:rStyle`, and on the
 `Section ` a `format="section"` reference writes before it, so "Section
-2(b)" is underlined as one. The REF instruction is unchanged (no
+2(b)" is underlined as one, and on a bare number's `label` and its space
+("Sections 1.01"). The REF instruction is unchanged (no
 `\* MERGEFORMAT`). A reader that rebuilds the result when fields update
 takes its formatting from the field's own runs: LibreOffice anchors the field
 at its begin run, so a style on the result alone is lost there, while a style
@@ -1639,6 +2222,267 @@ restores each `{% xref %}` without a `style` attribute; inside a footnote,
 the imported annotation run keeps the character style as it keeps any run
 style. `pull` keeps a tag's `style="none"` when it rewrites the words around
 it, and reports a change to the style in Word as `PULL_STYLE_CHANGED`.
+
+#### Heading formats
+
+Under `heading-numbers: legal` a `##` heading is numbered "ARTICLE I" and a
+`###` heading "Section 1.01", and the label takes its heading's formatting:
+bold Articles, bold italic Sections. `headingFormats` in the style profile
+sets each level's formatting, level `"1"` for `##` and `"2"` for `###`:
+
+```json
+{
+  "headingFormats": {
+    "1": { "align": "center", "caps": true },
+    "2": { "underline": "text", "bold": false, "italic": false }
+  }
+}
+```
+
+| Key | Values | Default |
+| --- | --- | --- |
+| `bold` | `true`, `false` | level 1 and 2 bold |
+| `italic` | `true`, `false` | level 2 italic |
+| `caps` | `true`, `false` (shown in capitals, `w:caps`; the text stays as written) | `false` |
+| `underline` | `"none"`, `"text"` (the heading text only), `"label"` (the numbering label only), `"both"` | `"none"` |
+| `align` | `left`, `center`, `right`, `justify` | `left` (a run-in level: the body's) |
+| `indentLeftIn` | `0.25` to `6.5` in quarter inches, as `indent-left` (the line must start before the right margin) | none |
+| `indentFirstIn` | `0.25` to `6.5` in quarter inches, as `indent-first` (the first line must start before the right margin) | none |
+| `runIn` | `true`, `false` | `false` |
+| `labelBreak` | `"none"`, `"line"` (the label on a line of its own, the heading text on the next) | `"none"` |
+
+Every key is optional. `bold`, `italic`, `caps` and `align` go on the
+heading style (Heading1, Heading2), so the label shows them too. The
+underline is placed apart: an underlined heading text is underlined by its
+style, and a label that should not be underlined with it gets its own
+`w:u w:val="none"` in the numbering level's run properties, which Word
+applies over the style's; a label underlined alone gets a single underline
+there. So with the profile above, "Section 1.01" is plain and only "Tax
+Matters." is underlined, and each Article is centered with its heading in
+capitals. The numbers stay live and `{% xref %}` to a formatted heading
+works as before. Capitals change only how the heading shows: the text
+mirror keeps it as written, and the PDF word check expects its words in
+capitals. A letter with no one-letter capital, such as `ß`, cannot be
+verified in a rendered PDF (LibreOffice draws a capital `ẞ` that its text
+layer gives out of order), so such a heading in capitals fails the PDF check;
+build it with `--no-pdf`. Without heading numbering there is no label, and the
+heading text alone takes the format. Any other level, key or value fails
+with `INVALID_CREATION_PROFILE`, and without `headingFormats` the styles and
+numbering are unchanged. Run-in paragraphs keep their own formatting. `pull`
+reports a change to a heading style in Word as `PULL_STYLE_CHANGED` and a
+change to a heading's label, its formatting included, as
+`PULL_NUMBERING_CHANGED`, since the next build takes both from the profile.
+
+`indentLeftIn` and `indentFirstIn` indent the heading paragraph, its label
+included: they go on the heading style's `w:ind` (`w:left`, `w:firstLine`,
+the side left out being 0) and the same values on the legal heading level's
+own `w:ind`, so the label starts at the indent whichever of the two a reader
+lets win.
+
+`runIn: true` sets the level's headings run in, as many forms set their
+Sections (#1782):
+
+```json
+{
+  "headingFormats": {
+    "2": { "underline": "text", "bold": false, "italic": false, "indentFirstIn": 1, "runIn": true }
+  }
+}
+```
+
+```markdoc
+### Access {% #sec-access %}
+
+The Seller shall give the Buyer access to the books, subject to {% xref to="sec-conf" /%}.
+```
+
+reads, one inch in, "Section 6.03", a tab, the underlined "Access", a
+period, a space and "The Seller shall give the Buyer access…" in one
+paragraph. The heading's text and the next paragraph's text are joined in
+order, a period added after the heading unless it ends in `.`, `:`, `;`,
+`?` or `!` (a heading that ends in an `{% xref %}` always takes one). The paragraph keeps the heading style, so its "Section 6.03"
+stays a live number, its `{% #id %}` bookmark and table-of-contents entry
+stay, and every number `{% xref %}` to it works as before. The body text
+switches off the heading style's bold, italic, capitals and underline that
+it does not set itself (a cross-reference keeps the profile's underlined
+`crossReference` style), the label is followed by a tab (`w:suff`) instead
+of a space, the level takes the body's alignment unless it sets `align`,
+and the paragraph is not kept with the next one (`w:keepNext w:val="0"`).
+The source stays a heading and a paragraph; only the build joins them.
+
+A heading of a run-in level runs in only when the next block (a footnote
+body skipped) is a plain paragraph. A heading followed by a list, a table, a
+quotation, another heading, any block tag (such as `{% page-break /%}` or
+`{% section %}`), or nothing, a heading that a `{% xref show="text" /%}`
+names (it would show the body text too), and a heading whose paragraph holds
+a `{% xref show="text" /%}` while the level is bold, italic, capitalised or
+underlined (the reference shows its target's text, which Word rewrites on
+every field update, so it would take the heading's formatting), stands alone as usual, and the
+build prints `warning RUN_IN_HEADING_STANDS_ALONE: … (line N)` on stderr
+(`validate --create` lists it in `warnings`). The warning never changes the
+outputs. The read-back, round trip and PDF word check expect the joined
+paragraph from the source and profile; a capitalised run-in heading is
+expected in capitals up to its period, its body text as written. `pull`
+reports an edit inside a run-in heading's paragraph as
+`PULL_PARAGRAPH_NOT_MAPPED` instead of applying it.
+
+`labelBreak: "line"` puts the level's label on a line of its own, the
+traditional Article heading (#1783):
+
+```json
+{
+  "headingFormats": {
+    "1": { "align": "center", "caps": true, "bold": false, "labelBreak": "line" }
+  }
+}
+```
+
+```markdoc
+## Miscellaneous {% #art-misc %}
+```
+
+reads "ARTICLE VII" on one line and "MISCELLANEOUS" on the next, both
+centred, in one paragraph. A Word numbering label cannot end in a line
+break, so the numbering level's suffix becomes nothing (`w:suff
+w:val="nothing"`) and the heading paragraph starts with a line break
+(`w:br`), which the label precedes. The paragraph keeps one style, one live
+number, one bookmark and one table-of-contents entry, and the entry reads
+as before, "ARTICLE VII Miscellaneous", with a space and no break, the
+heading as written. A number `{% xref %}` reads "ARTICLE VII" (or "VII"
+with `number="bare"`), as before. The key works on level `"2"` too
+("Section 1.01" over its heading), has effect only where the source numbers
+its headings (`heading-numbers: legal`; without a label there is nothing to
+break after), and fails with `INVALID_CREATION_PROFILE` on a level that
+also sets `runIn: true`, whose heading follows its label on the same line.
+A `{% xref show="text" /%}` cannot name a heading of such a level, since its
+paragraph starts with the break and a text reference shows one line of
+text: it fails with `XREF_TEXT_TARGET_UNSUPPORTED`; refer to its number
+instead. The text mirror (`<stem>.txt`) shows the break as a line break
+before the heading text. The `headingFormats` check reads the level's
+`w:suff` and expects every heading paragraph of the level to start with
+the break, a `w:br` of no type (a page or column break, or a newline typed
+inside the text, does not count), and
+none of a level without it; the PDF word check expects the
+label's words and the heading's words as without the key. `pull` reads the
+break as part of the label, so an edit to the heading text pulls as usual,
+and reports the break removed in Word as `PULL_PARAGRAPH_FORMATTING` (a
+page or column break in its place is not the label's, and is reported too).
+
+`"title"` and `"unnumbered"` format the `#` headings, which are never
+numbered (#1796): `"title"` the first `#` of the source, the document title
+(Title style), and `"unnumbered"` every later `#`, such as RECITALS,
+AGREEMENT or an exhibit caption:
+
+```json
+{
+  "headingFormats": {
+    "title": { "sizePt": 16, "bold": true },
+    "unnumbered": { "sizePt": 12, "bold": false, "underline": "single", "align": "center", "caps": true }
+  }
+}
+```
+
+| Key | Values | `title` default | `unnumbered` default |
+| --- | --- | --- | --- |
+| `sizePt` | `1` to `72` points in half-point steps | `titleSizePt` (14) | the title's |
+| `spacingAfterPt` | `0` to `72` points | the document's `spacingAfterPt` | the title's |
+| `bold` | `true`, `false` | `true` | the title's |
+| `italic` | `true`, `false` | `false` | the title's |
+| `caps` | `true`, `false` (shown in capitals, `w:caps`; the text stays as written) | `false` | the title's |
+| `underline` | `"single"`, `"none"` | `"none"` | the title's |
+| `align` | `left`, `center`, `right`, `justify` | `center` | the title's |
+
+With `"unnumbered"`, every `#` after the first takes a style of its own,
+Unnumbered Heading (ID `UnnumberedHeading`), based on Title and followed by
+Body Text. It writes each key the profile sets, a `false` included
+(`w:b w:val="0"` turns the title's bold off), and takes every other one,
+keep-with-next included, from Title. So these headings keep what a `#`
+does: never numbered, kept with the next paragraph, an id through
+`{% #id %}`, listed in the contents through `{% tc level=1 %}`, and Word
+shows a named style a reader can apply. The first `#` is the title wherever
+it sits, after body text included, and the rule is the same with or without
+`heading-numbers`. Without `"unnumbered"` every `#` stays in Title, so a
+`"title"` format formats them all, as before the key. "Unnumbered Heading"
+is create's own style name, so a named paragraph style or the
+cross-reference style may not take it (or its ID `UnnumberedHeading`),
+with or without the key: a profile that named a style so before this
+change now fails with `INVALID_CREATION_PROFILE`.
+
+`title.sizePt` is the title's size, which `titleSizePt` also sets: set one
+of them, since two different sizes fail with `INVALID_CREATION_PROFILE`
+(the same size in both is accepted). A `#` has no numbering label, so its
+`underline` is `"single"` or `"none"`, as the cross-reference style's is:
+`"text"`, `"label"` and `"both"` fail, and so do the keys that place a
+label or run a heading in (`indentLeftIn`, `indentFirstIn`, `runIn`,
+`labelBreak`), with `INVALID_CREATION_PROFILE`. A profile without the two
+keys, or with them empty, builds the same bytes as before, unless it names
+a style "Unnumbered Heading".
+
+The `headingFormats` check resolves Title, and Unnumbered Heading when the
+profile sets `"unnumbered"`, through the `w:basedOn` chain and the
+document defaults (bold, italic, capitals, underline, alignment, size and
+space after) and compares them with the profile. It requires Unnumbered
+Heading to be declared only then, the paragraph of the first `#` heading to
+be in Title and that of each later one in Unnumbered Heading (or Title
+without the key), and no other paragraph (a contents entry, a table cell, a
+body paragraph) to be in either, so a heading whose style was changed, or
+moved to another paragraph, fails. The PDF word check
+expects a `#` in capitals in capitals. `pull` reads a paragraph in
+Unnumbered Heading as a `#` heading: an unchanged build pulls with no
+change, an edit to its text pulls into its `#` line (except, as before, in
+a heading whose text is a `{% tc %}` tag, which is reported as
+`PULL_PARAGRAPH_NOT_MAPPED`), and a paragraph added in the style pulls as
+a new `#`. A heading's style changed in Word is
+reported as `PULL_PARAGRAPH_FORMATTING`, its direct formatting as
+`PULL_DIRECT_FORMATTING`, and a change to either style as
+`PULL_STYLE_CHANGED`. Deleting the title in Word makes the next `#` the
+title of the rebuild, in Title, which `pull` reports as
+`PULL_PARAGRAPH_FORMATTING`.
+
+#### Footnote format
+
+Every footnote is set in Word's "footnote text" style, at 10pt, single-spaced
+with no space after, its number followed by a space. Reference forms often
+set notes at the body size or a point under, leave a blank line between
+them, and put a tab after the number. `footnoteFormat` in the style profile
+sets all three:
+
+```json
+{
+  "sizePt": 12,
+  "footnoteFormat": { "sizePt": 11, "spacingAfterPt": 12, "numberSeparator": "tab" }
+}
+```
+
+- `sizePt`: the note text's size in points, 1 to 72 in half-point steps
+  (Word stores sizes in half points).
+- `spacingAfterPt`: the space after each note paragraph in points, 0 to 72,
+  as for a [named paragraph style](#named-paragraph-styles).
+- `numberSeparator`: what follows the note's number, `"space"` (the
+  default), `"tab"` (the text starts at the next default tab stop, half an
+  inch in) or `"none"`.
+
+Each key is optional; one left out keeps the house value. The format covers
+every footnote: the source's `{% footnote %}` notes and, with `--notes
+footnotes`, the notes to draft, which still open with the profile's
+`noteLeadIn` in `noteLeadInStyle` (those two keys set only the lead-in; the
+key is not called `footnotes`, which would read as that notes mode). With
+`sizePt` or `spacingAfterPt`, a document with footnotes declares its own
+`FootnoteText` style ("footnote text", based on Normal, single-spaced) in
+place of the built-in one; `numberSeparator` writes a run holding one
+`w:tab`, or no run, after each note's number in place of the space. A
+profile without the key, or with only `"numberSeparator": "space"`, builds
+the same bytes as before. Any other key or value fails with
+`INVALID_CREATION_PROFILE`.
+
+`sizePt` and `spacingAfterPt` are the profile's text-format vocabulary: a
+later key that formats a kind of text takes the same names and limits. The
+read-back and text mirror show the tab before each note's text; the
+`footnoteFormat` check reads the style and each separator back. `pull`
+reads the notes as built, so an unchanged build pulls with no change, and a
+separator or footnote size changed in Word (a tab typed as text in place
+of the tab character included) is reported as a footnote change it does not
+carry.
 
 ### Running headers, footers and first pages
 
@@ -1819,7 +2663,7 @@ dropped without a line:
 | `PULL_DOCUMENT_SETTINGS`, `PULL_DOCUMENT_PROPERTIES` | a layout setting (default tab stop, hyphenation, mirrored margins, book folds) or the title, author, subject, description or keywords |
 | `PULL_NUMBERING_CHANGED`, `PULL_TABLE_STRUCTURE` | list numbering (a start value, a restart, a format, the label's look) or table structure and layout (merged cells, column widths, borders, captions) |
 | `PULL_HEADER_UNMAPPED`, `PULL_FOOTER_UNMAPPED` | running text the keys cannot express: several lines, fields (or a page number given a switch such as `\* roman`), formatting, even-page headers and footers |
-| `PULL_COMMENTS`, `PULL_FOOTNOTES_CHANGED`, `PULL_FIELD_CHANGED`, `PULL_BOOKMARKS_CHANGED`, `PULL_UNSUPPORTED_CONTENT` | comments, footnote edits or moved or reformatted footnote marks, new or changed fields, bookmarks (anchors) added, removed or moved, or a cross-referenced one resized (Word's hidden `_…` bookmarks are not compared), images, hyperlinks, content controls |
+| `PULL_COMMENTS`, `PULL_FOOTNOTES_CHANGED`, `PULL_FIELD_CHANGED`, `PULL_BOOKMARKS_CHANGED`, `PULL_UNSUPPORTED_CONTENT` | comments, footnote edits or moved or reformatted footnote marks, new or changed fields, bookmarks (anchors) added, removed or moved, or a cross-referenced one resized (Word's hidden `_…` bookmarks are not compared), images, hyperlinks, content controls, equations (named with the paragraph that holds them) |
 | `PULL_UNEXPRESSIBLE_TEXT` | text creation Markdoc cannot write, such as a tab outside a `{% paragraph-layout %}` paragraph |
 | `PULL_PARAGRAPH_NOT_MAPPED`, `PULL_UNMAPPED_DELETION`, `PULL_UNMAPPED_INSERTION` | a paragraph, deletion or insertion pull could not place in the source |
 | `PULL_EDIT_NOT_VERIFIED`, `PULL_REBUILD_DIFFERS` | a planned change that did not read back as the edited DOCX |

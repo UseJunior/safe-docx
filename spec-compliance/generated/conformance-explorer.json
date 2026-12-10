@@ -2196,7 +2196,7 @@
       },
       "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
       "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:instrText",
-      "claimRationale": "Tagged main-document publication classifies a self-contained PAGEREF instruction\nwith one bookmark argument and a bounded switch vocabulary. When the complete\nfield range is unchanged, comparison preserves its ordered XML topology as a\nSafeDocX metamorphic invariant. Safe Docx does not paginate PAGEREF. The\nopt-in refresh primitive can mark its begin marker dirty for a layout-capable\nhost, and TOC comparison uses the same instruction classifier to distinguish\nits volatile cached result. The unchanged-publication invariant does not claim\npagination, cached-result correctness, or complete field-engine equivalence.",
+      "claimRationale": "Tagged main-document publication classifies a self-contained PAGEREF instruction\nwith one bookmark argument and a bounded switch vocabulary. When the complete\nfield range is unchanged, comparison preserves its ordered XML topology as a\nSafeDocX metamorphic invariant. Safe Docx does not paginate PAGEREF. The\nopt-in refresh primitive can mark its begin marker dirty for a layout-capable\nhost, and TOC comparison uses the same instruction classifier to distinguish\nits volatile cached result. The unchanged-publication invariant does not claim\npagination, cached-result correctness, or complete field-engine equivalence.\n\nPAGEREF \"inserts the number of the page containing the specified bookmark\", and\n`\\h` \"inserts a hyperlink to the bookmarked paragraph\". Generation writes a\n`pageReference` inline as `PAGEREF <bookmark> \\h` with the caller's cached\nresult, only inside a table of contents opened with page numbers and only to a\ndeclared `_Toc` bookmark. Generation does not paginate either: docx-markdoc\n`create` measures each number from its LibreOffice render (the page on which\nthe bookmarked paragraph starts), rebuilds with it until a render agrees, and\notherwise fails; without a render the result is left empty.",
       "evidence": [
         {
           "kind": "source",
@@ -2237,6 +2237,26 @@
         {
           "kind": "test",
           "path": "packages/docx-compare/src/tagged/taggedTreeSerializer.test.ts"
+        },
+        {
+          "kind": "source",
+          "path": "packages/docx-core/src/generation/emit/run.ts"
+        },
+        {
+          "kind": "source",
+          "path": "packages/docx-core/src/generation/validate-spec.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-core/src/generation/generation-toc-page-numbers.test.ts"
+        },
+        {
+          "kind": "source",
+          "path": "packages/docx-markdoc/src/create/toc-page-numbers.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-markdoc/src/create/toc-page-numbers.test.ts"
         }
       ]
     },
@@ -2376,7 +2396,7 @@
       },
       "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
       "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:instrText",
-      "claimRationale": "A TOC field \"builds a table of contents ... using the entries specified by TC\nfields\" and \"each table entry is a separate paragraph\". Generation writes\n`TOC \\f \\l \"1-N\" \\n`: TC entries of levels 1 to N, without page numbers. The\nfield opens (begin, instruction, separator) in the first paragraph of its\ncached result and closes (end) in the last, and the caller writes one paragraph\nper entry as that result, so a reader shows the entries before any field\nupdate. Omitting page numbers keeps the result independent of page layout.\n`\\f` is written without its identifier argument, so it selects the TC entries\nthat carry no `\\f` of their own; LibreOffice 26.2 lists exactly those entries when\nit updates the index (verified headless). Word's update was not checked here.",
+      "claimRationale": "A TOC field \"builds a table of contents ... using the entries specified by TC\nfields\" and \"each table entry is a separate paragraph\". Generation writes\n`TOC \\f \\l \"1-N\" \\n`: TC entries of levels 1 to N, without page numbers. The\nfield opens (begin, instruction, separator) in the first paragraph of its\ncached result and closes (end) in the last, and the caller writes one paragraph\nper entry as that result, so a reader shows the entries before any field\nupdate. Omitting page numbers keeps the result independent of page layout.\n`\\f` is written without its identifier argument, so it selects the TC entries\nthat carry no `\\f` of their own; LibreOffice 26.2 lists exactly those entries when\nit updates the index (verified headless). Word's update was not checked here.\nWith `pageNumbers`, generation writes `TOC \\f \\l \"1-N\"`, without `\\n`, which\n\"without page numbers\" otherwise omits; each cached entry then ends in a tab\nand a PAGEREF field to the `_Toc` bookmark of the paragraph holding its TC\nentry, the form Word's own update writes, so an update keeps the page numbers.",
       "evidence": [
         {
           "kind": "source",
@@ -2401,6 +2421,14 @@
         {
           "kind": "test",
           "path": "packages/docx-markdoc/src/create/table-of-contents.test.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-core/src/generation/generation-toc-page-numbers.test.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-markdoc/src/create/toc-page-numbers.test.ts"
         }
       ]
     },
@@ -2516,7 +2544,7 @@
       },
       "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
       "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:ind",
-      "claimRationale": "`w:ind` sets a paragraph's indentation. A `docx-markdoc create`\n`{% paragraph-layout %}` paragraph carries `w:left`, `w:firstLine` and\n`w:hanging` in twips (`w:hanging` never larger than `w:left`, so the first\nline stays inside the text area). `w:firstLine` and `w:hanging` are mutually\nexclusive (if both are present, `w:firstLine` is ignored), so `create`\nrejects a tag that asks for both, and `pull` writes no tag for an added or\nretyped paragraph that sets both (it reports the formatting instead). The\nread-back reads every attribute of a body paragraph's direct `w:ind`, and the\nbuild compares it with the source. A named paragraph style of the style\nprofile carries its `w:left`, `w:firstLine` or `w:hanging` in its own\n`w:pPr`, under the same rules, and a tag's direct indents over the style's\nare held to them as a whole. An exhibit index built from a tag carries\n`w:left` and `w:hanging` of one size with a tab stop at the same position\n(see §17.3.1.38). `w:start`/`w:end` and the character-unit\nattributes are not written by `create`.",
+      "claimRationale": "`w:ind` sets a paragraph's indentation. A `docx-markdoc create`\n`{% paragraph-layout %}` paragraph carries `w:left`, `w:firstLine` and\n`w:hanging` in twips (`w:hanging` never larger than `w:left`, so the first\nline stays inside the text area). `w:firstLine` and `w:hanging` are mutually\nexclusive (if both are present, `w:firstLine` is ignored), so `create`\nrejects a tag that asks for both, and `pull` writes no tag for an added or\nretyped paragraph that sets both (it reports the formatting instead). The\nread-back reads every attribute of a body paragraph's direct `w:ind`, and the\nbuild compares it with the source. A named paragraph style of the style\nprofile carries its `w:left`, `w:firstLine` or `w:hanging` in its own\n`w:pPr`, under the same rules, and a tag's direct indents over the style's\nare held to them as a whole. An exhibit index built from a tag carries\n`w:left` and `w:hanging` of one size with a tab stop at the same position\n(see §17.3.1.38). A `##` or `###` heading level the profile's\n`headingFormats` indents carries `w:left` and `w:firstLine` in its heading\nstyle and the same two in its legal heading numbering level's `w:pPr`, so\nthe label starts at the indent whichever of the two a reader applies.\n`w:start`/`w:end` and the character-unit\nattributes are not written by `create`.",
       "evidence": [
         {
           "kind": "source",
@@ -2537,6 +2565,14 @@
         {
           "kind": "test",
           "path": "packages/docx-markdoc/src/create/paragraph-tab-stops.test.ts"
+        },
+        {
+          "kind": "source",
+          "path": "packages/docx-markdoc/src/create/profile.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-markdoc/src/create/run-in-headings.test.ts"
         }
       ]
     },
@@ -3137,6 +3173,34 @@
         {
           "kind": "test",
           "path": "packages/docx-markdoc/src/annotation-roundtrip.test.ts"
+        }
+      ]
+    },
+    {
+      "id": "ECMA-PART1-17-3-2-40",
+      "title": "w:u run underline",
+      "classification": "targeted",
+      "citation": {
+        "standard": "ECMA-376",
+        "edition": 5,
+        "part": 1,
+        "section": "17.3.2.40"
+      },
+      "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
+      "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:u",
+      "claimRationale": "Part 1 §17.3.2.40 defines `w:u` as the underline of a run, with `w:val`\nnaming its pattern; `none` means no underline. Being no toggle property, the\nnearest declaration replaces the value. Generation writes `single`,\n`double` or `none`; `docx-markdoc create` uses `none` on a numbering level to\ntake a heading style's underline off its label.",
+      "evidence": [
+        {
+          "kind": "source",
+          "path": "packages/docx-core/src/generation/emit/properties.ts"
+        },
+        {
+          "kind": "source",
+          "path": "packages/docx-markdoc/src/create/profile.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-markdoc/src/create/heading-formats.test.ts"
         }
       ]
     },
@@ -4717,6 +4781,38 @@
       ]
     },
     {
+      "id": "ECMA-PART1-17-9-24",
+      "title": "w:rPr numbering-level run properties",
+      "classification": "targeted",
+      "citation": {
+        "standard": "ECMA-376",
+        "edition": 5,
+        "part": 1,
+        "section": "17.9.24"
+      },
+      "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
+      "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:CT_Lvl",
+      "claimRationale": "A level's `w:rPr` formats its numbering symbol (the label), over the run\nproperties the label otherwise takes from its paragraph (the paragraph\nstyle and the paragraph mark). Generation writes a level's run properties\nthrough the shared rPr builder. `docx-markdoc create` writes `w:u\nw:val=\"none\"` there to keep a legal heading's label plain under a heading\nstyle that underlines its text, or a single underline to underline the label\nalone, and reads the label's effective formatting back as the level's run\nproperties over the heading style's.",
+      "evidence": [
+        {
+          "kind": "source",
+          "path": "packages/docx-core/src/generation/emit/numbering-part.ts"
+        },
+        {
+          "kind": "source",
+          "path": "packages/docx-markdoc/src/create/profile.ts"
+        },
+        {
+          "kind": "source",
+          "path": "packages/docx-markdoc/src/create/readback.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-markdoc/src/create/heading-formats.test.ts"
+        }
+      ]
+    },
+    {
       "id": "ECMA-PART1-17-9-25",
       "title": "w:start numbering level starting value",
       "classification": "targeted",
@@ -4776,7 +4872,7 @@
       },
       "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
       "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:suff",
-      "claimRationale": "A declared suffix (tab/space/nothing) emits at its CT_Lvl position; when\nabsent the element is omitted and readers apply the spec default (tab),\nmatching the read-side parser's assumption.",
+      "claimRationale": "A declared suffix (tab/space/nothing) emits at its CT_Lvl position; when\nabsent the element is omitted and readers apply the spec default (tab),\nmatching the read-side parser's assumption. `docx-markdoc create` writes\n`space` after a legal heading label, and `tab` for a level the style\nprofile runs in, and reads the suffix back (`tab` when absent).",
       "evidence": [
         {
           "kind": "source",
@@ -4785,6 +4881,18 @@
         {
           "kind": "source",
           "path": "packages/docx-core/src/generation/validate-spec.ts"
+        },
+        {
+          "kind": "source",
+          "path": "packages/docx-markdoc/src/create/list-numbering.ts"
+        },
+        {
+          "kind": "source",
+          "path": "packages/docx-markdoc/src/create/readback.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-markdoc/src/create/run-in-headings.test.ts"
         }
       ]
     },
@@ -7612,6 +7720,20 @@
       ]
     },
     {
+      "id": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:u",
+      "schemaPath": "spec-compliance/ecma-376/schemas/transitional/wml.xsd",
+      "conformanceClass": "transitional",
+      "targetNamespace": "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+      "kind": "element",
+      "name": "u",
+      "occurrences": [
+        {
+          "contextPath": "schema/group:EG_RPrBase/choice/element:u",
+          "declaredType": "CT_Underline"
+        }
+      ]
+    },
+    {
       "id": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:vAlign",
       "schemaPath": "spec-compliance/ecma-376/schemas/transitional/wml.xsd",
       "conformanceClass": "transitional",
@@ -7669,6 +7791,19 @@
       "occurrences": [
         {
           "contextPath": "schema/type:CT_Fonts"
+        }
+      ]
+    },
+    {
+      "id": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:CT_Lvl",
+      "schemaPath": "spec-compliance/ecma-376/schemas/transitional/wml.xsd",
+      "conformanceClass": "transitional",
+      "targetNamespace": "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+      "kind": "type",
+      "name": "CT_Lvl",
+      "occurrences": [
+        {
+          "contextPath": "schema/type:CT_Lvl"
         }
       ]
     },

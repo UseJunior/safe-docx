@@ -7,10 +7,15 @@ import { CliUsageError, DocxMarkdocError } from '../errors.js';
 import { isOption } from '../cli-options.js';
 import { createDocumentFromMarkdoc, type CreatedDocument, type CrossReferenceCheck } from './create.js';
 import { lowerCreationMarkdoc, NUMPAGES_FIELD_TOKEN, PAGE_FIELD_TOKEN, type CreationLowering } from './lower.js';
-import { comparePdfWords, projectSourceText, type PdfWordComparison } from './oracle.js';
+import { bareReferenceRenderCopy } from './render-copy.js';
+import { capitalsAsShown, comparePdfWords, projectSourceText, type PdfWordComparison } from './oracle.js';
 import type { NotesCheck } from './create.js';
 import { bareCrossReferenceError, type BareCrossReference } from './bare-references.js';
+import type { AutoCrossReferenceWarning } from './auto-cross-references.js';
+import type { RunInHeadingWarning } from './run-in-headings.js';
+import { TOC_PAGE_ROUNDS, measuredTableOfContentsPages, samePages, tableOfContentsPagesCheck, tableOfContentsPagesWarning, type TableOfContentsPagesCheck, type TableOfContentsPagesWarning } from './toc-page-numbers.js';
 import { NOTES_MODES, type CreationNotesOptions, type NotesMode } from './notes.js';
+import { PDF_WORDS_MODES, pdfWordsWarning, type PdfWordCheckWarningRecord, type PdfWordsMode, type PdfWordsWarning } from './pdf-words-warn.js';
 
 /** The pull record path for a certificate: `<stem>.pull.json` beside `<stem>.verification.json`. */
 export function pullRecordPath(certificatePath: string): string {
@@ -35,10 +40,31 @@ export type CreateCliArgs = {
   warnOnBareXref: boolean;
   /** `--fail-on-bare-xref`: an `XREF_BARE_TEXT` warning fails the build before anything is written (#1711). Implies the scan. */
   failOnBareXref: boolean;
+  /** `--pdf-words`: `warn` publishes a PDF word mismatch as warning `PDF_WORDS_MISMATCH` instead of refusing (#1788). */
+  pdfWords: PdfWordsMode;
 };
 
 /** The PDF verdict as recorded: page texts are dropped, and `words` holds the word-level comparison when the PDF rendered. */
-export type RecordedPdfVerdict = Omit<PlainPdfVerdict, 'pageTexts' | 'layoutPageTexts'> & { words?: PdfWordComparison };
+export type RecordedPdfVerdict = Omit<PlainPdfVerdict, 'pageTexts' | 'layoutPageTexts' | 'wordBoxes'> & {
+  words?: PdfWordComparison;
+  renderCopy?: PdfRenderCopyRecord;
+  /** With `{% toc page-numbers=true /%}` (#1781): each cached page number against where the PDF prints its heading. */
+  tableOfContentsPages?: TableOfContentsPagesCheck;
+  /** Under `--pdf-words warn` (#1788), when the word check failed: the warning the build was published with. */
+  wordCheck?: PdfWordCheckWarningRecord;
+};
+
+/**
+ * Set when the PDF was rendered from a copy of the DOCX rather than the DOCX
+ * itself: LibreOffice ignores REF's `\t` switch, so each bare reference field
+ * (`{% xref number="bare" /%}`) was replaced in the copy by its cached text.
+ * Those numbers in the PDF are create's cached text, not LibreOffice's own
+ * rendering of the fields; the delivered DOCX keeps them as live fields.
+ */
+export type PdfRenderCopyRecord = { substitutedBareReferenceFields: number; note: string };
+
+/** A warning a creation build prints on stderr: it never changes the outputs. */
+export type CreationWarning = BareCrossReference | AutoCrossReferenceWarning | RunInHeadingWarning | TableOfContentsPagesWarning | PdfWordsWarning;
 
 export type CreateCliResult = {
   outputs: { docx: string; text: string; certificate: string; pdf?: string };
@@ -51,12 +77,17 @@ export type CreateCliResult = {
   created: CreatedDocument;
   pdf: RecordedPdfVerdict | { status: 'skipped' };
   summary: string;
-  /** `XREF_BARE_TEXT` warnings (#1711), printed on stderr; empty unless `--warn-on-bare-xref` (#1741). They never change the outputs. */
-  warnings: BareCrossReference[];
+  /**
+   * `XREF_BARE_TEXT` warnings (#1711; only with `--warn-on-bare-xref`, #1741), `XREF_AUTO_UNRESOLVED` and
+   * `XREF_AUTO_UNLINKED` warnings (#1799; only with `auto-xref: true`), `RUN_IN_HEADING_STANDS_ALONE`
+   * warnings (#1782), `TOC_PAGE_NUMBERS_NOT_CACHED` and, under `--pdf-words warn`, `PDF_WORDS_MISMATCH` (#1788),
+   * printed on stderr. They never change the outputs.
+   */
+  warnings: CreationWarning[];
 };
 
 /** Verification failures that leave a mismatch report next to the outputs. */
-const REPORTED_FAILURES = new Set(['CREATION_VERIFICATION_FAILED', 'CREATION_PDF_FAILED', 'CREATION_PDF_WORDS_MISMATCH']);
+const REPORTED_FAILURES = new Set(['CREATION_VERIFICATION_FAILED', 'CREATION_PDF_FAILED', 'CREATION_PDF_WORDS_MISMATCH', 'CREATION_PDF_TOC_PAGES_MISMATCH']);
 
 /**
  * A create run that failed verification. Nothing was published; the mismatch
@@ -83,9 +114,16 @@ export function parseCreateCliArgs(args: string[]): CreateCliArgs {
   let includeInternalComments = false;
   let warnOnBareXref = false;
   let failOnBareXref = false;
+  let pdfWords: PdfWordsMode | undefined;
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index]!;
-    if (arg === '--notes') {
+    if (arg === '--pdf-words' || arg.startsWith('--pdf-words=')) {
+      if (pdfWords !== undefined) throw new CliUsageError('--pdf-words may be supplied only once.', 'create');
+      const value = arg === '--pdf-words' ? args[index + 1] : arg.slice('--pdf-words='.length);
+      if (!value || !(PDF_WORDS_MODES as readonly string[]).includes(value)) throw new CliUsageError(`--pdf-words requires ${PDF_WORDS_MODES.join(' or ')}.`, 'create');
+      pdfWords = value as PdfWordsMode;
+      if (arg === '--pdf-words') index += 1;
+    } else if (arg === '--notes') {
       if (notes !== undefined) throw new CliUsageError('--notes may be supplied only once.', 'create');
       const value = args[index + 1];
       if (!value || !(NOTES_MODES as readonly string[]).includes(value)) throw new CliUsageError(`--notes requires ${NOTES_MODES.join(', ')}.`, 'create');
@@ -109,10 +147,11 @@ export function parseCreateCliArgs(args: string[]): CreateCliArgs {
   const [markdocPath, outputDir] = positional;
   if (!markdocPath || !outputDir || positional.length !== 2) throw new CliUsageError('create requires a Markdoc file and an output directory.', 'create');
   if (!pdf && requirePdf) throw new CliUsageError('--no-pdf and --require-pdf are mutually exclusive.', 'create');
+  if (!pdf && pdfWords !== undefined) throw new CliUsageError('--pdf-words sets how the PDF word check reports, so it cannot be combined with --no-pdf.', 'create');
   if (includeInternalComments && notes !== undefined && notes !== 'comments') {
     throw new CliUsageError(`--dangerously-include-internal-comments renders internal notes as comments, so it cannot be combined with --notes ${notes}.`, 'create');
   }
-  return { markdocPath, outputDir, ...(profilePath ? { profilePath } : {}), pdf, requirePdf, replace, overwriteEditedDocx, ...(notes ? { notes } : {}), includeInternalComments, warnOnBareXref, failOnBareXref };
+  return { markdocPath, outputDir, ...(profilePath ? { profilePath } : {}), pdf, requirePdf, replace, overwriteEditedDocx, ...(notes ? { notes } : {}), includeInternalComments, warnOnBareXref, failOnBareXref, pdfWords: pdfWords ?? 'fail' };
 }
 
 /** The suffix of every output's name when internal notes are included, as compile names its internal redline. */
@@ -140,13 +179,17 @@ async function existingKind(target: string): Promise<'file' | 'symlink' | 'other
  * cross-reference shows LibreOffice's form of its number. LibreOffice
  * recalculates REF fields on load and keeps the period of `1.` before `(`, so
  * Word's cached `2(b)` renders as `2.(b)` (see
- * scripts/oracle/word/evidence/issue-1236-word-16.114.json).
+ * scripts/oracle/word/evidence/issue-1236-word-16.114.json). A bare
+ * reference (`\t`) is not a field in the copy LibreOffice renders: create
+ * replaces it there with its cached text (`bareReferenceRenderCopy`), so it
+ * shows as cached.
  */
 function paragraphsAsLibreOfficeRenders(readback: CreatedDocument['readback']): string[] {
   const inserts = new Map<number, Array<{ offset: number; text: string }>>();
   const add = (paragraph: number, offset: number, text: string) => inserts.set(paragraph, [...(inserts.get(paragraph) ?? []), { offset, text }]);
   readback.footnoteReferences.forEach(({ paragraph, offset }, index) => add(paragraph, offset, String(index + 1)));
   for (const { paragraph, offset, text, instruction } of readback.crossReferences ?? []) {
+    if (/\\t\b/u.test(instruction)) continue;
     // Only a full-context number, or a relative one that keeps its first
     // level ("2(b)"), has the period; a text reference shows its target's
     // text, which may itself start with "401(k)".
@@ -177,7 +220,8 @@ function literalPieces(line: string): string[] {
 }
 
 /**
- * Text a rendered PDF must contain: the first and last paragraphs (each side of a TAB on its own) and the
+ * Text a rendered PDF must contain: the first and last paragraphs (each side of a TAB on its own; a heading
+ * whose style shows capitals upper-cased) and the
  * header and footer text each section is sure to show. A section without
  * `w:titlePg` shows its own header and footer on every page; a section with
  * it shows its first-page slots on its first page, and its other header and
@@ -185,7 +229,21 @@ function literalPieces(line: string): string[] {
  * page-aware word check holds those to each continuation page.
  */
 export function requiredPdfText(created: CreatedDocument): string[] {
-  const paragraphs = paragraphsAsLibreOfficeRenders(created.readback).filter((paragraph) => paragraph.trim());
+  // A paragraph in a heading style the style profile shows in capitals renders upper-cased (#1758), but for text
+  // whose run switches capitals off, as a run-in heading's body text does (#1782). Capitals keep each offset.
+  const { headingFormatting = {}, paragraphStyleIds = [], capsOffRanges = [] } = created.readback;
+  const shown = created.readback.paragraphs.map((paragraph, index) => {
+    if (!headingFormatting[paragraphStyleIds[index] ?? '']?.text.caps) return paragraph;
+    let out = '';
+    let at = 0;
+    for (const [start, end] of capsOffRanges[index] ?? []) {
+      out += `${capitalsAsShown(paragraph.slice(at, start))}${paragraph.slice(start, end)}`;
+      at = end;
+    }
+    return out + capitalsAsShown(paragraph.slice(at));
+  });
+  const paragraphs = paragraphsAsLibreOfficeRenders({ ...created.readback, paragraphs: shown })
+    .filter((paragraph) => paragraph.trim());
   const title = paragraphs[0];
   const last = paragraphs.at(-1) ?? '';
   const lastNeedle = last.length > 120 ? last.slice(0, 80) : last;
@@ -415,6 +473,10 @@ async function sameFile(a: string, b: string): Promise<boolean> {
  */
 const plural = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? '' : 's'}`;
 
+/** Notes LibreOffice set whole on the page after their reference (#1778): accepted, and named so the placement stays visible. */
+const deferredNotesSummary = (deferred: ReadonlyArray<{ note: number; referencePage: number; notePage: number }>): string =>
+  `${deferred.length === 1 ? 'note' : 'notes'} ${deferred.map(({ note, referencePage, notePage }) => `${note} (reference page ${referencePage}, note page ${notePage})`).join(', ')} on the page after ${deferred.length === 1 ? 'its' : 'their'} reference`;
+
 /**
  * The document-properties entry of the CLI summary. Without a frontmatter
  * `date`, it says the created date (and the modified date, unless `modified`
@@ -517,8 +579,12 @@ export type CreationLintResult = {
   sections: number;
   blocks: number;
   frontmatter: CreationLowering['frontmatter'];
-  /** `XREF_BARE_TEXT` warnings (#1711); present only with `warnOnBareXref` or `failOnBareXref` (#1741), and only when there is one. */
-  warnings?: BareCrossReference[];
+  /**
+   * `XREF_BARE_TEXT` warnings (#1711; scanned for only with `warnOnBareXref` or `failOnBareXref`, #1741),
+   * `XREF_AUTO_*` warnings (#1799; only with `auto-xref: true`) and `RUN_IN_HEADING_STANDS_ALONE` warnings (#1782);
+   * present only when there is one.
+   */
+  warnings?: CreationWarning[];
 };
 
 /**
@@ -537,8 +603,8 @@ export async function lintCreationSource(markdocPath: string, options: { profile
   const { profile } = await readCreationProfile(options.profilePath);
   const scanBareReferences = options.warnOnBareXref === true || options.failOnBareXref === true;
   const lowering = lowerCreationMarkdoc(await readFile(markdocPath, 'utf8'), profile, options.notes ?? {}, { scanBareReferences });
-  const warnings = lowering.bareReferences;
-  if (options.failOnBareXref && warnings.length > 0) throw bareCrossReferenceError(warnings);
+  if (options.failOnBareXref && lowering.bareReferences.length > 0) throw bareCrossReferenceError(lowering.bareReferences);
+  const warnings = [...lowering.bareReferences, ...lowering.autoCrossReferences, ...lowering.runInHeadings];
   return {
     grammar: 'creation',
     valid: true,
@@ -621,9 +687,11 @@ export async function runCreateCommand(
   const ops = { ...DEFAULT_FILE_OPS, ...deps.fileOps };
   // Internal notes in the DOCX are announced in every output's name, as compile names its internal redline.
   const stem = `${path.basename(options.markdocPath, path.extname(options.markdocPath))}${options.includeInternalComments ? INTERNAL_NOTES_STEM_SUFFIX : ''}`;
-  // --fail-on-bare-xref fails before the output directory is made or any output is touched (#1711); the build
-  // checks again on the source it reads.
-  if (options.failOnBareXref) await lintCreationSource(options.markdocPath, { ...(options.profilePath ? { profilePath: options.profilePath } : {}), notes: notesOptionsOf(options), failOnBareXref: true });
+  // The source's checks run before the output directory is made or the stem lock taken, so a failing source
+  // reports every error it has and writes nothing (#1746), and an output-path problem cannot hide them;
+  // --fail-on-bare-xref fails here too (#1711), and either bare-xref flag on a failing source says the scan did not
+  // run, as validate --create does. The build checks again on the source it reads, and reports the warnings.
+  await lintCreationSource(options.markdocPath, { ...(options.profilePath ? { profilePath: options.profilePath } : {}), notes: notesOptionsOf(options), warnOnBareXref: options.warnOnBareXref, failOnBareXref: options.failOnBareXref });
   // A failed run publishes nothing, so it also takes back the directories it
   // created for the output directory, when they are still empty (#1627).
   const created = await makeOutputDirectory(options.outputDir);
@@ -673,9 +741,9 @@ async function createInOutputDir(
 }
 
 /** Drop the bulky per-page text from a PDF verdict before recording it. */
-function recordedPdf(verdict: PlainPdfVerdict, words?: PdfWordComparison): RecordedPdfVerdict {
-  const { pageTexts: _pageTexts, layoutPageTexts: _layoutPageTexts, ...rest } = verdict;
-  return { ...rest, ...(words ? { words } : {}) };
+function recordedPdf(verdict: PlainPdfVerdict, words?: PdfWordComparison, renderCopy?: PdfRenderCopyRecord, tableOfContentsPages?: TableOfContentsPagesCheck): RecordedPdfVerdict {
+  const { pageTexts: _pageTexts, layoutPageTexts: _layoutPageTexts, wordBoxes: _wordBoxes, ...rest } = verdict;
+  return { ...rest, ...(words ? { words } : {}), ...(renderCopy ? { renderCopy } : {}), ...(tableOfContentsPages ? { tableOfContentsPages } : {}) };
 }
 
 /**
@@ -756,7 +824,7 @@ async function createLocked(
   const guard: DocxGuard = { target: outputs.docx, certified: fingerprint.sha256, force: options.overwriteEditedDocx, ...(pulled ? { pulled } : {}) };
 
   const { profile, profileSource } = await readCreationProfile(options.profilePath);
-  const created = await createDocumentFromMarkdoc(source, {
+  const buildOptions = {
     ...(profile === undefined ? {} : { profile }),
     ...(profileSource === undefined ? {} : { profileSource }),
     mirrorLabel: path.basename(outputs.docx),
@@ -765,7 +833,10 @@ async function createLocked(
     // directory was made, and before any verification, so a source changed in between writes nothing.
     ...(options.warnOnBareXref ? { warnOnBareXref: true } : {}),
     ...(options.failOnBareXref ? { failOnBareXref: true } : {}),
-  });
+  };
+  let created = await createDocumentFromMarkdoc(source, buildOptions);
+  const tocPageWarnings: TableOfContentsPagesWarning[] = [];
+  const pdfWordsWarnings: PdfWordsWarning[] = [];
 
   // The staging directory is created exclusively, so everything inside it is ours to remove.
   const staging = await mkdtemp(path.join(outputDir, `.${stem}.create-`));
@@ -777,29 +848,108 @@ async function createLocked(
     produced.set(outputs.docx, staged(outputs.docx));
     let pdf: CreateCliResult['pdf'] = { status: 'skipped' };
     if (options.pdf) {
-      const verdict = await renderPlainPdf({
-        docxPath: staged(outputs.docx),
-        outputPdfPath: staged(outputs.pdf),
-        requiredText: requiredPdfText(created),
-        ...(deps.renderTools ? { tools: deps.renderTools } : {}),
-      });
-      if (verdict.status === 'failed' || (verdict.status === 'not_run' && options.requirePdf)) {
-        throw new DocxMarkdocError('CREATION_PDF_FAILED', `PDF check ${verdict.status}: ${verdict.reason ?? 'unknown'}${verdict.missingText ? ` (missing: ${verdict.missingText.join(' | ')})` : ''}.`, recordedPdf(verdict));
+      /** Render one build and compare its PDF with the source; a page-numbered table of contents also places each heading. */
+      const renderBuild = async (build: CreatedDocument, round: number) => {
+        // LibreOffice ignores REF's \t, so the PDF is rendered from a copy whose bare reference fields hold their cached text.
+        const renderCopy = await bareReferenceRenderCopy(build.docx);
+        let renderInput = staged(outputs.docx);
+        if (renderCopy.substitutedBareReferenceFields > 0 || round > 1) {
+          // Its own subdirectory, so no output name (the stem comes from the source file) can coincide with it.
+          const renderDirectory = path.join(staging, round > 1 ? `pdf-render-${round}` : 'pdf-render');
+          await mkdir(renderDirectory);
+          renderInput = path.join(renderDirectory, 'render-copy.docx');
+          await writeFile(renderInput, renderCopy.substitutedBareReferenceFields > 0 ? renderCopy.docx : build.docx, { flag: 'wx' });
+        }
+        const substitutionRecord: PdfRenderCopyRecord | undefined = renderCopy.substitutedBareReferenceFields === 0 ? undefined : {
+          substitutedBareReferenceFields: renderCopy.substitutedBareReferenceFields,
+          note: `${plural(renderCopy.substitutedBareReferenceFields, 'bare reference field')} (REF \\t) ${renderCopy.substitutedBareReferenceFields === 1 ? 'was' : 'were'} replaced by cached text in the copy of the DOCX prepared for the PDF render, because LibreOffice ignores \\t; a PDF made from that copy does not independently render those fields, and the DOCX create writes keeps them as live fields.`,
+        };
+        const verdict = await renderPlainPdf({
+          docxPath: renderInput,
+          outputPdfPath: staged(outputs.pdf),
+          requiredText: requiredPdfText(build),
+          ...(deps.renderTools ? { tools: deps.renderTools } : {}),
+        });
+        // Every source word must reach the PDF text layer, and the PDF may add only known generated text. The
+        // contents page shows the page numbers this build caches (#1781).
+        const cachedPages = build.lowering.tableOfContentsPages?.cached ?? undefined;
+        const projection = projectSourceText(source, { reader: 'libreoffice', notes: notesOptionsOf(options), ...(profile === undefined ? {} : { profile }), ...(cachedPages ? { tableOfContentsPages: cachedPages } : {}) });
+        const holders = projection.tableOfContentsPageNumbers?.holders;
+        const words = verdict.status === 'passed' ? comparePdfWords(projection, verdict.pageTexts ?? [], verdict.layoutPageTexts, { ...(holders ? { locate: holders } : {}), ...(verdict.wordBoxes ? { wordBoxes: verdict.wordBoxes } : {}) }) : undefined;
+        return { verdict, words, projection, substitutionRecord };
+      };
+      let round = 1;
+      let attempt = await renderBuild(created, round);
+      // A page-numbered table of contents (#1781): rebuild with the page numbers each render printed until a render
+      // prints every heading where its DOCX already says.
+      let tocPages: TableOfContentsPagesCheck | undefined;
+      if (created.lowering.tableOfContentsPages && attempt.verdict.status === 'passed') {
+        const firstBuild = created;
+        for (;;) {
+          const measured = measuredTableOfContentsPages(attempt.words);
+          const cached = created.lowering.tableOfContentsPages?.cached ?? null;
+          if (measured === null || samePages(measured, cached) || round >= TOC_PAGE_ROUNDS) break;
+          created = await createDocumentFromMarkdoc(source, { ...buildOptions, tableOfContentsPages: measured });
+          await writeFile(staged(outputs.docx), created.docx);
+          round += 1;
+          attempt = await renderBuild(created, round);
+          if (attempt.verdict.status !== 'passed') break;
+        }
+        if (attempt.verdict.status === 'not_run' && created !== firstBuild) {
+          // A later render that did not run confirms none of the numbers its build caches: without --require-pdf the
+          // first build, with no page numbers, is the one published, with the warning below.
+          created = firstBuild;
+          await writeFile(staged(outputs.docx), created.docx);
+        }
+        if (attempt.verdict.status === 'passed') tocPages = tableOfContentsPagesCheck(attempt.projection, attempt.words, created.lowering.tableOfContentsPages?.cached ?? [], round);
       }
-      // Every source word must reach the PDF text layer, and the PDF may add only known generated text.
-      const words = verdict.status === 'passed' ? comparePdfWords(projectSourceText(source, { reader: 'libreoffice', notes: notesOptionsOf(options), ...(profile === undefined ? {} : { profile }) }), verdict.pageTexts ?? [], verdict.layoutPageTexts) : undefined;
-      pdf = recordedPdf(verdict, words);
+      const { verdict, words, substitutionRecord } = attempt;
+      // Recorded whenever a render with the copy was attempted, not when the PDF tools are missing.
+      const renderCopyRecord = verdict.status === 'not_run' ? undefined : substitutionRecord;
+      if (verdict.status === 'failed' || (verdict.status === 'not_run' && options.requirePdf)) {
+        throw new DocxMarkdocError('CREATION_PDF_FAILED', `PDF check ${verdict.status}: ${verdict.reason ?? 'unknown'}${verdict.missingText ? ` (missing: ${verdict.missingText.join(' | ')})` : ''}.`, recordedPdf(verdict, undefined, renderCopyRecord));
+      }
+      if (verdict.status === 'not_run') {
+        const warning = tableOfContentsPagesWarning(created.lowering, `the PDF render did not run (${verdict.reason ?? 'unknown'})`);
+        if (warning) tocPageWarnings.push(warning);
+      }
+      pdf = recordedPdf(verdict, words, renderCopyRecord, tocPages);
+      let wordsWarning: ReturnType<typeof pdfWordsWarning> | undefined;
       if (words && !words.passed) {
         const first = words.missing[0] ?? words.unexplainedExtra[0];
-        throw new DocxMarkdocError(
+        // A footnote out of place is reported under its own reason, not as a word mismatch (#1778). A note whose text
+        // stops matching the page foot areas (a record with words) is counted apart from notes out of place.
+        const note = words.footnoteMismatches[0];
+        const firstNote = !first && note ? `; first: note ${note.note}: ${note.reason}` : '';
+        const noteText = words.footnoteMismatches.filter((mismatch) => mismatch.words !== undefined).length;
+        const misplaced = new Set(words.footnoteMismatches.filter((mismatch) => mismatch.words === undefined).map((mismatch) => mismatch.note)).size;
+        const mismatch = new DocxMarkdocError(
           'CREATION_PDF_WORDS_MISMATCH',
-          `PDF text layer does not match the source word for word: ${words.missing.length} missing span(s), ${words.unexplainedExtra.length} unexplained extra span(s), ${words.footerMismatches.length} page(s) with the wrong footer, ${words.unverifiedTableHeaders.length} unverified table header(s)${words.alignment === 'over-budget' ? ' (too different to align)' : ''}${first ? `; first: "${first.words}" after "${first.before}"` : ''}.`,
+          `PDF text layer does not match the source word for word: ${words.missing.length} missing span(s), ${words.unexplainedExtra.length} unexplained extra span(s), ${words.footerMismatches.length} page(s) with the wrong footer, ${words.unverifiedTableHeaders.length} unverified table header(s), ${misplaced} footnote(s) out of place${noteText ? `, ${noteText} footnote text mismatch(es)` : ''}${words.unplacedGlyphs.length ? `, ${words.unplacedGlyphs.length} line(s) whose glyph the PDF prints elsewhere than its text reads but cannot be placed (first: "${words.unplacedGlyphs[0]!.words}" on page ${words.unplacedGlyphs[0]!.page})` : ''}${words.alignment === 'over-budget' ? ' (too different to align)' : ''}${first ? `; first: "${first.words}" after "${first.before}"` : firstNote}.`,
+          pdf,
+        );
+        // --pdf-words warn (#1788): publish, with the mismatches listed, once every check below has passed.
+        if (options.pdfWords !== 'warn') throw mismatch;
+        wordsWarning = pdfWordsWarning(words, mismatch.message);
+      }
+      if (tocPages && !tocPages.passed) {
+        throw new DocxMarkdocError(
+          'CREATION_PDF_TOC_PAGES_MISMATCH',
+          `The table of contents' page numbers do not match where the headings are printed in the PDF after ${plural(tocPages.rounds, 'render')}${tocPages.rounds >= TOC_PAGE_ROUNDS ? ' (the page numbers kept moving)' : ''}: ${tocPages.detail ?? 'unknown'}.`,
           pdf,
         );
       }
+      if (wordsWarning) {
+        pdfWordsWarnings.push(wordsWarning.warning);
+        pdf = { ...pdf, wordCheck: wordsWarning.record };
+      }
       if (verdict.status === 'passed') produced.set(outputs.pdf, staged(outputs.pdf));
+    } else {
+      const warning = tableOfContentsPagesWarning(created.lowering, 'the build ran with --no-pdf');
+      if (warning) tocPageWarnings.push(warning);
     }
-    const certificate = { ...created.certificate, pdf };
+    // A PDF published under --pdf-words warn is marked unverified at the top of the certificate, beside its warning.
+    const certificate = { ...created.certificate, ...(pdfWordsWarnings.length ? { pdfWordsVerified: false, warnings: pdfWordsWarnings } : {}), pdf };
     await writeFile(staged(outputs.text), created.text, { flag: 'wx' });
     produced.set(outputs.text, staged(outputs.text));
     await writeFile(staged(outputs.certificate), `${JSON.stringify(certificate, null, 2)}\n`, { flag: 'wx' });
@@ -853,7 +1003,7 @@ async function createLocked(
       `brownfield ok (${checks.brownfield.anchoredParagraphs} anchored)`,
       `round trip ok (${checks.roundTrip.body.expected} paragraphs; negative controls ok)`,
       ...(checks.roundTrip.paragraphLayout ? [`paragraph layout ok (${plural(checks.roundTrip.paragraphLayout.paragraphs.actual, 'paragraph')}; ${controlsSummary({ 'read-back': checks.readback.layouts?.negativeControlDetected ?? 'not applicable', 'changed layout': checks.roundTrip.paragraphLayout.negativeControls.changedLayout, 'dropped paragraph': checks.roundTrip.paragraphLayout.negativeControls.droppedParagraph, 'moved layout': checks.roundTrip.paragraphLayout.negativeControls.movedLayout })})`] : []),
-      pdf.status === 'skipped' ? 'pdf skipped' : `pdf ${pdf.status}${'pageCount' in pdf && pdf.pageCount ? ` (${pdf.pageCount} pages)` : ''}${pdf.status === 'not_run' ? ` (${pdf.reason})` : ''}${'words' in pdf && pdf.words ? `; pdf words ok (${pdf.words.expectedWords} source words)` : ''}`,
+      pdf.status === 'skipped' ? 'pdf skipped' : `pdf ${pdf.status}${'pageCount' in pdf && pdf.pageCount ? ` (${pdf.pageCount} pages)` : ''}${pdf.status === 'not_run' ? ` (${pdf.reason})` : ''}${'words' in pdf && pdf.words ? (pdf.wordCheck ? `; WARNING ${pdf.wordCheck.code}: pdf words NOT verified (--pdf-words warn; ${pdf.wordCheck.mismatches.length} mismatch${pdf.wordCheck.mismatches.length === 1 ? '' : 'es'} listed in warning ${pdf.wordCheck.code} and the certificate)` : `; pdf words ok (${pdf.words.expectedWords} source words${pdf.words.knownGenerated.deferredNotes.length ? `; ${deferredNotesSummary(pdf.words.knownGenerated.deferredNotes)}` : ''})`) : ''}${'renderCopy' in pdf && pdf.renderCopy ? `; pdf rendered from a copy with ${plural(pdf.renderCopy.substitutedBareReferenceFields, 'bare reference field')} replaced by cached text` : ''}${'tableOfContentsPages' in pdf && pdf.tableOfContentsPages ? `; contents page numbers ok (${pdf.tableOfContentsPages.entries.length} ${pdf.tableOfContentsPages.entries.length === 1 ? 'entry' : 'entries'} on the pages their headings are printed on, ${plural(pdf.tableOfContentsPages.rounds, 'render')})` : ''}`,
       ...(overwritten?.pulled ? [`replaced the edited ${path.basename(outputs.docx)} that pull reconciled into this source; its previous bytes (sha256 ${overwritten.sha256}) are kept in ${overwritten.docx}`] : []),
       ...(overwritten && !overwritten.pulled ? [`WARNING: overwrote an edited ${path.basename(outputs.docx)} (${overwritten.reason}); its previous bytes (sha256 ${overwritten.sha256}) are kept in ${overwritten.docx}`] : []),
     ].join('; ');
@@ -863,7 +1013,7 @@ async function createLocked(
       created,
       pdf,
       summary,
-      warnings: created.lowering.bareReferences,
+      warnings: [...created.lowering.bareReferences, ...created.lowering.autoCrossReferences, ...created.lowering.runInHeadings, ...tocPageWarnings, ...pdfWordsWarnings],
     };
   } catch (error) {
     // Keep staging when it holds originals that could not be restored or moved out.

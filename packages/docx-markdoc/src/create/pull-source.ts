@@ -1,6 +1,6 @@
 import Markdoc, { type Node as MarkdocNode } from '@markdoc/markdoc';
 import { SIGNATURE_LINE } from './profile.js';
-import { soleInlineTag } from './validate.js';
+import { crossReferenceLead, soleInlineTag } from './validate.js';
 
 /**
  * A formatting container in a paragraph's inline markup: the paragraph
@@ -39,6 +39,8 @@ export type SourcePiece = {
   /** An xref's tag extent in the source. */
   rawStart?: number;
   rawEnd?: number;
+  /** A `generated` piece that an xref writes just before its field: "Section " (`format="section"`) or a bare number's label and its space (#1780). */
+  crossReferenceLead?: true;
 };
 
 export type SourceParagraphKind = 'title' | 'heading' | 'body' | 'quote' | 'list-item' | 'centered' | 'legend' | 'laid-out' | 'signer' | 'table-cell' | 'generated';
@@ -78,6 +80,8 @@ export type SourceMap = {
 
 /** What one read-back paragraph of the build is: its text and the cached results of its cross-references. */
 export type BuiltParagraph = { text: string; crossReferences: ReadonlyArray<{ text: string }> };
+/** Where `auto-xref` (#1799) linked typed text in the source: `[start, end)`, which the build holds as one field. */
+export type AutoReferenceSpan = { start: number; end: number };
 
 function nodeLines(node: MarkdocNode): [number, number] | undefined {
   const lines = node.lines ?? [];
@@ -259,7 +263,7 @@ class MapFailure extends Error {}
  * consumed at the cursor, and every text is found before the next tag, so a
  * piece never takes its characters from markup.
  */
-function mapUnit(source: string, unit: ParagraphUnit, built: BuiltParagraph): { pieces: SourcePiece[]; holders: SourceHolder[] } {
+function mapUnit(source: string, unit: ParagraphUnit, built: BuiltParagraph, autoReferences: readonly AutoReferenceSpan[]): { pieces: SourcePiece[]; holders: SourceHolder[] } {
   if (!unit.lines) throw new MapFailure('the block has no source lines');
   const starts = lineStartsOf(source);
   const regionStart = starts[unit.lines[0]] ?? 0;
@@ -300,6 +304,8 @@ function mapUnit(source: string, unit: ParagraphUnit, built: BuiltParagraph): { 
       } else {
         pieces.push({ kind: 'text', text: content, start: text.length, end: text.length + content.length, raw: map, holder });
         text += content;
+        // auto-xref (#1799): typed text the build linked holds a field there; the source keeps the text.
+        for (const reference of autoReferences) if (reference.start >= map[0]! && reference.start < map.at(-1)!) crossReference += 1;
       }
       return;
     }
@@ -367,7 +373,8 @@ function mapUnit(source: string, unit: ParagraphUnit, built: BuiltParagraph): { 
             addText(marker, holder, open);
           } else if (node.tag === 'xref') {
             const [open, close] = consumeTag();
-            if (node.attributes.format === 'section' && node.attributes.show !== 'text') fixed('Section ', holder, 'generated');
+            const lead = crossReferenceLead(node.attributes);
+            if (lead !== '') fixed(lead, holder, 'generated', { crossReferenceLead: true });
             const site = built.crossReferences[crossReference];
             crossReference += 1;
             if (!site) throw new MapFailure('a cross-reference has no field in the build');
@@ -438,7 +445,7 @@ function mapUnit(source: string, unit: ParagraphUnit, built: BuiltParagraph): { 
  * cannot be mapped keeps its lines and a `problem`; `pull` then reports its
  * edits instead of applying them.
  */
-export function buildSourceMap(source: string, paragraphEntries: readonly number[], built: readonly BuiltParagraph[]): SourceMap {
+export function buildSourceMap(source: string, paragraphEntries: readonly number[], built: readonly BuiltParagraph[], autoReferences: readonly AutoReferenceSpan[] = []): SourceMap {
   const ast = Markdoc.parse(source);
   const lineStarts = lineStartsOf(source);
   const entryLines = ast.children.map((node) => {
@@ -483,7 +490,7 @@ export function buildSourceMap(source: string, paragraphEntries: readonly number
       if (marker) base.listItem = { indent: marker[1]!, marker: marker[2]!, list: unit.listItem.list, nested: [] };
     }
     try {
-      const mapped = mapUnit(source, unit, built[index] ?? { text: '', crossReferences: [] });
+      const mapped = mapUnit(source, unit, built[index] ?? { text: '', crossReferences: [] }, autoReferences);
       paragraphs.push({ ...base, ...mapped });
     } catch (error) {
       if (!(error instanceof MapFailure)) throw error;

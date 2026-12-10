@@ -48,6 +48,7 @@ import type {
 import {
   CROSS_REFERENCE_NUMBERS,
   CROSS_REFERENCE_SHOWS,
+  FOOTNOTE_NUMBER_SEPARATORS,
   HIGHLIGHT_COLORS,
   NUMBERING_LEVEL_FORMATS,
   NUMBERING_LEVEL_JUSTIFICATIONS,
@@ -154,7 +155,62 @@ export function validateSpec(spec: DocumentSpec): void {
     validateBreakPlacement(section, `/sections/${sectionIndex}`, sectionIndex === spec.sections.length - 1);
   });
   validateCrossReferences(spec);
+  validatePageReferences(spec);
   validateCharacterStyleReferences(spec);
+}
+
+/** Word's name for a table-of-contents bookmark: `_Toc` and one to nine digits (hidden, as Word hides its own). */
+const TABLE_OF_CONTENTS_BOOKMARK_RE = /^_Toc[0-9]{1,9}$/;
+
+/** A page reference's cached result: a page number in decimal, roman or letter numerals, or nothing. */
+const PAGE_REFERENCE_RESULT_RE = /^[0-9A-Za-z]*$/;
+
+/**
+ * Table-of-contents bookmarks sit on body paragraphs (table cells
+ * included), are named `_Toc` and one to nine digits, and are unique among
+ * every bookmark of the document regardless of case. A page reference sits
+ * only in a table of contents opened with `pageNumbers` (validated with the
+ * table of contents), names a declared table-of-contents bookmark exactly,
+ * and caches letters and digits only.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+ * @conformance ECMA-376 edition 5, Part 1 § 17.16.5.45
+ */
+function validatePageReferences(spec: DocumentSpec): void {
+  const folded = new Map<string, string>();
+  walkDocumentParagraphs(spec, (paragraph, _path, story) => {
+    if (story === 'body' && typeof paragraph.bookmark === 'string') folded.set(paragraph.bookmark.toLowerCase(), paragraph.bookmark);
+  });
+  const declared = new Set<string>();
+  walkDocumentParagraphs(spec, (paragraph, path, story) => {
+    const name = paragraph.tableOfContentsBookmark;
+    if (name === undefined) return;
+    const bookmarkPath = `${path}/tableOfContentsBookmark`;
+    if (story !== 'body') {
+      throw new GenerationSpecError('invalid_value', bookmarkPath, 'Table-of-contents bookmarks may sit only on body paragraphs, not in footnotes, headers or footers');
+    }
+    if (typeof name !== 'string' || !TABLE_OF_CONTENTS_BOOKMARK_RE.test(name)) {
+      throw new GenerationSpecError('invalid_value', bookmarkPath, `Table-of-contents bookmark name '${String(name)}' must be _Toc followed by one to nine digits`);
+    }
+    const earlier = folded.get(name.toLowerCase());
+    if (earlier !== undefined) {
+      throw new GenerationSpecError('invalid_value', bookmarkPath, `Bookmark name '${name}' repeats '${earlier}'; bookmark names are unique regardless of case`);
+    }
+    folded.set(name.toLowerCase(), name);
+    declared.add(name);
+  });
+  walkDocumentParagraphs(spec, (paragraph, path) => {
+    paragraph.runs.forEach((run, runIndex) => {
+      if (run.kind !== 'pageReference') return;
+      const runPath = `${path}/runs/${runIndex}`;
+      if (typeof run.bookmark !== 'string' || !declared.has(run.bookmark)) {
+        throw new GenerationSpecError('dangling_bookmark_reference', `${runPath}/bookmark`, `Page reference names undeclared table-of-contents bookmark '${String(run.bookmark)}'`);
+      }
+      if (typeof run.cachedResult !== 'string' || !PAGE_REFERENCE_RESULT_RE.test(run.cachedResult)) {
+        throw new GenerationSpecError('invalid_value', `${runPath}/cachedResult`, 'A page reference caches a page number of letters and digits, or nothing');
+      }
+    });
+  });
 }
 
 /**
@@ -223,6 +279,8 @@ export function collectBookmarkPaths(spec: DocumentSpec): Map<string, string> {
   const paths = new Map<string, string>();
   walkDocumentParagraphs(spec, (paragraph, path, story) => {
     if (story === 'body' && paragraph.bookmark !== undefined && !paths.has(paragraph.bookmark)) paths.set(paragraph.bookmark, path);
+    // Table-of-contents bookmarks take ids from the same sequence, so a document with only those has a resolver too.
+    if (story === 'body' && paragraph.tableOfContentsBookmark !== undefined && !paths.has(paragraph.tableOfContentsBookmark)) paths.set(paragraph.tableOfContentsBookmark, path);
   });
   return paths;
 }
@@ -744,25 +802,36 @@ function validateSection(section: SectionSpec, path: string, styleIds: Set<strin
  * A table of contents spans consecutive top-level body paragraphs of one
  * section, from the paragraph that opens it to the one that closes it, and
  * tables of contents do not nest. Its paragraphs are its cached result, as
- * Word writes it: text runs and tabs only, with no bookmark, list or note,
- * so the result holds nothing Word would not regenerate.
+ * Word writes it: text runs and tabs only (and page references, in a table
+ * opened with `pageNumbers`), with no bookmark, list or note, so the result
+ * holds nothing Word would not regenerate. A page reference sits nowhere
+ * else.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.16.5.68
  * @conformance ECMA-376 edition 5, Part 1 § 17.16.18
  */
 function validateTablesOfContents(section: SectionSpec, path: string): void {
   let open: string | null = null;
+  let pageNumbers = false;
+  const noPageReference = (paragraph: ParagraphSpec, paragraphPath: string) => {
+    const at = paragraph.runs.findIndex((inline) => inline.kind === 'pageReference');
+    if (at >= 0) throw new GenerationSpecError('invalid_value', `${paragraphPath}/runs/${at}`, 'A page reference sits only in a table of contents opened with pageNumbers');
+  };
   section.blocks.forEach((block, blockIndex) => {
     const blockPath = `${path}/blocks/${blockIndex}`;
     if (block.kind === 'table') {
       if (open !== null) throw new GenerationSpecError('invalid_value', blockPath, `The table of contents opened at ${open} must close before a table`);
       walkParagraphs([block], `${path}/blocks`, 'body', (paragraph, paragraphPath) => {
         if (paragraph.tableOfContents !== undefined) throw new GenerationSpecError('invalid_value', `${paragraphPath}/tableOfContents`, 'A table of contents sits in top-level body paragraphs, not in a table cell');
+        noPageReference(paragraph, paragraphPath);
       });
       return;
     }
     const marks = block.tableOfContents;
-    if (marks === undefined && open === null) return;
+    if (marks === undefined && open === null) {
+      noPageReference(block, blockPath);
+      return;
+    }
     if (marks !== undefined && (typeof marks !== 'object' || marks === null)) {
       throw new GenerationSpecError('invalid_value', `${blockPath}/tableOfContents`, 'tableOfContents must be an object');
     }
@@ -774,15 +843,20 @@ function validateTablesOfContents(section: SectionSpec, path: string): void {
       if ((levels!.from as number) > (levels!.to as number)) {
         throw new GenerationSpecError('invalid_value', `${blockPath}/tableOfContents/opens/levels`, 'A table of contents level range runs from its lower level to its higher one');
       }
+      const numbered = (marks.opens as { pageNumbers?: unknown }).pageNumbers;
+      if (numbered !== undefined && numbered !== true) throw new GenerationSpecError('invalid_value', `${blockPath}/tableOfContents/opens/pageNumbers`, 'pageNumbers must be true');
       open = blockPath;
+      pageNumbers = numbered === true;
     }
     if (open === null) throw new GenerationSpecError('invalid_value', `${blockPath}/tableOfContents`, 'A table of contents paragraph must follow the paragraph that opens it');
-    if (block.bookmark !== undefined || block.list !== undefined || block.note !== undefined) {
+    if (block.bookmark !== undefined || block.tableOfContentsBookmark !== undefined || block.list !== undefined || block.note !== undefined) {
       throw new GenerationSpecError('invalid_value', blockPath, 'A table of contents paragraph carries no bookmark, list or drafting note');
     }
-    const other = block.runs.findIndex((inline) => inline.kind !== 'text' && inline.kind !== 'tab');
+    const other = block.runs.findIndex((inline) => inline.kind !== 'text' && inline.kind !== 'tab' && !(pageNumbers && inline.kind === 'pageReference'));
     if (other >= 0) {
-      throw new GenerationSpecError('invalid_value', `${blockPath}/runs/${other}`, `A table of contents paragraph holds text and tabs only, not a ${block.runs[other]!.kind}`);
+      throw new GenerationSpecError('invalid_value', `${blockPath}/runs/${other}`, pageNumbers
+        ? `A page-numbered table of contents paragraph holds text, tabs and page references only, not a ${block.runs[other]!.kind}`
+        : `A table of contents paragraph holds text and tabs only, not a ${block.runs[other]!.kind}`);
     }
     if (marks?.closes !== undefined) {
       if (marks.closes !== true) throw new GenerationSpecError('invalid_value', `${blockPath}/tableOfContents/closes`, 'closes must be true');
@@ -886,6 +960,13 @@ function validateFootnote(
   }
   if (!Array.isArray(footnote.blocks) || footnote.blocks.length === 0) {
     throw new GenerationSpecError('invalid_value', `${path}/blocks`, 'A footnote needs at least one paragraph');
+  }
+  if (footnote.numberSeparator !== undefined && !(FOOTNOTE_NUMBER_SEPARATORS as readonly unknown[]).includes(footnote.numberSeparator)) {
+    throw new GenerationSpecError(
+      'invalid_value',
+      `${path}/numberSeparator`,
+      `A footnote's numberSeparator must be one of ${FOOTNOTE_NUMBER_SEPARATORS.join(', ')}`,
+    );
   }
   footnote.blocks.forEach((block, blockIndex) => {
     const blockPath = `${path}/blocks/${blockIndex}`;
@@ -1188,8 +1269,13 @@ function validateInline(
   numbering: Map<string, Set<number>>,
   story: StoryContext,
 ): void {
-  if (run.kind !== 'tab' && run.kind !== 'break' && run.kind !== 'field' && run.kind !== 'text' && run.kind !== 'footnote' && run.kind !== 'crossReference' && run.kind !== 'tableOfContentsEntry' && run.kind !== 'commentRange') {
+  if (run.kind !== 'tab' && run.kind !== 'break' && run.kind !== 'field' && run.kind !== 'text' && run.kind !== 'footnote' && run.kind !== 'crossReference' && run.kind !== 'tableOfContentsEntry' && run.kind !== 'pageReference' && run.kind !== 'commentRange') {
     unsupported(path, `inline kind '${(run as { kind: string }).kind}'`);
+  }
+  if (run.kind === 'pageReference') {
+    // Its bookmark and cached result are checked document-wide (validatePageReferences), its place with the table of contents.
+    if (story !== 'body') throw new GenerationSpecError('invalid_value', path, 'A page reference sits only in a table of contents, not in a footnote, header or footer');
+    return;
   }
   if (run.kind === 'commentRange') {
     validateCommentRangeEdge(run, path, story);

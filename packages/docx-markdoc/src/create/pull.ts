@@ -1,10 +1,13 @@
 import Markdoc, { type Node as MarkdocNode } from '@markdoc/markdoc';
+import { resolveLiteralHeadingNumbers } from './heading-literals.js';
+import { removeIgnorableTags } from './ignorable-tags.js';
 import { DocxMarkdocError } from '../errors.js';
 import { createDocumentFromMarkdoc, type CreatedDocument } from './create.js';
-import { lowerCreationMarkdoc, NUMPAGES_FIELD_TOKEN, PAGE_FIELD_TOKEN, type CreationProjection } from './lower.js';
+import { autoCrossReferenceEdits, lowerCreationMarkdoc, NUMPAGES_FIELD_TOKEN, PAGE_FIELD_TOKEN, type CreationProjection } from './lower.js';
 import { CREATION_STYLE, paragraphStyleId } from './profile.js';
 import { keptWithNextBeforeStyle } from './keep-next-rules.js';
 import { readPullDocx, type PullDocx, type PullParagraph, type PullStory } from './pull-docx.js';
+import { readCreatedDocx } from './readback.js';
 import { sourceHasNotes } from './notes.js';
 import { buildSourceMap, lineStartsOf, type SourceHolder, type SourceMap, type SourceParagraph, type SourcePiece } from './pull-source.js';
 import {
@@ -47,6 +50,12 @@ export type PullResult = {
   diagnostics: PullDiagnostic[];
   /** The source with every applied change; absent when no change applies. */
   pulledSource?: string;
+  /**
+   * How many ignorable `x-` tags (#1800) the source holds that `pulledSource` does not: pull plans on the source as
+   * create reads it, without them. 0 when no pulled source is written. A notice, not a diagnostic: the tags never
+   * reach the document, so `complete` does not depend on them.
+   */
+  ignorableTagsDropped: number;
   /**
    * True when every change applied, no diagnostic was raised, and the
    * pulled source builds (every `create` check passing) to a DOCX whose body
@@ -902,10 +911,10 @@ function planHunk(
       continue;
     }
     if (piece.kind === 'fixed') {
-      if (piece.what === 'generated' && touched[index + 1]?.what === 'cross-reference' && piece.text === 'Section ') continue;
+      if (piece.crossReferenceLead && touched[index + 1]?.what === 'cross-reference') continue;
       if (piece.what === 'cross-reference' && a <= piece.start && piece.end <= b) {
         const prefix = touched[index - 1];
-        const start = prefix?.what === 'generated' && prefix.text === 'Section ' && prefix.end === piece.start ? prefix.start : piece.start;
+        const start = prefix?.crossReferenceLead && prefix.end === piece.start ? prefix.start : piece.start;
         if (start < a) return new PlanProblem('PULL_EDIT_IN_CROSS_REFERENCE', `the edit changes part of a cross-reference ("${built.text.slice(start, piece.end)}")`);
         units.push({ parent: piece.holder, rawStart: piece.rawStart!, rawEnd: piece.rawEnd!, start, end: piece.end, crossReference: true });
         continue;
@@ -1075,6 +1084,7 @@ type AddedBlock = { kind: 'plain' | 'list' | 'quote'; markdown: string };
  * `{% paragraph-layout style="…" %}` tag, with its own layout as overrides.
  */
 function addedBlock(paragraph: PullParagraph, notes: PullDiagnostic[], where: string, next: PullParagraph | undefined, profileStyles: ReadonlyMap<string, string>): AddedBlock | PlanProblem {
+  if (paragraph.equations) return new PlanProblem('PULL_UNSUPPORTED_CONTENT', 'the paragraph holds an equation, which create does not write');
   if (!paragraph.text.trim()) return new PlanProblem('PULL_UNMAPPED_INSERTION', 'an empty paragraph cannot be written in creation Markdoc');
   // A TAB may start or end it: the one-line `{% paragraph-layout %}` it is written in keeps it (checked below).
   const core = paragraph.text.replace(/^\t+|\t+$/gu, '');
@@ -1087,7 +1097,9 @@ function addedBlock(paragraph: PullParagraph, notes: PullDiagnostic[], where: st
   if (paragraph.text.includes('\t') && (paragraph.numbered || (style !== undefined && style !== CREATION_STYLE.body && !profileStyles.has(style)))) return tabOutsideLayout();
   if (paragraph.numbered || style === CREATION_STYLE.list) return { kind: 'list', markdown: inline };
   switch (style) {
+    // A paragraph added in Unnumbered Heading (#1796) is a later `#` heading, as one in Title is.
     case CREATION_STYLE.title:
+    case CREATION_STYLE.unnumberedHeading:
       return paragraph.text.includes('\n') ? new PlanProblem('PULL_UNEXPRESSIBLE_TEXT', 'a heading cannot hold a line break') : { kind: 'plain', markdown: `# ${inline}` };
     case CREATION_STYLE.heading1:
       return paragraph.text.includes('\n') ? new PlanProblem('PULL_UNEXPRESSIBLE_TEXT', 'a heading cannot hold a line break') : { kind: 'plain', markdown: `## ${inline}` };
@@ -1379,6 +1391,15 @@ function applySplices(source: string, splices: readonly Splice[]): string {
   return out;
 }
 
+/**
+ * A paragraph's text as `create` projects and reads it back: with the line
+ * break `create` writes after a label that has no suffix (`headingFormats`
+ * `labelBreak: "line"`, #1783), which pull reads as the label's.
+ */
+function projectedText(paragraph: PullParagraph): string {
+  return paragraph.labelBreak ? `\n${paragraph.text}` : paragraph.text;
+}
+
 function expectedParagraphs(slots: Slots): string[] {
   return [...slots.before.map((added) => added.text), ...slots.items.flatMap((item) => [...(item.text === null ? [] : [item.text]), ...item.after.map((added) => added.text)])];
 }
@@ -1407,11 +1428,39 @@ const quote = (text: string, limit = 80) => JSON.stringify(text.length > limit ?
  * rejected view, since either would write a choice the reviewer has not
  * made. Accept or reject them in Word first.
  */
+/**
+ * The page numbers a page-numbered table of contents (#1781) is compared and rebuilt with: the edited DOCX's own,
+ * when its table lists as many entries as the build's (Word may have updated them, and page numbers are not source
+ * text, so a changed number is not an edit), else the build's. Undefined without a page-numbered table.
+ */
+async function pullTableOfContentsPages(base: CreatedDocument, edited: Buffer): Promise<string[] | undefined> {
+  const cached = base.lowering.tableOfContentsPages;
+  if (!cached) return undefined;
+  const entries = (await readCreatedDocx(edited)).tableOfContents?.entries ?? [];
+  const pages = entries.map((entry) => entry.pageReference?.result);
+  if (pages.length === cached.entries && pages.every((page): page is string => page !== undefined && /^[0-9A-Za-z]*$/u.test(page))) return pages;
+  return cached.cached ?? undefined;
+}
+
 export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
   const { profile } = input;
   const lineEndings = readLineEndings(input.source);
-  const source = lineEndings.text;
+  // Pull plans on the source as create reads it: literal heading numbers (#1798) checked and removed, and the ids
+  // they give written out, each on its own line, so line endings and source lines stay in step. A pulled source
+  // therefore writes its headings without the numbers, which builds the same document. Ignorable x- tags (#1800) are
+  // removed before that, as create removes them, and are not written back: the result counts them.
+  const ignorable = removeIgnorableTags(lineEndings.text);
+  const source = resolveLiteralHeadingNumbers(ignorable.source);
   assertPullableSource(source);
+  // A page-numbered table of contents is compared with the edited DOCX's page numbers: the build is redone with them.
+  const tocPages = await pullTableOfContentsPages(input.base, input.edited);
+  const sameCachedPages = JSON.stringify(tocPages ?? null) === JSON.stringify(input.base.lowering.tableOfContentsPages?.cached ?? null);
+  input = sameCachedPages ? input : { ...input, base: await createDocumentFromMarkdoc(input.source, { ...(profile === undefined ? {} : { profile }), ...(tocPages ? { tableOfContentsPages: tocPages } : {}) }) };
+  // The page numbers go with a source whose table lists as many entries; another count builds without them.
+  const withPages = (text: string): { tableOfContentsPages?: string[] } => {
+    if (!tocPages) return {};
+    return lowerCreationMarkdoc(text, profile).tableOfContentsPages?.entries === tocPages.length ? { tableOfContentsPages: tocPages } : {};
+  };
   // The named paragraph styles of the profile the build used, by style ID.
   const profileStyles = new Map(Object.keys(input.base.lowering.profile.paragraphStyles ?? {}).map((name) => [paragraphStyleId(name), name]));
   // Profile styles with their own spacing before, which create leaves to the style after a table too.
@@ -1426,10 +1475,11 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
       `The edited DOCX holds tracked changes (${tracked.map(([name, count]) => `${count} w:${name}`).join(', ')}). Accept or reject them in Word, save, and pull again; pull does not choose between the two views.`,
     );
   }
-  if (JSON.stringify(built.paragraphs.map((paragraph) => paragraph.text)) !== JSON.stringify(input.base.readback.paragraphs)) {
+  if (JSON.stringify(built.paragraphs.map(projectedText)) !== JSON.stringify(input.base.readback.paragraphs)) {
     throw new Error('pull read the build differently from create\'s read-back');
   }
-  const map = buildSourceMap(source, input.base.lowering.paragraphEntries, built.paragraphs);
+  // With auto-xref (#1799) the build holds a field where the source types a reference: the source keeps the text.
+  const map = buildSourceMap(source, input.base.lowering.paragraphEntries, built.paragraphs, autoCrossReferenceEdits(lineEndings.text, profile));
   const starts = lineStartsOf(source);
   const diagnostics: PullDiagnostic[] = [];
   const changes: PullChange[] = [];
@@ -1469,6 +1519,10 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
     const fail = (code: string, reason: string) => diagnostics.push({ code, message: `${where}: ${reason}; the paragraph is left as it was`, line: change.line, paragraph: change.paragraph });
     if (sp.problem || !sp.pieces) {
       fail('PULL_PARAGRAPH_NOT_MAPPED', `its source could not be mapped (${sp.problem ?? 'unknown'})`);
+      continue;
+    }
+    if ((after.equations ?? 0) > (before.equations ?? 0)) {
+      fail('PULL_UNSUPPORTED_CONTENT', 'it holds an equation, which create does not write');
       continue;
     }
     if (JSON.stringify(before.fields) !== JSON.stringify(after.fields)) {
@@ -1521,7 +1575,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
     }
     for (const note of notes) diagnostics.push({ ...note, message: `${where}: ${note.message}`, line: change.line, paragraph: pair.o + 1 });
     const index = pair.o;
-    const text = after.text;
+    const text = projectedText(after);
     plans.push({ changes: [change], splices, apply: (slots) => { slots.items[index]!.text = text; }, keepsSkeleton: !removesMarkup, where: { line: change.line, paragraph: index + 1 } });
   }
 
@@ -1851,7 +1905,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
       }
     }
     for (const note of notes) diagnostics.push({ ...note, message: `paragraph added after paragraph ${run.after + 1}: ${note.message}`, line: report.afterLine || undefined });
-    const texts = run.paragraphs.map((index) => E[index]!.text);
+    const texts = run.paragraphs.map((index) => projectedText(E[index]!));
     // The slot of the list item it replaces, when a deleted bridge or list lies between them.
     const after = listAfter;
     const order = run.paragraphs[0]!;
@@ -1900,6 +1954,9 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
     const was = built.unsupported[element] ?? 0;
     if (count > was) diagnostics.push({ code: 'PULL_UNSUPPORTED_CONTENT', message: `the edited DOCX has ${count - was} w:${element} element(s) create does not write; their content is not carried` });
   }
+  if (edited.equations.length > built.equations.length) {
+    diagnostics.push({ code: 'PULL_UNSUPPORTED_CONTENT', message: `the edited DOCX has ${edited.equations.length - built.equations.length} equation(s) create does not write; they are not carried: ${edited.equations.join('; ')}` });
+  }
   if (edited.evenPageStories !== built.evenPageStories || edited.evenAndOddHeaders !== built.evenAndOddHeaders) {
     diagnostics.push({ code: 'PULL_HEADER_UNMAPPED', message: `the edited DOCX has ${edited.evenPageStories} even-page header or footer reference(s)${edited.evenAndOddHeaders ? ' and different odd and even pages' : ''}; create writes no even-page running text, so they are not carried` });
   }
@@ -1933,12 +1990,12 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
   // Where each part of `current` came from, carried through every splice written to it, for its line endings.
   const newlines = [...source.matchAll(/\n/gu)].map((match) => match.index);
   let pieces: Piece[] = [{ from: 0, to: source.length }];
-  let slots: Slots = { before: [], items: O.map((paragraph) => ({ text: paragraph.text, after: [] })) };
+  let slots: Slots = { before: [], items: O.map((paragraph) => ({ text: projectedText(paragraph), after: [] })) };
   const builtStories = docStories(built);
   const editedStories = docStories(edited);
   const projectedNow = (text: string): { projection: CreationProjection } | { error: string } => {
     try {
-      return { projection: lowerCreationMarkdoc(text, profile).projection };
+      return { projection: lowerCreationMarkdoc(text, profile, {}, withPages(text)).projection };
     } catch (error) {
       return { error: error instanceof Error ? error.message : String(error) };
     }
@@ -2123,7 +2180,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
   const appliedAny = changes.some((change) => change.applied);
   if (!appliedAny) {
     if (changes.length === 0) diagnostics.push(...structureDiagnostics(built));
-    return { changes, diagnostics, complete: changes.length === 0 && diagnostics.length === 0 };
+    return { changes, diagnostics, complete: changes.length === 0 && diagnostics.length === 0, ignorableTagsDropped: 0 };
   }
 
   // The pulled source, in the source's own line endings, must build with every create check, and read back as the
@@ -2135,7 +2192,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
   const pulledSource = uniform ? current : writeLineEndings(current, pieceLineEndings(pieces, lineEndings, newlines));
   let rebuilt: CreatedDocument;
   try {
-    rebuilt = await createDocumentFromMarkdoc(pulledSource, profile === undefined ? {} : { profile });
+    rebuilt = await createDocumentFromMarkdoc(pulledSource, { ...(profile === undefined ? {} : { profile }), ...withPages(pulledSource) });
   } catch (error) {
     throw new DocxMarkdocError('PULL_REBUILD_FAILED', `The pulled source does not pass create's checks: ${error instanceof Error ? error.message : String(error)}`, error instanceof DocxMarkdocError ? error.details : undefined);
   }
@@ -2202,7 +2259,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
   }
   if (!differs) diagnostics.push(...structureDiagnostics(rebuiltDoc));
   if (differs && allApplied && diagnostics.length === 0) diagnostics.push({ code: 'PULL_REBUILD_DIFFERS', message: `${differs}; create --replace will not accept the rebuild over the edited DOCX` });
-  return { changes, diagnostics, pulledSource, complete: allApplied && diagnostics.length === 0 && differs === undefined };
+  return { changes, diagnostics, pulledSource, complete: allApplied && diagnostics.length === 0 && differs === undefined, ignorableTagsDropped: ignorable.removed };
 }
 
 export { pairParagraphs, readLineEndings, slideCuts, spliceLineEndings, wordDiff, writeLineEndings };

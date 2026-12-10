@@ -63,6 +63,11 @@ export function buildParagraph(doc: Document, paragraph: ParagraphSpec, ctx?: Bl
   // (notes disabled, or a story that cannot carry them) the paragraph
   // serializes without any trace of the note.
   const noteId = paragraph.note !== undefined && ctx?.notes ? ctx.notes.allocate(paragraph.note) : undefined;
+  // A table-of-contents bookmark encloses the same runs as the paragraph's own bookmark, outside it (§ 17.13.6.2).
+  const tocBookmarkId = paragraph.tableOfContentsBookmark === undefined ? undefined : allocateBookmarkId(ctx);
+  if (tocBookmarkId !== undefined) {
+    p.appendChild(createWmlElement(doc, W.bookmarkStart, { 'w:id': String(tocBookmarkId), 'w:name': paragraph.tableOfContentsBookmark! }));
+  }
   const bookmarkId = paragraph.bookmark === undefined ? undefined : allocateBookmarkId(ctx);
   if (bookmarkId !== undefined) {
     p.appendChild(createWmlElement(doc, W.bookmarkStart, { 'w:id': String(bookmarkId), 'w:name': paragraph.bookmark! }));
@@ -84,6 +89,7 @@ export function buildParagraph(doc: Document, paragraph: ParagraphSpec, ctx?: Bl
   }
   if (noteId !== undefined) p.appendChild(createWmlElement(doc, W.commentRangeEnd, { 'w:id': String(noteId) }));
   if (bookmarkId !== undefined) p.appendChild(createWmlElement(doc, W.bookmarkEnd, { 'w:id': String(bookmarkId) }));
+  if (tocBookmarkId !== undefined) p.appendChild(createWmlElement(doc, W.bookmarkEnd, { 'w:id': String(tocBookmarkId) }));
   for (const inline of entries) {
     for (const run of buildInlineRuns(doc, inline, ctx)) p.appendChild(run);
   }

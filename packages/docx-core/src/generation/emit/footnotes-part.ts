@@ -6,7 +6,8 @@
  * (`add_footnote`) bootstraps, and each note body is built with the same
  * paragraph emitter as the body. Its first paragraph opens with the
  * auto-numbered `w:footnoteRef` mark and a space, the shape Word and
- * `add_footnote` write, and a paragraph without a `styleId` takes FootnoteText.
+ * `add_footnote` write (or, as the note's `numberSeparator` asks, a tab or
+ * nothing), and a paragraph without a `styleId` takes FootnoteText.
  *
  * Determinism: note ids come from the FootnoteCollector in document order
  * (1, 2, 3, …), so identical specs produce byte-identical parts.
@@ -19,6 +20,7 @@
 import { createWmlElement } from '../../primitives/dom-helpers.js';
 import {
   buildFootnoteMarkSpaceRun,
+  buildFootnoteMarkTabRun,
   buildFootnoteRefMarkRun,
   FOOTNOTE_TEXT_STYLE_ID,
   FOOTNOTES_CONTENT_TYPE,
@@ -60,7 +62,8 @@ export function emitFootnotesPartIfNeeded(
         if (!pPr || pPr.nodeName !== 'w:pPr') {
           throw new GenerationInternalError('A footnote paragraph was emitted without its paragraph style');
         }
-        p.insertBefore(buildFootnoteMarkSpaceRun(doc), pPr.nextSibling);
+        const separator = footnote.numberSeparator ?? 'space';
+        if (separator !== 'none') p.insertBefore(separator === 'tab' ? buildFootnoteMarkTabRun(doc) : buildFootnoteMarkSpaceRun(doc), pPr.nextSibling);
         p.insertBefore(buildFootnoteRefMarkRun(doc), pPr.nextSibling);
       }
       note.appendChild(p);

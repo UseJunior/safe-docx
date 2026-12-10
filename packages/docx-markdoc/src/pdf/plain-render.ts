@@ -37,11 +37,31 @@ export type PlainPdfVerdict = {
    * without space glyphs); its reading order is not used.
    */
   layoutPageTexts?: string[];
+  /**
+   * Each word of each page as `pdftotext -raw -bbox` reads it, in the raw text's order, with its box, when that
+   * extraction succeeded: where a glyph drawn in a fallback font after the rest of its line really stands.
+   */
+  wordBoxes?: PdfWordBox[][];
   missingText?: string[];
   pdfSha256?: string;
 };
 
+/** A word of the PDF text layer and its box, in points from the top left of its page. */
+export type PdfWordBox = { word: string; xMin: number; yMin: number; xMax: number; yMax: number };
+
 const collapse = (text: string): string => text.replace(/\s+/g, ' ').trim();
+
+/** The words of each `<page>` of `pdftotext -bbox` output, in order, their XML character references resolved. */
+export function parseBboxPages(html: string): PdfWordBox[][] {
+  const entities: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+  const unescape = (text: string) => text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/giu, (whole, name: string) => {
+    if (name.startsWith('#x') || name.startsWith('#X')) return String.fromCodePoint(parseInt(name.slice(2), 16));
+    if (name.startsWith('#')) return String.fromCodePoint(parseInt(name.slice(1), 10));
+    return entities[name] ?? whole;
+  });
+  return html.split(/<page\b[^>]*>/u).slice(1).map((page) => [...page.split('</page>')[0]!.matchAll(/<word xMin="([-\d.]+)" yMin="([-\d.]+)" xMax="([-\d.]+)" yMax="([-\d.]+)">([^<]*)<\/word>/gu)]
+    .map((match) => ({ word: unescape(match[5]!), xMin: Number(match[1]), yMin: Number(match[2]), xMax: Number(match[3]), yMax: Number(match[4]) })));
+}
 
 /** pdftotext ends every page with a form feed; split on it and drop the empty tail after the last one. */
 export function splitPdfTextPages(text: string): string[] {
@@ -123,7 +143,10 @@ export async function renderPlainPdf(request: PlainPdfRequest): Promise<PlainPdf
     const layout = await tools.run(pdftotext!, ['-layout', pdfPath, '-']);
     const layoutPageTexts = layout.code === 0 ? splitPdfTextPages(layout.stdout) : undefined;
     const layoutPages = layoutPageTexts?.length === pageTexts.length ? layoutPageTexts.map(collapse) : [];
-    const texts = { pageTexts, ...(layoutPageTexts ? { layoutPageTexts } : {}) };
+    // Word boxes in the raw order, for a glyph LibreOffice draws after the rest of its line. Optional evidence too.
+    const boxed = await tools.run(pdftotext!, ['-raw', '-bbox', pdfPath, '-']);
+    const wordBoxes = boxed.code === 0 ? parseBboxPages(boxed.stdout) : undefined;
+    const texts = { pageTexts, ...(layoutPageTexts ? { layoutPageTexts } : {}), ...(wordBoxes?.length === pageTexts.length ? { wordBoxes } : {}) };
     const pdfSha256 = createHash('sha256').update(pdf).digest('hex');
     if (pages.every((page) => page.length === 0)) return { status: 'failed', reason: 'PDF text layer is empty', pageCount: pages.length, pdfSha256, ...texts };
     // A needle must sit inside one page: matching across a page break could join unrelated text. The page's

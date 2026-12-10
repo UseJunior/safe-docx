@@ -15,7 +15,7 @@ import { createWmlElement, createWmlTextElement } from '../../primitives/dom-hel
 import { buildFootnoteReferenceRun } from '../../primitives/footnote-shapes.js';
 import { W } from '../../primitives/namespaces.js';
 import { GenerationInternalError } from '../errors.js';
-import type { CrossReferenceSpec, FieldSpec, InlineSpec, RunProps, TableOfContentsEntrySpec, TableOfContentsFieldSpec } from '../types.js';
+import type { CrossReferenceSpec, FieldSpec, InlineSpec, PageReferenceSpec, RunProps, TableOfContentsEntrySpec, TableOfContentsFieldSpec } from '../types.js';
 import type { BlockEmitContext } from './emit-context.js';
 import { buildRunPropsElement } from './properties.js';
 
@@ -68,12 +68,14 @@ const NUMBER_SWITCHES: Record<NonNullable<CrossReferenceSpec['number']>, string>
   fullContext: '\\w',
   paragraph: '\\n',
   relative: '\\r',
+  bare: '\\w \\t',
 };
 
 /**
  * The REF instruction of a cross-reference, with canonical surrounding
  * spaces. A number reference carries its number switch, `\w` (full context),
- * `\n` (paragraph number) or `\r` (relative context); a text reference
+ * `\n` (paragraph number) or `\r` (relative context), and a bare one `\w \t`
+ * (full context, its words suppressed); a text reference
  * carries none, so its result
  * is the bookmarked text. Every form ends with `\h`, a hyperlink to the
  * bookmark. Each shape names one {@link CrossReferenceSpec} form, so the
@@ -127,12 +129,43 @@ function instructionRun(doc: Document, text: string): Element {
 
 /**
  * The instruction of a table of contents built from TC entries of the given
- * levels, without page numbers (`\n`), with canonical surrounding spaces.
+ * levels, with canonical surrounding spaces: without page numbers (`\n`),
+ * or, with `pageNumbers`, without that switch, so a reader that updates the
+ * field writes each entry's page number as this instruction's cached result
+ * already shows it.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.16.5.68
  */
 export function tableOfContentsInstruction(field: TableOfContentsFieldSpec): string {
-  return ` TOC \\f \\l "${field.levels.from}-${field.levels.to}" \\n `;
+  return ` TOC \\f \\l "${field.levels.from}-${field.levels.to}" ${field.pageNumbers ? '' : '\\n '}`;
+}
+
+/**
+ * The instruction of a page reference, with canonical surrounding spaces:
+ * `PAGEREF <bookmark> \h`, the page number of the bookmark, hyperlinked to
+ * it, as Word writes the page numbers of its own tables of contents.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.16.5.45
+ */
+export function pageReferenceInstruction(reference: Pick<PageReferenceSpec, 'bookmark'>): string {
+  return ` PAGEREF ${reference.bookmark} \\h `;
+}
+
+/**
+ * A page reference: begin, the PAGEREF instruction, separate, the cached
+ * result (no result run when it is empty) and end.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.16.5.45
+ * @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+ */
+function buildPageReferenceRuns(doc: Document, reference: PageReferenceSpec): Element[] {
+  return [
+    makeRun(doc, {}, undefined, createWmlElement(doc, W.fldChar, { 'w:fldCharType': 'begin' })),
+    instructionRun(doc, pageReferenceInstruction(reference)),
+    makeRun(doc, {}, undefined, createWmlElement(doc, W.fldChar, { 'w:fldCharType': 'separate' })),
+    ...(reference.cachedResult === '' ? [] : [makeRun(doc, {}, undefined, createWmlTextElement(doc, reference.cachedResult))]),
+    makeRun(doc, {}, undefined, createWmlElement(doc, W.fldChar, { 'w:fldCharType': 'end' })),
+  ];
 }
 
 /**
@@ -201,6 +234,8 @@ export function buildInlineRuns(doc: Document, inline: InlineSpec, ctx?: BlockEm
       return buildCrossReferenceRuns(doc, inline, ctx);
     case 'tableOfContentsEntry':
       return buildTableOfContentsEntryRuns(doc, inline);
+    case 'pageReference':
+      return buildPageReferenceRuns(doc, inline);
     case 'tab': {
       const { kind: _kind, characterStyleId, ...props } = inline;
       void _kind;
