@@ -67,20 +67,22 @@ document's, and stay text without a warning, when "of" and anything but
 "this" follow its whole citation, read past ranges, list members that are
 not references themselves (a code section such as "409A"), a repeated label
 ("and Section 2.01"), a parenthetical title ("(Orders)") and a word sharing
-the qualifier (", both of"). After a word sharing the qualifier, "of" and a
-pronoun (which, whom, them, us, you; these and those only before punctuation)
-or the parties ("the" or
-"such", at most two words, then Party or Parties in any case, not followed by
-a possessive or a capitalised word) SHALL NOT name another document, so
+the qualifier (", both of"). After a word sharing the qualifier other than
+"respectively", "of" and a pronoun (which, whom, us, you) or the parties ("the"
+or "such", at most two words, then Party or Parties in any case, followed by
+punctuation, the end of the text or a word such as "hereto", "hereby", "shall"
+or "agree") SHALL NOT name another document, so
 "Sections 2.06 and 10.13, each of the Parties hereby agrees" SHALL be linked; a
 comma that ends a list SHALL end the citation. A parenthetical SHALL be part
 of a citation only when the citation is another document's, and a reference
 inside it SHALL then stay text; after a citation of this document, a
-reference inside a parenthetical SHALL be found and linked by its own rules,
-unless a capitalised word other than Section, Article, Schedule, a Roman
-numeral, a one-letter word or a word after "this" comes before it in the
-parenthetical ("(under the Credit Agreement, see Section 1.01)"), when it SHALL
-stay text.
+reference inside a parenthetical SHALL be found and linked by its own rules
+when the citation is outside any parentheses and the parenthetical holds no
+word that may name a document or person (a capitalised word other than
+Section, Article, Schedule, a Roman numeral, a one-letter word, a connective
+such as "See" or a word after "this", or a lower-case document noun such as
+"agreement"), and SHALL otherwise stay text ("(under the Credit Agreement, see
+Section 1.01)", "(see Section 1.01 under the Credit Agreement)").
 The target SHALL be the `{% #id %}` heading, list item or run-in paragraph
 whose number, as create computes it for a REF field's cached result, equals
 the typed number; a clause suffix with no target of its own SHALL fall back
@@ -193,10 +195,10 @@ fields.
 - **GIVEN** "Article II (other than Section 2.01, to the extent Sections 2.02 and 3.01 apply)", "Sections 2.01(a) and 2.02(a) (other than Section 2.01(a)(i), as limited in Section 3.01(c))", "Sections 2.01 (subject to Section 1.01) and 2.02", inner references of another document, and parentheticals followed by "of the Credit Agreement"
 - **WHEN** the source is linked and created
 - **THEN** the outer and inner references of this document SHALL each be a field, a reference inside the parenthetical falling between a list's numbers included
-- **AND** an inner reference of another document, or after a capitalised word that may name one ("under the Credit Agreement"), SHALL stay text, one after "this Agreement" SHALL be linked, a citation whose parenthetical "of" another document follows SHALL stay text whole, and the build SHALL pass and read as without the key
+- **AND** an inner reference of another document, in a parenthetical that holds a word that may name one ("under the Credit Agreement" before or after it, "under the credit agreement"), or after a citation that is itself in parentheses, SHALL stay text, one after "this Agreement" SHALL be linked, a citation whose parenthetical "of" another document follows SHALL stay text whole, and the build SHALL pass and read as without the key
 
 #### Scenario: [SDX-MDOC-AUTOXREF-11] a comma clause after a citation names another document only when its object can be one
-- **GIVEN** "any waiver of Sections 2.01, 2.02, 3.01(e) and 3.02, each of the Parties hereby agrees", lists followed by "each of which", "any of them", "all of the other parties hereto", "either of such Parties" and "each of these,", and lists followed by "both of the Credit Agreement", "each of the Credit Agreement", "respectively, of the Credit Agreement", "each of the Parties' Credit Agreements", "each of the Party Agreements", "all of Buyer and Seller", "each of these agreements", "each of those Credit Agreements" and "thereof"
+- **GIVEN** "any waiver of Sections 2.01, 2.02, 3.01(e) and 3.02, each of the Parties hereby agrees", lists followed by "each of which", "any of whom", "all of the other parties hereto" and "either of such Parties", and lists followed by "both of the Credit Agreement", "each of the Credit Agreement", "respectively, of the Credit Agreement", "each of the Parties' Credit Agreements", "each of the Party Agreements", "all of Buyer and Seller", "each of these agreements", "each of those Credit Agreements", "any of them", "each of these,", "respectively, of these", "respectively, of which", "both of the third party supply agreements" and "thereof"
 - **WHEN** the source is linked and created
 - **THEN** every number before a pronoun or the parties SHALL be a field and the words after the list SHALL stay text
 - **AND** every other citation SHALL stay text, and the build SHALL pass and read as without the key

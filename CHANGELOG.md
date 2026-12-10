@@ -15,13 +15,17 @@
     (other than Section 8.04, to the extent Sections 9.06 and 9.10 apply)`)
     are found and linked by their own rules. The parenthetical belongs to a
     citation of another document only when "of" and that document follow it.
-    An inner reference after a capitalised word that may name another
-    document (`(under the Credit Agreement, see Section 1.01)`) stays text.
+    The inner references stay text when the parenthetical holds a word that
+    may name another document (`(under the Credit Agreement, see Section
+    1.01)`, `(see Section 1.01 under the credit agreement)`) or when the
+    citation is itself inside parentheses.
   - After a word sharing the qualifier (`each`, `both`, `any`, `all`, …),
-    "of" and a pronoun or the parties (`…, each of the Parties hereby
-    agrees`, `…, each of which`) no longer make a citation another
-    document's. Any other object, a document named by name, a possessive
-    (`the Parties' Credit Agreements`) or a party named by name, still does,
+    "of" and a pronoun that names the references or persons (`which`,
+    `whom`) or the parties ending the phrase (`…, each of the Parties hereby
+    agrees`) no longer make a citation another document's. Any other
+    object, a document named by name, a possessive (`the Parties' Credit
+    Agreements`), `them`, `these`, `the third party supply agreements`,
+    anything after `respectively`, or a party named by name, still does,
     so `Sections 1.01 and 1.02, respectively, of the Credit Agreement` stays
     text.
   - A body reference to the Section or Article it sits in (`this Section

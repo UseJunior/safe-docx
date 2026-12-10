@@ -858,7 +858,7 @@ word checks hold the fields to the source as for a hand-written xref.
   `Section 2.01 and 2 other parties` and `Section 2.01 or 409A` link Section
   2.01 only, and after an undotted number (`Section 2 or 3`) only the first
   is linked. So does a number with a unit after it (`%`, `percent`,
-  `dollars`, `million`, `shares`, `days`, …): `Section 2.01 and 2.02 percent`
+  `dollars`, `million`, `shares`, `days`, `bps`, …): `Section 2.01 and 2.02 percent`
   links Section 2.01 only. The range and another-document rules below read the whole list.
 - **Another document.** A reference followed by "of" (after any run of
   spaces or a line break) and anything but "this" stays text, with no
@@ -888,29 +888,40 @@ word checks hold the fields to the source as for a hand-written xref.
   the references inside the parenthetical are found and linked by their
   own rules: `Article VIII (other than Section 8.04, to the extent Sections
   9.06 and 9.10 apply)` links all four numbers, while `Article II (other
-  than Section 1.01 of the Credit Agreement)` links Article II only. A
-  reference inside the parenthetical after a capitalised word that may name
-  another document or person stays text (`Article II (under the Credit
-  Agreement, see Section 1.01)`); the words Section, Article and Schedule,
-  Roman numerals, one-letter words and `this Agreement` (a capitalised word
-  after "this") do not count.
+  than Section 1.01 of the Credit Agreement)` links Article II only. The
+  references inside the parenthetical stay text when it holds, anywhere, a
+  word that may name another document or person: a capitalised word
+  (`Article II (under the Credit Agreement, see Section 1.01)`, `Article II
+  (see Section 1.01 under the Credit Agreement)`) or a document noun such
+  as `agreement`, `contract`, `plan` or `code` in lower case. The words
+  Section, Article and Schedule, Roman numerals, one-letter words, a few
+  capitalised connectives (`See`, `Subject`, `Other`, `Including`, …) and a
+  word after "this" (`this Agreement`) do not count. A citation that is
+  itself inside parentheses is not read into, since the parenthetical
+  around it may name another document: in `(under the Credit Agreement, see
+  Article II (subject to Section 1.01))` Section 1.01 stays text.
 - **A comma clause after a citation** (#1824). A comma that ends a list
   ends the citation; the words after it name another document only through
   the read-past forms above. One of them is a word sharing the qualifier
   (`both`, `each`, `all`, `any`, `either`, `neither`, `respectively`) and
-  "of": what follows "of" decides. A pronoun (`which`, `whom`, `them`,
-  `us`, `you`; `these` and `those` only before punctuation, since `each of
-  these agreements` may name documents) or the parties (`the Parties`, `such
-  Party`, `the other parties`, with at most two words between `the` or
-  `such` and the noun) is not a document, so `any waiver of Sections 2.06,
+  "of": what follows "of" decides. A pronoun that names the references or
+  persons (`which`, `whom`, `us`, `you`) or the parties (`the Parties`,
+  `such Party`, `the other parties`, with at most two words between `the`
+  or `such` and the noun, ending the phrase before punctuation or a word
+  such as `hereto`, `hereby`, `shall` or `agree`) is not a document, so
+  `any waiver of Sections 2.06,
   2.08, 8.04(e) and 10.13, each of the Parties hereby agrees` and `Sections
   2.01 and 2.02, each of which survives` link every number. Anything else
   is read as a document and the citation stays text, as before:
   `Sections 1.01 and 1.02, both of the Credit Agreement`, `…, respectively,
   of the Code`, and also `…, each of the Parties' Credit Agreements` (a
   possessive), `…, each of the Party Agreements` (a capitalised word after
-  the noun) and `…, all of Buyer and Seller` (a party named by name: stays
-  text, a missed link rather than a wrong one).
+  the noun), `…, both of the third party supply agreements`, `…, any of
+  them` and `…, each of these` (pronouns that may stand for documents named
+  before), and `…, all of Buyer and Seller` (a party named by name: stays
+  text, a missed link rather than a wrong one). After `respectively` the
+  "of" is always the citation's own: `…, respectively, of these` stays
+  text.
 - **A self-reference.** A reference in body text to the Section or Article
   it sits in (`this Section 3.16`, `this Article III`) is linked like any
   other; only the heading's own literal number is not.

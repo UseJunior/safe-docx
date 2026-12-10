@@ -154,14 +154,15 @@ const SHARED_RE = /,?[ \t\n\u00A0]+(?:both|each|all|any|either|neither|respectiv
 /** "thereof" after a citation: of a document named before it, not this one ("hereof" is this one). */
 const THEREOF_RE = /,?[ \t\n\u00A0]+thereof(?![\p{L}\p{N}])/iuy;
 /**
- * What may follow a sharing word's "of" and name no document (#1824): a pronoun ("each of which", "each of them";
- * "these" and "those" only before punctuation, since "each of these agreements" may name documents) or
- * the parties ("each of the Parties hereby agrees", "any of the other parties"; up to two words between "the" or
- * "such" and the noun). The noun must end the phrase: a possessive ("the Parties' agreements") or a capitalised word
- * after it ("the Party Agreements") may name a document, so it is not read as one of these. Linear: the words, the
- * spaces and the noun start with different characters and the repetition is bounded.
+ * What may follow a sharing word's "of" and name no document (#1824): a pronoun that names the references or persons,
+ * never documents ("each of which", "any of whom"; "them", "these" and "those" may be documents named before, so they
+ * are not among them) or the parties ("each of the Parties hereby agrees", "any of the other parties hereto"; up to
+ * two words between "the" or "such" and the noun). The noun must end the phrase, before punctuation, the end of the
+ * text or a word of a short list that cannot continue a document's name ("hereto", "hereby", "shall", "agree", …):
+ * "the third party supply agreements" and "the Parties' agreements" may name documents. Linear: the words, the spaces
+ * and the noun start with different characters and the repetition is bounded.
  */
-const NON_DOCUMENT_RE = /(?:which|whom|them|us|you|WHICH|WHOM|THEM)(?![\p{L}\p{M}\p{N}])|(?:these|those|THESE|THOSE)(?=[ \t\u00A0]*(?:[,;:.)]|$))|(?:[Tt]he|THE|[Ss]uch|SUCH)[ \t\n\u00A0]+(?:[\p{L}\p{M}][\p{L}\p{M}-]*[ \t\n\u00A0]+){0,2}(?:[Pp]arties|[Pp]arty|PARTIES|PARTY)(?![\p{L}\p{M}\p{N}'\u2019]|[ \t\n\u00A0]+\p{Lu})/uy;
+const NON_DOCUMENT_RE = /(?:which|whom|us|you|WHICH|WHOM)(?![\p{L}\p{M}\p{N}])|(?:[Tt]he|THE|[Ss]uch|SUCH)[ \t\n\u00A0]+(?:[\p{L}\p{M}][\p{L}\p{M}-]*[ \t\n\u00A0]+){0,2}(?:[Pp]arties|[Pp]arty|PARTIES|PARTY)(?:(?=[ \t\u00A0]*(?:[,;:.)]|$))|(?=[ \t\n\u00A0]+(?:hereto|hereby|hereunder|herein|shall|will|may|must|agrees?|acknowledges?|represents?|warrants?|covenants?|consents?|waives?|is|are|has|have|does|do)(?![\p{L}\p{M}\p{N}])))/uy;
 
 /**
  * Whether a citation ending at `at` names another document: "of" and anything but "this" follow it, past a
@@ -176,7 +177,9 @@ function namesOtherDocument(text: string, at: number): boolean {
   end += shared?.length ?? 0;
   const of = sticky(OF_RE, text, end);
   if (of === undefined || sticky(THIS_RE, text, end + of.length) !== undefined) return false;
-  return shared === undefined || sticky(NON_DOCUMENT_RE, text, end + of.length) === undefined;
+  // "respectively" shares the "of" itself: what follows it is the citation's document ("…, respectively, of these").
+  if (shared === undefined || /respectively/iu.test(shared)) return true;
+  return sticky(NON_DOCUMENT_RE, text, end + of.length) === undefined;
 }
 
 /**
@@ -202,36 +205,31 @@ function joinsSingularList(first: string, next: FoundNumber, text: string): bool
  * A unit after a number: the number is a quantity, not a Section ("Section 2.01 and 2.02 percent", "2.50%"). The list
  * is closed; an unknown unit is the residual risk. Linear: one optional run of spaces, then fixed words.
  */
-const QUANTITY_RE = /[ \t\u00A0]*(?:%|(?:percent|per[ \t\u00A0]+cent|percentage|dollars?|cents?|euros?|pounds?|million|billion|thousand|hundred|shares?|units?|days?|weeks?|months?|years?|hours?|minutes?|times|acres?|feet|foot|miles?|meters?|metres?|kilometers?|kilograms?|grams?|tons?|tonnes?|points?|basis)(?![\p{L}\p{M}\p{N}]))/iuy;
+const QUANTITY_RE = /[ \t\u00A0]*(?:%|(?:percent|per[ \t\u00A0]+cent|percentage|dollars?|cents?|euros?|pounds?|million|billion|thousand|hundred|shares?|units?|days?|weeks?|months?|years?|hours?|minutes?|times|acres?|feet|foot|miles?|meters?|metres?|kilometers?|kilograms?|grams?|tons?|tonnes?|points?|basis|bps?|pct|ppts?|usd|eur|gbp)(?![\p{L}\p{M}\p{N}]))/iuy;
 
 /**
  * A word that names a document or another person's text inside a parenthetical before a reference (#1824): a word
  * with a capital letter first, of two characters or more, other than the reference words and Roman numerals, and not
  * after "this" ("this Agreement" is this document). "(under the Credit Agreement, see Section 1.01)" holds two.
  */
-const CAPITAL_WORD_RE = /(?<![\p{L}\p{M}\p{N}_])\p{Lu}[\p{L}\p{M}\p{N}]+/gu;
-const NOT_NAMING_RE = /^(?:Sections?|SECTIONS?|Articles?|ARTICLES?|Schedules?|SCHEDULES?|[IVXLC]+)$/u;
+const CAPITAL_WORD_RE = /(?<![\p{L}\p{M}\p{N}_])(?:\p{Lu}[\p{L}\p{M}\p{N}]+|(?:agreements?|contracts?|indentures?|instruments?|documents?|plans?|acts?|codes?|statutes?|regulations?|rules?|laws?|leases?|deeds?|charters?|bylaws|policy|policies|certificates?|notes?)(?![\p{L}\p{M}\p{N}]))/gu;
+const NOT_NAMING_RE = /^(?:Sections?|SECTIONS?|Articles?|ARTICLES?|Schedules?|SCHEDULES?|[IVXLC]+|See|Subject|Other|Including|Excluding|Except|Notwithstanding|As|In|To|For|Pursuant|Provided|But|And|Or|If|Unless|Than|Under)$/u;
 const AFTER_THIS_RE = /(?<![\p{L}\p{M}\p{N}_])this[ \t\n\u00A0]+$/iu;
 
 /**
- * Add a parenthetical to the ascending, disjoint guards from index `from` on, unless one of them already holds it.
- * A new one starts after every guard that ends before the scan's position, so it goes at or after `from`.
+ * For each offset of `text`, how many parentheses are open before it (an unmatched ")" opens none; an unmatched "("
+ * leaves the rest of the text inside, so a reference there is not read into: a wrong link is worse than text).
  */
-function addGuard(guards: Array<{ start: number; end: number }>, from: number, added: { start: number; end: number }): void {
-  let low = from;
-  let high = guards.length;
-  while (low < high) {
-    const middle = (low + high) >> 1;
-    if (guards[middle]!.start <= added.start) low = middle + 1;
-    else high = middle;
+function parenthesisDepths(text: string): Int32Array {
+  const depths = new Int32Array(text.length + 1);
+  for (let at = 0; at < text.length; at += 1) {
+    const char = text.charCodeAt(at);
+    depths[at + 1] = char === 0x28 ? depths[at]! + 1 : char === 0x29 ? Math.max(0, depths[at]! - 1) : depths[at]!;
   }
-  const before = guards[low - 1];
-  if (low > from && before !== undefined && before.end >= added.end) return;
-  if (low === guards.length) guards.push(added);
-  else guards.splice(low, 0, added);
+  return depths;
 }
 
-/** For each offset of `text`, how many naming words ({@link CAPITAL_WORD_RE}) start before it. */
+/** For each offset of `text`, how many naming words ({@link CAPITAL_WORD_RE} but not {@link NOT_NAMING_RE}) start before it. */
 function namingWordCounts(text: string): Int32Array {
   const starts = new Uint8Array(text.length + 1);
   for (const match of text.matchAll(CAPITAL_WORD_RE)) {
@@ -268,18 +266,20 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
   walkScannedInlines(document, (inline, place) => {
     const scanned = assembleInline(inline, index, options);
     const { text } = scanned;
-    // The parentheticals citations of this document were read past, outermost only, ascending and disjoint, and the
-    // first that may still hold a reference found later (#1824). A reference inside one after a word naming a document
-    // or person ("(under the Credit Agreement, see Section 1.01)") may be that document's, so it stays text.
+    // The parentheticals read into after a citation of this document outside any parentheses, ascending and disjoint,
+    // and the first that may still hold a reference found later (#1824). A reference inside one that holds a word that
+    // may name a document or person ("(under the Credit Agreement, see Section 1.01)", "(see Section 1.01 under the
+    // credit agreement)") may be that document's, so it stays text.
     const guards: Array<{ start: number; end: number }> = [];
     let guard = 0;
     let naming: Int32Array | undefined;
+    let depths: Int32Array | undefined;
     WORD_RE.lastIndex = 0;
     for (let match = WORD_RE.exec(text); match; match = WORD_RE.exec(text)) {
       while (guard < guards.length && guards[guard]!.end <= match.index) guard += 1;
       const within = guard < guards.length && guards[guard]!.start < match.index ? guards[guard]! : undefined;
       naming ??= within ? namingWordCounts(text) : undefined;
-      const inNamedContext = within !== undefined && naming![match.index]! > naming![within.start]!;
+      const inNamedContext = within !== undefined && naming![within.end]! > naming![within.start]!;
       const word = match[1]!;
       const lower = word.toLowerCase();
       const plural = lower.endsWith('s');
@@ -344,7 +344,12 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
         last = member;
       }
       const otherDocument = inNamedContext || namesOtherDocument(text, end);
-      if (!otherDocument) for (const parenthetical of parentheticals) addGuard(guards, guard, parenthetical);
+      // Only a citation outside any parentheses has its parentheticals read into: one inside a parenthetical may sit in
+      // another document's context opened before it ("(under the Credit Agreement, see Article II (subject to Section
+      // 1.01))"). Such parentheticals follow every guard already taken, so the guards stay ascending.
+      if (!otherDocument && parentheticals.length > 0) depths ??= parenthesisDepths(text);
+      const readsInto = !otherDocument && parentheticals.length > 0 && depths![match.index] === 0;
+      if (readsInto) guards.push(...parentheticals);
       const line = lineOfOffset(scanned, match.index);
       found.push({
         scanned,
@@ -362,7 +367,7 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
       // A citation of another document is passed whole: a reference in its parenthetical or after its repeated label
       // names that document too ("Section 2.01 (see Section 1.01) of the Credit Agreement"). Otherwise the scan resumes
       // before the first parenthetical or repeated label, so the references in them are found with their own "of".
-      WORD_RE.lastIndex = otherDocument ? end : Math.min(ownEnd ?? end, parentheticalStart ?? end);
+      WORD_RE.lastIndex = otherDocument ? end : Math.min(ownEnd ?? end, readsInto ? parentheticalStart ?? end : end);
     }
   });
   return found;

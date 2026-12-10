@@ -143,8 +143,8 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
         '{% xref to="s-2-01" /%}, 2.02 to 3.01 apply; {% xref to="s-2-01" /%} and 2 other parties; {% xref to="s-2-01" /%} or 409A; Article {% xref to="art-2" number="bare" /%} and 2.01.',
       );
       // A number with a unit after it is a quantity, not a Section.
-      expect(linked('Under Section 2.01 and 2.02 percent is withheld; Section 2.01 and 2.02% apply; Section 2.01 or 2.02 million shares.')).toBe(
-        'Under {% xref to="s-2-01" /%} and 2.02 percent is withheld; {% xref to="s-2-01" /%} and 2.02% apply; {% xref to="s-2-01" /%} or 2.02 million shares.',
+      expect(linked('Under Section 2.01 and 2.02 percent is withheld; Section 2.01 and 2.02% apply; Section 2.01 or 2.02 million shares; Section 2.01 and 2.02 bps are added.')).toBe(
+        'Under {% xref to="s-2-01" /%} and 2.02 percent is withheld; {% xref to="s-2-01" /%} and 2.02% apply; {% xref to="s-2-01" /%} or 2.02 million shares; {% xref to="s-2-01" /%} and 2.02 bps are added.',
       );
       const created = await buildsAsTyped(agreement(['Under Section 2.01 or 2.02; as set out in Section 2.01(a)(i), 2.01(a)(ii) or 2.02(a)(i); Article II or III.']));
       expect(await referenceFields(created.docx)).toEqual([['s_2_01', 'Section 2.01'], ['s_2_02', '2.02'], ['s_2_01', 'Section 2.01'], ['s_2_01', '2.01'], ['s_2_02', '2.02'], ['art_2', 'II'], ['art_3', 'III']]);
@@ -179,10 +179,17 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
       expect(linked('Sections 2.01 (subject to Section 1.01) and 2.02 apply.')).toBe(
         '{% xref to="s-2-01" number="bare" label="Sections" /%} (subject to {% xref to="s-1-01" /%}) and {% xref to="s-2-02" number="bare" /%} apply.',
       );
-      // An inner reference after a word that may name another document or person in the parenthetical ("the Credit
-      // Agreement") stays text; "this Agreement" is this document.
+      // An inner reference in a parenthetical that holds a word that may name another document or person, before or
+      // after it ("the Credit Agreement", "the credit agreement"), stays text; "this Agreement" is this document.
       expect(linked('Article II (under the Credit Agreement, see Section 1.01) applies; Article II (as defined in this Agreement, see Section 1.01) applies.')).toBe(
         'Article {% xref to="art-2" number="bare" /%} (under the Credit Agreement, see Section 1.01) applies; Article {% xref to="art-2" number="bare" /%} (as defined in this Agreement, see {% xref to="s-1-01" /%}) applies.',
+      );
+      expect(linked('Article II (see Section 1.01 under the Credit Agreement) applies; Article II (under the credit agreement (see Section 1.01)) applies.')).toBe(
+        'Article {% xref to="art-2" number="bare" /%} (see Section 1.01 under the Credit Agreement) applies; Article {% xref to="art-2" number="bare" /%} (under the credit agreement (see Section 1.01)) applies.',
+      );
+      // A citation inside a parenthetical is not read into: the parenthetical around it may name another document.
+      expect(linked('(under the Credit Agreement, see Article II (subject to Section 1.01)) applies.')).toBe(
+        '(under the Credit Agreement, see Article {% xref to="art-2" number="bare" /%} (subject to Section 1.01)) applies.',
       );
       // An inner reference that names another document itself stays text; the outer one is linked.
       expect(linked('Article II (other than Section 1.01 of the Credit Agreement) applies; Section 2.01 (subject to Sections 1.01 and 1.02, both of the Credit Agreement) applies.')).toBe(
@@ -202,13 +209,14 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
       expect(linked('Any waiver of Sections 2.01, 2.02, 3.01(e) and 3.02, each of the Parties hereby agrees.')).toBe(
         'Any waiver of {% xref to="s-2-01" number="bare" label="Sections" /%}, {% xref to="s-2-02" number="bare" /%}, {% xref to="s-3-01" number="bare" suffix="(e)" /%} and {% xref to="s-3-02" number="bare" /%}, each of the Parties hereby agrees.',
       );
-      // A pronoun or the parties after the sharing word's "of" name no document.
-      expect(linked('Sections 2.01 and 2.02, each of which survives; Sections 1.01 and 3.01, any of them; Section 3.02, all of the other parties hereto agree; Section 2.01, either of such Parties; Sections 2.01 and 2.02, each of these, survive.')).toBe(
-        '{% xref to="s-2-01" number="bare" label="Sections" /%} and {% xref to="s-2-02" number="bare" /%}, each of which survives; {% xref to="s-1-01" number="bare" label="Sections" /%} and {% xref to="s-3-01" number="bare" /%}, any of them; {% xref to="s-3-02" /%}, all of the other parties hereto agree; {% xref to="s-2-01" /%}, either of such Parties; {% xref to="s-2-01" number="bare" label="Sections" /%} and {% xref to="s-2-02" number="bare" /%}, each of these, survive.',
+      // A pronoun that names the references or persons, or the parties ending the phrase, after the sharing word's "of"
+      // name no document.
+      expect(linked('Sections 2.01 and 2.02, each of which survives; Sections 1.01 and 3.01, any of whom; Section 3.02, all of the other parties hereto agree; Section 2.01, either of such Parties.')).toBe(
+        '{% xref to="s-2-01" number="bare" label="Sections" /%} and {% xref to="s-2-02" number="bare" /%}, each of which survives; {% xref to="s-1-01" number="bare" label="Sections" /%} and {% xref to="s-3-01" number="bare" /%}, any of whom; {% xref to="s-3-02" /%}, all of the other parties hereto agree; {% xref to="s-2-01" /%}, either of such Parties.',
       );
       // Anything else after "both of", "each of", "respectively, of" names a document, as #1820 read it: a document, a
       // possessive of the parties, a capitalised word after "Party", "thereof".
-      const external = "Sections 1.01 and 2.01, both of the Credit Agreement, survive; Sections 1.01 and 2.01, each of the Credit Agreement; Sections 1.01 and 2.01, respectively, of the Credit Agreement; Sections 1.01 and 2.01, each of the Parties' Credit Agreements; Sections 1.01 and 2.01, each of the Party Agreements; Sections 1.01 and 2.01, all of Buyer and Seller; Sections 1.01 and 2.01, each of these agreements, survive; Sections 1.01 and 2.01, each of those Credit Agreements; Sections 1.01 and 2.01 thereof.";
+      const external = "Sections 1.01 and 2.01, both of the Credit Agreement, survive; Sections 1.01 and 2.01, each of the Credit Agreement; Sections 1.01 and 2.01, respectively, of the Credit Agreement; Sections 1.01 and 2.01, each of the Parties' Credit Agreements; Sections 1.01 and 2.01, each of the Party Agreements; Sections 1.01 and 2.01, all of Buyer and Seller; Sections 1.01 and 2.01, each of these agreements, survive; Sections 1.01 and 2.01, each of those Credit Agreements; Sections 1.01 and 2.01, any of them; Sections 1.01 and 2.01, each of these, survive; Sections 1.01 and 2.01, respectively, of these; Sections 1.01 and 2.01, respectively, of which; Sections 1.01 and 2.01, both of the third party supply agreements; Sections 1.01 and 2.01 thereof.";
       expect(linked(external)).toBe(external);
       const created = await buildsAsTyped(agreement(['Any waiver of Sections 2.01, 2.02, 3.01(e) and 3.02, each of the Parties hereby agrees.', '', external]));
       expect((await referenceFields(created.docx)).map(([, shown]) => shown)).toEqual(['2.01', '2.02', '3.01', '3.02']);
