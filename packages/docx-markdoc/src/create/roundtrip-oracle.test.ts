@@ -549,6 +549,11 @@ describe('Traceability: independent round-trip oracle for created documents', ()
       expect(comparePdfWords(rowSource('Alpha Beta +'), ['Alpha Beta +'], undefined, { wordBoxes: [[at('Alpha', 72, 102.684, 83.384, 94.484), at('Beta', 160, 184.684, 83.384, 94.484), at('+', 162, 194, 83.384, 94.484)]] })).toMatchObject({ passed: false, unplacedGlyphs: [{ words: 'Alpha Beta +' }] });
       expect(comparePdfWords(rowSource('Alpha Beta +'), ['Alpha Beta +'], undefined, { wordBoxes: [[at('Alpha', 72, 102.684, 83.384, 94.484), at('Beta', 160, 184.684, 83.384, 94.484), at('+', 184.684, 191, 83.384, 94.484)]] })).toMatchObject({ passed: false, unplacedGlyphs: [{ words: 'Alpha Beta +' }] });
       expect(comparePdfWords(rowSource('Alpha Beta +'), ['Alpha Beta +'], undefined, { wordBoxes: [[at('Alpha', 72, 102.684, 83.384, 94.484), at('Beta', 160, 184.684, 83.384, 94.484), at('+', 188, 194, 83.384, 94.484)]] })).toMatchObject({ passed: true, unplacedGlyphs: [], knownGenerated: { movedGlyphs: [] } });
+      // ...and one whose glyph box lies on another printed row, even with the raw text matching the source (review
+      // shape for #1819); a raised glyph that still reaches the row is not.
+      const twoRows: SourceProjection = { body: [{ text: 'Start End' }, { text: 'Alpha Beta +' }], footers: [null] };
+      expect(comparePdfWords(twoRows, ['Start End\nAlpha Beta +'], undefined, { wordBoxes: [[at('Start', 0, 30, 0, 10), at('End', 60, 80, 0, 10), at('Alpha', 0, 30, 20, 30), at('Beta', 40, 70, 20, 30), at('+', 40, 46, 0, 10)]] })).toMatchObject({ passed: false, unplacedGlyphs: [{ words: 'Alpha Beta +' }] });
+      expect(comparePdfWords(rowSource('Alpha Beta +'), ['Alpha Beta +'], undefined, { wordBoxes: [[at('Alpha', 0, 30, 20, 30), at('Beta', 40, 70, 20, 30), at('+', 75, 80, 16, 24)]] })).toMatchObject({ passed: true, unplacedGlyphs: [] });
       // A raw word read whole over several boxes (a justified line exported without space glyphs, as in real
       // LibreOffice renders) stays one word: the glyph moves around it, and the word is compared as the raw text reads
       // it, as on main.

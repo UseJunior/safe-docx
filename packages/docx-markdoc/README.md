@@ -1021,8 +1021,9 @@ package, determinism, read-back and brownfield-import checks:
   of the taller box beside it on each side where it lands (a glyph touching a word
   belongs to that word). A line whose glyph boxes show another order than
   the raw text on the row of its last word (a glyph before that word,
-  trailing glyphs in the other order, or a glyph against the token before
-  it with no space's gap) but cannot be placed so is listed
+  trailing glyphs in the other order, a glyph against the token before it
+  with no space's gap, or a glyph printed on another row) but cannot be
+  placed so is listed
   under `unplacedGlyphs`, and the check fails. The line keeps
   any space at either end, and the certificate
   lists it under `knownGenerated.movedGlyphs`. Every other line is read as
