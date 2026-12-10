@@ -1286,15 +1286,19 @@ package, determinism, read-back and brownfield-import checks:
   page's still fails. When no reading passes and the footnote areas stopped
   spelling the notes partway (LibreOffice can leave one paragraph of a long
   note out of the PDF, #1837), the result is one more reading that resumes at
-  a later note: at a note's number that opens a raw line and spells at least
-  three of that note's words, or the rest of the page, together with the
-  words right before it that spell the note words right before it. Every
-  later foot area is read as before, so the body after the gap still aligns,
-  and the note words no area holds are listed by note under
-  `footnoteMismatches`, as are the area tokens no note holds (a changed word
-  shows as both). Words before an area's first such run stay body words, so
-  body text is never read as a note, and the reading never passes once it has
-  resumed. The certificate's `pdf.words.limitations` states what the comparison cannot
+  a later note. A page's area is then read as runs that each spell the note
+  words exactly: from a note's number that opens a raw line and spells at
+  least three words of its note (with the words right before it that spell
+  the rest of the note before), from a paragraph of the note being read that
+  runs to the page end, or from the next note words. Between runs there may
+  be tokens no run takes, at most as many as the note words skipped there (a
+  changed word); where there are none, the skipped words must open a
+  paragraph, as LibreOffice drops whole ones. Every later foot area is read as
+  before, so the body after the gap still aligns, and the note words no area
+  holds are listed by note under `footnoteMismatches`, as are the area tokens
+  no note holds (a changed word shows as both). Body text that does not spell
+  note words in this way stays body text, a body too different to align is
+  still over budget, and the reading never passes once it has resumed. The certificate's `pdf.words.limitations` states what the comparison cannot
   catch.
 - **Footnotes.** Each note read back from `word/footnotes.xml`, and where
   its reference sits, must match the source, with a negative control. The

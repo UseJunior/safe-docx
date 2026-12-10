@@ -850,9 +850,26 @@ describe('Traceability: footnotes in created documents', () => {
       const stray = comparePdfWords(source, [page1(`${area(1, ['second'])}\n${area(2)}`, 'Alpha clause1\napplies.\nBeta clause2\napplies.\nstray body words'), page2(area(3))]);
       expect(stray).toMatchObject({ passed: false, missing: [], unexplainedExtra: [{ words: 'stray body words' }], footnoteMismatches: [lost(1, 1, note(1, 'second'))] });
       expect(stray.knownGenerated.footnoteAreas[0]).not.toContain('stray');
-      // A body too different to align is still over budget.
+      // A body line that spells the opening words of the lost paragraph stays a body word: the words a run skips
+      // with nothing in their place must open a paragraph, as LibreOffice drops whole ones.
+      const opening = comparePdfWords(source, [split[0]!, page2(`${note(2, 'third')}\n${area(3)}`, 'Gamma clause3\napplies.\nNote 2 second words')]);
+      expect(opening).toMatchObject({ passed: false, alignment: 'complete', missing: [], unexplainedExtra: [{ words: 'Note 2 second words' }] });
+      expect(opening.footnoteMismatches).toEqual([lost(2, 1, note(2, 'second'))]);
+      // A body too different to align is still over budget, also when a body line opening it spells a note's start.
       const junk = Array.from({ length: 2200 }, (_, index) => `junk${index}`).join(' ');
       expect(comparePdfWords(source, [page1(`${area(1, ['second'])}\n${area(2)}`), page2(area(3), junk)])).toMatchObject({ passed: false, alignment: 'over-budget' });
+      const imitation = comparePdfWords(source, [page1(`${area(1, ['second'])}\n${area(2)}`), page2(area(3, ['second']), `Gamma clause3\napplies.\n3\nNote 3 first words\n${junk}`)]);
+      expect(imitation).toMatchObject({ passed: false, alignment: 'over-budget' });
+      expect(imitation.footnoteMismatches).toEqual([lost(1, 1, note(1, 'second')), lost(3, 2, note(3, 'second'))]);
+
+      // A page holding nothing but the rest of a note that lost a paragraph is read as a foot area, and a note lost
+      // whole is reported on the page of its reference.
+      const short = projectSourceText(['Alpha{% fnref id="a" /%}.', '', 'Beta{% fnref id="b" /%}.', '', '{% footnote id="a" %}', 'first stable words', '', 'lost paragraph', '', 'tail words remain', '', 'final lines survive', '{% /footnote %}', '', '{% footnote id="b" %}red green blue{% /footnote %}'].join('\n'));
+      const continued = comparePdfWords(short, ['Alpha1.\n1 first stable words\n', 'tail words remain\n', 'Beta2.\nfinal lines survive\n2 red green blue\n']);
+      expect(continued).toMatchObject({ passed: false, missing: [], unexplainedExtra: [], knownGenerated: { footnoteAreas: ['1 first stable words', 'tail words remain', 'final lines survive 2 red green blue'] } });
+      expect(continued.footnoteMismatches).toEqual([lost(1, 1, 'lost paragraph')]);
+      const wholeLater = comparePdfWords(short, ['Alpha1.\n1 first stable words\nlost paragraph\ntail words remain\nfinal lines survive\n', 'Beta2.\n']);
+      expect(wholeLater.footnoteMismatches).toEqual([lost(2, 2, '2 red green blue')]);
     },
   );
 });

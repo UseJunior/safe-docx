@@ -1775,7 +1775,8 @@ its read-back, round-trip and PDF checks.
 - **WHEN** the PDF words are compared with the source
 - **THEN** the comparison SHALL fail and report, under `footnoteMismatches`, that paragraph's words as not in the page foot areas, by note and by the page where the note words before it were found, and nothing else
 - **AND** it SHALL keep reading every later note from its page's foot area, so the body words align (`alignment: complete`) and none is reported missing or extra
-- **AND** a changed word in a later note SHALL still be reported, as the word lost and the word in its place; a note dropped entirely, with no deferral to the next page, SHALL still be reported whole; body text SHALL stay body words and never be read as a note; and a body too different to align SHALL still be `over-budget`
+- **AND** a changed word in a later note SHALL still be reported, as the word lost and the word in its place; a note dropped entirely, with no deferral to the next page, SHALL still be reported whole, on the page of its reference; a body line that spells the opening words of the lost paragraph SHALL stay an extra body word; and a body too different to align SHALL still be `over-budget`, also when a body line before it spells the start of a note
+- **AND** a page holding nothing but the rest of a note that lost a paragraph SHALL be read as a foot area
 - **AND** a real LibreOffice PDF that lost a note paragraph SHALL refuse with `CREATION_PDF_WORDS_MISMATCH` naming the note, and under `--pdf-words warn` SHALL publish with that paragraph listed in the warning and every contents page number cached and verified
 
 #### Scenario: [SDX-MDOC-FOOTNOTE-08] every footnote reference in the source is placed in the DOCX
