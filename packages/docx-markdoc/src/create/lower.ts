@@ -22,8 +22,9 @@ import {
   type CreationProfile,
 } from './profile.js';
 import { keepsPreviousWithNext, type KeepNextBlockKind } from './keep-next-rules.js';
-import { HEADING_CLAUSE_ILVL, RUN_IN_NUM_ID_PREFIX } from './list-numbering.js';
+import { HEADING_CLAUSE_ILVL, RUN_IN_NUM_ID_PREFIX, legalHeadingNumber, roman } from './list-numbering.js';
 import { CreationTheme, creationPlugins } from './theme.js';
+import { readLiteralHeadingNumbers } from './heading-literals.js';
 import { findBareReferenceText, resolveBareReferences, type BareCrossReference } from './bare-references.js';
 import { applyCreationNotes, noteRendering, sourceHasNotes, stripCreationNotes, type AppliedNotes, type CreationNotesOptions, type CreationNotesSettings } from './notes.js';
 import { CreationErrorCollector } from './creation-errors.js';
@@ -355,15 +356,6 @@ function letters(n: number): string {
   return String.fromCharCode(97 + ((n - 1) % 26)).repeat(Math.floor((n - 1) / 26) + 1);
 }
 
-function roman(n: number): string {
-  const table: Array<[number, string]> = [[1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'], [100, 'c'], [90, 'xc'], [50, 'l'], [40, 'xl'], [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i']];
-  let out = '';
-  for (const [value, symbol] of table) {
-    while (n >= value) { out += symbol; n -= value; }
-  }
-  return out;
-}
-
 /**
  * What a cross-reference to a paragraph of the heading definition shows:
  * "ARTICLE II", "Section 2.06", and a clause in full as "Section 2.06(b)(ii)",
@@ -375,8 +367,8 @@ function roman(n: number): string {
  */
 function headingReferenceText(values: readonly number[], ilvl: number, sectionNumbered: boolean): { full: string; paragraph: string; bare: string; parts: Array<{ level: number; text: string }> } {
   const numbers = [
-    roman(values[0]!).toUpperCase(),
-    `${values[0]}.${String(values[1]).padStart(2, '0')}`,
+    legalHeadingNumber(values, 0),
+    legalHeadingNumber(values, 1),
     `(${letters(values[2]!)})`,
     `(${roman(values[3]!)})`,
     `(${letters(values[4]!).toUpperCase()})`,
@@ -844,13 +836,18 @@ function collectBlockSequenceErrors(children: MarkdocNode[], errors: CreationErr
  *
  * @see https://github.com/UseJunior/safe-docx/issues/1162
  */
-export function lowerCreationMarkdoc(source: string, profileInput?: unknown, notesOptions: CreationNotesOptions = {}, options: CreationLoweringOptions = {}): CreationLowering {
+export function lowerCreationMarkdoc(rawSource: string, profileInput?: unknown, notesOptions: CreationNotesOptions = {}, options: CreationLoweringOptions = {}): CreationLowering {
   const profile = resolveCreationProfile(profileInput);
   // Every check records its errors and the next one runs, so one run reports them all (#1746); nothing
   // renders until all have passed. A check that needs what an earlier error broke does not run, and the
   // error says so.
   const errors = new CreationErrorCollector();
-  errors.check(() => checkCreationSourceCharacters(source));
+  errors.check(() => checkCreationSourceCharacters(rawSource));
+  // Literal heading numbers (#1798) are removed first, so everything below reads the heading text alone; a number
+  // that is not its heading's is reported only when the rest of the source has no error, as before (#1746).
+  // When they cannot be read at all, that is reported and the rest is checked on the source as written.
+  const literals = errors.attempt(() => readLiteralHeadingNumbers(rawSource));
+  const source = literals?.source ?? rawSource;
   let ast = Markdoc.parse(source);
   const { frontmatter, failedKeys } = readCreationFrontmatter(ast.attributes.frontmatter as string | undefined, errors);
   if (failedKeys.has('fill-ins')) errors.notRun(FILL_INS_NOT_RUN);
@@ -893,6 +890,7 @@ export function lowerCreationMarkdoc(source: string, profileInput?: unknown, not
     labelBreakLevels: HEADING_FORMAT_LEVELS.filter((level) => profile.headingFormats?.[level]?.labelBreak === 'line'),
   }, errors);
   collectBlockSequenceErrors(ast.children, errors, refusedBlocks);
+  if (!errors.failed && notes !== undefined && literals?.mismatch) errors.add(literals.mismatch);
   if (errors.failed || notes === undefined) return failed();
   normalizeSoftBreaks(ast);
   trimAnnotationSpace(ast);
