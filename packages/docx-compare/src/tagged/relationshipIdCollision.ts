@@ -269,13 +269,23 @@ async function ensureContentType(
   resultArchive.setFile(CONTENT_TYPES_PATH, serializer.serializeToString(resultDoc));
 }
 
-/** Pick a package part path that is free in `resultArchive`. */
+/**
+ * Whether `resultArchive` holds an entry whose part name matches `partPath`
+ * ignoring ASCII case, as part names compare: a case-variant entry occupies
+ * the name too, and landing beside it would leave two equivalent parts (#1676).
+ */
+function occupiedIgnoringCase(resultArchive: DocxArchive, partPath: string): boolean {
+  const lower = partPath.toLowerCase();
+  return resultArchive.listFiles().some((entry) => entry.toLowerCase() === lower);
+}
+
+/** Pick a package part path that is free in `resultArchive`, ignoring ASCII case. */
 function allocatePartPath(resultArchive: DocxArchive, partPath: string): string {
   const extension = posix.extname(partPath);
   const stem = partPath.slice(0, partPath.length - extension.length);
   for (let ordinal = 1; ; ordinal++) {
     const candidate = `${stem}_merged${ordinal}${extension}`;
-    if (!resultArchive.hasFile(candidate)) return candidate;
+    if (!occupiedIgnoringCase(resultArchive, candidate)) return candidate;
   }
 }
 
@@ -317,7 +327,7 @@ async function copyPartClosure(
   const reused = existing !== null && existing.length === bytes.length &&
     existing.every((byte, index) => byte === bytes[index]) &&
     await payloads.source.closureOf(partPath) === await payloads.result.closureOf(partPath);
-  if (existing === null) {
+  if (existing === null && !occupiedIgnoringCase(resultArchive, partPath)) {
     resultArchive.setFile(partPath, bytes);
     await ensureContentType(sourceArchive, resultArchive, partPath);
   } else if (!reused) {
