@@ -636,6 +636,10 @@ describe('Traceability: pull brings Word edits on a create output back into its 
       expect(held.pulledSource).toContain('the charges we bill for the work');
       // A paragraph inside a text box is named on its own, not as part of the paragraph that holds the text box.
       const boxed: Surgery = { document: (xml) => once(xml, '>Dear Client:</w:t></w:r>', `>Dear Client:</w:t></w:r><w:r><w:pict><v:shape xmlns:v="urn:schemas-microsoft-com:vml"><v:textbox><w:txbxContent><w:p><w:r><w:t>Boxed</w:t></w:r>${inline}</w:p></w:txbxContent></v:textbox></v:shape></w:pict></w:r>`) };
+      // The text box's equation holds no edit in the paragraph around it: that wording change still applies.
+      const boxedReworded = await pullCreationEdits({ source: LETTER, base, edited: await edit(base.docx, all(boxed, { document: (xml) => once(xml, '>Dear Client:<', '>Dear Customer:<') })) });
+      expect(boxedReworded.complete).toBe(false);
+      expect(boxedReworded.diagnostics.filter((diagnostic) => diagnostic.line === lineOf(LETTER, 'Dear Client:')).map((diagnostic) => diagnostic.code)).not.toContain('PULL_UNSUPPORTED_CONTENT');
       const boxedMessage = (await pullCreationEdits({ source: LETTER, base, edited: await edit(base.docx, boxed) })).diagnostics.find((diagnostic) => diagnostic.message.includes('equation'))?.message;
       expect(boxedMessage).toContain('"x=2" in the paragraph "Boxed"');
       // The unedited build holds no equation and pulls clean.

@@ -344,6 +344,18 @@ export function fieldPlacement(paragraph: Pick<PullParagraph, 'crossReferences' 
   return [...paragraph.crossReferences.map((reference) => `${reference.offset}:${reference.instruction}`), ...paragraph.fieldPositions].join('+');
 }
 
+/** The outermost equations a paragraph holds itself, not those of a paragraph nested in it (a text box's). */
+function ownEquations(element: Element): number {
+  let count = 0;
+  for (const node of Array.from(element.childNodes)) {
+    if (node.nodeType !== 1) continue;
+    const inner = node as Element;
+    if (inner.namespaceURI === M && inner.localName === 'oMath') count += 1;
+    else if (!(inner.namespaceURI === W && inner.localName === 'p')) count += ownEquations(inner);
+  }
+  return count;
+}
+
 /** Read one paragraph: its read-back text, the formatting of each character and its properties. */
 function readParagraph(paragraph: Element, inTableCell: boolean): PullParagraph {
   const formats: string[] = [];
@@ -399,7 +411,7 @@ function readParagraph(paragraph: Element, inTableCell: boolean): PullParagraph 
   const alignment = alignmentOf(pPr);
   const jc = child(pPr, 'jc');
   const alignmentValue = jc ? attr(jc, 'val') ?? undefined : undefined;
-  const equations = paragraph.getElementsByTagNameNS(M, 'oMath').length;
+  const equations = ownEquations(paragraph);
   return {
     ...(equations > 0 ? { equations } : {}),
     text,
