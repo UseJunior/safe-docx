@@ -4,9 +4,10 @@
 
 Every indent of the paragraph-layout vocabulary SHALL take one closed list
 of inch values, `0.25` to `6.5` in steps of `0.25`: `indent-left`,
-`indent-first` and `indent-hanging` on `{% paragraph-layout %}`, and
+`indent-first` and `indent-hanging` on `{% paragraph-layout %}`,
 `indentLeftIn`, `indentFirstIn` and `indentHangingIn` in the style
-profile's `paragraphStyles` and `headingFormats`. The list SHALL be defined
+profile's `paragraphStyles`, and `indentLeftIn` and `indentFirstIn` in its
+`headingFormats`. The list SHALL be defined
 once and read by the tag's checks, the profile's checks, `pull` and
 `create --help`, so the paths cannot take different values. `6.5` inches is
 the text width of a Letter page with the default 1-inch margins, so a
@@ -26,6 +27,13 @@ output, the message naming the indents, where the line would start and the
 text width. The hanging indent SHALL still be no larger than the left
 indent.
 
+The text-width rule is geometric: it guarantees each line some width, not
+that every word fits on a line of it. A column narrower than a word makes
+the renderer split the word across lines, so the PDF text no longer holds
+it; the PDF check SHALL then refuse the build (`CREATION_PDF_FAILED` or
+`CREATION_PDF_WORDS_MISMATCH`) and publish nothing, as for any other text
+the PDF loses.
+
 #### Scenario: [SDX-MDOC-WIDEINDENT-01] a 3.5-inch left and hanging indent sets a signature column and is verified
 - **GIVEN** a source whose buyer block is `{% paragraph-layout indent-left="3.5" indent-hanging="3.5" %}BUYER:<TAB>…{% /paragraph-layout %}` and whose seller block is in a profile style with `"indentLeftIn": 3.5, "indentHangingIn": 3.5`, each with a party name that wraps past the right margin
 - **WHEN** the source is created
@@ -38,6 +46,7 @@ indent.
 - **WHEN** each is created or its profile resolved
 - **THEN** each source SHALL fail before any output with `INVALID_PARAGRAPH_LAYOUT` and each profile with `INVALID_CREATION_PROFILE`, the text-width messages naming where the line would start and the text width
 - **AND** `indent-left="6.25"` under the default margins and `indent-left="6.5" indent-hanging="6.5"` with `"marginsIn": 0.75` SHALL be created with a passing certificate
+- **AND** rendered to PDF, a paragraph whose quarter-inch column at `indent-left="6.25"` is narrower than its words SHALL fail the PDF check with `CREATION_PDF_FAILED` or `CREATION_PDF_WORDS_MISMATCH` and publish no output
 
 #### Scenario: [SDX-MDOC-WIDEINDENT-03] pull writes a wide indent back
 - **GIVEN** a created paragraph in `{% paragraph-layout indent-left="3.5" indent-hanging="3.5" %}` whose every word is retyped in Word

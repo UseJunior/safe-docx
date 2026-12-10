@@ -244,6 +244,12 @@ describe('Traceability: indents up to the text width on created paragraph layout
       expect(Math.abs(name.xMin - 324)).toBeLessThan(2);
       expect(name.yMin - by.yMin).toBeGreaterThan(0);
       expect(name.yMin - by.yMin).toBeLessThan(20);
+
+      // The width rule is geometric: a quarter-inch column at 6.25 splits its words, and the PDF word check refuses the build.
+      await writeFile(path.join(dir, 'narrow.mdoc'), layout('indent-left="6.25"').replace(`PARTY:${TAB}Sample Name`, 'Manufacturing Acquisition Company.'));
+      const narrow = await failure(() => runCreateCommand([path.join(dir, 'narrow.mdoc'), path.join(dir, 'narrow-out'), '--require-pdf']));
+      expect(narrow?.code).toMatch(/^CREATION_PDF_(?:FAILED|WORDS_MISMATCH)$/u);
+      expect(existsSync(path.join(dir, 'narrow-out', 'narrow.docx'))).toBe(false);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

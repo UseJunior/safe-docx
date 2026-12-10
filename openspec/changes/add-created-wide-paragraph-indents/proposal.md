@@ -3,7 +3,7 @@
 ## Why
 `indent-left`, `indent-first` and `indent-hanging` stopped at 2 inches, in
 `{% paragraph-layout %}` and in the style profile's `paragraphStyles` and
-`headingFormats`. The traditional signature page puts the party label at the
+`headingFormats` (which take `indentLeftIn` and `indentFirstIn` only). The traditional signature page puts the party label at the
 margin and the party's lines in a column at 3.5 inches. A 3.5-inch left
 indent with a 3.5-inch hanging indent lets a long party name wrap inside that
 column; under the 2-inch cap every later line needed a leading TAB, and a
@@ -27,6 +27,10 @@ long name wrapped back to the margin unless it was broken by hand
   closed; the text-width rule stops a zero- or negative-width paragraph on a
   page with wider margins, and with the default margins it rejects `6.5`
   itself, which would leave no room for text.
+- The rule is geometric. A column narrower than a word (a quarter inch at
+  `indent-left="6.25"`) makes the renderer split the word, and the PDF word
+  check refuses the build, as it does for any text the PDF loses; there is
+  no universal minimum column, since the limit depends on the words.
 - The hanging indent is still no larger than the left indent, and
   `indent-first` still cannot be combined with `indent-hanging`.
 - Indent errors name the list in words (`0.25 to 6.5 in steps of 0.25`)

@@ -1434,7 +1434,11 @@ such as an unclosed tag, and headings below `###`.
   which is 8.5 inches less twice the profile's `marginsIn` (6.5 with the
   default 1-inch margins, so `6.25` is the widest indent there). An indent
   that reaches the margin fails with `INVALID_PARAGRAPH_LAYOUT` before any
-  output. Numbers may be quoted or not (`indent-left=0.5`). Each paragraph
+  output. The rule only guarantees each line some width: a column narrower
+  than a word, such as the quarter inch `indent-left="6.25"` leaves, makes
+  the renderer split the word across lines, and the PDF word check then
+  refuses the build (`CREATION_PDF_FAILED` or `CREATION_PDF_WORDS_MISMATCH`)
+  and publishes nothing. Numbers may be quoted or not (`indent-left=0.5`). Each paragraph
   inside the tag gets the same layout, and the tag holds what
   `{% center %}` holds, line breaks included:
 
