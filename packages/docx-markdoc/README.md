@@ -1010,7 +1010,9 @@ package, determinism, read-back and brownfield-import checks:
   font after the rest of its line, so the raw text reads it at the line's
   end. A raw line that ends in tokens holding no letter or digit is read in
   the order of the page's layout line holding exactly the same tokens, with
-  those placed among the others; the certificate lists it under
+  those placed among the others, when no other raw line already reads as that
+  layout line (one layout line for each raw line waiting for it); the line
+  keeps any space at either end, and the certificate lists it under
   `knownGenerated.movedGlyphs`. A changed, missing or extra glyph, or one the
   page shows elsewhere, still fails. A
   word that holds a dash, such as `re-evaluate`, can wrap right after the

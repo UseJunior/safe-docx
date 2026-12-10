@@ -469,6 +469,19 @@ describe('Traceability: independent round-trip oracle for created documents', ()
       expect(comparePdfWords(source, [raw], [layout.replace('800000-PET ➔ Topics', '800000-PET Topics ➔')]).passed).toBe(false);
       // A layout line that differs in any other token is no evidence, so the raw order stands.
       expect(comparePdfWords(source, [raw], [layout.replace('Specific Deal', 'Specific Deals')])).toMatchObject({ passed: false, knownGenerated: { movedGlyphs: [{ page: 1, words: 'Terms Damages and Limitations. ➔', placed: 'Terms ➔ Damages and Limitations.' }] } });
+      // A layout line that another raw line already reads as is cannot be borrowed: here the page's second row shows
+      // "Alpha ( beta" and the first row, drawn "beta Alpha (", reads "Alpha beta (" (a real PDF built for #1819).
+      const rows: SourceProjection = { body: [{ text: 'Alpha ( beta Alpha ( beta' }], footers: [null] };
+      expect(comparePdfWords(rows, ['Alpha beta (\nAlpha ( beta'], ['beta               Alpha   (\n\n\nAlpha   (   beta\n'])).toMatchObject({ passed: false, knownGenerated: { movedGlyphs: [] } });
+      // Two rows that each read their arrow at the end take a layout line each.
+      const twin: SourceProjection = { body: [{ text: 'Alpha ➔ beta Alpha ➔ beta' }], footers: [null] };
+      expect(comparePdfWords(twin, ['Alpha beta ➔\nAlpha beta ➔'], ['Alpha ➔ beta\nAlpha ➔ beta'])).toMatchObject({ passed: true, knownGenerated: { movedGlyphs: [{ page: 1 }, { page: 1 }] } });
+      expect(comparePdfWords(twin, ['Alpha beta ➔\nAlpha beta ➔'], ['Alpha ➔ beta\nAlpha beta ➔']).passed).toBe(false);
+      // A rewritten line keeps the space at its start, which shows a break between words: "re-" then an indented
+      // "evaluate" is two words, not "re-evaluate".
+      const indented: SourceProjection = { body: [{ text: 're-evaluate Gamma ➔ Delta' }], footers: [null] };
+      expect(comparePdfWords(indented, ['re-\n evaluate Gamma Delta ➔'], ['re-\n evaluate Gamma ➔ Delta'])).toMatchObject({ passed: false, knownGenerated: { wrappedHyphens: [] } });
+      expect(comparePdfWords(indented, ['re-\nevaluate Gamma Delta ➔'], ['re-\nevaluate Gamma ➔ Delta'])).toMatchObject({ passed: true, knownGenerated: { wrappedHyphens: [{ page: 1, words: 're- evaluate' }] } });
       // A token holding a letter or digit is never moved.
       const lettered: SourceProjection = { body: [{ text: 'Alpha beta gamma delta.' }], footers: [null] };
       expect(comparePdfWords(lettered, ['beta gamma delta. Alpha\n'], ['Alpha beta gamma delta.\n'])).toMatchObject({ passed: false, knownGenerated: { movedGlyphs: [] } });
