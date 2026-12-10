@@ -9,8 +9,9 @@
   The new link rules below apply only in a paragraph, footnote or note
   anchor that names no other document (a noun such as `agreement`,
   `facility`, a capitalised `Code`, `Plan`, `Terms`, `Exhibit` or
-  `Letter`, or a word in capitals such as `MSA`, not after `this`; a list
-  item is read with its list's lead-in paragraph). A paragraph that does name one is read as before, since the
+  `Letter`, `Notice` or `Schedule`, or a word in capitals such as `MSA`,
+  not after `this`; a list item is read with its list's lead-in paragraph,
+  and every block with the headings above it, the title aside). A paragraph that does name one is read as before, since the
   document may be the citation's wherever it stands.
   - A list after a singular word (`Section 2.01 or 2.02`, `Section
     2.01(a)(i), 2.01(a)(ii) or 2.02(a)(i)`, `Article II or III`) links each

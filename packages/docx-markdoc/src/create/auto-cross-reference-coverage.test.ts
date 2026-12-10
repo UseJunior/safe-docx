@@ -149,6 +149,13 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
         'Prepayment is made under either {% xref to="s-2-01" /%} or 2.02, as applicable, of the Credit Agreement.',
       );
       expect(linked('Under Exhibit A, Section 2.01 or 2.02 shall apply.')).toBe('Under Exhibit A, {% xref to="s-2-01" /%} or 2.02 shall apply.');
+      expect(linked('Under the Disclosure Schedule, Section 2.01 or 2.02 shall apply; under the Privacy Notice, Section 2.01 or 2.02 shall apply.')).toBe(
+        'Under the Disclosure Schedule, {% xref to="s-2-01" /%} or 2.02 shall apply; under the Privacy Notice, {% xref to="s-2-01" /%} or 2.02 shall apply.',
+      );
+      // A heading that names a document, or one above it, sets the document of the blocks under it.
+      const headed = autoCrossReferencedSource(agreement(['### Section 3.03 Provisions of the Credit Agreement.', '', '- Section 2.01 or 2.02 shall apply.', '', 'Section 2.01 or 2.02 shall apply here too.', '', '### Section 3.04 Delivery.', '', 'Section 2.01 or 2.02 shall apply.'])).source;
+      expect(headed).toContain('- {% xref to="s-2-01" /%} or 2.02 shall apply.\n\n{% xref to="s-2-01" /%} or 2.02 shall apply here too.');
+      expect(headed).toContain('{% #s-3-04 %}\n\n{% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%} shall apply.');
       expect(linked('Under Section 2.01 or 2.02 of this Agreement, the Parties shall execute such further documents.')).toBe(
         'Under {% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%} of this Agreement, the Parties shall execute such further documents.',
       );

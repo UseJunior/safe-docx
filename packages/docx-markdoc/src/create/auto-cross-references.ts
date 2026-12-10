@@ -241,10 +241,11 @@ const QUALIFIER_WORDS = new Set(['other', 'than', 'subject', 'to', 'see', 'also'
  * none: a document named anywhere in it may be theirs, before or after them ("Under the Credit Agreement, Section 2.01
  * or 2.02 shall apply"), and there the text is read as before. Nouns that are common words in lower case ("act",
  * "code", "plan", "terms", "documents", "instruments", "certificates") count only capitalised, and so do the names of
- * attachments and letters ("Exhibit A", "the Side Letter"). A word in capitals of two letters or more that is not a
+ * attachments, letters and notices ("Exhibit A", "the Side Letter", "the Disclosure Schedule", "the Privacy Notice"; not
+ * "Schedule 2.01", a reference). A word in capitals of two letters or more that is not a
  * Roman numeral, a reference word or a short function word counts too ("the MSA", "the CREDIT FACILITY").
  */
-const DOCUMENT_NOUN_RE = /(?<![\p{L}\p{M}\p{N}_])(?<!(?<![\p{L}\p{M}\p{N}_])(?:[Tt]his|THIS)[ \t\n\u00A0]+)(?:(?:[Aa]greements?|AGREEMENTS?|[Cc]ontracts?|CONTRACTS?|[Ii]ndentures?|INDENTURES?|[Ss]tatutes?|STATUTES?|[Rr]egulations?|REGULATIONS?|[Ll]eases?|LEASES?|[Cc]harters?|CHARTERS?|[Bb]ylaws|BYLAWS|[Ff]acilit(?:y|ies)|FACILIT(?:Y|IES)|[Tt]reat(?:y|ies)|TREAT(?:Y|IES))|(?:Documents?|DOCUMENTS?|Instruments?|INSTRUMENTS?|Deeds?|DEEDS?|Polic(?:y|ies)|POLIC(?:Y|IES)|Certificates?|CERTIFICATES?|Amendments?|AMENDMENTS?|Conventions?|CONVENTIONS?|Guidelines?|GUIDELINES?|Protocols?|PROTOCOLS?|Acts?|ACTS?|Codes?|CODES?|Plans?|PLANS?|Notes|NOTES|Terms|TERMS|Conditions|CONDITIONS|Rules|RULES|Standards|STANDARDS|Specifications?|SPECIFICATIONS?|Exhibits?|Annex(?:es)?|Appendix|Appendices|Attachments?|Addend(?:um|a)|Riders?|Supplements?|Letters?|Memorand(?:um|a)|Rule|Title|Statements?|Orders?)|(?!(?:[IVXLC]+|SECTIONS?|ARTICLES?|SCHEDULES?|AND|OR|NOR|THE|OF|TO|IN|ON|AT|BY|FOR|AS|IS|ARE|BE|NO|NOT|ANY|ALL|EACH|THIS|THAT|SUCH|WITH|FROM|HEREOF|HEREIN|HERETO|HEREUNDER)(?![\p{L}\p{M}\p{N}]))\p{Lu}{2,})(?![\p{L}\p{M}\p{N}])/u;
+const DOCUMENT_NOUN_RE = /(?<![\p{L}\p{M}\p{N}_])(?<!(?<![\p{L}\p{M}\p{N}_])(?:[Tt]his|THIS)[ \t\n\u00A0]+)(?:(?:[Aa]greements?|AGREEMENTS?|[Cc]ontracts?|CONTRACTS?|[Ii]ndentures?|INDENTURES?|[Ss]tatutes?|STATUTES?|[Rr]egulations?|REGULATIONS?|[Ll]eases?|LEASES?|[Cc]harters?|CHARTERS?|[Bb]ylaws|BYLAWS|[Ff]acilit(?:y|ies)|FACILIT(?:Y|IES)|[Tt]reat(?:y|ies)|TREAT(?:Y|IES))|(?:Documents?|DOCUMENTS?|Instruments?|INSTRUMENTS?|Deeds?|DEEDS?|Polic(?:y|ies)|POLIC(?:Y|IES)|Certificates?|CERTIFICATES?|Amendments?|AMENDMENTS?|Conventions?|CONVENTIONS?|Guidelines?|GUIDELINES?|Protocols?|PROTOCOLS?|Acts?|ACTS?|Codes?|CODES?|Plans?|PLANS?|Notes|NOTES|Terms|TERMS|Conditions|CONDITIONS|Rules|RULES|Standards|STANDARDS|Specifications?|SPECIFICATIONS?|Exhibits?|Annex(?:es)?|Appendix|Appendices|Attachments?|Addend(?:um|a)|Riders?|Supplements?|Letters?|Memorand(?:um|a)|Rule|Title|Statements?|Orders?|Notices?|(?:Schedules?|SCHEDULES?)(?![ \t\n\u00A0]*[\p{N}IVXLC(]))|(?!(?:[IVXLC]+|SECTIONS?|ARTICLES?|SCHEDULES?|AND|OR|NOR|THE|OF|TO|IN|ON|AT|BY|FOR|AS|IS|ARE|BE|NO|NOT|ANY|ALL|EACH|THIS|THAT|SUCH|WITH|FROM|HEREOF|HEREIN|HERETO|HEREUNDER)(?![\p{L}\p{M}\p{N}]))\p{Lu}{2,})(?![\p{L}\p{M}\p{N}])/u;
 
 /** A run of spaces and punctuation, or a word, in a parenthetical; anything else (a digit, a quote) ends the read. */
 const QUALIFIER_TOKEN_RE = /[ \t\n\u00A0,;:()]+|([\p{L}\p{M}]+)/uy;
@@ -279,21 +280,32 @@ function parenthesisDepths(text: string): Int32Array {
 
 
 /**
- * The inline runs of each list whose lead-in names a document (#1824): the paragraph or item text just before the list
- * ("The following provisions of the Credit Agreement survive termination:"). The lead-in may set the document of every
- * item, so the items are read as if they named it.
+ * The inline runs whose context names a document (#1824), so they are read as if they named it: each list whose
+ * lead-in, the paragraph or item text just before it, names one ("The following provisions of the Credit Agreement
+ * survive termination:"), and every block under a heading that names one, or under a heading above that heading
+ * ("### Section 3.02 Provisions of the Credit Agreement"); the title, a first-level heading, names this document.
  */
 function inlinesLedByDocument(document: MarkdocNode): Set<MarkdocNode> {
   const led = new Set<MarkdocNode>();
   const textOf = (node: MarkdocNode): string => (node.type === 'text' ? String(node.attributes.content ?? '') : node.children.map(textOf).join(' '));
   const inlinesOf = (node: MarkdocNode): MarkdocNode[] => (node.type === 'inline' ? [node] : node.children.flatMap(inlinesOf));
+  // Whether the heading of each level now open names a document; a heading closes every deeper one.
+  const headings: boolean[] = [];
   const visit = (node: MarkdocNode): void => {
     node.children.forEach((child, at) => {
-      const before = node.children[at - 1];
-      if (child.type === 'list' && before && (before.type === 'paragraph' || before.type === 'inline') && DOCUMENT_NOUN_RE.test(textOf(before))) {
+      if (child.type === 'heading') {
+        const level = Number(child.attributes.level) || 1;
+        headings.length = level;
+        // The title ("# Asset Purchase Agreement") names this document.
+        headings[level - 1] = level > 1 && DOCUMENT_NOUN_RE.test(textOf(child));
+      } else if (headings.some(Boolean)) {
         for (const inline of inlinesOf(child)) led.add(inline);
       }
-      visit(child);
+      const before = node.children[at - 1];
+      if (child.type === 'list' && before && (before.type === 'paragraph' || before.type === 'inline' || before.type === 'heading') && DOCUMENT_NOUN_RE.test(textOf(before))) {
+        for (const inline of inlinesOf(child)) led.add(inline);
+      }
+      if (child.type !== 'heading') visit(child);
     });
   };
   visit(document);
