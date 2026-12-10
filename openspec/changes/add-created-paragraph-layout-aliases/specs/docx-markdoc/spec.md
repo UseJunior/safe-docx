@@ -6,13 +6,15 @@ The creation grammar SHALL admit a block tag `{% paragraph-layout %}…{% /parag
 paragraphs are body paragraphs with their own direct alignment and indents,
 from a closed vocabulary: `align` (`left`, `center`, `right` or `justify`,
 written as `w:jc` `left`, `center`, `right` or `both`), `indent-left` and
-`indent-hanging` (each `0.25`, `0.5`, `0.75`, `1`, `1.25`, `1.5`, `1.75` or
-`2` inches, written as `w:ind` `w:left` and `w:hanging` in twips), plus
+`indent-hanging` (each `0.25` to `6.5` inches in steps of `0.25`, the list
+the requirement "Indents up to the text width in created documents" defines,
+written as `w:ind` `w:left` and `w:hanging` in twips), plus
 `indent-first` as the requirement "First-line indent on created paragraph
 layout" defines it and the `keep-with-next` and `keep-lines` flags as the
 requirement "Pagination flags on created paragraph layout" defines them. The tag
-SHALL need at least one attribute and some text, and an `indent-hanging`
-SHALL need an `indent-left` at least as large. Its content SHALL be what
+SHALL need at least one attribute and some text, an `indent-hanging`
+SHALL need an `indent-left` at least as large, and every line SHALL start
+before the right margin as that requirement defines. Its content SHALL be what
 `{% center %}` admits: one line of inline text, or paragraphs of it,
 including line breaks. Each content paragraph SHALL become one paragraph in
 the `BodyText` style carrying the tag's layout in its own `w:pPr`; no other
@@ -34,8 +36,9 @@ alias or OOXML name (`left` or `start` for `indent-left`, `firstLine`,
 aside, has four to seven characters) or two (eight or more), the message SHALL name
 that attribute and repeat its hint; otherwise it SHALL list the attributes
 the tag admits. A value outside an attribute's list SHALL fail with
-`INVALID_PARAGRAPH_LAYOUT`, the message naming the list and repeating the
-hint and, when the value read the OOXML way is in the list (an indent in
+`INVALID_PARAGRAPH_LAYOUT`, the message naming the list (an indent's in
+words, `0.25 to 6.5 in steps of 0.25`, rather than value by value) and
+repeating the hint and, when the value read the OOXML way is in the list (an indent in
 twips, a `w:jc` value for `align`), what it would be written as. The error
 codes SHALL be the ones a malformed tag failed with before; only the messages
 say more.
@@ -91,8 +94,8 @@ build with `CREATION_VERIFICATION_FAILED`.
 #### Scenario: [SDX-MDOC-PARALIAS-04] a value outside its list says what the attribute means and its unit
 - **GIVEN** sources with `indent-left="720"`, `indent-first="1440"`, `indent-hanging="0.3"` and `align="both"`
 - **WHEN** each is created
-- **THEN** each SHALL fail before writing any output with `INVALID_PARAGRAPH_LAYOUT`, the message listing the allowed values and the attribute's hint
-- **AND** the indent messages SHALL say the value is in inches, one of 0.25–2, not twips, the `720` one SHALL add that `720` twips is `indent-left="0.5"` and the `1440` one that it is `indent-first="1"`, and the `both` message SHALL add that `w:jc="both"` is `align="justify"`
+- **THEN** each SHALL fail before writing any output with `INVALID_PARAGRAPH_LAYOUT`, the message naming the allowed values (for an indent, in words: 0.25 to 6.5 in steps of 0.25) and the attribute's hint
+- **AND** the indent messages SHALL say the value is in inches, one of 0.25 to 6.5 in steps of 0.25, not twips, the `720` one SHALL add that `720` twips is `indent-left="0.5"` and the `1440` one that it is `indent-first="1"`, and the `both` message SHALL add that `w:jc="both"` is `align="justify"`
 
 ### Requirement: Pagination flags on created paragraph layout
 

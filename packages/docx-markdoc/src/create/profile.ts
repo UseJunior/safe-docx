@@ -4,7 +4,9 @@ import {
   PARAGRAPH_LAYOUT_ALIGNMENTS,
   PARAGRAPH_LAYOUT_FIRST_LINE_INDENTS,
   PARAGRAPH_LAYOUT_HANGING_INDENTS,
+  PARAGRAPH_LAYOUT_INDENT_RANGE,
   PARAGRAPH_LAYOUT_LEFT_INDENTS,
+  indentTextWidthProblem,
   type ParagraphLayoutAlignment,
   parseParagraphLayoutTabs,
   type ParagraphLayoutTabStop,
@@ -290,13 +292,13 @@ export function resolveCreationProfile(input?: unknown): CreationProfile {
   // Style names and IDs share one namespace across paragraph and character styles.
   const taken = new Set<string>();
   if ('paragraphStyles' in profile) {
-    const paragraphStyles = resolveParagraphStyles(profile.paragraphStyles, taken);
+    const paragraphStyles = resolveParagraphStyles(profile.paragraphStyles, taken, textWidthTwips(profile));
     if (paragraphStyles === undefined) delete profile.paragraphStyles;
     else profile.paragraphStyles = paragraphStyles;
   }
   if ('crossReference' in profile) profile.crossReference = resolveCrossReferenceStyle(profile.crossReference, taken);
   if ('headingFormats' in profile) {
-    const headingFormats = resolveHeadingFormats(profile.headingFormats);
+    const headingFormats = resolveHeadingFormats(profile.headingFormats, textWidthTwips(profile));
     if (headingFormats === undefined) delete profile.headingFormats;
     else profile.headingFormats = headingFormats;
   }
@@ -558,12 +560,28 @@ export function checkProfileStyleName(name: string, where: string, taken: Set<st
   taken.add(paragraphStyleId(name).toLowerCase());
 }
 
-/** An inch value from its closed list, as the list writes it ("0.5"), or a profile error. */
+/** An indent in inches from the paragraph-layout vocabulary, as the list writes it ("0.5"), or a profile error. */
 function profileInches(value: unknown, where: string, list: readonly string[]): number {
   if (typeof value !== 'number' || !list.includes(String(value))) {
-    throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `${where} must be one of ${list.join(', ')} (inches), got ${JSON.stringify(value)}.`);
+    throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `${where} must be one of ${PARAGRAPH_LAYOUT_INDENT_RANGE} (inches), got ${JSON.stringify(value)}.`);
   }
   return value;
+}
+
+/**
+ * A profile error when an indent pair leaves no text width on the profile's
+ * page, under the rule `{% paragraph-layout %}` applies
+ * ({@link indentTextWidthProblem}).
+ */
+function checkIndentTextWidth(where: string, indents: { indentLeftIn?: number; indentFirstIn?: number }, textWidth: number): void {
+  const problem = indentTextWidthProblem({
+    ...(indents.indentLeftIn === undefined ? {} : { left: indents.indentLeftIn }),
+    ...(indents.indentFirstIn === undefined ? {} : { first: indents.indentFirstIn }),
+  }, textWidth);
+  if (problem) {
+    const written = [indents.indentLeftIn === undefined ? '' : `indentLeftIn ${indents.indentLeftIn}`, indents.indentFirstIn === undefined ? '' : `indentFirstIn ${indents.indentFirstIn}`].filter(Boolean).join(' and ');
+    throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `${where} ${written}: ${problem}.`);
+  }
 }
 
 /**
@@ -574,7 +592,7 @@ function profileInches(value: unknown, where: string, list: readonly string[]): 
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.12
  */
-function resolveParagraphStyles(input: unknown, taken: Set<string>): Record<string, CreationParagraphStyle> | undefined {
+function resolveParagraphStyles(input: unknown, taken: Set<string>, textWidth: number): Record<string, CreationParagraphStyle> | undefined {
   if (typeof input !== 'object' || input === null || Array.isArray(input)) {
     throw new DocxMarkdocError('INVALID_CREATION_PROFILE', 'paragraphStyles must be an object of named paragraph styles, such as {"Definition": {"indentLeftIn": 0.5, "indentHangingIn": 0.5}}.');
   }
@@ -630,6 +648,7 @@ function resolveParagraphStyles(input: unknown, taken: Set<string>): Record<stri
     if (style.indentHangingIn !== undefined && (style.indentLeftIn ?? 0) < style.indentHangingIn) {
       throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `${where}.indentHangingIn ${style.indentHangingIn} needs an indentLeftIn of at least ${style.indentHangingIn}, so the first line does not start in the margin.`);
     }
+    checkIndentTextWidth(where, style, textWidth);
     out[name] = style;
   }
   return Object.keys(out).length > 0 ? out : undefined;
@@ -808,7 +827,7 @@ const HEADING_FORMAT_KEYS = ['bold', 'italic', 'caps', 'underline', 'align', 'in
  * `null` included, fails, and so does a level that sets both `runIn: true`
  * and `labelBreak: "line"`. Undefined when no level sets anything.
  */
-function resolveHeadingFormats(input: unknown): CreationHeadingFormats | undefined {
+function resolveHeadingFormats(input: unknown, textWidth: number): CreationHeadingFormats | undefined {
   if (typeof input !== 'object' || input === null || Array.isArray(input)) {
     throw new DocxMarkdocError('INVALID_CREATION_PROFILE', 'headingFormats must be an object keyed by heading level, such as {"2": {"underline": "text", "bold": false, "italic": false}}.');
   }
@@ -858,6 +877,7 @@ function resolveHeadingFormats(input: unknown): CreationHeadingFormats | undefin
     if (format.runIn === true && format.labelBreak === 'line') {
       throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `${where} sets both runIn: true and labelBreak: "line"; a run-in heading follows its label on the same line, so drop one of them.`);
     }
+    checkIndentTextWidth(where, format, textWidth);
     if (Object.keys(format).length > 0) out[level as HeadingFormatLevel] = format;
   }
   return Object.keys(out).length > 0 ? out : undefined;

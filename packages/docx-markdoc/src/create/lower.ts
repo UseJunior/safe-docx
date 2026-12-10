@@ -790,6 +790,7 @@ export function lowerCreationMarkdoc(rawSource: string, profileInput?: unknown, 
     fillIns: frontmatter.fillIns ?? 'markup',
     ...(frontmatter.headingNumbers ? { headingNumbers: frontmatter.headingNumbers } : {}),
     ...(profile.paragraphStyles ? { paragraphStyles: profile.paragraphStyles } : {}),
+    textWidthTwips: textWidthTwips(profile),
     labelBreakLevels: HEADING_FORMAT_LEVELS.filter((level) => profile.headingFormats?.[level]?.labelBreak === 'line'),
   });
   if (literals.mismatch) throw literals.mismatch;

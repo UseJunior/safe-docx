@@ -23,6 +23,23 @@
   after an edit holds the headings without numbers and with their ids.
   Without the frontmatter key a literal number stays heading text. (#1798)
 
+- `docx-markdoc create` takes indents up to the text width:
+  `indent-left`, `indent-first` and `indent-hanging` on
+  `{% paragraph-layout %}`, `indentLeftIn`, `indentFirstIn` and
+  `indentHangingIn` in the style profile's `paragraphStyles`, and
+  `indentLeftIn` and `indentFirstIn` in its `headingFormats`, now take `0.25` to `6.5` inches in steps of `0.25`
+  (before, `0.25` to `2`). A signature block can put the party label at the
+  margin and the party's lines in a column at 3.5 inches with
+  `indent-left="3.5" indent-hanging="3.5"`, so a long party name wraps
+  inside the column. Every line must still start before the right margin of
+  the page (8.5 inches less twice `marginsIn`): an indent that reaches it
+  fails with `INVALID_PARAGRAPH_LAYOUT`, or `INVALID_CREATION_PROFILE` in the
+  profile, before any output, rather than building a paragraph with no
+  room for text. A column narrower than its words (a quarter inch at
+  `6.25`) makes LibreOffice split them, and the PDF word check then refuses
+  the build. The list is defined once for the tag and the profile, and
+  indent errors name it in words. (#1785)
+
 - `docx-markdoc create` takes the footnote text format from the style
   profile: `"footnoteFormat": {"sizePt": 11, "spacingAfterPt": 12,
   "numberSeparator": "tab"}` sets the size of every footnote, the space
