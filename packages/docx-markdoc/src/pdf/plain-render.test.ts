@@ -81,7 +81,7 @@ describe('plain PDF render for finished non-tracked documents', () => {
     expect(rawOnly.layoutPageTexts).toBeUndefined();
   });
 
-  itAllure('reads word boxes from pdftotext -raw -bbox, page by page, and keeps them only when every page has some', async () => {
+  itAllure('reads word boxes from pdftotext -raw -bbox, page by page, and keeps them only when the extraction ran and has one entry per page', async () => {
     const { docx, pdf } = await workspace();
     const bbox = [
       '<doc>',

@@ -1014,8 +1014,8 @@ package, determinism, read-back and brownfield-import checks:
   the centre of its own box, when the line's other words run left to
   right without overlapping one another by the same rule (they keep their
   order) and the token has a box
-  of its own, stands on their row (its vertical middle within the height
-  every one of them spans by its own box) and overlaps none of them nor
+  of its own, stands on their row (its vertical middle, like each of
+  theirs, within the height every one of them spans by its own box) and overlaps none of them nor
   another such token by more than 0.5 pt or half the narrower box, nor
   starts at the same point as one. The line keeps any space at either end, and the certificate
   lists it under `knownGenerated.movedGlyphs`. Every other line is read as

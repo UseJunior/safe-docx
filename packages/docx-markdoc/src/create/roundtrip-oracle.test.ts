@@ -505,7 +505,11 @@ describe('Traceability: independent round-trip oracle for created documents', ()
       const tiny = (text: string) => ({ body: [{ text }], footers: [null] }) as SourceProjection;
       const tinyBoxes = [['Alpha', 72, 102.684, 83.384, 94.484], ['i', 120, 120.1776, 91.4256, 92.1656], ['Beta', 160, 184.684, 83.384, 94.484], ['+', 119.75, 119.8084, 91.9282, 92.0207]].map(([word, xMin, xMax, yMin, yMax]) => ({ word: word as string, xMin: xMin as number, xMax: xMax as number, yMin: yMin as number, yMax: yMax as number }));
       expect(comparePdfWords(tiny('Alpha i + Beta'), ['Alpha i Beta +'], undefined, { wordBoxes: [tinyBoxes] }).passed).toBe(false);
-      expect(comparePdfWords(tiny('Alpha + i Beta'), ['Alpha i Beta +'], undefined, { wordBoxes: [tinyBoxes] })).toMatchObject({ passed: true, knownGenerated: { movedGlyphs: [{ placed: 'Alpha + i Beta' }] } });
+      // That shrunken "i" is not on the row of the other words either, so the line is read as is; a narrow "i" of the
+      // row's height puts the "+" before it.
+      expect(comparePdfWords(tiny('Alpha + i Beta'), ['Alpha i Beta +'], undefined, { wordBoxes: [tinyBoxes] }).passed).toBe(false);
+      const narrowBoxes = tinyBoxes.map((box) => (box.word === 'i' ? { ...box, yMin: 83.384, yMax: 94.484 } : box));
+      expect(comparePdfWords(tiny('Alpha + i Beta'), ['Alpha i Beta +'], undefined, { wordBoxes: [narrowBoxes] })).toMatchObject({ passed: true, knownGenerated: { movedGlyphs: [{ placed: 'Alpha + i Beta' }] } });
       // The row is the height every other word spans by its own box: a footnote number glued to a word does not
       // stretch it, so a glyph on another row is not moved, and nor is one beside words on two rows (review shapes for
       // #1819); a glyph on the row of a word with a raised number is.
@@ -514,6 +518,9 @@ describe('Traceability: independent round-trip oracle for created documents', ()
       expect(comparePdfWords(rowSource('Alpha1 + Beta Gamma'), ['Alpha1 Beta +\nGamma'], undefined, { wordBoxes: [[at('Alpha', 0, 30), at('1', 30, 32, 30, 40), at('Beta', 60, 90), at('+', 40, 50, 20, 26), at('Gamma', 60, 90, 20, 26)]] }).passed).toBe(false);
       expect(comparePdfWords(rowSource('Alpha + Beta'), ['Alpha Beta +'], undefined, { wordBoxes: [[at('Alpha', 0, 30, 0, 9), at('Beta', 60, 90, 30, 39), at('+', 40, 50, 15, 24)]] }).passed).toBe(false);
       expect(comparePdfWords(rowSource('Alpha1 + Beta'), ['Alpha1 Beta +'], undefined, { wordBoxes: [[at('Alpha', 0, 30), at('1', 30, 32, -3, 4), at('Beta', 60, 90), at('+', 40, 50)]] }).passed).toBe(true);
+      // Words whose boxes overlap in height but whose middles do not share it stand on two rows: a glyph from the
+      // second is not moved into the first (review shape for #1819).
+      expect(comparePdfWords(rowSource('Alpha + Charlie Beta'), ['Alpha Charlie Beta +'], undefined, { wordBoxes: [[at('Alpha', 0, 10, 0, 12), at('Charlie', 30, 40, 0, 12), at('Beta', 50, 60, 7, 15), at('+', 15, 20, 7, 15)]] }).passed).toBe(false);
       // The other words must not overlap by the same rule, so a glyph inside an earlier word is not moved (review
       // shape for #1819); with clearance it is.
       expect(comparePdfWords(rowSource('Alpha i + Beta'), ['Alpha i Beta +'], undefined, { wordBoxes: [[at('Alpha', 0, 10), at('i', 9.5, 9.625), at('Beta', 20, 30), at('+', 9.75, 9.875)]] }).passed).toBe(false);
