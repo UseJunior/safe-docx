@@ -1012,10 +1012,10 @@ package, determinism, read-back and brownfield-import checks:
   tokens holding none is read in
   the order of its own layout line (one printed row): a raw line pairs with
   the layout line holding the same tokens when there is one of each, and
-  identical raw lines pair only when their layout lines are identical too
-  (the raw order is not the page order: LibreOffice writes the footer
-  first), so two identical raw lines printed with their glyphs in different
-  places fail. The layout line must hold the others in their raw order
+  raw lines holding the same tokens (in any order) pair only when their
+  layout lines are identical (the raw order is not the page order:
+  LibreOffice writes the footer first), so two such lines printed with
+  their glyphs in different places fail. The layout line must hold the others in their raw order
   with the trailing ones placed among them in any order (a closing dash
   drawn in place can end the line);
   the line is read as is where the free layout text also holds its tokens
