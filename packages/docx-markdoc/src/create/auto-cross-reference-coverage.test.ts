@@ -144,18 +144,18 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
       );
       // In a paragraph that names a document (not after "this"), a singular word's list is read as before: only its first
       // number is linked, since the document may be the list's.
-      expect(linked('Under the Credit Agreement, Section 2.01 or 2.02 shall apply.')).toBe('Under the Credit Agreement, {% xref to="s-2-01" /%} or 2.02 shall apply.');
+      expect(linked('Under the Credit Agreement, Section 2.01 or 2.02 applies.')).toBe('Under the Credit Agreement, {% xref to="s-2-01" /%} or 2.02 applies.');
       expect(linked('Prepayment is made under either Section 2.01 or 2.02, as applicable, of the Credit Agreement.')).toBe(
         'Prepayment is made under either {% xref to="s-2-01" /%} or 2.02, as applicable, of the Credit Agreement.',
       );
-      expect(linked('Under Exhibit A, Section 2.01 or 2.02 shall apply.')).toBe('Under Exhibit A, {% xref to="s-2-01" /%} or 2.02 shall apply.');
-      expect(linked('Under the Disclosure Schedule, Section 2.01 or 2.02 shall apply; under the Privacy Notice, Section 2.01 or 2.02 shall apply.')).toBe(
-        'Under the Disclosure Schedule, {% xref to="s-2-01" /%} or 2.02 shall apply; under the Privacy Notice, {% xref to="s-2-01" /%} or 2.02 shall apply.',
+      expect(linked('Under Exhibit A, Section 2.01 or 2.02 applies; under Schedule 4, Section 2.01 or 2.02 applies.')).toBe('Under Exhibit A, {% xref to="s-2-01" /%} or 2.02 applies; under Schedule 4, {% xref to="s-2-01" /%} or 2.02 applies.');
+      expect(linked('Under the Disclosure Schedule, Section 2.01 or 2.02 applies; under the Privacy Notice, Section 2.01 or 2.02 applies.')).toBe(
+        'Under the Disclosure Schedule, {% xref to="s-2-01" /%} or 2.02 applies; under the Privacy Notice, {% xref to="s-2-01" /%} or 2.02 applies.',
       );
       // A heading that names a document, or one above it, sets the document of the blocks under it.
-      const headed = autoCrossReferencedSource(agreement(['### Section 3.03 Provisions of the Credit Agreement.', '', '- Section 2.01 or 2.02 shall apply.', '', 'Section 2.01 or 2.02 shall apply here too.', '', '### Section 3.04 Delivery.', '', 'Section 2.01 or 2.02 shall apply.'])).source;
-      expect(headed).toContain('- {% xref to="s-2-01" /%} or 2.02 shall apply.\n\n{% xref to="s-2-01" /%} or 2.02 shall apply here too.');
-      expect(headed).toContain('{% #s-3-04 %}\n\n{% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%} shall apply.');
+      const headed = autoCrossReferencedSource(agreement(['### Section 3.03 Provisions of the Credit Agreement.', '', '- Section 2.01 or 2.02 applies.', '', 'Section 2.01 or 2.02 applies here too.', '', '### Section 3.04 Delivery.', '', 'Section 2.01 or 2.02 applies.'])).source;
+      expect(headed).toContain('- {% xref to="s-2-01" /%} or 2.02 applies.\n\n{% xref to="s-2-01" /%} or 2.02 applies here too.');
+      expect(headed).toContain('{% #s-3-04 %}\n\n{% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%} applies.');
       expect(linked('Under Section 2.01 or 2.02 of this Agreement, the Parties shall execute such further documents.')).toBe(
         'Under {% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%} of this Agreement, the Parties shall execute such further documents.',
       );
@@ -169,9 +169,9 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
       );
       // A member is linked only before punctuation, the end of the text or a word known to follow a citation: an
       // unknown word after it ("kg") or one after a line break may make it a quantity, and so may a number after a
-      // colon. A comma alone does not make a list.
-      expect(linked('Under Section 2.01 or 2.02 kg of resin; Section 2.01 or 2.02 applies; Section 2.01 or 2.02 shall apply; Section 2.01 or 2.02:1 as the ratio; Section 2.01 or 2.02: the rest; Section 2.01 or 2.02 : 1 as the ratio; Section 2.01, 2.02 is the rate; Section 2.01, 2.02 or 3.01 applies; Section 2.01, or 2.02 shall apply; Section 2.01, 2.02, or 3.01 applies.')).toBe(
-        'Under {% xref to="s-2-01" /%} or 2.02 kg of resin; {% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%} applies; {% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%} shall apply; {% xref to="s-2-01" /%} or 2.02:1 as the ratio; {% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%}: the rest; {% xref to="s-2-01" /%} or 2.02 : 1 as the ratio; {% xref to="s-2-01" /%}, 2.02 is the rate; {% xref to="s-2-01" /%}, {% xref to="s-2-02" number="bare" /%} or {% xref to="s-3-01" number="bare" /%} applies; {% xref to="s-2-01" /%}, or 2.02 shall apply; {% xref to="s-2-01" /%}, {% xref to="s-2-02" number="bare" /%}, or {% xref to="s-3-01" number="bare" /%} applies.',
+      // colon; after an auxiliary ("shall") it may be the subject of a clause. A comma alone does not make a list.
+      expect(linked('Under Section 2.01 or 2.02 kg of resin; Section 2.01 or 2.02 applies; Section 2.01 or 2.02 except as set out below; Section 2.01 or 2.02 shall apply as the default; Section 2.01 or 2.02:1 as the ratio; Section 2.01 or 2.02: the rest; Section 2.01 or 2.02 : 1 as the ratio; Section 2.01, 2.02 is the rate; Section 2.01, 2.02 or 3.01 applies; Section 2.01, or 2.02 shall apply; Section 2.01, 2.02, or 3.01 applies.')).toBe(
+        'Under {% xref to="s-2-01" /%} or 2.02 kg of resin; {% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%} applies; {% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%} except as set out below; {% xref to="s-2-01" /%} or 2.02 shall apply as the default; {% xref to="s-2-01" /%} or 2.02:1 as the ratio; {% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%}: the rest; {% xref to="s-2-01" /%} or 2.02 : 1 as the ratio; {% xref to="s-2-01" /%}, 2.02 is the rate; {% xref to="s-2-01" /%}, {% xref to="s-2-02" number="bare" /%} or {% xref to="s-3-01" number="bare" /%} applies; {% xref to="s-2-01" /%}, or 2.02 shall apply; {% xref to="s-2-01" /%}, {% xref to="s-2-02" number="bare" /%}, or {% xref to="s-3-01" number="bare" /%} applies.',
       );
       expect(autoCrossReferencedSource(agreement(['Under Section 2.01 or 2.02  \n bps are added.'])).source).toContain('Under {% xref to="s-2-01" /%} or 2.02  \n bps are added.');
       expect(autoCrossReferencedSource(agreement(['Under Section 2.01 or 2.02 :  \n1 is the ratio.'])).source).toContain('Under {% xref to="s-2-01" /%} or 2.02 :  \n1 is the ratio.');
@@ -243,8 +243,12 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
       expect(linked('The obligations in Article II (including Section 1.01), as set forth in the MSA, survive termination.')).toBe(
         'The obligations in Article {% xref to="art-2" number="bare" /%} (including Section 1.01), as set forth in the MSA, survive termination.',
       );
-      // A list's lead-in that names a document sets the document of its items.
-      const led = autoCrossReferencedSource(agreement(['The following provisions of the Credit Agreement survive termination:', '', '- Article II (including Section 1.01).', '', 'The following provisions survive termination:', '', '- Article II (including Section 2.01).'])).source;
+      // A list's lead-in that names a document sets the document of its items, and a lead-in paragraph ending in a colon
+      // that of the paragraphs after it up to the next heading.
+      const colon = autoCrossReferencedSource(agreement(['The following provisions of the Credit Agreement survive termination:', '', 'Article II (including Section 1.01) shall apply.'])).source;
+      expect(colon).toContain('survive termination:\n\nArticle {% xref to="art-2" number="bare" /%} (including Section 1.01) shall apply.');
+      const led = autoCrossReferencedSource(agreement(['The following provisions of the Credit Agreement survive termination:', '', '- Article II (including Section 1.01).'])).source
+        + autoCrossReferencedSource(agreement(['The following provisions survive termination:', '', '- Article II (including Section 2.01).'])).source;
       expect(led).toContain('The following provisions of the Credit Agreement survive termination:\n\n- Article {% xref to="art-2" number="bare" /%} (including Section 1.01).');
       expect(led).toContain('The following provisions survive termination:\n\n- Article {% xref to="art-2" number="bare" /%} (including {% xref to="s-2-01" /%}).');
       expect(linked('The Seller shall comply with Article II (including Section 1.01), as set forth in the Master Services Terms.')).toBe(

@@ -857,11 +857,13 @@ word checks hold the fields to the source as for a hand-written xref.
   A document is named by a noun such as `agreement`, `contract`,
   `facility`, `indenture` or `lease` in any case, by `Act`, `Code`, `Plan`,
   `Terms`, `Document`, `Certificate`, `Exhibit`, `Annex`, `Letter`,
-  `Notice` or `Schedule` (with no number after it) capitalised, or by a
+  `Notice` or `Schedule` capitalised, or by a
   word in capitals such as `MSA` (Roman numerals, reference words and short
   words like `AND` aside). A list item is read with the paragraph that leads
   into its list (`The following provisions of the Credit Agreement
-  survive:`), and every block with the headings above it, the title aside
+  survive:`), every block after a paragraph that ends with a colon and
+  names a document, up to the next heading, and every block with the
+  headings above it, the title aside
   (`### Section 3.03 Provisions of the Credit Agreement.`). In a paragraph that
   does name one (`Under the Credit Agreement, Section 2.01 or 2.02 shall
   apply`), that document may be the citation's, wherever it stands, so the
@@ -874,8 +876,9 @@ word checks hold the fields to the source as for a hand-written xref.
   `Section 2.01 and 2 other parties` and `Section 2.01 or 409A` link Section
   2.01 only, and after an undotted number (`Section 2 or 3`) only the first
   is linked. A member is linked only before punctuation, the end of the
-  text or a word known to follow a citation (`and`, `or`, `of`, `shall`,
-  `applies`, `hereof`, …); anything else may make it a quantity, so
+  text or a word known to follow a citation (`and`, `or`, `of`, `except`,
+  `subject`, `applies`, `hereof`, …); anything else may make it a quantity, or after
+  an auxiliary such as `shall` the subject of a clause of its own, so
   `Section 2.01 and 2.02 percent`, `… 2.02%`, `… 2.02:1`, `… 2.02 : 1` and
   `… 2.02 kg of resin` link Section 2.01 only. A list joined only by
   commas (`Under Section 2.01, 2.02 is the rate`) is not a list: only the

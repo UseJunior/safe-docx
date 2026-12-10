@@ -223,8 +223,10 @@ function joinsSingularList(first: string, next: FoundNumber, text: string, separ
  * list that a citation is often followed by ("and", "or", "of", "shall", "applies", "hereof", …). Anything else may
  * make the number a quantity ("2.02 percent", "2.02 kg", "2.02%"), so the member stays text: the list is of what is
  * known to end a citation, not of units, and a wrong link is worse than text. Linear: one run of spaces, fixed words.
+ * An auxiliary verb ("shall", "is", "may") is not among them: the number may be the subject of a clause of its own
+ * ("determined under Section 2.01 or 2.02 shall apply as the default multiplier").
  */
-const LIST_MEMBER_END_RE = /[ \t\u00A0]*(?:[,;](?![\p{L}\p{M}\p{N}])|[:.)\]](?![\p{L}\p{M}\p{N}]|[ \t\n\u00A0]*\p{N})|$)|[ \t\n\u00A0]+(?:and|or|nor|of|shall|will|may|must|is|are|was|were|has|have|had|does|do|would|should|could|can|cannot|applies|apply|applied|hereof|herein|hereunder|hereto|above|below|that|which|provides?|requires?|states?|sets|governs?|controls?)(?![\p{L}\p{M}\p{N}])/uy;
+const LIST_MEMBER_END_RE = /[ \t\u00A0]*(?:[,;](?![\p{L}\p{M}\p{N}])|[:.)\]](?![\p{L}\p{M}\p{N}]|[ \t\n\u00A0]*\p{N})|$)|[ \t\n\u00A0]+(?:and|or|nor|of|except|unless|subject|provided|notwithstanding|applies|apply|hereof|herein|hereunder|hereto|above|below|that|which|provides|requires|states|sets|governs|controls)(?![\p{L}\p{M}\p{N}])/uy;
 
 /**
  * The words that may stand around a reference inside a parenthetical read into (#1824): qualifiers ("other than",
@@ -241,11 +243,12 @@ const QUALIFIER_WORDS = new Set(['other', 'than', 'subject', 'to', 'see', 'also'
  * none: a document named anywhere in it may be theirs, before or after them ("Under the Credit Agreement, Section 2.01
  * or 2.02 shall apply"), and there the text is read as before. Nouns that are common words in lower case ("act",
  * "code", "plan", "terms", "documents", "instruments", "certificates") count only capitalised, and so do the names of
- * attachments, letters and notices ("Exhibit A", "the Side Letter", "the Disclosure Schedule", "the Privacy Notice"; not
- * "Schedule 2.01", a reference). A word in capitals of two letters or more that is not a
+ * attachments, letters, schedules and notices ("Exhibit A", "the Side Letter", "Schedule 4", "the Disclosure Schedule",
+ * "the Privacy Notice"; "Schedule 2.01", read as a reference to Section 2.01, counts too: a missed link is the safe
+ * side). A word in capitals of two letters or more that is not a
  * Roman numeral, a reference word or a short function word counts too ("the MSA", "the CREDIT FACILITY").
  */
-const DOCUMENT_NOUN_RE = /(?<![\p{L}\p{M}\p{N}_])(?<!(?<![\p{L}\p{M}\p{N}_])(?:[Tt]his|THIS)[ \t\n\u00A0]+)(?:(?:[Aa]greements?|AGREEMENTS?|[Cc]ontracts?|CONTRACTS?|[Ii]ndentures?|INDENTURES?|[Ss]tatutes?|STATUTES?|[Rr]egulations?|REGULATIONS?|[Ll]eases?|LEASES?|[Cc]harters?|CHARTERS?|[Bb]ylaws|BYLAWS|[Ff]acilit(?:y|ies)|FACILIT(?:Y|IES)|[Tt]reat(?:y|ies)|TREAT(?:Y|IES))|(?:Documents?|DOCUMENTS?|Instruments?|INSTRUMENTS?|Deeds?|DEEDS?|Polic(?:y|ies)|POLIC(?:Y|IES)|Certificates?|CERTIFICATES?|Amendments?|AMENDMENTS?|Conventions?|CONVENTIONS?|Guidelines?|GUIDELINES?|Protocols?|PROTOCOLS?|Acts?|ACTS?|Codes?|CODES?|Plans?|PLANS?|Notes|NOTES|Terms|TERMS|Conditions|CONDITIONS|Rules|RULES|Standards|STANDARDS|Specifications?|SPECIFICATIONS?|Exhibits?|Annex(?:es)?|Appendix|Appendices|Attachments?|Addend(?:um|a)|Riders?|Supplements?|Letters?|Memorand(?:um|a)|Rule|Title|Statements?|Orders?|Notices?|(?:Schedules?|SCHEDULES?)(?![ \t\n\u00A0]*[\p{N}IVXLC(]))|(?!(?:[IVXLC]+|SECTIONS?|ARTICLES?|SCHEDULES?|AND|OR|NOR|THE|OF|TO|IN|ON|AT|BY|FOR|AS|IS|ARE|BE|NO|NOT|ANY|ALL|EACH|THIS|THAT|SUCH|WITH|FROM|HEREOF|HEREIN|HERETO|HEREUNDER)(?![\p{L}\p{M}\p{N}]))\p{Lu}{2,})(?![\p{L}\p{M}\p{N}])/u;
+const DOCUMENT_NOUN_RE = /(?<![\p{L}\p{M}\p{N}_])(?<!(?<![\p{L}\p{M}\p{N}_])(?:[Tt]his|THIS)[ \t\n\u00A0]+)(?:(?:[Aa]greements?|AGREEMENTS?|[Cc]ontracts?|CONTRACTS?|[Ii]ndentures?|INDENTURES?|[Ss]tatutes?|STATUTES?|[Rr]egulations?|REGULATIONS?|[Ll]eases?|LEASES?|[Cc]harters?|CHARTERS?|[Bb]ylaws|BYLAWS|[Ff]acilit(?:y|ies)|FACILIT(?:Y|IES)|[Tt]reat(?:y|ies)|TREAT(?:Y|IES))|(?:Documents?|DOCUMENTS?|Instruments?|INSTRUMENTS?|Deeds?|DEEDS?|Polic(?:y|ies)|POLIC(?:Y|IES)|Certificates?|CERTIFICATES?|Amendments?|AMENDMENTS?|Conventions?|CONVENTIONS?|Guidelines?|GUIDELINES?|Protocols?|PROTOCOLS?|Acts?|ACTS?|Codes?|CODES?|Plans?|PLANS?|Notes|NOTES|Terms|TERMS|Conditions|CONDITIONS|Rules|RULES|Standards|STANDARDS|Specifications?|SPECIFICATIONS?|Exhibits?|Annex(?:es)?|Appendix|Appendices|Attachments?|Addend(?:um|a)|Riders?|Supplements?|Letters?|Memorand(?:um|a)|Rule|Title|Statements?|Orders?|Notices?|Schedules?|SCHEDULES?)|(?!(?:[IVXLC]+|SECTIONS?|ARTICLES?|SCHEDULES?|AND|OR|NOR|THE|OF|TO|IN|ON|AT|BY|FOR|AS|IS|ARE|BE|NO|NOT|ANY|ALL|EACH|THIS|THAT|SUCH|WITH|FROM|HEREOF|HEREIN|HERETO|HEREUNDER)(?![\p{L}\p{M}\p{N}]))\p{Lu}{2,})(?![\p{L}\p{M}\p{N}])/u;
 
 /** A run of spaces and punctuation, or a word, in a parenthetical; anything else (a digit, a quote) ends the read. */
 const QUALIFIER_TOKEN_RE = /[ \t\n\u00A0,;:()]+|([\p{L}\p{M}]+)/uy;
@@ -292,7 +295,16 @@ function inlinesLedByDocument(document: MarkdocNode): Set<MarkdocNode> {
   // Whether the heading of each level now open names a document; a heading closes every deeper one.
   const headings: boolean[] = [];
   const visit = (node: MarkdocNode): void => {
+    // A paragraph that ends with a colon and names a document leads into every block after it up to the next heading
+    // ("The following provisions of the Credit Agreement survive termination:").
+    let ledIn = false;
     node.children.forEach((child, at) => {
+      if (child.type === 'heading') ledIn = false;
+      else if (ledIn) for (const inline of inlinesOf(child)) led.add(inline);
+      if (child.type === 'paragraph') {
+        const text = textOf(child).trimEnd();
+        if (text.endsWith(':') && DOCUMENT_NOUN_RE.test(text)) ledIn = true;
+      }
       if (child.type === 'heading') {
         const level = Number(child.attributes.level) || 1;
         headings.length = level;

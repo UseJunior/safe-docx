@@ -57,7 +57,8 @@ numbers, and so SHALL a singular word followed by numbers of its first number's
 form (dotted numbers with as many dots, clause parts set aside, or Roman
 numerals; a member of another form, an undotted count included, and a member
 followed by anything but punctuation, the end of the text or a word known to
-follow a citation ("and", "or", "of", "shall", "applies", …) SHALL end what is
+follow a citation ("and", "or", "of", "applies", …; not an auxiliary such as
+"shall", after which the number may be a clause's subject) SHALL end what is
 linked, only the numbers up to the last one joined by "and", "or" or "through"
 SHALL be linked ("Section 2.01, 2.02 is the rate" links 2.01 only), ", or" and
 ", and" SHALL join only after a plain comma ("Section 2.01, or 2.02 shall apply"
@@ -103,11 +104,13 @@ parenthetical and the comma-clause reading of a sharing word SHALL be linked
 only in a text (a paragraph, footnote or note anchor) that names no document
 other than after "this" (a noun such as "agreement", "contract", "facility",
 "indenture" or "lease" in any case, "Act", "Code", "Plan", "Terms",
-"Document", "Certificate", "Exhibit", "Letter", "Notice" or "Schedule" (with no
-number after it) capitalised, or a word in capitals such as "MSA" that is not a
+"Document", "Certificate", "Exhibit", "Letter", "Notice" or "Schedule"
+capitalised, or a word in capitals such as "MSA" that is not a
 Roman numeral, a reference word or a short function word; a list item SHALL be
-read with the paragraph that leads into its list, and every block with the
-headings above it, the first-level title aside); in a text that names one, they SHALL
+read with the paragraph that leads into its list, every block after a
+paragraph that ends with a colon and names a document SHALL be read with it up
+to the next heading, and every block with the headings above it, the
+first-level title aside); in a text that names one, they SHALL
 be read as without them ("Under the Credit Agreement, Section 2.01 or 2.02
 shall apply" links Section 2.01 only).
 The target SHALL be the `{% #id %}` heading, list item or run-in paragraph
