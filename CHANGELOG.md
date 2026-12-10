@@ -16,7 +16,8 @@
   capitalised words in a row such as `the Master Confirmation`; a section,
   from one heading to the next, is read as a whole, so a document named in
   any of its blocks, its heading, or a heading or block of a section
-  above it, the title (the first `#` heading) and preamble aside, puts
+  above it, the title (the first `#` heading) and preamble aside unless
+  the title gives a source (`Survival under the Credit Agreement`), puts
   every block of it on the earlier reading; a footnote and the paragraph
   that refers to it are read with each other). A paragraph that does name one is read as before, since the
   document may be the citation's wherever it stands.

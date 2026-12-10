@@ -859,7 +859,7 @@ word checks hold the fields to the source as for a hand-written xref.
   `side letter`, `addendum`, `annex` or `appendix` in any case, by
   the provisions, terms or sections of a definite or possessive noun
   phrase (`the following provisions of the master confirmation`, `of
-  Seller's standard terms`; not `of this
+  Seller's standard terms`, `of the parties' standard terms`; not `of this
   Agreement`, `of Section 2.01` or `of the Parties`), by `Act`, `Code`, `Plan`,
   `Terms`, `Document`, `Certificate`, `Exhibit`, `Annex`, `Letter`,
   `Notice`, `Schedule`, `Debenture`, `Guarantee`, `Constitution` or
@@ -877,8 +877,9 @@ word checks hold the fields to the source as for a hand-written xref.
   word in capitals such as `MSA` (Roman numerals, reference words and short
   words like `AND` aside); in the text itself, two capitalised words in a
   row (`the Master Confirmation`) count too, and so does a source phrase
-  before a definite noun phrase (`under the third amendment`, `pursuant to
-  the court order`, `as set out in such instrument`; not `under this
+  before a definite or possessive noun phrase (`under the third amendment`,
+  `pursuant to the court order`, `as set out in such instrument`, `under
+  Seller's standard terms`; not `under this
   Agreement` or `under Section 2.01`); words in a `{% literal %}` tag count.
   A Schedule citation (`schedule 2.01 or 2.02`) is always read as before,
   since a schedule may be an attachment with numbers of its own. A section, the blocks between
@@ -886,7 +887,8 @@ word checks hold the fields to the source as for a hand-written xref.
   in any of its blocks (before the citation, after it, or beside it in a
   table row), in its heading, or in a heading or lead-in of a section
   above it (an Article's opening paragraph carries into its Sections), the
-  title (the first `#` heading) and its preamble aside, every block of the
+  title (the first `#` heading) and its preamble aside unless the title
+  gives a source (`Survival under the Credit Agreement`), every block of the
   section, the heading's own text included, is read as before; a footnote
   is also read with the paragraph that refers to it, and the paragraph
   with its footnotes, a footnote that names a document naming it for the

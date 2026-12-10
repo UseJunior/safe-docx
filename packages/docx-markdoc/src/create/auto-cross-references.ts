@@ -302,12 +302,12 @@ function parenthesisDepths(text: string): Int32Array {
 
 /**
  * A phrase that gives a provision's source, followed by a definite noun phrase (#1824): "under the third amendment",
- * "pursuant to the court order", "as set out in such instrument". Not "under this Agreement" or "under Section 2.01".
+ * "pursuant to the court order", "as set out in such instrument", "under Seller's standard terms". Not "under this Agreement" or "under Section 2.01".
  * Read in a citation's own text only, where most such phrases name a document; a phrase that names none ("under the
  * cap") leaves the text as it was read before #1824, the safe side.
  */
 const SOURCE_PHRASE_RE = new RegExp(
-  String.raw`(?<![\p{L}\p{M}])(?:under|pursuant[\s\p{Zs}]+to|in[\s\p{Zs}]+accordance[\s\p{Zs}]+with|governed[\s\p{Zs}]+by|(?:defined|set[\s\p{Zs}]+(?:out|forth)|provided|specified|described|contained|referred[\s\p{Zs}]+to)[\s\p{Zs}]+in)[\s\p{Zs}]+(?:the|such|that|any|each|its|their)[\s\p{Zs}]+(?!(?:sections?|articles?|schedules?|this)(?![\p{L}\p{M}]))\p{L}`,
+  String.raw`(?<![\p{L}\p{M}])(?:under|pursuant[\s\p{Zs}]+to|in[\s\p{Zs}]+accordance[\s\p{Zs}]+with|governed[\s\p{Zs}]+by|(?:defined|set[\s\p{Zs}]+(?:out|forth)|provided|specified|described|contained|referred[\s\p{Zs}]+to)[\s\p{Zs}]+in)[\s\p{Zs}]+(?:(?:the|such|that|any|each|its|their)[\s\p{Zs}]+(?!(?:sections?|articles?|schedules?|this)(?![\p{L}\p{M}]))|[\p{L}\p{M}]+['\u2019]s?[\s\p{Zs}]+)\p{L}`,
   'iu',
 );
 
@@ -319,7 +319,7 @@ const SOURCE_PHRASE_RE = new RegExp(
  * before #1824, the safe side.
  */
 const PROVISIONS_OF_RE = new RegExp(
-  String.raw`(?<![\p{L}\p{M}])(?:provisions?|sections?|articles?|clauses?|paragraphs?|terms)[\s\p{Zs}]+of[\s\p{Zs}]+(?:the|such|that|any|each|its|their|[\p{L}\p{M}]+['\u2019]s?)[\s\p{Zs}]+(?!(?:sections?|articles?|schedules?|this|part(?:y|ies)|following|foregoing|preceding|same)(?![\p{L}\p{M}]))\p{L}`,
+  String.raw`(?<![\p{L}\p{M}])(?:provisions?|sections?|articles?|clauses?|paragraphs?|terms)[\s\p{Zs}]+of[\s\p{Zs}]+(?:the|such|that|any|each|its|their|[\p{L}\p{M}]+['\u2019]s?)[\s\p{Zs}]+(?!(?:sections?|articles?|schedules?|this|part(?:y|ies)|following|foregoing|preceding|same)(?![\p{L}\p{M}'\u2019]))\p{L}`,
   'iu',
 );
 
@@ -400,11 +400,13 @@ function inlinesLedByDocument(document: MarkdocNode): Set<MarkdocNode> {
   let level = 0;
   let title = false;
   let titled = false;
+  let titleNames = false;
   let section: MarkdocNode[] = [];
   const close = (): void => {
     if (names.some(Boolean)) for (const block of section) for (const inline of inlinesOf(block)) led.add(inline);
-    // The title's section and the text before any heading keep what they name to themselves.
-    if (level === 0 || title) names[level] = false;
+    // The title's section and the text before any heading keep what they name to themselves, unless the title gives
+    // the source of what follows ("Survival under the Credit Agreement").
+    if (level === 0 || (title && !titleNames)) names[level] = false;
     section = [];
   };
   for (const child of document.children) {
@@ -414,7 +416,8 @@ function inlinesLedByDocument(document: MarkdocNode): Set<MarkdocNode> {
       title = level === 1 && !titled;
       if (title) titled = true;
       names.length = level + 1;
-      names[level] = !title && blockNamesDocument(child);
+      titleNames = title && (SOURCE_PHRASE_RE.test(textOf(child)) || PROVISIONS_OF_RE.test(textOf(child)));
+      names[level] = titleNames || (!title && blockNamesDocument(child));
       // The heading's own text ("Survival under Section 2.01 or 2.02") is read with its section.
       if (!title) section.push(child);
       continue;
