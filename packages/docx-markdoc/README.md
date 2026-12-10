@@ -977,7 +977,13 @@ package, determinism, read-back and brownfield-import checks:
   "line"`, that every heading paragraph in the style starts with a line
   break (and, for any other level, that none does). A source that numbers its headings needs a
   label at both levels, and one that does not may have none. The negative control expects the Article text underlined the
-  other way.
+  other way. When the profile sets `headingFormats` `"title"` or
+  `"unnumbered"`, it also resolves Title (and Unnumbered Heading with
+  `"unnumbered"`): bold, italic, capitals, underline, alignment, size and
+  space after, and checks that the first `#` heading's paragraph is in
+  Title, each later one's in Unnumbered Heading, and no other paragraph in
+  either; a second negative control expects each such style half a point
+  larger.
 - **Footnote format.** When the style profile sets `footnoteFormat`, or the
   footnotes do not read as the house ones, the `footnoteFormat` check
   resolves the `FootnoteText` style as Word does for a note paragraph (its
@@ -1476,10 +1482,11 @@ such as an unclosed tag, and headings below `###`.
   which builds the same document.
 
   A heading that should not be numbered, such as RECITALS, AGREEMENT or an
-  exhibit caption, is written as another `#`. Every `#` takes the Title
-  style: centered, bold, 14 pt (the profile's `titleSizePt`, which sizes the
-  document title too), kept with the next paragraph, and never numbered, so
-  it does not move the Article and Section count. The table of contents does
+  exhibit caption, is written as another `#`. The first `#` is the document
+  title, in the Title style: centered, bold, 14 pt (the profile's
+  `titleSizePt`). Every later `#` takes the Title style too, unless the style
+  profile formats it apart (below). Each is kept with the next paragraph and
+  never numbered, so it does not move the Article and Section count. The table of contents does
   not list a `#`; wrap its text in `{% tc level=1 %}` to add it. It takes an
   id like any heading, so `{% xref to="recitals" show="text" /%}` shows
   `RECITALS`:
@@ -1507,6 +1514,23 @@ such as an unclosed tag, and headings below `###`.
 
   `{% center %}**EXHIBIT A**{% /center %}` is a body paragraph instead: it
   keeps the body font size and has no heading style.
+
+  Many forms set these captions apart from the title, such as RECITALS
+  centred, underlined and not bold at the body size. The style profile's
+  `headingFormats` formats the title and every later `#` separately (see
+  [Heading formats](#heading-formats)):
+
+  ```json
+  {
+    "headingFormats": {
+      "title": { "sizePt": 16, "bold": true },
+      "unnumbered": { "sizePt": 12, "bold": false, "underline": "single", "align": "center", "caps": true }
+    }
+  }
+  ```
+
+  With this profile, RECITALS, AGREEMENT and EXHIBIT A above take the
+  Unnumbered Heading style, based on Title, and keep everything a `#` does.
 - A source holding a control character that a Word document cannot hold
   (U+0000–U+001F other than tab, line feed and carriage return) fails with
   `INVALID_CHARACTER` and its line.
@@ -2115,6 +2139,77 @@ label's words and the heading's words as without the key. `pull` reads the
 break as part of the label, so an edit to the heading text pulls as usual,
 and reports the break removed in Word as `PULL_PARAGRAPH_FORMATTING` (a
 page or column break in its place is not the label's, and is reported too).
+
+`"title"` and `"unnumbered"` format the `#` headings, which are never
+numbered (#1796): `"title"` the first `#` of the source, the document title
+(Title style), and `"unnumbered"` every later `#`, such as RECITALS,
+AGREEMENT or an exhibit caption:
+
+```json
+{
+  "headingFormats": {
+    "title": { "sizePt": 16, "bold": true },
+    "unnumbered": { "sizePt": 12, "bold": false, "underline": "single", "align": "center", "caps": true }
+  }
+}
+```
+
+| Key | Values | `title` default | `unnumbered` default |
+| --- | --- | --- | --- |
+| `sizePt` | `1` to `72` points in half-point steps | `titleSizePt` (14) | the title's |
+| `spacingAfterPt` | `0` to `72` points | the document's `spacingAfterPt` | the title's |
+| `bold` | `true`, `false` | `true` | the title's |
+| `italic` | `true`, `false` | `false` | the title's |
+| `caps` | `true`, `false` (shown in capitals, `w:caps`; the text stays as written) | `false` | the title's |
+| `underline` | `"single"`, `"none"` | `"none"` | the title's |
+| `align` | `left`, `center`, `right`, `justify` | `center` | the title's |
+
+With `"unnumbered"`, every `#` after the first takes a style of its own,
+Unnumbered Heading (ID `UnnumberedHeading`), based on Title and followed by
+Body Text. It writes each key the profile sets, a `false` included
+(`w:b w:val="0"` turns the title's bold off), and takes every other one,
+keep-with-next included, from Title. So these headings keep what a `#`
+does: never numbered, kept with the next paragraph, an id through
+`{% #id %}`, listed in the contents through `{% tc level=1 %}`, and Word
+shows a named style a reader can apply. The first `#` is the title wherever
+it sits, after body text included, and the rule is the same with or without
+`heading-numbers`. Without `"unnumbered"` every `#` stays in Title, so a
+`"title"` format formats them all, as before the key. "Unnumbered Heading"
+is create's own style name, so a named paragraph style or the
+cross-reference style may not take it (or its ID `UnnumberedHeading`),
+with or without the key: a profile that named a style so before this
+change now fails with `INVALID_CREATION_PROFILE`.
+
+`title.sizePt` is the title's size, which `titleSizePt` also sets: set one
+of them, since two different sizes fail with `INVALID_CREATION_PROFILE`
+(the same size in both is accepted). A `#` has no numbering label, so its
+`underline` is `"single"` or `"none"`, as the cross-reference style's is:
+`"text"`, `"label"` and `"both"` fail, and so do the keys that place a
+label or run a heading in (`indentLeftIn`, `indentFirstIn`, `runIn`,
+`labelBreak`), with `INVALID_CREATION_PROFILE`. A profile without the two
+keys, or with them empty, builds the same bytes as before, unless it names
+a style "Unnumbered Heading".
+
+The `headingFormats` check resolves Title, and Unnumbered Heading when the
+profile sets `"unnumbered"`, through the `w:basedOn` chain and the
+document defaults (bold, italic, capitals, underline, alignment, size and
+space after) and compares them with the profile. It requires Unnumbered
+Heading to be declared only then, the paragraph of the first `#` heading to
+be in Title and that of each later one in Unnumbered Heading (or Title
+without the key), and no other paragraph (a contents entry, a table cell, a
+body paragraph) to be in either, so a heading whose style was changed, or
+moved to another paragraph, fails. The PDF word check
+expects a `#` in capitals in capitals. `pull` reads a paragraph in
+Unnumbered Heading as a `#` heading: an unchanged build pulls with no
+change, an edit to its text pulls into its `#` line (except, as before, in
+a heading whose text is a `{% tc %}` tag, which is reported as
+`PULL_PARAGRAPH_NOT_MAPPED`), and a paragraph added in the style pulls as
+a new `#`. A heading's style changed in Word is
+reported as `PULL_PARAGRAPH_FORMATTING`, its direct formatting as
+`PULL_DIRECT_FORMATTING`, and a change to either style as
+`PULL_STYLE_CHANGED`. Deleting the title in Word makes the next `#` the
+title of the rebuild, in Title, which `pull` reports as
+`PULL_PARAGRAPH_FORMATTING`.
 
 #### Footnote format
 
