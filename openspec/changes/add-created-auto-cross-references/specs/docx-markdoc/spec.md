@@ -18,12 +18,13 @@ run on into a longer citation or a range. A plural word SHALL take a list of
 numbers separated by ", ", " and ", " or ", ", and ", ", or " or " through ",
 any run of spaces, no-break spaces or line breaks counting as one space. A
 range (a dash, spaced or not, or "to", except "to" and a bare count after a
-singular word's number of another form) SHALL stay text, its first number
-included. A reference SHALL be read as another
+singular word's number of another form with no "of" and another document
+after the count) SHALL stay text, its first number included. A reference SHALL be read as another
 document's, and stay text without a warning, when "of" and anything but
 "this" follow its whole citation, read past ranges, list members that are
 not references themselves (a code section such as "409A"), a repeated label
-("and Section 2.01") and a parenthetical title ("(Orders)").
+("and Section 2.01") and a parenthetical title ("(Orders)"); a reference
+inside such a parenthetical SHALL stay text.
 The target SHALL be the `{% #id %}` heading, list item or run-in paragraph
 whose number, as create computes it for a REF field's cached result, equals
 the typed number; a clause suffix with no target of its own SHALL fall back

@@ -131,9 +131,9 @@ const NUMBER_LIKE_RE = /(?:\d+(?:\.\d+)*(?:\([A-Za-z0-9]+\))*|\d{2,}[A-Z]{1,3}(?
 
 /**
  * Whether "to" between two numbers makes a range. After a plural word it always does ("Sections 2.01 to 3 of the
- * Credit Agreement"); after a singular one it does unless a bare count follows a number of another form ("Apply
- * Section 2.01 to 2 of the subsidiaries"). Ends of different depths ("1.02 to 1.03.04") are a range, so the citation's
- * "of" is still read.
+ * Credit Agreement"); after a singular one it does unless a bare count follows a number of another form ("Section
+ * 2.01 to 2 parties"), and even then when "of" and another document follow the count. Ends of different depths
+ * ("1.02 to 1.03.04") are a range, so the citation's "of" is still read.
  */
 function isRangeWithTo(start: string, end: string, plural: boolean): boolean {
   return plural || !/^\d+$/u.test(end) || /^\d+$/u.test(start);
@@ -179,19 +179,19 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
       // A number of the list that is not read as a reference ("409A") and a range ("1.02 – 1.03", "2.01 to 2.05") end the
       // numbers linked, the range's start among them, but the reference reads on past them, so "of" after the whole
       // citation still names its document. After a singular word, "to" and a bare count after a number of another form
-      // is not a range: "Section 2.01 to 2 of the Buyer's subsidiaries" is Section 2.01, then other words.
+      // is not a range ("Section 2.01 to 2 parties"), unless "of" another document follows the count, when it is read as
+      // one: a wrong link is worse than text.
       const numbers = [first];
       let end = first.end;
       let last = first.number;
       let linkable = true;
-      // Where this reference ends and the next is looked for: before a parenthetical or a repeated label, which may hold
-      // or start a reference of its own ("Section 2.01 (subject to Section 1.01)").
+      // Where this reference ends and the next is looked for: before a repeated label, which starts a reference of its
+      // own. A reference inside a parenthetical read past stays text: whose document it names is not clear enough.
       let ownEnd: number | undefined;
       for (;;) {
         // A parenthetical title is read past, so an "of" after it still names the citation's document.
         const parenthetical = sticky(PARENTHETICAL_RE, text, end);
         if (parenthetical !== undefined) {
-          ownEnd ??= end;
           end += parenthetical.length;
           continue;
         }
@@ -212,7 +212,12 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
         if (member === undefined) break;
         const next = label === undefined ? read : undefined;
         if (range !== undefined) {
-          if (/to/iu.test(range) && label === undefined && !isRangeWithTo(last, member, plural)) break;
+          if (/to/iu.test(range) && label === undefined && !isRangeWithTo(last, member, plural)) {
+            // Not a range, unless "of" and another document follow the count, which leaves the whole citation as text.
+            const after = read ? read.end : at + member.length;
+            const of = sticky(OF_RE, text, after);
+            if (of === undefined || sticky(THIS_RE, text, after + of.length) !== undefined) break;
+          }
           if (linkable) numbers.pop();
           linkable = false;
         } else if (!next) linkable = false;

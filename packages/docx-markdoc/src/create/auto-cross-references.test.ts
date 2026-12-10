@@ -191,8 +191,10 @@ describe('Traceability: auto-xref links plain-text references at build time', ()
       const ranges = 'Sections 1.01 and 1.02 – 1.03 of the Code; Sections 1.01 and 1.02– 1.03 of the Code; Sections 1.01 and 409A of the Code; Sections 1.01 and 12AB of the Code; Section 1.01 and 3M of Delaware.';
       expect(linked(ranges)).toBe('Sections 1.01 and 1.02 – 1.03 of the Code; Sections 1.01 and 1.02– 1.03 of the Code; Sections 1.01 and 409A of the Code; Sections 1.01 and 12AB of the Code; {% xref to="terms" /%} and 3M of Delaware.');
       // "to" makes a range, which stays text, except a bare count after a singular word's number of another form.
-      expect(linked('Section 2.01 to 2.05 of this Agreement; Sections 1.01 to 1.02; apply Section 2.01 to 2 of the subsidiaries; Section 2.01 to the Buyer; Section 2.01 - Orders.')).toBe(
-        'Section 2.01 to 2.05 of this Agreement; Sections 1.01 to 1.02; apply {% xref to="orders" /%} to 2 of the subsidiaries; {% xref to="orders" /%} to the Buyer; {% xref to="orders" /%} - Orders.',
+      // A bare count after "to" that "of" and another document follow leaves the citation as text, since a wrong link is
+      // worse than text.
+      expect(linked('Section 2.01 to 2.05 of this Agreement; Sections 1.01 to 1.02; apply Section 2.01 to 2 parties; apply Section 2.01 to 2 of the subsidiaries; Section 1.01 to 3 of the Credit Agreement; Section 2.01 to the Buyer; Section 2.01 - Orders.')).toBe(
+        'Section 2.01 to 2.05 of this Agreement; Sections 1.01 to 1.02; apply {% xref to="orders" /%} to 2 parties; apply Section 2.01 to 2 of the subsidiaries; Section 1.01 to 3 of the Credit Agreement; {% xref to="orders" /%} to the Buyer; {% xref to="orders" /%} - Orders.',
       );
       // Ends of different depths make a range too, as does any "to" after a plural word, so the citation's "of" is read;
       // the build holds no field.
@@ -201,9 +203,10 @@ describe('Traceability: auto-xref links plain-text references at build time', ()
       const mixedBuild = await createDocumentFromMarkdoc(legal([mixed]));
       expect(mixedBuild.certificate.passed).toBe(true);
       expect(referenceFields(await part(mixedBuild.docx, 'word/document.xml'))).toEqual([]);
-      // A repeated label or a parenthetical title carries a citation of this document on as well.
-      expect(linked('Section 1.01 and Section 2.01 of this Agreement; Section 2.01 (Orders) of this Agreement; Section 2.01 (Orders) applies; Section 2.01 (subject to Section 1.01) applies.')).toBe(
-        '{% xref to="terms" /%} and {% xref to="orders" /%} of this Agreement; {% xref to="orders" /%} (Orders) of this Agreement; {% xref to="orders" /%} (Orders) applies; {% xref to="orders" /%} (subject to {% xref to="terms" /%}) applies.',
+      // A repeated label or a parenthetical title carries a citation of this document on as well; a reference inside the
+      // parenthetical stays text, since whose document it names is not clear enough.
+      expect(linked('Section 1.01 and Section 2.01 of this Agreement; Section 2.01 (Orders) of this Agreement; Section 2.01 (Orders) applies; Section 2.01 (subject to Section 1.01) applies; Section 2.01 (subject to Sections 1.01 and 1.02, both of the Credit Agreement) applies.')).toBe(
+        '{% xref to="terms" /%} and {% xref to="orders" /%} of this Agreement; {% xref to="orders" /%} (Orders) of this Agreement; {% xref to="orders" /%} (Orders) applies; {% xref to="orders" /%} (subject to Section 1.01) applies; {% xref to="orders" /%} (subject to Sections 1.01 and 1.02, both of the Credit Agreement) applies.',
       );
       // A backslash-escaped "{%" is text, so the text around it is still found.
       expect(linked('Type \\{% literal %} before Section 1.02, and \\{% alone before Section 1.02.')).toBe('Type \\{% literal %} before {% xref to="interp" /%}, and \\{% alone before {% xref to="interp" /%}.');

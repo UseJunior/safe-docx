@@ -832,7 +832,11 @@ word checks hold the fields to the source as for a hand-written xref.
   the Code`), while a number with a word run on (`3M`) ends the list. A
   range, with a dash or "to", stays text (`Sections 2.01 to 2.05`,
   `Sections 2.01 to 3`); after a singular word, "to" and a bare count is not
-  a range (`Section 2.01 to 2 of the subsidiaries` links Section 2.01). Examples of other documents: `Section 3.02 of the Master Agreement`,
+  a range (`Section 2.01 to 2 parties` links Section 2.01) unless "of" and
+  another document follow the count (`Section 2.01 to 2 of the
+  subsidiaries` stays text). A reference inside a parenthetical that a
+  citation is read past stays text (`Section 2.01 (subject to Section
+  1.01)` links Section 2.01 only). Examples of other documents: `Section 3.02 of the Master Agreement`,
   `Article 9 of the UCC`, `Sections 1.01 and 1.02 of the Credit Agreement`,
   and `Section 2.01 and 2.02 of the Credit Agreement` (after a singular word,
   only the first number of such a list is ever linked). "of this" is this
