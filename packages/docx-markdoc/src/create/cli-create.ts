@@ -15,6 +15,7 @@ import type { AutoCrossReferenceWarning } from './auto-cross-references.js';
 import type { RunInHeadingWarning } from './run-in-headings.js';
 import { TOC_PAGE_ROUNDS, measuredTableOfContentsPages, samePages, tableOfContentsPagesCheck, tableOfContentsPagesWarning, type TableOfContentsPagesCheck, type TableOfContentsPagesWarning } from './toc-page-numbers.js';
 import { NOTES_MODES, type CreationNotesOptions, type NotesMode } from './notes.js';
+import { PDF_WORDS_MODES, pdfWordsWarning, type PdfWordCheckWarningRecord, type PdfWordsMode, type PdfWordsWarning } from './pdf-words-warn.js';
 
 /** The pull record path for a certificate: `<stem>.pull.json` beside `<stem>.verification.json`. */
 export function pullRecordPath(certificatePath: string): string {
@@ -39,6 +40,8 @@ export type CreateCliArgs = {
   warnOnBareXref: boolean;
   /** `--fail-on-bare-xref`: an `XREF_BARE_TEXT` warning fails the build before anything is written (#1711). Implies the scan. */
   failOnBareXref: boolean;
+  /** `--pdf-words`: `warn` publishes a PDF word mismatch as warning `PDF_WORDS_MISMATCH` instead of refusing (#1788). */
+  pdfWords: PdfWordsMode;
 };
 
 /** The PDF verdict as recorded: page texts are dropped, and `words` holds the word-level comparison when the PDF rendered. */
@@ -47,6 +50,8 @@ export type RecordedPdfVerdict = Omit<PlainPdfVerdict, 'pageTexts' | 'layoutPage
   renderCopy?: PdfRenderCopyRecord;
   /** With `{% toc page-numbers=true /%}` (#1781): each cached page number against where the PDF prints its heading. */
   tableOfContentsPages?: TableOfContentsPagesCheck;
+  /** Under `--pdf-words warn` (#1788), when the word check failed: the warning the build was published with. */
+  wordCheck?: PdfWordCheckWarningRecord;
 };
 
 /**
@@ -59,7 +64,7 @@ export type RecordedPdfVerdict = Omit<PlainPdfVerdict, 'pageTexts' | 'layoutPage
 export type PdfRenderCopyRecord = { substitutedBareReferenceFields: number; note: string };
 
 /** A warning a creation build prints on stderr: it never changes the outputs. */
-export type CreationWarning = BareCrossReference | AutoCrossReferenceWarning | RunInHeadingWarning | TableOfContentsPagesWarning;
+export type CreationWarning = BareCrossReference | AutoCrossReferenceWarning | RunInHeadingWarning | TableOfContentsPagesWarning | PdfWordsWarning;
 
 export type CreateCliResult = {
   outputs: { docx: string; text: string; certificate: string; pdf?: string };
@@ -74,8 +79,9 @@ export type CreateCliResult = {
   summary: string;
   /**
    * `XREF_BARE_TEXT` warnings (#1711; only with `--warn-on-bare-xref`, #1741), `XREF_AUTO_UNRESOLVED` and
-   * `XREF_AUTO_UNLINKED` warnings (#1799; only with `auto-xref: true`) and `RUN_IN_HEADING_STANDS_ALONE`
-   * warnings (#1782), printed on stderr. They never change the outputs.
+   * `XREF_AUTO_UNLINKED` warnings (#1799; only with `auto-xref: true`), `RUN_IN_HEADING_STANDS_ALONE`
+   * warnings (#1782), `TOC_PAGE_NUMBERS_NOT_CACHED` and, under `--pdf-words warn`, `PDF_WORDS_MISMATCH` (#1788),
+   * printed on stderr. They never change the outputs.
    */
   warnings: CreationWarning[];
 };
@@ -108,9 +114,16 @@ export function parseCreateCliArgs(args: string[]): CreateCliArgs {
   let includeInternalComments = false;
   let warnOnBareXref = false;
   let failOnBareXref = false;
+  let pdfWords: PdfWordsMode | undefined;
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index]!;
-    if (arg === '--notes') {
+    if (arg === '--pdf-words' || arg.startsWith('--pdf-words=')) {
+      if (pdfWords !== undefined) throw new CliUsageError('--pdf-words may be supplied only once.', 'create');
+      const value = arg === '--pdf-words' ? args[index + 1] : arg.slice('--pdf-words='.length);
+      if (!value || !(PDF_WORDS_MODES as readonly string[]).includes(value)) throw new CliUsageError(`--pdf-words requires ${PDF_WORDS_MODES.join(' or ')}.`, 'create');
+      pdfWords = value as PdfWordsMode;
+      if (arg === '--pdf-words') index += 1;
+    } else if (arg === '--notes') {
       if (notes !== undefined) throw new CliUsageError('--notes may be supplied only once.', 'create');
       const value = args[index + 1];
       if (!value || !(NOTES_MODES as readonly string[]).includes(value)) throw new CliUsageError(`--notes requires ${NOTES_MODES.join(', ')}.`, 'create');
@@ -134,10 +147,11 @@ export function parseCreateCliArgs(args: string[]): CreateCliArgs {
   const [markdocPath, outputDir] = positional;
   if (!markdocPath || !outputDir || positional.length !== 2) throw new CliUsageError('create requires a Markdoc file and an output directory.', 'create');
   if (!pdf && requirePdf) throw new CliUsageError('--no-pdf and --require-pdf are mutually exclusive.', 'create');
+  if (!pdf && pdfWords !== undefined) throw new CliUsageError('--pdf-words sets how the PDF word check reports, so it cannot be combined with --no-pdf.', 'create');
   if (includeInternalComments && notes !== undefined && notes !== 'comments') {
     throw new CliUsageError(`--dangerously-include-internal-comments renders internal notes as comments, so it cannot be combined with --notes ${notes}.`, 'create');
   }
-  return { markdocPath, outputDir, ...(profilePath ? { profilePath } : {}), pdf, requirePdf, replace, overwriteEditedDocx, ...(notes ? { notes } : {}), includeInternalComments, warnOnBareXref, failOnBareXref };
+  return { markdocPath, outputDir, ...(profilePath ? { profilePath } : {}), pdf, requirePdf, replace, overwriteEditedDocx, ...(notes ? { notes } : {}), includeInternalComments, warnOnBareXref, failOnBareXref, pdfWords: pdfWords ?? 'fail' };
 }
 
 /** The suffix of every output's name when internal notes are included, as compile names its internal redline. */
@@ -822,6 +836,7 @@ async function createLocked(
   };
   let created = await createDocumentFromMarkdoc(source, buildOptions);
   const tocPageWarnings: TableOfContentsPagesWarning[] = [];
+  const pdfWordsWarnings: PdfWordsWarning[] = [];
 
   // The staging directory is created exclusively, so everything inside it is ours to remove.
   const staging = await mkdtemp(path.join(outputDir, `.${stem}.create-`));
@@ -899,6 +914,7 @@ async function createLocked(
         if (warning) tocPageWarnings.push(warning);
       }
       pdf = recordedPdf(verdict, words, renderCopyRecord, tocPages);
+      let wordsWarning: ReturnType<typeof pdfWordsWarning> | undefined;
       if (words && !words.passed) {
         const first = words.missing[0] ?? words.unexplainedExtra[0];
         // A footnote out of place is reported under its own reason, not as a word mismatch (#1778). A note whose text
@@ -907,11 +923,14 @@ async function createLocked(
         const firstNote = !first && note ? `; first: note ${note.note}: ${note.reason}` : '';
         const noteText = words.footnoteMismatches.filter((mismatch) => mismatch.words !== undefined).length;
         const misplaced = new Set(words.footnoteMismatches.filter((mismatch) => mismatch.words === undefined).map((mismatch) => mismatch.note)).size;
-        throw new DocxMarkdocError(
+        const mismatch = new DocxMarkdocError(
           'CREATION_PDF_WORDS_MISMATCH',
           `PDF text layer does not match the source word for word: ${words.missing.length} missing span(s), ${words.unexplainedExtra.length} unexplained extra span(s), ${words.footerMismatches.length} page(s) with the wrong footer, ${words.unverifiedTableHeaders.length} unverified table header(s), ${misplaced} footnote(s) out of place${noteText ? `, ${noteText} footnote text mismatch(es)` : ''}${words.alignment === 'over-budget' ? ' (too different to align)' : ''}${first ? `; first: "${first.words}" after "${first.before}"` : firstNote}.`,
           pdf,
         );
+        // --pdf-words warn (#1788): publish, with the mismatches listed, once every check below has passed.
+        if (options.pdfWords !== 'warn') throw mismatch;
+        wordsWarning = pdfWordsWarning(words, mismatch.message);
       }
       if (tocPages && !tocPages.passed) {
         throw new DocxMarkdocError(
@@ -920,12 +939,17 @@ async function createLocked(
           pdf,
         );
       }
+      if (wordsWarning) {
+        pdfWordsWarnings.push(wordsWarning.warning);
+        pdf = { ...pdf, wordCheck: wordsWarning.record };
+      }
       if (verdict.status === 'passed') produced.set(outputs.pdf, staged(outputs.pdf));
     } else {
       const warning = tableOfContentsPagesWarning(created.lowering, 'the build ran with --no-pdf');
       if (warning) tocPageWarnings.push(warning);
     }
-    const certificate = { ...created.certificate, pdf };
+    // A PDF published under --pdf-words warn is marked unverified at the top of the certificate, beside its warning.
+    const certificate = { ...created.certificate, ...(pdfWordsWarnings.length ? { pdfWordsVerified: false, warnings: pdfWordsWarnings } : {}), pdf };
     await writeFile(staged(outputs.text), created.text, { flag: 'wx' });
     produced.set(outputs.text, staged(outputs.text));
     await writeFile(staged(outputs.certificate), `${JSON.stringify(certificate, null, 2)}\n`, { flag: 'wx' });
@@ -979,7 +1003,7 @@ async function createLocked(
       `brownfield ok (${checks.brownfield.anchoredParagraphs} anchored)`,
       `round trip ok (${checks.roundTrip.body.expected} paragraphs; negative controls ok)`,
       ...(checks.roundTrip.paragraphLayout ? [`paragraph layout ok (${plural(checks.roundTrip.paragraphLayout.paragraphs.actual, 'paragraph')}; ${controlsSummary({ 'read-back': checks.readback.layouts?.negativeControlDetected ?? 'not applicable', 'changed layout': checks.roundTrip.paragraphLayout.negativeControls.changedLayout, 'dropped paragraph': checks.roundTrip.paragraphLayout.negativeControls.droppedParagraph, 'moved layout': checks.roundTrip.paragraphLayout.negativeControls.movedLayout })})`] : []),
-      pdf.status === 'skipped' ? 'pdf skipped' : `pdf ${pdf.status}${'pageCount' in pdf && pdf.pageCount ? ` (${pdf.pageCount} pages)` : ''}${pdf.status === 'not_run' ? ` (${pdf.reason})` : ''}${'words' in pdf && pdf.words ? `; pdf words ok (${pdf.words.expectedWords} source words${pdf.words.knownGenerated.deferredNotes.length ? `; ${deferredNotesSummary(pdf.words.knownGenerated.deferredNotes)}` : ''})` : ''}${'renderCopy' in pdf && pdf.renderCopy ? `; pdf rendered from a copy with ${plural(pdf.renderCopy.substitutedBareReferenceFields, 'bare reference field')} replaced by cached text` : ''}${'tableOfContentsPages' in pdf && pdf.tableOfContentsPages ? `; contents page numbers ok (${pdf.tableOfContentsPages.entries.length} ${pdf.tableOfContentsPages.entries.length === 1 ? 'entry' : 'entries'} on the pages their headings are printed on, ${plural(pdf.tableOfContentsPages.rounds, 'render')})` : ''}`,
+      pdf.status === 'skipped' ? 'pdf skipped' : `pdf ${pdf.status}${'pageCount' in pdf && pdf.pageCount ? ` (${pdf.pageCount} pages)` : ''}${pdf.status === 'not_run' ? ` (${pdf.reason})` : ''}${'words' in pdf && pdf.words ? (pdf.wordCheck ? `; WARNING ${pdf.wordCheck.code}: pdf words NOT verified (--pdf-words warn; ${pdf.wordCheck.mismatches.length} mismatch${pdf.wordCheck.mismatches.length === 1 ? '' : 'es'} listed in warning ${pdf.wordCheck.code} and the certificate)` : `; pdf words ok (${pdf.words.expectedWords} source words${pdf.words.knownGenerated.deferredNotes.length ? `; ${deferredNotesSummary(pdf.words.knownGenerated.deferredNotes)}` : ''})`) : ''}${'renderCopy' in pdf && pdf.renderCopy ? `; pdf rendered from a copy with ${plural(pdf.renderCopy.substitutedBareReferenceFields, 'bare reference field')} replaced by cached text` : ''}${'tableOfContentsPages' in pdf && pdf.tableOfContentsPages ? `; contents page numbers ok (${pdf.tableOfContentsPages.entries.length} ${pdf.tableOfContentsPages.entries.length === 1 ? 'entry' : 'entries'} on the pages their headings are printed on, ${plural(pdf.tableOfContentsPages.rounds, 'render')})` : ''}`,
       ...(overwritten?.pulled ? [`replaced the edited ${path.basename(outputs.docx)} that pull reconciled into this source; its previous bytes (sha256 ${overwritten.sha256}) are kept in ${overwritten.docx}`] : []),
       ...(overwritten && !overwritten.pulled ? [`WARNING: overwrote an edited ${path.basename(outputs.docx)} (${overwritten.reason}); its previous bytes (sha256 ${overwritten.sha256}) are kept in ${overwritten.docx}`] : []),
     ].join('; ');
@@ -989,7 +1013,7 @@ async function createLocked(
       created,
       pdf,
       summary,
-      warnings: [...created.lowering.bareReferences, ...created.lowering.autoCrossReferences, ...created.lowering.runInHeadings, ...tocPageWarnings],
+      warnings: [...created.lowering.bareReferences, ...created.lowering.autoCrossReferences, ...created.lowering.runInHeadings, ...tocPageWarnings, ...pdfWordsWarnings],
     };
   } catch (error) {
     // Keep staging when it holds originals that could not be restored or moved out.

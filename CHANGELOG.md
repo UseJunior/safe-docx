@@ -29,6 +29,18 @@
   without changing how the rest of the source reads (one in a code fence, or a
   removal that would turn text into frontmatter or a link definition),
   none is removed and each is reported as `IGNORABLE_TAG_UNREAD`.
+- `docx-markdoc create --pdf-words warn` publishes a build whose PDF word
+  check fails, reporting the mismatch as the warning `PDF_WORDS_MISMATCH`
+  instead of refusing with `CREATION_PDF_WORDS_MISMATCH` (#1788). Before, the
+  only way past a word check that failed (falsely, on a layout it cannot read
+  yet, or truly, where LibreOffice dropped text) was `--no-pdf`, which also
+  gave up the PDF and left every `{% toc page-numbers=true /%}` page number
+  blank. The render, the required-text check and the contents page check run
+  as before and still refuse. The warning lists the mismatches on stderr; the
+  summary says `pdf words NOT verified`; the certificate carries
+  `"pdfWordsVerified": false`, the warning under `warnings` and every
+  mismatch under `pdf.wordCheck`. `--pdf-words fail` is the default, so
+  builds without the option are unchanged.
 - `docx-markdoc validate --create` and `create` report every error a creation
   source has in one run, not only the first (#1746). Each prints one
   `ERROR <code>: <message> (line N)` line per error, in source order

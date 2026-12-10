@@ -1288,6 +1288,31 @@ the error names that file. The next failed build replaces the report and the
 next successful build removes it. Missing PDF tools under `--require-pdf` are
 not a mismatch and leave no report.
 
+`--pdf-words warn` reports a failed PDF word check as a warning instead of
+refusing the build. Use it when the word check fails on a correct PDF (a
+layout the check cannot read yet) or when LibreOffice itself dropped text the
+DOCX holds, and you still want the PDF and the page numbers a
+`{% toc page-numbers=true /%}` caches from it; `--no-pdf` gives up both. The
+render, the required-text check and the contents page check run as before and
+still refuse (`CREATION_PDF_FAILED`, `CREATION_PDF_TOC_PAGES_MISMATCH`); only
+`CREATION_PDF_WORDS_MISMATCH` becomes the warning `PDF_WORDS_MISMATCH`. The
+warning goes to stderr with the mismatches listed (missing and extra words
+with the words before them, wrong footers and table headers by page,
+footnotes by number; the first 20, the rest in the certificate), the summary
+says `pdf words NOT verified`, and the certificate carries
+`"pdfWordsVerified": false`, the warning under `warnings`, and
+`pdf.wordCheck` with every mismatch beside the full comparison in
+`pdf.words`. The heading pages behind the contents numbers come from the same
+word alignment, so when the word check has failed a heading is placed only on
+plain evidence: every word of it aligned, those words consecutive in the PDF
+and on one page, and no second printing of all of them among the words the comparison could
+not explain. Otherwise the contents check refuses with
+`CREATION_PDF_TOC_PAGES_MISMATCH` and says the placement is uncertain, rather
+than cache a page taken from a stray copy of the heading. The certificate's `passed` stays `true`, as every DOCX check passed,
+so `--replace` rebuilds over a warned build. A word check that passes under
+`--pdf-words warn` leaves no warning and no mark. `--pdf-words fail` is the
+default; `--pdf-words` cannot be combined with `--no-pdf`.
+
 ```markdoc
 ---
 title: Unanimous Written Consent of the Board of Directors
