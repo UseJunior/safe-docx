@@ -859,7 +859,9 @@ word checks hold the fields to the source as for a hand-written xref.
   `Terms`, `Document`, `Certificate`, `Exhibit`, `Annex`, `Letter`,
   `Notice`, `Schedule`, `Debenture`, `Guarantee`, `Constitution` or
   `Articles of` and a capitalised word capitalised (`articles of
-  organization`, `certificate of incorporation` and the like in any case),
+  organization`, `certificate of incorporation`, `declaration of trust`
+  and the like in any case, and the text a `show="text"` cross-reference
+  shows, or may show when its target's text is not in the source),
   or by a
   word in capitals such as `MSA` (Roman numerals, reference words and short
   words like `AND` aside); in the text itself, two capitalised words in a
@@ -886,7 +888,7 @@ word checks hold the fields to the source as for a hand-written xref.
   2.01 only, and after an undotted number (`Section 2 or 3`) only the first
   is linked. A member is linked only before punctuation, the end of the
   text or a word known to follow a citation (`and`, `or`, `of`, `except`,
-  `subject`, `hereof`, …; `applies` only before punctuation, `to`, `only`,
+  `subject`, `hereof`, …; `applies` only before punctuation, `only`,
   `equally` or `mutatis`), and a comma only before a number,
   such a word or a known `as` phrase (`, as applicable`, `, as amended`);
   anything else may make it a quantity or a value (`Section 2.01 or 2.02,

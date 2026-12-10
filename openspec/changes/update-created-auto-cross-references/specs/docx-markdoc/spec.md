@@ -58,7 +58,7 @@ form (dotted numbers with as many dots, clause parts set aside, or Roman
 numerals; a member of another form, an undotted count included, and a member
 followed by anything but punctuation, the end of the text or a word known to
 follow a citation ("and", "or", "of", …; "applies" only before punctuation,
-"to", "only", "equally" or "mutatis"; not an auxiliary such as
+"only", "equally" or "mutatis"; not an auxiliary such as
 "shall", after which the number may be a clause's subject, and a comma only
 before a number, such a word or a known "as" phrase such as "as applicable";
 a number of any form followed by anything else SHALL also leave the members
@@ -120,8 +120,9 @@ such a noun appears in any block of
 it, in its heading, or in a heading or block of a section above it, the
 title, the first first-level heading, and its own blocks aside; a footnote
 SHALL also be read with the block that refers to it, and that block, and its
-section, with the footnote; "articles of organization" and like formation
-document names SHALL count in any case); in
+section, with the footnote; "articles of organization", "declaration of
+trust" and like governing-document names SHALL count in any case, and so SHALL
+the text a show="text" cross-reference shows); in
 a text that names one, they SHALL
 be read as without them ("Under the Credit Agreement, Section 2.01 or 2.02
 shall apply" links Section 2.01 only).
