@@ -1041,10 +1041,12 @@ package, determinism, read-back and brownfield-import checks:
   with, exactly or wrapped, and the area read first then takes them. When the
   comparison fails it is repeated, breadth first and up to 16 readings: with
   no join in any footnote area, then with one page's area at another start
-  that also spells to the page end, or empty, then with such starts on two
-  pages, and so on, nearest first at or before the first page with
-  unexplained extra words. A repeat counts only if it passes, so a PDF that
-  needs more readings still fails. A note word wrapped from one page's footnote area onto the next
+  that also spells to the page end and opens a raw line (LibreOffice sets
+  the area below the body), or empty, then with such starts on two pages,
+  and so on: first the pages nearest at or before the first page with
+  unexplained extra words, then the pages after it, in page order (all
+  pages in page order when there are none). A repeat counts only if it
+  passes, so a PDF that needs more readings still fails. A note word wrapped from one page's footnote area onto the next
   page's still fails. The certificate's `pdf.words.limitations` states what the comparison cannot
   catch.
 - **Footnotes.** Each note read back from `word/footnotes.xml`, and where

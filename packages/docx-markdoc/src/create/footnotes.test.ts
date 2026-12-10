@@ -641,6 +641,12 @@ describe('Traceability: footnotes in created documents', () => {
       expect(comparePdfWords(lateSource, latePages)).toMatchObject({ passed: true, missing: [], unexplainedExtra: [] });
       expect(comparePdfWords(lateSource, latePages.map((page, index) => (index === 16 ? page.replace('Diluted\nFully', 'Dilated\nFully') : page))).passed).toBe(false);
 
+      // Another start must open a raw line, as a real foot area does: a word the note lost, printed twice at the end
+      // of the body on one line, fails, while the same words with the second one opening the next line pass.
+      const twice = spread(['Beta Act', 'Omega ends.'], 'Start Act Act End.');
+      expect(comparePdfWords(twice, ['Alpha1 ends.\n1\nStart', 'Beta Act\nAct', 'Omega ends.\nAct End.'])).toMatchObject({ passed: true, knownGenerated: { footnoteAreas: ['1 Start', 'Act', 'Act End.'] } });
+      expect(comparePdfWords(twice, ['Alpha1 ends.\n1\nStart', 'Beta Act Act', 'Omega ends.\nAct End.']).passed).toBe(false);
+
       // A body word wrapped across a page break, with a note at the foot of the first page: what sets the note apart
       // from the body's last line does not matter, since the word goes on on the next page.
       const crossing = projectSourceText(['Alpha{% fnref id="a" /%} ends. The parties will re-evaluate the plan.', '', '{% footnote id="a" %}Separate note.{% /footnote %}'].join('\n'));
