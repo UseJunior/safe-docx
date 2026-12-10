@@ -186,6 +186,16 @@ describe('Traceability: auto-xref links plain-text references at build time', ()
       expect(spacedBuild.certificate.passed).toBe(true);
       // Only this document's references hold fields, each naming its own target's bookmark.
       expect(referenceFields(await part(spacedBuild.docx, 'word/document.xml')).map(([instruction, shown]) => `${instruction.split(' ')[1]}|${shown}`)).toEqual(['orders|Section 2.01', 'terms|1.01', 'interp|1.02']);
+      // A range spaced around its dash, a code section and a hard break read on to the citation's "of"; a number with a word
+      // run on ("3M") ends the list, so the reference before it is this document's.
+      const ranges = 'Sections 1.01 and 1.02 – 1.03 of the Code; Sections 1.01 and 1.02– 1.03 of the Code; Sections 1.01 and 409A of the Code; Section 1.01 and 3M of Delaware.';
+      expect(linked(ranges)).toBe('Sections 1.01 and 1.02 – 1.03 of the Code; Sections 1.01 and 1.02– 1.03 of the Code; Sections 1.01 and 409A of the Code; {% xref to="terms" /%} and 3M of Delaware.');
+      const hardBreak = legal(['See Sections 1.01,  ', '1.02 of the Code, and Section 1.01  ', 'of the Code.']);
+      expect(autoCrossReferenceEdits(hardBreak)).toEqual([]);
+      expect(warned(hardBreak)).toEqual([]);
+      const rangeBuild = await createDocumentFromMarkdoc(legal([ranges]));
+      expect(rangeBuild.certificate.passed).toBe(true);
+      expect(referenceFields(await part(rangeBuild.docx, 'word/document.xml')).map(([instruction]) => instruction.split(' ')[1])).toEqual(['terms']);
       // A list after a singular word is read to find "of"; only its first number is linked. Separators in any case.
       expect(linked('Section 2.01 and 1.02 of the Credit Agreement; Section 2.01 and 1.02; ARTICLES I AND II.')).toBe(
         'Section 2.01 and 1.02 of the Credit Agreement; {% xref to="orders" /%} and 1.02; {% xref to="defs" number="bare" label="ARTICLES" /%} AND {% xref to="supply" number="bare" /%}.',
@@ -273,15 +283,22 @@ describe('Traceability: auto-xref links plain-text references at build time', ()
       expect(autoCrossReferencedSource(hostile).source).toContain('02 and {% xref to="terms" /%}, and {% ntd id="n2" %}Section{% /ntd %} 1.02.');
       const built = await createDocumentFromMarkdoc(hostile);
       expect(built.certificate.passed).toBe(true);
+      // So does one whose clause suffix sits inside an anchor, though the field would end before the suffix.
+      const suffix = legal(['See Section 1.01{% ntd id="n1" %}(a){% /ntd %}.', '', '{% rationale for="n1" visibility="external-facing" %}Check.{% /rationale %}']);
+      expect(autoCrossReferenceEdits(suffix)).toEqual([]);
+      expect(warned(suffix)).toEqual([['XREF_AUTO_UNLINKED', 17, 'Section 1.01(a)']]);
 
-      // An HTML entity in a text node: what is typed verbatim around it is still found. The bare number after an entity
-      // is found where the node's text and its source hold it equally often; else it stays text, as does what an entity splits.
+      // An HTML entity in a text node: what is typed verbatim around it is still found, character by character; a number an
+      // entity gives or splits stays text.
       const nbsp = legal(['See Section&nbsp;1.01 and Section 1.02.']);
       expect(autoCrossReferencedSource(nbsp).source).toContain('See Section&nbsp;{% xref to="terms" number="bare" /%} and {% xref to="interp" /%}.');
       expect(warned(nbsp)).toEqual([]);
+      const roman = legal(['See Article &#73; &Iacute;. See Section 1.02 and Article &#73;&#73;.']);
+      expect(autoCrossReferencedSource(roman).source).toContain('See Article &#73; &Iacute;. See {% xref to="interp" /%} and Article &#73;&#73;.');
+      expect(warned(roman)).toEqual([['XREF_AUTO_UNLINKED', 17, 'Article I'], ['XREF_AUTO_UNLINKED', 17, 'Article II']]);
       const entity = legal(['See Section&nbsp;1.01 and Section 1.02, and Section 1.02 again; Section 1&#46;01 is split.']);
-      expect(autoCrossReferencedSource(entity).source).toContain('See Section&nbsp;1.01 and {% xref to="interp" /%}, and {% xref to="interp" /%} again; Section 1&#46;01 is split.');
-      expect(warned(entity)).toEqual([['XREF_AUTO_UNLINKED', 17, 'Section 1.01'], ['XREF_AUTO_UNLINKED', 17, 'Section 1.01']]);
+      expect(autoCrossReferencedSource(entity).source).toContain('See Section&nbsp;{% xref to="terms" number="bare" /%} and {% xref to="interp" /%}, and {% xref to="interp" /%} again; Section 1&#46;01 is split.');
+      expect(warned(entity)).toEqual([['XREF_AUTO_UNLINKED', 17, 'Section 1.01']]);
       const entityBuild = await createDocumentFromMarkdoc(entity);
       expect(entityBuild.certificate.passed).toBe(true);
       expect(entityBuild.readback.paragraphs.at(-1)).toBe('See Section\u00A01.01 and Section 1.02, and Section 1.02 again; Section 1.01 is split.');
@@ -289,7 +306,7 @@ describe('Traceability: auto-xref links plain-text references at build time', ()
       const first = autoCrossReferenceEdits(entity);
       first[0]!.start = -1;
       first.length = 0;
-      expect(autoCrossReferenceEdits(entity)).toHaveLength(2);
+      expect(autoCrossReferenceEdits(entity)).toHaveLength(3);
       expect(autoCrossReferenceEdits(entity).every((edit) => edit.start > 0)).toBe(true);
 
       // A heading's own literal number is removed before the scan, so it is never linked.

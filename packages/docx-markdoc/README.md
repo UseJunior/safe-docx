@@ -825,7 +825,9 @@ word checks hold the fields to the source as for a hand-written xref.
 - **Another document.** A reference followed by "of" (after any run of
   spaces or a line break) and anything but "this" stays text, with no
   warning; a number list reads on to its "of" even past a member that is
-  not itself a reference (`Sections 1.01 and 1.02–1.03 of the Code`): `Section 3.02 of the Master Agreement`,
+  not itself a reference, such as a range or a code section
+  (`Sections 1.01 and 1.02 – 1.03 of the Code`, `Sections 1.01 and 409A of
+  the Code`), while a number with a word run on (`3M`) ends the list: `Section 3.02 of the Master Agreement`,
   `Article 9 of the UCC`, `Sections 1.01 and 1.02 of the Credit Agreement`,
   and `Section 2.01 and 2.02 of the Credit Agreement` (after a singular word,
   only the first number of such a list is ever linked). "of this" is this

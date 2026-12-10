@@ -107,10 +107,16 @@ const ROMAN_RE = /[IVXLC]+/y;
  */
 const AFTER_NUMBER_RE = /[\p{L}\p{N}(\-\u2010-\u2013\u2212]|\.\d|[ \t\u00A0]*[\u2010-\u2015\u2212-][ \t\u00A0]*(?:\d|[IVXLC]+(?![\p{L}\p{N}]))/uy;
 const AFTER_CLAUSE_RE = /[\p{L}\p{N}(\-\u2010-\u2013\u2212]|\.\d|[ \t\u00A0]*[\u2010-\u2015\u2212-][ \t\u00A0]*(?:[\d(]|[IVXLC]+(?![\p{L}\p{N}]))/uy;
-/** Between two numbers of a plural reference: any run of spaces, tabs or no-break spaces where one is shown. */
-const LIST_SEPARATOR_RE = /,[ \t\u00A0]+(?:(?:and|or)[ \t\u00A0]+)?|[ \t\u00A0]+(?:and|or|through)[ \t\u00A0]+/iy;
-/** Something a list separator leads to that is a number of some form, though not one read as a reference ("1.02–1.03"). */
-const NUMBER_LIKE_RE = /\d[\p{L}\p{N}.()\u2010-\u2015\u2212-]*|[IVXLC]+(?![\p{L}\p{N}])/uy;
+/**
+ * Between two numbers of a list: a comma, "and", "or", "through" or "to", or a dash of a range, with any run of spaces,
+ * tabs, no-break spaces or line breaks (a hard break reads as one) where one is shown.
+ */
+const LIST_SEPARATOR_RE = /,[ \t\n\u00A0]+(?:(?:and|or)[ \t\n\u00A0]+)?|[ \t\n\u00A0]+(?:and|or|through|to)[ \t\n\u00A0]+|[ \t\n\u00A0]*[\u2010-\u2015\u2212-][ \t\n\u00A0]*/iy;
+/**
+ * A list member that is a number though not one read as a reference: the end of a range ("1.02–1.03") or a code section
+ * ("409A": two digits or more and one capital). A number with a word run on ("3M") is not one, so it ends the list.
+ */
+const NUMBER_LIKE_RE = /(?:\d+(?:\.\d+)*(?:\([A-Za-z0-9]+\))*|\d{2,}[A-Z](?:\([A-Za-z0-9]+\))*|[IVXLC]+)(?![\p{L}\p{N}])/uy;
 /** "of" after a reference, across any whitespace (a line break included), then "this" for a self-reference. */
 const OF_RE = /[ \t\n\u00A0]+of[ \t\n\u00A0]+/iy;
 const THIS_RE = /this(?![\p{L}\p{N}])/iuy;
@@ -275,9 +281,10 @@ export function planAutoCrossReferences(references: readonly AutoReferenceText[]
         warn(AUTO_XREF_UNLINKED_CODE, `it names {% #${target.id} %}, whose reference reads "${target.full}", not the typed number.`, [target.id]);
         return;
       }
-      // The typed reference as a whole (its word too, for the first number) must stand where a field may: one whose word
-      // sits inside a note-to-draft anchor and number outside crosses the anchor's edge, though its number alone does not.
-      const hostile = placeOfSpan(scanned, first ? reference.wordStart : found.start, prefixEnd, reference.place);
+      // The typed reference as a whole (its word too, for the first number, and its clause suffix though the field ends
+      // before it) must stand where a field may: one whose word or "(a)" sits inside a note-to-draft anchor and number
+      // outside crosses the anchor's edge, though the field's text alone does not.
+      const hostile = placeOfSpan(scanned, first ? reference.wordStart : found.start, found.end, reference.place);
       if (hostile) {
         warn(AUTO_XREF_UNLINKED_CODE, `it is the number of {% #${target.id} %}, but ${XREF_HOSTILE_PLACES[hostile]}.`, [target.id]);
         return;
@@ -286,6 +293,8 @@ export function planAutoCrossReferences(references: readonly AutoReferenceText[]
         if (placeOfSpan(scanned, form.start, form.end, reference.place)) continue;
         const span = sourceSpanOf(scanned, form.start, form.end);
         if (!span) continue;
+        // Two references never share source text; one that would is left as text rather than guessed at.
+        if (edits.some((edit) => edit.start < span.end && span.start < edit.end)) continue;
         edits.push({ ...span, replacement: form.tag, ...(line === undefined ? {} : { line }), text: scanned.text.slice(form.start, form.end), target: target.id });
         return;
       }
