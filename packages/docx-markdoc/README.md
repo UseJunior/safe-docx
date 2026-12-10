@@ -1013,6 +1013,75 @@ ignored, so a value cannot continue on the next line; `validate --create` admits
 way, and `pull` keeps the line when it rewrites the frontmatter. There is no
 nested `meta:` map: the frontmatter is flat `key: value` lines, one per key.
 
+The body has the same namespace for tags. Tools that produce or check a
+source can leave markers in it, such as the precedent page a paragraph came
+from, and `create`, `validate --create` and the lint never render them:
+
+```markdoc
+# Sample Supply Agreement
+
+{% x-source-page n=12 file="precedent-a" /%}
+
+The Buyer may place orders. {% x-source-page n=13 /%}Each order is binding once accepted.
+
+1. Delivery is DAP. {% x-reviewed by="tooling" /%}
+```
+
+builds the same bytes as
+
+```markdoc
+# Sample Supply Agreement
+
+The Buyer may place orders. Each order is binding once accepted.
+
+1. Delivery is DAP.
+```
+
+- A tag is ignorable when its name follows the `x-` key rule: `x-` (or
+  `X-`), an ASCII letter or digit, then ASCII letters, digits, `-` or `_`.
+  `{% xreff %}` does not start `x-`, so a misspelled tag of the grammar still
+  fails.
+- It may stand at block level or inline, anywhere text may: paragraphs,
+  headings (beside a `{% #id %}` or a literal number), list items, table
+  cells, footnotes, note-to-draft anchors and rationales.
+- The self-closing form `{% x-… /%}` renders nothing. Its attributes are not
+  checked, beyond parsing as Markdoc.
+- The paired form `{% x-… %}…{% /x-… %}` renders what it holds as if the two
+  markers were not there, so a marker never deletes words. An unclosed or
+  mismatched pair is a Markdoc parse error.
+- The tags are removed before anything else reads the source (literal heading
+  numbers, `auto-xref`, validation, the table of contents, bookmarks, the
+  read-back, round trip and PDF word checks, `--warn-on-bare-xref`), and the
+  DOCX is byte-identical to the build of the source with each tag removed this
+  way:
+  - a tag at the end of its line takes the spaces or tabs before it (any after
+    it stay, so two of them still make a hard line break);
+  - otherwise a tag at the start of its line or after a space or tab takes the
+    spaces or tabs after it: `word {% x-a /%} word` and `word {% x-a /%}word`
+    both read `word word`;
+  - otherwise only the tag goes: `word{% x-a /%}word` reads `wordword`;
+  - a line left holding nothing between two lines of text is removed, so the
+    text around it reads as one paragraph or list item, as it would without
+    the line, and an empty line is added after that block; a line left
+    holding nothing next to a blank line stays empty, and so do all such
+    lines when joining would change how the source reads (two quotes on
+    either side becoming one, a `2.` list item becoming paragraph text). No
+    empty paragraph is written.
+
+  Line numbers in messages stay those of the source as written, except that
+  the lines of a paragraph after a removed line read one line up.
+- Since `auto-xref` reads the source without the tags, a tag inside a typed
+  reference (`Section {% x-a /%}2.01`) does not stop it from linking.
+- `pull` reads the source without them, so a pulled source does not hold
+  them; it prints one line, `NOTE IGNORABLE_TAGS_NOT_CARRIED: N ignorable
+  {% x-… %} tag(s) …`, and `--json` reports `ignorableTagsDropped`. The pull
+  is still complete, and its exit code unchanged.
+- A tag inside a code span is not a tag. If the tags cannot all be removed
+  without changing how the rest of the source reads (a tag Markdoc reads in a
+  code fence, or a removal that would turn text into frontmatter or a link
+  definition), `create` removes none and reports each tag outside
+  the fence as `IGNORABLE_TAG_UNREAD`.
+
 Before anything is published, every build checks its own output. Besides the
 package, determinism, read-back and brownfield-import checks:
 

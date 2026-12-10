@@ -25,6 +25,7 @@ import { keepsPreviousWithNext, type KeepNextBlockKind } from './keep-next-rules
 import { HEADING_CLAUSE_ILVL, RUN_IN_NUM_ID_PREFIX, legalHeadingNumber, roman } from './list-numbering.js';
 import { CreationTheme, creationPlugins } from './theme.js';
 import { readLiteralHeadingNumbers } from './heading-literals.js';
+import { removeIgnorableTags } from './ignorable-tags.js';
 import { findBareReferenceText, resolveBareReferences, type BareCrossReference } from './bare-references.js';
 import {
   applyAutoCrossReferenceEdits,
@@ -909,6 +910,7 @@ function collectBlockSequenceErrors(children: MarkdocNode[], errors: CreationErr
  */
 export function lowerCreationMarkdoc(rawSource: string, profileInput?: unknown, notesOptions: CreationNotesOptions = {}, options: CreationLoweringOptions = {}): CreationLowering {
   // With `auto-xref: true` (#1799) the source is lowered with its plain-text references linked; without it, as given.
+  // Either way its ignorable x- tags (#1800) are removed first.
   const auto = autoCrossReferencedSource(rawSource, profileInput, notesOptions);
   const lowering = lowerSource(auto.source, profileInput, notesOptions, options).lowering;
   return { ...lowering, autoCrossReferences: auto.warnings };
@@ -925,7 +927,8 @@ let lastAutoCrossReferences: { key: string; source: string; warnings: AutoCrossR
  * edit stays on its own source line, so line numbers are unchanged, and the
  * literal heading numbers (#1798) are already removed from the source returned
  * when any edit is made. Without the key, or when the source does not lower
- * (the build then reports why), the source is returned as given. Every reader
+ * (the build then reports why), the source is returned as given, but for its
+ * ignorable `x-` tags (#1800), which are always removed first. Every reader
  * of a created source reads it through here: the lowering, the source oracle
  * (read-back, round trip, cross-reference and PDF word checks) and so `pull`'s
  * base build.
@@ -940,15 +943,18 @@ export function autoCrossReferencedSource(rawSource: string, profileInput?: unkn
 }
 
 /**
- * The edits {@link autoCrossReferencedSource} applies, as offsets into the source with its literal heading numbers
- * removed (`resolveLiteralHeadingNumbers`), in source order; empty when it changes nothing. `pull` maps each one's
+ * The edits {@link autoCrossReferencedSource} applies, as offsets into the source with its ignorable tags
+ * (`removeIgnorableTags`) and literal heading numbers (`resolveLiteralHeadingNumbers`) removed, in source order; empty when it changes nothing. `pull` maps each one's
  * typed text to the field the build holds for it, so a pulled source keeps the typed references.
  */
 export function autoCrossReferenceEdits(rawSource: string, profileInput?: unknown, notesOptions: CreationNotesOptions = {}): AutoCrossReferenceEdit[] {
   return resolveAutoCrossReferences(rawSource, profileInput, notesOptions).edits;
 }
 
-function resolveAutoCrossReferences(rawSource: string, profileInput: unknown, notesOptions: CreationNotesOptions): { source: string; warnings: AutoCrossReferenceWarning[]; edits: AutoCrossReferenceEdit[] } {
+function resolveAutoCrossReferences(givenSource: string, profileInput: unknown, notesOptions: CreationNotesOptions): { source: string; warnings: AutoCrossReferenceWarning[]; edits: AutoCrossReferenceEdit[] } {
+  // Ignorable x- tags (#1800) are removed before anything else reads the source, so a reference with a tag inside
+  // it ("Section {% x-a /%}2.01") reads, and links, as the source without the tag does.
+  const rawSource = removeIgnorableTags(givenSource).source;
   const unchanged = { source: rawSource, warnings: [], edits: [] };
   let enabled = false;
   try {

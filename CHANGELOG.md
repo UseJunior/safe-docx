@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+- `docx-markdoc create`, `validate --create` and the lint accept ignorable
+  body tags (#1800). A tool that produces or checks a creation source can leave
+  markers in it, such as `{% x-source-page n=12 file="precedent-a" /%}`, without
+  a script to strip them before `create`. Every tag the grammar did not know
+  used to fail the build. A tag named like an `x-` frontmatter key
+  (`x-` or `X-`, an ASCII letter or digit, then letters, digits, `-` or `_`)
+  is now never rendered, at block level or inline, in paragraphs, headings,
+  list items, table cells, footnotes and notes to draft. `{% x-… /%}` renders
+  nothing and its attributes are not checked. `{% x-… %}…{% /x-… %}` keeps
+  what it holds, so a marker never deletes words. The DOCX is byte-identical to
+  the build of the source without the tags. A tag takes the spaces after it
+  when it follows a space or starts its line, or those before it at the end of
+  its line. A line left holding nothing between two lines of text is removed,
+  so the text reads as one paragraph, and an empty line goes after its block;
+  next to a blank line, or where joining would change how the source reads
+  (two quotes becoming one), it stays empty. No empty paragraph is written, and the
+  line numbers in messages are unchanged for every later block.
+  The tags are removed in one step (`removeIgnorableTags`) before the literal
+  heading numbers, `auto-xref` and everything else read the source. A tag
+  inside a typed reference therefore does not stop `auto-xref` linking it.
+  `{% xreff %}` still fails. An unclosed or mismatched pair is a Markdoc parse
+  error. `pull` writes a pulled source without the tags and says so in one
+  `NOTE IGNORABLE_TAGS_NOT_CARRIED` line (`ignorableTagsDropped` in `--json`
+  and in `pullCreationEdits`' result). When the tags cannot all be removed
+  without changing how the rest of the source reads (one in a code fence, or a
+  removal that would turn text into frontmatter or a link definition),
+  none is removed and each is reported as `IGNORABLE_TAG_UNREAD`.
 - `docx-markdoc create --pdf-words warn` publishes a build whose PDF word
   check fails, reporting the mismatch as the warning `PDF_WORDS_MISMATCH`
   instead of refusing with `CREATION_PDF_WORDS_MISMATCH` (#1788). Before, the
