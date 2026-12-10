@@ -149,7 +149,7 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
         'Prepayment is made under either {% xref to="s-2-01" /%} or 2.02, as applicable, of the Credit Agreement.',
       );
       expect(linked('Under Exhibit A, Section 2.01 or 2.02 applies; under Schedule 4, Section 2.01 or 2.02 applies.')).toBe('Under Exhibit A, {% xref to="s-2-01" /%} or 2.02 applies; under Schedule 4, {% xref to="s-2-01" /%} or 2.02 applies.');
-      for (const lead of ['The following provisions of the purchase order continue after cancellation.', 'The following provisions of the data processing addendum survive termination.']) {
+      for (const lead of ['The following provisions of the purchase order continue after cancellation.', 'The following provisions of the data processing addendum survive termination.', 'The following provisions of the master confirmation survive early termination.', 'The terms of such instrument continue.']) {
         const ordered = autoCrossReferencedSource(agreement([lead, '', 'Section 2.01 or 2.02 applies.'])).source;
         expect(ordered).toContain('\n\n{% xref to="s-2-01" /%} or 2.02 applies.');
       }
@@ -199,6 +199,9 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
       );
       expect(linked('Section 2.01 or 2.02 or 3.01 applies; Section 2.01 or 2.02 or Article III applies.')).toBe('{% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%} or {% xref to="s-3-01" number="bare" /%} applies; {% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%} or Article {% xref to="art-3" number="bare" /%} applies.');
       // ... and so does an alternative value.
+      expect(autoCrossReferencedSource(agreement(['Use the multiplier specified in Section 2.01 or 2.02 or {% literal %}such other numerical value{% /literal %} as the parties may agree.'])).source).toContain('Use the multiplier specified in {% xref to="s-2-01" /%} or 2.02 or {% literal %}such other numerical value{% /literal %} as the parties may agree.');
+      // The provisions of this Agreement, a Section or the Parties name no other document.
+      expect(linked('The provisions of this Agreement, the terms of Section 1.01 and the terms of the Parties survive as set out in Section 2.01 or 2.02.')).toBe('The provisions of this Agreement, the terms of {% xref to="s-1-01" /%} and the terms of the Parties survive as set out in {% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%}.');
       expect(linked('Use the multiplier specified in Section 2.01 or 2.02 or such other numerical value as the parties may agree; Section 2.01 or 2.02 or any amount applies; Section 2.01 or 2.02 or another applies.')).toBe(
         'Use the multiplier specified in {% xref to="s-2-01" /%} or 2.02 or such other numerical value as the parties may agree; {% xref to="s-2-01" /%} or 2.02 or any amount applies; {% xref to="s-2-01" /%} or 2.02 or another applies.',
       );

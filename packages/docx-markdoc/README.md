@@ -856,7 +856,10 @@ word checks hold the fields to the source as for a hand-written xref.
   footnote or note anchor that names no document other than after `this`.
   A document is named by a noun such as `agreement`, `contract`,
   `facility`, `indenture`, `lease`, `purchase order`, `statement of work`,
-  `side letter`, `addendum`, `annex` or `appendix` in any case, by `Act`, `Code`, `Plan`,
+  `side letter`, `addendum`, `annex` or `appendix` in any case, by
+  the provisions, terms or sections of a definite noun phrase (`the
+  following provisions of the master confirmation`; not `of this
+  Agreement`, `of Section 2.01` or `of the Parties`), by `Act`, `Code`, `Plan`,
   `Terms`, `Document`, `Certificate`, `Exhibit`, `Annex`, `Letter`,
   `Notice`, `Schedule`, `Debenture`, `Guarantee`, `Constitution` or
   `Articles of` and a capitalised word capitalised (`articles of
@@ -914,7 +917,7 @@ word checks hold the fields to the source as for a hand-written xref.
   before a word of comparison, an alternative value or punctuation does
   not follow a citation: `Section 2.01 or 2.02 or higher`, `… and above`,
   `… or later`, `… or such other numerical value`, `…, or, if lower, the
-  cap` link Section 2.01 only),
+  cap`, `… or {% literal %}…{% /literal %}` link Section 2.01 only),
   or after
   an auxiliary such as `shall` the subject of a clause of its own, so
   `Section 2.01 and 2.02 percent`, `… 2.02%`, `… 2.02:1`, `… 2.02 : 1` and

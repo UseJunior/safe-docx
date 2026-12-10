@@ -8,7 +8,8 @@
   goes stale without a warning when a Section is inserted above it.
   The new link rules below apply only in a paragraph, footnote or note
   anchor that names no other document (a noun such as `agreement`,
-  `facility`, `purchase order`, `addendum`, a capitalised `Code`, `Plan`, `Terms`, `Exhibit` or
+  `facility`, `purchase order`, `addendum`, `the provisions of the master
+  confirmation`, a capitalised `Code`, `Plan`, `Terms`, `Exhibit` or
   `Letter`, `Notice`, `Schedule`, `Debenture`, `Guarantee` or
   `Constitution`, `Articles of` a capitalised word, or a word in
   capitals such as `MSA`, not after `this`, or in the text itself two

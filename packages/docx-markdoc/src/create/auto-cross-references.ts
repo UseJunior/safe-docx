@@ -238,9 +238,10 @@ function joinsSingularList(first: string, next: FoundNumber, text: string, separ
  * After "and", "or" or "nor", a word that places the number before it on a scale ("or higher", "and above", "or more",
  * "or later", "or any greater multiplier", "or if lower"), an alternative ("or such other numerical value", "or
  * another", "or any amount"), so the number is a value, or punctuation, after which anything may follow ("or, if
- * lower, the applicable cap"). Linear: an optional condition word, determiner and word, fixed words.
+ * lower, the applicable cap"), or a tag the scan does not read ("or {% literal %}such other value{% /literal %}"), whose
+ * words are not seen. Linear: an optional condition word, determiner and word, fixed words.
  */
-const COMPARATIVE = String.raw`(?![\p{Zs}\t]*[,;:(\u2013\u2014]|[\s\p{Zs}]+(?:(?:if|whichever(?:[\s\p{Zs}]+is)?|when|where)[\s\p{Zs}]+)?(?:(?:a|an|any|such|some|the)[\s\p{Zs}]+)?(?:other|another|(?:[\p{L}\p{M}]+[\s\p{Zs}]+)?(?:values?|amounts?|numbers?|rates?|multipliers?|factors?|figures?|percentages?|sums?|prices?|ratios?)|higher|highest|lower|lowest|greater|greatest|less|lesser|least|more|most|fewer|fewest|above|below|over|under|beyond|up|upwards?|down|downwards?|larger|largest|smaller|smallest|bigger|later|earlier|newer|older|thereabouts|so|better|worse|plus|minus|exceeding|in[\s\p{Zs}]+excess)(?![\p{L}\p{M}\p{N}]))`;
+const COMPARATIVE = String.raw`(?![\p{Zs}\t]*[,;:(\u2013\u2014\uFFFC]|[\s\p{Zs}]+\uFFFC|[\s\p{Zs}]+(?:(?:if|whichever(?:[\s\p{Zs}]+is)?|when|where)[\s\p{Zs}]+)?(?:(?:a|an|any|such|some|the)[\s\p{Zs}]+)?(?:other|another|(?:[\p{L}\p{M}]+[\s\p{Zs}]+)?(?:values?|amounts?|numbers?|rates?|multipliers?|factors?|figures?|percentages?|sums?|prices?|ratios?)|higher|highest|lower|lowest|greater|greatest|less|lesser|least|more|most|fewer|fewest|above|below|over|under|beyond|up|upwards?|down|downwards?|larger|largest|smaller|smallest|bigger|later|earlier|newer|older|thereabouts|so|better|worse|plus|minus|exceeding|in[\s\p{Zs}]+excess)(?![\p{L}\p{M}\p{N}]))`;
 const LIST_MEMBER_END_RE = new RegExp(String.raw`[\p{Zs}\t]*(?:;(?![\p{L}\p{M}\p{N}])|,(?=[\s\p{Zs}]+(?:\p{N}|(?:as[\s\p{Zs}]+(?:applicable|appropriate|relevant|the[\s\p{Zs}]+case|amended|modified|supplemented|restated|in[\s\p{Zs}]+effect|set|described|provided|defined|specified|referred|limited|qualified|adjusted|so)|except|subject|provided|notwithstanding|unless|(?:and|or|nor)(?![\p{L}\p{M}\p{N}])${COMPARATIVE})(?![\p{L}\p{M}\p{N}])))|[:.)\]](?![\p{L}\p{M}\p{N}]|[\s\p{Zs}]*\p{N})|$)|[\s\p{Zs}]+(?:applies|apply)(?=[\p{Zs}\t]*(?:[.,;:)\]]|$)|[\s\p{Zs}]+(?:only|equally|mutatis)(?![\p{L}\p{M}\p{N}]))|[\s\p{Zs}]+(?:(?:and|or|nor)(?![\p{L}\p{M}\p{N}])${COMPARATIVE}|of|except|unless|subject|provided|notwithstanding|hereof|herein|hereunder|hereto|above|below|that|which|provides|requires|states|sets|governs|controls)(?![\p{L}\p{M}\p{N}])`, 'uy');
 
 /**
@@ -308,6 +309,18 @@ const SOURCE_PHRASE_RE = new RegExp(
   'iu',
 );
 
+/**
+ * Provisions of a definite noun phrase (#1824): "the following provisions of the master confirmation survive", "the
+ * terms of such instrument". Read in every block of a section, as a document noun is: the noun phrase most often names
+ * the document whose numbers follow, in another block or the same one. Not "of this Agreement", "of Section 2.01" or
+ * "of the Parties"; a phrase that names no document ("the terms of the cap") only leaves the section as it was read
+ * before #1824, the safe side.
+ */
+const PROVISIONS_OF_RE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])(?:provisions?|sections?|articles?|clauses?|paragraphs?|terms)[\s\p{Zs}]+of[\s\p{Zs}]+(?:the|such|that|any|each|its|their)[\s\p{Zs}]+(?!(?:sections?|articles?|schedules?|this|part(?:y|ies)|following|foregoing|preceding|same)(?![\p{L}\p{M}]))\p{L}`,
+  'iu',
+);
+
 /** A word, for {@link namesDocument}. */
 const NAME_WORD_RE = /[\p{L}\p{M}][\p{L}\p{M}'\u2019-]*/gu;
 /** Capitalised words that do not make a name: function words, reference words and Roman numerals. */
@@ -321,7 +334,7 @@ const NOT_NAME_WORD_RE = /^(?:The|THE|This|THIS|That|These|Those|Each|EACH|Any|A
  * read this way: headings ("Further Assurances") and the rest of a section are read for document nouns alone.
  */
 function namesDocument(text: string): boolean {
-  if (DOCUMENT_NOUN_RE.test(text) || SOURCE_PHRASE_RE.test(text)) return true;
+  if (DOCUMENT_NOUN_RE.test(text) || SOURCE_PHRASE_RE.test(text) || PROVISIONS_OF_RE.test(text)) return true;
   let run = 0;
   let previousEnd = -1;
   let afterThis = false;
@@ -378,7 +391,7 @@ function inlinesLedByDocument(document: MarkdocNode): Set<MarkdocNode> {
   // The footnotes that name a document ("The section numbers in Section 3.01 refer to the Credit Agreement."): a block
   // that refers to one names it too, for its section as for itself.
   const namingNotes = new Set(tagsIn(document, 'footnote').filter((note) => namesDocument(textOf(note)) || showsNamingText(note)).map((note) => String(note.attributes.id)));
-  const blockNamesDocument = (block: MarkdocNode): boolean => DOCUMENT_NOUN_RE.test(textOf(block)) || showsNamingText(block) || tagsIn(block, 'fnref').some((ref) => namingNotes.has(String(ref.attributes.id)));
+  const blockNamesDocument = (block: MarkdocNode): boolean => DOCUMENT_NOUN_RE.test(textOf(block)) || PROVISIONS_OF_RE.test(textOf(block)) || showsNamingText(block) || tagsIn(block, 'fnref').some((ref) => namingNotes.has(String(ref.attributes.id)));
   // Whether the heading of each level now open, or the blocks of its section, name a document; a heading closes every
   // deeper one. Index 0 is the text before any heading.
   const names: boolean[] = [false];
