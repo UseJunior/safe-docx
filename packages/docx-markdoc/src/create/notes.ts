@@ -110,6 +110,7 @@ function holdsCrossReference(node: MarkdocNode): boolean {
  * each reference's shown text starts. A number reference with format="section"
  * shows "Section " before the number, and a bare number with a label (#1780)
  * its label and one space, as create writes them; the number starts after it.
+ * A suffix (#1824) follows the number.
  */
 export function anchorShownText(anchor: MarkdocNode, shown: readonly string[]): { text: string; offsets: number[] } {
   let text = '';
@@ -120,6 +121,8 @@ export function anchorShownText(anchor: MarkdocNode, shown: readonly string[]): 
       else if (node.attributes.number === 'bare' && typeof node.attributes.label === 'string') text += `${node.attributes.label} `;
       offsets.push(text.length);
       text += shown[offsets.length - 1] ?? '';
+      // A number reference's suffix (#1824) follows its field.
+      if (node.attributes.show !== 'text' && typeof node.attributes.suffix === 'string') text += node.attributes.suffix;
       return;
     }
     if (node.type === 'text') text += String(node.attributes.content ?? '');

@@ -1,6 +1,6 @@
 import Markdoc, { type Node as MarkdocNode } from '@markdoc/markdoc';
 import { SIGNATURE_LINE } from './profile.js';
-import { crossReferenceLead, soleInlineTag } from './validate.js';
+import { crossReferenceLead, crossReferenceTrail, soleInlineTag } from './validate.js';
 
 /**
  * A formatting container in a paragraph's inline markup: the paragraph
@@ -41,6 +41,8 @@ export type SourcePiece = {
   rawEnd?: number;
   /** A `generated` piece that an xref writes just before its field: "Section " (`format="section"`) or a bare number's label and its space (#1780). */
   crossReferenceLead?: true;
+  /** A `generated` piece that an xref writes just after its field: its suffix's clause parts (#1824). */
+  crossReferenceTrail?: true;
 };
 
 export type SourceParagraphKind = 'title' | 'heading' | 'body' | 'quote' | 'list-item' | 'centered' | 'legend' | 'laid-out' | 'signer' | 'table-cell' | 'generated';
@@ -379,6 +381,8 @@ function mapUnit(source: string, unit: ParagraphUnit, built: BuiltParagraph, aut
             crossReference += 1;
             if (!site) throw new MapFailure('a cross-reference has no field in the build');
             fixed(site.text, holder, 'cross-reference', { rawStart: open, rawEnd: close });
+            const trail = crossReferenceTrail(node.attributes);
+            if (trail !== '') fixed(trail, holder, 'generated', { crossReferenceTrail: true });
           } else if (node.tag === 'fnref') {
             consumeTag();
             fixed('', holder, 'footnote-reference');

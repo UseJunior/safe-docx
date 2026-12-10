@@ -393,10 +393,11 @@ function fnrefInventory(node: MarkdocNode): string[] {
  * target's full number (`fullNumber`), which it shows only where it shares
  * no level with its target. `sectionPrefix` marks `format="section"`: the
  * word "Section " written just before `offset`; `label` is a bare number's
- * `label` (#1780), written with one space just before `offset`; `unstyled`
+ * `label` (#1780), written with one space just before `offset`; `suffix` is
+ * its clause parts (#1824), written just after the field; `unstyled`
  * marks `style="none"`, which keeps the profile's cross-reference style off it.
  */
-export type SourceCrossReference = { to: string; show: 'number' | 'text'; number: NumberForm; offset: number; length: number; shown: string; fullNumber?: string; sectionPrefix?: true; label?: string; unstyled?: true } & (
+export type SourceCrossReference = { to: string; show: 'number' | 'text'; number: NumberForm; offset: number; length: number; shown: string; fullNumber?: string; sectionPrefix?: true; label?: string; suffix?: string; unstyled?: true } & (
   | { story: 'body'; entry: number }
   | { story: 'footnote'; note: number; paragraph: number }
 );
@@ -409,7 +410,7 @@ const XREF_CLOSE = '\u0006';
 type ScannedText = {
   text: string;
   footnotes: Array<{ offset: number; id: string }>;
-  xrefs: Array<{ to: string; show: 'number' | 'text'; number: NumberForm; offset: number; length: number; shown: string; fullNumber?: string; sectionPrefix?: true; label?: string; unstyled?: true }>;
+  xrefs: Array<{ to: string; show: 'number' | 'text'; number: NumberForm; offset: number; length: number; shown: string; fullNumber?: string; sectionPrefix?: true; label?: string; suffix?: string; unstyled?: true }>;
   anchors: Array<{ id: string; start: number; end: number }>;
 };
 
@@ -438,8 +439,8 @@ function scanMarks(raw: string): ScannedText {
       at = close + 1;
     } else if (xrefClose !== -1) {
       const close = xrefClose;
-      // The label comes last and may hold '|'; ids, forms, numbers and flags never do.
-      const [to = '', form = 'full', fullNumber = '', flags = '', ...labelParts] = raw.slice(at + 1, middle).split('|');
+      // The label comes last and may hold '|'; ids, forms, numbers, flags and suffixes never do.
+      const [to = '', form = 'full', fullNumber = '', flags = '', suffix = '', ...labelParts] = raw.slice(at + 1, middle).split('|');
       const label = labelParts.join('|');
       const shown = raw.slice(middle + 1, close);
       out.xrefs.push({
@@ -453,6 +454,7 @@ function scanMarks(raw: string): ScannedText {
         ...(flags.includes('s') ? { sectionPrefix: true as const } : {}),
         ...(flags.includes('n') ? { unstyled: true as const } : {}),
         ...(label === '' ? {} : { label }),
+        ...(suffix === '' ? {} : { suffix }),
       });
       out.text += shown;
       at = close + 1;
@@ -755,9 +757,11 @@ function inlineText(node: MarkdocNode, references: CrossReferenceTexts = new Map
         // itself rather than from the lowering's helper, so the projection stays independent of it.
         const label = form === 'bare' && typeof node.attributes.label === 'string' ? node.attributes.label : '';
         const lead = section ? 'Section ' : label === '' ? '' : `${label} `;
-        // Flags: s for the "Section " written before the number, n for style="none"; then the label, if any.
+        // A number reference's suffix (#1824) is written just after the field, read from the source the same way.
+        const suffix = form !== 'text' && typeof node.attributes.suffix === 'string' ? node.attributes.suffix : '';
+        // Flags: s for the "Section " written before the number, n for style="none"; then the suffix and the label, if any.
         const flags = `${section ? 's' : ''}${node.attributes.style === 'none' ? 'n' : ''}`;
-        return `${lead}${XREF_OPEN}${String(node.attributes.to)}|${form}|${fullNumber}|${flags}|${label}${XREF_NUMBER}${shown ?? ''}${XREF_CLOSE}`;
+        return `${lead}${XREF_OPEN}${String(node.attributes.to)}|${form}|${fullNumber}|${flags}|${suffix}|${label}${XREF_NUMBER}${shown ?? ''}${XREF_CLOSE}${suffix}`;
       }
       return children();
     default: return children();

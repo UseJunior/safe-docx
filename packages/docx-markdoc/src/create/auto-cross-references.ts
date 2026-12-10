@@ -27,10 +27,13 @@ import {
  * - `Article II`, `section 2.01` (another case, or a no-break space): the word
  *   stays text and the number is a bare-number field (`number="bare"`).
  * - `Section 2.01(a)`: the field names the list item that renders
- *   "Section 2.01(a)"; without one, it names Section 2.01 and `(a)` stays text.
+ *   "Section 2.01(a)"; without one, it names Section 2.01 and `(a)` is its
+ *   `suffix`, written after the field in its style (#1824).
  * - `Sections 1.01, 1.02 and 2.01`, `Articles I and II`: the word is the first
  *   field's `label`, then one bare-number field per number; the separators
- *   (", ", " and ", " or ", ", and ", ", or ", " through ") stay text.
+ *   (", ", " and ", " or ", ", and ", ", or ", " through ") stay text. A list
+ *   after a singular word ("Section 2.01 or 2.02", #1824) is linked the same
+ *   way, its numbers of the first number's form.
  * - `Schedule 2.01`: the word stays text, then a bare-number field to Section
  *   2.01; a Schedule number no Section renders stays text without a warning,
  *   since schedules are often numbered on their own.
@@ -41,6 +44,8 @@ import {
  * Master Agreement", "Article 9 of the UCC") names another document and stays
  * text, with no warning; "of this Agreement" (or "of this Amendment", any
  * "of this …") is this document. "hereof" needs no rule: it is not "of".
+ * A parenthetical belongs to the citation only when it is another document's;
+ * otherwise the references inside it are found by their own rules (#1824).
  *
  * Nothing changes words: a reference is linked only where the field's cached
  * result equals the typed text. A number no target renders stays text and is
@@ -148,18 +153,48 @@ const THIS_RE = /this(?![\p{L}\p{N}])/iuy;
 const SHARED_RE = /,?[ \t\n\u00A0]+(?:both|each|all|any|either|neither|respectively,?)(?=[ \t\n\u00A0]+of[ \t\n\u00A0])/iuy;
 /** "thereof" after a citation: of a document named before it, not this one ("hereof" is this one). */
 const THEREOF_RE = /,?[ \t\n\u00A0]+thereof(?![\p{L}\p{N}])/iuy;
+/**
+ * What may follow a sharing word's "of" and name no document (#1824): a pronoun ("each of which", "each of them") or
+ * the parties ("each of the Parties hereby agrees", "any of the other parties"; up to two words between "the" or
+ * "such" and the noun). The noun must end the phrase: a possessive ("the Parties' agreements") or a capitalised word
+ * after it ("the Party Agreements") may name a document, so it is not read as one of these. Linear: the words, the
+ * spaces and the noun start with different characters and the repetition is bounded.
+ */
+const NON_DOCUMENT_RE = /(?:which|whom|them|these|those|us|you|WHICH|WHOM|THEM|THESE|THOSE)(?![\p{L}\p{M}\p{N}])|(?:[Tt]he|THE|[Ss]uch|SUCH)[ \t\n\u00A0]+(?:[\p{L}\p{M}][\p{L}\p{M}-]*[ \t\n\u00A0]+){0,2}(?:[Pp]arties|[Pp]arty|PARTIES|PARTY)(?![\p{L}\p{M}\p{N}'\u2019]|[ \t\n\u00A0]+\p{Lu})/uy;
 
 /**
  * Whether a citation ending at `at` names another document: "of" and anything but "this" follow it, past a
  * parenthetical title and a word sharing the qualifier ("(Defaults) of the Credit Agreement", ", both of the Code"),
- * or "thereof" follows it.
+ * or "thereof" follows it. After a sharing word, "of" and a pronoun or the parties name no document: the sharing
+ * word starts a clause of its own ("Sections 2.06 and 10.13, each of the Parties hereby agrees", #1824).
  */
 function namesOtherDocument(text: string, at: number): boolean {
   let end = at + (sticky(PARENTHETICAL_RE, text, at)?.length ?? 0);
   if (sticky(THEREOF_RE, text, end) !== undefined) return true;
-  end += sticky(SHARED_RE, text, end)?.length ?? 0;
+  const shared = sticky(SHARED_RE, text, end);
+  end += shared?.length ?? 0;
   const of = sticky(OF_RE, text, end);
-  return of !== undefined && sticky(THIS_RE, text, end + of.length) === undefined;
+  if (of === undefined || sticky(THIS_RE, text, end + of.length) !== undefined) return false;
+  return shared === undefined || sticky(NON_DOCUMENT_RE, text, end + of.length) === undefined;
+}
+
+/**
+ * The form of a number, for a list after a singular word: a Roman numeral, or a decimal of so many dots, clause parts
+ * set aside ("2.01(a)(i)" and "2.02" are both one-dot decimals).
+ */
+function numberForm(number: string): string {
+  const base = number.replace(/\(.*$/su, '');
+  return /^[IVXLC]+$/u.test(base) ? 'roman' : `decimal${base.split('.').length - 1}`;
+}
+
+/**
+ * Whether a number after a singular word's first number is a member of its list ("Section 2.01 or 2.02", "Article II
+ * or III", #1824): a number of the same form, dotted or Roman. An undotted count is not ("Section 2.01 and 2 other
+ * parties", "Section 2 and 3 days"): which list it would join is not clear enough, and a wrong link is worse than text.
+ */
+function joinsSingularList(first: string, next: string): boolean {
+  const form = numberForm(first);
+  return form !== 'decimal0' && form === numberForm(next);
 }
 
 function sticky(pattern: RegExp, text: string, at: number): string | undefined {
@@ -194,8 +229,9 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
       const kind: WordKind = lower.startsWith('section') ? 'section' : lower.startsWith('article') ? 'article' : 'schedule';
       const first = readNumber(text, match.index + match[0].length, kind);
       if (!first) continue;
-      // A list of numbers follows a plural word; after a singular word ("Section 2.01 and 2.02 of the Credit Agreement")
-      // it is read only to find where the reference ends, and only the first number is linked.
+      // A list of numbers follows a plural word; after a singular word ("Section 2.01 or 2.02", #1824) its numbers of the
+      // first number's form are linked too, and the list is read to find where the citation ends ("Section 2.01 and 2.02
+      // of the Credit Agreement" stays text).
       // A number of the list that is not read as a reference ("409A") and a range ("1.02 – 1.03", "2.01 to 2.05") end the
       // numbers linked, the range's start among them, but the reference reads on past them, so "of" after the whole
       // citation still names its document. After a singular word, "to" and a bare count after a number of another form
@@ -206,12 +242,17 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
       let last = first.number;
       let linkable = true;
       // Where this reference ends and the next is looked for: before a repeated label, which starts a reference of its
-      // own. A reference inside a parenthetical read past stays text: whose document it names is not clear enough.
+      // own.
       let ownEnd: number | undefined;
+      // Where the first parenthetical read past starts. Unless the citation is another document's, the next reference is
+      // looked for from there, so a reference inside it is found and linked by its own rules ("Article VIII (other than
+      // Section 8.04)", #1824).
+      let parentheticalStart: number | undefined;
       for (;;) {
         // A parenthetical title is read past, so an "of" after it still names the citation's document.
         const parenthetical = sticky(PARENTHETICAL_RE, text, end);
         if (parenthetical !== undefined) {
+          parentheticalStart ??= end;
           end += parenthetical.length;
           continue;
         }
@@ -238,12 +279,11 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
           }
           if (linkable) numbers.pop();
           linkable = false;
-        } else if (!next) linkable = false;
+        } else if (!next || (!plural && !joinsSingularList(first.number, next.number))) linkable = false;
         else if (linkable) numbers.push(next);
         end = read ? read.end : at + member.length;
         last = member;
       }
-      if (!plural) numbers.splice(1);
       const otherDocument = namesOtherDocument(text, end);
       const line = lineOfOffset(scanned, match.index);
       found.push({
@@ -260,8 +300,9 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
         ...(line === undefined ? {} : { line }),
       });
       // A citation of another document is passed whole: a reference in its parenthetical or after its repeated label
-      // names that document too ("Section 2.01 (see Section 1.01) of the Credit Agreement").
-      WORD_RE.lastIndex = otherDocument ? end : ownEnd ?? end;
+      // names that document too ("Section 2.01 (see Section 1.01) of the Credit Agreement"). Otherwise the scan resumes
+      // before the first parenthetical or repeated label, so the references in them are found with their own "of".
+      WORD_RE.lastIndex = otherDocument ? end : Math.min(ownEnd ?? end, parentheticalStart ?? end);
     }
   });
   return found;
@@ -298,6 +339,18 @@ function resolve(number: string, kind: WordKind, targets: readonly AutoTarget[])
 
 const xrefTag = (to: string, attributes = ''): string => `{% xref to="${to}"${attributes} /%}`;
 
+/** The index of the first of ascending, disjoint spans that ends after `at` (the spans' length when none does). */
+function firstEndingAfter(spans: ReadonlyArray<{ end: number }>, at: number): number {
+  let low = 0;
+  let high = spans.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (spans[middle]!.end > at) high = middle;
+    else low = middle + 1;
+  }
+  return low;
+}
+
 /**
  * Turn the found references into source edits, against the numbered
  * targets the lowering computed (the numbers each REF field's cached result
@@ -306,16 +359,17 @@ const xrefTag = (to: string, attributes = ''): string => `{% xref to="${to}"${at
 export function planAutoCrossReferences(references: readonly AutoReferenceText[], targets: readonly AutoTarget[]): AutoCrossReferencePlan {
   const edits: AutoCrossReferenceEdit[] = [];
   const warnings: AutoCrossReferenceWarning[] = [];
-  // Where the last edit of the text region ends: references are found region by region, in source order, so an edit
-  // that starts before it would overlap one already planned or run backwards, and is not made.
+  // The source spans the text region's edits take, ascending and disjoint. A reference inside a parenthetical is found
+  // after the list around it ("Sections 2.01 (subject to Section 1.01) and 2.02", #1824), so an edit may fall between
+  // two planned ones; one that would overlap a planned edit is not made.
   let region: AutoReferenceText['scanned'] | undefined;
-  let regionEnd = -1;
+  let taken: Array<{ start: number; end: number }> = [];
   for (const reference of references) {
     if (reference.otherDocument) continue;
     const { scanned } = reference;
     if (scanned !== region) {
       region = scanned;
-      regionEnd = -1;
+      taken = [];
     }
     const typed = scanned.text.slice(reference.wordStart, reference.end).replace(/\u00A0/gu, ' ');
     reference.numbers.forEach((found, position) => {
@@ -338,23 +392,33 @@ export function planAutoCrossReferences(references: readonly AutoReferenceText[]
       const { target, prefix } = resolution;
       const prefixEnd = found.start + prefix.length;
       const first = position === 0;
-      // [start, end) of the text the field replaces, and the tag that replaces it, in order of preference.
-      const forms: Array<{ start: number; end: number; tag: string }> = [];
+      // A list after a singular word ("Section 2.01 or 2.02", #1824) is linked as a plural's is.
+      const listed = reference.plural || reference.numbers.length > 1;
+      // [start, end) of the text the field replaces, and the attributes of the tag that replaces it, in order of preference.
+      const fields: Array<{ start: number; attributes: string }> = [];
       if (first && !reference.plural && reference.kind !== 'schedule' && resolution.whole && scanned.text.slice(reference.wordStart, prefixEnd) === target.full) {
-        forms.push({ start: reference.wordStart, end: prefixEnd, tag: xrefTag(target.id) });
+        fields.push({ start: reference.wordStart, attributes: '' });
       }
-      if (first && reference.plural && reference.kind !== 'schedule' && reference.separator === ' ' && target.bare === prefix) {
-        forms.push({ start: reference.wordStart, end: prefixEnd, tag: xrefTag(target.id, ` number="bare" label="${reference.word}"`) });
+      if (first && listed && reference.kind !== 'schedule' && reference.separator === ' ' && target.bare === prefix) {
+        fields.push({ start: reference.wordStart, attributes: ` number="bare" label="${reference.word}"` });
       }
-      if (target.bare === prefix) forms.push({ start: found.start, end: prefixEnd, tag: xrefTag(target.id, ' number="bare"') });
+      if (target.bare === prefix) fields.push({ start: found.start, attributes: ' number="bare"' });
       if (target.kind !== 'heading' && target.full === prefix) {
         // LibreOffice shows a plain list's "2(b)" as "2.(b)", so the PDF would read other words than the source.
         if (target.kind === 'list' && prefix.includes('(')) {
           warn(AUTO_XREF_UNLINKED_CODE, `it is the number of {% #${target.id} %}, a numbered list item whose full number LibreOffice shows with a period ("2.(b)"), so the PDF would read other text; use {% xref to="${target.id}" /%} to link it anyway.`, [target.id]);
           return;
         }
-        forms.push({ start: found.start, end: prefixEnd, tag: xrefTag(target.id) });
+        fields.push({ start: found.start, attributes: '' });
       }
+      // A clause suffix with no target of its own ("(a)" of "Section 2.01(a)") is the tag's suffix, written after the
+      // field in its cross-reference style so the reference reads as one (#1824); where it cannot be, it stays text after
+      // the field.
+      const suffix = found.number.slice(prefix.length);
+      const forms = fields.flatMap(({ start, attributes }) => [
+        ...(suffix === '' ? [] : [{ start, end: found.end, tag: xrefTag(target.id, `${attributes} suffix="${suffix}"`) }]),
+        { start, end: prefixEnd, tag: xrefTag(target.id, attributes) },
+      ]);
       if (forms.length === 0) {
         warn(AUTO_XREF_UNLINKED_CODE, `it names {% #${target.id} %}, whose reference reads "${target.full}", not the typed number.`, [target.id]);
         return;
@@ -372,9 +436,10 @@ export function planAutoCrossReferences(references: readonly AutoReferenceText[]
         const span = sourceSpanOf(scanned, form.start, form.end);
         if (!span) continue;
         // Two references never share source text; one that would is left as text rather than guessed at.
-        if (span.start < regionEnd) continue;
+        const after = firstEndingAfter(taken, span.start);
+        if (after < taken.length && taken[after]!.start < span.end) continue;
+        taken.splice(after, 0, span);
         edits.push({ ...span, replacement: form.tag, ...(line === undefined ? {} : { line }), text: scanned.text.slice(form.start, form.end), target: target.id });
-        regionEnd = span.end;
         return;
       }
       warn(AUTO_XREF_UNLINKED_CODE, `it is the number of {% #${target.id} %}, but formatting, a line break, a character escape or an HTML entity splits it in the source, so create cannot put a field in its place; use {% xref to="${target.id}" /%}.`, [target.id]);

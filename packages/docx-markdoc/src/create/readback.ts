@@ -237,8 +237,10 @@ export type BookmarkSite = { name: string; paragraph: number; text?: string };
  * label and its space sit (#1780), whatever their length. `leadText` is the
  * read-back text of those characters (a line break reads as \n, a tab as \t),
  * so a label can be compared exactly, not only after whitespace is normalized.
+ * `trail`, `trailLength` and `trailText` read the characters just after the
+ * field's result the same way: where a reference's suffix sits (#1824).
  */
-export type CrossReferenceRunStyle = { field: string | null; prefix: string | null; lead: string | null; leadLength: number; leadText: string };
+export type CrossReferenceRunStyle = { field: string | null; prefix: string | null; lead: string | null; leadLength: number; leadText: string; trail: string | null; trailLength: number; trailText: string };
 
 /** Where the character styles of body and note paragraphs are collected. */
 type RunStyleSink = { sites: CrossReferenceRunStyle[]; characters: Record<string, number>; textless: Record<string, number> };
@@ -261,6 +263,15 @@ function leadStyle(characterStyles: ReadonlyArray<string | null | undefined>, of
   let start = offset - 1;
   while (start > 0 && (characterStyles[start - 1] ?? null) === lead) start -= 1;
   return { lead, leadLength: offset - start, leadText: text.slice(start, offset) };
+}
+
+/** The style of the character at `offset`, how many characters from it share that style, and their text. */
+function trailStyle(characterStyles: ReadonlyArray<string | null | undefined>, offset: number, text: string): { trail: string | null; trailLength: number; trailText: string } {
+  if (offset >= text.length) return { trail: null, trailLength: 0, trailText: '' };
+  const trail = characterStyles[offset] ?? null;
+  let end = offset + 1;
+  while (end < text.length && (characterStyles[end] ?? null) === trail) end += 1;
+  return { trail, trailLength: end - offset, trailText: text.slice(offset, end) };
 }
 
 /** One style for a set of read styles: the style all share (null for none), else `mixed(<ids>)`. */
@@ -795,7 +806,7 @@ function blockParagraphs(
       const closed: Array<{ site: BookmarkSite; start: number; end: number }> = [];
       // The character style of each read-back character, and where each REF field's result sits.
       const characterStyles: Array<string | null> = [];
-      const fields: Array<{ offset: number; runs: readonly Element[] }> = [];
+      const fields: Array<{ offset: number; end: number; runs: readonly Element[] }> = [];
       // The runs of every REF field, the runs of every other field (and each such field's
       // run list), and the runs outside any field that showed read-back text. A run can
       // hold the end of one field and the begin of the next, so the sets may overlap.
@@ -809,7 +820,7 @@ function blockParagraphs(
         (offset, id) => references.push({ paragraph, offset, id }),
         (offset, result, instruction, runs) => {
           crossReferences.push({ paragraph, offset, text: result, instruction });
-          fields.push({ offset, runs });
+          fields.push({ offset, end: offset + result.length, runs });
           for (const run of runs) referenceRuns.add(run);
         },
         (name, id, offset) => {
@@ -845,12 +856,13 @@ function blockParagraphs(
       );
       for (const { site, start, end } of closed) site.text = text.slice(start, end);
       if (runStyles) {
-        for (const { offset, runs } of fields) {
+        for (const { offset, end, runs } of fields) {
           runStyles.sites.push({
             // Read from the field's runs themselves, so a field with an empty result still has a style.
             field: uniformStyle(runs.map(runStyleOf)),
             prefix: offset < 8 ? null : uniformStyle(characterStyles.slice(offset - 8, offset).map((style) => style ?? null)),
             ...leadStyle(characterStyles, offset, text),
+            ...trailStyle(characterStyles, end, text),
           });
         }
         for (const style of characterStyles) {

@@ -2,6 +2,35 @@
 
 ## Unreleased
 
+- `docx-markdoc create` with `auto-xref: true` links references it used to
+  leave as plain text (#1824). A real agreement kept 2 to 3% fewer live
+  references than the script `auto-xref` replaced, and each such reference
+  goes stale without a warning when a Section is inserted above it.
+  - A list after a singular word (`Section 2.01 or 2.02`, `Section
+    2.01(a)(i), 2.01(a)(ii) or 2.02(a)(i)`, `Article II or III`) links each
+    number of the first number's form, as a plural does; an undotted count
+    (`Section 2.01 and 2 other parties`) ends the list.
+  - References inside a parenthetical after a reference (`Article VIII
+    (other than Section 8.04, to the extent Sections 9.06 and 9.10 apply)`)
+    are found and linked by their own rules. The parenthetical belongs to a
+    citation of another document only when "of" and that document follow it.
+  - After a word sharing the qualifier (`each`, `both`, `any`, `all`, …),
+    "of" and a pronoun or the parties (`…, each of the Parties hereby
+    agrees`, `…, each of which`) no longer make a citation another
+    document's. Any other object, a document named by name, a possessive
+    (`the Parties' Credit Agreements`) or a party named by name, still does,
+    so `Sections 1.01 and 1.02, respectively, of the Credit Agreement` stays
+    text.
+  - A body reference to the Section or Article it sits in (`this Section
+    3.16`) is linked; tests pin it.
+  - A clause suffix with no target of its own (`(a)` of `Section 2.01(a)`)
+    is written with the new `{% xref suffix="(a)" /%}`, just after the
+    field in the cross-reference character style, so the reference reads as
+    one. The rendered text is unchanged. A hand-written suffix takes one or
+    more letters or numbers in parentheses, on a number reference without
+    `style="none"`; anything else fails with `INVALID_CROSS_REFERENCE`.
+    The read-back records the style of the characters after each REF field
+    and the `crossReferenceStyles` check expects the suffix in the style.
 - `docx-markdoc create`, `validate --create` and the lint accept ignorable
   body tags (#1800). A tool that produces or checks a creation source can leave
   markers in it, such as `{% x-source-page n=12 file="precedent-a" /%}`, without
