@@ -6,13 +6,15 @@ import {
   PARAGRAPH_LAYOUT_ALIGNMENTS,
   PARAGRAPH_LAYOUT_FIRST_LINE_INDENTS,
   PARAGRAPH_LAYOUT_HANGING_INDENTS,
+  PARAGRAPH_LAYOUT_INDENT_RANGE,
   PARAGRAPH_LAYOUT_LEFT_INDENTS,
   PARAGRAPH_LAYOUT_TAB_ALIGNMENTS,
   PARAGRAPH_LAYOUT_TAB_LEADERS,
+  indentTextWidthProblem,
   parseParagraphLayoutTabs,
   type ParagraphLayoutAlignment,
 } from './layout-vocabulary.js';
-import { HEADING_FORMAT_LEVELS, type CreationParagraphStyle, type HeadingFormatLevel } from './profile.js';
+import { DEFAULT_CREATION_PROFILE, HEADING_FORMAT_LEVELS, textWidthTwips, type CreationParagraphStyle, type HeadingFormatLevel } from './profile.js';
 
 /**
  * The closed creation grammar, checked before any rendering so every
@@ -103,6 +105,8 @@ export {
   PARAGRAPH_LAYOUT_ALIGNMENTS,
   PARAGRAPH_LAYOUT_FIRST_LINE_INDENTS,
   PARAGRAPH_LAYOUT_HANGING_INDENTS,
+  PARAGRAPH_LAYOUT_INDENT_RANGE,
+  PARAGRAPH_LAYOUT_INDENTS,
   PARAGRAPH_LAYOUT_LEFT_INDENTS,
   PARAGRAPH_LAYOUT_TAB_ALIGNMENTS,
   PARAGRAPH_LAYOUT_TAB_LEADERS,
@@ -131,6 +135,12 @@ export type CreationAttributeSpec = {
    * {@link parseParagraphLayoutTabs}).
    */
   readonly values: readonly string[] | 'true-only' | 'profile-style' | 'tab-stops';
+  /**
+   * The closed list in words, for an error to name in place of every value
+   * (`0.25 to 6.5 in steps of 0.25` for an indent), when the list is too
+   * long to read.
+   */
+  readonly valuesInWords?: string;
   /**
    * OOXML local names (without the `w:` prefix, which Markdoc's tag grammar
    * cannot hold) accepted as a second spelling and renamed to `name` before
@@ -187,21 +197,24 @@ export const PARAGRAPH_LAYOUT_ATTRIBUTE_SPECS: readonly CreationAttributeSpec[] 
     name: 'indent-left',
     values: PARAGRAPH_LAYOUT_LEFT_INDENTS,
     ooxmlNames: ['left', 'start'],
-    hint: 'indent-left is in inches from the left margin, one of 0.25–2 in steps of 0.25; not twips like w:ind/@w:left',
+    valuesInWords: PARAGRAPH_LAYOUT_INDENT_RANGE,
+    hint: `indent-left is in inches from the left margin, one of ${PARAGRAPH_LAYOUT_INDENT_RANGE}; not twips like w:ind/@w:left`,
     ooxmlValue: inchesFromTwips('indent-left', PARAGRAPH_LAYOUT_LEFT_INDENTS),
   },
   {
     name: 'indent-first',
     values: PARAGRAPH_LAYOUT_FIRST_LINE_INDENTS,
     ooxmlNames: ['firstLine'],
-    hint: 'indent-first is in inches the first line starts right of the others, one of 0.25–2 in steps of 0.25, not with indent-hanging; not twips like w:ind/@w:firstLine',
+    valuesInWords: PARAGRAPH_LAYOUT_INDENT_RANGE,
+    hint: `indent-first is in inches the first line starts right of the others, one of ${PARAGRAPH_LAYOUT_INDENT_RANGE}, not with indent-hanging; not twips like w:ind/@w:firstLine`,
     ooxmlValue: inchesFromTwips('indent-first', PARAGRAPH_LAYOUT_FIRST_LINE_INDENTS),
   },
   {
     name: 'indent-hanging',
     values: PARAGRAPH_LAYOUT_HANGING_INDENTS,
     ooxmlNames: ['hanging'],
-    hint: 'indent-hanging is in inches the first line starts left of the others, one of 0.25–2 in steps of 0.25, at most indent-left; not twips like w:ind/@w:hanging',
+    valuesInWords: PARAGRAPH_LAYOUT_INDENT_RANGE,
+    hint: `indent-hanging is in inches the first line starts left of the others, one of ${PARAGRAPH_LAYOUT_INDENT_RANGE}, at most indent-left; not twips like w:ind/@w:hanging`,
     ooxmlValue: inchesFromTwips('indent-hanging', PARAGRAPH_LAYOUT_HANGING_INDENTS),
   },
   {
@@ -769,6 +782,12 @@ function inlineText(node: MarkdocNode, skipLiteral = false): string {
 
 /** True while validating a document whose frontmatter opts into bracket fill-ins (v0.24 behaviour). */
 let bracketFillIns = false;
+/**
+ * The text width of the document's page in twips while a source is
+ * validated: Letter less the style profile's margins, the same in every
+ * section of a created document. An indent must leave room for text in it.
+ */
+let documentTextWidthTwips = textWidthTwips(DEFAULT_CREATION_PROFILE);
 /** The style profile's named paragraph styles while a source is validated, by name. */
 let profileParagraphStyles: Readonly<Record<string, CreationParagraphStyle>> = {};
 /**
@@ -1298,7 +1317,9 @@ function checkLineEdgeTabs(node: MarkdocNode): void {
  * `true`, and a `style` the style profile defines. The paragraph's indents,
  * its own over its style's, never combine a first-line and a hanging indent,
  * and a hanging indent is no larger than the left indent, so the first line
- * never starts in the left margin. A value outside its list fails with the
+ * never starts in the left margin. Every line starts before the right margin
+ * of the profile's page ({@link indentTextWidthProblem}), so the paragraph
+ * keeps some text width. A value outside its list fails with the
  * attribute's hint, and with its reading as OOXML where it has one.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.12
@@ -1330,7 +1351,7 @@ function checkParagraphLayoutAttributes(node: MarkdocNode, line: number | undefi
     const value = paragraphLayoutValue(raw);
     if (value === undefined || !spec.values.includes(value)) {
       const reading = value === undefined ? undefined : spec.ooxmlValue?.(value);
-      creationError('INVALID_PARAGRAPH_LAYOUT', `paragraph-layout ${name} must be ${orList(spec.values.map((word) => `"${word}"`))}, got ${JSON.stringify(raw)}; ${spec.hint}${reading ? `; ${reading}` : ''}.`, node, line);
+      creationError('INVALID_PARAGRAPH_LAYOUT', `paragraph-layout ${name} must be ${spec.valuesInWords ? `one of ${spec.valuesInWords}` : orList(spec.values.map((word) => `"${word}"`))}, got ${JSON.stringify(raw)}; ${spec.hint}${reading ? `; ${reading}` : ''}.`, node, line);
     }
   }
   const own = (attribute: string) => paragraphLayoutValue(node.attributes[attribute]);
@@ -1345,6 +1366,12 @@ function checkParagraphLayoutAttributes(node: MarkdocNode, line: number | undefi
   }
   if (hanging !== undefined && (left === undefined || Number(left) < Number(hanging))) {
     creationError('INVALID_PARAGRAPH_LAYOUT', `paragraph-layout indent-hanging="${hanging}"${from('indent-hanging')} needs an indent-left of at least "${hanging}"${left === undefined ? '' : `, not "${left}"${from('indent-left')}`}, so the first line does not start in the margin.`, node, line);
+  }
+  // An indent from the vocabulary can still reach the right margin of the profile's page (#1785).
+  const noRoom = indentTextWidthProblem({ ...(left === undefined ? {} : { left: Number(left) }), ...(firstLine === undefined ? {} : { first: Number(firstLine) }) }, documentTextWidthTwips);
+  if (noRoom) {
+    const written = [left === undefined ? '' : `indent-left="${left}"${from('indent-left')}`, firstLine === undefined ? '' : `indent-first="${firstLine}"${from('indent-first')}`].filter(Boolean).join(' and ');
+    creationError('INVALID_PARAGRAPH_LAYOUT', `paragraph-layout ${written}: ${noRoom}.`, node, line);
   }
 }
 
@@ -1479,6 +1506,8 @@ export function validateCreationAst(
     fillIns?: 'markup' | 'brackets';
     headingNumbers?: HeadingNumberScheme;
     paragraphStyles?: Readonly<Record<string, CreationParagraphStyle>>;
+    /** The text width of the profile's page in twips (Letter less its margins); the default profile's when not given. */
+    textWidthTwips?: number;
     /** The `headingFormats` levels whose label the style profile puts on a line of its own (`labelBreak: "line"`). */
     labelBreakLevels?: readonly HeadingFormatLevel[];
   } = {},
@@ -1486,6 +1515,7 @@ export function validateCreationAst(
   bracketFillIns = options.fillIns === 'brackets';
   sourceLines = options.source?.split(/\r\n|\r|\n/u) ?? [];
   profileParagraphStyles = options.paragraphStyles ?? {};
+  documentTextWidthTwips = options.textWidthTwips ?? textWidthTwips(DEFAULT_CREATION_PROFILE);
   labelBreakLevels = new Set(options.headingNumbers ? options.labelBreakLevels ?? [] : []);
   try {
     validateBlocks(children);
@@ -1498,6 +1528,7 @@ export function validateCreationAst(
     bracketFillIns = false;
     inFootnoteBody = false;
     profileParagraphStyles = {};
+    documentTextWidthTwips = textWidthTwips(DEFAULT_CREATION_PROFILE);
     labelBreakLevels = new Set();
     sourceLines = [];
   }
