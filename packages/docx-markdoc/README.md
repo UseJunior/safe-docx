@@ -857,7 +857,9 @@ word checks hold the fields to the source as for a hand-written xref.
   (`Article II or III`). A member of another form ends what is linked:
   `Section 2.01 and 2 other parties` and `Section 2.01 or 409A` link Section
   2.01 only, and after an undotted number (`Section 2 or 3`) only the first
-  is linked. The range and another-document rules below read the whole list.
+  is linked. So does a number with a unit after it (`%`, `percent`,
+  `dollars`, `million`, `shares`, `days`, …): `Section 2.01 and 2.02 percent`
+  links Section 2.01 only. The range and another-document rules below read the whole list.
 - **Another document.** A reference followed by "of" (after any run of
   spaces or a line break) and anything but "this" stays text, with no
   warning; a number list reads on to its "of" even past a member that is
@@ -886,13 +888,19 @@ word checks hold the fields to the source as for a hand-written xref.
   the references inside the parenthetical are found and linked by their
   own rules: `Article VIII (other than Section 8.04, to the extent Sections
   9.06 and 9.10 apply)` links all four numbers, while `Article II (other
-  than Section 1.01 of the Credit Agreement)` links Article II only.
+  than Section 1.01 of the Credit Agreement)` links Article II only. A
+  reference inside the parenthetical after a capitalised word that may name
+  another document or person stays text (`Article II (under the Credit
+  Agreement, see Section 1.01)`); the words Section, Article and Schedule,
+  Roman numerals, one-letter words and `this Agreement` (a capitalised word
+  after "this") do not count.
 - **A comma clause after a citation** (#1824). A comma that ends a list
   ends the citation; the words after it name another document only through
   the read-past forms above. One of them is a word sharing the qualifier
   (`both`, `each`, `all`, `any`, `either`, `neither`, `respectively`) and
   "of": what follows "of" decides. A pronoun (`which`, `whom`, `them`,
-  `these`, `those`, `us`, `you`) or the parties (`the Parties`, `such
+  `us`, `you`; `these` and `those` only before punctuation, since `each of
+  these agreements` may name documents) or the parties (`the Parties`, `such
   Party`, `the other parties`, with at most two words between `the` or
   `such` and the noun) is not a document, so `any waiver of Sections 2.06,
   2.08, 8.04(e) and 10.13, each of the Parties hereby agrees` and `Sections

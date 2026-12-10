@@ -9,11 +9,14 @@
   - A list after a singular word (`Section 2.01 or 2.02`, `Section
     2.01(a)(i), 2.01(a)(ii) or 2.02(a)(i)`, `Article II or III`) links each
     number of the first number's form, as a plural does; an undotted count
-    (`Section 2.01 and 2 other parties`) ends the list.
+    (`Section 2.01 and 2 other parties`) or a number with a unit
+    (`2.02 percent`) ends the list.
   - References inside a parenthetical after a reference (`Article VIII
     (other than Section 8.04, to the extent Sections 9.06 and 9.10 apply)`)
     are found and linked by their own rules. The parenthetical belongs to a
     citation of another document only when "of" and that document follow it.
+    An inner reference after a capitalised word that may name another
+    document (`(under the Credit Agreement, see Section 1.01)`) stays text.
   - After a word sharing the qualifier (`each`, `both`, `any`, `all`, …),
     "of" and a pronoun or the parties (`…, each of the Parties hereby
     agrees`, `…, each of which`) no longer make a citation another

@@ -154,13 +154,14 @@ const SHARED_RE = /,?[ \t\n\u00A0]+(?:both|each|all|any|either|neither|respectiv
 /** "thereof" after a citation: of a document named before it, not this one ("hereof" is this one). */
 const THEREOF_RE = /,?[ \t\n\u00A0]+thereof(?![\p{L}\p{N}])/iuy;
 /**
- * What may follow a sharing word's "of" and name no document (#1824): a pronoun ("each of which", "each of them") or
+ * What may follow a sharing word's "of" and name no document (#1824): a pronoun ("each of which", "each of them";
+ * "these" and "those" only before punctuation, since "each of these agreements" may name documents) or
  * the parties ("each of the Parties hereby agrees", "any of the other parties"; up to two words between "the" or
  * "such" and the noun). The noun must end the phrase: a possessive ("the Parties' agreements") or a capitalised word
  * after it ("the Party Agreements") may name a document, so it is not read as one of these. Linear: the words, the
  * spaces and the noun start with different characters and the repetition is bounded.
  */
-const NON_DOCUMENT_RE = /(?:which|whom|them|these|those|us|you|WHICH|WHOM|THEM|THESE|THOSE)(?![\p{L}\p{M}\p{N}])|(?:[Tt]he|THE|[Ss]uch|SUCH)[ \t\n\u00A0]+(?:[\p{L}\p{M}][\p{L}\p{M}-]*[ \t\n\u00A0]+){0,2}(?:[Pp]arties|[Pp]arty|PARTIES|PARTY)(?![\p{L}\p{M}\p{N}'\u2019]|[ \t\n\u00A0]+\p{Lu})/uy;
+const NON_DOCUMENT_RE = /(?:which|whom|them|us|you|WHICH|WHOM|THEM)(?![\p{L}\p{M}\p{N}])|(?:these|those|THESE|THOSE)(?=[ \t\u00A0]*(?:[,;:.)]|$))|(?:[Tt]he|THE|[Ss]uch|SUCH)[ \t\n\u00A0]+(?:[\p{L}\p{M}][\p{L}\p{M}-]*[ \t\n\u00A0]+){0,2}(?:[Pp]arties|[Pp]arty|PARTIES|PARTY)(?![\p{L}\p{M}\p{N}'\u2019]|[ \t\n\u00A0]+\p{Lu})/uy;
 
 /**
  * Whether a citation ending at `at` names another document: "of" and anything but "this" follow it, past a
@@ -192,9 +193,55 @@ function numberForm(number: string): string {
  * or III", #1824): a number of the same form, dotted or Roman. An undotted count is not ("Section 2.01 and 2 other
  * parties", "Section 2 and 3 days"): which list it would join is not clear enough, and a wrong link is worse than text.
  */
-function joinsSingularList(first: string, next: string): boolean {
+function joinsSingularList(first: string, next: FoundNumber, text: string): boolean {
   const form = numberForm(first);
-  return form !== 'decimal0' && form === numberForm(next);
+  return form !== 'decimal0' && form === numberForm(next.number) && sticky(QUANTITY_RE, text, next.end) === undefined;
+}
+
+/**
+ * A unit after a number: the number is a quantity, not a Section ("Section 2.01 and 2.02 percent", "2.50%"). The list
+ * is closed; an unknown unit is the residual risk. Linear: one optional run of spaces, then fixed words.
+ */
+const QUANTITY_RE = /[ \t\u00A0]*(?:%|(?:percent|per[ \t\u00A0]+cent|percentage|dollars?|cents?|euros?|pounds?|million|billion|thousand|hundred|shares?|units?|days?|weeks?|months?|years?|hours?|minutes?|times|acres?|feet|foot|miles?|meters?|metres?|kilometers?|kilograms?|grams?|tons?|tonnes?|points?|basis)(?![\p{L}\p{M}\p{N}]))/iuy;
+
+/**
+ * A word that names a document or another person's text inside a parenthetical before a reference (#1824): a word
+ * with a capital letter first, of two characters or more, other than the reference words and Roman numerals, and not
+ * after "this" ("this Agreement" is this document). "(under the Credit Agreement, see Section 1.01)" holds two.
+ */
+const CAPITAL_WORD_RE = /(?<![\p{L}\p{M}\p{N}_])\p{Lu}[\p{L}\p{M}\p{N}]+/gu;
+const NOT_NAMING_RE = /^(?:Sections?|SECTIONS?|Articles?|ARTICLES?|Schedules?|SCHEDULES?|[IVXLC]+)$/u;
+const AFTER_THIS_RE = /(?<![\p{L}\p{M}\p{N}_])this[ \t\n\u00A0]+$/iu;
+
+/**
+ * Add a parenthetical to the ascending, disjoint guards from index `from` on, unless one of them already holds it.
+ * A new one starts after every guard that ends before the scan's position, so it goes at or after `from`.
+ */
+function addGuard(guards: Array<{ start: number; end: number }>, from: number, added: { start: number; end: number }): void {
+  let low = from;
+  let high = guards.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (guards[middle]!.start <= added.start) low = middle + 1;
+    else high = middle;
+  }
+  const before = guards[low - 1];
+  if (low > from && before !== undefined && before.end >= added.end) return;
+  if (low === guards.length) guards.push(added);
+  else guards.splice(low, 0, added);
+}
+
+/** For each offset of `text`, how many naming words ({@link CAPITAL_WORD_RE}) start before it. */
+function namingWordCounts(text: string): Int32Array {
+  const starts = new Uint8Array(text.length + 1);
+  for (const match of text.matchAll(CAPITAL_WORD_RE)) {
+    if (NOT_NAMING_RE.test(match[0])) continue;
+    if (AFTER_THIS_RE.test(text.slice(Math.max(0, match.index - 8), match.index))) continue;
+    starts[match.index] = 1;
+  }
+  const counts = new Int32Array(text.length + 1);
+  for (let at = 0; at < text.length; at += 1) counts[at + 1] = counts[at]! + starts[at]!;
+  return counts;
 }
 
 function sticky(pattern: RegExp, text: string, at: number): string | undefined {
@@ -221,8 +268,18 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
   walkScannedInlines(document, (inline, place) => {
     const scanned = assembleInline(inline, index, options);
     const { text } = scanned;
+    // The parentheticals citations of this document were read past, outermost only, ascending and disjoint, and the
+    // first that may still hold a reference found later (#1824). A reference inside one after a word naming a document
+    // or person ("(under the Credit Agreement, see Section 1.01)") may be that document's, so it stays text.
+    const guards: Array<{ start: number; end: number }> = [];
+    let guard = 0;
+    let naming: Int32Array | undefined;
     WORD_RE.lastIndex = 0;
     for (let match = WORD_RE.exec(text); match; match = WORD_RE.exec(text)) {
+      while (guard < guards.length && guards[guard]!.end <= match.index) guard += 1;
+      const within = guard < guards.length && guards[guard]!.start < match.index ? guards[guard]! : undefined;
+      naming ??= within ? namingWordCounts(text) : undefined;
+      const inNamedContext = within !== undefined && naming![match.index]! > naming![within.start]!;
       const word = match[1]!;
       const lower = word.toLowerCase();
       const plural = lower.endsWith('s');
@@ -248,11 +305,13 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
       // looked for from there, so a reference inside it is found and linked by its own rules ("Article VIII (other than
       // Section 8.04)", #1824).
       let parentheticalStart: number | undefined;
+      const parentheticals: Array<{ start: number; end: number }> = [];
       for (;;) {
         // A parenthetical title is read past, so an "of" after it still names the citation's document.
         const parenthetical = sticky(PARENTHETICAL_RE, text, end);
         if (parenthetical !== undefined) {
           parentheticalStart ??= end;
+          parentheticals.push({ start: end + parenthetical.indexOf('('), end: end + parenthetical.length });
           end += parenthetical.length;
           continue;
         }
@@ -279,12 +338,13 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
           }
           if (linkable) numbers.pop();
           linkable = false;
-        } else if (!next || (!plural && !joinsSingularList(first.number, next.number))) linkable = false;
+        } else if (!next || (!plural && !joinsSingularList(first.number, next, text))) linkable = false;
         else if (linkable) numbers.push(next);
         end = read ? read.end : at + member.length;
         last = member;
       }
-      const otherDocument = namesOtherDocument(text, end);
+      const otherDocument = inNamedContext || namesOtherDocument(text, end);
+      if (!otherDocument) for (const parenthetical of parentheticals) addGuard(guards, guard, parenthetical);
       const line = lineOfOffset(scanned, match.index);
       found.push({
         scanned,
@@ -339,18 +399,6 @@ function resolve(number: string, kind: WordKind, targets: readonly AutoTarget[])
 
 const xrefTag = (to: string, attributes = ''): string => `{% xref to="${to}"${attributes} /%}`;
 
-/** The index of the first of ascending, disjoint spans that ends after `at` (the spans' length when none does). */
-function firstEndingAfter(spans: ReadonlyArray<{ end: number }>, at: number): number {
-  let low = 0;
-  let high = spans.length;
-  while (low < high) {
-    const middle = (low + high) >> 1;
-    if (spans[middle]!.end > at) high = middle;
-    else low = middle + 1;
-  }
-  return low;
-}
-
 /**
  * Turn the found references into source edits, against the numbered
  * targets the lowering computed (the numbers each REF field's cached result
@@ -359,23 +407,26 @@ function firstEndingAfter(spans: ReadonlyArray<{ end: number }>, at: number): nu
 export function planAutoCrossReferences(references: readonly AutoReferenceText[], targets: readonly AutoTarget[]): AutoCrossReferencePlan {
   const edits: AutoCrossReferenceEdit[] = [];
   const warnings: AutoCrossReferenceWarning[] = [];
-  // The source spans the text region's edits take, ascending and disjoint. A reference inside a parenthetical is found
-  // after the list around it ("Sections 2.01 (subject to Section 1.01) and 2.02", #1824), so an edit may fall between
-  // two planned ones; one that would overlap a planned edit is not made.
+  // Where the last edit of the text region ends. The numbers are planned in the order their text starts, region by
+  // region, so an edit that starts before it would overlap one already planned, and is not made. A reference inside a
+  // parenthetical is found after the list around it ("Sections 2.01 (subject to Section 1.01) and 2.02", #1824), so
+  // the numbers are sorted first.
   let region: AutoReferenceText['scanned'] | undefined;
-  let taken: Array<{ start: number; end: number }> = [];
-  for (const reference of references) {
-    if (reference.otherDocument) continue;
+  let regionEnd = -1;
+  const typedReferences = new Map<AutoReferenceText, string>();
+  for (const { reference, found, position } of numbersInTextOrder(references)) {
     const { scanned } = reference;
     if (scanned !== region) {
       region = scanned;
-      taken = [];
+      regionEnd = -1;
     }
-    const typed = scanned.text.slice(reference.wordStart, reference.end).replace(/\u00A0/gu, ' ');
-    reference.numbers.forEach((found, position) => {
-      const shown = reference.numbers.length === 1 ? `"${typed}"` : `"${found.number}" in "${typed}"`;
+    ((): void => {
       const line = position === 0 ? reference.line : lineOfOffset(scanned, found.start);
       const warn = (code: AutoCrossReferenceWarning['code'], message: string, ids: string[] = []) => {
+        // The typed reference is read only for a warning, once per reference: a long list's text is not copied per number.
+        let typed = typedReferences.get(reference);
+        if (typed === undefined) typedReferences.set(reference, typed = scanned.text.slice(reference.wordStart, reference.end).replace(/\u00A0/gu, ' '));
+        const shown = reference.numbers.length === 1 ? `"${typed}"` : `"${found.number}" in "${typed}"`;
         warnings.push({ code, message: `${shown} stays plain text (auto-xref): ${message}`, ...(line === undefined ? {} : { line }), text: typed, targets: ids });
       };
       const resolution = resolve(found.number, reference.kind, targets);
@@ -436,16 +487,31 @@ export function planAutoCrossReferences(references: readonly AutoReferenceText[]
         const span = sourceSpanOf(scanned, form.start, form.end);
         if (!span) continue;
         // Two references never share source text; one that would is left as text rather than guessed at.
-        const after = firstEndingAfter(taken, span.start);
-        if (after < taken.length && taken[after]!.start < span.end) continue;
-        taken.splice(after, 0, span);
+        if (span.start < regionEnd) continue;
         edits.push({ ...span, replacement: form.tag, ...(line === undefined ? {} : { line }), text: scanned.text.slice(form.start, form.end), target: target.id });
+        regionEnd = span.end;
         return;
       }
       warn(AUTO_XREF_UNLINKED_CODE, `it is the number of {% #${target.id} %}, but formatting, a line break, a character escape or an HTML entity splits it in the source, so create cannot put a field in its place; use {% xref to="${target.id}" /%}.`, [target.id]);
-    });
+    })();
   }
   return { edits, warnings };
+}
+
+/**
+ * Each number of the references to this document, region by region in the order the regions were found, and within a
+ * region in the order its text starts (a first number's text starts with its word). Linear in the numbers, with one
+ * sort per region.
+ */
+function numbersInTextOrder(references: readonly AutoReferenceText[]): Array<{ reference: AutoReferenceText; found: FoundNumber; position: number }> {
+  const regions = new Map<ScannedInline, Array<{ reference: AutoReferenceText; found: FoundNumber; position: number; at: number }>>();
+  for (const reference of references) {
+    if (reference.otherDocument) continue;
+    let numbers = regions.get(reference.scanned);
+    if (!numbers) regions.set(reference.scanned, numbers = []);
+    reference.numbers.forEach((found, position) => numbers!.push({ reference, found, position, at: position === 0 ? reference.wordStart : found.start }));
+  }
+  return [...regions.values()].flatMap((numbers) => numbers.sort((a, b) => a.at - b.at));
 }
 
 /** The source with each edit applied; edits do not overlap. */
