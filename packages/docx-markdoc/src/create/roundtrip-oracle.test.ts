@@ -567,6 +567,11 @@ describe('Traceability: independent round-trip oracle for created documents', ()
       const closeRows: SourceProjection = { body: [{ text: 'Alpha ➔ Beta' }, { text: 'Gamma Delta' }], footers: [null] };
       expect(comparePdfWords(closeRows, ['Alpha Beta ➔\nGamma Delta'], undefined, { wordBoxes: [[at('Alpha', 0, 30, 10, 40), at('Beta', 60, 90, 10, 40), at('➔', 40, 50, 32, 44), at('Gamma', 0, 30, 32, 44), at('Delta', 60, 90, 32, 44)]] })).toMatchObject({ passed: false, unplacedGlyphs: [{ words: 'Alpha Beta ➔' }] });
       expect(comparePdfWords(closeRows, ['Alpha Beta ➔\nGamma Delta'], undefined, { wordBoxes: [[at('Alpha', 0, 30, 10, 40), at('Beta', 60, 90, 10, 40), at('➔', 40, 50, 15, 35), at('Gamma', 0, 30, 32, 44), at('Delta', 60, 90, 32, 44)]] })).toMatchObject({ passed: true, knownGenerated: { movedGlyphs: [{ placed: 'Alpha ➔ Beta' }] } });
+      // A row of punctuation only counts as a row too, and a line's own row is never its competitor, punctuation
+      // inside it included (review shapes for #1819).
+      const starRow: SourceProjection = { body: [{ text: 'Alpha ➔ Beta' }, { text: '*** ***' }], footers: [null] };
+      expect(comparePdfWords(starRow, ['Alpha Beta ➔\n*** ***'], undefined, { wordBoxes: [[at('Alpha', 0, 30, 10, 40), at('Beta', 60, 90, 10, 40), at('➔', 40, 50, 32, 44), at('***', 0, 30, 32, 44), at('***', 60, 90, 32, 44)]] })).toMatchObject({ passed: false, unplacedGlyphs: [{ words: 'Alpha Beta ➔' }] });
+      expect(comparePdfWords(rowSource('Alpha ! ➔ Beta'), ['Alpha ! Beta ➔'], undefined, { wordBoxes: [[at('Alpha', 0, 30, 20, 30), at('!', 32, 34, 25, 35), at('Beta', 60, 90, 20, 30), at('➔', 40, 50, 20, 30)]] })).toMatchObject({ passed: true, knownGenerated: { movedGlyphs: [{ placed: 'Alpha ! ➔ Beta' }] } });
       // A raw word read whole over several boxes (a justified line exported without space glyphs, as in real
       // LibreOffice renders) stays one word: the glyph moves around it, and the word is compared as the raw text reads
       // it, as on main.

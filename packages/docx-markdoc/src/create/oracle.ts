@@ -1644,12 +1644,16 @@ function restoreMovedGlyphs(pageTexts: readonly string[], wordBoxes: ReadonlyArr
       rows.push([taken[0]!.yMin, taken[0]!.yMax]);
     }
     if (next !== wordBoxes[page]!.length) return text;
-    // Each line's row: the mean vertical middle of its words with a letter or digit, each by its own box.
-    const rowCentres: number[] = [];
+    // Each line's row, by line index: the mean vertical middle of its tokens before any trailing ones with no letter
+    // or digit (all of them on a line with none), each by its own box. Lines without tokens have none.
+    const rowCentres: Array<number | undefined> = [];
     let counted = 0;
     for (const tokens of lineTokens) {
-      const middles = tokens.flatMap((token, at) => (/[\p{L}\p{N}]/u.test(token) ? [(rows[counted + at]![0] + rows[counted + at]![1]) / 2] : []));
-      if (middles.length > 0) rowCentres.push(middles.reduce((sum, middle) => sum + middle, 0) / middles.length);
+      let end = tokens.length;
+      while (end > 0 && !/[\p{L}\p{N}]/u.test(tokens[end - 1]!)) end -= 1;
+      const counting = end === 0 ? tokens.length : end;
+      const middles = rows.slice(counted, counted + counting).map(([yMin, yMax]) => (yMin + yMax) / 2);
+      rowCentres.push(middles.length > 0 ? middles.reduce((sum, middle) => sum + middle, 0) / middles.length : undefined);
       counted += tokens.length;
     }
     let first = 0;
@@ -1690,11 +1694,11 @@ function restoreMovedGlyphs(pageTexts: readonly string[], wordBoxes: ReadonlyArr
         && Math.min(glyph.yMax, word.yMax) - Math.max(glyph.yMin, word.yMin) > Math.min(glyph.yMax - glyph.yMin, word.yMax - word.yMin) / 2;
       const otherLines = boxes.filter((_, at) => at < ownStart || at >= ownStart + tokens.length);
       let coversOther = false;
-      const ownCentre = ownRows.slice(0, tail).reduce((sum, [yMin, yMax]) => sum + (yMin + yMax) / 2, 0) / tail;
+      const ownCentre = rowCentres[index]!;
       for (const boxesOfToken of ownParts.slice(tail)) {
         if (boxesOfToken.some((box) => (box.yMin + box.yMax) / 2 < lineTop || (box.yMin + box.yMax) / 2 > lineBottom)) shownEarlier = true;
         // ...or one nearer another line's row than its own.
-        if (boxesOfToken.some((box) => rowCentres.some((other) => Math.abs((box.yMin + box.yMax) / 2 - other) < Math.abs((box.yMin + box.yMax) / 2 - ownCentre) - 1e-6))) {
+        if (boxesOfToken.some((box) => rowCentres.some((other, line) => line !== index && other !== undefined && Math.abs((box.yMin + box.yMax) / 2 - other) < Math.abs((box.yMin + box.yMax) / 2 - ownCentre) - 1e-6))) {
           shownEarlier = true;
           coversOther = true;
         }
