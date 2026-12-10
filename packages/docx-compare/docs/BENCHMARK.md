@@ -76,14 +76,16 @@ each compared original to revised with its outcome pinned:
 | Outcome | Pairs |
 |---|---|
 | Redline published, both proofs pass | 16 |
-| Refused: publication proof failed (fail closed, no bytes) | 9 (`formattingFidelity` on 8, one of which, a SeriesSeed pair, also fails `acceptText`; the UK MSC core-terms pair fails paragraph topology and properties) |
-| Refused: `ANCILLARY_STORY_UNSAFE` | 3 |
+| Refused: publication proof failed (fail closed, no bytes) | 12 (`formattingFidelity` on 11, one of which, a SeriesSeed pair, also fails `acceptText`; the UK MSC core-terms pair fails paragraph topology and properties) |
 | Refused: `UNSUPPORTED_TEXT_BOX_REVISION` | 2 |
 
 Every refusal is a typed error; none publishes a redline whose Accept All or
 Reject All differs from the inputs. The fourteen refusals are the main body
-of remaining correctness work. All six NHS England pairs refuse: four on
-`formattingFidelity`, two with `ANCILLARY_STORY_UNSAFE`.
+of remaining correctness work. All six NHS England pairs refuse on
+`formattingFidelity`. Three pairs (the NVCA SPA 2024 to 2025 and two NHS
+England pairs) used to refuse earlier with `ANCILLARY_STORY_UNSAFE`: a header
+copied aside on import was looked up by its new name and reported missing
+(#1797). Fixed, they reach the formatting proof and refuse there.
 
 The ten pairs added on 2026-12-07 (three SeriesSeed.fi, six NHS England, one
 GOV.UK) came from a Parallel search for licensed, versioned public templates.

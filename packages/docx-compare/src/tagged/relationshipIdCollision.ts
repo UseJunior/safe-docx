@@ -374,6 +374,15 @@ export interface ImportedRelationship {
   id: string;
   type: string;
   target: string;
+  /**
+   * For an internal target: the package part the merge source's relationship
+   * reaches, and the path that part landed on in the result. They differ when
+   * a name collision copied the part aside (`word/footer2_merged1.xml`), so a
+   * check that needs the part's source content must follow this mapping
+   * rather than look the landed name up in the inputs (#1797).
+   */
+  sourcePartPath?: string;
+  partPath?: string;
 }
 
 /**
@@ -493,6 +502,7 @@ export async function importReferencedRelationships(
   const imported: ImportedRelationship[] = [];
   for (const entry of importable) {
     let target = entry.target;
+    let parts: Pick<ImportedRelationship, 'sourcePartPath' | 'partPath'> = {};
     if (entry.targetMode !== 'External') {
       const sourceTarget = resolveTarget(DOCUMENT_PART, entry.target);
       const landedTarget = await copyPartClosure(
@@ -507,6 +517,7 @@ export async function importReferencedRelationships(
       if (landedTarget !== sourceTarget) {
         target = posix.relative(posix.dirname(DOCUMENT_PART), landedTarget);
       }
+      parts = { sourcePartPath: sourceTarget, partPath: landedTarget };
     }
     const element = relsDoc.createElementNS(PACKAGE_REL_NS, 'Relationship');
     element.setAttribute('Id', entry.id);
@@ -514,7 +525,7 @@ export async function importReferencedRelationships(
     element.setAttribute('Target', target);
     if (entry.targetMode) element.setAttribute('TargetMode', entry.targetMode);
     relsRoot.appendChild(element);
-    imported.push({ id: entry.id, type: entry.type, target });
+    imported.push({ id: entry.id, type: entry.type, target, ...parts });
   }
   resultArchive.setFile(relsPath, serializer.serializeToString(relsDoc));
   return imported;
