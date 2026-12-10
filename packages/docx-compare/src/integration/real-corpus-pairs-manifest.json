@@ -69,7 +69,7 @@
       ],
       "sha256": "b2c76452fa82dcda72f1fa9f82ba0ce28ea9445441c897f9cb7ac6663930dcab"
     },
-    "expected": "error:ComparisonProofFailure:ANCILLARY_STORY_UNSAFE"
+    "expected": "proofFailure:formattingFidelity"
   },
   {
     "id": "nvca-spa-2025-oct1-to-oct28",
@@ -443,7 +443,7 @@
       ],
       "sha256": "69e0ed70e224e12b579ae5a9774f13ecf09a741123dfbfadd1a19771f87aedbc"
     },
-    "expected": "error:ComparisonProofFailure:ANCILLARY_STORY_UNSAFE"
+    "expected": "proofFailure:formattingFidelity"
   },
   {
     "id": "nhs-subcontract-multi-head-2024-to-2025",
@@ -503,7 +503,7 @@
       ],
       "sha256": "69f1ab342247d1ea64ed6f223dd9d1161e59d9b2038a7017de81e083a889beb9"
     },
-    "expected": "error:ComparisonProofFailure:ANCILLARY_STORY_UNSAFE"
+    "expected": "proofFailure:formattingFidelity"
   },
   {
     "id": "nhs-standard-contract-particulars-shorter-2024-to-2025",

@@ -29,6 +29,8 @@ const test = testAllure
 
 interface ArchiveOptions {
   footer?: string;
+  /** Where the footer part lives; defaults to `word/footer1.xml`. */
+  footerPath?: string;
   footnotes?: string;
 }
 
@@ -36,6 +38,7 @@ async function archiveWith(options: ArchiveOptions): Promise<DocxArchive> {
   const archive = await DocxArchive.load(
     await buildDocxFromBodyXml(paragraphWithText('Body')),
   );
+  const footerPath = options.footerPath ?? 'word/footer1.xml';
   const footerReference = options.footer
     ? '<w:footerReference w:type="default" r:id="rIdFooter"/>'
     : '';
@@ -48,11 +51,11 @@ async function archiveWith(options: ArchiveOptions): Promise<DocxArchive> {
     'word/_rels/document.xml.rels',
     `<Relationships xmlns="${PR_NS}">` +
       (options.footer
-        ? `<Relationship Id="rIdFooter" Type="${R_NS}/footer" Target="footer1.xml"/>`
+        ? `<Relationship Id="rIdFooter" Type="${R_NS}/footer" Target="${footerPath.slice('word/'.length)}"/>`
         : '') +
       `</Relationships>`,
   );
-  if (options.footer) archive.setFile('word/footer1.xml', options.footer);
+  if (options.footer) archive.setFile(footerPath, options.footer);
   if (options.footnotes) archive.setFile('word/footnotes.xml', options.footnotes);
   return archive;
 }
@@ -612,6 +615,118 @@ describe('source-first ancillary canonical inventories', () => {
           }),
         ]),
       });
+    },
+  );
+});
+
+/**
+ * A footer the assembly imports from the merge source lands on a new name
+ * when the base already holds different content under the source's name
+ * (`word/footer1.xml` becomes `word/footer1_merged1.xml`). Neither input
+ * holds that name, so the check follows the import's mapping to the part
+ * the footer was copied from (#1797).
+ *
+ * @see https://github.com/UseJunior/safe-docx/issues/1797
+ */
+describe('stories imported under a collision name', () => {
+  const RENAMED = 'word/footer1_merged1.xml';
+  const sourceFooter = footer(resultText('- ') + COMPLETE_PAGE_FIELD);
+
+  test.openspec('[SDX-ANC-EVIDENCE-04] Created parts and collision outcomes have defined provenance')(
+    '[SDX-ANC-EVIDENCE-13] a footer copied aside is held to the merge-source part it came from',
+    async () => {
+      testAllure.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.5.44' });
+      const base = await archiveWith({ footer: footer(COMPLETE_PAGE_FIELD) });
+      const mergeSource = await archiveWith({ footer: sourceFooter });
+      const result = await archiveWith({ footer: sourceFooter, footerPath: RENAMED });
+
+      const evidence = await evaluateAncillaryFieldSafety({
+        resultArchive: result,
+        baseArchive: base,
+        mergeSourceArchive: mergeSource,
+        baseSide: 'revised',
+        mergeSourceSide: 'original',
+        noteMergeResults: noteMergeResults(),
+        importedPartSources: new Map([[RENAMED, 'word/footer1.xml']]),
+      });
+
+      expect(evidence.stories).toEqual([
+        expect.objectContaining({
+          normalizedPartPath: RENAMED,
+          provenance: 'imported',
+          sourceSide: 'original',
+        }),
+      ]);
+      expect(evidence.ranges).toEqual([
+        expect.objectContaining({
+          instructionKind: 'PAGE',
+          sourceSide: 'original',
+          provenance: 'imported',
+          canonicalMatch: true,
+          locator: expect.objectContaining({ normalizedPartPath: RENAMED }),
+        }),
+      ]);
+    },
+  );
+
+  test.openspec('[SDX-ANC-EVIDENCE-01] Selected header and footer source inventories match exactly')(
+    '[SDX-ANC-EVIDENCE-14] a footer copied aside that lost its PAGE field still refuses',
+    async () => {
+      const base = await archiveWith({ footer: footer(COMPLETE_PAGE_FIELD) });
+      const mergeSource = await archiveWith({ footer: sourceFooter });
+      const result = await archiveWith({ footer: footer(resultText('- 1')), footerPath: RENAMED });
+
+      await expect(evaluateAncillaryFieldSafety({
+        resultArchive: result,
+        baseArchive: base,
+        mergeSourceArchive: mergeSource,
+        baseSide: 'revised',
+        mergeSourceSide: 'original',
+        noteMergeResults: noteMergeResults(),
+        importedPartSources: new Map([[RENAMED, 'word/footer1.xml']]),
+      })).rejects.toMatchObject({
+        name: 'AncillaryStorySafetyError',
+        issues: [{
+          category: 'canonical_evidence',
+          code: 'FIELD_RANGE_MISSING',
+          locator: {
+            locatorType: 'field_range',
+            normalizedPartPath: RENAMED,
+            paragraphOrdinal: 0,
+            eligibleFieldOrdinal: 0,
+            instructionKind: 'PAGE',
+          },
+        }],
+      });
+    },
+  );
+
+  test.openspec('[SDX-ANC-EVIDENCE-01] Selected header and footer source inventories match exactly')(
+    '[SDX-ANC-EVIDENCE-15] a story neither input holds and no import placed still refuses',
+    async () => {
+      const base = await archiveWith({ footer: footer(COMPLETE_PAGE_FIELD) });
+      const mergeSource = await archiveWith({ footer: sourceFooter });
+      const result = await archiveWith({ footer: sourceFooter, footerPath: RENAMED });
+
+      for (const importedPartSources of [undefined, new Map([[RENAMED, 'word/footer9.xml']])]) {
+        await expect(evaluateAncillaryFieldSafety({
+          resultArchive: result,
+          baseArchive: base,
+          mergeSourceArchive: mergeSource,
+          baseSide: 'revised',
+          mergeSourceSide: 'original',
+          noteMergeResults: noteMergeResults(),
+          importedPartSources,
+        })).rejects.toMatchObject({
+          issues: [{
+            code: 'FIELD_RANGE_MISSING',
+            locator: expect.objectContaining({
+              locatorType: 'header_footer_story',
+              normalizedPartPath: RENAMED,
+            }),
+          }],
+        });
+      }
     },
   );
 });

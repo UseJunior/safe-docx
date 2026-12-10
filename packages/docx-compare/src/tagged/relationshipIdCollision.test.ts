@@ -319,8 +319,9 @@ describe('relationship ID collision resolution', () => {
       });
     });
 
+    let imported: Awaited<ReturnType<typeof importReferencedRelationships>>;
     await when('the referenced header is imported', async () => {
-      await importReferencedRelationships(mergeSource, result, mergedXml);
+      imported = await importReferencedRelationships(mergeSource, result, mergedXml);
     });
 
     await then('the relationship resolves to the merge source content', async () => {
@@ -328,6 +329,14 @@ describe('relationship ID collision resolution', () => {
       const target = rels.get('rId9')!.target;
       expect(target).not.toBe('header7.xml');
       expect(await result.getFile(`word/${target}`)).toContain('EXPECTED-SOURCE');
+    });
+
+    await and('the import names the source part the copy came from (#1797)', () => {
+      expect(imported).toEqual([expect.objectContaining({
+        id: 'rId9',
+        sourcePartPath: 'word/header7.xml',
+        partPath: 'word/header7_merged1.xml',
+      })]);
     });
 
     await and("the base's own part and content type registration survive", async () => {
@@ -366,13 +375,18 @@ describe('relationship ID collision resolution', () => {
       });
     });
 
+    let imported: Awaited<ReturnType<typeof importReferencedRelationships>>;
     await when('the referenced header is imported', async () => {
-      await importReferencedRelationships(mergeSource, result, mergedXml);
+      imported = await importReferencedRelationships(mergeSource, result, mergedXml);
     });
 
     await then('no duplicate part is created', async () => {
       const rels = await readRels(result);
       expect(rels.get('rId9')!.target).toBe('header7.xml');
+      expect(imported).toEqual([expect.objectContaining({
+        sourcePartPath: 'word/header7.xml',
+        partPath: 'word/header7.xml',
+      })]);
       expect(result.listFiles().filter((p) => p.includes('header7'))).toEqual([
         'word/header7.xml',
       ]);

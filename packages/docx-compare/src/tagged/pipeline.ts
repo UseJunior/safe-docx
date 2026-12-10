@@ -706,7 +706,15 @@ export async function buildStandaloneTaggedPackage(
     });
   }
   resultArchive.setDocumentXml(taggedXml);
-  await importReferencedRelationships(originalArchive, resultArchive, taggedXml);
+  // A part copied aside to dodge a name collision is held to the original
+  // part it came from, not to a same-named part neither input has (#1797).
+  const importedPartSources = new Map<string, string>();
+  for (const imported of await importReferencedRelationships(originalArchive, resultArchive, taggedXml)) {
+    if (imported.partPath !== undefined && imported.sourcePartPath !== undefined &&
+      imported.partPath !== imported.sourcePartPath) {
+      importedPartSources.set(imported.partPath, imported.sourcePartPath);
+    }
+  }
   const noteMergeResults = new Map<'footnote' | 'endnote', AuxiliaryMergeResult>();
   for (const descriptor of AUXILIARY_PARTS) {
     let mergeResult: AuxiliaryMergeResult;
@@ -770,6 +778,7 @@ export async function buildStandaloneTaggedPackage(
     noteReferenceSourceIds,
     noteLifecycleMarks,
     reconciledNotePairs,
+    importedPartSources,
   });
   const finalAuxiliarySidecars = {
     footnotesXmls: [await resultArchive.getFile('word/footnotes.xml')],
