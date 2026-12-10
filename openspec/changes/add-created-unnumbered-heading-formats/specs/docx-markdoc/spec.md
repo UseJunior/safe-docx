@@ -48,8 +48,9 @@ check SHALL expect a `#` heading whose kind is in capitals in capitals.
 
 `pull` SHALL read a paragraph in Unnumbered Heading as a `#` heading: an
 unchanged build SHALL pull with no change, an edit to its text SHALL pull into
-its `#` line, and a paragraph added in the style SHALL pull as a new `#`
-heading. A heading's style changed by hand SHALL be reported as
+its `#` line (an edit inside a heading whose text is a `{% tc %}` tag SHALL be
+reported as `PULL_PARAGRAPH_NOT_MAPPED`, as without the key), and a paragraph
+added in the style SHALL pull as a new `#` heading. A heading's style changed by hand SHALL be reported as
 `PULL_PARAGRAPH_FORMATTING`, direct formatting on it as
 `PULL_DIRECT_FORMATTING`, and a changed Title or Unnumbered Heading style as
 `PULL_STYLE_CHANGED`.
@@ -75,7 +76,7 @@ heading. A heading's style changed by hand SHALL be reported as
 #### Scenario: [SDX-MDOC-UNNUMBERED-04] verification reads the # heading styles and their placement from the profile
 - **GIVEN** the build of SDX-MDOC-UNNUMBERED-01
 - **WHEN** a style's size, bold or space after is changed, Unnumbered Heading is removed or declared without `"unnumbered"`, a `#` heading's style is swapped, or the style is moved from a caption to a table-of-contents entry or a body paragraph
-- **THEN** the `headingFormats` check SHALL fail with the property, the style or the placement of each paragraph concerned
+- **THEN** the `headingFormats` check SHALL fail with the property, the style or the placement of each paragraph concerned, a `#` heading paragraph missing from the end of the build included
 - **AND** the PDF word check SHALL expect `# Recitals` in capitals under `"unnumbered": {"caps": true}` and the title as written
 
 #### Scenario: [SDX-MDOC-UNNUMBERED-05] pull reads an unnumbered heading as a # heading

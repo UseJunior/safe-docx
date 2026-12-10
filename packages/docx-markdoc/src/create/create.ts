@@ -1567,7 +1567,8 @@ function titleHeadingMismatches(expected: TitleHeadingExpectation, readback: Cre
   }
   if (sites !== undefined) {
     const titleStyles: ReadonlySet<string> = new Set([CREATION_STYLE.title, CREATION_STYLE.unnumberedHeading]);
-    readback.paragraphStyleIds.forEach((styleId, index) => {
+    // Every position either side has, so a heading paragraph missing from the end of the build fails too.
+    Array.from({ length: Math.max(readback.paragraphStyleIds.length, sites.paragraphEntries.length) }, (_, index) => readback.paragraphStyleIds[index] ?? null).forEach((styleId, index) => {
       const heading = sites.nodes.indexOf(sites.paragraphEntries[index] ?? -1);
       const want = heading === -1 ? null : heading > 0 && expected.unnumbered ? CREATION_STYLE.unnumberedHeading : CREATION_STYLE.title;
       if (want === null ? styleId !== null && titleStyles.has(styleId) : styleId !== want) {

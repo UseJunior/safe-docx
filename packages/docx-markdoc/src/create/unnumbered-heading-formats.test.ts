@@ -301,6 +301,12 @@ describe('Traceability: unnumbered # headings formatted apart from the document 
         { level: 'unnumbered', part: 'placement', expected: `paragraph ${caption} in UnnumberedHeading`, actual: 'BodyText' },
         { level: 'unnumbered', part: 'placement', expected: `paragraph ${note} in neither Title nor UnnumberedHeading`, actual: 'UnnumberedHeading' },
       ]);
+      // A caption missing from the end of the build fails too: its expected paragraph reads as none.
+      const truncated = await readCreatedDocx(await withPart(created.docx, 'word/document.xml', (document) => {
+        const body = elements(document.getElementsByTagNameNS(W, 'body')[0], 'p');
+        for (const paragraph of body.slice(caption - 1)) paragraph.parentNode!.removeChild(paragraph);
+      }));
+      expect(check(truncated).mismatches).toEqual([{ level: 'unnumbered', part: 'placement', expected: `paragraph ${caption} in UnnumberedHeading`, actual: null }]);
       expect(check(await restyle({ [note]: 'Title' })).mismatches).toEqual([{ level: 'title', part: 'placement', expected: `paragraph ${note} in neither Title nor UnnumberedHeading`, actual: 'Title' }]);
       // A missing Unnumbered Heading style fails, and so does one declared where the profile asks for none.
       const missing = await readCreatedDocx(await withPart(created.docx, 'word/styles.xml', (styles) => {

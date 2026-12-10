@@ -2099,8 +2099,10 @@ body paragraph) to be in either, so a heading whose style was changed, or
 moved to another paragraph, fails. The PDF word check
 expects a `#` in capitals in capitals. `pull` reads a paragraph in
 Unnumbered Heading as a `#` heading: an unchanged build pulls with no
-change, an edit to its text pulls into its `#` line, and a paragraph added
-in the style pulls as a new `#`. A heading's style changed in Word is
+change, an edit to its text pulls into its `#` line (except, as before, in
+a heading whose text is a `{% tc %}` tag, which is reported as
+`PULL_PARAGRAPH_NOT_MAPPED`), and a paragraph added in the style pulls as
+a new `#`. A heading's style changed in Word is
 reported as `PULL_PARAGRAPH_FORMATTING`, its direct formatting as
 `PULL_DIRECT_FORMATTING`, and a change to either style as
 `PULL_STYLE_CHANGED`. Deleting the title in Word makes the next `#` the
