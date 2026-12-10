@@ -39,6 +39,11 @@ export class CreationErrorCollector {
     return this.found.length > 0;
   }
 
+  /** How many errors have been recorded so far. */
+  get count(): number {
+    return this.found.length;
+  }
+
   /**
    * Record `error`. `sortLine` places an error that names no line (a
    * frontmatter value, say) at the line it sits on; without either it sorts

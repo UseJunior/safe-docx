@@ -725,7 +725,9 @@ a `NOTE CREATION_CHECKS_NOT_RUN: <message>` line after the errors says which: a
 Markdoc parse error (an unclosed tag) stops the grammar checks; a
 `heading-numbers`, `fill-ins` or `notes` line that fails stops the checks that
 depend on its value; notes to draft that fail stop at their first error, and
-the rest of the source is checked with them set aside; and the
+the rest of the source is checked with them set aside; a literal heading
+number that is not its heading's (`ARTICLE V` where the numbering gives
+`ARTICLE III`) is reported only once nothing else failed; and the
 `--warn-on-bare-xref` or `--fail-on-bare-xref` scan reads the rendered numbers,
 so it runs only on a source without errors. Fix what is reported and validate
 again to see any errors those checks find. Plain `validate` reads only brownfield

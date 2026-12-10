@@ -773,6 +773,7 @@ const NOTES_MODE_NOT_RUN = 'notes could not be read, so the notes to draft were 
 /** Said when the notes to draft failed to resolve. */
 const NOTES_NOT_RUN = 'The notes to draft stopped at their first error, so the remaining notes were not checked; the rest of the source was checked with them set aside.';
 /** Said when a plain-text reference scan was asked for and the source has errors. */
+const LITERAL_NUMBERS_NOT_RUN = 'Whether each heading\'s literal number is the one heading-numbers gives it is reported only once the rest of the source has no error, so an error elsewhere is not reported as a number to retype; validate again after fixing the errors above.';
 const BARE_REFERENCES_NOT_RUN = 'The plain-text reference scan (--warn-on-bare-xref, --fail-on-bare-xref) did not run: it reads the numbers the document renders, and a source with errors is not rendered.';
 
 /**
@@ -894,7 +895,7 @@ export function lowerCreationMarkdoc(rawSource: string, profileInput?: unknown, 
   // that is not its heading's is reported only when the rest of the source has no error, as before (#1746).
   // When they cannot be read at all, that is reported and the rest is checked on the source as written.
   const literals = errors.attempt(() => readLiteralHeadingNumbers(rawSource));
-  for (const collision of literals?.collisions ?? []) errors.add(collision);
+  for (const collision of literals?.collisions ?? []) errors.add(collision.error);
   const source = literals?.source ?? rawSource;
   let ast = Markdoc.parse(source);
   const { frontmatter, failedKeys } = readCreationFrontmatter(ast.attributes.frontmatter as string | undefined, errors);
@@ -924,6 +925,7 @@ export function lowerCreationMarkdoc(rawSource: string, profileInput?: unknown, 
     ...(profile.paragraphStyles ? { paragraphStyles: profile.paragraphStyles } : {}),
     textWidthTwips: textWidthTwips(profile),
     labelBreakLevels: HEADING_FORMAT_LEVELS.filter((level) => profile.headingFormats?.[level]?.labelBreak === 'line'),
+    ...(literals?.collisions ? { collidedIds: new Set(literals.collisions.map((collision) => collision.id)) } : {}),
   };
   const acceptsTextReference = notesModeUnread ? undefined : textReferencesTheGrammarAccepts(ast, source, astOptions);
   const notes: AppliedNotes | undefined = notesModeUnread ? undefined : errors.attempt(() => applyCreationNotes(ast, notesOptions, profile, originalIndex, frontmatter, acceptsTextReference));
@@ -940,7 +942,12 @@ export function lowerCreationMarkdoc(rawSource: string, profileInput?: unknown, 
   }
   const refusedBlocks = collectCreationAstErrors(ast.children, astOptions, errors);
   collectBlockSequenceErrors(ast.children, errors, refusedBlocks);
-  if (!errors.failed && notes !== undefined && literals?.mismatch) errors.add(literals.mismatch);
+  // A literal number that is not its heading's is reported once nothing else failed (id collisions from the same
+  // reading aside, which leave every number unchanged), as before #1746; otherwise a note says it waits.
+  if (literals?.mismatch) {
+    if (notes !== undefined && errors.count === (literals.collisions?.length ?? 0)) errors.add(literals.mismatch, (literals.mismatch.details as { line?: number } | undefined)?.line); // Its message names its line, as on main.
+    else errors.notRun(LITERAL_NUMBERS_NOT_RUN);
+  }
   if (errors.failed || notes === undefined) return failed();
   normalizeSoftBreaks(ast);
   trimAnnotationSpace(ast);

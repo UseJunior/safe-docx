@@ -1049,7 +1049,7 @@ function checkFormattingTag(node: MarkdocNode, line: number | undefined): void {
  */
 let inlineTagChecks = new WeakMap<MarkdocNode, boolean>();
 
-/** While {@link collectCreationAstErrors} runs with `acceptedCrossReferences`, each xref the grammar accepted. */
+/** While {@link collectCreationAstErrors} runs with `acceptedCrossReferences`, each xref that passed its own and its target's checks. */
 let acceptedCrossReferences: MarkdocNode[] | undefined;
 
 /** One `{% xref /%}`: self-closing, outside literal text and fill-ins, with a well-formed id and options. */
@@ -1057,7 +1057,6 @@ function checkCrossReferenceTag(node: MarkdocNode, line: number | undefined, ins
   inlineTagChecks.set(node, false);
   checkCrossReferenceTagOptions(node, line, inside, formatted);
   inlineTagChecks.set(node, true);
-  acceptedCrossReferences?.push(node);
 }
 
 function checkCrossReferenceTagOptions(node: MarkdocNode, line: number | undefined, inside: 'literal' | 'fill' | null, formatted: boolean): void {
@@ -1681,10 +1680,18 @@ export type CreationAstValidationOptions = {
   /** The `headingFormats` levels whose label the style profile puts on a line of its own (`labelBreak: "line"`). */
   labelBreakLevels?: readonly HeadingFormatLevel[];
   /**
-   * Receives every `{% xref /%}` the grammar accepted where it sits (#1746),
-   * so a check that runs before the grammar's can read the grammar's verdict.
+   * Receives every `{% xref /%}` the grammar accepted, where it sits and
+   * against its target (#1746), so a check that runs before the grammar's can
+   * read the grammar's verdict.
    */
   acceptedCrossReferences?: MarkdocNode[];
+  /**
+   * Ids two targets claim before validation sees them (a literal heading
+   * number's generated id that is also written elsewhere; its error is
+   * reported where it was found). A reference to one names no single target,
+   * so it is not checked against either (#1746).
+   */
+  collidedIds?: ReadonlySet<string>;
 };
 
 /** Validate a parsed creation document, throwing every error found as one {@link CreationValidationError}. */
@@ -1727,7 +1734,7 @@ export function collectCreationAstErrors(children: MarkdocNode[], options: Creat
       errors.check(() => checkRunInParagraphs(children, options.headingNumbers));
       checkTableOfContents(children);
       checkFootnotePairs(children);
-      checkCrossReferenceTargets(children, options.headingNumbers !== undefined, options.headingNumbersUnread === true);
+      checkCrossReferenceTargets(children, options.headingNumbers !== undefined, options.headingNumbersUnread === true, options.collidedIds);
     } finally {
       bracketFillIns = false;
       inFootnoteBody = false;
@@ -2231,9 +2238,9 @@ function checkRelativeReference(reference: CrossReferenceSite, target: TargetSit
   }
 }
 
-function checkCrossReferenceTargets(children: MarkdocNode[], headingNumbers = false, headingNumbersUnread = false): void {
+function checkCrossReferenceTargets(children: MarkdocNode[], headingNumbers = false, headingNumbersUnread = false, collidedIds: ReadonlySet<string> = new Set()): void {
   const targets = new Map<string, TargetSite>();
-  const refused = new Set<string>();
+  const refused = new Set<string>(collidedIds);
   let scope: HeadingScope = 'none';
   for (const node of children) {
     if (headingNumbers && node.type === 'heading' && node.attributes.level === 2) scope = 'article';
@@ -2255,7 +2262,8 @@ function checkCrossReferenceTargets(children: MarkdocNode[], headingNumbers = fa
     // A tag its own check refused is reported once, there; one with a malformed id names no target to look up.
     const tagCheck = inlineTagChecks.get(reference.node);
     if (tagCheck === false || !TARGET_ID_RE.test(reference.to) || refused.has(reference.to)) continue;
-    independently(() => checkCrossReference(reference, targets.get(reference.to), sites, tagCheck === true, headingNumbersUnread));
+    const passed = independently(() => checkCrossReference(reference, targets.get(reference.to), sites, tagCheck === true, headingNumbersUnread));
+    if (passed && tagCheck === true) acceptedCrossReferences?.push(reference.node);
   }
 }
 

@@ -273,6 +273,17 @@ describe('creation validation reports every error in one run', () => {
       // A literal heading number whose id collides is one error; the other headings keep their numbers and ids.
       expect(codes(loweringError('---\nheading-numbers: legal\n---\n# Agreement\n\n## ARTICLE I Intro\n\n## ARTICLE II Terms\n\nSee {% xref to="art-1" /%}.\n\n1. A clause. {% #art-2 %}\n\nSome <b>bold</b>.\n')))
         .toEqual([['DUPLICATE_ID', 8], ['UNSUPPORTED_HTML', 14]]);
+      // A text xref refused against its target does not refuse a comment on it either.
+      expect(codes(loweringError('# Agreement\n\n1. {% ntd id="c" %}First{% /ntd %} {% xref to="other" /%}. {% #target %}\n2. Second. {% #other %}\n\n{% rationale for="c" visibility="external-facing" %}Why.{% /rationale %}\n\nSee {% xref to="target" show="text" /%}.\n')).map(([code]) => code))
+        .toEqual(['XREF_TEXT_TARGET_UNSUPPORTED']);
+      // A reference to an id two targets claim is not checked against either.
+      expect(codes(loweringError('---\nheading-numbers: legal\n---\n# Agreement\n\n## ARTICLE I Terms\n\nSee {% xref to="art-1" /%}.\n\n1. A clause. {% #art-1 %}\n'))).toEqual([['DUPLICATE_ID', 6]]);
+      // Id collisions do not hold back a literal number on another heading; any other error defers it, with a note.
+      const literal = '---\nheading-numbers: legal\n---\n# Agreement\n\n## ARTICLE I First\n\n## ARTICLE II Second\n\n## ARTICLE V Third\n\n## ARTICLE IV Fourth\n\nSee {% xref to="art-4" /%}.\n\n1. Alpha. {% #art-1 %}\n2. Beta. {% #art-2 %}\n';
+      expect(codes(loweringError(literal))).toEqual([['DUPLICATE_ID', 6], ['DUPLICATE_ID', 8], ['HEADING_NUMBER_MISMATCH', undefined]]);
+      const deferred = loweringError(`${literal}\nSome <b>bold</b>.\n`);
+      expect(codes(deferred).map(([code]) => code)).toEqual(['DUPLICATE_ID', 'DUPLICATE_ID', 'UNSUPPORTED_HTML']);
+      expect(deferred!.notRun.map((entry) => entry.message)).toEqual([expect.stringMatching(/literal number/u)]);
       // A redundant break before a section and an empty section are two problems: fixing either leaves the other.
       expect(codes(loweringError('{% page-break /%}\n\n{% section /%}\n\nBody.\n'))).toEqual([['PAGE_BREAK_BEFORE_SECTION', 3], ['EMPTY_CREATION_SECTION', 3]]);
       expect(codes(loweringError('Body.\n\n{% section /%}\n\n{% page-break /%}\n\n{% section /%}\n\nNext.\n'))).toEqual([['PAGE_BREAK_BEFORE_SECTION', 7], ['EMPTY_CREATION_SECTION', 7]]);

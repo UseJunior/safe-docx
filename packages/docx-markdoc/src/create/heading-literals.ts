@@ -111,7 +111,7 @@ function explicitIds(node: MarkdocNode, line: number | undefined, out: Map<strin
  */
 export function resolveLiteralHeadingNumbers(source: string): string {
   const resolved = readLiteralHeadingNumbers(source);
-  if (resolved.collisions?.[0]) throw resolved.collisions[0];
+  if (resolved.collisions?.[0]) throw resolved.collisions[0].error;
   if (resolved.mismatch) throw resolved.mismatch;
   return resolved.source;
 }
@@ -128,7 +128,7 @@ export function resolveLiteralHeadingNumbers(source: string): string {
  * is checked on them (#1746); {@link resolveLiteralHeadingNumbers} throws the
  * first, as before.
  */
-export function readLiteralHeadingNumbers(source: string): { source: string; mismatch?: DocxMarkdocError; collisions?: DocxMarkdocError[] } {
+export function readLiteralHeadingNumbers(source: string): { source: string; mismatch?: DocxMarkdocError; collisions?: { error: DocxMarkdocError; id: string }[] } {
   if (!/heading-numbers/u.test(source)) return { source };
   const ast = Markdoc.parse(source);
   try {
@@ -138,7 +138,7 @@ export function readLiteralHeadingNumbers(source: string): { source: string; mis
     return { source };
   }
   let mismatch: DocxMarkdocError | undefined;
-  const collisions: DocxMarkdocError[] = [];
+  const collisions: { error: DocxMarkdocError; id: string }[] = [];
   // Lines at even indexes, each followed by its own line ending.
   const pieces = source.split(/(\r\n|\r|\n)/u);
   let ids: Map<string, number | undefined> | undefined;
@@ -201,7 +201,7 @@ export function readLiteralHeadingNumbers(source: string): { source: string; mis
           creationError('DUPLICATE_ID', `Id '${id}', which this heading takes from its number ${typed}, is also written at line ${ids.get(id) ?? '?'}; give this heading its own {% #id %}, or rename the other.`, undefined, lineNumber);
         } catch (error) {
           if (!(error instanceof DocxMarkdocError)) throw error;
-          collisions.push(error);
+          collisions.push({ error, id });
         }
       }
       if (!ids.has(id)) {

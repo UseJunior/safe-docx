@@ -11,3 +11,4 @@
 - [x] 1.10 Review round 3: xref-only anchors keep their xref in the notes fallback, refused text xrefs do not refuse a comment, refused page breaks are not read as breaks
 - [x] 1.11 Review rounds 4–5: the text-target rule reads only xrefs the grammar accepts where they sit; a redundant break and an empty section are reported as the two problems they are
 - [x] 1.12 Review round 6: the comment rule reads the grammar's own verdict on text xrefs; literal-heading id collisions are collected and keep the other headings' rewrites
+- [x] 1.13 Review round 7: xref verdict after target checks; collided literal ids refused for references; collisions do not hold back a literal-number mismatch, other errors defer it with a note
