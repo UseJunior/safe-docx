@@ -485,6 +485,17 @@ describe('Traceability: independent round-trip oracle for created documents', ()
       expect(comparePdfWords(source, [page], undefined, { wordBoxes: [overlapping] }).knownGenerated.movedGlyphs).toEqual([{ page: 1, words: raw2, placed: shown2 }]);
       const lettered: SourceProjection = { body: [{ text: 'beta Alpha ➔ gamma.' }], footers: [null] };
       expect(comparePdfWords(lettered, ['Alpha beta gamma. ➔'], undefined, { wordBoxes: [boxes([['Alpha beta gamma. ➔', 'beta Alpha ➔ gamma.']])] })).toMatchObject({ passed: false, knownGenerated: { movedGlyphs: [] } });
+      // The other words keep their order even where their boxes start out of order within the tolerance, and two
+      // trailing glyphs whose boxes overlap are read as is (review shapes for #1819).
+      const tight: SourceProjection = { body: [{ text: 'j i + Beta' }], footers: [null] };
+      const tightBoxes = [['i', 100, 100.25], ['j', 99.9, 100.15], ['Beta', 200, 225], ['+', 150, 157]].map(([word, xMin, xMax]) => ({ word: word as string, xMin: xMin as number, xMax: xMax as number, yMin: 83, yMax: 94 }));
+      expect(comparePdfWords(tight, ['i j Beta +'], undefined, { wordBoxes: [tightBoxes] })).toMatchObject({ passed: false, knownGenerated: { movedGlyphs: [] } });
+      const stacked: SourceProjection = { body: [{ text: 'Alpha + * Beta' }], footers: [null] };
+      const stackedBoxes = [['Alpha', 0, 30], ['Beta', 60, 90], ['+', 40, 50], ['*', 42, 48]].map(([word, xMin, xMax]) => ({ word: word as string, xMin: xMin as number, xMax: xMax as number, yMin: 0, yMax: 12 }));
+      expect(comparePdfWords(stacked, ['Alpha Beta + *'], undefined, { wordBoxes: [stackedBoxes] })).toMatchObject({ passed: false, knownGenerated: { movedGlyphs: [] } });
+      // Trailing glyphs reordered among themselves only are put in their boxes' order too.
+      const suffix: SourceProjection = { body: [{ text: 'Alpha Beta + *' }], footers: [null] };
+      expect(comparePdfWords(suffix, ['Alpha Beta * +'], undefined, { wordBoxes: [boxes([['Alpha Beta * +', 'Alpha Beta + *']])] })).toMatchObject({ passed: true, knownGenerated: { movedGlyphs: [{ placed: 'Alpha Beta + *' }] } });
       // A token holding a letter or digit is never moved.
       const digit: SourceProjection = { body: [{ text: 'Alpha 1 beta.' }], footers: [null] };
       expect(comparePdfWords(digit, ['Alpha beta. 1'], undefined, { wordBoxes: [boxes([['Alpha beta. 1', 'Alpha 1 beta.']])] })).toMatchObject({ passed: false, knownGenerated: { movedGlyphs: [] } });
