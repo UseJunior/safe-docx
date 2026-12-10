@@ -131,7 +131,8 @@ the next, the heading's own text included, SHALL be read as naming one when
 such a noun appears in any block of
 it, in its heading, or in a heading or block of a section above it, the
 title, the first first-level heading, and its own blocks aside unless the
-title gives a source ("Survival under the Credit Agreement"); a footnote
+title gives a source ("Survival under the Credit Agreement", "Amendment to
+Credit Agreement"); a footnote
 SHALL also be read with the block that refers to it, and that block, and its
 section, with the footnote; a certificate, plan, statement, letter, bill,
 power, memorandum, declaration or articles "of" a word other than a determiner

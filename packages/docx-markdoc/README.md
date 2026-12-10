@@ -890,7 +890,9 @@ word checks hold the fields to the source as for a hand-written xref.
   table row), in its heading, or in a heading or lead-in of a section
   above it (an Article's opening paragraph carries into its Sections), the
   title (the first `#` heading) and its preamble aside unless the title
-  gives a source (`Survival under the Credit Agreement`), every block of the
+  gives a source (`Survival under the Credit Agreement`, or a document
+  noun after `to`, `of`, `under` or `for`: `Amendment to Credit
+  Agreement`), every block of the
   section, the heading's own text included, is read as before; a footnote
   is also read with the paragraph that refers to it, and the paragraph
   with its footnotes, a footnote that names a document naming it for the

@@ -325,6 +325,24 @@ const PROVISIONS_OF_RE = new RegExp(
   'iu',
 );
 
+/** A word after which a title names the document it is about, not itself: "Amendment to Credit Agreement". */
+const TITLE_PREPOSITION_RE = /(?<![\p{L}\p{M}])(?:to|under|of|for|amending|supplementing|modifying)[\s\p{Zs}]+/giu;
+
+/**
+ * Whether a title gives the source of what follows (#1824): a source phrase ("Survival under the Credit Agreement"), a
+ * provisions-of phrase, or a document noun after a preposition ("Amendment to Credit Agreement", "Joinder to the
+ * Indenture", "Supplement to Certificate of Incorporation"). A plain title ("Credit Agreement", "Agreement and Plan of
+ * Merger") names this document.
+ */
+function titleGivesSource(text: string): boolean {
+  if (SOURCE_PHRASE_RE.test(text) || PROVISIONS_OF_RE.test(text)) return true;
+  TITLE_PREPOSITION_RE.lastIndex = 0;
+  for (let match = TITLE_PREPOSITION_RE.exec(text); match; match = TITLE_PREPOSITION_RE.exec(text)) {
+    if (DOCUMENT_NOUN_RE.test(text.slice(match.index + match[0].length))) return true;
+  }
+  return false;
+}
+
 /** A word, for {@link namesDocument}. */
 const NAME_WORD_RE = /[\p{L}\p{M}][\p{L}\p{M}'\u2019-]*/gu;
 /** Capitalised words that do not make a name: function words, reference words and Roman numerals. */
@@ -407,7 +425,7 @@ function inlinesLedByDocument(document: MarkdocNode): Set<MarkdocNode> {
   const close = (): void => {
     if (names.some(Boolean)) for (const block of section) for (const inline of inlinesOf(block)) led.add(inline);
     // The title's section and the text before any heading keep what they name to themselves, unless the title gives
-    // the source of what follows ("Survival under the Credit Agreement").
+    // the source of what follows ("Survival under the Credit Agreement", "Amendment to Credit Agreement").
     if (level === 0 || (title && !titleNames)) names[level] = false;
     section = [];
   };
@@ -418,7 +436,7 @@ function inlinesLedByDocument(document: MarkdocNode): Set<MarkdocNode> {
       title = level === 1 && !titled;
       if (title) titled = true;
       names.length = level + 1;
-      titleNames = title && (SOURCE_PHRASE_RE.test(textOf(child)) || PROVISIONS_OF_RE.test(textOf(child)));
+      titleNames = title && titleGivesSource(textOf(child));
       names[level] = titleNames || (!title && blockNamesDocument(child));
       // The heading's own text ("Survival under Section 2.01 or 2.02") is read with its section.
       if (!title) section.push(child);
