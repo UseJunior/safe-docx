@@ -861,7 +861,9 @@ word checks hold the fields to the source as for a hand-written xref.
   text or a word known to follow a citation (`and`, `or`, `of`, `shall`,
   `applies`, `hereof`, …); anything else may make it a quantity, so
   `Section 2.01 and 2.02 percent`, `… 2.02%`, `… 2.02:1`, `… 2.02 : 1` and
-  `… 2.02 kg of resin` link Section 2.01 only. The range and another-document rules below read the whole list.
+  `… 2.02 kg of resin` link Section 2.01 only. A list joined only by
+  commas (`Under Section 2.01, 2.02 is the rate`) is not a list: only the
+  numbers up to the last one after `and`, `or` or `through` are linked. The range and another-document rules below read the whole list.
 - **Another document.** A reference followed by "of" (after any run of
   spaces or a line break) and anything but "this" stays text, with no
   warning; a number list reads on to its "of" even past a member that is
@@ -916,8 +918,9 @@ word checks hold the fields to the source as for a hand-written xref.
   "of": what follows "of" decides. A pronoun that names the references or
   persons (`which`, `whom`, `us`, `you`, standing alone before punctuation
   or a verb such as `survives` or `shall`, not `which agreements`) or the parties (`the Parties`,
-  `such Party`, `the other parties`, with at most two words between `the`
-  or `such` and the noun, ending the phrase before punctuation or a word
+  `such Party`, `the other parties`, with at most two words from a short
+  list (`other`, `respective`, `indemnified`, `disclosing`, …) between
+  `the` or `such` and the noun, so `the Charter Party` is a document; ending the phrase before punctuation or a word
   such as `hereto`, `hereby`, `shall` or `agree`) is not a document, so
   `any waiver of Sections 2.06,
   2.08, 8.04(e) and 10.13, each of the Parties hereby agrees` and `Sections

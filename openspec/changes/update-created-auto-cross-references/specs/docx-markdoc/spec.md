@@ -58,8 +58,9 @@ form (dotted numbers with as many dots, clause parts set aside, or Roman
 numerals; a member of another form, an undotted count included, and a member
 followed by anything but punctuation, the end of the text or a word known to
 follow a citation ("and", "or", "of", "shall", "applies", …) SHALL end what is
-linked, and after an undotted first number only it SHALL be linked),
-separated by ", ", " and ", " or ", ", and ", ", or " or " through ",
+linked, only the numbers up to the last one joined by "and", "or" or "through"
+SHALL be linked ("Section 2.01, 2.02 is the rate" links 2.01 only), and after an
+undotted first number only it SHALL be linked), separated by ", ", " and ", " or ", ", and ", ", or " or " through ",
 any run of spaces, no-break spaces or line breaks counting as one space. A
 range (a dash, spaced or not, or "to", except "to" and a bare count after a
 singular word's number of another form with no "of" and another document
@@ -72,7 +73,8 @@ the qualifier (", both of"), or when "thereof", "therein", "thereunder",
 "thereto" or "thereby" follows it. After a word sharing the qualifier other than
 "respectively", "of" and a pronoun standing alone (which, whom, us, you,
 before punctuation or a verb such as "survives" or "shall") or the parties ("the"
-or "such", at most two words, then Party or Parties in any case, followed by
+or "such", at most two words from a short list such as "other", "respective"
+or "indemnified", then Party or Parties in any case, followed by
 punctuation, the end of the text or a word such as "hereto", "hereby", "shall"
 or "agree") SHALL NOT name another document, so
 "Sections 2.06 and 10.13, each of the Parties hereby agrees" SHALL be linked; a

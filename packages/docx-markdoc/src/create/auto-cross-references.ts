@@ -161,14 +161,20 @@ const THEREOF_RE = /,?[ \t\n\u00A0]+there(?:of|in|under|to|by)(?![\p{L}\p{N}])/i
 /**
  * What may follow a sharing word's "of" and name no document (#1824): a pronoun that names the references or persons,
  * never documents, standing alone ("each of which survives", "any of whom"; not "each of which agreements"; "them",
- * "these" and "those" may be documents named before, so they are not among them) or the parties ("each of the Parties hereby agrees", "any of the other parties hereto"; up to
- * two words between "the" or "such" and the noun). The noun must end the phrase, before punctuation, the end of the
- * text or a word of a short list that cannot continue a document's name ("hereto", "hereby", "shall", "agree", …):
- * "the third party supply agreements" and "the Parties' agreements" may name documents. Linear: the words, the spaces
- * and the noun start with different characters and the repetition is bounded.
+ * "these" and "those" may be documents named before, so they are not among them) or the parties ("each of the Parties
+ * hereby agrees", "any of the other parties hereto"; up to two words from a short list ({@link PARTY_MODIFIERS})
+ * between "the" or "such" and the noun, since "the Charter Party" is a document). The pronoun or noun must end the
+ * phrase, before punctuation, the end of the text or a word of a short list that cannot continue a document's name
+ * ("hereto", "hereby", "shall", "agree", …): "the third party supply agreements" and "the Parties' agreements" may
+ * name documents. Linear: the words, the spaces and the noun start with different characters and the repetition is
+ * bounded.
  */
 const CLAUSE_FOLLOWER = String.raw`(?:(?=[ \t\u00A0]*(?:[,;:.)]|$))|(?=[ \t\n\u00A0]+(?:hereto|hereby|hereunder|herein|shall|will|may|must|can|cannot|would|should|could|agrees?|acknowledges?|represents?|warrants?|covenants?|consents?|waives?|survives?|remains?|continues?|applies|apply|governs?|is|are|was|were|has|have|had|does|do)(?![\p{L}\p{M}\p{N}])))`;
-const NON_DOCUMENT_RE = new RegExp(String.raw`(?:which|whom|us|you|WHICH|WHOM)` + CLAUSE_FOLLOWER + String.raw`|(?:[Tt]he|THE|[Ss]uch|SUCH)[ \t\n\u00A0]+(?:[\p{L}\p{M}][\p{L}\p{M}-]*[ \t\n\u00A0]+){0,2}(?:[Pp]arties|[Pp]arty|PARTIES|PARTY)` + CLAUSE_FOLLOWER, 'uy');
+/** The words that may stand between "the" or "such" and the parties: a document's name may not ("the Charter Party"). */
+const PARTY_MODIFIERS = ['other', 'respective', 'applicable', 'relevant', 'affected', 'remaining', 'defaulting', 'non-defaulting', 'breaching', 'non-breaching', 'indemnified', 'indemnifying', 'receiving', 'disclosing', 'contracting']
+  .flatMap((word) => [word, word[0]!.toUpperCase() + word.slice(1), word.toUpperCase()])
+  .join('|');
+const NON_DOCUMENT_RE = new RegExp(String.raw`(?:which|whom|us|you|WHICH|WHOM)` + CLAUSE_FOLLOWER + String.raw`|(?:[Tt]he|THE|[Ss]uch|SUCH)[ \t\n\u00A0]+(?:(?:` + PARTY_MODIFIERS + String.raw`)[ \t\n\u00A0]+){0,2}(?:[Pp]arties|[Pp]arty|PARTIES|PARTY)` + CLAUSE_FOLLOWER, 'uy');
 
 /**
  * Whether a citation ending at `at` names another document: "of" and anything but "this" follow it, past a
@@ -214,7 +220,7 @@ function joinsSingularList(first: string, next: FoundNumber, text: string): bool
  * make the number a quantity ("2.02 percent", "2.02 kg", "2.02%"), so the member stays text: the list is of what is
  * known to end a citation, not of units, and a wrong link is worse than text. Linear: one run of spaces, fixed words.
  */
-const LIST_MEMBER_END_RE = /[ \t\u00A0]*(?:[,;](?![\p{L}\p{M}\p{N}])|[:.)\]](?![\p{L}\p{M}\p{N}]|[ \t\u00A0]*\p{N})|$)|[ \t\n\u00A0]+(?:and|or|nor|of|shall|will|may|must|is|are|was|were|has|have|had|does|do|would|should|could|can|cannot|applies|apply|applied|hereof|herein|hereunder|hereto|above|below|that|which|provides?|requires?|states?|sets|governs?|controls?)(?![\p{L}\p{M}\p{N}])/uy;
+const LIST_MEMBER_END_RE = /[ \t\u00A0]*(?:[,;](?![\p{L}\p{M}\p{N}])|[:.)\]](?![\p{L}\p{M}\p{N}]|[ \t\n\u00A0]*\p{N})|$)|[ \t\n\u00A0]+(?:and|or|nor|of|shall|will|may|must|is|are|was|were|has|have|had|does|do|would|should|could|can|cannot|applies|apply|applied|hereof|herein|hereunder|hereto|above|below|that|which|provides?|requires?|states?|sets|governs?|controls?)(?![\p{L}\p{M}\p{N}])/uy;
 
 /**
  * The words that may stand around a reference inside a parenthetical read into (#1824): qualifiers ("other than",
@@ -322,6 +328,9 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
       // Section 8.04)", #1824).
       let parentheticalStart: number | undefined;
       const parentheticals: Array<{ start: number; end: number }> = [];
+      // After a singular word, how many numbers a conjunction joins: "Section 2.01, 2.02 is the rate" has none, so 2.02
+      // may be a quantity and only Section 2.01 is linked; "Section 2.01(a)(i), 2.01(a)(ii) or 2.02(a)(i)" links all three.
+      let coordinated = 1;
       for (;;) {
         // A parenthetical title is read past, so an "of" after it still names the citation's document.
         const parenthetical = sticky(PARENTHETICAL_RE, text, end);
@@ -355,10 +364,14 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
           if (linkable) numbers.pop();
           linkable = false;
         } else if (!next || (!plural && !joinsSingularList(first.number, next, text))) linkable = false;
-        else if (linkable) numbers.push(next);
+        else if (linkable) {
+          numbers.push(next);
+          if (/and|or|through/iu.test(separator)) coordinated = numbers.length;
+        }
         end = read ? read.end : at + member.length;
         last = member;
       }
+      if (!plural) numbers.splice(coordinated);
       let otherDocument = namesOtherDocument(text, end);
       if (within) {
         // An inner reference with a parenthetical of its own, or with any word but a qualifier around it, stays text.
