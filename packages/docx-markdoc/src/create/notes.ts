@@ -1,6 +1,6 @@
 import Markdoc, { type Node as MarkdocNode } from '@markdoc/markdoc';
 import { RATIONALE_ATTRIBUTES } from '../markdoc.js';
-import { NOTES_MODES, checkParseErrors, creationError, crossReferenceOptionsPass, lineOf, parseCreationFrontmatter, type CreationFrontmatter, type NotesMode } from './validate.js';
+import { NOTES_MODES, checkParseErrors, creationError, crossReferenceAccepted, lineOf, parseCreationFrontmatter, type CreationFrontmatter, type NotesMode } from './validate.js';
 
 /**
  * Notes to draft in created documents (#1708).
@@ -408,10 +408,13 @@ export function applyCreationNotes(
   // Targets of text cross-references: a REF result copies the target's text, and what Word shows for a comment
   // range inside it is not measured, so a comment anchor there is refused (footnote references are measured).
   const textTargets = new Set<string>();
+  const ancestors: MarkdocNode[] = [];
   const collectTargets = (current: MarkdocNode): void => {
     // An xref the grammar refuses is reported there, once; it does not refuse a comment here as well (#1746).
-    if (current.type === 'tag' && current.tag === 'xref' && current.attributes.show === 'text' && crossReferenceOptionsPass(current)) textTargets.add(String(current.attributes.to));
+    if (current.type === 'tag' && current.tag === 'xref' && current.attributes.show === 'text' && crossReferenceAccepted(current, ancestors)) textTargets.add(String(current.attributes.to));
+    ancestors.push(current);
     current.children.forEach(collectTargets);
+    ancestors.pop();
   };
   collectTargets(ast);
   // Comment texts in document order, whatever order the anchors are rewritten in.

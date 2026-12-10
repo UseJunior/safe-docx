@@ -1057,13 +1057,32 @@ function checkCrossReferenceTag(node: MarkdocNode, line: number | undefined, ins
 }
 
 /**
- * Whether an xref's own options pass, apart from where it sits, so a check
- * run before the grammar's (the notes' text-target rule) reads only what the
- * grammar will accept and one bad xref gives one error (#1746).
+ * Whether an xref passes its own checks where it sits, read from the inline
+ * nodes around it (`ancestors`, outermost first) as {@link checkInline} reads
+ * them: inside `{% literal %}` (or any other tag that makes its content
+ * literal) or `{% fill %}`, and under bold, italic, underline or small caps.
+ * A check run before the grammar's (the notes' text-target rule) then reads
+ * only xrefs the grammar accepts, so one bad xref gives one error (#1746).
  */
-export function crossReferenceOptionsPass(node: MarkdocNode): boolean {
+export function crossReferenceAccepted(node: MarkdocNode, ancestors: readonly MarkdocNode[]): boolean {
+  let literal = false;
+  let fill = false;
+  let formatted = false;
+  for (const around of ancestors) {
+    if (around.type === 'strong' || around.type === 'em') formatted = true;
+    if (around.type !== 'tag') continue;
+    if (around.tag === 'fill') {
+      // checkInline reads a fill-in's content as not literal, whatever is around it.
+      literal = false;
+      fill = true;
+    } else if (around.tag === 'u' || around.tag === 'smallcaps') {
+      formatted = true;
+    } else if (around.tag !== 'ntd' && CREATION_INLINE_TAGS[around.tag ?? '']) {
+      literal = true;
+    }
+  }
   try {
-    checkCrossReferenceTagOptions(node, undefined, null, false);
+    checkCrossReferenceTagOptions(node, undefined, literal ? 'literal' : fill ? 'fill' : null, formatted);
     return true;
   } catch (error) {
     if (error instanceof DocxMarkdocError) return false;

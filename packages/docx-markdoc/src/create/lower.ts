@@ -815,8 +815,9 @@ function collectBlockSequenceErrors(children: MarkdocNode[], errors: CreationErr
       continue;
     }
     if (tag?.tag === 'section') {
+      // One error per section: a section already refused for the break before it is not also reported as empty.
       if (pendingPageBreak) report(() => creationError('PAGE_BREAK_BEFORE_SECTION', '{% page-break /%} directly before {% section /%} is redundant; a section starts a new page.', node));
-      if (sectionBlocks === 0) report(() => creationError('EMPTY_CREATION_SECTION', '{% section /%} must follow at least one block.', node));
+      else if (sectionBlocks === 0) report(() => creationError('EMPTY_CREATION_SECTION', '{% section /%} must follow at least one block.', node));
       pendingPageBreak = null;
       sectionBlocks = 0;
       continue;

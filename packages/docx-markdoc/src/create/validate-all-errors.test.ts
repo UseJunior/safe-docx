@@ -261,6 +261,10 @@ describe('creation validation reports every error in one run', () => {
       // A text xref the grammar refuses does not also refuse a comment on its target.
       const refusedText = loweringError('---\nnotes: comments\n---\n# A {% #target %}{% ntd id="c" %}Heading{% /ntd %}\n\n{% rationale for="c" visibility="external-facing" %}Why.{% /rationale %}\n\nSee {% xref to="target" show="text" number="bare" /%}.\n');
       expect(codes(refusedText).map(([code]) => code)).toEqual(['INVALID_CROSS_REFERENCE']);
+      // Nor does one refused only for where it sits (under bold); a page break before a section is one error, not also an empty section.
+      const boldText = loweringError('---\nnotes: comments\n---\n# A {% #target %}{% ntd id="c" %}Heading{% /ntd %}\n\n{% rationale for="c" visibility="external-facing" %}Why.{% /rationale %}\n\nSee **{% xref to="target" show="text" /%}**.\n');
+      expect(codes(boldText).map(([code]) => code)).toEqual(['INVALID_CROSS_REFERENCE']);
+      expect(codes(loweringError('{% page-break /%}\n\n{% section /%}\n\nBody.\n'))).toEqual([['PAGE_BREAK_BEFORE_SECTION', 3]]);
       // A frontmatter footer that failed is not reported again as missing by footer-align.
       expect(codes(loweringError('---\nfooter:\nfooter-align: left\n---\n# A\n'))).toEqual([['UNSUPPORTED_CREATION_FRONTMATTER', undefined]]);
       // A running-text rule is skipped only for the keys it reads: a bad header-align leaves footer-align's need checked.
