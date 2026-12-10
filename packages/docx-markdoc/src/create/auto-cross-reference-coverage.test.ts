@@ -177,6 +177,8 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
       expect(autoCrossReferencedSource(agreement(['Under Section 2.01 or 2.02  \n bps are added.'])).source).toContain('Under {% xref to="s-2-01" /%} or 2.02  \n bps are added.');
       expect(autoCrossReferencedSource(agreement(['Under Section 2.01 or 2.02 :  \n1 is the ratio.'])).source).toContain('Under {% xref to="s-2-01" /%} or 2.02 :  \n1 is the ratio.');
       expect(linked('The rate is as set out in Section 2.01 or 2.02 or 2.03 percent, as elected.')).toBe('The rate is as set out in {% xref to="s-2-01" /%} or 2.02 or 2.03 percent, as elected.');
+      // A member whose figure also stands in its text outside every citation may be a value there too.
+      expect(linked('Use the multiplier in Section 2.01 or 2.02, subject to the cap. If none is specified, use 2.02.')).toBe('Use the multiplier in {% xref to="s-2-01" /%} or 2.02, subject to the cap. If none is specified, use 2.02.');
       expect(linked('The rate is that prescribed by Section 2.01 or 2.02, 3, or 4 percent, as elected.')).toBe('The rate is that prescribed by {% xref to="s-2-01" /%} or 2.02, 3, or 4 percent, as elected.');
       expect(linked('The rate is as set out in Section 2.01 or 2.02 or 3 percent; Section 2.01 or 2.02 or 3% applies.')).toBe('The rate is as set out in {% xref to="s-2-01" /%} or 2.02 or 3 percent; {% xref to="s-2-01" /%} or 2.02 or 3% applies.');
       expect(linked('Article II (including Section 1.01)\u202Fthereof survives; Section 2.01 or 2.02\u202Fof those apply.')).toBe('Article II (including Section 1.01)\u202Fthereof survives; Section 2.01 or 2.02\u202Fof those apply.');
@@ -284,6 +286,7 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
       const scoped = autoCrossReferencedSource(agreement(['## ARTICLE IV — Survival', '', '### Section 4.01 Survival.', '', 'The following covenants survive termination.{% fnref id="scope" /%}', '', 'The borrower shall comply with Section 2.01 or 2.02, as applicable.', '', '### Section 4.02 Miscellaneous.', '', '{% footnote id="scope" %}The section numbers in Section 4.01 refer to the Credit Agreement.{% /footnote %}'])).source;
       expect(scoped).toContain('The borrower shall comply with {% xref to="s-2-01" /%} or 2.02, as applicable.');
       expect(linked('Under the articles of organization, Section 2.01 or 2.02 applies.')).toBe('Under the articles of organization, {% xref to="s-2-01" /%} or 2.02 applies.');
+      expect(linked('The guarantee may be enforced under Section 2.01 or 2.02.')).toBe('The guarantee may be enforced under {% xref to="s-2-01" /%} or 2.02.');
       expect(linked('Under the promissory note, Section 2.01 or 2.02 applies.')).toBe('Under the promissory note, {% xref to="s-2-01" /%} or 2.02 applies.');
       expect(linked('Under the declaration of trust, Section 2.01 or 2.02 applies.')).toBe('Under the declaration of trust, {% xref to="s-2-01" /%} or 2.02 applies.');
       // An instrument named "certificate, plan, letter, … of" a word names a document in any case; "of the" does not.

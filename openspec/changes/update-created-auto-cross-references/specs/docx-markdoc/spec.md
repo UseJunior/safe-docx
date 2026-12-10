@@ -62,7 +62,8 @@ follow a citation ("and", "or", "of", …; "applies" only before punctuation,
 "shall", after which the number may be a clause's subject, and a comma only
 before a number, such a word or a known "as" phrase such as "as applicable";
 a number of any form followed by anything else SHALL also leave the members
-before it as text, "Section 2.01 or 2.02 or 3 percent")
+before it as text, "Section 2.01 or 2.02 or 3 percent", and so SHALL a member
+whose figure also stands in the same text outside every citation)
 SHALL end what is
 linked, only the numbers up to the last one joined by "and", "or" or "through"
 SHALL be linked ("Section 2.01, 2.02 is the rate" links 2.01 only), ", or" and
@@ -124,7 +125,7 @@ section, with the footnote; a certificate, plan, statement, letter, bill,
 power, memorandum, declaration or articles "of" a word other than a determiner
 such as "the" ("articles of organization", "declaration of trust") SHALL count
 in any case, as SHALL "promissory note", "debenture", "bond", "mortgage" and
-"guaranty", a cross-reference's label and the text a show="text"
+"guaranty" or "guarantee", a cross-reference's label and the text a show="text"
 cross-reference shows); in
 a text that names one, they SHALL
 be read as without them ("Under the Credit Agreement, Section 2.01 or 2.02

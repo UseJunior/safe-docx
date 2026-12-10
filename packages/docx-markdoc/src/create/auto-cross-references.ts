@@ -253,7 +253,7 @@ const QUALIFIER_WORDS = new Set(['other', 'than', 'subject', 'to', 'see', 'also'
  * side). A word in capitals of two letters or more that is not a
  * Roman numeral, a reference word or a short function word counts too ("the MSA", "the CREDIT FACILITY").
  */
-const DOCUMENT_NOUN_RE = /(?<![\p{L}\p{M}\p{N}_])(?<!(?<![\p{L}\p{M}\p{N}_])(?:[Tt]his|THIS)[\s\p{Zs}]+)(?:(?:[Aa]greements?|AGREEMENTS?|[Cc]ontracts?|CONTRACTS?|[Ii]ndentures?|INDENTURES?|[Ss]tatutes?|STATUTES?|[Rr]egulations?|REGULATIONS?|[Ll]eases?|LEASES?|[Cc]harters?|[Dd]eeds?|DEEDS?|CHARTERS?|[Bb]y-?[Ll]aws|BY-?LAWS|[Ff]acilit(?:y|ies)|FACILIT(?:Y|IES)|[Tt]reat(?:y|ies)|TREAT(?:Y|IES))|(?:Documents?|DOCUMENTS?|Instruments?|INSTRUMENTS?|Deeds?|DEEDS?|Polic(?:y|ies)|POLIC(?:Y|IES)|Certificates?|CERTIFICATES?|Amendments?|AMENDMENTS?|Conventions?|CONVENTIONS?|Guidelines?|GUIDELINES?|Protocols?|PROTOCOLS?|Acts?|ACTS?|Codes?|CODES?|Plans?|PLANS?|Notes|NOTES|Terms|TERMS|Conditions|CONDITIONS|Rules|RULES|Standards|STANDARDS|Specifications?|SPECIFICATIONS?|Exhibits?|Annex(?:es)?|Appendix|Appendices|Attachments?|Addend(?:um|a)|Riders?|Supplements?|Letters?|Memorand(?:um|a)|Rule|Title|Statements?|Orders?|Notices?|Schedules?|SCHEDULES?|Debentures?|Constitutions?|Articles[\s\p{Zs}]+of[\s\p{Zs}]+(?:\p{Lu}[\p{L}\p{M}]*|Association|Incorporation)|[Aa]rticles[\s\p{Zs}]+of[\s\p{Zs}]+(?:[Aa]ssociation|[Ii]ncorporation|[Oo]rganization)|[Cc]ertificates?[\s\p{Zs}]+of[\s\p{Zs}]+(?:[Ii]ncorporation|[Ff]ormation)|[Mm]emorand(?:um|a)[\s\p{Zs}]+(?:and[\s\p{Zs}]+articles[\s\p{Zs}]+)?of[\s\p{Zs}]+[Aa]ssociation|[Dd]eclarations?[\s\p{Zs}]+of[\s\p{Zs}]+[Tt]rust|(?:[Pp]romissory|[Cc]onvertible|[Ss]ecured|[Ss]ubordinated|[Ee]xchangeable)[\s\p{Zs}]+[Nn]otes?|[Dd]ebentures?|[Bb]onds?|[Mm]ortgages?|[Gg]uarant(?:y|ies)|(?:[Cc]ertificates?|[Pp]lans?|[Ss]tatements?|[Ll]etters?|[Bb]ills?|[Pp]owers?|[Mm]emorand(?:um|a)|[Dd]eclarations?|[Aa]rticles|CERTIFICATES?|ARTICLES)[\s\p{Zs}]+(?:of|OF)[\s\p{Zs}]+(?!(?:this|the|such|that|these|those|any|each|all|its|their|our|THIS|THE|This|The)(?![\p{L}\p{M}]))\p{L}{3,}|Treaties|Ordinances?|Guarant(?:ee|ees|y|ies)|Confirmations?|Bonds?|Mortgages?|Pledges?|Licen[cs]es?|Permits?|Ordinances?|Directives?|Decrees?|Judgments?|Awards?|Prospectus(?:es)?|Invoices?|Reports?|Forms?|Warrants?|Waivers?|Consents?|Resolutions?)|(?!(?:[IVXLC]+|SECTIONS?|ARTICLES?|SCHEDULES?|AND|OR|NOR|THE|OF|TO|IN|ON|AT|BY|FOR|AS|IS|ARE|BE|NO|NOT|ANY|ALL|EACH|THIS|THAT|SUCH|WITH|FROM|HEREOF|HEREIN|HERETO|HEREUNDER)(?![\p{L}\p{M}\p{N}]))\p{Lu}{2,})(?![\p{L}\p{M}\p{N}])/u;
+const DOCUMENT_NOUN_RE = /(?<![\p{L}\p{M}\p{N}_])(?<!(?<![\p{L}\p{M}\p{N}_])(?:[Tt]his|THIS)[\s\p{Zs}]+)(?:(?:[Aa]greements?|AGREEMENTS?|[Cc]ontracts?|CONTRACTS?|[Ii]ndentures?|INDENTURES?|[Ss]tatutes?|STATUTES?|[Rr]egulations?|REGULATIONS?|[Ll]eases?|LEASES?|[Cc]harters?|[Dd]eeds?|DEEDS?|CHARTERS?|[Bb]y-?[Ll]aws|BY-?LAWS|[Ff]acilit(?:y|ies)|FACILIT(?:Y|IES)|[Tt]reat(?:y|ies)|TREAT(?:Y|IES))|(?:Documents?|DOCUMENTS?|Instruments?|INSTRUMENTS?|Deeds?|DEEDS?|Polic(?:y|ies)|POLIC(?:Y|IES)|Certificates?|CERTIFICATES?|Amendments?|AMENDMENTS?|Conventions?|CONVENTIONS?|Guidelines?|GUIDELINES?|Protocols?|PROTOCOLS?|Acts?|ACTS?|Codes?|CODES?|Plans?|PLANS?|Notes|NOTES|Terms|TERMS|Conditions|CONDITIONS|Rules|RULES|Standards|STANDARDS|Specifications?|SPECIFICATIONS?|Exhibits?|Annex(?:es)?|Appendix|Appendices|Attachments?|Addend(?:um|a)|Riders?|Supplements?|Letters?|Memorand(?:um|a)|Rule|Title|Statements?|Orders?|Notices?|Schedules?|SCHEDULES?|Debentures?|Constitutions?|Articles[\s\p{Zs}]+of[\s\p{Zs}]+(?:\p{Lu}[\p{L}\p{M}]*|Association|Incorporation)|[Aa]rticles[\s\p{Zs}]+of[\s\p{Zs}]+(?:[Aa]ssociation|[Ii]ncorporation|[Oo]rganization)|[Cc]ertificates?[\s\p{Zs}]+of[\s\p{Zs}]+(?:[Ii]ncorporation|[Ff]ormation)|[Mm]emorand(?:um|a)[\s\p{Zs}]+(?:and[\s\p{Zs}]+articles[\s\p{Zs}]+)?of[\s\p{Zs}]+[Aa]ssociation|[Dd]eclarations?[\s\p{Zs}]+of[\s\p{Zs}]+[Tt]rust|(?:[Pp]romissory|[Cc]onvertible|[Ss]ecured|[Ss]ubordinated|[Ee]xchangeable)[\s\p{Zs}]+[Nn]otes?|[Dd]ebentures?|[Bb]onds?|[Mm]ortgages?|[Gg]uarant(?:y|ies|ees?)|(?:[Cc]ertificates?|[Pp]lans?|[Ss]tatements?|[Ll]etters?|[Bb]ills?|[Pp]owers?|[Mm]emorand(?:um|a)|[Dd]eclarations?|[Aa]rticles|CERTIFICATES?|ARTICLES)[\s\p{Zs}]+(?:of|OF)[\s\p{Zs}]+(?!(?:this|the|such|that|these|those|any|each|all|its|their|our|THIS|THE|This|The)(?![\p{L}\p{M}]))\p{L}{3,}|Treaties|Ordinances?|Guarant(?:ee|ees|y|ies)|Confirmations?|Bonds?|Mortgages?|Pledges?|Licen[cs]es?|Permits?|Ordinances?|Directives?|Decrees?|Judgments?|Awards?|Prospectus(?:es)?|Invoices?|Reports?|Forms?|Warrants?|Waivers?|Consents?|Resolutions?)|(?!(?:[IVXLC]+|SECTIONS?|ARTICLES?|SCHEDULES?|AND|OR|NOR|THE|OF|TO|IN|ON|AT|BY|FOR|AS|IS|ARE|BE|NO|NOT|ANY|ALL|EACH|THIS|THAT|SUCH|WITH|FROM|HEREOF|HEREIN|HERETO|HEREUNDER)(?![\p{L}\p{M}\p{N}]))\p{Lu}{2,})(?![\p{L}\p{M}\p{N}])/u;
 
 /** A run of spaces and punctuation, or a word, in a parenthetical; anything else (a digit, a quote) ends the read. */
 const QUALIFIER_TOKEN_RE = /[ \t\n\u00A0,;:()]+|([\p{L}\p{M}]+)/uy;
@@ -425,6 +425,7 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
   const index = indexScannedSource(source);
   const ledByDocument = inlinesLedByDocument(document);
   walkScannedInlines(document, (inline, place) => {
+    const foundBefore = found.length;
     const scanned = assembleInline(inline, index, options);
     const { text } = scanned;
     // The parentheticals read into after a citation of this document outside any parentheses, ascending and disjoint,
@@ -579,8 +580,37 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
       WORD_RE.lastIndex = otherDocument ? end : Math.min(ownEnd ?? end, readsInto ? parentheticalStart ?? end : end);
     }
     for (const guarded of tainted) for (const reference of inside.get(guarded) ?? []) reference.otherDocument = true;
+    keepRepeatedValuesText(found.slice(foundBefore), text);
   });
   return found;
+}
+
+/**
+ * A number after a singular word's first (#1824) whose figure also stands in its text outside every citation ("Use the
+ * multiplier in Section 2.01 or 2.02, subject to the cap. If none is specified, use 2.02.") may be a value there too,
+ * so the numbers after the first stay text.
+ */
+function keepRepeatedValuesText(references: AutoReferenceText[], text: string): void {
+  if (!references.some((reference) => !reference.plural && reference.numbers.length > 1)) return;
+  // The citations' spans, merged in text order, and the dotted figures standing outside them: one pass over each.
+  const spans = references.map((reference) => [reference.wordStart, Math.max(reference.end, reference.numbers.at(-1)!.end)] as [number, number]).sort((a, b) => a[0] - b[0]);
+  const merged: Array<[number, number]> = [];
+  for (const span of spans) {
+    const last = merged.at(-1);
+    if (last && span[0] <= last[1]) last[1] = Math.max(last[1], span[1]);
+    else merged.push([...span]);
+  }
+  const loose = new Set<string>();
+  let at = 0;
+  for (const match of text.matchAll(/(?<![\p{L}\p{N}.])\p{N}+(?:\.\p{N}+)+(?!\p{N}|\.\p{N})/gu)) {
+    while (at < merged.length && merged[at]![1] <= match.index) at += 1;
+    if (at < merged.length && merged[at]![0] <= match.index) continue;
+    loose.add(match[0]);
+  }
+  for (const reference of references) {
+    if (reference.plural || reference.numbers.length < 2) continue;
+    if (reference.numbers.slice(1).some(({ number }) => loose.has(number.replace(/\(.*$/su, '')))) reference.numbers.splice(1);
+  }
 }
 
 type Resolution = { target: AutoTarget; prefix: string; whole: boolean } | { ambiguous: AutoTarget[] } | undefined;
