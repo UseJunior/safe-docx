@@ -1009,10 +1009,11 @@ package, determinism, read-back and brownfield-import checks:
   glyph the font lacks, such as `➔` in Times New Roman, is drawn in a fallback
   font after the rest of its line, so the raw text reads it at the line's
   end. A raw line that ends in tokens holding no letter or digit is read in
-  the order of its own layout line (one printed row): raw lines that read
-  exactly as a layout line take it, and the rest pair, in page order, with
-  the free layout lines holding the same tokens. The layout line must hold
-  the others in their raw order with the trailing ones placed among them;
+  the order of its own layout line (one printed row): raw lines pair, in
+  page order, with the layout lines holding the same tokens, when there are
+  as many of each. The layout line must hold the others in their raw order
+  with the trailing ones placed among them in any order (a closing dash
+  drawn in place can end the line);
   the line is read as is where the free layout text also holds its tokens
   in the raw order, or where the page's other unpaired raw lines hold all of
   its tokens between them. The line keeps any space at either end, and the

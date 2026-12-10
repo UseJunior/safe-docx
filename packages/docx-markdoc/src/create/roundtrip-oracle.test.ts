@@ -509,6 +509,25 @@ describe('Traceability: independent round-trip oracle for created documents', ()
       expect(comparePdfWords(twice, [`${line}\n${line}`], [`${line}\n${line}\n`])).toMatchObject({ passed: true, unplacedGlyphs: [], knownGenerated: { movedGlyphs: [] } });
       expect(comparePdfWords(twice, [`${line}\n${line}`], [`${before}\n${after}\n`]).passed).toBe(false);
       expect(comparePdfWords(twice, [`${line}\n${line}`], [`${before}\n${line}\n`]).passed).toBe(false);
+      // Rows that read exactly as their layout line pair in page order too, so two such paragraphs cannot swap their
+      // arrows (real LibreOffice 26.2 renders, both orientations): each source passes its own render and fails the other.
+      const terminalFirst: SourceProjection = { body: [{ text: line }, { text: before }], footers: [null] };
+      const interiorFirst: SourceProjection = { body: [{ text: before }, { text: line }], footers: [null] };
+      const terminalFirstLayout = `${line}\n${before}\n`;
+      const interiorFirstLayout = `${before}\n${line}\n`;
+      expect(comparePdfWords(terminalFirst, [`${line}\n${line}`], [terminalFirstLayout])).toMatchObject({ passed: true, knownGenerated: { movedGlyphs: [{ placed: before }] } });
+      expect(comparePdfWords(interiorFirst, [`${line}\n${line}`], [interiorFirstLayout])).toMatchObject({ passed: true, knownGenerated: { movedGlyphs: [{ placed: before }] } });
+      expect(comparePdfWords(terminalFirst, [`${line}\n${line}`], [interiorFirstLayout]).passed).toBe(false);
+      expect(comparePdfWords(interiorFirst, [`${line}\n${line}`], [terminalFirstLayout]).passed).toBe(false);
+      // A glyph drawn in place at the end of the line, such as a closing dash, stays there while the arrow moves (real
+      // LibreOffice 26.2 renders); a changed dash still fails.
+      const dashed = line.replace('Misc. ➔', 'Misc. — ➔');
+      const dashedShown = 'For more on this topic, see the material in folder 800000-PET ➔ Topics Misc. —';
+      expect(comparePdfWords({ body: [{ text: dashedShown }], footers: [null] }, [dashed], [`${dashedShown}\n`])).toMatchObject({ passed: true, knownGenerated: { movedGlyphs: [{ placed: dashedShown }] } });
+      const mixed = 'For more on this topic, see the material in folder 800000-PET Topics § Misc. — ➔';
+      const mixedShown = 'For more on this topic, see the material in folder 800000-PET ➔ Topics § Misc. —';
+      expect(comparePdfWords({ body: [{ text: mixedShown }], footers: [null] }, [mixed], [`${mixedShown}\n`]).passed).toBe(true);
+      expect(comparePdfWords({ body: [{ text: dashedShown.replace('—', '–') }], footers: [null] }, [dashed], [`${dashedShown}\n`]).passed).toBe(false);
       // The evidence is one printed row: a place spanning two rows cannot lend a word to a line.
       const spanning: SourceProjection = { body: [{ text: 'A ➔ B B X Y' }], footers: [null] };
       expect(comparePdfWords(spanning, ['A B ➔\nB X\nY'], ['B A ➔\nB X Y'])).toMatchObject({ passed: false, knownGenerated: { movedGlyphs: [] } });
