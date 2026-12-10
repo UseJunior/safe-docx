@@ -577,6 +577,11 @@ describe('Traceability: independent round-trip oracle for created documents', ()
       const columns = (glyphMin: number, text: string) => comparePdfWords(rowSource(text), ['Alpha Beta ➔\nGamma Delta'], undefined, { wordBoxes: [[at('Alpha', 0, 30, 10, 20), at('Beta', 60, 90, 10, 20), at('➔', glyphMin, glyphMin + 10, 10, 20), at('Gamma', 300, 330, 10, 20), at('Delta', 360, 390, 10, 20)]] });
       expect(columns(340, 'Alpha Beta ➔ Gamma Delta')).toMatchObject({ passed: false, unplacedGlyphs: [{ words: 'Alpha Beta ➔' }] });
       expect(columns(40, 'Alpha ➔ Beta Gamma Delta')).toMatchObject({ passed: true, knownGenerated: { movedGlyphs: [{ placed: 'Alpha ➔ Beta' }] } });
+      // A glyph against the edge word of another column, with no space's gap, fails on either side (review shapes for
+      // #1819).
+      const edge = (boxes: PdfWordBox[], text: string, raw: string) => comparePdfWords(rowSource(text), [raw], undefined, { wordBoxes: [boxes] });
+      expect(edge([at('Gamma', 0, 30, 10, 20), at('Delta', 40, 70, 10, 20), at('Alpha', 280, 310, 10, 20), at('Beta', 320, 350, 10, 20), at('➔', 70.1, 80, 10, 20)], 'Gamma Delta ➔ Alpha Beta', 'Gamma Delta\nAlpha Beta ➔')).toMatchObject({ passed: false, unplacedGlyphs: [{ words: 'Alpha Beta ➔' }] });
+      expect(edge([at('Alpha', 0, 30, 10, 20), at('Beta', 40, 70, 10, 20), at('➔', 290, 299.9, 10, 20), at('Gamma', 300, 330, 10, 20), at('Delta', 340, 370, 10, 20)], 'Alpha Beta ➔ Gamma Delta', 'Alpha Beta ➔\nGamma Delta')).toMatchObject({ passed: false, unplacedGlyphs: [{ words: 'Alpha Beta ➔' }] });
       // A raw word read whole over several boxes (a justified line exported without space glyphs, as in real
       // LibreOffice renders) stays one word: the glyph moves around it, and the word is compared as the raw text reads
       // it, as on main.
