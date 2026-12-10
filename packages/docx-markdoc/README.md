@@ -820,8 +820,9 @@ house.json` overrides any of `font`, `sizePt`, `spacingAfterPt`,
 `lineSpacing`, `marginsIn`, `titleSizePt`, `signatureTabIn` and `justify`,
 and may define [named paragraph styles](#named-paragraph-styles) under
 `paragraphStyles`, a [cross-reference style](#cross-reference-style) under
-`crossReference` and [heading formats](#heading-formats) under
-`headingFormats`. The default is Times New Roman 11pt on all four font
+`crossReference`, [heading formats](#heading-formats) under
+`headingFormats` and the [footnote format](#footnote-format) under
+`footnoteFormat`. The default is Times New Roman 11pt on all four font
 channels, 8pt after, 1.15 lines and 1" margins.
 
 The frontmatter also sets the document properties a reader sees in Word's
@@ -950,6 +951,21 @@ package, determinism, read-back and brownfield-import checks:
   break (and, for any other level, that none does). A source that numbers its headings needs a
   label at both levels, and one that does not may have none. The negative control expects the Article text underlined the
   other way.
+- **Footnote format.** When the style profile sets `footnoteFormat`, or the
+  footnotes do not read as the house ones, the `footnoteFormat` check
+  resolves the `FootnoteText` style as Word does for a note paragraph (its
+  `w:sz` and `w:szCs`, and `w:spacing`'s `after`, `line` and `lineRule`,
+  each from the nearest of its `w:basedOn` chain, else the document
+  defaults), checks that every note paragraph is in it and that no note
+  paragraph or run sets its own spacing or size over it, and reads the run
+  after each note's `w:footnoteRef` mark: one `w:tab` alone, a `w:t` of one
+  space, or the note's text at once. A tab typed inside the text, a break,
+  two tabs or anything else in the mark's own run does not count. It also
+  compares the white space each note opens with against the note's text, so
+  a note that opens with its own space, no-break space or tab passes under
+  every separator, and a tab or space added beside the separator does not. All of it is compared with the profile over the
+  house footnote text; the negative control expects the text half a point
+  larger. Absent for a document without footnotes.
 - **PDF words.** When a PDF is rendered, its text layer (`pdftotext -raw`)
   must match the source word for word. Generated text is worked out from the
   source, not guessed from its shape: list labels (`1.`, `(a)`, `(i)`,
@@ -1016,7 +1032,12 @@ package, determinism, read-back and brownfield-import checks:
   round trip re-imports the notes as footnote annotations and compares their
   paragraphs, and where each reference sits (which non-empty body paragraph,
   and the text on either side of it), with the source.
-  The text mirror lists the notes after the body.
+  The text mirror lists the notes after the body. A note's text opens with
+  what follows its number (a space, or the tab or nothing of the profile's
+  `footnoteFormat`); the round trip reads that separator as no note text.
+  Under `"none"`, a note whose own text opens with a lone space run (such as
+  `&#32;**Term**`) builds as a house note does, so `import` reads that space
+  as the separator and drops it.
 - **Cross-references.** The read-back reads each REF field as its cached
   number or text. The round trip compares it with the number the source gives its
   target, counted from the source's own lists, or with the target's text as
@@ -1121,7 +1142,10 @@ such as an unclosed tag, and headings below `###`.
   are `INVALID_FOOTNOTE`, `NESTED_FOOTNOTE`, `DUPLICATE_FOOTNOTE_ID`,
   `DUPLICATE_FOOTNOTE_REFERENCE`, `FOOTNOTE_REFERENCE_WITHOUT_BODY` and
   `FOOTNOTE_BODY_WITHOUT_REFERENCE`, each with its line. Markdown `[^1]`
-  footnotes are not part of the grammar.
+  footnotes are not part of the grammar. A note's size, the space after it
+  and what follows its number are the style profile's
+  [footnote format](#footnote-format), not the source's:
+  `{% paragraph-layout %}` is not allowed in a footnote.
 - **Notes to draft.** `{% ntd id="term" %}Services within 30 days{% /ntd %}`
   marks an anchor span in body text, and top-level
   `{% rationale for="term" visibility="external-facing" %}Confirm the delivery period.{% /rationale %}`
@@ -1957,6 +1981,51 @@ label's words and the heading's words as without the key. `pull` reads the
 break as part of the label, so an edit to the heading text pulls as usual,
 and reports the break removed in Word as `PULL_PARAGRAPH_FORMATTING` (a
 page or column break in its place is not the label's, and is reported too).
+
+#### Footnote format
+
+Every footnote is set in Word's "footnote text" style, at 10pt, single-spaced
+with no space after, its number followed by a space. Reference forms often
+set notes at the body size or a point under, leave a blank line between
+them, and put a tab after the number. `footnoteFormat` in the style profile
+sets all three:
+
+```json
+{
+  "sizePt": 12,
+  "footnoteFormat": { "sizePt": 11, "spacingAfterPt": 12, "numberSeparator": "tab" }
+}
+```
+
+- `sizePt`: the note text's size in points, 1 to 72 in half-point steps
+  (Word stores sizes in half points).
+- `spacingAfterPt`: the space after each note paragraph in points, 0 to 72,
+  as for a [named paragraph style](#named-paragraph-styles).
+- `numberSeparator`: what follows the note's number, `"space"` (the
+  default), `"tab"` (the text starts at the next default tab stop, half an
+  inch in) or `"none"`.
+
+Each key is optional; one left out keeps the house value. The format covers
+every footnote: the source's `{% footnote %}` notes and, with `--notes
+footnotes`, the notes to draft, which still open with the profile's
+`noteLeadIn` in `noteLeadInStyle` (those two keys set only the lead-in; the
+key is not called `footnotes`, which would read as that notes mode). With
+`sizePt` or `spacingAfterPt`, a document with footnotes declares its own
+`FootnoteText` style ("footnote text", based on Normal, single-spaced) in
+place of the built-in one; `numberSeparator` writes a run holding one
+`w:tab`, or no run, after each note's number in place of the space. A
+profile without the key, or with only `"numberSeparator": "space"`, builds
+the same bytes as before. Any other key or value fails with
+`INVALID_CREATION_PROFILE`.
+
+`sizePt` and `spacingAfterPt` are the profile's text-format vocabulary: a
+later key that formats a kind of text takes the same names and limits. The
+read-back and text mirror show the tab before each note's text; the
+`footnoteFormat` check reads the style and each separator back. `pull`
+reads the notes as built, so an unchanged build pulls with no change, and a
+separator or footnote size changed in Word (a tab typed as text in place
+of the tab character included) is reported as a footnote change it does not
+carry.
 
 ### Running headers, footers and first pages
 

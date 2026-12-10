@@ -287,6 +287,9 @@ function withoutMarkSeparatorSpace(body: AnnotationParagraph[], footnoteElement:
   if (!firstParagraph) return body;
   const runs = Array.from(firstParagraph.getElementsByTagNameNS(OOXML.W_NS, W.r)) as Element[];
   const markIndex = runs.findIndex((run) => run.getElementsByTagNameNS(OOXML.W_NS, W.footnoteRef).length > 0);
+  // A tab in place of the space (create's footnoteFormat numberSeparator "tab") is the separator; it reads as no text,
+  // so the body's own leading text, whatever it is, stays.
+  if (markIndex !== -1 && runs[markIndex + 1] && isMarkSeparatorTabRun(runs[markIndex + 1]!, runs[markIndex]!)) return body;
   const firstText = runs.slice(markIndex + 1).find((run) => run.getElementsByTagNameNS(OOXML.W_NS, W.t).length > 0);
   const separatorText = firstText ? Array.from(firstText.getElementsByTagNameNS(OOXML.W_NS, W.t)).map((t) => (t as Element).textContent ?? '').join('') : '';
   const leading = body[0]?.runs[0];
@@ -294,6 +297,37 @@ function withoutMarkSeparatorSpace(body: AnnotationParagraph[], footnoteElement:
   const rest = leading.text.slice(1);
   const runsAfter = rest ? [{ ...leading, text: rest }, ...body[0]!.runs.slice(1)] : body[0]!.runs.slice(1);
   return [{ ...body[0]!, runs: runsAfter }, ...body.slice(1)];
+}
+
+/**
+ * Whether `run` is a tab separator run of a note: the run right after the
+ * note's `w:footnoteRef` mark run in its first paragraph (`markRun`, its
+ * previous element sibling), holding one `w:tab` and nothing else but run
+ * properties, which `create` writes in place of the space when the style
+ * profile asks for a tab after the number (#1784). Any other tab in a note is
+ * not admitted.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.11.13
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.3.32
+ */
+function isMarkSeparatorTabRun(run: Element, markRun: Element): boolean {
+  if (run.namespaceURI !== OOXML.W_NS || run.localName !== W.r) return false;
+  let previous = run.previousSibling;
+  while (previous && previous.nodeType !== 1) previous = previous.previousSibling;
+  if (previous !== markRun) return false;
+  const content = (Array.from(run.childNodes).filter((child) => child.nodeType === 1) as Element[]).filter((child) => !(child.namespaceURI === OOXML.W_NS && child.localName === W.rPr));
+  return content.length === 1 && content[0]!.namespaceURI === OOXML.W_NS && content[0]!.localName === W.tab;
+}
+
+/** Whether `tab` is the only content of a note's tab separator run ({@link isMarkSeparatorTabRun}) in `container`'s first paragraph. */
+function isAdmittedMarkSeparatorTab(tab: Element, container: Element, marker: 'annotationRef' | 'footnoteRef'): boolean {
+  if (marker !== 'footnoteRef') return false;
+  const run = tab.parentNode as Element | null;
+  const paragraph = run?.parentNode as Element | null;
+  if (!run || !paragraph || paragraph !== container.getElementsByTagNameNS(OOXML.W_NS, W.p).item(0)) return false;
+  const runs = Array.from(paragraph.getElementsByTagNameNS(OOXML.W_NS, W.r)) as Element[];
+  const markRun = runs.find((candidate) => candidate.getElementsByTagNameNS(OOXML.W_NS, W.footnoteRef).length > 0);
+  return markRun !== undefined && isMarkSeparatorTabRun(run, markRun);
 }
 
 function assertNamedStyle(styles: StylesModel, styleId: string, annotationId: string): void {
@@ -445,7 +479,8 @@ function assertAdmittedAnnotationElement(
     const harmlessComplexScriptFallback = COMPLEX_SCRIPT_TWINS.has(element.localName)
       && (formattingOwner?.localName === W.r || formattingOwner?.localName === W.p)
       && !COMPLEX_SCRIPT_TEXT.test(formattingOwner.textContent ?? '');
-    if (!admitted.has(element.localName) && !harmlessComplexScriptFallback && !isAdmittedParagraphProperty(element)) {
+    const separatorTab = element.localName === W.tab && isAdmittedMarkSeparatorTab(element, container, marker);
+    if (!admitted.has(element.localName) && !harmlessComplexScriptFallback && !separatorTab && !isAdmittedParagraphProperty(element)) {
       throw new DocxMarkdocError('ANNOTATION_IMPORT_UNSUPPORTED', `Annotation ${annotationId} contains unsupported w:${element.localName}.`, { annotationId, element: `w:${element.localName}` });
     }
     if (element.localName === W.hyperlink) {

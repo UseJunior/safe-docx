@@ -7,9 +7,9 @@ import { importDocxToMarkdoc } from '../import.js';
 import { requireMarkdoc } from '../markdoc.js';
 import { ORACLE_NORMALIZATION, PAGE_COUNT_FIELD, PAGE_NUMBER_FIELD, compareParagraphs, normalizeOracleText, projectSourceText, sourceCrossReferenceForm, type PageNumeral, type SequenceComparison, type SourceCrossReference, type SourceProjection } from './oracle.js';
 import { bareCrossReferenceError } from './bare-references.js';
-import { CREATION_EPOCH_ISO, FOOTNOTE_MARK_SPACE, lowerCreationMarkdoc, type CreationLowering, type CreationLoweringOptions, type CreationProjection, type FirstPageProjection, type FooterProjection } from './lower.js';
+import { CREATION_EPOCH_ISO, lowerCreationMarkdoc, type CreationLowering, type CreationLoweringOptions, type CreationProjection, type FirstPageProjection, type FooterProjection } from './lower.js';
 import { readCreatedDocx, type CreationReadback, type HeadingRunReadback } from './readback.js';
-import { CREATION_STYLE, HEADING_FORMAT_LEVELS, HOUSE_PARAGRAPH_STYLE_IDS, TOC_STYLES, crossReferenceStyleId, headingLevelFormatting, profileStyleIds, resolveCreationProfile, type CreationProfile } from './profile.js';
+import { CREATION_STYLE, FOOTNOTE_TEXT_STYLE_ID, HEADING_FORMAT_LEVELS, HOUSE_PARAGRAPH_STYLE_IDS, TOC_STYLES, crossReferenceStyleId, footnoteFormatting, headingLevelFormatting, profileStyleIds, resolveCreationProfile, type CreationProfile } from './profile.js';
 import { creationTimestamp, parseCreationFrontmatter, type CreationFrontmatter } from './validate.js';
 import { anchorCrossReferences, anchorShownText, noteFootnoteId, noteRendering, readSourceNotes, resolveNotesSettings, type CreationNotesOptions, type CreationNotesSettings, type NotesMode, type SourceAnchor } from './notes.js';
 
@@ -122,6 +122,12 @@ export type CreationCertificate = {
      * {@link headingFormatsCheck}.
      */
     headingFormats?: HeadingFormatsCheck;
+    /**
+     * Present when the style profile sets `footnoteFormat`, or the DOCX has
+     * footnotes whose text style or number separator is not the house one
+     * (#1784): see {@link footnoteFormatCheck}.
+     */
+    footnoteFormat?: FootnoteFormatCheck;
     /**
      * Independent round trip (#1185): the created DOCX re-imported through
      * `docx-markdoc import`, compared with plain text read straight from the
@@ -252,6 +258,16 @@ export type HeadingFormatsCheck = CreationCheck & {
   levels: number;
   labels: number;
   mismatches: Array<{ level: string; part: 'text' | 'label' | 'align' | 'layout' | 'labelBreak'; expected: string; actual: string | null }>;
+  negativeControlDetected: boolean;
+};
+
+/**
+ * The footnote text against the style profile's `footnoteFormat`: see
+ * {@link footnoteFormatCheck}. `notes` counts the notes compared.
+ */
+export type FootnoteFormatCheck = CreationCheck & {
+  notes: number;
+  mismatches: Array<{ note: number | null; part: 'style' | 'separator' | 'opening' | 'paragraphStyle' | 'direct'; expected: string; actual: string | null }>;
   negativeControlDetected: boolean;
 };
 
@@ -835,7 +851,9 @@ export async function notesCheck(
       const want = wantFootnotes[slot];
       const paragraphs = readback.footnotes[index];
       if (!want || !paragraphs) return;
-      const got = paragraphs.map((paragraph, p) => collapse(p === 0 ? paragraph.replace(new RegExp(`^${FOOTNOTE_MARK_SPACE}`, 'u'), '') : paragraph));
+      // The first paragraph opens with what follows the note's number, as the read-back finds it: a space, a tab or nothing.
+      const separator = { space: ' ', tab: '\t' }[readback.footnoteSeparators?.[index] ?? ''] ?? '';
+      const got = paragraphs.map((paragraph, p) => collapse(p === 0 && separator !== '' && paragraph.startsWith(separator) ? paragraph.slice(separator.length) : paragraph));
       if (JSON.stringify(got) !== JSON.stringify(want.paragraphs)) out.push(`footnote ${index + 1} does not read as note ${slot + 1} with its lead-in`);
       const reference = readback.footnoteReferences[index];
       const before = reference ? collapse((readback.paragraphs[reference.paragraph] ?? '').slice(0, reference.offset)) : '';
@@ -1536,6 +1554,83 @@ export function headingFormatsCheck(profile: CreationProfile, readback: Creation
   };
 }
 
+/** What the footnote check expects: the "footnote text" style as {@link footnoteTextFormatReadback} reads it, and each note's separator. */
+type FootnoteExpectation = { style: string; separator: string };
+
+/** The footnote text the profile asks for, as the read-back reads it: the size in half-points (Latin and complex script), the space after in twips, single spacing. */
+function expectedFootnoteFormat(profile: CreationProfile): FootnoteExpectation {
+  const { sizePt, spacingAfterPt, numberSeparator } = footnoteFormatting(profile);
+  const halfPoints = Math.round(sizePt * 2);
+  return { style: `sz=${halfPoints} szCs=${halfPoints} spacing.after=${Math.round(spacingAfterPt * 20)} spacing.line=240 spacing.lineRule=auto`, separator: numberSeparator };
+}
+
+/** The white space a note's first paragraph opens with (the separator's and the note's own), as one string. */
+const openingSpace = (paragraph: string | undefined): string => /^[\s\u00a0]*/u.exec(paragraph ?? '')![0];
+
+/**
+ * `projected`: each note's first paragraph as the projection reads it (the separator the profile asks for, then the
+ * note's text). Its opening white space must be the read-back's, so no tab or space is added or lost around the
+ * separator; and with no separator, a first run that is a lone space is the note's own when its text opens with one.
+ */
+function footnoteFormatMismatches(expected: FootnoteExpectation, readback: CreationReadback, projected?: ReadonlyArray<string | undefined>): FootnoteFormatCheck['mismatches'] {
+  const out: FootnoteFormatCheck['mismatches'] = [];
+  const style = readback.footnoteTextFormat ?? null;
+  if (style !== expected.style) out.push({ note: null, part: 'style', expected: expected.style, actual: style });
+  readback.footnotes.forEach((paragraphs, index) => {
+    const separator = readback.footnoteSeparators?.[index] ?? null;
+    const authoredSpace = expected.separator === 'none' && separator === 'space' && (projected?.[index] ?? '').startsWith(' ');
+    if (separator !== expected.separator && !authoredSpace) out.push({ note: index + 1, part: 'separator', expected: expected.separator, actual: separator });
+    if (projected) {
+      const [want, got] = [openingSpace(projected[index]), openingSpace(paragraphs[0])];
+      if (want !== got) out.push({ note: index + 1, part: 'opening', expected: JSON.stringify(want), actual: JSON.stringify(got) });
+    }
+    // Every note paragraph is footnote text, so the style above is what it shows.
+    const styles = readback.footnoteParagraphStyles?.[index] ?? [];
+    const other = styles.find((styleId) => styleId !== FOOTNOTE_TEXT_STYLE_ID);
+    if (styles.length === 0 || other !== undefined) out.push({ note: index + 1, part: 'paragraphStyle', expected: FOOTNOTE_TEXT_STYLE_ID, actual: styles.length === 0 ? null : other ?? null });
+    // Nor does any note paragraph or run set its own size or spacing over the style's.
+    const direct = (readback.footnoteDirectFormats?.[index] ?? []).find((format) => format !== '');
+    if (direct !== undefined) out.push({ note: index + 1, part: 'direct', expected: 'none', actual: direct });
+  });
+  return out;
+}
+
+/**
+ * The footnotes' text formatting read back against the style profile
+ * (#1784): the "footnote text" style as Word resolves it for a note
+ * paragraph (its size, space after and line spacing, through its `basedOn`
+ * chain and the document defaults), each note paragraph in that style, and
+ * what follows each note's number (the run after its `w:footnoteRef` mark:
+ * one space, one tab, or the text at once), and that no note paragraph or
+ * run sets its own size or spacing, compared with what the profile's
+ * `footnoteFormat`, over the house footnote text, asks for. Computed from
+ * the profile, never from the lowering; `projection` (the notes' texts the
+ * footnotes check compares with the read-back) gives the white space each
+ * note opens with, separator and the note's own, which the read-back's
+ * must match.
+ * Undefined when the DOCX has no footnote, or when the profile sets no
+ * `footnoteFormat` and the footnotes read as the house ones. The negative
+ * control expects the text half a point larger, and must be detected.
+ */
+export function footnoteFormatCheck(profile: CreationProfile, readback: CreationReadback, projection?: Pick<CreationProjection, 'footnotes'>): FootnoteFormatCheck | undefined {
+  if (readback.footnotes.length === 0) return undefined;
+  const expected = expectedFootnoteFormat(profile);
+  const projected = projection?.footnotes.map((note) => note[0]);
+  const mismatches = footnoteFormatMismatches(expected, readback, projected);
+  if (profile.footnoteFormat === undefined && mismatches.length === 0) return undefined;
+  const control = expectedFootnoteFormat({ ...profile, footnoteFormat: { ...profile.footnoteFormat, sizePt: footnoteFormatting(profile).sizePt + 0.5 } });
+  const negativeControlDetected = footnoteFormatMismatches(control, readback, projected).length > 0;
+  const passed = mismatches.length === 0 && negativeControlDetected;
+  const first = mismatches[0];
+  return {
+    passed,
+    notes: readback.footnotes.length,
+    mismatches,
+    negativeControlDetected,
+    ...(passed ? {} : { detail: first ? `${first.note === null ? 'footnote text style' : `footnote ${first.note}`} ${first.part}: expected ${JSON.stringify(first.expected)}, read ${JSON.stringify(first.actual)}` : 'a negative control was not detected' }),
+  };
+}
+
 /** First index where two layout lists differ, or -1 when they are equal. */
 function firstLayoutMismatch(expected: ReadonlyArray<string | null>, actual: ReadonlyArray<string | null>): number {
   const length = Math.max(expected.length, actual.length);
@@ -1679,6 +1774,7 @@ export async function createDocumentFromMarkdoc(source: string, options: CreateD
   const headingsNumbered = parseCreationFrontmatter(sourceAst.attributes.frontmatter as string | undefined).headingNumbers === 'legal'
     && sourceAst.children.some((node) => node.type === 'heading' && (node.attributes.level === 2 || node.attributes.level === 3));
   const headingFormats = headingFormatsCheck(resolvedProfile, readback, headingsNumbered);
+  const footnoteFormat = footnoteFormatCheck(resolvedProfile, readback, lowering.projection);
   const placedReferences = readback.footnoteReferences.length;
   const referenceMismatches = footnoteReferenceMismatches(sourceProjection, placedReferences);
   const referenceControl = (sourceProjection.footnoteReferenceInventory?.length ?? 0) === 0
@@ -1757,6 +1853,7 @@ export async function createDocumentFromMarkdoc(source: string, options: CreateD
     ...(notes ? { notes } : {}),
     ...(styles ? { styles } : {}),
     ...(headingFormats ? { headingFormats } : {}),
+    ...(footnoteFormat ? { footnoteFormat } : {}),
   };
   const certificate: CreationCertificate = {
     version: 1,

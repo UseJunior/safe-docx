@@ -461,7 +461,23 @@ export type FootnoteSpec = {
   kind: 'footnote';
   /** The note's paragraphs, at least one. */
   blocks: ParagraphSpec[];
+  /**
+   * What follows the note's number at the start of its first paragraph
+   * ({@link FOOTNOTE_NUMBER_SEPARATORS}): a single-space run (`'space'`, the
+   * default, the shape Word and `add_footnote` write), a run holding one
+   * `w:tab` (`'tab'`), or nothing (`'none'`).
+   */
+  numberSeparator?: FootnoteNumberSeparator;
 };
+
+/**
+ * What a footnote's first paragraph holds between its `w:footnoteRef` mark and
+ * its text. Single source of truth: the {@link FootnoteNumberSeparator} union
+ * is derived from this array, and validation reuses it as a runtime whitelist.
+ */
+export const FOOTNOTE_NUMBER_SEPARATORS = ['space', 'tab', 'none'] as const;
+
+export type FootnoteNumberSeparator = (typeof FOOTNOTE_NUMBER_SEPARATORS)[number];
 
 export type TableSpec = {
   kind: 'table';

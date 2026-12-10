@@ -5,6 +5,7 @@ import {
   CREATION_STYLE,
   SIGNATURE_LINE,
   crossReferenceStyleId,
+  footnoteFormatting,
   headingLabelLayout,
   headingLabelRunProps,
   headingLevelFormatting,
@@ -589,7 +590,9 @@ export function creationPlugins(
         if (!body) throw new Error(`footnote id="${String(node.attributes.id)}" reached rendering without a body`);
         const blocks = theme.footnote(() => contentParagraphs(body).map((paragraph) =>
           theme.footnoteParagraph(api.renderInlineChildren(paragraph, {}))));
-        return [{ kind: 'footnote', blocks }];
+        // The profile's footnoteFormat.numberSeparator; the house space is docx-core's default, so the spec keeps it unsaid.
+        const { numberSeparator } = footnoteFormatting(theme.profile);
+        return [{ kind: 'footnote', blocks, ...(numberSeparator === 'space' ? {} : { numberSeparator }) }];
       },
     },
     {

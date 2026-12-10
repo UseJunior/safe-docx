@@ -1,4 +1,4 @@
-import type { DocumentDefaultsSpec, ParagraphSpec, RunProps, StyleSpec } from '@usejunior/docx-core';
+import { FOOTNOTE_NUMBER_SEPARATORS, type DocumentDefaultsSpec, type FootnoteNumberSeparator, type ParagraphSpec, type RunProps, type StyleSpec } from '@usejunior/docx-core';
 import { DocxMarkdocError } from '../errors.js';
 import {
   PARAGRAPH_LAYOUT_ALIGNMENTS,
@@ -55,7 +55,51 @@ export type CreationProfile = {
    * formatting. See {@link CreationHeadingFormat}.
    */
   headingFormats?: CreationHeadingFormats;
+  /**
+   * The formatting of every footnote's text, the source's own
+   * `{% footnote %}` notes and the notes to draft footnote notes mode makes
+   * alike (they share Word's "footnote text" style): its size, the space
+   * after each note paragraph, and what follows the note's number. Absent
+   * when the profile sets none, and the notes then keep the house formatting
+   * (10 pt, no space after, a space after the number). See
+   * {@link CreationFootnoteFormat}.
+   */
+  footnoteFormat?: CreationFootnoteFormat;
 };
+
+/**
+ * What follows a footnote's number at the start of its text: a space (the
+ * house default, as Word writes it), a tab (the text starts at the next tab
+ * stop, half an inch in), or nothing.
+ */
+export const FOOTNOTE_FORMAT_NUMBER_SEPARATORS = FOOTNOTE_NUMBER_SEPARATORS;
+export type FootnoteFormatNumberSeparator = FootnoteNumberSeparator;
+
+/**
+ * A profile's `footnoteFormat`, in the profile's text-format vocabulary
+ * (see {@link resolveTextFormat}): `sizePt`, the size of the note text in
+ * points, and `spacingAfterPt`, the space after each note paragraph in
+ * points, as `spacingAfterPt` is for the whole document and for a named
+ * paragraph style, both written to the "footnote text" style
+ * (`FootnoteText`), which stays single-spaced; and `numberSeparator`
+ * ({@link FOOTNOTE_FORMAT_NUMBER_SEPARATORS}), what follows the number at the
+ * start of each note. An omitted key keeps the house value. It covers every
+ * footnote of the document: the source's `{% footnote %}` notes and, under
+ * `--notes footnotes`, the notes to draft, whose lead-in `noteLeadIn` and
+ * `noteLeadInStyle` still set.
+ */
+export type CreationFootnoteFormat = {
+  sizePt?: number;
+  spacingAfterPt?: number;
+  numberSeparator?: FootnoteFormatNumberSeparator;
+};
+
+/**
+ * The house footnote text: docx-core's built-in "footnote text" style,
+ * Word's own (10 pt, single-spaced, no space after), and a space after the
+ * number. A profile's `footnoteFormat` overrides it key by key.
+ */
+export const HOUSE_FOOTNOTE_FORMAT: Readonly<Required<CreationFootnoteFormat>> = Object.freeze({ sizePt: 10, spacingAfterPt: 0, numberSeparator: 'space' });
 
 /** The heading levels a profile's `headingFormats` admits: `"1"` is a `##` heading (an Article), `"2"` a `###` (a Section). */
 export const HEADING_FORMAT_LEVELS = ['1', '2'] as const;
@@ -203,7 +247,7 @@ export const QUOTE_INDENT_TWIPS = 720;
 
 const POSITIVE_KEYS = ['sizePt', 'lineSpacing', 'titleSizePt'] as const;
 /** Profile keys that are not scalars of the house style, so they have no default. */
-const OPTIONAL_KEYS = ['paragraphStyles', 'crossReference', 'headingFormats'] as const;
+const OPTIONAL_KEYS = ['paragraphStyles', 'crossReference', 'headingFormats', 'footnoteFormat'] as const;
 const NON_NEGATIVE_KEYS = ['spacingAfterPt', 'marginsIn', 'signatureTabIn'] as const;
 
 export const twipsFromPt = (pt: number): number => Math.round(pt * 20);
@@ -255,6 +299,11 @@ export function resolveCreationProfile(input?: unknown): CreationProfile {
     const headingFormats = resolveHeadingFormats(profile.headingFormats);
     if (headingFormats === undefined) delete profile.headingFormats;
     else profile.headingFormats = headingFormats;
+  }
+  if ('footnoteFormat' in profile) {
+    const footnoteFormat = resolveFootnoteFormat(profile.footnoteFormat);
+    if (footnoteFormat === undefined) delete profile.footnoteFormat;
+    else profile.footnoteFormat = footnoteFormat;
   }
   return profile;
 }
@@ -566,10 +615,7 @@ function resolveParagraphStyles(input: unknown, taken: Set<string>): Record<stri
     for (const key of ['spacingBeforePt', 'spacingAfterPt'] as const) {
       const value = definition[key];
       if (value === undefined) continue;
-      if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > PARAGRAPH_STYLE_SPACING_MAX_PT) {
-        throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `${where}.${key} must be a number of points from 0 to ${PARAGRAPH_STYLE_SPACING_MAX_PT}, got ${JSON.stringify(value)}.`);
-      }
-      style[key] = value;
+      style[key] = profileSpacingPt(value, `${where}.${key}`);
     }
     for (const key of ['keepWithNext', 'keepLines'] as const) {
       const value = definition[key];
@@ -633,6 +679,114 @@ function paragraphStyleSpec(name: string, style: CreationParagraphStyle): StyleS
 export function tabStopSpecs(stops: readonly ParagraphLayoutTabStop[]): NonNullable<ParagraphSpec['tabs']> {
   return stops.map((stop) => ({ posTwips: twipsFromIn(Number(stop.position)), align: stop.align, ...(stop.leader === 'none' ? {} : { leader: stop.leader }) }));
 }
+
+/** The largest `sizePt` of the text-format vocabulary, in points. */
+export const TEXT_FORMAT_SIZE_MAX_PT = 72;
+
+/** A paragraph's space before or after, in points from 0 to {@link PARAGRAPH_STYLE_SPACING_MAX_PT}, or a profile error. */
+function profileSpacingPt(value: unknown, where: string): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > PARAGRAPH_STYLE_SPACING_MAX_PT) {
+    throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `${where} must be a number of points from 0 to ${PARAGRAPH_STYLE_SPACING_MAX_PT}, got ${JSON.stringify(value)}.`);
+  }
+  return value;
+}
+
+/**
+ * A text size in points, from 1 to {@link TEXT_FORMAT_SIZE_MAX_PT} in
+ * half-point steps (Word stores a size in half-points, `w:sz`, so 10.5 is
+ * written exactly and 10.25 could not be), or a profile error.
+ */
+function profileTextSizePt(value: unknown, where: string): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 1 || value > TEXT_FORMAT_SIZE_MAX_PT || !Number.isInteger(value * 2)) {
+    throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `${where} must be a number of points from 1 to ${TEXT_FORMAT_SIZE_MAX_PT} in half-point steps (such as 11 or 10.5), got ${JSON.stringify(value)}.`);
+  }
+  return value;
+}
+
+/** The keys of the profile's text-format vocabulary, shared by every key that formats a kind of text. */
+export const TEXT_FORMAT_KEYS = ['sizePt', 'spacingAfterPt'] as const;
+export type TextFormat = { sizePt?: number; spacingAfterPt?: number };
+
+/**
+ * Validate the text-format keys of one profile object (`where` names it):
+ * `sizePt` ({@link profileTextSizePt}) and `spacingAfterPt` (points from 0 to
+ * {@link PARAGRAPH_STYLE_SPACING_MAX_PT}, as for a named paragraph style).
+ * Each key present must be valid (an explicit `null` fails); absent keys are
+ * left out. A key that formats a kind of text (`footnoteFormat`, and later
+ * others) admits these names, so one vocabulary serves them all.
+ */
+export function resolveTextFormat(definition: Readonly<Record<string, unknown>>, where: string): TextFormat {
+  return {
+    ...('sizePt' in definition ? { sizePt: profileTextSizePt(definition.sizePt, `${where}.sizePt`) } : {}),
+    ...('spacingAfterPt' in definition ? { spacingAfterPt: profileSpacingPt(definition.spacingAfterPt, `${where}.spacingAfterPt`) } : {}),
+  };
+}
+
+/** The keys a profile's `footnoteFormat` admits, in the order diagnostics list them. */
+const FOOTNOTE_FORMAT_KEYS = [...TEXT_FORMAT_KEYS, 'numberSeparator'] as const;
+
+/**
+ * Validate a profile's `footnoteFormat`: an object of
+ * {@link CreationFootnoteFormat} keys, the text-format keys
+ * ({@link resolveTextFormat}) and `numberSeparator`, one of
+ * {@link FOOTNOTE_FORMAT_NUMBER_SEPARATORS}. Any other key or value, an
+ * explicit `null` included, fails. Undefined for an empty object.
+ */
+function resolveFootnoteFormat(input: unknown): CreationFootnoteFormat | undefined {
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) {
+    throw new DocxMarkdocError('INVALID_CREATION_PROFILE', 'footnoteFormat must be an object, such as {"sizePt": 11, "spacingAfterPt": 12, "numberSeparator": "tab"}.');
+  }
+  const definition = input as Record<string, unknown>;
+  for (const key of Object.keys(definition)) {
+    if (!(FOOTNOTE_FORMAT_KEYS as readonly string[]).includes(key)) {
+      throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `footnoteFormat has unknown key '${key}'; it admits ${FOOTNOTE_FORMAT_KEYS.join(', ')}.`);
+    }
+  }
+  const format: CreationFootnoteFormat = resolveTextFormat(definition, 'footnoteFormat');
+  if ('numberSeparator' in definition) {
+    const value = definition.numberSeparator;
+    if (typeof value !== 'string' || !(FOOTNOTE_FORMAT_NUMBER_SEPARATORS as readonly string[]).includes(value)) {
+      throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `footnoteFormat.numberSeparator must be ${FOOTNOTE_FORMAT_NUMBER_SEPARATORS.map((separator) => JSON.stringify(separator)).join(', ')}, got ${JSON.stringify(value)}.`);
+    }
+    format.numberSeparator = value as FootnoteFormatNumberSeparator;
+  }
+  return Object.keys(format).length > 0 ? format : undefined;
+}
+
+/** The footnote formatting the profile asks for: its `footnoteFormat` over {@link HOUSE_FOOTNOTE_FORMAT}, key by key. */
+export function footnoteFormatting(profile: Pick<CreationProfile, 'footnoteFormat'>): Required<CreationFootnoteFormat> {
+  return { ...HOUSE_FOOTNOTE_FORMAT, ...profile.footnoteFormat };
+}
+
+/** The text a note's number separator reads as: a space, a tab, or nothing. */
+export const FOOTNOTE_SEPARATOR_TEXT: Readonly<Record<FootnoteFormatNumberSeparator, string>> = { space: ' ', tab: '\t', none: '' };
+
+/**
+ * The "footnote text" style a profile that sets `footnoteFormat.sizePt` or
+ * `spacingAfterPt` declares in place of docx-core's built-in one, which a
+ * declared style with its ID replaces: the same name and parent, single
+ * spacing, and the profile's size and space after (the house value of the
+ * one it leaves out). Undefined when the profile sets neither, so the styles
+ * part keeps the built-in style byte for byte.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+ * @conformance ECMA-376 edition 5, Part 1 § 17.11.10
+ */
+export function footnoteTextStyle(profile: Pick<CreationProfile, 'footnoteFormat'>): StyleSpec | undefined {
+  if (profile.footnoteFormat?.sizePt === undefined && profile.footnoteFormat?.spacingAfterPt === undefined) return undefined;
+  const { sizePt, spacingAfterPt } = footnoteFormatting(profile);
+  return {
+    styleId: FOOTNOTE_TEXT_STYLE_ID,
+    name: 'footnote text',
+    type: 'paragraph',
+    basedOn: 'Normal',
+    paragraph: { spacing: { afterTwips: twipsFromPt(spacingAfterPt), lineTwips: 240, lineRule: 'auto' } },
+    run: { sizePt },
+  };
+}
+
+/** The style ID of footnote text, which docx-core applies to every note paragraph. */
+export const FOOTNOTE_TEXT_STYLE_ID = 'FootnoteText';
 
 /** The house run formatting of each heading level, which a profile's `headingFormats` overrides flag by flag. */
 export const HOUSE_HEADING_RUN: Readonly<Record<HeadingFormatLevel, Readonly<{ bold: boolean; italic: boolean }>>> = {

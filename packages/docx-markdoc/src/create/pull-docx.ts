@@ -2,7 +2,7 @@ import JSZip from 'jszip';
 import { OOXML, assertSafeZipEntryNames, parseNumberingXml, parseStylesXml, parseXml, resolveParagraphNumbering, type NumberingModel, type StylesModel } from '@usejunior/docx-core';
 import { DocxMarkdocError } from '../errors.js';
 import { HOUSE_PARAGRAPH_STYLE_IDS } from './profile.js';
-import { leadingBreakType, paragraphReadbackText } from './readback.js';
+import { footnoteNumberSeparator, leadingBreakType, paragraphReadbackText } from './readback.js';
 
 const W = OOXML.W_NS;
 const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -78,7 +78,7 @@ export type PullDocx = {
   comments: number;
   /** Content `create` never writes and `pull` cannot carry, by element name, across the body and the running text. */
   unsupported: Record<string, number>;
-  /** Each note's paragraphs (text, properties and run formatting, as signatures), in reference order. */
+  /** Each note's separator after its number, then its paragraphs (text, properties and run formatting, as signatures), in reference order. */
   footnotes: string[][];
   /** The bookmark names every cross-reference targets, in the body, the notes and the running text, sorted. */
   referenceTargets: string[];
@@ -1010,7 +1010,8 @@ export async function readPullDocx(buffer: Buffer): Promise<PullDocx> {
     // Its fields too, each with where it reads: a cross-reference retargeted or moved keeps the note's text.
     const read = note ? readBlocks(note, []) : [];
     noteParagraphs.push(...read);
-    return read.map((paragraph) => `${paragraph.text}|${paragraph.properties}|${runLengths(paragraph.formats)}|${fieldPlacement(paragraph)}`);
+    // What follows its number too, by its markup: a tab typed as text reads the same as a w:tab but is not one.
+    return [...(note ? [`separator=${footnoteNumberSeparator(note)}`] : []), ...read.map((paragraph) => `${paragraph.text}|${paragraph.properties}|${runLengths(paragraph.formats)}|${fieldPlacement(paragraph)}`)];
   });
   const storyParagraphs = [...headers, ...footers, ...firstPage.flatMap((slots) => (slots ? [slots.header, slots.footer] : []))].flatMap((story) => story ?? []);
   const referenceTargets = [...new Set([...paragraphs, ...noteParagraphs, ...storyParagraphs]
