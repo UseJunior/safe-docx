@@ -18,7 +18,8 @@ option, and their failures (`CREATION_PDF_FAILED`,
 word check has failed, a contents entry's heading SHALL count as placed only
 when every one of its words aligned, those words are consecutive PDF words
 on one page, and no run of the PDF words the comparison left unexplained spells all of
-them in order; any other entry SHALL fail the contents page check as
+them in order (for a run-in heading, the words of the heading and its label,
+not the body text after it in the same paragraph); any other entry SHALL fail the contents page check as
 uncertain, naming why, and no page number SHALL be cached from it. A refused
 build's failure report SHALL NOT carry the warning record. When every
 other check passes, the DOCX, its text mirror, the certificate and the PDF
@@ -44,6 +45,7 @@ no `pdfWordsVerified`, no `warnings` and no `pdf.wordCheck`.
 - **AND** with `--pdf-words warn` it SHALL publish the DOCX, text, certificate and PDF, the DOCX caching the contents page numbers the render printed and the contents page check passing
 - **AND** it SHALL report the warning `PDF_WORDS_MISMATCH` listing the mismatch, the summary SHALL say the PDF words are not verified, and the certificate SHALL carry `"pdfWordsVerified": false`, the warning and `pdf.wordCheck` with every mismatch
 - **AND** a render whose words match SHALL leave no warning and no mark under `--pdf-words warn`, and `--replace` SHALL rebuild over a warned build
+- **AND** a run-in heading whose paragraph runs on across a page break, or loses a word after its heading, SHALL be placed by its heading's words when the word check fails, and SHALL stay uncertain when the heading itself is split across the break or loses a word
 
 #### Scenario: [SDX-MDOC-PDFWORDS-02] --pdf-words warn still refuses a contents page mismatch, missing required text and a failed render
 - **GIVEN** a source with `{% toc page-numbers=true /%}` built with `--require-pdf --pdf-words warn`

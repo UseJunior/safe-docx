@@ -1770,6 +1770,14 @@ its read-back, round-trip and PDF checks.
 - **AND** it SHALL fail when the word after the wrap is changed, when the piece before it is followed by a space before its line end or sits mid-line, when the piece after it follows a blank raw line or a space at the start of its raw line, when the pieces spell a word the note does not hold, when the note has a space where the PDF shows a wrapped hyphen, when a wrapped piece is lost, or when the word wraps from one page's foot area onto the next page's
 - **AND** real LibreOffice PDFs of a note wrapped at its hyphen, of the same note with a space for the hyphen, and of the same note not wrapped at the hyphen SHALL pass, and the wrapped one SHALL fail with `CREATION_PDF_WORDS_MISMATCH` when the word after the wrap is changed in its text layer
 
+#### Scenario: [SDX-MDOC-FOOTNOTE-11] the PDF word check reads the foot areas on after a note paragraph LibreOffice dropped
+- **GIVEN** PDF page texts where LibreOffice left one paragraph of a note (its first, a middle one or its last, also where the note runs on to the next page) out of the page foot areas
+- **WHEN** the PDF words are compared with the source
+- **THEN** the comparison SHALL fail and report, under `footnoteMismatches`, that paragraph's words as not in the page foot areas, by note and by the page where the note words before it were found, and nothing else
+- **AND** it SHALL keep reading every later note from its page's foot area, so the body words align (`alignment: complete`) and none is reported missing or extra
+- **AND** a changed word in a later note SHALL still be reported, as the word lost and the word in its place; a note dropped entirely, with no deferral to the next page, SHALL still be reported whole; body text SHALL stay body words and never be read as a note; and a body too different to align SHALL still be `over-budget`
+- **AND** a real LibreOffice PDF that lost a note paragraph SHALL refuse with `CREATION_PDF_WORDS_MISMATCH` naming the note, and under `--pdf-words warn` SHALL publish with that paragraph listed in the warning and every contents page number cached and verified
+
 #### Scenario: [SDX-MDOC-FOOTNOTE-08] every footnote reference in the source is placed in the DOCX
 - **GIVEN** a source with footnote references, and the same source built through a lowering that drops a reference and its note and projects the loss consistently
 - **WHEN** each is verified
