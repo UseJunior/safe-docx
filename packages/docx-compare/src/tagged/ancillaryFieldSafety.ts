@@ -87,6 +87,14 @@ export interface AncillaryFieldSafetyInput {
    * definition comparison, each mapped to its merge-source counterpart's ID.
    */
   reconciledNotePairs?: ReadonlyMap<'footnote' | 'endnote', ReadonlyMap<string, string>>;
+  /**
+   * Final package part path to the merge-source part it was copied from, for
+   * every part the assembly imported from the merge source. A part copied
+   * aside to dodge a name collision (`word/footer2_merged1.xml`) has no
+   * same-named part in either input, so its source can only be found through
+   * the import (#1797).
+   */
+  importedPartSources?: ReadonlyMap<string, string>;
 }
 
 interface InternalFieldRange {
@@ -497,9 +505,14 @@ async function evaluateAncillaryFieldSafetyUnsafe(
 
   for (const [targetPath, targetBindings] of [...bindingsByTarget].sort(([a], [b]) => compareCodeUnits(a, b))) {
     const finalXml = resultParts.get(targetPath)!;
-    const baseXml = await input.baseArchive.getFile(targetPath);
+    // A part the assembly imported is held to the merge-source part it was
+    // copied from, wherever it landed; any other part is found by its name.
+    const importedFrom = input.importedPartSources?.get(targetPath);
+    const baseXml = importedFrom === undefined
+      ? await input.baseArchive.getFile(targetPath)
+      : null;
     const importedXml = baseXml === null
-      ? await input.mergeSourceArchive.getFile(targetPath)
+      ? await input.mergeSourceArchive.getFile(importedFrom ?? targetPath)
       : null;
     const sourceXml = baseXml ?? importedXml;
     const provenance = baseXml === null ? 'imported' as const : 'base' as const;
@@ -516,7 +529,9 @@ async function evaluateAncillaryFieldSafetyUnsafe(
       issues.push({
         category: 'canonical_evidence',
         code: 'FIELD_RANGE_MISSING',
-        detail: `Selected source story '${targetPath}' is absent from both assembly sources`,
+        detail: importedFrom === undefined
+          ? `Selected source story '${targetPath}' is absent from both assembly sources`
+          : `Selected story '${targetPath}' was imported from '${importedFrom}', which the ${input.mergeSourceSide} document does not hold`,
         locator,
       });
       continue;
