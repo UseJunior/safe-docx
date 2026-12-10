@@ -1054,24 +1054,31 @@ The Buyer may place orders. Each order is binding once accepted.
   read-back, round trip and PDF word checks, `--warn-on-bare-xref`), and the
   DOCX is byte-identical to the build of the source with each tag removed this
   way:
-  - a tag with only spaces or tabs after it on its line takes them and the
-    spaces or tabs before it, so a line that held only tags is left empty (a
-    blank line, which ends a paragraph as the block tag did in Markdoc);
+  - a tag at the end of its line takes the spaces or tabs before it (any after
+    it stay, so two of them still make a hard line break);
   - otherwise a tag at the start of its line or after a space or tab takes the
     spaces or tabs after it: `word {% x-a /%} word` and `word {% x-a /%}word`
     both read `word word`;
-  - otherwise only the tag goes: `word{% x-a /%}word` reads `wordword`.
+  - otherwise only the tag goes: `word{% x-a /%}word` reads `wordword`;
+  - a line left holding nothing between two lines of text is removed, so the
+    text around it reads as one paragraph or list item, as it would without
+    the line, and an empty line is added after that block; a line left
+    holding nothing next to a blank line stays empty. No empty paragraph is
+    written.
 
-  Line numbers in messages stay those of the source as written.
+  Line numbers in messages stay those of the source as written, except that
+  the lines of a paragraph after a removed line read one line up.
 - Since `auto-xref` reads the source without the tags, a tag inside a typed
   reference (`Section {% x-a /%}2.01`) does not stop it from linking.
 - `pull` reads the source without them, so a pulled source does not hold
   them; it prints one line, `NOTE IGNORABLE_TAGS_NOT_CARRIED: N ignorable
   {% x-… %} tag(s) …`, and `--json` reports `ignorableTagsDropped`. The pull
   is still complete, and its exit code unchanged.
-- A tag inside code is not a tag. Markdoc reads one inside a code fence, which
-  create refuses anyway; `create` then removes none of the source's ignorable
-  tags and reports each as `IGNORABLE_TAG_UNREAD`.
+- A tag inside a code span is not a tag. If the tags cannot all be removed
+  without changing how the rest of the source reads (a tag Markdoc reads in a
+  code fence, or a removal that would turn text into frontmatter, a link
+  definition or a list), `create` removes none and reports each tag outside
+  the fence as `IGNORABLE_TAG_UNREAD`.
 
 Before anything is published, every build checks its own output. Besides the
 package, determinism, read-back and brownfield-import checks:

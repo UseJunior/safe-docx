@@ -1,4 +1,4 @@
-import Markdoc from '@markdoc/markdoc';
+import Markdoc, { type Node as MarkdocNode } from '@markdoc/markdoc';
 
 /**
  * The name of an ignorable tag (#1800): `x-` (or `X-`), an ASCII letter or
@@ -13,15 +13,15 @@ export function isIgnorableTagName(name: string | undefined): boolean {
   return name !== undefined && IGNORABLE_TAG_NAME_RE.test(name);
 }
 
+type Token = ReturnType<InstanceType<typeof Markdoc.Tokenizer>['tokenize']>[number];
+
 /** One `{% … %}` marker of an ignorable tag: a self-closing tag, or the opening or closing marker of a paired one. */
-type Marker = { start: number; end: number; kind: 'self' | 'open' | 'close'; name: string };
+type Marker = { start: number; end: number; line: number; kind: 'self' | 'open' | 'close'; name: string };
 
 const isBlank = (character: string | undefined): boolean => character === ' ' || character === '\t';
+const isBlankLine = (line: string): boolean => /^[ \t]*\r?$/u.test(line);
 
-/** A blank line: where a paragraph, and so a code span, ends. */
-const BLANK_LINE = /\n[ \t]*\r?\n/gu;
-
-/** The offset just past the `---` frontmatter fence that opens the source, or 0 without one (Markdoc does not read tags there). */
+/** The offset just past the `---` frontmatter fence that opens the source, or 0 without one (Markdoc reads no tag there). */
 function frontmatterEnd(source: string): number {
   if (!/^---[ \t]*\r?\n/u.test(source)) return 0;
   let at = source.indexOf('\n') + 1;
@@ -38,44 +38,70 @@ function frontmatterEnd(source: string): number {
 /**
  * Every ignorable tag marker in the source, in order, found the way Markdoc
  * finds a tag: from `{%` to the first `%}` outside a quoted attribute value.
- * A backslash-escaped `{`, a code span and the frontmatter hold no tag. One
- * linear pass; the result is checked against Markdoc's own tokens before
- * anything is removed.
+ * A backslash-escaped character, a code span (closed on its own line) and
+ * the frontmatter hold no tag. One pass, linear in the source: a line's end
+ * and, per backtick run length, the absence of a closing run are found once.
+ * The result is checked against Markdoc's own tokens before anything is
+ * removed, so a code span this scan misreads stops the removal; it never
+ * removes the wrong text.
  */
 function scanMarkers(source: string): Marker[] {
   const markers: Marker[] = [];
   let at = frontmatterEnd(source);
+  let line = 0;
+  for (let index = source.indexOf('\n'); index !== -1 && index < at; index = source.indexOf('\n', index + 1)) line += 1;
+  let lineEnd = -1;
+  // Per backtick run length, the end of the line on which no closing run of that length is left.
+  const unclosed = new Map<number, number>();
   while (at < source.length) {
     const character = source[at];
+    if (character === '\n') {
+      line += 1;
+      at += 1;
+      continue;
+    }
     if (character === '\\') {
-      at += 2;
+      at += source[at + 1] === '\n' ? 1 : 2;
       continue;
     }
     if (character === '`') {
       let run = at;
       while (source[run] === '`') run += 1;
       const ticks = run - at;
-      // The code span closes at the next run of exactly as many backticks before a blank line (a code span stays in
-      // its paragraph); without one the backticks are text. A code fence reads as such a span too.
-      BLANK_LINE.lastIndex = run;
-      const paragraphEnd = BLANK_LINE.exec(source)?.index ?? source.length;
-      let close = source.indexOf('`', run);
-      while (close !== -1 && close < paragraphEnd) {
-        let closeEnd = close;
-        while (source[closeEnd] === '`') closeEnd += 1;
-        if (closeEnd - close === ticks) break;
-        close = source.indexOf('`', closeEnd);
+      if (at > lineEnd) {
+        lineEnd = source.indexOf('\n', at);
+        if (lineEnd === -1) lineEnd = source.length;
+        unclosed.clear();
       }
-      at = close === -1 || close >= paragraphEnd ? run : close + ticks;
+      let close = -1;
+      if (unclosed.get(ticks) !== lineEnd) {
+        let next = source.indexOf('`', run);
+        while (next !== -1 && next < lineEnd) {
+          let nextEnd = next;
+          while (source[nextEnd] === '`') nextEnd += 1;
+          if (nextEnd - next === ticks) {
+            close = next;
+            break;
+          }
+          next = source.indexOf('`', nextEnd);
+        }
+        if (close === -1) unclosed.set(ticks, lineEnd);
+      }
+      at = close === -1 ? run : close + ticks;
       continue;
     }
     if (character === '{' && source[at + 1] === '%') {
       let end = at + 2;
       let quoted = false;
+      let breaks = 0;
       for (; end < source.length; end += 1) {
         const inner = source[end];
+        if (inner === '\n') breaks += 1;
         if (quoted) {
-          if (inner === '\\') end += 1;
+          if (inner === '\\') {
+            end += 1;
+            if (source[end] === '\n') breaks += 1;
+          }
           else if (inner === '"') quoted = false;
         } else if (inner === '"') quoted = true;
         else if (inner === '%' && source[end + 1] === '}') break;
@@ -84,8 +110,9 @@ function scanMarkers(source: string): Marker[] {
       const content = source.slice(at + 2, end).trim();
       const named = /^(\/)?\s*([A-Za-z0-9_-]+)/u.exec(content);
       if (named && isIgnorableTagName(named[2])) {
-        markers.push({ start: at, end: end + 2, kind: named[1] ? 'close' : content.endsWith('/') ? 'self' : 'open', name: named[2]! });
+        markers.push({ start: at, end: end + 2, line, kind: named[1] ? 'close' : content.endsWith('/') ? 'self' : 'open', name: named[2]! });
       }
+      line += breaks;
       at = end + 2;
       continue;
     }
@@ -94,65 +121,159 @@ function scanMarkers(source: string): Marker[] {
   return markers;
 }
 
-/** Each ignorable tag marker Markdoc's tokenizer reads, in order, as `kind:name`. */
-function tokenizedMarkers(tokens: ReturnType<InstanceType<typeof Markdoc.Tokenizer>['tokenize']>): string[] {
-  const out: string[] = [];
-  const visit = (token: (typeof tokens)[number]) => {
+/** Each ignorable tag marker Markdoc's tokenizer reads, in order, with the source lines it may stand on. */
+function tokenizedMarkers(tokens: readonly Token[]): { key: string; lines: [number, number] | null }[] {
+  const out: { key: string; lines: [number, number] | null }[] = [];
+  const visit = (token: Token, parentLines: [number, number] | null) => {
+    const lines = (token.map as [number, number] | null) ?? parentLines;
     const name = (token.meta as { tag?: string } | null)?.tag;
     if (isIgnorableTagName(name)) {
       const kind = token.type === 'tag' ? 'self' : token.type === 'tag_open' ? 'open' : token.type === 'tag_close' ? 'close' : undefined;
-      if (kind) out.push(`${kind}:${name}`);
+      if (kind) out.push({ key: `${kind}:${name}`, lines });
     }
-    for (const child of token.children ?? []) visit(child);
+    for (const child of token.children ?? []) visit(child, lines);
   };
-  tokens.forEach(visit);
+  for (const token of tokens) visit(token, null);
   return out;
 }
 
 /** Every Markdoc parse error of a tree, by id and message, in tree order. */
-function parseErrors(ast: ReturnType<typeof Markdoc.parse>): string {
+function parseErrors(ast: MarkdocNode): string {
   const errors: string[] = [];
   for (const node of [ast, ...ast.walk()]) for (const error of node.errors ?? []) errors.push(`${error.id}:${error.message}`);
   return JSON.stringify(errors);
 }
 
-/** Whether a Markdoc tree holds an ignorable tag. */
-function holdsIgnorableTag(ast: ReturnType<typeof Markdoc.parse>): boolean {
-  for (const node of ast.walk()) if (node.type === 'tag' && isIgnorableTagName(node.tag)) return true;
-  return false;
+/**
+ * Nodes {@link reading} reads only as a boundary: joining a paragraph's lines, or a list split by a tag line,
+ * changes them and nothing a reader sees.
+ */
+const LAYOUT_NODES = new Set(['document', 'paragraph', 'inline', 'list', 'table', 'thead', 'tbody', 'tr']);
+
+/**
+ * What a source says, with every ignorable tag set aside (a paired one's content kept) and block boundaries read
+ * as spaces: its frontmatter, text, code, the other tags with their attributes, headings, list items, links,
+ * images, rules, line breaks and inline formatting. Removing the tags must leave this unchanged; joining the lines
+ * of a paragraph does, turning text into frontmatter, a link definition or a list marker does not.
+ */
+function reading(ast: MarkdocNode): string {
+  const parts: string[] = [JSON.stringify(ast.attributes.frontmatter ?? null), ' '];
+  const visit = (node: MarkdocNode) => {
+    const ignorable = node.type === 'tag' && isIgnorableTagName(node.tag);
+    switch (node.type) {
+      case 'text':
+        parts.push(String(node.attributes.content ?? ''));
+        break;
+      case 'softbreak':
+        parts.push(' ');
+        break;
+      case 'tag':
+        if (!ignorable) parts.push(`\u0000{${node.tag} ${JSON.stringify(node.attributes)}}\u0001`);
+        break;
+      default:
+        if (!LAYOUT_NODES.has(node.type)) parts.push(`\u0000<${node.type} ${JSON.stringify(node.attributes)}>\u0001`);
+    }
+    for (const child of node.children) visit(child);
+    if (ignorable || node.type === 'text' || node.type === 'softbreak') return;
+    parts.push(LAYOUT_NODES.has(node.type) ? ' ' : `\u0000</${node.type}>\u0001`);
+  };
+  visit(ast);
+  // Spaces are compared collapsed, and not at all beside a node's start or end: a block's leading and trailing
+  // spaces, and those before a hard break, are not part of what it says.
+  return parts.join('').replace(/[ \t\r\n]+/gu, ' ').replace(/ ?\u0000/gu, '\u0000').replace(/\u0001 ?/gu, '\u0001').trim();
 }
 
 /**
- * The source with its markers removed, line by line, so line numbers stay those of the source:
+ * The source with its markers removed, line by line:
  *
- * - a marker with only spaces or tabs after it on its line takes them and the spaces or tabs before it, so a line
- *   that held only markers is left empty (a blank line, which ends a paragraph as the block tag did);
+ * - a marker with only spaces or tabs after it on its line takes the spaces or tabs before it (those after it stay,
+ *   so two of them still make a hard line break);
  * - otherwise a marker at the start of its line or after a space or tab takes the spaces or tabs after it, so
  *   `word {% x-a /%} word` and `word {% x-a /%}word` both read `word word`;
  * - otherwise (`word{% x-a /%}word`) only the marker goes, and the text either side joins.
  *
- * A marker that spans lines leaves its line breaks.
+ * A marker that spans lines leaves its line breaks. Returns the text and the lines a marker was removed from.
  */
-function removeMarkers(source: string, markers: readonly Marker[]): string {
-  let out = '';
+function removeMarkers(source: string, markers: readonly Marker[]): { text: string; markedLines: Set<number> } {
+  const pieces: string[] = [];
+  const markedLines = new Set<number>();
+  // Whether the output's current line holds nothing yet, and its last character.
+  let lineEmpty = true;
+  let last = '';
+  const append = (text: string) => {
+    if (!text) return;
+    pieces.push(text);
+    const lineBreak = text.lastIndexOf('\n');
+    lineEmpty = lineBreak === text.length - 1;
+    last = text[text.length - 1]!;
+  };
+  const trimTrailingBlanks = () => {
+    while (pieces.length > 0) {
+      const piece = pieces[pieces.length - 1]!;
+      let cut = piece.length;
+      while (cut > 0 && isBlank(piece[cut - 1])) cut -= 1;
+      if (cut === piece.length) break;
+      if (cut > 0) {
+        pieces[pieces.length - 1] = piece.slice(0, cut);
+        break;
+      }
+      pieces.pop();
+    }
+    const tail = pieces[pieces.length - 1] ?? '';
+    last = tail[tail.length - 1] ?? '';
+    lineEmpty = last === '' || last === '\n';
+  };
   let at = 0;
   for (const marker of markers) {
-    out += source.slice(at, marker.start);
+    append(source.slice(at, marker.start));
+    markedLines.add(marker.line);
     at = marker.end;
-    const lineEnd = source.indexOf('\n', at);
-    const rest = source.slice(at, lineEnd === -1 ? source.length : lineEnd).replace(/\r$/u, '');
-    const lineStart = out.lastIndexOf('\n') + 1;
-    if (/^[ \t]*$/u.test(rest)) {
-      let trimmed = out.length;
-      while (trimmed > lineStart && isBlank(out[trimmed - 1])) trimmed -= 1;
-      out = out.slice(0, trimmed);
-      at += rest.length;
-    } else if (out.length === lineStart || isBlank(out[out.length - 1])) {
-      while (isBlank(source[at])) at += 1;
+    let restEnd = at;
+    while (isBlank(source[restEnd])) restEnd += 1;
+    const endsLine = restEnd === source.length || source[restEnd] === '\n' || (source[restEnd] === '\r' && source[restEnd + 1] === '\n');
+    // At the end of its line it takes the blanks before it and leaves those after it, so a hard break ("  ") stays.
+    if (endsLine) {
+      trimTrailingBlanks();
+    } else if (lineEmpty || isBlank(last)) {
+      at = restEnd;
     }
-    out += '\n'.repeat(source.slice(marker.start, marker.end).split('\n').length - 1);
+    append((source.slice(marker.start, marker.end).match(/\r?\n/gu) ?? []).join(''));
   }
-  return out + source.slice(at);
+  append(source.slice(at));
+  return { text: pieces.join(''), markedLines };
+}
+
+/**
+ * Join each run of lines left holding nothing but the removed markers (between two lines that are not blank) to
+ * the text around it, as the source reads without them: the lines are removed, and as many empty lines are put
+ * at the end of the block the line before them belongs to, so every later block keeps its line number. A run
+ * after a blank line, before one, or after a line no block holds (the frontmatter) is left as empty lines.
+ */
+function joinMarkerLines(text: string, markedLines: ReadonlySet<number>): string {
+  const lines = text.split('\n');
+  const runs: { from: number; to: number }[] = [];
+  for (let index = 0; index < lines.length; index += 1) {
+    if (!markedLines.has(index) || !isBlankLine(lines[index]!)) continue;
+    const from = index;
+    while (index + 1 < lines.length && markedLines.has(index + 1) && isBlankLine(lines[index + 1]!)) index += 1;
+    if (from > 0 && index + 1 < lines.length && !isBlankLine(lines[from - 1]!) && !isBlankLine(lines[index + 1]!)) runs.push({ from, to: index + 1 });
+  }
+  if (runs.length === 0) return text;
+  const kept = lines.filter((_line, index) => !runs.some((run) => index >= run.from && index < run.to));
+  // Where each run's empty lines go, read from the tokens of the joined text: after the smallest block holding the
+  // line before the run.
+  const blocks = new Markdoc.Tokenizer().tokenize(kept.join('\n')).flatMap((token) => (token.map ? [token.map as [number, number]] : []));
+  const inserts: { at: number; count: number }[] = [];
+  let removedBefore = 0;
+  for (const run of runs) {
+    const before = run.from - 1 - removedBefore;
+    const holder = blocks.filter(([start, end]) => start <= before && before < end).sort((a, b) => (a[1] - a[0]) - (b[1] - b[0]))[0];
+    inserts.push({ at: holder ? holder[1] : before + 1, count: run.to - run.from });
+    removedBefore += run.to - run.from;
+  }
+  const crlf = kept.some((line) => line.endsWith('\r'));
+  for (const insert of inserts.sort((a, b) => b.at - a.at)) kept.splice(insert.at, 0, ...Array.from({ length: insert.count }, () => (crlf ? '\r' : '')));
+  return kept.join('\n');
 }
 
 /** The last {@link removeIgnorableTags} result: create, its oracle and the CLI read one source several times. */
@@ -173,14 +294,17 @@ export type IgnorableTagRemoval = {
  * byte-identical to the build of the source with the tags removed this way.
  * A self-closing tag `{% x-… /%}` goes with its attributes, which are not
  * checked; a paired tag `{% x-… %}…{% /x-… %}` loses its two markers and
- * keeps what it holds. The whitespace rule is {@link removeMarkers}'s; the
- * line count never changes.
+ * keeps what it holds. The whitespace rule is {@link removeMarkers}'s; a line
+ * left holding nothing is joined to the text around it by
+ * {@link joinMarkerLines}. The line count never changes.
  *
  * The markers are removed only when the scan finds exactly the ignorable
- * tags Markdoc's tokenizer reads, in order, and removing them changes no
- * Markdoc parse error (an unclosed `{% x-a %}`, or `{% x-a %}…{% /x-b %}`,
- * is a parse error to report, not a tag to drop). Otherwise the source is
- * returned as given, and validation reports what it finds.
+ * tags Markdoc's tokenizer reads, in order and on their lines, removing them
+ * changes no Markdoc parse error (an unclosed `{% x-a %}`, or
+ * `{% x-a %}…{% /x-b %}`, is a parse error to report, not a tag to drop), and
+ * the source still says the same with them gone ({@link reading}). Otherwise
+ * the source is returned as given, and validation reports each tag left in
+ * it as `IGNORABLE_TAG_UNREAD`.
  */
 export function removeIgnorableTags(source: string): IgnorableTagRemoval {
   if (!source.includes('{%')) return { source, removed: 0 };
@@ -193,9 +317,17 @@ export function removeIgnorableTags(source: string): IgnorableTagRemoval {
   const markers = scanMarkers(source);
   if (markers.length === 0) return remember(unchanged);
   const tokens = new Markdoc.Tokenizer().tokenize(source);
-  if (JSON.stringify(tokenizedMarkers(tokens)) !== JSON.stringify(markers.map((marker) => `${marker.kind}:${marker.name}`))) return remember(unchanged);
-  const removed = removeMarkers(source, markers);
-  const stripped = Markdoc.parse(removed);
-  if (holdsIgnorableTag(stripped) || parseErrors(stripped) !== parseErrors(Markdoc.parse(tokens))) return remember(unchanged);
-  return remember({ source: removed, removed: markers.filter((marker) => marker.kind !== 'close').length });
+  const read = tokenizedMarkers(tokens);
+  const placed = read.length === markers.length && read.every((entry, index) => {
+    const marker = markers[index]!;
+    return entry.key === `${marker.kind}:${marker.name}` && (entry.lines === null || (entry.lines[0] <= marker.line && marker.line < entry.lines[1]));
+  });
+  if (!placed) return remember(unchanged);
+  const removal = removeMarkers(source, markers);
+  const stripped = joinMarkerLines(removal.text, removal.markedLines);
+  const before = Markdoc.parse(tokens);
+  const after = Markdoc.parse(stripped);
+  if (parseErrors(after) !== parseErrors(before) || reading(after) !== reading(before)) return remember(unchanged);
+  if ([...after.walk()].some((node) => node.type === 'tag' && isIgnorableTagName(node.tag))) return remember(unchanged);
+  return remember({ source: stripped, removed: markers.filter((marker) => marker.kind !== 'close').length });
 }

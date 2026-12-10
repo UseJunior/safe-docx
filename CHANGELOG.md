@@ -13,18 +13,21 @@
   nothing and its attributes are not checked. `{% x-… %}…{% /x-… %}` keeps
   what it holds, so a marker never deletes words. The DOCX is byte-identical to
   the build of the source without the tags. A tag takes the spaces after it
-  when it follows a space or starts its line, or those before it when only
-  spaces follow it on its line. A line that held only tags is left empty, so
-  no empty paragraph is written and line numbers in messages are unchanged.
+  when it follows a space or starts its line, or those before it at the end of
+  its line. A line left holding nothing between two lines of text is removed,
+  so the text reads as one paragraph, and an empty line goes after its block;
+  next to a blank line it stays empty. No empty paragraph is written, and the
+  line numbers in messages are unchanged for every later block.
   The tags are removed in one step (`removeIgnorableTags`) before the literal
   heading numbers, `auto-xref` and everything else read the source. A tag
   inside a typed reference therefore does not stop `auto-xref` linking it.
   `{% xreff %}` still fails. An unclosed or mismatched pair is a Markdoc parse
   error. `pull` writes a pulled source without the tags and says so in one
   `NOTE IGNORABLE_TAGS_NOT_CARRIED` line (`ignorableTagsDropped` in `--json`
-  and in `pullCreationEdits`' result). A tag inside a code fence, which create
-  refuses, stops the removal, and each tag is then reported as
-  `IGNORABLE_TAG_UNREAD`.
+  and in `pullCreationEdits`' result). When the tags cannot all be removed
+  without changing how the rest of the source reads (one in a code fence, or a
+  removal that would turn text into frontmatter, a link definition or a list),
+  none is removed and each is reported as `IGNORABLE_TAG_UNREAD`.
 - `docx-markdoc validate --create` and `create` report every error a creation
   source has in one run, not only the first (#1746). Each prints one
   `ERROR <code>: <message> (line N)` line per error, in source order

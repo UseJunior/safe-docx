@@ -17,30 +17,41 @@ The stripped source SHALL be the source with each ignorable tag's marker text
 removed (a paired tag's opening and closing markers each removed), in source
 order, and on the marker's own line:
 
-- when only spaces or tabs follow the marker on its line, those and the spaces
-  or tabs before it SHALL be removed too, so a line that held only markers is
-  left empty;
+- when only spaces or tabs follow the marker on its line, the spaces or tabs
+  before it SHALL be removed too, and those after it SHALL stay;
 - otherwise, when the marker starts its line or follows a space or tab (after
   the earlier removals), the spaces or tabs after it SHALL be removed too;
 - otherwise only the marker SHALL be removed.
 
-A line break inside a marker SHALL be kept, so the stripped source has the
-same lines as the source. The build SHALL be byte-identical to the build of
-the stripped source. The tags SHALL be removed before every other reader of
-the source: literal heading numbers, `auto-xref`, validation, the lowering
-(table of contents, bookmarks), the read-back, round-trip, cross-reference and
-PDF word checks, `--warn-on-bare-xref` and `pull`. Line numbers in messages
-SHALL be those of the source as written. A typed reference with a tag inside
-it SHALL be found by `auto-xref` and `--warn-on-bare-xref` as the stripped
-text reads.
+A line break inside a marker SHALL be kept. A run of lines left holding only
+spaces or tabs where markers were removed SHALL be removed when a line that is
+not blank stands on each side of it, and as many empty lines SHALL be added
+after the smallest Markdown block holding the line before the run; a run next
+to a blank line, the start or the end of the source, or after a line no block
+holds SHALL be left as empty lines. The stripped source SHALL therefore have
+the same number of lines as the source, and no empty paragraph SHALL be
+written. The build SHALL be byte-identical to the build of the stripped
+source. The tags SHALL be removed before every other reader of the source:
+literal heading numbers, `auto-xref`, validation, the lowering (table of
+contents, bookmarks), the read-back, round-trip, cross-reference and PDF word
+checks, `--warn-on-bare-xref` and `pull`. Line numbers in messages SHALL be
+those of the source as written for every block that does not hold a removed
+run. A typed reference with a tag inside it SHALL be found by `auto-xref` and
+`--warn-on-bare-xref` as the stripped text reads.
 
 The markers SHALL be removed only when the tags found in the source text are,
-in order, the ignorable tags Markdoc's tokenizer reads, and removing them
-changes no Markdoc parse error; otherwise none SHALL be removed. An unclosed
-or mismatched pair SHALL therefore fail as a Markdoc parse error, and an
-ignorable tag left in the source SHALL fail with `IGNORABLE_TAG_UNREAD`. A tag
-inside a code span, after a backslash escape or in the frontmatter SHALL not
-be read as a tag.
+in order and on their lines, the ignorable tags Markdoc's tokenizer reads;
+removing them changes no Markdoc parse error; and the stripped source reads
+the same as the source with the tags set aside (its frontmatter, text, code,
+other tags and their attributes, headings, list items, links, images, rules,
+line breaks and inline formatting, with paragraph and list boundaries and
+whitespace beside them not compared). Otherwise none SHALL be removed. An
+unclosed or mismatched pair SHALL therefore fail as a Markdoc parse error; a
+removal that would turn text into frontmatter, a link definition or a list
+marker, or a tag Markdoc reads inside a code fence, SHALL leave the tags in
+the source, and each tag validation reaches SHALL fail with
+`IGNORABLE_TAG_UNREAD`. A tag inside a code span, after a backslash escape or
+in the frontmatter SHALL not be read as a tag.
 
 `pull` SHALL plan on the stripped source, so a pulled source SHALL not hold
 the tags. When a pulled source is written without tags the source held, pull
@@ -55,10 +66,10 @@ the pull is complete nor its exit code.
 - **AND** the certificate SHALL record the hash of the source as given
 
 #### Scenario: [SDX-MDOC-XTAG-02] the whitespace around a removed tag follows one rule and line numbers are kept
-- **GIVEN** tags between words with and without spaces, at the start and end of lines, on lines of their own, side by side, paired, with CRLF line endings and before an error
+- **GIVEN** tags between words with and without spaces, at the start and end of lines, before a hard break, on lines of their own inside and between paragraphs, after a heading and inside a list item, side by side, paired, spanning a CRLF line break, with CRLF line endings and before an error
 - **WHEN** they are removed
-- **THEN** `word {% x-a /%} word` and `word {% x-a /%}word` SHALL read `word word`, `word{% x-a /%}word` SHALL read `wordword`, a line of tags SHALL be left empty, and each SHALL build exactly as its stripped source
-- **AND** the error SHALL name its line in the source as written
+- **THEN** `word {% x-a /%} word` and `word {% x-a /%}word` SHALL read `word word`, `word{% x-a /%}word` SHALL read `wordword`, a hard break SHALL stay, a line of tags between two lines of text SHALL join them into one paragraph or list item, and each SHALL build exactly as its stripped source
+- **AND** backticks in two headings SHALL stay text, and the error SHALL name its line in the source as written
 
 #### Scenario: [SDX-MDOC-XTAG-03] x- tags are accepted everywhere text is and every reader of the source sets them aside
 - **GIVEN** a source with literal heading numbers, auto-xref, a table of contents and tags in the title, headings, a typed reference, a footnote, a note-to-draft anchor and its rationale, list items, table cells and around blocks
@@ -70,7 +81,7 @@ the pull is complete nor its exit code.
 - **GIVEN** a paired tag around formatting and an xref, a tag with attributes of every kind, `{% xreff to="a" /%}` inline and at block level, `{% x-_a /%}`, an unclosed and a mismatched pair, an escaped tag, a tag in a code span and one in a code fence
 - **WHEN** each is created
 - **THEN** the paired content SHALL be kept, the attributes SHALL not be checked, `xreff` and `x-_a` SHALL fail as unsupported, and the unclosed and mismatched pairs SHALL fail as Markdoc parse errors
-- **AND** the escaped and code-span tags SHALL stay text, and the fence SHALL leave every tag in place and fail with `IGNORABLE_TAG_UNREAD`
+- **AND** a removal that would turn text into frontmatter, a link definition or a list marker SHALL remove nothing and fail with `IGNORABLE_TAG_UNREAD`, the escaped and code-span tags SHALL stay text, and the fence SHALL leave every tag in place and fail with `IGNORABLE_TAG_UNREAD`
 
 #### Scenario: [SDX-MDOC-XTAG-05] pull leaves the tags out of a pulled source and says so
 - **GIVEN** a build of the issue's sample

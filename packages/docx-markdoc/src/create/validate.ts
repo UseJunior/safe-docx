@@ -63,11 +63,11 @@ export const CREATION_FRONTMATTER_KEYS: ReadonlySet<string> = new Set(['title', 
 export const CREATION_METADATA_KEY_RE = /^[xX]-[A-Za-z0-9][A-Za-z0-9_-]*:/u;
 
 /**
- * An ignorable `x-` tag (#1800) reaches validation only when `removeIgnorableTags` could not match the source's
- * tags to their text, and so removed none; every other `x-` tag is removed before the source is read.
+ * An ignorable `x-` tag (#1800) reaches validation only when `removeIgnorableTags` removed none: it could not match
+ * the source's tags to their text, or removing them would change how the rest of the source reads.
  */
 function ignorableTagUnread(tag: string): string {
-  return `'{% ${tag} %}' is an ignorable tag, but create could not find every ignorable tag in the source text, so none was removed; move any {% x-… %} tag out of a code fence.`;
+  return `'{% ${tag} %}' is an ignorable tag, but create could not remove the source's ignorable tags without changing how the rest of it reads (a tag in a code fence, or one whose removal turns text into frontmatter, a link definition or a list), so none was removed; move that tag beside text or onto a line between blank lines.`;
 }
 
 /** `header-align`, `footer-align` and `page-number-align` values. */

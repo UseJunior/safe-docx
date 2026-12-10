@@ -17,8 +17,11 @@ unrendered namespace, `x-` keys (#1707); body tags had nothing like it
   `{% x-… %}…{% /x-… %}` renders its content as if the markers were absent.
 - The tags are removed from the source text in one step
   (`removeIgnorableTags`) before anything else reads it, with a fixed
-  whitespace rule, keeping every line. The build is byte-identical to the
-  build of the source with the tags removed by that rule.
+  whitespace rule; a line left holding nothing between two lines of text is
+  joined to them, with an empty line added after their block, so the line
+  count never changes. The build is byte-identical to the build of the
+  source with the tags removed by that rule, which is used only when the
+  source still reads the same without them.
 - An unclosed or mismatched pair is a Markdoc parse error; a misspelled
   grammar tag (`xreff`) still fails; a tag the removal could not place is
   reported as `IGNORABLE_TAG_UNREAD`.

@@ -210,29 +210,37 @@ describe('ignorable x- tags in creation sources (#1800)', () => {
     'Scenario: the whitespace around a removed tag follows one rule and line numbers are kept',
     async () => {
       const removed = (source: string) => removeIgnorableTags(source).source;
-      // After a space or at the start of a line, a tag takes the spaces after it; with only spaces after it, those before.
+      // After a space or at the start of a line, a tag takes the spaces after it; at the end of its line, those before.
       expect(removed('word {% x-a /%}word\n')).toBe('word word\n');
       expect(removed('word {% x-a /%} word\n')).toBe('word word\n');
       expect(removed('word {% x-a /%}\t  word\n')).toBe('word word\n');
       expect(removed('word{% x-a /%} word\n')).toBe('word word\n');
       expect(removed('word{% x-a /%}word\n')).toBe('wordword\n');
       expect(removed('{% x-a /%} Word\n')).toBe('Word\n');
-      expect(removed('word {% x-a /%}  \nnext\n')).toBe('word\nnext\n');
+      expect(removed('word {% x-a /%}\nnext\n')).toBe('word\nnext\n');
+      expect(removed('word {% x-a /%}  \nnext\n')).toBe('word  \nnext\n');
       expect(removed('word {% x-a /%} {% x-b /%} word\n')).toBe('word word\n');
       expect(removed('a {% x-b %} kept {% /x-b %} b\n')).toBe('a kept b\n');
       expect(removed('a {% x-b %}kept{% /x-b %}b\n')).toBe('a keptb\n');
       // A lone backtick is text: a code span never reaches past its paragraph.
       expect(removed('It`s {% x-a /%}here.\n\nNext ` mark {% x-b /%}here.\n')).toBe('It`s here.\n\nNext ` mark here.\n');
-      // A line that held only tags is left empty, so line numbers stay the source's; CRLF line endings are kept.
-      expect(removed('Para one.\n  {% x-a /%} {% x-b n=1 /%}\nPara two.\n')).toBe('Para one.\n\nPara two.\n');
-      expect(removed('Para one.\r\n{% x-a /%}\r\nPara two.\r\n')).toBe('Para one.\r\n\r\nPara two.\r\n');
+      // A line that held only tags, next to a blank line, is left empty; between two lines of text it is joined to
+      // them and an empty line goes after their block, so later blocks keep their lines. CRLF endings are kept.
+      expect(removed('Para one.\n\n  {% x-a /%} {% x-b n=1 /%}\nPara two.\n')).toBe('Para one.\n\n\nPara two.\n');
+      expect(removed('Para one.\n  {% x-a /%} {% x-b n=1 /%}\nPara two.\n\n## Next\n')).toBe('Para one.\nPara two.\n\n\n## Next\n');
+      expect(removed('Para one.\r\n{% x-a /%}\r\nPara two.\r\n')).toBe('Para one.\r\nPara two.\r\n\r\n');
+      expect(removed('## Heading\n{% x-a /%}\nText.\n')).toBe('## Heading\n\nText.\n');
+      expect(removed('A {% x-a\r\n n=1 /%} B\r\n')).toBe('A \r\nB\r\n');
       // Each of these builds exactly as the source the rule gives.
-      for (const source of ['Before {% x-a /%}word after.\n', 'Before {% x-a /%} word after.\n', 'Before{% x-a /%}word.\n', 'One.\n{% x-a /%}\nTwo.\n']) {
+      for (const source of ['Before {% x-a /%}word after.\n', 'Before {% x-a /%} word after.\n', 'Before{% x-a /%}word.\n', 'One.\n{% x-a /%}\nTwo.\n', '- First\n  {% x-a %}\n  Second\n  {% /x-a %}\n']) {
         expect((await createDocumentFromMarkdoc(source)).docx.equals((await createDocumentFromMarkdoc(removed(source))).docx), source).toBe(true);
       }
       expect((await createDocumentFromMarkdoc('Before {% x-a /%} word after.\n')).readback.paragraphs).toEqual(['Before word after.']);
-      // A tag line between two lines of a paragraph ends the paragraph, as the block tag does in Markdoc.
-      expect((await createDocumentFromMarkdoc('One.\n{% x-a /%}\nTwo.\n')).readback.paragraphs).toEqual(['One.', 'Two.']);
+      // A tag line inside a paragraph or a list item leaves it one paragraph, as the source without the line reads.
+      expect((await createDocumentFromMarkdoc('One.\n{% x-a /%}\nTwo.\n')).readback.paragraphs).toEqual(['One. Two.']);
+      expect((await createDocumentFromMarkdoc('- First\n  {% x-a %}\n  Second\n  {% /x-a %}\n')).readback.paragraphs).toEqual(['First Second']);
+      // Backticks in two headings are text, not a code span across them.
+      expect((await createDocumentFromMarkdoc('## A ` {% x-a /%}\n## B `\n')).readback.paragraphs).toEqual(['A `', 'B `']);
 
       // An error after a tag is reported on its line in the source as written.
       const late = await failure(['# Agreement', '', '{% x-a /%}', '', 'Text {% x-b /%} here.', '', '{% fnref id="missing" /%}', ''].join('\n'));
@@ -309,6 +317,13 @@ describe('ignorable x- tags in creation sources (#1800)', () => {
       expect(await failure('Text {% x-a %}open.\n')).toMatchObject({ message: expect.stringContaining('missing closing') });
       expect(await failure('Text {% x-a %}open.{% /x-b %}\n')).toMatchObject({ message: expect.stringContaining('missing') });
       expect(await failure('Text {% x-a n= /%} here.\n')).toBeDefined();
+
+      // A removal that would change how the rest of the source reads removes nothing: text that would become
+      // frontmatter, a link definition or a list marker is never dropped or reread.
+      for (const source of ['{% x-a %}---\ntitle: Keep this text\n---{% /x-a %}\n\nBody.\n', '{% x-a /%} [word]: somewhere\n\nBody.\n', 'Para.\n{% x-a /%}\n2. Item.\n']) {
+        expect(removeIgnorableTags(source), source).toEqual({ source, removed: 0 });
+        expect(await failure(source), source).toMatchObject({ code: 'IGNORABLE_TAG_UNREAD' });
+      }
 
       // A tag Markdoc does not read (in an escape) is text; one the scan cannot place is reported, never dropped silently.
       expect((await createDocumentFromMarkdoc('Text \\{% x-a /%} stays.\n')).readback.paragraphs).toEqual(['Text {% x-a /%} stays.']);
