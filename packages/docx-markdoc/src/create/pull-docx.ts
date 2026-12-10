@@ -78,6 +78,8 @@ export type PullDocx = {
   comments: number;
   /** Content `create` never writes and `pull` cannot carry, by element name, across the body and the running text. */
   unsupported: Record<string, number>;
+  /** Each equation (`m:oMath`, inline or inside `m:oMathPara`) in the body and the running text, named by its text and its paragraph's. */
+  equations: string[];
   /** Each note's separator after its number, then its paragraphs (text, properties and run formatting, as signatures), in reference order. */
   footnotes: string[][];
   /** The bookmark names every cross-reference targets, in the body, the notes and the running text, sorted. */
@@ -756,6 +758,33 @@ function dropLabelBreak(paragraph: PullParagraph): void {
   paragraph.fieldPositions = paragraph.fieldPositions.map((position) => position.replace(/^(\d+)/u, (offset) => String(shift(Number(offset)))));
 }
 
+const M = 'http://schemas.openxmlformats.org/officeDocument/2006/math';
+
+/**
+ * Each equation in the roots, named by its own text and the text of the
+ * paragraph that holds it, or the paragraph before when it holds only the
+ * equation. `create` writes no equations, and neither paragraph reader reads
+ * one, so `pull` refuses them rather than dropping them.
+ */
+function findEquations(roots: readonly Element[]): string[] {
+  const quote = (text: string) => `"${text.length > 60 ? `${text.slice(0, 57)}...` : text}"`;
+  const found: string[] = [];
+  for (const root of roots) {
+    let previous = '';
+    for (const paragraph of Array.from(root.getElementsByTagNameNS(W, 'p'))) {
+      const text = Array.from(paragraph.getElementsByTagNameNS(W, 't')).map((t) => t.textContent ?? '').join('').trim();
+      // An m:oMath inside an m:oMathPara is the display equation's one line; an m:oMath inside another is not separate.
+      for (const equation of Array.from(paragraph.getElementsByTagNameNS(M, 'oMath'))) {
+        const math = Array.from(equation.getElementsByTagNameNS(M, 't')).map((t) => t.textContent ?? '').join('');
+        const where = text ? `in the paragraph ${quote(text)}` : previous ? `in a paragraph of its own after ${quote(previous)}` : 'in a paragraph of its own at the start';
+        found.push(`${quote(math)} ${where}`);
+      }
+      if (text) previous = text;
+    }
+  }
+  return found;
+}
+
 function countElements(roots: readonly Element[], names: readonly string[], into: Record<string, number>): void {
   for (const root of roots) {
     for (const name of names) {
@@ -1040,6 +1069,7 @@ export async function readPullDocx(buffer: Buffer): Promise<PullDocx> {
   // wrapper carries nothing create expresses, so only the body's count.
   countElements([body], UNSUPPORTED_ELEMENTS, unsupported);
   countElements(storyRoots, UNSUPPORTED_ELEMENTS.filter((name) => name !== 'sdt' && name !== 'customXml'), unsupported);
+  const equations = findEquations([body, ...storyRoots]);
   const commentsXml = await readOptional('word/comments.xml');
   const comments = body.getElementsByTagNameNS(W, 'commentRangeStart').length
     + body.getElementsByTagNameNS(W, 'commentReference').length
@@ -1054,6 +1084,7 @@ export async function readPullDocx(buffer: Buffer): Promise<PullDocx> {
     trackedChanges,
     comments,
     unsupported,
+    equations,
     footnotes,
     referenceTargets,
     ...readStyles(stylesXml),

@@ -595,6 +595,33 @@ describe('Traceability: pull brings Word edits on a create output back into its 
     60_000,
   );
 
+  test.openspec('[SDX-MDOC-PULL-01] each known edit is reported at its source line and nothing is dropped silently')(
+    'Scenario: a Word equation, inline or on its own line, is refused with the paragraph that holds it (issue 1827)',
+    async () => {
+      const base = await build();
+      // Word's markup for an equation typed into a sentence (m:oMath in the paragraph) and for one on its own line (m:oMathPara).
+      const M = 'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"';
+      const mathRun = (text: string) => `<m:r><w:rPr><w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/></w:rPr><m:t>${text}</m:t></m:r>`;
+      const inline = `<m:oMath ${M}>${mathRun('x=2')}</m:oMath>`;
+      const display = `<w:p><w:pPr><w:pStyle w:val="BodyText"/></w:pPr><m:oMathPara ${M}><m:oMathParaPr><m:jc m:val="centerGroup"/></m:oMathParaPr><m:oMath><m:sSup><m:e>${mathRun('E')}</m:e><m:sup>${mathRun('2')}</m:sup></m:sSup></m:oMath></m:oMathPara></w:p>`;
+      const cases: Array<{ name: string; surgery: Surgery; names: string[] }> = [
+        { name: 'an inline equation', surgery: { document: (xml) => once(xml, '>Dear Client:</w:t></w:r>', `>Dear Client:</w:t></w:r>${inline}`) }, names: ['"x=2"', '"Dear Client:"'] },
+        { name: 'a display equation', surgery: { document: (xml) => once(xml, paragraphHolding(xml, 'Dear Client:'), `${paragraphHolding(xml, 'Dear Client:')}${display}`) }, names: ['"E2"', 'after "Dear Client:"'] },
+      ];
+      for (const { name, surgery, names } of cases) {
+        const result = await pullCreationEdits({ source: LETTER, base, edited: await edit(base.docx, surgery) });
+        const refused = result.diagnostics.filter((diagnostic) => diagnostic.code === 'PULL_UNSUPPORTED_CONTENT');
+        expect(refused, name).toHaveLength(1);
+        expect(refused[0]!.message, name).toContain('equation');
+        for (const expected of names) expect(refused[0]!.message, name).toContain(expected);
+        expect(result.complete, name).toBe(false);
+      }
+      // The unedited build holds no equation and pulls clean.
+      expect(await pullCreationEdits({ source: LETTER, base, edited: base.docx })).toMatchObject({ changes: [], diagnostics: [], complete: true });
+    },
+    60_000,
+  );
+
   test('pulls edits beside a fixed e-signature anchor while preserving its source markup', async () => {
     const marker = '{{sig:Alice}}';
     const source = `Signature: {% esign-anchor %}${marker}{% /esign-anchor %}______________________`;

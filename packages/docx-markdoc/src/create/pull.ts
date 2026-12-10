@@ -1940,6 +1940,9 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
     const was = built.unsupported[element] ?? 0;
     if (count > was) diagnostics.push({ code: 'PULL_UNSUPPORTED_CONTENT', message: `the edited DOCX has ${count - was} w:${element} element(s) create does not write; their content is not carried` });
   }
+  if (edited.equations.length > built.equations.length) {
+    diagnostics.push({ code: 'PULL_UNSUPPORTED_CONTENT', message: `the edited DOCX has ${edited.equations.length - built.equations.length} equation(s) create does not write; they are not carried: ${edited.equations.join('; ')}` });
+  }
   if (edited.evenPageStories !== built.evenPageStories || edited.evenAndOddHeaders !== built.evenAndOddHeaders) {
     diagnostics.push({ code: 'PULL_HEADER_UNMAPPED', message: `the edited DOCX has ${edited.evenPageStories} even-page header or footer reference(s)${edited.evenAndOddHeaders ? ' and different odd and even pages' : ''}; create writes no even-page running text, so they are not carried` });
   }
