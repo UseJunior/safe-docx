@@ -80,7 +80,7 @@ function expectedFormat(holder: number, holders: readonly SourceHolder[], format
   return out;
 }
 
-/** The bold, italic and underline a run format signature (see `runFormatSignature`) sets, on or off, and its character style. */
+/** What a run format signature (see `runFormatSignature`) sets: bold and italic on or off, the underline's kind (`none` for off) and the character style. */
 function readFlags(signature: string): Flags & { style?: string } {
   const out: Flags & { style?: string } = {};
   for (const part of signature.split(',')) {
