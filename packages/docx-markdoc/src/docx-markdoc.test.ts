@@ -376,6 +376,13 @@ describe('brownfield Markdoc authoring', () => {
       const plain = withCanonicalChange(imported.markdoc, 'Target clause.', 'Target clause, as amended.', 'edit-target');
       expect((await compileMarkdoc(imported.anchoredSource, plain)).certificate.passed).toBe(true);
     }
+    // The simple-field paragraph may still lend its formatting to an insertion after it, and the field is kept as it is.
+    const inserted = await compileMarkdoc(simple.anchoredSource, `${simple.markdoc}\n{% insert-after anchor="${simpleParagraph.id}" edit="insert-after-field" %}\n{% after %}\nInserted.\n{% /after %}\n{% /insert-after %}\n`);
+    expect(inserted.certificate.passed).toBe(true);
+    const cleanXml = await (await JSZip.loadAsync(inserted.clean)).file('word/document.xml')!.async('string');
+    const fields = parseXml(cleanXml).getElementsByTagNameNS('http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'fldSimple');
+    expect(fields.length).toBe(1);
+    expect(fields[0]!.getAttributeNS('http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'instr')).toBe(' REF _Ref123 \\h ');
   });
 
   itAllure('[SDX-MDOC-63] exports paired rationale records without collapsing visibility', async () => {
