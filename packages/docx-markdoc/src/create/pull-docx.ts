@@ -5,6 +5,7 @@ import { HOUSE_PARAGRAPH_STYLE_IDS } from './profile.js';
 import { footnoteNumberSeparator, leadingBreakType, paragraphReadbackText } from './readback.js';
 
 const W = OOXML.W_NS;
+const M = 'http://schemas.openxmlformats.org/officeDocument/2006/math';
 const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 
 /**
@@ -58,6 +59,8 @@ export type PullParagraph = {
    * part of `text` ({@link dropLabelBreak}).
    */
   labelBreak?: true;
+  /** The equations (`m:oMath`) in the paragraph; set only when it holds one. `create` writes none. */
+  equations?: number;
 };
 
 /** A header or footer part's paragraphs, or null for a slot without a reference. */
@@ -396,7 +399,9 @@ function readParagraph(paragraph: Element, inTableCell: boolean): PullParagraph 
   const alignment = alignmentOf(pPr);
   const jc = child(pPr, 'jc');
   const alignmentValue = jc ? attr(jc, 'val') ?? undefined : undefined;
+  const equations = paragraph.getElementsByTagNameNS(M, 'oMath').length;
   return {
+    ...(equations > 0 ? { equations } : {}),
     text,
     inTableCell,
     formats: Array.from({ length: text.length }, (_, index) => formats[index] ?? ''),
@@ -758,8 +763,6 @@ function dropLabelBreak(paragraph: PullParagraph): void {
   paragraph.fieldPositions = paragraph.fieldPositions.map((position) => position.replace(/^(\d+)/u, (offset) => String(shift(Number(offset)))));
 }
 
-const M = 'http://schemas.openxmlformats.org/officeDocument/2006/math';
-
 /**
  * Each equation in the roots, named by its own text and the text of the
  * paragraph that holds it, or the paragraph before when it holds only the
@@ -768,7 +771,15 @@ const M = 'http://schemas.openxmlformats.org/officeDocument/2006/math';
  */
 function findEquations(roots: readonly Element[]): string[] {
   const quote = (text: string) => `"${text.length > 60 ? `${text.slice(0, 57)}...` : text}"`;
-  const textOf = (paragraph: Element) => Array.from(paragraph.getElementsByTagNameNS(W, 't')).map((t) => t.textContent ?? '').join('').trim();
+  // A paragraph's own text: a paragraph nested in it (a text box's) is named on its own.
+  const ownText = (element: Element): string => Array.from(element.childNodes).map((node) => {
+    if (node.nodeType !== 1) return '';
+    const inner = node as Element;
+    if (inner.namespaceURI === W && inner.localName === 'p') return '';
+    if (inner.namespaceURI === W && inner.localName === 't') return inner.textContent ?? '';
+    return ownText(inner);
+  }).join('');
+  const textOf = (paragraph: Element) => ownText(paragraph).trim();
   const found: string[] = [];
   for (const root of roots) {
     // In document order, so "after" names the nearest paragraph with text before the equation.
@@ -1076,7 +1087,8 @@ export async function readPullDocx(buffer: Buffer): Promise<PullDocx> {
   // wrapper carries nothing create expresses, so only the body's count.
   countElements([body], UNSUPPORTED_ELEMENTS, unsupported);
   countElements(storyRoots, UNSUPPORTED_ELEMENTS.filter((name) => name !== 'sdt' && name !== 'customXml'), unsupported);
-  const equations = findEquations([body, ...storyRoots]);
+  // Every related header, footer and note part, as for tracked changes: an inactive first-page header is not read but still saved.
+  const equations = findEquations(trackedRoots);
   const commentsXml = await readOptional('word/comments.xml');
   const comments = body.getElementsByTagNameNS(W, 'commentRangeStart').length
     + body.getElementsByTagNameNS(W, 'commentReference').length

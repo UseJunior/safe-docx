@@ -611,12 +611,33 @@ describe('Traceability: pull brings Word edits on a create output back into its 
       ];
       for (const { name, surgery, names } of cases) {
         const result = await pullCreationEdits({ source: LETTER, base, edited: await edit(base.docx, surgery) });
-        const refused = result.diagnostics.filter((diagnostic) => diagnostic.code === 'PULL_UNSUPPORTED_CONTENT');
+        // The document-level diagnostic names every equation; an added paragraph holding one is also refused on its own.
+        const refused = result.diagnostics.filter((diagnostic) => diagnostic.code === 'PULL_UNSUPPORTED_CONTENT' && diagnostic.message.includes('equation(s)'));
         expect(refused, name).toHaveLength(1);
-        expect(refused[0]!.message, name).toContain('equation');
         for (const expected of names) expect(refused[0]!.message, name).toContain(expected);
         expect(result.complete, name).toBe(false);
       }
+      // A first-page header without w:titlePg is not shown or read, but Word keeps it: its equation is still named.
+      const firstPageHeader: Surgery = {
+        document: (xml) => xml.replace('<w:sectPr>', '<w:sectPr><w:headerReference w:type="first" r:id="rIdPullFirst"/>'),
+        add: { 'word/headerFirstPull.xml': `<w:hdr ${W_NS}><w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr><w:r><w:t>Cover</w:t></w:r>${inline}</w:p></w:hdr>` },
+        relationships: [['rIdPullFirst', 'header', 'headerFirstPull.xml']],
+      };
+      const hidden = await pullCreationEdits({ source: LETTER, base, edited: await edit(base.docx, firstPageHeader) });
+      expect(hidden.diagnostics.find((diagnostic) => diagnostic.code === 'PULL_UNSUPPORTED_CONTENT')?.message).toContain('"x=2" in the paragraph "Cover"');
+      expect(hidden.complete).toBe(false);
+      // A paragraph that gained an equation is held as it was, even when its wording changed too; other edits still apply.
+      const reworded: Surgery = { document: (xml) => once(once(xml, '>Dear Client:</w:t></w:r>', `>Dear Customer:</w:t></w:r>${inline}`), 'the fees we charge for the work', 'the charges we bill for the work') };
+      const held = await pullCreationEdits({ source: LETTER, base, edited: await edit(base.docx, reworded) });
+      expect(held.diagnostics.some((diagnostic) => diagnostic.code === 'PULL_UNSUPPORTED_CONTENT' && diagnostic.line === lineOf(LETTER, 'Dear Client:'))).toBe(true);
+      expect(held.complete).toBe(false);
+      expect(held.pulledSource).toContain('Dear Client:');
+      expect(held.pulledSource).not.toContain('Dear Customer:');
+      expect(held.pulledSource).toContain('the charges we bill for the work');
+      // A paragraph inside a text box is named on its own, not as part of the paragraph that holds the text box.
+      const boxed: Surgery = { document: (xml) => once(xml, '>Dear Client:</w:t></w:r>', `>Dear Client:</w:t></w:r><w:r><w:pict><v:shape xmlns:v="urn:schemas-microsoft-com:vml"><v:textbox><w:txbxContent><w:p><w:r><w:t>Boxed</w:t></w:r>${inline}</w:p></w:txbxContent></v:textbox></v:shape></w:pict></w:r>`) };
+      const boxedMessage = (await pullCreationEdits({ source: LETTER, base, edited: await edit(base.docx, boxed) })).diagnostics.find((diagnostic) => diagnostic.message.includes('equation'))?.message;
+      expect(boxedMessage).toContain('"x=2" in the paragraph "Boxed"');
       // The unedited build holds no equation and pulls clean.
       expect(await pullCreationEdits({ source: LETTER, base, edited: base.docx })).toMatchObject({ changes: [], diagnostics: [], complete: true });
     },

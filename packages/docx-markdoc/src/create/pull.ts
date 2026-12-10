@@ -1084,6 +1084,7 @@ type AddedBlock = { kind: 'plain' | 'list' | 'quote'; markdown: string };
  * `{% paragraph-layout style="…" %}` tag, with its own layout as overrides.
  */
 function addedBlock(paragraph: PullParagraph, notes: PullDiagnostic[], where: string, next: PullParagraph | undefined, profileStyles: ReadonlyMap<string, string>): AddedBlock | PlanProblem {
+  if (paragraph.equations) return new PlanProblem('PULL_UNSUPPORTED_CONTENT', 'the paragraph holds an equation, which create does not write');
   if (!paragraph.text.trim()) return new PlanProblem('PULL_UNMAPPED_INSERTION', 'an empty paragraph cannot be written in creation Markdoc');
   // A TAB may start or end it: the one-line `{% paragraph-layout %}` it is written in keeps it (checked below).
   const core = paragraph.text.replace(/^\t+|\t+$/gu, '');
@@ -1518,6 +1519,10 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
     const fail = (code: string, reason: string) => diagnostics.push({ code, message: `${where}: ${reason}; the paragraph is left as it was`, line: change.line, paragraph: change.paragraph });
     if (sp.problem || !sp.pieces) {
       fail('PULL_PARAGRAPH_NOT_MAPPED', `its source could not be mapped (${sp.problem ?? 'unknown'})`);
+      continue;
+    }
+    if ((after.equations ?? 0) > (before.equations ?? 0)) {
+      fail('PULL_UNSUPPORTED_CONTENT', 'it holds an equation, which create does not write');
       continue;
     }
     if (JSON.stringify(before.fields) !== JSON.stringify(after.fields)) {
