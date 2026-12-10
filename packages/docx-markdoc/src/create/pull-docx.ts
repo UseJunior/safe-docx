@@ -5,6 +5,7 @@ import { HOUSE_PARAGRAPH_STYLE_IDS } from './profile.js';
 import { footnoteNumberSeparator, leadingBreakType, paragraphReadbackText } from './readback.js';
 
 const W = OOXML.W_NS;
+const M = 'http://schemas.openxmlformats.org/officeDocument/2006/math';
 const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 
 /**
@@ -58,6 +59,8 @@ export type PullParagraph = {
    * part of `text` ({@link dropLabelBreak}).
    */
   labelBreak?: true;
+  /** The equations (`m:oMath`) in the paragraph; set only when it holds one. `create` writes none. */
+  equations?: number;
 };
 
 /** A header or footer part's paragraphs, or null for a slot without a reference. */
@@ -78,6 +81,8 @@ export type PullDocx = {
   comments: number;
   /** Content `create` never writes and `pull` cannot carry, by element name, across the body and the running text. */
   unsupported: Record<string, number>;
+  /** Each equation (`m:oMath`, inline or inside `m:oMathPara`) in the body and the running text, named by its text and its paragraph's. */
+  equations: string[];
   /** Each note's separator after its number, then its paragraphs (text, properties and run formatting, as signatures), in reference order. */
   footnotes: string[][];
   /** The bookmark names every cross-reference targets, in the body, the notes and the running text, sorted. */
@@ -339,6 +344,18 @@ export function fieldPlacement(paragraph: Pick<PullParagraph, 'crossReferences' 
   return [...paragraph.crossReferences.map((reference) => `${reference.offset}:${reference.instruction}`), ...paragraph.fieldPositions].join('+');
 }
 
+/** The outermost equations a paragraph holds itself, not those of a paragraph nested in it (a text box's). */
+function ownEquations(element: Element): number {
+  let count = 0;
+  for (const node of Array.from(element.childNodes)) {
+    if (node.nodeType !== 1) continue;
+    const inner = node as Element;
+    if (inner.namespaceURI === M && inner.localName === 'oMath') count += 1;
+    else if (!(inner.namespaceURI === W && inner.localName === 'p')) count += ownEquations(inner);
+  }
+  return count;
+}
+
 /** Read one paragraph: its read-back text, the formatting of each character and its properties. */
 function readParagraph(paragraph: Element, inTableCell: boolean): PullParagraph {
   const formats: string[] = [];
@@ -394,7 +411,9 @@ function readParagraph(paragraph: Element, inTableCell: boolean): PullParagraph 
   const alignment = alignmentOf(pPr);
   const jc = child(pPr, 'jc');
   const alignmentValue = jc ? attr(jc, 'val') ?? undefined : undefined;
+  const equations = ownEquations(paragraph);
   return {
+    ...(equations > 0 ? { equations } : {}),
     text,
     inTableCell,
     formats: Array.from({ length: text.length }, (_, index) => formats[index] ?? ''),
@@ -756,6 +775,46 @@ function dropLabelBreak(paragraph: PullParagraph): void {
   paragraph.fieldPositions = paragraph.fieldPositions.map((position) => position.replace(/^(\d+)/u, (offset) => String(shift(Number(offset)))));
 }
 
+/**
+ * Each equation in the roots, named by its own text and the text of the
+ * paragraph that holds it, or the paragraph before when it holds only the
+ * equation. `create` writes no equations, and neither paragraph reader reads
+ * one, so `pull` refuses them rather than dropping them.
+ */
+function findEquations(roots: readonly Element[]): string[] {
+  const quote = (text: string) => `"${text.length > 60 ? `${text.slice(0, 57)}...` : text}"`;
+  // A paragraph's own text: a paragraph nested in it (a text box's) is named on its own.
+  const ownText = (element: Element): string => Array.from(element.childNodes).map((node) => {
+    if (node.nodeType !== 1) return '';
+    const inner = node as Element;
+    if (inner.namespaceURI === W && inner.localName === 'p') return '';
+    if (inner.namespaceURI === W && inner.localName === 't') return inner.textContent ?? '';
+    return ownText(inner);
+  }).join('');
+  const textOf = (paragraph: Element) => ownText(paragraph).trim();
+  const found: string[] = [];
+  for (const root of roots) {
+    // In document order, so "after" names the nearest paragraph with text before the equation.
+    let previous = '';
+    const visit = (element: Element, paragraph: Element | null): void => {
+      if (element.namespaceURI === M && element.localName === 'oMath') {
+        // Wherever it sits: in a paragraph as Word writes it, or at block level, which the schema also allows.
+        // An m:oMath inside it is part of this equation, so the walk stops here.
+        const math = Array.from(element.getElementsByTagNameNS(M, 't')).map((t) => t.textContent ?? '').join('');
+        const text = paragraph ? textOf(paragraph) : '';
+        const after = previous ? `after ${quote(previous)}` : 'at the start';
+        found.push(`${quote(math)} ${text ? `in the paragraph ${quote(text)}` : `${paragraph ? 'in a paragraph of its own' : 'outside any paragraph'} ${after}`}`);
+        return;
+      }
+      const isParagraph = element.namespaceURI === W && element.localName === 'p';
+      for (const node of Array.from(element.childNodes)) if (node.nodeType === 1) visit(node as Element, isParagraph ? element : paragraph);
+      if (isParagraph && textOf(element)) previous = textOf(element);
+    };
+    visit(root, null);
+  }
+  return found;
+}
+
 function countElements(roots: readonly Element[], names: readonly string[], into: Record<string, number>): void {
   for (const root of roots) {
     for (const name of names) {
@@ -1040,6 +1099,8 @@ export async function readPullDocx(buffer: Buffer): Promise<PullDocx> {
   // wrapper carries nothing create expresses, so only the body's count.
   countElements([body], UNSUPPORTED_ELEMENTS, unsupported);
   countElements(storyRoots, UNSUPPORTED_ELEMENTS.filter((name) => name !== 'sdt' && name !== 'customXml'), unsupported);
+  // Every related header, footer and note part, as for tracked changes: an inactive first-page header is not read but still saved.
+  const equations = findEquations(trackedRoots);
   const commentsXml = await readOptional('word/comments.xml');
   const comments = body.getElementsByTagNameNS(W, 'commentRangeStart').length
     + body.getElementsByTagNameNS(W, 'commentReference').length
@@ -1054,6 +1115,7 @@ export async function readPullDocx(buffer: Buffer): Promise<PullDocx> {
     trackedChanges,
     comments,
     unsupported,
+    equations,
     footnotes,
     referenceTargets,
     ...readStyles(stylesXml),

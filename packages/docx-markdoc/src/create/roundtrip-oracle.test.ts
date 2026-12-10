@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect } from 'vitest';
 import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
+import type { PdfWordBox } from '../pdf/plain-render.js';
 import { defaultPdfRenderTools, type PdfRenderTools } from '../pdf/tools.js';
 import { runCreateCommand } from './cli-create.js';
 import { createDocumentFromMarkdoc, type CreationCertificate } from './create.js';
@@ -438,6 +439,200 @@ describe('Traceability: independent round-trip oracle for created documents', ()
     },
   );
 
+  test.openspec('[SDX-MDOC-CREATE-12] a fallback-font glyph read at the end of its raw line matches where its box stands')(
+    'Scenario: a fallback-font glyph read at the end of its raw line matches where its box stands',
+    async () => {
+      // Shape captured from LibreOffice 26.2 and pdftotext 26.04 for the #1806 repro: Times New Roman has no "➔", so
+      // LibreOffice draws each arrow in a fallback font after the rest of its line, and -raw prints them there, while
+      // -raw -bbox gives every word's box. `boxes` lays each raw line's words out in the order `shown` prints them, on
+      // its own row: [raw line, as printed, row].
+      const boxes = (lines: ReadonlyArray<readonly [string, string?, number?]>): PdfWordBox[] => lines.flatMap(([raw, shown = raw, row]) => {
+        const printed = shown.split(' ');
+        const used = new Set<number>();
+        return raw.split(' ').filter(Boolean).map((word) => {
+          const at = printed.findIndex((other, index) => other === word && !used.has(index));
+          used.add(at);
+          const y = (row ?? 0) * 20;
+          return { word, xMin: at * 10, xMax: at * 10 + 8, yMin: y, yMax: y + 12 };
+        });
+      });
+      const text = 'For more on this topic, see the material in folder 800000-PET ➔ Topics ➔ Misc. Specific Deal Terms ➔ Damages and Limitations.';
+      const source: SourceProjection = { body: [{ text }], footers: [null] };
+      const raw1 = 'For more on this topic, see the material in folder 800000-PET Topics Misc. Specific Deal ➔ ➔';
+      const shown1 = 'For more on this topic, see the material in folder 800000-PET ➔ Topics ➔ Misc. Specific Deal';
+      const raw2 = 'Terms Damages and Limitations. ➔';
+      const shown2 = 'Terms ➔ Damages and Limitations.';
+      const page = `${raw1}\n${raw2}\n`;
+      const placedBoxes = boxes([[raw1, shown1, 0], [raw2, shown2, 1]]);
+      expect(comparePdfWords(source, [page], undefined, { wordBoxes: [placedBoxes] })).toMatchObject({
+        passed: true,
+        missing: [],
+        unexplainedExtra: [],
+        knownGenerated: { movedGlyphs: [{ page: 1, words: raw1, placed: shown1 }, { page: 1, words: raw2, placed: shown2 }] },
+      });
+      // Read in place already, nothing moves; without boxes the raw order stands and fails.
+      expect(comparePdfWords(source, [`${shown1}\n${shown2}\n`], undefined, { wordBoxes: [boxes([[shown1, shown1, 0], [shown2, shown2, 1]])] })).toMatchObject({ passed: true, knownGenerated: { movedGlyphs: [] } });
+      expect(comparePdfWords(source, [page]).passed).toBe(false);
+      // A glyph whose box stands elsewhere than the source puts it, a changed glyph, or boxes that are not the raw
+      // words one for one, still fail.
+      expect(comparePdfWords(source, [page], undefined, { wordBoxes: [boxes([[raw1, shown1.replace('800000-PET ➔ Topics', '800000-PET Topics ➔'), 0], [raw2, shown2, 1]])] }).passed).toBe(false);
+      expect(comparePdfWords(source, [page.replace('Deal ➔ ➔', 'Deal → ➔')], undefined, { wordBoxes: [boxes([[raw1.replace('Deal ➔ ➔', 'Deal → ➔'), shown1.replace('800000-PET ➔', '800000-PET →'), 0], [raw2, shown2, 1]])] }).passed).toBe(false);
+      expect(comparePdfWords(source, [page], undefined, { wordBoxes: [placedBoxes.slice(1)] })).toMatchObject({ passed: false, knownGenerated: { movedGlyphs: [] } });
+      // A glyph on another line, one overlapping a word, and a line whose words do not run left to right are read as is.
+      const lifted = placedBoxes.map((box, at) => (at === 15 ? { ...box, yMin: 40, yMax: 52 } : box));
+      expect(comparePdfWords(source, [page], undefined, { wordBoxes: [lifted] }).knownGenerated.movedGlyphs).toEqual([{ page: 1, words: raw2, placed: shown2 }]);
+      const overlapping = placedBoxes.map((box, at) => (at === 15 ? { ...box, xMin: placedBoxes[11]!.xMin + 2, xMax: placedBoxes[11]!.xMax + 2 } : box));
+      expect(comparePdfWords(source, [page], undefined, { wordBoxes: [overlapping] }).knownGenerated.movedGlyphs).toEqual([{ page: 1, words: raw2, placed: shown2 }]);
+      const lettered: SourceProjection = { body: [{ text: 'beta Alpha ➔ gamma.' }], footers: [null] };
+      expect(comparePdfWords(lettered, ['Alpha beta gamma. ➔'], undefined, { wordBoxes: [boxes([['Alpha beta gamma. ➔', 'beta Alpha ➔ gamma.']])] })).toMatchObject({ passed: false, knownGenerated: { movedGlyphs: [] } });
+      // The other words keep their order even where their boxes start out of order within the tolerance, and two
+      // trailing glyphs whose boxes overlap are read as is (review shapes for #1819).
+      const tight: SourceProjection = { body: [{ text: 'j i + Beta' }], footers: [null] };
+      const tightBoxes = [['i', 100, 100.25], ['j', 99.9, 100.15], ['Beta', 200, 225], ['+', 150, 157]].map(([word, xMin, xMax]) => ({ word: word as string, xMin: xMin as number, xMax: xMax as number, yMin: 83, yMax: 94 }));
+      expect(comparePdfWords(tight, ['i j Beta +'], undefined, { wordBoxes: [tightBoxes] })).toMatchObject({ passed: false, knownGenerated: { movedGlyphs: [] } });
+      const stacked: SourceProjection = { body: [{ text: 'Alpha + * Beta' }], footers: [null] };
+      const stackedBoxes = [['Alpha', 0, 30], ['Beta', 60, 90], ['+', 40, 50], ['*', 42, 48]].map(([word, xMin, xMax]) => ({ word: word as string, xMin: xMin as number, xMax: xMax as number, yMin: 0, yMax: 12 }));
+      expect(comparePdfWords(stacked, ['Alpha Beta + *'], undefined, { wordBoxes: [stackedBoxes] })).toMatchObject({ passed: false, knownGenerated: { movedGlyphs: [] } });
+      // A glyph token made of several boxes (here "+*" from two glyphs printed over each other, a real PDF built for
+      // #1819) is never moved, and narrow boxes starting at one point overlap however thin they are.
+      const overprinted: SourceProjection = { body: [{ text: 'Alpha +* Beta' }], footers: [null] };
+      const overprintBoxes = [['Alpha', 72, 102.684], ['Beta', 160, 184.684], ['+', 120, 120.3504], ['*', 120, 120.2334]].map(([word, xMin, xMax]) => ({ word: word as string, xMin: xMin as number, xMax: xMax as number, yMin: 83.384, yMax: 94.484 }));
+      expect(comparePdfWords(overprinted, ['Alpha Beta +*'], undefined, { wordBoxes: [overprintBoxes] })).toMatchObject({ passed: false, knownGenerated: { movedGlyphs: [] } });
+      const thin: SourceProjection = { body: [{ text: 'Alpha + * Beta' }], footers: [null] };
+      expect(comparePdfWords(thin, ['Alpha Beta + *'], undefined, { wordBoxes: [overprintBoxes] })).toMatchObject({ passed: false, knownGenerated: { movedGlyphs: [] } });
+      // A glyph is placed by the centre of its box, however narrow the boxes: a "+" drawn just left of a tiny "i" goes
+      // before it (a real PDF built for #1819).
+      const tiny = (text: string) => ({ body: [{ text }], footers: [null] }) as SourceProjection;
+      const tinyBoxes = [['Alpha', 72, 102.684, 83.384, 94.484], ['i', 120, 120.1776, 91.4256, 92.1656], ['Beta', 160, 184.684, 83.384, 94.484], ['+', 119.75, 119.8084, 91.9282, 92.0207]].map(([word, xMin, xMax, yMin, yMax]) => ({ word: word as string, xMin: xMin as number, xMax: xMax as number, yMin: yMin as number, yMax: yMax as number }));
+      expect(comparePdfWords(tiny('Alpha i + Beta'), ['Alpha i Beta +'], undefined, { wordBoxes: [tinyBoxes] }).passed).toBe(false);
+      // That shrunken "i" is not on the row of the other words either, so the line is read as is; a narrow "i" of the
+      // row's height, a space after a "+", puts the "+" before it.
+      expect(comparePdfWords(tiny('Alpha + i Beta'), ['Alpha i Beta +'], undefined, { wordBoxes: [tinyBoxes] }).passed).toBe(false);
+      const narrowBoxes = tinyBoxes.map((box) => (box.word === 'i' ? { ...box, xMin: 121, xMax: 123, yMin: 83.384, yMax: 94.484 } : box.word === '+' ? { ...box, xMin: 110, xMax: 116 } : box));
+      expect(comparePdfWords(tiny('Alpha + i Beta'), ['Alpha i Beta +'], undefined, { wordBoxes: [narrowBoxes] })).toMatchObject({ passed: true, knownGenerated: { movedGlyphs: [{ placed: 'Alpha + i Beta' }] } });
+      // The row is the height every other word spans by its own box: a footnote number glued to a word does not
+      // stretch it, so a glyph on another row is not moved, and nor is one beside words on two rows (review shapes for
+      // #1819); a glyph on the row of a word with a raised number is.
+      const at = (word: string, xMin: number, xMax: number, yMin = 0, yMax = 10) => ({ word, xMin, xMax, yMin, yMax });
+      const rowSource = (text: string) => ({ body: [{ text }], footers: [null] }) as SourceProjection;
+      expect(comparePdfWords(rowSource('Alpha1 + Beta Gamma'), ['Alpha1 Beta +\nGamma'], undefined, { wordBoxes: [[at('Alpha', 0, 30), at('1', 30, 32, 30, 40), at('Beta', 60, 90), at('+', 40, 50, 20, 26), at('Gamma', 60, 90, 20, 26)]] }).passed).toBe(false);
+      expect(comparePdfWords(rowSource('Alpha + Beta'), ['Alpha Beta +'], undefined, { wordBoxes: [[at('Alpha', 0, 30, 0, 9), at('Beta', 60, 90, 30, 39), at('+', 40, 50, 15, 24)]] }).passed).toBe(false);
+      expect(comparePdfWords(rowSource('Alpha1 + Beta'), ['Alpha1 Beta +'], undefined, { wordBoxes: [[at('Alpha', 0, 30), at('1', 30, 32, -3, 4), at('Beta', 60, 90), at('+', 40, 50)]] }).passed).toBe(true);
+      // Words whose boxes overlap in height but whose middles do not share it stand on two rows: a glyph from the
+      // second is not moved into the first (review shape for #1819).
+      expect(comparePdfWords(rowSource('Alpha + Charlie Beta'), ['Alpha Charlie Beta +'], undefined, { wordBoxes: [[at('Alpha', 0, 10, 0, 12), at('Charlie', 30, 40, 0, 12), at('Beta', 50, 60, 7, 15), at('+', 15, 20, 7, 15)]] }).passed).toBe(false);
+      // The other words must not overlap by the same rule, so a glyph inside an earlier word is not moved (review
+      // shape for #1819); with clearance it is.
+      expect(comparePdfWords(rowSource('Alpha i + Beta'), ['Alpha i Beta +'], undefined, { wordBoxes: [[at('Alpha', 0, 10), at('i', 9.5, 9.625), at('Beta', 20, 30), at('+', 9.75, 9.875)]] }).passed).toBe(false);
+      expect(comparePdfWords(rowSource('Alpha i + Beta'), ['Alpha i Beta +'], undefined, { wordBoxes: [[at('Alpha', 0, 9), at('i', 10.5, 11), at('Beta', 20, 30), at('+', 13, 14)]] })).toMatchObject({ passed: true, knownGenerated: { movedGlyphs: [{ placed: 'Alpha i + Beta' }] } });
+      // A glyph touching the word before it belongs to that word, which the raw text does not show, so the line is
+      // read as is (review shape for #1819: "Alpha+" printed with the "+" drawn last); with a space's gap it moves.
+      expect(comparePdfWords(rowSource('Alpha + Beta'), ['Alpha Beta +'], undefined, { wordBoxes: [[at('Alpha', 72, 102.684, 83.384, 94.484), at('Beta', 160, 184.684, 83.384, 94.484), at('+', 102.684, 109.692, 83.384, 94.484)]] }).passed).toBe(false);
+      expect(comparePdfWords(rowSource('Alpha + Beta'), ['Alpha Beta +'], undefined, { wordBoxes: [[at('Alpha', 72, 102.684, 83.384, 94.484), at('Beta', 160, 184.684, 83.384, 94.484), at('+', 106, 113, 83.384, 94.484)]] })).toMatchObject({ passed: true, knownGenerated: { movedGlyphs: [{ placed: 'Alpha + Beta' }] } });
+      // The gap is measured against the boxes beside it, so a smaller word elsewhere on the row does not lower it (review
+      // shape for #1819: a 6 pt "Beta" after a 12 pt "Alpha+"); spaced, beside a smaller word still on the row, it moves.
+      expect(comparePdfWords(rowSource('Alpha + Beta'), ['Alpha Beta +'], undefined, { wordBoxes: [[at('Alpha', 72, 102.684, 83.384, 94.484), at('Beta', 160, 172.342, 89.09, 94.49), at('+', 103.856, 110.864, 83.384, 94.484)]] }).passed).toBe(false);
+      expect(comparePdfWords(rowSource('Alpha + Beta'), ['Alpha Beta +'], undefined, { wordBoxes: [[at('Alpha', 72, 102.684, 83.384, 94.484), at('Beta', 160, 172.342, 86, 94.49), at('+', 106, 113, 83.384, 94.484)]] }).passed).toBe(true);
+      // A glyph its box shows before the line's last word but that cannot be placed (here touching "Alpha") fails as
+      // unplaced, even against a source that has it where the raw text reads it (review shape for #1819).
+      const attached = comparePdfWords(rowSource('Alpha Beta +'), ['Alpha Beta +'], undefined, { wordBoxes: [[at('Alpha', 72, 102.684, 83.384, 94.484), at('Beta', 160, 184.684, 83.384, 94.484), at('+', 102.684, 109.692, 83.384, 94.484)]] });
+      expect(attached).toMatchObject({ passed: false, unplacedGlyphs: [{ page: 1, words: 'Alpha Beta +' }] });
+      // So does one whose glyph, or any box of a glyph token, stands earlier, even beside a trailing token spanning two
+      // boxes (review shapes for #1819).
+      expect(comparePdfWords(rowSource('Alpha Beta + -*'), ['Alpha Beta + -*'], undefined, { wordBoxes: [[at('Alpha', 72, 102.684, 83.384, 94.484), at('Beta', 160, 184.684, 83.384, 94.484), at('+', 102.684, 109.692, 83.384, 94.484), at('-', 190, 194, 83.384, 94.484), at('*', 194, 199, 83.384, 94.484)]] })).toMatchObject({ passed: false, unplacedGlyphs: [{ words: 'Alpha Beta + -*' }] });
+      expect(comparePdfWords(rowSource('Alpha Beta +*'), ['Alpha Beta +*'], undefined, { wordBoxes: [[at('Alpha', 72, 102.684, 83.384, 94.484), at('Beta', 160, 184.684, 83.384, 94.484), at('+', 120, 127, 83.384, 94.484), at('*', 127, 132, 83.384, 94.484)]] })).toMatchObject({ passed: false, unplacedGlyphs: [{ words: 'Alpha Beta +*' }] });
+      // ...and one whose trailing glyphs the boxes show in the other order but too close to place (review shape for
+      // #1819: raw "+ *", boxes "* +" 1 pt apart).
+      expect(comparePdfWords(rowSource('Alpha Beta + *'), ['Alpha Beta + *'], undefined, { wordBoxes: [[at('Alpha', 72, 102.684, 83.384, 94.484), at('Beta', 160, 184.684, 83.384, 94.484), at('+', 208.2, 215.4, 83.384, 94.484), at('*', 200, 207.2, 83.384, 94.484)]] })).toMatchObject({ passed: false, unplacedGlyphs: [{ words: 'Alpha Beta + *' }] });
+      // ...and one whose last glyph, already in the raw order, overlays or touches the last word (review shapes for
+      // #1819); with a space's gap it passes as read.
+      expect(comparePdfWords(rowSource('Alpha Beta +'), ['Alpha Beta +'], undefined, { wordBoxes: [[at('Alpha', 72, 102.684, 83.384, 94.484), at('Beta', 160, 184.684, 83.384, 94.484), at('+', 162, 194, 83.384, 94.484)]] })).toMatchObject({ passed: false, unplacedGlyphs: [{ words: 'Alpha Beta +' }] });
+      expect(comparePdfWords(rowSource('Alpha Beta +'), ['Alpha Beta +'], undefined, { wordBoxes: [[at('Alpha', 72, 102.684, 83.384, 94.484), at('Beta', 160, 184.684, 83.384, 94.484), at('+', 184.684, 191, 83.384, 94.484)]] })).toMatchObject({ passed: false, unplacedGlyphs: [{ words: 'Alpha Beta +' }] });
+      expect(comparePdfWords(rowSource('Alpha Beta +'), ['Alpha Beta +'], undefined, { wordBoxes: [[at('Alpha', 72, 102.684, 83.384, 94.484), at('Beta', 160, 184.684, 83.384, 94.484), at('+', 188, 194, 83.384, 94.484)]] })).toMatchObject({ passed: true, unplacedGlyphs: [], knownGenerated: { movedGlyphs: [] } });
+      // ...and one whose glyph box is not on the line's row: on another printed row, even overlapping this one by a
+      // point, or raised off it (review shapes for #1819), even with the raw text matching the source; a glyph whose
+      // middle is on the row passes as read.
+      const twoRows: SourceProjection = { body: [{ text: 'Start End' }, { text: 'Alpha Beta +' }], footers: [null] };
+      expect(comparePdfWords(twoRows, ['Start End\nAlpha Beta +'], undefined, { wordBoxes: [[at('Start', 0, 30, 0, 10), at('End', 60, 80, 0, 10), at('Alpha', 0, 30, 20, 30), at('Beta', 40, 70, 20, 30), at('+', 40, 46, 0, 10)]] })).toMatchObject({ passed: false, unplacedGlyphs: [{ words: 'Alpha Beta +' }] });
+      expect(comparePdfWords(twoRows, ['Start End\nAlpha Beta +'], undefined, { wordBoxes: [[at('Start', 0, 30, 11, 21), at('End', 60, 80, 11, 21), at('Alpha', 0, 30, 20, 30), at('Beta', 40, 70, 20, 30), at('+', 40, 46, 11, 21)]] })).toMatchObject({ passed: false, unplacedGlyphs: [{ words: 'Alpha Beta +' }] });
+      expect(comparePdfWords(rowSource('Alpha Beta +'), ['Alpha Beta +'], undefined, { wordBoxes: [[at('Alpha', 0, 30, 20, 30), at('Beta', 40, 70, 20, 30), at('+', 75, 80, 14, 22)]] })).toMatchObject({ passed: false, unplacedGlyphs: [{ words: 'Alpha Beta +' }] });
+      expect(comparePdfWords(rowSource('Alpha Beta +'), ['Alpha Beta +'], undefined, { wordBoxes: [[at('Alpha', 0, 30, 20, 30), at('Beta', 40, 70, 20, 30), at('+', 75, 80, 21, 29)]] })).toMatchObject({ passed: true, unplacedGlyphs: [] });
+      // ...and one whose glyph box covers a word of another line, though its middle is on this line's row (review
+      // shape for #1819); clear of the other line, it moves.
+      const covered: SourceProjection = { body: [{ text: 'Start End' }, { text: 'Alpha + Beta' }], footers: [null] };
+      expect(comparePdfWords(covered, ['Start End\nAlpha Beta +'], undefined, { wordBoxes: [[at('Start', 72, 102, 14.284, 25.384), at('End', 110, 130, 14.284, 25.384), at('Alpha', 72, 102.684, 25.384, 36.484), at('Beta', 160, 184.684, 25.384, 36.484), at('+', 113, 129.688, 15.2, 36.448)]] })).toMatchObject({ passed: false, unplacedGlyphs: [{ words: 'Alpha Beta +' }] });
+      expect(comparePdfWords(covered, ['Start End\nAlpha Beta +'], undefined, { wordBoxes: [[at('Start', 72, 102, 14.284, 25.384), at('End', 110, 130, 14.284, 25.384), at('Alpha', 72, 102.684, 25.384, 36.484), at('Beta', 160, 184.684, 25.384, 36.484), at('+', 140, 147, 25.384, 36.484)]] })).toMatchObject({ passed: true, knownGenerated: { movedGlyphs: [{ placed: 'Alpha + Beta' }] } });
+      // ...and one whose glyph is nearer another line's row than its own, sitting in that row's gap (review shape for
+      // #1819), while a glyph on its own row moves.
+      const closeRows: SourceProjection = { body: [{ text: 'Alpha ➔ Beta' }, { text: 'Gamma Delta' }], footers: [null] };
+      expect(comparePdfWords(closeRows, ['Alpha Beta ➔\nGamma Delta'], undefined, { wordBoxes: [[at('Alpha', 0, 30, 10, 40), at('Beta', 60, 90, 10, 40), at('➔', 40, 50, 32, 44), at('Gamma', 0, 30, 32, 44), at('Delta', 60, 90, 32, 44)]] })).toMatchObject({ passed: false, unplacedGlyphs: [{ words: 'Alpha Beta ➔' }] });
+      expect(comparePdfWords(closeRows, ['Alpha Beta ➔\nGamma Delta'], undefined, { wordBoxes: [[at('Alpha', 0, 30, 10, 40), at('Beta', 60, 90, 10, 40), at('➔', 40, 50, 15, 35), at('Gamma', 0, 30, 32, 44), at('Delta', 60, 90, 32, 44)]] })).toMatchObject({ passed: true, knownGenerated: { movedGlyphs: [{ placed: 'Alpha ➔ Beta' }] } });
+      // A row of punctuation only counts as a row too, and a line's own row is never its competitor, punctuation
+      // inside it included (review shapes for #1819).
+      const starRow: SourceProjection = { body: [{ text: 'Alpha ➔ Beta' }, { text: '*** ***' }], footers: [null] };
+      expect(comparePdfWords(starRow, ['Alpha Beta ➔\n*** ***'], undefined, { wordBoxes: [[at('Alpha', 0, 30, 10, 40), at('Beta', 60, 90, 10, 40), at('➔', 40, 50, 32, 44), at('***', 0, 30, 32, 44), at('***', 60, 90, 32, 44)]] })).toMatchObject({ passed: false, unplacedGlyphs: [{ words: 'Alpha Beta ➔' }] });
+      expect(comparePdfWords(rowSource('Alpha ! ➔ Beta'), ['Alpha ! Beta ➔'], undefined, { wordBoxes: [[at('Alpha', 0, 30, 20, 30), at('!', 32, 34, 25, 35), at('Beta', 60, 90, 20, 30), at('➔', 40, 50, 20, 30)]] })).toMatchObject({ passed: true, knownGenerated: { movedGlyphs: [{ placed: 'Alpha ! ➔ Beta' }] } });
+      // A glyph between the words of another column fails, as its slot holds that line's words; one between its own
+      // line's words moves, a column elsewhere at the same height notwithstanding (review shapes for #1819).
+      const columns = (glyphMin: number, text: string) => comparePdfWords(rowSource(text), ['Alpha Beta ➔\nGamma Delta'], undefined, { wordBoxes: [[at('Alpha', 0, 30, 10, 20), at('Beta', 60, 90, 10, 20), at('➔', glyphMin, glyphMin + 10, 10, 20), at('Gamma', 300, 330, 10, 20), at('Delta', 360, 390, 10, 20)]] });
+      expect(columns(340, 'Alpha Beta ➔ Gamma Delta')).toMatchObject({ passed: false, unplacedGlyphs: [{ words: 'Alpha Beta ➔' }] });
+      expect(columns(40, 'Alpha ➔ Beta Gamma Delta')).toMatchObject({ passed: true, knownGenerated: { movedGlyphs: [{ placed: 'Alpha ➔ Beta' }] } });
+      // A glyph against the edge word of another column, with no space's gap, fails on either side (review shapes for
+      // #1819).
+      const edge = (boxes: PdfWordBox[], text: string, raw: string) => comparePdfWords(rowSource(text), [raw], undefined, { wordBoxes: [boxes] });
+      expect(edge([at('Gamma', 0, 30, 10, 20), at('Delta', 40, 70, 10, 20), at('Alpha', 280, 310, 10, 20), at('Beta', 320, 350, 10, 20), at('➔', 70.1, 80, 10, 20)], 'Gamma Delta ➔ Alpha Beta', 'Gamma Delta\nAlpha Beta ➔')).toMatchObject({ passed: false, unplacedGlyphs: [{ words: 'Alpha Beta ➔' }] });
+      expect(edge([at('Alpha', 0, 30, 10, 20), at('Beta', 40, 70, 10, 20), at('➔', 290, 299.9, 10, 20), at('Gamma', 300, 330, 10, 20), at('Delta', 340, 370, 10, 20)], 'Alpha Beta ➔ Gamma Delta', 'Alpha Beta ➔\nGamma Delta')).toMatchObject({ passed: false, unplacedGlyphs: [{ words: 'Alpha Beta ➔' }] });
+      // ...judged by the glyph's own height against that word, not the line's row (mixed-height review shape).
+      expect(edge([at('Gamma', 0, 30, 18, 22), at('Delta', 40, 70, 18, 22), at('Alpha', 280, 310, 10, 20), at('Beta', 320, 350, 10, 20), at('➔', 70.1, 80, 18, 21)], 'Gamma Delta ➔ Alpha Beta', 'Gamma Delta\nAlpha Beta ➔')).toMatchObject({ passed: false });
+      // A raw word read whole over several boxes (a justified line exported without space glyphs, as in real
+      // LibreOffice renders) stays one word: the glyph moves around it, and the word is compared as the raw text reads
+      // it, as on main.
+      expect(comparePdfWords(rowSource('AlphaBeta + Gamma'), ['AlphaBeta Gamma +'], undefined, { wordBoxes: [[at('Alpha', 0, 30), at('Beta', 33, 60), at('Gamma', 120, 150), at('+', 100, 106)]] })).toMatchObject({ passed: true, knownGenerated: { movedGlyphs: [{ placed: 'AlphaBeta + Gamma' }] } });
+      // Many trailing glyphs are placed in time.
+      const many = Array.from({ length: 4000 }, (_, at) => `w${at}`);
+      const manyBoxes = [...many.map((word, at) => ({ word, xMin: at * 20, xMax: at * 20 + 8, yMin: 0, yMax: 12 })), ...many.map((_, at) => ({ word: '+', xMin: at * 20 + 10, xMax: at * 20 + 16, yMin: 0, yMax: 12 }))];
+      expect(comparePdfWords({ body: [{ text: many.map((word) => `${word} +`).join(' ') }], footers: [null] }, [`${many.join(' ')} ${many.map(() => '+').join(' ')}`], undefined, { wordBoxes: [manyBoxes] }).passed).toBe(true);
+      // Trailing glyphs reordered among themselves only are put in their boxes' order too.
+      const suffix: SourceProjection = { body: [{ text: 'Alpha Beta + *' }], footers: [null] };
+      expect(comparePdfWords(suffix, ['Alpha Beta * +'], undefined, { wordBoxes: [boxes([['Alpha Beta * +', 'Alpha Beta + *']])] })).toMatchObject({ passed: true, knownGenerated: { movedGlyphs: [{ placed: 'Alpha Beta + *' }] } });
+      // A token holding a letter or digit is never moved.
+      const digit: SourceProjection = { body: [{ text: 'Alpha 1 beta.' }], footers: [null] };
+      expect(comparePdfWords(digit, ['Alpha beta. 1'], undefined, { wordBoxes: [boxes([['Alpha beta. 1', 'Alpha 1 beta.']])] })).toMatchObject({ passed: false, knownGenerated: { movedGlyphs: [] } });
+
+      // In footnote text the same: the note matches its page's foot area once its arrows are in place.
+      const noted = projectSourceText(['Alpha clause{% fnref id="a" /%} applies.', '', `{% footnote id="a" %}${text}{% /footnote %}`].join('\n'));
+      const notePage = `Alpha clause1\napplies.\n1\n${page}`;
+      const noteBoxes = boxes([['Alpha clause1', undefined, 0], ['applies.', undefined, 1], ['1', undefined, 2], [raw1, shown1, 3], [raw2, shown2, 4]]);
+      expect(comparePdfWords(noted, [notePage], undefined, { wordBoxes: [noteBoxes] })).toMatchObject({ passed: true, footnoteMismatches: [], knownGenerated: { movedGlyphs: [{ page: 1 }, { page: 1 }] } });
+      expect(comparePdfWords(noted, [notePage]).passed).toBe(false);
+
+      // Each line is read from its own boxes, so two lines that read the same but print their arrows in different
+      // places (a footer and a body line, or two body lines, in real LibreOffice 26.2 renders) each match the source
+      // that prints them so, and fail one that does not.
+      const line = 'For more on this topic, see the material in folder 800000-PET Topics Misc. ➔';
+      const before = 'For more on this topic, see the material in folder 800000-PET ➔ Topics Misc.';
+      const after = 'For more on this topic, see the material in folder 800000-PET Topics ➔ Misc.';
+      const pair = boxes([[line, before, 0], [line, after, 1]]);
+      expect(comparePdfWords({ body: [{ text: before }, { text: after }], footers: [null] }, [`${line}\n${line}`], undefined, { wordBoxes: [pair] })).toMatchObject({ passed: true, knownGenerated: { movedGlyphs: [{ placed: before }, { placed: after }] } });
+      expect(comparePdfWords({ body: [{ text: after }, { text: before }], footers: [null] }, [`${line}\n${line}`], undefined, { wordBoxes: [pair] }).passed).toBe(false);
+      expect(comparePdfWords({ body: [{ text: line }, { text: line }], footers: [null] }, [`${line}\n${line}`], undefined, { wordBoxes: [pair] }).passed).toBe(false);
+      expect(comparePdfWords({ body: [{ text: after }], footers: [[...before.split(' ')]] }, [`${line}\n${line}`], undefined, { wordBoxes: [pair] }).passed).toBe(true);
+      expect(comparePdfWords({ body: [{ text: before }], footers: [[...after.split(' ')]] }, [`${line}\n${line}`], undefined, { wordBoxes: [pair] }).passed).toBe(false);
+      // A glyph drawn in place at the end, such as a closing dash, stays there while the arrow moves (real renders).
+      const dashed = 'For more on this topic, see the material in folder 800000-PET Topics Misc. — ➔';
+      const dashedShown = 'For more on this topic, see the material in folder 800000-PET ➔ Topics Misc. —';
+      expect(comparePdfWords({ body: [{ text: dashedShown }], footers: [null] }, [dashed], undefined, { wordBoxes: [boxes([[dashed, dashedShown]])] })).toMatchObject({ passed: true, knownGenerated: { movedGlyphs: [{ placed: dashedShown }] } });
+      // A rewritten line keeps the space at its start, which shows a break between words: "re-" then an indented
+      // "evaluate" is two words, not "re-evaluate".
+      const indented: SourceProjection = { body: [{ text: 're-evaluate Gamma ➔ Delta' }], footers: [null] };
+      const wrapBoxes = boxes([['re-', undefined, 0], ['evaluate Gamma Delta ➔', 'evaluate Gamma ➔ Delta', 1]]);
+      expect(comparePdfWords(indented, ['re-\n evaluate Gamma Delta ➔'], undefined, { wordBoxes: [wrapBoxes] })).toMatchObject({ passed: false, knownGenerated: { wrappedHyphens: [] } });
+      expect(comparePdfWords(indented, ['re-\nevaluate Gamma Delta ➔'], undefined, { wordBoxes: [wrapBoxes] })).toMatchObject({ passed: true, knownGenerated: { wrappedHyphens: [{ page: 1, words: 're- evaluate' }] } });
+      // A very long line is placed in time.
+      const long = Array(12000).fill('A').join(' ');
+      expect(comparePdfWords({ body: [{ text: `➔ ${long}` }], footers: [null] }, [`${long} ➔`], undefined, { wordBoxes: [boxes([[`${long} ➔`, `➔ ${long}`]])] }).passed).toBe(true);
+    },
+  );
   test.openspec('[SDX-MDOC-CREATE-12] a word wrapped across a page break still matches when the next page starts with its footer, and a changed word still fails')(
     'Scenario: a word wrapped across a page break still matches when the next page starts with its footer, and a changed word still fails',
     async () => {
@@ -817,6 +1012,47 @@ describeWithLibreOffice('Traceability: PDF word check with a real LibreOffice', 
       }
     },
     120_000,
+  );
+  test.openspec('[SDX-MDOC-CREATE-12] a real LibreOffice PDF with fallback-font arrows matches, and an arrow whose box moves fails')(
+    'Scenario: a real LibreOffice PDF with fallback-font arrows matches, and an arrow whose box moves fails',
+    async () => {
+      // The #1806 repro: Times New Roman has no "➔", so LibreOffice draws the arrows in a fallback font.
+      const dir = await realpath(await mkdtemp(path.join(os.tmpdir(), 'sdx-create-pdf-arrows-')));
+      try {
+        const profile = path.join(dir, 'p.json');
+        await writeFile(profile, JSON.stringify({ font: 'Times New Roman', sizePt: 12, justify: true }));
+        const text = 'For more on this topic, see the material in folder 800000-PET ➔ Topics ➔ Misc. Specific Deal Terms ➔ Damages and Limitations.';
+        const sources = {
+          body: ['---', 'title: Synthetic', 'page-numbers: true', '---', '', text, ''],
+          note: ['---', 'title: Synthetic', 'page-numbers: true', '---', '', 'Paragraph 0 refers to the share number.{% fnref id="f0" /%}', '', `{% footnote id="f0" %}${text}{% /footnote %}`, ''],
+        };
+        const pdftotext = realTools.resolve('pdftotext')!;
+        for (const [name, lines] of Object.entries(sources)) {
+          const file = path.join(dir, `${name}.mdoc`);
+          await writeFile(file, lines.join('\n'));
+          const result = await runCreateCommand([file, path.join(dir, 'out'), '--require-pdf', '--style-profile', profile]);
+          expect(result.pdf, name).toMatchObject({ status: 'passed', words: { passed: true, missing: [], unexplainedExtra: [], footnoteMismatches: [] } });
+          // Where this LibreOffice and pdftotext read the arrows at a line end, the certificate says so.
+          const rawText = execFileSync(pdftotext, ['-raw', path.join(dir, 'out', `${name}.pdf`), '-'], { encoding: 'utf8' });
+          if (!rawText.includes('800000-PET ➔')) {
+            expect((result.pdf as { words: { knownGenerated: { movedGlyphs: unknown[] } } }).words.knownGenerated.movedGlyphs.length, name).toBeGreaterThan(0);
+          }
+          // Negative control on the real render: the first arrow's box moved to the right edge of the page, so the word
+          // check reads it at the end of its line, where the source does not put it.
+          const changed: PdfRenderTools = {
+            resolve: (tool) => realTools.resolve(tool),
+            async run(command, args) {
+              const ran = await realTools.run(command, args);
+              return command === pdftotext && args.includes('-bbox') ? { ...ran, stdout: ran.stdout.replace(/xMin="[\d.]+"( yMin="[\d.]+") xMax="[\d.]+"(.*?>➔<)/u, 'xMin="590"$1 xMax="600"$2') } : ran;
+            },
+          };
+          await expect(runCreateCommand([file, path.join(dir, 'changed'), '--require-pdf', '--style-profile', profile], { renderTools: changed }), name).rejects.toMatchObject({ code: 'CREATION_PDF_WORDS_MISMATCH' });
+        }
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    },
+    180_000,
   );
   test.openspec('[SDX-MDOC-CREATE-12] a real LibreOffice PDF that breaks a page between bracketed alternatives matches, and a changed alternative fails')(
     'Scenario: a real LibreOffice PDF that breaks a page between bracketed alternatives matches, and a changed alternative fails',

@@ -45,7 +45,7 @@ export type CreateCliArgs = {
 };
 
 /** The PDF verdict as recorded: page texts are dropped, and `words` holds the word-level comparison when the PDF rendered. */
-export type RecordedPdfVerdict = Omit<PlainPdfVerdict, 'pageTexts' | 'layoutPageTexts'> & {
+export type RecordedPdfVerdict = Omit<PlainPdfVerdict, 'pageTexts' | 'layoutPageTexts' | 'wordBoxes'> & {
   words?: PdfWordComparison;
   renderCopy?: PdfRenderCopyRecord;
   /** With `{% toc page-numbers=true /%}` (#1781): each cached page number against where the PDF prints its heading. */
@@ -742,7 +742,7 @@ async function createInOutputDir(
 
 /** Drop the bulky per-page text from a PDF verdict before recording it. */
 function recordedPdf(verdict: PlainPdfVerdict, words?: PdfWordComparison, renderCopy?: PdfRenderCopyRecord, tableOfContentsPages?: TableOfContentsPagesCheck): RecordedPdfVerdict {
-  const { pageTexts: _pageTexts, layoutPageTexts: _layoutPageTexts, ...rest } = verdict;
+  const { pageTexts: _pageTexts, layoutPageTexts: _layoutPageTexts, wordBoxes: _wordBoxes, ...rest } = verdict;
   return { ...rest, ...(words ? { words } : {}), ...(renderCopy ? { renderCopy } : {}), ...(tableOfContentsPages ? { tableOfContentsPages } : {}) };
 }
 
@@ -875,7 +875,7 @@ async function createLocked(
         const cachedPages = build.lowering.tableOfContentsPages?.cached ?? undefined;
         const projection = projectSourceText(source, { reader: 'libreoffice', notes: notesOptionsOf(options), ...(profile === undefined ? {} : { profile }), ...(cachedPages ? { tableOfContentsPages: cachedPages } : {}) });
         const holders = projection.tableOfContentsPageNumbers?.holders;
-        const words = verdict.status === 'passed' ? comparePdfWords(projection, verdict.pageTexts ?? [], verdict.layoutPageTexts, holders ? { locate: holders } : {}) : undefined;
+        const words = verdict.status === 'passed' ? comparePdfWords(projection, verdict.pageTexts ?? [], verdict.layoutPageTexts, { ...(holders ? { locate: holders } : {}), ...(verdict.wordBoxes ? { wordBoxes: verdict.wordBoxes } : {}) }) : undefined;
         return { verdict, words, projection, substitutionRecord };
       };
       let round = 1;
@@ -925,7 +925,7 @@ async function createLocked(
         const misplaced = new Set(words.footnoteMismatches.filter((mismatch) => mismatch.words === undefined).map((mismatch) => mismatch.note)).size;
         const mismatch = new DocxMarkdocError(
           'CREATION_PDF_WORDS_MISMATCH',
-          `PDF text layer does not match the source word for word: ${words.missing.length} missing span(s), ${words.unexplainedExtra.length} unexplained extra span(s), ${words.footerMismatches.length} page(s) with the wrong footer, ${words.unverifiedTableHeaders.length} unverified table header(s), ${misplaced} footnote(s) out of place${noteText ? `, ${noteText} footnote text mismatch(es)` : ''}${words.alignment === 'over-budget' ? ' (too different to align)' : ''}${first ? `; first: "${first.words}" after "${first.before}"` : firstNote}.`,
+          `PDF text layer does not match the source word for word: ${words.missing.length} missing span(s), ${words.unexplainedExtra.length} unexplained extra span(s), ${words.footerMismatches.length} page(s) with the wrong footer, ${words.unverifiedTableHeaders.length} unverified table header(s), ${misplaced} footnote(s) out of place${noteText ? `, ${noteText} footnote text mismatch(es)` : ''}${words.unplacedGlyphs.length ? `, ${words.unplacedGlyphs.length} line(s) whose glyph the PDF prints elsewhere than its text reads but cannot be placed (first: "${words.unplacedGlyphs[0]!.words}" on page ${words.unplacedGlyphs[0]!.page})` : ''}${words.alignment === 'over-budget' ? ' (too different to align)' : ''}${first ? `; first: "${first.words}" after "${first.before}"` : firstNote}.`,
           pdf,
         );
         // --pdf-words warn (#1788): publish, with the mismatches listed, once every check below has passed.
