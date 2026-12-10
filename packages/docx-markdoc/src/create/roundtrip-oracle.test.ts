@@ -533,6 +533,14 @@ describe('Traceability: independent round-trip oracle for created documents', ()
       // shape for #1819: a 6 pt "Beta" after a 12 pt "Alpha+"); spaced, beside a smaller word still on the row, it moves.
       expect(comparePdfWords(rowSource('Alpha + Beta'), ['Alpha Beta +'], undefined, { wordBoxes: [[at('Alpha', 72, 102.684, 83.384, 94.484), at('Beta', 160, 172.342, 89.09, 94.49), at('+', 103.856, 110.864, 83.384, 94.484)]] }).passed).toBe(false);
       expect(comparePdfWords(rowSource('Alpha + Beta'), ['Alpha Beta +'], undefined, { wordBoxes: [[at('Alpha', 72, 102.684, 83.384, 94.484), at('Beta', 160, 172.342, 86, 94.49), at('+', 106, 113, 83.384, 94.484)]] }).passed).toBe(true);
+      // A glyph its box shows before the line's last word but that cannot be placed (here touching "Alpha") fails as
+      // unplaced, even against a source that has it where the raw text reads it (review shape for #1819).
+      const attached = comparePdfWords(rowSource('Alpha Beta +'), ['Alpha Beta +'], undefined, { wordBoxes: [[at('Alpha', 72, 102.684, 83.384, 94.484), at('Beta', 160, 184.684, 83.384, 94.484), at('+', 102.684, 109.692, 83.384, 94.484)]] });
+      expect(attached).toMatchObject({ passed: false, unplacedGlyphs: [{ page: 1, words: 'Alpha Beta +' }] });
+      // A raw word read whole over several boxes (a justified line exported without space glyphs, as in real
+      // LibreOffice renders) stays one word: the glyph moves around it, and the word is compared as the raw text reads
+      // it, as on main.
+      expect(comparePdfWords(rowSource('AlphaBeta + Gamma'), ['AlphaBeta Gamma +'], undefined, { wordBoxes: [[at('Alpha', 0, 30), at('Beta', 33, 60), at('Gamma', 120, 150), at('+', 100, 106)]] })).toMatchObject({ passed: true, knownGenerated: { movedGlyphs: [{ placed: 'AlphaBeta + Gamma' }] } });
       // Many trailing glyphs are placed in time.
       const many = Array.from({ length: 4000 }, (_, at) => `w${at}`);
       const manyBoxes = [...many.map((word, at) => ({ word, xMin: at * 20, xMax: at * 20 + 8, yMin: 0, yMax: 12 })), ...many.map((_, at) => ({ word: '+', xMin: at * 20 + 10, xMax: at * 20 + 16, yMin: 0, yMax: 12 }))];

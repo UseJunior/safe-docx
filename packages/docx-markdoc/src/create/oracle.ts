@@ -1269,6 +1269,12 @@ export type PdfWordComparison = {
   /** Header-shaped text at a page head that is neither a repetition of a continuing table nor that table's own header row. */
   unverifiedTableHeaders: Array<{ page: number; words: string; reason: string }>;
   /**
+   * Raw lines whose trailing glyphs (no letter or digit) their own boxes show before the line's last other word, but
+   * that cannot be read as the page shows them (touching or overlapping a word, off the row, and so on; see
+   * `knownGenerated.movedGlyphs`). The order of their words cannot be checked, so the comparison fails.
+   */
+  unplacedGlyphs: Array<{ page: number; words: string }>;
+  /**
    * Footnotes whose text is not where the page foot areas put it: missing or out of order (`page` is
    * where the search stopped), or a note that starts on a different page from its reference mark.
    */
@@ -1480,7 +1486,7 @@ export const PDF_WORD_LIMITATIONS =
   'The text layer is read with pdftotext -raw (content-stream order; LibreOffice writes each page\'s footer first, then the body in document order, except that a table row split across pages comes out as each cell\'s fragment on each page; such a row is read back in cell order only when its words partition exactly into those fragments, every cell starting on the first page, and the pages after the first stay pinned to that row and its section). ' +
   'List labels are expected words, and so is each footnote number, joined to the text around its reference (LibreOffice sets it as a superscript with no space). pdftotext can break such a word right after the number when text follows it on the baseline ("Closing1 ." for "Closing1."); such a word, and any word spelled like it or like a run of its pieces, is compared on both sides as pieces broken after its numbers, and then each must come out as pdftotext can print it: a word holding the numbers whole or broken only there, into consecutive tokens on one page; any other such word whole. A word holding a footnote number in a table row split across pages must come out whole, or the row is not read back. Footnote text is read from the foot of each page, after the body: the rest of a note continued from the page before, then each note that starts there (its number, then its text); read in page order these areas must spell every note exactly once and in order (a note word wrapped inside one page\'s area is rejoined as a body word is, see below, but one wrapped from a page\'s area onto the next page\'s fails), and each note must start on the page holding its reference (for a table row split across pages, the page where the mark is printed), or be set whole on the page right after it, its number and all of its text in that page\'s area (LibreOffice can move a note whose reference sits in a page\'s last lines; Word keeps the first line on the reference\'s page); such a note is listed as deferred, and a note on an earlier page, two or more pages later, or running on past the next page fails. A page holding nothing but footnote text (the rest of a continued note, or a note set whole after the page holding its reference) belongs to the content before it and must show that section\'s footer and continue its page numbering. A repeated table header is expected without its footnote numbers, as LibreOffice draws it. ' +
   'Every page break is explained from the source: the checker searches for where each page can start between the source words around it (including inside wordless content such as empty table rows), and a start fixes what the page must show first, namely its section\'s footer and page number, the table header LibreOffice repeats when a table continues across the break, and the source words at the top of the page. Sections start on new pages. ' +
-  'A glyph the font lacks (such as "➔" in Times New Roman) is drawn in a fallback font as a run of its own after the rest of its line, so the raw text reads it at the line\'s end. pdftotext -raw -bbox gives each raw word\'s box; a raw line that holds a word with a letter or digit and ends in one or more tokens with none is read with each of those tokens among the line\'s other words by the centre of its box, when the page\'s boxes spell its raw words in order (a word glued to its footnote number taking both boxes), the other words run left to right without overlapping, and each such token has a box of its own, stands on their row (its vertical middle, like each of theirs, within the height all of them span) and overlaps none of them nor another such token (by more than 0.5 pt or half the narrower box, or at the same left edge), and leaves a gap of at least an eighth of the taller box beside it on each side where it lands (the other words keep their order); the line keeps any space at either end, and the rewritten lines are listed in knownGenerated.movedGlyphs. Every other line is read as is, so a glyph whose box stands elsewhere than the source puts it fails; rows stay in their raw order; without boxes for every page, every line is read as is. A glyph drawn within a table cell that is not the row\'s last (the raw line then ends in the next cell\'s words) is not recovered, and such a correct page can fail. ' +
+  'A glyph the font lacks (such as "➔" in Times New Roman) is drawn in a fallback font as a run of its own after the rest of its line, so the raw text reads it at the line\'s end. pdftotext -raw -bbox gives each raw word\'s box; a raw line that holds a word with a letter or digit and ends in one or more tokens with none is read with each of those tokens among the line\'s other words by the centre of its box, when the page\'s boxes spell its raw words in order (a word glued to its footnote number taking both boxes), the other words run left to right without overlapping, and each such token has a box of its own, stands on their row (its vertical middle, like each of theirs, within the height all of them span) and overlaps none of them nor another such token (by more than 0.5 pt or half the narrower box, or at the same left edge), and leaves a gap of at least an eighth of the taller box beside it on each side where it lands (the other words keep their order); the line keeps any space at either end, and the rewritten lines are listed in knownGenerated.movedGlyphs. A line whose trailing glyph\'s box stands before its last other word, on that word\'s row, but that cannot be read so (touching or overlapping a word, and so on) is listed in unplacedGlyphs and fails. Every other line is read as is, so a glyph whose box stands elsewhere than the source puts it fails; rows stay in their raw order; without boxes for every page, every line is read as is. A glyph drawn within a table cell that is not the row\'s last (the raw line then ends in the next cell\'s words) is not recovered, and such a correct page can fail. ' +
   'A justified line that LibreOffice exported without space glyphs reads back as one token. Such a token is split back into words only when it spells, character for character, a run of two or more consecutive source words and that is its one reading which the pdftotext -layout text of the same page (word boundaries by glyph position) shows more often than the raw text does, each split needing an occurrence of its own; without layout text, or with a different page count, nothing is split. The evidence is counted per page rather than tied to the line\'s position, so a changed run-together line passes only if the page\'s layout text shows the source reading in a place the raw text does not, which another run-together line that alignment placed as a single source word could supply. ' +
   'A source word holding a dash (Unicode Pd, as in "re-evaluate") can wrap right after the dash, so that one raw line ends with "re-" and the next starts with "evaluate". Such tokens are rejoined only when they are consecutive in the body (not in a table row read back across pages, and not compared as pieces), on one page or across a page break: the last word of one page\'s body, then the first word of the next page\'s body, past that page\'s footer region and with no repeated table header there, and only for a source word that holds no footnote number and whose neighbouring source words are in its own section, which the repeated comparison must then match the joined word to (the joined word counts on the page where it starts, and the next page then starts with the word after it), every one but the last ends in a dash and is the last word of its raw line, and, within one maximal run of alignment operations that are not matches (including a run at the start or end of the text), none of them was placed and a missing source word is exactly their concatenation; each missing word is used once, and the whole comparison is then repeated on the rejoined words. The same holds for a word that wraps right before an opening parenthesis ("1.02(b)" ending one line, "(i)." starting the next, for the cross-reference "1.02(b)(i).") or bracket ("[Alpha]" ending one line or page, "[the" starting the next, for the adjacent alternatives "[Alpha][the Beta Company]"), and for a word that opens with a quotation mark and wraps right after it (a lone straight or curly opening quotation mark ending one line or page and Lookback starting the next, for the source word \"Lookback in a defined term). A piece other than the last that is followed by a space before its line ends is not a wrap, and on one page neither is one whose next piece follows a blank line or a space at the start of its line. A straight quotation mark looks the same opening or closing, so it is taken by its spelling and position alone, like the other wraps. A dash followed by a space on one line, and a dash at a line end whose joined form is not the missing source word, are not rejoined and fail; so do a word holding a footnote number, or starting or ending a section or the text, that wraps across a page break, and a page holding nothing but the last piece of a word wrapped onto it. So does a wrap whose fragment the first alignment matched to a neighbouring source word spelled the same ("re-" then "evaluate" for the source words "re-evaluate evaluate"), because only unplaced tokens are rejoined. The raw text cannot tell such a wrap from a line break after the dash, just as no line break between words is checked; pdftotext -raw shows no gap between paragraphs either, so a word split across two paragraphs right after a dash also reads as a wrap, in the body or in a note (the paragraphs themselves are checked against the source in the DOCX, from which the PDF is rendered). The raw text does not show where a page\'s body ends and its footnote area begins either, so a word that ends the body and also opens a continued note reads the same whether it is printed once in each or twice in the body with the note missing it, whole or wrapped. In a footnote area, where the note words are matched in order rather than aligned, a token that differs from the note word it must spell is joined with the tokens after it in that area when each piece but the last ends its raw line and continues the word by the same rule (a dash, an opening parenthesis or bracket next, or a lone opening quotation mark) and the pieces spell exactly that note word; a token equal to its note word is never joined. A join never crosses a page break, so a note word wrapped from one page\'s area onto the next fails. Each page\'s area is read first as the longest such suffix; a page\'s last body words can spell the words its area continues with (exactly or wrapped), and that suffix then takes them, so when the comparison fails it is repeated, breadth first and up to 16 readings in all: with no join in any footnote area, then with one page\'s area at another start that also spells to the page end and opens a raw line (LibreOffice sets the area below the body), or empty, then with such starts on two pages, and so on, trying first the pages nearest at or before the first page with unexplained extra words in the first reading and then the pages after it in page order (all pages in page order when there are none); a repeat counts only if it passes, so a PDF that needs more readings still fails. ' +
   'Two observed LibreOffice behaviours are assumed: a header row is never left alone at a page bottom (it stays with the first body row), and a table\'s last row can spill its empty remainder onto the next page, repeating the header there. ' +
@@ -1543,7 +1549,7 @@ export function comparePdfWords(
   // body word the alignment places or as a note word in order, and runs every check.
   type Found = { ambiguous?: Array<{ page: number; starts: number }> };
   const restored = restoreMovedGlyphs(pageTexts, options.wordBoxes);
-  const inner = { ...options, movedGlyphs: restored.moved };
+  const inner = { ...options, movedGlyphs: restored.moved, unplacedGlyphs: restored.unplaced };
   const read = (choice: ReadonlyMap<number, number>, joins: boolean, found: Found) => comparePdfWordsOnce(source, restored.pageTexts, layoutTexts, inner, choice, joins, found);
   const first: Found = {};
   const result = read(new Map(), true, first);
@@ -1588,25 +1594,29 @@ const extraPagesOf = new WeakMap<PdfWordComparison, number[]>();
  * (sharing more than the 0.5 pt slack, or more than half the narrower box, or starting at the same point), leaves
  * a gap of at least an eighth of the taller box beside it to the words or glyphs on each side where it lands (a space;
  * a glyph touching a word belongs to it), and that changes the line's order. The other words keep their order; the trailing tokens go in
- * among them by the centres of their boxes. The line keeps the space at either end. Every other
+ * among them by the centres of their boxes. A line whose trailing glyph's box stands before the centre of its last other
+ * word, on that word's row, but that cannot be read so, is returned in `unplaced`: its order cannot be checked. The line keeps the space at either end. Every other
  * line is read as is, so a glyph whose box stands elsewhere than the source puts it fails, and rows stay in their
  * raw order. Without boxes for every page, every line is read as is.
  */
 function restoreMovedGlyphs(pageTexts: readonly string[], wordBoxes: ReadonlyArray<readonly PdfWordBox[]> | undefined): {
   pageTexts: readonly string[];
   moved: PdfWordComparison['knownGenerated']['movedGlyphs'];
+  unplaced: PdfWordComparison['unplacedGlyphs'];
 } {
-  if (!wordBoxes || wordBoxes.length !== pageTexts.length) return { pageTexts, moved: [] };
+  if (!wordBoxes || wordBoxes.length !== pageTexts.length) return { pageTexts, moved: [], unplaced: [] };
   const words = (text: string) => text.normalize('NFKC').split(/[\s ]+/u).filter(Boolean);
   // A box's edges may touch its neighbour's: a tolerance in points.
   const SLACK = 0.5;
   const moved: PdfWordComparison['knownGenerated']['movedGlyphs'] = [];
+  const unplaced: PdfWordComparison['unplacedGlyphs'] = [];
   const restored = pageTexts.map((text, page) => {
     const lines = text.split('\n');
     const lineTokens = lines.map(words);
     // Each raw word's box: the box of the -bbox word that spells it, or the boxes of consecutive ones that spell it
-    // together (-raw glues a footnote number to the word before it; -bbox gives it its own box). Any other difference
-    // leaves the page as read.
+    // together (-raw glues a footnote number to the word before it, and reads a justified line LibreOffice exported
+    // without space glyphs as one token, where -bbox gives each word its own box). Any other difference leaves the
+    // page as read.
     const all = lineTokens.flat();
     const boxes: PdfWordBox[] = [];
     // How many -bbox words each raw word took (a glyph that took more than one is never moved), and the height of
@@ -1642,6 +1652,14 @@ function restoreMovedGlyphs(pageTexts: readonly string[], wordBoxes: ReadonlyArr
       if (ownParts.slice(tail).some((count) => count !== 1)) return line;
       const head = own.slice(0, tail);
       const centre = (box: PdfWordBox) => (box.xMin + box.xMax) / 2;
+      // Whether the page shows a trailing glyph before the line's last other word, on that word's row: then the line
+      // as read is not what the page shows, and a line that cannot be read as the page shows it cannot be checked.
+      const lastRow = ownRows[tail - 1]!;
+      const shownEarlier = own.slice(tail).some((box) => centre(box) < centre(head[tail - 1]!) && (box.yMin + box.yMax) / 2 >= lastRow[0] && (box.yMin + box.yMax) / 2 <= lastRow[1]);
+      const asRead = () => {
+        if (shownEarlier) unplaced.push({ page: page + 1, words: tokens.join(' ') });
+        return line;
+      };
       // Two boxes overlap when they share more than the slack, or more than half the narrower one (a glyph can be
       // narrower than the slack), or start at the same point.
       const overlaps = (a: PdfWordBox, b: PdfWordBox) => Math.min(a.xMax, b.xMax) - Math.max(a.xMin, b.xMin) > Math.min(SLACK, (Math.min(a.xMax - a.xMin, b.xMax - b.xMin)) / 2)
@@ -1659,13 +1677,13 @@ function restoreMovedGlyphs(pageTexts: readonly string[], wordBoxes: ReadonlyArr
       };
       // The other words run left to right without overlapping, so a glyph clear of its two neighbours at its place
       // is clear of all of them.
-      if (head.some((box, at) => at > 0 && (box.xMin < head[at - 1]!.xMin || centre(box) <= centre(head[at - 1]!))) || !apart(head)) return line;
+      if (head.some((box, at) => at > 0 && (box.xMin < head[at - 1]!.xMin || centre(box) <= centre(head[at - 1]!))) || !apart(head)) return asRead();
       // The line's row: the height every one of the other words spans (each word's own box, not a footnote number
       // glued to it); none means they do not stand on one row.
       const top = Math.max(...ownRows.slice(0, tail).map(([yMin]) => yMin));
       const bottom = Math.min(...ownRows.slice(0, tail).map(([, yMax]) => yMax));
       // One printed row: every word's own vertical middle lies within that common height, as the glyph's must.
-      if (top > bottom || ownRows.slice(0, tail).some(([yMin, yMax]) => (yMin + yMax) / 2 < top || (yMin + yMax) / 2 > bottom)) return line;
+      if (top > bottom || ownRows.slice(0, tail).some(([yMin, yMax]) => (yMin + yMax) / 2 < top || (yMin + yMax) / 2 > bottom)) return asRead();
       // Each trailing token's place among the other words: how many of their boxes have their centre left of its
       // centre (the centres rise, so a binary search finds it), and it must overlap neither neighbour there.
       const placeOf = (box: PdfWordBox) => {
@@ -1681,10 +1699,10 @@ function restoreMovedGlyphs(pageTexts: readonly string[], wordBoxes: ReadonlyArr
       const trailing = own.slice(tail).map((box, at) => ({ token: tokens[tail + at]!, box, place: placeOf(box) }));
       for (const { box, place } of trailing) {
         const middle = (box.yMin + box.yMax) / 2;
-        if (middle < top || middle > bottom) return line;
-        if ((place > 0 && overlaps(box, head[place - 1]!)) || (place < head.length && overlaps(box, head[place]!))) return line;
+        if (middle < top || middle > bottom) return asRead();
+        if ((place > 0 && overlaps(box, head[place - 1]!)) || (place < head.length && overlaps(box, head[place]!))) return asRead();
       }
-      if (!apart([...trailing].map((item) => item.box).sort((a, b) => a.xMin - b.xMin))) return line;
+      if (!apart([...trailing].map((item) => item.box).sort((a, b) => a.xMin - b.xMin))) return asRead();
       // The other words keep their order; each trailing token goes in at its place, those at one place by centre.
       const queue = [...trailing].sort((a, b) => a.place - b.place || centre(a.box) - centre(b.box));
       const out: Array<{ token: string; box: PdfWordBox; glyph: boolean; height: number }> = [];
@@ -1700,7 +1718,7 @@ function restoreMovedGlyphs(pageTexts: readonly string[], wordBoxes: ReadonlyArr
       // the taller of the two boxes beside the gap (a word by its own box), as a space does. A glyph touching a word
       // is part of that word, which the raw text does not show, so the line is read as is.
       const spaced = (left: (typeof out)[number], right: (typeof out)[number]) => right.box.xMin - left.box.xMax >= Math.max(left.height, right.height) / 8;
-      if (out.some((item, at) => item.glyph && ((at > 0 && !spaced(out[at - 1]!, item)) || (at < out.length - 1 && !spaced(item, out[at + 1]!))))) return line;
+      if (out.some((item, at) => item.glyph && ((at > 0 && !spaced(out[at - 1]!, item)) || (at < out.length - 1 && !spaced(item, out[at + 1]!))))) return asRead();
       const placed = out.map((item) => item.token).join(' ');
       if (placed === tokens.join(' ')) return line;
       moved.push({ page: page + 1, words: tokens.join(' '), placed });
@@ -1709,7 +1727,7 @@ function restoreMovedGlyphs(pageTexts: readonly string[], wordBoxes: ReadonlyArr
       return `${lead}${placed}${/[\s ]$/u.test(line) ? ' ' : ''}`;
     }).join('\n');
   });
-  return { pageTexts: restored, moved };
+  return { pageTexts: restored, moved, unplaced };
 }
 
 
@@ -1725,7 +1743,7 @@ function comparePdfWordsOnce(
   source: SourceProjection,
   pageTexts: readonly string[],
   layoutTexts: readonly string[] | undefined,
-  options: { locate?: readonly number[]; movedGlyphs?: PdfWordComparison['knownGenerated']['movedGlyphs'] },
+  options: { locate?: readonly number[]; movedGlyphs?: PdfWordComparison['knownGenerated']['movedGlyphs']; unplacedGlyphs?: PdfWordComparison['unplacedGlyphs'] },
   choice: ReadonlyMap<number, number>,
   noteJoins: boolean,
   found: { ambiguous?: Array<{ page: number; starts: number }> },
@@ -2486,7 +2504,7 @@ function comparePdfWordsOnce(
     const missingSpans = groupSpans([...missing].sort((a, b) => a - b), expected.map((token) => token.word), expectedGlued);
     const unexplainedExtra = groupSpans(extraIdx, pdf.map((token) => token.word), pdf.map((token) => (token.piece?.at ?? 0) > 0));
     const result: PdfWordComparison = {
-      passed: ops !== null && missingSpans.length === 0 && unexplainedExtra.length === 0 && footerMismatches.length === 0 && unverifiedTableHeaders.length === 0 && footnoteMismatches.length === 0,
+      passed: ops !== null && missingSpans.length === 0 && unexplainedExtra.length === 0 && footerMismatches.length === 0 && unverifiedTableHeaders.length === 0 && footnoteMismatches.length === 0 && (options.unplacedGlyphs ?? []).length === 0,
       normalization: leaderAfterToken.size || leaderBeforeToken.size ? `${PDF_WORD_NORMALIZATION} ${PDF_LEADER_NORMALIZATION}` : PDF_WORD_NORMALIZATION,
       alignment: ops ? 'complete' : 'over-budget',
       expectedWords: sourceWords,
@@ -2495,6 +2513,7 @@ function comparePdfWordsOnce(
       unexplainedExtra,
       footerMismatches,
       unverifiedTableHeaders,
+      unplacedGlyphs: options.unplacedGlyphs ?? [],
       footnoteMismatches,
       knownGenerated: {
         footnoteAreas: areas.map((area) => area.join(' ')),
