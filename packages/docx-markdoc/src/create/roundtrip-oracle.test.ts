@@ -562,6 +562,11 @@ describe('Traceability: independent round-trip oracle for created documents', ()
       const covered: SourceProjection = { body: [{ text: 'Start End' }, { text: 'Alpha + Beta' }], footers: [null] };
       expect(comparePdfWords(covered, ['Start End\nAlpha Beta +'], undefined, { wordBoxes: [[at('Start', 72, 102, 14.284, 25.384), at('End', 110, 130, 14.284, 25.384), at('Alpha', 72, 102.684, 25.384, 36.484), at('Beta', 160, 184.684, 25.384, 36.484), at('+', 113, 129.688, 15.2, 36.448)]] })).toMatchObject({ passed: false, unplacedGlyphs: [{ words: 'Alpha Beta +' }] });
       expect(comparePdfWords(covered, ['Start End\nAlpha Beta +'], undefined, { wordBoxes: [[at('Start', 72, 102, 14.284, 25.384), at('End', 110, 130, 14.284, 25.384), at('Alpha', 72, 102.684, 25.384, 36.484), at('Beta', 160, 184.684, 25.384, 36.484), at('+', 140, 147, 25.384, 36.484)]] })).toMatchObject({ passed: true, knownGenerated: { movedGlyphs: [{ placed: 'Alpha + Beta' }] } });
+      // ...and one whose glyph is nearer another line's row than its own, sitting in that row's gap (review shape for
+      // #1819), while a glyph on its own row moves.
+      const closeRows: SourceProjection = { body: [{ text: 'Alpha ➔ Beta' }, { text: 'Gamma Delta' }], footers: [null] };
+      expect(comparePdfWords(closeRows, ['Alpha Beta ➔\nGamma Delta'], undefined, { wordBoxes: [[at('Alpha', 0, 30, 10, 40), at('Beta', 60, 90, 10, 40), at('➔', 40, 50, 32, 44), at('Gamma', 0, 30, 32, 44), at('Delta', 60, 90, 32, 44)]] })).toMatchObject({ passed: false, unplacedGlyphs: [{ words: 'Alpha Beta ➔' }] });
+      expect(comparePdfWords(closeRows, ['Alpha Beta ➔\nGamma Delta'], undefined, { wordBoxes: [[at('Alpha', 0, 30, 10, 40), at('Beta', 60, 90, 10, 40), at('➔', 40, 50, 15, 35), at('Gamma', 0, 30, 32, 44), at('Delta', 60, 90, 32, 44)]] })).toMatchObject({ passed: true, knownGenerated: { movedGlyphs: [{ placed: 'Alpha ➔ Beta' }] } });
       // A raw word read whole over several boxes (a justified line exported without space glyphs, as in real
       // LibreOffice renders) stays one word: the glyph moves around it, and the word is compared as the raw text reads
       // it, as on main.
