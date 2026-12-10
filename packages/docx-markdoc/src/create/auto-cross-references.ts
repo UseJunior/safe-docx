@@ -181,7 +181,7 @@ const NON_DOCUMENT_RE = new RegExp(String.raw`(?:which|whom|us|you|WHICH|WHOM)` 
  * parenthetical title and a word sharing the qualifier ("(Defaults) of the Credit Agreement", ", both of the Code"),
  * or "thereof" follows it. After a sharing word, "of" and a pronoun or the parties name no document: the sharing
  * word starts a clause of its own ("Sections 2.06 and 10.13, each of the Parties hereby agrees", #1824), unless
- * `readsClauses` is false (the text names a document, {@link DOCUMENT_NOUN_RE}), when any "of" after it does.
+ * `readsClauses` is false (the text names a document, {@link namesDocument}), when any "of" after it does.
  */
 function namesOtherDocument(text: string, at: number, readsClauses = true): boolean {
   let end = at + (sticky(PARENTHETICAL_RE, text, at)?.length ?? 0);
@@ -225,8 +225,10 @@ function joinsSingularList(first: string, next: FoundNumber, text: string, separ
  * known to end a citation, not of units, and a wrong link is worse than text. Linear: one run of spaces, fixed words.
  * An auxiliary verb ("shall", "is", "may") is not among them: the number may be the subject of a clause of its own
  * ("determined under Section 2.01 or 2.02 shall apply as the default multiplier").
+ * A comma counts only before a number or a connective ("as", "except", "subject", "and", …): "Section 2.01 or 2.02, if
+ * no multiplier is specified" may give 2.02 as a value. A semicolon, like a full stop, ends the clause.
  */
-const LIST_MEMBER_END_RE = /[ \t\u00A0]*(?:[,;](?![\p{L}\p{M}\p{N}])|[:.)\]](?![\p{L}\p{M}\p{N}]|[ \t\n\u00A0]*\p{N})|$)|[ \t\n\u00A0]+(?:and|or|nor|of|except|unless|subject|provided|notwithstanding|applies|apply|hereof|herein|hereunder|hereto|above|below|that|which|provides|requires|states|sets|governs|controls)(?![\p{L}\p{M}\p{N}])/uy;
+const LIST_MEMBER_END_RE = /[ \t\u00A0]*(?:;(?![\p{L}\p{M}\p{N}])|,(?=[ \t\n\u00A0]+(?:\p{N}|(?:as|except|subject|provided|notwithstanding|unless|and|or|nor)(?![\p{L}\p{M}\p{N}])))|[:.)\]](?![\p{L}\p{M}\p{N}]|[ \t\n\u00A0]*\p{N})|$)|[ \t\n\u00A0]+(?:and|or|nor|of|except|unless|subject|provided|notwithstanding|applies|apply|hereof|herein|hereunder|hereto|above|below|that|which|provides|requires|states|sets|governs|controls)(?![\p{L}\p{M}\p{N}])/uy;
 
 /**
  * The words that may stand around a reference inside a parenthetical read into (#1824): qualifiers ("other than",
@@ -248,7 +250,7 @@ const QUALIFIER_WORDS = new Set(['other', 'than', 'subject', 'to', 'see', 'also'
  * side). A word in capitals of two letters or more that is not a
  * Roman numeral, a reference word or a short function word counts too ("the MSA", "the CREDIT FACILITY").
  */
-const DOCUMENT_NOUN_RE = /(?<![\p{L}\p{M}\p{N}_])(?<!(?<![\p{L}\p{M}\p{N}_])(?:[Tt]his|THIS)[ \t\n\u00A0]+)(?:(?:[Aa]greements?|AGREEMENTS?|[Cc]ontracts?|CONTRACTS?|[Ii]ndentures?|INDENTURES?|[Ss]tatutes?|STATUTES?|[Rr]egulations?|REGULATIONS?|[Ll]eases?|LEASES?|[Cc]harters?|CHARTERS?|[Bb]ylaws|BYLAWS|[Ff]acilit(?:y|ies)|FACILIT(?:Y|IES)|[Tt]reat(?:y|ies)|TREAT(?:Y|IES))|(?:Documents?|DOCUMENTS?|Instruments?|INSTRUMENTS?|Deeds?|DEEDS?|Polic(?:y|ies)|POLIC(?:Y|IES)|Certificates?|CERTIFICATES?|Amendments?|AMENDMENTS?|Conventions?|CONVENTIONS?|Guidelines?|GUIDELINES?|Protocols?|PROTOCOLS?|Acts?|ACTS?|Codes?|CODES?|Plans?|PLANS?|Notes|NOTES|Terms|TERMS|Conditions|CONDITIONS|Rules|RULES|Standards|STANDARDS|Specifications?|SPECIFICATIONS?|Exhibits?|Annex(?:es)?|Appendix|Appendices|Attachments?|Addend(?:um|a)|Riders?|Supplements?|Letters?|Memorand(?:um|a)|Rule|Title|Statements?|Orders?|Notices?|Schedules?|SCHEDULES?)|(?!(?:[IVXLC]+|SECTIONS?|ARTICLES?|SCHEDULES?|AND|OR|NOR|THE|OF|TO|IN|ON|AT|BY|FOR|AS|IS|ARE|BE|NO|NOT|ANY|ALL|EACH|THIS|THAT|SUCH|WITH|FROM|HEREOF|HEREIN|HERETO|HEREUNDER)(?![\p{L}\p{M}\p{N}]))\p{Lu}{2,})(?![\p{L}\p{M}\p{N}])/u;
+const DOCUMENT_NOUN_RE = /(?<![\p{L}\p{M}\p{N}_])(?<!(?<![\p{L}\p{M}\p{N}_])(?:[Tt]his|THIS)[ \t\n\u00A0]+)(?:(?:[Aa]greements?|AGREEMENTS?|[Cc]ontracts?|CONTRACTS?|[Ii]ndentures?|INDENTURES?|[Ss]tatutes?|STATUTES?|[Rr]egulations?|REGULATIONS?|[Ll]eases?|LEASES?|[Cc]harters?|CHARTERS?|[Bb]ylaws|BYLAWS|[Ff]acilit(?:y|ies)|FACILIT(?:Y|IES)|[Tt]reat(?:y|ies)|TREAT(?:Y|IES))|(?:Documents?|DOCUMENTS?|Instruments?|INSTRUMENTS?|Deeds?|DEEDS?|Polic(?:y|ies)|POLIC(?:Y|IES)|Certificates?|CERTIFICATES?|Amendments?|AMENDMENTS?|Conventions?|CONVENTIONS?|Guidelines?|GUIDELINES?|Protocols?|PROTOCOLS?|Acts?|ACTS?|Codes?|CODES?|Plans?|PLANS?|Notes|NOTES|Terms|TERMS|Conditions|CONDITIONS|Rules|RULES|Standards|STANDARDS|Specifications?|SPECIFICATIONS?|Exhibits?|Annex(?:es)?|Appendix|Appendices|Attachments?|Addend(?:um|a)|Riders?|Supplements?|Letters?|Memorand(?:um|a)|Rule|Title|Statements?|Orders?|Notices?|Schedules?|SCHEDULES?|Debentures?|Guarant(?:ee|ees|y|ies)|Confirmations?|Bonds?|Mortgages?|Pledges?|Licen[cs]es?|Permits?|Ordinances?|Directives?|Decrees?|Judgments?|Awards?|Prospectus(?:es)?|Invoices?|Reports?|Forms?|Warrants?|Waivers?|Consents?|Resolutions?)|(?!(?:[IVXLC]+|SECTIONS?|ARTICLES?|SCHEDULES?|AND|OR|NOR|THE|OF|TO|IN|ON|AT|BY|FOR|AS|IS|ARE|BE|NO|NOT|ANY|ALL|EACH|THIS|THAT|SUCH|WITH|FROM|HEREOF|HEREIN|HERETO|HEREUNDER)(?![\p{L}\p{M}\p{N}]))\p{Lu}{2,})(?![\p{L}\p{M}\p{N}])/u;
 
 /** A run of spaces and punctuation, or a word, in a parenthetical; anything else (a digit, a quote) ends the read. */
 const QUALIFIER_TOKEN_RE = /[ \t\n\u00A0,;:()]+|([\p{L}\p{M}]+)/uy;
@@ -282,11 +284,45 @@ function parenthesisDepths(text: string): Int32Array {
 }
 
 
+/** A word, for {@link namesDocument}. */
+const NAME_WORD_RE = /[\p{L}\p{M}][\p{L}\p{M}'\u2019-]*/gu;
+/** Capitalised words that do not make a name: function words, reference words and Roman numerals. */
+const NOT_NAME_WORD_RE = /^(?:The|THE|This|THIS|That|These|Those|Each|EACH|Any|ANY|All|ALL|Such|SUCH|A|An|AN|In|IN|Under|UNDER|If|IF|On|At|By|BY|For|FOR|Of|OF|To|TO|And|AND|Or|OR|Nor|With|From|As|AS|No|NO|Not|NOT|Upon|Unless|Except|Subject|Notwithstanding|Provided|Pursuant|Without|Within|Other|Than|See|Including|Excluding|Sections?|SECTIONS?|Articles?|ARTICLES?|[IVXLC]+)$/u;
+
 /**
- * The inline runs whose context names a document (#1824), so they are read as if they named it: each list whose
- * lead-in, the paragraph or item text just before it, names one ("The following provisions of the Credit Agreement
- * survive termination:"), and every block under a heading that names one, or under a heading above that heading
- * ("### Section 3.02 Provisions of the Credit Agreement"); the title, a first-level heading, names this document.
+ * Whether a text names a document other than this one (#1824): a document noun ({@link DOCUMENT_NOUN_RE}), or a name of
+ * two capitalised words or more in a row, function words, reference words and Roman numerals aside, not after "this"
+ * ("the Credit Agreement", "the Master Confirmation", "the Side Letter"). Most such names are titles; a name that is not
+ * one ("the Purchase Price") only leaves the text as it was read before #1824, the safe side. Only the text itself is
+ * read this way: headings ("Further Assurances") and the rest of a section are read for document nouns alone.
+ */
+function namesDocument(text: string): boolean {
+  if (DOCUMENT_NOUN_RE.test(text)) return true;
+  let run = 0;
+  let previousEnd = -1;
+  let afterThis = false;
+  for (const match of text.matchAll(NAME_WORD_RE)) {
+    const word = match[0];
+    const joined = previousEnd >= 0 && /^[ \t\u00A0]+$/u.test(text.slice(previousEnd, match.index));
+    const name = /^\p{Lu}/u.test(word) && !NOT_NAME_WORD_RE.test(word);
+    if (!name || !joined) run = 0;
+    if (name) {
+      if (run === 0) afterThis = /(?:^|[^\p{L}])(?:this|This|THIS)[ \t\u00A0]+$/u.test(text.slice(Math.max(0, match.index - 6), match.index));
+      run += 1;
+      if (run >= 2 && !afterThis) return true;
+    }
+    previousEnd = match.index + word.length;
+  }
+  return false;
+}
+
+/**
+ * The inline runs whose context names a document (#1824), so they are read as if they named it. A block in which a
+ * document noun ({@link DOCUMENT_NOUN_RE}) appears leads every later block beside it, up to the next heading ("The
+ * following provisions of the Credit Agreement survive termination." before the paragraphs or list it governs); a
+ * heading in which one appears, or one above it, leads every block under it ("### Section 3.02 Provisions of the
+ * Credit Agreement"). Blocks before the one that names a document are read as they were. The title, a first-level
+ * heading, names this document.
  */
 function inlinesLedByDocument(document: MarkdocNode): Set<MarkdocNode> {
   const led = new Set<MarkdocNode>();
@@ -295,30 +331,19 @@ function inlinesLedByDocument(document: MarkdocNode): Set<MarkdocNode> {
   // Whether the heading of each level now open names a document; a heading closes every deeper one.
   const headings: boolean[] = [];
   const visit = (node: MarkdocNode): void => {
-    // A paragraph that ends with a colon and names a document leads into every block after it up to the next heading
-    // ("The following provisions of the Credit Agreement survive termination:").
     let ledIn = false;
-    node.children.forEach((child, at) => {
-      if (child.type === 'heading') ledIn = false;
-      else if (ledIn) for (const inline of inlinesOf(child)) led.add(inline);
-      if (child.type === 'paragraph') {
-        const text = textOf(child).trimEnd();
-        if (text.endsWith(':') && DOCUMENT_NOUN_RE.test(text)) ledIn = true;
-      }
+    for (const child of node.children) {
       if (child.type === 'heading') {
+        ledIn = false;
         const level = Number(child.attributes.level) || 1;
         headings.length = level;
-        // The title ("# Asset Purchase Agreement") names this document.
         headings[level - 1] = level > 1 && DOCUMENT_NOUN_RE.test(textOf(child));
-      } else if (headings.some(Boolean)) {
-        for (const inline of inlinesOf(child)) led.add(inline);
+        continue;
       }
-      const before = node.children[at - 1];
-      if (child.type === 'list' && before && (before.type === 'paragraph' || before.type === 'inline' || before.type === 'heading') && DOCUMENT_NOUN_RE.test(textOf(before))) {
-        for (const inline of inlinesOf(child)) led.add(inline);
-      }
-      if (child.type !== 'heading') visit(child);
-    });
+      if (ledIn || headings.some(Boolean)) for (const inline of inlinesOf(child)) led.add(inline);
+      else visit(child);
+      if (DOCUMENT_NOUN_RE.test(textOf(child))) ledIn = true;
+    }
   };
   visit(document);
   return led;
@@ -363,7 +388,7 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
     // Credit Agreement)").
     const inside = new Map<object, AutoReferenceText[]>();
     const tainted = new Set<object>();
-    const namesDocument = DOCUMENT_NOUN_RE.test(text) || ledByDocument.has(inline);
+    const textNamesDocument = ledByDocument.has(inline) || namesDocument(text);
     WORD_RE.lastIndex = 0;
     for (let match = WORD_RE.exec(text); match; match = WORD_RE.exec(text)) {
       while (guard < guards.length && guards[guard]!.end <= match.index) {
@@ -444,8 +469,8 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
         end = read ? read.end : at + member.length;
         last = member;
       }
-      if (!plural) numbers.splice(namesDocument ? 1 : coordinated);
-      let otherDocument = namesOtherDocument(text, end, !namesDocument);
+      if (!plural) numbers.splice(textNamesDocument ? 1 : coordinated);
+      let otherDocument = namesOtherDocument(text, end, !textNamesDocument);
       if (within) {
         // An inner reference with a parenthetical of its own, or with any word but a qualifier around it, stays text.
         REFERENCE_WORD_RE.lastIndex = end;
@@ -461,7 +486,7 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
       // another document's context opened before it ("(under the Credit Agreement, see Article II (subject to Section
       // 1.01))"). Such parentheticals follow every guard already taken, so the guards stay ascending.
       if (!otherDocument && parentheticals.length > 0) depths ??= parenthesisDepths(text);
-      const readsInto = !otherDocument && parentheticals.length > 0 && depths![match.index] === 0 && !namesDocument;
+      const readsInto = !otherDocument && parentheticals.length > 0 && depths![match.index] === 0 && !textNamesDocument;
       // Adjacent parentheticals form one guard: a word naming a document in one ("(see Section 1.01) (of the Credit
       // Agreement)") may be the context of a reference in another. A guard a citation in a repeated label already took
       // ("Article II (…) and Section 2.01 (…)") is not taken again.
