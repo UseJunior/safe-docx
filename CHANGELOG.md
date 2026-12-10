@@ -18,10 +18,12 @@
     (other than Section 8.04, to the extent Sections 9.06 and 9.10 apply)`)
     are found and linked by their own rules. The parenthetical belongs to a
     citation of another document only when "of" and that document follow it.
-    The inner references stay text when the parenthetical holds a word that
-    may name another document (`(under the Credit Agreement, see Section
-    1.01)`, `(see Section 1.01 under the credit agreement)`) or when the
-    citation is itself inside parentheses.
+    An inner reference is linked only when the words around it in the
+    parenthetical are all qualifiers (`other than`, `subject to`, `see`,
+    `to the extent`, `apply`, …), so `(see Section 1.01 under the credit
+    facility)` and `(under the Credit Agreement, see Section 1.01)` stay
+    text, as does any reference in a citation that is itself inside
+    parentheses.
   - After a word sharing the qualifier (`each`, `both`, `any`, `all`, …),
     "of" and a pronoun that names the references or persons (`which`,
     `whom`) or the parties ending the phrase (`…, each of the Parties hereby

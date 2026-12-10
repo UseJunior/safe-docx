@@ -70,7 +70,8 @@ not references themselves (a code section such as "409A"), a repeated label
 ("and Section 2.01"), a parenthetical title ("(Orders)") and a word sharing
 the qualifier (", both of"), or when "thereof", "therein", "thereunder",
 "thereto" or "thereby" follows it. After a word sharing the qualifier other than
-"respectively", "of" and a pronoun (which, whom, us, you) or the parties ("the"
+"respectively", "of" and a pronoun standing alone (which, whom, us, you,
+before punctuation or a verb such as "survives" or "shall") or the parties ("the"
 or "such", at most two words, then Party or Parties in any case, followed by
 punctuation, the end of the text or a word such as "hereto", "hereby", "shall"
 or "agree") SHALL NOT name another document, so
@@ -79,13 +80,14 @@ comma that ends a list SHALL end the citation. A parenthetical SHALL be part
 of a citation only when the citation is another document's, and a reference
 inside it SHALL then stay text; after a citation of this document, a
 reference inside a parenthetical SHALL be found and linked by its own rules
-when the citation is outside any parentheses and the parenthetical holds no
-word that may name a document or person (a capitalised word other than
-Section, Article, Schedule, a Roman numeral, a one-letter word, a connective
-such as "See" or a word after "this", a lower-case document noun such as
-"agreement", or "therein" and the like) in any of the citation's
-parentheticals, and SHALL otherwise stay text ("(under the Credit Agreement, see
-Section 1.01)", "(see Section 1.01 under the Credit Agreement)").
+when the citation is outside any parentheses, the inner reference has no
+parenthetical of its own, and every word around it in the parenthetical (up
+to the edges of the parenthetical and of any parenthetical adjacent to it, or
+the references beside it) is a qualifier from a closed list ("other than",
+"subject to", "see", "as limited in", "to the extent", "and", "apply", …) or a
+word after "this"; it SHALL otherwise stay text ("(under the Credit Agreement,
+see Section 1.01)", "(see Section 1.01 under the credit facility)",
+"(see Section 1.01 therein)").
 The target SHALL be the `{% #id %}` heading, list item or run-in paragraph
 whose number, as create computes it for a REF field's cached result, equals
 the typed number; a clause suffix with no target of its own SHALL fall back

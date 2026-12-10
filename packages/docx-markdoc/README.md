@@ -860,8 +860,8 @@ word checks hold the fields to the source as for a hand-written xref.
   is linked. A member is linked only before punctuation, the end of the
   text or a word known to follow a citation (`and`, `or`, `of`, `shall`,
   `applies`, `hereof`, …); anything else may make it a quantity, so
-  `Section 2.01 and 2.02 percent`, `… 2.02%` and `… 2.02 kg of resin` link
-  Section 2.01 only. The range and another-document rules below read the whole list.
+  `Section 2.01 and 2.02 percent`, `… 2.02%`, `… 2.02:1` and `… 2.02 kg of
+  resin` link Section 2.01 only. The range and another-document rules below read the whole list.
 - **Another document.** A reference followed by "of" (after any run of
   spaces or a line break) and anything but "this" stays text, with no
   warning; a number list reads on to its "of" even past a member that is
@@ -891,18 +891,19 @@ word checks hold the fields to the source as for a hand-written xref.
   the references inside the parenthetical are found and linked by their
   own rules: `Article VIII (other than Section 8.04, to the extent Sections
   9.06 and 9.10 apply)` links all four numbers, while `Article II (other
-  than Section 1.01 of the Credit Agreement)` links Article II only. The
-  references inside the parenthetical stay text when it holds, anywhere, a
-  word that may name another document or person: a capitalised word
-  (`Article II (under the Credit Agreement, see Section 1.01)`, `Article II
-  (see Section 1.01 under the Credit Agreement)`) or a document noun such
-  as `agreement`, `contract`, `plan` or `code` in lower case, or `therein`,
-  `thereof` and the like. A citation's parentheticals count as one:
-  `Article II (see Section 1.01) (of the Credit Agreement)` keeps Section
-  1.01 text. The words
-  Section, Article and Schedule, Roman numerals, one-letter words, a few
-  capitalised connectives (`See`, `Subject`, `Other`, `Including`, …) and a
-  word after "this" (`this Agreement`) do not count. A citation that is
+  than Section 1.01 of the Credit Agreement)` links Article II only. An
+  inner reference is linked only when every word around it in the
+  parenthetical, up to the parenthetical's edges or the references beside
+  it, is a qualifier (`other than`, `subject to`, `see`, `including`,
+  `except`, `as limited in`, `to the extent`, `and`, `or`, `apply`,
+  `shall`, `hereof`, …) or a word after `this` (`as defined in this
+  Agreement, see Section 1.01`). Any other word may give it another
+  document, so it stays text: `Article II (under the Credit Agreement, see
+  Section 1.01)`, `Article II (see Section 1.01 under the credit
+  facility)`, `Article II (see Section 1.01 therein)`. So does an inner
+  reference with a parenthetical of its own. Adjacent parentheticals count
+  as one: `Article II (see Section 1.01) (of the Credit Agreement)` keeps
+  Section 1.01 text. A citation that is
   itself inside parentheses is not read into, since the parenthetical
   around it may name another document: in `(under the Credit Agreement, see
   Article II (subject to Section 1.01))` Section 1.01 stays text.
@@ -911,7 +912,8 @@ word checks hold the fields to the source as for a hand-written xref.
   the read-past forms above. One of them is a word sharing the qualifier
   (`both`, `each`, `all`, `any`, `either`, `neither`, `respectively`) and
   "of": what follows "of" decides. A pronoun that names the references or
-  persons (`which`, `whom`, `us`, `you`) or the parties (`the Parties`,
+  persons (`which`, `whom`, `us`, `you`, standing alone before punctuation
+  or a verb such as `survives` or `shall`, not `which agreements`) or the parties (`the Parties`,
   `such Party`, `the other parties`, with at most two words between `the`
   or `such` and the noun, ending the phrase before punctuation or a word
   such as `hereto`, `hereby`, `shall` or `agree`) is not a document, so
