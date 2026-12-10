@@ -256,14 +256,20 @@ export function assembleInline(inline: MarkdocNode, index: SourceIndex, options:
   }
   // Text nodes and tags are found in order, so a text node is never found in an earlier tag's attributes.
   let cursor = 0;
-  // Where each `{% … %}` token starts and ends, so the next one after any point is found by binary search.
+  // Where each `{% … %}` token starts and ends, so the next one after any point is found by binary search. A
+  // backslash-escaped "{%" is text, not a tag, and so is an opener with no "%}" after it.
   const tagStarts: number[] = [];
   const tagEnds: number[] = [];
   for (let open = plain.indexOf('{%'); open !== -1; ) {
+    if (escaped[open]) {
+      open = plain.indexOf('{%', open + 1);
+      continue;
+    }
     const close = plain.indexOf('%}', open + 2);
+    if (close === -1) break;
     tagStarts.push(open);
-    tagEnds.push(close === -1 ? plain.length : close + 2);
-    open = close === -1 ? -1 : plain.indexOf('{%', close + 2);
+    tagEnds.push(close + 2);
+    open = plain.indexOf('{%', close + 2);
   }
   /**
    * Find a text node in the source from the cursor, character by character (an HTML entity standing for what it decodes
@@ -294,9 +300,8 @@ export function assembleInline(inline: MarkdocNode, index: SourceIndex, options:
   };
   /** Step over the next `{% … %}` tag token. */
   const passTag = (): void => {
-    const open = plain.indexOf('{%', cursor);
-    const close = open === -1 ? -1 : plain.indexOf('%}', open + 2);
-    if (close !== -1) cursor = close + 2;
+    const next = lastAtOrBelow(tagStarts, cursor, true) + 1;
+    if (next < tagStarts.length) cursor = tagEnds[next]!;
   };
   const tag = (node: MarkdocNode, inside: () => void): void => {
     passTag();

@@ -121,9 +121,13 @@ const RANGE_SEPARATOR_RE = /[ \t\n\u00A0]+to[ \t\n\u00A0]+|[ \t\n\u00A0]*[\u2010
  */
 const NUMBER_LIKE_RE = /(?:\d+(?:\.\d+)*(?:\([A-Za-z0-9]+\))*|\d{2,}[A-Z]{1,3}(?:\([A-Za-z0-9]+\))*|[IVXLC]+)(?![\p{L}\p{N}])/uy;
 
-/** The form of a number, which the two ends of a range written with "to" share: Roman, or its count of dotted parts. */
-function numberForm(number: string): string {
-  return /^[IVXLC]+$/u.test(number) ? 'roman' : String(number.split('(')[0]!.split('.').length);
+/**
+ * Whether "to" between two numbers makes a range. It does unless a bare count follows a number of another form
+ * ("Section 2.01 to 2 of the subsidiaries"); ends of different depths ("1.02 to 1.03.04 of the Credit Agreement") are
+ * a range, so the citation's "of" is still read.
+ */
+function isRangeWithTo(start: string, end: string): boolean {
+  return !/^\d+$/u.test(end) || /^\d+$/u.test(start);
 }
 /** "of" after a reference, across any whitespace (a line break included), then "this" for a self-reference. */
 const OF_RE = /[ \t\n\u00A0]+of[ \t\n\u00A0]+/iy;
@@ -180,7 +184,7 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
         const member = next?.number ?? sticky(NUMBER_LIKE_RE, text, end + separator.length);
         if (member === undefined) break;
         if (range !== undefined) {
-          if (/to/iu.test(range) && numberForm(last) !== numberForm(member)) break;
+          if (/to/iu.test(range) && !isRangeWithTo(last, member)) break;
           if (linkable) numbers.pop();
           linkable = false;
         } else if (!next) linkable = false;
