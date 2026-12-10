@@ -11,8 +11,8 @@
     number of the first number's form, as a plural does; an undotted count
     (`Section 2.01 and 2 other parties`) ends the list, and a member is
     linked only before punctuation, the end of the text or a word known to
-    follow a citation, so a quantity (`2.02 percent`, `2.02 kg`) stays
-    text. `therein`, `thereunder`, `thereto` and `thereby` after a citation
+    follow a citation, so a quantity (`2.02 percent`, `2.02 kg`, `2.02 : 1`)
+    stays text. `therein`, `thereunder`, `thereto` and `thereby` after a citation
     now name another document, as `thereof` did.
   - References inside a parenthetical after a reference (`Article VIII
     (other than Section 8.04, to the extent Sections 9.06 and 9.10 apply)`)

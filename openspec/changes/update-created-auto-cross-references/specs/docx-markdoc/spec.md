@@ -85,9 +85,11 @@ parenthetical of its own, and every word around it in the parenthetical (up
 to the edges of the parenthetical and of any parenthetical adjacent to it, or
 the references beside it) is a qualifier from a closed list ("other than",
 "subject to", "see", "as limited in", "to the extent", "and", "apply", …) or a
-word after "this"; it SHALL otherwise stay text ("(under the Credit Agreement,
-see Section 1.01)", "(see Section 1.01 under the credit facility)",
-"(see Section 1.01 therein)").
+word after "this", reading a reference left as text before it in the
+parenthetical as one of those words; it SHALL otherwise stay text ("(under the
+Credit Agreement, see Section 1.01)", "(see Section 1.01 under the credit
+facility)", "(see Section 1.01 therein)", "(under the Credit Agreement, see
+Section 1.01 as limited in Section 2.01)").
 The target SHALL be the `{% #id %}` heading, list item or run-in paragraph
 whose number, as create computes it for a REF field's cached result, equals
 the typed number; a clause suffix with no target of its own SHALL fall back
@@ -101,7 +103,8 @@ where the field's cached result equals the typed text:
 - a clause suffix that falls back ("Section 2.01(a)" with no target for
   "(a)") SHALL be the field's `suffix`, written just after the field in its
   character style; where the tag cannot hold it (formatting splits it from
-  the number) it SHALL stay text after the field;
+  the number, or the reference is the whole text, where a tag alone on its
+  line would be a block tag) it SHALL stay text after the field;
 - a plural's first number, and the first number of a list after a singular
   word that is not typed as create numbers it, SHALL be a bare-number field
   whose `label` is the typed word, each further number a bare-number field,

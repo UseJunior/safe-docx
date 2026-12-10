@@ -208,12 +208,13 @@ function joinsSingularList(first: string, next: FoundNumber, text: string): bool
 }
 
 /**
- * What may follow a list member after a singular word (#1824): punctuation or the end of the text, or a word of a short
+ * What may follow a list member after a singular word (#1824): punctuation or the end of the text (no number after a
+ * colon or a stop: "2.02 : 1" is a ratio), or a word of a short
  * list that a citation is often followed by ("and", "or", "of", "shall", "applies", "hereof", …). Anything else may
  * make the number a quantity ("2.02 percent", "2.02 kg", "2.02%"), so the member stays text: the list is of what is
  * known to end a citation, not of units, and a wrong link is worse than text. Linear: one run of spaces, fixed words.
  */
-const LIST_MEMBER_END_RE = /[ \t\u00A0]*(?:[,;:.)\]](?![\p{L}\p{M}\p{N}])|$)|[ \t\n\u00A0]+(?:and|or|nor|of|shall|will|may|must|is|are|was|were|has|have|had|does|do|would|should|could|can|cannot|applies|apply|applied|hereof|herein|hereunder|hereto|above|below|that|which|provides?|requires?|states?|sets|governs?|controls?)(?![\p{L}\p{M}\p{N}])/uy;
+const LIST_MEMBER_END_RE = /[ \t\u00A0]*(?:[,;](?![\p{L}\p{M}\p{N}])|[:.)\]](?![\p{L}\p{M}\p{N}]|[ \t\u00A0]*\p{N})|$)|[ \t\n\u00A0]+(?:and|or|nor|of|shall|will|may|must|is|are|was|were|has|have|had|does|do|would|should|could|can|cannot|applies|apply|applied|hereof|herein|hereunder|hereto|above|below|that|which|provides?|requires?|states?|sets|governs?|controls?)(?![\p{L}\p{M}\p{N}])/uy;
 
 /**
  * The words that may stand around a reference inside a parenthetical read into (#1824): qualifiers ("other than",
@@ -365,7 +366,9 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
         const nextWord = REFERENCE_WORD_RE.exec(text)?.index ?? text.length;
         const after = Math.min(nextWord, within.end);
         if (parentheticals.length > 0 || !onlyQualifiers(text, innerFrom, match.index) || !onlyQualifiers(text, end, after)) otherDocument = true;
-        innerFrom = end;
+        // A reference left as text stays in the words the next one is read with, so the context that kept it text
+        // ("under the Credit Agreement, see Section 1.01 as limited in Section 2.01") keeps the next one text too.
+        if (!otherDocument) innerFrom = end;
       }
       // Only a citation outside any parentheses has its parentheticals read into: one inside a parenthetical may sit in
       // another document's context opened before it ("(under the Credit Agreement, see Article II (subject to Section
@@ -503,10 +506,12 @@ export function planAutoCrossReferences(references: readonly AutoReferenceText[]
       }
       // A clause suffix with no target of its own ("(a)" of "Section 2.01(a)") is the tag's suffix, written after the
       // field in its cross-reference style so the reference reads as one (#1824); where it cannot be, it stays text after
-      // the field.
+      // the field. A tag that would be the whole text ("Section 2.01(a)" alone in a paragraph) would stand on its own line,
+      // where Markdoc reads it as a block tag, so there the suffix stays text after the field and keeps it inline.
       const suffix = found.number.slice(prefix.length);
+      const whole = (start: number) => /^[ \t\n\u00A0]*$/u.test(scanned.text.slice(0, start)) && /^[ \t\n\u00A0]*$/u.test(scanned.text.slice(found.end));
       const forms = fields.flatMap(({ start, attributes }) => [
-        ...(suffix === '' ? [] : [{ start, end: found.end, tag: xrefTag(target.id, `${attributes} suffix="${suffix}"`) }]),
+        ...(suffix === '' || whole(start) ? [] : [{ start, end: found.end, tag: xrefTag(target.id, `${attributes} suffix="${suffix}"`) }]),
         { start, end: prefixEnd, tag: xrefTag(target.id, attributes) },
       ]);
       if (forms.length === 0) {

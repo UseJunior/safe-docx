@@ -844,7 +844,7 @@ word checks hold the fields to the source as for a hand-written xref.
 |---|---|
 | `Section 2.01`, `ARTICLE II` (as create numbers them) | one field showing the whole reference |
 | `Article II`, `section 2.01`, `Section`+no-break space+`2.01` | the word as text, then a `number="bare"` field |
-| `Section 2.01(a)` | a field to the list item numbered `Section 2.01(a)` when it has an id; else a field to Section 2.01 with `suffix="(a)"`, which writes `(a)` just after the field in its cross-reference style |
+| `Section 2.01(a)` | a field to the list item numbered `Section 2.01(a)` when it has an id; else a field to Section 2.01 with `suffix="(a)"`, which writes `(a)` just after the field in its cross-reference style (when the reference is the whole paragraph, `(a)` stays text after the field, since a tag alone on its line is read as a block tag) |
 | `Sections 1.01, 1.02 and 2.01`, `Articles I and II` | a `number="bare" label="Sections"` field (the word in the field's style), then one `number="bare"` field per number; the separators `, `, ` and `, ` or `, `, and `, `, or `, ` through ` stay text |
 | `Section 2.01 or 2.02`, `Section 2.01(a)(i), 2.01(a)(ii) or 2.02(a)(i)`, `Article II or III` | as a plural: the first number as one field (`Section 2.01` typed as create numbers it) or a labelled bare field (`Article II`), then one `number="bare"` field per number of the first number's form |
 | `Schedule 2.01` | the word as text, then a `number="bare"` field to Section 2.01 |
@@ -860,8 +860,8 @@ word checks hold the fields to the source as for a hand-written xref.
   is linked. A member is linked only before punctuation, the end of the
   text or a word known to follow a citation (`and`, `or`, `of`, `shall`,
   `applies`, `hereof`, …); anything else may make it a quantity, so
-  `Section 2.01 and 2.02 percent`, `… 2.02%`, `… 2.02:1` and `… 2.02 kg of
-  resin` link Section 2.01 only. The range and another-document rules below read the whole list.
+  `Section 2.01 and 2.02 percent`, `… 2.02%`, `… 2.02:1`, `… 2.02 : 1` and
+  `… 2.02 kg of resin` link Section 2.01 only. The range and another-document rules below read the whole list.
 - **Another document.** A reference followed by "of" (after any run of
   spaces or a line break) and anything but "this" stays text, with no
   warning; a number list reads on to its "of" even past a member that is
@@ -901,7 +901,9 @@ word checks hold the fields to the source as for a hand-written xref.
   document, so it stays text: `Article II (under the Credit Agreement, see
   Section 1.01)`, `Article II (see Section 1.01 under the credit
   facility)`, `Article II (see Section 1.01 therein)`. So does an inner
-  reference with a parenthetical of its own. Adjacent parentheticals count
+  reference with a parenthetical of its own, and a reference left as text
+  keeps the next one in the parenthetical text (`(under the Credit
+  Agreement, see Section 1.01 as limited in Section 2.01)`). Adjacent parentheticals count
   as one: `Article II (see Section 1.01) (of the Credit Agreement)` keeps
   Section 1.01 text. A citation that is
   itself inside parentheses is not read into, since the parenthetical

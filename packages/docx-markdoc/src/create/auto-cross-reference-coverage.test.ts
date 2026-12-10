@@ -148,8 +148,8 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
       );
       // A member is linked only before punctuation, the end of the text or a word known to follow a citation: an
       // unknown word after it ("kg") or one after a line break may make it a quantity.
-      expect(linked('Under Section 2.01 and 2.02 kg of resin; Section 2.01 or 2.02 applies; Section 2.01 and 2.02 shall apply; Section 2.01 and 2.02:1 as the ratio; Section 2.01 or 2.02: the rest.')).toBe(
-        'Under {% xref to="s-2-01" /%} and 2.02 kg of resin; {% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%} applies; {% xref to="s-2-01" /%} and {% xref to="s-2-02" number="bare" /%} shall apply; {% xref to="s-2-01" /%} and 2.02:1 as the ratio; {% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%}: the rest.',
+      expect(linked('Under Section 2.01 and 2.02 kg of resin; Section 2.01 or 2.02 applies; Section 2.01 and 2.02 shall apply; Section 2.01 and 2.02:1 as the ratio; Section 2.01 or 2.02: the rest; Section 2.01 and 2.02 : 1 as the ratio.')).toBe(
+        'Under {% xref to="s-2-01" /%} and 2.02 kg of resin; {% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%} applies; {% xref to="s-2-01" /%} and {% xref to="s-2-02" number="bare" /%} shall apply; {% xref to="s-2-01" /%} and 2.02:1 as the ratio; {% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%}: the rest; {% xref to="s-2-01" /%} and 2.02 : 1 as the ratio.',
       );
       expect(autoCrossReferencedSource(agreement(['Under Section 2.01 and 2.02  \n bps are added.'])).source).toContain('Under {% xref to="s-2-01" /%} and 2.02  \n bps are added.');
       const created = await buildsAsTyped(agreement(['Under Section 2.01 or 2.02; as set out in Section 2.01(a)(i), 2.01(a)(ii) or 2.02(a)(i); Article II or III.']));
@@ -199,7 +199,10 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
         'The Master Agreement remains effective. Article {% xref to="art-2" number="bare" /%} (see Section 1.01 therein) applies; Article {% xref to="art-2" number="bare" /%} (see Section 1.01) (of the Credit Agreement) applies.',
       );
       // Only qualifiers may stand around an inner reference: any other word ("under the credit facility") may give it
-      // another document, and so may a parenthetical of its own.
+      // another document, and so may a parenthetical of its own. A reference left as text keeps the next one text.
+      expect(linked('Article II (under the Credit Agreement, see Section 1.01 as limited in Section 2.01) applies.')).toBe(
+        'Article {% xref to="art-2" number="bare" /%} (under the Credit Agreement, see Section 1.01 as limited in Section 2.01) applies.',
+      );
       expect(linked('Article II (see Section 1.01 under the credit facility) applies; Article II (see Section 1.01 (under the credit facility)) applies.')).toBe(
         'Article {% xref to="art-2" number="bare" /%} (see Section 1.01 under the credit facility) applies; Article {% xref to="art-2" number="bare" /%} (see Section 1.01 (under the credit facility)) applies.',
       );
@@ -246,6 +249,9 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
     async () => {
       const source = agreement(['Under Section 2.01(a) and Sections 2.01(b) and 3.01(c)(i).']);
       expect(autoCrossReferencedSource(source).source).toContain('Under {% xref to="s-2-01" suffix="(a)" /%} and {% xref to="s-2-01" number="bare" label="Sections" suffix="(b)" /%} and {% xref to="s-3-01" number="bare" suffix="(c)(i)" /%}.');
+      // A reference that is the whole paragraph keeps its suffix as text after the field: a tag alone on its line would be
+      // read as a block tag.
+      expect(linked('Section 2.01(a)')).toBe('{% xref to="s-2-01" /%}(a)');
       const created = await buildsAsTyped(source, { profile: PROFILE });
       const xml = await (await JSZip.loadAsync(created.docx)).file('word/document.xml')!.async('string');
       const document = parseXml(xml);
