@@ -71,6 +71,15 @@ export const HEADING_FORMAT_UNDERLINES = ['none', 'text', 'label', 'both'] as co
 export type HeadingFormatUnderline = (typeof HEADING_FORMAT_UNDERLINES)[number];
 
 /**
+ * What follows a heading level's `heading-numbers: legal` label: the house
+ * space (or a run-in level's tab) on the same line (`"none"`, the default),
+ * or a line break (`"line"`), so the label stands on a line of its own and
+ * the heading text starts on the next line of the same paragraph.
+ */
+export const HEADING_FORMAT_LABEL_BREAKS = ['none', 'line'] as const;
+export type HeadingFormatLabelBreak = (typeof HEADING_FORMAT_LABEL_BREAKS)[number];
+
+/**
  * One heading level of a profile's `headingFormats`. `bold`, `italic` and
  * `caps` (shown in capitals, `w:caps`) are flags of the heading's paragraph
  * style, so the numbering label shows them too; an omitted flag keeps the
@@ -92,6 +101,18 @@ export type HeadingFormatUnderline = (typeof HEADING_FORMAT_UNDERLINES)[number];
  * sets `align`. A heading that cannot run in (one followed by anything but a
  * plain paragraph, or the target of a text cross-reference) stands alone,
  * with a `RUN_IN_HEADING_STANDS_ALONE` warning.
+ *
+ * `labelBreak: "line"` puts the level's numbering label on a line of its
+ * own (#1783), the traditional "ARTICLE VII" over its title: the numbering
+ * level's suffix becomes nothing (`w:suff w:val="nothing"`) and the heading
+ * paragraph starts with a line break (`w:br`), so the heading text starts on
+ * the next line of the same paragraph, which keeps one style, one number,
+ * one bookmark and one table-of-contents entry. The entry reads as before,
+ * the label, a space and the heading text, with no break. A Word numbering
+ * suffix cannot hold a break, hence the break in the paragraph. It has
+ * effect only where the source numbers its headings (`heading-numbers:
+ * legal`), and a level cannot set it with `runIn: true`, whose label must be
+ * followed by its heading on the same line.
  */
 export type CreationHeadingFormat = {
   bold?: boolean;
@@ -102,6 +123,7 @@ export type CreationHeadingFormat = {
   indentLeftIn?: number;
   indentFirstIn?: number;
   runIn?: boolean;
+  labelBreak?: HeadingFormatLabelBreak;
 };
 
 export type CreationHeadingFormats = Readonly<Partial<Record<HeadingFormatLevel, CreationHeadingFormat>>>;
@@ -619,16 +641,18 @@ export const HOUSE_HEADING_RUN: Readonly<Record<HeadingFormatLevel, Readonly<{ b
 };
 
 /** The keys one level of `headingFormats` admits, in the order diagnostics list them. */
-const HEADING_FORMAT_KEYS = ['bold', 'italic', 'caps', 'underline', 'align', 'indentLeftIn', 'indentFirstIn', 'runIn'] as const;
+const HEADING_FORMAT_KEYS = ['bold', 'italic', 'caps', 'underline', 'align', 'indentLeftIn', 'indentFirstIn', 'runIn', 'labelBreak'] as const;
 
 /**
  * Validate a profile's `headingFormats`: an object keyed by heading level
  * (`"1"`, `"2"`), each an object of {@link CreationHeadingFormat} keys:
  * `bold`, `italic`, `caps` and `runIn` true or false, `underline` one of
  * {@link HEADING_FORMAT_UNDERLINES}, `align` one of the
- * `{% paragraph-layout %}` alignments, and `indentLeftIn` and
- * `indentFirstIn` from its closed lists of inches. Any other key or value,
- * an explicit `null` included, fails. Undefined when no level sets anything.
+ * `{% paragraph-layout %}` alignments, `indentLeftIn` and `indentFirstIn`
+ * from its closed lists of inches, and `labelBreak` one of
+ * {@link HEADING_FORMAT_LABEL_BREAKS}. Any other key or value, an explicit
+ * `null` included, fails, and so does a level that sets both `runIn: true`
+ * and `labelBreak: "line"`. Undefined when no level sets anything.
  */
 function resolveHeadingFormats(input: unknown): CreationHeadingFormats | undefined {
   if (typeof input !== 'object' || input === null || Array.isArray(input)) {
@@ -670,6 +694,16 @@ function resolveHeadingFormats(input: unknown): CreationHeadingFormats | undefin
     }
     if ('indentLeftIn' in definition) format.indentLeftIn = profileInches(definition.indentLeftIn, `${where}.indentLeftIn`, PARAGRAPH_LAYOUT_LEFT_INDENTS);
     if ('indentFirstIn' in definition) format.indentFirstIn = profileInches(definition.indentFirstIn, `${where}.indentFirstIn`, PARAGRAPH_LAYOUT_FIRST_LINE_INDENTS);
+    if ('labelBreak' in definition) {
+      const value = definition.labelBreak;
+      if (typeof value !== 'string' || !(HEADING_FORMAT_LABEL_BREAKS as readonly string[]).includes(value)) {
+        throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `${where}.labelBreak must be ${HEADING_FORMAT_LABEL_BREAKS.map((labelBreak) => JSON.stringify(labelBreak)).join(' or ')}, got ${JSON.stringify(value)}.`);
+      }
+      format.labelBreak = value as HeadingFormatLabelBreak;
+    }
+    if (format.runIn === true && format.labelBreak === 'line') {
+      throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `${where} sets both runIn: true and labelBreak: "line"; a run-in heading follows its label on the same line, so drop one of them.`);
+    }
     if (Object.keys(format).length > 0) out[level as HeadingFormatLevel] = format;
   }
   return Object.keys(out).length > 0 ? out : undefined;
@@ -681,8 +715,9 @@ function resolveHeadingFormats(input: unknown): CreationHeadingFormats | undefin
  * profile's over them, and the underline split between text and label; its
  * alignment (a run-in level without its own takes the body's); its indent
  * when the profile sets one (the side it leaves out is 0); whether its
- * headings run in; and what follows its label (a tab when they run in, a
- * space otherwise).
+ * headings run in; whether a line break follows its label; and the
+ * numbering level's suffix after the label (a tab when they run in,
+ * nothing when a line break follows it, a space otherwise).
  */
 export function headingLevelFormatting(profile: Pick<CreationProfile, 'headingFormats'> & Partial<Pick<CreationProfile, 'justify'>>, level: HeadingFormatLevel): {
   text: { bold: boolean; italic: boolean; caps: boolean; underline: boolean };
@@ -690,7 +725,8 @@ export function headingLevelFormatting(profile: Pick<CreationProfile, 'headingFo
   align: ParagraphLayoutAlignment;
   indent?: { leftTwips: number; firstLineTwips: number };
   runIn: boolean;
-  suffix: 'tab' | 'space';
+  labelBreak: boolean;
+  suffix: 'tab' | 'space' | 'nothing';
 } {
   const format = profile.headingFormats?.[level] ?? {};
   const underline = format.underline ?? 'none';
@@ -700,6 +736,7 @@ export function headingLevelFormatting(profile: Pick<CreationProfile, 'headingFo
     caps: format.caps ?? false,
   };
   const runIn = format.runIn === true;
+  const labelBreak = format.labelBreak === 'line';
   const indented = format.indentLeftIn !== undefined || format.indentFirstIn !== undefined;
   return {
     text: { ...flags, underline: underline === 'text' || underline === 'both' },
@@ -707,7 +744,8 @@ export function headingLevelFormatting(profile: Pick<CreationProfile, 'headingFo
     align: format.align ?? (runIn && profile.justify ? 'justify' : 'left'),
     ...(indented ? { indent: { leftTwips: twipsFromIn(format.indentLeftIn ?? 0), firstLineTwips: twipsFromIn(format.indentFirstIn ?? 0) } } : {}),
     runIn,
-    suffix: runIn ? 'tab' : 'space',
+    labelBreak,
+    suffix: runIn ? 'tab' : labelBreak ? 'nothing' : 'space',
   };
 }
 
@@ -768,18 +806,19 @@ export function headingLabelRunProps(profile: Pick<CreationProfile, 'headingForm
  * (`w:lvl/w:pPr/w:ind` and `w:suff`) under the profile's `headingFormats`:
  * the level's indent, the same as its heading style's, so the label starts
  * at the indent whichever of the two a reader lets win, and a tab after the
- * label when the level runs in. Undefined when the level keeps the house
+ * label when the level runs in, or nothing when a line break follows the
+ * label (`labelBreak: "line"`). Undefined when the level keeps the house
  * label (no indent, a space), so the numbering part is unchanged.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.9.28
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.12
  */
-export function headingLabelLayout(profile: Pick<CreationProfile, 'headingFormats'>, level: HeadingFormatLevel): { indentTwips?: { left: number; firstLine: number }; suffix?: 'tab' } | undefined {
+export function headingLabelLayout(profile: Pick<CreationProfile, 'headingFormats'>, level: HeadingFormatLevel): { indentTwips?: { left: number; firstLine: number }; suffix?: 'tab' | 'nothing' } | undefined {
   const { indent, suffix } = headingLevelFormatting(profile, level);
   if (!indent && suffix === 'space') return undefined;
   return {
     ...(indent ? { indentTwips: { left: indent.leftTwips, firstLine: indent.firstLineTwips } } : {}),
-    ...(suffix === 'tab' ? { suffix } : {}),
+    ...(suffix === 'space' ? {} : { suffix }),
   };
 }
 

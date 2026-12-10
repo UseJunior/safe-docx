@@ -47,6 +47,13 @@ export type CreationReadback = {
    * most paragraphs. Text there shows as written whatever its paragraph style says.
    */
   capsOffRanges?: Array<Array<[number, number]>>;
+  /**
+   * Parallel to `paragraphs`: for a paragraph whose text starts with a `w:br`, the kind of that break
+   * (`textWrapping`, a line break, when `w:type` is absent; else `page` or `column`), so a check can tell the line
+   * break after a label on its own line (#1783) from a page or column break or a newline inside `w:t`; null
+   * otherwise.
+   */
+  leadingBreaks?: Array<string | null>;
   /** Per section: the default footer's paragraph texts, or null without a footer reference. */
   footers: FooterProjection[];
   /** Per section: the default header's paragraph texts, or null without a header reference. */
@@ -282,6 +289,7 @@ export function paragraphReadbackText(
   onRunText?: (start: number, end: number, run: Element | null, fieldRuns?: readonly Element[]) => void,
   onField?: (offset: number, instruction: string, runs: readonly Element[]) => void,
   onComment?: (kind: 'start' | 'end' | 'reference', id: string, offset: number, insideField: boolean) => void,
+  onBreak?: (offset: number, type: string) => void,
 ): string {
   let text = '';
   let field: { instruction: string; inResult: boolean; result: string; runs: Element[] } | null = null;
@@ -350,7 +358,10 @@ export function paragraphReadbackText(
           if (!field) append('\t');
           break;
         case 'br':
-          if (!field) append('\n');
+          if (!field) {
+            onBreak?.(text.length, child.getAttributeNS(W, 'type') || child.getAttribute('w:type') || 'textWrapping');
+            append('\n');
+          }
           break;
         case 'bookmarkStart':
           onBookmark?.(child.getAttributeNS(W, 'name') || child.getAttribute('w:name') || '', child.getAttributeNS(W, 'id') || child.getAttribute('w:id') || '', text.length);
@@ -694,6 +705,24 @@ function readStyleDefinitions(document: Document): Record<string, string> {
 
 type FootnoteReferenceSite = FootnoteReferencePosition & { id: string };
 
+/**
+ * The kind of the `w:br` that starts a paragraph's read-back text and is its first run content: its `w:type`,
+ * `textWrapping` (a line break) when absent; null when the text does not start with a break (a newline written inside
+ * `w:t` is not one) or other run content precedes it (such as a `w:cr`).
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.3.1
+ */
+export function leadingBreakType(paragraph: Element): string | null {
+  let type: string | null = null;
+  paragraphReadbackText(paragraph, undefined, undefined, undefined, undefined, undefined, undefined, undefined, (offset, kind) => {
+    if (offset === 0 && type === null) type = kind;
+  });
+  // Run content the read-back shows as nothing (a w:cr, a w:sym, a drawing) before the break means it does not start the paragraph.
+  const firstContent = Array.from(paragraph.getElementsByTagNameNS(W, 'r'))
+    .flatMap((run) => elementChildren(run).filter((child) => !['rPr', 'lastRenderedPageBreak', 'fldChar', 'instrText'].includes(child.localName)))[0];
+  return firstContent?.localName === 'br' ? type : null;
+}
+
 function blockParagraphs(
   container: Element,
   out: string[],
@@ -707,6 +736,7 @@ function blockParagraphs(
   runStyles?: RunStyleSink,
   styleIds: Array<string | null> = [],
   capsOff: Array<Array<[number, number]>> = [],
+  leadingBreaks: Array<string | null> = [],
 ): void {
   for (const child of elementChildren(container)) {
     if (isW(child, 'p')) {
@@ -790,9 +820,10 @@ function blockParagraphs(
       const pPr = elementChildren(child).find((node) => isW(node, 'pPr'));
       const pStyle = pPr ? elementChildren(pPr).find((node) => isW(node, 'pStyle')) : undefined;
       styleIds.push(pStyle ? pStyle.getAttributeNS(W, 'val') || pStyle.getAttribute('w:val') || null : null);
+      leadingBreaks.push(text.startsWith('\n') ? leadingBreakType(child) : null);
     } else if (isW(child, 'tbl')) {
       for (const row of elementChildren(child).filter((node) => isW(node, 'tr'))) {
-        for (const cell of elementChildren(row).filter((node) => isW(node, 'tc'))) blockParagraphs(cell, out, cells, true, references, crossReferences, bookmarks, layouts, comments, runStyles, styleIds, capsOff);
+        for (const cell of elementChildren(row).filter((node) => isW(node, 'tc'))) blockParagraphs(cell, out, cells, true, references, crossReferences, bookmarks, layouts, comments, runStyles, styleIds, capsOff, leadingBreaks);
       }
     }
   }
@@ -889,7 +920,8 @@ export async function readCreatedDocx(buffer: Buffer): Promise<CreationReadback>
   const commentSites: CommentSite[] = [];
   const paragraphStyleIds: Array<string | null> = [];
   const capsOffRanges: Array<Array<[number, number]>> = [];
-  blockParagraphs(body, paragraphs, inTableCell, false, references, crossReferences, bookmarks, layouts, commentSites, runStyles, paragraphStyleIds, capsOffRanges);
+  const leadingBreaks: Array<string | null> = [];
+  blockParagraphs(body, paragraphs, inTableCell, false, references, crossReferences, bookmarks, layouts, commentSites, runStyles, paragraphStyleIds, capsOffRanges, leadingBreaks);
   const comments = await readComments(read, zip.file('word/comments.xml') !== null, commentSites, paragraphs);
   const tableOfContents = readTableOfContents(body);
   const stylesPart = zip.file('word/styles.xml') ? parseXml(await read('word/styles.xml')) : undefined;
@@ -971,5 +1003,6 @@ export async function readCreatedDocx(buffer: Buffer): Promise<CreationReadback>
     headingFormatting,
     paragraphStyleIds,
     capsOffRanges,
+    leadingBreaks,
   };
 }
