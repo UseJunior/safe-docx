@@ -33,7 +33,7 @@
       ],
       "sha256": "be8ad13f171a343bdb53716b1d318689ae3477cdf7f1986b2e3985e1cabbd08a"
     },
-    "expected": "proofFailure:formattingFidelity"
+    "expected": "success"
   },
   {
     "id": "nvca-ira-2020-to-2021",
@@ -69,7 +69,7 @@
       ],
       "sha256": "b2c76452fa82dcda72f1fa9f82ba0ce28ea9445441c897f9cb7ac6663930dcab"
     },
-    "expected": "error:ComparisonProofFailure:ANCILLARY_STORY_UNSAFE"
+    "expected": "proofFailure:formattingFidelity"
   },
   {
     "id": "nvca-spa-2025-oct1-to-oct28",
@@ -249,7 +249,7 @@
       ],
       "sha256": "43c7e8b70daf21779253921143b6bc71419ec3b59dba1071469cdc5f557a7f8e"
     },
-    "expected": "proofFailure:acceptParagraphProperties,acceptParagraphTopology,formattingFidelity"
+    "expected": "proofFailure:acceptParagraphProperties,acceptParagraphTopology"
   },
   {
     "id": "cp-csa-full-v1-to-v2.1",
@@ -345,7 +345,7 @@
       ],
       "sha256": "b081506c05a07371b76660595226c040dd49a16f4d91153a2b58eb6d4b2439db"
     },
-    "expected": "proofFailure:formattingFidelity"
+    "expected": "success"
   },
   {
     "id": "yc-safe-cap-us-to-cayman",
@@ -423,7 +423,7 @@
       ],
       "sha256": "a3edb3f57f97e9e88dc0028e04b5e05ef5ec60b2fda915c2b53bc2c86d24b5a8"
     },
-    "expected": "proofFailure:acceptText,formattingFidelity"
+    "expected": "proofFailure:acceptText"
   },
   {
     "id": "nhs-subcontract-full-2024-to-2025",
@@ -443,7 +443,7 @@
       ],
       "sha256": "69e0ed70e224e12b579ae5a9774f13ecf09a741123dfbfadd1a19771f87aedbc"
     },
-    "expected": "error:ComparisonProofFailure:ANCILLARY_STORY_UNSAFE"
+    "expected": "proofFailure:formattingFidelity"
   },
   {
     "id": "nhs-subcontract-multi-head-2024-to-2025",
@@ -463,7 +463,7 @@
       ],
       "sha256": "73be660b38fb71a5ccfb0b34717b1daacec2bb3a11a20752bd97bef13f5a8d96"
     },
-    "expected": "proofFailure:formattingFidelity"
+    "expected": "success"
   },
   {
     "id": "nhs-subcontract-shorter-2024-to-2025",
@@ -483,7 +483,7 @@
       ],
       "sha256": "a70ad03263db5cc0cf4ecaa00a968d020dad862c93967929d31e7cabb297f418"
     },
-    "expected": "proofFailure:formattingFidelity"
+    "expected": "success"
   },
   {
     "id": "nhs-standard-contract-particulars-full-2024-to-2025",
@@ -503,7 +503,7 @@
       ],
       "sha256": "69f1ab342247d1ea64ed6f223dd9d1161e59d9b2038a7017de81e083a889beb9"
     },
-    "expected": "error:ComparisonProofFailure:ANCILLARY_STORY_UNSAFE"
+    "expected": "proofFailure:formattingFidelity"
   },
   {
     "id": "nhs-standard-contract-particulars-shorter-2024-to-2025",
@@ -523,7 +523,7 @@
       ],
       "sha256": "cd86d7defd7e98d5a9391a564f3034050a3273065f501f2688f59ecb9b0800bd"
     },
-    "expected": "proofFailure:formattingFidelity"
+    "expected": "success"
   },
   {
     "id": "nhs-subcontract-schedule-6e-2024-to-2025",
@@ -543,7 +543,7 @@
       ],
       "sha256": "0d9bcbea001e20f00612a18e2fa2edcaaed1512188e02fd3426c693cd09414fe"
     },
-    "expected": "proofFailure:formattingFidelity"
+    "expected": "success"
   },
   {
     "id": "ukgov-msc-schedules-ew-v2.2-to-v2.2A",

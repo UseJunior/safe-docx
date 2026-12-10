@@ -671,7 +671,7 @@ function directRunPropertySignature(run: Element): string {
 
 /**
  * The paragraph an edit or a formatting source names, if compile can work in
- * it. Fields and hyperlinks still close the whole paragraph. An inline
+ * it. Fields (complex or simple) and hyperlinks still close the whole paragraph. An inline
  * content control does not: it is an opaque atom the edit must leave alone
  * (see `assertContentControlHunks`), unless it is nested in another inline
  * container, where text cannot be placed beside it.
@@ -679,10 +679,11 @@ function directRunPropertySignature(run: Element): string {
  * @conformance ECMA-376 edition 5, Part 1 § 17.5.2.31
  * @see https://github.com/UseJunior/safe-docx/issues/1748
  */
-function assertAdmittedStructure(document: DocxDocument, id: string): Element {
+function assertAdmittedStructure(document: DocxDocument, id: string, use: 'edit' | 'format-source' = 'edit'): Element {
   const paragraph = document.getParagraphElementById(id);
   if (!paragraph) throw new DocxMarkdocError('MISSING_ANCHOR', `Paragraph ${id} was not found.`);
-  const unsupportedDescendants = new Set(['fldChar', 'instrText', 'hyperlink']);
+  // A simple field closes the paragraph to edits but, as before #1828, may still lend its formatting to an insertion.
+  const unsupportedDescendants = new Set(['fldChar', 'instrText', 'hyperlink', ...(use === 'edit' ? ['fldSimple'] : [])]);
   const encountered = Array.from(paragraph.getElementsByTagName('*'))
     .map((element) => element.localName)
     .filter((name) => unsupportedDescendants.has(name));
@@ -936,7 +937,7 @@ function uniqueSourceTemplate(spans: RunSpan[], sourceText: string, needle: stri
 
 function insertionFormatSource(document: DocxDocument, operation: InsertOperation): string | undefined {
   const sourceId = operation.styleSourceId ?? operation.anchorId;
-  const paragraph = assertAdmittedStructure(document, sourceId);
+  const paragraph = assertAdmittedStructure(document, sourceId, 'format-source');
   const sourceText = document.getParagraphTextById(sourceId);
   if (sourceText === null) throw new DocxMarkdocError('MISSING_ANCHOR', `Insertion formatting source ${sourceId} was not found.`);
   const spans = runSpans(paragraph);
@@ -1297,7 +1298,7 @@ function replacementPartsForHunk(
 
 function insertionTemplate(document: DocxDocument, operation: InsertOperation): Element {
   const sourceId = operation.styleSourceId ?? operation.anchorId;
-  const paragraph = assertAdmittedStructure(document, sourceId);
+  const paragraph = assertAdmittedStructure(document, sourceId, 'format-source');
   const sourceText = document.getParagraphTextById(sourceId);
   if (sourceText === null) throw new DocxMarkdocError('MISSING_ANCHOR', `Insertion formatting source ${sourceId} was not found.`);
   const spans = runSpans(paragraph);
