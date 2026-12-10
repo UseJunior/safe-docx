@@ -112,6 +112,10 @@ const AFTER_CLAUSE_RE = /[\p{L}\p{N}(\-\u2010-\u2013\u2212]|\.\d|[ \t\u00A0]*[\u
  * line breaks (a hard break reads as one) where one is shown.
  */
 const LIST_SEPARATOR_RE = /,[ \t\n\u00A0]+(?:(?:and|or)[ \t\n\u00A0]+)?|[ \t\n\u00A0]+(?:and|or|through)[ \t\n\u00A0]+/iy;
+/** A label repeated before a later number of the citation ("Section 2.01 to Section 3"). */
+const LABEL_RE = /(?:Sections?|Articles?|Schedules?)[ \u00A0]/iy;
+/** A parenthetical after a number, such as its title ("Section 2.01 (Orders) of the Credit Agreement"). */
+const PARENTHETICAL_RE = /[ \t\n\u00A0]*\([^()\n]{1,120}\)/y;
 /** Between the two ends of a range: "to" or a dash, spaced or not. */
 const RANGE_SEPARATOR_RE = /[ \t\n\u00A0]+to[ \t\n\u00A0]+|[ \t\n\u00A0]*[\u2010-\u2015\u2212-][ \t\n\u00A0]*/iy;
 /**
@@ -176,21 +180,38 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
       let end = first.end;
       let last = first.number;
       let linkable = true;
+      // Where this reference ends and the next is looked for: before a repeated label, which starts a reference of its own.
+      let ownEnd: number | undefined;
       for (;;) {
+        // A parenthetical title is read past, so an "of" after it still names the citation's document.
+        const parenthetical = sticky(PARENTHETICAL_RE, text, end);
+        if (parenthetical !== undefined) {
+          end += parenthetical.length;
+          continue;
+        }
         const list = sticky(LIST_SEPARATOR_RE, text, end);
         const range = list === undefined ? sticky(RANGE_SEPARATOR_RE, text, end) : undefined;
         const separator = list ?? range;
         if (separator === undefined) break;
-        const next = readNumber(text, end + separator.length, kind);
-        const member = next?.number ?? sticky(NUMBER_LIKE_RE, text, end + separator.length);
+        let at = end + separator.length;
+        // A number after a repeated label is a reference of its own, found and linked by itself; here it only carries
+        // the citation on to its "of" ("Section 1.01 and Section 2.01 of the Credit Agreement").
+        const label = sticky(LABEL_RE, text, at);
+        if (label !== undefined) {
+          ownEnd ??= end;
+          at += label.length;
+        }
+        const read = readNumber(text, at, kind);
+        const member = read?.number ?? sticky(NUMBER_LIKE_RE, text, at);
         if (member === undefined) break;
+        const next = label === undefined ? read : undefined;
         if (range !== undefined) {
-          if (/to/iu.test(range) && !isRangeWithTo(last, member, plural)) break;
+          if (/to/iu.test(range) && label === undefined && !isRangeWithTo(last, member, plural)) break;
           if (linkable) numbers.pop();
           linkable = false;
         } else if (!next) linkable = false;
         else if (linkable) numbers.push(next);
-        end = next ? next.end : end + separator.length + member.length;
+        end = read ? read.end : at + member.length;
         last = member;
       }
       if (!plural) numbers.splice(1);
@@ -206,11 +227,11 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
         wordStart: match.index,
         separator: match[0].slice(-1),
         numbers,
-        end,
+        end: ownEnd ?? end,
         otherDocument,
         ...(line === undefined ? {} : { line }),
       });
-      WORD_RE.lastIndex = end;
+      WORD_RE.lastIndex = ownEnd ?? end;
     }
   });
   return found;
