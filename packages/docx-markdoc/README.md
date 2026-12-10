@@ -1222,6 +1222,35 @@ package, determinism, read-back and brownfield-import checks:
   dropped from, added to or moved within that line still fails, unless the
   page's layout text shows the source reading in another place where the raw
   text does not (the evidence is counted per page, not tied to the line). A
+  glyph the font lacks, such as `➔` in Times New Roman, is drawn in a fallback
+  font after the rest of its line, so the raw text reads it at the line's
+  end. `pdftotext -raw -bbox` gives each raw word's box, so a raw line that
+  holds a word with a letter or digit and ends in tokens holding none is
+  read with each of those tokens put back among the line's other words by
+  the centre of its own box, when the line's other words run left to
+  right without overlapping one another by the same rule (they keep their
+  order) and the token has a box
+  of its own, stands on their row (its vertical middle, like each of
+  theirs, within the height every one of them spans by its own box) and overlaps none of them nor
+  another such token by more than 0.5 pt or half the narrower box, nor
+  starts at the same point as one, and leaves a gap of at least an eighth
+  of the taller box beside it on each side where it lands (a glyph touching a word
+  belongs to that word). A line whose glyph boxes show another order than
+  the raw text on the row of its last word (a glyph before that word,
+  trailing glyphs in the other order, a glyph against the token before it
+  with no space's gap, a glyph whose middle is off the row, printed on
+  another row or raised or lowered, a glyph whose box covers a word of
+  another line, one nearer the row of another line reaching it than its
+  own, one whose gap on the row holds another line's word, as in another
+  column, or one against another line's word with no space's gap) but
+  cannot be placed so is listed
+  under `unplacedGlyphs`, and the check fails. The line keeps
+  any space at either end, and the certificate
+  lists it under `knownGenerated.movedGlyphs`. Every other line is read as
+  is, so a glyph whose box stands elsewhere than the source puts it fails,
+  and row order is read from the raw text, as for every line. A glyph drawn
+  in a table cell other than its row's last (the raw line then ends in the
+  next cell's words) is not recovered, and such a correct page can fail. A
   word that holds a dash, such as `re-evaluate`, can wrap right after the
   dash, so the raw text ends one line with `re-` and starts the next with
   `evaluate`. These are rejoined only when the dash token ends its raw line
@@ -2716,7 +2745,7 @@ dropped without a line:
 | `PULL_DOCUMENT_SETTINGS`, `PULL_DOCUMENT_PROPERTIES` | a layout setting (default tab stop, hyphenation, mirrored margins, book folds) or the title, author, subject, description or keywords |
 | `PULL_NUMBERING_CHANGED`, `PULL_TABLE_STRUCTURE` | list numbering (a start value, a restart, a format, the label's look) or table structure and layout (merged cells, column widths, borders, captions) |
 | `PULL_HEADER_UNMAPPED`, `PULL_FOOTER_UNMAPPED` | running text the keys cannot express: several lines, fields (or a page number given a switch such as `\* roman`), formatting, even-page headers and footers |
-| `PULL_COMMENTS`, `PULL_FOOTNOTES_CHANGED`, `PULL_FIELD_CHANGED`, `PULL_BOOKMARKS_CHANGED`, `PULL_UNSUPPORTED_CONTENT` | comments, footnote edits or moved or reformatted footnote marks, new or changed fields, bookmarks (anchors) added, removed or moved, or a cross-referenced one resized (Word's hidden `_…` bookmarks are not compared), images, hyperlinks, content controls |
+| `PULL_COMMENTS`, `PULL_FOOTNOTES_CHANGED`, `PULL_FIELD_CHANGED`, `PULL_BOOKMARKS_CHANGED`, `PULL_UNSUPPORTED_CONTENT` | comments, footnote edits or moved or reformatted footnote marks, new or changed fields, bookmarks (anchors) added, removed or moved, or a cross-referenced one resized (Word's hidden `_…` bookmarks are not compared), images, hyperlinks, content controls, equations (named with the paragraph that holds them) |
 | `PULL_UNEXPRESSIBLE_TEXT` | text creation Markdoc cannot write, such as a tab outside a `{% paragraph-layout %}` paragraph |
 | `PULL_PARAGRAPH_NOT_MAPPED`, `PULL_UNMAPPED_DELETION`, `PULL_UNMAPPED_INSERTION` | a paragraph, deletion or insertion pull could not place in the source |
 | `PULL_EDIT_NOT_VERIFIED`, `PULL_REBUILD_DIFFERS` | a planned change that did not read back as the edited DOCX |

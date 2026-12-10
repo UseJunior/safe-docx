@@ -1137,6 +1137,7 @@ type AddedBlock = { kind: 'plain' | 'list' | 'quote'; markdown: string };
  * `{% paragraph-layout style="…" %}` tag, with its own layout as overrides.
  */
 function addedBlock(paragraph: PullParagraph, notes: PullDiagnostic[], where: string, next: PullParagraph | undefined, profileStyles: ReadonlyMap<string, string>, smartQuotes = false): AddedBlock | PlanProblem {
+  if (paragraph.equations) return new PlanProblem('PULL_UNSUPPORTED_CONTENT', 'the paragraph holds an equation, which create does not write');
   if (!paragraph.text.trim()) return new PlanProblem('PULL_UNMAPPED_INSERTION', 'an empty paragraph cannot be written in creation Markdoc');
   // A TAB may start or end it: the one-line `{% paragraph-layout %}` it is written in keeps it (checked below).
   const core = paragraph.text.replace(/^\t+|\t+$/gu, '');
@@ -1578,6 +1579,10 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
       fail('PULL_PARAGRAPH_NOT_MAPPED', `its source could not be mapped (${sp.problem ?? 'unknown'})`);
       continue;
     }
+    if ((after.equations ?? 0) > (before.equations ?? 0)) {
+      fail('PULL_UNSUPPORTED_CONTENT', 'it holds an equation, which create does not write');
+      continue;
+    }
     if (JSON.stringify(before.fields) !== JSON.stringify(after.fields)) {
       fail('PULL_FIELD_CHANGED', `its fields changed (${before.fields.join(', ') || 'none'} to ${after.fields.join(', ') || 'none'})`);
       continue;
@@ -2015,6 +2020,9 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
   for (const [element, count] of Object.entries(edited.unsupported)) {
     const was = built.unsupported[element] ?? 0;
     if (count > was) diagnostics.push({ code: 'PULL_UNSUPPORTED_CONTENT', message: `the edited DOCX has ${count - was} w:${element} element(s) create does not write; their content is not carried` });
+  }
+  if (edited.equations.length > built.equations.length) {
+    diagnostics.push({ code: 'PULL_UNSUPPORTED_CONTENT', message: `the edited DOCX has ${edited.equations.length - built.equations.length} equation(s) create does not write; they are not carried: ${edited.equations.join('; ')}` });
   }
   if (edited.evenPageStories !== built.evenPageStories || edited.evenAndOddHeaders !== built.evenAndOddHeaders) {
     diagnostics.push({ code: 'PULL_HEADER_UNMAPPED', message: `the edited DOCX has ${edited.evenPageStories} even-page header or footer reference(s)${edited.evenAndOddHeaders ? ' and different odd and even pages' : ''}; create writes no even-page running text, so they are not carried` });
