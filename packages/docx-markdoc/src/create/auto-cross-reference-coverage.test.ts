@@ -149,7 +149,7 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
         'Prepayment is made under either {% xref to="s-2-01" /%} or 2.02, as applicable, of the Credit Agreement.',
       );
       expect(linked('Under Exhibit A, Section 2.01 or 2.02 applies; under Schedule 4, Section 2.01 or 2.02 applies.')).toBe('Under Exhibit A, {% xref to="s-2-01" /%} or 2.02 applies; under Schedule 4, {% xref to="s-2-01" /%} or 2.02 applies.');
-      for (const lead of ['The following provisions of the purchase order continue after cancellation.', 'The following provisions of the data processing addendum survive termination.', 'The following provisions of the master confirmation survive early termination.', 'The terms of such instrument continue.']) {
+      for (const lead of ['The following provisions of the purchase order continue after cancellation.', 'The following provisions of the data processing addendum survive termination.', 'The following provisions of the master confirmation survive early termination.', 'The terms of such instrument continue.', 'The following provisions of Seller\u2019s standard terms and conditions survive termination.', "The terms of Buyer's purchase order apply."]) {
         const ordered = autoCrossReferencedSource(agreement([lead, '', 'Section 2.01 or 2.02 applies.'])).source;
         expect(ordered).toContain('\n\n{% xref to="s-2-01" /%} or 2.02 applies.');
       }
@@ -198,6 +198,10 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
         'The fallback multiplier is the factor prescribed by {% xref to="s-2-01" /%} or 2.02, or, if lower, the applicable cap; {% xref to="s-2-01" /%} or 2.02 or if higher the cap applies.',
       );
       expect(linked('Section 2.01 or 2.02 or 3.01 applies; Section 2.01 or 2.02 or Article III applies.')).toBe('{% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%} or {% xref to="s-3-01" number="bare" /%} applies; {% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%} or Article {% xref to="art-3" number="bare" /%} applies.');
+      // "above" and "below" follow a member only before punctuation, the end of the text or a connective.
+      expect(linked('Use the adjustment factor specified in Section 2.01 or 2.02 above the baseline factor, whichever is lower; Section 2.01 or 2.02 above applies; Section 2.01 or 2.02 above, as applicable; Section 2.01 or 2.02 below and Section 3.01 apply.')).toBe(
+        'Use the adjustment factor specified in {% xref to="s-2-01" /%} or 2.02 above the baseline factor, whichever is lower; {% xref to="s-2-01" /%} or 2.02 above applies; {% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%} above, as applicable; {% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%} below and {% xref to="s-3-01" /%} apply.',
+      );
       // ... and so does an alternative value.
       expect(autoCrossReferencedSource(agreement(['Use the multiplier specified in Section 2.01 or 2.02 or {% literal %}such other numerical value{% /literal %} as the parties may agree.'])).source).toContain('Use the multiplier specified in {% xref to="s-2-01" /%} or 2.02 or {% literal %}such other numerical value{% /literal %} as the parties may agree.');
       // The provisions of this Agreement, a Section or the Parties name no other document.

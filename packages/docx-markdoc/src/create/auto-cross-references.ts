@@ -231,6 +231,8 @@ function joinsSingularList(first: string, next: FoundNumber, text: string, separ
  * ("determined under Section 2.01 or 2.02 shall apply as the default multiplier").
  * A comma counts only before a number or a connective ("as applicable", "as amended", "except", "subject", "and", …):
  * "Section 2.01 or 2.02, if no multiplier is specified" and "…, as a fixed fallback" may give 2.02 as a value. A semicolon, like a full stop, ends the clause.
+ * "above" and "below" count only before punctuation, the end of the text or a connective: "2.02 above the baseline
+ * factor" is an offset.
  * A connective before a word of comparison ({@link COMPARATIVE}) counts for nothing: "Section 2.01 or 2.02 or higher"
  * and "… and above" place the number on a scale.
  */
@@ -242,7 +244,7 @@ function joinsSingularList(first: string, next: FoundNumber, text: string, separ
  * words are not seen. Linear: an optional condition word, determiner and word, fixed words.
  */
 const COMPARATIVE = String.raw`(?![\p{Zs}\t]*[,;:(\u2013\u2014\uFFFC]|[\s\p{Zs}]+\uFFFC|[\s\p{Zs}]+(?:(?:if|whichever(?:[\s\p{Zs}]+is)?|when|where)[\s\p{Zs}]+)?(?:(?:a|an|any|such|some|the)[\s\p{Zs}]+)?(?:other|another|(?:[\p{L}\p{M}]+[\s\p{Zs}]+)?(?:values?|amounts?|numbers?|rates?|multipliers?|factors?|figures?|percentages?|sums?|prices?|ratios?)|higher|highest|lower|lowest|greater|greatest|less|lesser|least|more|most|fewer|fewest|above|below|over|under|beyond|up|upwards?|down|downwards?|larger|largest|smaller|smallest|bigger|later|earlier|newer|older|thereabouts|so|better|worse|plus|minus|exceeding|in[\s\p{Zs}]+excess)(?![\p{L}\p{M}\p{N}]))`;
-const LIST_MEMBER_END_RE = new RegExp(String.raw`[\p{Zs}\t]*(?:;(?![\p{L}\p{M}\p{N}])|,(?=[\s\p{Zs}]+(?:\p{N}|(?:as[\s\p{Zs}]+(?:applicable|appropriate|relevant|the[\s\p{Zs}]+case|amended|modified|supplemented|restated|in[\s\p{Zs}]+effect|set|described|provided|defined|specified|referred|limited|qualified|adjusted|so)|except|subject|provided|notwithstanding|unless|(?:and|or|nor)(?![\p{L}\p{M}\p{N}])${COMPARATIVE})(?![\p{L}\p{M}\p{N}])))|[:.)\]](?![\p{L}\p{M}\p{N}]|[\s\p{Zs}]*\p{N})|$)|[\s\p{Zs}]+(?:applies|apply)(?=[\p{Zs}\t]*(?:[.,;:)\]]|$)|[\s\p{Zs}]+(?:only|equally|mutatis)(?![\p{L}\p{M}\p{N}]))|[\s\p{Zs}]+(?:(?:and|or|nor)(?![\p{L}\p{M}\p{N}])${COMPARATIVE}|of|except|unless|subject|provided|notwithstanding|hereof|herein|hereunder|hereto|above|below|that|which|provides|requires|states|sets|governs|controls)(?![\p{L}\p{M}\p{N}])`, 'uy');
+const LIST_MEMBER_END_RE = new RegExp(String.raw`[\p{Zs}\t]*(?:;(?![\p{L}\p{M}\p{N}])|,(?=[\s\p{Zs}]+(?:\p{N}|(?:as[\s\p{Zs}]+(?:applicable|appropriate|relevant|the[\s\p{Zs}]+case|amended|modified|supplemented|restated|in[\s\p{Zs}]+effect|set|described|provided|defined|specified|referred|limited|qualified|adjusted|so)|except|subject|provided|notwithstanding|unless|(?:and|or|nor)(?![\p{L}\p{M}\p{N}])${COMPARATIVE})(?![\p{L}\p{M}\p{N}])))|[:.)\]](?![\p{L}\p{M}\p{N}]|[\s\p{Zs}]*\p{N})|$)|[\s\p{Zs}]+(?:applies|apply)(?=[\p{Zs}\t]*(?:[.,;:)\]]|$)|[\s\p{Zs}]+(?:only|equally|mutatis)(?![\p{L}\p{M}\p{N}]))|[\s\p{Zs}]+(?:above|below)(?=[\p{Zs}\t]*(?:[.,;:)\]]|$)|[\s\p{Zs}]+(?:and|or|nor)(?![\p{L}\p{M}\p{N}])${COMPARATIVE})|[\s\p{Zs}]+(?:(?:and|or|nor)(?![\p{L}\p{M}\p{N}])${COMPARATIVE}|of|except|unless|subject|provided|notwithstanding|hereof|herein|hereunder|hereto|that|which|provides|requires|states|sets|governs|controls)(?![\p{L}\p{M}\p{N}])`, 'uy');
 
 /**
  * The words that may stand around a reference inside a parenthetical read into (#1824): qualifiers ("other than",
@@ -311,13 +313,13 @@ const SOURCE_PHRASE_RE = new RegExp(
 
 /**
  * Provisions of a definite noun phrase (#1824): "the following provisions of the master confirmation survive", "the
- * terms of such instrument". Read in every block of a section, as a document noun is: the noun phrase most often names
+ * terms of such instrument", "the provisions of Seller's standard terms"). Read in every block of a section, as a document noun is: the noun phrase most often names
  * the document whose numbers follow, in another block or the same one. Not "of this Agreement", "of Section 2.01" or
  * "of the Parties"; a phrase that names no document ("the terms of the cap") only leaves the section as it was read
  * before #1824, the safe side.
  */
 const PROVISIONS_OF_RE = new RegExp(
-  String.raw`(?<![\p{L}\p{M}])(?:provisions?|sections?|articles?|clauses?|paragraphs?|terms)[\s\p{Zs}]+of[\s\p{Zs}]+(?:the|such|that|any|each|its|their)[\s\p{Zs}]+(?!(?:sections?|articles?|schedules?|this|part(?:y|ies)|following|foregoing|preceding|same)(?![\p{L}\p{M}]))\p{L}`,
+  String.raw`(?<![\p{L}\p{M}])(?:provisions?|sections?|articles?|clauses?|paragraphs?|terms)[\s\p{Zs}]+of[\s\p{Zs}]+(?:the|such|that|any|each|its|their|[\p{L}\p{M}]+['\u2019]s?)[\s\p{Zs}]+(?!(?:sections?|articles?|schedules?|this|part(?:y|ies)|following|foregoing|preceding|same)(?![\p{L}\p{M}]))\p{L}`,
   'iu',
 );
 

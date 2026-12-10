@@ -68,7 +68,9 @@ the document outside the numbers every citation reads, a literal tag's text
 included; "and", "or" or "nor" before a word of comparison, an alternative value or
 punctuation, "Section 2.01 or 2.02 or higher", "… or such other numerical
 value", "…, or, if lower, the cap", or before a tag the scan does not read,
-SHALL NOT count as a word that follows a citation)
+SHALL NOT count as a word that follows a citation, and "above" or "below"
+before anything but punctuation, the end of the text or a connective, "2.02
+above the baseline factor", SHALL NOT count as a word that follows a citation)
 SHALL end what is
 linked, only the numbers up to the last one joined by "and", "or" or "through"
 SHALL be linked ("Section 2.01, 2.02 is the rate" links 2.01 only), ", or" and
@@ -114,7 +116,7 @@ The numbers after a singular word's first, the references inside a
 parenthetical and the comma-clause reading of a sharing word SHALL be linked
 only in a text (a paragraph, footnote or note anchor) that names no document
 other than after "this" (a noun such as "agreement", "contract", "facility",
-"indenture", "lease", "purchase order", "statement of work", "side letter", "addendum", "annex" or "appendix" in any case, the provisions, terms or sections of a definite noun phrase other than this Agreement, a Section or the Parties, "Act", "Code", "Plan", "Terms",
+"indenture", "lease", "purchase order", "statement of work", "side letter", "addendum", "annex" or "appendix" in any case, the provisions, terms or sections of a definite or possessive noun phrase other than this Agreement, a Section or the Parties, "Act", "Code", "Plan", "Terms",
 "Document", "Certificate", "Exhibit", "Letter", "Notice", "Schedule",
 "Debenture", "Guarantee", "Constitution" or "Articles of" and a capitalised word,
 capitalised, or a word in capitals such as "MSA"
