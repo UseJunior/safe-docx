@@ -317,6 +317,33 @@ describe('Traceability: curly quotes from the style profile', () => {
       });
       const mixedFound = await notesCheck(repeated, quiet.lowering.notes.settings, projectSourceText(repeated, { profile: PROFILE }), quiet.readback, mixed, true);
       expect(mixedFound).toMatchObject({ passed: false, leak: { leakedParts: ['word/document.xml'] } });
+      // A longer note that starts with a shorter one, both shown: the longer one in a spelling of its own is found,
+      // as text and as an escaped attribute value.
+      const nested = [
+        '# T',
+        '',
+        'See {% ntd id="short" %}the provider{% /ntd %} and {% ntd id="long" %}the recipient{% /ntd %}. {% literal %}"Displayed phrase here" "Additional words here".{% /literal %}',
+        '',
+        '{% rationale for="short" visibility="internal" %}',
+        '"Displayed phrase here"',
+        '{% /rationale %}',
+        '',
+        '{% rationale for="long" visibility="internal" %}',
+        '"Displayed phrase here" "Additional words here".',
+        '{% /rationale %}',
+        '',
+      ].join('\n');
+      const nestedBuilt = await createDocumentFromMarkdoc(nested, { profile: PROFILE });
+      expect(nestedBuilt.certificate.checks.notes).toMatchObject({ passed: true, leak: { leakedParts: [] } });
+      for (const markup of [
+        '<w:p><w:r><w:t>"Displayed phrase here" \u201cAdditional words here\u201d.</w:t></w:r></w:p>',
+        '<w:p><w:bookmarkStart w:id="999" w:name="&quot;Displayed phrase here&quot; \u201cAdditional words here\u201d."/></w:p>',
+      ]) {
+        const zip = await JSZip.loadAsync(nestedBuilt.docx);
+        zip.file('word/document.xml', (await zip.file('word/document.xml')!.async('string')).replace('</w:body>', `${markup}</w:body>`));
+        const check = await notesCheck(nested, nestedBuilt.lowering.notes.settings, projectSourceText(nested, { profile: PROFILE }), nestedBuilt.readback, await zip.generateAsync({ type: 'nodebuffer' }), true);
+        expect(check, markup).toMatchObject({ passed: false, leak: { leakedParts: ['word/document.xml'] } });
+      }
     },
   );
 

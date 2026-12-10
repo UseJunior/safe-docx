@@ -737,23 +737,41 @@ const escapeXml = (value: string): string => value.replace(/&/gu, '&amp;').repla
 const foldQuotes = (value: string): string => value.replace(/[\u2018\u2019]/gu, "'").replace(/[\u201c\u201d]/gu, '"');
 
 /**
+ * Whether `view` holds `needle` where `folded` (the view read through the same quote folding as `needle`) does, at a
+ * place whose own spelling in `view` is not one of `allowed` (every place counts without `allowed`).
+ */
+function holdsOtherSpelling(view: string, folded: string, needle: string, allowed: ReadonlySet<string> | undefined): boolean {
+  if (!allowed) return folded.includes(needle);
+  for (let at = folded.indexOf(needle); at !== -1; at = folded.indexOf(needle, at + 1)) {
+    if (!allowed.has(view.slice(at, at + needle.length))) return true;
+  }
+  return false;
+}
+
+/**
  * The parts (by name) whose text, attribute values or raw XML hold one of `texts`. With `quotesFolded` (smart
  * quotes, #1801) both sides are searched with their curly quotes read as straight, so a note leaked with its quotes
- * curled, or not, is found either way. Each of `shownSpellings`, text the document shows, is taken out of each part
- * before it is searched, so only another spelling of it is found.
+ * curled, or not, is found either way. A text with `shownSpellings` (the spellings the document shows of it) is
+ * found only where it is spelled otherwise, so the document's own text is not reported.
  */
-function leakingParts(parts: ReadonlyMap<string, string>, givenTexts: readonly string[], quotesFolded = false, shownSpellings: readonly string[] = []): string[] {
+function leakingParts(parts: ReadonlyMap<string, string>, givenTexts: readonly string[], quotesFolded = false, shownSpellings: ReadonlyMap<string, ReadonlySet<string>> = new Map()): string[] {
   const leaked: string[] = [];
   const fold = quotesFolded ? foldQuotes : (value: string) => value;
-  const texts = givenTexts.map(fold);
-  const strip = (value: string, forms: readonly string[]) => forms.reduce((out, form) => out.replaceAll(form, '\u0000'), value);
-  const rawForms = shownSpellings.flatMap((spelling) => [collapse(escapeXml(spelling)), spelling]);
+  const searches = givenTexts.map((given) => {
+    const secret = fold(given);
+    const allowed = shownSpellings.get(given);
+    // Folding is one character for one, so a place in a folded view is the same place in the view.
+    const rawAllowed = allowed && new Set([...allowed].flatMap((spelling) => [collapse(escapeXml(spelling)), spelling]));
+    return { secret, escaped: collapse(escapeXml(secret)), allowed, rawAllowed };
+  });
   for (const [name, xml] of parts) {
     const views = partViews(xml);
-    const text = fold(strip(views.text, shownSpellings));
-    const attributes = fold(strip(views.attributes, shownSpellings));
-    const raw = fold(strip(collapse(xml), rawForms));
-    if (texts.some((secret) => text.includes(secret) || attributes.includes(secret) || raw.includes(collapse(escapeXml(secret))) || raw.includes(secret))) leaked.push(name);
+    const raw = collapse(xml);
+    const [text, attributes, foldedRaw] = [fold(views.text), fold(views.attributes), fold(raw)];
+    if (searches.some(({ secret, escaped, allowed, rawAllowed }) => holdsOtherSpelling(views.text, text, secret, allowed)
+      || holdsOtherSpelling(views.attributes, attributes, secret, allowed)
+      || holdsOtherSpelling(raw, foldedRaw, escaped, rawAllowed)
+      || holdsOtherSpelling(raw, foldedRaw, secret, rawAllowed))) leaked.push(name);
   }
   return leaked;
 }
@@ -937,8 +955,8 @@ export async function notesCheck(
   const isShown = (fragment: string): boolean => shown.includes(fragment);
   // Under smart quotes (#1801) a note's quotes are curled where it was written and a {% literal %} keeps its straight
   // ones, so a fragment the document shows with other quotes is shown in its words, and searching for it with quotes
-  // folded would find the document's own text. Such a fragment is searched for, with quotes folded, in each part with
-  // the spellings the document shows taken out: any other spelling of it is found.
+  // folded would find the document's own text. Such a fragment is searched for with quotes folded, and found wherever
+  // it is spelled otherwise than the document shows it.
   const shownFolded = smartQuotes ? foldQuotes(shown) : shown;
   const isRespelled = (fragment: string): boolean => smartQuotes && !isShown(fragment) && shownFolded.includes(foldQuotes(fragment));
   const droppedNotes = rendered.filter((note) => note.as === null).map(({ rationale }) => rationale.paragraphs.map(collapse).filter(Boolean));
@@ -947,12 +965,12 @@ export async function notesCheck(
   const respelled = fragments.filter(isRespelled);
   const secrets = fragments.filter((fragment) => !isShown(fragment) && !isRespelled(fragment));
   const checked = [...secrets, ...respelled];
-  const shownSpellings = [...new Set(respelled.flatMap((fragment) => {
-    const spellings: string[] = [];
+  const shownSpellings = new Map(respelled.map((fragment) => {
+    const spellings = new Set<string>();
     const folded = foldQuotes(fragment);
-    for (let at = shownFolded.indexOf(folded); at !== -1; at = shownFolded.indexOf(folded, at + 1)) spellings.push(shown.slice(at, at + fragment.length));
-    return spellings;
-  }))];
+    for (let at = shownFolded.indexOf(folded); at !== -1; at = shownFolded.indexOf(folded, at + 1)) spellings.add(shown.slice(at, at + fragment.length));
+    return [fragment, spellings] as const;
+  }));
   const shownTexts = fragments.length - checked.length;
   // A paragraph within rendered text has every sentence within it too, so such a note has nothing left to search.
   const fullyShownNotes = droppedNotes.filter((paragraphs) => paragraphs.every(isShown)).length;
