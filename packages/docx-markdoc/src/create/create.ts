@@ -267,7 +267,7 @@ export type HeadingFormatsCheck = CreationCheck & {
  */
 export type FootnoteFormatCheck = CreationCheck & {
   notes: number;
-  mismatches: Array<{ note: number | null; part: 'style' | 'separator' | 'paragraphStyle'; expected: string; actual: string | null }>;
+  mismatches: Array<{ note: number | null; part: 'style' | 'separator' | 'paragraphStyle' | 'direct'; expected: string; actual: string | null }>;
   negativeControlDetected: boolean;
 };
 
@@ -851,8 +851,9 @@ export async function notesCheck(
       const want = wantFootnotes[slot];
       const paragraphs = readback.footnotes[index];
       if (!want || !paragraphs) return;
-      // The first paragraph opens with what follows the note's number: a space, a tab (footnoteFormat) or nothing.
-      const got = paragraphs.map((paragraph, p) => collapse(p === 0 ? paragraph.replace(/^[ \t]/u, '') : paragraph));
+      // The first paragraph opens with what follows the note's number, as the read-back finds it: a space, a tab or nothing.
+      const separator = { space: ' ', tab: '\t' }[readback.footnoteSeparators?.[index] ?? ''] ?? '';
+      const got = paragraphs.map((paragraph, p) => collapse(p === 0 && separator !== '' && paragraph.startsWith(separator) ? paragraph.slice(separator.length) : paragraph));
       if (JSON.stringify(got) !== JSON.stringify(want.paragraphs)) out.push(`footnote ${index + 1} does not read as note ${slot + 1} with its lead-in`);
       const reference = readback.footnoteReferences[index];
       const before = reference ? collapse((readback.paragraphs[reference.paragraph] ?? '').slice(0, reference.offset)) : '';
@@ -1556,23 +1557,32 @@ export function headingFormatsCheck(profile: CreationProfile, readback: Creation
 /** What the footnote check expects: the "footnote text" style as {@link footnoteTextFormatReadback} reads it, and each note's separator. */
 type FootnoteExpectation = { style: string; separator: string };
 
-/** The footnote text the profile asks for, as the read-back reads it: the size in half-points, the space after in twips, single spacing. */
+/** The footnote text the profile asks for, as the read-back reads it: the size in half-points (Latin and complex script), the space after in twips, single spacing. */
 function expectedFootnoteFormat(profile: CreationProfile): FootnoteExpectation {
   const { sizePt, spacingAfterPt, numberSeparator } = footnoteFormatting(profile);
-  return { style: `sz=${Math.round(sizePt * 2)} spacing.after=${Math.round(spacingAfterPt * 20)} spacing.line=240 spacing.lineRule=auto`, separator: numberSeparator };
+  const halfPoints = Math.round(sizePt * 2);
+  return { style: `sz=${halfPoints} szCs=${halfPoints} spacing.after=${Math.round(spacingAfterPt * 20)} spacing.line=240 spacing.lineRule=auto`, separator: numberSeparator };
 }
 
-function footnoteFormatMismatches(expected: FootnoteExpectation, readback: CreationReadback): FootnoteFormatCheck['mismatches'] {
+/**
+ * `openings`: for each note, whether its own text opens with a space, so that with no separator its first run may
+ * be a lone space that is the note's, not a separator.
+ */
+function footnoteFormatMismatches(expected: FootnoteExpectation, readback: CreationReadback, openings: readonly boolean[] = []): FootnoteFormatCheck['mismatches'] {
   const out: FootnoteFormatCheck['mismatches'] = [];
   const style = readback.footnoteTextFormat ?? null;
   if (style !== expected.style) out.push({ note: null, part: 'style', expected: expected.style, actual: style });
   readback.footnotes.forEach((_, index) => {
     const separator = readback.footnoteSeparators?.[index] ?? null;
-    if (separator !== expected.separator) out.push({ note: index + 1, part: 'separator', expected: expected.separator, actual: separator });
+    const authoredSpace = expected.separator === 'none' && separator === 'space' && openings[index] === true;
+    if (separator !== expected.separator && !authoredSpace) out.push({ note: index + 1, part: 'separator', expected: expected.separator, actual: separator });
     // Every note paragraph is footnote text, so the style above is what it shows.
     const styles = readback.footnoteParagraphStyles?.[index] ?? [];
     const other = styles.find((styleId) => styleId !== FOOTNOTE_TEXT_STYLE_ID);
     if (styles.length === 0 || other !== undefined) out.push({ note: index + 1, part: 'paragraphStyle', expected: FOOTNOTE_TEXT_STYLE_ID, actual: styles.length === 0 ? null : other ?? null });
+    // Nor does any note paragraph or run set its own size or spacing over the style's.
+    const direct = (readback.footnoteDirectFormats?.[index] ?? []).find((format) => format !== '');
+    if (direct !== undefined) out.push({ note: index + 1, part: 'direct', expected: 'none', actual: direct });
   });
   return out;
 }
@@ -1583,20 +1593,24 @@ function footnoteFormatMismatches(expected: FootnoteExpectation, readback: Creat
  * paragraph (its size, space after and line spacing, through its `basedOn`
  * chain and the document defaults), each note paragraph in that style, and
  * what follows each note's number (the run after its `w:footnoteRef` mark:
- * one space, one tab, or the text at once), compared with what the
- * profile's `footnoteFormat`, over the house footnote text, asks for.
- * Computed from the profile, never from the lowering. Undefined when the
- * DOCX has no footnote, or when the profile sets no `footnoteFormat` and the
- * footnotes read as the house ones. The negative control expects the text
- * half a point larger, and must be detected.
+ * one space, one tab, or the text at once), and that no note paragraph or
+ * run sets its own size or spacing, compared with what the profile's
+ * `footnoteFormat`, over the house footnote text, asks for. Computed from
+ * the profile, never from the lowering; `projection` (the notes' texts the
+ * footnotes check compares with the read-back) only tells, with no
+ * separator, whether a note's first run may be a lone space of its own.
+ * Undefined when the DOCX has no footnote, or when the profile sets no
+ * `footnoteFormat` and the footnotes read as the house ones. The negative
+ * control expects the text half a point larger, and must be detected.
  */
-export function footnoteFormatCheck(profile: CreationProfile, readback: CreationReadback): FootnoteFormatCheck | undefined {
+export function footnoteFormatCheck(profile: CreationProfile, readback: CreationReadback, projection?: Pick<CreationProjection, 'footnotes'>): FootnoteFormatCheck | undefined {
   if (readback.footnotes.length === 0) return undefined;
   const expected = expectedFootnoteFormat(profile);
-  const mismatches = footnoteFormatMismatches(expected, readback);
+  const openings = (projection?.footnotes ?? []).map((note) => (note[0] ?? '').startsWith(' '));
+  const mismatches = footnoteFormatMismatches(expected, readback, openings);
   if (profile.footnoteFormat === undefined && mismatches.length === 0) return undefined;
   const control = expectedFootnoteFormat({ ...profile, footnoteFormat: { ...profile.footnoteFormat, sizePt: footnoteFormatting(profile).sizePt + 0.5 } });
-  const negativeControlDetected = footnoteFormatMismatches(control, readback).length > 0;
+  const negativeControlDetected = footnoteFormatMismatches(control, readback, openings).length > 0;
   const passed = mismatches.length === 0 && negativeControlDetected;
   const first = mismatches[0];
   return {
@@ -1751,7 +1765,7 @@ export async function createDocumentFromMarkdoc(source: string, options: CreateD
   const headingsNumbered = parseCreationFrontmatter(sourceAst.attributes.frontmatter as string | undefined).headingNumbers === 'legal'
     && sourceAst.children.some((node) => node.type === 'heading' && (node.attributes.level === 2 || node.attributes.level === 3));
   const headingFormats = headingFormatsCheck(resolvedProfile, readback, headingsNumbered);
-  const footnoteFormat = footnoteFormatCheck(resolvedProfile, readback);
+  const footnoteFormat = footnoteFormatCheck(resolvedProfile, readback, lowering.projection);
   const placedReferences = readback.footnoteReferences.length;
   const referenceMismatches = footnoteReferenceMismatches(sourceProjection, placedReferences);
   const referenceControl = (sourceProjection.footnoteReferenceInventory?.length ?? 0) === 0

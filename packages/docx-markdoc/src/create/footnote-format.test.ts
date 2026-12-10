@@ -164,11 +164,21 @@ describe('Traceability: footnote text formatting from the style profile', () => 
       expect(none.readback.footnoteSeparators).toEqual(['none', 'none']);
       const house = await createDocumentFromMarkdoc(SOURCE);
       expect(await partText(none.docx, 'word/styles.xml')).toBe(await partText(house.docx, 'word/styles.xml'));
+      // A note whose own text opens with a space or a no-break space keeps it, whatever follows the number.
+      for (const opening of ['&#32;', '&nbsp;']) {
+        const authored = SOURCE.replace('Services means the work', `${opening}**Services** means the work`);
+        for (const numberSeparator of ['space', 'tab', 'none']) {
+          const built = await createDocumentFromMarkdoc(authored, { profile: { footnoteFormat: { numberSeparator } } });
+          expect(built.certificate.passed, `${opening} ${numberSeparator}`).toBe(true);
+          const separator = { space: ' ', tab: '\t', none: '' }[numberSeparator];
+          expect(built.readback.footnotes[0], `${opening} ${numberSeparator}`).toEqual([`${separator}${opening === '&nbsp;' ? '\u00a0' : ' '}Services means the work described in the schedule.`]);
+        }
+      }
 
       // A size alone keeps the house space after (none) and the house space after the number.
       const sized = await createDocumentFromMarkdoc(SOURCE, { profile: { footnoteFormat: { sizePt: 10.5 } } });
       expect(sized.certificate.passed).toBe(true);
-      expect(sized.readback.footnoteTextFormat).toBe('sz=21 spacing.after=0 spacing.line=240 spacing.lineRule=auto');
+      expect(sized.readback.footnoteTextFormat).toBe('sz=21 szCs=21 spacing.after=0 spacing.line=240 spacing.lineRule=auto');
       expect(sized.readback.footnoteSeparators).toEqual(['space', 'space']);
 
       expect(commandHelp('create')).toContain('footnoteFormat');
@@ -188,7 +198,7 @@ describe('Traceability: footnote text formatting from the style profile', () => 
       const builtIn = (await styleOf(house.docx, 'FootnoteText'))!;
       expect(first(builtIn, 'semiHidden')).toBeDefined();
       expect(val(first(first(builtIn, 'rPr'), 'sz'))).toBe('20');
-      expect(house.readback.footnoteTextFormat).toBe('sz=20 spacing.after=0 spacing.line=240 spacing.lineRule=auto');
+      expect(house.readback.footnoteTextFormat).toBe('sz=20 szCs=20 spacing.after=0 spacing.line=240 spacing.lineRule=auto');
       expect((await noteOpenings(house.docx))[0]).toEqual(['ref', 't: ', 't:Services means the work described in the schedule.']);
 
       // The house values written out, or an empty footnoteFormat, build the same bytes.
@@ -223,8 +233,10 @@ describe('Traceability: footnote text formatting from the style profile', () => 
       const directory = await mkdtemp(path.join(tmpdir(), 'footnote-format-'));
       directories.push(directory);
       await writeFile(path.join(directory, 'source.mdoc'), SOURCE);
-      await writeFile(path.join(directory, 'profile.json'), JSON.stringify({ footnoteFormat: { numberSeparator: 'tabs' } }));
-      await expect(lintCreationSource(path.join(directory, 'source.mdoc'), { profilePath: path.join(directory, 'profile.json') })).rejects.toMatchObject({ code: 'INVALID_CREATION_PROFILE' });
+      for (const [footnoteFormat, message] of invalid) {
+        await writeFile(path.join(directory, 'profile.json'), JSON.stringify({ footnoteFormat }));
+        await expect(lintCreationSource(path.join(directory, 'source.mdoc'), { profilePath: path.join(directory, 'profile.json') }), JSON.stringify(footnoteFormat)).rejects.toMatchObject({ code: 'INVALID_CREATION_PROFILE', message: expect.stringContaining(message) });
+      }
     },
   );
 
@@ -240,7 +252,7 @@ describe('Traceability: footnote text formatting from the style profile', () => 
         const style = Array.from(styles.getElementsByTagNameNS(W, 'style')).find((candidate) => val(candidate, 'styleId') === 'FootnoteText')!;
         style.removeChild(first(style, 'rPr')!);
       });
-      expect(footnoteFormatCheck(profile, unsized)!.mismatches).toEqual([{ note: null, part: 'style', expected: 'sz=22 spacing.after=240 spacing.line=240 spacing.lineRule=auto', actual: 'sz=24 spacing.after=240 spacing.line=240 spacing.lineRule=auto' }]);
+      expect(footnoteFormatCheck(profile, unsized)!.mismatches).toEqual([{ note: null, part: 'style', expected: 'sz=22 szCs=22 spacing.after=240 spacing.line=240 spacing.lineRule=auto', actual: 'sz=24 szCs=24 spacing.after=240 spacing.line=240 spacing.lineRule=auto' }]);
 
       // A space in place of the tab, a tab written inside w:t, and a page break in its place are not the tab separator.
       const replaced: Array<[string, (document: Document) => void, string]> = [
@@ -272,11 +284,36 @@ describe('Traceability: footnote text formatting from the style profile', () => 
           const run = separatorRun(document);
           run.appendChild(document.createElementNS(W, 'w:tab'));
         }, 'other(tab tab)'],
+        ['a second tab run', (document) => {
+          const run = separatorRun(document);
+          run.parentNode!.insertBefore(run.cloneNode(true), run);
+        }, 'other(tab tab)'],
       ];
       for (const [label, change, actual] of replaced) {
         const read = await readWith('word/footnotes.xml', change);
         expect(footnoteFormatCheck(profile, read)!.mismatches, label).toEqual([{ note: 1, part: 'separator', expected: 'tab', actual }]);
       }
+
+      // The complex-script size of the style is read as well as the Latin one.
+      const complex = await readWith('word/styles.xml', (styles) => {
+        const style = Array.from(styles.getElementsByTagNameNS(W, 'style')).find((candidate) => val(candidate, 'styleId') === 'FootnoteText')!;
+        first(first(style, 'rPr'), 'szCs')!.setAttributeNS(W, 'w:val', '24');
+      });
+      expect(footnoteFormatCheck(profile, complex)!.mismatches).toEqual([{ note: null, part: 'style', expected: 'sz=22 szCs=22 spacing.after=240 spacing.line=240 spacing.lineRule=auto', actual: 'sz=22 szCs=24 spacing.after=240 spacing.line=240 spacing.lineRule=auto' }]);
+
+      // A size or spacing set directly on a note's paragraph or run, over the style's, shows too.
+      const direct = await readWith('word/footnotes.xml', (document) => {
+        const paragraph = document.getElementsByTagNameNS(W, 'footnoteRef')[0]!.parentNode!.parentNode as Element;
+        const spacing = document.createElementNS(W, 'w:spacing');
+        spacing.setAttributeNS(W, 'w:after', '0');
+        first(paragraph, 'pPr')!.appendChild(spacing);
+        const text = Array.from(paragraph.getElementsByTagNameNS(W, 't'))[0]!.parentNode as Element;
+        const rPr = first(text, 'rPr') ?? text.insertBefore(document.createElementNS(W, 'w:rPr'), text.firstChild);
+        const sz = document.createElementNS(W, 'w:sz');
+        sz.setAttributeNS(W, 'w:val', '24');
+        rPr.appendChild(sz);
+      });
+      expect(footnoteFormatCheck(profile, direct)!.mismatches).toEqual([{ note: 1, part: 'direct', expected: 'none', actual: 'spacing.after=0 sz=24' }]);
 
       // A note paragraph moved out of the footnote text style shows too.
       const restyled = await readWith('word/footnotes.xml', (document) => {
@@ -288,7 +325,7 @@ describe('Traceability: footnote text formatting from the style profile', () => 
       const house = resolveCreationProfile({ sizePt: 12 });
       expect(footnoteFormatCheck(house, (await createDocumentFromMarkdoc(SOURCE, { profile: { sizePt: 12 } })).readback)).toBeUndefined();
       expect(footnoteFormatCheck(house, created.readback)!.mismatches).toEqual([
-        { note: null, part: 'style', expected: 'sz=20 spacing.after=0 spacing.line=240 spacing.lineRule=auto', actual: 'sz=22 spacing.after=240 spacing.line=240 spacing.lineRule=auto' },
+        { note: null, part: 'style', expected: 'sz=20 szCs=20 spacing.after=0 spacing.line=240 spacing.lineRule=auto', actual: 'sz=22 szCs=22 spacing.after=240 spacing.line=240 spacing.lineRule=auto' },
         { note: 1, part: 'separator', expected: 'space', actual: 'tab' },
         { note: 2, part: 'separator', expected: 'space', actual: 'tab' },
       ]);
@@ -324,6 +361,26 @@ describe('Traceability: footnote text formatting from the style profile', () => 
       const separator = await pullCreationEdits({ source: SOURCE, profile: PROFILE, base, edited: spaced });
       expect(separator.complete).toBe(false);
       expect(separator.diagnostics).toEqual([expect.objectContaining({ code: 'PULL_FOOTNOTES_CHANGED' })]);
+      // So is the tab typed as text (the same text, not a w:tab), or merged into the run of the note's text.
+      const typed = await withPart(base.docx, 'word/footnotes.xml', (document) => {
+        const run = separatorRun(document);
+        const t = document.createElementNS(W, 'w:t');
+        t.setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:space', 'preserve');
+        t.textContent = '\t';
+        run.replaceChild(t, first(run, 'tab')!);
+      });
+      const merged = await withPart(base.docx, 'word/footnotes.xml', (document) => {
+        const run = separatorRun(document);
+        let next = run.nextSibling;
+        while (next && next.nodeType !== 1) next = next.nextSibling;
+        run.appendChild(first(next as Element, 't')!);
+        next!.parentNode!.removeChild(next!);
+      });
+      for (const [label, docx] of [['typed', typed], ['merged', merged]] as const) {
+        const pulled = await pullCreationEdits({ source: SOURCE, profile: PROFILE, base, edited: docx });
+        expect(pulled.complete, label).toBe(false);
+        expect(pulled.diagnostics, label).toEqual([expect.objectContaining({ code: 'PULL_FOOTNOTES_CHANGED' })]);
+      }
       const resized = await withPart(base.docx, 'word/styles.xml', (styles) => {
         const style = Array.from(styles.getElementsByTagNameNS(W, 'style')).find((candidate) => val(candidate, 'styleId') === 'FootnoteText')!;
         for (const size of elements(first(style, 'rPr'), 'sz').concat(elements(first(style, 'rPr'), 'szCs'))) size.setAttributeNS(W, 'w:val', '20');

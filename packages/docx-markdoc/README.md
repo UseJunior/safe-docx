@@ -954,12 +954,14 @@ package, determinism, read-back and brownfield-import checks:
 - **Footnote format.** When the style profile sets `footnoteFormat`, or the
   footnotes do not read as the house ones, the `footnoteFormat` check
   resolves the `FootnoteText` style as Word does for a note paragraph (its
-  `w:sz`, and `w:spacing`'s `after`, `line` and `lineRule`, each from the
-  nearest of its `w:basedOn` chain, else the document defaults), checks
-  that every note paragraph is in it, and reads the run after each note's
-  `w:footnoteRef` mark: one `w:tab` alone, a `w:t` of one space, or the
-  note's text at once. A tab typed inside the text, a break or two tabs in
-  its place does not count. All of it is compared with the profile over the
+  `w:sz` and `w:szCs`, and `w:spacing`'s `after`, `line` and `lineRule`,
+  each from the nearest of its `w:basedOn` chain, else the document
+  defaults), checks that every note paragraph is in it and that no note
+  paragraph or run sets its own spacing or size over it, and reads the run
+  after each note's `w:footnoteRef` mark: one `w:tab` alone, a `w:t` of one
+  space, or the note's text at once (a space or no-break space the note's
+  own text opens with stays the note's). A tab typed inside the text, a
+  break or two tabs in its place does not count. All of it is compared with the profile over the
   house footnote text; the negative control expects the text half a point
   larger. Absent for a document without footnotes.
 - **PDF words.** When a PDF is rendered, its text layer (`pdftotext -raw`)
@@ -2016,8 +2018,9 @@ later key that formats a kind of text takes the same names and limits. The
 read-back and text mirror show the tab before each note's text; the
 `footnoteFormat` check reads the style and each separator back. `pull`
 reads the notes as built, so an unchanged build pulls with no change, and a
-separator or footnote size changed in Word is reported as a footnote change
-it does not carry.
+separator or footnote size changed in Word (a tab typed as text in place
+of the tab character included) is reported as a footnote change it does not
+carry.
 
 ### Running headers, footers and first pages
 
