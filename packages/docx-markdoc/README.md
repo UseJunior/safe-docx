@@ -1011,7 +1011,7 @@ package, determinism, read-back and brownfield-import checks:
   end. `pdftotext -raw -bbox` gives each raw word's box, so a raw line that
   holds a word with a letter or digit and ends in tokens holding none is
   read with each of those tokens put back among the line's other words by
-  the left edge of its own box, when the line's other words run left to
+  the centre of its own box, when the line's other words run left to
   right without overlapping (they keep their order) and the token has a box
   of its own, stands on their line and overlaps none of them nor another
   such token. The line keeps any space at either end, and the certificate

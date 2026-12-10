@@ -500,6 +500,12 @@ describe('Traceability: independent round-trip oracle for created documents', ()
       expect(comparePdfWords(overprinted, ['Alpha Beta +*'], undefined, { wordBoxes: [overprintBoxes] })).toMatchObject({ passed: false, knownGenerated: { movedGlyphs: [] } });
       const thin: SourceProjection = { body: [{ text: 'Alpha + * Beta' }], footers: [null] };
       expect(comparePdfWords(thin, ['Alpha Beta + *'], undefined, { wordBoxes: [overprintBoxes] })).toMatchObject({ passed: false, knownGenerated: { movedGlyphs: [] } });
+      // A glyph is placed by the centre of its box, however narrow the boxes: a "+" drawn just left of a tiny "i" goes
+      // before it (a real PDF built for #1819).
+      const tiny = (text: string) => ({ body: [{ text }], footers: [null] }) as SourceProjection;
+      const tinyBoxes = [['Alpha', 72, 102.684, 83.384, 94.484], ['i', 120, 120.1776, 91.4256, 92.1656], ['Beta', 160, 184.684, 83.384, 94.484], ['+', 119.75, 119.8084, 91.9282, 92.0207]].map(([word, xMin, xMax, yMin, yMax]) => ({ word: word as string, xMin: xMin as number, xMax: xMax as number, yMin: yMin as number, yMax: yMax as number }));
+      expect(comparePdfWords(tiny('Alpha i + Beta'), ['Alpha i Beta +'], undefined, { wordBoxes: [tinyBoxes] }).passed).toBe(false);
+      expect(comparePdfWords(tiny('Alpha + i Beta'), ['Alpha i Beta +'], undefined, { wordBoxes: [tinyBoxes] })).toMatchObject({ passed: true, knownGenerated: { movedGlyphs: [{ placed: 'Alpha + i Beta' }] } });
       // Many trailing glyphs are placed in time.
       const many = Array.from({ length: 4000 }, (_, at) => `w${at}`);
       const manyBoxes = [...many.map((word, at) => ({ word, xMin: at * 20, xMax: at * 20 + 8, yMin: 0, yMax: 12 })), ...many.map((_, at) => ({ word: '+', xMin: at * 20 + 10, xMax: at * 20 + 16, yMin: 0, yMax: 12 }))];
