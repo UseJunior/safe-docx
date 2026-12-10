@@ -457,6 +457,20 @@ export function parseCreationFrontmatter(raw: string | undefined): CreationFront
   return frontmatter;
 }
 
+/**
+ * The source line of the first line of Markdoc's frontmatter string: Markdoc drops blank lines after the opening
+ * `---`, so they are counted back from the source (#1830).
+ */
+export function frontmatterFirstLine(source: string, raw: string | undefined): number {
+  const lines = source.split(/\r\n|\r|\n/u);
+  let blank = 0;
+  while (1 + blank < lines.length && lines[1 + blank]!.trim() === '') blank += 1;
+  let kept = 0;
+  const rawLines = (raw ?? '').split(/\r\n|\r|\n/u);
+  while (kept < rawLines.length && rawLines[kept]!.trim() === '') kept += 1;
+  return 2 + Math.max(0, blank - kept);
+}
+
 /** What {@link readCreationFrontmatter} read: the keys that parsed, and the keys whose line failed. */
 export type CreationFrontmatterReading = {
   frontmatter: CreationFrontmatter;
@@ -476,7 +490,7 @@ export type CreationFrontmatterReading = {
  * when every line they read parsed, since a key that failed would otherwise
  * show up again as a missing key.
  */
-export function readCreationFrontmatter(raw: string | undefined, errors: CreationErrorCollector): CreationFrontmatterReading {
+export function readCreationFrontmatter(raw: string | undefined, errors: CreationErrorCollector, firstLine = 2): CreationFrontmatterReading {
   const result: CreationFrontmatter = {};
   const failedKeys = new Set<string>();
   /** The line each admitted key sits on. */
@@ -491,15 +505,15 @@ export function readCreationFrontmatter(raw: string | undefined, errors: Creatio
     // value may not hold a line terminator after its leading whitespace, as
     // before, because `.` never matched one.
     const match = /^([a-z-]+):([^]*)$/.exec(line.trim());
-    if (match && CREATION_FRONTMATTER_KEYS.has(match[1]!)) keyLines.set(match[1]!, index + 2);
-    const passed = errors.check(() => readFrontmatterLine(line, match, index + 2, result), index + 2);
+    if (match && CREATION_FRONTMATTER_KEYS.has(match[1]!)) keyLines.set(match[1]!, index + firstLine);
+    const passed = errors.check(() => readFrontmatterLine(line, match, index + firstLine, result), index + firstLine);
     if (!passed) {
       const key = match && CREATION_FRONTMATTER_KEYS.has(match[1]!) ? match[1]! : nearestFrontmatterKey(/^([A-Za-z0-9_-]+)\s*:/u.exec(line.trim())?.[1] ?? '');
       if (key !== undefined) failedKeys.add(key);
     }
   }
   // After the frontmatter's last line: the closing `---`.
-  const end = lines.length + 2;
+  const end = lines.length + firstLine;
   if (!failedKeys.has('date') && !failedKeys.has('modified')) {
     errors.check(() => {
       if (result.date !== undefined && result.modified !== undefined && compareCreationTimestamps(result.modified, result.date) < 0) {

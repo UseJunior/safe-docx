@@ -278,16 +278,12 @@ function readSourceNotesInto(ast: MarkdocNode, errors: CreationErrorCollector): 
   // the first anchor with that id failed for another reason.
   const seenIds = new Set<string>();
   const readAnchor = (node: MarkdocNode, blocked: string | null, target: string | null): void => {
-    const written = node.attributes.id;
-    const duplicate = typeof written === 'string' && ID_RE.test(written) && seenIds.has(written);
-    if (typeof written === 'string' && ID_RE.test(written)) seenIds.add(written);
     if (blocked) creationError('INVALID_NTD', `{% ntd %} cannot appear inside {% ${blocked} %}.`, node);
     const id = node.attributes.id;
     if (typeof id !== 'string' || !ID_RE.test(id)) creationError('INVALID_NTD', '{% ntd %} requires id="…": letters, digits, ".", "_" or "-", such as id="delivery-term".', node);
     for (const key of Object.keys(node.attributes)) {
       if (key !== 'id') creationError('INVALID_NTD', `{% ntd %} admits only id=; put metadata such as ${key}= on its {% rationale %}.`, node);
     }
-    if (duplicate) creationError('DUPLICATE_NTD_ID', `{% ntd id="${id}" %} is used more than once; each anchor needs its own id.`, node);
     checkAnchorContent(node);
     anchors.push({ id, text: plainText(node), ...(lineOf(node) === undefined ? {} : { line: lineOf(node)! }), node, ...(target === null ? {} : { target }), rationales: [] });
   };
@@ -299,7 +295,16 @@ function readSourceNotesInto(ast: MarkdocNode, errors: CreationErrorCollector): 
       return;
     }
     if (node.type === 'tag' && node.tag === 'ntd') {
-      if (!errors.check(() => readAnchor(node, blocked, target))) failedAnchorIds.add(node.attributes.id);
+      // A second use of a well-formed id is reported on its own. While no anchor with that id has passed (the
+      // first failed for another reason), this one is still read, so its own pairing and placement are checked.
+      const written = node.attributes.id;
+      const wellFormed = typeof written === 'string' && ID_RE.test(written);
+      if (wellFormed && seenIds.has(written)) {
+        errors.check(() => creationError('DUPLICATE_NTD_ID', `{% ntd id="${written}" %} is used more than once; each anchor needs its own id.`, node));
+      }
+      if (wellFormed) seenIds.add(written);
+      if (wellFormed && anchors.some((anchor) => anchor.id === written)) failedAnchorIds.add(written);
+      else if (!errors.check(() => readAnchor(node, blocked, target))) failedAnchorIds.add(String(written));
       node.children.forEach((child) => visit(child, blocked, target));
       return;
     }

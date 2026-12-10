@@ -46,6 +46,7 @@ import {
   PARSE_ERRORS_NOT_RUN,
   checkCreationSourceCharacters,
   canonicalizeCreationAttributes,
+  frontmatterFirstLine,
   collectCreationAstErrors,
   collectParseErrors,
   parseCreationFrontmatter,
@@ -1060,7 +1061,7 @@ function lowerSource(rawSource: string, profileInput: unknown, notesOptions: Cre
   for (const collision of literals?.collisions ?? []) errors.add(collision.error);
   const source = literals?.source ?? rawSource;
   let ast = Markdoc.parse(source);
-  const { frontmatter, failedKeys } = readCreationFrontmatter(ast.attributes.frontmatter as string | undefined, errors);
+  const { frontmatter, failedKeys } = readCreationFrontmatter(ast.attributes.frontmatter as string | undefined, errors, frontmatterFirstLine(source, ast.attributes.frontmatter as string | undefined));
   if (failedKeys.has('fill-ins')) errors.notRun(FILL_INS_NOT_RUN);
   const failed = (): never => {
     // The plain-text reference scan reads the numbers the document renders, which a failing source never reaches.

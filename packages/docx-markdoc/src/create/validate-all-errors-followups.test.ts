@@ -99,6 +99,23 @@ describe('creation validation follow-ups to #1746', () => {
         .toEqual([['INVALID_NTD', 3], ['DUPLICATE_NTD_ID', 5]]);
       expect(codes(loweringError('# A\n\n{% ntd id="123" %}one{% /ntd %}\n\n{% rationale for=123 visibility="external-facing" %}N.{% /rationale %}\n')))
         .toEqual([['INVALID_RATIONALE', 5]]);
+      // A duplicate of an anchor that failed is still read, so its placement is checked too.
+      const duplicatePlaced = [
+        '# Agreement',
+        '',
+        '{% ntd id="a" %}{% /ntd %}',
+        '',
+        '## Pay {% ntd id="a" %}the fee{% /ntd %} {% #pay %}',
+        '',
+        '{% rationale for="a" visibility="external-facing" %}N.{% /rationale %}',
+        '',
+        'See {% xref to="pay" show="text" /%}.',
+        '',
+      ].join('\n');
+      expect(codes(loweringError(duplicatePlaced, { mode: 'comments' }))).toEqual([['INVALID_NTD', 3], ['DUPLICATE_NTD_ID', 5], ['INVALID_NTD', 5]]);
+      // An unquoted id=123 still names the anchor a for="123" rationale is for.
+      expect(codes(loweringError('# A\n\n{% ntd id=123 %}one{% /ntd %}\n\n{% rationale for="123" visibility="external-facing" %}N.{% /rationale %}\n')))
+        .toEqual([['INVALID_NTD', 3]]);
       // A rationale naming no anchor at all does not hide other anchors' missing rationales.
       const unnamed = loweringError('# A\n\n{% ntd id="a" %}one{% /ntd %} and {% ntd id="b" %}two{% /ntd %}.\n\n{% rationale visibility="external-facing" %}N.{% /rationale %}\n');
       expect(codes(unnamed).map(([code]) => code).filter((code) => code === 'NTD_WITHOUT_RATIONALE')).toHaveLength(2);
@@ -128,6 +145,9 @@ describe('creation validation follow-ups to #1746', () => {
         "ERROR UNSUPPORTED_CREATION_FRONTMATTER: date must be YYYY-MM-DD or a UTC ISO timestamp, got 'yesterday'. (line 4)",
         'NOTE CREATION_CHECKS_NOT_RUN: fill-ins could not be read, so bracket fill-ins (fill-ins: brackets) were not checked.',
       ]);
+      // Blank lines after the opening --- are counted, with LF or CRLF line ends.
+      expect(codes(loweringError(source.replace('---\n', '---\n\n')))[0]).toEqual(['UNSUPPORTED_CREATION_FRONTMATTER', 4]);
+      expect(codes(loweringError(source.replace('---\n', '---\n\n').replace(/\n/gu, '\r\n')))[0]).toEqual(['UNSUPPORTED_CREATION_FRONTMATTER', 4]);
       // A modified before date is reported at the modified line.
       expect(() => parseCreationFrontmatter('date: 2026-02-01\nmodified: 2026-01-01')).toThrow(/^modified \(2026-01-01\) must not be earlier than date \(2026-02-01\)\. \(line 3\)$/u);
     },
