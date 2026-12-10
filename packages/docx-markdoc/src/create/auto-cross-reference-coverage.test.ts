@@ -177,6 +177,7 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
       expect(autoCrossReferencedSource(agreement(['Under Section 2.01 or 2.02  \n bps are added.'])).source).toContain('Under {% xref to="s-2-01" /%} or 2.02  \n bps are added.');
       expect(autoCrossReferencedSource(agreement(['Under Section 2.01 or 2.02 :  \n1 is the ratio.'])).source).toContain('Under {% xref to="s-2-01" /%} or 2.02 :  \n1 is the ratio.');
       expect(linked('The rate is as set out in Section 2.01 or 2.02 or 2.03 percent, as elected.')).toBe('The rate is as set out in {% xref to="s-2-01" /%} or 2.02 or 2.03 percent, as elected.');
+      expect(linked('The rate is as set out in Section 2.01 or 2.02 or 3 percent; Section 2.01 or 2.02 or 3% applies.')).toBe('The rate is as set out in {% xref to="s-2-01" /%} or 2.02 or 3 percent; {% xref to="s-2-01" /%} or 2.02 or 3% applies.');
       expect(linked('Article II (including Section 1.01)\u202Fthereof survives; Section 2.01 or 2.02\u202Fof those apply.')).toBe('Article II (including Section 1.01)\u202Fthereof survives; Section 2.01 or 2.02\u202Fof those apply.');
       expect(linked('Under the trust deed, Article II (including Section 1.01) survives repayment.')).toBe('Under the trust deed, Article {% xref to="art-2" number="bare" /%} (including Section 1.01) survives repayment.');
       expect(linked('The ratio is that prescribed by Section 2.01 or 2.02 :\u202F1, whichever is higher.')).toBe('The ratio is that prescribed by {% xref to="s-2-01" /%} or 2.02 :\u202F1, whichever is higher.');
@@ -275,6 +276,9 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
       const noted = autoCrossReferencedSource(agreement(['The following provisions of the Credit Agreement survive termination.{% fnref id="survival" /%}', '', '## ARTICLE IV — Delivery', '', '### Section 4.01 Delivery.', '', '{% footnote id="survival" %}Article II (including Section 1.01) survives until payment in full.{% /footnote %}', '', 'Article II (including Section 1.01) survives.'])).source;
       expect(noted).toContain('{% footnote id="survival" %}Article {% xref to="art-2" number="bare" /%} (including Section 1.01) survives until payment in full.{% /footnote %}');
       expect(noted).toContain('\nArticle {% xref to="art-2" number="bare" /%} (including {% xref to="s-1-01" /%}) survives.');
+      // ... and a paragraph with the footnotes it refers to.
+      const sourced = autoCrossReferencedSource(agreement(['The parties shall comply with Section 2.01 or 2.02, as applicable.{% fnref id="scope" /%}', '', '## ARTICLE IV — Delivery', '', '### Section 4.01 Delivery.', '', '{% footnote id="scope" %}Both section numbers refer to the Credit Agreement.{% /footnote %}'])).source;
+      expect(sourced).toContain('The parties shall comply with {% xref to="s-2-01" /%} or 2.02, as applicable.{% fnref id="scope" /%}');
       // A heading's own text is read with its section.
       const heading = autoCrossReferencedSource(agreement(['## ARTICLE IV — Credit Agreement', '', '### Section 4.01 Survival under Section 2.01 or 2.02.', '', '## ARTICLE V — Other', '', '### Section 5.01 Survival under Section 2.01 or 2.02.'])).source;
       expect(heading).toContain('### Survival under {% xref to="s-2-01" /%} or 2.02. {% #s-4-01 %}');

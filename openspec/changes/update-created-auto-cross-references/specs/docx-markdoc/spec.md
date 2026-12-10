@@ -61,8 +61,8 @@ follow a citation ("and", "or", "of", …; "applies" only before punctuation,
 "to", "only", "equally" or "mutatis"; not an auxiliary such as
 "shall", after which the number may be a clause's subject, and a comma only
 before a number, such a word or a known "as" phrase such as "as applicable";
-a member of the list's form followed by anything else SHALL also leave the
-members before it as text, "Section 2.01 or 2.02 or 2.03 percent")
+a number of any form followed by anything else SHALL also leave the members
+before it as text, "Section 2.01 or 2.02 or 3 percent")
 SHALL end what is
 linked, only the numbers up to the last one joined by "and", "or" or "through"
 SHALL be linked ("Section 2.01, 2.02 is the rate" links 2.01 only), ", or" and
@@ -119,7 +119,8 @@ the next, the heading's own text included, SHALL be read as naming one when
 such a noun appears in any block of
 it, in its heading, or in a heading or block of a section above it, the
 title, the first first-level heading, and its own blocks aside; a footnote
-SHALL also be read with the block that refers to it); in
+SHALL also be read with the block that refers to it, and that block with the
+footnote); in
 a text that names one, they SHALL
 be read as without them ("Under the Credit Agreement, Section 2.01 or 2.02
 shall apply" links Section 2.01 only).

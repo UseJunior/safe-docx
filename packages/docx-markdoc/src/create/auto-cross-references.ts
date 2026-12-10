@@ -211,13 +211,13 @@ function numberForm(number: string): string {
  */
 function joinsSingularList(first: string, next: FoundNumber, text: string, separator: string): 'member' | 'other' | 'value' {
   const form = numberForm(first);
+  // A number of any form followed by anything but a known follower may be a value with a unit, and so may the members
+  // before it ("Section 2.01 or 2.02 or 2.03 percent", "… or 3 percent"): the whole list after the first number stays text.
+  if (sticky(LIST_MEMBER_END_RE, text, next.end) === undefined) return 'value';
   // "and" before a bare decimal may join two clauses or two operands ("Section 2.01 and 2.02 is the maximum", "the
   // greater of the factor under Section 2.01 and 2.02"); a clause part or a Roman numeral is never a quantity.
   if (form !== 'roman' && !next.number.includes('(') && /and/iu.test(separator) && !/or/iu.test(separator)) return 'other';
-  if (form === 'decimal0' || form !== numberForm(next.number)) return 'other';
-  // A member of the list's form followed by anything else may be a value with a unit, and so may the members before it
-  // ("Section 2.01 or 2.02 or 2.03 percent"): the whole list after the first number stays text.
-  return sticky(LIST_MEMBER_END_RE, text, next.end) !== undefined ? 'member' : 'value';
+  return form === 'decimal0' || form !== numberForm(next.number) ? 'other' : 'member';
 }
 
 /**
@@ -331,7 +331,7 @@ const BLOCK_TYPES = new Set(['document', 'paragraph', 'heading', 'list', 'item',
  * before #1824. The title, the first first-level heading, names this document, and its own blocks (a preamble that
  * names other documents) do not carry into the sections under it; a later first-level heading ("# Credit Agreement",
  * over an appended summary) is read as any other. A footnote is read with the paragraph that refers to it as well as
- * with the section its text stands in.
+ * with the section its text stands in, and a paragraph with the footnotes it refers to.
  */
 function inlinesLedByDocument(document: MarkdocNode): Set<MarkdocNode> {
   const led = new Set<MarkdocNode>();
@@ -375,10 +375,13 @@ function inlinesLedByDocument(document: MarkdocNode): Set<MarkdocNode> {
     ...(node.type === 'tag' && node.tag === name ? [node] : []),
     ...node.children.flatMap((child) => tagsIn(child, name)),
   ];
+  // and the other way: a block is read with the footnotes it refers to ("Both numbers refer to the Credit Agreement.").
+  const namingNotes = new Set(tagsIn(document, 'footnote').filter((note) => namesDocument(textOf(note))).map((note) => String(note.attributes.id)));
   const ledNotes = new Set<string>();
   for (const child of document.children) {
     const refs = tagsIn(child, 'fnref');
     if (refs.length === 0) continue;
+    if (refs.some((ref) => namingNotes.has(String(ref.attributes.id)))) for (const inline of inlinesOf(child)) led.add(inline);
     if (inlinesOf(child).some((inline) => led.has(inline)) || namesDocument(textOf(child))) for (const ref of refs) ledNotes.add(String(ref.attributes.id));
   }
   // A one-line footnote is a tag inside a paragraph's inline run, which is the run read; a block one holds its own.
@@ -500,8 +503,9 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
           if (linkable) numbers.pop();
           linkable = false;
         } else if (!next || (!plural && (joinsSingularList(first.number, next, text, separator) !== 'member' || (/,/u.test(separator) && /and|or/iu.test(separator) && !serial)))) {
-          // A value with a unit takes the members before it with it ("Section 2.01 or 2.02 or 2.03 percent").
-          if (next && !plural && linkable && joinsSingularList(first.number, next, text, separator) === 'value') coordinated = 1;
+          // A value with a unit takes the members before it with it ("Section 2.01 or 2.02 or 2.03 percent"), and so does
+          // a number that cannot be read as one ("… or 3%", "… or 409A").
+          if (!plural && linkable && label === undefined && (!next || joinsSingularList(first.number, next, text, separator) === 'value')) coordinated = 1;
           linkable = false;
         } else if (linkable) {
           if (/^,[\s\p{Zs}]+$/u.test(separator)) serial = true;

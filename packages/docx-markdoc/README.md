@@ -868,7 +868,8 @@ word checks hold the fields to the source as for a hand-written xref.
   above it (an Article's opening paragraph carries into its Sections), the
   title (the first `#` heading) and its preamble aside, every block of the
   section, the heading's own text included, is read as before; a footnote
-  is also read with the paragraph that refers to it. Keep citations of other
+  is also read with the paragraph that refers to it, and the paragraph
+  with its footnotes. Keep citations of other
   documents in a section of their own to have the rest linked. In a paragraph that
   does name one (`Under the Credit Agreement, Section 2.01 or 2.02 shall
   apply`), that document may be the citation's, wherever it stands, so the
@@ -887,8 +888,8 @@ word checks hold the fields to the source as for a hand-written xref.
   such a word or a known `as` phrase (`, as applicable`, `, as amended`);
   anything else may make it a quantity or a value (`Section 2.01 or 2.02,
   if no multiplier is specified`, `…, as a fixed fallback`, and with it
-  the members before it: `Section 2.01 or 2.02 or 2.03 percent` links
-  Section 2.01 only), or after
+  the members before it, whatever its form: `Section 2.01 or 2.02 or 2.03
+  percent` and `… or 3 percent` link Section 2.01 only), or after
   an auxiliary such as `shall` the subject of a clause of its own, so
   `Section 2.01 and 2.02 percent`, `… 2.02%`, `… 2.02:1`, `… 2.02 : 1` and
   `… 2.02 kg of resin` link Section 2.01 only. A list joined only by
