@@ -355,6 +355,13 @@ describe('Traceability: curly quotes from the style profile', () => {
       visibleZip.file('word/document.xml', (await visibleZip.file('word/document.xml')!.async('string')).replace('</w:body>', '<!--The "Widget" is sold here.--></w:body>'));
       const visibleLeak = await notesCheck(visible, visibleBuilt.lowering.notes.settings, projectSourceText(visible, { profile: PROFILE }), visibleBuilt.readback, await visibleZip.generateAsync({ type: 'nodebuffer' }), true);
       expect(visibleLeak).toMatchObject({ passed: false, leak: { leakedParts: ['word/document.xml'] } });
+      // A note's text the document shows in two spellings, then in all three: the build passes, and the third spelling
+      // is still found while one is left.
+      for (const marks of [["'", '\u2019'], ["'", '\u2019', '\u2018']]) {
+        const many = ['# T', '', 'See {% ntd id="m" %}the provider{% /ntd %}.', '', ...marks.map((mark) => `{% literal %}The provider${mark}s terms apply.{% /literal %}\n`), "{% rationale for=\"m\" visibility=\"internal\" %}", "The provider's terms apply.", '{% /rationale %}', ''].join('\n');
+        const manyBuilt = await createDocumentFromMarkdoc(many, { profile: PROFILE });
+        expect(manyBuilt.certificate.checks.notes).toMatchObject({ passed: true, leak: { leakedParts: [], negativeControlDetected: marks.length === 2 ? true : 'not applicable' } });
+      }
       // The document's own spelling, escaped in raw XML only, is not reported.
       const ownZip = await JSZip.loadAsync(nestedBuilt.docx);
       ownZip.file('word/document.xml', (await ownZip.file('word/document.xml')!.async('string')).replace('</w:body>', '<!--&quot;Displayed phrase here&quot; &quot;Additional words here&quot;.--></w:body>'));
@@ -395,8 +402,10 @@ describe('Traceability: curly quotes from the style profile', () => {
       const wordPulled = await pullCreationEdits({ source: word, profile: PROFILE, base: wordBase, edited: await editText(wordBase.docx, 'Target', 'Ta"rg"et') });
       expect(wordPulled).toMatchObject({ complete: true, diagnostics: [], straightQuotesKept: 2 });
       expect(wordPulled.pulledSource).toBe('# T\n\nKeep **Ta{% literal %}"{% /literal %}rg{% literal %}"{% /literal %}et** safe.\n');
-      // A stand-in character typed in Word turns no straight quote into a literal.
-      expect(keptStraight('a\uE002"b', 'a\uE002"b')).toEqual({ text: 'a\uE002"b', standIns: false });
+      // Private-use characters typed in Word beside a straight quote stay as typed: the stand-ins are ones the text lacks.
+      const privateUse = await pullCreationEdits({ source: word, profile: PROFILE, base: wordBase, edited: await editText(wordBase.docx, 'Target', 'Ta\uE000\uE002"\uE003et') });
+      expect(privateUse).toMatchObject({ complete: true, diagnostics: [], straightQuotesKept: 1 });
+      expect(keptStraight('\uE000"', '\uE000"').standIns).toEqual({ '"': '\uE001', "'": '\uE002' });
       // A new paragraph typed with straight quotes keeps them too.
       const added = await withPart(base.docx, 'word/document.xml', (document) => {
         const paragraph = elements(document, 'p').find((p) => elements(p, 't').some((t) => (t.textContent ?? '').includes('sold “as is”')))!;
@@ -407,6 +416,10 @@ describe('Traceability: curly quotes from the style profile', () => {
       });
       const addedPulled = await pullCreationEdits({ source: SOURCE, profile: PROFILE, base, edited: added });
       expect(addedPulled).toMatchObject({ complete: true, diagnostics: [], straightQuotesKept: 2 });
+      const mixed = await editText(added, 'A "plain" paragraph.', 'A "plain\uE002" paragraph.');
+      const mixedPulled = await pullCreationEdits({ source: SOURCE, profile: PROFILE, base, edited: mixed });
+      expect(mixedPulled).toMatchObject({ complete: true, diagnostics: [] });
+      expect((await createDocumentFromMarkdoc(mixedPulled.pulledSource!, { profile: PROFILE })).readback.paragraphs).toContain('A "plain\uE002" paragraph.');
       const addedRebuilt = await createDocumentFromMarkdoc(addedPulled.pulledSource!, { profile: PROFILE });
       expect(addedRebuilt.readback.paragraphs).toContain('A "plain" paragraph.');
 

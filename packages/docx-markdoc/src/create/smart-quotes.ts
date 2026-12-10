@@ -291,28 +291,44 @@ export function straightenTypedQuotes(context: string, start: number, text: stri
 }
 
 /** Stand-ins, between straightening and escaping, for straight quotes typed in Word: see {@link keptStraight}. */
-const KEPT_STRAIGHT = { '"': '\uE002', "'": '\uE003' } as const;
+export type StraightStandIns = Readonly<Record<StraightQuote, string>>;
 
 /**
  * New text for the source: `straightened` (the rule's curly quotes written straight) with each quote that `typed`
  * holds straight replaced by a stand-in, so that once the text is escaped {@link literalStraightQuotes} writes it in a
- * `{% literal %}`, since the build would otherwise curl it. `standIns` is false, and the text is `straightened`, when
- * `typed` itself holds a stand-in character: the straight quotes then stay as typed and the rebuild check refuses
- * the edit.
+ * `{% literal %}`, since the build would otherwise curl it. The stand-ins are the first two private-use characters
+ * `typed` does not hold; `standIns` is undefined, and the text is `straightened`, when `typed` holds no straight quote.
  */
-export function keptStraight(typed: string, straightened: string): { text: string; standIns: boolean } {
-  if (typed.includes(KEPT_STRAIGHT['"']) || typed.includes(KEPT_STRAIGHT["'"]) || !holdsStraightQuote(typed)) return { text: straightened, standIns: false };
+export function keptStraight(typed: string, straightened: string): { text: string; standIns?: StraightStandIns } {
+  if (!holdsStraightQuote(typed)) return { text: straightened };
+  const free: string[] = [];
+  for (let code = 0xe000; code <= 0xf8ff && free.length < 2; code += 1) {
+    if (!typed.includes(String.fromCharCode(code))) free.push(String.fromCharCode(code));
+  }
+  const standIns: StraightStandIns = { '"': free[0]!, "'": free[1]! };
   let out = '';
   for (let index = 0; index < straightened.length; index += 1) {
     const char = typed[index]!;
-    out += isStraightQuote(char) ? KEPT_STRAIGHT[char] : straightened[index]!;
+    out += isStraightQuote(char) ? standIns[char] : straightened[index]!;
   }
-  return { text: out, standIns: true };
+  return { text: out, standIns };
 }
 
 /** Escaped source text with each {@link keptStraight} stand-in written as its straight quote in a `{% literal %}`. */
-export function literalStraightQuotes(escaped: string): string {
-  return escaped.replace(/[\uE002\uE003]+/gu, (run) => `{% literal %}${run.replaceAll(KEPT_STRAIGHT['"'], '"').replaceAll(KEPT_STRAIGHT["'"], "'")}{% /literal %}`);
+export function literalStraightQuotes(escaped: string, standIns: StraightStandIns): string {
+  let out = '';
+  let run = '';
+  for (const char of escaped) {
+    const quote = char === standIns['"'] ? '"' : char === standIns["'"] ? "'" : undefined;
+    if (quote) {
+      run += quote;
+      continue;
+    }
+    if (run) out += `{% literal %}${run}{% /literal %}`;
+    run = '';
+    out += char;
+  }
+  return run ? `${out}{% literal %}${run}{% /literal %}` : out;
 }
 
 /** Whether a Markdoc node is a `{% literal %}` holding nothing but straight quotes, as pull writes one (see {@link keptStraight}). */

@@ -45,8 +45,8 @@ export type PullReport = {
    */
   ignorableTagsDropped?: number;
   /**
-   * Under smart quotes (#1801), how many `{% literal %}` tags the pulled source gains to keep a straight quote typed
-   * in Word straight, when it gains any. Reported as one notice line; it changes neither `complete` nor the exit code.
+   * Under smart quotes (#1801), how many straight quotes typed in Word the pulled source gains in `{% literal %}`
+   * tags, which keep them straight, when it gains any. Reported as one notice line; it changes neither `complete` nor the exit code.
    */
   straightQuotesKept?: number;
   /** The pulled `.mdoc`, when `--apply` wrote one. */

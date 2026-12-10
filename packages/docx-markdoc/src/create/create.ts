@@ -733,8 +733,8 @@ function leakFragments(paragraph: string): string[] {
 
 const escapeXml = (value: string): string => value.replace(/&/gu, '&amp;').replace(/</gu, '&lt;').replace(/>/gu, '&gt;').replace(/"/gu, '&quot;');
 
-/** A quote of the other spelling: a straight quote's opening curly one, a curly quote's straight one. */
-const OTHER_QUOTE: Readonly<Record<string, string>> = { '"': '\u201c', "'": '\u2018', '\u201c': '"', '\u201d': '"', '\u2018': "'", '\u2019': "'" };
+/** Each quote's family: the straight quote and its two curly ones. */
+const QUOTE_FAMILY: Readonly<Record<string, readonly string[]>> = Object.fromEntries([['"', '\u201c', '\u201d'], ["'", '\u2018', '\u2019']].flatMap((family) => family.map((quote) => [quote, family])));
 
 /** Every curly quote as its straight one, so a search finds text whatever smart quotes did to it (#1801). */
 const foldQuotes = (value: string): string => value.replace(/[\u2018\u2019]/gu, "'").replace(/[\u201c\u201d]/gu, '"');
@@ -1004,22 +1004,32 @@ export async function notesCheck(
       planted.set('word/document.xml', (parts.get('word/document.xml') ?? '').replace('</w:body>', `${markup}</w:body>`));
       return search(planted).includes('word/document.xml');
     };
+    // A fragment the document shows (under smart quotes) is planted in a spelling the document does not show, as a
+    // leak of it would be: itself, or itself with one quote changed to another of its family. One with no such spelling
+    // has none a leak could take that this search can find in one change, and is not planted.
+    const leaked = (text: string): string | undefined => {
+      const allowed = shownSpellings.get(text);
+      if (!allowed || !allowed.has(text)) return text;
+      for (let at = 0; at < text.length; at += 1) {
+        const family = QUOTE_FAMILY[text[at]!];
+        for (const quote of family ?? []) {
+          const spelling = `${text.slice(0, at)}${quote}${text.slice(at + 1)}`;
+          if (!allowed.has(spelling)) return spelling;
+        }
+      }
+      return undefined;
+    };
     // The first dropped paragraph still searched (one exists whenever any fragment is, since a paragraph within
     // rendered text has every sentence within it), never a paragraph left out as rendered text.
-    // A fragment the document shows is planted in a spelling the document does not show, as a leak of it would be.
-    const leaked = (text: string): string => {
-      const allowed = shownSpellings.get(text);
-      if (!allowed) return text;
-      const quote = /["'\u2018\u2019\u201c\u201d]/u.exec(text);
-      const swapped = quote ? `${text.slice(0, quote.index)}${OTHER_QUOTE[quote[0]]}${text.slice(quote.index + 1)}` : text;
-      return [text, foldQuotes(text), swapped].find((spelling) => !allowed.has(spelling)) ?? text;
-    };
-    const secret = leaked(droppedParagraphs.find((paragraph) => checked.includes(paragraph)) ?? checked[0]!);
-    const half = Math.max(1, Math.floor(secret.length / 2));
-    const fragment = leaked([...checked].sort((a, b) => a.length - b.length)[0]!);
-    leakControl = plant(`<w:p><w:r><w:t xml:space="preserve">${escapeXml(secret.slice(0, half))}</w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">${escapeXml(secret.slice(half))}</w:t></w:r></w:p>`)
-      && plant(`<w:p><w:bookmarkStart w:id="999999" w:name="&#${secret.codePointAt(0)!};${escapeXml(secret.slice(String.fromCodePoint(secret.codePointAt(0)!).length))}"/></w:p>`)
-      && plant(`<w:p><w:r><w:t xml:space="preserve">Before. ${escapeXml(fragment)} After.</w:t></w:r></w:p>`);
+    const plantable = (texts: readonly string[]): string | undefined => texts.map(leaked).find((text) => text !== undefined);
+    const secret = plantable([...droppedParagraphs.filter((paragraph) => checked.includes(paragraph)), ...checked]);
+    const fragment = plantable([...checked].sort((a, b) => a.length - b.length));
+    if (secret !== undefined && fragment !== undefined) {
+      const half = Math.max(1, Math.floor(secret.length / 2));
+      leakControl = plant(`<w:p><w:r><w:t xml:space="preserve">${escapeXml(secret.slice(0, half))}</w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">${escapeXml(secret.slice(half))}</w:t></w:r></w:p>`)
+        && plant(`<w:p><w:bookmarkStart w:id="999999" w:name="&#${secret.codePointAt(0)!};${escapeXml(secret.slice(String.fromCodePoint(secret.codePointAt(0)!).length))}"/></w:p>`)
+        && plant(`<w:p><w:r><w:t xml:space="preserve">Before. ${escapeXml(fragment)} After.</w:t></w:r></w:p>`);
+    }
   }
   const leakOk = leakedParts.length === 0 && leakControl !== false;
   const passed = mismatches.length === 0 && placedControl && leakOk;
