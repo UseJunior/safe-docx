@@ -196,7 +196,7 @@ describe('Traceability: auto-xref links plain-text references at build time', ()
       );
       // Ends of different depths make a range too, as does any "to" after a plural word, so the citation's "of" is read;
       // the build holds no field.
-      const mixed = 'Sections 1.01 and 1.02 to 1.03.04 of the Credit Agreement; Section 1.01 to 1.03.04 of the Credit Agreement; the covenants in Sections 2.01 to 3 of the Credit Agreement survive; Section 2.01 to Section 3 of the Credit Agreement; Section 1.01 and Section 2.01 of the Credit Agreement; Section 2.01 (Orders) of the Credit Agreement.';
+      const mixed = 'Sections 1.01 and 1.02 to 1.03.04 of the Credit Agreement; Section 1.01 to 1.03.04 of the Credit Agreement; the covenants in Sections 2.01 to 3 of the Credit Agreement survive; Section 2.01 to Section 3 of the Credit Agreement; Section 1.01 and Section 2.01 of the Credit Agreement; Section 2.01 (Orders) of the Credit Agreement; Section 2.01 (Orders (Including Backorders)) of the Credit Agreement; Section 1.01 and Section 2.01 (Orders (Including Backorders)) of the Credit Agreement.';
       expect(linked(mixed)).toBe(mixed);
       const mixedBuild = await createDocumentFromMarkdoc(legal([mixed]));
       expect(mixedBuild.certificate.passed).toBe(true);

@@ -114,8 +114,12 @@ const AFTER_CLAUSE_RE = /[\p{L}\p{N}(\-\u2010-\u2013\u2212]|\.\d|[ \t\u00A0]*[\u
 const LIST_SEPARATOR_RE = /,[ \t\n\u00A0]+(?:(?:and|or)[ \t\n\u00A0]+)?|[ \t\n\u00A0]+(?:and|or|through)[ \t\n\u00A0]+/iy;
 /** A label repeated before a later number of the citation ("Section 2.01 to Section 3"). */
 const LABEL_RE = /(?:Sections?|Articles?|Schedules?)[ \u00A0]/iy;
-/** A parenthetical after a number, such as its title ("Section 2.01 (Orders) of the Credit Agreement"). */
-const PARENTHETICAL_RE = /[ \t\n\u00A0]*\([^()\n]{1,120}\)/y;
+/**
+ * A parenthetical after a number, such as its title ("Section 2.01 (Orders) of the Credit Agreement"), with balanced
+ * parentheses nested up to three deep ("(Orders (Including Backorders))"), on one line. Each alternative starts with a
+ * different character, so matching is linear.
+ */
+const PARENTHETICAL_RE = /[ \t\n\u00A0]*\((?:[^()\n]|\((?:[^()\n]|\([^()\n]*\))*\))+\)/y;
 /** Between the two ends of a range: "to" or a dash, spaced or not. */
 const RANGE_SEPARATOR_RE = /[ \t\n\u00A0]+to[ \t\n\u00A0]+|[ \t\n\u00A0]*[\u2010-\u2015\u2212-][ \t\n\u00A0]*/iy;
 /**
