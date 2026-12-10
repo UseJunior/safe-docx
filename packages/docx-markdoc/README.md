@@ -825,7 +825,8 @@ word checks hold the fields to the source as for a hand-written xref.
 - **Another document.** A reference followed by "of" (after any run of
   spaces or a line break) and anything but "this" stays text, with no
   warning; a number list reads on to its "of" even past a member that is
-  not itself a reference, a repeated label (`Section 1.01 and Section
+  not itself a reference, a word sharing the qualifier (`Sections 1.01
+  and 1.02, both of the Credit Agreement`), a repeated label (`Section 1.01 and Section
   2.01 of the Credit Agreement`) or a parenthetical title (`Section 2.01
   (Orders) of the Credit Agreement`), such as a range or a code section
   (`Sections 1.01 and 1.02 – 1.03 of the Code`, `Sections 1.01 and 409A of

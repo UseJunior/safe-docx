@@ -23,7 +23,8 @@ after the count) SHALL stay text, its first number included. A reference SHALL b
 document's, and stay text without a warning, when "of" and anything but
 "this" follow its whole citation, read past ranges, list members that are
 not references themselves (a code section such as "409A"), a repeated label
-("and Section 2.01") and a parenthetical title ("(Orders)"); a reference
+("and Section 2.01"), a parenthetical title ("(Orders)") and a word sharing
+the qualifier (", both of"); a reference
 inside such a parenthetical SHALL stay text.
 The target SHALL be the `{% #id %}` heading, list item or run-in paragraph
 whose number, as create computes it for a REF field's cached result, equals
