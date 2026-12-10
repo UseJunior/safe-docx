@@ -235,6 +235,22 @@ describe('Traceability: emphasis formats and bold and italic tags', () => {
       });
       expect(await emphasisFormatsCheck(runIn, resolveCreationProfile(runInProfile), runInProfile, ran.lowering, await strip('word/document.xml', 'Notices', 'u'))).toMatchObject({ passed: false, mismatches: [{ story: 'body', text: 'Notices' }] });
       expect(await emphasisFormatsCheck(runIn, resolveCreationProfile(runInProfile), runInProfile, ran.lowering, await strip('word/footnotes.xml', 'Note to Draft:', 'b'))).toMatchObject({ passed: false, mismatches: [{ story: 'footnote', text: 'Note to Draft:', expected: 'bold not italic', actual: 'not bold not italic' }] });
+      // A cross-reference's number and a fill-in's brackets under strong are held to it too.
+      const shown = '---\nheading-numbers: legal\n---\n\n# T\n\n## Target {% #art %}\n\nSee **{% xref to="art" /%}** and a **{% fill %}Firm{% /fill %}** word.\n';
+      const shownBuild = await createDocumentFromMarkdoc(shown, { profile: PROFILE });
+      const shownCheck = shownBuild.certificate.checks.emphasisFormats!;
+      expect(shownCheck).toMatchObject({ passed: true, unmappedParagraphs: 0, unverifiedParagraphs: 0 });
+      // "ARTICLE I" (8 letters, a space skipped and the numeral), "[Firm]" (6).
+      expect(shownCheck.characters).toBe(15);
+      const unlined = (keep: (text: string) => boolean) => withPart(shownBuild.docx, 'word/document.xml', (document) => {
+        for (const run of elements(document, 'r')) {
+          const text = elements(run, 't').map((t) => t.textContent ?? '').join('');
+          if (text === '' || keep(text)) continue;
+          for (const u of elements(run, 'u')) u.parentNode!.removeChild(u);
+        }
+      });
+      expect(await emphasisFormatsCheck(shown, resolveCreationProfile(PROFILE), PROFILE, shownBuild.lowering, await unlined((text) => text !== '[' && text !== ']'))).toMatchObject({ passed: false, mismatches: [{ text: '[' }] });
+      expect(await emphasisFormatsCheck(shown, resolveCreationProfile(PROFILE), PROFILE, shownBuild.lowering, await unlined((text) => !/ARTICLE|^I$/u.test(text)))).toMatchObject({ passed: false });
       // A footnote and a note written on their tag's line, and a lead-in given formatting its style does not set.
       const oneLine = '# T\n\nAll {% ntd id="n" %}notices{% /ntd %} in writing.{% fnref id="f1" /%}\n\n{% rationale for="n" visibility="external-facing" %}A **firm** note.{% /rationale %}\n\n{% footnote id="f1" %}The **note** text.{% /footnote %}\n';
       for (const noteLeadInStyle of ['plain', 'italic', 'bold'] as const) {
@@ -261,6 +277,12 @@ describe('Traceability: emphasis formats and bold and italic tags', () => {
           rPr.insertBefore(document.createElementNS(W, `w:${flip}`), rPr.firstChild);
         });
         expect(await emphasisFormatsCheck(oneLine, resolved, input, one.lowering, toggled), noteLeadInStyle).toMatchObject({ passed: false, mismatches: [{ story: 'footnote', text: 'Note to Draft:' }] });
+        // ... or another lead-in in its place.
+        const renamed = await withPart(one.docx, 'word/footnotes.xml', (document) => {
+          const t = elements(document, 't').find((candidate) => (candidate.textContent ?? '').startsWith('Note to Draft:'))!;
+          t.textContent = t.textContent!.replace('Note to Draft:', 'Wrong Prefix:');
+        });
+        expect(await emphasisFormatsCheck(oneLine, resolved, input, one.lowering, renamed), noteLeadInStyle).toMatchObject({ passed: false, mismatches: [{ story: 'footnote', text: 'Note to Draft:', actual: '"Wrong Prefix: "' }] });
       }
     },
   );

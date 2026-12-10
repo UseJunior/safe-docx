@@ -145,6 +145,8 @@ const agrees = (expected: Flags, shown: Shown): boolean => KEYS.every((key) => e
 /** Source markup that sets emphasis: a paragraph holding it that does not map goes unverified. */
 const EMPHASIS_MARKUP = /[*_]|\{%\s*\/?(?:b|i|u)\s*%\}/u;
 
+const SHOWN_UNDER_EMPHASIS = new Set(['fill-bracket', 'cross-reference', 'generated']);
+
 type Tally = {
   characters: number;
   mismatches: EmphasisFormatsMismatch[];
@@ -163,7 +165,10 @@ function compareParagraph(
   let compared = false;
   let first: EmphasisFormatsMismatch | undefined;
   for (const piece of pieces) {
-    if (piece.kind !== 'text' || piece.end <= piece.start) continue;
+    // Source text, and the text markup shows in its place under the same emphasis: a fill-in's brackets, a
+    // cross-reference's number and the "Section " before it. A signature line, a run-in heading's join and an
+    // e-signature marker are not emphasis text.
+    if (piece.end <= piece.start || !(piece.kind === 'text' || (piece.kind === 'fixed' && SHOWN_UNDER_EMPHASIS.has(piece.what ?? '')))) continue;
     const expected = expectedOf(piece);
     if (Object.keys(expected).length === 0) continue;
     for (let at = piece.start + offset; at < piece.end + offset; at += 1) {
@@ -266,7 +271,8 @@ export async function emphasisFormatsCheck(source: string, profile: CreationProf
     const read = notes.length === built.noteParagraphs.length ? built.noteParagraphs[index]! : undefined;
     const markupOf = (paragraph: MarkdocNode) => Markdoc.format(paragraph);
     if (!note.paragraphs || !read || read.length !== note.paragraphs.length) {
-      for (const paragraph of note.paragraphs ?? [undefined]) unmapped(paragraph ? markupOf(paragraph) : '*');
+      // A note's lead-in is the profile's, not the source's: a note that does not align leaves it unverified too.
+      (note.paragraphs ?? [undefined]).forEach((paragraph, at) => unmapped(note.leadIn && at === 0 ? '*' : paragraph ? markupOf(paragraph) : '*'));
       return;
     }
     note.paragraphs.forEach((node, at) => {
@@ -276,7 +282,8 @@ export async function emphasisFormatsCheck(source: string, profile: CreationProf
       let compared = false;
       if (note.leadIn && at === 0) {
         if (!paragraph.text.startsWith(`${leadIn} `, offset)) {
-          unmapped(markupOf(node));
+          // The note shows another lead-in, or none: a mismatch, whatever its formatting.
+          tally.mismatches.push({ story: 'footnote', paragraph: index + 1, text: leadIn, expected: `the lead-in "${leadIn}"`, actual: `"${paragraph.text.trimStart().slice(0, leadIn.length + 1)}"` });
           return;
         }
         // The lead-in shows its own style, bold and italic each on or off, whatever strong and emphasis set.

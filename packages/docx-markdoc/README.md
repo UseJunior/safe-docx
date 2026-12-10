@@ -2617,9 +2617,10 @@ a character style would read back as formatting `pull` does not write.
 When the profile sets `emphasisFormats`, the `emphasisFormats` check maps the
 source onto the build as `pull` does, and each footnote's paragraphs onto the
 notes in the order the body refers to them. It holds each character in `**`,
-`*`, `{% b %}`, `{% i %}` or `{% u %}` to the bold, italic and underline that
-markup sets, the inner markup winning a key both name, and a note's lead-in
-to its `noteLeadInStyle`. A character is read as Word shows it: its direct
+`*`, `{% b %}`, `{% i %}` or `{% u %}`, and each character markup shows in
+its place there (a fill-in's brackets, a cross-reference's number), to the
+bold, italic and underline that markup sets, the inner markup winning a key
+both name, and a note's lead-in to its text and its `noteLeadInStyle`. A character is read as Word shows it: its direct
 formatting, else its character style's, else its paragraph style's, else the
 document defaults. A key no markup sets (a heading's own formatting) is not
 compared. It reads through note-to-draft anchors and run-in headings. A
