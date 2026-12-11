@@ -392,6 +392,13 @@ describe('Traceability: emphasis formats and bold and italic tags', () => {
       expect(resolveCreationProfile({ emphasisFormats: { strongEmphasis: { bold: true, underline: 'single' } } }).emphasisFormats).toEqual({ strongEmphasis: { underline: 'single' } });
       // A key the two nesting orders disagree on is kept.
       expect(resolveCreationProfile({ emphasisFormats: { strong: { italic: false }, strongEmphasis: { italic: false } } }).emphasisFormats).toEqual({ strong: { italic: false }, strongEmphasis: { italic: false } });
+      // A chain of pairs (emphasis, strong, emphasis or the reverse) holds strongEmphasis through to its text.
+      const chained = '# T\n\n***_Alpha_*** and **_**Beta**_**.\n\nAn anchor paragraph.\n';
+      const chainedBuild = await createDocumentFromMarkdoc(chained, { profile: profileInput });
+      expect(chainedBuild.certificate.checks.emphasisFormats).toMatchObject({ passed: true, mismatches: [], unverifiedParagraphs: 0 });
+      expect(await formatOf(chainedBuild.docx, body, 'Alpha')).toEqual({ b: false, i: false, u: true });
+      expect(await formatOf(chainedBuild.docx, body, 'Beta')).toEqual({ b: false, i: false, u: true });
+      expect(await pullCreationEdits({ source: chained, profile: profileInput, base: chainedBuild, edited: chainedBuild.docx })).toMatchObject({ complete: true, changes: [], diagnostics: [] });
       const same = await createDocumentFromMarkdoc(source, { profile: { emphasisFormats: { strongEmphasis: { bold: true, italic: true } } } });
       expect(Buffer.compare(same.docx, house.docx)).toBe(0);
       expect(JSON.stringify(same.certificate)).toBe(JSON.stringify(house.certificate));

@@ -264,6 +264,22 @@ function renderList(
   return out;
 }
 
+/**
+ * A strong or emphasis node, one node at a time: its own format, then, when it
+ * is the inner node of a `***text***` pair, strongEmphasis's keys over the
+ * result. When it is itself the outer node of a pair, its inner node goes the
+ * same way, so a chain such as `***_text_***` (emphasis, strong, emphasis)
+ * holds every pair in it, as the emphasis check expects.
+ */
+function renderEmphasis(node: Node, api: RenderApi, style: InlineStyle, pairInner: boolean): InlineSpec[] {
+  const formats = api.emphasisFormats;
+  let next = withEmphasisFormat(style, node.type === 'strong' ? formats.strong : formats.emphasis);
+  if (pairInner && formats.strongEmphasis) next = withEmphasisFormat(next, formats.strongEmphasis);
+  const inner = formats.strongEmphasis ? strongEmphasisInner(node) : undefined;
+  if (inner) return renderEmphasis(inner, api, next, true);
+  return api.renderInlineChildren(node, next);
+}
+
 function renderInline(
   node: Node,
   api: RenderApi,
@@ -278,17 +294,7 @@ function renderInline(
     if (style.breakLines || (node.type === 'hardbreak' && api.hardBreaks === 'line')) return [{kind: 'break', breakType: 'line'}];
     return [{kind: 'text', text: ' ', ...styleRunProps(style)}];
   }
-  if (node.type === 'strong' || node.type === 'em') {
-    const formats = api.emphasisFormats;
-    const own = node.type === 'strong' ? formats.strong : formats.emphasis;
-    const inner = strongEmphasisInner(node);
-    if (formats.strongEmphasis && inner) {
-      // `***text***`: the outer format, the inner one, then strongEmphasis's keys over the result.
-      const other = inner.type === 'strong' ? formats.strong : formats.emphasis;
-      return api.renderInlineChildren(inner, withEmphasisFormat(withEmphasisFormat(withEmphasisFormat(style, own), other), formats.strongEmphasis));
-    }
-    return api.renderInlineChildren(node, withEmphasisFormat(style, own));
-  }
+  if (node.type === 'strong' || node.type === 'em') return renderEmphasis(node, api, style, false);
   if (node.type === 'code') {
     const text = typeof node.attributes.content === 'string' ? node.attributes.content : '';
     return text ? [{kind: 'text', text, ...styleRunProps(style)}] : [];
