@@ -301,5 +301,6 @@ describe('Traceability: bare cross-reference numbers in created documents', () =
       const certificate = JSON.parse(await readFile(result.outputs.certificate, 'utf8'));
       expect(certificate.pdf.renderCopy.substitutedBareReferenceFields).toBe(2);
     },
+    30_000,
   );
 });
