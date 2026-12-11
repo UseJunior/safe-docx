@@ -457,6 +457,20 @@ export function parseCreationFrontmatter(raw: string | undefined): CreationFront
   return frontmatter;
 }
 
+/**
+ * The source line of the first line of Markdoc's frontmatter string: Markdoc drops blank lines after the opening
+ * `---`, so they are counted back from the source (#1830).
+ */
+export function frontmatterFirstLine(source: string, raw: string | undefined): number {
+  const lines = source.split(/\r\n|\r|\n/u);
+  let blank = 0;
+  while (1 + blank < lines.length && lines[1 + blank]!.trim() === '') blank += 1;
+  let kept = 0;
+  const rawLines = (raw ?? '').split(/\r\n|\r|\n/u);
+  while (kept < rawLines.length && rawLines[kept]!.trim() === '') kept += 1;
+  return 2 + Math.max(0, blank - kept);
+}
+
 /** What {@link readCreationFrontmatter} read: the keys that parsed, and the keys whose line failed. */
 export type CreationFrontmatterReading = {
   frontmatter: CreationFrontmatter;
@@ -476,9 +490,11 @@ export type CreationFrontmatterReading = {
  * when every line they read parsed, since a key that failed would otherwise
  * show up again as a missing key.
  */
-export function readCreationFrontmatter(raw: string | undefined, errors: CreationErrorCollector): CreationFrontmatterReading {
+export function readCreationFrontmatter(raw: string | undefined, errors: CreationErrorCollector, firstLine = 2): CreationFrontmatterReading {
   const result: CreationFrontmatter = {};
   const failedKeys = new Set<string>();
+  /** The line each admitted key sits on. */
+  const keyLines = new Map<string, number>();
   if (!raw) return { frontmatter: result, failedKeys };
   const lines = raw.split('\n');
   for (const [index, line] of lines.entries()) {
@@ -489,20 +505,21 @@ export function readCreationFrontmatter(raw: string | undefined, errors: Creatio
     // value may not hold a line terminator after its leading whitespace, as
     // before, because `.` never matched one.
     const match = /^([a-z-]+):([^]*)$/.exec(line.trim());
-    const passed = errors.check(() => readFrontmatterLine(line, match, index + 2, result), index + 2);
+    if (match && CREATION_FRONTMATTER_KEYS.has(match[1]!)) keyLines.set(match[1]!, index + firstLine);
+    const passed = errors.check(() => readFrontmatterLine(line, match, index + firstLine, result), index + firstLine);
     if (!passed) {
       const key = match && CREATION_FRONTMATTER_KEYS.has(match[1]!) ? match[1]! : nearestFrontmatterKey(/^([A-Za-z0-9_-]+)\s*:/u.exec(line.trim())?.[1] ?? '');
       if (key !== undefined) failedKeys.add(key);
     }
   }
   // After the frontmatter's last line: the closing `---`.
-  const end = lines.length + 2;
+  const end = lines.length + firstLine;
   if (!failedKeys.has('date') && !failedKeys.has('modified')) {
     errors.check(() => {
       if (result.date !== undefined && result.modified !== undefined && compareCreationTimestamps(result.modified, result.date) < 0) {
-        throw new DocxMarkdocError('UNSUPPORTED_CREATION_FRONTMATTER', `modified (${result.modified}) must not be earlier than date (${result.date}).`);
+        throw makeCreationError('UNSUPPORTED_CREATION_FRONTMATTER', `modified (${result.modified}) must not be earlier than date (${result.date}).`, keyLines.get('modified'));
       }
-    }, end);
+    }, keyLines.get('modified') ?? end);
   }
   // Each running-text rule whose keys all parsed: a key that failed would show up again as missing.
   {
@@ -536,57 +553,59 @@ function readFrontmatterLine(line: string, match: RegExpExecArray | null, lineNu
     throw new DocxMarkdocError('UNSUPPORTED_CREATION_FRONTMATTER', unsupportedFrontmatterMessage(line.trim(), lineNumber));
   }
   const key = match[1]!;
+  // A value error names its key's line (#1830), as body errors do.
+  const valueError = (message: string) => makeCreationError('UNSUPPORTED_CREATION_FRONTMATTER', message, lineNumber);
   let value = rawValue.trim();
   if (/^(["']).*\1$/.test(value)) value = value.slice(1, -1);
   if (key === 'fill-ins') {
     if (!(FILL_IN_MODES as readonly string[]).includes(value)) {
-      throw new DocxMarkdocError('UNSUPPORTED_CREATION_FRONTMATTER', `fill-ins must be ${orList(FILL_IN_MODES)}, got '${value}'.`);
+      throw valueError(`fill-ins must be ${orList(FILL_IN_MODES)}, got '${value}'.`);
     }
     result.fillIns = value as FillInMode;
   } else if (key === 'notes') {
     if (!(NOTES_MODES as readonly string[]).includes(value)) {
-      throw new DocxMarkdocError('UNSUPPORTED_CREATION_FRONTMATTER', `notes must be ${orList(NOTES_MODES)}, got '${value}'.`);
+      throw valueError(`notes must be ${orList(NOTES_MODES)}, got '${value}'.`);
     }
     result.notes = value as NotesMode;
   } else if (key === 'heading-numbers') {
     if (!(HEADING_NUMBER_SCHEMES as readonly string[]).includes(value)) {
-      throw new DocxMarkdocError('UNSUPPORTED_CREATION_FRONTMATTER', `heading-numbers must be ${HEADING_NUMBER_SCHEMES.join(' or ')}, got '${value}'.`);
+      throw valueError(`heading-numbers must be ${HEADING_NUMBER_SCHEMES.join(' or ')}, got '${value}'.`);
     }
     result.headingNumbers = value as HeadingNumberScheme;
   } else if (key === 'auto-xref') {
     if (value !== 'true' && value !== 'false') {
-      throw new DocxMarkdocError('UNSUPPORTED_CREATION_FRONTMATTER', `auto-xref must be true or false, got '${value}'.`);
+      throw valueError(`auto-xref must be true or false, got '${value}'.`);
     }
     result.autoXref = value === 'true';
   } else if (key === 'page-numbers' || key === 'footer-italic') {
     if (value !== 'true' && value !== 'false') {
-      throw new DocxMarkdocError('UNSUPPORTED_CREATION_FRONTMATTER', `${key} must be true or false, got '${value}'.`);
+      throw valueError(`${key} must be true or false, got '${value}'.`);
     }
     result[key === 'page-numbers' ? 'pageNumbers' : 'footerItalic'] = value === 'true';
   } else if (key in RUNNING_TEXT_VALUES) {
     const allowed = RUNNING_TEXT_VALUES[key]!;
     if (!allowed.includes(value)) {
-      throw new DocxMarkdocError('UNSUPPORTED_CREATION_FRONTMATTER', `${key} must be ${orList(allowed)}, got '${value}'.`);
+      throw valueError(`${key} must be ${orList(allowed)}, got '${value}'.`);
     }
     (result as Record<string, string>)[camelKey(key)] = value;
   } else if (key === 'header' && (value === 'true' || value === 'false')) {
-    throw new DocxMarkdocError('UNSUPPORTED_CREATION_FRONTMATTER', `header is the header text, not ${value}; leave the key out for no header.`);
+    throw valueError(`header is the header text, not ${value}; leave the key out for no header.`);
   } else if (key === 'header-first' || key === 'footer-first') {
-    if (!value) throw new DocxMarkdocError('UNSUPPORTED_CREATION_FRONTMATTER', `${key} must be the first page's text, or none.`);
+    if (!value) throw valueError(`${key} must be the first page's text, or none.`);
     result[key === 'header-first' ? 'headerFirst' : 'footerFirst'] = value;
   } else if (key === 'date' || key === 'modified') {
     if (!/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2}(\.\d+)?Z)?$/.test(value) || Number.isNaN(Date.parse(value))) {
-      throw new DocxMarkdocError('UNSUPPORTED_CREATION_FRONTMATTER', `${key} must be YYYY-MM-DD or a UTC ISO timestamp, got '${value}'.`);
+      throw valueError(`${key} must be YYYY-MM-DD or a UTC ISO timestamp, got '${value}'.`);
     }
     result[key] = value;
   } else if (key === 'last-modified-by') {
-    if (!value) throw new DocxMarkdocError('UNSUPPORTED_CREATION_FRONTMATTER', `${key} must not be empty.`);
+    if (!value) throw valueError(`${key} must not be empty.`);
     result.lastModifiedBy = value;
   } else if (key === 'application') {
-    if (!value) throw new DocxMarkdocError('UNSUPPORTED_CREATION_FRONTMATTER', 'application must be the application name, or none to leave it out.');
+    if (!value) throw valueError('application must be the application name, or none to leave it out.');
     result.application = value === 'none' ? null : value;
   } else {
-    if (!value) throw new DocxMarkdocError('UNSUPPORTED_CREATION_FRONTMATTER', `${key} must not be empty.`);
+    if (!value) throw valueError(`${key} must not be empty.`);
     (result as Record<string, string>)[key] = value;
   }
 }
@@ -1254,6 +1273,20 @@ function checkTable(node: MarkdocNode): void {
   }
 }
 
+/**
+ * The one change the grammar checks make to the tree: each described tag's attribute aliases become their
+ * canonical names. A lowering that reuses a passed verdict (#1831) runs this alone, so it reads the tree the
+ * checks would have left; on a source that passed, no rename can fail.
+ */
+export function canonicalizeCreationAttributes(children: MarkdocNode[]): void {
+  const visit = (node: MarkdocNode): void => {
+    const described = node.type === 'tag' ? CREATION_ATTRIBUTE_SPECS[node.tag ?? ''] : undefined;
+    if (described) canonicalizeAttributes(node, described, lineOf(node));
+    node.children.forEach(visit);
+  };
+  children.forEach(visit);
+}
+
 function checkBlockTag(node: MarkdocNode, topLevel: boolean, line: number | undefined): void {
   const allowed = CREATION_BLOCK_TAGS[node.tag ?? ''];
   if (!allowed && isIgnorableTagName(node.tag)) creationError('IGNORABLE_TAG_UNREAD', ignorableTagUnread(node.tag!), node, line);
@@ -1633,8 +1666,11 @@ function checkFootnotePairs(children: MarkdocNode[]): void {
       }
     });
   }
+  // A source of footnote bodies alone has no body to reference them from: that is reported once, as a source
+  // with no blocks (#1832), not again for each body.
+  const onlyFootnotes = children.every((node) => (node.type === 'tag' ? node : soleInlineTag(node))?.tag === 'footnote');
   for (const body of bodies.values()) {
-    if (!referenced.has(body.id) && !refused.has(body.id)) {
+    if (!onlyFootnotes && !referenced.has(body.id) && !refused.has(body.id)) {
       independently(() => creationError('FOOTNOTE_BODY_WITHOUT_REFERENCE', `{% footnote id="${body.id}" %} is never referenced; add {% fnref id="${body.id}" /%} where its mark belongs.`, undefined, body.line));
     }
   }

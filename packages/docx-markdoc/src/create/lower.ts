@@ -46,6 +46,8 @@ import {
   FIRST_PAGE_NONE,
   PARSE_ERRORS_NOT_RUN,
   checkCreationSourceCharacters,
+  canonicalizeCreationAttributes,
+  frontmatterFirstLine,
   collectCreationAstErrors,
   collectParseErrors,
   parseCreationFrontmatter,
@@ -795,10 +797,8 @@ function applyNeighbourRules(section: SectionState, profile: CreationProfile): v
 const FILL_INS_NOT_RUN = 'fill-ins could not be read, so bracket fill-ins (fill-ins: brackets) were not checked.';
 /** Said when the frontmatter's notes line failed and the source has notes to draft. */
 const NOTES_MODE_NOT_RUN = 'notes could not be read, so the notes to draft were not checked; the rest of the source was checked with them set aside.';
-/** Said when the notes to draft failed to resolve. */
-const NOTES_NOT_RUN = 'The notes to draft stopped at their first error, so the remaining notes were not checked; the rest of the source was checked with them set aside.';
 /** Said when a plain-text reference scan was asked for and the source has errors. */
-const LITERAL_NUMBERS_NOT_RUN = 'Whether each heading\'s literal number is the one heading-numbers gives it is reported only once the rest of the source has no error, so an error elsewhere is not reported as a number to retype; validate again after fixing the errors above.';
+const LITERAL_NUMBERS_NOT_RUN = 'Whether each heading\'s literal number is the one heading-numbers gives it is reported only once the rest of the source has no error (a heading id collision does not hold it back), so an error elsewhere is not reported as a number to retype; validate again after fixing the errors above.';
 const BARE_REFERENCES_NOT_RUN = 'The plain-text reference scan (--warn-on-bare-xref, --fail-on-bare-xref) did not run: it reads the numbers the document renders, and a source with errors is not rendered.';
 
 /**
@@ -863,9 +863,13 @@ function collectBlockSequenceErrors(children: MarkdocNode[], errors: CreationErr
   const report = (run: () => void): void => {
     if (!errors.check(run)) reported = true;
   };
+  let footnoteBodies = 0;
   for (const node of children) {
     const tag = node.type === 'tag' ? node : soleInlineTag(node);
-    if (tag?.tag === 'footnote') continue;
+    if (tag?.tag === 'footnote') {
+      footnoteBodies += 1;
+      continue;
+    }
     // A block the grammar refused is reported there, once: it counts as a block, and a refused page break or
     // section is not read as one (#1746).
     if (refused.has(node)) {
@@ -897,7 +901,11 @@ function collectBlockSequenceErrors(children: MarkdocNode[], errors: CreationErr
   // A source with no blocks is reported as such only when no break or section above was: a lone page break or
   // section is one problem, already reported.
   if (blocks === 0) {
-    if (!reported) report(() => creationError('EMPTY_CREATION_DOCUMENT', 'The source contains no blocks.'));
+    if (!reported) {
+      report(() => creationError('EMPTY_CREATION_DOCUMENT', footnoteBodies > 0
+        ? 'The source contains no blocks: a {% footnote %} body is not a block of the body; add the text that references it.'
+        : 'The source contains no blocks.'));
+    }
   } else if (sectionBlocks === 0) report(() => creationError('EMPTY_CREATION_SECTION', 'The last {% section /%} is followed by no blocks.'));
 }
 
@@ -1012,6 +1020,31 @@ function resolveAutoCrossReferences(givenSource: string, profileInput: unknown, 
   return remember({ source: rawSource, warnings, edits: [] });
 }
 
+/**
+ * The inputs of the last few lowering passes whose creation checks all passed (#1831). `create` lowers one source
+ * several times (lint, then the build and its determinism check, the source oracle); its grammar checks, and for
+ * a source with notes and a text cross-reference the grammar's extra pass on the source with the notes set aside,
+ * run once and later passes reuse the verdict. Only a pass is remembered, so a failing source always reports
+ * from a fresh run; the checks read nothing but these inputs, so a source they passed passes again.
+ */
+const passedValidations: string[] = [];
+const PASSED_VALIDATIONS_KEPT = 16;
+
+/**
+ * The inputs the checks read: the source, the resolved profile (not the caller's object, which could serialize
+ * as something other than what resolves) and the two notes options.
+ */
+function validationKey(rawSource: string, profile: CreationProfile, notesOptions: CreationNotesOptions): string {
+  return JSON.stringify([rawSource, profile, notesOptions.mode ?? null, notesOptions.dangerouslyIncludeInternalComments === true]);
+}
+
+function rememberPassedValidation(key: string): void {
+  const at = passedValidations.indexOf(key);
+  if (at !== -1) passedValidations.splice(at, 1);
+  passedValidations.push(key);
+  if (passedValidations.length > PASSED_VALIDATIONS_KEPT) passedValidations.shift();
+}
+
 /** One lowering pass over a source; with `planAutoCrossReferences`, also the `auto-xref` edits it plans. */
 function lowerSource(rawSource: string, profileInput: unknown, notesOptions: CreationNotesOptions = {}, options: LoweringPassOptions = {}): { lowering: CreationLowering; plan?: AutoCrossReferencePlan } {
   const profile = resolveCreationProfile(profileInput);
@@ -1019,7 +1052,9 @@ function lowerSource(rawSource: string, profileInput: unknown, notesOptions: Cre
   // renders until all have passed. A check that needs what an earlier error broke does not run, and the
   // error says so.
   const errors = new CreationErrorCollector();
-  errors.check(() => checkCreationSourceCharacters(rawSource));
+  const key = validationKey(rawSource, profile, notesOptions);
+  const validated = passedValidations.includes(key);
+  if (!validated) errors.check(() => checkCreationSourceCharacters(rawSource));
   // Literal heading numbers (#1798) are removed first, so everything below reads the heading text alone; a number
   // that is not its heading's is reported only when the rest of the source has no error, as before (#1746).
   // When they cannot be read at all, that is reported and the rest is checked on the source as written.
@@ -1027,7 +1062,7 @@ function lowerSource(rawSource: string, profileInput: unknown, notesOptions: Cre
   for (const collision of literals?.collisions ?? []) errors.add(collision.error);
   const source = literals?.source ?? rawSource;
   let ast = Markdoc.parse(source);
-  const { frontmatter, failedKeys } = readCreationFrontmatter(ast.attributes.frontmatter as string | undefined, errors);
+  const { frontmatter, failedKeys } = readCreationFrontmatter(ast.attributes.frontmatter as string | undefined, errors, frontmatterFirstLine(source, ast.attributes.frontmatter as string | undefined));
   if (failedKeys.has('fill-ins')) errors.notRun(FILL_INS_NOT_RUN);
   const failed = (): never => {
     // The plain-text reference scan reads the numbers the document renders, which a failing source never reaches.
@@ -1064,21 +1099,24 @@ function lowerSource(rawSource: string, profileInput: unknown, notesOptions: Cre
     labelBreakLevels: HEADING_FORMAT_LEVELS.filter((level) => profile.headingFormats?.[level]?.labelBreak === 'line'),
     ...(literals?.collisions ? { collidedIds: new Set(literals.collisions.map((collision) => collision.id)) } : {}),
   };
-  const acceptsTextReference = notesModeUnread ? undefined : textReferencesTheGrammarAccepts(ast, source, astOptions);
+  // A source that passed has no refused text reference, so every one counts, as when this is not given.
+  const acceptsTextReference = notesModeUnread || validated ? undefined : textReferencesTheGrammarAccepts(ast, source, astOptions);
   const notes: AppliedNotes | undefined = notesModeUnread ? undefined : errors.attempt(() => applyCreationNotes(ast, notesOptions, profile, originalIndex, frontmatter, acceptsTextReference));
   if (notesModeUnread) {
     // The notes mode decides what the notes become, and its line failed: check the rest without them.
     errors.notRun(NOTES_MODE_NOT_RUN);
     stripCreationNotes(ast);
   } else if (notes === undefined) {
-    // The resolution stopped at its first error, part way through rewriting the tree: check the rest of a
-    // fresh parse with the notes set aside.
-    errors.notRun(NOTES_NOT_RUN);
+    // The notes reported every error they found before rewriting the tree (#1829): check the rest of a fresh
+    // parse with the notes set aside.
     ast = Markdoc.parse(source);
     stripCreationNotes(ast);
   }
-  const refusedBlocks = collectCreationAstErrors(ast.children, astOptions, errors);
-  collectBlockSequenceErrors(ast.children, errors, refusedBlocks);
+  if (validated) canonicalizeCreationAttributes(ast.children);
+  else {
+    const refusedBlocks = collectCreationAstErrors(ast.children, astOptions, errors);
+    collectBlockSequenceErrors(ast.children, errors, refusedBlocks);
+  }
   // A literal number that is not its heading's is reported once nothing else failed (id collisions from the same
   // reading aside, which leave every number unchanged), as before #1746; otherwise a note says it waits.
   if (literals?.mismatch) {
@@ -1086,6 +1124,7 @@ function lowerSource(rawSource: string, profileInput: unknown, notesOptions: Cre
     else errors.notRun(LITERAL_NUMBERS_NOT_RUN);
   }
   if (errors.failed || notes === undefined) return failed();
+  rememberPassedValidation(key);
   normalizeSoftBreaks(ast);
   trimAnnotationSpace(ast);
   // Run-in headings (#1782): each joins the paragraph after it, which renders into the heading's paragraph.
