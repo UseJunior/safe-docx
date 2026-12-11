@@ -1292,7 +1292,25 @@ package, determinism, read-back and brownfield-import checks:
   unexplained extra words, then the pages after it, in page order (all
   pages in page order when there are none). A repeat counts only if it
   passes, so a PDF that needs more readings still fails. A note word wrapped from one page's footnote area onto the next
-  page's still fails. The certificate's `pdf.words.limitations` states what the comparison cannot
+  page's still fails. When no reading passes and the footnote areas stopped
+  spelling the notes partway (LibreOffice can leave one paragraph of a long
+  note out of the PDF, #1837), the result is one more reading that resumes at
+  a later note. A page's area is then read as runs that each spell the note
+  words exactly: from a note's number that opens a raw line and spells at
+  least three words of its note (with the words right before it that spell
+  the rest of the note before), from a paragraph of the note being read that
+  runs to the page end, or from the next note words. Between runs there may
+  be tokens no run takes, at most as many as the note words skipped there (a
+  changed word); where there are none, the skipped words must open a
+  paragraph, as LibreOffice drops whole ones. When a note's opening is
+  printed again further down the page, the area is read opening at each
+  printing, and the reading that explains more of the words is kept (a body
+  too different to align is still reported over budget). Every later foot area is read as
+  before, so the body after the gap still aligns, and the note words no area
+  holds are listed by note under `footnoteMismatches`, as are the area tokens
+  no note holds (a changed word shows as both). Body text that does not spell
+  note words in this way stays body text, a body too different to align is
+  still over budget, and the reading never passes once it has resumed. The certificate's `pdf.words.limitations` states what the comparison cannot
   catch.
 - **Footnotes.** Each note read back from `word/footnotes.xml`, and where
   its reference sits, must match the source, with a negative control. The
@@ -1344,7 +1362,9 @@ says `pdf words NOT verified`, and the certificate carries
 word alignment, so when the word check has failed a heading is placed only on
 plain evidence: every word of it aligned, those words consecutive in the PDF
 and on one page, and no second printing of all of them among the words the comparison could
-not explain. Otherwise the contents check refuses with
+not explain. For a run-in heading these are the words of the heading and its
+label, not the body text after it in the same paragraph, which can run on
+across a page break. Otherwise the contents check refuses with
 `CREATION_PDF_TOC_PAGES_MISMATCH` and says the placement is uncertain, rather
 than cache a page taken from a stray copy of the heading. The certificate's `passed` stays `true`, as every DOCX check passed,
 so `--replace` rebuilds over a warned build. A word check that passes under

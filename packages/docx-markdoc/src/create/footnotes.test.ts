@@ -334,7 +334,10 @@ describe('Traceability: footnotes in created documents', () => {
       // On the next page with a changed word:
       const changed = comparePdfWords(source, [deferred[0]!, deferred[1]!.replace('Second note text.', 'Second note texts.')]);
       expect(changed.passed).toBe(false);
-      expect(changed.footnoteMismatches).toContainEqual(expect.objectContaining({ note: 2, reason: 'the footnote text stops matching the page foot areas here' }));
+      expect(changed.footnoteMismatches).toEqual([
+        { note: 2, page: 2, reason: 'these words of the note are not in the page foot areas', words: 'text.' },
+        { note: 2, page: 2, reason: 'these words in the page foot area are not in the note', words: 'texts.' },
+      ]);
       // After a note referenced on that page:
       const reordered = comparePdfWords(source, [deferred[0]!, page(2, 'applies.\nGamma clause3\napplies.\nDelta clause ends.', '3\nThird note.\n2\nSecond note text.\n')]);
       expect(reordered.passed).toBe(false);
@@ -433,7 +436,7 @@ describe('Traceability: footnotes in created documents', () => {
         const cut = printed(['Draft\n1\nAlpha clause1 applies.\nBeta clause2 applies.\n1\nFirst note.\n', 'Draft\n2\nGamma ends.\nDelta ends.\n2\nSecond\n']);
         const truncated = await runCreateCommand([file, path.join(dir, 'cut'), '--require-pdf'], { renderTools: cut }).then(() => undefined, (caught: Error & { code?: string }) => caught);
         expect(truncated).toMatchObject({ code: 'CREATION_PDF_WORDS_MISMATCH' });
-        expect(truncated!.message).toContain('0 footnote(s) out of place, 1 footnote text mismatch(es); first: note 2: the footnote text stops matching the page foot areas here.');
+        expect(truncated!.message).toContain('0 footnote(s) out of place, 1 footnote text mismatch(es); first: note 2: these words of the note are not in the page foot areas.');
       } finally {
         await rm(dir, { recursive: true, force: true });
       }
@@ -792,6 +795,130 @@ describe('Traceability: footnotes in created documents', () => {
       }
     },
   );
+  test.openspec('[SDX-MDOC-FOOTNOTE-11] the PDF word check reads the foot areas on after a note paragraph LibreOffice dropped')(
+    'Scenario: the PDF word check reads the foot areas on after a note paragraph LibreOffice dropped',
+    async () => {
+      // Issue 1837: LibreOffice can leave one paragraph of a long note out of the PDF. The check must report that
+      // paragraph as missing from its note and still read every later note from its page's foot area, so the body
+      // words after it align.
+      const note = (n: number, which: string) => `Note ${n} ${which} words of the note here`;
+      const source = projectSourceText([
+        '---', 'footer: Draft', 'page-numbers: true', '---', '',
+        'Alpha clause{% fnref id="a" /%} applies.', '',
+        'Beta clause{% fnref id="b" /%} applies.', '',
+        '{% page-break /%}', '',
+        'Gamma clause{% fnref id="c" /%} applies.', '',
+        ...['a', 'b', 'c'].flatMap((id, index) => [`{% footnote id="${id}" %}`, note(index + 1, 'first'), '', note(index + 1, 'second'), '', note(index + 1, 'third'), '{% /footnote %}', '']),
+      ].join('\n'));
+      const PARAGRAPHS = ['first', 'second', 'third'];
+      const area = (n: number, dropped: string[] = []) => [String(n), ...PARAGRAPHS.filter((which) => !dropped.includes(which)).map((which) => note(n, which))].join('\n');
+      const page1 = (areas: string, body = 'Alpha clause1\napplies.\nBeta clause2\napplies.') => `Draft\n1\n${body}\n${areas}\n`;
+      const page2 = (areas: string, body = 'Gamma clause3\napplies.') => `Draft\n2\n${body}\n${areas}\n`;
+      const lost = (n: number, page: number, words: string) => ({ note: n, page, reason: 'these words of the note are not in the page foot areas', words });
+      const fullAreas = [`${area(1)}\n${area(2)}`, area(3)].map((text) => text.replaceAll('\n', ' '));
+      expect(comparePdfWords(source, [page1(`${area(1)}\n${area(2)}`), page2(area(3))])).toMatchObject({ passed: true, footnoteMismatches: [], knownGenerated: { footnoteAreas: fullAreas } });
+
+      // A paragraph dropped in the middle, at the start or at the end of a note: only it is reported, by note and
+      // page, and the later notes are read from their foot areas (the body aligns, with nothing missing or extra).
+      const dropped = (pages: string[], mismatches: object[]) => {
+        const result = comparePdfWords(source, pages);
+        expect(result).toMatchObject({ passed: false, alignment: 'complete', missing: [], unexplainedExtra: [] });
+        expect(result.footnoteMismatches).toEqual(mismatches);
+        return result;
+      };
+      const middle = dropped([page1(`${area(1, ['second'])}\n${area(2)}`), page2(area(3))], [lost(1, 1, note(1, 'second'))]);
+      expect(middle.knownGenerated.footnoteAreas[1]).toBe(fullAreas[1]);
+      dropped([page1(`${area(1, ['first'])}\n${area(2)}`), page2(area(3))], [lost(1, 1, note(1, 'first'))]);
+      dropped([page1(`${area(1, ['third'])}\n${area(2)}`), page2(area(3))], [lost(1, 1, note(1, 'third'))]);
+      dropped([page1(`${area(1)}\n${area(2)}`), page2(area(3, ['third']))], [lost(3, 2, note(3, 'third'))]);
+      // Note 2 runs on to page 2 and loses its middle paragraph at the break: the rest of it opens page 2's area.
+      const split = [page1(`${area(1)}\n2\n${note(2, 'first')}`), page2(`${note(2, 'third')}\n${area(3)}`)];
+      expect(dropped(split, [lost(2, 1, note(2, 'second'))]).knownGenerated.footnoteAreas).toEqual([`${area(1)} 2 ${note(2, 'first')}`.replaceAll('\n', ' '), `${note(2, 'third')} ${area(3)}`.replaceAll('\n', ' ')]);
+      // Note 2 runs on to page 2, where its first paragraph ends and its second is lost.
+      dropped([page1(`${area(1)}\n2\nNote 2`), page2(`first words of the note here\n${note(2, 'third')}\n${area(3)}`)], [lost(2, 2, note(2, 'second'))]);
+
+      // Negative controls. A changed word in a later note is reported, as the word lost and the word in its place:
+      const changed = comparePdfWords(source, [page1(`${area(1, ['second'])}\n${area(2)}`), page2(area(3).replace('Note 3 second words', 'Note 3 second wards'))]);
+      expect(changed.footnoteMismatches).toEqual([
+        lost(1, 1, note(1, 'second')),
+        lost(3, 2, 'words'),
+        { note: 3, page: 2, reason: 'these words in the page foot area are not in the note', words: 'wards' },
+      ]);
+      // A note dropped entirely, with no deferral to the next page, is reported whole, on the page it belongs to:
+      dropped([page1(area(1)), page2(area(3))], [lost(2, 1, area(2).replaceAll('\n', ' '))]);
+      // Body text is never read as a note: a stray body line stays an extra body word, outside the foot area.
+      const stray = comparePdfWords(source, [page1(`${area(1, ['second'])}\n${area(2)}`, 'Alpha clause1\napplies.\nBeta clause2\napplies.\nstray body words'), page2(area(3))]);
+      expect(stray).toMatchObject({ passed: false, missing: [], unexplainedExtra: [{ words: 'stray body words' }], footnoteMismatches: [lost(1, 1, note(1, 'second'))] });
+      expect(stray.knownGenerated.footnoteAreas[0]).not.toContain('stray');
+      // A body line that spells the opening words of the lost paragraph stays a body word: the words a run skips
+      // with nothing in their place must open a paragraph, as LibreOffice drops whole ones.
+      const opening = comparePdfWords(source, [split[0]!, page2(`${note(2, 'third')}\n${area(3)}`, 'Gamma clause3\napplies.\nNote 2 second words')]);
+      expect(opening).toMatchObject({ passed: false, alignment: 'complete', missing: [], unexplainedExtra: [{ words: 'Note 2 second words' }] });
+      expect(opening.footnoteMismatches).toEqual([lost(2, 1, note(2, 'second'))]);
+      // A body too different to align is still over budget, also when a body line opening it spells a note's start.
+      const junk = Array.from({ length: 2200 }, (_, index) => `junk${index}`).join(' ');
+      expect(comparePdfWords(source, [page1(`${area(1, ['second'])}\n${area(2)}`), page2(area(3), junk)])).toMatchObject({ passed: false, alignment: 'over-budget' });
+      const imitation = comparePdfWords(source, [page1(`${area(1, ['second'])}\n${area(2)}`), page2(area(3, ['second']), `Gamma clause3\napplies.\n3\nNote 3 first words\n${junk}`)]);
+      expect(imitation).toMatchObject({ passed: false, alignment: 'over-budget' });
+      expect(imitation.footnoteMismatches).toEqual([lost(1, 1, note(1, 'second')), lost(3, 2, note(3, 'second'))]);
+
+      // A page holding nothing but the rest of a note that lost a paragraph is read as a foot area, and a note lost
+      // whole is reported on the page of its reference.
+      const short = projectSourceText(['Alpha{% fnref id="a" /%}.', '', 'Beta{% fnref id="b" /%}.', '', '{% footnote id="a" %}', 'first stable words', '', 'lost paragraph', '', 'tail words remain', '', 'final lines survive', '{% /footnote %}', '', '{% footnote id="b" %}red green blue{% /footnote %}'].join('\n'));
+      const continued = comparePdfWords(short, ['Alpha1.\n1 first stable words\n', 'tail words remain\n', 'Beta2.\nfinal lines survive\n2 red green blue\n']);
+      expect(continued).toMatchObject({ passed: false, missing: [], unexplainedExtra: [], knownGenerated: { footnoteAreas: ['1 first stable words', 'tail words remain', 'final lines survive 2 red green blue'] } });
+      expect(continued.footnoteMismatches).toEqual([lost(1, 1, 'lost paragraph')]);
+      const wholeLater = comparePdfWords(short, ['Alpha1.\n1 first stable words\nlost paragraph\ntail words remain\nfinal lines survive\n', 'Beta2.\n']);
+      expect(wholeLater.footnoteMismatches).toEqual([lost(2, 2, '2 red green blue')]);
+      // A note's opening printed in the body and again in the foot area: the area, below the body, opens at the later
+      // one, so a lost paragraph longer than the body's edit budget cannot hide the body text after the first.
+      const lostLong = Array.from({ length: 2206 }, (_, index) => `lost${index}`).join(' ');
+      const repeated = projectSourceText(['Alpha{% fnref id="a" /%}.', '', 'Beta{% fnref id="b" /%}.', '', '1 first stable words', '', 'body sentinel', '', '{% footnote id="a" %}', 'first stable words', '', lostLong, '', 'tail words remain', '{% /footnote %}', '', '{% footnote id="b" %}red green blue{% /footnote %}'].join('\n'));
+      const tail = '1 first stable words\ntail words remain\n2 red green blue\n';
+      expect(comparePdfWords(repeated, [`Alpha1. Beta2.\n1 first stable words\nbody sentinel\n${tail}`])).toMatchObject({ passed: false, alignment: 'complete', missing: [], unexplainedExtra: [] });
+      expect(comparePdfWords(repeated, [`Alpha1. Beta2.\n1 first stable words\nbody sentinel\n${junk}\n${tail}`])).toMatchObject({ passed: false, alignment: 'over-budget' });
+      // A note whose own later paragraph repeats its number and opening words (raw text of a real LibreOffice render
+      // with the second paragraph removed): that later printing is read as the note's own words, not as the opening.
+      const ownRepeat = projectSourceText(['Alpha{% fnref id="a" /%} applies.', '', 'Beta{% fnref id="b" /%} applies.', '', '{% footnote id="a" %}', 'first stable words', '', 'unique omitted paragraph', '', '1 first stable words', '', 'tail words remain', '{% /footnote %}', '', '{% footnote id="b" %}red green blue{% /footnote %}'].join('\n'));
+      const ownRepeatRead = comparePdfWords(ownRepeat, ['Alpha1\napplies.\nBeta2\napplies.\n1\nfirst stable words\n1 first stable words\ntail words remain\n2\nred green blue\n']);
+      expect(ownRepeatRead).toMatchObject({ passed: false, alignment: 'complete', missing: [], unexplainedExtra: [] });
+      expect(ownRepeatRead.footnoteMismatches).toEqual([lost(1, 1, 'unique omitted paragraph')]);
+      // The same opening printed in the body, with the lost paragraph ending in it (raw text of a real render): the
+      // reading that keeps the body whole and loses one paragraph explains more words than the one that takes the
+      // body's printing as the note's opening, and so is kept; past the edit budget, the body is still over budget.
+      const bodyOpening = (lostWords: string) => projectSourceText(['Alpha{% fnref id="a" /%} applies.', '', 'Beta{% fnref id="b" /%} applies.', '', '1 first stable words', '', 'body sentinel', '', '{% footnote id="a" %}', 'first stable words', '', `${lostWords} 1 first stable words`, '', 'tail words remain', '{% /footnote %}', '', '{% footnote id="b" %}red green blue{% /footnote %}'].join('\n'));
+      const imitationPage = (inserted: string) => `Alpha1\napplies.\nBeta2\napplies.\n1 first stable words\nbody sentinel\n${inserted}1\nfirst stable words\ntail words remain\n2\nred green blue\n`;
+      const imitated = comparePdfWords(bodyOpening('unique omitted paragraph'), [imitationPage('')]);
+      expect(imitated).toMatchObject({ passed: false, alignment: 'complete', missing: [], unexplainedExtra: [] });
+      expect(imitated.footnoteMismatches).toEqual([lost(1, 1, 'unique omitted paragraph 1 first stable words')]);
+      expect(comparePdfWords(bodyOpening(lostLong), [imitationPage(`${junk}\n`)])).toMatchObject({ passed: false, alignment: 'over-budget' });
+      // Body errors spread over pages, under the edit budget on each page but over it in all, with a body line
+      // imitating the opening of a note that lost a long paragraph: still over budget.
+      const spread = (imitate: boolean) => {
+        const filler = (label: string, length: number) => Array.from({ length }, (_, index) => `${label}${index}`).join(' ');
+        const bodyLines: string[] = [];
+        const noteBlocks: string[] = [];
+        const pages: string[] = [];
+        for (let page = 0; page < 3; page += 1) {
+          const n = page * 2 + 1;
+          bodyLines.push(`Clause{% fnref id="a${page}" /%} applies. Schedule{% fnref id="b${page}" /%} follows.`);
+          noteBlocks.push(`{% footnote id="a${page}" %}\nfirst stable words${page === 0 ? `\n\n${filler('omitted', 704)}` : ''}\n\ntail words remain\n{% /footnote %}`, `{% footnote id="b${page}" %}red green blue{% /footnote %}`);
+          pages.push(`Clause${n} applies. Schedule${n + 1} follows.\n${imitate && page === 0 ? `${n} first stable words\n` : ''}${filler('junk', 700)}\n${n}\nfirst stable words\ntail words remain\n${n + 1}\nred green blue\n`);
+        }
+        return comparePdfWords(projectSourceText([...bodyLines, ...noteBlocks].join('\n\n')), pages);
+      };
+      expect(spread(true)).toMatchObject({ passed: false, alignment: 'over-budget' });
+      expect(spread(false)).toMatchObject({ passed: false, alignment: 'over-budget' });
+      // A short note with a changed word after a lost paragraph is still read from its foot area, and an extra token
+      // after a note read whole is reported against that note.
+      const three = projectSourceText(['Alpha{% fnref id="a" /%}.', '', 'Beta{% fnref id="b" /%}. Gamma{% fnref id="c" /%}.', '', '{% footnote id="a" %}', 'first stable words', '', 'lost paragraph', '{% /footnote %}', '', '{% footnote id="b" %}red green blue{% /footnote %}', '', '{% footnote id="c" %}gold silver bronze{% /footnote %}'].join('\n'));
+      const teal = comparePdfWords(three, ['Alpha1.\n1 first stable words\n', 'Beta2. Gamma3.\n2 red green teal\n3 gold silver bronze\n']);
+      expect(teal).toMatchObject({ passed: false, missing: [], unexplainedExtra: [] });
+      expect(teal.footnoteMismatches).toEqual([lost(1, 1, 'lost paragraph'), lost(2, 2, 'blue'), { note: 2, page: 2, reason: 'these words in the page foot area are not in the note', words: 'teal' }]);
+      const trailing = comparePdfWords(projectSourceText(['Alpha{% fnref id="a" /%}.', '', 'Beta{% fnref id="b" /%}.', '', '{% footnote id="a" %}first stable words{% /footnote %}', '', '{% footnote id="b" %}red green blue{% /footnote %}'].join('\n')), ['Alpha1.\n1 first stable words\nextra\n', 'Beta2.\n2 red green blue\n']);
+      expect(trailing.footnoteMismatches).toEqual([{ note: 1, page: 1, reason: 'these words in the page foot area are not in the note', words: 'extra' }]);
+    },
+  );
 });
 
 const realTools = defaultPdfRenderTools();
@@ -971,5 +1098,70 @@ describeWithLibreOffice('Traceability: footnotes in a real LibreOffice PDF', () 
       }
     },
     120_000,
+  );
+  test.openspec('[SDX-MDOC-FOOTNOTE-11] a real LibreOffice PDF that lost a note paragraph is reported precisely and publishes under --pdf-words warn')(
+    'Scenario: a real LibreOffice PDF that lost a note paragraph is reported precisely and publishes under --pdf-words warn',
+    async () => {
+      const dir = await mkdtemp(path.join(os.tmpdir(), 'sdx-create-dropped-note-paragraph-'));
+      try {
+        // The issue 1837 repro, smaller: legal headings, a page-numbered table of contents, and paragraphs that each
+        // reference a note of three paragraphs. A stand-in for LibreOffice removes the second paragraph of note 5
+        // from word/footnotes.xml before the real LibreOffice renders, as LibreOffice did on its own in a long form.
+        let seed = 7;
+        const vocabulary = 'alpha beta gamma delta epsilon zeta eta theta iota kappa lambda'.split(' ');
+        const text = (count: number) => Array.from({ length: count }, () => vocabulary[(seed = (seed * 1103515245 + 12345) % 2147483648) % vocabulary.length]).join(' ');
+        const lines = ['---', 'title: Synthetic', 'heading-numbers: legal', 'page-numbers: true', '---', '', '{% toc page-numbers=true /%}', ''];
+        const notes: string[] = [];
+        const lostParagraph = `Note 5 second ${text(50)}.`;
+        for (let n = 1; n <= 9; n += 1) {
+          if (n % 3 === 1) lines.push(`## Topic ${(n + 2) / 3}`, '');
+          lines.push(`Paragraph ${n} ${text(60)}.{% fnref id="f${n}" /%}`, '');
+          notes.push(`{% footnote id="f${n}" %}`, `Note ${n} first ${text(50)}.`, '', n === 5 ? lostParagraph : `Note ${n} second ${text(50)}.`, '', `Note ${n} third ${text(50)}.`, '{% /footnote %}', '');
+        }
+        const file = path.join(dir, 'notes.mdoc');
+        await writeFile(file, [...lines, ...notes].join('\n'));
+        const dropping: PdfRenderTools = {
+          resolve: (name) => realTools.resolve(name),
+          async run(command, args) {
+            if (command === realTools.resolve('soffice')) {
+              const docx = args.at(-1)!;
+              const zip = await JSZip.loadAsync(await readFile(docx));
+              const xml = await zip.file('word/footnotes.xml')!.async('string');
+              const at = xml.indexOf('Note 5 second');
+              const open = Math.max(xml.lastIndexOf('<w:p>', at), xml.lastIndexOf('<w:p ', at));
+              const close = xml.indexOf('</w:p>', at) + '</w:p>'.length;
+              zip.file('word/footnotes.xml', `${xml.slice(0, open)}${xml.slice(close)}`);
+              await writeFile(docx, await zip.generateAsync({ type: 'nodebuffer' }));
+            }
+            return realTools.run(command, args);
+          },
+        };
+        const lostReport = { note: 5, reason: 'these words of the note are not in the page foot areas', words: lostParagraph };
+
+        // The control passes; by default the lost paragraph refuses the build, named as missing from note 5.
+        const control = await runCreateCommand([file, path.join(dir, 'control'), '--require-pdf', '--pdf-words', 'warn']);
+        expect(control.warnings).toEqual([]);
+        expect(control.pdf).toMatchObject({ status: 'passed', words: { passed: true } });
+        const refused = await runCreateCommand([file, path.join(dir, 'refused'), '--require-pdf'], { renderTools: dropping }).then(() => undefined, (caught: Error & { code?: string }) => caught);
+        expect(refused).toMatchObject({ code: 'CREATION_PDF_WORDS_MISMATCH' });
+        expect(refused!.message).toContain('1 footnote text mismatch(es); first: note 5: these words of the note are not in the page foot areas.');
+        const report = JSON.parse(await readFile(path.join(dir, 'refused', 'notes.failed-verification.json'), 'utf8'));
+        expect(report.details.words).toMatchObject({ alignment: 'complete', missing: [], unexplainedExtra: [], footnoteMismatches: [expect.objectContaining(lostReport)] });
+        expect(report.details.words.footnoteMismatches).toHaveLength(1);
+
+        // Under --pdf-words warn it publishes, lists the lost paragraph and caches every contents page number.
+        const warned = await runCreateCommand([file, path.join(dir, 'warned'), '--require-pdf', '--pdf-words', 'warn'], { renderTools: dropping });
+        expect(warned.warnings.map((warning) => warning.code)).toEqual(['PDF_WORDS_MISMATCH']);
+        expect(warned.warnings[0]!.message).toContain(`these words of the note are not in the page foot areas "${lostParagraph}"`);
+        const certificate = JSON.parse(await readFile(warned.outputs.certificate, 'utf8'));
+        expect(certificate.pdf.words.footnoteMismatches).toEqual([expect.objectContaining(lostReport)]);
+        expect(certificate.pdf.tableOfContentsPages.passed).toBe(true);
+        expect(certificate.pdf.tableOfContentsPages.entries).toHaveLength(3);
+        for (const entry of certificate.pdf.tableOfContentsPages.entries) expect(entry.cached).toBe(entry.printed);
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    },
+    240_000,
   );
 });

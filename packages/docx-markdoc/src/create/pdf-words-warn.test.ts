@@ -242,6 +242,34 @@ describe('Traceability: a PDF word mismatch reported as a warning', () => {
       expect(() => parseCreateCliArgs(['a.mdoc', 'out', '--pdf-words', 'warn', '--no-pdf'])).toThrow(/cannot be combined with --no-pdf/u);
     },
   );
+
+  test.openspec('[SDX-MDOC-PDFWORDS-01] by default a PDF word mismatch refuses the build and --pdf-words warn publishes it as a listed warning')(
+    'Scenario: a run-in heading whose paragraph runs on across a page break is placed by its heading words when the word check fails',
+    async () => {
+      // Issue 1837: with run-in Section headings, a contents entry's paragraph is the heading and the body text after
+      // it, which can cross a page break or lose a word of its own. Only the heading's words, label included, decide
+      // whether its placement is certain.
+      const source = ['---', 'heading-numbers: legal', '---', '', '{% toc page-numbers=true /%}', '', '## General', '', '### Notices', '', 'All notices go to the address on file.', '', '### Governing Law', '', 'The law of Delaware governs.', ''].join('\n');
+      const projection = projectSourceText(source, { reader: 'libreoffice', profile: { headingFormats: { 2: { runIn: true } } }, tableOfContentsPages: ['2', '2', '3'] });
+      const holders = { locate: projection.tableOfContentsPageNumbers!.holders };
+      const contents = 'ARTICLE I General.....2\nSection 1.01 Notices.....2\nSection 1.02 Governing Law.....3\n';
+      const placed = [{ entry: 3, page: 2, printed: '2' }, { entry: 4, page: 2, printed: '2' }, { entry: 5, page: 3, printed: '3' }];
+      const runsOn = [contents, 'ARTICLE I General\nSection 1.01 Notices. All notices go to the\n', 'address on file.\nSection 1.02 Governing Law. The law of Delaware governs.\n'];
+      expect(comparePdfWords(projection, runsOn, undefined, holders)).toMatchObject({ passed: true, located: placed });
+      // A failed comparison: a stray word elsewhere, or a word of Notices' own body text lost.
+      const stray = comparePdfWords(projection, runsOn.map((page, index) => (index === 2 ? `${page}stray\n` : page)), undefined, holders);
+      expect(stray.passed).toBe(false);
+      expect(stray.located).toEqual(placed);
+      const bodyWordLost = comparePdfWords(projection, runsOn.map((page) => page.replace('address on file.', 'address file.')), undefined, holders);
+      expect(bodyWordLost).toMatchObject({ passed: false, missing: [{ words: 'on' }] });
+      expect(bodyWordLost.located).toEqual(placed);
+      // Negative controls: the heading itself split across the break, or a word of it lost, is still uncertain.
+      const headingSplit = comparePdfWords(projection, [contents, 'ARTICLE I General\nSection 1.01\n', 'Notices. All notices go to the address on file.\nSection 1.02 Governing Law. The law of Delaware governs.\nstray\n'], undefined, holders);
+      expect(headingSplit.located![1]).toMatchObject({ uncertain: 'its aligned words run across a page break' });
+      const headingWordLost = comparePdfWords(projection, runsOn.map((page) => page.replace('Section 1.01 Notices. All', 'Section 1.01 All')), undefined, holders);
+      expect(headingWordLost.located![1]).toMatchObject({ uncertain: '1 of its 3 words did not align with the PDF' });
+    },
+  );
 });
 
 /** The canonical output directory, as create names it in the failure report path. */
