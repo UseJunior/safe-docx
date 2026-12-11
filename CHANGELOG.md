@@ -11,6 +11,35 @@
   literal-number note say a heading id collision does not hold back a
   literal-number mismatch (#1833).
 
+- `docx-markdoc create` curls quotes when the style profile asks for it
+  (#1801). A source is typed with straight quotes, and a typeset agreement
+  shows curly ones; curling them before `create` left a source that no
+  longer matched what an author types. `"typography": {"smartQuotes": true}`
+  now turns each straight `"` and `'` in the source's text into a curly
+  quote, apostrophes included (`Seller's` becomes `Seller’s`), by Word's
+  AutoFormat rule: a quote opens at the start of a paragraph's text or after
+  white space, `(`, `[`, `{`, a dash or an opening quote, and closes
+  otherwise. The character before a quote is read across bold, italic,
+  `{% u %}`, `{% smallcaps %}` and note anchors (`**"Widget"**`,
+  `"**Widget**"`); a fill-in reads as its brackets, a cross-reference as a
+  word (`{% xref … /%}'s` takes an apostrophe). Like Word, `'90s` and
+  `rock 'n' roll` open; type `’90s` where that is meant. Body, headings,
+  lists, quotes, table cells, footnotes, notes to draft and contents entries
+  are curled; `{% literal %}` text (the way to keep a straight quote), an
+  e-signature marker, a curly quote typed by the author and every attribute
+  and frontmatter value (running headers and footers, signer names, document
+  properties) are written as typed. The quotes are curled after `auto-xref`
+  links the references, so `Section 2.01's` and `"Section 2.01"` curl as
+  typed text would and keep their digits. The round trip, the notes check
+  and the PDF word check read the curled text, and a new `smartQuotes`
+  certificate check holds every body and footnote paragraph to the rule.
+  `pull` keeps the source's straight quotes: an unchanged build pulls with
+  no change, new text typed in Word lands with straight quotes where the rule
+  would curl them back, a curly quote the rule would not make is kept as
+  typed, and a straight quote typed in Word is kept straight in a
+  `{% literal %}` (counted in the new `straightQuotesKept` notice). A profile without the key, with `{}` or with
+  `"smartQuotes": false` builds the same bytes and certificate as before
+  (but for the profile file's hash).
 - `compareDocuments` publishes a redline that inserts a paragraph directly
   before an empty paragraph the original already had. Before, the comparison
   refused with `TaggedPublicationSafetyError` (`formattingFidelity`): its

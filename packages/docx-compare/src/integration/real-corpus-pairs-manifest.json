@@ -443,7 +443,7 @@
       ],
       "sha256": "69e0ed70e224e12b579ae5a9774f13ecf09a741123dfbfadd1a19771f87aedbc"
     },
-    "expected": "proofFailure:formattingFidelity"
+    "expected": "success"
   },
   {
     "id": "nhs-subcontract-multi-head-2024-to-2025",
