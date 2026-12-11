@@ -1,4 +1,5 @@
 import { createHash } from '@usejunior/docx-core';
+import { readSettingsXml } from './settingsPart.js';
 import { posix } from '@usejunior/docx-core';
 import { XMLSerializer } from '@xmldom/xmldom';
 import {
@@ -1950,7 +1951,7 @@ async function selectedAncillaryState(
   archive: DocxArchive,
 ): Promise<SelectedAncillaryState> {
   const documentXml = await archive.getDocumentXml();
-  const settingsXml = await archive.getFile('word/settings.xml');
+  const settingsXml = await readSettingsXml(archive);
   const settingsSignature = selectedHeaderSettingsSignature(settingsXml);
   const relationshipsXml = await archive.getFile('word/_rels/document.xml.rels');
   const preliminary = auditSectPr(documentXml, relationshipsXml);
@@ -3756,7 +3757,7 @@ export async function sectionAlignedOrdinaryStoryInputs(
     const bindings = resolveEffectiveStoryBindings({
       documentXml: state.documentXml,
       relationshipsXml: await archive.getFile('word/_rels/document.xml.rels'),
-      settingsXml: await archive.getFile('word/settings.xml'),
+      settingsXml: await readSettingsXml(archive),
     });
     return JSON.stringify([
       ...bindings.slots.map((slot) => [slot.displayed, slot.targetPath && canonical.get(slot.targetPath)]),
@@ -3774,7 +3775,7 @@ export async function sectionAlignedOrdinaryStoryInputs(
     resolveEffectiveStoryBindings({
       documentXml: project(await archive.getDocumentXml()),
       relationshipsXml: await archive.getFile('word/_rels/document.xml.rels'),
-      settingsXml: await archive.getFile('word/settings.xml'),
+      settingsXml: await readSettingsXml(archive),
     });
   const [originalBindings, revisedBindings, rejectedBindings, acceptedBindings] = await Promise.all([
     bindingsOf(originalArchive, rejectAllChanges),
@@ -5396,12 +5397,12 @@ export async function displacedLifecycleStoryXml(
   const comparedBindings = resolveEffectiveStoryBindings({
     documentXml: project(await comparedArchive.getDocumentXml()),
     relationshipsXml: await comparedArchive.getFile('word/_rels/document.xml.rels'),
-    settingsXml: await comparedArchive.getFile('word/settings.xml'),
+    settingsXml: await readSettingsXml(comparedArchive),
   });
   const sideBindings = resolveEffectiveStoryBindings({
     documentXml: project(await sideArchive.getDocumentXml()),
     relationshipsXml: await sideArchive.getFile('word/_rels/document.xml.rels'),
-    settingsXml: await sideArchive.getFile('word/settings.xml'),
+    settingsXml: await readSettingsXml(sideArchive),
   });
   if (!comparedBindings.ok || !sideBindings.ok) return undefined;
   const sidePages = new Map(pageStorySlots(sideBindings).map(({ page, slot }) =>
@@ -5753,7 +5754,7 @@ async function displayedStoryProjectionInventory(
   const bindings = resolveEffectiveStoryBindings({
     documentXml,
     relationshipsXml,
-    settingsXml: await archive.getFile('word/settings.xml'),
+    settingsXml: await readSettingsXml(archive),
     packageParts: parts,
   });
   if (!bindings.ok) {
@@ -6066,10 +6067,11 @@ export interface UnrepresentedStoryParts {
  * projects with the carry, resolves each section's slots through
  * inheritance, and compares what the first, odd and even pages of each
  * section show (`w:titlePg` and `w:evenAndOddHeaders` decide which story a
- * page uses); a story that projects to blank counts as no story. The
- * compared package carries the revised settings part, so a revision that
- * turns `w:evenAndOddHeaders` on or off is refused when Reject All would
- * leave the original's even pages showing a different story.
+ * page uses); a story that projects to blank counts as no story. The inputs
+ * reach this check with the same `w:evenAndOddHeaders`, the value the compared
+ * package carries: where the documents differ, the comparison turns it on in
+ * both first and reports the switch (`alignEvenAndOddHeaders`, #1665), so
+ * each projection is held to its source document read with even pages on.
  *
  * A header or footer the comparison lists in `unrepresentedChanges` and does
  * not compare as a story is carried as the revised part, so a page showing it

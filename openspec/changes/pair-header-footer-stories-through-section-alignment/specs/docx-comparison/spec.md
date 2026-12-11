@@ -28,14 +28,14 @@ or a cycle, SHALL NOT match any story.
 
 A pair SHALL be kept only when every page it touches shows the original story
 after Reject All and the revised story after Accept All. A story that cannot
-meet that SHALL stay in `unrepresentedChanges`. The settings part has no
-revision markup, so the compared package SHALL keep the revised
-`w:evenAndOddHeaders` value.
+meet that SHALL stay in `unrepresentedChanges`. `w:evenAndOddHeaders` SHALL
+be the same in both documents when slots pair: where the inputs differ, the
+comparison turns it on in both first and reports the switch (change
+`update-compare-even-odd-header-switch`).
 
 Non-goals: text-box stories (kept on the #1204 checks), stories attached to or
 removed from a surviving section (#1394), `formattingFidelity` on removed
-section breaks (#1203), pairs with different admitted scaffolds, turning
-different even pages off, turning even pages on with no even story, and
+section breaks (#1203), pairs with different admitted scaffolds, and
 changes to the positional unrepresented-change detector beyond removing the
 reports for slots this requirement represents.
 
@@ -61,21 +61,6 @@ reports for slots this requirement represents.
 - **WHEN** the pair is compared
 - **THEN** each edited story SHALL pair with the original story of the same effective slot and carry tracked revisions
 - **AND** every first, odd and even page SHALL show the revised story after Accept All and the original after Reject All
-
-#### Scenario: [SDX-CMP-SLOTPAIR-04] Turning on different even pages redlines the new even story against what the original showed there
-
-- **GIVEN** a revision that turns `w:evenAndOddHeaders` on with a new even-page story and edits the default story
-- **WHEN** the pair is compared
-- **THEN** the compared package SHALL keep the revised setting
-- **AND** the new even story SHALL receive the redline from the default story the original showed on even pages, so Reject All shows it there and Accept All shows the new even story
-- **AND** the default story SHALL carry its own edit
-
-#### Scenario: [SDX-CMP-SLOTPAIR-05] A story whose pages cannot come out right stays unrepresented
-
-- **GIVEN** a revision that turns different even pages off, or turns them on with no even story, alongside a default-story edit
-- **WHEN** the pair is compared
-- **THEN** the default story SHALL NOT carry revisions it cannot make right on every page
-- **AND** the change SHALL remain in `unrepresentedChanges`
 
 #### Scenario: [SDX-CMP-SLOTPAIR-06] Explicit, inherited and renamed bindings of one slot pair as one story
 

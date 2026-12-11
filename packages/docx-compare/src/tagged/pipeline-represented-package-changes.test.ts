@@ -370,10 +370,10 @@ describe('changes the redline still does not carry stay listed', () => {
     expect((result.unrepresentedChanges ?? []).filter((change) => change.scope === 'section')).toEqual([]);
   });
 
-  test('turning different even pages off stays listed when a represented break deletion shifts the indexes', async () => {
-    // settings.xml carries no revision markup, so Reject All keeps the
-    // revised w:evenAndOddHeaders and the original's even pages lose their
-    // story (fail-closed in #1412).
+  test('turning different even pages off is reported, not listed per story, when a represented break deletion shifts the indexes', async () => {
+    // settings.xml carries no revision markup; the redline keeps
+    // w:evenAndOddHeaders on, as Word does, so Reject All shows every page of
+    // the original and the switch itself is reported (#1665).
     const parts: Part[] = [
       story('rIdFooter', 'footer', 'footer1.xml', 'Odd footer'),
       story('rIdEven', 'footer', 'footer2.xml', 'Even footer'),
@@ -393,10 +393,13 @@ describe('changes the redline still does not carry stay listed', () => {
 
     const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
 
-    expect(await shownPages(result.document, rejectAllChanges)).not.toEqual(await shownPages(original));
-    expect(result.unrepresentedChanges).toEqual(expect.arrayContaining([
-      expect.objectContaining({ scope: 'footer', role: 'even' }),
-    ]));
+    expect(await shownPages(result.document, rejectAllChanges)).toEqual(await shownPages(original));
+    expect(result.unrepresentedChanges).toEqual([{
+      scope: 'settings',
+      kind: 'removed',
+      sectionIndex: 0,
+      setting: { name: 'w:evenAndOddHeaders', partPath: 'word/settings.xml', projection: 'accept' },
+    }]);
   });
 
   for (const [label, before, after] of [
@@ -678,9 +681,10 @@ describe('changes the redline still does not carry stay listed', () => {
     ]));
   });
 
-  test('w:evenAndOddHeaders turned on in a settings part with a non-default name stays listed', async () => {
+  test('w:evenAndOddHeaders turned on in a settings part with a non-default name is reported against that part', async () => {
     // The page check reads the settings part the document relationship
-    // names, not a fixed word/settings.xml (Codex round 8).
+    // names, not a fixed word/settings.xml (Codex round 8); the switch change
+    // is reported against that part (#1665).
     const moveSettings = async (buffer: Buffer): Promise<Buffer> => {
       const archive = await DocxArchive.load(buffer);
       archive.setFile('word/brand-settings.xml', (await archive.getFile('word/settings.xml'))!);
@@ -704,10 +708,12 @@ describe('changes the redline still does not carry stay listed', () => {
 
     const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
 
-    expect(result.unrepresentedChanges ?? []).not.toEqual([]);
-    expect(result.unrepresentedChanges).toEqual(expect.arrayContaining([
-      expect.objectContaining({ scope: 'header', sectionIndex: 1 }),
-    ]));
+    expect(result.unrepresentedChanges).toEqual([{
+      scope: 'settings',
+      kind: 'added',
+      sectionIndex: 0,
+      setting: { name: 'w:evenAndOddHeaders', partPath: 'word/brand-settings.xml', projection: 'reject' },
+    }]);
   });
 
   test('a header DOCPROPERTY field whose custom property changes stays listed when only its reference allocation differs', async () => {

@@ -41,6 +41,7 @@ import { posix } from '@usejunior/docx-core';
 import { XMLSerializer } from '@xmldom/xmldom';
 import { normalizeOpcRelationshipTarget, parseXml } from '@usejunior/docx-core';
 import type { DocxArchive } from '@usejunior/docx-core';
+import { storedEntry } from './storedPartPath.js';
 import { PayloadFingerprints } from './picturePayload.js';
 
 const serializer = new XMLSerializer();
@@ -76,11 +77,17 @@ function resolveTarget(ownerPart: string, target: string): string {
   return normalizeOpcRelationshipTarget({ ownerPart, target }).target;
 }
 
+/** Read the file stored under `path`, matched ignoring ASCII case. */
+async function getStoredFile(archive: DocxArchive, path: string): Promise<string | null> {
+  const stored = storedEntry(archive, path);
+  return stored === undefined ? null : archive.getFile(stored);
+}
+
 async function readRelationships(
   archive: DocxArchive,
   partPath: string,
 ): Promise<Map<string, RelationshipEntry>> {
-  const xml = await archive.getFile(relsPathFor(partPath));
+  const xml = await getStoredFile(archive, relsPathFor(partPath));
   const entries = new Map<string, RelationshipEntry>();
   if (!xml) return entries;
   const document = parseXml(xml);
@@ -196,7 +203,8 @@ export async function renumberCollidingRelationshipIds(
   if (mapping.size === 0) return [];
 
   // Rewrite the relationship table on the side being renumbered.
-  const relsPath = relsPathFor(DOCUMENT_PART);
+  const requestedRels = relsPathFor(DOCUMENT_PART);
+  const relsPath = storedEntry(rewriteArchive, requestedRels) ?? requestedRels;
   const relsXml = await rewriteArchive.getFile(relsPath);
   if (relsXml) {
     const relsDoc = parseXml(relsXml);
@@ -233,14 +241,16 @@ async function ensureContentType(
   const resultDoc = parseXml(resultXml);
   const partName = `/${registerAs}`;
   const overrides = Array.from(resultDoc.getElementsByTagNameNS(CONTENT_TYPES_NS, 'Override'));
-  if (overrides.some((element) => element.getAttribute('PartName') === partName)) return;
+  const samePartName = (element: Element, name: string): boolean =>
+    (element.getAttribute('PartName') ?? '').toLowerCase() === name.toLowerCase();
+  if (overrides.some((element) => samePartName(element, partName))) return;
 
   const sourceXml = await sourceArchive.getFile(CONTENT_TYPES_PATH);
   if (!sourceXml) return;
   const sourceDoc = parseXml(sourceXml);
   const sourceOverride = Array.from(
     sourceDoc.getElementsByTagNameNS(CONTENT_TYPES_NS, 'Override'),
-  ).find((element) => element.getAttribute('PartName') === `/${partPath}`);
+  ).find((element) => samePartName(element, `/${partPath}`));
 
   if (sourceOverride) {
     const element = resultDoc.createElementNS(CONTENT_TYPES_NS, 'Override');
@@ -269,13 +279,28 @@ async function ensureContentType(
   resultArchive.setFile(CONTENT_TYPES_PATH, serializer.serializeToString(resultDoc));
 }
 
-/** Pick a package part path that is free in `resultArchive`. */
+/**
+ * Whether `resultArchive` holds an entry whose part name matches `partPath`
+ * ignoring ASCII case, as part names compare: a case-variant entry occupies
+ * the name too, and landing beside it would leave two equivalent parts (#1676).
+ */
+function occupiedIgnoringCase(resultArchive: DocxArchive, partPath: string): boolean {
+  return storedEntry(resultArchive, partPath) !== undefined;
+}
+
+/** Whether a new part may land at `partPath`: neither it nor its relationships sidecar is held. */
+function freeForNewPart(resultArchive: DocxArchive, partPath: string): boolean {
+  return !occupiedIgnoringCase(resultArchive, partPath) &&
+    !occupiedIgnoringCase(resultArchive, relsPathFor(partPath));
+}
+
+/** Pick a package part path that is free in `resultArchive`, ignoring ASCII case. */
 function allocatePartPath(resultArchive: DocxArchive, partPath: string): string {
   const extension = posix.extname(partPath);
   const stem = partPath.slice(0, partPath.length - extension.length);
   for (let ordinal = 1; ; ordinal++) {
     const candidate = `${stem}_merged${ordinal}${extension}`;
-    if (!resultArchive.hasFile(candidate)) return candidate;
+    if (freeForNewPart(resultArchive, candidate)) return candidate;
   }
 }
 
@@ -292,10 +317,11 @@ function allocatePartPath(resultArchive: DocxArchive, partPath: string): string 
 async function copyPartClosure(
   sourceArchive: DocxArchive,
   resultArchive: DocxArchive,
-  partPath: string,
+  requestedPath: string,
   copiedAs: Map<string, string>,
   payloads: { source: PayloadFingerprints; result: PayloadFingerprints },
 ): Promise<string> {
+  const partPath = storedEntry(sourceArchive, requestedPath) ?? requestedPath;
   const already = copiedAs.get(partPath);
   if (already !== undefined) return already;
 
@@ -317,7 +343,7 @@ async function copyPartClosure(
   const reused = existing !== null && existing.length === bytes.length &&
     existing.every((byte, index) => byte === bytes[index]) &&
     await payloads.source.closureOf(partPath) === await payloads.result.closureOf(partPath);
-  if (existing === null) {
+  if (existing === null && freeForNewPart(resultArchive, partPath)) {
     resultArchive.setFile(partPath, bytes);
     await ensureContentType(sourceArchive, resultArchive, partPath);
   } else if (!reused) {
@@ -350,8 +376,8 @@ async function copyPartClosure(
   }
 
   const nestedRelsPath = relsPathFor(targetPath);
-  if (!resultArchive.hasFile(nestedRelsPath)) {
-    const nestedRelsXml = await sourceArchive.getFile(relsPathFor(partPath));
+  if (!occupiedIgnoringCase(resultArchive, nestedRelsPath)) {
+    const nestedRelsXml = await getStoredFile(sourceArchive, relsPathFor(partPath));
     if (nestedRelsXml) {
       if (nestedRewrites.size === 0) {
         resultArchive.setFile(nestedRelsPath, nestedRelsXml);
@@ -482,7 +508,8 @@ export async function importReferencedRelationships(
     .filter((entry): entry is RelationshipEntry => entry !== undefined);
   if (importable.length === 0) return [];
 
-  const relsPath = relsPathFor(DOCUMENT_PART);
+  const requestedRels = relsPathFor(DOCUMENT_PART);
+  const relsPath = storedEntry(resultArchive, requestedRels) ?? requestedRels;
   const relsXml = await resultArchive.getFile(relsPath);
   const relsDoc = relsXml
     ? parseXml(relsXml)
@@ -517,7 +544,7 @@ export async function importReferencedRelationships(
       if (landedTarget !== sourceTarget) {
         target = posix.relative(posix.dirname(DOCUMENT_PART), landedTarget);
       }
-      parts = { sourcePartPath: sourceTarget, partPath: landedTarget };
+      parts = { sourcePartPath: storedEntry(mergeSourceArchive, sourceTarget) ?? sourceTarget, partPath: landedTarget };
     }
     const element = relsDoc.createElementNS(PACKAGE_REL_NS, 'Relationship');
     element.setAttribute('Id', entry.id);
@@ -619,7 +646,8 @@ export async function planStoryRelationshipImport(
     mapping,
     async commit(): Promise<void> {
       if (planned.length === 0) return;
-      const relsPath = relsPathFor(resultOwnerPart);
+      const requestedRels = relsPathFor(resultOwnerPart);
+      const relsPath = storedEntry(resultArchive, requestedRels) ?? requestedRels;
       const relsXml = await resultArchive.getFile(relsPath);
       const relsDoc = parseXml(
         relsXml ??
