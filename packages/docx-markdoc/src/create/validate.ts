@@ -300,8 +300,9 @@ export const TOC_ENTRY_UNSUPPORTED_TEXT = /["\\\u0000-\u001f]/u;
 /**
  * Inline tags and the attributes each admits. `literal` makes its content
  * literal text and `fill` marks a fill-in (both checked below); `u` underlines
- * its content and `smallcaps` sets it in small capitals, and both, like `**`
- * and `*`, keep the context they sit in; `fnref`
+ * its content and `smallcaps` sets it in small capitals, `b` and `i` (#1801)
+ * set it bold and italic whatever the profile's `emphasisFormats` make of
+ * `**` and `*`, and all four, like `**` and `*`, keep the context they sit in; `fnref`
  * places the reference mark of the `{% footnote %}` block with the same id;
  * `xref` places a cross-reference to the heading or list item whose `{% #id %}`
  * it names (`to`). It shows the target's number (`show="number"`, the
@@ -323,6 +324,8 @@ export const CREATION_INLINE_TAGS: Record<string, ReadonlySet<string>> = {
   fill: new Set(),
   u: new Set(),
   smallcaps: new Set(),
+  b: new Set(),
+  i: new Set(),
   'esign-anchor': new Set(),
   fnref: new Set(['id']),
   xref: new Set(['to', 'show', 'number', 'format', 'style', 'label']),
@@ -1027,7 +1030,7 @@ function checkInline(children: MarkdocNode[], line: number | undefined, highligh
           visitEach(node.children, literal);
           return;
         }
-        if (node.tag === 'u' || node.tag === 'smallcaps') {
+        if (FORMATTING_TAGS.has(node.tag ?? '')) {
           checkFormattingTag(node, line);
           formatted += 1;
           visitEach(node.children, literal);
@@ -1047,15 +1050,20 @@ function checkInline(children: MarkdocNode[], line: number | undefined, highligh
   if (depth > 0) creationError('UNBALANCED_FILL_IN', `Unclosed '[' in fill-in text (fill-ins: brackets); wrap literal brackets in {% literal %}.`, undefined, line);
 }
 
+/** The inline formatting tags: each formats its text and keeps the context it sits in, as `**` and `*` do. */
+export const FORMATTING_TAGS: ReadonlySet<string> = new Set(['u', 'smallcaps', 'b', 'i']);
+
 /**
- * One `{% u %}` or `{% smallcaps %}` formatting tag: it needs text. Both may
- * sit in a footnote: creation verifies a footnote by importing it back as an
- * annotation, and annotation runs keep underline and small caps (#1622).
- * Attributes are checked by the caller.
+ * One `{% u %}`, `{% smallcaps %}`, `{% b %}` or `{% i %}` formatting tag: it
+ * needs text. Each may sit in a footnote: creation verifies a footnote by
+ * importing it back as an annotation, and annotation runs keep bold, italic,
+ * underline and small caps (#1622). Attributes are checked by the caller.
  */
 function checkFormattingTag(node: MarkdocNode, line: number | undefined): void {
   if (!node.children.map((child) => inlineText(child)).join('')) {
     if (node.tag === 'u') creationError('INVALID_UNDERLINE', '{% u %} needs text, such as {% u %}Purchase Price{% /u %}.', node, line);
+    if (node.tag === 'b') creationError('INVALID_BOLD', '{% b %} needs text, such as {% b %}Note to Draft:{% /b %}.', node, line);
+    if (node.tag === 'i') creationError('INVALID_ITALIC', '{% i %} needs text, such as {% i %}pro rata{% /i %}.', node, line);
     creationError('INVALID_SMALL_CAPS', '{% smallcaps %} needs text, such as {% smallcaps %}Certain Definitions{% /smallcaps %}.', node, line);
   }
 }
@@ -1178,7 +1186,7 @@ function checkTableOfContentsEntryTag(node: MarkdocNode, line: number | undefine
   if (!(TOC_ENTRY_LEVELS as readonly unknown[]).includes(level)) {
     creationError('INVALID_TOC_ENTRY', `{% tc %} needs level=1, 2 or 3, the table-of-contents level it lists at; got ${JSON.stringify(level ?? null)}.`, node, line);
   }
-  const plain = (child: MarkdocNode): boolean => child.type === 'text' || ((child.type === 'strong' || child.type === 'em' || (child.type === 'tag' && (child.tag === 'u' || child.tag === 'smallcaps'))) && child.children.every(plain));
+  const plain = (child: MarkdocNode): boolean => child.type === 'text' || ((child.type === 'strong' || child.type === 'em' || (child.type === 'tag' && FORMATTING_TAGS.has(child.tag ?? ''))) && child.children.every(plain));
   if (!node.children.every(plain)) creationError('INVALID_TOC_ENTRY', '{% tc %} content must be plain text, bold, italic, underlined or small caps: no fill, cross-reference, footnote or line break.', node, line);
   // Formatting tags inside the entry are not visited by checkInline, so they get the same checks here.
   const formattingTags = (child: MarkdocNode): void => {
@@ -1549,7 +1557,7 @@ function profileParagraphStyle(raw: unknown, spec: CreationAttributeSpec, node: 
 
 /**
  * A footnote body: one line of text, or paragraphs of text. Each paragraph
- * may hold inline formatting, `{% u %}`, `{% smallcaps %}`, `{% fill %}` and
+ * may hold inline formatting, `{% u %}`, `{% smallcaps %}`, `{% b %}`, `{% i %}`, `{% fill %}` and
  * `{% literal %}`, but not a list, table, heading, line break, or another
  * footnote.
  */

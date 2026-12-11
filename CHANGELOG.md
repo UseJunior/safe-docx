@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+- `docx-markdoc create` formats `**` and `*` as the style profile asks
+  (#1801). `**text**` always rendered bold and `*text*` italic, so a house
+  style that underlines strong emphasis meant retagging every occurrence with
+  `{% u %}`. `"emphasisFormats": {"strong": {...}, "emphasis": {...}}` now
+  sets the `bold`, `italic` and `underline` (`"single"` or `"none"`) each
+  writes, naming only the keys it changes from its default (strong bold,
+  emphasis italic); `***text***` is emphasis wrapping strong, and strong wins
+  a key both name. `"strongEmphasis"` formats `***text***` as a kind of its
+  own where strong and emphasis cover the same text, its keys replacing the
+  combined result, so every `***defined term***` can be switched to
+  underlined only with one profile change. The formats apply in the body, headings, lists, quotes,
+  table cells, footnotes and notes to draft rendered as footnotes, as direct
+  run formatting; a key set to `false` or `"none"` is written as an explicit
+  off, so it turns off a heading style's bold or underline too. New
+  `{% b %}` and `{% i %}` tags always set bold and italic, whatever the
+  profile says, so a document can keep a plain bold word; the note-to-draft
+  lead-in is written with them and keeps its own style. A new
+  `emphasisFormats` certificate check holds each character in emphasis
+  markup, in the body and the footnotes, to the formatting the markup sets,
+  as Word shows it through the styles, and counts the paragraphs it could
+  not verify. `pull` keeps the source's
+  markup for text it holds, and writes new bold and italic text as `**` and
+  `*`, or as `{% b %}` and `{% i %}` where the profile changes what `**` and
+  `*` set, and new underlined text as `{% u %}`; it also now maps a
+  heading, table cell, list item or quote whose text starts with `**`, `*`
+  or a formatting tag. A profile without the key
+  builds the same bytes and certificate as before.
 - `docx-markdoc create` curls quotes when the style profile asks for it
   (#1801). A source is typed with straight quotes, and a typeset agreement
   shows curly ones; curling them before `create` left a source that no

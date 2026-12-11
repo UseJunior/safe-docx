@@ -2,6 +2,7 @@ import Markdoc, { type Node as MarkdocNode } from '@markdoc/markdoc';
 import { SIGNATURE_LINE } from './profile.js';
 import { crossReferenceLead, soleInlineTag } from './validate.js';
 import { curlSourceQuotes, straightQuoteOf } from './smart-quotes.js';
+import { strongEmphasisInner } from '../markdocx/engine.js';
 
 /**
  * A formatting container in a paragraph's inline markup: the paragraph
@@ -12,13 +13,19 @@ import { curlSourceQuotes, straightQuoteOf } from './smart-quotes.js';
 export type SourceHolder = {
   id: number;
   parent: number | null;
-  kind: 'root' | 'strong' | 'em' | 'u' | 'smallcaps' | 'fill' | 'literal' | 'attribute';
+  kind: 'root' | 'strong' | 'em' | 'u' | 'smallcaps' | 'b' | 'i' | 'fill' | 'literal' | 'attribute';
   /** The container's extent in the paragraph's read-back text. */
   start: number;
   end: number;
   /** The container's extent in the source, its markup included; absent for the root. */
   rawStart?: number;
   rawEnd?: number;
+  /**
+   * Set on the inner of a strong and an emphasis that cover the same text
+   * (`***text***`), which the profile's `emphasisFormats.strongEmphasis`
+   * formats (#1801).
+   */
+  strongEmphasis?: true;
 };
 
 /**
@@ -170,6 +177,17 @@ function matchAt(source: string, start: number, content: string, limit: number, 
 }
 
 /** A unit of a top-level block that renders one read-back paragraph. */
+const NO_TAGS: ReadonlySet<string> = new Set();
+
+/** The marker that opens a paragraph of each kind in the source, before its text. */
+const BLOCK_MARKERS: Partial<Record<SourceParagraphKind, RegExp>> = {
+  title: /^[ \t]*#{1,6}[ \t]+/u,
+  heading: /^[ \t]*#{1,6}[ \t]+/u,
+  'list-item': /^[ \t]*(?:>[ \t]?)*[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+/u,
+  quote: /^[ \t]*(?:>[ \t]?)+[ \t]*/u,
+  'table-cell': /^[ \t]*[-*+][ \t]+/u,
+};
+
 type ParagraphUnit = {
   kind: SourceParagraphKind;
   children: MarkdocNode[];
@@ -267,7 +285,8 @@ class MapFailure extends Error {}
  * consumed at the cursor, and every text is found before the next tag, so a
  * piece never takes its characters from markup.
  */
-function mapUnit(source: string, unit: ParagraphUnit, built: BuiltParagraph, autoReferences: readonly AutoReferenceSpan[], smartQuotes = false): { pieces: SourcePiece[]; holders: SourceHolder[] } {
+function mapUnit(source: string, unit: ParagraphUnit, built: BuiltParagraph, autoReferences: readonly AutoReferenceSpan[], smartQuotes = false, options: MapOptions = {}): { pieces: SourcePiece[]; holders: SourceHolder[]; text: string; crossReferences: number } {
+  const transparentTags = options.transparentTags ?? NO_TAGS;
   if (!unit.lines) throw new MapFailure('the block has no source lines');
   const starts = lineStartsOf(source);
   const regionStart = starts[unit.lines[0]] ?? 0;
@@ -275,7 +294,11 @@ function mapUnit(source: string, unit: ParagraphUnit, built: BuiltParagraph, aut
   const tags = tagRegions(source, regionStart, regionEnd);
   const pieces: SourcePiece[] = [];
   const holders: SourceHolder[] = [{ id: 0, parent: null, kind: 'root', start: 0, end: 0 }];
-  let cursor = regionStart;
+  // The block's own marker before its text (a heading's `## `, a list item's `- ` or `1. `, a quote's `> `, a table
+  // cell's `* `), and only that one, so markup that opens the text (`- **Term**`, `## {% b %}Term{% /b %}`) is found
+  // where its node is and text that looks like a marker (`## 1. Term`) stays text.
+  const marker = BLOCK_MARKERS[unit.kind];
+  let cursor = regionStart + (marker ? marker.exec(source.slice(regionStart, regionEnd))?.[0].length ?? 0 : 0);
   let text = '';
   let crossReference = 0;
   const trimmed = trimmedTextNode(unit.trim);
@@ -354,7 +377,11 @@ function mapUnit(source: string, unit: ParagraphUnit, built: BuiltParagraph, aut
           if (!/^(\*+|_+)$/u.test(delimiter) || delimiter.length !== size) throw new MapFailure('an emphasis delimiter was not where its node is');
           const inner = openHolder(node.type, holder, cursor);
           cursor += size;
+          const pairedWith = holders.length;
           walk(node.children, inner.id);
+          // `***text***`: the only child is the other kind, so its holder is the next one opened.
+          const paired = holders[pairedWith];
+          if (strongEmphasisInner(node) && paired?.parent === inner.id) paired.strongEmphasis = true;
           if (source.slice(cursor, cursor + size) !== delimiter) throw new MapFailure('an emphasis does not close where its node ends');
           cursor += size;
           inner.end = text.length;
@@ -362,7 +389,7 @@ function mapUnit(source: string, unit: ParagraphUnit, built: BuiltParagraph, aut
           break;
         }
         case 'tag': {
-          if (node.tag === 'fill' || node.tag === 'u' || node.tag === 'smallcaps' || node.tag === 'literal') {
+          if (node.tag === 'fill' || node.tag === 'u' || node.tag === 'smallcaps' || node.tag === 'b' || node.tag === 'i' || node.tag === 'literal') {
             const [open] = consumeTag();
             const inner = openHolder(node.tag, holder, open);
             if (node.tag === 'fill') fixed('[', inner.id, 'fill-bracket');
@@ -386,6 +413,11 @@ function mapUnit(source: string, unit: ParagraphUnit, built: BuiltParagraph, aut
           } else if (node.tag === 'fnref') {
             consumeTag();
             fixed('', holder, 'footnote-reference');
+          } else if (transparentTags.has(node.tag ?? '')) {
+            // A tag the caller reads through (the emphasis check reads a note-to-draft anchor's text): its content only.
+            consumeTag();
+            walk(node.children, holder);
+            consumeTag();
           } else {
             throw new MapFailure(`inline tag {% ${node.tag} %} is not mapped`);
           }
@@ -436,9 +468,61 @@ function mapUnit(source: string, unit: ParagraphUnit, built: BuiltParagraph, aut
     walk(unit.children, 0);
   }
   holders[0]!.end = text.length;
-  if (text !== built.text) throw new MapFailure('the source markup does not reproduce the built paragraph');
-  if (crossReference !== built.crossReferences.length) throw new MapFailure('the build has a cross-reference the source does not place');
-  return { pieces, holders };
+  if (!options.partial) {
+    if (text !== built.text) throw new MapFailure('the source markup does not reproduce the built paragraph');
+    if (crossReference !== built.crossReferences.length) throw new MapFailure('the build has a cross-reference the source does not place');
+  }
+  return { pieces, holders, text, crossReferences: crossReference };
+}
+
+/**
+ * Options of a map made for reading, not editing (the `emphasisFormats` check, #1801): tags whose content is read
+ * through (a note-to-draft anchor), a heading run in to the paragraph after it (#1782) mapped with that paragraph,
+ * and, in `mapUnit`, a map of the start of a paragraph only.
+ */
+export type MapOptions = { transparentTags?: ReadonlySet<string>; runIn?: boolean; partial?: boolean };
+
+/**
+ * A heading run in to the paragraph after it (#1782) reads as the heading's text, a period unless it ends in
+ * punctuation, a space and the paragraph's text, as one paragraph: map both units onto it, the paragraph's pieces
+ * and holders after the heading's.
+ */
+function mapRunIn(source: string, heading: ParagraphUnit, body: ParagraphUnit, built: BuiltParagraph, autoReferences: readonly AutoReferenceSpan[], smartQuotes: boolean, options: MapOptions): { pieces: SourcePiece[]; holders: SourceHolder[] } {
+  const head = mapUnit(source, heading, built, autoReferences, smartQuotes, { ...options, partial: true });
+  if (!built.text.startsWith(head.text)) throw new MapFailure('the source markup does not reproduce the built paragraph');
+  const join = /^\.?[ \t]/u.exec(built.text.slice(head.text.length))?.[0];
+  if (join === undefined) throw new MapFailure('the source markup does not reproduce the built paragraph');
+  const offset = head.text.length + join.length;
+  const rest = mapUnit(source, body, { text: built.text.slice(offset), crossReferences: built.crossReferences.slice(head.crossReferences) }, autoReferences, smartQuotes, options);
+  const shift = head.holders.length;
+  return {
+    pieces: [
+      ...head.pieces,
+      { kind: 'fixed', what: 'generated', text: join, start: head.text.length, end: offset, holder: 0 },
+      ...rest.pieces.map((piece) => ({ ...piece, start: piece.start + offset, end: piece.end + offset, holder: piece.holder + shift })),
+    ],
+    holders: [
+      ...head.holders,
+      ...rest.holders.map((holder) => ({ ...holder, id: holder.id + shift, parent: holder.parent === null ? null : holder.parent + shift, start: holder.start + offset, end: holder.end + offset })),
+    ],
+  };
+}
+
+/**
+ * Map one paragraph node of the source (a footnote's or a note to draft's paragraph, or the tag itself when its
+ * content is written on the tag's line) onto a read-back paragraph, or say why it does not map. `source` must be the
+ * text `node` was parsed from.
+ */
+export function mapSourceParagraph(source: string, node: MarkdocNode, built: BuiltParagraph, autoReferences: readonly AutoReferenceSpan[] = [], smartQuotes = false, options: MapOptions = {}): { pieces: SourcePiece[]; holders: SourceHolder[] } | { problem: string } {
+  try {
+    // A tag written on one line (`{% footnote id="f1" %}Text.{% /footnote %}`): its text sits between the tags.
+    const unit: ParagraphUnit = { kind: 'body', children: node.children, lines: nodeLines(node), ...(node.type === 'tag' ? { inlineTag: true } : {}) };
+    const { pieces, holders } = mapUnit(source, unit, built, autoReferences, smartQuotes, options);
+    return { pieces, holders };
+  } catch (error) {
+    if (!(error instanceof MapFailure)) throw error;
+    return { problem: error.message };
+  }
 }
 
 /**
@@ -449,7 +533,7 @@ function mapUnit(source: string, unit: ParagraphUnit, built: BuiltParagraph, aut
  * cannot be mapped keeps its lines and a `problem`; `pull` then reports its
  * edits instead of applying them.
  */
-export function buildSourceMap(source: string, paragraphEntries: readonly number[], built: readonly BuiltParagraph[], autoReferences: readonly AutoReferenceSpan[] = [], smartQuotes = false): SourceMap {
+export function buildSourceMap(source: string, paragraphEntries: readonly number[], built: readonly BuiltParagraph[], autoReferences: readonly AutoReferenceSpan[] = [], smartQuotes = false, options: MapOptions = {}): SourceMap {
   const ast = Markdoc.parse(source);
   // Under smart quotes (#1801) the text reads as the build curls it; each curled quote maps to the straight one typed.
   if (smartQuotes) curlSourceQuotes(ast);
@@ -496,8 +580,19 @@ export function buildSourceMap(source: string, paragraphEntries: readonly number
       if (marker) base.listItem = { indent: marker[1]!, marker: marker[2]!, list: unit.listItem.list, nested: [] };
     }
     try {
-      const mapped = mapUnit(source, unit, built[index] ?? { text: '', crossReferences: [] }, autoReferences, smartQuotes);
-      paragraphs.push({ ...base, ...mapped });
+      const read = built[index] ?? { text: '', crossReferences: [] };
+      // A heading run in to the paragraph after it: that paragraph's entry renders no paragraph of its own.
+      const next = entry + 1 < ast.children.length && !byEntry.has(entry + 1) ? entryUnits(ast.children[entry + 1]!) : undefined;
+      const runIn = options.runIn && unit.kind === 'heading' && units.length === 1 && next?.length === 1 && next[0]!.kind === 'body' && read.text.length > 0;
+      let mapped: { pieces: SourcePiece[]; holders: SourceHolder[] };
+      try {
+        mapped = mapUnit(source, unit, read, autoReferences, smartQuotes, options);
+      } catch (error) {
+        if (!(error instanceof MapFailure) || !runIn) throw error;
+        mapped = mapRunIn(source, unit, next[0]!, read, autoReferences, smartQuotes, options);
+      }
+      const { pieces, holders } = mapped;
+      paragraphs.push({ ...base, pieces, holders });
     } catch (error) {
       if (!(error instanceof MapFailure)) throw error;
       paragraphs.push({ ...base, problem: error.message });
