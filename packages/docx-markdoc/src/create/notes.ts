@@ -363,15 +363,13 @@ function readSourceNotesInto(ast: MarkdocNode, errors: CreationErrorCollector): 
   return { anchors, rationales, duplicates };
 }
 
-/** The anchor id a rationale names: its for=, or the string value of an attribute misspelling for. */
+/** The anchor id a rationale names: its for=, or the value of an attribute misspelling for; a number or boolean as text. */
 function namedAnchor(tag: MarkdocNode): string | undefined {
-  const written = tag.attributes.for;
-  if (typeof written === 'string') return written;
-  // An unquoted for=123 names the anchor "123": its type error is the one problem.
-  if (typeof written === 'number' || typeof written === 'boolean') return String(written);
   const misspeltFor = Object.keys(tag.attributes).find((key) => key !== 'for' && misspelt(key, ['for']) === 'for');
-  const value = misspeltFor === undefined ? undefined : tag.attributes[misspeltFor];
-  return typeof value === 'string' ? value : undefined;
+  const written = 'for' in tag.attributes ? tag.attributes.for : misspeltFor === undefined ? undefined : tag.attributes[misspeltFor];
+  if (typeof written === 'string') return written;
+  // An unquoted for=123 (or fro=123) names the anchor "123": its other error is the one problem.
+  return typeof written === 'number' || typeof written === 'boolean' ? String(written) : undefined;
 }
 
 /** True when a source uses notes to draft at all. */

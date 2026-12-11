@@ -99,6 +99,8 @@ describe('creation validation follow-ups to #1746', () => {
         .toEqual([['INVALID_NTD', 3], ['DUPLICATE_NTD_ID', 5]]);
       expect(codes(loweringError('# A\n\n{% ntd id="123" %}one{% /ntd %}\n\n{% rationale for=123 visibility="external-facing" %}N.{% /rationale %}\n')))
         .toEqual([['INVALID_RATIONALE', 5]]);
+      expect(codes(loweringError('# A\n\n{% ntd id="123" %}one{% /ntd %}\n\n{% rationale fro=123 visibility="external-facing" %}N.{% /rationale %}\n')))
+        .toEqual([['INVALID_RATIONALE', 5]]);
       // A duplicate of an anchor that failed is still read, so its placement is checked too.
       const duplicatePlaced = [
         '# Agreement',
