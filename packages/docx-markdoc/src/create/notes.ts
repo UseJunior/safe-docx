@@ -247,16 +247,16 @@ function rationaleParagraphs(tag: MarkdocNode): MarkdocNode[][] {
  */
 export function readSourceNotes(ast: MarkdocNode): SourceNotes {
   const errors = new CreationErrorCollector();
-  const notes = readSourceNotesInto(ast, errors);
+  const { anchors, rationales } = readSourceNotesInto(ast, errors);
   errors.throwIfFailed();
-  return notes;
+  return { anchors, rationales };
 }
 
 /**
  * {@link readSourceNotes}, recording each error in `errors` and returning the anchors and rationales that read
  * and paired, so the placement checks of the notes still run on them (#1829).
  */
-function readSourceNotesInto(ast: MarkdocNode, errors: CreationErrorCollector): SourceNotes {
+function readSourceNotesInto(ast: MarkdocNode, errors: CreationErrorCollector): SourceNotes & { duplicates: SourceAnchor[] } {
   // Parser diagnostics first, on the untouched tree: Markdoc keeps the last of
   // duplicate attributes (visibility="internal" visibility="external-facing"
   // would read as external-facing) and an unclosed tag swallows what follows.
@@ -277,7 +277,9 @@ function readSourceNotesInto(ast: MarkdocNode, errors: CreationErrorCollector): 
   // Every well-formed anchor id seen so far, whether or not its anchor passed: a duplicate is reported even when
   // the first anchor with that id failed for another reason.
   const seenIds = new Set<string>();
-  const readAnchor = (node: MarkdocNode, blocked: string | null, target: string | null): void => {
+  // Second uses of an id that passed: not paired (the first is), but their placement is checked with its notes.
+  const duplicates: SourceAnchor[] = [];
+  const readAnchor = (node: MarkdocNode, blocked: string | null, target: string | null, into: SourceAnchor[] = anchors): void => {
     if (blocked) creationError('INVALID_NTD', `{% ntd %} cannot appear inside {% ${blocked} %}.`, node);
     const id = node.attributes.id;
     if (typeof id !== 'string' || !ID_RE.test(id)) creationError('INVALID_NTD', '{% ntd %} requires id="…": letters, digits, ".", "_" or "-", such as id="delivery-term".', node);
@@ -285,7 +287,7 @@ function readSourceNotesInto(ast: MarkdocNode, errors: CreationErrorCollector): 
       if (key !== 'id') creationError('INVALID_NTD', `{% ntd %} admits only id=; put metadata such as ${key}= on its {% rationale %}.`, node);
     }
     checkAnchorContent(node);
-    anchors.push({ id, text: plainText(node), ...(lineOf(node) === undefined ? {} : { line: lineOf(node)! }), node, ...(target === null ? {} : { target }), rationales: [] });
+    into.push({ id, text: plainText(node), ...(lineOf(node) === undefined ? {} : { line: lineOf(node)! }), node, ...(target === null ? {} : { target }), rationales: [] });
   };
   const visit = (node: MarkdocNode, blocked: string | null, target: string | null = null): void => {
     if (node.type === 'tag' && node.tag === 'rationale') {
@@ -303,8 +305,11 @@ function readSourceNotesInto(ast: MarkdocNode, errors: CreationErrorCollector): 
         errors.check(() => creationError('DUPLICATE_NTD_ID', `{% ntd id="${written}" %} is used more than once; each anchor needs its own id.`, node));
       }
       if (wellFormed) seenIds.add(written);
-      if (wellFormed && anchors.some((anchor) => anchor.id === written)) failedAnchorIds.add(written);
-      else if (!errors.check(() => readAnchor(node, blocked, target))) failedAnchorIds.add(String(written));
+      if (wellFormed && anchors.some((anchor) => anchor.id === written)) errors.check(() => readAnchor(node, blocked, target, duplicates));
+      else if (!errors.check(() => readAnchor(node, blocked, target)) && ['string', 'number', 'boolean'].includes(typeof written)) {
+        // Only an id the pairing can match (a string, or an unquoted number or boolean read as text) is recorded.
+        failedAnchorIds.add(String(written));
+      }
       node.children.forEach((child) => visit(child, blocked, target));
       return;
     }
@@ -354,7 +359,8 @@ function readSourceNotesInto(ast: MarkdocNode, errors: CreationErrorCollector): 
     if (anchor.rationales.length > 0 || failedRationaleTargets.has(anchor.id)) continue;
     errors.check(() => creationError('NTD_WITHOUT_RATIONALE', `{% ntd id="${anchor.id}" %} has no {% rationale for="${anchor.id}" %}; add a note or remove the anchor.`, anchor.node));
   }
-  return { anchors, rationales };
+  for (const duplicate of duplicates) duplicate.rationales = anchors.find((anchor) => anchor.id === duplicate.id)?.rationales ?? [];
+  return { anchors, rationales, duplicates };
 }
 
 /** The anchor id a rationale names: its for=, or the string value of an attribute misspelling for. */
@@ -449,7 +455,7 @@ export function applyCreationNotes(
   const errors = new CreationErrorCollector();
   const settings = errors.attempt(() => resolveNotesSettings(frontmatter.notes, options, profile));
   // The anchors and rationales that read and paired, whatever else failed, so their placement is still checked.
-  const notes = readSourceNotesInto(ast, errors);
+  const { duplicates, ...notes } = readSourceNotesInto(ast, errors);
   const comments = new Map<string, string[]>();
   const footnoteIds = new Map<SourceRationale, string>();
   if (notes.anchors.length === 0 && notes.rationales.length === 0) {
@@ -471,7 +477,7 @@ export function applyCreationNotes(
     current.children.forEach(collectTargets);
   };
   collectTargets(ast);
-  for (const anchor of settings ? notes.anchors : []) {
+  for (const anchor of settings ? [...notes.anchors, ...duplicates] : []) {
     const rendered = anchor.rationales.filter((rationale) => noteRendering(rationale, settings!) !== null);
     if (settings!.mode === 'comments' && rendered.length > 0 && anchor.target !== undefined && textTargets.has(anchor.target)) {
       errors.check(() => creationError(
@@ -480,7 +486,8 @@ export function applyCreationNotes(
         anchor.node,
       ));
     }
-    if (settings!.mode === 'footnotes') {
+    // A duplicate's note ids are its first anchor's, already checked there.
+    if (settings!.mode === 'footnotes' && !duplicates.includes(anchor)) {
       rendered.forEach((_, index) => {
         const id = noteFootnoteId(anchor.id, index);
         if (authorFootnoteIds.has(id)) errors.check(() => creationError('DUPLICATE_FOOTNOTE_ID', `Footnote id="${id}" is reserved for the notes of {% ntd id="${anchor.id}" %}; rename the footnote.`, anchor.node));

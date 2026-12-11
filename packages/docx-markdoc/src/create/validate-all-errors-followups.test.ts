@@ -113,6 +113,12 @@ describe('creation validation follow-ups to #1746', () => {
         '',
       ].join('\n');
       expect(codes(loweringError(duplicatePlaced, { mode: 'comments' }))).toEqual([['INVALID_NTD', 3], ['DUPLICATE_NTD_ID', 5], ['INVALID_NTD', 5]]);
+      // A duplicate of an anchor that passed is not paired, but its placement is checked.
+      expect(codes(loweringError(duplicatePlaced.replace('{% ntd id="a" %}{% /ntd %}', '{% ntd id="a" %}first{% /ntd %}'), { mode: 'comments' })))
+        .toEqual([['DUPLICATE_NTD_ID', 5], ['INVALID_NTD', 5]]);
+      // An anchor whose id is no string, number or boolean is one error, and does not stop the other checks.
+      expect(codes(loweringError('# A\n\n{% ntd id={toString: "oops"} %}X{% /ntd %}\n\n{% rationale for="undefined" visibility="external-facing" %}N.{% /rationale %}\n\nSome <b>b</b>.\n')))
+        .toEqual([['INVALID_NTD', 3], ['ORPHAN_RATIONALE', 5], ['UNSUPPORTED_HTML', 7]]);
       // An unquoted id=123 still names the anchor a for="123" rationale is for.
       expect(codes(loweringError('# A\n\n{% ntd id=123 %}one{% /ntd %}\n\n{% rationale for="123" visibility="external-facing" %}N.{% /rationale %}\n')))
         .toEqual([['INVALID_NTD', 3]]);
