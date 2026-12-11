@@ -404,6 +404,54 @@ describe('relationship ID collision resolution', () => {
     });
   });
 
+  test('matches content type overrides and relationships sidecars ignoring case on import', async ({
+    given,
+    when,
+    then,
+    and,
+  }: AllureBddContext) => {
+    let result!: DocxArchive;
+    let mergeSource!: DocxArchive;
+    const mergedXml = documentPart('<w:p/><w:sectPr><w:headerReference r:id="rId9"/></w:sectPr>');
+
+    await given('a source header whose override and sidecar are spelled in another case, and a base holding the name and an orphan case-variant sidecar of the first copy-aside name', async () => {
+      result = await archiveWith({
+        '[Content_Types].xml': contentTypes([['/word/header7.xml', HEADER_CT]]),
+        'word/_rels/document.xml.rels': relsPart([]),
+        'word/document.xml': mergedXml,
+        'word/header7.xml': '<w:hdr>BASE-UNRELATED</w:hdr>',
+        'word/_rels/HEADER7_MERGED1.XML.rels': relsPart([]),
+      });
+      mergeSource = await archiveWith({
+        '[Content_Types].xml': contentTypes([['/word/HEADER7.XML', HEADER_CT]]),
+        'word/_rels/document.xml.rels': relsPart([{ id: 'rId9', type: 'header', target: 'header7.xml' }]),
+        'word/header7.xml': '<w:hdr>SOURCE-SEVEN<w:p><w:r><w:drawing r:embed="rId1"/></w:r></w:p></w:hdr>',
+        'word/_rels/HEADER7.XML.rels': relsPart([{ id: 'rId1', type: 'image', target: 'media/image1.png' }]),
+        'word/media/image1.png': Buffer.from([1, 2, 3]),
+        'word/document.xml': documentPart('<w:p/>'),
+      });
+    });
+
+    let imported: Awaited<ReturnType<typeof importReferencedRelationships>>;
+    await when('the referenced header is imported', async () => {
+      imported = await importReferencedRelationships(mergeSource, result, mergedXml);
+    });
+
+    await then('the copy skips the name whose sidecar a case variant holds', () => {
+      expect(imported).toEqual([expect.objectContaining({ id: 'rId9', partPath: 'word/header7_merged2.xml' })]);
+    });
+
+    await and('the copy carries the header override and its own relationships sidecar', async () => {
+      expect(await result.getFile('[Content_Types].xml')).toContain(
+        `<Override PartName="/word/header7_merged2.xml" ContentType="${HEADER_CT}"/>`,
+      );
+      expect(await result.getFile('word/_rels/header7_merged2.xml.rels')).toContain('media/image1.png');
+      expect(result.hasFile('word/media/image1.png')).toBe(true);
+      const lower = result.listFiles().map((entry) => entry.toLowerCase());
+      expect(new Set(lower).size).toBe(lower.length);
+    });
+  });
+
   test('reuses a name-colliding part when the bytes are identical', async ({
     given,
     when,

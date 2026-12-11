@@ -76,11 +76,27 @@ function resolveTarget(ownerPart: string, target: string): string {
   return normalizeOpcRelationshipTarget({ ownerPart, target }).target;
 }
 
+/**
+ * The entry `archive` stores under `path`, matched ignoring ASCII case as
+ * part names compare; the exact spelling wins when both exist.
+ */
+function storedEntry(archive: DocxArchive, path: string): string | undefined {
+  if (archive.hasFile(path)) return path;
+  const lower = path.toLowerCase();
+  return archive.listFiles().find((entry) => entry.toLowerCase() === lower);
+}
+
+/** Read the file stored under `path`, matched ignoring ASCII case. */
+async function getStoredFile(archive: DocxArchive, path: string): Promise<string | null> {
+  const stored = storedEntry(archive, path);
+  return stored === undefined ? null : archive.getFile(stored);
+}
+
 async function readRelationships(
   archive: DocxArchive,
   partPath: string,
 ): Promise<Map<string, RelationshipEntry>> {
-  const xml = await archive.getFile(relsPathFor(partPath));
+  const xml = await getStoredFile(archive, relsPathFor(partPath));
   const entries = new Map<string, RelationshipEntry>();
   if (!xml) return entries;
   const document = parseXml(xml);
@@ -233,14 +249,16 @@ async function ensureContentType(
   const resultDoc = parseXml(resultXml);
   const partName = `/${registerAs}`;
   const overrides = Array.from(resultDoc.getElementsByTagNameNS(CONTENT_TYPES_NS, 'Override'));
-  if (overrides.some((element) => element.getAttribute('PartName') === partName)) return;
+  const samePartName = (element: Element, name: string): boolean =>
+    (element.getAttribute('PartName') ?? '').toLowerCase() === name.toLowerCase();
+  if (overrides.some((element) => samePartName(element, partName))) return;
 
   const sourceXml = await sourceArchive.getFile(CONTENT_TYPES_PATH);
   if (!sourceXml) return;
   const sourceDoc = parseXml(sourceXml);
   const sourceOverride = Array.from(
     sourceDoc.getElementsByTagNameNS(CONTENT_TYPES_NS, 'Override'),
-  ).find((element) => element.getAttribute('PartName') === `/${partPath}`);
+  ).find((element) => samePartName(element, `/${partPath}`));
 
   if (sourceOverride) {
     const element = resultDoc.createElementNS(CONTENT_TYPES_NS, 'Override');
@@ -275,8 +293,13 @@ async function ensureContentType(
  * the name too, and landing beside it would leave two equivalent parts (#1676).
  */
 function occupiedIgnoringCase(resultArchive: DocxArchive, partPath: string): boolean {
-  const lower = partPath.toLowerCase();
-  return resultArchive.listFiles().some((entry) => entry.toLowerCase() === lower);
+  return storedEntry(resultArchive, partPath) !== undefined;
+}
+
+/** Whether a new part may land at `partPath`: neither it nor its relationships sidecar is held. */
+function freeForNewPart(resultArchive: DocxArchive, partPath: string): boolean {
+  return !occupiedIgnoringCase(resultArchive, partPath) &&
+    !occupiedIgnoringCase(resultArchive, relsPathFor(partPath));
 }
 
 /** Pick a package part path that is free in `resultArchive`, ignoring ASCII case. */
@@ -285,7 +308,7 @@ function allocatePartPath(resultArchive: DocxArchive, partPath: string): string 
   const stem = partPath.slice(0, partPath.length - extension.length);
   for (let ordinal = 1; ; ordinal++) {
     const candidate = `${stem}_merged${ordinal}${extension}`;
-    if (!occupiedIgnoringCase(resultArchive, candidate)) return candidate;
+    if (freeForNewPart(resultArchive, candidate)) return candidate;
   }
 }
 
@@ -327,7 +350,7 @@ async function copyPartClosure(
   const reused = existing !== null && existing.length === bytes.length &&
     existing.every((byte, index) => byte === bytes[index]) &&
     await payloads.source.closureOf(partPath) === await payloads.result.closureOf(partPath);
-  if (existing === null && !occupiedIgnoringCase(resultArchive, partPath)) {
+  if (existing === null && freeForNewPart(resultArchive, partPath)) {
     resultArchive.setFile(partPath, bytes);
     await ensureContentType(sourceArchive, resultArchive, partPath);
   } else if (!reused) {
@@ -360,8 +383,8 @@ async function copyPartClosure(
   }
 
   const nestedRelsPath = relsPathFor(targetPath);
-  if (!resultArchive.hasFile(nestedRelsPath)) {
-    const nestedRelsXml = await sourceArchive.getFile(relsPathFor(partPath));
+  if (!occupiedIgnoringCase(resultArchive, nestedRelsPath)) {
+    const nestedRelsXml = await getStoredFile(sourceArchive, relsPathFor(partPath));
     if (nestedRelsXml) {
       if (nestedRewrites.size === 0) {
         resultArchive.setFile(nestedRelsPath, nestedRelsXml);
