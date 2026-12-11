@@ -421,13 +421,14 @@ describe('relationship ID collision resolution', () => {
         'word/document.xml': mergedXml,
         'word/header7.xml': '<w:hdr>BASE-UNRELATED</w:hdr>',
         'word/_rels/HEADER7_MERGED1.XML.rels': relsPart([]),
+        'word/media/image1.png': Buffer.from([4, 5, 6]),
       });
       mergeSource = await archiveWith({
         '[Content_Types].xml': contentTypes([['/word/HEADER7.XML', HEADER_CT]]),
         'word/_rels/document.xml.rels': relsPart([{ id: 'rId9', type: 'header', target: 'header7.xml' }]),
         'word/header7.xml': '<w:hdr>SOURCE-SEVEN<w:p><w:r><w:drawing r:embed="rId1"/></w:r></w:p></w:hdr>',
         'word/_rels/HEADER7.XML.rels': relsPart([{ id: 'rId1', type: 'image', target: 'media/image1.png' }]),
-        'word/media/image1.png': Buffer.from([1, 2, 3]),
+        'word/media/IMAGE1.PNG': Buffer.from([1, 2, 3]),
         'word/document.xml': documentPart('<w:p/>'),
       });
     });
@@ -445,8 +446,9 @@ describe('relationship ID collision resolution', () => {
       expect(await result.getFile('[Content_Types].xml')).toContain(
         `<Override PartName="/word/header7_merged2.xml" ContentType="${HEADER_CT}"/>`,
       );
-      expect(await result.getFile('word/_rels/header7_merged2.xml.rels')).toContain('media/image1.png');
-      expect(result.hasFile('word/media/image1.png')).toBe(true);
+      expect(await result.getFile('word/_rels/header7_merged2.xml.rels')).toContain('media/IMAGE1_merged1.PNG');
+      expect(await result.getFileBuffer('word/media/IMAGE1_merged1.PNG')).toEqual(Buffer.from([1, 2, 3]));
+      expect(await result.getFileBuffer('word/media/image1.png')).toEqual(Buffer.from([4, 5, 6]));
       const lower = result.listFiles().map((entry) => entry.toLowerCase());
       expect(new Set(lower).size).toBe(lower.length);
     });

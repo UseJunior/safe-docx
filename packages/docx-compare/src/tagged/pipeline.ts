@@ -58,6 +58,7 @@ import {
 } from './unrepresentedChanges.js';
 import { normalizeExplicitStorySlots, reportSlotChangesAgainstInputs } from './storySlotNormalization.js';
 import { alignEvenAndOddHeaders } from './evenAndOddHeadersAlignment.js';
+import { storedEntry } from './storedPartPath.js';
 import { auditPicturePayloads, payloadSwappedRelationshipIds } from './picturePayload.js';
 import {
   type NumberingIntegrationOptions,
@@ -991,10 +992,11 @@ function countSections(documentXml: string): number {
 
 async function relationshipClosureDigest(
   archive: DocxArchive,
-  partPath: string,
+  targetPath: string,
   ancestors: ReadonlySet<string> = new Set(),
   cache: Map<string, Promise<string>> = new Map(),
 ): Promise<string> {
+  const partPath = storedEntry(archive, targetPath) ?? targetPath;
   if (ancestors.has(partPath)) return `cycle:${partPath}`;
   const cached = cache.get(partPath);
   if (cached) return cached;
@@ -1002,7 +1004,8 @@ async function relationshipClosureDigest(
     const bytes = await archive.getFileBuffer(partPath);
     if (!bytes) return `missing:${partPath}`;
     const nextAncestors = new Set(ancestors).add(partPath);
-    const relsXml = await archive.getFile(relationshipPartRelsPath(partPath));
+    const relsPath = relationshipPartRelsPath(partPath);
+    const relsXml = await archive.getFile(storedEntry(archive, relsPath) ?? relsPath);
     const children: string[] = [];
     const childSemanticsById = new Map<string, string>();
     if (relsXml) {
