@@ -12,6 +12,7 @@ import { CREATION_EPOCH_ISO, lowerCreationMarkdoc, type CreationLowering, type C
 import { readCreatedDocx, type CreationReadback, type HeadingRunReadback } from './readback.js';
 import { CREATION_STYLE, FOOTNOTE_TEXT_STYLE_ID, HEADING_FORMAT_LEVELS, HOUSE_PARAGRAPH_STYLE_IDS, TITLE_HEADING_KINDS, TOC_STYLES, crossReferenceStyleId, footnoteFormatting, headingLevelFormatting, profileStyleIds, resolveCreationProfile, titleHeadingFormatting, titleHeadingStyleId, twipsFromPt, unnumberedHeadingStyled, type CreationProfile, type TitleHeadingKind } from './profile.js';
 import { creationTimestamp, parseCreationFrontmatter, type CreationFrontmatter } from './validate.js';
+import { curlSourceQuotes, ruleQuoteOffsets, smartQuoteMismatch, smartQuotesOn, type SmartQuoteMismatch, type SmartQuoteParagraph } from './smart-quotes.js';
 import { anchorCrossReferences, anchorShownText, noteFootnoteId, noteRendering, readSourceNotes, resolveNotesSettings, type CreationNotesOptions, type CreationNotesSettings, type NotesMode, type SourceAnchor } from './notes.js';
 
 export type CreationCheck = { passed: boolean; detail?: string };
@@ -129,6 +130,11 @@ export type CreationCertificate = {
      * (#1784): see {@link footnoteFormatCheck}.
      */
     footnoteFormat?: FootnoteFormatCheck;
+    /**
+     * Present when the style profile sets `typography.smartQuotes` (#1801):
+     * see {@link smartQuotesCheck}.
+     */
+    smartQuotes?: SmartQuotesCheck;
     /**
      * Independent round trip (#1185): the created DOCX re-imported through
      * `docx-markdoc import`, compared with plain text read straight from the
@@ -273,6 +279,12 @@ export type FootnoteFormatCheck = CreationCheck & {
   mismatches: Array<{ note: number | null; part: 'style' | 'separator' | 'opening' | 'paragraphStyle' | 'direct'; expected: string; actual: string | null }>;
   negativeControlDetected: boolean;
 };
+
+/**
+ * The quotes of a smartQuotes build against the rule: see {@link smartQuotesCheck}. `paragraphs` counts the body and
+ * footnote paragraphs compared, `quotes` the straight quotes the rule curled.
+ */
+export type SmartQuotesCheck = CreationCheck & { paragraphs: number; quotes: number; mismatches: SmartQuoteMismatch[]; negativeControlDetected: boolean | 'not applicable' };
 
 /** The cached table of contents against the document's TC entries: see {@link tableOfContentsCheck}. */
 export type TableOfContentsCheck = CreationCheck & {
@@ -734,13 +746,59 @@ function leakFragments(paragraph: string): string[] {
 
 const escapeXml = (value: string): string => value.replace(/&/gu, '&amp;').replace(/</gu, '&lt;').replace(/>/gu, '&gt;').replace(/"/gu, '&quot;');
 
-/** The parts (by name) whose text, attribute values or raw XML hold one of `texts`. */
-function leakingParts(parts: ReadonlyMap<string, string>, texts: readonly string[]): string[] {
+/** Each quote's family: the straight quote and its two curly ones. */
+const QUOTE_FAMILY: Readonly<Record<string, readonly string[]>> = Object.fromEntries([['"', '\u201c', '\u201d'], ["'", '\u2018', '\u2019']].flatMap((family) => family.map((quote) => [quote, family])));
+
+/** Every curly quote as its straight one, so a search finds text whatever smart quotes did to it (#1801). */
+const foldQuotes = (value: string): string => value.replace(/[\u2018\u2019]/gu, "'").replace(/[\u201c\u201d]/gu, '"');
+
+/**
+ * Whether `view` holds `needle` where `folded` (the view read through the same quote folding as `needle`) does, at a
+ * place whose own spelling in `view` is not one of `allowed` (every place counts without `allowed`).
+ */
+function holdsOtherSpelling(view: string, folded: string, needle: string, allowed: ReadonlySet<string> | undefined): boolean {
+  if (!allowed) return folded.includes(needle);
+  for (let at = folded.indexOf(needle); at !== -1; at = folded.indexOf(needle, at + 1)) {
+    if (!allowed.has(view.slice(at, at + needle.length))) return true;
+  }
+  return false;
+}
+
+/** Raw XML with each entity or character reference for a straight or curly quote written as the quote itself. */
+const decodeQuoteReferences = (raw: string): string => raw
+  .replace(/&quot;/giu, '"')
+  .replace(/&apos;/giu, "'")
+  .replace(/&#(?:0*(34|39|8216|8217|8220|8221)|[xX]0*(22|27|2018|2019|201[cdCD]));/gu, (_, decimal: string | undefined, hex: string | undefined) => String.fromCodePoint(decimal === undefined ? Number.parseInt(hex!, 16) : Number(decimal)));
+
+/**
+ * The parts (by name) whose text, attribute values or raw XML hold one of `texts`. With `quotesFolded` (smart
+ * quotes, #1801) both sides are searched with their curly quotes read as straight, so a note leaked with its quotes
+ * curled, or not, is found either way, and the raw XML is also read with its straight quotes' references decoded, so
+ * one written with escaped straight and literal curly quotes is found too. A text with `shownSpellings` (the
+ * spellings the document shows of it) is found only where it is spelled otherwise, so the document's own text is
+ * not reported.
+ */
+function leakingParts(parts: ReadonlyMap<string, string>, givenTexts: readonly string[], quotesFolded = false, shownSpellings: ReadonlyMap<string, ReadonlySet<string>> = new Map()): string[] {
   const leaked: string[] = [];
+  const fold = quotesFolded ? foldQuotes : (value: string) => value;
+  const searches = givenTexts.map((given) => {
+    const secret = fold(given);
+    const allowed = shownSpellings.get(given);
+    // Folding is one character for one, so a place in a folded view is the same place in the view.
+    const rawAllowed = allowed && new Set([...allowed].flatMap((spelling) => [collapse(escapeXml(spelling)), spelling]));
+    return { secret, escaped: collapse(escapeXml(secret)), allowed, rawAllowed };
+  });
   for (const [name, xml] of parts) {
-    const { text, attributes } = partViews(xml);
+    const views = partViews(xml);
     const raw = collapse(xml);
-    if (texts.some((secret) => text.includes(secret) || attributes.includes(secret) || raw.includes(collapse(escapeXml(secret))) || raw.includes(secret))) leaked.push(name);
+    const [text, attributes, foldedRaw] = [fold(views.text), fold(views.attributes), fold(raw)];
+    const decoded = quotesFolded ? decodeQuoteReferences(raw) : undefined;
+    const foldedDecoded = decoded === undefined ? undefined : fold(decoded);
+    if (searches.some(({ secret, escaped, allowed, rawAllowed }) => holdsOtherSpelling(views.text, text, secret, allowed)
+      || holdsOtherSpelling(views.attributes, attributes, secret, allowed)
+      || holdsOtherSpelling(raw, foldedRaw, escaped, rawAllowed)
+      || holdsOtherSpelling(raw, foldedRaw, secret, rawAllowed)
+      || (decoded !== undefined && holdsOtherSpelling(decoded, foldedDecoded!, secret, allowed)))) leaked.push(name);
   }
   return leaked;
 }
@@ -763,8 +821,11 @@ export async function notesCheck(
   expected: SourceProjection,
   readback: CreationReadback,
   docx: Buffer,
+  smartQuotes = false,
 ): Promise<NotesCheck | undefined> {
   const ast = Markdoc.parse(source);
+  // Under smart quotes (#1801) the notes read as the build curls them, on the same tree before notes are resolved.
+  if (smartQuotes) curlSourceQuotes(ast);
   const notes = readSourceNotes(ast);
   if (notes.anchors.length === 0 && readback.comments.length === 0) return undefined;
   const rendered = notes.anchors.flatMap((anchor) => anchor.rationales.map((rationale) => ({ anchor, rationale, as: noteRendering(rationale, settings) })));
@@ -919,33 +980,69 @@ export async function notesCheck(
     // DOCX shows as numbers: each marker is a boundary between literal spans, so its field name shields nothing.
   ].map((text) => text.replaceAll(PAGE_NUMBER_FIELD, '\u0000').replaceAll(PAGE_COUNT_FIELD, '\u0000')).map(collapse).filter(Boolean).join('\u0000');
   const isShown = (fragment: string): boolean => shown.includes(fragment);
+  // Under smart quotes (#1801) a note's quotes are curled where it was written and a {% literal %} keeps its straight
+  // ones, so a fragment with quotes the document shows, with these quotes or others, is shown in its words, and
+  // searching for it with quotes folded would find the document's own text. Such a fragment is searched for with quotes
+  // folded, and found wherever it is spelled otherwise than the document shows it.
+  const shownFolded = smartQuotes ? foldQuotes(shown) : shown;
+  const isRespelled = (fragment: string): boolean => smartQuotes && /["'\u2018\u2019\u201c\u201d]/u.test(fragment) && shownFolded.includes(foldQuotes(fragment));
   const droppedNotes = rendered.filter((note) => note.as === null).map(({ rationale }) => rationale.paragraphs.map(collapse).filter(Boolean));
   const droppedParagraphs = [...new Set(droppedNotes.flat())];
   const fragments = [...new Set(droppedParagraphs.flatMap(leakFragments))];
-  const secrets = fragments.filter((fragment) => !isShown(fragment));
-  const shownTexts = fragments.length - secrets.length;
+  const respelled = fragments.filter(isRespelled);
+  const secrets = fragments.filter((fragment) => !isShown(fragment) && !isRespelled(fragment));
+  const checked = [...secrets, ...respelled];
+  const shownSpellings = new Map(respelled.map((fragment) => {
+    const spellings = new Set<string>();
+    const folded = foldQuotes(fragment);
+    for (let at = shownFolded.indexOf(folded); at !== -1; at = shownFolded.indexOf(folded, at + 1)) spellings.add(shown.slice(at, at + fragment.length));
+    return [fragment, spellings] as const;
+  }));
+  const shownTexts = fragments.length - checked.length;
   // A paragraph within rendered text has every sentence within it too, so such a note has nothing left to search.
   const fullyShownNotes = droppedNotes.filter((paragraphs) => paragraphs.every(isShown)).length;
   const parts = await packageParts(docx);
-  const leakedParts = secrets.length === 0 ? [] : leakingParts(parts, secrets);
+  const search = (from: ReadonlyMap<string, string>): string[] => {
+    const found = new Set([...(secrets.length === 0 ? [] : leakingParts(from, secrets, smartQuotes)), ...(respelled.length === 0 ? [] : leakingParts(from, respelled, true, shownSpellings))]);
+    return [...from.keys()].filter((name) => found.has(name));
+  };
+  const leakedParts = checked.length === 0 ? [] : search(parts);
   // Leak negative controls, one per channel, each of which must be detected in word/document.xml: a dropped note
   // split over two runs; the same as an attribute value whose first character is a character reference; and the
   // shortest certified fragment alone, in a paragraph with other text.
   let leakControl: boolean | 'not applicable' = 'not applicable';
-  if (secrets.length > 0) {
+  if (checked.length > 0) {
     const plant = (markup: string): boolean => {
       const planted = new Map(parts);
       planted.set('word/document.xml', (parts.get('word/document.xml') ?? '').replace('</w:body>', `${markup}</w:body>`));
-      return leakingParts(planted, secrets).includes('word/document.xml');
+      return search(planted).includes('word/document.xml');
+    };
+    // A fragment the document shows (under smart quotes) is planted in a spelling the document does not show, as a
+    // leak of it would be: itself, or itself with one quote changed to another of its family. One with no such spelling
+    // has none a leak could take that this search can find in one change, and is not planted.
+    const leaked = (text: string): string | undefined => {
+      const allowed = shownSpellings.get(text);
+      if (!allowed || !allowed.has(text)) return text;
+      for (let at = 0; at < text.length; at += 1) {
+        const family = QUOTE_FAMILY[text[at]!];
+        for (const quote of family ?? []) {
+          const spelling = `${text.slice(0, at)}${quote}${text.slice(at + 1)}`;
+          if (!allowed.has(spelling)) return spelling;
+        }
+      }
+      return undefined;
     };
     // The first dropped paragraph still searched (one exists whenever any fragment is, since a paragraph within
     // rendered text has every sentence within it), never a paragraph left out as rendered text.
-    const secret = droppedParagraphs.find((paragraph) => secrets.includes(paragraph)) ?? secrets[0]!;
-    const half = Math.max(1, Math.floor(secret.length / 2));
-    const fragment = [...secrets].sort((a, b) => a.length - b.length)[0]!;
-    leakControl = plant(`<w:p><w:r><w:t xml:space="preserve">${escapeXml(secret.slice(0, half))}</w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">${escapeXml(secret.slice(half))}</w:t></w:r></w:p>`)
-      && plant(`<w:p><w:bookmarkStart w:id="999999" w:name="&#${secret.codePointAt(0)!};${escapeXml(secret.slice(String.fromCodePoint(secret.codePointAt(0)!).length))}"/></w:p>`)
-      && plant(`<w:p><w:r><w:t xml:space="preserve">Before. ${escapeXml(fragment)} After.</w:t></w:r></w:p>`);
+    const plantable = (texts: readonly string[]): string | undefined => texts.map(leaked).find((text) => text !== undefined);
+    const secret = plantable([...droppedParagraphs.filter((paragraph) => checked.includes(paragraph)), ...checked]);
+    const fragment = plantable([...checked].sort((a, b) => a.length - b.length));
+    if (secret !== undefined && fragment !== undefined) {
+      const half = Math.max(1, Math.floor(secret.length / 2));
+      leakControl = plant(`<w:p><w:r><w:t xml:space="preserve">${escapeXml(secret.slice(0, half))}</w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">${escapeXml(secret.slice(half))}</w:t></w:r></w:p>`)
+        && plant(`<w:p><w:bookmarkStart w:id="999999" w:name="&#${secret.codePointAt(0)!};${escapeXml(secret.slice(String.fromCodePoint(secret.codePointAt(0)!).length))}"/></w:p>`)
+        && plant(`<w:p><w:r><w:t xml:space="preserve">Before. ${escapeXml(fragment)} After.</w:t></w:r></w:p>`);
+    }
   }
   const leakOk = leakedParts.length === 0 && leakControl !== false;
   const passed = mismatches.length === 0 && placedControl && leakOk;
@@ -969,7 +1066,7 @@ export async function notesCheck(
       metadataAttributes: [...new Set(all.flatMap((rationale) => Object.keys(rationale.metadata)))].sort(),
     },
     placed: { expected: comments.length + footnotes.length, actual: readback.comments.length + Math.max(0, readback.footnotes.length - authorFootnotes), mismatches, negativeControlDetected: placedControl },
-    leak: { checkedTexts: secrets.length, shownTexts, fullyShownNotes, parts: parts.size, leakedParts, negativeControlDetected: leakControl },
+    leak: { checkedTexts: checked.length, shownTexts, fullyShownNotes, parts: parts.size, leakedParts, negativeControlDetected: leakControl },
     ...(passed ? {} : { detail: details.slice(0, 4).join('; ') }),
   };
 }
@@ -1765,6 +1862,91 @@ function perturbFooters(footers: readonly FooterProjection[]): FooterProjection[
   return copy;
 }
 
+/**
+ * The smart-quotes check (#1801), present when the style profile sets `typography.smartQuotes`. The round trip and
+ * the PDF word check compare the DOCX with the source projection, whose quotes are curled on the syntax tree as the
+ * lowering curls them; this check holds that projection to the rule itself. The source is projected a second time
+ * with each straight quote the rule reads marked instead (`markSourceQuotes`, which decides only which quotes are
+ * the rule's: text outside `{% literal %}` and `{% esign-anchor %}`), and every body and footnote paragraph of the
+ * two must agree: the same length, every marked quote curled the way the rule reads it from the character the
+ * paragraph shows before it, every other character unchanged, so a straight quote left in text, a quote turned the
+ * wrong way, a curled attribute value or literal, and any other changed character all fail. The text of a
+ * `show="text"` cross-reference copies its target's quotes as the target's own paragraph curls them, so there only
+ * the family is checked. The negative control turns the first curled quote back to straight and must be detected.
+ */
+export function smartQuotesCheck(source: string, options: { notes?: CreationNotesOptions; profile?: unknown; tableOfContentsPages?: readonly string[] }, curled: SourceProjection): SmartQuotesCheck {
+  const plain = projectSourceText(source, { ...options, quotes: 'straight' });
+  const marked = projectSourceText(source, { ...options, quotes: 'marked' });
+  // Each paragraph's cross-references, read once: a text reference copies quotes its target curls, and the
+  // character before a quote right after any reference's field reads as a word.
+  const references = new Map<string, { copied: Array<[number, number]>; fieldEnds: Set<number> }>();
+  for (const xref of curled.crossReferences ?? []) {
+    const key = xref.story === 'body' ? `b${xref.entry}` : `f${xref.note}.${xref.paragraph}`;
+    const entry = references.get(key) ?? { copied: [], fieldEnds: new Set<number>() };
+    if (xref.show === 'text') entry.copied.push([xref.offset, xref.offset + xref.length]);
+    entry.fieldEnds.add(xref.offset + xref.length);
+    references.set(key, entry);
+  }
+  const pairs: SmartQuoteParagraph[] = [];
+  const bodyCount = Math.max(plain.body.length, marked.body.length, curled.body.length);
+  for (let index = 0; index < bodyCount; index += 1) {
+    const text = curled.body[index]?.text ?? '';
+    const here = references.get(`b${index}`);
+    pairs.push({
+      where: `body paragraph ${index + 1}`,
+      plain: plain.body[index]?.text ?? '',
+      marked: marked.body[index]?.text ?? '',
+      curled: text,
+      // A table-of-contents entry copies the text of its heading or {% tc %}, whose quotes are curled where it stands.
+      copied: curled.body[index]?.tableOfContents ? [[0, text.length]] : here?.copied ?? [],
+      fieldEnds: here?.fieldEnds ?? new Set(),
+    });
+  }
+  const noteCount = Math.max(plain.footnotes?.length ?? 0, marked.footnotes?.length ?? 0, curled.footnotes?.length ?? 0);
+  for (let note = 0; note < noteCount; note += 1) {
+    const plainNote = plain.footnotes?.[note]?.paragraphs ?? [];
+    const markedNote = marked.footnotes?.[note]?.paragraphs ?? [];
+    const curledNote = curled.footnotes?.[note]?.paragraphs ?? [];
+    for (let paragraph = 0; paragraph < Math.max(plainNote.length, markedNote.length, curledNote.length); paragraph += 1) {
+      const here = references.get(`f${note}.${paragraph}`);
+      pairs.push({
+        where: `footnote ${note + 1} paragraph ${paragraph + 1}`,
+        plain: plainNote[paragraph] ?? '',
+        marked: markedNote[paragraph] ?? '',
+        curled: curledNote[paragraph] ?? '',
+        copied: here?.copied ?? [],
+        fieldEnds: here?.fieldEnds ?? new Set(),
+      });
+    }
+  }
+  const mismatchesOf = (list: readonly SmartQuoteParagraph[]) => list.flatMap((pair) => {
+    const mismatch = smartQuoteMismatch(pair);
+    return mismatch ? [mismatch] : [];
+  });
+  const mismatches = mismatchesOf(pairs);
+  const offsets = pairs.map(ruleQuoteOffsets);
+  const quotes = offsets.reduce((sum, list) => sum + list.length, 0);
+  // The control: the first quote the rule curled, written straight again.
+  const first = offsets.findIndex((list) => list.length > 0);
+  let negativeControlDetected: boolean | 'not applicable' = 'not applicable';
+  if (first !== -1) {
+    const pair = pairs[first]!;
+    const at = offsets[first]![0]!;
+    const perturbed = { ...pair, curled: `${pair.curled.slice(0, at)}${pair.plain[at]!}${pair.curled.slice(at + 1)}`, copied: [] };
+    negativeControlDetected = mismatchesOf([perturbed]).length > 0;
+  }
+  const passed = mismatches.length === 0 && negativeControlDetected !== false;
+  const shown = (mismatch: SmartQuoteMismatch) => `${mismatch.where} at ${mismatch.offset + 1}: expected ${JSON.stringify(mismatch.expected)}, read ${JSON.stringify(mismatch.actual)}`;
+  return {
+    passed,
+    paragraphs: pairs.length,
+    quotes,
+    mismatches,
+    negativeControlDetected,
+    ...(passed ? {} : { detail: mismatches.length > 0 ? `${mismatches.length} paragraph(s) not curled by the rule; first: ${shown(mismatches[0]!)}` : 'a negative control was not detected' }),
+  };
+}
+
 export function creationTextMirror(readback: CreationReadback, label = 'document.docx'): string {
   // Footnotes follow the body, each opening with its number; a note's text
   // already starts with the space that follows the number mark.
@@ -1878,6 +2060,9 @@ export async function createDocumentFromMarkdoc(source: string, options: CreateD
   };
   const headingFormats = headingFormatsCheck(resolvedProfile, readback, headingsNumbered, titleHeadings);
   const footnoteFormat = footnoteFormatCheck(resolvedProfile, readback, lowering.projection);
+  const smartQuotes = smartQuotesOn(resolvedProfile)
+    ? smartQuotesCheck(source, { notes: notesOptions, profile: options.profile, ...(options.tableOfContentsPages ? { tableOfContentsPages: options.tableOfContentsPages } : {}) }, sourceProjection)
+    : undefined;
   const placedReferences = readback.footnoteReferences.length;
   const referenceMismatches = footnoteReferenceMismatches(sourceProjection, placedReferences);
   const referenceControl = (sourceProjection.footnoteReferenceInventory?.length ?? 0) === 0
@@ -1894,7 +2079,7 @@ export async function createDocumentFromMarkdoc(source: string, options: CreateD
   const properties = propertiesCheck(sourceFrontmatter, await readDocumentProperties(await DocxZip.load(docx)));
 
   // The notes settings straight from the source's frontmatter, the caller's options and the profile, never from the lowering.
-  const notes = await notesCheck(readSource, resolveNotesSettings(sourceFrontmatter.notes, notesOptions, resolveCreationProfile(options.profile)), sourceProjection, readback, docx);
+  const notes = await notesCheck(readSource, resolveNotesSettings(sourceFrontmatter.notes, notesOptions, resolveCreationProfile(options.profile)), sourceProjection, readback, docx, smartQuotesOn(resolvedProfile));
 
   const text = creationTextMirror(readback, options.mirrorLabel);
   const checks: CreationCertificate['checks'] = {
@@ -1957,6 +2142,7 @@ export async function createDocumentFromMarkdoc(source: string, options: CreateD
     ...(styles ? { styles } : {}),
     ...(headingFormats ? { headingFormats } : {}),
     ...(footnoteFormat ? { footnoteFormat } : {}),
+    ...(smartQuotes ? { smartQuotes } : {}),
   };
   const certificate: CreationCertificate = {
     version: 1,
