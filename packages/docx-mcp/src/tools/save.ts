@@ -251,6 +251,7 @@ export async function save(
       // The redline is the write-time markup, never a comparison reconstruction.
       cached || format === 'clean' ? undefined : doc.toBuffer({
         cleanBookmarks: clean,
+        minimalReserialization: clean,
         preserveOriginalBookmarks: preserveOriginalBookmarksInTracked,
       }),
     ]);
@@ -326,7 +327,7 @@ export async function save(
         bookmarksRemoved: clean
           ? (format === 'tracked' && tracked ? tracked.bookmarksRemoved : revised.bookmarksRemoved)
           : 0,
-        blocksRestored: revised.blocksRestored,
+        blocksRestored: format === 'tracked' && tracked ? tracked.blocksRestored : revised.blocksRestored,
         exportedAtUtc: exportTimestamp,
       };
       if (format === 'clean') {
