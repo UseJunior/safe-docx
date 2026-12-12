@@ -370,7 +370,7 @@ describe('Pictures and objects whose payload changes under the same markup (#143
           `<c:externalData r:id="rIdWorkbook"/></c:chartSpace>`,
       );
       archive.setFile(
-        'word/charts/_rels/chart1.xml.rels',
+        'word/charts/_rels/CHART1.XML.rels',
         relationships([['rIdWorkbook', 'package', '../embeddings/workbook.xlsx']]),
       );
       archive.setFile('word/embeddings/workbook.xlsx', Buffer.from(workbook));

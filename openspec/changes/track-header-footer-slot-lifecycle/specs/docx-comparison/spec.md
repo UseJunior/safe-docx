@@ -20,10 +20,15 @@ carries a revision marker, so on the side without the story each is left
 holding one empty paragraph, which shows nothing. A story holding a
 data-bound content control SHALL stay listed, since its shown text is
 refreshed from a custom XML part. A text box's carrier run in a story tracked as a
-whole insertion or deletion SHALL carry the same revision. Slots whose display
-switch (`w:titlePg`, `w:evenAndOddHeaders`) differs between the documents, and
-slots that resolve to the same part in both, SHALL be left to section-aligned
-story pairing.
+whole insertion or deletion SHALL carry the same revision. Slots whose
+`w:titlePg` differs between the documents and that the revised document binds,
+and slots that resolve to the same part in both, SHALL be left to
+section-aligned story pairing. A slot whose `w:titlePg` differs and that the
+revised document leaves blank SHALL be normalized like any other, so the
+original's story is tracked as deleted and Reject All, which restores
+`w:titlePg` through `w:sectPrChange` (§17.13.5.32), shows it again.
+`w:evenAndOddHeaders` SHALL already be the same in both documents when slots
+are normalized (change `update-compare-even-odd-header-switch`).
 
 Non-goals: documents whose section counts differ, a removed or inserted
 section boundary whose carried header/footer displaces an inherited one, and a

@@ -57,6 +57,8 @@ import {
   subtractRepresentedPackageChanges,
 } from './unrepresentedChanges.js';
 import { normalizeExplicitStorySlots, reportSlotChangesAgainstInputs } from './storySlotNormalization.js';
+import { alignEvenAndOddHeaders } from './evenAndOddHeadersAlignment.js';
+import { storedEntry } from './storedPartPath.js';
 import { auditPicturePayloads, payloadSwappedRelationshipIds } from './picturePayload.js';
 import {
   type NumberingIntegrationOptions,
@@ -990,10 +992,11 @@ function countSections(documentXml: string): number {
 
 async function relationshipClosureDigest(
   archive: DocxArchive,
-  partPath: string,
+  targetPath: string,
   ancestors: ReadonlySet<string> = new Set(),
   cache: Map<string, Promise<string>> = new Map(),
 ): Promise<string> {
+  const partPath = storedEntry(archive, targetPath) ?? targetPath;
   if (ancestors.has(partPath)) return `cycle:${partPath}`;
   const cached = cache.get(partPath);
   if (cached) return cached;
@@ -1001,7 +1004,8 @@ async function relationshipClosureDigest(
     const bytes = await archive.getFileBuffer(partPath);
     if (!bytes) return `missing:${partPath}`;
     const nextAncestors = new Set(ancestors).add(partPath);
-    const relsXml = await archive.getFile(relationshipPartRelsPath(partPath));
+    const relsPath = relationshipPartRelsPath(partPath);
+    const relsXml = await archive.getFile(storedEntry(archive, relsPath) ?? relsPath);
     const children: string[] = [];
     const childSemanticsById = new Map<string, string>();
     if (relsXml) {
@@ -2650,9 +2654,14 @@ async function runTaggedComparison(
     revisedBytes: revised.length,
   });
   try {
+    // The settings part takes no revision, so the redline carries
+    // `w:evenAndOddHeaders` on when either document has it on, as Word's
+    // comparison does; every slot is compared under that switch and the
+    // change is reported (#1665).
+    const evenAndOdd = await alignEvenAndOddHeaders(original, revised);
     // A header/footer attached to or dropped from a section that both
     // documents keep is compared as the slot's content (#1394).
-    const normalized = await normalizeExplicitStorySlots(original, revised);
+    const normalized = await normalizeExplicitStorySlots(evenAndOdd.original, evenAndOdd.revised, evenAndOdd.archives);
     const blankSlotParts: BlankSlotParts = {
       original: new Set(normalized.slots
         .filter((slot) => slot.side === 'original' && slot.copiedFrom === undefined)
@@ -2700,8 +2709,13 @@ async function runTaggedComparison(
     const reported = result.unrepresentedChanges && normalized.slots.length > 0
       ? { ...result, unrepresentedChanges: reportSlotChangesAgainstInputs(result.unrepresentedChanges, normalized.slots) }
       : result;
-    return numberingChanges.length > 0
-      ? { ...reported, unrepresentedChanges: [...(reported.unrepresentedChanges ?? []), ...numberingChanges] }
+    const appended = [
+      ...(evenAndOdd.change ? [evenAndOdd.change] : []),
+      ...(reported.unrepresentedChanges ?? []),
+      ...numberingChanges,
+    ];
+    return evenAndOdd.change || numberingChanges.length > 0
+      ? { ...reported, unrepresentedChanges: appended }
       : reported;
   } catch (error) {
     // A raw xmldom ParseError names no part; find and name it (#1024).

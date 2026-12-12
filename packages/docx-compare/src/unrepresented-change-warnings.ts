@@ -66,6 +66,34 @@ function describeScope(change: UnrepresentedChange): string {
   return change.role ? `${change.role} ${change.scope}` : change.scope;
 }
 
+/**
+ * The warning for a setting no revision can carry (`settings` scope). For
+ * `w:evenAndOddHeaders` the redline keeps the switch on, so one projection's
+ * even pages differ from its source document (#1665).
+ */
+function settingWarning(change: UnrepresentedChange): string {
+  const name = change.setting?.name ?? 'a setting';
+  const partPath = change.setting?.partPath ?? 'word/settings.xml';
+  const projection = change.setting?.projection === undefined
+    ? undefined
+    : change.setting.projection === 'reject' ? 'Reject All' : 'Accept All';
+  if (name === 'w:evenAndOddHeaders') {
+    const source = projection === 'Accept All' ? 'revised' : 'original';
+    return `Unrepresented change: different even-page headers and footers (${name} in ${partPath}) ` +
+      `turned ${change.kind === 'added' ? 'on' : 'off'} by the revised document. The settings part takes no ` +
+      'revision, so the redline keeps the setting on, as Word\'s comparison does' +
+      (projection
+        ? `, and ${projection} keeps it on too: its even pages show the even header and footer, which may be ` +
+          `empty, where the ${source} document shows the default ones.`
+        : '.') +
+      ' Review that part manually.';
+  }
+  return `Unrepresented change: ${change.kind} setting ${name} in ${partPath}: the settings part takes no revision, ` +
+    'so the output carries the revised value without one' +
+    (projection ? `, and ${projection} displays differently from its source document` : '') +
+    '. Review that part manually.';
+}
+
 function isWholeContainer(change: UnrepresentedChange): boolean {
   return change.scope === 'contentControl'
     && (change.contentControl?.element === 'sdt' || change.contentControl?.element === 'customXml');
@@ -85,7 +113,9 @@ export function formatUnrepresentedChangeWarnings(
   changes: readonly UnrepresentedChange[] | undefined,
 ): string[] {
   if (!changes || changes.length === 0) return [];
-  return changes.map((change) => isWholeContainer(change)
+  return changes.map((change) => change.scope === 'settings'
+    ? settingWarning(change)
+    : isWholeContainer(change)
     ? `Unrepresented change: ${change.kind} ${describeScope(change)} in section ${change.sectionIndex + 1} ` +
       `(sectionIndex ${change.sectionIndex}): the redline tracks its content, but the container itself takes no ` +
       `revision, so ${change.kind === 'added' ? 'Reject All' : 'Accept All'} leaves it empty. Review that part manually.`

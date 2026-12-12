@@ -1,4 +1,5 @@
-import { assertRevisionFidelity, readRevisionFidelityParts } from '@usejunior/docx-core';
+import { assertRevisionFidelity, DocxArchive, readRevisionFidelityParts } from '@usejunior/docx-core';
+import { readSettingsXml, settingsXmlFromParts } from './settingsPart.js';
 import { renameBookmarkTargetsInXml } from './bookmarkProjectionCompatibility.js';
 import { resolveEffectiveStoryBindings } from './effectiveStoryBindings.js';
 import { normalizeVolatilePagerefCachesForComparison } from '../fieldComparisonSemantics.js';
@@ -14,6 +15,13 @@ export async function assertComparisonRevisionFidelity(
   const [sourceParts, intendedParts, outputParts] = await Promise.all([
     readRevisionFidelityParts(source), readRevisionFidelityParts(intended), readRevisionFidelityParts(output),
   ]);
+  // The parts inventory holds XML parts by their `.xml`/`.rels` names only,
+  // so each package's selected settings part is read from its archive, as the
+  // comparison read it (#1665).
+  const settingsByParts = new Map<object, string | null>(await Promise.all(
+    ([[sourceParts, source], [intendedParts, intended], [outputParts, output]] as const)
+      .map(async ([parts, bytes]) => [parts, await readSettingsXml(await DocxArchive.load(bytes))] as [object, string | null]),
+  ));
   assertRevisionFidelity({source:sourceParts,intended:intendedParts,output:outputParts},{
     project:(xml,side) => side === 'accept' ? acceptAllChanges(xml) : rejectAllChanges(xml),
     normalizeXml: (xml, side) => {
@@ -27,7 +35,7 @@ export async function assertComparisonRevisionFidelity(
     resolveStoryBindings: (documentXml, parts) => resolveEffectiveStoryBindings({
       documentXml,
       relationshipsXml: parts['word/_rels/document.xml.rels'],
-      settingsXml: parts['word/settings.xml'],
+      settingsXml: settingsByParts.has(parts) ? settingsByParts.get(parts)! : settingsXmlFromParts(parts),
     }).slots.flatMap(slot => slot.targetPath ? [{ ...slot, targetPath: slot.targetPath }] : []),
   });
 }

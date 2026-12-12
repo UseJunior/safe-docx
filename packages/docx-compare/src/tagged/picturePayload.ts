@@ -40,6 +40,7 @@ import { posix } from '@usejunior/docx-core';
 import { auditSectPr, normalizeOpcRelationshipTarget, OOXML, parseXml } from '@usejunior/docx-core';
 import type { DocxArchive } from '@usejunior/docx-core';
 import type { UnrepresentedChange, UnrepresentedPictureChange } from '../compare-types.js';
+import { storedEntry } from './storedPartPath.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 import { appendAll } from '@usejunior/docx-core';
 
@@ -149,7 +150,8 @@ export class PayloadFingerprints {
   relationshipsOf(partPath: string): Promise<Map<string, Relationship>> {
     let pending = this.relationshipTables.get(partPath);
     if (!pending) {
-      pending = this.archive.getFile(relationshipsPartPath(partPath)).then(readRelationships);
+      const sidecar = relationshipsPartPath(partPath);
+      pending = this.archive.getFile(storedEntry(this.archive, sidecar) ?? sidecar).then(readRelationships);
       this.relationshipTables.set(partPath, pending);
     }
     return pending;
@@ -172,7 +174,8 @@ export class PayloadFingerprints {
       pending = (async () => {
         const ordinals = new Map<string, number>();
         const lines: string[] = [];
-        const visit = async (current: string): Promise<number> => {
+        const visit = async (target: string): Promise<number> => {
+          const current = storedEntry(this.archive, target) ?? target;
           const known = ordinals.get(current);
           if (known !== undefined) return known;
           const ordinal = ordinals.size;

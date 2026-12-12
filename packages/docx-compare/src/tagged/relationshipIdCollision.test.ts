@@ -346,6 +346,114 @@ describe('relationship ID collision resolution', () => {
     });
   });
 
+  test('treats a case-variant entry as occupying a part name when landing or copying aside', async ({
+    given,
+    when,
+    then,
+    and,
+  }: AllureBddContext) => {
+    let result!: DocxArchive;
+    let mergeSource!: DocxArchive;
+    const mergedXml = documentPart(
+      '<w:p/><w:sectPr><w:headerReference r:id="rId8"/><w:headerReference r:id="rId9"/></w:sectPr>',
+    );
+
+    await given('the base holds word/HEADER3.XML and word/HEADER7_MERGED1.XML, case variants of the source names', async () => {
+      result = await archiveWith({
+        '[Content_Types].xml': contentTypes([['/word/header7.xml', HEADER_CT]]),
+        'word/_rels/document.xml.rels': relsPart([]),
+        'word/document.xml': mergedXml,
+        'word/header7.xml': '<w:hdr>BASE-UNRELATED</w:hdr>',
+        'word/HEADER7_MERGED1.XML': '<w:settings>BASE-SETTINGS</w:settings>',
+        'word/HEADER3.XML': '<w:hdr>BASE-OTHER</w:hdr>',
+      });
+      mergeSource = await archiveWith({
+        '[Content_Types].xml': contentTypes([
+          ['/word/header7.xml', HEADER_CT],
+          ['/word/header3.xml', HEADER_CT],
+        ]),
+        'word/_rels/document.xml.rels': relsPart([
+          { id: 'rId8', type: 'header', target: 'header3.xml' },
+          { id: 'rId9', type: 'header', target: 'header7.xml' },
+        ]),
+        'word/header3.xml': '<w:hdr>SOURCE-THREE</w:hdr>',
+        'word/header7.xml': '<w:hdr>SOURCE-SEVEN</w:hdr>',
+        'word/document.xml': documentPart('<w:p/>'),
+      });
+    });
+
+    let imported: Awaited<ReturnType<typeof importReferencedRelationships>>;
+    await when('the referenced headers are imported', async () => {
+      imported = await importReferencedRelationships(mergeSource, result, mergedXml);
+    });
+
+    await then('neither import lands on a name a case-variant entry already holds', () => {
+      expect(imported).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: 'rId8', sourcePartPath: 'word/header3.xml', partPath: 'word/header3_merged1.xml' }),
+        expect.objectContaining({ id: 'rId9', sourcePartPath: 'word/header7.xml', partPath: 'word/header7_merged2.xml' }),
+      ]));
+    });
+
+    await and('no two entries share a part name ignoring case, and the base parts are intact', async () => {
+      const lower = result.listFiles().map((entry) => entry.toLowerCase());
+      expect(new Set(lower).size).toBe(lower.length);
+      expect(await result.getFile('word/HEADER7_MERGED1.XML')).toContain('BASE-SETTINGS');
+      expect(await result.getFile('word/HEADER3.XML')).toContain('BASE-OTHER');
+      expect(await result.getFile('word/header3_merged1.xml')).toContain('SOURCE-THREE');
+      expect(await result.getFile('word/header7_merged2.xml')).toContain('SOURCE-SEVEN');
+    });
+  });
+
+  test('matches content type overrides and relationships sidecars ignoring case on import', async ({
+    given,
+    when,
+    then,
+    and,
+  }: AllureBddContext) => {
+    let result!: DocxArchive;
+    let mergeSource!: DocxArchive;
+    const mergedXml = documentPart('<w:p/><w:sectPr><w:headerReference r:id="rId9"/></w:sectPr>');
+
+    await given('a source header whose override and sidecar are spelled in another case, and a base holding the name and an orphan case-variant sidecar of the first copy-aside name', async () => {
+      result = await archiveWith({
+        '[Content_Types].xml': contentTypes([['/word/header7.xml', HEADER_CT]]),
+        'word/_rels/document.xml.rels': relsPart([]),
+        'word/document.xml': mergedXml,
+        'word/header7.xml': '<w:hdr>BASE-UNRELATED</w:hdr>',
+        'word/_rels/HEADER7_MERGED1.XML.rels': relsPart([]),
+        'word/media/image1.png': Buffer.from([4, 5, 6]),
+      });
+      mergeSource = await archiveWith({
+        '[Content_Types].xml': contentTypes([['/word/HEADER7.XML', HEADER_CT]]),
+        'word/_rels/document.xml.rels': relsPart([{ id: 'rId9', type: 'header', target: 'header7.xml' }]),
+        'word/header7.xml': '<w:hdr>SOURCE-SEVEN<w:p><w:r><w:drawing r:embed="rId1"/></w:r></w:p></w:hdr>',
+        'word/_rels/HEADER7.XML.rels': relsPart([{ id: 'rId1', type: 'image', target: 'media/image1.png' }]),
+        'word/media/IMAGE1.PNG': Buffer.from([1, 2, 3]),
+        'word/document.xml': documentPart('<w:p/>'),
+      });
+    });
+
+    let imported: Awaited<ReturnType<typeof importReferencedRelationships>>;
+    await when('the referenced header is imported', async () => {
+      imported = await importReferencedRelationships(mergeSource, result, mergedXml);
+    });
+
+    await then('the copy skips the name whose sidecar a case variant holds', () => {
+      expect(imported).toEqual([expect.objectContaining({ id: 'rId9', partPath: 'word/header7_merged2.xml' })]);
+    });
+
+    await and('the copy carries the header override and its own relationships sidecar', async () => {
+      expect(await result.getFile('[Content_Types].xml')).toContain(
+        `<Override PartName="/word/header7_merged2.xml" ContentType="${HEADER_CT}"/>`,
+      );
+      expect(await result.getFile('word/_rels/header7_merged2.xml.rels')).toContain('media/IMAGE1_merged1.PNG');
+      expect(await result.getFileBuffer('word/media/IMAGE1_merged1.PNG')).toEqual(Buffer.from([1, 2, 3]));
+      expect(await result.getFileBuffer('word/media/image1.png')).toEqual(Buffer.from([4, 5, 6]));
+      const lower = result.listFiles().map((entry) => entry.toLowerCase());
+      expect(new Set(lower).size).toBe(lower.length);
+    });
+  });
+
   test('reuses a name-colliding part when the bytes are identical', async ({
     given,
     when,

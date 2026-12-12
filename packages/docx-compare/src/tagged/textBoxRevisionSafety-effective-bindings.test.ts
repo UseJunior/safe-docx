@@ -692,10 +692,11 @@ describe('content the projection check must not read as blank (review of PR #140
     });
   });
 
-  test('turning on different even pages alongside a text-box edit fails closed', async ({ given, when }: AllureBddContext) => {
-    // The compared package carries the revised settings part, so Reject All
-    // leaves w:evenAndOddHeaders on: the original's even pages showed the
-    // default footer, the rejected output's even pages show none.
+  test('turning on different even pages alongside a text-box edit publishes and reports the switch', async ({ given, when, then }: AllureBddContext) => {
+    // The settings part takes no revision, so the redline keeps
+    // w:evenAndOddHeaders on, as Word's comparison does, and the switch is
+    // reported: Reject All's even pages show no footer where the original
+    // showed the default one (#1665). The text-box edit is still checked.
     const footer = (box: string): Part => ({
       id: 'rIdFooter', kind: 'footer', target: 'footer1.xml', xml: story('footer', 'Footer line', paragraph(box)),
     });
@@ -712,10 +713,13 @@ describe('content the projection check must not read as blank (review of PR #140
         ),
       ]));
 
-    await when('the pair is compared, the comparison refuses instead of publishing', async () => {
-      await expect(compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS)).rejects.toThrow(
-        /accept\/reject package projection validation/u,
-      );
+    const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+    await then('the box edit is tracked, the switch is reported and the output is schema-valid', async () => {
+      const footerXml = (await (await DocxArchive.load(result.document)).getFile('word/footer1.xml'))!;
+      expect(extractRoundTripComparisonText(rejectAllChanges(footerXml))).toContain('Old box');
+      expect(extractRoundTripComparisonText(acceptAllChanges(footerXml))).toContain('New box');
+      expect((result.unrepresentedChanges ?? []).map((change) => `${change.scope}:${change.kind}`)).toEqual(['settings:added']);
+      await assertSchema(result.document);
     });
   });
 

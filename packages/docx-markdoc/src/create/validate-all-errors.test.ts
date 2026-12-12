@@ -152,9 +152,10 @@ describe('creation validation reports every error in one run', () => {
       ].join('\n');
       const error = loweringError(source);
       expect(codes(error)).toEqual([
+        // The unknown key's message names its line; each value error ends with its line (#1830).
         ['UNSUPPORTED_CREATION_FRONTMATTER', undefined],
-        ['UNSUPPORTED_CREATION_FRONTMATTER', undefined],
-        ['UNSUPPORTED_CREATION_FRONTMATTER', undefined],
+        ['UNSUPPORTED_CREATION_FRONTMATTER', 3],
+        ['UNSUPPORTED_CREATION_FRONTMATTER', 4],
         ['DUPLICATE_PAGE_BREAK', 10],
         ['UNSUPPORTED_HTML', 13],
         ['INVALID_FILL_IN', 16],
@@ -288,7 +289,7 @@ describe('creation validation reports every error in one run', () => {
       expect(codes(loweringError('{% page-break /%}\n\n{% section /%}\n\nBody.\n'))).toEqual([['PAGE_BREAK_BEFORE_SECTION', 3], ['EMPTY_CREATION_SECTION', 3]]);
       expect(codes(loweringError('Body.\n\n{% section /%}\n\n{% page-break /%}\n\n{% section /%}\n\nNext.\n'))).toEqual([['PAGE_BREAK_BEFORE_SECTION', 7], ['EMPTY_CREATION_SECTION', 7]]);
       // A frontmatter footer that failed is not reported again as missing by footer-align.
-      expect(codes(loweringError('---\nfooter:\nfooter-align: left\n---\n# A\n'))).toEqual([['UNSUPPORTED_CREATION_FRONTMATTER', undefined]]);
+      expect(codes(loweringError('---\nfooter:\nfooter-align: left\n---\n# A\n'))).toEqual([['UNSUPPORTED_CREATION_FRONTMATTER', 2]]);
       // A running-text rule is skipped only for the keys it reads: a bad header-align leaves footer-align's need checked.
       const running = loweringError('---\nheader-align: nowhere\nfooter-align: right\n---\n# A\n');
       expect(running!.issues.map((issue) => issue.message)).toEqual([
@@ -316,7 +317,7 @@ describe('creation validation reports every error in one run', () => {
       ].join('\n');
       const error = loweringError(numbered);
       // Not XREF_TARGET_NOT_NUMBERED: whether the heading is numbered is unknown. An unknown id is still reported.
-      expect(codes(error)).toEqual([['UNSUPPORTED_CREATION_FRONTMATTER', undefined], ['XREF_UNKNOWN_ID', 8], ['UNSUPPORTED_HTML', 10]]);
+      expect(codes(error)).toEqual([['UNSUPPORTED_CREATION_FRONTMATTER', 2], ['XREF_UNKNOWN_ID', 8], ['UNSUPPORTED_HTML', 10]]);
       expect(error!.notRun.map((entry) => entry.message)).toEqual([expect.stringMatching(/^heading-numbers could not be read/u)]);
       // A misspelt key the check takes for heading-numbers counts too.
       expect(codes(loweringError(numbered.replace('heading-numbers: lgeal', 'heading-number: legal'))).map(([code]) => code))
@@ -336,7 +337,7 @@ describe('creation validation reports every error in one run', () => {
         '',
       ].join('\n');
       const notesError = loweringError(notes);
-      expect(codes(notesError)).toEqual([['UNSUPPORTED_CREATION_FRONTMATTER', undefined], ['UNSUPPORTED_HTML', 10]]);
+      expect(codes(notesError)).toEqual([['UNSUPPORTED_CREATION_FRONTMATTER', 2], ['UNSUPPORTED_HTML', 10]]);
       expect(notesError!.notRun.map((entry) => entry.message)).toEqual([expect.stringMatching(/^notes could not be read, so the notes to draft were not checked/u)]);
     },
   );
@@ -357,9 +358,10 @@ describe('creation validation reports every error in one run', () => {
         '',
       ].join('\n');
       const error = loweringError(source);
-      expect(codes(error)).toEqual([['ORPHAN_RATIONALE', 5], ['UNSUPPORTED_HTML', 7], ['XREF_UNKNOWN_ID', 9]]);
+      // Every note error is reported (#1829): the anchor with no rationale as well as the rationale naming no anchor.
+      expect(codes(error)).toEqual([['NTD_WITHOUT_RATIONALE', 3], ['ORPHAN_RATIONALE', 5], ['UNSUPPORTED_HTML', 7], ['XREF_UNKNOWN_ID', 9]]);
       expect(error!.code).toBe('ORPHAN_RATIONALE');
-      expect(error!.notRun.map((entry) => entry.message)).toEqual([expect.stringMatching(/^The notes to draft stopped at their first error/u)]);
+      expect(error!.notRun).toEqual([]);
       // An anchor without text is one error: its paragraph is not reported again as empty once the notes are set aside.
       // An anchor whose only text is an xref keeps the xref, which is still checked.
       expect(codes(loweringError('# A\n\n{% ntd id="a" %}{% xref to="missing" /%}{% /ntd %}\n')).map(([code]) => code)).toContain('XREF_UNKNOWN_ID');

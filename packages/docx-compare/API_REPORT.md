@@ -6,7 +6,7 @@ Every export of the package root and of each subpath, with its full
 signature or members. A change to this file is a change to the public
 surface: review it as one.
 
-Exports: 95
+Exports: 96
 
 ## `AncillaryBindingLocator` (interface)
 
@@ -543,6 +543,7 @@ picture?: UnrepresentedPictureChange | undefined
 role?: "default" | "first" | "even" | undefined
 scope: UnrepresentedChangeScope
 sectionIndex: number
+setting?: UnrepresentedSettingChange | undefined
 style?: UnrepresentedStyleChange | undefined
 table?: UnrepresentedTableChange | undefined
 ```
@@ -556,7 +557,7 @@ table?: UnrepresentedTableChange | undefined
 ## `UnrepresentedChangeScope` (type)
 
 ```ts
-"header" | "footer" | "section" | "contentControl" | "picture" | "drawing" | "table" | "numbering" | "style"
+"header" | "footer" | "section" | "contentControl" | "picture" | "drawing" | "table" | "numbering" | "style" | "settings"
 ```
 
 ## `UnrepresentedContentControlChange` (interface)
@@ -606,6 +607,14 @@ projection: "accept" | "reject"
 relationshipId: string
 story: "header" | "footer" | "footnote" | "endnote" | "body"
 target?: string | undefined
+```
+
+## `UnrepresentedSettingChange` (interface)
+
+```ts
+name: string
+partPath: string
+projection?: "accept" | "reject" | undefined
 ```
 
 ## `UnrepresentedStyleChange` (interface)

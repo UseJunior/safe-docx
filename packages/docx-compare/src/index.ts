@@ -10,6 +10,7 @@ import { comparisonOptionError } from './errors.js';
 import { compareAdmittedDocuments } from './tagged/pipeline.js';
 import { admitComparisonInputs } from './admission.js';
 import { COMPARISON_ERROR_DETAILS } from './redaction.js';
+import { alignEvenAndOddHeaders } from './tagged/evenAndOddHeadersAlignment.js';
 import { assertComparisonRevisionFidelity } from './tagged/revisionFidelity.js';
 import { COMPARE_REVISION_GROUPINGS, DEFAULT_COMPARE_REVISION_GROUPING, type CompareOptions, type CompareResult } from './compare-types.js';
 export { UnsupportedTableTopologyComparisonError } from './tagged/tableTopologyGuard.js';
@@ -61,6 +62,7 @@ export type {
   UnrepresentedTableChange,
   UnrepresentedNumberingChange,
   UnrepresentedStyleChange,
+  UnrepresentedSettingChange,
   TaggedPublicationSafetyCheckName,
   TaggedPublicationSafetyChecks,
 } from './compare-types.js';
@@ -139,7 +141,10 @@ async function runCompareDocuments(
 
   const document = tagged.document;
   if (originalBookmarkNames) {
-    await assertComparisonRevisionFidelity(original, revised, document, originalBookmarkNames);
+    // The redline carries `w:evenAndOddHeaders` on when either input has it
+    // on (#1665), so fidelity is read with both inputs under that switch.
+    const aligned = await alignEvenAndOddHeaders(original as Buffer, revised as Buffer);
+    await assertComparisonRevisionFidelity(aligned.original, aligned.revised, document, originalBookmarkNames);
   }
   return {
     document,

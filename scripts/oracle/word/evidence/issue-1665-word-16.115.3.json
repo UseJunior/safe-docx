@@ -1,0 +1,318 @@
+{
+  "schemaVersion": 1,
+  "recordedAt": "2026-12-06",
+  "issue": 1665,
+  "purpose": "What Word publishes when two compared documents differ in w:evenAndOddHeaders (ECMA-376 Part 1 §17.10.1), which lives in the settings part and has no revision markup, and what Word's own Accept All / Reject All then show on even pages (#1665).",
+  "word": {
+    "platform": "Mac",
+    "version": "16.115.3"
+  },
+  "procedure": "The `builder` script (run as `python3 mk.py <dir>`) wrote three-page inputs: off.docx (switch off, default header \"DEFAULT HEADER\") and on.docx (w:evenAndOddHeaders plus an even header \"EVEN HEADER\"); toggle_in.docx is a copy of off.docx. Through AppleScript, Word opened the original and ran `compare` against the revised (target new document, author \"WordOracle\" requested; Word wrote the revisions with author \"Comparison\"), saved the result, and ran `accept all revisions` or `reject all revisions` on it, saving each projection. For the toggle case Word opened toggle_in.docx, turned `track revisions` on, set `odd and even pages header footer` of its page setup to true, saved toggle_out.docx, then ran `reject all revisions` and saved toggle_out.reject.docx. Only documents the script opened were closed. The facts below were read from the saved packages; authors and personal metadata Word added are left out.",
+  "findings": [
+    "Compare off -> on: the result keeps w:evenAndOddHeaders ON (the revised value); its even header holds \"EVEN HEADER\" as an insertion (w:ins); settings.xml carries no revision markup.",
+    "Compare on -> off: the result still has w:evenAndOddHeaders ON (the original value, not the revised one); its even header holds \"EVEN HEADER\" as a deletion (w:del). Word keeps the switch on when either document has it on, so the even header stays shown and its text can carry the tracked change.",
+    "Word's own projections differ from the source documents on even pages, one in each direction: Reject All of the off -> on result keeps the switch on with an empty even header, where the original showed DEFAULT HEADER; Accept All of the on -> off result keeps the switch on with an empty even header, where the revised showed DEFAULT HEADER.",
+    "Turning the switch on in Word with Track Changes on records only a w:sectPrChange whose old snapshot says nothing about the switch; Reject All removes that marker and leaves the switch on. Word cannot undo the setting either."
+  ],
+  "builder": "import zipfile, sys, os\nW='xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"'\ndef hdr(t): return f'<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><w:hdr {W}><w:p><w:r><w:t>{t}</w:t></w:r></w:p></w:hdr>'\ndef build(path, even_on, even_text):\n    refs='<w:headerReference w:type=\"default\" r:id=\"rIdH1\"/>'\n    rels='<Relationship Id=\"rIdH1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/header\" Target=\"header1.xml\"/>'\n    ct='<Override PartName=\"/word/header1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml\"/>'\n    parts={'word/header1.xml':hdr('DEFAULT HEADER')}\n    if even_text:\n        refs='<w:headerReference w:type=\"even\" r:id=\"rIdH2\"/>'+refs\n        rels+='<Relationship Id=\"rIdH2\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/header\" Target=\"header2.xml\"/>'\n        ct+='<Override PartName=\"/word/header2.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml\"/>'\n        parts['word/header2.xml']=hdr(even_text)\n    body=f'<w:p><w:r><w:t>Page one</w:t></w:r></w:p><w:p><w:r><w:br w:type=\"page\"/><w:t>Page two</w:t></w:r></w:p><w:p><w:r><w:br w:type=\"page\"/><w:t>Page three</w:t></w:r></w:p><w:sectPr>{refs}<w:pgSz w:w=\"12240\" w:h=\"15840\"/><w:pgMar w:top=\"1440\" w:right=\"1440\" w:bottom=\"1440\" w:left=\"1440\" w:header=\"720\" w:footer=\"720\" w:gutter=\"0\"/></w:sectPr>'\n    doc=f'<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><w:document {W}><w:body>{body}</w:body></w:document>'\n    settings=f'<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><w:settings {W}>'+('<w:evenAndOddHeaders/>' if even_on else '')+'<w:defaultTabStop w:val=\"720\"/><w:compat><w:compatSetting w:name=\"compatibilityMode\" w:uri=\"http://schemas.microsoft.com/office/word\" w:val=\"15\"/></w:compat></w:settings>'\n    with zipfile.ZipFile(path,'w',zipfile.ZIP_DEFLATED) as z:\n        z.writestr('[Content_Types].xml',f'<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/><Override PartName=\"/word/settings.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml\"/>{ct}</Types>')\n        z.writestr('_rels/.rels','<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>')\n        z.writestr('word/_rels/document.xml.rels',f'<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rIdS\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings\" Target=\"settings.xml\"/>{rels}</Relationships>')\n        z.writestr('word/document.xml',doc); z.writestr('word/settings.xml',settings)\n        for k,v in parts.items(): z.writestr(k,v)\nout=sys.argv[1]; os.makedirs(out,exist_ok=True)\nbuild(f'{out}/off.docx',False,None)                 # original: switch off, default header only\nbuild(f'{out}/on.docx',True,'EVEN HEADER')          # revised: switch on + even header\nbuild(f'{out}/on_noeven.docx',True,None)            # switch on, no even header part\n",
+  "documents": {
+    "off.docx": {
+      "evenAndOddHeaders": false,
+      "settingsRevisionMarkup": false,
+      "sectPrChange": false,
+      "sectPrChangeMentionsEvenAndOddHeaders": false,
+      "references": [
+        {
+          "kind": "header",
+          "type": "default",
+          "part": "word/header1.xml",
+          "paragraphs": [
+            {
+              "text": "DEFAULT HEADER"
+            }
+          ]
+        }
+      ]
+    },
+    "on.docx": {
+      "evenAndOddHeaders": true,
+      "settingsRevisionMarkup": false,
+      "sectPrChange": false,
+      "sectPrChangeMentionsEvenAndOddHeaders": false,
+      "references": [
+        {
+          "kind": "header",
+          "type": "even",
+          "part": "word/header2.xml",
+          "paragraphs": [
+            {
+              "text": "EVEN HEADER"
+            }
+          ]
+        },
+        {
+          "kind": "header",
+          "type": "default",
+          "part": "word/header1.xml",
+          "paragraphs": [
+            {
+              "text": "DEFAULT HEADER"
+            }
+          ]
+        }
+      ]
+    },
+    "cmp_off_to_on.docx": {
+      "evenAndOddHeaders": true,
+      "settingsRevisionMarkup": false,
+      "sectPrChange": false,
+      "sectPrChangeMentionsEvenAndOddHeaders": false,
+      "references": [
+        {
+          "kind": "header",
+          "type": "even",
+          "part": "word/header1.xml",
+          "paragraphs": [
+            {
+              "text": "EVEN HEADER",
+              "revision": "ins"
+            }
+          ]
+        },
+        {
+          "kind": "header",
+          "type": "default",
+          "part": "word/header2.xml",
+          "paragraphs": [
+            {
+              "text": "DEFAULT HEADER"
+            }
+          ]
+        },
+        {
+          "kind": "footer",
+          "type": "default",
+          "part": "word/footer1.xml",
+          "paragraphs": []
+        }
+      ]
+    },
+    "cmp_off_to_on.accept.docx": {
+      "evenAndOddHeaders": true,
+      "settingsRevisionMarkup": false,
+      "sectPrChange": false,
+      "sectPrChangeMentionsEvenAndOddHeaders": false,
+      "references": [
+        {
+          "kind": "header",
+          "type": "even",
+          "part": "word/header1.xml",
+          "paragraphs": [
+            {
+              "text": "EVEN HEADER"
+            }
+          ]
+        },
+        {
+          "kind": "header",
+          "type": "default",
+          "part": "word/header2.xml",
+          "paragraphs": [
+            {
+              "text": "DEFAULT HEADER"
+            }
+          ]
+        },
+        {
+          "kind": "footer",
+          "type": "default",
+          "part": "word/footer1.xml",
+          "paragraphs": []
+        }
+      ]
+    },
+    "cmp_off_to_on.reject.docx": {
+      "evenAndOddHeaders": true,
+      "settingsRevisionMarkup": false,
+      "sectPrChange": false,
+      "sectPrChangeMentionsEvenAndOddHeaders": false,
+      "references": [
+        {
+          "kind": "header",
+          "type": "even",
+          "part": "word/header1.xml",
+          "paragraphs": []
+        },
+        {
+          "kind": "header",
+          "type": "default",
+          "part": "word/header2.xml",
+          "paragraphs": [
+            {
+              "text": "DEFAULT HEADER"
+            }
+          ]
+        },
+        {
+          "kind": "footer",
+          "type": "default",
+          "part": "word/footer1.xml",
+          "paragraphs": []
+        }
+      ]
+    },
+    "cmp_on_to_off.docx": {
+      "evenAndOddHeaders": true,
+      "settingsRevisionMarkup": false,
+      "sectPrChange": false,
+      "sectPrChangeMentionsEvenAndOddHeaders": false,
+      "references": [
+        {
+          "kind": "header",
+          "type": "even",
+          "part": "word/header1.xml",
+          "paragraphs": [
+            {
+              "text": "EVEN HEADER",
+              "revision": "del"
+            }
+          ]
+        },
+        {
+          "kind": "header",
+          "type": "default",
+          "part": "word/header2.xml",
+          "paragraphs": [
+            {
+              "text": "DEFAULT HEADER"
+            }
+          ]
+        },
+        {
+          "kind": "footer",
+          "type": "default",
+          "part": "word/footer1.xml",
+          "paragraphs": []
+        }
+      ]
+    },
+    "cmp_on_to_off.accept.docx": {
+      "evenAndOddHeaders": true,
+      "settingsRevisionMarkup": false,
+      "sectPrChange": false,
+      "sectPrChangeMentionsEvenAndOddHeaders": false,
+      "references": [
+        {
+          "kind": "header",
+          "type": "even",
+          "part": "word/header1.xml",
+          "paragraphs": []
+        },
+        {
+          "kind": "header",
+          "type": "default",
+          "part": "word/header2.xml",
+          "paragraphs": [
+            {
+              "text": "DEFAULT HEADER"
+            }
+          ]
+        },
+        {
+          "kind": "footer",
+          "type": "default",
+          "part": "word/footer1.xml",
+          "paragraphs": []
+        }
+      ]
+    },
+    "cmp_on_to_off.reject.docx": {
+      "evenAndOddHeaders": true,
+      "settingsRevisionMarkup": false,
+      "sectPrChange": false,
+      "sectPrChangeMentionsEvenAndOddHeaders": false,
+      "references": [
+        {
+          "kind": "header",
+          "type": "even",
+          "part": "word/header1.xml",
+          "paragraphs": [
+            {
+              "text": "EVEN HEADER"
+            }
+          ]
+        },
+        {
+          "kind": "header",
+          "type": "default",
+          "part": "word/header2.xml",
+          "paragraphs": [
+            {
+              "text": "DEFAULT HEADER"
+            }
+          ]
+        },
+        {
+          "kind": "footer",
+          "type": "default",
+          "part": "word/footer1.xml",
+          "paragraphs": []
+        }
+      ]
+    },
+    "toggle_in.docx": {
+      "evenAndOddHeaders": false,
+      "settingsRevisionMarkup": false,
+      "sectPrChange": false,
+      "sectPrChangeMentionsEvenAndOddHeaders": false,
+      "references": [
+        {
+          "kind": "header",
+          "type": "default",
+          "part": "word/header1.xml",
+          "paragraphs": [
+            {
+              "text": "DEFAULT HEADER"
+            }
+          ]
+        }
+      ]
+    },
+    "toggle_out.docx": {
+      "evenAndOddHeaders": true,
+      "settingsRevisionMarkup": false,
+      "sectPrChange": true,
+      "sectPrChangeMentionsEvenAndOddHeaders": false,
+      "references": [
+        {
+          "kind": "header",
+          "type": "default",
+          "part": "word/header1.xml",
+          "paragraphs": [
+            {
+              "text": "DEFAULT HEADER"
+            }
+          ]
+        }
+      ]
+    },
+    "toggle_out.reject.docx": {
+      "evenAndOddHeaders": true,
+      "settingsRevisionMarkup": false,
+      "sectPrChange": false,
+      "sectPrChangeMentionsEvenAndOddHeaders": false,
+      "references": [
+        {
+          "kind": "header",
+          "type": "default",
+          "part": "word/header1.xml",
+          "paragraphs": [
+            {
+              "text": "DEFAULT HEADER"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
