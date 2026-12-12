@@ -304,14 +304,14 @@ function parenthesisDepths(text: string): Int32Array {
 
 /**
  * A phrase that gives a provision's source, followed by a definite noun phrase (#1824): "under the third amendment",
- * "pursuant to the court order", "as set out in such instrument", "under Seller's standard terms"; "subject to" before a
+ * "pursuant to the court order", "as set out in such instrument", "under Seller's standard terms"; "per" and "subject to" before a
  * possessive only ("subject to Seller's standard terms", not "subject to the cap"). Not "under this Agreement" or
  * "under Section 2.01".
  * Read in a citation's own text or its colon-ended lead-in; a phrase that names none ("under the
  * cap") leaves the text as it was read before #1824, the safe side.
  */
 const SOURCE_PHRASE_RE = new RegExp(
-  String.raw`(?<![\p{L}\p{M}])subject[\s\p{Zs}]+to[\s\p{Zs}]+(?:(?:both|all|each|either|any|the|such|its|their)[\s\p{Zs}]+)?[\p{L}\p{M}]+['\u2019]s?[\s\p{Zs}]+\p{L}|(?<![\p{L}\p{M}])(?:under|pursuant[\s\p{Zs}]+to|in[\s\p{Zs}]+accordance[\s\p{Zs}]+with|governed[\s\p{Zs}]+by|(?:defined|set[\s\p{Zs}]+(?:out|forth)|provided|specified|described|contained|referred[\s\p{Zs}]+to)[\s\p{Zs}]+in)[\s\p{Zs}]+(?:(?:the|such|that|any|each|its|their)[\s\p{Zs}]+(?!(?:sections?|articles?|schedules?|this)(?![\p{L}\p{M}]))|(?:(?:both|all|each|either|any|the|such|its|their)[\s\p{Zs}]+)?[\p{L}\p{M}]+['\u2019]s?[\s\p{Zs}]+)\p{L}`,
+  String.raw`(?<![\p{L}\p{M}])(?:per|subject[\s\p{Zs}]+to)[\s\p{Zs}]+(?:(?:both|all|each|either|any|the|such|its|their)[\s\p{Zs}]+)?[\p{L}\p{M}]+['\u2019]s?[\s\p{Zs}]+\p{L}|(?<![\p{L}\p{M}])(?:under|pursuant[\s\p{Zs}]+to|in[\s\p{Zs}]+accordance[\s\p{Zs}]+with|governed[\s\p{Zs}]+by|(?:defined|set[\s\p{Zs}]+(?:out|forth)|provided|specified|described|contained|referred[\s\p{Zs}]+to)[\s\p{Zs}]+in)[\s\p{Zs}]+(?:(?:the|such|that|any|each|its|their)[\s\p{Zs}]+(?!(?:sections?|articles?|schedules?|this)(?![\p{L}\p{M}]))|(?:(?:both|all|each|either|any|the|such|its|their)[\s\p{Zs}]+)?[\p{L}\p{M}]+['\u2019]s?[\s\p{Zs}]+)\p{L}`,
   'iu',
 );
 
@@ -347,6 +347,8 @@ function titleGivesSource(text: string): boolean {
   const parts = text.split(/[,:()\u2013\u2014]| - /u);
   if (parts.some((part) => AMENDING_NOUN_RE.test(part)) &&
       parts.some((part) => !AMENDING_NOUN_RE.test(part) && DOCUMENT_NOUN_RE.test(part))) return true;
+  // A contract for deed names one instrument.
+  if (/^contract\s+for\s+deed$/iu.test(text.trim())) return false;
   TITLE_PREPOSITION_RE.lastIndex = 0;
   for (let match = TITLE_PREPOSITION_RE.exec(text); match; match = TITLE_PREPOSITION_RE.exec(text)) {
     if (DOCUMENT_NOUN_RE.test(text.slice(match.index + match[0].length))) return true;
@@ -505,9 +507,14 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
   const index = indexScannedSource(source);
   const ledByDocument = inlinesLedByDocument(document);
   // Each scanned text and the references found in it, for the repeated-value check after the walk.
-  const regions: Array<{ references: AutoReferenceText[]; text: string }> = [];
+  const regions: Array<{ references: AutoReferenceText[]; text: string; spans?: Map<number, number> }> = [];
   walkScannedInlines(document, (inline, place) => {
     const foundBefore = found.length;
+    // Repeated labels revisit the same numbers. Keep the union once per inline.
+    const spans = new Map<number, number>();
+    const recordSpan = (start: number, end: number): void => {
+      if (end > (spans.get(start) ?? 0)) spans.set(start, end);
+    };
     const scanned = assembleInline(inline, index, options);
     const { text } = scanned;
     // The parentheticals read into after a citation of this document outside any parentheses, ascending and disjoint,
@@ -551,7 +558,7 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
       // one: a wrong link is worse than text.
       const numbers = [first];
       // Every number the citation reads, linked or not, for the repeated-value check (#1824).
-      const chain: Array<[number, number]> = [[match.index, first.end]];
+      recordSpan(match.index, first.end);
       let end = first.end;
       let last = first.number;
       let linkable = true;
@@ -612,8 +619,8 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
           numbers.push(next);
           if (/and|or|through/iu.test(separator)) coordinated = numbers.length;
         }
-        chain.push([at, read ? read.end : at + member.length]);
         end = read ? read.end : at + member.length;
+        recordSpan(at, end);
         last = member;
       }
       if (!plural) numbers.splice(baseReading ? 1 : coordinated);
@@ -661,7 +668,6 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
         ...(line === undefined ? {} : { line }),
       };
       found.push(reference);
-      chainSpans.set(reference, chain);
       if (within) {
         const entries = inside.get(within);
         if (entries) entries.push(reference);
@@ -673,7 +679,7 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
       WORD_RE.lastIndex = otherDocument ? end : Math.min(ownEnd ?? end, readsInto ? parentheticalStart ?? end : end);
     }
     for (const guarded of tainted) for (const reference of inside.get(guarded) ?? []) reference.otherDocument = true;
-    regions.push({ references: found.slice(foundBefore), text });
+    regions.push({ references: found.slice(foundBefore), text, spans });
   });
   // The texts the scan sets aside, which hold no reference it may link: a figure there is loose ("The fixed fallback
   // multiplier is {% literal %}2.02{% /literal %}.").
@@ -689,15 +695,12 @@ function setAsideTexts(node: MarkdocNode): string[] {
   return node.children.flatMap(setAsideTexts);
 }
 
-/** The spans of each found reference's word and the numbers its citation reads, linked or not (#1824). */
-const chainSpans = new WeakMap<AutoReferenceText, Array<[number, number]>>();
-
 /**
  * A number after a singular word's first (#1824) whose figure also stands outside every citation, in its text or
  * anywhere in the document ("Use the multiplier in Section 2.01 or 2.02, subject to the cap. If none is specified, use
  * 2.02."), may be a value there too, so the numbers after the first stay text.
  */
-function keepRepeatedValuesText(regions: ReadonlyArray<{ references: AutoReferenceText[]; text: string }>): void {
+function keepRepeatedValuesText(regions: ReadonlyArray<{ references: AutoReferenceText[]; text: string; spans?: Map<number, number> }>): void {
   if (!regions.some(({ references }) => references.some((reference) => !reference.plural && reference.numbers.length > 1))) return;
   // A figure of one dot is compared by value ("2.020" is 2.02).
   const figure = (number: string): string => {
@@ -709,8 +712,8 @@ function keepRepeatedValuesText(regions: ReadonlyArray<{ references: AutoReferen
   // dotted figures standing outside them, anywhere in the document ("The fixed fallback multiplier is 2.02." in the
   // paragraph before): one pass over each text.
   const loose = new Set<string>();
-  for (const { references, text } of regions) {
-    const spans = references.flatMap((reference) => chainSpans.get(reference) ?? []).sort((a, b) => a[0] - b[0]);
+  for (const { spans: byStart, text } of regions) {
+    const spans = Array.from(byStart ?? []).sort((a, b) => a[0] - b[0]);
     const merged: Array<[number, number]> = [];
     for (const span of spans) {
       const last = merged.at(-1);

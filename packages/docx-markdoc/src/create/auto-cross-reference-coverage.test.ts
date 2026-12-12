@@ -208,7 +208,7 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
         const amending = autoCrossReferencedSource(agreement(['Section 2.01 or 2.02, as applicable, is hereby deleted and replaced in its entirety.']).replace('# Sample Agreement', heading)).source;
         expect(amending).toContain('\n{% xref to="s-2-01" /%} or 2.02, as applicable, is hereby deleted');
       }
-      for (const heading of ['# Credit Agreement', '# Agreement and Plan of Merger', '# Deed of Trust', '# Amended and Restated Credit Agreement', '# Consent and Waiver', '# Waiver Agreement']) {
+      for (const heading of ['# Credit Agreement', '# Agreement and Plan of Merger', '# Deed of Trust', '# Amended and Restated Credit Agreement', '# Consent and Waiver', '# Waiver Agreement', '# Contract for Deed']) {
         const plain = autoCrossReferencedSource(agreement(['Section 2.01 or 2.02 applies.']).replace('# Sample Agreement', heading)).source;
         expect(plain).toContain('\n{% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%} applies.');
       }
@@ -224,6 +224,9 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
       );
       expect(linked('Use (the rate specified in Section 2.01 or 2.02) percentage points above the benchmark.')).toBe(
         'Use (the rate specified in {% xref to="s-2-01" /%} or 2.02) percentage points above the benchmark.',
+      );
+      expect(linked('Per Seller’s standard terms, Section 2.01 or 2.02, as applicable, governs.')).toBe(
+        'Per Seller’s standard terms, {% xref to="s-2-01" /%} or 2.02, as applicable, governs.',
       );
       const introduced = autoCrossReferencedSource(agreement(['The following provisions apply under the third amendment:', '', '- Section 2.01 or 2.02.'])).source;
       expect(introduced).toContain('- {% xref to="s-2-01" /%} or 2.02.');
