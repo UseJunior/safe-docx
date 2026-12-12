@@ -304,14 +304,14 @@ function parenthesisDepths(text: string): Int32Array {
 
 /**
  * A phrase that gives a provision's source, followed by a definite noun phrase (#1824): "under the third amendment",
- * "pursuant to the court order", "as set out in such instrument", "under Seller's standard terms"; "per" and "subject to" before a
+ * "pursuant to the court order", "as set out in such instrument", "under Seller's standard terms"; "per" before possessive document terms, "subject to" before a
  * possessive only ("subject to Seller's standard terms", not "subject to the cap"). Not "under this Agreement" or
  * "under Section 2.01".
  * Read in a citation's own text or its colon-ended lead-in; a phrase that names none ("under the
  * cap") leaves the text as it was read before #1824, the safe side.
  */
 const SOURCE_PHRASE_RE = new RegExp(
-  String.raw`(?<![\p{L}\p{M}])(?:per|subject[\s\p{Zs}]+to)[\s\p{Zs}]+(?:(?:both|all|each|either|any|the|such|its|their)[\s\p{Zs}]+)?[\p{L}\p{M}]+['\u2019]s?[\s\p{Zs}]+\p{L}|(?<![\p{L}\p{M}])(?:under|pursuant[\s\p{Zs}]+to|in[\s\p{Zs}]+accordance[\s\p{Zs}]+with|governed[\s\p{Zs}]+by|(?:defined|set[\s\p{Zs}]+(?:out|forth)|provided|specified|described|contained|referred[\s\p{Zs}]+to)[\s\p{Zs}]+in)[\s\p{Zs}]+(?:(?:the|such|that|any|each|its|their)[\s\p{Zs}]+(?!(?:sections?|articles?|schedules?|this)(?![\p{L}\p{M}]))|(?:(?:both|all|each|either|any|the|such|its|their)[\s\p{Zs}]+)?[\p{L}\p{M}]+['\u2019]s?[\s\p{Zs}]+)\p{L}`,
+  String.raw`(?<![\p{L}\p{M}])per[\s\p{Zs}]+(?:(?:the|both|each|either)[\s\p{Zs}]+)?[\p{L}\p{M}]+['\u2019]s?[\s\p{Zs}]+(?:standard[\s\p{Zs}]+|general[\s\p{Zs}]+)?(?:terms|conditions|policies|rules|instructions|guidelines|specifications)(?![\p{L}\p{M}])|(?<![\p{L}\p{M}])subject[\s\p{Zs}]+to[\s\p{Zs}]+(?:(?:both|all|each|either|any|the|such|its|their)[\s\p{Zs}]+)?[\p{L}\p{M}]+['\u2019]s?[\s\p{Zs}]+\p{L}|(?<![\p{L}\p{M}])(?:under|pursuant[\s\p{Zs}]+to|in[\s\p{Zs}]+accordance[\s\p{Zs}]+with|governed[\s\p{Zs}]+by|(?:defined|set[\s\p{Zs}]+(?:out|forth)|provided|specified|described|contained|referred[\s\p{Zs}]+to)[\s\p{Zs}]+in)[\s\p{Zs}]+(?:(?:the|such|that|any|each|its|their)[\s\p{Zs}]+(?!(?:sections?|articles?|schedules?|this)(?![\p{L}\p{M}]))|(?:(?:both|all|each|either|any|the|such|its|their)[\s\p{Zs}]+)?[\p{L}\p{M}]+['\u2019]s?[\s\p{Zs}]+)\p{L}`,
   'iu',
 );
 
