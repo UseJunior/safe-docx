@@ -347,7 +347,7 @@ export function restoreUntouchedBlocks(
   const normRef = parseXml(originalXmlText);
   // Mirror DocxDocument.normalize()'s document.xml steps, in order.
   mergeRuns(normRef);
-  simplifyRedlines(normRef);
+  simplifyRedlines(normRef, { preserveRevisionIds: true });
 
   const originalBody = bodyElement(original);
   const normRefBody = bodyElement(normRef);
