@@ -208,7 +208,7 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
         const amending = autoCrossReferencedSource(agreement(['Section 2.01 or 2.02, as applicable, is hereby deleted and replaced in its entirety.']).replace('# Sample Agreement', heading)).source;
         expect(amending).toContain('\n{% xref to="s-2-01" /%} or 2.02, as applicable, is hereby deleted');
       }
-      for (const heading of ['# Credit Agreement', '# Agreement and Plan of Merger', '# Deed of Trust', '# Amended and Restated Credit Agreement', '# Consent and Waiver']) {
+      for (const heading of ['# Credit Agreement', '# Agreement and Plan of Merger', '# Deed of Trust', '# Amended and Restated Credit Agreement', '# Consent and Waiver', '# Waiver Agreement']) {
         const plain = autoCrossReferencedSource(agreement(['Section 2.01 or 2.02 applies.']).replace('# Sample Agreement', heading)).source;
         expect(plain).toContain('\n{% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%} applies.');
       }
@@ -219,6 +219,14 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
       expect(linked('See Section 2.01 or 2.02. $50 is due on delivery.')).toBe(
         'See {% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%}. $50 is due on delivery.',
       );
+      expect(linked('See Section 2.01 or 2.02. 30 days remain.')).toBe(
+        'See {% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%}. 30 days remain.',
+      );
+      expect(linked('Use (the rate specified in Section 2.01 or 2.02) percentage points above the benchmark.')).toBe(
+        'Use (the rate specified in {% xref to="s-2-01" /%} or 2.02) percentage points above the benchmark.',
+      );
+      const introduced = autoCrossReferencedSource(agreement(['The following provisions apply under the third amendment:', '', '- Section 2.01 or 2.02.'])).source;
+      expect(introduced).toContain('- {% xref to="s-2-01" /%} or 2.02.');
       // "above" and "below" follow a member only before punctuation, the end of the text or a connective.
       expect(linked('Use the adjustment factor specified in Section 2.01 or 2.02 above the baseline factor, whichever is lower; Section 2.01 or 2.02 above applies; Section 2.01 or 2.02 above, as applicable; Section 2.01 or 2.02 below and Section 3.01 apply.')).toBe(
         'Use the adjustment factor specified in {% xref to="s-2-01" /%} or 2.02 above the baseline factor, whichever is lower; {% xref to="s-2-01" /%} or 2.02 above applies; {% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%} above, as applicable; {% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%} below and {% xref to="s-3-01" /%} apply.',

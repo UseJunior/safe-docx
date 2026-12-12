@@ -895,8 +895,10 @@ word checks hold the fields to the source as for a hand-written xref.
   gives a source (`Survival under the Credit Agreement`, or a document
   noun after `to`, `of`, `under` or `for`: `Amendment to Credit
   Agreement`, or an amendment's designation beside another document's
-  name: `Credit Agreement — Amendment No. 1`), every block of the
-  section, the heading's own text included, is read as before; a footnote
+  name in a separate title part: `Credit Agreement — Amendment No. 1`), every block of the
+  section, the heading's own text included, is read as before. A source
+  phrase ending a lead-in with a colon also applies to the next block,
+  including a whole list. A footnote
   is also read with the paragraph that refers to it, and the paragraph
   with its footnotes, a footnote that names a document naming it for the
   paragraph's whole section. Keep citations of other

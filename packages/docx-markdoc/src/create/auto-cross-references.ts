@@ -246,7 +246,7 @@ function joinsSingularList(first: string, next: FoundNumber, text: string, separ
  * words are not seen. Linear: an optional condition word, determiner and word, fixed words.
  */
 const COMPARATIVE = String.raw`(?![\p{Zs}\t]*[,;:(\u2013\u2014\uFFFC]|[\s\p{Zs}]+\uFFFC|[\s\p{Zs}]+(?:(?:if|whichever(?:[\s\p{Zs}]+is)?|when|where)[\s\p{Zs}]+)?(?:(?:a|an|any|such|some|the)[\s\p{Zs}]+)?(?:other|another|(?:[\p{L}\p{M}]+[\s\p{Zs}]+)?(?:values?|amounts?|numbers?|rates?|multipliers?|factors?|figures?|percentages?|sums?|prices?|ratios?)|higher|highest|lower|lowest|greater|greatest|less|lesser|least|more|most|fewer|fewest|above|below|over|under|beyond|up|upwards?|down|downwards?|larger|largest|smaller|smallest|bigger|later|earlier|newer|older|thereabouts|so|better|worse|plus|minus|exceeding|in[\s\p{Zs}]+excess)(?![\p{L}\p{M}\p{N}]))`;
-const LIST_MEMBER_END_RE = new RegExp(String.raw`[\p{Zs}\t]*(?:;(?![\p{L}\p{M}\p{N}])|,(?=[\s\p{Zs}]+(?:\p{N}|(?:as[\s\p{Zs}]+(?:applicable|appropriate|relevant|the[\s\p{Zs}]+case|amended|modified|supplemented|restated|in[\s\p{Zs}]+effect|set|described|provided|defined|specified|referred|limited|qualified|adjusted|so)|except|subject|provided|notwithstanding|unless|(?:and|or|nor)(?![\p{L}\p{M}\p{N}])${COMPARATIVE})(?![\p{L}\p{M}\p{N}])))|(?:[:.]|[)\]](?![\p{Zs}\t]*(?:[%\u2030\u2031\u00B0\p{Sc}]|(?:percent|per|bps|basis|times|fold)(?![\p{L}\p{M}]))))(?![\p{L}\p{M}\p{N}]|[\s\p{Zs}]*\p{N})|$)|[\s\p{Zs}]+(?:applies|apply)(?=[\p{Zs}\t]*(?:[.,;:)\]]|$)|[\s\p{Zs}]+(?:only|equally|mutatis)(?![\p{L}\p{M}\p{N}]))|[\s\p{Zs}]+(?:above|below)(?=[\p{Zs}\t]*(?:[.,;:)\]]|$)|[\s\p{Zs}]+(?:and|or|nor)(?![\p{L}\p{M}\p{N}])${COMPARATIVE})|[\s\p{Zs}]+(?:(?:and|or|nor)(?![\p{L}\p{M}\p{N}])${COMPARATIVE}|of|except|unless|subject|provided|notwithstanding|hereof|herein|hereunder|hereto|that|which|provides|requires|states|sets|governs|controls)(?![\p{L}\p{M}\p{N}])`, 'uy');
+const LIST_MEMBER_END_RE = new RegExp(String.raw`[\p{Zs}\t]*(?:;(?![\p{L}\p{M}\p{N}])|,(?=[\s\p{Zs}]+(?:\p{N}|(?:as[\s\p{Zs}]+(?:applicable|appropriate|relevant|the[\s\p{Zs}]+case|amended|modified|supplemented|restated|in[\s\p{Zs}]+effect|set|described|provided|defined|specified|referred|limited|qualified|adjusted|so)|except|subject|provided|notwithstanding|unless|(?:and|or|nor)(?![\p{L}\p{M}\p{N}])${COMPARATIVE})(?![\p{L}\p{M}\p{N}])))|\.(?![\p{L}\p{M}\p{N}])|(?::|[)\]](?![\p{Zs}\t]*(?:[%\u2030\u2031\u00B0\p{Sc}]|(?:percent(?:age)?|per|bps|basis|times|fold)(?![\p{L}\p{M}]))))(?![\p{L}\p{M}\p{N}]|[\s\p{Zs}]*\p{N})|$)|[\s\p{Zs}]+(?:applies|apply)(?=[\p{Zs}\t]*(?:[.,;:)\]]|$)|[\s\p{Zs}]+(?:only|equally|mutatis)(?![\p{L}\p{M}\p{N}]))|[\s\p{Zs}]+(?:above|below)(?=[\p{Zs}\t]*(?:[.,;:)\]]|$)|[\s\p{Zs}]+(?:and|or|nor)(?![\p{L}\p{M}\p{N}])${COMPARATIVE})|[\s\p{Zs}]+(?:(?:and|or|nor)(?![\p{L}\p{M}\p{N}])${COMPARATIVE}|of|except|unless|subject|provided|notwithstanding|hereof|herein|hereunder|hereto|that|which|provides|requires|states|sets|governs|controls)(?![\p{L}\p{M}\p{N}])`, 'uy');
 
 /**
  * The words that may stand around a reference inside a parenthetical read into (#1824): qualifiers ("other than",
@@ -307,7 +307,7 @@ function parenthesisDepths(text: string): Int32Array {
  * "pursuant to the court order", "as set out in such instrument", "under Seller's standard terms"; "subject to" before a
  * possessive only ("subject to Seller's standard terms", not "subject to the cap"). Not "under this Agreement" or
  * "under Section 2.01".
- * Read in a citation's own text only, where most such phrases name a document; a phrase that names none ("under the
+ * Read in a citation's own text or its colon-ended lead-in; a phrase that names none ("under the
  * cap") leaves the text as it was read before #1824, the safe side.
  */
 const SOURCE_PHRASE_RE = new RegExp(
@@ -343,7 +343,10 @@ function titleGivesSource(text: string): boolean {
   if (SOURCE_PHRASE_RE.test(text) || PROVISIONS_OF_RE.test(text)) return true;
   // An amending instrument's designation beside another document's name ("Credit Agreement — Amendment No. 1",
   // "Credit Agreement (First Amendment)").
-  if (AMENDING_NOUN_RE.test(text) && DOCUMENT_NOUN_RE.test(text.replace(new RegExp(AMENDING_NOUN_RE.source, 'gu'), ' '))) return true;
+  // Require separate title parts. "Waiver Agreement" names a single document.
+  const parts = text.split(/[:()\u2013\u2014]| - /u);
+  if (parts.some((part) => AMENDING_NOUN_RE.test(part)) &&
+      parts.some((part) => !AMENDING_NOUN_RE.test(part) && DOCUMENT_NOUN_RE.test(part))) return true;
   TITLE_PREPOSITION_RE.lastIndex = 0;
   for (let match = TITLE_PREPOSITION_RE.exec(text); match; match = TITLE_PREPOSITION_RE.exec(text)) {
     if (DOCUMENT_NOUN_RE.test(text.slice(match.index + match[0].length))) return true;
@@ -437,8 +440,10 @@ function inlinesLedByDocument(document: MarkdocNode): Set<MarkdocNode> {
     if (level === 0 || (title && !titleNames)) names[level] = false;
     section = [];
   };
+  let sourceLeadIn = false;
   for (const child of document.children) {
     if (child.type === 'heading') {
+      sourceLeadIn = false;
       close();
       level = Number(child.attributes.level) || 1;
       title = level === 1 && !titled;
@@ -450,6 +455,11 @@ function inlinesLedByDocument(document: MarkdocNode): Set<MarkdocNode> {
       if (!title) section.push(child);
       continue;
     }
+    // A colon introduces the next block, including every item in a list. Keep
+    // ambiguous phrases such as "under the cap" local to that context.
+    if (sourceLeadIn) for (const inline of inlinesOf(child)) led.add(inline);
+    const blockText = textOf(child);
+    sourceLeadIn = blockText.trimEnd().endsWith(':') && SOURCE_PHRASE_RE.test(blockText);
     section.push(child);
     if (blockNamesDocument(child)) names[level] = true;
   }
@@ -652,7 +662,11 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
       };
       found.push(reference);
       chainSpans.set(reference, chain);
-      if (within) inside.set(within, [...(inside.get(within) ?? []), reference]);
+      if (within) {
+        const entries = inside.get(within);
+        if (entries) entries.push(reference);
+        else inside.set(within, [reference]);
+      }
       // A citation of another document is passed whole: a reference in its parenthetical or after its repeated label
       // names that document too ("Section 2.01 (see Section 1.01) of the Credit Agreement"). Otherwise the scan resumes
       // before the first parenthetical or repeated label, so the references in them are found with their own "of".
