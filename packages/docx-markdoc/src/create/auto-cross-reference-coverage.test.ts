@@ -228,6 +228,9 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
       expect(linked('Per Seller’s standard terms, Section 2.01 or 2.02, as applicable, governs.')).toBe(
         'Per Seller’s standard terms, {% xref to="s-2-01" /%} or 2.02, as applicable, governs.',
       );
+      expect(linked('Per Seller’s standard purchasing terms, Section 2.01 or 2.02, as applicable, governs.')).toBe(
+        'Per Seller’s standard purchasing terms, {% xref to="s-2-01" /%} or 2.02, as applicable, governs.',
+      );
       expect(linked('At closing, per Buyer’s election, Section 2.01 or 2.02 of this Agreement applies.')).toBe(
         'At closing, per Buyer’s election, {% xref to="s-2-01" /%} or {% xref to="s-2-02" number="bare" /%} of this Agreement applies.',
       );
