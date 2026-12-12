@@ -118,7 +118,7 @@ export type BareCrossReference = {
 };
 
 /** Tags whose content is not scanned. */
-const OPAQUE_TAGS = new Set(['xref', 'literal', 'fill', 'tc', 'esign-anchor', 'rationale']);
+export const OPAQUE_TAGS = new Set(['xref', 'literal', 'fill', 'tc', 'esign-anchor', 'rationale']);
 /** Stands where scanning stops: a tag that is not read through, or code. Not a space, so no match spans it. */
 const STOP = '\uFFFC';
 /**
