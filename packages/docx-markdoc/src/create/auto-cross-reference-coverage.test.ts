@@ -204,7 +204,7 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
       // A title that gives the source of what follows names it for the whole document; a plain title does not.
       const sourced = autoCrossReferencedSource(agreement(['Section 2.01 or 2.02 applies.']).replace('# Sample Agreement', '# Survival under the Credit Agreement')).source;
       expect(sourced).toContain('\n{% xref to="s-2-01" /%} or 2.02 applies.');
-      for (const heading of ['# Amendment to Credit Agreement', '# First Supplement to the Indenture', '# Credit Agreement \u2014 Amendment No. 1', '# Amendment No. 1: Credit Agreement', '# Credit Agreement (First Amendment)']) {
+      for (const heading of ['# Amendment to Credit Agreement', '# First Supplement to the Indenture', '# Credit Agreement \u2014 Amendment No. 1', '# Amendment No. 1: Credit Agreement', '# Credit Agreement, Amendment No. 1', '# Credit Agreement (First Amendment)']) {
         const amending = autoCrossReferencedSource(agreement(['Section 2.01 or 2.02, as applicable, is hereby deleted and replaced in its entirety.']).replace('# Sample Agreement', heading)).source;
         expect(amending).toContain('\n{% xref to="s-2-01" /%} or 2.02, as applicable, is hereby deleted');
       }

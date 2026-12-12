@@ -344,7 +344,7 @@ function titleGivesSource(text: string): boolean {
   // An amending instrument's designation beside another document's name ("Credit Agreement — Amendment No. 1",
   // "Credit Agreement (First Amendment)").
   // Require separate title parts. "Waiver Agreement" names a single document.
-  const parts = text.split(/[:()\u2013\u2014]| - /u);
+  const parts = text.split(/[,:()\u2013\u2014]| - /u);
   if (parts.some((part) => AMENDING_NOUN_RE.test(part)) &&
       parts.some((part) => !AMENDING_NOUN_RE.test(part) && DOCUMENT_NOUN_RE.test(part))) return true;
   TITLE_PREPOSITION_RE.lastIndex = 0;
