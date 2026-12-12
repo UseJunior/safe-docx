@@ -259,7 +259,8 @@ export type UnrepresentedChangeScope =
   | 'drawing'
   | 'table'
   | 'numbering'
-  | 'style';
+  | 'style'
+  | 'settings';
 export type UnrepresentedChangeKind = 'added' | 'removed' | 'changed';
 
 /**
@@ -467,6 +468,35 @@ export interface UnrepresentedStyleChange {
 }
 
 /**
+ * A document setting that differs between the documents and that no revision
+ * can carry (`settings` scope): the settings part has no revision markup. The
+ * entry's `kind` is `added` when the revised document turns the setting on,
+ * `removed` when it turns it off, and `changed` otherwise; its `sectionIndex`
+ * is 0, since a setting applies to the whole document.
+ *
+ * `w:evenAndOddHeaders` (ECMA-376 Part 1 §17.10.1) is reported this way. As
+ * Word's comparison does, the redline keeps it on when either document has it
+ * on, so one projection keeps even pages on although its source document did
+ * not: that projection's even pages show the even header and footer slots,
+ * which may be empty, where its source document showed the default ones.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.10.1
+ * @see https://github.com/UseJunior/safe-docx/issues/1665
+ */
+export interface UnrepresentedSettingChange {
+  /** The settings element that differs, by its qualified name, e.g. `w:evenAndOddHeaders`. */
+  name: string;
+  /** The output package part holding it, e.g. `word/settings.xml`. */
+  partPath: string;
+  /**
+   * The projection that, through the published value, displays differently
+   * from its source document, when one does (for `w:evenAndOddHeaders`: on
+   * even pages, `reject` when it was turned on, `accept` when turned off).
+   */
+  projection?: 'accept' | 'reject';
+}
+
+/**
  * A package-level input difference not expressed by emitted tracked-change
  * markup. Revision counts intentionally remain text-oriented.
  */
@@ -489,6 +519,8 @@ export interface UnrepresentedChange {
   numbering?: UnrepresentedNumberingChange;
   /** The style definition when scope is `style`. */
   style?: UnrepresentedStyleChange;
+  /** The setting the redline cannot track when scope is `settings`. */
+  setting?: UnrepresentedSettingChange;
 }
 
 /** @deprecated Tagged publication throws instead of falling back to reconstruction. */

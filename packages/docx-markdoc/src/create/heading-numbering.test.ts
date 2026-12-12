@@ -282,7 +282,7 @@ describe('Traceability: numbered headings in created documents', () => {
   test.openspec('[SDX-MDOC-HEADNUM-04] heading numbering fails closed on sources Word would number differently')(
     'Scenario: heading numbering fails closed on sources Word would number differently',
     async () => {
-      expect(await failure('---\nheading-numbers: outline\n---\n## A\n')).toEqual({ code: 'UNSUPPORTED_CREATION_FRONTMATTER' });
+      expect(await failure('---\nheading-numbers: outline\n---\n## A\n')).toEqual({ code: 'UNSUPPORTED_CREATION_FRONTMATTER', line: 2 });
       expect(await failure(`${LEGAL}# T\n\n### Orphan\n`)).toEqual({ code: 'HEADING_NUMBER_SKIPS_LEVEL', line: 6 });
       // A heading may start with its own number (#1798), not with another one, nor in a form create cannot read.
       expect(await failure(`${LEGAL}## ARTICLE IV Definitions\n`)).toEqual({ code: 'HEADING_NUMBER_MISMATCH', line: 4 });

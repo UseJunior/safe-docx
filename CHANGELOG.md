@@ -68,6 +68,16 @@
     `style="none"`; anything else fails with `INVALID_CROSS_REFERENCE`.
     The read-back records the style of the characters after each REF field
     and the `crossReferenceStyles` check expects the suffix in the style.
+
+- `docx-markdoc validate --create` and `create` report every error in a
+  source's notes to draft, not only the first (#1829); end each frontmatter
+  value error with ` (line N)` for its key's line (#1830); report a source of
+  footnote bodies alone once, as having no blocks (#1832); and run the
+  creation checks once per source and options, where `create` ran them two or
+  three times, with unchanged output (#1831). The README and the
+  literal-number note say a heading id collision does not hold back a
+  literal-number mismatch (#1833).
+
 - `docx-markdoc create` curls quotes when the style profile asks for it
   (#1801). A source is typed with straight quotes, and a typeset agreement
   shows curly ones; curling them before `create` left a source that no
@@ -499,6 +509,21 @@
   keeps its ending, however far apart the edits are, and a rewritten line
   takes the ending of the line it replaces. Body edits and added paragraphs in a CRLF source no longer
   introduce LF lines either. (#1742)
+
+- `compareDocuments` publishes a redline when the revision turns different
+  even-page headers and footers (`w:evenAndOddHeaders`) on or off. That switch
+  lives in the settings part, which takes no revision, so no redline can
+  carry its change; the comparison refused such revisions with
+  `UnsupportedTextBoxRevisionError` whenever an even page moved onto another
+  story. It now does what Word's comparison does: the redline keeps the switch
+  on when either document has it on, and tracks the even headers and footers
+  as inserted (switch turned on) or deleted (switch turned off). The switch is
+  reported as an `unrepresentedChanges` entry with scope `settings`, with a
+  warning naming the projection whose even pages differ from its source
+  document: Reject All when the switch was turned on, Accept All when it was
+  turned off. A new even story is now tracked as inserted rather than
+  redlined against the default story the original showed on even pages.
+  Every other page and story is still checked. (#1665, #1678)
 
 - `docx-markdoc compile` edits the text beside an inline content control
   (#1748). A paragraph holding a `w:sdt`, such as a company name bound to a
