@@ -929,11 +929,15 @@ function planHunk(
     }
     if (piece.kind === 'fixed') {
       if (piece.crossReferenceLead && touched[index + 1]?.what === 'cross-reference') continue;
+      if (piece.crossReferenceTrail && touched[index - 1]?.what === 'cross-reference') continue;
       if (piece.what === 'cross-reference' && a <= piece.start && piece.end <= b) {
         const prefix = touched[index - 1];
         const start = prefix?.crossReferenceLead && prefix.end === piece.start ? prefix.start : piece.start;
-        if (start < a) return new PlanProblem('PULL_EDIT_IN_CROSS_REFERENCE', `the edit changes part of a cross-reference ("${built.text.slice(start, piece.end)}")`);
-        units.push({ parent: piece.holder, rawStart: piece.rawStart!, rawEnd: piece.rawEnd!, start, end: piece.end, crossReference: true });
+        // A suffix after the field (#1824) goes with it, touched or not: the tag writes both.
+        const suffix = pieces[pieces.indexOf(piece) + 1];
+        const end = suffix?.crossReferenceTrail && suffix.start === piece.end ? suffix.end : piece.end;
+        if (start < a || end > b) return new PlanProblem('PULL_EDIT_IN_CROSS_REFERENCE', `the edit changes part of a cross-reference ("${built.text.slice(start, end)}")`);
+        units.push({ parent: piece.holder, rawStart: piece.rawStart!, rawEnd: piece.rawEnd!, start, end, crossReference: true });
         continue;
       }
       if (piece.what === 'cross-reference') return new PlanProblem('PULL_EDIT_IN_CROSS_REFERENCE', `the edit changes part of a cross-reference ("${piece.text}")`);

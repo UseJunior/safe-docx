@@ -846,11 +846,108 @@ word checks hold the fields to the source as for a hand-written xref.
 |---|---|
 | `Section 2.01`, `ARTICLE II` (as create numbers them) | one field showing the whole reference |
 | `Article II`, `section 2.01`, `Section`+no-break space+`2.01` | the word as text, then a `number="bare"` field |
-| `Section 2.01(a)` | a field to the list item numbered `Section 2.01(a)` when it has an id; else a field to Section 2.01, `(a)` as text |
+| `Section 2.01(a)` | a field to the list item numbered `Section 2.01(a)` when it has an id; else a field to Section 2.01 with `suffix="(a)"`, which writes `(a)` just after the field in its cross-reference style (when the reference is the whole paragraph, `(a)` stays text after the field, since a tag alone on its line is read as a block tag) |
 | `Sections 1.01, 1.02 and 2.01`, `Articles I and II` | a `number="bare" label="Sections"` field (the word in the field's style), then one `number="bare"` field per number; the separators `, `, ` and `, ` or `, `, and `, `, or `, ` through ` stay text |
+| `Section 2.01 or 2.02`, `Section 2.01(a)(i), 2.01(a)(ii) or 2.02(a)(i)`, `Article II or III` | as a plural: the first number as one field (`Section 2.01` typed as create numbers it) or a labelled bare field (`Article II`), then one `number="bare"` field per number of the first number's form |
 | `Schedule 2.01` | the word as text, then a `number="bare"` field to Section 2.01 |
 | `Section 2.01` for a run-in section, `Section 2` for a list item | the word as text, then a full-number field |
 
+- **Where the #1824 links apply.** The three link rules #1824 adds (a
+  list after a singular word, references inside a parenthetical, and a
+  comma clause whose "of" names the parties) apply only in a paragraph,
+  footnote or note anchor that names no document other than after `this`.
+  A document is named by a noun such as `agreement`, `contract`,
+  `facility`, `indenture`, `lease`, `purchase order`, `statement of work`,
+  `side letter`, `addendum`, `annex` or `appendix` in any case, by
+  the provisions, terms or sections of a definite or possessive noun
+  phrase (`the following provisions of the master confirmation`, `of
+  Seller's standard terms`, `of the parties' standard terms`, `of both
+  parties' standard terms`; not `of this
+  Agreement`, `of Section 2.01` or `of the Parties`), by `Act`, `Code`, `Plan`,
+  `Terms`, `Document`, `Certificate`, `Exhibit`, `Annex`, `Letter`,
+  `Notice`, `Schedule`, `Debenture`, `Guarantee`, `Constitution` or
+  `Articles of` and a capitalised word capitalised (`articles of
+  organization`, `certificate of designation`, `plan of merger`,
+  `declaration of trust`: a certificate, plan, statement, letter, bill,
+  power, memorandum, declaration or articles "of" a word other than
+  `the`, `this` and the like, in any case; `promissory note`,
+  `debenture`, `bond`, `mortgage`, `guaranty`, `guarantee`, `licence` and
+  `license` in any case; a
+  cross-reference's `label`;
+  and the text a `show="text"` cross-reference shows, or may show when
+  its target's text is not in the source),
+  or by a
+  word in capitals such as `MSA` (Roman numerals, reference words and short
+  words like `AND` aside); in the text itself, two capitalised words in a
+  row (`the Master Confirmation`) count too, and so does a source phrase
+  before a definite or possessive noun phrase (`under the third amendment`,
+  `pursuant to the court order`, `as set out in such instrument`, `under
+  Seller's standard terms`; `subject to` before a possessive only,
+  `subject to Seller's standard terms`; not `under this
+  Agreement` or `under Section 2.01`); words in a `{% literal %}` tag count.
+  A Schedule citation (`schedule 2.01 or 2.02`) is always read as before,
+  since a schedule may be an attachment with numbers of its own. A section, the blocks between
+  one heading and the next, is read as a whole: when such a noun appears
+  in any of its blocks (before the citation, after it, or beside it in a
+  table row), in its heading, or in a heading or lead-in of a section
+  above it (an Article's opening paragraph carries into its Sections), the
+  title (the first `#` heading) and its preamble aside unless the title
+  gives a source (`Survival under the Credit Agreement`, or a document
+  noun after `to`, `of`, `under` or `for`: `Amendment to Credit
+  Agreement`, or an amendment's designation beside another document's
+  name in a separate title part: `Credit Agreement — Amendment No. 1`), every block of the
+  section, the heading's own text included, is read as before. A source
+  phrase ending a lead-in with a colon also applies to the next block,
+  including a whole list. A footnote
+  is also read with the paragraph that refers to it, and the paragraph
+  with its footnotes, a footnote that names a document naming it for the
+  paragraph's whole section. Keep citations of other
+  documents in a section of their own to have the rest linked. In a paragraph that
+  does name one (`Under the Credit Agreement, Section 2.01 or 2.02 shall
+  apply`), that document may be the citation's, wherever it stands, so the
+  paragraph is read as before: Section 2.01 is linked and 2.02 stays text.
+- **A list after a singular word** (#1824). After `Section` or `Article`,
+  the numbers that follow in a list are linked when they have the first
+  number's form: dotted numbers of as many dots, clause parts set aside
+  (`Section 2.01(a)(i), 2.01(a)(ii) or 2.02(a)(i)`), or Roman numerals
+  (`Article II or III`). A member of another form ends what is linked:
+  `Section 2.01 and 2 other parties` and `Section 2.01 or 409A` link Section
+  2.01 only, and after an undotted number (`Section 2 or 3`) only the first
+  is linked. A member is linked only before punctuation, the end of the
+  text or a word known to follow a citation (`and`, `or`, `of`, `except`,
+  `subject`, `hereof`, …; `applies` only before punctuation, `only`,
+  `equally` or `mutatis`), and a comma only before a number,
+  such a word or a known `as` phrase (`, as applicable`, `, as amended`);
+  anything else may make it a quantity or a value (`Section 2.01 or 2.02,
+  if no multiplier is specified`, `…, as a fixed fallback`, and with it
+  the members before it, whatever its form: `Section 2.01 or 2.02 or 2.03
+  percent`, `… or 3 percent` and `… or 2.02, 3, or 4 percent` link
+  Section 2.01 only; so does a member whose figure also stands in the
+  document outside every citation's numbers, a parenthetical's prose and
+  a `{% literal %}` tag's text included, `… use 2.02 if none is
+  specified`, compared by value for one dot, `2.020`; `and`, `or` or `nor`
+  before a word of comparison, an alternative value or punctuation does
+  not follow a citation: `Section 2.01 or 2.02 or higher`, `… and above`,
+  `… or later`, `… or such other numerical value`, `…, or, if lower, the
+  cap`, `… or {% literal %}…{% /literal %}` link Section 2.01 only;
+  `above` and `below` follow a member only before punctuation, the end of
+  the text or a connective, so `… 2.02 above the baseline factor` links
+  Section 2.01 only; closing punctuation counts only when no unit follows
+  it, so `(the rate specified in Section 2.01 or 2.02)% per annum` links
+  Section 2.01 only),
+  or after
+  an auxiliary such as `shall` the subject of a clause of its own, so
+  `Section 2.01 and 2.02 percent`, `… 2.02%`, `… 2.02:1`, `… 2.02 : 1` and
+  `… 2.02 kg of resin` link Section 2.01 only. A list joined only by
+  commas (`Under Section 2.01, 2.02 is the rate`) is not a list: only the
+  numbers up to the last one after `and`, `or` or `through` are linked.
+  `, or` and `, and` join only after a plain comma has (a serial list):
+  in `Section 2.01, or 2.02 shall apply` the comma ends the citation.
+  Plain `and` before a bare decimal may join two clauses or two operands
+  (`Section 2.01 and 2.02 is the maximum`, `the greater of the factor under
+  Section 2.01 and 2.02`), so it ends the list too; clause parts and Roman
+  numerals join with `and` (`Section 2.01(a) and 2.02(b)`, `Article II and
+  III`). The range and another-document rules below read the whole list.
 - **Another document.** A reference followed by "of" (after any run of
   spaces or a line break) and anything but "this" stays text, with no
   warning; a number list reads on to its "of" even past a member that is
@@ -864,17 +961,73 @@ word checks hold the fields to the source as for a hand-written xref.
   `Sections 2.01 to 3`); after a singular word, "to" and a bare count is not
   a range (`Section 2.01 to 2 parties` links Section 2.01) unless "of" and
   another document follow the count (`Section 2.01 to 2 of the
-  subsidiaries` stays text). A reference inside a parenthetical that a
-  citation is read past stays text (`Section 2.01 (subject to Section
-  1.01)` links Section 2.01 only). Examples of other documents: `Section 3.02 of the Master Agreement`,
+  subsidiaries` stays text). Examples of other documents: `Section 3.02 of the Master Agreement`,
   `Article 9 of the UCC`, `Sections 1.01 and 1.02 of the Credit Agreement`,
-  and `Section 2.01 and 2.02 of the Credit Agreement` (after a singular word,
-  only the first number of such a list is ever linked). "of this" is this
+  and `Section 2.01 and 2.02 of the Credit Agreement`. "of this" is this
   document, whatever follows (`of this Agreement`, `of this Amendment`), and
-  `hereof` needs no rule; `thereof` after a citation names another document. "of the Agreement" is read as another document; type
+  `hereof` needs no rule; `thereof`, `therein`, `thereunder`, `thereto` or
+  `thereby` after a citation names another document. "of the Agreement" is read as another document; type
   "of this Agreement" or write the `{% xref %}`. A reference before which the
   other document is named ("the Master Agreement's Section 3.02") is linked:
   wrap it in `{% literal %}`.
+- **A parenthetical after a reference** (#1824). A parenthetical is part of
+  a citation of another document only when "of" and that document follow
+  it: `Section 2.01 (see Section 1.01) of the Credit Agreement` stays text,
+  the reference inside it too. Otherwise the outer reference is linked and
+  the references inside the parenthetical are found and linked by their
+  own rules: `Article VIII (other than Section 8.04, to the extent Sections
+  9.06 and 9.10 apply)` links all four numbers, while `Article II (other
+  than Section 1.01 of the Credit Agreement)` links Article II only. An
+  inner reference is linked only when every word around it in the
+  parenthetical, up to the parenthetical's edges or the references beside
+  it, is a qualifier (`other than`, `subject to`, `see`, `including`,
+  `except`, `as limited in`, `to the extent`, `and`, `or`, `apply`,
+  `shall`, `hereof`, …) or a word after `this` (`as defined in this
+  Agreement, see Section 1.01`). Any other word may give it another
+  document, so it stays text: `Article II (under the Credit Agreement, see
+  Section 1.01)`, `Article II (see Section 1.01 under the credit
+  facility)`, `Article II (see Section 1.01 therein)`. So does an inner
+  reference with a parenthetical of its own, and a reference left as text
+  keeps the next one in the parenthetical text (`(under the Credit
+  Agreement, see Section 1.01 as limited in Section 2.01)`); any inner
+  reference left as text keeps every other one in the parenthetical text,
+  since its document may govern them (`(see Section 1.01 and also Section
+  2.01 of the Credit Agreement)`). In a paragraph that names a document
+  (see above) the parenthetical is not read into: in `Article II
+  (including Section 1.01), as set forth in the Credit Agreement` Section
+  1.01 stays text, as before. Adjacent parentheticals count
+  as one: `Article II (see Section 1.01) (of the Credit Agreement)` keeps
+  Section 1.01 text. A citation that is
+  itself inside parentheses is not read into, since the parenthetical
+  around it may name another document: in `(under the Credit Agreement, see
+  Article II (subject to Section 1.01))` Section 1.01 stays text.
+- **A comma clause after a citation** (#1824). A comma that ends a list
+  ends the citation; the words after it name another document only through
+  the read-past forms above. One of them is a word sharing the qualifier
+  (`both`, `each`, `all`, `any`, `either`, `neither`, `respectively`) and
+  "of": what follows "of" decides. A pronoun that names the references or
+  persons (`which`, `whom`, `us`, `you`, standing alone before punctuation
+  or a verb such as `survives` or `shall`, not `which agreements`) or the parties (`the Parties`,
+  `such Party`, `the other parties`, with at most two words from a short
+  list (`other`, `respective`, `indemnified`, `disclosing`, …) between
+  `the` or `such` and the noun, so `the Charter Party` is a document; ending the phrase before punctuation or a word
+  such as `hereto`, `hereby`, `shall` or `agree`) is not a document, so
+  `any waiver of Sections 2.06,
+  2.08, 8.04(e) and 10.13, each of the Parties hereby agrees` and `Sections
+  2.01 and 2.02, each of which survives` link every number. Anything else
+  is read as a document and the citation stays text, as before:
+  `Sections 1.01 and 1.02, both of the Credit Agreement`, `…, respectively,
+  of the Code`, and also `…, each of the Parties' Credit Agreements` (a
+  possessive), `…, each of the Party Agreements` (a capitalised word after
+  the noun), `…, both of the third party supply agreements`, `…, any of
+  them` and `…, each of these` (pronouns that may stand for documents named
+  before), and `…, all of Buyer and Seller` (a party named by name: stays
+  text, a missed link rather than a wrong one). After `respectively` the
+  "of" is always the citation's own: `…, respectively, of these` stays
+  text.
+- **A self-reference.** A reference in body text to the Section or Article
+  it sits in (`this Section 3.16`, `this Article III`) is linked like any
+  other; only the heading's own literal number is not.
 - **Places.** Body text, list items, quotes, table cells, footnotes and the
   text of note-to-draft anchors are linked, in a heading too where the grammar
   allows an xref. `{% rationale %}` notes hold only text, so references in
@@ -900,8 +1053,11 @@ word checks hold the fields to the source as for a hand-written xref.
   `Section 409A`, `Section 1.704-1(b)(2)`, ranges (`Sections 1.01–1.03`).
 - **With `--warn-on-bare-xref`.** A reference auto-xref linked is no longer
   plain text, so it is not reported; one it left as text still is.
-- **Formatting.** A clause suffix left as text (`(a)` in `Section 2.01(a)`)
-  keeps the surrounding text's formatting, not the cross-reference style.
+- **Formatting.** A clause suffix with no target of its own (`(a)` in
+  `Section 2.01(a)`) is the xref's `suffix`, written just after the field in
+  the cross-reference style, so the reference reads as one (#1824). Where
+  the suffix cannot go in the tag (formatting splits it from the number),
+  it stays text after the field in the surrounding text's formatting.
 - **`pull`.** A source pulled after an edit keeps its references typed and the
   key, and builds the same fields. Editing the text a field shows in Word (or
   updating it after a renumbering) is written back as text, and pull reports
@@ -1611,6 +1767,18 @@ such as an unclosed tag, and headings below `###`.
   when it rewrites the words around it; an edit to the label's own text is
   refused as `PULL_EDIT_IN_GENERATED_TEXT`, like the `Section ` of
   `format="section"`.
+- `{% xref to="s-2-01" suffix="(a)" /%}` writes clause parts just after the
+  field, in the same cross-reference character style, so it reads
+  "Section 2.01(a)" styled as one reference when clause (a) has no
+  `{% #id %}` of its own (#1824; `auto-xref` writes it for such a
+  reference). The suffix is text: it never renumbers. It is one or more
+  letters or numbers in parentheses (`(a)`, `(a)(ii)`); any other value, a
+  suffix on `show="text"` and one with `style="none"` fail with
+  `INVALID_CROSS_REFERENCE`. The checks read it as text of the paragraph,
+  the `crossReferenceStyles` check expects each of its characters in the
+  style (running without `crossReference` too, expecting it unstyled), and
+  `pull` keeps it with the tag and refuses an edit inside it as
+  `PULL_EDIT_IN_GENERATED_TEXT`.
 - `{% xref to="purchase-price-adjustment" show="text" /%}` shows the target's
   text instead of its number. This is a REF field with no number switch
   (` REF purchase_price_adjustment \h `), the field Word's Insert >

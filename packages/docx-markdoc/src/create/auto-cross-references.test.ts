@@ -143,7 +143,7 @@ describe('Traceability: auto-xref links plain-text references at build time', ()
       expect(fields.every(([instruction]) => instruction.startsWith('REF '))).toBe(true);
       // The labelled first number of each plural reads its word in the field's style; the separators stay text.
       expect(autoCrossReferencedSource(SAMPLE).source.trimEnd().split('\n').at(-1)).toBe(
-        'The Buyer may place orders under {% xref to="orders" /%}(a), subject to {% xref to="terms" number="bare" label="Sections" /%}, {% xref to="interp" number="bare" /%} and {% xref to="orders" number="bare" /%} and {% xref to="defs" number="bare" label="Articles" /%} and {% xref to="supply" number="bare" /%}. Schedule {% xref to="orders" number="bare" /%} lists the products. Section 3.02 of the Master Agreement continues to apply, as does {% xref to="terms" /%} of this Agreement.',
+        'The Buyer may place orders under {% xref to="orders" suffix="(a)" /%}, subject to {% xref to="terms" number="bare" label="Sections" /%}, {% xref to="interp" number="bare" /%} and {% xref to="orders" number="bare" /%} and {% xref to="defs" number="bare" label="Articles" /%} and {% xref to="supply" number="bare" /%}. Schedule {% xref to="orders" number="bare" /%} lists the products. Section 3.02 of the Master Agreement continues to apply, as does {% xref to="terms" /%} of this Agreement.',
       );
       // No warning: the reference to another document is left alone, and every other reference is linked.
       expect(created.lowering.autoCrossReferences).toEqual([]);
@@ -164,9 +164,9 @@ describe('Traceability: auto-xref links plain-text references at build time', ()
       expect(linked('See Section 2.01 and ARTICLE II.')).toBe('See {% xref to="orders" /%} and {% xref to="supply" /%}.');
       // Another case or a no-break space keeps the word as text before a bare number.
       expect(linked('See Article II, section 2.01 and Section\u00A01.02.')).toBe('See Article {% xref to="supply" number="bare" /%}, section {% xref to="orders" number="bare" /%} and Section\u00A0{% xref to="interp" number="bare" /%}.');
-      // A clause suffix names the list item that renders it; else the Section, the suffix kept as text.
-      expect(linked('Under Section 2.01(a) and Section 2.01(b)(ii).')).toBe('Under {% xref to="orders" /%}(a) and {% xref to="orders" /%}(b)(ii).');
-      expect(autoCrossReferencedSource(legal(['(a) is above.', '', '1. First {% #first %}', '2. Second {% #second %}', '', 'Under Section 2.01(b) and Section 2.01(c).'])).source).toContain('Under {% xref to="second" /%} and {% xref to="orders" /%}(c).');
+      // A clause suffix names the list item that renders it; else the Section, the suffix written after the field (#1824).
+      expect(linked('Under Section 2.01(a) and Section 2.01(b)(ii).')).toBe('Under {% xref to="orders" suffix="(a)" /%} and {% xref to="orders" suffix="(b)(ii)" /%}.');
+      expect(autoCrossReferencedSource(legal(['(a) is above.', '', '1. First {% #first %}', '2. Second {% #second %}', '', 'Under Section 2.01(b) and Section 2.01(c).'])).source).toContain('Under {% xref to="second" /%} and {% xref to="orders" suffix="(c)" /%}.');
       // Plurals: every separator, and the Oxford comma.
       expect(linked('Sections 1.01, 1.02, and 2.01; Sections 1.01 or 1.02; Sections 1.01 through 2.01; Articles I, or II.')).toBe(
         '{% xref to="terms" number="bare" label="Sections" /%}, {% xref to="interp" number="bare" /%}, and {% xref to="orders" number="bare" /%}; {% xref to="terms" number="bare" label="Sections" /%} or {% xref to="interp" number="bare" /%}; {% xref to="terms" number="bare" label="Sections" /%} through {% xref to="orders" number="bare" /%}; {% xref to="defs" number="bare" label="Articles" /%}, or {% xref to="supply" number="bare" /%}.',
@@ -204,7 +204,8 @@ describe('Traceability: auto-xref links plain-text references at build time', ()
       expect(mixedBuild.certificate.passed).toBe(true);
       expect(referenceFields(await part(mixedBuild.docx, 'word/document.xml'))).toEqual([]);
       // A repeated label or a parenthetical title carries a citation of this document on as well; a reference inside the
-      // parenthetical stays text, since whose document it names is not clear enough.
+      // parenthetical stays text here: the paragraph names another document, which may be its document (#1824 links it
+      // by its own rules otherwise).
       expect(linked('Section 1.01 and Section 2.01 of this Agreement; Section 2.01 (Orders) of this Agreement; Section 2.01 (Orders) applies; Section 2.01 (subject to Section 1.01) applies; Section 2.01 (subject to Sections 1.01 and 1.02, both of the Credit Agreement) applies.')).toBe(
         '{% xref to="terms" /%} and {% xref to="orders" /%} of this Agreement; {% xref to="orders" /%} (Orders) of this Agreement; {% xref to="orders" /%} (Orders) applies; {% xref to="orders" /%} (subject to Section 1.01) applies; {% xref to="orders" /%} (subject to Sections 1.01 and 1.02, both of the Credit Agreement) applies.',
       );
@@ -217,7 +218,8 @@ describe('Traceability: auto-xref links plain-text references at build time', ()
       const rangeBuild = await createDocumentFromMarkdoc(legal([ranges]));
       expect(rangeBuild.certificate.passed).toBe(true);
       expect(referenceFields(await part(rangeBuild.docx, 'word/document.xml')).map(([instruction]) => instruction.split(' ')[1])).toEqual(['terms']);
-      // A list after a singular word is read to find "of"; only its first number is linked. Separators in any case.
+      // A list after a singular word is read to find "of"; its numbers of the first one's form are linked too (#1824).
+      // Separators in any case.
       expect(linked('Section 2.01 and 1.02 of the Credit Agreement; Section 2.01 and 1.02; ARTICLES I AND II.')).toBe(
         'Section 2.01 and 1.02 of the Credit Agreement; {% xref to="orders" /%} and 1.02; {% xref to="defs" number="bare" label="ARTICLES" /%} AND {% xref to="supply" number="bare" /%}.',
       );

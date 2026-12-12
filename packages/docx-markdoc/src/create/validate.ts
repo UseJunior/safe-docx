@@ -314,7 +314,9 @@ export const TOC_ENTRY_UNSUPPORTED_TEXT = /["\\\u0000-\u001f]/u;
  * profile's cross-reference character style off a number reference. `label`
  * (only with `number="bare"`) writes its literal text and one space just before
  * the field, in the field's character style, so `label="Sections"` reads
- * "Sections 1.01" styled as one reference; see {@link crossReferenceLead}. A new inline tag needs an entry here, a branch in `visit()` below, a renderer
+ * "Sections 1.01" styled as one reference; see {@link crossReferenceLead}. `suffix` writes clause parts
+ * just after the field the same way, so `suffix="(a)"` after Section 2.01 reads "Section 2.01(a)" styled as one
+ * reference (#1824); see {@link crossReferenceTrail}. A new inline tag needs an entry here, a branch in `visit()` below, a renderer
  * (an engine branch or a creation theme plugin) and, when it changes the text,
  * a case in the round-trip oracle.
  */
@@ -325,7 +327,7 @@ export const CREATION_INLINE_TAGS: Record<string, ReadonlySet<string>> = {
   smallcaps: new Set(),
   'esign-anchor': new Set(),
   fnref: new Set(['id']),
-  xref: new Set(['to', 'show', 'number', 'format', 'style', 'label']),
+  xref: new Set(['to', 'show', 'number', 'format', 'style', 'label', 'suffix']),
   tc: new Set(['level']),
   ntd: new Set(['id']),
 };
@@ -373,6 +375,18 @@ export function crossReferenceLead(attributes: Readonly<Record<string, unknown>>
   if (attributes.format === 'section') return 'Section ';
   return typeof attributes.label === 'string' && attributes.label !== '' ? `${attributes.label} ` : '';
 }
+/**
+ * The text a number `{% xref /%}` writes just after its field, in the field's character style: its `suffix`, clause
+ * parts such as "(a)(i)" that have no target of their own (#1824), so "Section 2.01(a)" reads as one reference. Empty
+ * for a text reference and for one without a suffix. Read, as {@link crossReferenceLead} is, by every walker that
+ * rebuilds what a reference shows.
+ */
+export function crossReferenceTrail(attributes: Readonly<Record<string, unknown>>): string {
+  if (attributes.show === 'text') return '';
+  return typeof attributes.suffix === 'string' ? attributes.suffix : '';
+}
+/** An `{% xref suffix="…" /%}`: one or more clause parts, each a letter or number run in parentheses. Linear. */
+const XREF_SUFFIX_RE = /^(?:\([A-Za-z0-9]+\))+$/u;
 /** A target id: lowercase kebab-case starting with a letter, such as `purchase-price-adjustment`. */
 const TARGET_ID_RE = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 /** Tags that structure the document and may appear only at the top level. */
@@ -1101,7 +1115,7 @@ function checkCrossReferenceTag(node: MarkdocNode, line: number | undefined, ins
 function checkCrossReferenceTagOptions(node: MarkdocNode, line: number | undefined, inside: 'literal' | 'fill' | null, formatted: boolean): void {
   if (node.children.length > 0) creationError('INVALID_CROSS_REFERENCE', '{% xref /%} is self-closing; its text is the target\'s number.', node, line);
   if (inside) creationError('INVALID_CROSS_REFERENCE', `{% xref /%} cannot appear inside {% ${inside} %}.`, node, line);
-  const { to, show, number, format, style, label } = node.attributes;
+  const { to, show, number, format, style, label, suffix } = node.attributes;
   if (typeof to !== 'string' || !TARGET_ID_RE.test(to)) {
     creationError('INVALID_CROSS_REFERENCE', `{% xref /%} needs to="…" naming a kebab-case id, such as to="purchase-price-adjustment"; got ${JSON.stringify(to ?? null)}.`, node, line);
   }
@@ -1137,6 +1151,26 @@ function checkCrossReferenceTagOptions(node: MarkdocNode, line: number | undefin
     creationError('INVALID_CROSS_REFERENCE', '{% xref show="text" /%} shows the target\'s text with the target\'s formatting and never takes the cross-reference style, so it takes no style; drop it.', node, line);
   }
   if (label !== undefined) checkCrossReferenceLabel(node, line, label);
+  if (suffix !== undefined) checkCrossReferenceSuffix(node, line, suffix);
+}
+
+/**
+ * An `{% xref suffix="…" /%}` (#1824): clause parts written just after a number reference's field, in the field's
+ * character style, so "Section 2.01(a)" reads as one styled reference when "(a)" has no target of its own. The suffix
+ * is text: it never renumbers. A text reference never takes the style, and with style="none" the suffix would be plain
+ * text the author can type, so neither takes one; the suffix is one or more parenthesized letters or numbers.
+ */
+function checkCrossReferenceSuffix(node: MarkdocNode, line: number | undefined, suffix: unknown): void {
+  const { show, style } = node.attributes;
+  if (typeof suffix !== 'string' || !XREF_SUFFIX_RE.test(suffix)) {
+    creationError('INVALID_CROSS_REFERENCE', `{% xref suffix="…" /%} is the clause parts written after the number, one or more letters or numbers in parentheses such as suffix="(a)(i)"; got ${JSON.stringify(suffix)}.`, node, line);
+  }
+  if (show === 'text') {
+    creationError('INVALID_CROSS_REFERENCE', '{% xref show="text" /%} shows the target\'s text and never takes the cross-reference style, so it takes no suffix; write the clause parts as text.', node, line);
+  }
+  if (style !== undefined) {
+    creationError('INVALID_CROSS_REFERENCE', '{% xref style="none" /%} keeps the cross-reference style off the reference, so a suffix would be plain text; drop suffix and write the clause parts as text, or drop style.', node, line);
+  }
 }
 
 /**

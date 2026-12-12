@@ -441,9 +441,9 @@ function expectedReferenceStyle(xref: SourceCrossReference, styleId: string | un
   return styleId !== undefined && xref.show === 'number' && !xref.unstyled ? styleId : null;
 }
 
-/** How many characters the styled references show, each with the "Section " or the label and its space written before it. */
+/** How many characters the styled references show, each with the "Section " or the label and its space written before it, and its suffix after it. */
 function expectedStyledCharacters(xrefs: readonly SourceCrossReference[], styleId: string | undefined): number {
-  return xrefs.reduce((sum, xref) => sum + (expectedReferenceStyle(xref, styleId) === null ? 0 : xref.length + (xref.sectionPrefix ? 'Section '.length : 0) + (xref.label === undefined ? 0 : xref.label.length + 1)), 0);
+  return xrefs.reduce((sum, xref) => sum + (expectedReferenceStyle(xref, styleId) === null ? 0 : xref.length + (xref.sectionPrefix ? 'Section '.length : 0) + (xref.label === undefined ? 0 : xref.label.length + 1) + (xref.suffix?.length ?? 0)), 0);
 }
 
 /** Mismatches between the styles the source calls for and those read back, reference by reference and in total. */
@@ -477,6 +477,18 @@ function crossReferenceStyleMismatches(
         });
       } else if (!site.leadText.endsWith(lead)) {
         mismatches.push({ reference: index + 1, expected: `label ${JSON.stringify(lead)} before the field`, actual: `${JSON.stringify(site.leadText.slice(-lead.length))} before the field` });
+      }
+    }
+    // And a suffix's clause parts just after the field (#1824), every one read exactly.
+    if (xref.suffix !== undefined) {
+      if (site.trail !== want || site.trailLength < xref.suffix.length) {
+        mismatches.push({
+          reference: index + 1,
+          expected: `suffix "${xref.suffix}" style ${want ?? 'none'}`,
+          actual: site.trail === want ? `only the first ${site.trailLength} character(s) after the field in style ${want ?? 'none'}` : `suffix style ${site.trail ?? 'none'}`,
+        });
+      } else if (!site.trailText.startsWith(xref.suffix)) {
+        mismatches.push({ reference: index + 1, expected: `suffix ${JSON.stringify(xref.suffix)} after the field`, actual: `${JSON.stringify(site.trailText.slice(0, xref.suffix.length))} after the field` });
       }
     }
   }
@@ -514,8 +526,9 @@ function crossReferenceStyleMismatches(
 export function crossReferenceStyleCheck(profile: Pick<CreationProfile, 'crossReference'>, expected: SourceProjection, readback: CreationReadback): CrossReferenceStyleCheck | undefined {
   const styleId = crossReferenceStyleId(profile);
   const xrefs = expected.crossReferences ?? [];
-  // Without the style, a labelled reference still needs its label unstyled and exact (#1780), so the check runs.
-  const labelled = xrefs.some((xref) => xref.label !== undefined);
+  // Without the style, a labelled reference still needs its label unstyled and exact (#1780), so the check runs; so
+  // does a reference with a suffix (#1824).
+  const labelled = xrefs.some((xref) => xref.label !== undefined || xref.suffix !== undefined);
   if (styleId === undefined && !labelled && readback.crossReferenceRunStyles.every((site) => site.field === null)) return undefined;
   const mismatches = crossReferenceStyleMismatches(xrefs, styleId, readback);
   const styledIndex = xrefs.findIndex((xref) => expectedReferenceStyle(xref, styleId) !== null);

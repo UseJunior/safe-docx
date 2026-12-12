@@ -1,6 +1,6 @@
 import Markdoc, { type Node as MarkdocNode } from '@markdoc/markdoc';
 import { bookmarkNameForSlug, type BlockSpec, type DocumentSpec, type HeaderFooterSpec, type InlineSpec, type NumberingLevelSpec, type NumberingSpec, type ParagraphSpec, type SectionSpec } from '@usejunior/docx-core';
-import { createMarkdocxRenderer, type RenderApi } from '../markdocx/engine.js';
+import { createMarkdocxRenderer, type InlineTagPlugin, type RenderApi } from '../markdocx/engine.js';
 import { curlSourceQuotes, smartQuotesOn } from './smart-quotes.js';
 import {
   CREATION_STYLE,
@@ -54,6 +54,7 @@ import {
   type CreationAstValidationOptions,
   creationError,
   creationTimestamp,
+  crossReferenceTrail,
   lineOf,
   readCreationFrontmatter,
   soleInlineTag,
@@ -1021,6 +1022,25 @@ function resolveAutoCrossReferences(givenSource: string, profileInput: unknown, 
 }
 
 /**
+ * The xref plugin with each reference's `suffix` (#1824) written just after its field, in the character style of the
+ * field it follows, as the label before a bare number takes it (#1780): "Section 2.01(a)" reads as one reference
+ * though "(a)" is text that never renumbers. A text reference takes none.
+ */
+function withCrossReferenceTrail(plugin: InlineTagPlugin, theme: CreationTheme): InlineTagPlugin {
+  return {
+    ...plugin,
+    renderInline: (node, api, style) => {
+      const runs = plugin.renderInline(node, api, style);
+      const trail = crossReferenceTrail(node.attributes);
+      const field = runs.find((run) => run.kind === 'crossReference');
+      if (trail === '' || field === undefined) return runs;
+      const styled = field.characterStyleId === undefined ? {} : { characterStyleId: field.characterStyleId };
+      return [...runs, ...theme.renderText(trail, style).map((run) => (run.kind === 'text' ? { ...run, ...styled } : run))];
+    },
+  };
+}
+
+/**
  * The inputs of the last few lowering passes whose creation checks all passed (#1831). `create` lowers one source
  * several times (lint, then the build and its determinism check, the source oracle); its grammar checks, and for
  * a source with notes and a text cross-reference the grammar's extra pass on the source with the notes set aside,
@@ -1153,6 +1173,7 @@ function lowerSource(rawSource: string, profileInput: unknown, notesOptions: Cre
   api = createMarkdocxRenderer({
     theme,
     ...plugins,
+    inlineTags: plugins.inlineTags.map((plugin) => (plugin.tag === 'xref' ? withCrossReferenceTrail(plugin, theme) : plugin)),
     hardBreaks: 'line',
     transformBlock: (node, state) => {
       if (node.type === 'list') theme.beginList(node);

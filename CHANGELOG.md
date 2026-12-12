@@ -2,6 +2,73 @@
 
 ## Unreleased
 
+- `docx-markdoc create` with `auto-xref: true` links references it used to
+  leave as plain text (#1824). A real agreement kept 2 to 3% fewer live
+  references than the script `auto-xref` replaced, and each such reference
+  goes stale without a warning when a Section is inserted above it.
+  The new link rules below apply only in a paragraph, footnote or note
+  anchor that names no other document (a noun such as `agreement`,
+  `facility`, `purchase order`, `addendum`, `the provisions of the master
+  confirmation`, a capitalised `Code`, `Plan`, `Terms`, `Exhibit` or
+  `Letter`, `Notice`, `Schedule`, `Debenture`, `Guarantee` or
+  `Constitution`, `Articles of` a capitalised word, or a word in
+  capitals such as `MSA`, not after `this`, or in the text itself two
+  capitalised words in a row such as `the Master Confirmation`; a section,
+  from one heading to the next, is read as a whole, so a document named in
+  any of its blocks, its heading, or a heading or block of a section
+  above it, the title (the first `#` heading) and preamble aside unless
+  the title gives a source (`Survival under the Credit Agreement`,
+  `Amendment to Credit Agreement`, `Credit Agreement — Amendment No. 1`), puts
+  every block of it on the earlier reading; a footnote and the paragraph
+  that refers to it are read with each other). A paragraph that does name one is read as before, since the
+  document may be the citation's wherever it stands.
+  - A list after a singular word (`Section 2.01 or 2.02`, `Section
+    2.01(a)(i), 2.01(a)(ii) or 2.02(a)(i)`, `Article II or III`) links each
+    number of the first number's form, as a plural does; an undotted count
+    (`Section 2.01 and 2 other parties`) ends the list, and a member is
+    linked only before punctuation, the end of the text or a word known to
+    follow a citation, so a quantity (`2.02 percent`, `2.02 kg`, `2.02 : 1`,
+    `2.02 or higher`, `2.02, or, if lower, the cap`, `2.02 or such other value`) stays text, and so does a member whose figure stands
+    elsewhere in the document as a value, a `{% literal %}` tag's text
+    included; a list joined only by commas (`Section 2.01, 2.02 is the
+    rate`, `Section 2.01, or 2.02 shall apply`) links the first number
+    only, and so does `and` alone before a
+    bare decimal (`Section 2.01 and 2.02 is the maximum`); `or`, clause
+    parts and Roman numerals still join (`Section 2.01 or 2.02`,
+    `Section 2.01(a) and 2.02(b)`). `therein`, `thereunder`, `thereto` and `thereby` after a citation
+    now name another document, as `thereof` did.
+  - References inside a parenthetical after a reference (`Article VIII
+    (other than Section 8.04, to the extent Sections 9.06 and 9.10 apply)`)
+    are found and linked by their own rules. The parenthetical belongs to a
+    citation of another document only when "of" and that document follow it.
+    An inner reference is linked only when the words around it in the
+    parenthetical are all qualifiers (`other than`, `subject to`, `see`,
+    `to the extent`, `apply`, …), so `(see Section 1.01 under the credit
+    facility)` and `(under the Credit Agreement, see Section 1.01)` stay
+    text, as does any reference in a citation that is itself inside
+    parentheses or in a paragraph that names a document other than after
+    `this`. One inner reference left as text keeps every other one in the
+    parenthetical text.
+  - After a word sharing the qualifier (`each`, `both`, `any`, `all`, …),
+    "of" and a pronoun that names the references or persons (`which`,
+    `whom`) or the parties ending the phrase (`…, each of the Parties hereby
+    agrees`) no longer make a citation another document's. Any other
+    object, a document named by name, a possessive (`the Parties' Credit
+    Agreements`), `them`, `these`, `the third party supply agreements`,
+    anything after `respectively`, or a party named by name, still does,
+    so `Sections 1.01 and 1.02, respectively, of the Credit Agreement` stays
+    text.
+  - A body reference to the Section or Article it sits in (`this Section
+    3.16`) is linked; tests pin it.
+  - A clause suffix with no target of its own (`(a)` of `Section 2.01(a)`)
+    is written with the new `{% xref suffix="(a)" /%}`, just after the
+    field in the cross-reference character style, so the reference reads as
+    one. The rendered text is unchanged. A hand-written suffix takes one or
+    more letters or numbers in parentheses, on a number reference without
+    `style="none"`; anything else fails with `INVALID_CROSS_REFERENCE`.
+    The read-back records the style of the characters after each REF field
+    and the `crossReferenceStyles` check expects the suffix in the style.
+
 - `docx-markdoc validate --create` and `create` report every error in a
   source's notes to draft, not only the first (#1829); end each frontmatter
   value error with ` (line N)` for its key's line (#1830); report a source of
