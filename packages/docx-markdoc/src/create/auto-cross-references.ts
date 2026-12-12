@@ -231,6 +231,8 @@ function joinsSingularList(first: string, next: FoundNumber, text: string, separ
  * ("determined under Section 2.01 or 2.02 shall apply as the default multiplier").
  * A comma counts only before a number or a connective ("as applicable", "as amended", "except", "subject", "and", …):
  * "Section 2.01 or 2.02, if no multiplier is specified" and "…, as a fixed fallback" may give 2.02 as a value. A semicolon, like a full stop, ends the clause.
+ * Closing punctuation counts only when no unit follows it: in "(the rate specified in Section 2.01 or 2.02)% per
+ * annum" the unit applies to the group, 2.02 included.
  * "above" and "below" count only before punctuation, the end of the text or a connective: "2.02 above the baseline
  * factor" is an offset.
  * A connective before a word of comparison ({@link COMPARATIVE}) counts for nothing: "Section 2.01 or 2.02 or higher"
@@ -244,7 +246,7 @@ function joinsSingularList(first: string, next: FoundNumber, text: string, separ
  * words are not seen. Linear: an optional condition word, determiner and word, fixed words.
  */
 const COMPARATIVE = String.raw`(?![\p{Zs}\t]*[,;:(\u2013\u2014\uFFFC]|[\s\p{Zs}]+\uFFFC|[\s\p{Zs}]+(?:(?:if|whichever(?:[\s\p{Zs}]+is)?|when|where)[\s\p{Zs}]+)?(?:(?:a|an|any|such|some|the)[\s\p{Zs}]+)?(?:other|another|(?:[\p{L}\p{M}]+[\s\p{Zs}]+)?(?:values?|amounts?|numbers?|rates?|multipliers?|factors?|figures?|percentages?|sums?|prices?|ratios?)|higher|highest|lower|lowest|greater|greatest|less|lesser|least|more|most|fewer|fewest|above|below|over|under|beyond|up|upwards?|down|downwards?|larger|largest|smaller|smallest|bigger|later|earlier|newer|older|thereabouts|so|better|worse|plus|minus|exceeding|in[\s\p{Zs}]+excess)(?![\p{L}\p{M}\p{N}]))`;
-const LIST_MEMBER_END_RE = new RegExp(String.raw`[\p{Zs}\t]*(?:;(?![\p{L}\p{M}\p{N}])|,(?=[\s\p{Zs}]+(?:\p{N}|(?:as[\s\p{Zs}]+(?:applicable|appropriate|relevant|the[\s\p{Zs}]+case|amended|modified|supplemented|restated|in[\s\p{Zs}]+effect|set|described|provided|defined|specified|referred|limited|qualified|adjusted|so)|except|subject|provided|notwithstanding|unless|(?:and|or|nor)(?![\p{L}\p{M}\p{N}])${COMPARATIVE})(?![\p{L}\p{M}\p{N}])))|[:.)\]](?![\p{L}\p{M}\p{N}]|[\s\p{Zs}]*\p{N})|$)|[\s\p{Zs}]+(?:applies|apply)(?=[\p{Zs}\t]*(?:[.,;:)\]]|$)|[\s\p{Zs}]+(?:only|equally|mutatis)(?![\p{L}\p{M}\p{N}]))|[\s\p{Zs}]+(?:above|below)(?=[\p{Zs}\t]*(?:[.,;:)\]]|$)|[\s\p{Zs}]+(?:and|or|nor)(?![\p{L}\p{M}\p{N}])${COMPARATIVE})|[\s\p{Zs}]+(?:(?:and|or|nor)(?![\p{L}\p{M}\p{N}])${COMPARATIVE}|of|except|unless|subject|provided|notwithstanding|hereof|herein|hereunder|hereto|that|which|provides|requires|states|sets|governs|controls)(?![\p{L}\p{M}\p{N}])`, 'uy');
+const LIST_MEMBER_END_RE = new RegExp(String.raw`[\p{Zs}\t]*(?:;(?![\p{L}\p{M}\p{N}])|,(?=[\s\p{Zs}]+(?:\p{N}|(?:as[\s\p{Zs}]+(?:applicable|appropriate|relevant|the[\s\p{Zs}]+case|amended|modified|supplemented|restated|in[\s\p{Zs}]+effect|set|described|provided|defined|specified|referred|limited|qualified|adjusted|so)|except|subject|provided|notwithstanding|unless|(?:and|or|nor)(?![\p{L}\p{M}\p{N}])${COMPARATIVE})(?![\p{L}\p{M}\p{N}])))|(?:[:.]|[)\]](?![\p{Zs}\t]*(?:[%\u2030\u2031\u00B0\p{Sc}]|(?:percent|per|bps|basis|times|fold)(?![\p{L}\p{M}]))))(?![\p{L}\p{M}\p{N}]|[\s\p{Zs}]*\p{N})|$)|[\s\p{Zs}]+(?:applies|apply)(?=[\p{Zs}\t]*(?:[.,;:)\]]|$)|[\s\p{Zs}]+(?:only|equally|mutatis)(?![\p{L}\p{M}\p{N}]))|[\s\p{Zs}]+(?:above|below)(?=[\p{Zs}\t]*(?:[.,;:)\]]|$)|[\s\p{Zs}]+(?:and|or|nor)(?![\p{L}\p{M}\p{N}])${COMPARATIVE})|[\s\p{Zs}]+(?:(?:and|or|nor)(?![\p{L}\p{M}\p{N}])${COMPARATIVE}|of|except|unless|subject|provided|notwithstanding|hereof|herein|hereunder|hereto|that|which|provides|requires|states|sets|governs|controls)(?![\p{L}\p{M}\p{N}])`, 'uy');
 
 /**
  * The words that may stand around a reference inside a parenthetical read into (#1824): qualifiers ("other than",
@@ -325,17 +327,23 @@ const PROVISIONS_OF_RE = new RegExp(
   'iu',
 );
 
+/** The designation of an instrument that amends or adds to another ("Amendment No. 1", "Joinder", "Waiver"). */
+const AMENDING_NOUN_RE = /(?<![\p{L}\p{M}])(?:[Aa]mendments?|AMENDMENTS?|[Ss]upplements?|SUPPLEMENTS?|[Jj]oinders?|JOINDERS?|[Ww]aivers?|WAIVERS?|[Cc]onsents?|CONSENTS?|[Mm]odifications?|MODIFICATIONS?|[Nn]ovations?|NOVATIONS?|[Aa]ddend(?:um|a)|ADDEND(?:UM|A)|[Rr]iders?|RIDERS?)(?![\p{L}\p{M}])/u;
 /** A word after which a title names the document it is about, not itself: "Amendment to Credit Agreement". */
 const TITLE_PREPOSITION_RE = /(?<![\p{L}\p{M}])(?:to|under|of|for|amending|supplementing|modifying)[\s\p{Zs}]+/giu;
 
 /**
  * Whether a title gives the source of what follows (#1824): a source phrase ("Survival under the Credit Agreement"), a
  * provisions-of phrase, or a document noun after a preposition ("Amendment to Credit Agreement", "Joinder to the
- * Indenture", "Supplement to Certificate of Incorporation"). A plain title ("Credit Agreement", "Agreement and Plan of
+ * Indenture", "Supplement to Certificate of Incorporation"), or an amending instrument's designation beside another
+ * document's name ("Credit Agreement — Amendment No. 1"). A plain title ("Credit Agreement", "Agreement and Plan of
  * Merger") names this document.
  */
 function titleGivesSource(text: string): boolean {
   if (SOURCE_PHRASE_RE.test(text) || PROVISIONS_OF_RE.test(text)) return true;
+  // An amending instrument's designation beside another document's name ("Credit Agreement — Amendment No. 1",
+  // "Credit Agreement (First Amendment)").
+  if (AMENDING_NOUN_RE.test(text) && DOCUMENT_NOUN_RE.test(text.replace(new RegExp(AMENDING_NOUN_RE.source, 'gu'), ' '))) return true;
   TITLE_PREPOSITION_RE.lastIndex = 0;
   for (let match = TITLE_PREPOSITION_RE.exec(text); match; match = TITLE_PREPOSITION_RE.exec(text)) {
     if (DOCUMENT_NOUN_RE.test(text.slice(match.index + match[0].length))) return true;

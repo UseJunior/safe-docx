@@ -892,7 +892,8 @@ word checks hold the fields to the source as for a hand-written xref.
   title (the first `#` heading) and its preamble aside unless the title
   gives a source (`Survival under the Credit Agreement`, or a document
   noun after `to`, `of`, `under` or `for`: `Amendment to Credit
-  Agreement`), every block of the
+  Agreement`, or an amendment's designation beside another document's
+  name: `Credit Agreement — Amendment No. 1`), every block of the
   section, the heading's own text included, is read as before; a footnote
   is also read with the paragraph that refers to it, and the paragraph
   with its footnotes, a footnote that names a document naming it for the
@@ -927,6 +928,8 @@ word checks hold the fields to the source as for a hand-written xref.
   cap`, `… or {% literal %}…{% /literal %}` link Section 2.01 only;
   `above` and `below` follow a member only before punctuation, the end of
   the text or a connective, so `… 2.02 above the baseline factor` links
+  Section 2.01 only; closing punctuation counts only when no unit follows
+  it, so `(the rate specified in Section 2.01 or 2.02)% per annum` links
   Section 2.01 only),
   or after
   an auxiliary such as `shall` the subject of a clause of its own, so

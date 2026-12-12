@@ -70,7 +70,8 @@ punctuation, "Section 2.01 or 2.02 or higher", "… or such other numerical
 value", "…, or, if lower, the cap", or before a tag the scan does not read,
 SHALL NOT count as a word that follows a citation, and "above" or "below"
 before anything but punctuation, the end of the text or a connective, "2.02
-above the baseline factor", SHALL NOT count as a word that follows a citation)
+above the baseline factor", SHALL NOT count as a word that follows a citation,
+nor SHALL closing punctuation followed by a unit, "(… Section 2.01 or 2.02)%")
 SHALL end what is
 linked, only the numbers up to the last one joined by "and", "or" or "through"
 SHALL be linked ("Section 2.01, 2.02 is the rate" links 2.01 only), ", or" and
@@ -132,7 +133,7 @@ such a noun appears in any block of
 it, in its heading, or in a heading or block of a section above it, the
 title, the first first-level heading, and its own blocks aside unless the
 title gives a source ("Survival under the Credit Agreement", "Amendment to
-Credit Agreement"); a footnote
+Credit Agreement", "Credit Agreement — Amendment No. 1"); a footnote
 SHALL also be read with the block that refers to it, and that block, and its
 section, with the footnote; a certificate, plan, statement, letter, bill,
 power, memorandum, declaration or articles "of" a word other than a determiner
