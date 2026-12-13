@@ -45,6 +45,30 @@ paragraphDeletionTest('accepts an empty paragraph-mark deletion as revision meta
   });
 });
 
+test.conformance(
+  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.12' },
+  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.17' },
+)('accepts empty row insertion and deletion markers while checking their attributes and placement', () => {
+  const attrs = 'w:author="Reviewer" w:date="2026-01-15T09:30:00Z"';
+  const row = (marker: string) => `<w:tr><w:trPr>${marker}</w:trPr><w:tc><w:p/></w:tc></w:tr>`;
+  const inserted = `<w:ins w:id="401" ${attrs}/>`;
+  const deleted = `<w:del w:id="402" ${attrs}/>`;
+  const valid = documentWithBody(`<w:tbl>${row(inserted)}${row(deleted)}</w:tbl>`);
+  expect(validateDocument(valid).warnings).toEqual([]);
+
+  const missingId = `<w:ins ${attrs}/>`;
+  const emptyMove = `<w:moveFrom w:id="403" ${attrs}/>`;
+  const malformed = documentWithBody(
+    `<w:tbl>${row(missingId)}${row(emptyMove)}</w:tbl>` +
+    `<w:p><w:trPr>${deleted}</w:trPr></w:p>`,
+  );
+  expect(validateDocument(malformed).warnings.map(warning => warning.context)).toEqual([
+    'element=w:ins, missing=w:id',
+    'element=w:del, id=402',
+    'element=w:moveFrom, id=403',
+  ]);
+});
+
 test('still warns for an empty run-level tracked-change wrapper', async ({
   given,
   when,

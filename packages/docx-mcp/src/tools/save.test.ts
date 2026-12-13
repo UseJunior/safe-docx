@@ -245,7 +245,9 @@ describe('save', () => {
       },
     );
 
-  test('tracked save emits write-time markup and preserves untouched blocks + rels (#126)', async () => {
+  test.conformance(
+    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.8.1' },
+  )('tracked save preserves untouched proofing markers, split hyperlink runs and relationships', async () => {
     const mgr = new SessionManager({ defaultAiAuthor: 'Test Author' });
     const tmpDir = await createTrackedTempDir('save-tracked-minimal-');
     const originalDocumentXml =
@@ -310,9 +312,8 @@ describe('save', () => {
 
     const trackedXml = await documentXmlFromDocx(trackedPath);
     const trackedRels = await zipText(trackedPath, 'word/_rels/document.xml.rels');
-    // The tracked artifact is the session's write-time markup (#126). The
-    // untouched paragraph keeps its content and the hyperlink relationship survives.
-    expect(paragraphXml(trackedXml, 1)).toContain('Untouched');
+    // Open-time normalization must not change the untouched paragraph on disk.
+    expect(paragraphXml(trackedXml, 1)).toBe(paragraphXml(originalDocumentXml, 1));
     expect(trackedRels).toContain('Id="rIdHyperlink"');
     expect(trackedRels).toContain('https://example.com/original');
 
