@@ -2363,6 +2363,59 @@ properties, type, name, next or linked style, or making it the default
 style) is reported as `PULL_STYLE_CHANGED`,
 since the next build takes the style from the profile again.
 
+##### Style a run of definitions or clauses
+
+Put one pair of `paragraph-layout` tags around each run. Separate the
+paragraphs with blank lines. Save this profile as `styles.json`:
+
+```json
+{
+  "paragraphStyles": {
+    "Definition": { "indentFirstIn": 0.5 },
+    "Clause": { "indentLeftIn": 1, "indentHangingIn": 0.5 }
+  }
+}
+```
+
+Save the following as `clauses.mdoc`. Replace each `<TAB>` with a tab
+character or `&#9;` before running
+`docx-markdoc create clauses.mdoc out --style-profile styles.json`.
+
+```markdoc
+{% paragraph-layout style="Definition" %}
+"**Business Day**" means any day other than a Saturday or Sunday.
+
+"**Widget**" means the device described in Schedule 1.
+{% /paragraph-layout %}
+
+The Seller shall:
+
+{% paragraph-layout style="Clause" %}
+(a)<TAB>deliver the Widget; and
+
+(b)<TAB>sign the bill of sale.
+{% /paragraph-layout %}
+
+The Buyer shall acknowledge receipt.
+```
+
+Each definition starts half an inch in and wraps to the margin. Each
+clause marker starts half an inch in and continuation lines start one inch
+in. The lead-in and the paragraph after the closing tag keep the body
+style. The tag selects the style. `create` never infers it from opening words
+or markers, and Word treats `(a)` and `(b)` as typed text. If you reorder the
+clauses, edit the markers yourself.
+
+Keep inline cross-references (`xref`), footnote references (`fnref`) and
+note-to-draft anchors (`ntd`) in the styled paragraph. Put the matching
+`footnote` and `rationale` blocks at the top level, outside the run.
+The anchor text keeps the paragraph style and `--notes` controls how the
+note appears.
+
+Use plain paragraphs in a footnote and the list's own layout inside a
+Markdown list. To give typed markers this hanging indent, put the clauses
+in a body-level run as above.
+
 #### Cross-reference style
 
 Many house styles underline every cross-reference. Define the style once in
