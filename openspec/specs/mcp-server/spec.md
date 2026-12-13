@@ -557,7 +557,8 @@ The Safe-Docx MCP server SHALL apply run consolidation and redline simplificatio
 #### Scenario: simplify_redlines merges adjacent same-author tracked wrappers
 - **GIVEN** adjacent tracked-change wrappers (`w:ins` or `w:del`) from the same author
 - **WHEN** a document is opened with normalization enabled
-- **THEN** the server SHALL merge adjacent wrappers of the same change type
+- **THEN** the server SHALL merge adjacent wrappers of the same change type and revision ID
+- **AND** distinct revision IDs SHALL remain independently selectable and reserved when allocating new IDs
 - **AND** SHALL NOT merge across different change types or non-whitespace separators
 
 #### Scenario: simplify_redlines reports tracked-change author summary

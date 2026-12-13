@@ -897,12 +897,12 @@ export class DocxDocument {
 
   /**
    * Normalize the document by merging format-identical adjacent runs and
-   * consolidating adjacent same-author tracked-change wrappers.
+   * consolidating adjacent same-author wrappers of the same revision.
    * Should be called BEFORE bookmark allocation.
    */
   normalize(): NormalizationResult {
     const mr = this.mergeRunsOnly();
-    const sr = simplifyRedlines(this.documentXml);
+    const sr = simplifyRedlines(this.documentXml, { preserveRevisionIds: true });
 
     // Prevent double elevation in footnote/endnote reference styles
     let de = { doubleElevationsFixed: 0 };
