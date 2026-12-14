@@ -256,6 +256,15 @@ function replaceDescendantVocabulary(
   if (root.namespaceURI === W_NS && root.localName === sourceLocalName) texts.unshift(root);
   let convertedRoot = root;
   for (const text of texts) {
+    // A deleted shape owns its run, but each text box is a separate story.
+    // Only deletions inside that story may rewrite its text (#1749).
+    let ancestor = text.parentNode;
+    while (ancestor && ancestor !== root && ancestor.nodeType === 1) {
+      const element = ancestor as Element;
+      if (element.namespaceURI === W_NS && element.localName === 'txbxContent') break;
+      ancestor = ancestor.parentNode;
+    }
+    if (text !== root && ancestor !== root) continue;
     const replacement = text.ownerDocument!.createElementNS(W_NS, replacementQualifiedName);
     for (let i = 0; i < text.attributes.length; i++) {
       const attr = text.attributes.item(i);
