@@ -1,6 +1,6 @@
 import Markdoc from '@markdoc/markdoc';
 
-export function signatureBlockNodes(lines: readonly string[]) {
+export function signatureBlockDocument(lines: readonly string[]) {
   // Locate tags with Markdoc, but hide literal lines from its block parser:
   // a fence in the wording must not swallow the closing tag or the next party.
   let inside = false;
@@ -10,5 +10,9 @@ export function signatureBlockNodes(lines: readonly string[]) {
     else if (inside) return 'text';
     return line;
   });
-  return Markdoc.parse(boundaries.join('\n')).children.filter(node => node.tag === 'signature-block');
+  return Markdoc.parse(boundaries.join('\n'));
+}
+
+export function signatureBlockNodes(lines: readonly string[]) {
+  return signatureBlockDocument(lines).children.filter(node => node.tag === 'signature-block');
 }

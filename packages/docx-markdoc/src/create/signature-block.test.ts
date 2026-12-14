@@ -11,7 +11,7 @@ import { parseXml } from '@usejunior/docx-core';
 import { describe, expect } from 'vitest';
 import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
 import { createDocumentFromMarkdoc } from './create.js';
-import { pullCreationEdits } from './pull.js';
+import { assertPullableSource, pullCreationEdits } from './pull.js';
 
 const TEST_FEATURE = 'add-created-signature-block';
 const test = testAllure.epic('DOCX Markdoc').withLabels({
@@ -54,7 +54,7 @@ describe('Created signature blocks', () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), 'signature-break-'));
     try {
       const unbroken = path.join(dir, 'unbroken.mdoc');
-      await writeFile(unbroken, sample.replace('SAMPLE HOLDINGS LLC', 'SampleHoldings'.repeat(5)));
+      await writeFile(unbroken, sample.replace('SAMPLE HOLDINGS LLC', 'SampleHoldings'.repeat(5)).replace('By: ____', 'By: {% esign-anchor %}{{sig:AliceWithAVeryLongSyntheticMarkerName}}{% /esign-anchor %}____'));
       const wrapped = await runCreateCommand([unbroken, path.join(dir, 'wrapped'), '--require-pdf']);
       expect(wrapped.pdf).toMatchObject({ status: 'passed' });
       const file = path.join(dir, 'sample.mdoc');
@@ -172,6 +172,9 @@ describe('Created signature blocks', () => {
   test.openspec('[SDX-MDOC-SIGBLOCK-03] pull preserves the authored tag and rule')(
     'Scenario: pull preserves the authored tag and rule',
     async () => {
+      const noteText = sample.replace('SAMPLE HOLDINGS LLC', 'A {% ntd %}Synthetic note{% /ntd %}');
+      expect(() => assertPullableSource(noteText)).not.toThrow();
+      expect(() => assertPullableSource(noteText + '\nA {% ntd %}Actual note{% /ntd %}\n')).toThrow();
       const marked = sample.replace('Title: Manager', '1. Manager\n---');
       const original = await createDocumentFromMarkdoc(marked);
       const file = await JSZip.loadAsync(original.docx);

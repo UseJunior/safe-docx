@@ -59,9 +59,20 @@ const collapse = (text: string): string => text.replace(/\s+/g, ' ').trim();
  * consecutive raw lines whose boxes start at the same column and whose
  * concatenation exactly spells one candidate. Never join across a page.
  */
-export function joinColumnWords(text: string, boxes: readonly PdfWordBox[], candidates: ReadonlySet<string>): string {
+export function joinColumnWords(text: string, rawBoxes: readonly PdfWordBox[], candidates: ReadonlySet<string>): string {
   const tokens = [...text.matchAll(/\S+/gu)];
-  if (tokens.length !== boxes.length || tokens.some((token, i) => token[0] !== boxes[i]!.word)) return text;
+  // A compressed marker can take many boxes even though -raw reads one
+  // token. Account for all of them, but use only single boxes as wrap evidence.
+  let at = 0;
+  const boxes: Array<PdfWordBox | undefined> = [];
+  for (const token of tokens) {
+    const start = at;
+    let spelling = '';
+    while (at < rawBoxes.length && spelling.length < token[0].length) spelling += rawBoxes[at++]!.word;
+    if (spelling !== token[0]) return text;
+    boxes.push(at === start + 1 ? rawBoxes[start] : undefined);
+  }
+  if (at !== rawBoxes.length) return text;
   let longest = 0;
   for (const candidate of candidates) longest = Math.max(longest, candidate.length);
   let out = '';
@@ -71,8 +82,9 @@ export function joinColumnWords(text: string, boxes: readonly PdfWordBox[], cand
     if (candidates.has(first[0])) continue;
     let joined = first[0];
     for (let j = i + 1; j < tokens.length && joined.length < longest; j++) {
-      const prev = boxes[j - 1]!;
-      const next = boxes[j]!;
+      const prev = boxes[j - 1];
+      const next = boxes[j];
+      if (!prev || !next) break;
       const gap = text.slice(tokens[j - 1]!.index! + prev.word.length, tokens[j]!.index!);
       if (!/^[ \t]*\r?\n[ \t]*$/u.test(gap) || Math.abs(next.xMin - boxes[i]!.xMin) > 0.5
         || next.yMin <= prev.yMin || next.yMin - prev.yMin > 2 * (prev.yMax - prev.yMin)) break;

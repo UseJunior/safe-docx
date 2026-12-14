@@ -1,3 +1,4 @@
+import { signatureBlockDocument } from './signature-boundaries.js';
 import { expandSignatureBlocks, restoreSignatureBlocks } from './signature-block.js';
 import Markdoc, { type Node as MarkdocNode } from '@markdoc/markdoc';
 import { resolveLiteralHeadingNumbers } from './heading-literals.js';
@@ -2396,7 +2397,9 @@ export { pairParagraphs, readLineEndings, slideCuts, spliceLineEndings, wordDiff
  * the notes in it are never lost or rewritten.
  */
 export function assertPullableSource(source: string): void {
-  if (sourceHasNotes(Markdoc.parse(source))) {
+  // The CLI runs this check before it has a profile to expand layout with.
+  const ast = source.includes('signature-block') ? signatureBlockDocument(source.split(/\r\n?|\n/u)) : Markdoc.parse(source);
+  if (sourceHasNotes(ast)) {
     throw new DocxMarkdocError(
       'PULL_NOTES_UNSUPPORTED',
       'The source holds notes to draft ({% ntd %} or {% rationale %}); pull does not carry edits back into a source with notes, so neither the certificate nor the edited DOCX was read and nothing was written. Make the edits in the .mdoc and build again.',
