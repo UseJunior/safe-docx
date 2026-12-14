@@ -65,7 +65,7 @@ export function expandSignatureBlocks(source: string, input?: unknown) {
       creationError('INVALID_SIGNATURE_BLOCK', 'signature-block needs at least one line of text.', block);
     }
     // Attribute text is literal, including characters with Markdown meaning.
-    const label = party.replace(/[&*_{}<>[\]#`\\]/gu, ch => `&#${ch.charCodeAt(0)};`);
+    const label = party.replace(/^[0-9+ .>?=~-]|[&*_{}<>[\]#`\\]/gu, ch => `&#${ch.charCodeAt(0)};`);
     replace(starts[start]!, starts[start]! + lines[start]!.length, opening);
     for (let i = start + 1; i < end; i++) {
       const line = lines[i]!;
@@ -74,7 +74,7 @@ export function expandSignatureBlocks(source: string, input?: unknown) {
       const prefix = (first ? label + '&#9;' : '') + (/^(?:Name|Title|Its|Date):/u.test(line) ? '&#9;' : '');
       if (prefix) replace(at, at, prefix);
       // Prevent a new physical line from opening a Markdown list, quote, heading or fence.
-      if (!first && /^(?:[0-9]+[.)]\s|[-+*]\s|[#>~`]|_{3,}$|\*{3,}$)/u.test(line)) {
+      if (!first && line.trim() && /^(?:[ \t]|[0-9]+[.)](?:\s|$)|[-+*](?:\s|$)|[-=]+\s*$|[#>~`]|_(?:[ \t]*_){2,}\s*$|\*{3,}\s*$)/u.test(line)) {
         replace(at, at + 1, `&#${line.charCodeAt(0)};`);
       }
       const rule = /^By:[ \t]*(\{%\s*esign-anchor\s*%\}.*?\{%\s*\/esign-anchor\s*%\})?[ \t]*_+[ \t]*$/u.exec(line);

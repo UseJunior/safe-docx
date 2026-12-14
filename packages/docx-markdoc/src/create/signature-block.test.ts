@@ -46,8 +46,11 @@ describe('Created signature blocks', () => {
       expect(built.certificate.passed).toBe(true);
       const body = await paragraphs(built.docx);
       expect(body).toHaveLength(2);
-      const numbered = await createDocumentFromMarkdoc(sample.replace('Title: Manager', '1. Manager'));
-      expect(numbered.lowering.projection.paragraphs[0]).toContain('\n1. Manager');
+      const literal = '1. Manager\n  1. Manager\n---\n  # Manager\n===\n_ _ _';
+      const protectedLines = await createDocumentFromMarkdoc(sample.replace('Title: Manager', literal));
+      expect(protectedLines.lowering.projection.paragraphs[0]).toContain('\n' + literal);
+      const numberedParty = await createDocumentFromMarkdoc(sample.replace('SELLER:', '1. SELLER:'));
+      expect(numberedParty.lowering.projection.paragraphs[0]).toContain('1. SELLER:');
       const mixed = await createDocumentFromMarkdoc(sample + '\n{% signer name="Jane Roe" date="December 13" /%}\n');
       const styles = parseXml(await (await JSZip.loadAsync(mixed.docx)).file('word/styles.xml')!.async('string'));
       const signer = Array.from(styles.getElementsByTagNameNS(W, 'style')).find(style => style.getAttributeNS(W, 'styleId') === 'Signature');
