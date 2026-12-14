@@ -2124,7 +2124,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
     // through those spans could turn a label edit into a change to the entity name.
     const generated = plan.splices.some(edit => signatures.replacements.some(span => !span.editable && (
       edit.start < span.end && edit.end > span.start ||
-      edit.start === edit.end && edit.start === span.start && span.original === '' && source[span.start] !== '\\')));
+      edit.start === edit.end && edit.start === span.start && !span.original.trim() && source[span.start] !== '\\')));
     if (generated) {
       diagnostics.push({ code: 'PULL_EDIT_NOT_VERIFIED', message: 'Edit the party label or signature layout in the source.', line: plan.where.line });
       continue;

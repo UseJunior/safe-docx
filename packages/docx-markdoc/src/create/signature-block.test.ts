@@ -79,6 +79,15 @@ describe('Created signature blocks', () => {
         expect(first.getElementsByTagNameNS(W, 'br')).toHaveLength(3);
         expect(withSlash.lowering.projection.paragraphs[0]).toContain(entity + '\nBy:\t\t');
       }
+      const indented = sample.replace('SAMPLE HOLDINGS LLC', 'A &amp; B **LLC**')
+        .replace('By: ____', '  By: ____').replace('Name: Jane', '  Name: Jane');
+      const literalBlock = await createDocumentFromMarkdoc(indented);
+      expect(literalBlock.lowering.projection.paragraphs[0]).toBe('SELLER:\tA &amp; B **LLC**\n\nBy:\t\t\n\tName: Jane Roe\n\tTitle: Manager');
+      const indentedFile = await JSZip.loadAsync(literalBlock.docx);
+      const indentedXml = await indentedFile.file('word/document.xml')!.async('string');
+      indentedFile.file('word/document.xml', indentedXml.replace('Jane Roe', 'Jane Smith'));
+      const pulledIndent = await pullCreationEdits({ source: indented, base: literalBlock, edited: await indentedFile.generateAsync({ type: 'nodebuffer' }) });
+      expect(pulledIndent.pulledSource).toBe(indented.replace('Jane Roe', 'Jane Smith'));
       const numberedParty = await createDocumentFromMarkdoc(sample.replace('SELLER:', '1. SELLER:'));
       expect(numberedParty.lowering.projection.paragraphs[0]).toContain('1. SELLER:');
       const mixed = await createDocumentFromMarkdoc(sample + '\n{% signer name="Jane Roe" date="December 13" /%}\n');

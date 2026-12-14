@@ -68,19 +68,29 @@ export function expandSignatureBlocks(source: string, input?: unknown) {
     const label = party.replace(/^[0-9+ .>?=~-]|[&*_{}<>[\]#`\\]/gu, ch => `&#${ch.charCodeAt(0)};`);
     replace(starts[start]!, starts[start]! + lines[start]!.length, opening);
     for (let i = start + 1; i < end; i++) {
-      const line = lines[i]!;
-      const at = starts[i]!;
+      const raw = lines[i]!;
+      const indent = /^[ \t]+(?=(?:By|Name|Title|Its|Date):)/u.exec(raw)?.[0].length ?? 0;
+      const line = raw.slice(indent);
+      const at = starts[i]! + indent;
       const first = i === start + 1;
       const prefix = (first ? label + '&#9;' : '') + (/^(?:Name|Title|Its|Date):/u.test(line) ? '&#9;' : '');
-      if (prefix) replace(at, at, prefix);
-      // Prevent a new physical line from opening a Markdown list, quote, heading or fence.
-      if (!first && line.trim() && /^(?:[ \t]|[0-9]+[.)](?:\s|$)|[-+*](?:\s|$)|[-=]+\s*$|[#>~`]|_(?:[ \t]*_){2,}\s*$|\*{3,}\s*$)/u.test(line)) {
-        replace(at, at + 1, `&#${line.charCodeAt(0)};`, true);
-      }
+      // Indentation before a structural label belongs to the layout, not its wording.
+      if (prefix) replace(starts[i]!, at, prefix);
+      else if (indent) replace(starts[i]!, at + 3, 'By:');
       const rule = /^By:[ \t]*(\{%\s*esign-anchor\s*%\}.*?\{%\s*\/esign-anchor\s*%\})?[ \t]*_+[ \t]*$/u.exec(line);
       if (rule) {
         const anchor = rule[1] ?? '';
         replace(at + 3, at + line.length, anchor + '&#9;&#9;');
+      } else {
+        // Treat the wording as text, including Markdown syntax and HTML entities.
+        // Keep the supported inline anchor intact, including its marker.
+        const blockStart = !first && line.trim() && /^(?:[ \t#>~=-]|\+(?:\s|$)|[0-9]+[.)](?:\s|$))/u.test(line);
+        for (const match of line.matchAll(/\{%\s*esign-anchor\s*%\}.*?\{%\s*\/esign-anchor\s*%\}|[&*_<>\[\]~`]|^./gu)) {
+          const token = match[0];
+          if (token.length !== 1 || (!(blockStart && match.index === 0) && !/[&*_<>\[\]~`]/u.test(token))) continue;
+          const pos = at + match.index!;
+          replace(pos, pos + 1, '&#' + token.charCodeAt(0) + ';', true);
+        }
       }
       // Literal trailing backslashes must not escape the generated hard break.
       let tail = line.length;

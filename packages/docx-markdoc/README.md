@@ -2094,7 +2094,10 @@ such as an unclosed tag, and headings below `###`.
 
   **Signature blocks.** Use one `signature-block` per party. Put each
   tag on its own line and type the lines and blank lines as they should
-  appear. Use `party=""` to continue without repeating the label.
+  appear. Markdown emphasis and HTML entities in the wording stay literal.
+  The block sets the indentation of By, Name, Title, Its and Date labels
+  even if their source lines are indented. Use `party=""` to continue
+  without repeating the label.
 
   ```markdoc
   {% signature-block party="SELLER:" %}
