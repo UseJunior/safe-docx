@@ -68,7 +68,7 @@ behave as before.
 - **GIVEN** the issue's source
 - **WHEN** `lowerCreationMarkdoc`, `lintCreationSource` and `createDocumentFromMarkdoc` run on it
 - **THEN** each SHALL throw a `CreationValidationError`, which is a `DocxMarkdocError`, with the first error found (the HTML on line 10) as its code, message and details, and its three issues in source order without the line suffix
-- **AND** a source with one error SHALL print exactly the one line it printed before
+- **AND** a source with one error unaffected by page-break recovery SHALL print exactly the one line it printed before
 
 #### Scenario: [SDX-MDOC-ALLERR-03] frontmatter body and structure errors are all reported
 - **GIVEN** a source with a misspelt frontmatter key, two bad frontmatter values, a page break with an unsupported attribute, HTML in a list item, an empty fill-in in a centred block, an xref to a bullet item and an xref to a missing id
@@ -87,6 +87,7 @@ behave as before.
 - **GIVEN** an xref with a bad `show` naming a missing id, an xref with a malformed id, an xref to an id on a paragraph, a footnote without an id, a run-in paragraph with a bad level before an article and a section, a `####` heading under heading numbers, a text run with two HTML tags, an empty fill-in alone in a paragraph, a footnote reference inside literal text (with and without its body), HTML before a balanced bracket fill-in, a lone page break, and a frontmatter `footer-align` beside an empty `footer`
 - **WHEN** the creation checks run on each
 - **THEN** each SHALL report exactly one error for its one problem
+- **AND** a lone page break SHALL leave an empty body and report only EMPTY_CREATION_DOCUMENT without a line number
 - **AND** two paragraphs with HTML SHALL report one error each, two bad xrefs in one paragraph SHALL each be reported, an ordinary footnote reference without a body beside the refused one SHALL still be reported, and a bad `header-align` SHALL NOT keep `footer-align`'s need for footer text from being reported
 
 #### Scenario: [SDX-MDOC-ALLERR-06] a frontmatter value later checks depend on stops them and says so

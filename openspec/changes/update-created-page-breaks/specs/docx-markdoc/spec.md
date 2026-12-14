@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Best-effort creation page breaks
-Creation SHALL preserve the text of the following block. Creation and validation SHALL warn at the source line of each dropped break.
+Creation SHALL preserve the text of the following block. For a valid body, creation and validation SHALL warn at the source line of each dropped break.
 
 #### Scenario: [SDX-MDOC-BREAK-01] redundant and trailing breaks are discarded
 - **WHEN** a break precedes a section or follows the last body block
