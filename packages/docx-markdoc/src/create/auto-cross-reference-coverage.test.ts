@@ -592,6 +592,38 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
         expect(runs.map(runStyle), text).not.toContain('CrossReference');
       }
       expect(await pullCreationEdits({ source, base: enabled, edited: enabled.docx, profile })).toMatchObject({ complete: true, diagnostics: [] });
+      const proseEdit = await withDocument(enabled.docx, (edited) => {
+        const [run] = runsWithText(edited, 'See ');
+        childrenNamed(run, 't')[0]!.textContent = 'Consult ';
+      });
+      const pulled = await pullCreationEdits({ source, base: enabled, edited: proseEdit, profile });
+      expect(pulled).toMatchObject({ complete: true, diagnostics: [] });
+      expect(pulled.pulledSource).toContain('Consult Schedule 2.01(a).');
+
+      const containers = agreement(['1. Schedule 2.02', '', '> Schedule 3.02(a)']);
+      const original = await createDocumentFromMarkdoc(containers, { profile: PROFILE });
+      const styledContainers = await createDocumentFromMarkdoc(containers, { profile });
+      expect(original.readback.crossReferences).toHaveLength(2);
+      expect(styledContainers.readback.crossReferences).toEqual(original.readback.crossReferences);
+      expect(styledContainers.readback.crossReferenceRunStyles.map(({ lead }) => lead)).toEqual(['CrossReference', 'CrossReference']);
+
+      for (const anchor of ['Schedule 2.01', 'Section 2.01(a)', '**Schedule\u00A02.01(a)**', 'see\nSchedule 2.01\nfor details']) {
+        const withNote = agreement([
+          `{% ntd id="check" %}${anchor}{% /ntd %}`,
+          '',
+          '{% rationale for="check" visibility="external-facing" %}Confirm the reference.{% /rationale %}',
+        ]);
+        const plain = await createDocumentFromMarkdoc(withNote, { profile: PROFILE });
+        expect(plain.readback.crossReferences, anchor).toHaveLength(1);
+        expect(autoCrossReferencedSource(withNote, profile).warnings, anchor).toEqual([]);
+        const styled = await createDocumentFromMarkdoc(withNote, { profile });
+        expect(styled.readback.crossReferences, anchor).toEqual(plain.readback.crossReferences);
+        expect(styled.readback.comments, anchor).toMatchObject([{ text: anchor.replaceAll('**', '').replaceAll('\n', ' '), referenced: true }]);
+        expect(styled.certificate.checks.notes?.passed, anchor).toBe(true);
+        if (anchor.startsWith('Schedule') || anchor.startsWith('**Schedule')) {
+          expect(styled.readback.crossReferenceRunStyles[0]?.lead, anchor).toBe('CrossReference');
+        }
+      }
       const changedSpace = await readCreatedDocx(await withDocument(enabled.docx, (edited) => {
         childrenNamed(runsWithText(edited, 'sections\u00A0')[0], 't')[0]!.textContent = 'sections ';
       }));

@@ -1,7 +1,7 @@
 import Markdoc, { type Node as MarkdocNode } from '@markdoc/markdoc';
 import { RATIONALE_ATTRIBUTES } from '../markdoc.js';
 import { CreationErrorCollector } from './creation-errors.js';
-import { NOTES_MODES, checkParseErrors, creationError, lineOf, parseCreationFrontmatter, type CreationFrontmatter, type NotesMode } from './validate.js';
+import { NOTES_MODES, checkParseErrors, creationError, crossReferenceLead, crossReferenceTrail, lineOf, parseCreationFrontmatter, type CreationFrontmatter, type NotesMode } from './validate.js';
 
 /**
  * Notes to draft in created documents (#1708).
@@ -118,12 +118,10 @@ export function anchorShownText(anchor: MarkdocNode, shown: readonly string[]): 
   const offsets: number[] = [];
   const visit = (node: MarkdocNode): void => {
     if (node.type === 'tag' && node.tag === 'xref') {
-      if (node.attributes.show !== 'text' && node.attributes.format === 'section') text += 'Section ';
-      else if (node.attributes.number === 'bare' && typeof node.attributes.label === 'string') text += `${node.attributes.label} `;
+      text += crossReferenceLead(node.attributes);
       offsets.push(text.length);
       text += shown[offsets.length - 1] ?? '';
-      // A number reference's suffix (#1824) follows its field.
-      if (node.attributes.show !== 'text' && typeof node.attributes.suffix === 'string') text += node.attributes.suffix;
+      text += crossReferenceTrail(node.attributes);
       return;
     }
     if (node.type === 'text') text += String(node.attributes.content ?? '');

@@ -416,8 +416,8 @@ function inlinesLedByDocument(document: MarkdocNode): Set<MarkdocNode> {
   const textOf = (node: MarkdocNode): string => {
     if (node.type === 'text') return String(node.attributes.content ?? '');
     if (node.type === 'softbreak' || node.type === 'hardbreak') return ' ';
-    // A cross-reference shows its label ("Schedule" in {% xref label="Schedule" number="bare" /%}).
-    if (node.type === 'tag' && node.tag === 'xref') return ` ${String(node.attributes.label ?? '')} `;
+    // A cross-reference can supply the literal label of the document being cited.
+    if (node.type === 'tag' && node.tag === 'xref') return ` ${String(node.attributes.lead ?? node.attributes.label ?? '')} `;
     return node.children.map(textOf).join(BLOCK_TYPES.has(node.type) ? ' ' : '');
   };
   const inlinesOf = (node: MarkdocNode): MarkdocNode[] => (node.type === 'inline' ? [node] : node.children.flatMap(inlinesOf));
@@ -783,10 +783,16 @@ function resolve(number: string, kind: WordKind, targets: readonly AutoTarget[])
 
 const xrefTag = (to: string, attributes = ''): string => `{% xref to="${to}"${attributes} /%}`;
 
-/** A tag alone on a source line, after indentation or quote prefixes, can become a block tag. */
-function isWholeSourceLine(source: string, { start, end }: { start: number; end: number }): boolean {
-  while (source[start - 1] === ' ' || source[start - 1] === '\t' || source[start - 1] === '>') start -= 1;
-  if (start !== 0 && source[start - 1] !== '\n' && source[start - 1] !== '\r') return false;
+/** A tag alone on a source line or in a Markdown block container can become a block tag. */
+function isWholeSourceLine(source: string, { start, end }: { start: number; end: number }, allowListMarkers = false): boolean {
+  let prefixEnd = start;
+  while (source[prefixEnd - 1] === ' ' || source[prefixEnd - 1] === '\t' || source[prefixEnd - 1] === '>') prefixEnd -= 1;
+  if (prefixEnd !== 0 && source[prefixEnd - 1] !== '\n' && source[prefixEnd - 1] !== '\r') {
+    if (!allowListMarkers || !/[*+.)-]/u.test(source[prefixEnd - 1]!)) return false;
+    let lineStart = prefixEnd - 1;
+    while (lineStart > 0 && source[lineStart - 1] !== '\n' && source[lineStart - 1] !== '\r') lineStart -= 1;
+    if (!/^(?:[ \t>]|(?:[*+-]|[0-9]{1,9}[.)])[ \t])*$/u.test(source.slice(lineStart, start))) return false;
+  }
   // Markdoc's block tag rule trims trailing whitespace, including non-ASCII spaces.
   while (end < source.length && source[end] !== '\n' && source[end] !== '\r') {
     if (source[end]!.trim() !== '') return false;
@@ -922,20 +928,21 @@ export function planAutoCrossReferences(references: readonly AutoReferenceText[]
         const trailing = styleAutoLabel && form.end < found.end
           ? sourceSpanOf(scanned, start, found.end)
           : undefined;
-        const styledSpan = trailing ?? (includeLabel ? label : span);
-        const lead = includeLabel ? ` lead="${reference.word}${reference.separator}"` : '';
-        const trail = trailing ? ` suffix="${suffix}"` : '';
-        // Markdoc parses a tag alone on a line as a block; an empty inline tag keeps the
-        // replacement in the original paragraph without adding visible text or formatting.
-        const endsReference = trailing !== undefined || form.end === found.end;
+        const expandedSpan = trailing ?? (includeLabel ? label : span);
+        // A sole tag needs a second inline tag to keep it in the paragraph. Note anchors forbid
+        // literal tags, so keep the original field edit when an expansion would need one there.
         const needsInline = (includeLabel || trailing !== undefined)
-          && ((endsReference && whole(start)) || isWholeSourceLine(scanned.index.source, styledSpan));
-        const inline = needsInline ? '{% literal %}{% /literal %}' : '';
+          && isWholeSourceLine(scanned.index.source, expandedSpan, true);
+        const expand = !needsInline || !scanned.anchors.some(([from, to]) => from <= start && start < to);
+        const styledSpan = expand ? expandedSpan : span;
+        const lead = expand && includeLabel ? ` lead="${reference.word}${reference.separator}"` : '';
+        const trail = expand && trailing ? ` suffix="${suffix}"` : '';
+        const inline = expand && needsInline ? '{% literal %}{% /literal %}' : '';
         const edit = {
           ...styledSpan,
           replacement: inline + xrefTag(target.id, form.attributes + lead + trail),
           ...(line === undefined ? {} : { line }),
-          text: scanned.text.slice(start, trailing ? found.end : form.end),
+          text: scanned.text.slice(expand ? start : form.start, expand && trailing ? found.end : form.end),
           target: target.id,
         };
         edits.push(edit);

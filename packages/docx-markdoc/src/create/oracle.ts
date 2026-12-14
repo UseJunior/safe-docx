@@ -412,7 +412,7 @@ const XREF_CLOSE = '\u0006';
 type ScannedText = {
   text: string;
   footnotes: Array<{ offset: number; id: string }>;
-  xrefs: Array<{ to: string; show: 'number' | 'text'; number: NumberForm; offset: number; length: number; shown: string; fullNumber?: string; sectionPrefix?: true; label?: string; suffix?: string; unstyled?: true }>;
+  xrefs: Array<{ to: string; show: 'number' | 'text'; number: NumberForm; offset: number; length: number; shown: string; fullNumber?: string; sectionPrefix?: true; label?: string; lead?: string; suffix?: string; unstyled?: true }>;
   anchors: Array<{ id: string; start: number; end: number }>;
 };
 
