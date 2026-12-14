@@ -416,8 +416,8 @@ function inlinesLedByDocument(document: MarkdocNode): Set<MarkdocNode> {
   const textOf = (node: MarkdocNode): string => {
     if (node.type === 'text') return String(node.attributes.content ?? '');
     if (node.type === 'softbreak' || node.type === 'hardbreak') return ' ';
-    // A cross-reference shows its label ("Schedule" in {% xref label="Schedule" number="bare" /%}).
-    if (node.type === 'tag' && node.tag === 'xref') return ` ${String(node.attributes.label ?? '')} `;
+    // A cross-reference can supply the literal label of the document being cited.
+    if (node.type === 'tag' && node.tag === 'xref') return ` ${String(node.attributes.lead ?? node.attributes.label ?? '')} `;
     return node.children.map(textOf).join(BLOCK_TYPES.has(node.type) ? ' ' : '');
   };
   const inlinesOf = (node: MarkdocNode): MarkdocNode[] => (node.type === 'inline' ? [node] : node.children.flatMap(inlinesOf));
@@ -783,10 +783,16 @@ function resolve(number: string, kind: WordKind, targets: readonly AutoTarget[])
 
 const xrefTag = (to: string, attributes = ''): string => `{% xref to="${to}"${attributes} /%}`;
 
-/** A tag alone on a source line, after indentation or quote prefixes, can become a block tag. */
-function isWholeSourceLine(source: string, { start, end }: { start: number; end: number }): boolean {
-  while (source[start - 1] === ' ' || source[start - 1] === '\t' || source[start - 1] === '>') start -= 1;
-  if (start !== 0 && source[start - 1] !== '\n' && source[start - 1] !== '\r') return false;
+/** A tag alone on a source line or in a Markdown block container can become a block tag. */
+function isWholeSourceLine(source: string, { start, end }: { start: number; end: number }, allowListMarkers = false): boolean {
+  let prefixEnd = start;
+  while (source[prefixEnd - 1] === ' ' || source[prefixEnd - 1] === '\t' || source[prefixEnd - 1] === '>') prefixEnd -= 1;
+  if (prefixEnd !== 0 && source[prefixEnd - 1] !== '\n' && source[prefixEnd - 1] !== '\r') {
+    if (!allowListMarkers || !/[*+.)-]/u.test(source[prefixEnd - 1]!)) return false;
+    let lineStart = prefixEnd - 1;
+    while (lineStart > 0 && source[lineStart - 1] !== '\n' && source[lineStart - 1] !== '\r') lineStart -= 1;
+    if (!/^(?:[ \t>]|(?:[*+-]|[0-9]{1,9}[.)])[ \t])*$/u.test(source.slice(lineStart, start))) return false;
+  }
   // Markdoc's block tag rule trims trailing whitespace, including non-ASCII spaces.
   while (end < source.length && source[end] !== '\n' && source[end] !== '\r') {
     if (source[end]!.trim() !== '') return false;
@@ -825,7 +831,7 @@ function partialListWarnings(reference: AutoReferenceText, targets: readonly Aut
  * targets the lowering computed (the numbers each REF field's cached result
  * shows), and word a warning for each reference left as text.
  */
-export function planAutoCrossReferences(references: readonly AutoReferenceText[], targets: readonly AutoTarget[]): AutoCrossReferencePlan {
+export function planAutoCrossReferences(references: readonly AutoReferenceText[], targets: readonly AutoTarget[], styleAutoLabel = false): AutoCrossReferencePlan {
   const edits: AutoCrossReferenceEdit[] = [];
   const warnings: AutoCrossReferenceWarning[] = [];
   const partialLists = new Map<AutoCrossReferenceEdit, BareCrossReference[]>();
@@ -891,8 +897,8 @@ export function planAutoCrossReferences(references: readonly AutoReferenceText[]
       const suffix = found.number.slice(prefix.length);
       const whole = (start: number) => /^[\s\p{Zs}]*$/u.test(scanned.text.slice(0, start)) && /^[\s\p{Zs}]*$/u.test(scanned.text.slice(found.end));
       const forms = fields.flatMap(({ start, attributes }) => [
-        ...(suffix === '' || whole(start) ? [] : [{ start, end: found.end, tag: xrefTag(target.id, `${attributes} suffix="${suffix}"`) }]),
-        { start, end: prefixEnd, tag: xrefTag(target.id, attributes) },
+        ...(suffix === '' || whole(start) ? [] : [{ start, end: found.end, attributes: `${attributes} suffix="${suffix}"` }]),
+        { start, end: prefixEnd, attributes },
       ]);
       if (forms.length === 0) {
         warn(AUTO_XREF_UNLINKED_CODE, `it names {% #${target.id} %}, whose reference reads "${target.full}", not the typed number.`, [target.id]);
@@ -912,13 +918,39 @@ export function planAutoCrossReferences(references: readonly AutoReferenceText[]
         if (!span) continue;
         // Two references never share source text; one that would is left as text rather than guessed at.
         if (span.start < regionEnd) continue;
-        const edit = { ...span, replacement: form.tag, ...(line === undefined ? {} : { line }), text: scanned.text.slice(form.start, form.end), target: target.id };
+        // Keep the selected field's number form. Extend only a contiguous edit so that any
+        // surrounding markup still applies to the same text.
+        const label = styleAutoLabel && first && form.start === found.start
+          ? sourceSpanOf(scanned, reference.wordStart, form.end)
+          : undefined;
+        const includeLabel = label !== undefined && label.start >= regionEnd;
+        const start = includeLabel ? reference.wordStart : form.start;
+        const trailing = styleAutoLabel && form.end < found.end
+          ? sourceSpanOf(scanned, start, found.end)
+          : undefined;
+        const expandedSpan = trailing ?? (includeLabel ? label : span);
+        // A sole tag needs a second inline tag to keep it in the paragraph. Note anchors forbid
+        // literal tags, so keep the original field edit when an expansion would need one there.
+        const needsInline = (includeLabel || trailing !== undefined)
+          && isWholeSourceLine(scanned.index.source, expandedSpan, true);
+        const expand = !needsInline || !scanned.anchors.some(([from, to]) => from <= start && start < to);
+        const styledSpan = expand ? expandedSpan : span;
+        const lead = expand && includeLabel ? ` lead="${reference.word}${reference.separator}"` : '';
+        const trail = expand && trailing ? ` suffix="${suffix}"` : '';
+        const inline = expand && needsInline ? '{% literal %}{% /literal %}' : '';
+        const edit = {
+          ...styledSpan,
+          replacement: inline + xrefTag(target.id, form.attributes + lead + trail),
+          ...(line === undefined ? {} : { line }),
+          text: scanned.text.slice(expand ? start : form.start, expand && trailing ? found.end : form.end),
+          target: target.id,
+        };
         edits.push(edit);
         if (first && reference.contextSkipped) {
           const partial = partialListWarnings(reference, targets);
           if (partial.length > 0) partialLists.set(edit, partial);
         }
-        regionEnd = span.end;
+        regionEnd = styledSpan.end;
         return;
       }
       warn(AUTO_XREF_UNLINKED_CODE, `it is the number of {% #${target.id} %}, but formatting, a line break, a character escape or an HTML entity splits it in the source, so create cannot put a field in its place; use {% xref to="${target.id}" /%}.`, [target.id]);

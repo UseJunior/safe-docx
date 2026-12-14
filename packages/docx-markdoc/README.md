@@ -2435,12 +2435,27 @@ takes it, in the body and in footnotes:
 }
 ```
 
-Both keys are optional: `{"crossReference": {}}` writes a character style
+All keys are optional: `{"crossReference": {}}` writes a character style
 named "Cross Reference" (style ID `CrossReference`) with a single
 underline. `"underline": "none"` writes the style with no run properties:
 the references still carry it, so a reader can restyle them all at once in
 Word. `styleName` follows the name rules of named paragraph styles and may
 not be the name or ID of one of them, apart from case and spaces.
+
+With frontmatter `auto-xref: true`, set
+`"crossReference": { "styleAutoLabel": true }` to style the whole linked
+citation, for example “Schedule 1.01(a)”, including the typed space or
+nonbreaking space after the word. A shared plural label is styled with the
+first number if that number links. Commas, conjunctions and final punctuation retain their
+original formatting. Field instructions and visible text stay the same.
+The option defaults to `false`. If markup splits the label or suffix from
+the number, the automatic rewrite preserves that markup.
+
+The automatic rewrite can represent the literal label and its separator as
+`lead="Schedule "` on a full or bare number xref. This attribute takes a
+Section, Article or Schedule word (singular or plural) and one trailing
+space or nonbreaking space. It cannot be combined with `label`, `format`
+or `style`.
 
 The style goes on every run of each number reference's REF field (begin,
 instruction, separator, result and end) as `w:rStyle`, and on the
