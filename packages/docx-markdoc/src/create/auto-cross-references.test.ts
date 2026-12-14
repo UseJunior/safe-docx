@@ -383,6 +383,53 @@ describe('Traceability: auto-xref links plain-text references at build time', ()
     },
   );
 
+  test.openspec('[SDX-MDOC-AUTOXREF-13] an opt-in warning identifies a conservatively skipped list member')(
+    'Scenario: an opt-in warning identifies a conservatively skipped list member',
+    async () => {
+      const source = [
+        '---', 'heading-numbers: legal', 'auto-xref: true', '---', '',
+        '# Sample Agreement', '', '## ARTICLE I — Terms', '',
+        '### Section 1.01 Orders.', '', 'Orders apply.', '',
+        '### Section 1.02 Returns.', '',
+        'Under Section 1.01 or', '1.02, as the case may be.', '',
+      ].join('\n');
+      const supply = source.replace('— Terms', '— Supply');
+      const external = source.replace(', as the case may be', ' of the Credit Agreement');
+      const unmatched = source.replace('1.02, as', '1.03, as');
+      const value = source.replace('1.02, as the case may be.', '1.02 percent.');
+      const explicit = source.replace('1.02, as', '{% xref to="s-1-02" number="bare" /%}, as');
+      expect(autoCrossReferenceEdits(source).map(({ text }) => text)).toEqual(['Section 1.01']);
+      expect(autoCrossReferenceEdits(supply).map(({ text }) => text)).toEqual(['Section 1.01', '1.02']);
+      expect(autoCrossReferenceEdits(external)).toEqual([]);
+      expect(lowerCreationMarkdoc(source).bareReferences).toEqual([]);
+      expect(autoCrossReferencedSource(source).warnings).toEqual([]);
+
+      const directory = await mkdtemp(path.join(tmpdir(), 'auto-xref-'));
+      directories.push(directory);
+      const filename = path.join(directory, 'source.mdoc');
+      await writeFile(filename, source);
+      expect((await lintCreationSource(filename)).warnings).toBeUndefined();
+      const suggestion = '{% xref to="s-1-02" number="bare" /%}';
+      expect((await lintCreationSource(filename, { warnOnBareXref: true })).warnings).toEqual([{
+        code: 'XREF_BARE_TEXT',
+        line: 17,
+        text: '1.02',
+        targets: ['s-1-02'],
+        suggestion,
+        message: expect.stringContaining('surrounding text may name another document'),
+      }]);
+      await expect(lintCreationSource(filename, { failOnBareXref: true })).rejects.toMatchObject({ code: 'XREF_BARE_TEXT' });
+      for (const control of [supply, unmatched, value, explicit]) {
+        const lowering = lowerCreationMarkdoc(control, undefined, {}, { scanBareReferences: true });
+        expect(lowering.bareReferences).toEqual([]);
+        expect(lowering.autoCrossReferences).toEqual([]);
+      }
+      const externalLowering = lowerCreationMarkdoc(external, undefined, {}, { scanBareReferences: true });
+      expect(externalLowering.bareReferences.map(({ text }) => text)).toEqual(['Section 1.01']);
+      expect(externalLowering.autoCrossReferences).toEqual([]);
+    },
+  );
+
   test.openspec('[SDX-MDOC-AUTOXREF-06] a reference auto-xref linked is not reported by the bare-reference scan')(
     'Scenario: a reference auto-xref linked is not reported by the bare-reference scan',
     async () => {

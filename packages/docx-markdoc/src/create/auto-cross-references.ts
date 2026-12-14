@@ -1,5 +1,6 @@
 import type { Node as MarkdocNode } from '@markdoc/markdoc';
 import {
+  BARE_XREF_CODE,
   OPAQUE_TAGS,
   XREF_HOSTILE_PLACES,
   assembleInline,
@@ -8,6 +9,7 @@ import {
   placeOfSpan,
   sourceSpanOf,
   walkScannedInlines,
+  type BareCrossReference,
   type ReferenceScanOptions,
   type ScannedInline,
   type XrefHostilePlace,
@@ -78,7 +80,12 @@ export type AutoTarget = { id: string; full: string; bare?: string; kind: 'headi
 /** One source edit: `[start, end)` of the source replaced by an xref tag. */
 export type AutoCrossReferenceEdit = { start: number; end: number; replacement: string; line?: number; text: string; target: string };
 
-export type AutoCrossReferencePlan = { edits: AutoCrossReferenceEdit[]; warnings: AutoCrossReferenceWarning[] };
+export type AutoCrossReferencePlan = {
+  edits: AutoCrossReferenceEdit[];
+  warnings: AutoCrossReferenceWarning[];
+  /** Bare-reference diagnostics keyed by the first edit that must survive for the list to be partly linked. */
+  partialLists: Map<AutoCrossReferenceEdit, BareCrossReference[]>;
+};
 
 type WordKind = 'section' | 'article' | 'schedule';
 type FoundNumber = { number: string; start: number; end: number; always: boolean };
@@ -93,6 +100,8 @@ export type AutoReferenceText = {
   /** The space or no-break space after the word. */
   separator: string;
   numbers: FoundNumber[];
+  /** Otherwise eligible continuations suppressed by the surrounding document context. */
+  contextSkipped?: FoundNumber[];
   /** The end of the reference: its last number, or after a singular word the last number of a list that follows. */
   end: number;
   /** Followed by "of" and a document other than this one. */
@@ -502,7 +511,7 @@ function readNumber(text: string, at: number, kind: WordKind): FoundNumber | und
 }
 
 /** The plain-text references `auto-xref` may link in a parsed creation source, in document order. */
-export function findAutoReferenceText(document: MarkdocNode, source: string, options: ReferenceScanOptions = {}): AutoReferenceText[] {
+export function findAutoReferenceText(document: MarkdocNode, source: string, options: ReferenceScanOptions & { scanBareReferences?: boolean } = {}): AutoReferenceText[] {
   const found: AutoReferenceText[] = [];
   const index = indexScannedSource(source);
   const ledByDocument = inlinesLedByDocument(document);
@@ -623,6 +632,9 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
         recordSpan(at, end);
         last = member;
       }
+      const contextSkipped = options.scanBareReferences && !plural && baseReading && kind !== 'schedule' && coordinated > 1
+        ? numbers.slice(1, coordinated)
+        : undefined;
       if (!plural) numbers.splice(baseReading ? 1 : coordinated);
       let otherDocument = namesOtherDocument(text, end, !baseReading);
       if (within) {
@@ -663,6 +675,7 @@ export function findAutoReferenceText(document: MarkdocNode, source: string, opt
         wordStart: match.index,
         separator: match[0].slice(-1),
         numbers,
+        ...(contextSkipped ? { contextSkipped } : {}),
         end: ownEnd ?? end,
         otherDocument,
         ...(line === undefined ? {} : { line }),
@@ -701,7 +714,7 @@ function setAsideTexts(node: MarkdocNode): string[] {
  * 2.02."), may be a value there too, so the numbers after the first stay text.
  */
 function keepRepeatedValuesText(regions: ReadonlyArray<{ references: AutoReferenceText[]; text: string; spans?: Map<number, number> }>): void {
-  if (!regions.some(({ references }) => references.some((reference) => !reference.plural && reference.numbers.length > 1))) return;
+  if (!regions.some(({ references }) => references.some((reference) => !reference.plural && (reference.numbers.length > 1 || reference.contextSkipped)))) return;
   // A figure of one dot is compared by value ("2.020" is 2.02).
   const figure = (number: string): string => {
     const bare = number.replace(/\(.*$/su, '');
@@ -729,8 +742,12 @@ function keepRepeatedValuesText(regions: ReadonlyArray<{ references: AutoReferen
   }
   for (const { references } of regions) {
     for (const reference of references) {
-      if (reference.plural || reference.numbers.length < 2) continue;
-      if (reference.numbers.slice(1).some(({ number }) => loose.has(figure(number)))) reference.numbers.splice(1);
+      if (reference.plural) continue;
+      const continuation = reference.contextSkipped ?? reference.numbers.slice(1);
+      if (continuation.some(({ number }) => loose.has(figure(number)))) {
+        reference.numbers.splice(1);
+        delete reference.contextSkipped;
+      }
     }
   }
 }
@@ -766,6 +783,24 @@ function resolve(number: string, kind: WordKind, targets: readonly AutoTarget[])
 
 const xrefTag = (to: string, attributes = ''): string => `{% xref to="${to}"${attributes} /%}`;
 
+function partialListWarnings(reference: AutoReferenceText, targets: readonly AutoTarget[]): BareCrossReference[] {
+  return (reference.contextSkipped ?? []).flatMap((found) => {
+    const resolution = resolve(found.number, reference.kind, targets);
+    if (!resolution || 'ambiguous' in resolution || resolution.target.bare !== found.number) return [];
+    const { id } = resolution.target;
+    const line = lineOfOffset(reference.scanned, found.start);
+    const suggestion = xrefTag(id, ' number="bare"');
+    return [{
+      code: BARE_XREF_CODE,
+      message: `"${found.number}" follows an auto-linked ${reference.word} number and stays plain text because the surrounding text may name another document. If it refers to the local heading, replace it with ${suggestion} to keep it current when headings are renumbered.`,
+      ...(line === undefined ? {} : { line }),
+      text: found.number,
+      targets: [id],
+      suggestion,
+    }];
+  });
+}
+
 /**
  * Turn the found references into source edits, against the numbered
  * targets the lowering computed (the numbers each REF field's cached result
@@ -774,6 +809,7 @@ const xrefTag = (to: string, attributes = ''): string => `{% xref to="${to}"${at
 export function planAutoCrossReferences(references: readonly AutoReferenceText[], targets: readonly AutoTarget[]): AutoCrossReferencePlan {
   const edits: AutoCrossReferenceEdit[] = [];
   const warnings: AutoCrossReferenceWarning[] = [];
+  const partialLists = new Map<AutoCrossReferenceEdit, BareCrossReference[]>();
   // Where the last edit of the text region ends. The numbers are planned in the order their text starts, region by
   // region, so an edit that starts before it would overlap one already planned, and is not made. A reference inside a
   // parenthetical is found after the list around it ("Sections 2.01 (subject to Section 1.01) and 2.02", #1824), so
@@ -857,14 +893,19 @@ export function planAutoCrossReferences(references: readonly AutoReferenceText[]
         if (!span) continue;
         // Two references never share source text; one that would is left as text rather than guessed at.
         if (span.start < regionEnd) continue;
-        edits.push({ ...span, replacement: form.tag, ...(line === undefined ? {} : { line }), text: scanned.text.slice(form.start, form.end), target: target.id });
+        const edit = { ...span, replacement: form.tag, ...(line === undefined ? {} : { line }), text: scanned.text.slice(form.start, form.end), target: target.id };
+        edits.push(edit);
+        if (first && reference.contextSkipped) {
+          const partial = partialListWarnings(reference, targets);
+          if (partial.length > 0) partialLists.set(edit, partial);
+        }
         regionEnd = span.end;
         return;
       }
       warn(AUTO_XREF_UNLINKED_CODE, `it is the number of {% #${target.id} %}, but formatting, a line break, a character escape or an HTML entity splits it in the source, so create cannot put a field in its place; use {% xref to="${target.id}" /%}.`, [target.id]);
     })();
   }
-  return { edits, warnings };
+  return { edits, warnings, partialLists };
 }
 
 /**
