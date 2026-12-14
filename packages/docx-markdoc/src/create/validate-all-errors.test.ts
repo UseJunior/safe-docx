@@ -139,7 +139,7 @@ describe('creation validation reports every error in one run', () => {
         '',
         '{% page-break /%}',
         '',
-        '{% page-break /%}',
+        '{% page-break extra=true /%}',
         '',
         '- one {% #bullet-one %}',
         '- two <i>',
@@ -156,7 +156,7 @@ describe('creation validation reports every error in one run', () => {
         ['UNSUPPORTED_CREATION_FRONTMATTER', undefined],
         ['UNSUPPORTED_CREATION_FRONTMATTER', 3],
         ['UNSUPPORTED_CREATION_FRONTMATTER', 4],
-        ['DUPLICATE_PAGE_BREAK', 10],
+        ['UNSUPPORTED_CREATION_ATTRIBUTE', 10],
         ['UNSUPPORTED_HTML', 13],
         ['INVALID_FILL_IN', 16],
         ['XREF_TARGET_NOT_NUMBERED', 18],
@@ -171,7 +171,7 @@ describe('creation validation reports every error in one run', () => {
       // The CLI prints each issue on its line, then the note.
       const printed = lines(formatCliError(error, false));
       expect(printed).toHaveLength(9);
-      expect(printed[3]).toMatch(/^ERROR DUPLICATE_PAGE_BREAK: Two consecutive \{% page-break \/%\} tags\. \(line 10\)$/u);
+      expect(printed[3]).toContain('ERROR UNSUPPORTED_CREATION_ATTRIBUTE');
       expect(printed[8]).toMatch(/^NOTE CREATION_CHECKS_NOT_RUN: fill-ins could not be read/u);
 
       // parseCreationFrontmatter, part of the library API, throws every bad line too.
@@ -254,8 +254,8 @@ describe('creation validation reports every error in one run', () => {
         .toEqual([['INVALID_FOOTNOTE', 3]]);
       // A bracket count missing a failed text run judges no later bracket: one HTML error, no unmatched ']'.
       expect(codes(loweringError('---\nfill-ins: brackets\n---\n# A\n\n<b> [**label**]\n'))).toEqual([['UNSUPPORTED_HTML', 6]]);
-      // A lone page break is one problem: dangling, not also an empty document.
-      expect(codes(loweringError('{% page-break /%}\n'))).toEqual([['DANGLING_PAGE_BREAK', 1]]);
+      // Dropping a lone page break leaves an empty document.
+      expect(codes(loweringError('{% page-break /%}\n'))).toEqual([['EMPTY_CREATION_DOCUMENT', undefined]]);
       expect(codes(loweringError(''))).toEqual([['EMPTY_CREATION_DOCUMENT', undefined]]);
       // A page break the grammar refused is not also read as a dangling one.
       expect(codes(loweringError('{% page-break extra=true /%}\n'))).toEqual([['UNSUPPORTED_CREATION_ATTRIBUTE', 1]]);
@@ -285,9 +285,9 @@ describe('creation validation reports every error in one run', () => {
       const deferred = loweringError(`${literal}\nSome <b>bold</b>.\n`);
       expect(codes(deferred).map(([code]) => code)).toEqual(['DUPLICATE_ID', 'DUPLICATE_ID', 'UNSUPPORTED_HTML']);
       expect(deferred!.notRun.map((entry) => entry.message)).toEqual([expect.stringMatching(/literal number/u)]);
-      // A redundant break before a section and an empty section are two problems: fixing either leaves the other.
-      expect(codes(loweringError('{% page-break /%}\n\n{% section /%}\n\nBody.\n'))).toEqual([['PAGE_BREAK_BEFORE_SECTION', 3], ['EMPTY_CREATION_SECTION', 3]]);
-      expect(codes(loweringError('Body.\n\n{% section /%}\n\n{% page-break /%}\n\n{% section /%}\n\nNext.\n'))).toEqual([['PAGE_BREAK_BEFORE_SECTION', 7], ['EMPTY_CREATION_SECTION', 7]]);
+      // A discarded break cannot fill an empty section.
+      expect(codes(loweringError('{% page-break /%}\n\n{% section /%}\n\nBody.\n'))).toEqual([['EMPTY_CREATION_SECTION', 3]]);
+      expect(codes(loweringError('Body.\n\n{% section /%}\n\n{% page-break /%}\n\n{% section /%}\n\nNext.\n'))).toEqual([['EMPTY_CREATION_SECTION', 7]]);
       // A frontmatter footer that failed is not reported again as missing by footer-align.
       expect(codes(loweringError('---\nfooter:\nfooter-align: left\n---\n# A\n'))).toEqual([['UNSUPPORTED_CREATION_FRONTMATTER', 2]]);
       // A running-text rule is skipped only for the keys it reads: a bad header-align leaves footer-align's need checked.

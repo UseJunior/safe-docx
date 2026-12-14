@@ -69,7 +69,7 @@ behave as before.
 - **AND** a source with one error SHALL print exactly the one line it printed before
 
 #### Scenario: [SDX-MDOC-ALLERR-03] frontmatter body and structure errors are all reported
-- **GIVEN** a source with a misspelt frontmatter key, two bad frontmatter values, two consecutive page breaks, HTML in a list item, an empty fill-in in a centred block, an xref to a bullet item and an xref to a missing id
+- **GIVEN** a source with a misspelt frontmatter key, two bad frontmatter values, a page break with an unsupported attribute, HTML in a list item, an empty fill-in in a centred block, an xref to a bullet item and an xref to a missing id
 - **WHEN** its creation checks run
 - **THEN** every one SHALL be reported, the frontmatter lines first in their order, then the rest by line
 - **AND** a `NOTE CREATION_CHECKS_NOT_RUN` line SHALL say the bracket fill-ins were not checked
