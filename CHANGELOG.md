@@ -1,6 +1,21 @@
 # Changelog
 
-## Unreleased
+## 0.28.0
+
+- With `auto-xref: true`, `--warn-on-bare-xref` now flags a skipped
+  local number in a partially linked list when the context could refer to
+  another document. It gives the line and a safe explicit bare reference.
+  `--fail-on-bare-xref` also catches these cases. (#1860)
+- Set `crossReference.styleAutoLabel` to `true` in a creation style profile
+  to extend the character style to the automatic label and its space,
+  including a nonbreaking space. The live field keeps its original target
+  and trailing punctuation stays plain. (#1861)
+- Opening and saving a document keeps distinct revision IDs for adjacent
+  edits by the same reviewer, so selecting a revision still picks the
+  intended change. Tracked saves preserve proofing markers and run boundaries
+  in untouched body blocks. Valid table row insertion and deletion markers
+  no longer trigger empty-change warnings. (#1853, #1854, #1855)
+
 
 - `docx-markdoc create` accepts `{% signature-block party="SELLER:" %}`
   (#1842). Each block keeps its blank lines, wraps at the signature column
