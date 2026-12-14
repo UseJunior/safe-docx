@@ -1052,7 +1052,14 @@ word checks hold the fields to the source as for a hand-written xref.
 - **Not linked, no warning.** Everything `--warn-on-bare-xref` does not match:
   `Section 409A`, `Section 1.704-1(b)(2)`, ranges (`Sections 1.01–1.03`).
 - **With `--warn-on-bare-xref`.** A reference auto-xref linked is no longer
-  plain text, so it is not reported; one it left as text still is.
+  plain text, so it is not reported. If the first number of a singular list
+  links but possible external-document context keeps a later number as text,
+  the scan reports a later number that matches a local heading, with its
+  source line. To confirm the local target, replace that number with the
+  suggested bare tag, for example `{% xref to="s-1-02" number="bare" /%}`.
+  An explicitly external list such as "Section 1.01 or 1.02 of the Credit
+  Agreement" stays text without a partial-list warning. `--fail-on-bare-xref` treats the
+  same diagnostic as an error.
 - **Formatting.** A clause suffix with no target of its own (`(a)` in
   `Section 2.01(a)`) is the xref's `suffix`, written just after the field in
   the cross-reference style, so the reference reads as one (#1824). Where
