@@ -825,7 +825,7 @@ function partialListWarnings(reference: AutoReferenceText, targets: readonly Aut
  * targets the lowering computed (the numbers each REF field's cached result
  * shows), and word a warning for each reference left as text.
  */
-export function planAutoCrossReferences(references: readonly AutoReferenceText[], targets: readonly AutoTarget[]): AutoCrossReferencePlan {
+export function planAutoCrossReferences(references: readonly AutoReferenceText[], targets: readonly AutoTarget[], styleAutoLabel = false): AutoCrossReferencePlan {
   const edits: AutoCrossReferenceEdit[] = [];
   const warnings: AutoCrossReferenceWarning[] = [];
   const partialLists = new Map<AutoCrossReferenceEdit, BareCrossReference[]>();
@@ -891,8 +891,8 @@ export function planAutoCrossReferences(references: readonly AutoReferenceText[]
       const suffix = found.number.slice(prefix.length);
       const whole = (start: number) => /^[\s\p{Zs}]*$/u.test(scanned.text.slice(0, start)) && /^[\s\p{Zs}]*$/u.test(scanned.text.slice(found.end));
       const forms = fields.flatMap(({ start, attributes }) => [
-        ...(suffix === '' || whole(start) ? [] : [{ start, end: found.end, tag: xrefTag(target.id, `${attributes} suffix="${suffix}"`) }]),
-        { start, end: prefixEnd, tag: xrefTag(target.id, attributes) },
+        ...(suffix === '' || whole(start) ? [] : [{ start, end: found.end, attributes: `${attributes} suffix="${suffix}"` }]),
+        { start, end: prefixEnd, attributes },
       ]);
       if (forms.length === 0) {
         warn(AUTO_XREF_UNLINKED_CODE, `it names {% #${target.id} %}, whose reference reads "${target.full}", not the typed number.`, [target.id]);
@@ -912,13 +912,38 @@ export function planAutoCrossReferences(references: readonly AutoReferenceText[]
         if (!span) continue;
         // Two references never share source text; one that would is left as text rather than guessed at.
         if (span.start < regionEnd) continue;
-        const edit = { ...span, replacement: form.tag, ...(line === undefined ? {} : { line }), text: scanned.text.slice(form.start, form.end), target: target.id };
+        // Keep the selected field's number form. Extend only a contiguous edit so that any
+        // surrounding markup still applies to the same text.
+        const label = styleAutoLabel && first && form.start === found.start
+          ? sourceSpanOf(scanned, reference.wordStart, form.end)
+          : undefined;
+        const includeLabel = label !== undefined && label.start >= regionEnd;
+        const start = includeLabel ? reference.wordStart : form.start;
+        const trailing = styleAutoLabel && form.end < found.end
+          ? sourceSpanOf(scanned, start, found.end)
+          : undefined;
+        const styledSpan = trailing ?? (includeLabel ? label : span);
+        const lead = includeLabel ? ` lead="${reference.word}${reference.separator}"` : '';
+        const trail = trailing ? ` suffix="${suffix}"` : '';
+        // Markdoc parses a tag alone on a line as a block; an empty inline tag keeps the
+        // replacement in the original paragraph without adding visible text or formatting.
+        const endsReference = trailing !== undefined || form.end === found.end;
+        const needsInline = (includeLabel || trailing !== undefined)
+          && ((endsReference && whole(start)) || isWholeSourceLine(scanned.index.source, styledSpan));
+        const inline = needsInline ? '{% literal %}{% /literal %}' : '';
+        const edit = {
+          ...styledSpan,
+          replacement: inline + xrefTag(target.id, form.attributes + lead + trail),
+          ...(line === undefined ? {} : { line }),
+          text: scanned.text.slice(start, trailing ? found.end : form.end),
+          target: target.id,
+        };
         edits.push(edit);
         if (first && reference.contextSkipped) {
           const partial = partialListWarnings(reference, targets);
           if (partial.length > 0) partialLists.set(edit, partial);
         }
-        regionEnd = span.end;
+        regionEnd = styledSpan.end;
         return;
       }
       warn(AUTO_XREF_UNLINKED_CODE, `it is the number of {% #${target.id} %}, but formatting, a line break, a character escape or an HTML entity splits it in the source, so create cannot put a field in its place; use {% xref to="${target.id}" /%}.`, [target.id]);

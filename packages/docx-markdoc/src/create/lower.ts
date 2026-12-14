@@ -1296,7 +1296,7 @@ function lowerSource(rawSource: string, profileInput: unknown, notesOptions: Cre
     ...(text.bare === undefined ? {} : { bare: text.bare }),
     kind: text.bare !== undefined ? 'heading' as const : text.numId?.startsWith(RUN_IN_NUM_ID_PREFIX) ? 'run-in' as const : 'list' as const,
   }]));
-  const plan = autoText === undefined ? undefined : planAutoCrossReferences(autoText, autoTargets);
+  const plan = autoText === undefined ? undefined : planAutoCrossReferences(autoText, autoTargets, profile.crossReference?.styleAutoLabel);
   const toc = fillTableOfContents(specSections, theme, references, tocPageNumbers, options.tableOfContentsPages);
   if (toc) {
     // The entry that rendered the placeholder holds its paragraphs too, for `paragraphEntries`.

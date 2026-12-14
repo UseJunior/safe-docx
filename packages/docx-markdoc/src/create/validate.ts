@@ -330,7 +330,7 @@ export const CREATION_INLINE_TAGS: Record<string, ReadonlySet<string>> = {
   i: new Set(),
   'esign-anchor': new Set(),
   fnref: new Set(['id']),
-  xref: new Set(['to', 'show', 'number', 'format', 'style', 'label', 'suffix']),
+  xref: new Set(['to', 'show', 'number', 'format', 'style', 'label', 'suffix', 'lead']),
   tc: new Set(['level']),
   ntd: new Set(['id']),
 };
@@ -368,14 +368,16 @@ const XREF_LABEL_UNSHOWABLE = /[\u0000-\u001F\u007F-\u009F\u2028\u2029\uFFFE\uFF
 /**
  * The text a number `{% xref /%}` writes just before its field, in the
  * field's character style, so updating the field never removes it: "Section "
- * for `format="section"`, or its `label` and one space ("Sections 1.01",
- * #1780). Empty for a text reference and for one with neither. Every walker
+ * for `format="section"`, its `label` and one space ("Sections 1.01",
+ * #1780), or its `lead` with the typed space. Empty for a text reference and
+ * for one without a prefix. Every walker
  * that rebuilds what a reference shows (the lowering's theme, the round-trip
  * oracle, the notes check, pull's source map) reads it from here.
  */
 export function crossReferenceLead(attributes: Readonly<Record<string, unknown>>): string {
   if (attributes.show === 'text') return '';
   if (attributes.format === 'section') return 'Section ';
+  if (typeof attributes.lead === 'string') return attributes.lead;
   return typeof attributes.label === 'string' && attributes.label !== '' ? `${attributes.label} ` : '';
 }
 /**
@@ -1123,7 +1125,7 @@ function checkCrossReferenceTag(node: MarkdocNode, line: number | undefined, ins
 function checkCrossReferenceTagOptions(node: MarkdocNode, line: number | undefined, inside: 'literal' | 'fill' | null, formatted: boolean): void {
   if (node.children.length > 0) creationError('INVALID_CROSS_REFERENCE', '{% xref /%} is self-closing; its text is the target\'s number.', node, line);
   if (inside) creationError('INVALID_CROSS_REFERENCE', `{% xref /%} cannot appear inside {% ${inside} %}.`, node, line);
-  const { to, show, number, format, style, label, suffix } = node.attributes;
+  const { to, show, number, format, style, label, suffix, lead } = node.attributes;
   if (typeof to !== 'string' || !TARGET_ID_RE.test(to)) {
     creationError('INVALID_CROSS_REFERENCE', `{% xref /%} needs to="…" naming a kebab-case id, such as to="purchase-price-adjustment"; got ${JSON.stringify(to ?? null)}.`, node, line);
   }
@@ -1160,6 +1162,10 @@ function checkCrossReferenceTagOptions(node: MarkdocNode, line: number | undefin
   }
   if (label !== undefined) checkCrossReferenceLabel(node, line, label);
   if (suffix !== undefined) checkCrossReferenceSuffix(node, line, suffix);
+  if (lead !== undefined && (typeof lead !== 'string' || !/^(?:sections?|articles?|schedules?)[ \u00A0]$/iu.test(lead)
+    || show === 'text' || number === 'relative' || number === 'paragraph' || label !== undefined || format !== undefined || style !== undefined)) {
+    creationError('INVALID_CROSS_REFERENCE', '{% xref lead="…" /%} needs a reference word and its trailing space, without label, format or style, on a full or bare number reference.', node, line);
+  }
 }
 
 /**

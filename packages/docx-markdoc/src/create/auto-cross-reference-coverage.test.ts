@@ -546,6 +546,60 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
     },
   );
 
+  test.openspec('[SDX-MDOC-AUTOXREF-14] a profile styles the exact automatic reference label, space, number and suffix')(
+    'Scenario: a profile styles the exact automatic reference label, space, number and suffix',
+    async () => {
+      const source = agreement([
+        'See Schedule 2.01(a).',
+        '',
+        'See sections\u00A02.01(b), 2.02 and 3.01(c).',
+        '',
+        'See Section 2.01 and article\u00A0III; see {% xref to="s-3-02" style="none" /%}.',
+        '',
+        'See Sections 2.01 and 2.02 of the Credit Agreement.',
+        '',
+        'Schedule\u00A02.01(a)',
+        '',
+        'Schedule 2.02',
+        '',
+        'See *Schedule* 3.01(a).',
+        '',
+        '- Schedule\u00A03.02',
+      ]);
+      const profile = { crossReference: { styleAutoLabel: true } };
+      const enabled = await createDocumentFromMarkdoc(source, { profile });
+      expect(enabled.certificate.passed).toBe(true);
+      const baseline = await createDocumentFromMarkdoc(source, { profile: PROFILE });
+      const disabled = await createDocumentFromMarkdoc(source, { profile: { crossReference: { styleAutoLabel: false } } });
+      expect(enabled.readback.paragraphs).toEqual(baseline.readback.paragraphs);
+      expect(enabled.readback.crossReferences).toEqual(baseline.readback.crossReferences);
+      expect(disabled.readback.crossReferenceRunStyles).toEqual(baseline.readback.crossReferenceRunStyles);
+      expect(enabled.certificate.checks.crossReferenceStyles?.passed).toBe(true);
+      expect(enabled.readback.crossReferences?.map(({ text }) => text)).toEqual([
+        '2.01', '2.01', '2.02', '3.01', 'Section 2.01', 'III', 'Section 3.02', '2.01', '2.02', '3.01', '3.02',
+      ]);
+      const document = parseXml(await (await JSZip.loadAsync(enabled.docx)).file('word/document.xml')!.async('string'));
+      for (const text of ['sections\u00A0', 'article\u00A0', '(b)', '(c)']) {
+        expect(runsWithText(document, text).map(runStyle), text).toEqual(['CrossReference']);
+      }
+      expect(runsWithText(document, 'Schedule ').map(runStyle)).toEqual(['CrossReference', 'CrossReference']);
+      expect(runsWithText(document, 'Schedule\u00A0').map(runStyle)).toEqual(['CrossReference', 'CrossReference']);
+      expect(runsWithText(document, 'Schedule').map(runStyle)).toEqual([null]);
+      expect(runsWithText(document, '(a)').map(runStyle)).toEqual(['CrossReference', 'CrossReference', 'CrossReference']);
+      for (const text of ['.', ', ', ' and ', '; see ', 'See Sections 2.01 and 2.02 of the Credit Agreement.']) {
+        const runs = runsWithText(document, text);
+        expect(runs.length, text).toBeGreaterThan(0);
+        expect(runs.map(runStyle), text).not.toContain('CrossReference');
+      }
+      expect(await pullCreationEdits({ source, base: enabled, edited: enabled.docx, profile })).toMatchObject({ complete: true, diagnostics: [] });
+      const changedSpace = await readCreatedDocx(await withDocument(enabled.docx, (edited) => {
+        childrenNamed(runsWithText(edited, 'sections\u00A0')[0], 't')[0]!.textContent = 'sections ';
+      }));
+      const check = crossReferenceStyleCheck(resolveCreationProfile(profile), projectSourceText(source, { profile }), changedSpace);
+      expect(check?.mismatches).toContainEqual({ reference: 2, expected: 'label "sections\u00A0" before the field', actual: '"sections " before the field' });
+    },
+  );
+
   test.openspec('[SDX-MDOC-AUTOXREF-12] the issue examples build with every intended number linked and the text unchanged')(
     'Scenario: the issue examples build with every intended number linked and the text unchanged',
     async () => {

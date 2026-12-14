@@ -449,7 +449,7 @@ function expectedReferenceStyle(xref: SourceCrossReference, styleId: string | un
 
 /** How many characters the styled references show, each with the "Section " or the label and its space written before it, and its suffix after it. */
 function expectedStyledCharacters(xrefs: readonly SourceCrossReference[], styleId: string | undefined): number {
-  return xrefs.reduce((sum, xref) => sum + (expectedReferenceStyle(xref, styleId) === null ? 0 : xref.length + (xref.sectionPrefix ? 'Section '.length : 0) + (xref.label === undefined ? 0 : xref.label.length + 1) + (xref.suffix?.length ?? 0)), 0);
+  return xrefs.reduce((sum, xref) => sum + (expectedReferenceStyle(xref, styleId) === null ? 0 : xref.length + (xref.sectionPrefix ? 'Section '.length : 0) + (xref.lead?.length ?? (xref.label === undefined ? 0 : xref.label.length + 1)) + (xref.suffix?.length ?? 0)), 0);
 }
 
 /** Mismatches between the styles the source calls for and those read back, reference by reference and in total. */
@@ -473,8 +473,8 @@ function crossReferenceStyleMismatches(
     if (xref.sectionPrefix && site.prefix !== want) mismatches.push({ reference: index + 1, expected: `"Section " style ${want ?? 'none'}`, actual: `"Section " style ${site.prefix ?? 'none'}` });
     // So do a bare number's label and the space after it (#1780): every one of those characters, up to the field,
     // read exactly (a line break or tab in their place is not the label, though the text checks normalize it).
-    if (xref.label !== undefined) {
-      const lead = `${xref.label} `;
+    if (xref.label !== undefined || xref.lead !== undefined) {
+      const lead = xref.lead ?? `${xref.label} `;
       if (site.lead !== want || site.leadLength < lead.length) {
         mismatches.push({
           reference: index + 1,
@@ -534,7 +534,7 @@ export function crossReferenceStyleCheck(profile: Pick<CreationProfile, 'crossRe
   const xrefs = expected.crossReferences ?? [];
   // Without the style, a labelled reference still needs its label unstyled and exact (#1780), so the check runs; so
   // does a reference with a suffix (#1824).
-  const labelled = xrefs.some((xref) => xref.label !== undefined || xref.suffix !== undefined);
+  const labelled = xrefs.some((xref) => xref.label !== undefined || xref.lead !== undefined || xref.suffix !== undefined);
   if (styleId === undefined && !labelled && readback.crossReferenceRunStyles.every((site) => site.field === null)) return undefined;
   const mismatches = crossReferenceStyleMismatches(xrefs, styleId, readback);
   const styledIndex = xrefs.findIndex((xref) => expectedReferenceStyle(xref, styleId) !== null);
