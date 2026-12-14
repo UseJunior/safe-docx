@@ -94,9 +94,9 @@ export function expandSignatureBlocks(source: string, input?: unknown) {
         // Treat the wording as text, including Markdown syntax and HTML entities.
         // Keep the supported inline anchor intact, including its marker.
         const blockStart = !first && line.trim() && /^(?:[ \t#>~=-]|\+(?:\s|$)|[0-9]+[.)](?:\s|$))/u.test(line);
-        for (const match of line.matchAll(/\{%\s*esign-anchor\s*%\}.*?\{%\s*\/esign-anchor\s*%\}|[\\&*_<>\[\]~`]|^./gu)) {
+        for (const match of line.matchAll(/\{%\s*esign-anchor\s*%\}.*?\{%\s*\/esign-anchor\s*%\}|[{}\\&*_<>\[\]~`]|^./gu)) {
           const token = match[0];
-          if (token.length !== 1 || (!(blockStart && match.index === 0) && !/[\\&*_<>\[\]~`]/u.test(token))) continue;
+          if (token.length !== 1 || (!(blockStart && match.index === 0) && !/[{}\\&*_<>\[\]~`]/u.test(token))) continue;
           const pos = at + match.index!;
           replace(pos, pos + 1, '&#' + token.charCodeAt(0) + ';', true);
         }

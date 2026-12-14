@@ -89,6 +89,9 @@ describe('Created signature blocks', () => {
       indentedFile.file('word/document.xml', indentedXml.replace('Jane Roe', 'Jane Smith'));
       const pulledIndent = await pullCreationEdits({ source: indented, base: literalBlock, edited: await indentedFile.generateAsync({ type: 'nodebuffer' }) });
       expect(pulledIndent.pulledSource).toBe(indented.replace('Jane Roe', 'Jane Smith'));
+      const inline = 'A {% b %}B{% /b %} {% i %}C{% /i %}';
+      const typed = await createDocumentFromMarkdoc(sample.replace('SAMPLE HOLDINGS LLC', inline));
+      expect((await paragraphs(typed.docx))[0]!.textContent).toContain(inline);
       const special = 'A \\* B\n```';
       const fenced = await createDocumentFromMarkdoc(sample.replace('SAMPLE HOLDINGS LLC', special));
       expect(fenced.lowering.projection.paragraphs[0]).toContain(special + '\n\nBy:\t\t');
