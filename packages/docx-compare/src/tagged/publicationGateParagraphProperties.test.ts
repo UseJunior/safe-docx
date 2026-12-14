@@ -13,6 +13,9 @@
  */
 
 import { describe, expect } from 'vitest';
+import type { UnrepresentedChange } from '../compare-types.js';
+import { formatUnrepresentedChangeWarnings, summarizeUnrepresentedChanges } from '../unrepresented-change-warnings.js';
+import { compareSourceProjectedFormattingFidelity } from './formattingFidelity.js';
 import { DocxArchive } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
@@ -54,6 +57,7 @@ const ISSUE_REVISED = HEAD + p('ALPHA LP', LEFT) + p('By: Beta LLC, its general 
   p('By: ________', LEFT) + p('Name: Jane Roe', LEFT);
 
 interface Outcome {
+  changes?: UnrepresentedChange[];
   error?: TaggedPublicationSafetyError;
   documentXml?: string;
   tampered: boolean;
@@ -79,7 +83,7 @@ async function compare(
       },
     });
     const archive = await DocxArchive.load(result.document);
-    return { documentXml: await archive.getDocumentXml(), tampered };
+    return { documentXml: await archive.getDocumentXml(), changes: result.unrepresentedChanges, tampered };
   } catch (error) {
     if (error instanceof TaggedPublicationSafetyError) return { error, tampered };
     throw error;
@@ -184,14 +188,83 @@ describe('publication gate: paragraph-property parity (#1493)', () => {
       });
     });
 
-  test('fails rejectParagraphProperties when a property change loses its w:pPrChange record',
+  test('locates lost formatting on an otherwise blank paragraph', async () => {
+    const input = await buildDocxFromBodyXml(p('First') + '<w:p/>' + p('Last'));
+    const result = await compareDocumentsAtomizer(input, input, {
+      ...OPTIONS,
+      taggedTreeFormattingFidelityEvaluator: (original, revised, candidate) =>
+        compareSourceProjectedFormattingFidelity(
+          original.replace(/<w:p\s*\/>/u, `<w:p><w:pPr>${LEFT}</w:pPr></w:p>`), revised, candidate),
+    });
+    expect(result.unrepresentedChanges).toMatchObject([{ formatting: { paragraphIndex: 1, properties: ['alignment'] } }]);
+  });
+
+  test('refuses revised formatting loss even when original formatting drift is located', async () => {
+    const input = await buildDocxFromBodyXml(p('Heading', LEFT));
+    await expect(compareDocumentsAtomizer(input, input, {
+      ...OPTIONS,
+      taggedTreeFormattingFidelityEvaluator: (original, revised, candidate) =>
+        compareSourceProjectedFormattingFidelity(original, revised, candidate.replace('w:val="left"', 'w:val="right"')),
+    })).rejects.toMatchObject({ failedChecks: ['formattingFidelity'] });
+  });
+
+  test('keeps a Reject All cell span failure blocking even when paragraph text matches', async () => {
+    const input = await buildDocxFromBodyXml(p('Cell'));
+    await expect(compareDocumentsAtomizer(input, input, {
+      ...OPTIONS,
+      taggedTreeFormattingFidelityEvaluator: (original, revised, candidate) => {
+        const measured = compareSourceProjectedFormattingFidelity(original, revised, candidate);
+        measured.score = measured.reject.score = 0;
+        measured.reject.tableFormatting = { compared: 1, divergent: 1, score: 0 };
+        measured.reject.divergences.push({
+          scope: 'table', property: 'w:gridSpan', kind: 'removed', paragraphIndex: 0, textSample: 'Cell',
+          expectedValue: '2', actualValue: null,
+        });
+        return measured;
+      },
+    })).rejects.toMatchObject({ failedChecks: ['formattingFidelity'] });
+  });
+
+  test('reports every affected original paragraph once, including after blank lines', async () => {
+    const count = 101;
+    const body = '<w:p/>' + Array.from({ length: count }, (_, index) => p(`Title ${index}`, LEFT)).join('');
+    const input = await buildDocxFromBodyXml(body);
+    const result = await compareDocumentsAtomizer(input, input, {
+      ...OPTIONS,
+      taggedTreeFormattingFidelityEvaluator: (original, revised, candidate) =>
+        compareSourceProjectedFormattingFidelity(
+          original.replaceAll(LEFT, '<w:jc w:val="center"/><w:spacing w:after="100"/>'), revised, candidate),
+    });
+    const changes = result.unrepresentedChanges;
+    expect(changes).toHaveLength(count);
+    expect(changes?.[0]?.formatting).toMatchObject({ projection: 'reject', paragraphIndex: 1 });
+    expect(changes?.[0]?.formatting?.properties).toHaveLength(2);
+    expect(changes?.[count - 1]?.formatting?.paragraphIndex).toBe(count);
+    const warnings = formatUnrepresentedChangeWarnings(changes);
+    expect(warnings).toHaveLength(count);
+    expect(warnings?.[0]).toContain('original paragraph 2');
+    expect(summarizeUnrepresentedChanges(changes)).toContain('WARNING');
+  });
+
+  test('refuses missing original text even with a located formatting mismatch', async () => {
+    const outcome = await compare(p('Removed', LEFT) + p('Keep', LEFT), p('Keep', '<w:jc w:val="center"/>'),
+      (xml) => xml.replace('Removed', 'Lost').replace(/<w:pPrChange\b[\s\S]*?<\/w:pPrChange>/u, ''));
+    expect(outcome.tampered).toBe(true);
+    expect(outcome.error?.failedChecks).toContain('rejectText');
+    expect(outcome.error?.failedChecks).toContain('rejectParagraphProperties');
+  });
+
+  test('warns when a property change loses its w:pPrChange record',
     async ({ when, then }: AllureBddContext) => {
       const outcome = await when('a centred paragraph made left-aligned is compared and its record removed', () =>
         compare(p('Title', '<w:jc w:val="center"/>') + p('Body'), p('Title', LEFT) + p('Body text'),
           (xml) => xml.replace(/<w:pPrChange\b[\s\S]*?<\/w:pPrChange>/u, '')));
-      await then('only the reject-side property check fails', () => {
+      await then('the warning locates the original paragraph', () => {
         expect(outcome.tampered).toBe(true);
-        expect(outcome.error?.failedChecks).toEqual(['rejectParagraphProperties']);
+        expect(outcome.error).toBeUndefined();
+        expect(outcome.changes).toMatchObject([{ scope: 'formatting', formatting: {
+          projection: 'reject', paragraphIndex: 0, properties: ['w:pPr'],
+        } }]);
       });
     });
 

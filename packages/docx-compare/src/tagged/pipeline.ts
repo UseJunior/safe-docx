@@ -129,6 +129,7 @@ import {
 } from './tableTopologyGuard.js';
 import {
   compareSourceProjectedFormattingFidelity,
+  formattingLocations,
   type FormattingDivergence,
   type ProjectedFormattingFidelity,
 } from './formattingFidelity.js';
@@ -193,6 +194,7 @@ import {
   alignsAsPlanned,
   planUnchangedRunElision,
   restoreElidedRuns,
+  restoredParagraphIndexes,
   setAsideUntouchedByRenames,
 } from './unchangedRunElision.js';
 import { relocateNumberingChanges } from './numberingDefinitionRevisions.js';
@@ -810,7 +812,8 @@ export async function buildStandaloneTaggedPackage(
   // trees would reject a faithful publication.
   const originalProjectionXml = rejectAllChanges(originalXml);
   const revisedProjectionXml = acceptAllChanges(revisedXml);
-  if (options.guardTableTopology ?? true) {
+  {
+    // Even the nested-story retry must reproduce the input grids on both sides.
     // A table with no rows that only one document holds is left out of the
     // redline and listed (#1400).
     const footprint = { omitRowlessTables: unrepresentedChanges.some((change) => change.scope === 'table') };
@@ -875,43 +878,22 @@ export async function buildStandaloneTaggedPackage(
     changes: unrepresentedChanges,
     scopes: SECTION_SCOPE,
   });
-  const sectionFormattingIsExplicitlyUnrepresented =
-    reportedChanges.some((change) =>
-      change.scope === 'section' || change.scope === 'header' || change.scope === 'footer') &&
-    [formattingFidelity.accept, formattingFidelity.reject].every((report) =>
-      report.runFormatting.score === 1 &&
-      report.paragraphFormatting.score === 1 &&
-      report.tableFormatting.score === 1 &&
-      report.unalignedExpectedParagraphs === 0 &&
-      report.unalignedActualParagraphs === 0 &&
-      report.divergences.every((divergence) =>
-        sectionDivergenceIsReported(
-          divergence,
-          reportedChanges,
-          report === formattingFidelity.reject
-            ? {
-              projectedSectionCount: countSections(rejectedOriginalXml),
-              revisedSectionCount: countSections(acceptedRevisedXml),
-            }
-            : undefined,
-        )),
-    );
-  // Disabling detection opts out of representing original-to-revised format
-  // differences; it does not opt out of validating the published package.
-  // In that narrower mode the revised/Accept projection remains authoritative.
-  // Reject may intentionally retain revised formatting because no property
-  // change revision was requested.
+  const drift = locatedRejectFormatting(
+    formattingFidelity, publicationSafety.rejectPropertyIndexes ?? [],
+    rejectedOriginalXml, acceptedRevisedXml, reportedChanges,
+  );
+  const locatedProperties = drift !== undefined && (publicationSafety.rejectPropertyIndexes?.length ?? 0) > 0 &&
+    publicationSafety.failedChecks.every((name) => name === 'rejectParagraphProperties');
   const formattingFidelityIsSafe = options.formatDetection.detectFormatChanges
-    ? formattingFidelity.score === 1
+    ? formattingFidelity.accept.score === 1 && (formattingFidelity.score === 1 || drift !== undefined)
     : formattingFidelity.accept.score === 1;
   const checks: TaggedPublicationSafetyChecks = {
     ...publicationSafety.checks,
-    formattingFidelity:
-      formattingFidelityIsSafe ||
-      sectionFormattingIsExplicitlyUnrepresented,
+    rejectParagraphProperties: publicationSafety.checks.rejectParagraphProperties || locatedProperties,
+    formattingFidelity: formattingFidelityIsSafe,
   };
   const failedChecks: TaggedPublicationSafetyCheckName[] = [
-    ...publicationSafety.failedChecks,
+    ...publicationSafety.failedChecks.filter((name) => name !== 'rejectParagraphProperties' || !locatedProperties),
     ...(checks.formattingFidelity ? [] : ['formattingFidelity' as const]),
   ];
   if (failedChecks.length > 0) {
@@ -923,6 +905,7 @@ export async function buildStandaloneTaggedPackage(
       formattingFidelity,
     });
   }
+  const changes = [...reportedChanges, ...(drift ?? [])];
   return {
     document: await resultArchive.save(),
     documentXml: taggedXml,
@@ -931,8 +914,66 @@ export async function buildStandaloneTaggedPackage(
     formattingFidelity,
     revisionAttributions,
     unrepresentedChanges:
-      reportedChanges.length > 0 ? reportedChanges : undefined,
+      changes.length > 0 ? changes : undefined,
   };
+}
+
+/** A failed vote without a complete, located explanation still blocks publication. */
+function locatedRejectFormatting(
+  fidelity: ProjectedFormattingFidelity,
+  propertyIndexes: readonly number[],
+  originalXml: string,
+  revisedXml: string,
+  reported: readonly UnrepresentedChange[],
+): UnrepresentedChange[] | undefined {
+  const { reject } = fidelity;
+  if (fidelity.accept.score !== 1 || reject.unalignedExpectedParagraphs || reject.unalignedActualParagraphs) return;
+  if (fidelity.score !== 1 && !reject.divergences.length) return;
+  if (!propertyIndexes.length && !reject.divergences.length) return [];
+  // A paragraph warning cannot vouch for a changed section or story binding.
+  // Retain the existing separate exception only for purely listed sections.
+  if (reject.divergences.some((entry) => entry.scope === 'section') &&
+    (propertyIndexes.length || reject.divergences.some((entry) => entry.scope !== 'section'))) return;
+  const locations = formattingLocations(originalXml);
+  const grouped = new Map<number, UnrepresentedChange>();
+  const paragraphFindings = new Set<number>();
+  function add(location: { paragraphIndex: number; sectionIndex: number } | undefined, property: string) {
+    if (!location || !property) return false;
+    const { paragraphIndex, sectionIndex } = location;
+    const existing = grouped.get(paragraphIndex)?.formatting;
+    if (existing) {
+      if (!existing.properties.includes(property)) existing.properties.push(property);
+    } else {
+      grouped.set(paragraphIndex, {
+        scope: 'formatting', kind: 'changed', sectionIndex,
+        formatting: { projection: 'reject', partPath: 'word/document.xml', paragraphIndex, properties: [property] },
+      });
+    }
+    return true;
+  }
+  for (const divergence of reject.divergences) {
+    if (divergence.scope === 'section') {
+      // Story bindings and section topology need independent package evidence.
+      if (!sectionDivergenceIsReported(divergence, reported, {
+        projectedSectionCount: countSections(originalXml),
+        revisedSectionCount: countSections(revisedXml),
+      })) return;
+      continue;
+    }
+    const location = locations.measured[divergence.paragraphIndex];
+    if ((divergence.scope === 'table' &&
+      ['tableNesting', 'w:gridSpan', 'w:vMerge', 'w:hMerge', 'w:gridBefore', 'w:gridAfter'].includes(divergence.property)) ||
+      !location || !add(location, divergence.property)) return;
+    if (divergence.scope === 'paragraph' && divergence.property !== 'w:rPr') {
+      paragraphFindings.add(location.paragraphIndex);
+    }
+  }
+  for (const index of propertyIndexes) {
+    const location = locations.topology[index];
+    if (!location) return;
+    if (!paragraphFindings.has(location.paragraphIndex)) add(location, 'w:pPr');
+  }
+  return [...grouped.values()];
 }
 
 const SECTION_SCOPE: ReadonlySet<'section'> = new Set(['section']);
@@ -1621,6 +1662,7 @@ export function evaluateSafetyChecks(
   failedChecks: PublicationSafetyEvaluatorCheckName[];
   failureDetails?: ReconstructionSafetyFailureDetails;
   failureSummary?: ReconstructionSafetyFailureSummary;
+  rejectPropertyIndexes?: number[];
 } {
   const acceptedXml = acceptAllChanges(candidateXml);
   const rejectedXml = rejectAllChanges(candidateXml);
@@ -1664,6 +1706,13 @@ export function evaluateSafetyChecks(
     expectedParagraphProperties.revised, acceptParagraphs.properties, acceptParagraphs.texts);
   const rejectPropertyMismatch = expectedParagraphProperties?.original && compareParagraphProperties(
     expectedParagraphProperties.original, rejectParagraphs.properties, rejectParagraphs.texts);
+  const rejectPropertyIndexes: number[] = [];
+  if (rejectPropertyMismatch && expectedParagraphProperties?.original) {
+    const expected = expectedParagraphProperties.original;
+    for (let index = 0; index < Math.min(expected.length, rejectParagraphs.properties.length); index++) {
+      if (expected[index] !== rejectParagraphs.properties[index]) rejectPropertyIndexes.push(index);
+    }
+  }
   const acceptedBookmarkDiagnostics = collectBookmarkDiagnostics(acceptedXml);
   const rejectedBookmarkDiagnostics = collectBookmarkDiagnostics(rejectedXml);
   const combinedBookmarkDiagnostics = collectBookmarkDiagnostics(candidateXml);
@@ -1767,6 +1816,7 @@ export function evaluateSafetyChecks(
   }
 
   return {
+    ...(rejectPropertyIndexes.length ? { rejectPropertyIndexes } : {}),
     safe: failedChecks.length === 0,
     checks,
     failedChecks,
@@ -2097,7 +2147,7 @@ async function compareDocumentsTagged(
       story.container === 'ancillaryPart' &&
       story.ancillaryMode !== 'inserted' &&
       story.ancillaryMode !== 'deleted' &&
-      !(await storyComparisonReproducesBothSides(story.original, story.revised, result.document))
+      !(await storyComparisonReproducesBothSides(story.original, story.revised, result.document, result.unrepresentedChanges))
     ) {
       refuseStoryPart(story, 'the story comparison did not reproduce both sides');
       return;
@@ -2310,6 +2360,30 @@ async function compareDocumentsTagged(
         change.role === represented.role,
     ),
   ), ...(textBoxPlan.drawingChanges ?? [])];
+  const nestedFormatting = new Map<string, NonNullable<UnrepresentedChange['formatting']>>();
+  for (const { result, partPath, container, story } of storyResults) {
+    const visualIndex = story.originalVisualIndex ?? story.visualIndex;
+    for (const change of result.unrepresentedChanges ?? []) {
+      if (change.scope !== 'formatting' || !change.formatting) continue;
+      if (visualIndex < 0) throw new UnsupportedTextBoxRevisionError([{
+        index: story.index, partPath, container, reason: 'formatting drift has no original text box location',
+      }]);
+      const originalPartPath = story.originalPartPath ?? partPath;
+      const key = JSON.stringify([originalPartPath, container, visualIndex, change.formatting.paragraphIndex]);
+      const existing = nestedFormatting.get(key);
+      if (existing) {
+        existing.properties = [...new Set([...existing.properties, ...change.formatting.properties])];
+        continue;
+      }
+      const formatting = {
+        ...change.formatting, partPath: originalPartPath,
+        ...(originalPartPath !== partPath ? { outputPartPath: partPath } : {}),
+        ...(container === 'textBox' ? { textBoxIndex: visualIndex } : {}),
+      };
+      nestedFormatting.set(key, formatting);
+      unrepresentedChanges.push({ ...change, formatting });
+    }
+  }
   for (const change of refusedPartChanges) {
     if (!unrepresentedChanges.some((listed) =>
       listed.scope === change.scope &&
@@ -2344,7 +2418,8 @@ async function compareDocumentsTagged(
       textBoxPlan.ancillaryProjectionOriginal ?? original,
       revised,
       document,
-      { changes: [], comparedPartPaths: new Set(), displacedCopyPartPaths },
+      { changes: unrepresentedChanges.filter((change) => change.scope === 'formatting'),
+        comparedPartPaths: new Set(), displacedCopyPartPaths },
     );
   }
 
@@ -2625,7 +2700,19 @@ export async function compareAdmittedDocuments(
       for (const map of renames) options.onOriginalBookmarkRenames?.(map);
       // A numbering finding is located at the first paragraph applying its
       // list, which may have been set aside.
-      const changes = reduced.result.unrepresentedChanges;
+      let changes = reduced.result.unrepresentedChanges;
+      const inBody = (change: UnrepresentedChange) => change.formatting?.partPath === 'word/document.xml' &&
+        change.formatting.textBoxIndex === undefined;
+      if (changes?.some(inBody)) {
+        const xml = await (await DocxArchive.load(plan.original)).getDocumentXml();
+        const indexes = restoredParagraphIndexes(plan, extractRoundTripParagraphTopology(rejectAllChanges(xml)));
+        changes = changes.map((change) => {
+          if (!change.formatting || !inBody(change)) return change;
+          const paragraphIndex = indexes[change.formatting.paragraphIndex];
+          if (paragraphIndex === undefined) throw new Error('Missing original formatting location after restoration');
+          return { ...change, formatting: { ...change.formatting, paragraphIndex } };
+        });
+      }
       const unrepresentedChanges = changes ? await relocateNumberingChanges(document, changes) : changes;
       compared = { ...reduced, result: { ...reduced.result, document, unrepresentedChanges } };
     } else {

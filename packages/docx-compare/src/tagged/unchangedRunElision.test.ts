@@ -29,6 +29,7 @@ import {
   patienceAnchors,
   planAlignmentKeys,
   planUnchangedRunElision,
+  restoredParagraphIndexes,
 } from './unchangedRunElision.js';
 import { siblingAlignmentKeys } from './taggedTreeConstruction.js';
 import { computeNumberingIdentities } from './numberingIntegration.js';
@@ -100,6 +101,19 @@ async function compareBothWays(original: Buffer, revised: Buffer) {
 }
 
 describe('unchanged-run elision', () => {
+  test('maps reported original paragraphs past multiple restored runs', async () => {
+    const original = await buildDocxFromBodyXml(body(240));
+    const revised = await buildDocxFromBodyXml(body(240, (i) => i === 90 || i === 180 ? clause(i, 'Changed ' + i) : undefined));
+    const plan = await planUnchangedRunElision(original, revised);
+    expect(plan).toBeDefined();
+    const texts = paragraphTexts(parseXml(await documentXml(plan!.original)));
+    const indexes = restoredParagraphIndexes(plan!, texts);
+    for (const index of [90, 180]) {
+      const reduced = texts.findIndex((text) => text.startsWith(`Clause ${index} `));
+      expect(indexes[reduced]).toBe(index);
+    }
+  });
+
   test.openspec('a redline with unchanged runs set aside matches the full comparison')(
     'a long document with two edits: same redline and statistics as the full comparison, and both round trips hold',
     async () => {

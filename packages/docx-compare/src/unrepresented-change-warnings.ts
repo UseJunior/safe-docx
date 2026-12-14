@@ -113,7 +113,11 @@ export function formatUnrepresentedChangeWarnings(
   changes: readonly UnrepresentedChange[] | undefined,
 ): string[] {
   if (!changes || changes.length === 0) return [];
-  return changes.map((change) => change.scope === 'settings'
+  return changes.map((change) => change.scope === 'formatting' && change.formatting
+    ? `Reject All may leave different formatting in ${change.formatting.partPath}` +
+      (change.formatting.textBoxIndex === undefined ? '' : `, text box ${change.formatting.textBoxIndex + 1}`) +
+      `, original paragraph ${change.formatting.paragraphIndex + 1} (${change.formatting.properties.join(', ')}). Review this paragraph.`
+    : change.scope === 'settings'
     ? settingWarning(change)
     : isWholeContainer(change)
     ? `Unrepresented change: ${change.kind} ${describeScope(change)} in section ${change.sectionIndex + 1} ` +

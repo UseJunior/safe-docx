@@ -188,7 +188,18 @@ export {
   formatUnrepresentedChangeWarnings,
   summarizeUnrepresentedChanges,
 } from './unrepresented-change-warnings.js';
-export * from './tagged/formattingFidelity.js';
+export {
+  canonicalizeParagraphPropertiesForIdentity,
+  compareFormattingFidelity,
+  compareProjectedFormattingFidelity,
+  compareSourceProjectedFormattingFidelity,
+  type FormattingScope,
+  type FormattingDivergenceKind,
+  type FormattingDivergence,
+  type FormattingDimensionTally,
+  type FormattingFidelityReport,
+  type ProjectedFormattingFidelity,
+} from './tagged/formattingFidelity.js';
 export {
   acceptAllChanges,
   rejectAllChanges,

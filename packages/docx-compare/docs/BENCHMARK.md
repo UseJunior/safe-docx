@@ -134,3 +134,27 @@ On the two real documents the redline marks about seven times the minimal
 number of tokens. Which constructs account for the difference has not been
 broken down yet. The ratchet stops the ratios from getting worse; it does
 not drive them down.
+
+### Reproducing the original formatting refusal cohorts
+
+Use the [benchmark repository at 4383fbe4](https://github.com/jandira-tech/neurotic_docx_bench/tree/4383fbe412aaf18c930ca70e36db1796b498003e)
+and the [pinned fixtures at 984e64d8](https://huggingface.co/datasets/arthrod/neurotic_docx_bench-fixtures/tree/984e64d869803abea841e66364f7b82bb30b3a70).
+Check each input against the fixture SHA-256 manifest.
+
+- For the wider set, combine the 600 comparison keys in
+  `results/hub_redlines_0929_full/run/set-redline_600_pairs.csv`, the 800
+  keys in `word/pools/accept_reject_split.csv` and the 822 keys in the
+  `word_based`, `word_based_randomized` and `word_redlines_superdoc`
+  pools. Resolve the keys in `word/comparisons.csv` and deduplicate ordered
+  base and next document IDs. This gives 1,108 pairs.
+- For the ranked set, use the 688 scores and 75 failure keys on the
+  `script_redlines` row of run `01a005f7-6c58-71e3-a9ca-818c0d9cd7cc` in
+  `results/bench.jsonl`. Check the 40 holdout keys are absent. Match the
+  original comparison names after normalizing punctuation and case and
+  removing the redline suffix. For the seven unmatched names resolve both
+  original document names in `word/documents.csv`, excluding the separate
+  `nocomments` variants. Keep repeated pairs when counting the 763 entries.
+- Run the library with only `author: 'safe-docx'` specified. Count refusals,
+  successful comparisons and newly published comparisons that carry a
+  formatting warning separately. These are coverage measures. They do not
+  measure Word rendering quality.

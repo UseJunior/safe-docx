@@ -1,4 +1,5 @@
-import { createHash } from '@usejunior/docx-core';
+import { createHash, RUN_PROPERTY_FRIENDLY_NAMES } from '@usejunior/docx-core';
+import { PARAGRAPH_PROPERTY_FRIENDLY_NAMES } from '../propertyNaming.js';
 import { readSettingsXml } from './settingsPart.js';
 import { posix } from '@usejunior/docx-core';
 import { XMLSerializer } from '@xmldom/xmldom';
@@ -127,6 +128,9 @@ export interface TextBoxStoryInput {
    * user-facing `#w:txbxContent[N]` locator.
    */
   visualIndex: number;
+  /** A paired original box can have moved relative to the revised one. */
+  originalVisualIndex?: number;
+  originalPartPath?: string;
   partPath: string;
   container: 'textBox' | 'ancillaryPart';
   /**
@@ -292,6 +296,25 @@ function visualTextBoxOrdinals(root: Node): number[] {
       'txbxContent',
     ),
   ).map((copy, rawIndex) => visualByCopy.get(copy as Element) ?? rawIndex);
+}
+
+/** Count only boxes retained by Reject All, preserving raw indices as lookup keys. */
+function originalBoxLocations(root: Document): number[] {
+  if (!root.getElementsByTagNameNS(OOXML.W_NS, 'txbxContent').length) return [];
+  // A row revision lives in trPr instead of wrapping the box. Project a
+  // private copy so the ordinary revision rules decide which boxes survive.
+  const copy = root.documentElement.cloneNode(true) as Element;
+  const boxes = Array.from(copy.getElementsByTagNameNS(OOXML.W_NS, 'txbxContent'));
+  boxes.forEach((box, index) => box.setAttribute('data-original-box', String(index)));
+  const projected = parseXml(rejectAllChanges(serializer.serializeToString(copy)));
+  const locations = boxes.map(() => -1);
+  for (const [ordinal, group] of textBoxGroups(projected).entries()) {
+    for (const box of allCopies(group)) {
+      const raw = box.getAttribute('data-original-box');
+      if (raw) locations[Number(raw)] = ordinal;
+    }
+  }
+  return locations;
 }
 
 function directChildElements(element: Element): Element[] {
@@ -2832,6 +2855,7 @@ async function lifecycleAncillaryStoryInputs(
   }
   const partPath = pair.revised.targetPath;
   const originalOrdinals = visualTextBoxOrdinals(originalDocument);
+  const originalLocations = originalBoxLocations(originalDocument);
   const revisedOrdinals = visualTextBoxOrdinals(revisedDocument);
   const refuse = (
     side: 'original' | 'revised',
@@ -2977,6 +3001,8 @@ async function lifecycleAncillaryStoryInputs(
       stories.push({
         index,
         visualIndex: revisedOrdinals[index] ?? index,
+        originalVisualIndex: originalLocations[originalRawIndex.get(originalCopy)!],
+        originalPartPath: pair.original.targetPath,
         partPath,
         container: 'textBox',
         placeholder,
@@ -3063,6 +3089,7 @@ async function lifecycleAncillaryStoryInputs(
     index: 0,
     visualIndex: 0,
     partPath,
+    originalPartPath: pair.original.targetPath,
     container: 'ancillaryPart',
     ancillaryMode: 'ordinary',
     original: await storyOriginalArchive.save(),
@@ -3380,6 +3407,7 @@ async function ancillaryStoryInputs(
           index: 0,
           visualIndex: 0,
           partPath: pair.revised.targetPath,
+          originalPartPath: original.targetPath,
           container: 'ancillaryPart',
           ancillaryMode: 'ordinary',
           original: await storyOriginalArchive.save(),
@@ -3397,6 +3425,7 @@ async function ancillaryStoryInputs(
       }
     }
     const originalVisualOrdinals = partVisualTextBoxOrdinals(original.xml);
+    const originalLocations = originalBoxLocations(parseXml(original.xml));
     const visualOrdinals = partVisualTextBoxOrdinals(pair.revised.xml);
     if (original.textBoxes.length !== pair.revised.textBoxes.length) {
       const rawIndex = Math.min(
@@ -3514,6 +3543,8 @@ async function ancillaryStoryInputs(
       stories.push({
         index,
         visualIndex: visualOrdinals[index] ?? index,
+        originalVisualIndex: originalLocations[index],
+        originalPartPath: original.targetPath,
         partPath: pair.revised.targetPath,
         container: 'textBox',
         original: await storyOriginalArchive.save(),
@@ -3934,6 +3965,7 @@ export async function sectionAlignedOrdinaryStoryInputs(
       index: 0,
       visualIndex: 0,
       partPath: comparedPath,
+      originalPartPath: originalPath,
       container: 'ancillaryPart',
       ...(replaced
         ? { ancillaryMode: 'inserted' as const, replacedStoryXml: rejectAllChanges(originalStory.xml) }
@@ -4222,6 +4254,7 @@ export async function prepareTextBoxStoryComparison(
   );
   const visualOrdinals = visualTextBoxOrdinals(revisedDocument);
 
+  const originalVisualOrdinals = originalBoxLocations(originalDocument);
   // Pair boxes by anchor identity, not by position (#1031). A box with no
   // counterpart stays whole in the outer comparison, which tracks its anchor
   // run; `markTrackedTextBoxLifecycles` then marks its story.
@@ -4489,6 +4522,7 @@ export async function prepareTextBoxStoryComparison(
     bodyStories.unshift({
       index,
       visualIndex: visualOrdinals[index] ?? index,
+      originalVisualIndex: originalVisualOrdinals[originalIndex],
       partPath: 'word/document.xml',
       container: 'textBox',
       original: await storyOriginalArchive.save(),
@@ -5817,12 +5851,14 @@ export async function storyComparisonReproducesBothSides(
   original: Buffer,
   revised: Buffer,
   compared: Buffer,
+  changes: readonly UnrepresentedChange[] = [],
 ): Promise<boolean> {
   const [originalXml, revisedXml, comparedXml] = await Promise.all(
     [original, revised, compared].map(async (buffer) => (await DocxArchive.load(buffer)).getDocumentXml()),
   );
   return projectedStoryContent(comparedXml!, 'accept') === projectedStoryContent(revisedXml!, 'accept')
-    && projectedStoryContent(comparedXml!, 'reject') === projectedStoryContent(originalXml!, 'reject');
+    && projectedStoryContent(comparedXml!, 'reject', false, changes) ===
+      projectedStoryContent(originalXml!, 'reject', false, changes);
 }
 
 /**
@@ -5849,13 +5885,54 @@ export async function revisionWrapsTableStructure(compared: Buffer): Promise<boo
     .some((element) => REVISION_WRAPPER_NAMES.has(element.localName) && holdsTableStructure(element));
 }
 
+/** Exclude only measured property names at the original story's reported paragraphs. */
+function withoutReportedProperties(xml: string, changes: readonly UnrepresentedChange[]): string {
+  const document = parseXml(xml);
+  const paragraphs = Array.from(document.getElementsByTagNameNS(OOXML.W_NS, 'p'))
+    .filter((paragraph) => !hasAncestor(paragraph, 'txbxContent'));
+  for (const { formatting } of changes) {
+    if (!formatting || formatting.textBoxIndex !== undefined) continue;
+    const paragraph = paragraphs[formatting.paragraphIndex];
+    if (!paragraph) continue;
+    // Table properties belong to the enclosing cell, row or table. Keep
+    // every grid and merge property in the structural comparison.
+    for (let parent = paragraph.parentElement; parent; parent = parent.parentElement) {
+      if (!isWordElement(parent, 'tc', 'tr', 'tbl')) continue;
+      const properties = directChildElements(parent).find((element) => isWordElement(element, parent!.localName + 'Pr'));
+      if (!properties) continue;
+      for (const child of directChildElements(properties)) {
+        if (child.namespaceURI !== OOXML.W_NS || isWordElement(child, 'gridSpan', 'vMerge', 'hMerge', 'gridBefore', 'gridAfter')) continue;
+        if (formatting.properties.includes('w:' + child.localName)) properties.removeChild(child);
+      }
+      if (!properties.firstChild) parent.removeChild(properties);
+    }
+    for (const properties of Array.from(paragraph.getElementsByTagNameNS(OOXML.W_NS, '*'))) {
+      if (!isWordElement(properties, 'pPr', 'rPr') || hasAncestor(properties, 'txbxContent')) continue;
+      const names: Readonly<Record<string, string>> = properties.localName === 'pPr'
+        ? PARAGRAPH_PROPERTY_FRIENDLY_NAMES : RUN_PROPERTY_FRIENDLY_NAMES;
+      for (const child of directChildElements(properties)) {
+        if (child.namespaceURI !== OOXML.W_NS || child.localName === 'sectPr') continue;
+        const tag = 'w:' + child.localName;
+        if (formatting.properties.includes(names[tag] ?? tag) ||
+          (properties.localName === 'pPr' && formatting.properties.includes('w:pPr') &&
+            !isWordElement(child, 'rPr', 'pPrChange'))) properties.removeChild(child);
+      }
+    }
+  }
+  return serializer.serializeToString(document);
+}
+
 /** A projected story part's content, or `null` when it shows nothing. */
 function projectedStoryContent(
   partXml: string,
   projection: 'accept' | 'reject',
   displayOnly = false,
+  changes: readonly UnrepresentedChange[] = [],
 ): string | null {
   let projectedXml = (projection === 'accept' ? acceptAllChanges : rejectAllChanges)(partXml);
+  if (projection === 'reject' && changes.some((change) => change.scope === 'formatting')) {
+    projectedXml = withoutReportedProperties(projectedXml, changes);
+  }
   if (isBlankStoryPart(projectedXml)) return null;
   if (displayOnly) {
     const document = parseXml(projectedXml);
@@ -6019,7 +6096,8 @@ export async function assertListedStoryPartsCompared(
     (change) => (change.scope === 'header' || change.scope === 'footer') && change.kind === 'removed',
   );
   const outsideStories = unrepresented.changes.filter(
-    (change) => change.scope !== 'drawing' && change.scope !== 'header' && change.scope !== 'footer',
+    (change) => change.scope !== 'drawing' && change.scope !== 'header' && change.scope !== 'footer' &&
+      !(change.scope === 'formatting' && change.formatting?.projection === 'reject'),
   );
   if (uncompared.size === 0 && removed.length === 0 && outsideStories.length === 0) return;
   throw new UnsupportedTextBoxRevisionError([
@@ -6168,6 +6246,20 @@ export async function assertAncillaryTextBoxStoryProjection(
     if (displayKeys.has(page.key) && !heldToRevisedKeys.has(page.key)) {
       expectedRejected.set(page.key, page.displayContent ?? null);
     }
+  }
+  // Recheck the exact page binding after splicing. Only the reported original
+  // properties may differ. A changed field, paragraph or other page still fails.
+  for (const page of rejectedCompared) {
+    if (!page.targetPath || heldToRevisedKeys.has(page.key) || displayKeys.has(page.key)) continue;
+    const changes = unrepresented?.changes.filter(({ formatting }) =>
+      formatting && (formatting.outputPartPath ?? formatting.partPath) === page.targetPath && formatting.textBoxIndex === undefined);
+    if (!changes?.length || expectedRejected.get(page.key) === page.content) continue;
+    const originalPath = expectedOriginal.find((entry) => entry.key === page.key)?.targetPath;
+    if (!originalPath || changes.some(({ formatting }) => formatting?.partPath !== originalPath)) continue;
+    const before = await originalArchive.getFile(originalPath);
+    const after = await comparedArchive.getFile(page.targetPath);
+    if (before && after && projectedStoryContent(before, 'reject', false, changes) ===
+      projectedStoryContent(after, 'reject', false, changes)) expectedRejected.set(page.key, page.content);
   }
   const pageContent = (page: DisplayedStoryPage): [string, string | null] =>
     [page.key, displayKeys.has(page.key) ? page.displayContent ?? null : page.content];
