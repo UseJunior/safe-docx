@@ -204,11 +204,12 @@ Under `auto-xref`, a reference it linked SHALL not be reported by
 `--warn-on-bare-xref` or `--fail-on-bare-xref`. `pull` SHALL write back the
 typed references, with the key kept, so the pulled source builds the same
 fields. When the first number of a singular citation list links and
-possible external-document context keeps a later number that matches a
+possible external-document context keeps a later number that resolves to a
 local heading as text, the opt-in bare-reference scan SHALL report that
-number, its source line and the reason as `XREF_BARE_TEXT`, with a
-`number="bare"` xref to confirm the local target. An explicitly external
-citation list SHALL stay text without this diagnostic.
+number, its source line and the reason as `XREF_BARE_TEXT` if the entire
+number can be replaced with an inline tag in place. The suggested
+`number="bare"` xref SHALL preserve any clause suffix. An explicitly
+external citation list SHALL stay text without this diagnostic.
 
 #### Scenario: [SDX-MDOC-AUTOXREF-01] the issue sample builds with live references whose cached results are the typed text
 - **GIVEN** the issue's sample with `auto-xref: true`: Articles I and II, Sections 1.01, 1.02 and 2.01, and a paragraph with a clause suffix, two plurals, a Schedule, a reference "of the Master Agreement" and one "of this Agreement"

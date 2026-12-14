@@ -783,13 +783,28 @@ function resolve(number: string, kind: WordKind, targets: readonly AutoTarget[])
 
 const xrefTag = (to: string, attributes = ''): string => `{% xref to="${to}"${attributes} /%}`;
 
+/** A tag alone on a source line would be parsed as a block tag. */
+function isWholeSourceLine(source: string, { start, end }: { start: number; end: number }): boolean {
+  while (source[start - 1] === ' ' || source[start - 1] === '\t') start -= 1;
+  if (start !== 0 && source[start - 1] !== '\n' && source[start - 1] !== '\r') return false;
+  while (source[end] === ' ' || source[end] === '\t') end += 1;
+  return end === source.length || source[end] === '\n' || source[end] === '\r';
+}
+
 function partialListWarnings(reference: AutoReferenceText, targets: readonly AutoTarget[]): BareCrossReference[] {
+  const { scanned, place } = reference;
   return (reference.contextSkipped ?? []).flatMap((found) => {
     const resolution = resolve(found.number, reference.kind, targets);
-    if (!resolution || 'ambiguous' in resolution || resolution.target.bare !== found.number) return [];
-    const { id } = resolution.target;
-    const line = lineOfOffset(reference.scanned, found.start);
-    const suggestion = xrefTag(id, ' number="bare"');
+    if (!resolution || 'ambiguous' in resolution || resolution.target.bare !== resolution.prefix) return [];
+    // The suggestion replaces the entire typed number, including any suffix. A prefix-only edit could leave
+    // the suffix as text, but replacing the whole number must preserve markup and note anchors.
+    if (placeOfSpan(scanned, found.start, found.end, place)) return [];
+    const span = sourceSpanOf(scanned, found.start, found.end);
+    if (!span || isWholeSourceLine(scanned.index.source, span)) return [];
+    const { target: { id }, prefix } = resolution;
+    const line = lineOfOffset(scanned, found.start);
+    const suffix = found.number.slice(prefix.length);
+    const suggestion = xrefTag(id, suffix === '' ? ' number="bare"' : ` number="bare" suffix="${suffix}"`);
     return [{
       code: BARE_XREF_CODE,
       message: `"${found.number}" follows an auto-linked ${reference.word} number and stays plain text because the surrounding text may name another document. If it refers to the local heading, replace it with ${suggestion} to keep it current when headings are renumbered.`,
