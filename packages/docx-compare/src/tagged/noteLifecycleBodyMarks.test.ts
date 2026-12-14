@@ -126,6 +126,11 @@ function expectEntryMarked(entry: Element, marker: 'ins' | 'del'): void {
   const runs = Array.from(entry.getElementsByTagNameNS(W, 'r'));
   expect(runs.length).toBeGreaterThan(0);
   for (const run of runs) expect(hasAncestor(run, entry, marker), `run inside w:${marker}`).toBe(true);
+  for (const box of Array.from(entry.getElementsByTagNameNS(W, 'txbxContent'))) {
+    for (const run of Array.from(box.getElementsByTagNameNS(W, 'r'))) {
+      expect(hasAncestor(run, box, marker), `local w:${marker} in text box`).toBe(true);
+    }
+  }
   if (marker === 'del') expect(entry.getElementsByTagNameNS(W, 't')).toHaveLength(0);
 }
 
