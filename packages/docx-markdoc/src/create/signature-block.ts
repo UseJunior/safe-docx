@@ -4,7 +4,7 @@ import { resolveCreationProfile, textWidthTwips, twipsFromIn } from './profile.j
 import { PARAGRAPH_LAYOUT_INDENTS } from './layout-vocabulary.js';
 import { creationError } from './validate.js';
 
-type Replacement = { start: number; end: number; original: string };
+type Replacement = { start: number; end: number; original: string; editable?: boolean };
 type Piece = { from: number; to: number } | { text: string };
 
 /**
@@ -40,9 +40,9 @@ export function expandSignatureBlocks(source: string, input?: unknown) {
   let expanded = '';
   let cursor = 0;
   const normalized = lines.join('\n');
-  function replace(from: number, to: number, value: string) {
+  function replace(from: number, to: number, value: string, editable = false) {
     expanded += normalized.slice(cursor, from);
-    replacements.push({ start: expanded.length, end: expanded.length + value.length, original: normalized.slice(from, to) });
+    replacements.push({ start: expanded.length, end: expanded.length + value.length, original: normalized.slice(from, to), editable });
     expanded += value;
     cursor = to;
   }
@@ -75,7 +75,7 @@ export function expandSignatureBlocks(source: string, input?: unknown) {
       if (prefix) replace(at, at, prefix);
       // Prevent a new physical line from opening a Markdown list, quote, heading or fence.
       if (!first && line.trim() && /^(?:[ \t]|[0-9]+[.)](?:\s|$)|[-+*](?:\s|$)|[-=]+\s*$|[#>~`]|_(?:[ \t]*_){2,}\s*$|\*{3,}\s*$)/u.test(line)) {
-        replace(at, at + 1, `&#${line.charCodeAt(0)};`);
+        replace(at, at + 1, `&#${line.charCodeAt(0)};`, true);
       }
       const rule = /^By:[ \t]*(\{%\s*esign-anchor\s*%\}.*?\{%\s*\/esign-anchor\s*%\})?[ \t]*_+[ \t]*$/u.exec(line);
       if (rule) {

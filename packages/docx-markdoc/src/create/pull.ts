@@ -2083,6 +2083,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
 
   // Apply and verify each body plan, last in the source first.
   let current = source;
+  let verifiedSource = source;
   // Where each part of `current` came from, carried through every splice written to it, for its line endings.
   const newlines = [...source.matchAll(/\n/gu)].map((match) => match.index);
   let pieces: Piece[] = [{ from: 0, to: source.length }];
@@ -2109,7 +2110,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
     }
     if (JSON.stringify(projectedStories(lowered.projection)) !== JSON.stringify(stories)) return 'the running text would change';
     // Quote-only literals pull writes are text; one the source holds is not removed.
-    if (plan?.keepsSkeleton && (skeleton(candidate, smartQuotes) !== skeleton(current, smartQuotes) || (smartQuotes && quoteLiterals(candidate) < quoteLiterals(current)))) return 'the edit would change the markup around it';
+    if (plan?.keepsSkeleton && (skeleton(candidate, smartQuotes) !== skeleton(verifiedSource, smartQuotes) || (smartQuotes && quoteLiterals(candidate) < quoteLiterals(verifiedSource)))) return 'the edit would change the markup around it';
     return undefined;
   };
   // Each plan's splices are in the original source's offsets: they are moved past the splices already applied, and a
@@ -2121,9 +2122,9 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
   for (const plan of [...plans].sort((x, y) => lastStart(y) - lastStart(x) || (x.order !== undefined && y.order !== undefined ? y.order - x.order : 0))) {
     // A party label and its tabs are generated from the opening tag. Moving an edit
     // through those spans could turn a label edit into a change to the entity name.
-    const generated = plan.splices.some(edit => signatures.replacements.some(span =>
+    const generated = plan.splices.some(edit => signatures.replacements.some(span => !span.editable && (
       edit.start < span.end && edit.end > span.start ||
-      edit.start === edit.end && edit.start === span.start && span.original === '' && source[span.start] !== '\\'));
+      edit.start === edit.end && edit.start === span.start && span.original === '' && source[span.start] !== '\\')));
     if (generated) {
       diagnostics.push({ code: 'PULL_EDIT_NOT_VERIFIED', message: 'Edit the party label or signature layout in the source.', line: plan.where.line });
       continue;
@@ -2137,12 +2138,25 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
     const candidate = applySplices(current, placed);
     const expected = cloneSlots(slots);
     plan.apply(expected);
-    const problem = verify(candidate, expected, storiesExpected, plan);
+    // Re-expand edited literal markers before parsing so a new number cannot open a list.
+    const candidatePieces = splicePieces(pieces, placed, newlines);
+    let check = candidate;
+    if (signatures.replacements.length) {
+      try {
+        check = expandSignatureBlocks(restoreSignatureBlocks(candidate, candidatePieces, signatures.replacements), profile).source;
+      } catch (error) {
+        if (!(error instanceof DocxMarkdocError)) throw error;
+        diagnostics.push({ code: 'PULL_EDIT_NOT_VERIFIED', message: error.message, line: plan.where.line });
+        continue;
+      }
+    }
+    const problem = verify(check, expected, storiesExpected, plan);
     if (problem) {
       diagnostics.push({ code: 'PULL_EDIT_NOT_VERIFIED', message: `${plan.where.paragraph ? `paragraph ${plan.where.paragraph}` : 'an added paragraph'}: ${problem}; the change is not written`, line: plan.where.line || undefined, ...(plan.where.paragraph ? { paragraph: plan.where.paragraph } : {}) });
       continue;
     }
-    pieces = splicePieces(pieces, placed, newlines);
+    verifiedSource = check;
+    pieces = candidatePieces;
     current = candidate;
     slots = expected;
     applied.push(...plan.splices);

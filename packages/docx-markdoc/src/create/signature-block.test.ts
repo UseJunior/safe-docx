@@ -1,3 +1,5 @@
+import { expandSignatureBlocks } from './signature-block.js';
+import { comparePdfWords, projectSourceText } from './oracle.js';
 import JSZip from 'jszip';
 import { parseXml } from '@usejunior/docx-core';
 import { describe, expect } from 'vitest';
@@ -71,6 +73,18 @@ describe('Created signature blocks', () => {
   test.openspec('[SDX-MDOC-SIGBLOCK-02] long names wrap at the configured column and anchors survive')(
     'Scenario: long names wrap at the configured column and anchors survive',
     async () => {
+      const marker = '{{sig:AliceWithAVeryLongSyntheticMarkerName}}';
+      const narrow = { sizePt: 9, signatureNameIndentIn: 0.25 };
+      const anchored = '{% signature-block party="" %}\nBy: {% esign-anchor %}' + marker + '{% /esign-anchor %}____\n{% /signature-block %}';
+      const projection = projectSourceText(expandSignatureBlocks(anchored, narrow).source, { profile: narrow });
+      const checkRule = (xMin: number) => comparePdfWords(projection, ['By:' + marker + ' _____'], undefined, {
+        wordBoxes: [[
+          { word: 'By:' + marker, xMin: 324, xMax: 341.3, yMin: 96, yMax: 106 },
+          { word: '_____', xMin, xMax: 522, yMin: 96, yMax: 106 },
+        ]],
+      });
+      expect(checkRule(342).passed).toBe(true);
+      expect(checkRule(340).passed).toBe(false);
       const longName = 'Sample Holdings '.repeat(4) + 'LLC US';
       expect(longName).toHaveLength(70);
       const source = sample.replace('SAMPLE HOLDINGS LLC', longName)
@@ -95,6 +109,14 @@ describe('Created signature blocks', () => {
   test.openspec('[SDX-MDOC-SIGBLOCK-03] pull preserves the authored tag and rule')(
     'Scenario: pull preserves the authored tag and rule',
     async () => {
+      const marked = sample.replace('Title: Manager', '1. Manager\n---');
+      const original = await createDocumentFromMarkdoc(marked);
+      const file = await JSZip.loadAsync(original.docx);
+      const doc = await file.file('word/document.xml')!.async('string');
+      file.file('word/document.xml', doc.replace('1. Manager', '2. Manager').replace('---', '+++'));
+      const result = await pullCreationEdits({ source: marked, base: original, edited: await file.generateAsync({ type: 'nodebuffer' }) });
+      expect(result.diagnostics).toEqual([]);
+      expect(result.pulledSource).toBe(marked.replace('1. Manager', '2. Manager').replace('---', '\\+++'));
       const source = sample.replaceAll('\n', '\r\n');
       const base = await createDocumentFromMarkdoc(source);
       const unchanged = await pullCreationEdits({ source, base, edited: base.docx });
