@@ -2114,7 +2114,9 @@ such as an unclosed tag, and headings below `###`.
   `By:` and one or more underscores draws a rule to `signatureRuleEndIn`
   (6.25 inches from the margin). The rule and the labels `Name:`, `Title:`,
   `Its:` and `Date:` start `signatureNameIndentIn` (0.5 inches) beyond
-  the column. Set these values in the style profile in quarter-inch steps,
+  the column. Allow at least two ems for `By:` and more than one em per
+  party-label character before the column. Edit the party label in the
+  source. Set these values in the style profile in quarter-inch steps,
   with the rule end beyond the labels and inside the text width.
   To place an e-signature marker, write
   `By: {% esign-anchor %}{{sig:Alice}}{% /esign-anchor %}____`.

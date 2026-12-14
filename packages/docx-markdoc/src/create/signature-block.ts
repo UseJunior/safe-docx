@@ -24,6 +24,11 @@ export function expandSignatureBlocks(source: string, input?: unknown) {
   if (!PARAGRAPH_LAYOUT_INDENTS.includes(String(column)) || name >= edge || twipsFromIn(edge) > textWidthTwips(profile)) {
     throw new DocxMarkdocError('INVALID_CREATION_PROFILE', 'signature-block needs a quarter-inch column, a name stop after it and a rule end beyond both within the text width.');
   }
+  // A tab whose stop is behind the preceding text skips to the next stop.
+  // Reserve two ems for By: and one em per label character across typefaces.
+  if ((name - column) * 72 < 2 * profile.sizePt) {
+    throw new DocxMarkdocError('INVALID_CREATION_PROFILE', 'Increase signatureNameIndentIn to leave at least two ems for By: at this sizePt.');
+  }
   const opening = `{% paragraph-layout align="left" indent-left="${column}" indent-hanging="${column}" tabs="${column} left, ${name} left, ${edge} left underscore" keep-lines=true %}`;
   const lines = source.replace(/\r\n?/gu, '\n').split('\n');
   const starts: number[] = [];
@@ -53,6 +58,9 @@ export function expandSignatureBlocks(source: string, input?: unknown) {
     if (!/^\s*\{%\s*signature-block\s+/u.test(lines[start]!) || !lines[start]!.trimEnd().endsWith('%}')) {
       creationError('INVALID_SIGNATURE_BLOCK', 'Write the opening signature-block tag on a single line.', block);
     }
+    if (Array.from(party).length * profile.sizePt >= column * 72) {
+      creationError('INVALID_SIGNATURE_BLOCK', 'Shorten the party label or increase signatureTabIn to leave one em per character before the column.', block);
+    }
     if (!lines.slice(start + 1, end).some(line => line.trim())) {
       creationError('INVALID_SIGNATURE_BLOCK', 'signature-block needs at least one line of text.', block);
     }
@@ -65,6 +73,10 @@ export function expandSignatureBlocks(source: string, input?: unknown) {
       const first = i === start + 1;
       const prefix = (first ? label + '&#9;' : '') + (/^(?:Name|Title|Its|Date):/u.test(line) ? '&#9;' : '');
       if (prefix) replace(at, at, prefix);
+      // Prevent a new physical line from opening a Markdown list, quote, heading or fence.
+      if (!first && /^(?:[0-9]+[.)]\s|[-+*]\s|[#>~`]|_{3,}$|\*{3,}$)/u.test(line)) {
+        replace(at, at + 1, `&#${line.charCodeAt(0)};`);
+      }
       const rule = /^By:[ \t]*(\{%\s*esign-anchor\s*%\}.*?\{%\s*\/esign-anchor\s*%\})?[ \t]*_+[ \t]*$/u.exec(line);
       if (rule) {
         const anchor = rule[1] ?? '';

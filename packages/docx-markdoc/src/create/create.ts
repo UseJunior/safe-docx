@@ -24,6 +24,8 @@ export type CreationCertificate = {
   kind: 'markdoc-create';
   sourceSha256: string;
   profileSha256?: string;
+  /** The legacy signer date stop in the resolved profile was implicit. */
+  signatureBlockDefaultColumn?: true;
   docxSha256: string;
   textSha256: string;
   passed: boolean;
@@ -2164,6 +2166,8 @@ export async function createDocumentFromMarkdoc(source: string, options: CreateD
     checks,
     frontmatter: lowering.frontmatter,
     profile: lowering.profile,
+    ...(source.includes('signature-block') && !Object.hasOwn(options.profile ?? {}, 'signatureTabIn')
+      ? { signatureBlockDefaultColumn: true as const } : {}),
     blocks: lowering.blocks,
     footers: readback.footers,
     ...(readback.headers.some((entry) => entry !== null) ? { headers: readback.headers } : {}),

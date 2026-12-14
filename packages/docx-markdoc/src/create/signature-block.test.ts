@@ -46,6 +46,12 @@ describe('Created signature blocks', () => {
       expect(built.certificate.passed).toBe(true);
       const body = await paragraphs(built.docx);
       expect(body).toHaveLength(2);
+      const numbered = await createDocumentFromMarkdoc(sample.replace('Title: Manager', '1. Manager'));
+      expect(numbered.lowering.projection.paragraphs[0]).toContain('\n1. Manager');
+      const mixed = await createDocumentFromMarkdoc(sample + '\n{% signer name="Jane Roe" date="December 13" /%}\n');
+      const styles = parseXml(await (await JSZip.loadAsync(mixed.docx)).file('word/styles.xml')!.async('string'));
+      const signer = Array.from(styles.getElementsByTagNameNS(W, 'style')).find(style => style.getAttributeNS(W, 'styleId') === 'Signature');
+      expect(signer!.getElementsByTagNameNS(W, 'tab').item(0)!.getAttributeNS(W, 'pos')).toBe('6120');
       for (const [index, paragraph] of body.entries()) {
         expect(paragraph.getElementsByTagNameNS(W, 'keepLines')).toHaveLength(1);
         expect(paragraph.getElementsByTagNameNS(W, 'br')).toHaveLength(index ? 6 : 4);
@@ -97,6 +103,11 @@ describe('Created signature blocks', () => {
       archive.file('word/document.xml', xml.replace('Jane Roe', 'Jane Smith'));
       const edited = await archive.generateAsync({ type: 'nodebuffer' });
       const pulled = await pullCreationEdits({ source, base, edited });
+      archive.file('word/document.xml', xml.replace('SELLER:', 'PROPERTY SELLER:'));
+      const relabeled = await pullCreationEdits({ source, base, edited: await archive.generateAsync({ type: 'nodebuffer' }) });
+      expect(relabeled.complete).toBe(false);
+      expect(relabeled.pulledSource).toBeUndefined();
+      expect(relabeled.changes.every(change => !change.applied)).toBe(true);
       expect(pulled).toMatchObject({ complete: true, diagnostics: [], pulledSource: source.replace('Jane Roe', 'Jane Smith') });
     },
   );
@@ -104,10 +115,10 @@ describe('Created signature blocks', () => {
   test.openspec('[SDX-MDOC-SIGBLOCK-04] invalid signature attributes and dimensions are refused')(
     'Scenario: invalid signature attributes and dimensions are refused',
     async () => {
-      for (const tag of ['extra="x" party="A"', 'party=3', '']) {
+      for (const tag of ['party="A label long enough to extend beyond the requested signature column:"', 'extra="x" party="A"', 'party=3', '']) {
         await expect(createDocumentFromMarkdoc(sample.replace('party="SELLER:"', tag))).rejects.toMatchObject({ code: 'INVALID_SIGNATURE_BLOCK' });
       }
-      for (const profile of [{ signatureNameIndentIn: 0 }, { signatureRuleEndIn: 4 }, { signatureTabIn: 3.1 }, { marginsIn: 1.5 }]) {
+      for (const profile of [{ signatureNameIndentIn: 0.25, sizePt: 18 }, { signatureNameIndentIn: 0 }, { signatureRuleEndIn: 4 }, { signatureTabIn: 3.1 }, { marginsIn: 1.5 }]) {
         await expect(createDocumentFromMarkdoc(sample, { profile })).rejects.toMatchObject({ code: 'INVALID_CREATION_PROFILE' });
       }
     },

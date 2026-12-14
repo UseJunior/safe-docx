@@ -58,7 +58,7 @@ export type PullReport = {
 const sha256 = (value: string | Buffer): string => createHash('sha256').update(value).digest('hex');
 
 
-type Certificate = { kind?: unknown; passed?: unknown; docxSha256?: unknown; sourceSha256?: unknown; textSha256?: unknown; profileSha256?: unknown; profile?: unknown; tableOfContentsPages?: unknown };
+type Certificate = { signatureBlockDefaultColumn?: boolean; kind?: unknown; passed?: unknown; docxSha256?: unknown; sourceSha256?: unknown; textSha256?: unknown; profileSha256?: unknown; profile?: unknown; tableOfContentsPages?: unknown };
 
 async function readCertificate(certificatePath: string): Promise<Certificate & { docxSha256: string; sourceSha256: string }> {
   let raw: string;
@@ -164,6 +164,12 @@ export async function runPullCommand(args: readonly string[]): Promise<{ exitCod
     throw new DocxMarkdocError('PULL_SOURCE_CHANGED', `${markdocPath} is not the source ${path.basename(certificatePath)} certifies (its SHA-256 differs), so the edits cannot be placed against it. Pull against the .mdoc the last build was made from.`);
   }
   let profile: unknown = certificate.profile;
+  // Preserve the distinction between an explicit signatureTabIn and the older signer's date default.
+  if (certificate.signatureBlockDefaultColumn && profile && typeof profile === 'object') {
+    const copy = { ...profile } as Record<string, unknown>;
+    delete copy.signatureTabIn;
+    profile = copy;
+  }
   const profilePath = parsed.values.get('--style-profile');
   if (profilePath !== undefined) {
     const bytes = await readFile(profilePath);

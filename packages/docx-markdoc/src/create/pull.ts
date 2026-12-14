@@ -2119,6 +2119,15 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
   const moved = (offset: number) => offset + applied.reduce((sum, splice) => sum + (splice.start < splice.end && splice.end <= offset ? splice.text.length - (splice.end - splice.start) : splice.start === splice.end && splice.start < offset ? splice.text.length : 0), 0);
   const lastStart = (plan: Plan) => Math.max(...plan.splices.map((s) => s.start));
   for (const plan of [...plans].sort((x, y) => lastStart(y) - lastStart(x) || (x.order !== undefined && y.order !== undefined ? y.order - x.order : 0))) {
+    // A party label and its tabs are generated from the opening tag. Moving an edit
+    // through those spans could turn a label edit into a change to the entity name.
+    const generated = plan.splices.some(edit => signatures.replacements.some(span =>
+      edit.start < span.end && edit.end > span.start ||
+      edit.start === edit.end && edit.start === span.start && span.original === '' && source[span.start] !== '\\'));
+    if (generated) {
+      diagnostics.push({ code: 'PULL_EDIT_NOT_VERIFIED', message: 'Edit the party label or signature layout in the source.', line: plan.where.line });
+      continue;
+    }
     const overlapping = plan.splices.some((splice) => applied.some((done) => done.start < done.end && ((splice.start > done.start && splice.start < done.end) || (splice.end > done.start && splice.end < done.end) || (splice.start <= done.start && splice.end >= done.end && splice.start < splice.end))));
     if (overlapping) {
       diagnostics.push({ code: 'PULL_EDIT_NOT_VERIFIED', message: `${plan.where.paragraph ? `paragraph ${plan.where.paragraph}` : 'an added paragraph'}: it overlaps another edit written to the same source lines; the change is not written`, line: plan.where.line || undefined, ...(plan.where.paragraph ? { paragraph: plan.where.paragraph } : {}) });
