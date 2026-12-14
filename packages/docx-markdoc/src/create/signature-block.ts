@@ -15,7 +15,17 @@ type Piece = { from: number; to: number } | { text: string };
 export function expandSignatureBlocks(source: string, input?: unknown) {
   const replacements: Replacement[] = [];
   if (!source.includes('signature-block')) return { source, replacements };
-  const blocks = Markdoc.parse(source).children.filter(node => node.tag === 'signature-block');
+  // Locate tags with Markdoc, but hide literal lines from its block parser:
+  // a fence in the wording must not swallow the closing tag or the next party.
+  const lines = source.replace(/\r\n?/gu, '\n').split('\n');
+  let inside = false;
+  const boundaries = lines.map(line => {
+    if (!inside && /^\s*\{%\s*signature-block\s+.*%\}\s*$/u.test(line)) inside = true;
+    else if (/^\s*\{%\s*\/signature-block\s*%\}\s*$/u.test(line)) inside = false;
+    else if (inside) return 'text';
+    return line;
+  });
+  const blocks = Markdoc.parse(boundaries.join('\n')).children.filter(node => node.tag === 'signature-block');
   if (!blocks.length) return { source, replacements };
   const profile = resolveCreationProfile(input);
   const column = (input as { signatureTabIn?: number } | undefined)?.signatureTabIn ?? 3.5;
@@ -30,7 +40,6 @@ export function expandSignatureBlocks(source: string, input?: unknown) {
     throw new DocxMarkdocError('INVALID_CREATION_PROFILE', 'Increase signatureNameIndentIn to leave at least two ems for By: at this sizePt.');
   }
   const opening = `{% paragraph-layout align="left" indent-left="${column}" indent-hanging="${column}" tabs="${column} left, ${name} left, ${edge} left underscore" keep-lines=true %}`;
-  const lines = source.replace(/\r\n?/gu, '\n').split('\n');
   const starts: number[] = [];
   let offset = 0;
   for (const line of lines) {
@@ -85,17 +94,13 @@ export function expandSignatureBlocks(source: string, input?: unknown) {
         // Treat the wording as text, including Markdown syntax and HTML entities.
         // Keep the supported inline anchor intact, including its marker.
         const blockStart = !first && line.trim() && /^(?:[ \t#>~=-]|\+(?:\s|$)|[0-9]+[.)](?:\s|$))/u.test(line);
-        for (const match of line.matchAll(/\{%\s*esign-anchor\s*%\}.*?\{%\s*\/esign-anchor\s*%\}|[&*_<>\[\]~`]|^./gu)) {
+        for (const match of line.matchAll(/\{%\s*esign-anchor\s*%\}.*?\{%\s*\/esign-anchor\s*%\}|[\\&*_<>\[\]~`]|^./gu)) {
           const token = match[0];
-          if (token.length !== 1 || (!(blockStart && match.index === 0) && !/[&*_<>\[\]~`]/u.test(token))) continue;
+          if (token.length !== 1 || (!(blockStart && match.index === 0) && !/[\\&*_<>\[\]~`]/u.test(token))) continue;
           const pos = at + match.index!;
           replace(pos, pos + 1, '&#' + token.charCodeAt(0) + ';', true);
         }
       }
-      // Literal trailing backslashes must not escape the generated hard break.
-      let tail = line.length;
-      while (tail && line[tail - 1] === '\\') tail--;
-      if (tail < line.length) replace(at + tail, at + line.length, '&#92;'.repeat(line.length - tail), true);
       // A break before an empty final line would become a literal backslash at the paragraph end.
       if (!line.trim() && i === end - 1) replace(at, at + line.length, '&#32;');
       if (i < end - 1) replace(at + line.length, at + line.length, '\\');
@@ -109,10 +114,16 @@ export function expandSignatureBlocks(source: string, input?: unknown) {
 export function restoreSignatureBlocks(current: string, pieces: readonly Piece[], replacements: readonly Replacement[]): string {
   if (!replacements.length) return current;
   let offset = 0;
+  let inSignature = false;
   let restored = '';
   let cursor = 0;
   for (const piece of pieces) {
     if ('text' in piece) {
+      if (inSignature) {
+        // Pull escapes inserted text for Markdown. The tag itself takes literal wording.
+        restored += current.slice(cursor, offset) + piece.text.replace(/\\([\\`*_[\]{}<>~|&#+=.)-])/gu, '$1');
+        cursor = offset + piece.text.length;
+      }
       offset += piece.text.length;
       continue;
     }
@@ -121,6 +132,8 @@ export function restoreSignatureBlocks(current: string, pieces: readonly Piece[]
       if (replacement.start < piece.from || replacement.end > piece.to) {
         throw new DocxMarkdocError('PULL_REBUILD_FAILED', 'An edit crosses generated signature layout. Edit the signature-block in the source.');
       }
+      if (/^\s*\{%\s*signature-block\s/u.test(replacement.original)) inSignature = true;
+      if (/^\s*\{%\s*\/signature-block\s/u.test(replacement.original)) inSignature = false;
       restored += current.slice(cursor, offset + replacement.start - piece.from) + replacement.original;
       cursor = offset + replacement.end - piece.from;
     }

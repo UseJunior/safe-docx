@@ -53,10 +53,11 @@ describe('Created signature blocks', () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), 'signature-break-'));
     try {
       const file = path.join(dir, 'sample.mdoc');
-      await writeFile(file, '{% signature-block party="SELLER:" %}\nEntity\\\nBy: ____\n{% /signature-block %}\n');
+      await writeFile(file, '{% signature-block party="SELLER:" %}\nA \\* B\nEntity\\\nBy: ____\n{% /signature-block %}\n');
       const result = await runCreateCommand([file, path.join(dir, 'out'), '--require-pdf']);
       const text = await tools.run(reader, ['-layout', result.outputs.pdf!, '-']);
       expect(text.code).toBe(0);
+      expect(text.stdout).toContain('A \\* B');
       expect(text.stdout).toMatch(/Entity\\[ \t]*\r?\n[ \t]*By:\s*_+/u);
     } finally {
       await rm(dir, { recursive: true, force: true });
@@ -88,6 +89,10 @@ describe('Created signature blocks', () => {
       indentedFile.file('word/document.xml', indentedXml.replace('Jane Roe', 'Jane Smith'));
       const pulledIndent = await pullCreationEdits({ source: indented, base: literalBlock, edited: await indentedFile.generateAsync({ type: 'nodebuffer' }) });
       expect(pulledIndent.pulledSource).toBe(indented.replace('Jane Roe', 'Jane Smith'));
+      const special = 'A \\* B\n```';
+      const fenced = await createDocumentFromMarkdoc(sample.replace('SAMPLE HOLDINGS LLC', special));
+      expect(fenced.lowering.projection.paragraphs[0]).toContain(special + '\n\nBy:\t\t');
+      expect(fenced.lowering.projection.paragraphs).toHaveLength(2);
       const numberedParty = await createDocumentFromMarkdoc(sample.replace('SELLER:', '1. SELLER:'));
       expect(numberedParty.lowering.projection.paragraphs[0]).toContain('1. SELLER:');
       const mixed = await createDocumentFromMarkdoc(sample + '\n{% signer name="Jane Roe" date="December 13" /%}\n');
@@ -153,7 +158,7 @@ describe('Created signature blocks', () => {
       file.file('word/document.xml', doc.replace('1. Manager', '2. Manager').replace('---', '+++'));
       const result = await pullCreationEdits({ source: marked, base: original, edited: await file.generateAsync({ type: 'nodebuffer' }) });
       expect(result.diagnostics).toEqual([]);
-      expect(result.pulledSource).toBe(marked.replace('1. Manager', '2. Manager').replace('---', '\\+++'));
+      expect(result.pulledSource).toBe(marked.replace('1. Manager', '2. Manager').replace('---', '+++'));
       const source = sample.replaceAll('\n', '\r\n');
       const base = await createDocumentFromMarkdoc(source);
       const unchanged = await pullCreationEdits({ source, base, edited: base.docx });
