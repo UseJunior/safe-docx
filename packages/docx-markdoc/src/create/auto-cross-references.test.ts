@@ -427,6 +427,10 @@ describe('Traceability: auto-xref links plain-text references at build time', ()
       const externalLowering = lowerCreationMarkdoc(external, undefined, {}, { scanBareReferences: true });
       expect(externalLowering.bareReferences.map(({ text }) => text)).toEqual(['Section 1.01']);
       expect(externalLowering.autoCrossReferences).toEqual([]);
+      const styled = { crossReference: { styleAutoLabel: true } };
+      expect(lowerCreationMarkdoc(source, styled, {}, { scanBareReferences: true }).bareReferences)
+        .toEqual(lowerCreationMarkdoc(source, undefined, {}, { scanBareReferences: true }).bareReferences);
+      expect(autoCrossReferenceEdits(external, styled)).toEqual([]);
 
       const body = (text: string) => source.replace('Under Section 1.01 or\n1.02, as the case may be.', text);
       const scan = (text: string) => lowerCreationMarkdoc(text, undefined, {}, { scanBareReferences: true });

@@ -310,6 +310,8 @@ export type CreationHeadingFormats = Readonly<Partial<Record<HeadingFormatLevel,
 export type CreationCrossReferenceStyle = {
   styleName: string;
   underline: CrossReferenceUnderline;
+  /** Include the typed label and space in the style of automatically linked references. */
+  styleAutoLabel?: boolean;
 };
 
 /** The underline a profile's cross-reference style takes. */
@@ -692,13 +694,14 @@ export function profileStyleIds(profile: Pick<CreationProfile, 'paragraphStyles'
 }
 
 /** The keys a profile's `crossReference` admits. */
-const CROSS_REFERENCE_KEYS = ['styleName', 'underline'] as const;
+const CROSS_REFERENCE_KEYS = ['styleName', 'underline', 'styleAutoLabel'] as const;
 
 /**
  * Validate a profile's `crossReference`: an object with an optional
  * `styleName` (default "Cross Reference"), under the rules of every profile
  * style name and distinct from the paragraph styles' names and IDs (`taken`),
- * and an optional `underline`, `"single"` (the default) or `"none"`.
+ * an optional `underline`, `"single"` (the default) or `"none"`, and an optional
+ * boolean `styleAutoLabel`.
  */
 function resolveCrossReferenceStyle(input: unknown, taken: Set<string>): CreationCrossReferenceStyle {
   if (typeof input !== 'object' || input === null || Array.isArray(input)) {
@@ -718,7 +721,11 @@ function resolveCrossReferenceStyle(input: unknown, taken: Set<string>): Creatio
   if (typeof underline !== 'string' || !(CROSS_REFERENCE_UNDERLINES as readonly string[]).includes(underline)) {
     throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `crossReference.underline must be ${CROSS_REFERENCE_UNDERLINES.map((value) => JSON.stringify(value)).join(' or ')}, got ${JSON.stringify(underline)}.`);
   }
-  return { styleName, underline: underline as CrossReferenceUnderline };
+  const { styleAutoLabel } = definition;
+  if ('styleAutoLabel' in definition && typeof styleAutoLabel !== 'boolean') {
+    throw new DocxMarkdocError('INVALID_CREATION_PROFILE', `crossReference.styleAutoLabel must be a boolean, got ${JSON.stringify(styleAutoLabel)}.`);
+  }
+  return { styleName, underline: underline as CrossReferenceUnderline, ...(typeof styleAutoLabel === 'boolean' ? { styleAutoLabel } : {}) };
 }
 
 /**

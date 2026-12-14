@@ -2602,13 +2602,24 @@ usage error for `validate`.
 ### Requirement: Cross-reference character style in created documents
 
 The creation style profile SHALL admit `crossReference`, an object with only
-`styleName` and `underline`. `styleName` SHALL default to "Cross Reference"
+`styleName`, `underline`, and `styleAutoLabel`. `styleName` SHALL default to "Cross Reference"
 and follow the name rules of `paragraphStyles` (its style ID the name without
 its spaces); a name or ID that is reserved, or that equals a profile
 paragraph style's name or ID apart from case and spaces, SHALL fail with
 `INVALID_CREATION_PROFILE`. `underline` SHALL be `"single"` (the default) or
-`"none"`; any other key or value, an explicit `null` included, SHALL fail
+`"none"`; `styleAutoLabel` SHALL be a boolean and default to false. Any other
+key or value, an explicit `null` included, SHALL fail
 with `INVALID_CREATION_PROFILE`.
+
+With `auto-xref: true` and `crossReference.styleAutoLabel: true`, a linked
+reference SHALL also style its contiguous typed label and exact separator
+(ASCII space or nonbreaking space), and any contiguous clause suffix. A
+shared label in a list SHALL be styled only once, with the first number if
+linked. The rewrite SHALL preserve visible text, surrounding markup,
+punctuation, and the REF targets and number forms. A full or bare number
+xref SHALL accept `lead` for this literal label and separator, limited to
+Section, Article or Schedule words (including plurals), and incompatible
+with `label`, `format` and `style`.
 
 When the profile defines `crossReference`, styles.xml SHALL hold a character
 style with that ID and name, no `w:basedOn`, and in its own `w:rPr` exactly
@@ -2649,6 +2660,14 @@ Importing a created document SHALL restore each `{% xref %}` tag without a
 `style` attribute. `pull` SHALL keep a source tag's `style="none"` when it
 rewrites the wording around it, and SHALL report a change to the
 cross-reference style's type, name or underline as `PULL_STYLE_CHANGED`.
+
+#### Scenario: [SDX-MDOC-AUTOXREF-14] a profile styles the exact automatic reference label, space, number and suffix
+
+- **GIVEN** auto-xref is enabled and a document contains a Schedule citation with a suffix, a plural section list, mixed automatic and explicit references, and an external citation
+- **WHEN** it is created with `crossReference.styleAutoLabel: true`
+- **THEN** the linked labels, their exact separators including nonbreaking spaces, numbers and suffixes SHALL carry the cross-reference character style
+- **AND** list separators, punctuation and external text SHALL retain their existing formatting
+- **AND** field instructions and visible text SHALL equal the default output, the explicit style override SHALL still apply, and disabling the setting SHALL give default styling
 
 #### Scenario: [SDX-MDOC-XREFSTYLE-01] number cross-references in the body and footnotes carry the Cross Reference style
 - **GIVEN** a style profile with `"crossReference": {}` and a source with `heading-numbers: legal`, a number `{% xref %}` in the body, one in a footnote, a `format="section"` reference to a list item, a relative reference and a text reference
