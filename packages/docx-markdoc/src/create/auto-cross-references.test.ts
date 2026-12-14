@@ -456,6 +456,29 @@ describe('Traceability: auto-xref links plain-text references at build time', ()
       const standalone = body('Under Section 1.01 or\n1.02');
       expect(autoCrossReferenceEdits(standalone).map(({ text }) => text)).toEqual(['Section 1.01']);
       expect(scan(standalone).bareReferences).toEqual([]);
+      for (const text of [
+        'Under Section 1.01 or\n1.02\u00A0',
+        '> Under Section 1.01 or\n> 1.02',
+        '> Under Section 1.01 or\n>1.02\n> hereof.',
+        '  > Under Section 1.01 or\n  >   1.02\u2003',
+        '- Under Section 1.01 or\n  1.02',
+        '1. Under Section 1.01 or\n   1.02',
+      ]) {
+        const container = body(text);
+        expect(autoCrossReferenceEdits(container).map(({ text }) => text)).toEqual(['Section 1.01']);
+        expect(scan(container).bareReferences, text).toEqual([]);
+      }
+      for (const text of [
+        '> Under Section 1.01 or\n> 1.02, as the case may be.',
+        '> Under Section 1.01 or\n> **1.02**',
+        '- Under Section 1.01 or\n  1.02, as the case may be.',
+      ]) {
+        const original = scan(body(text));
+        expect(original.bareReferences).toMatchObject([{ text: '1.02', line: 17, suggestion }]);
+        const remediated = scan(body(text.replace('1.02', suggestion)));
+        expect(remediated.bareReferences).toEqual([]);
+        expect(remediated.projection).toEqual(original.projection);
+      }
 
       const multiple = body('Under Section 1.01,\n1.02 or\n1.03, as the case may be.\n\n### Section 1.03 Notices.\n\nNotices apply.');
       const locations = (text: string) => scan(text).bareReferences.map(({ text, line }) => [text, line]);

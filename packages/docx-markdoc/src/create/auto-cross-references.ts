@@ -783,12 +783,16 @@ function resolve(number: string, kind: WordKind, targets: readonly AutoTarget[])
 
 const xrefTag = (to: string, attributes = ''): string => `{% xref to="${to}"${attributes} /%}`;
 
-/** A tag alone on a source line would be parsed as a block tag. */
+/** A tag alone on a source line, after indentation or quote prefixes, can become a block tag. */
 function isWholeSourceLine(source: string, { start, end }: { start: number; end: number }): boolean {
-  while (source[start - 1] === ' ' || source[start - 1] === '\t') start -= 1;
+  while (source[start - 1] === ' ' || source[start - 1] === '\t' || source[start - 1] === '>') start -= 1;
   if (start !== 0 && source[start - 1] !== '\n' && source[start - 1] !== '\r') return false;
-  while (source[end] === ' ' || source[end] === '\t') end += 1;
-  return end === source.length || source[end] === '\n' || source[end] === '\r';
+  // Markdoc's block tag rule trims trailing whitespace, including non-ASCII spaces.
+  while (end < source.length && source[end] !== '\n' && source[end] !== '\r') {
+    if (source[end]!.trim() !== '') return false;
+    end += 1;
+  }
+  return true;
 }
 
 function partialListWarnings(reference: AutoReferenceText, targets: readonly AutoTarget[]): BareCrossReference[] {
