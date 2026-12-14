@@ -1,4 +1,4 @@
-import Markdoc from '@markdoc/markdoc';
+import { signatureBlockNodes } from './signature-boundaries.js';
 import { DocxMarkdocError } from '../errors.js';
 import { resolveCreationProfile, textWidthTwips, twipsFromIn } from './profile.js';
 import { PARAGRAPH_LAYOUT_INDENTS } from './layout-vocabulary.js';
@@ -15,17 +15,8 @@ type Piece = { from: number; to: number } | { text: string };
 export function expandSignatureBlocks(source: string, input?: unknown) {
   const replacements: Replacement[] = [];
   if (!source.includes('signature-block')) return { source, replacements };
-  // Locate tags with Markdoc, but hide literal lines from its block parser:
-  // a fence in the wording must not swallow the closing tag or the next party.
   const lines = source.replace(/\r\n?/gu, '\n').split('\n');
-  let inside = false;
-  const boundaries = lines.map(line => {
-    if (!inside && /^\s*\{%\s*signature-block\s+.*%\}\s*$/u.test(line)) inside = true;
-    else if (/^\s*\{%\s*\/signature-block\s*%\}\s*$/u.test(line)) inside = false;
-    else if (inside) return 'text';
-    return line;
-  });
-  const blocks = Markdoc.parse(boundaries.join('\n')).children.filter(node => node.tag === 'signature-block');
+  const blocks = signatureBlockNodes(lines);
   if (!blocks.length) return { source, replacements };
   const profile = resolveCreationProfile(input);
   const column = (input as { signatureTabIn?: number } | undefined)?.signatureTabIn ?? 3.5;
@@ -78,6 +69,9 @@ export function expandSignatureBlocks(source: string, input?: unknown) {
     replace(starts[start]!, starts[start]! + lines[start]!.length, opening);
     for (let i = start + 1; i < end; i++) {
       const raw = lines[i]!;
+      if (/\{%\s*\/?[xX]-[A-Za-z0-9]/u.test(raw)) {
+        creationError('IGNORABLE_TAG_UNREAD', 'Could not safely remove signature metadata. Move it outside the block.', block);
+      }
       const indent = /^[ \t]+(?=(?:By|Name|Title|Its|Date):)/u.exec(raw)?.[0].length ?? 0;
       const line = raw.slice(indent);
       const at = starts[i]! + indent;

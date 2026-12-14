@@ -1,3 +1,4 @@
+import { signatureBlockNodes } from './signature-boundaries.js';
 import Markdoc, { type Node as MarkdocNode } from '@markdoc/markdoc';
 
 /**
@@ -330,20 +331,43 @@ export type IgnorableTagRemoval = {
 export function removeIgnorableTags(source: string): IgnorableTagRemoval {
   if (!source.includes('{%')) return { source, removed: 0 };
   if (lastRemoval?.input === source) return { ...lastRemoval.result };
-  const unchanged = { source, removed: 0 };
   const remember = (result: IgnorableTagRemoval) => {
     lastRemoval = { input: source, result };
     return { ...result };
   };
+  // Fences and code spans are literal wording inside signature blocks. Shield
+  // them only there so the metadata parser can still see tags on later lines.
+  if (source.includes('signature-block') && /[`~]/u.test(source) && /\{%\s*\/?[xX]-/u.test(source)) {
+    const lines = source.split('\n');
+    let sentinel = '\uE000';
+    while (source.includes(sentinel)) sentinel += '\uE001';
+    for (const block of signatureBlockNodes(lines)) {
+      const [start, , end] = block.lines;
+      if (start === undefined || end === undefined) continue;
+      for (let i = start + 1; i < end; i++) {
+        lines[i] = lines[i]!.replace(/[`~]/gu, ch => sentinel + (ch === '~' ? 't' : 'b'));
+      }
+    }
+    const masked = lines.join('\n');
+    if (masked !== source) {
+      const result = removeMarkersIfVerified(masked);
+      return remember({ ...result, source: result.source.replaceAll(sentinel + 't', '~').replaceAll(sentinel + 'b', '`') });
+    }
+  }
+  return remember(removeMarkersIfVerified(source));
+}
+
+function removeMarkersIfVerified(source: string): IgnorableTagRemoval {
+  const unchanged = { source, removed: 0 };
   const markers = scanMarkers(source);
-  if (markers.length === 0) return remember(unchanged);
+  if (markers.length === 0) return unchanged;
   const tokens = new Markdoc.Tokenizer().tokenize(source);
   const read = tokenizedMarkers(tokens);
   const placed = read.length === markers.length && read.every((entry, index) => {
     const marker = markers[index]!;
     return entry.key === `${marker.kind}:${marker.name}` && (entry.lines === null || (entry.lines[0] <= marker.line && marker.line < entry.lines[1]));
   });
-  if (!placed) return remember(unchanged);
+  if (!placed) return unchanged;
   const removal = removeMarkers(source, markers);
   const before = Markdoc.parse(tokens);
   const expected = { errors: parseErrors(before), reading: reading(before) };
@@ -356,6 +380,6 @@ export function removeIgnorableTags(source: string): IgnorableTagRemoval {
   // (two quotes either side of the line become one), they are left as empty lines instead.
   const joined = joinMarkerLines(removal.text, removal.markedLines);
   const stripped = readsTheSame(joined) ? joined : joined !== removal.text && readsTheSame(removal.text) ? removal.text : undefined;
-  if (stripped === undefined) return remember(unchanged);
-  return remember({ source: stripped, removed: markers.filter((marker) => marker.kind !== 'close').length });
+  if (stripped === undefined) return unchanged;
+  return { source: stripped, removed: markers.filter((marker) => marker.kind !== 'close').length };
 }

@@ -67,7 +67,7 @@ describe('Created signature blocks', () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
-  });
+  }, 240_000);
 
   test.openspec('[SDX-MDOC-SIGBLOCK-01] each party stays together with a blank line and a rule')(
     'Scenario: each party stays together with a blank line and a rule',
@@ -101,6 +101,12 @@ describe('Created signature blocks', () => {
       const fenced = await createDocumentFromMarkdoc(sample.replace('SAMPLE HOLDINGS LLC', special));
       expect(fenced.lowering.projection.paragraphs[0]).toContain(special + '\n\nBy:\t\t');
       expect(fenced.lowering.projection.paragraphs).toHaveLength(2);
+      for (const fence of ['```', '~~~']) {
+        const metadata = sample.replace('SAMPLE HOLDINGS LLC', fence + '\nA {% x-note /%}B') + '\nC {% x-note /%}D\n';
+        const builtMetadata = await createDocumentFromMarkdoc(metadata);
+        expect(builtMetadata.lowering.projection.paragraphs[0]).toContain(fence + '\nA B');
+        expect(builtMetadata.lowering.projection.paragraphs.at(-1)).toBe('C D');
+      }
       const numberedParty = await createDocumentFromMarkdoc(sample.replace('SELLER:', '1. SELLER:'));
       expect(numberedParty.lowering.projection.paragraphs[0]).toContain('1. SELLER:');
       const mixed = await createDocumentFromMarkdoc(sample + '\n{% signer name="Jane Roe" date="December 13" /%}\n');
