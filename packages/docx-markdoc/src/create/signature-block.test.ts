@@ -1,3 +1,8 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { defaultPdfRenderTools } from '../pdf/tools.js';
+import { runCreateCommand } from './cli-create.js';
 import { expandSignatureBlocks } from './signature-block.js';
 import { comparePdfWords, projectSourceText } from './oracle.js';
 import JSZip from 'jszip';
@@ -41,6 +46,23 @@ async function paragraphs(docx: Buffer) {
 }
 
 describe('Created signature blocks', () => {
+  test('rendered: a literal trailing backslash keeps the rule on its own line', async () => {
+    const tools = defaultPdfRenderTools();
+    const reader = tools.resolve('pdftotext');
+    if (!reader || !tools.resolve('soffice')) return;
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'signature-break-'));
+    try {
+      const file = path.join(dir, 'sample.mdoc');
+      await writeFile(file, '{% signature-block party="SELLER:" %}\nEntity\\\nBy: ____\n{% /signature-block %}\n');
+      const result = await runCreateCommand([file, path.join(dir, 'out'), '--require-pdf']);
+      const text = await tools.run(reader, ['-layout', result.outputs.pdf!, '-']);
+      expect(text.code).toBe(0);
+      expect(text.stdout).toMatch(/Entity\\[ \t]*\r?\n[ \t]*By:\s*_+/u);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   test.openspec('[SDX-MDOC-SIGBLOCK-01] each party stays together with a blank line and a rule')(
     'Scenario: each party stays together with a blank line and a rule',
     async () => {
@@ -51,6 +73,12 @@ describe('Created signature blocks', () => {
       const literal = '1. Manager\n  1. Manager\n---\n  # Manager\n===\n_ _ _';
       const protectedLines = await createDocumentFromMarkdoc(sample.replace('Title: Manager', literal));
       expect(protectedLines.lowering.projection.paragraphs[0]).toContain('\n' + literal);
+      for (const entity of ['Entity\\', 'Entity\\\\']) {
+        const withSlash = await createDocumentFromMarkdoc(sample.replace('SAMPLE HOLDINGS LLC\n\n', entity + '\n'));
+        const first = (await paragraphs(withSlash.docx))[0]!;
+        expect(first.getElementsByTagNameNS(W, 'br')).toHaveLength(3);
+        expect(withSlash.lowering.projection.paragraphs[0]).toContain(entity + '\nBy:\t\t');
+      }
       const numberedParty = await createDocumentFromMarkdoc(sample.replace('SELLER:', '1. SELLER:'));
       expect(numberedParty.lowering.projection.paragraphs[0]).toContain('1. SELLER:');
       const mixed = await createDocumentFromMarkdoc(sample + '\n{% signer name="Jane Roe" date="December 13" /%}\n');

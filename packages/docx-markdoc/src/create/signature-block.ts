@@ -82,6 +82,10 @@ export function expandSignatureBlocks(source: string, input?: unknown) {
         const anchor = rule[1] ?? '';
         replace(at + 3, at + line.length, anchor + '&#9;&#9;');
       }
+      // Literal trailing backslashes must not escape the generated hard break.
+      let tail = line.length;
+      while (tail && line[tail - 1] === '\\') tail--;
+      if (tail < line.length) replace(at + tail, at + line.length, '&#92;'.repeat(line.length - tail), true);
       // A break before an empty final line would become a literal backslash at the paragraph end.
       if (!line.trim() && i === end - 1) replace(at, at + line.length, '&#32;');
       if (i < end - 1) replace(at + line.length, at + line.length, '\\');
