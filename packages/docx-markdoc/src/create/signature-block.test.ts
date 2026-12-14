@@ -1,6 +1,7 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { joinColumnWords } from '../pdf/plain-render.js';
 import { defaultPdfRenderTools } from '../pdf/tools.js';
 import { runCreateCommand } from './cli-create.js';
 import { expandSignatureBlocks } from './signature-block.js';
@@ -52,6 +53,10 @@ describe('Created signature blocks', () => {
     if (!reader || !tools.resolve('soffice')) return;
     const dir = await mkdtemp(path.join(os.tmpdir(), 'signature-break-'));
     try {
+      const unbroken = path.join(dir, 'unbroken.mdoc');
+      await writeFile(unbroken, sample.replace('SAMPLE HOLDINGS LLC', 'SampleHoldings'.repeat(5)));
+      const wrapped = await runCreateCommand([unbroken, path.join(dir, 'wrapped'), '--require-pdf']);
+      expect(wrapped.pdf).toMatchObject({ status: 'passed' });
       const file = path.join(dir, 'sample.mdoc');
       await writeFile(file, '{% signature-block party="SELLER:" %}\nA \\* B\nEntity\\\nBy: ____\n{% /signature-block %}\n');
       const result = await runCreateCommand([file, path.join(dir, 'out'), '--require-pdf']);
@@ -130,6 +135,13 @@ describe('Created signature blocks', () => {
       });
       expect(checkRule(342).passed).toBe(true);
       expect(checkRule(340).passed).toBe(false);
+      const name = 'SampleHoldings'.repeat(5);
+      const parts = [name.slice(0, 41), name.slice(41)];
+      const boxes = parts.map((word, i) => ({ word, xMin: 324, xMax: 510, yMin: 100 + i * 14, yMax: 112 + i * 14 }));
+      const raw = parts.join('\n');
+      expect(joinColumnWords(raw, boxes, new Set([name]))).toBe(name);
+      expect(joinColumnWords(raw, boxes, new Set([name + 'X']))).toBe(raw);
+      expect(joinColumnWords(raw, [boxes[0]!, { ...boxes[1]!, xMin: 72 }], new Set([name]))).toBe(raw);
       const longName = 'Sample Holdings '.repeat(4) + 'LLC US';
       expect(longName).toHaveLength(70);
       const source = sample.replace('SAMPLE HOLDINGS LLC', longName)
