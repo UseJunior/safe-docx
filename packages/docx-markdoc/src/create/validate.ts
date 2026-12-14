@@ -273,6 +273,7 @@ export function paragraphLayoutValue(value: unknown): string | undefined {
 export const CREATION_BLOCK_TAGS: Record<string, ReadonlySet<string>> = {
   center: new Set(),
   legend: new Set(),
+  'signature-block': new Set(['party']),
   'paragraph-layout': new Set(PARAGRAPH_LAYOUT_ATTRIBUTE_SPECS.map((spec) => spec.name)),
   signer: new Set(['name', 'date']),
   'page-break': new Set(),
@@ -1345,6 +1346,8 @@ function checkBlockTag(node: MarkdocNode, topLevel: boolean, line: number | unde
   checkAttributes(node, allowed);
   if (TOP_LEVEL_ONLY.has(node.tag!) && !topLevel) creationError('UNSUPPORTED_CREATION_SYNTAX', `{% ${node.tag} /%} must stand at the top level.`, node, line);
   switch (node.tag) {
+    case 'signature-block':
+      return creationError('INVALID_SIGNATURE_BLOCK', 'Use signature-block as a top-level block with its tags on separate lines.', node, line);
     case 'paragraph-layout':
       checkParagraphLayoutAttributes(node, line);
       if (node.children.length === 0) creationError('INVALID_PARAGRAPH_LAYOUT', '{% paragraph-layout %} needs text, such as {% paragraph-layout align="left" %}Notice address{% /paragraph-layout %}.', node, line);

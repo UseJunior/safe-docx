@@ -2092,7 +2092,49 @@ such as an unclosed tag, and headings below `###`.
   Title: Chief Executive Officer{% /paragraph-layout %}
   ```
 
-  A signature page. `{% page-break /%}` starts the page, and each party's
+  **Signature blocks.** Use one `signature-block` per party. Put each
+  tag on its own line and type the lines and blank lines as they should
+  appear. Markdown emphasis and HTML entities in the wording stay literal.
+  The block sets the indentation of By, Name, Title, Its and Date labels
+  even if their source lines are indented. Use `party=""` to continue
+  without repeating the label.
+
+  ```markdoc
+  {% signature-block party="SELLER:" %}
+  SAMPLE HOLDINGS LLC
+
+  By: ____
+  Name: Jane Roe
+  Title: Manager
+  {% /signature-block %}
+
+  {% signature-block party="BUYER:" %}
+  SAMPLE ACQUISITION CORP.
+
+  By: Sample Parent LP, its Manager
+
+  By: ____
+  Name: John Doe
+  Title: President
+  {% /signature-block %}
+  ```
+
+  The label starts at the margin. The other text starts and wraps at
+  `signatureTabIn` (3.5 inches by default for these blocks). A line with
+  `By:` and one or more underscores draws a rule to `signatureRuleEndIn`
+  (6.25 inches from the margin). The rule and the labels `Name:`, `Title:`,
+  `Its:` and `Date:` start `signatureNameIndentIn` (0.5 inches) beyond
+  the column. Allow at least two ems for `By:` and more than one em per
+  party-label character before the column. Edit the party label in the
+  source. Set these values in the style profile in quarter-inch steps,
+  with the rule end beyond the labels and inside the text width.
+  To place an e-signature marker, write
+  `By: {% esign-anchor %}{{sig:Alice}}{% /esign-anchor %}____`.
+  Each block is a single paragraph kept together when it fits on a page.
+  Pull preserves the tag and the typed underscores when you edit a name.
+
+  A signature page. For custom layouts, use `paragraph-layout` as below.
+  `{% page-break /%}` starts the page, and each party's
   block is one paragraph: `\` line breaks separate the party name, the By
   line, the name and the title, so the block reads back in that order.
   `keep-lines=true` keeps a block on one page, which works for a block that

@@ -1,3 +1,4 @@
+import { expandSignatureBlocks } from './signature-block.js';
 /**
  * The `emphasisFormats` check (#1801): where the style profile changes how
  * `**…**` and `*…*` format their text, each character of the body and the
@@ -267,7 +268,7 @@ export async function emphasisFormatsCheck(source: string, profile: CreationProf
   const formats = emphasisFormatsOf(profile);
   const smartQuotes = smartQuotesOn(profile);
   // The source as pull reads it: LF line endings, ignorable tags and literal heading numbers removed as create removes them.
-  const text = resolveLiteralHeadingNumbers(removeIgnorableTags(source.replace(/\r\n?/gu, '\n')).source);
+  const text = resolveLiteralHeadingNumbers(expandSignatureBlocks(removeIgnorableTags(source.replace(/\r\n?/gu, '\n')).source, profileInput).source);
   const autoReferences: AutoReferenceSpan[] = autoCrossReferenceEdits(text, profileInput);
   const built = await readPullDocx(docx);
   const styles = new StyleFlags(await (await JSZip.loadAsync(docx)).file('word/styles.xml')?.async('string') ?? null);

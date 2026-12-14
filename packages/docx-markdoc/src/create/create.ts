@@ -1,3 +1,4 @@
+import { expandSignatureBlocks } from './signature-block.js';
 import { createHash } from 'node:crypto';
 import Markdoc from '@markdoc/markdoc';
 import JSZip from 'jszip';
@@ -23,6 +24,8 @@ export type CreationCertificate = {
   kind: 'markdoc-create';
   sourceSha256: string;
   profileSha256?: string;
+  /** The legacy signer date stop in the resolved profile was implicit. */
+  signatureBlockDefaultColumn?: true;
   docxSha256: string;
   textSha256: string;
   passed: boolean;
@@ -2045,7 +2048,7 @@ export async function createDocumentFromMarkdoc(source: string, options: CreateD
   const editable = readback.paragraphs.filter((paragraph, index) => paragraph.length > 0 || readback.inTableCell[index]).length;
 
   // The source as create reads it, ignorable x- tags (#1800) removed; the certificate still hashes the file as given.
-  const readSource = removeIgnorableTags(source).source;
+  const readSource = expandSignatureBlocks(removeIgnorableTags(source).source, options.profile).source;
   const sourceProjection = projectSourceText(source, { notes: notesOptions, profile: options.profile, ...(options.tableOfContentsPages ? { tableOfContentsPages: options.tableOfContentsPages } : {}) });
   const roundTrip = roundTripCheck(sourceProjection, imported.markdoc, readback.footers.length, readback);
   const crossReferences = crossReferenceCheck(sourceProjection, readback);
@@ -2163,6 +2166,8 @@ export async function createDocumentFromMarkdoc(source: string, options: CreateD
     checks,
     frontmatter: lowering.frontmatter,
     profile: lowering.profile,
+    ...(source.includes('signature-block') && !Object.hasOwn(options.profile ?? {}, 'signatureTabIn')
+      ? { signatureBlockDefaultColumn: true as const } : {}),
     blocks: lowering.blocks,
     footers: readback.footers,
     ...(readback.headers.some((entry) => entry !== null) ? { headers: readback.headers } : {}),

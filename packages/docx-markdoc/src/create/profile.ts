@@ -28,6 +28,8 @@ export type CreationProfile = {
   titleSizePt: number;
   /** Left tab stop for the signer date column, in inches from the margin. */
   signatureTabIn: number;
+  signatureRuleEndIn?: number;
+  signatureNameIndentIn?: number;
   /** Justify body, quote and list text. */
   justify: boolean;
   /** Footnote notes mode: the text that opens each note to draft's footnote; empty for none. */
@@ -371,7 +373,7 @@ export const QUOTE_INDENT_TWIPS = 720;
 
 const POSITIVE_KEYS = ['sizePt', 'lineSpacing', 'titleSizePt'] as const;
 /** Profile keys that are not scalars of the house style, so they have no default. */
-const OPTIONAL_KEYS = ['paragraphStyles', 'crossReference', 'headingFormats', 'footnoteFormat', 'typography', 'emphasisFormats'] as const;
+const OPTIONAL_KEYS = ['signatureRuleEndIn', 'signatureNameIndentIn', 'paragraphStyles', 'crossReference', 'headingFormats', 'footnoteFormat', 'typography', 'emphasisFormats'] as const;
 const NON_NEGATIVE_KEYS = ['spacingAfterPt', 'marginsIn', 'signatureTabIn'] as const;
 
 export const twipsFromPt = (pt: number): number => Math.round(pt * 20);
@@ -410,6 +412,9 @@ export function resolveCreationProfile(input?: unknown): CreationProfile {
   }
   if (2 * twipsFromIn(profile.marginsIn) >= PAGE_WIDTH_TWIPS) {
     throw new DocxMarkdocError('INVALID_CREATION_PROFILE', 'marginsIn leaves no text width on a Letter page.');
+  }
+  for (const key of ['signatureRuleEndIn', 'signatureNameIndentIn'] as const) {
+    if (key in profile) profile[key] = profileInches(profile[key], key, PARAGRAPH_LAYOUT_LEFT_INDENTS);
   }
   // Style names and IDs share one namespace across paragraph and character styles.
   const taken = new Set<string>();

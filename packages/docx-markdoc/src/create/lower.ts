@@ -1,3 +1,4 @@
+import { expandSignatureBlocks } from './signature-block.js';
 import Markdoc, { type Node as MarkdocNode } from '@markdoc/markdoc';
 import { bookmarkNameForSlug, type BlockSpec, type DocumentSpec, type HeaderFooterSpec, type InlineSpec, type NumberingLevelSpec, type NumberingSpec, type ParagraphSpec, type SectionSpec } from '@usejunior/docx-core';
 import { createMarkdocxRenderer, type InlineTagPlugin, type RenderApi } from '../markdocx/engine.js';
@@ -973,7 +974,7 @@ export function autoCrossReferenceEdits(rawSource: string, profileInput?: unknow
 function resolveAutoCrossReferences(givenSource: string, profileInput: unknown, notesOptions: CreationNotesOptions, scanBareReferences = false): ResolvedAutoCrossReferences {
   // Ignorable x- tags (#1800) are removed before anything else reads the source, so a reference with a tag inside
   // it ("Section {% x-a /%}2.01") reads, and links, as the source without the tag does.
-  const rawSource = removeIgnorableTags(givenSource).source;
+  const rawSource = expandSignatureBlocks(removeIgnorableTags(givenSource).source, profileInput).source;
   const unchanged = { source: rawSource, warnings: [], edits: [], partialLists: [] };
   let enabled = false;
   try {

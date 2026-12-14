@@ -1,3 +1,5 @@
+import { signatureBlockDocument } from './signature-boundaries.js';
+import { expandSignatureBlocks, restoreSignatureBlocks } from './signature-block.js';
 import Markdoc, { type Node as MarkdocNode } from '@markdoc/markdoc';
 import { resolveLiteralHeadingNumbers } from './heading-literals.js';
 import { removeIgnorableTags } from './ignorable-tags.js';
@@ -1533,7 +1535,8 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
   // therefore writes its headings without the numbers, which builds the same document. Ignorable x- tags (#1800) are
   // removed before that, as create removes them, and are not written back: the result counts them.
   const ignorable = removeIgnorableTags(lineEndings.text);
-  const source = resolveLiteralHeadingNumbers(ignorable.source);
+  const signatures = expandSignatureBlocks(resolveLiteralHeadingNumbers(ignorable.source), profile);
+  const source = signatures.source;
   assertPullableSource(source);
   // A page-numbered table of contents is compared with the edited DOCX's page numbers: the build is redone with them.
   const tocPages = await pullTableOfContentsPages(input.base, input.edited);
@@ -2081,6 +2084,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
 
   // Apply and verify each body plan, last in the source first.
   let current = source;
+  let verifiedSource = source;
   // Where each part of `current` came from, carried through every splice written to it, for its line endings.
   const newlines = [...source.matchAll(/\n/gu)].map((match) => match.index);
   let pieces: Piece[] = [{ from: 0, to: source.length }];
@@ -2107,7 +2111,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
     }
     if (JSON.stringify(projectedStories(lowered.projection)) !== JSON.stringify(stories)) return 'the running text would change';
     // Quote-only literals pull writes are text; one the source holds is not removed.
-    if (plan?.keepsSkeleton && (skeleton(candidate, smartQuotes) !== skeleton(current, smartQuotes) || (smartQuotes && quoteLiterals(candidate) < quoteLiterals(current)))) return 'the edit would change the markup around it';
+    if (plan?.keepsSkeleton && (skeleton(candidate, smartQuotes) !== skeleton(verifiedSource, smartQuotes) || (smartQuotes && quoteLiterals(candidate) < quoteLiterals(verifiedSource)))) return 'the edit would change the markup around it';
     return undefined;
   };
   // Each plan's splices are in the original source's offsets: they are moved past the splices already applied, and a
@@ -2117,6 +2121,15 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
   const moved = (offset: number) => offset + applied.reduce((sum, splice) => sum + (splice.start < splice.end && splice.end <= offset ? splice.text.length - (splice.end - splice.start) : splice.start === splice.end && splice.start < offset ? splice.text.length : 0), 0);
   const lastStart = (plan: Plan) => Math.max(...plan.splices.map((s) => s.start));
   for (const plan of [...plans].sort((x, y) => lastStart(y) - lastStart(x) || (x.order !== undefined && y.order !== undefined ? y.order - x.order : 0))) {
+    // A party label and its tabs are generated from the opening tag. Moving an edit
+    // through those spans could turn a label edit into a change to the entity name.
+    const generated = plan.splices.some(edit => signatures.replacements.some(span => !span.editable && (
+      edit.start < span.end && edit.end > span.start ||
+      edit.start === edit.end && edit.start === span.start && !span.original.trim() && source[span.start] !== '\\')));
+    if (generated) {
+      diagnostics.push({ code: 'PULL_EDIT_NOT_VERIFIED', message: 'Edit the party label or signature layout in the source.', line: plan.where.line });
+      continue;
+    }
     const overlapping = plan.splices.some((splice) => applied.some((done) => done.start < done.end && ((splice.start > done.start && splice.start < done.end) || (splice.end > done.start && splice.end < done.end) || (splice.start <= done.start && splice.end >= done.end && splice.start < splice.end))));
     if (overlapping) {
       diagnostics.push({ code: 'PULL_EDIT_NOT_VERIFIED', message: `${plan.where.paragraph ? `paragraph ${plan.where.paragraph}` : 'an added paragraph'}: it overlaps another edit written to the same source lines; the change is not written`, line: plan.where.line || undefined, ...(plan.where.paragraph ? { paragraph: plan.where.paragraph } : {}) });
@@ -2126,12 +2139,25 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
     const candidate = applySplices(current, placed);
     const expected = cloneSlots(slots);
     plan.apply(expected);
-    const problem = verify(candidate, expected, storiesExpected, plan);
+    // Re-expand edited literal markers before parsing so a new number cannot open a list.
+    const candidatePieces = splicePieces(pieces, placed, newlines);
+    let check = candidate;
+    if (signatures.replacements.length) {
+      try {
+        check = expandSignatureBlocks(restoreSignatureBlocks(candidate, candidatePieces, signatures.replacements), profile).source;
+      } catch (error) {
+        if (!(error instanceof DocxMarkdocError)) throw error;
+        diagnostics.push({ code: 'PULL_EDIT_NOT_VERIFIED', message: error.message, line: plan.where.line });
+        continue;
+      }
+    }
+    const problem = verify(check, expected, storiesExpected, plan);
     if (problem) {
       diagnostics.push({ code: 'PULL_EDIT_NOT_VERIFIED', message: `${plan.where.paragraph ? `paragraph ${plan.where.paragraph}` : 'an added paragraph'}: ${problem}; the change is not written`, line: plan.where.line || undefined, ...(plan.where.paragraph ? { paragraph: plan.where.paragraph } : {}) });
       continue;
     }
-    pieces = splicePieces(pieces, placed, newlines);
+    verifiedSource = check;
+    pieces = candidatePieces;
     current = candidate;
     slots = expected;
     applied.push(...plan.splices);
@@ -2286,7 +2312,8 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
   if (!uniform && pieces.map((piece) => ('text' in piece ? piece.text : source.slice(piece.from, piece.to))).join('') !== current) {
     throw new DocxMarkdocError('PULL_LINE_ENDINGS', 'The pulled source lost track of which lines it rewrote, so it could not be written in the source\'s own line endings; nothing was written. Convert the source to one kind of line ending and pull again.');
   }
-  const pulledSource = uniform ? current : writeLineEndings(current, pieceLineEndings(pieces, lineEndings, newlines));
+  const authored = restoreSignatureBlocks(current, pieces, signatures.replacements);
+  const pulledSource = uniform ? authored : writeLineEndings(authored, pieceLineEndings(pieces, lineEndings, newlines));
   let rebuilt: CreatedDocument;
   try {
     rebuilt = await createDocumentFromMarkdoc(pulledSource, { ...(profile === undefined ? {} : { profile }), ...withPages(pulledSource) });
@@ -2370,7 +2397,9 @@ export { pairParagraphs, readLineEndings, slideCuts, spliceLineEndings, wordDiff
  * the notes in it are never lost or rewritten.
  */
 export function assertPullableSource(source: string): void {
-  if (sourceHasNotes(Markdoc.parse(source))) {
+  // The CLI runs this check before it has a profile to expand layout with.
+  const ast = source.includes('signature-block') ? signatureBlockDocument(source.split(/\r\n?|\n/u)) : Markdoc.parse(source);
+  if (sourceHasNotes(ast)) {
     throw new DocxMarkdocError(
       'PULL_NOTES_UNSUPPORTED',
       'The source holds notes to draft ({% ntd %} or {% rationale %}); pull does not carry edits back into a source with notes, so neither the certificate nor the edited DOCX was read and nothing was written. Make the edits in the .mdoc and build again.',
