@@ -16,9 +16,11 @@ id refused for its place or spelling, SHALL NOT also be reported as naming no
 target, and a footnote reference without a valid id or refused where it
 sits SHALL NOT also be reported as unpaired. The heading-numbering and run-in outline rules SHALL each stop at
 their first error. Each of the frontmatter's checks across keys SHALL run
-only when the lines it reads parsed. The page-break and section placement rules SHALL
-be reported with the grammar's errors. No check SHALL be added or changed, and
-each error's code, message and line SHALL be those the check reported when it
+only when the lines it reads parsed. Section placement errors and malformed
+page-break tags SHALL be reported with the grammar's errors. On successful
+validation, both commands SHALL warn for discarded redundant, duplicate and
+trailing breaks. A break before a table SHALL be accepted silently. For
+the remaining checks, each error's code, message and line SHALL be those the check reported when it
 was the only error.
 
 Each command SHALL print one `ERROR <code>: <message> (line N)` line per error
