@@ -383,6 +383,117 @@ describe('Traceability: auto-xref links plain-text references at build time', ()
     },
   );
 
+  test.openspec('[SDX-MDOC-AUTOXREF-13] an opt-in warning identifies a conservatively skipped list member')(
+    'Scenario: an opt-in warning identifies a conservatively skipped list member',
+    async () => {
+      const source = [
+        '---', 'heading-numbers: legal', 'auto-xref: true', '---', '',
+        '# Sample Agreement', '', '## ARTICLE I — Terms', '',
+        '### Section 1.01 Orders.', '', 'Orders apply.', '',
+        '### Section 1.02 Returns.', '',
+        'Under Section 1.01 or', '1.02, as the case may be.', '',
+      ].join('\n');
+      const supply = source.replace('— Terms', '— Supply');
+      const external = source.replace(', as the case may be', ' of the Credit Agreement');
+      const unmatched = source.replace('1.02, as', '1.03, as');
+      const value = source.replace('1.02, as the case may be.', '1.02 percent.');
+      const explicit = source.replace('1.02, as', '{% xref to="s-1-02" number="bare" /%}, as');
+      expect(autoCrossReferenceEdits(source).map(({ text }) => text)).toEqual(['Section 1.01']);
+      expect(autoCrossReferenceEdits(supply).map(({ text }) => text)).toEqual(['Section 1.01', '1.02']);
+      expect(autoCrossReferenceEdits(external)).toEqual([]);
+      expect(lowerCreationMarkdoc(source).bareReferences).toEqual([]);
+      expect(autoCrossReferencedSource(source).warnings).toEqual([]);
+
+      const directory = await mkdtemp(path.join(tmpdir(), 'auto-xref-'));
+      directories.push(directory);
+      const filename = path.join(directory, 'source.mdoc');
+      await writeFile(filename, source);
+      expect((await lintCreationSource(filename)).warnings).toBeUndefined();
+      const suggestion = '{% xref to="s-1-02" number="bare" /%}';
+      expect((await lintCreationSource(filename, { warnOnBareXref: true })).warnings).toEqual([{
+        code: 'XREF_BARE_TEXT',
+        line: 17,
+        text: '1.02',
+        targets: ['s-1-02'],
+        suggestion,
+        message: expect.stringContaining('surrounding text may name another document'),
+      }]);
+      await expect(lintCreationSource(filename, { failOnBareXref: true })).rejects.toMatchObject({ code: 'XREF_BARE_TEXT' });
+      for (const control of [supply, unmatched, value, explicit]) {
+        const lowering = lowerCreationMarkdoc(control, undefined, {}, { scanBareReferences: true });
+        expect(lowering.bareReferences).toEqual([]);
+        expect(lowering.autoCrossReferences).toEqual([]);
+      }
+      const externalLowering = lowerCreationMarkdoc(external, undefined, {}, { scanBareReferences: true });
+      expect(externalLowering.bareReferences.map(({ text }) => text)).toEqual(['Section 1.01']);
+      expect(externalLowering.autoCrossReferences).toEqual([]);
+
+      const body = (text: string) => source.replace('Under Section 1.01 or\n1.02, as the case may be.', text);
+      const scan = (text: string) => lowerCreationMarkdoc(text, undefined, {}, { scanBareReferences: true });
+      for (const join of ['or', 'and']) {
+        const clause = body(`Under Section 1.01(a) ${join} 1.02(b)(ii), as the case may be.`);
+        const original = scan(clause);
+        const clauseSuggestion = '{% xref to="s-1-02" number="bare" suffix="(b)(ii)" /%}';
+        expect(autoCrossReferenceEdits(clause).map(({ text }) => text)).toEqual(['Section 1.01(a)']);
+        expect(original.bareReferences).toMatchObject([{
+          text: '1.02(b)(ii)', line: 16, suggestion: clauseSuggestion, targets: ['s-1-02'],
+        }]);
+        const remediated = scan(clause.replace('1.02(b)(ii)', clauseSuggestion));
+        expect(remediated.bareReferences).toEqual([]);
+        expect(remediated.projection).toEqual(original.projection);
+      }
+
+      for (const [number, trailing] of [
+        ['1.*02*', ''],
+        ['1&#46;02', ''],
+        ['1.02*(b)*', ''],
+        ['{% ntd id="n1" %}1.{% /ntd %}02', '\n\n{% rationale for="n1" visibility="external-facing" %}Check.{% /rationale %}'],
+      ]) {
+        const split = body(`Under Section 1.01 or ${number}, as the case may be.${trailing}`);
+        expect(autoCrossReferenceEdits(split).map(({ text }) => text)).toEqual(['Section 1.01']);
+        expect(scan(split).bareReferences).toEqual([]);
+      }
+      const standalone = body('Under Section 1.01 or\n1.02');
+      expect(autoCrossReferenceEdits(standalone).map(({ text }) => text)).toEqual(['Section 1.01']);
+      expect(scan(standalone).bareReferences).toEqual([]);
+      for (const text of [
+        'Under Section 1.01 or\n1.02\u00A0',
+        '> Under Section 1.01 or\n> 1.02',
+        '> Under Section 1.01 or\n>1.02\n> hereof.',
+        '  > Under Section 1.01 or\n  >   1.02\u2003',
+        '- Under Section 1.01 or\n  1.02',
+        '1. Under Section 1.01 or\n   1.02',
+      ]) {
+        const container = body(text);
+        expect(autoCrossReferenceEdits(container).map(({ text }) => text)).toEqual(['Section 1.01']);
+        expect(scan(container).bareReferences, text).toEqual([]);
+      }
+      for (const text of [
+        '> Under Section 1.01 or\n> 1.02, as the case may be.',
+        '> Under Section 1.01 or\n> **1.02**',
+        '- Under Section 1.01 or\n  1.02, as the case may be.',
+      ]) {
+        const original = scan(body(text));
+        expect(original.bareReferences).toMatchObject([{ text: '1.02', line: 17, suggestion }]);
+        const remediated = scan(body(text.replace('1.02', suggestion)));
+        expect(remediated.bareReferences).toEqual([]);
+        expect(remediated.projection).toEqual(original.projection);
+      }
+
+      const multiple = body('Under Section 1.01,\n1.02 or\n1.03, as the case may be.\n\n### Section 1.03 Notices.\n\nNotices apply.');
+      const locations = (text: string) => scan(text).bareReferences.map(({ text, line }) => [text, line]);
+      expect(lowerCreationMarkdoc(multiple).bareReferences).toEqual([]);
+      expect(locations(multiple)).toEqual([['1.02', 17], ['1.03', 18]]);
+      scan(multiple).bareReferences[0]!.targets.pop();
+      expect(scan(multiple).bareReferences[0]!.targets).toEqual(['s-1-02']);
+      expect(lowerCreationMarkdoc(multiple).bareReferences).toEqual([]);
+      expect(locations(multiple)).toEqual([['1.02', 17], ['1.03', 18]]);
+      const repeated = multiple + '\nThe fallback multiplier is 1.03.';
+      expect(locations(repeated)).toEqual([]);
+      expect(autoCrossReferenceEdits(repeated).map(({ text }) => text)).toEqual(['Section 1.01']);
+    },
+  );
+
   test.openspec('[SDX-MDOC-AUTOXREF-06] a reference auto-xref linked is not reported by the bare-reference scan')(
     'Scenario: a reference auto-xref linked is not reported by the bare-reference scan',
     async () => {
