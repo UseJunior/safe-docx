@@ -55,7 +55,9 @@ describe('Created signature blocks', () => {
     try {
       const unbroken = path.join(dir, 'unbroken.mdoc');
       await writeFile(unbroken, sample.replace('SAMPLE HOLDINGS LLC', 'SampleHoldings'.repeat(5)).replace('By: ____', 'By: {% esign-anchor %}{{sig:AliceWithAVeryLongSyntheticMarkerName}}{% /esign-anchor %}____'));
-      const wrapped = await runCreateCommand([unbroken, path.join(dir, 'wrapped'), '--require-pdf']);
+      const style = path.join(dir, 'double.json');
+      await writeFile(style, JSON.stringify({ lineSpacing: 2 }));
+      const wrapped = await runCreateCommand([unbroken, path.join(dir, 'wrapped'), '--require-pdf', '--style-profile', style]);
       expect(wrapped.pdf).toMatchObject({ status: 'passed' });
       const file = path.join(dir, 'sample.mdoc');
       await writeFile(file, '{% signature-block party="SELLER:" %}\nA \\* B\nEntity\\\nBy: ____\n{% /signature-block %}\n');
@@ -146,6 +148,9 @@ describe('Created signature blocks', () => {
       const boxes = parts.map((word, i) => ({ word, xMin: 324, xMax: 510, yMin: 100 + i * 14, yMax: 112 + i * 14 }));
       const raw = parts.join('\n');
       expect(joinColumnWords(raw, boxes, new Set([name]))).toBe(name);
+      const spaced = [boxes[0]!, { ...boxes[1]!, yMin: 125.3, yMax: 137.3 }];
+      expect(joinColumnWords(raw, spaced, new Set([name]), 2)).toBe(name);
+      expect(joinColumnWords(raw, spaced, new Set([name]), 1)).toBe(raw);
       expect(joinColumnWords(raw, boxes, new Set([name + 'X']))).toBe(raw);
       expect(joinColumnWords(raw, [boxes[0]!, { ...boxes[1]!, xMin: 72 }], new Set([name]))).toBe(raw);
       const longName = 'Sample Holdings '.repeat(4) + 'LLC US';

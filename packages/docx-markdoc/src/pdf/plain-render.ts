@@ -24,6 +24,8 @@ export type PlainPdfRequest = {
   requiredText: readonly string[];
   /** Exact source tokens allowed to wrap inside a fixed column on one page. */
   columnWords?: ReadonlySet<string>;
+  /** Automatic line spacing multiplier for the wrapped paragraph. */
+  columnLineSpacing?: number;
   tools?: PdfRenderTools;
 };
 
@@ -59,7 +61,7 @@ const collapse = (text: string): string => text.replace(/\s+/g, ' ').trim();
  * consecutive raw lines whose boxes start at the same column and whose
  * concatenation exactly spells one candidate. Never join across a page.
  */
-export function joinColumnWords(text: string, rawBoxes: readonly PdfWordBox[], candidates: ReadonlySet<string>): string {
+export function joinColumnWords(text: string, rawBoxes: readonly PdfWordBox[], candidates: ReadonlySet<string>, lineSpacing = 1): string {
   const tokens = [...text.matchAll(/\S+/gu)];
   // A compressed marker can take many boxes even though -raw reads one
   // token. Account for all of them, but use only single boxes as wrap evidence.
@@ -86,8 +88,10 @@ export function joinColumnWords(text: string, rawBoxes: readonly PdfWordBox[], c
       const next = boxes[j];
       if (!prev || !next) break;
       const gap = text.slice(tokens[j - 1]!.index! + prev.word.length, tokens[j]!.index!);
+      // A font's box excludes leading. Allow for it at the configured spacing.
+      const maxAdvance = Math.max(2, 1.5 * lineSpacing) * (prev.yMax - prev.yMin);
       if (!/^[ \t]*\r?\n[ \t]*$/u.test(gap) || Math.abs(next.xMin - boxes[i]!.xMin) > 0.5
-        || next.yMin <= prev.yMin || next.yMin - prev.yMin > 2 * (prev.yMax - prev.yMin)) break;
+        || next.yMin <= prev.yMin || next.yMin - prev.yMin > maxAdvance) break;
       joined += next.word;
       if (!candidates.has(joined)) continue;
       out += text.slice(cursor, first.index) + joined;
@@ -195,7 +199,7 @@ export async function renderPlainPdf(request: PlainPdfRequest): Promise<PlainPdf
     const wordBoxes = boxed.code === 0 ? parseBboxPages(boxed.stdout) : undefined;
     const columnWords = request.columnWords;
     const pageTexts = columnWords?.size && wordBoxes?.length === rawPages.length
-      ? rawPages.map((page, i) => joinColumnWords(page, wordBoxes[i]!, columnWords))
+      ? rawPages.map((page, i) => joinColumnWords(page, wordBoxes[i]!, columnWords, request.columnLineSpacing))
       : rawPages;
     const pages = pageTexts.map(collapse);
     const texts = { pageTexts, ...(layoutPageTexts ? { layoutPageTexts } : {}), ...(wordBoxes?.length === pageTexts.length ? { wordBoxes } : {}) };

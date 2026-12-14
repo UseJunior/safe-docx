@@ -871,6 +871,7 @@ async function createLocked(
             ? entry.text.split(/\s+/u).filter(word => word.length >= 2) : []));
         const verdict = await renderPlainPdf({
           columnWords,
+          columnLineSpacing: build.lowering.profile.lineSpacing,
           docxPath: renderInput,
           outputPdfPath: staged(outputs.pdf),
           requiredText: requiredPdfText(build),
