@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `docx-markdoc create` accepts `{% signature-block party="SELLER:" %}`
+  (#1842). Each block keeps its blank lines, wraps at the signature column
+  and draws a tab-leader rule for `By: ____`. Pull keeps the authored tag.
+
 - `docx-markdoc create` formats `**` and `*` as the style profile asks
   (#1801). `**text**` always rendered bold and `*text*` italic, so a house
   style that underlines strong emphasis meant retagging every occurrence with

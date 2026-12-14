@@ -1,0 +1,115 @@
+import JSZip from 'jszip';
+import { parseXml } from '@usejunior/docx-core';
+import { describe, expect } from 'vitest';
+import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
+import { createDocumentFromMarkdoc } from './create.js';
+import { pullCreationEdits } from './pull.js';
+
+const TEST_FEATURE = 'add-created-signature-block';
+const test = testAllure.epic('DOCX Markdoc').withLabels({
+  feature: TEST_FEATURE,
+  story: 'Issue 1842 Signature Blocks',
+  severity: 'critical',
+}).conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.3.1.38' });
+
+const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+const sample = `{% signature-block party="SELLER:" %}
+SAMPLE HOLDINGS LLC
+
+By: ____
+Name: Jane Roe
+Title: Manager
+{% /signature-block %}
+
+{% signature-block party="BUYER:" %}
+SAMPLE ACQUISITION CORP.
+
+By: Sample Parent LP, its Manager
+
+By: ____
+Name: John Doe
+Title: President
+{% /signature-block %}
+`;
+
+async function paragraphs(docx: Buffer) {
+  const archive = await JSZip.loadAsync(docx);
+  const xml = await archive.file('word/document.xml')!.async('string');
+  return Array.from(parseXml(xml).getElementsByTagNameNS(W, 'p'));
+}
+
+describe('Created signature blocks', () => {
+  test.openspec('[SDX-MDOC-SIGBLOCK-01] each party stays together with a blank line and a rule')(
+    'Scenario: each party stays together with a blank line and a rule',
+    async () => {
+      const built = await createDocumentFromMarkdoc(sample);
+      expect(built.certificate.passed).toBe(true);
+      const body = await paragraphs(built.docx);
+      expect(body).toHaveLength(2);
+      for (const [index, paragraph] of body.entries()) {
+        expect(paragraph.getElementsByTagNameNS(W, 'keepLines')).toHaveLength(1);
+        expect(paragraph.getElementsByTagNameNS(W, 'br')).toHaveLength(index ? 6 : 4);
+        const stops = paragraph.getElementsByTagNameNS(W, 'tabs').item(0)!;
+        const tabs = Array.from(stops.getElementsByTagNameNS(W, 'tab'));
+        expect(tabs.map(tab => tab.getAttributeNS(W, 'pos'))).toEqual(['5040', '5760', '9000']);
+        expect(tabs[2]!.getAttributeNS(W, 'leader')).toBe('underscore');
+        expect(paragraph.textContent).not.toContain('_');
+      }
+      expect(built.lowering.projection.paragraphs[0]).toBe('SELLER:\tSAMPLE HOLDINGS LLC\n\nBy:\t\t\n\tName: Jane Roe\n\tTitle: Manager');
+    },
+  );
+
+  test.openspec('[SDX-MDOC-SIGBLOCK-02] long names wrap at the configured column and anchors survive')(
+    'Scenario: long names wrap at the configured column and anchors survive',
+    async () => {
+      const longName = 'Sample Holdings '.repeat(4) + 'LLC US';
+      expect(longName).toHaveLength(70);
+      const source = sample.replace('SAMPLE HOLDINGS LLC', longName)
+        .replace('Title: Manager', 'Its: Manager\nDate: {% esign-anchor %}{{date:Alice}}{% /esign-anchor %}');
+      const profile = { signatureTabIn: 3, signatureNameIndentIn: 0.75, signatureRuleEndIn: 6 };
+      const built = await createDocumentFromMarkdoc(source, { profile });
+      const first = (await paragraphs(built.docx))[0]!;
+      const indent = first.getElementsByTagNameNS(W, 'ind').item(0)!;
+      expect(indent.getAttributeNS(W, 'left')).toBe('4320');
+      expect(indent.getAttributeNS(W, 'hanging')).toBe('4320');
+      const stops = first.getElementsByTagNameNS(W, 'tabs').item(0)!;
+      expect(Array.from(stops.getElementsByTagNameNS(W, 'tab'), tab => tab.getAttributeNS(W, 'pos'))).toEqual(['4320', '5400', '8640']);
+      expect(first.textContent).toContain(longName);
+      expect(first.textContent).toContain('{{date:Alice}}');
+      const continuation = sample.replace('party="SELLER:"', 'party=""')
+        .replace('By: ____', 'By: {% esign-anchor %}{{sig:Alice}}{% /esign-anchor %}_');
+      const signed = await createDocumentFromMarkdoc(continuation);
+      expect(signed.lowering.projection.paragraphs[0]).toContain('By:{{sig:Alice}}\t\t');
+    },
+  );
+
+  test.openspec('[SDX-MDOC-SIGBLOCK-03] pull preserves the authored tag and rule')(
+    'Scenario: pull preserves the authored tag and rule',
+    async () => {
+      const source = sample.replaceAll('\n', '\r\n');
+      const base = await createDocumentFromMarkdoc(source);
+      const unchanged = await pullCreationEdits({ source, base, edited: base.docx });
+      expect(unchanged).toMatchObject({ complete: true, changes: [], diagnostics: [] });
+      const rebuilt = await createDocumentFromMarkdoc(unchanged.pulledSource ?? source);
+      expect(rebuilt.docx.equals(base.docx)).toBe(true);
+      const archive = await JSZip.loadAsync(base.docx);
+      const xml = await archive.file('word/document.xml')!.async('string');
+      archive.file('word/document.xml', xml.replace('Jane Roe', 'Jane Smith'));
+      const edited = await archive.generateAsync({ type: 'nodebuffer' });
+      const pulled = await pullCreationEdits({ source, base, edited });
+      expect(pulled).toMatchObject({ complete: true, diagnostics: [], pulledSource: source.replace('Jane Roe', 'Jane Smith') });
+    },
+  );
+
+  test.openspec('[SDX-MDOC-SIGBLOCK-04] invalid signature attributes and dimensions are refused')(
+    'Scenario: invalid signature attributes and dimensions are refused',
+    async () => {
+      for (const tag of ['extra="x" party="A"', 'party=3', '']) {
+        await expect(createDocumentFromMarkdoc(sample.replace('party="SELLER:"', tag))).rejects.toMatchObject({ code: 'INVALID_SIGNATURE_BLOCK' });
+      }
+      for (const profile of [{ signatureNameIndentIn: 0 }, { signatureRuleEndIn: 4 }, { signatureTabIn: 3.1 }, { marginsIn: 1.5 }]) {
+        await expect(createDocumentFromMarkdoc(sample, { profile })).rejects.toMatchObject({ code: 'INVALID_CREATION_PROFILE' });
+      }
+    },
+  );
+});

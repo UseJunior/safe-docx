@@ -1,3 +1,4 @@
+import { expandSignatureBlocks, restoreSignatureBlocks } from './signature-block.js';
 import Markdoc, { type Node as MarkdocNode } from '@markdoc/markdoc';
 import { resolveLiteralHeadingNumbers } from './heading-literals.js';
 import { removeIgnorableTags } from './ignorable-tags.js';
@@ -1533,7 +1534,8 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
   // therefore writes its headings without the numbers, which builds the same document. Ignorable x- tags (#1800) are
   // removed before that, as create removes them, and are not written back: the result counts them.
   const ignorable = removeIgnorableTags(lineEndings.text);
-  const source = resolveLiteralHeadingNumbers(ignorable.source);
+  const signatures = expandSignatureBlocks(resolveLiteralHeadingNumbers(ignorable.source), profile);
+  const source = signatures.source;
   assertPullableSource(source);
   // A page-numbered table of contents is compared with the edited DOCX's page numbers: the build is redone with them.
   const tocPages = await pullTableOfContentsPages(input.base, input.edited);
@@ -2286,7 +2288,8 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
   if (!uniform && pieces.map((piece) => ('text' in piece ? piece.text : source.slice(piece.from, piece.to))).join('') !== current) {
     throw new DocxMarkdocError('PULL_LINE_ENDINGS', 'The pulled source lost track of which lines it rewrote, so it could not be written in the source\'s own line endings; nothing was written. Convert the source to one kind of line ending and pull again.');
   }
-  const pulledSource = uniform ? current : writeLineEndings(current, pieceLineEndings(pieces, lineEndings, newlines));
+  const authored = restoreSignatureBlocks(current, pieces, signatures.replacements);
+  const pulledSource = uniform ? authored : writeLineEndings(authored, pieceLineEndings(pieces, lineEndings, newlines));
   let rebuilt: CreatedDocument;
   try {
     rebuilt = await createDocumentFromMarkdoc(pulledSource, { ...(profile === undefined ? {} : { profile }), ...withPages(pulledSource) });

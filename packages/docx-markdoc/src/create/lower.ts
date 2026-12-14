@@ -1,3 +1,4 @@
+import { expandSignatureBlocks } from './signature-block.js';
 import Markdoc, { type Node as MarkdocNode } from '@markdoc/markdoc';
 import { bookmarkNameForSlug, type BlockSpec, type DocumentSpec, type HeaderFooterSpec, type InlineSpec, type NumberingLevelSpec, type NumberingSpec, type ParagraphSpec, type SectionSpec } from '@usejunior/docx-core';
 import { createMarkdocxRenderer, type InlineTagPlugin, type RenderApi } from '../markdocx/engine.js';
@@ -923,7 +924,10 @@ export function lowerCreationMarkdoc(rawSource: string, profileInput?: unknown, 
   // With `auto-xref: true` (#1799) the source is lowered with its plain-text references linked; without it, as given.
   // Either way its ignorable x- tags (#1800) are removed first.
   const auto = autoCrossReferencedSource(rawSource, profileInput, notesOptions);
-  const lowering = lowerSource(auto.source, profileInput, notesOptions, options).lowering;
+  // Record the block default for CLI pull. Legacy signer-only documents use their original date stop.
+  const usesBlock = rawSource.includes('signature-block') && Markdoc.parse(rawSource).children.some(node => node.tag === 'signature-block');
+  const effective = usesBlock ? { signatureTabIn: 3.5, ...(profileInput as object) } : profileInput;
+  const lowering = lowerSource(auto.source, effective, notesOptions, options).lowering;
   return { ...lowering, autoCrossReferences: auto.warnings };
 }
 
@@ -965,7 +969,7 @@ export function autoCrossReferenceEdits(rawSource: string, profileInput?: unknow
 function resolveAutoCrossReferences(givenSource: string, profileInput: unknown, notesOptions: CreationNotesOptions): { source: string; warnings: AutoCrossReferenceWarning[]; edits: AutoCrossReferenceEdit[] } {
   // Ignorable x- tags (#1800) are removed before anything else reads the source, so a reference with a tag inside
   // it ("Section {% x-a /%}2.01") reads, and links, as the source without the tag does.
-  const rawSource = removeIgnorableTags(givenSource).source;
+  const rawSource = expandSignatureBlocks(removeIgnorableTags(givenSource).source, profileInput).source;
   const unchanged = { source: rawSource, warnings: [], edits: [] };
   let enabled = false;
   try {
