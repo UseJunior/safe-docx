@@ -268,13 +268,13 @@ describe('Traceability: bare cross-reference numbers in created documents', () =
       await writeFile(sourcePath, REPRO);
       // Without the PDF tools nothing is rendered, so nothing claims a substitution.
       const missing: PdfRenderTools = { resolve: () => null, run: async () => ({ code: 1, stdout: '', stderr: '' }) };
-      const unrendered = await runCreateCommand([sourcePath, path.join(directory, 'no-pdf-tools')], { renderTools: missing });
+      const unrendered = await runCreateCommand([sourcePath, path.join(directory, 'no-pdf-tools'), '--pdf'], { renderTools: missing });
       expect(unrendered.pdf).toEqual({ status: 'not_run', reason: expect.any(String) });
       expect(unrendered.summary).not.toContain('replaced by cached text');
       // A render that fails records the prepared copy without claiming a PDF was made from it.
       const failing: PdfRenderTools = { resolve: (name) => `/fake/${name}`, run: async () => ({ code: 1, stdout: '', stderr: 'probe: failed to load DOCX' }) };
       const failedOut = path.join(directory, 'failed-render');
-      await expect(runCreateCommand([sourcePath, failedOut], { renderTools: failing })).rejects.toBeTruthy();
+      await expect(runCreateCommand([sourcePath, failedOut, '--pdf'], { renderTools: failing })).rejects.toBeTruthy();
       const report = await readFile(path.join(failedOut, 'render-copy.failed-verification.json'), 'utf8');
       expect(report).toContain('"substitutedBareReferenceFields": 2');
       expect(report).toContain('prepared for the PDF render');

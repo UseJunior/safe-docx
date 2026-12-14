@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Breaking change** — `docx-markdoc create` now skips PDF rendering by
+  default. Pass `--pdf` to restore the previous behavior or `--require-pdf`
+  to require a verified render. Explicit `--pdf-words` modes still request
+  rendering. Without a render, update contents page numbers in Word.
+  A default `--replace` removes a previous PDF with the same stem.
+
 - `docx-markdoc create` with `auto-xref: true` links references it used to
   leave as plain text (#1824). A real agreement kept 2 to 3% fewer live
   references than the script `auto-xref` replaced, and each such reference

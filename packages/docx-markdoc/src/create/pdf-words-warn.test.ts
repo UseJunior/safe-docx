@@ -121,7 +121,7 @@ describe('Traceability: a PDF word mismatch reported as a warning', () => {
         expect(certificate.pdf.words.passed).toBe(false);
 
         // A clean render under --pdf-words warn is an ordinary verified build: no warning, no marks.
-        const clean = await runCreateCommand([file, path.join(dir, 'clean'), '--require-pdf', '--pdf-words=warn'], { renderTools: fakeRenderer() });
+        const clean = await runCreateCommand([file, path.join(dir, 'clean'), '--pdf-words=warn'], { renderTools: fakeRenderer() });
         expect(clean.warnings).toEqual([]);
         expect(clean.summary).toContain('pdf words ok');
         const cleanCertificate = JSON.parse(await readFile(clean.outputs.certificate, 'utf8'));
@@ -233,8 +233,8 @@ describe('Traceability: a PDF word mismatch reported as a warning', () => {
       }
       // The flag: fail (the default) or warn, once, and never with --no-pdf.
       expect(parseCreateCliArgs(['a.mdoc', 'out']).pdfWords).toBe('fail');
-      expect(parseCreateCliArgs(['a.mdoc', 'out', '--pdf-words', 'warn']).pdfWords).toBe('warn');
-      expect(parseCreateCliArgs(['a.mdoc', 'out', '--pdf-words=fail']).pdfWords).toBe('fail');
+      expect(parseCreateCliArgs(['a.mdoc', 'out', '--pdf-words', 'warn'])).toMatchObject({ pdf: true, pdfWords: 'warn' });
+      expect(parseCreateCliArgs(['a.mdoc', 'out', '--pdf-words=fail'])).toMatchObject({ pdf: true, pdfWords: 'fail' });
       expect(() => parseCreateCliArgs(['a.mdoc', 'out', '--pdf-words'])).toThrow(/--pdf-words requires fail or warn/u);
       expect(() => parseCreateCliArgs(['a.mdoc', 'out', '--pdf-words', 'ignore'])).toThrow(/--pdf-words requires fail or warn/u);
       expect(() => parseCreateCliArgs(['a.mdoc', 'out', '--pdf-words=', 'warn'])).toThrow(/--pdf-words requires fail or warn/u);

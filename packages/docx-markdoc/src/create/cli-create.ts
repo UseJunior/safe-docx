@@ -106,7 +106,8 @@ export class CreationFailureReportedError extends DocxMarkdocError {
 export function parseCreateCliArgs(args: string[]): CreateCliArgs {
   const positional: string[] = [];
   let profilePath: string | undefined;
-  let pdf = true;
+  let requestPdf = false;
+  let noPdf = false;
   let requirePdf = false;
   let replace = false;
   let overwriteEditedDocx = false;
@@ -135,7 +136,8 @@ export function parseCreateCliArgs(args: string[]): CreateCliArgs {
       profilePath = args[index + 1];
       if (!profilePath) throw new CliUsageError('--style-profile requires a JSON path.', 'create');
       index += 1;
-    } else if (arg === '--no-pdf') pdf = false;
+    } else if (arg === '--no-pdf') noPdf = true;
+    else if (arg === '--pdf') requestPdf = true;
     else if (arg === '--require-pdf') requirePdf = true;
     else if (arg === '--warn-on-bare-xref') warnOnBareXref = true;
     else if (arg === '--fail-on-bare-xref') failOnBareXref = true;
@@ -146,11 +148,13 @@ export function parseCreateCliArgs(args: string[]): CreateCliArgs {
   }
   const [markdocPath, outputDir] = positional;
   if (!markdocPath || !outputDir || positional.length !== 2) throw new CliUsageError('create requires a Markdoc file and an output directory.', 'create');
-  if (!pdf && requirePdf) throw new CliUsageError('--no-pdf and --require-pdf are mutually exclusive.', 'create');
-  if (!pdf && pdfWords !== undefined) throw new CliUsageError('--pdf-words sets how the PDF word check reports, so it cannot be combined with --no-pdf.', 'create');
+  if (noPdf && requirePdf) throw new CliUsageError('--no-pdf and --require-pdf are mutually exclusive.', 'create');
+  if (noPdf && requestPdf) throw new CliUsageError('--no-pdf and --pdf are mutually exclusive.', 'create');
+  if (noPdf && pdfWords !== undefined) throw new CliUsageError('--pdf-words sets how the PDF word check reports, so it cannot be combined with --no-pdf.', 'create');
   if (includeInternalComments && notes !== undefined && notes !== 'comments') {
     throw new CliUsageError(`--dangerously-include-internal-comments renders internal notes as comments, so it cannot be combined with --notes ${notes}.`, 'create');
   }
+  const pdf = requestPdf || requirePdf || pdfWords !== undefined;
   return { markdocPath, outputDir, ...(profilePath ? { profilePath } : {}), pdf, requirePdf, replace, overwriteEditedDocx, ...(notes ? { notes } : {}), includeInternalComments, warnOnBareXref, failOnBareXref, pdfWords: pdfWords ?? 'fail' };
 }
 
@@ -945,7 +949,7 @@ async function createLocked(
       }
       if (verdict.status === 'passed') produced.set(outputs.pdf, staged(outputs.pdf));
     } else {
-      const warning = tableOfContentsPagesWarning(created.lowering, 'the build ran with --no-pdf');
+      const warning = tableOfContentsPagesWarning(created.lowering, 'PDF rendering was skipped (use --require-pdf to cache page numbers)');
       if (warning) tocPageWarnings.push(warning);
     }
     // A PDF published under --pdf-words warn is marked unverified at the top of the certificate, beside its warning.

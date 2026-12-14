@@ -368,15 +368,22 @@ describe('Traceability: Markdoc document creation without a template', () => {
         const source = path.join(dir, 'consent.mdoc');
         await writeFile(source, '# CONSENT\n\nThe Board approves [the plan].');
         const out = path.join(dir, 'out');
-        const first = await runCreateCommand([source, out], { renderTools: missingTools });
-        expect(first.pdf).toMatchObject({ status: 'not_run' });
-        expect(first.summary).toContain('pdf not_run');
+        const unexpectedLookup = () => { throw new Error('A default build must not look up PDF tools'); };
+        const first = await runCreateCommand([source, out], {
+          renderTools: { resolve: unexpectedLookup, run: unexpectedLookup },
+        });
+        expect(first.pdf).toEqual({ status: 'skipped' });
+        expect(first.summary).toContain('pdf skipped');
         expect((await readdir(out)).sort()).toEqual(['consent.docx', 'consent.txt', 'consent.verification.json']);
         const mirror = await readFile(path.join(out, 'consent.txt'), 'utf8');
         expect(mirror).toBe(first.created.text);
         expect(mirror).toContain('CONSENT\n\nThe Board approves [the plan].');
         const certificate = JSON.parse(await readFile(path.join(out, 'consent.verification.json'), 'utf8'));
-        expect(certificate).toMatchObject({ passed: true, pdf: { status: 'not_run' } });
+        expect(certificate).toMatchObject({ passed: true, pdf: { status: 'skipped' } });
+        const optional = await runCreateCommand([source, path.join(dir, 'optional'), '--pdf'], { renderTools: missingTools });
+        expect(optional.pdf).toMatchObject({ status: 'not_run' });
+        expect(optional.summary).toContain('pdf not_run');
+        expect(optional.created.docx).toEqual(first.created.docx);
         const before = await readFile(path.join(out, 'consent.docx'));
 
         await expect(runCreateCommand([source, out], { renderTools: missingTools })).rejects.toMatchObject({ code: 'CREATION_OUTPUT_EXISTS' });
@@ -439,10 +446,10 @@ describe('Traceability: Markdoc document creation without a template', () => {
         expect(await readFile(path.join(raced, 'consent.docx'), 'utf8')).toBe('someone else');
         expect((await readdir(raced)).filter((name) => name !== 'consent.docx')).toEqual([]);
 
-        // A stale PDF is retired by --replace --no-pdf, and refuses a build without --replace.
+        // A default rebuild retires a stale PDF only with --replace.
         await writeFile(path.join(out, 'consent.pdf'), 'old pdf');
-        await expect(runCreateCommand([source, path.join(dir, 'out'), '--no-pdf'])).rejects.toMatchObject({ code: 'CREATION_OUTPUT_EXISTS' });
-        await runCreateCommand([source, out, '--replace', '--no-pdf']);
+        await expect(runCreateCommand([source, path.join(dir, 'out')])).rejects.toMatchObject({ code: 'CREATION_OUTPUT_EXISTS' });
+        await runCreateCommand([source, out, '--replace']);
         expect((await readdir(out)).sort()).toEqual(['consent.docx', 'consent.txt', 'consent.verification.json']);
         expect(await readFile(path.join(out, 'consent.txt'), 'utf8')).toContain('Second build.');
 

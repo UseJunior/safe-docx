@@ -182,7 +182,7 @@ describe('Traceability: create never silently replaces an edited DOCX', () => {
             return { code: 0, stdout: 'CONSENT\nThe Board approves the plan.\n\f', stderr: '' };
           },
         };
-        const appeared = await failure(runCreateCommand([source, out, '--replace'], { renderTools: appearing }));
+        const appeared = await failure(runCreateCommand([source, out, '--replace', '--pdf'], { renderTools: appearing }));
         expect(appeared).toMatchObject({ code: 'CREATION_OUTPUT_EDITED' });
         expect(Buffer.compare(await readFile(docx), EDITED)).toBe(0);
         expect(await readFile(path.join(out, 'consent.txt'), 'utf8')).toBe('stale mirror');
