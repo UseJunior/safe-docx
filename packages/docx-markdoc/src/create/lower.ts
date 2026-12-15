@@ -1,3 +1,4 @@
+import { signatureBlockDocument } from './signature-boundaries.js';
 import { expandSignatureBlocks } from './signature-block.js';
 import Markdoc, { type Node as MarkdocNode } from '@markdoc/markdoc';
 import { bookmarkNameForSlug, type BlockSpec, type DocumentSpec, type HeaderFooterSpec, type InlineSpec, type NumberingLevelSpec, type NumberingSpec, type ParagraphSpec, type SectionSpec } from '@usejunior/docx-core';
@@ -918,9 +919,9 @@ function collectBlockSequenceErrors(children: MarkdocNode[], errors: CreationErr
 export function lowerCreationMarkdoc(rawSource: string, profileInput?: unknown, notesOptions: CreationNotesOptions = {}, options: CreationLoweringOptions = {}): CreationLowering {
   // With `auto-xref: true` (#1799) the source is lowered with its plain-text references linked; without it, as given.
   // Either way its ignorable x- tags (#1800) are removed first.
-  const { originalLines, markerErrors } = removeIgnorableTags(rawSource);
+  const { originalLines, markerErrors, diagnosticSource } = removeIgnorableTags(rawSource);
   // A failed parse must reach the collector before signature expansion or link planning.
-  if (markerErrors?.length) return lowerSource(rawSource, profileInput, notesOptions, { ...options, markerErrors }).lowering;
+  if (markerErrors?.length) return lowerSource(diagnosticSource ?? rawSource, profileInput, notesOptions, { ...options, markerErrors, originalLines }).lowering;
   const auto = resolveAutoCrossReferences(rawSource, profileInput, notesOptions, options.scanBareReferences);
   const lowering = lowerSource(auto.source, profileInput, notesOptions, { ...options, originalLines }).lowering;
   const bareReferences = auto.partialLists.length === 0 ? lowering.bareReferences
@@ -1088,7 +1089,7 @@ function lowerSource(rawSource: string, profileInput: unknown, notesOptions: Cre
   // error says so.
   const errors = new CreationErrorCollector();
   // On a marker parse failure this pass receives unexpanded input. Signature
-  // wording is literal. Only inspect the body AST if expansion succeeded.
+  // wording is literal. Mask literal lines if expansion fails.
   const expanded = options.markerErrors?.length ? errors.attempt(() => expandSignatureBlocks(rawSource, profileInput)) : undefined;
   const unreadBody = Boolean(options.markerErrors?.length && !expanded);
   if (expanded) rawSource = expanded.source;
@@ -1101,18 +1102,18 @@ function lowerSource(rawSource: string, profileInput: unknown, notesOptions: Cre
   const literals = unreadBody ? undefined : errors.attempt(() => readLiteralHeadingNumbers(rawSource));
   for (const collision of literals?.collisions ?? []) errors.add(collision.error);
   const source = literals?.source ?? rawSource;
-  let ast = Markdoc.parse(source);
+  let ast = unreadBody ? signatureBlockDocument(source.split('\n')) : Markdoc.parse(source);
   const { frontmatter, failedKeys } = readCreationFrontmatter(ast.attributes.frontmatter as string | undefined, errors, frontmatterFirstLine(source, ast.attributes.frontmatter as string | undefined));
   if (failedKeys.has('fill-ins')) errors.notRun(FILL_INS_NOT_RUN);
   const failed = (): never => {
     // The plain-text reference scan reads the numbers the document renders, which a failing source never reaches.
     if (options.scanBareReferences) errors.notRun(BARE_REFERENCES_NOT_RUN);
-    errors.throwIfFailed(options.originalLines);
+    errors.throwIfFailed(options.originalLines, options.markerErrors);
     throw new Error('unreachable: a failed creation check recorded no error');
   };
   // A Markdoc parse error leaves a tree nothing else can be checked on (an unclosed tag swallows what follows).
   for (const error of options.markerErrors ?? []) errors.add(error);
-  if (unreadBody || collectParseErrors(ast.children, errors) || options.markerErrors?.length) {
+  if (collectParseErrors(ast.children, errors) || options.markerErrors?.length) {
     errors.notRun(PARSE_ERRORS_NOT_RUN);
     return failed();
   }

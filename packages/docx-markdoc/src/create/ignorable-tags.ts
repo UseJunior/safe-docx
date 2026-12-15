@@ -304,6 +304,7 @@ let lastRemoval: { input: string; result: IgnorableTagRemoval } | undefined;
 
 export type IgnorableTagRemoval = {
   /** One-based original row lines for diagnostics inside compacted tables. */
+  diagnosticSource?: string;
   markerErrors?: ReturnType<typeof makeCreationError>[];
   originalLines?: ReadonlyMap<number, number>;
   /** The source as create reads it: each ignorable tag removed, or the source as given when nothing was removed. */
@@ -427,7 +428,6 @@ function stripTableMarkerLines(source: string, tokens: readonly Token[], markers
       markerErrors.push(makeCreationError('INVALID_CREATION_MARKDOC', error.message, index + 1));
     }
   }
-  if (markerErrors.length) return { source, removed: 0, markerErrors };
   // Both pipe grids and continued cell paragraphs can end at a blank
   // line. Relocate marker newlines to the end of their table, retaining
   // the original row numbers for diagnostics within it.
@@ -447,6 +447,9 @@ function stripTableMarkerLines(source: string, tokens: readonly Token[], markers
     lines[at++] = line;
   }
   const joined = lines.join('\n');
+  // Keep malformed source intact for callers such as pull. Only the error
+  // collector needs a compact grid to check for independent syntax errors.
+  if (markerErrors.length) return { source, removed: 0, markerErrors, diagnosticSource: joined, originalLines };
   // The table transform silently discards a non-list first child. Do not
   // expose a misplaced tag to that position by removing a preceding marker.
   const stripped = new Markdoc.Tokenizer().tokenize(joined);

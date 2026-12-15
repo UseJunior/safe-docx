@@ -71,6 +71,17 @@ describe('Table metadata', () => {
           notRun: expect.arrayContaining([expect.objectContaining({ code: 'CREATION_CHECKS_NOT_RUN', message: expect.stringContaining('grammar checks did not run') })]),
         });
       }
+      await expect(createDocumentFromMarkdoc(insert(6, '{% x-a n=3 n=4 /%}'))).rejects.toMatchObject({
+        issues: [{ code: 'INVALID_CREATION_MARKDOC', line: 7 }],
+      });
+      const broken = '\n\n{% signature-block extra="Buyer" %}\nBy: __________\n{% /signature-block %}\n\n{% /example %}';
+      await expect(createDocumentFromMarkdoc(duplicate + broken)).rejects.toMatchObject({
+        issues: expect.arrayContaining([
+          expect.objectContaining({ code: 'INVALID_CREATION_MARKDOC', line: 2 }),
+          expect.objectContaining({ code: 'INVALID_SIGNATURE_BLOCK' }),
+          expect.objectContaining({ code: 'INVALID_CREATION_MARKDOC', line: 13 }),
+        ]),
+      });
       const literal = '\n\n{% signature-block party="Buyer" %}\nReference: {% /example %}\nBy: __________\n{% /signature-block %}';
       await expect(createDocumentFromMarkdoc(duplicate + literal)).rejects.toMatchObject({
         issues: [{ code: 'INVALID_CREATION_MARKDOC', line: 2 }],

@@ -92,20 +92,27 @@ export class CreationErrorCollector {
    * order they were found in), an identical issue reported once, and the
    * first error found as its code, message and details.
    */
-  throwIfFailed(originalLines?: ReadonlyMap<number, number>): void {
+  throwIfFailed(originalLines?: ReadonlyMap<number, number>, authored: readonly DocxMarkdocError[] = []): void {
     if (!this.failed) return;
     const seen = new Set<string>();
     const issues: ValidationIssue[] = [];
-    for (const { issue } of [...this.found].sort((a, b) => a.at - b.at)) {
+    // Marker diagnostics already name authored lines. Map grid errors before
+    // sorting and deduplication so a marker and its next row stay distinct.
+    const authoredErrors = new Set(authored);
+    const mapped = this.found.map(entry => {
+      const { error, issue } = entry;
+      const line = issue.line === undefined || authoredErrors.has(error) ? undefined : originalLines?.get(issue.line);
+      return line === undefined ? entry : {
+        error: makeCreationError(issue.code, issue.message, line), issue: { ...issue, line }, at: line,
+      };
+    });
+    for (const { issue } of [...mapped].sort((a, b) => a.at - b.at)) {
       const key = JSON.stringify([issue.code, issue.message, issue.line ?? null]);
       if (seen.has(key)) continue;
       seen.add(key);
-      const line = issue.line === undefined ? undefined : originalLines?.get(issue.line);
-      issues.push(line === undefined ? issue : { ...issue, line });
+      issues.push(issue);
     }
-    const { error, issue } = this.found[0]!;
-    const line = issue.line === undefined ? undefined : originalLines?.get(issue.line);
-    const first = line === undefined ? error : makeCreationError(issue.code, issue.message, line);
+    const first = mapped[0]!.error;
     throw new CreationValidationError(first, issues, [...this.skipped]);
   }
 }
