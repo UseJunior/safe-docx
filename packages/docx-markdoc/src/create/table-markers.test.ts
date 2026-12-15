@@ -41,7 +41,10 @@ describe('Table metadata', () => {
   test.openspec('[SDX-MDOC-TABLEMARK-02] table errors and original lines survive removal')(
     'Scenario: table errors and original lines survive removal',
     async () => {
-      await expect(createDocumentFromMarkdoc('{% table %}\n{% x-a /%}\n{% page-break /%}\n---\n* Body\n{% /table %}')).rejects.toThrow();
+      for (const first of ['{% page-break /%}', '{% page-break n= /%}', 'Unexpected text']) {
+        const source = ['{% table %}', marker, first, '---', '* Body', '{% /table %}'].join('\n');
+        await expect(createDocumentFromMarkdoc(source)).rejects.toThrow();
+      }
       for (const invalid of ['{% page-break /%}', '{% x-a %}', '{% x-a %}\n{% /x-b %}', '{% x-a n= /%}']) {
         await expect(createDocumentFromMarkdoc(insert(6, invalid))).rejects.toThrow();
       }

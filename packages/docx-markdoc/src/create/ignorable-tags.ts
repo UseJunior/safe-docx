@@ -422,7 +422,7 @@ function stripTableMarkerLines(source: string, tokens: readonly Token[], markers
   for (const [index, token] of stripped.entries()) {
     if (token.type !== 'tag_open' || token.meta?.tag !== 'table') continue;
     const first = stripped[index + 1];
-    if (first?.type === 'tag' || first?.type === 'tag_open') return { source, removed: 0 };
+    if (!first || !['bullet_list_open', 'ordered_list_open', 'hr'].includes(first.type)) return { source, removed: 0 };
   }
   return { source: joined, removed };
 }
