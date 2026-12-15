@@ -71,6 +71,10 @@ describe('Table metadata', () => {
           notRun: expect.arrayContaining([expect.objectContaining({ code: 'CREATION_CHECKS_NOT_RUN', message: expect.stringContaining('grammar checks did not run') })]),
         });
       }
+      const literal = '\n\n{% signature-block party="Buyer" %}\nReference: {% /example %}\nBy: __________\n{% /signature-block %}';
+      await expect(createDocumentFromMarkdoc(duplicate + literal)).rejects.toMatchObject({
+        issues: [{ code: 'INVALID_CREATION_MARKDOC', line: 2 }],
+      });
       const bare = ['{% table %}', '| Label | Value |', '| --- | --- |', marker, '| Item | Section 9.01 |', '{% /table %}'];
       await expect(createDocumentFromMarkdoc(bare.join('\n'), { failOnBareXref: true })).rejects.toMatchObject({
         details: [{ line: 5 }],

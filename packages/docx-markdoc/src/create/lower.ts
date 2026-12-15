@@ -1087,13 +1087,18 @@ function lowerSource(rawSource: string, profileInput: unknown, notesOptions: Cre
   // renders until all have passed. A check that needs what an earlier error broke does not run, and the
   // error says so.
   const errors = new CreationErrorCollector();
+  // On a marker parse failure this pass receives unexpanded input. Signature
+  // wording is literal. Only inspect the body AST if expansion succeeded.
+  const expanded = options.markerErrors?.length ? errors.attempt(() => expandSignatureBlocks(rawSource, profileInput)) : undefined;
+  const unreadBody = Boolean(options.markerErrors?.length && !expanded);
+  if (expanded) rawSource = expanded.source;
   const key = validationKey(rawSource, profile, notesOptions);
   const validated = passedValidations.includes(key);
   if (!validated) errors.check(() => checkCreationSourceCharacters(rawSource));
   // Literal heading numbers (#1798) are removed first, so everything below reads the heading text alone; a number
   // that is not its heading's is reported only when the rest of the source has no error, as before (#1746).
   // When they cannot be read at all, that is reported and the rest is checked on the source as written.
-  const literals = errors.attempt(() => readLiteralHeadingNumbers(rawSource));
+  const literals = unreadBody ? undefined : errors.attempt(() => readLiteralHeadingNumbers(rawSource));
   for (const collision of literals?.collisions ?? []) errors.add(collision.error);
   const source = literals?.source ?? rawSource;
   let ast = Markdoc.parse(source);
@@ -1107,7 +1112,7 @@ function lowerSource(rawSource: string, profileInput: unknown, notesOptions: Cre
   };
   // A Markdoc parse error leaves a tree nothing else can be checked on (an unclosed tag swallows what follows).
   for (const error of options.markerErrors ?? []) errors.add(error);
-  if (collectParseErrors(ast.children, errors) || options.markerErrors?.length) {
+  if (unreadBody || collectParseErrors(ast.children, errors) || options.markerErrors?.length) {
     errors.notRun(PARSE_ERRORS_NOT_RUN);
     return failed();
   }
