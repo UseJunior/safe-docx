@@ -33,7 +33,8 @@ import {
   acceptAllChanges,
   rejectAllChanges,
 } from './trackChangesAcceptorAst.js';
-import { acceptedStoryBindingsMatch, deletedAncillaryStoryOutputPaths } from './textBoxRevisionSafety.js';
+import { compareSourceProjectedFormattingFidelity } from './formattingFidelity.js';
+import { acceptedStoryBindingsMatch, assertAncillaryTextBoxStoryProjection, deletedAncillaryStoryOutputPaths } from './textBoxRevisionSafety.js';
 
 const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const HEADER_RELATIONSHIP = `${R_NS}/header`;
@@ -168,6 +169,52 @@ async function selectedStoryTexts(
 }
 
 describe('relationship-selected story removed with its section (#754)', () => {
+
+  test('allows only listed footer cell formatting at the reported original location', async () => {
+    const footer = (fill: string, span = 1) => packageWithSelectedStory({
+      bodyXml: paragraph('Stable body'),
+      sectPrXml: '<w:sectPr><w:footerReference w:type="default" r:id="rIdStory"/></w:sectPr>',
+      kind: 'footer',
+      target: 'footer1.xml',
+      storyXml: `<w:ftr xmlns:w="${OOXML.W_NS}"><w:tbl><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid>` +
+        `<w:tr><w:tc><w:tcPr><w:gridSpan w:val="${span}"/><w:shd w:fill="${fill}"/></w:tcPr>` +
+        '<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t>Footer</w:t></w:r></w:p>' +
+        '</w:tc></w:tr><w:tr><w:tc>' + paragraph('Different cell') + '</w:tc></w:tr></w:tbl></w:ftr>',
+    });
+    const original = await footer('FF0000');
+    const output = await footer('EEEEEE');
+    const check = (candidate: Buffer, properties: string[], paragraphIndex = 0) =>
+      assertAncillaryTextBoxStoryProjection(original, candidate, candidate, {
+        comparedPartPaths: new Set(['word/footer1.xml']),
+        changes: [{ scope: 'formatting', kind: 'changed', sectionIndex: 0, formatting: {
+          partPath: 'word/footer1.xml', projection: 'reject', properties, paragraphIndex,
+        } }],
+      });
+    await expect(check(output, ['w:shd'])).resolves.toBeUndefined();
+    await expect(check(output, ['alignment', 'bold'])).rejects.toThrow();
+    await expect(check(output, ['w:shd'], 1)).rejects.toThrow();
+    await expect(check(await footer('EEEEEE', 2), ['w:shd', 'w:gridSpan'])).rejects.toThrow();
+  });
+
+  test('locates nested formatting warnings inside the original footer text box', async () => {
+    const fixture = (text: string, target: string) => packageWithSelectedStory({
+      bodyXml: paragraph('Stable body'),
+      sectPrXml: '<w:sectPr><w:footerReference w:type="default" r:id="rIdStory"/></w:sectPr>',
+      kind: 'footer',
+      target,
+      storyXml: footerWithTextBoxXml().replace(FOOTER_TEXTS[0]!, text)
+        .replace('<w:p><w:r><w:t>', '<w:p><w:pPr><w:jc w:val="left"/></w:pPr><w:r><w:t>'),
+    });
+    const result = await compareDocumentsAtomizer(await fixture('Old', 'footer1.xml'), await fixture('New', 'footer2.xml'), {
+      ...COMPARE_OPTIONS,
+      taggedTreeFormattingFidelityEvaluator: (original, revised, candidate) =>
+        compareSourceProjectedFormattingFidelity(
+          original.replace('w:val="left"', 'w:val="center"'), revised, candidate),
+    });
+    expect(result.unrepresentedChanges?.filter((change) => change.scope === 'formatting')).toMatchObject([{
+      formatting: { partPath: 'word/footer1.xml', outputPartPath: 'word/footer2.xml', textBoxIndex: 0, paragraphIndex: 0, properties: ['alignment'] },
+    }]);
+  });
 
   test('proves the accepted footer role, text and formatting across different bindings', async () => {
     const fixture = (target: string, role: string, content: string) => packageWithSelectedStory({
