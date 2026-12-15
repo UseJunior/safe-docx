@@ -447,17 +447,22 @@ function stripTableMarkerLines(source: string, tokens: readonly Token[], markers
     lines[at++] = line;
   }
   const joined = lines.join('\n');
-  // Keep malformed source intact for callers such as pull. Only the error
-  // collector needs a compact grid to check for independent syntax errors.
-  if (markerErrors.length) return { source, removed: 0, markerErrors, diagnosticSource: joined, originalLines };
   // The table transform silently discards a non-list first child. Do not
   // expose a misplaced tag to that position by removing a preceding marker.
   const stripped = new Markdoc.Tokenizer().tokenize(joined);
   for (const [index, token] of stripped.entries()) {
     if (token.type !== 'tag_open' || token.meta?.tag !== 'table') continue;
     const first = stripped[index + 1];
-    if (!first || !['bullet_list_open', 'ordered_list_open', 'table_open', 'hr'].includes(first.type)) return { source, removed: 0 };
+    if (!first || !['bullet_list_open', 'ordered_list_open', 'table_open', 'hr'].includes(first.type)) {
+      if (!markerErrors.length) return { source, removed: 0 };
+      const line = (first?.map?.[0] ?? token.map?.[0] ?? 0) + 1;
+      const found = first?.meta?.tag ? 'tag ' + first.meta.tag : 'non-list content';
+      markerErrors.push(makeCreationError('INVALID_CREATION_MARKDOC', 'Found ' + found + ' where a list was expected', originalLines.get(line) ?? line));
+    }
   }
+  // Keep malformed source intact for callers such as pull. Only the error
+  // collector needs a compact grid to check for independent syntax errors.
+  if (markerErrors.length) return { source, removed: 0, markerErrors, diagnosticSource: joined, originalLines };
   return { source: joined, removed, originalLines };
 }
 

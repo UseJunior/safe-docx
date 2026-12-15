@@ -74,6 +74,13 @@ describe('Table metadata', () => {
       await expect(createDocumentFromMarkdoc(insert(6, '{% x-a n=3 n=4 /%}'))).rejects.toMatchObject({
         issues: [{ code: 'INVALID_CREATION_MARKDOC', line: 7 }],
       });
+      const misplaced = duplicate.replace('/%}', '/%}\n{% page-break /%}');
+      await expect(createDocumentFromMarkdoc(misplaced)).rejects.toMatchObject({
+        issues: [
+          { code: 'INVALID_CREATION_MARKDOC', line: 2 },
+          { message: expect.stringContaining('tag page-break where a list was expected'), line: 3 },
+        ],
+      });
       const broken = '\n\n{% signature-block extra="Buyer" %}\nBy: __________\n{% /signature-block %}\n\n{% /example %}';
       await expect(createDocumentFromMarkdoc(duplicate + broken)).rejects.toMatchObject({
         issues: expect.arrayContaining([
