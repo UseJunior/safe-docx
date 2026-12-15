@@ -1,3 +1,4 @@
+import { markdownFootnotes } from './markdown-footnotes.js';
 import { signatureBlockDocument } from './signature-boundaries.js';
 import { expandSignatureBlocks } from './signature-block.js';
 import Markdoc, { type Node as MarkdocNode } from '@markdoc/markdoc';
@@ -41,9 +42,9 @@ import {
   type AutoCrossReferenceWarning,
   type AutoTarget,
 } from './auto-cross-references.js';
-import { DocxMarkdocError } from '../errors.js';
+import { CreationValidationError, DocxMarkdocError } from '../errors.js';
 import { applyCreationNotes, noteRendering, sourceHasNotes, stripCreationNotes, type AppliedNotes, type CreationNotesOptions, type CreationNotesSettings } from './notes.js';
-import { CreationErrorCollector } from './creation-errors.js';
+import { CreationErrorCollector, makeCreationError } from './creation-errors.js';
 import { headingFormatLevel, runInHeadingJoins, type RunInHeadingWarning } from './run-in-headings.js';
 import {
   FIRST_PAGE_NONE,
@@ -917,6 +918,34 @@ function collectBlockSequenceErrors(children: MarkdocNode[], errors: CreationErr
  * @see https://github.com/UseJunior/safe-docx/issues/1162
  */
 export function lowerCreationMarkdoc(rawSource: string, profileInput?: unknown, notesOptions: CreationNotesOptions = {}, options: CreationLoweringOptions = {}): CreationLowering {
+  const { source, lines } = markdownFootnotes(rawSource);
+  if (!lines.size) return lowerExpandedSource(source, profileInput, notesOptions, options);
+  const authored = <T extends { line?: number }>(item: T): T => {
+    const line = item.line === undefined ? undefined : lines.get(item.line);
+    return line === undefined ? item : { ...item, line };
+  };
+  try {
+    const result = lowerExpandedSource(source, profileInput, notesOptions, options);
+    return {
+      ...result,
+      bareReferences: result.bareReferences.map(authored),
+      autoCrossReferences: result.autoCrossReferences.map(authored),
+      pageBreakWarnings: result.pageBreakWarnings.map(authored),
+      runInHeadings: result.runInHeadings.map(authored),
+      ...(result.tableOfContentsPages ? { tableOfContentsPages: authored(result.tableOfContentsPages) } : {}),
+    };
+  } catch (error) {
+    if (!(error instanceof DocxMarkdocError)) throw error;
+    const line = (error.details as { line?: number } | undefined)?.line;
+    const message = (text: string) => text.replace(/\(first at line (\d+)\)/gu, (original, n: string) =>
+      lines.has(Number(n)) ? '(first at line ' + lines.get(Number(n)) + ')' : original);
+    const first = line === undefined ? error : makeCreationError(error.code, message(error.message).replace(/ \(line \d+\)$/u, ''), lines.get(line) ?? line);
+    if (!(error instanceof CreationValidationError)) throw first;
+    throw new CreationValidationError(first, error.issues.map(issue => ({ ...authored(issue), message: message(issue.message) })), error.notRun);
+  }
+}
+
+function lowerExpandedSource(rawSource: string, profileInput: unknown, notesOptions: CreationNotesOptions, options: CreationLoweringOptions): CreationLowering {
   // With `auto-xref: true` (#1799) the source is lowered with its plain-text references linked; without it, as given.
   // Either way its ignorable x- tags (#1800) are removed first.
   const { originalLines, markerErrors, diagnosticSource } = removeIgnorableTags(rawSource);
@@ -961,7 +990,7 @@ let lastAutoCrossReferences: (ResolvedAutoCrossReferences & { key: string }) | u
  * footnote would read differently, no reference is linked. Both are warned.
  */
 export function autoCrossReferencedSource(rawSource: string, profileInput?: unknown, notesOptions: CreationNotesOptions = {}): { source: string; warnings: AutoCrossReferenceWarning[] } {
-  const { source, warnings } = resolveAutoCrossReferences(rawSource, profileInput, notesOptions);
+  const { source, warnings } = resolveAutoCrossReferences(markdownFootnotes(rawSource).source, profileInput, notesOptions);
   return { source, warnings };
 }
 

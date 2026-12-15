@@ -1606,8 +1606,12 @@ such as an unclosed tag, and headings below `###`.
   quote or table cell, but not inside `{% fill %}` or `{% literal %}`. Errors
   are `INVALID_FOOTNOTE`, `NESTED_FOOTNOTE`, `DUPLICATE_FOOTNOTE_ID`,
   `DUPLICATE_FOOTNOTE_REFERENCE`, `FOOTNOTE_REFERENCE_WITHOUT_BODY` and
-  `FOOTNOTE_BODY_WITHOUT_REFERENCE`, each with its line. Markdown `[^1]`
-  footnotes are not part of the grammar. A note's size, the space after it
+  `FOOTNOTE_BODY_WITHOUT_REFERENCE`, each with its line. You can also write `Delivery.[^1]`
+  and a separate definition line `[^1]: See Schedule A.` Labels accept ASCII
+  letters, digits, hyphens and underscores. Indent continuation lines by
+  four spaces and separate paragraphs with a blank line. Both forms can be
+  mixed. Escape the opening bracket as `\[^1]` for literal text. When pull
+  writes a source it uses the tag form and reports `MARKDOWN_FOOTNOTES_CONVERTED`. A note's size, the space after it
   and what follows its number are the style profile's
   [footnote format](#footnote-format), not the source's:
   `{% paragraph-layout %}` is not allowed in a footnote.

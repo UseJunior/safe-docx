@@ -1,3 +1,4 @@
+import { markdownFootnotes } from './markdown-footnotes.js';
 import { expandSignatureBlocks } from './signature-block.js';
 import { createHash } from 'node:crypto';
 import Markdoc from '@markdoc/markdoc';
@@ -2048,7 +2049,8 @@ export async function createDocumentFromMarkdoc(source: string, options: CreateD
   const editable = readback.paragraphs.filter((paragraph, index) => paragraph.length > 0 || readback.inTableCell[index]).length;
 
   // The source as create reads it, ignorable x- tags (#1800) removed; the certificate still hashes the file as given.
-  const readSource = expandSignatureBlocks(removeIgnorableTags(source).source, options.profile).source;
+  const expanded = markdownFootnotes(source).source;
+  const readSource = expandSignatureBlocks(removeIgnorableTags(expanded).source, options.profile).source;
   const sourceProjection = projectSourceText(source, { notes: notesOptions, profile: options.profile, ...(options.tableOfContentsPages ? { tableOfContentsPages: options.tableOfContentsPages } : {}) });
   const roundTrip = roundTripCheck(sourceProjection, imported.markdoc, readback.footers.length, readback);
   const crossReferences = crossReferenceCheck(sourceProjection, readback);
@@ -2072,7 +2074,7 @@ export async function createDocumentFromMarkdoc(source: string, options: CreateD
   const smartQuotes = smartQuotesOn(resolvedProfile)
     ? smartQuotesCheck(source, { notes: notesOptions, profile: options.profile, ...(options.tableOfContentsPages ? { tableOfContentsPages: options.tableOfContentsPages } : {}) }, sourceProjection)
     : undefined;
-  const emphasisFormats = resolvedProfile.emphasisFormats ? await emphasisFormatsCheck(source, resolvedProfile, options.profile, lowering, docx) : undefined;
+  const emphasisFormats = resolvedProfile.emphasisFormats ? await emphasisFormatsCheck(expanded, resolvedProfile, options.profile, lowering, docx) : undefined;
   const placedReferences = readback.footnoteReferences.length;
   const referenceMismatches = footnoteReferenceMismatches(sourceProjection, placedReferences);
   const referenceControl = (sourceProjection.footnoteReferenceInventory?.length ?? 0) === 0
