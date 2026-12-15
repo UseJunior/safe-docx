@@ -51,6 +51,18 @@ describe('Descriptive document properties', () => {
       const next = source.replace('goods today', 'items today');
       const pulled = await pullCreationEdits({ source, base, edited: (await create(next)).docx });
       expect(pulled).toMatchObject({ complete: true, pulledSource: next });
+      const plain = 'Deliver the goods today.';
+      const plainBase = await create(plain);
+      const zip = await DocxZip.load(plainBase.docx);
+      const xml = await zip.readText('docProps/core.xml');
+      for (const name of ['dc:subject', 'dc:description', 'cp:keywords', 'cp:category']) {
+        zip.writeText('docProps/core.xml', xml.replace('</cp:coreProperties>', '<' + name + '/></cp:coreProperties>'));
+        const empty = await pullCreationEdits({ source: plain, base: plainBase, edited: await zip.toBuffer() });
+        expect(empty.diagnostics).toContainEqual(expect.objectContaining({ code: 'PULL_DOCUMENT_PROPERTIES' }));
+      }
+      const both = await pullCreationEdits({ source, base, edited: (await create(next.replace('Draft', 'Final'))).docx });
+      expect(both.pulledSource).toBe(next);
+      expect(both.diagnostics).toContainEqual(expect.objectContaining({ code: 'PULL_DOCUMENT_PROPERTIES' }));
       for (const value of Object.values(properties)) {
         const edited = (await create(source.replace(value, 'Changed'))).docx;
         const result = await pullCreationEdits({ source, base, edited });

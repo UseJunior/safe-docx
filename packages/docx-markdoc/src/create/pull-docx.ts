@@ -133,8 +133,11 @@ function corePropertiesSignature(xml: string | null): string {
   const root = parseXml(xml).documentElement!;
   return ['title', 'creator', 'subject', 'description', 'keywords', 'category']
     .map((name) => {
-      const element = Array.from(root.childNodes).find((node): node is Element => node.nodeType === 1 && (node as Element).localName === name);
-      return `${name}=${JSON.stringify(element?.textContent ?? '')}`;
+      const ns = name === 'keywords' || name === 'category'
+        ? 'http://schemas.openxmlformats.org/package/2006/metadata/core-properties'
+        : 'http://purl.org/dc/elements/1.1/';
+      const element = elementChildren(root).find(child => child.localName === name && child.namespaceURI === ns);
+      return `${name}=${JSON.stringify(element ? element.textContent ?? '' : null)}`;
     })
     .join(';');
 }
