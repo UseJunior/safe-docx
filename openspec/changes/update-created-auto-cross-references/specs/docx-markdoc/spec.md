@@ -203,7 +203,13 @@ the source; otherwise no reference SHALL be linked and each SHALL be warned.
 Under `auto-xref`, a reference it linked SHALL not be reported by
 `--warn-on-bare-xref` or `--fail-on-bare-xref`. `pull` SHALL write back the
 typed references, with the key kept, so the pulled source builds the same
-fields.
+fields. When the first number of a singular citation list links and
+possible external-document context keeps a later number that resolves to a
+local heading as text, the opt-in bare-reference scan SHALL report that
+number, its source line and the reason as `XREF_BARE_TEXT` if the entire
+number can be replaced with an inline tag in place. The suggested
+`number="bare"` xref SHALL preserve any clause suffix. An explicitly
+external citation list SHALL stay text without this diagnostic.
 
 #### Scenario: [SDX-MDOC-AUTOXREF-01] the issue sample builds with live references whose cached results are the typed text
 - **GIVEN** the issue's sample with `auto-xref: true`: Articles I and II, Sections 1.01, 1.02 and 2.01, and a paragraph with a clause suffix, two plurals, a Schedule, a reference "of the Master Agreement" and one "of this Agreement"
@@ -272,3 +278,9 @@ fields.
 - **WHEN** it is created with and without a cross-reference style profile
 - **THEN** every intended number SHALL be a REF field, the external citations SHALL stay text, no warning SHALL be reported, every check SHALL pass and each paragraph and the PDF word check's expected text SHALL equal those of the build without the key
 - **AND** the source without the key SHALL be read as given and build byte-identical to `auto-xref: false`
+
+#### Scenario: [SDX-MDOC-AUTOXREF-13] an opt-in warning identifies a conservatively skipped list member
+- **GIVEN** a singular section list with two local targets under an Article titled "Terms", the same list under "Supply", and a list qualified by "of the Credit Agreement"
+- **WHEN** the source is validated with and without the bare-reference flags
+- **THEN** "Terms" SHALL link only the first number and report the second number as plain text at its source line only on request, with the reason and an explicit bare xref
+- **AND** "Supply" SHALL link both numbers, and the externally qualified list SHALL stay text without a partial-list diagnostic

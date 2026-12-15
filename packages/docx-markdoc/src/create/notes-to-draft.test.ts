@@ -1080,6 +1080,7 @@ describe('Traceability: cross-references inside note-to-draft anchors', () => {
       const head = [...XREF_HEAD, '1. Alpha {% #item-a %}', '2. Beta under {% ntd id="r" %}clause {% xref to="item-a" number="relative" /%}{% /ntd %} only', '', '### Terms {% #s-1-02 %}', ''];
       const cases: Array<{ name: string; line: string; sentence: string; ranges: string[]; refs: number[] }> = [
         { name: 'only a reference', line: 'Pay {% ntd id="n1" %}{% xref to="s-1-01" /%}{% /ntd %} now.', sentence: 'Pay Section 1.01 now.', ranges: ['Section 1.01'], refs: ['Pay Section 1.01'.length] },
+        { name: 'explicit lead', line: 'Pay {% ntd id="n1" %}{% xref to="s-1-01" number="bare" lead="Schedule\u00A0" /%}{% /ntd %} now.', sentence: 'Pay Schedule\u00A01.01 now.', ranges: ['Schedule\u00A01.01'], refs: ['Pay Schedule\u00A01.01'.length] },
         { name: 'edge spaces', line: 'Pay{% ntd id="n1" %} under {% xref to="s-1-01" /%} {% /ntd %}now.', sentence: 'Pay under Section 1.01 now.', ranges: ['under Section 1.01'], refs: ['Pay under Section 1.01'.length] },
         { name: 'bold reference', line: 'Pay {% ntd id="n1" %}under **{% xref to="s-1-01" /%}**{% /ntd %} now.', sentence: 'Pay under Section 1.01 now.', ranges: ['under Section 1.01'], refs: ['Pay under Section 1.01'.length] },
         { name: 'text reference', line: 'Pay {% ntd id="n1" %}under {% xref to="s-1-02" show="text" /%}{% /ntd %} now.', sentence: 'Pay under Terms now.', ranges: ['under Terms'], refs: ['Pay under Terms'.length] },

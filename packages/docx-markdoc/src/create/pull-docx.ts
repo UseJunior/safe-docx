@@ -85,6 +85,8 @@ export type PullDocx = {
   equations: string[];
   /** Each note's separator after its number, then its paragraphs (text, properties and run formatting, as signatures), in reference order. */
   footnotes: string[][];
+  /** Each note's paragraphs, read as the body's are, in reference order (empty for a reference to no note). */
+  noteParagraphs: PullParagraph[][];
   /** The bookmark names every cross-reference targets, in the body, the notes and the running text, sorted. */
   referenceTargets: string[];
   /** Every style definition, as a signature by style id. */
@@ -1063,12 +1065,14 @@ export async function readPullDocx(buffer: Buffer): Promise<PullDocx> {
     for (const note of Array.from(root.getElementsByTagNameNS(W, 'footnote'))) notes.set(attr(note, 'id') ?? '', note);
   }
   const noteParagraphs: PullParagraph[] = [];
+  const notesRead: PullParagraph[][] = [];
   const footnotes = Array.from(body.getElementsByTagNameNS(W, 'footnoteReference')).map((reference) => {
     const note = notes.get(attr(reference, 'id') ?? '');
     // A note's paragraphs with their run formatting and properties, so a formatting edit in a note is seen too.
     // Its fields too, each with where it reads: a cross-reference retargeted or moved keeps the note's text.
     const read = note ? readBlocks(note, []) : [];
     noteParagraphs.push(...read);
+    notesRead.push(read);
     // What follows its number too, by its markup: a tab typed as text reads the same as a w:tab but is not one.
     return [...(note ? [`separator=${footnoteNumberSeparator(note)}`] : []), ...read.map((paragraph) => `${paragraph.text}|${paragraph.properties}|${runLengths(paragraph.formats)}|${fieldPlacement(paragraph)}`)];
   });
@@ -1117,6 +1121,7 @@ export async function readPullDocx(buffer: Buffer): Promise<PullDocx> {
     unsupported,
     equations,
     footnotes,
+    noteParagraphs: notesRead,
     referenceTargets,
     ...readStyles(stylesXml),
     tables,

@@ -8,6 +8,54 @@
   rendering. Without a render, update contents page numbers in Word.
   A default `--replace` removes a previous PDF with the same stem.
 
+## 0.28.0
+
+- With `auto-xref: true`, `--warn-on-bare-xref` now flags a skipped
+  local number in a partially linked list when the context could refer to
+  another document. It gives the line and a safe explicit bare reference.
+  `--fail-on-bare-xref` also catches these cases. (#1860)
+- Set `crossReference.styleAutoLabel` to `true` in a creation style profile
+  to extend the character style to the automatic label and its space,
+  including a nonbreaking space. The live field keeps its original target
+  and trailing punctuation stays plain. (#1861)
+- Opening and saving a document keeps distinct revision IDs for adjacent
+  edits by the same reviewer, so selecting a revision still picks the
+  intended change. Tracked saves preserve proofing markers and run boundaries
+  in untouched body blocks. Valid table row insertion and deletion markers
+  no longer trigger empty-change warnings. (#1853, #1854, #1855)
+
+
+- `docx-markdoc create` accepts `{% signature-block party="SELLER:" %}`
+  (#1842). Each block keeps its blank lines, wraps at the signature column
+  and draws a tab-leader rule for `By: ____`. Pull keeps the authored tag.
+
+- `docx-markdoc create` formats `**` and `*` as the style profile asks
+  (#1801). `**text**` always rendered bold and `*text*` italic, so a house
+  style that underlines strong emphasis meant retagging every occurrence with
+  `{% u %}`. `"emphasisFormats": {"strong": {...}, "emphasis": {...}}` now
+  sets the `bold`, `italic` and `underline` (`"single"` or `"none"`) each
+  writes, naming only the keys it changes from its default (strong bold,
+  emphasis italic); `***text***` is emphasis wrapping strong, and strong wins
+  a key both name. `"strongEmphasis"` formats `***text***` as a kind of its
+  own where strong and emphasis cover the same text, its keys replacing the
+  combined result, so every `***defined term***` can be switched to
+  underlined only with one profile change. The formats apply in the body, headings, lists, quotes,
+  table cells, footnotes and notes to draft rendered as footnotes, as direct
+  run formatting; a key set to `false` or `"none"` is written as an explicit
+  off, so it turns off a heading style's bold or underline too. New
+  `{% b %}` and `{% i %}` tags always set bold and italic, whatever the
+  profile says, so a document can keep a plain bold word; the note-to-draft
+  lead-in is written with them and keeps its own style. A new
+  `emphasisFormats` certificate check holds each character in emphasis
+  markup, in the body and the footnotes, to the formatting the markup sets,
+  as Word shows it through the styles, and counts the paragraphs it could
+  not verify. `pull` keeps the source's
+  markup for text it holds, and writes new bold and italic text as `**` and
+  `*`, or as `{% b %}` and `{% i %}` where the profile changes what `**` and
+  `*` set, and new underlined text as `{% u %}`; it also now maps a
+  heading, table cell, list item or quote whose text starts with `**`, `*`
+  or a formatting tag. A profile without the key
+  builds the same bytes and certificate as before.
 - `docx-markdoc create` with `auto-xref: true` links references it used to
   leave as plain text (#1824). A real agreement kept 2 to 3% fewer live
   references than the script `auto-xref` replaced, and each such reference

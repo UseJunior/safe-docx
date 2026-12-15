@@ -1,3 +1,5 @@
+import { signatureBlockDocument } from './signature-boundaries.js';
+import { expandSignatureBlocks, restoreSignatureBlocks } from './signature-block.js';
 import Markdoc, { type Node as MarkdocNode } from '@markdoc/markdoc';
 import { resolveLiteralHeadingNumbers } from './heading-literals.js';
 import { removeIgnorableTags } from './ignorable-tags.js';
@@ -476,8 +478,16 @@ function describeFormat(signature: string): string {
   return signature.split(',').map((part) => (part.endsWith('=off') ? `explicitly not ${names[part.slice(0, -4)] ?? part.slice(0, -4)}` : names[part] ?? part)).join(', ');
 }
 
+/**
+ * How new bold and italic text is written: as `{% b %}` and `{% i %}` where the style profile's `emphasisFormats`
+ * (#1801) change what `**` and `*` set, so the text keeps the formatting it has in Word; else as `**` and `*`. Where it
+ * sets `strongEmphasis`, bold and italic text is written `{% b %}*…*{% /b %}`, not `***…***`, which that would format.
+ */
+type EmphasisTags = { bold: boolean; italic: boolean; strongEmphasis?: boolean };
+const NO_EMPHASIS_TAGS: EmphasisTags = { bold: false, italic: false };
+
 /** The run formatting `pull` can write as markup: bold, italic, single underline and small caps. */
-function markupFor(signature: string): { open: string; close: string } | undefined {
+function markupFor(signature: string, tags: EmphasisTags = NO_EMPHASIS_TAGS): { open: string; close: string } | undefined {
   const parts = signature ? signature.split(',') : [];
   if (parts.some((part) => part !== 'b' && part !== 'i' && part !== 'u=single' && part !== 'smallCaps')) return undefined;
   let open = '';
@@ -490,13 +500,15 @@ function markupFor(signature: string): { open: string; close: string } | undefin
     open += '{% smallcaps %}';
     close = `{% /smallcaps %}${close}`;
   }
+  // Bold and italic text written `***…***` would take `strongEmphasis` (#1801) where the profile sets it: bold is then `{% b %}`.
+  const boldTag = tags.bold || (tags.strongEmphasis === true && parts.includes('i'));
   if (parts.includes('b')) {
-    open += '**';
-    close = `**${close}`;
+    open += boldTag ? '{% b %}' : '**';
+    close = `${boldTag ? '{% /b %}' : '**'}${close}`;
   }
   if (parts.includes('i')) {
-    open += '*';
-    close = `*${close}`;
+    open += tags.italic ? '{% i %}' : '*';
+    close = `${tags.italic ? '{% /i %}' : '*'}${close}`;
   }
   return { open, close };
 }
@@ -1015,7 +1027,7 @@ function requotedAfterEdits(source: string, paragraph: SourceParagraph, before: 
 }
 
 /** Inline creation markup for an added paragraph, from its runs: bold, italic, underline and small caps as markup, other formatting reported. */
-function addedInline(paragraph: PullParagraph, notes: PullDiagnostic[], where: string, smartQuotes = false): string {
+function addedInline(paragraph: PullParagraph, notes: PullDiagnostic[], where: string, smartQuotes = false, tags: EmphasisTags = NO_EMPHASIS_TAGS): string {
   let out = '';
   let index = 0;
   // Under smart quotes (#1801) each quote the rule would curl where it stands is written straight, as for new text in
@@ -1026,7 +1038,7 @@ function addedInline(paragraph: PullParagraph, notes: PullDiagnostic[], where: s
     let end = index + 1;
     while (end < text.length && (paragraph.formats[end] ?? '') === format) end += 1;
     const segment = text.slice(index, end);
-    let markup = markupFor(format);
+    let markup = markupFor(format, tags);
     if (!markup) {
       notes.push({ code: 'PULL_DIRECT_FORMATTING', message: `${where}: "${segment.trim()}" is ${describeFormat(format)}, which create does not express; it is written as plain text` });
       markup = { open: '', close: '' };
@@ -1137,7 +1149,7 @@ type AddedBlock = { kind: 'plain' | 'list' | 'quote'; markdown: string };
  * styles to its name: a paragraph in one is written in a
  * `{% paragraph-layout style="…" %}` tag, with its own layout as overrides.
  */
-function addedBlock(paragraph: PullParagraph, notes: PullDiagnostic[], where: string, next: PullParagraph | undefined, profileStyles: ReadonlyMap<string, string>, smartQuotes = false): AddedBlock | PlanProblem {
+function addedBlock(paragraph: PullParagraph, notes: PullDiagnostic[], where: string, next: PullParagraph | undefined, profileStyles: ReadonlyMap<string, string>, smartQuotes = false, tags: EmphasisTags = NO_EMPHASIS_TAGS): AddedBlock | PlanProblem {
   if (paragraph.equations) return new PlanProblem('PULL_UNSUPPORTED_CONTENT', 'the paragraph holds an equation, which create does not write');
   if (!paragraph.text.trim()) return new PlanProblem('PULL_UNMAPPED_INSERTION', 'an empty paragraph cannot be written in creation Markdoc');
   // A TAB may start or end it: the one-line `{% paragraph-layout %}` it is written in keeps it (checked below).
@@ -1145,7 +1157,7 @@ function addedBlock(paragraph: PullParagraph, notes: PullDiagnostic[], where: st
   if (core !== core.trim()) return new PlanProblem('PULL_UNEXPRESSIBLE_TEXT', 'the paragraph starts or ends with spaces, which creation Markdoc cannot write');
   if (paragraph.fields.length > 0 || paragraph.crossReferences.length > 0) return new PlanProblem('PULL_FIELD_CHANGED', `the paragraph holds fields (${[...paragraph.fields, ...paragraph.crossReferences.map(() => 'REF')].join(', ')}), which pull does not write`);
   if (paragraph.footnoteReferences.length > 0) return new PlanProblem('PULL_FOOTNOTES_CHANGED', 'the paragraph holds a footnote reference, which pull does not write');
-  const inline = addedInline(paragraph, notes, where, smartQuotes);
+  const inline = addedInline(paragraph, notes, where, smartQuotes, tags);
   const style = paragraph.style;
   const tabOutsideLayout = () => new PlanProblem('PULL_UNEXPRESSIBLE_TEXT', 'the paragraph holds a tab, which creation Markdoc writes only in a {% paragraph-layout %} paragraph (a body paragraph with its own layout or tab stops, or one in a profile style)');
   if (paragraph.text.includes('\t') && (paragraph.numbered || (style !== undefined && style !== CREATION_STYLE.body && !profileStyles.has(style)))) return tabOutsideLayout();
@@ -1514,13 +1526,17 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
   const { profile } = input;
   // Smart quotes (#1801): the build curled the source's straight quotes, which the source keeps.
   const smartQuotes = smartQuotesOn(input.base.lowering.profile);
+  // emphasisFormats (#1801): new bold or italic text is written in {% b %} or {% i %} where `**` or `*` sets otherwise.
+  const emphasisFormats = input.base.lowering.profile.emphasisFormats;
+  const emphasisTags: EmphasisTags = { bold: emphasisFormats?.strong !== undefined, italic: emphasisFormats?.emphasis !== undefined, strongEmphasis: emphasisFormats?.strongEmphasis !== undefined };
   const lineEndings = readLineEndings(input.source);
   // Pull plans on the source as create reads it: literal heading numbers (#1798) checked and removed, and the ids
   // they give written out, each on its own line, so line endings and source lines stay in step. A pulled source
   // therefore writes its headings without the numbers, which builds the same document. Ignorable x- tags (#1800) are
   // removed before that, as create removes them, and are not written back: the result counts them.
   const ignorable = removeIgnorableTags(lineEndings.text);
-  const source = resolveLiteralHeadingNumbers(ignorable.source);
+  const signatures = expandSignatureBlocks(resolveLiteralHeadingNumbers(ignorable.source), profile);
+  const source = signatures.source;
   assertPullableSource(source);
   // A page-numbered table of contents is compared with the edited DOCX's page numbers: the build is redone with them.
   const tocPages = await pullTableOfContentsPages(input.base, input.edited);
@@ -1905,7 +1921,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
     const blocks: AddedBlock[] = [];
     let problem: PlanProblem | undefined;
     for (const index of run.paragraphs) {
-      const block = addedBlock(E[index]!, notes, `the added paragraph ${quote(E[index]!.text, 40)}`, E[index + 1], profileStyles, smartQuotes);
+      const block = addedBlock(E[index]!, notes, `the added paragraph ${quote(E[index]!.text, 40)}`, E[index + 1], profileStyles, smartQuotes, emphasisTags);
       if (block instanceof PlanProblem) {
         problem = block;
         break;
@@ -2068,6 +2084,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
 
   // Apply and verify each body plan, last in the source first.
   let current = source;
+  let verifiedSource = source;
   // Where each part of `current` came from, carried through every splice written to it, for its line endings.
   const newlines = [...source.matchAll(/\n/gu)].map((match) => match.index);
   let pieces: Piece[] = [{ from: 0, to: source.length }];
@@ -2094,7 +2111,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
     }
     if (JSON.stringify(projectedStories(lowered.projection)) !== JSON.stringify(stories)) return 'the running text would change';
     // Quote-only literals pull writes are text; one the source holds is not removed.
-    if (plan?.keepsSkeleton && (skeleton(candidate, smartQuotes) !== skeleton(current, smartQuotes) || (smartQuotes && quoteLiterals(candidate) < quoteLiterals(current)))) return 'the edit would change the markup around it';
+    if (plan?.keepsSkeleton && (skeleton(candidate, smartQuotes) !== skeleton(verifiedSource, smartQuotes) || (smartQuotes && quoteLiterals(candidate) < quoteLiterals(verifiedSource)))) return 'the edit would change the markup around it';
     return undefined;
   };
   // Each plan's splices are in the original source's offsets: they are moved past the splices already applied, and a
@@ -2104,6 +2121,15 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
   const moved = (offset: number) => offset + applied.reduce((sum, splice) => sum + (splice.start < splice.end && splice.end <= offset ? splice.text.length - (splice.end - splice.start) : splice.start === splice.end && splice.start < offset ? splice.text.length : 0), 0);
   const lastStart = (plan: Plan) => Math.max(...plan.splices.map((s) => s.start));
   for (const plan of [...plans].sort((x, y) => lastStart(y) - lastStart(x) || (x.order !== undefined && y.order !== undefined ? y.order - x.order : 0))) {
+    // A party label and its tabs are generated from the opening tag. Moving an edit
+    // through those spans could turn a label edit into a change to the entity name.
+    const generated = plan.splices.some(edit => signatures.replacements.some(span => !span.editable && (
+      edit.start < span.end && edit.end > span.start ||
+      edit.start === edit.end && edit.start === span.start && !span.original.trim() && source[span.start] !== '\\')));
+    if (generated) {
+      diagnostics.push({ code: 'PULL_EDIT_NOT_VERIFIED', message: 'Edit the party label or signature layout in the source.', line: plan.where.line });
+      continue;
+    }
     const overlapping = plan.splices.some((splice) => applied.some((done) => done.start < done.end && ((splice.start > done.start && splice.start < done.end) || (splice.end > done.start && splice.end < done.end) || (splice.start <= done.start && splice.end >= done.end && splice.start < splice.end))));
     if (overlapping) {
       diagnostics.push({ code: 'PULL_EDIT_NOT_VERIFIED', message: `${plan.where.paragraph ? `paragraph ${plan.where.paragraph}` : 'an added paragraph'}: it overlaps another edit written to the same source lines; the change is not written`, line: plan.where.line || undefined, ...(plan.where.paragraph ? { paragraph: plan.where.paragraph } : {}) });
@@ -2113,12 +2139,25 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
     const candidate = applySplices(current, placed);
     const expected = cloneSlots(slots);
     plan.apply(expected);
-    const problem = verify(candidate, expected, storiesExpected, plan);
+    // Re-expand edited literal markers before parsing so a new number cannot open a list.
+    const candidatePieces = splicePieces(pieces, placed, newlines);
+    let check = candidate;
+    if (signatures.replacements.length) {
+      try {
+        check = expandSignatureBlocks(restoreSignatureBlocks(candidate, candidatePieces, signatures.replacements), profile).source;
+      } catch (error) {
+        if (!(error instanceof DocxMarkdocError)) throw error;
+        diagnostics.push({ code: 'PULL_EDIT_NOT_VERIFIED', message: error.message, line: plan.where.line });
+        continue;
+      }
+    }
+    const problem = verify(check, expected, storiesExpected, plan);
     if (problem) {
       diagnostics.push({ code: 'PULL_EDIT_NOT_VERIFIED', message: `${plan.where.paragraph ? `paragraph ${plan.where.paragraph}` : 'an added paragraph'}: ${problem}; the change is not written`, line: plan.where.line || undefined, ...(plan.where.paragraph ? { paragraph: plan.where.paragraph } : {}) });
       continue;
     }
-    pieces = splicePieces(pieces, placed, newlines);
+    verifiedSource = check;
+    pieces = candidatePieces;
     current = candidate;
     slots = expected;
     applied.push(...plan.splices);
@@ -2273,7 +2312,8 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
   if (!uniform && pieces.map((piece) => ('text' in piece ? piece.text : source.slice(piece.from, piece.to))).join('') !== current) {
     throw new DocxMarkdocError('PULL_LINE_ENDINGS', 'The pulled source lost track of which lines it rewrote, so it could not be written in the source\'s own line endings; nothing was written. Convert the source to one kind of line ending and pull again.');
   }
-  const pulledSource = uniform ? current : writeLineEndings(current, pieceLineEndings(pieces, lineEndings, newlines));
+  const authored = restoreSignatureBlocks(current, pieces, signatures.replacements);
+  const pulledSource = uniform ? authored : writeLineEndings(authored, pieceLineEndings(pieces, lineEndings, newlines));
   let rebuilt: CreatedDocument;
   try {
     rebuilt = await createDocumentFromMarkdoc(pulledSource, { ...(profile === undefined ? {} : { profile }), ...withPages(pulledSource) });
@@ -2357,7 +2397,9 @@ export { pairParagraphs, readLineEndings, slideCuts, spliceLineEndings, wordDiff
  * the notes in it are never lost or rewritten.
  */
 export function assertPullableSource(source: string): void {
-  if (sourceHasNotes(Markdoc.parse(source))) {
+  // The CLI runs this check before it has a profile to expand layout with.
+  const ast = source.includes('signature-block') ? signatureBlockDocument(source.split(/\r\n?|\n/u)) : Markdoc.parse(source);
+  if (sourceHasNotes(ast)) {
     throw new DocxMarkdocError(
       'PULL_NOTES_UNSUPPORTED',
       'The source holds notes to draft ({% ntd %} or {% rationale %}); pull does not carry edits back into a source with notes, so neither the certificate nor the edited DOCX was read and nothing was written. Make the edits in the .mdoc and build again.',

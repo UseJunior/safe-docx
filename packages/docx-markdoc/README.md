@@ -1072,7 +1072,14 @@ word checks hold the fields to the source as for a hand-written xref.
 - **Not linked, no warning.** Everything `--warn-on-bare-xref` does not match:
   `Section 409A`, `Section 1.704-1(b)(2)`, ranges (`Sections 1.01–1.03`).
 - **With `--warn-on-bare-xref`.** A reference auto-xref linked is no longer
-  plain text, so it is not reported; one it left as text still is.
+  plain text, so it is not reported. If the first number of a singular list
+  links but possible external-document context keeps a later number as text,
+  the scan reports a later number that matches a local heading, with its
+  source line. To confirm the local target, replace that number with the
+  suggested bare tag, for example `{% xref to="s-1-02" number="bare" /%}`.
+  An explicitly external list such as "Section 1.01 or 1.02 of the Credit
+  Agreement" stays text without a partial-list warning. `--fail-on-bare-xref` treats the
+  same diagnostic as an error.
 - **Formatting.** A clause suffix with no target of its own (`(a)` in
   `Section 2.01(a)`) is the xref's `suffix`, written just after the field in
   the cross-reference style, so the reference reads as one (#1824). Where
@@ -1587,6 +1594,10 @@ such as an unclosed tag, and headings below `###`.
   (`{% u %}less{% /u %} the Closing Debt Amount`). It nests with bold,
   italic, fill-ins and `{% literal %}`, and takes no attributes. An empty
   `{% u %}` fails with `INVALID_UNDERLINE`; `<u>…</u>` fails as HTML.
+- `{% b %}…{% /b %}` and `{% i %}…{% /i %}` set their content bold and
+  italic whatever the style profile's `emphasisFormats` make of `**` and `*`
+  (see [Emphasis formats](#emphasis-formats)). They nest and fail like
+  `{% u %}` (`INVALID_BOLD`, `INVALID_ITALIC`).
 - `{% smallcaps %}Certain Definitions{% /smallcaps %}` sets its content in
   small capitals (`w:smallCaps`) and nothing outside it, so an article title
   `ARTICLE I` then a tab, then
@@ -2100,7 +2111,49 @@ such as an unclosed tag, and headings below `###`.
   Title: Chief Executive Officer{% /paragraph-layout %}
   ```
 
-  A signature page. `{% page-break /%}` starts the page, and each party's
+  **Signature blocks.** Use one `signature-block` per party. Put each
+  tag on its own line and type the lines and blank lines as they should
+  appear. Markdown emphasis and HTML entities in the wording stay literal.
+  The block sets the indentation of By, Name, Title, Its and Date labels
+  even if their source lines are indented. Use `party=""` to continue
+  without repeating the label.
+
+  ```markdoc
+  {% signature-block party="SELLER:" %}
+  SAMPLE HOLDINGS LLC
+
+  By: ____
+  Name: Jane Roe
+  Title: Manager
+  {% /signature-block %}
+
+  {% signature-block party="BUYER:" %}
+  SAMPLE ACQUISITION CORP.
+
+  By: Sample Parent LP, its Manager
+
+  By: ____
+  Name: John Doe
+  Title: President
+  {% /signature-block %}
+  ```
+
+  The label starts at the margin. The other text starts and wraps at
+  `signatureTabIn` (3.5 inches by default for these blocks). A line with
+  `By:` and one or more underscores draws a rule to `signatureRuleEndIn`
+  (6.25 inches from the margin). The rule and the labels `Name:`, `Title:`,
+  `Its:` and `Date:` start `signatureNameIndentIn` (0.5 inches) beyond
+  the column. Allow at least two ems for `By:` and more than one em per
+  party-label character before the column. Edit the party label in the
+  source. Set these values in the style profile in quarter-inch steps,
+  with the rule end beyond the labels and inside the text width.
+  To place an e-signature marker, write
+  `By: {% esign-anchor %}{{sig:Alice}}{% /esign-anchor %}____`.
+  Each block is a single paragraph kept together when it fits on a page.
+  Pull preserves the tag and the typed underscores when you edit a name.
+
+  A signature page. For custom layouts, use `paragraph-layout` as below.
+  `{% page-break /%}` starts the page, and each party's
   block is one paragraph: `\` line breaks separate the party name, the By
   line, the name and the title, so the block reads back in that order.
   `keep-lines=true` keeps a block on one page, which works for a block that
@@ -2378,6 +2431,59 @@ properties, type, name, next or linked style, or making it the default
 style) is reported as `PULL_STYLE_CHANGED`,
 since the next build takes the style from the profile again.
 
+##### Style a run of definitions or clauses
+
+Put one pair of `paragraph-layout` tags around each run. Separate the
+paragraphs with blank lines. Save this profile as `styles.json`:
+
+```json
+{
+  "paragraphStyles": {
+    "Definition": { "indentFirstIn": 0.5 },
+    "Clause": { "indentLeftIn": 1, "indentHangingIn": 0.5 }
+  }
+}
+```
+
+Save the following as `clauses.mdoc`. Replace each `<TAB>` with a tab
+character or `&#9;` before running
+`docx-markdoc create clauses.mdoc out --style-profile styles.json`.
+
+```markdoc
+{% paragraph-layout style="Definition" %}
+"**Business Day**" means any day other than a Saturday or Sunday.
+
+"**Widget**" means the device described in Schedule 1.
+{% /paragraph-layout %}
+
+The Seller shall:
+
+{% paragraph-layout style="Clause" %}
+(a)<TAB>deliver the Widget; and
+
+(b)<TAB>sign the bill of sale.
+{% /paragraph-layout %}
+
+The Buyer shall acknowledge receipt.
+```
+
+Each definition starts half an inch in and wraps to the margin. Each
+clause marker starts half an inch in and continuation lines start one inch
+in. The lead-in and the paragraph after the closing tag keep the body
+style. The tag selects the style. `create` never infers it from opening words
+or markers, and Word treats `(a)` and `(b)` as typed text. If you reorder the
+clauses, edit the markers yourself.
+
+Keep inline cross-references (`xref`), footnote references (`fnref`) and
+note-to-draft anchors (`ntd`) in the styled paragraph. Put the matching
+`footnote` and `rationale` blocks at the top level, outside the run.
+The anchor text keeps the paragraph style and `--notes` controls how the
+note appears.
+
+Use plain paragraphs in a footnote and the list's own layout inside a
+Markdown list. To give typed markers this hanging indent, put the clauses
+in a body-level run as above.
+
 #### Cross-reference style
 
 Many house styles underline every cross-reference. Define the style once in
@@ -2390,12 +2496,27 @@ takes it, in the body and in footnotes:
 }
 ```
 
-Both keys are optional: `{"crossReference": {}}` writes a character style
+All keys are optional: `{"crossReference": {}}` writes a character style
 named "Cross Reference" (style ID `CrossReference`) with a single
 underline. `"underline": "none"` writes the style with no run properties:
 the references still carry it, so a reader can restyle them all at once in
 Word. `styleName` follows the name rules of named paragraph styles and may
 not be the name or ID of one of them, apart from case and spaces.
+
+With frontmatter `auto-xref: true`, set
+`"crossReference": { "styleAutoLabel": true }` to style the whole linked
+citation, for example “Schedule 1.01(a)”, including the typed space or
+nonbreaking space after the word. A shared plural label is styled with the
+first number if that number links. Commas, conjunctions and final punctuation retain their
+original formatting. Field instructions and visible text stay the same.
+The option defaults to `false`. If markup splits the label or suffix from
+the number, the automatic rewrite preserves that markup.
+
+The automatic rewrite can represent the literal label and its separator as
+`lead="Schedule "` on a full or bare number xref. This attribute takes a
+Section, Article or Schedule word (singular or plural) and one trailing
+space or nonbreaking space. It cannot be combined with `label`, `format`
+or `style`.
 
 The style goes on every run of each number reference's REF field (begin,
 instruction, separator, result and end) as `w:rStyle`, and on the
@@ -2756,6 +2877,97 @@ the source's straight quote the other way (deleting the space in `said
 A profile without `typography`, with `{}` or with `"smartQuotes": false`
 builds the same bytes, and the same certificate, as before (but for
 `profileSha256`, which records the bytes of the profile file given). Any other key or value fails with
+`INVALID_CREATION_PROFILE`.
+
+#### Emphasis formats
+
+`**text**` renders bold and `*text*` italic. A house style may set strong
+emphasis another way, such as underlined and not bold.
+`"emphasisFormats"` in the style profile sets how each formats its text:
+
+```json
+"emphasisFormats": {
+  "strong": { "bold": false, "underline": "single" },
+  "emphasis": { "italic": true }
+}
+```
+
+Each of `strong` (`**`) and `emphasis` (`*`) takes `bold` and `italic`
+(`true` or `false`) and `underline` (`"single"` or `"none"`), and names only
+the keys it changes: strong starts as `{"bold": true}` and emphasis as
+`{"italic": true}`, so `{"strong": {"underline": "single"}}` makes strong
+bold and underlined. A key it names replaces the formatting the text already
+has, and a key it leaves out keeps it: strong in a table's header row, which
+is bold, is not bold under `"bold": false`, and `"underline": "none"` takes an
+enclosing `{% u %}` off. A key set to `false` or `"none"` is written as an
+explicit off (`w:b w:val="0"`, `w:u w:val="none"`), so it also turns off what
+a heading's style sets. `***text***` is emphasis wrapping strong, so
+emphasis's keys apply and then strong's, and strong wins a key both name.
+
+`strongEmphasis` sets how `***text***` formats its text, as a kind of its
+own, where strong and emphasis cover exactly the same text (an emphasis whose
+only child is a strong, or the reverse). Unset, `***text***` takes the
+combined result above. Set, the keys it names replace those of that combined
+result, so a source can write every defined term as `***Purchase Price***`
+and switch them all to underlined, not bold or italic, with one profile
+change:
+
+```json
+"emphasisFormats": {
+  "strongEmphasis": { "bold": false, "italic": false, "underline": "single" }
+}
+```
+
+Partial nesting such as `*a **b** c*` keeps the combined result. It takes the
+same keys and values as `strong` and `emphasis`; a key equal to what strong
+and emphasis already combine to, in either nesting order, changes nothing.
+
+The formats apply wherever `**` and `*` appear: the body, headings, list
+items, quotes, table cells, footnotes and notes to draft rendered as
+footnotes. The note-to-draft lead-in keeps its own `noteLeadInStyle`. Notes
+rendered as comments are plain text, without bold or italic, under any
+profile. The formatting is direct run
+formatting (`w:b`, `w:i`, `w:u`), as `**`, `*` and `{% u %}` already write,
+not a character style: `pull` and the round trip read direct formatting, and
+a character style would read back as formatting `pull` does not write.
+
+- `{% b %}Note to Draft:{% /b %}` and `{% i %}pro rata{% /i %}` always set
+  bold and italic, whatever the profile says `**` and `*` mean, so a
+  document whose strong is underlined can keep a plain bold word. Like
+  `{% u %}`, they nest with `**`, `*`, `{% u %}`, `{% smallcaps %}`,
+  fill-ins and `{% literal %}`, may sit in footnotes, `{% tc %}` entries and
+  note-to-draft anchors, and take no attributes. An empty one fails with
+  `INVALID_BOLD` or `INVALID_ITALIC`.
+
+When the profile sets `emphasisFormats`, the `emphasisFormats` check maps the
+source onto the build as `pull` does, and each footnote's paragraphs onto the
+notes in the order the body refers to them. It holds each character in `**`,
+`*`, `{% b %}`, `{% i %}` or `{% u %}`, and each character markup shows in
+its place there (a fill-in's brackets, a cross-reference's number), to the
+bold, italic and underline that markup sets, the inner markup winning a key
+both name and `strongEmphasis` going over both in `***text***`, and a note's lead-in to its text and its `noteLeadInStyle`. A character is read as Word shows it: its direct
+formatting, else its character style's, else its paragraph style's, else the
+document defaults; an underline must be the single underline markup sets, not
+a double or dotted one. A key no markup sets (a heading's own formatting) is not
+compared. It reads through note-to-draft anchors and run-in headings. A
+paragraph whose markup does not map is counted in `unmappedParagraphs` and
+left out, and counted again in `unverifiedParagraphs` when it holds emphasis
+markup. `footnoteParagraphs` counts the footnote paragraphs compared. Its
+negative control turns the first compared key over.
+
+`pull` keeps the source's markup for text it already holds: an edit inside
+`**Widget**` stays in `**`, and a word in `{% b %}` stays in `{% b %}`. New
+text typed in Word is written by its formatting: bold as `**` and italic as
+`*` where the profile leaves that markup at its default, and as `{% b %}` and
+`{% i %}` where it changes it, and underline as `{% u %}`. An edit inside
+`***Widget***` stays in `***`. Where the profile sets `strongEmphasis`, new
+bold italic text is written `{% b %}*text*{% /b %}`, since `***text***` would
+take `strongEmphasis`; new text shown as `strongEmphasis` formats it (such as
+underlined only) is written by that formatting (`{% u %}`), as for strong.
+
+A profile without `emphasisFormats`, with `{}` or with formats equal to the
+defaults builds the same bytes and certificate as before (but for
+`profileSha256`). Any other key or value fails with
 `INVALID_CREATION_PROFILE`.
 
 ### Running headers, footers and first pages

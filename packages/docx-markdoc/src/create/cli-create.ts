@@ -868,7 +868,14 @@ async function createLocked(
           substitutedBareReferenceFields: renderCopy.substitutedBareReferenceFields,
           note: `${plural(renderCopy.substitutedBareReferenceFields, 'bare reference field')} (REF \\t) ${renderCopy.substitutedBareReferenceFields === 1 ? 'was' : 'were'} replaced by cached text in the copy of the DOCX prepared for the PDF render, because LibreOffice ignores \\t; a PDF made from that copy does not independently render those fields, and the DOCX create writes keeps them as live fields.`,
         };
+        const cachedPages = build.lowering.tableOfContentsPages?.cached ?? undefined;
+        const projection = projectSourceText(source, { reader: 'libreoffice', notes: notesOptionsOf(options), ...(profile === undefined ? {} : { profile }), ...(cachedPages ? { tableOfContentsPages: cachedPages } : {}) });
+        const columnWords = new Set(projection.body.flatMap(entry =>
+          entry.leaderTabs?.leaders.includes('_') && entry.layout?.includes('ind.hanging=')
+            ? entry.text.split(/\s+/u).filter(word => word.length >= 2) : []));
         const verdict = await renderPlainPdf({
+          columnWords,
+          columnLineSpacing: build.lowering.profile.lineSpacing,
           docxPath: renderInput,
           outputPdfPath: staged(outputs.pdf),
           requiredText: requiredPdfText(build),
@@ -876,8 +883,6 @@ async function createLocked(
         });
         // Every source word must reach the PDF text layer, and the PDF may add only known generated text. The
         // contents page shows the page numbers this build caches (#1781).
-        const cachedPages = build.lowering.tableOfContentsPages?.cached ?? undefined;
-        const projection = projectSourceText(source, { reader: 'libreoffice', notes: notesOptionsOf(options), ...(profile === undefined ? {} : { profile }), ...(cachedPages ? { tableOfContentsPages: cachedPages } : {}) });
         const holders = projection.tableOfContentsPageNumbers?.holders;
         const words = verdict.status === 'passed' ? comparePdfWords(projection, verdict.pageTexts ?? [], verdict.layoutPageTexts, { ...(holders ? { locate: holders } : {}), ...(verdict.wordBoxes ? { wordBoxes: verdict.wordBoxes } : {}) }) : undefined;
         return { verdict, words, projection, substitutionRecord };

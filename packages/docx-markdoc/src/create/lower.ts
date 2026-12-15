@@ -1,3 +1,4 @@
+import { expandSignatureBlocks } from './signature-block.js';
 import Markdoc, { type Node as MarkdocNode } from '@markdoc/markdoc';
 import { bookmarkNameForSlug, type BlockSpec, type DocumentSpec, type HeaderFooterSpec, type InlineSpec, type NumberingLevelSpec, type NumberingSpec, type ParagraphSpec, type SectionSpec } from '@usejunior/docx-core';
 import { createMarkdocxRenderer, type InlineTagPlugin, type RenderApi } from '../markdocx/engine.js';
@@ -12,6 +13,7 @@ import {
   TOC_STYLES,
   creationDefaults,
   creationStyles,
+  emphasisFormatsOf,
   FOOTNOTE_SEPARATOR_TEXT,
   footnoteTextStyle,
   paragraphStyleId,
@@ -921,13 +923,21 @@ function collectBlockSequenceErrors(children: MarkdocNode[], errors: CreationErr
 export function lowerCreationMarkdoc(rawSource: string, profileInput?: unknown, notesOptions: CreationNotesOptions = {}, options: CreationLoweringOptions = {}): CreationLowering {
   // With `auto-xref: true` (#1799) the source is lowered with its plain-text references linked; without it, as given.
   // Either way its ignorable x- tags (#1800) are removed first.
-  const auto = autoCrossReferencedSource(rawSource, profileInput, notesOptions);
+  const auto = resolveAutoCrossReferences(rawSource, profileInput, notesOptions, options.scanBareReferences);
   const lowering = lowerSource(auto.source, profileInput, notesOptions, options).lowering;
-  return { ...lowering, autoCrossReferences: auto.warnings };
+  const bareReferences = auto.partialLists.length === 0 ? lowering.bareReferences
+    : [...lowering.bareReferences, ...auto.partialLists].sort((a, b) => (a.line ?? 0) - (b.line ?? 0));
+  return { ...lowering, bareReferences, autoCrossReferences: auto.warnings };
 }
 
-/** The last {@link autoCrossReferencedSource} result, keyed by its inputs: create, its oracle and the CLI read one source several times. */
-let lastAutoCrossReferences: { key: string; source: string; warnings: AutoCrossReferenceWarning[]; edits: AutoCrossReferenceEdit[] } | undefined;
+type ResolvedAutoCrossReferences = {
+  source: string;
+  warnings: AutoCrossReferenceWarning[];
+  edits: AutoCrossReferenceEdit[];
+  partialLists: BareCrossReference[];
+};
+/** The last auto-xref result, keyed by its inputs: create, its oracle and the CLI read one source several times. */
+let lastAutoCrossReferences: (ResolvedAutoCrossReferences & { key: string }) | undefined;
 
 /**
  * The source as `auto-xref: true` (#1799) makes it: each plain-text reference
@@ -961,11 +971,11 @@ export function autoCrossReferenceEdits(rawSource: string, profileInput?: unknow
   return resolveAutoCrossReferences(rawSource, profileInput, notesOptions).edits;
 }
 
-function resolveAutoCrossReferences(givenSource: string, profileInput: unknown, notesOptions: CreationNotesOptions): { source: string; warnings: AutoCrossReferenceWarning[]; edits: AutoCrossReferenceEdit[] } {
+function resolveAutoCrossReferences(givenSource: string, profileInput: unknown, notesOptions: CreationNotesOptions, scanBareReferences = false): ResolvedAutoCrossReferences {
   // Ignorable x- tags (#1800) are removed before anything else reads the source, so a reference with a tag inside
   // it ("Section {% x-a /%}2.01") reads, and links, as the source without the tag does.
-  const rawSource = removeIgnorableTags(givenSource).source;
-  const unchanged = { source: rawSource, warnings: [], edits: [] };
+  const rawSource = expandSignatureBlocks(removeIgnorableTags(givenSource).source, profileInput).source;
+  const unchanged = { source: rawSource, warnings: [], edits: [], partialLists: [] };
   let enabled = false;
   try {
     enabled = parseCreationFrontmatter(Markdoc.parse(rawSource).attributes.frontmatter as string | undefined).autoXref === true;
@@ -973,14 +983,14 @@ function resolveAutoCrossReferences(givenSource: string, profileInput: unknown, 
     return unchanged;
   }
   if (!enabled) return unchanged;
-  const key = JSON.stringify([rawSource, profileInput ?? null, notesOptions]);
+  const key = JSON.stringify([rawSource, profileInput ?? null, notesOptions, scanBareReferences]);
   // Each caller gets its own copy, so changing a returned warning or edit never changes what a later caller reads.
-  if (lastAutoCrossReferences?.key === key) return structuredClone({ source: lastAutoCrossReferences.source, warnings: lastAutoCrossReferences.warnings, edits: lastAutoCrossReferences.edits });
-  const remember = (result: { source: string; warnings: AutoCrossReferenceWarning[]; edits: AutoCrossReferenceEdit[] }) => {
+  if (lastAutoCrossReferences?.key === key) return structuredClone({ source: lastAutoCrossReferences.source, warnings: lastAutoCrossReferences.warnings, edits: lastAutoCrossReferences.edits, partialLists: lastAutoCrossReferences.partialLists });
+  const remember = (result: ResolvedAutoCrossReferences) => {
     const warnings = [...result.warnings].sort((a, b) => (a.line ?? 0) - (b.line ?? 0));
     const edits = [...result.edits].sort((a, b) => a.start - b.start);
-    lastAutoCrossReferences = structuredClone({ key, source: result.source, warnings, edits });
-    return structuredClone({ source: result.source, warnings, edits });
+    lastAutoCrossReferences = structuredClone({ key, ...result, warnings, edits });
+    return structuredClone({ ...result, warnings, edits });
   };
   let base: string;
   let planned: { lowering: CreationLowering; plan?: AutoCrossReferencePlan };
@@ -988,7 +998,7 @@ function resolveAutoCrossReferences(givenSource: string, profileInput: unknown, 
     const literals = readLiteralHeadingNumbers(rawSource);
     if (literals.mismatch) return unchanged;
     base = literals.source;
-    planned = lowerSource(base, profileInput, notesOptions, { planAutoCrossReferences: true });
+    planned = lowerSource(base, profileInput, notesOptions, { planAutoCrossReferences: true, scanBareReferences });
   } catch {
     return unchanged;
   }
@@ -1001,7 +1011,10 @@ function resolveAutoCrossReferences(givenSource: string, profileInput: unknown, 
     const edited = applyAutoCrossReferenceEdits(base, edits);
     let refusal: unknown;
     try {
-      if (textOf(lowerSource(edited, profileInput, notesOptions).lowering) === expected) return remember({ source: edited, warnings, edits });
+      if (textOf(lowerSource(edited, profileInput, notesOptions).lowering) === expected) {
+        const partialLists = edits.flatMap((edit) => planned.plan!.partialLists.get(edit) ?? []);
+        return remember({ source: edited, warnings, edits, partialLists });
+      }
     } catch (error) {
       refusal = error;
     }
@@ -1018,7 +1031,7 @@ function resolveAutoCrossReferences(givenSource: string, profileInput: unknown, 
     warnings.push(...dropped.map((edit) => droppedEditWarning(edit, `create refuses a field where it stands (${why}).`)));
     edits = edits.filter((edit) => !dropped.includes(edit));
   }
-  return remember({ source: rawSource, warnings, edits: [] });
+  return remember({ ...unchanged, warnings });
 }
 
 /**
@@ -1099,9 +1112,9 @@ function lowerSource(rawSource: string, profileInput: unknown, notesOptions: Cre
   // Only on request (--warn-on-bare-xref, --fail-on-bare-xref; #1741): by default typed references are the author's choice and are not scanned.
   // Under fill-ins: brackets a […] fill-in cannot hold an xref.
   const scanOptions = { bracketFillIns: frontmatter.fillIns === 'brackets' };
-  const bareText = options.scanBareReferences ? findBareReferenceText(ast, source, scanOptions) : [];
+  const bareText = options.scanBareReferences && !options.planAutoCrossReferences ? findBareReferenceText(ast, source, scanOptions) : [];
   // auto-xref (#1799): the references to link, read from the same tree as the bare-reference scan.
-  const autoText = options.planAutoCrossReferences ? findAutoReferenceText(ast, source, scanOptions) : undefined;
+  const autoText = options.planAutoCrossReferences ? findAutoReferenceText(ast, source, { ...scanOptions, scanBareReferences: options.scanBareReferences === true }) : undefined;
   // Smart quotes (#1801): after both scans, which find each text node in the source as typed, and before notes to
   // draft move any text, so a note's quotes curl where the note was written. The source reaching here already has
   // auto-xref's links, so a quote reads a linked reference as the word it was ("Section 2.01's").
@@ -1175,6 +1188,8 @@ function lowerSource(rawSource: string, profileInput: unknown, notesOptions: Cre
     ...plugins,
     inlineTags: plugins.inlineTags.map((plugin) => (plugin.tag === 'xref' ? withCrossReferenceTrail(plugin, theme) : plugin)),
     hardBreaks: 'line',
+    // `emphasisFormats` (#1801): how `**…**` and `*…*` format their text.
+    emphasisFormats: emphasisFormatsOf(profile),
     transformBlock: (node, state) => {
       if (node.type === 'list') theme.beginList(node);
       if (node.type === 'blockquote') {
@@ -1282,7 +1297,7 @@ function lowerSource(rawSource: string, profileInput: unknown, notesOptions: Cre
     ...(text.bare === undefined ? {} : { bare: text.bare }),
     kind: text.bare !== undefined ? 'heading' as const : text.numId?.startsWith(RUN_IN_NUM_ID_PREFIX) ? 'run-in' as const : 'list' as const,
   }]));
-  const plan = autoText === undefined ? undefined : planAutoCrossReferences(autoText, autoTargets);
+  const plan = autoText === undefined ? undefined : planAutoCrossReferences(autoText, autoTargets, profile.crossReference?.styleAutoLabel);
   const toc = fillTableOfContents(specSections, theme, references, tocPageNumbers, options.tableOfContentsPages);
   if (toc) {
     // The entry that rendered the placeholder holds its paragraphs too, for `paragraphEntries`.

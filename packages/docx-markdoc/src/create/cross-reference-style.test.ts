@@ -234,6 +234,8 @@ describe('Traceability: cross-reference character style in created documents', (
         { crossReference: { styleName: 7 } },
         { crossReference: { styleName: null } },
         { crossReference: { underline: null } },
+        { crossReference: { styleAutoLabel: 'true' } },
+        { crossReference: { styleAutoLabel: null } },
         { paragraphStyles: { 'Cross Reference': {} }, crossReference: {} },
         { paragraphStyles: { CrossReference: {} }, crossReference: { styleName: 'cross reference' } },
       ];
@@ -248,6 +250,8 @@ describe('Traceability: cross-reference character style in created documents', (
       await writeFile(profilePath, JSON.stringify(PROFILE));
       for (const [source, message] of [
         [AGREEMENT.replace('{% xref to="sec-delivery" /%}', '{% xref to="sec-delivery" style="underline" /%}'), /style must be "none"/u],
+        [AGREEMENT.replace('{% xref to="sec-delivery" /%}', '{% xref to="sec-delivery" lead="Schedule" /%}'), /reference word and its trailing space/u],
+        [AGREEMENT.replace('{% xref to="sec-delivery" /%}', '{% xref to="sec-delivery" lead="Schedule " style="none" /%}'), /without label, format or style/u],
         [AGREEMENT.replace('{% xref to="sec-delivery" show="text" /%}', '{% xref to="sec-delivery" show="text" style="none" /%}'), /takes no style/u],
       ] as const) {
         const sourcePath = path.join(directory, 'agreement.mdoc');

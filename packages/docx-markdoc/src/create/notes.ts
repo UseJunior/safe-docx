@@ -1,7 +1,7 @@
 import Markdoc, { type Node as MarkdocNode } from '@markdoc/markdoc';
 import { RATIONALE_ATTRIBUTES } from '../markdoc.js';
 import { CreationErrorCollector } from './creation-errors.js';
-import { NOTES_MODES, checkParseErrors, creationError, lineOf, parseCreationFrontmatter, type CreationFrontmatter, type NotesMode } from './validate.js';
+import { NOTES_MODES, checkParseErrors, creationError, crossReferenceLead, crossReferenceTrail, lineOf, parseCreationFrontmatter, type CreationFrontmatter, type NotesMode } from './validate.js';
 
 /**
  * Notes to draft in created documents (#1708).
@@ -98,7 +98,7 @@ export type SourceNotes = { anchors: SourceAnchor[]; rationales: SourceRationale
 const RATIONALE_KEYS = Object.keys(RATIONALE_ATTRIBUTES);
 
 /** Inline nodes an anchor may hold: text, soft breaks and cross-references, under bold, italic, underline and small caps. */
-const ANCHOR_FORMATTING_TAGS = new Set(['u', 'smallcaps']);
+const ANCHOR_FORMATTING_TAGS = new Set(['u', 'smallcaps', 'b', 'i']);
 
 /** Whether a node is, or holds, a cross-reference, which shows its target's number or text (#1776). */
 function holdsCrossReference(node: MarkdocNode): boolean {
@@ -118,12 +118,10 @@ export function anchorShownText(anchor: MarkdocNode, shown: readonly string[]): 
   const offsets: number[] = [];
   const visit = (node: MarkdocNode): void => {
     if (node.type === 'tag' && node.tag === 'xref') {
-      if (node.attributes.show !== 'text' && node.attributes.format === 'section') text += 'Section ';
-      else if (node.attributes.number === 'bare' && typeof node.attributes.label === 'string') text += `${node.attributes.label} `;
+      text += crossReferenceLead(node.attributes);
       offsets.push(text.length);
       text += shown[offsets.length - 1] ?? '';
-      // A number reference's suffix (#1824) follows its field.
-      if (node.attributes.show !== 'text' && typeof node.attributes.suffix === 'string') text += node.attributes.suffix;
+      text += crossReferenceTrail(node.attributes);
       return;
     }
     if (node.type === 'text') text += String(node.attributes.content ?? '');
@@ -146,7 +144,7 @@ const NO_ANCHOR_INSIDE = new Set(['footnote', 'fill', 'literal', 'tc', 'xref', '
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/u;
 
 /** The rationale tag a top-level node stands for: the block itself, or a paragraph whose only content is one. */
-function rationaleTag(node: MarkdocNode): MarkdocNode | undefined {
+export function rationaleTag(node: MarkdocNode): MarkdocNode | undefined {
   if (node.type === 'tag' && node.tag === 'rationale') return node;
   if (node.type !== 'paragraph') return undefined;
   const inline = node.children.length === 1 && node.children[0]!.type === 'inline' ? node.children[0]! : undefined;
@@ -421,13 +419,16 @@ function node(type: string, attributes: Record<string, unknown>, children: Markd
   return made;
 }
 
-/** The lead-in as inline nodes: "Note to Draft:" bold, italic, both or plain. */
+/**
+ * The lead-in as inline nodes: "Note to Draft:" bold, italic, both or plain. It is written with `{% b %}` and
+ * `{% i %}`, which always set bold and italic, so the profile's `emphasisFormats` (#1801) do not change it.
+ */
 function leadInNodes(settings: CreationNotesSettings, lines: number[]): MarkdocNode[] {
   if (!settings.leadIn) return [];
   const text = node('text', { content: settings.leadIn }, [], lines);
-  const styled = settings.leadInStyle === 'bold' ? node('strong', { marker: '**' }, [text], lines)
-    : settings.leadInStyle === 'italic' ? node('em', { marker: '*' }, [text], lines)
-    : settings.leadInStyle === 'bold-italic' ? node('strong', { marker: '**' }, [node('em', { marker: '*' }, [text], lines)], lines)
+  const styled = settings.leadInStyle === 'bold' ? node('tag', {}, [text], lines, 'b')
+    : settings.leadInStyle === 'italic' ? node('tag', {}, [text], lines, 'i')
+    : settings.leadInStyle === 'bold-italic' ? node('tag', {}, [node('tag', {}, [text], lines, 'i')], lines, 'b')
     : text;
   return [styled, node('text', { content: ' ' }, [], lines)];
 }

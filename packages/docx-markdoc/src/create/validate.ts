@@ -273,6 +273,7 @@ export function paragraphLayoutValue(value: unknown): string | undefined {
 export const CREATION_BLOCK_TAGS: Record<string, ReadonlySet<string>> = {
   center: new Set(),
   legend: new Set(),
+  'signature-block': new Set(['party']),
   'paragraph-layout': new Set(PARAGRAPH_LAYOUT_ATTRIBUTE_SPECS.map((spec) => spec.name)),
   signer: new Set(['name', 'date']),
   'page-break': new Set(),
@@ -300,8 +301,9 @@ export const TOC_ENTRY_UNSUPPORTED_TEXT = /["\\\u0000-\u001f]/u;
 /**
  * Inline tags and the attributes each admits. `literal` makes its content
  * literal text and `fill` marks a fill-in (both checked below); `u` underlines
- * its content and `smallcaps` sets it in small capitals, and both, like `**`
- * and `*`, keep the context they sit in; `fnref`
+ * its content and `smallcaps` sets it in small capitals, `b` and `i` (#1801)
+ * set it bold and italic whatever the profile's `emphasisFormats` make of
+ * `**` and `*`, and all four, like `**` and `*`, keep the context they sit in; `fnref`
  * places the reference mark of the `{% footnote %}` block with the same id;
  * `xref` places a cross-reference to the heading or list item whose `{% #id %}`
  * it names (`to`). It shows the target's number (`show="number"`, the
@@ -325,9 +327,11 @@ export const CREATION_INLINE_TAGS: Record<string, ReadonlySet<string>> = {
   fill: new Set(),
   u: new Set(),
   smallcaps: new Set(),
+  b: new Set(),
+  i: new Set(),
   'esign-anchor': new Set(),
   fnref: new Set(['id']),
-  xref: new Set(['to', 'show', 'number', 'format', 'style', 'label', 'suffix']),
+  xref: new Set(['to', 'show', 'number', 'format', 'style', 'label', 'suffix', 'lead']),
   tc: new Set(['level']),
   ntd: new Set(['id']),
 };
@@ -365,14 +369,16 @@ const XREF_LABEL_UNSHOWABLE = /[\u0000-\u001F\u007F-\u009F\u2028\u2029\uFFFE\uFF
 /**
  * The text a number `{% xref /%}` writes just before its field, in the
  * field's character style, so updating the field never removes it: "Section "
- * for `format="section"`, or its `label` and one space ("Sections 1.01",
- * #1780). Empty for a text reference and for one with neither. Every walker
+ * for `format="section"`, its `label` and one space ("Sections 1.01",
+ * #1780), or its `lead` with the typed space. Empty for a text reference and
+ * for one without a prefix. Every walker
  * that rebuilds what a reference shows (the lowering's theme, the round-trip
  * oracle, the notes check, pull's source map) reads it from here.
  */
 export function crossReferenceLead(attributes: Readonly<Record<string, unknown>>): string {
   if (attributes.show === 'text') return '';
   if (attributes.format === 'section') return 'Section ';
+  if (typeof attributes.lead === 'string') return attributes.lead;
   return typeof attributes.label === 'string' && attributes.label !== '' ? `${attributes.label} ` : '';
 }
 /**
@@ -1060,7 +1066,7 @@ function checkInline(children: MarkdocNode[], line: number | undefined, highligh
           visitEach(node.children, literal);
           return;
         }
-        if (node.tag === 'u' || node.tag === 'smallcaps') {
+        if (FORMATTING_TAGS.has(node.tag ?? '')) {
           checkFormattingTag(node, line);
           formatted += 1;
           visitEach(node.children, literal);
@@ -1080,15 +1086,20 @@ function checkInline(children: MarkdocNode[], line: number | undefined, highligh
   if (depth > 0) creationError('UNBALANCED_FILL_IN', `Unclosed '[' in fill-in text (fill-ins: brackets); wrap literal brackets in {% literal %}.`, undefined, line);
 }
 
+/** The inline formatting tags: each formats its text and keeps the context it sits in, as `**` and `*` do. */
+export const FORMATTING_TAGS: ReadonlySet<string> = new Set(['u', 'smallcaps', 'b', 'i']);
+
 /**
- * One `{% u %}` or `{% smallcaps %}` formatting tag: it needs text. Both may
- * sit in a footnote: creation verifies a footnote by importing it back as an
- * annotation, and annotation runs keep underline and small caps (#1622).
- * Attributes are checked by the caller.
+ * One `{% u %}`, `{% smallcaps %}`, `{% b %}` or `{% i %}` formatting tag: it
+ * needs text. Each may sit in a footnote: creation verifies a footnote by
+ * importing it back as an annotation, and annotation runs keep bold, italic,
+ * underline and small caps (#1622). Attributes are checked by the caller.
  */
 function checkFormattingTag(node: MarkdocNode, line: number | undefined): void {
   if (!node.children.map((child) => inlineText(child)).join('')) {
     if (node.tag === 'u') creationError('INVALID_UNDERLINE', '{% u %} needs text, such as {% u %}Purchase Price{% /u %}.', node, line);
+    if (node.tag === 'b') creationError('INVALID_BOLD', '{% b %} needs text, such as {% b %}Note to Draft:{% /b %}.', node, line);
+    if (node.tag === 'i') creationError('INVALID_ITALIC', '{% i %} needs text, such as {% i %}pro rata{% /i %}.', node, line);
     creationError('INVALID_SMALL_CAPS', '{% smallcaps %} needs text, such as {% smallcaps %}Certain Definitions{% /smallcaps %}.', node, line);
   }
 }
@@ -1115,7 +1126,7 @@ function checkCrossReferenceTag(node: MarkdocNode, line: number | undefined, ins
 function checkCrossReferenceTagOptions(node: MarkdocNode, line: number | undefined, inside: 'literal' | 'fill' | null, formatted: boolean): void {
   if (node.children.length > 0) creationError('INVALID_CROSS_REFERENCE', '{% xref /%} is self-closing; its text is the target\'s number.', node, line);
   if (inside) creationError('INVALID_CROSS_REFERENCE', `{% xref /%} cannot appear inside {% ${inside} %}.`, node, line);
-  const { to, show, number, format, style, label, suffix } = node.attributes;
+  const { to, show, number, format, style, label, suffix, lead } = node.attributes;
   if (typeof to !== 'string' || !TARGET_ID_RE.test(to)) {
     creationError('INVALID_CROSS_REFERENCE', `{% xref /%} needs to="…" naming a kebab-case id, such as to="purchase-price-adjustment"; got ${JSON.stringify(to ?? null)}.`, node, line);
   }
@@ -1152,6 +1163,10 @@ function checkCrossReferenceTagOptions(node: MarkdocNode, line: number | undefin
   }
   if (label !== undefined) checkCrossReferenceLabel(node, line, label);
   if (suffix !== undefined) checkCrossReferenceSuffix(node, line, suffix);
+  if (lead !== undefined && (typeof lead !== 'string' || !/^(?:sections?|articles?|schedules?)[ \u00A0]$/iu.test(lead)
+    || show === 'text' || number === 'relative' || number === 'paragraph' || label !== undefined || format !== undefined || style !== undefined)) {
+    creationError('INVALID_CROSS_REFERENCE', '{% xref lead="…" /%} needs a reference word and its trailing space, without label, format or style, on a full or bare number reference.', node, line);
+  }
 }
 
 /**
@@ -1231,7 +1246,7 @@ function checkTableOfContentsEntryTag(node: MarkdocNode, line: number | undefine
   if (!(TOC_ENTRY_LEVELS as readonly unknown[]).includes(level)) {
     creationError('INVALID_TOC_ENTRY', `{% tc %} needs level=1, 2 or 3, the table-of-contents level it lists at; got ${JSON.stringify(level ?? null)}.`, node, line);
   }
-  const plain = (child: MarkdocNode): boolean => child.type === 'text' || ((child.type === 'strong' || child.type === 'em' || (child.type === 'tag' && (child.tag === 'u' || child.tag === 'smallcaps'))) && child.children.every(plain));
+  const plain = (child: MarkdocNode): boolean => child.type === 'text' || ((child.type === 'strong' || child.type === 'em' || (child.type === 'tag' && FORMATTING_TAGS.has(child.tag ?? ''))) && child.children.every(plain));
   if (!node.children.every(plain)) creationError('INVALID_TOC_ENTRY', '{% tc %} content must be plain text, bold, italic, underlined or small caps: no fill, cross-reference, footnote or line break.', node, line);
   // Formatting tags inside the entry are not visited by checkInline, so they get the same checks here.
   const formattingTags = (child: MarkdocNode): void => {
@@ -1331,6 +1346,8 @@ function checkBlockTag(node: MarkdocNode, topLevel: boolean, line: number | unde
   checkAttributes(node, allowed);
   if (TOP_LEVEL_ONLY.has(node.tag!) && !topLevel) creationError('UNSUPPORTED_CREATION_SYNTAX', `{% ${node.tag} /%} must stand at the top level.`, node, line);
   switch (node.tag) {
+    case 'signature-block':
+      return creationError('INVALID_SIGNATURE_BLOCK', 'Use signature-block as a top-level block with its tags on separate lines.', node, line);
     case 'paragraph-layout':
       checkParagraphLayoutAttributes(node, line);
       if (node.children.length === 0) creationError('INVALID_PARAGRAPH_LAYOUT', '{% paragraph-layout %} needs text, such as {% paragraph-layout align="left" %}Notice address{% /paragraph-layout %}.', node, line);
@@ -1616,7 +1633,7 @@ function profileParagraphStyle(raw: unknown, spec: CreationAttributeSpec, node: 
 
 /**
  * A footnote body: one line of text, or paragraphs of text. Each paragraph
- * may hold inline formatting, `{% u %}`, `{% smallcaps %}`, `{% fill %}` and
+ * may hold inline formatting, `{% u %}`, `{% smallcaps %}`, `{% b %}`, `{% i %}`, `{% fill %}` and
  * `{% literal %}`, but not a list, table, heading, line break, or another
  * footnote.
  */

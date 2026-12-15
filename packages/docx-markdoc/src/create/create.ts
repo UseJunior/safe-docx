@@ -1,3 +1,4 @@
+import { expandSignatureBlocks } from './signature-block.js';
 import { createHash } from 'node:crypto';
 import Markdoc from '@markdoc/markdoc';
 import JSZip from 'jszip';
@@ -12,6 +13,7 @@ import { CREATION_EPOCH_ISO, lowerCreationMarkdoc, type CreationLowering, type C
 import { readCreatedDocx, type CreationReadback, type HeadingRunReadback } from './readback.js';
 import { CREATION_STYLE, FOOTNOTE_TEXT_STYLE_ID, HEADING_FORMAT_LEVELS, HOUSE_PARAGRAPH_STYLE_IDS, TITLE_HEADING_KINDS, TOC_STYLES, crossReferenceStyleId, footnoteFormatting, headingLevelFormatting, profileStyleIds, resolveCreationProfile, titleHeadingFormatting, titleHeadingStyleId, twipsFromPt, unnumberedHeadingStyled, type CreationProfile, type TitleHeadingKind } from './profile.js';
 import { creationTimestamp, parseCreationFrontmatter, type CreationFrontmatter } from './validate.js';
+import { emphasisFormatsCheck, type EmphasisFormatsCheck } from './emphasis-formats.js';
 import { curlSourceQuotes, ruleQuoteOffsets, smartQuoteMismatch, smartQuotesOn, type SmartQuoteMismatch, type SmartQuoteParagraph } from './smart-quotes.js';
 import { anchorCrossReferences, anchorShownText, noteFootnoteId, noteRendering, readSourceNotes, resolveNotesSettings, type CreationNotesOptions, type CreationNotesSettings, type NotesMode, type SourceAnchor } from './notes.js';
 
@@ -22,6 +24,8 @@ export type CreationCertificate = {
   kind: 'markdoc-create';
   sourceSha256: string;
   profileSha256?: string;
+  /** The legacy signer date stop in the resolved profile was implicit. */
+  signatureBlockDefaultColumn?: true;
   docxSha256: string;
   textSha256: string;
   passed: boolean;
@@ -135,6 +139,11 @@ export type CreationCertificate = {
      * see {@link smartQuotesCheck}.
      */
     smartQuotes?: SmartQuotesCheck;
+    /**
+     * Present when the style profile sets `emphasisFormats` (#1801): see
+     * {@link emphasisFormatsCheck}.
+     */
+    emphasisFormats?: EmphasisFormatsCheck;
     /**
      * Independent round trip (#1185): the created DOCX re-imported through
      * `docx-markdoc import`, compared with plain text read straight from the
@@ -443,7 +452,7 @@ function expectedReferenceStyle(xref: SourceCrossReference, styleId: string | un
 
 /** How many characters the styled references show, each with the "Section " or the label and its space written before it, and its suffix after it. */
 function expectedStyledCharacters(xrefs: readonly SourceCrossReference[], styleId: string | undefined): number {
-  return xrefs.reduce((sum, xref) => sum + (expectedReferenceStyle(xref, styleId) === null ? 0 : xref.length + (xref.sectionPrefix ? 'Section '.length : 0) + (xref.label === undefined ? 0 : xref.label.length + 1) + (xref.suffix?.length ?? 0)), 0);
+  return xrefs.reduce((sum, xref) => sum + (expectedReferenceStyle(xref, styleId) === null ? 0 : xref.length + (xref.sectionPrefix ? 'Section '.length : 0) + (xref.lead?.length ?? (xref.label === undefined ? 0 : xref.label.length + 1)) + (xref.suffix?.length ?? 0)), 0);
 }
 
 /** Mismatches between the styles the source calls for and those read back, reference by reference and in total. */
@@ -467,8 +476,8 @@ function crossReferenceStyleMismatches(
     if (xref.sectionPrefix && site.prefix !== want) mismatches.push({ reference: index + 1, expected: `"Section " style ${want ?? 'none'}`, actual: `"Section " style ${site.prefix ?? 'none'}` });
     // So do a bare number's label and the space after it (#1780): every one of those characters, up to the field,
     // read exactly (a line break or tab in their place is not the label, though the text checks normalize it).
-    if (xref.label !== undefined) {
-      const lead = `${xref.label} `;
+    if (xref.label !== undefined || xref.lead !== undefined) {
+      const lead = xref.lead ?? `${xref.label} `;
       if (site.lead !== want || site.leadLength < lead.length) {
         mismatches.push({
           reference: index + 1,
@@ -528,7 +537,7 @@ export function crossReferenceStyleCheck(profile: Pick<CreationProfile, 'crossRe
   const xrefs = expected.crossReferences ?? [];
   // Without the style, a labelled reference still needs its label unstyled and exact (#1780), so the check runs; so
   // does a reference with a suffix (#1824).
-  const labelled = xrefs.some((xref) => xref.label !== undefined || xref.suffix !== undefined);
+  const labelled = xrefs.some((xref) => xref.label !== undefined || xref.lead !== undefined || xref.suffix !== undefined);
   if (styleId === undefined && !labelled && readback.crossReferenceRunStyles.every((site) => site.field === null)) return undefined;
   const mismatches = crossReferenceStyleMismatches(xrefs, styleId, readback);
   const styledIndex = xrefs.findIndex((xref) => expectedReferenceStyle(xref, styleId) !== null);
@@ -2039,7 +2048,7 @@ export async function createDocumentFromMarkdoc(source: string, options: CreateD
   const editable = readback.paragraphs.filter((paragraph, index) => paragraph.length > 0 || readback.inTableCell[index]).length;
 
   // The source as create reads it, ignorable x- tags (#1800) removed; the certificate still hashes the file as given.
-  const readSource = removeIgnorableTags(source).source;
+  const readSource = expandSignatureBlocks(removeIgnorableTags(source).source, options.profile).source;
   const sourceProjection = projectSourceText(source, { notes: notesOptions, profile: options.profile, ...(options.tableOfContentsPages ? { tableOfContentsPages: options.tableOfContentsPages } : {}) });
   const roundTrip = roundTripCheck(sourceProjection, imported.markdoc, readback.footers.length, readback);
   const crossReferences = crossReferenceCheck(sourceProjection, readback);
@@ -2063,6 +2072,7 @@ export async function createDocumentFromMarkdoc(source: string, options: CreateD
   const smartQuotes = smartQuotesOn(resolvedProfile)
     ? smartQuotesCheck(source, { notes: notesOptions, profile: options.profile, ...(options.tableOfContentsPages ? { tableOfContentsPages: options.tableOfContentsPages } : {}) }, sourceProjection)
     : undefined;
+  const emphasisFormats = resolvedProfile.emphasisFormats ? await emphasisFormatsCheck(source, resolvedProfile, options.profile, lowering, docx) : undefined;
   const placedReferences = readback.footnoteReferences.length;
   const referenceMismatches = footnoteReferenceMismatches(sourceProjection, placedReferences);
   const referenceControl = (sourceProjection.footnoteReferenceInventory?.length ?? 0) === 0
@@ -2143,6 +2153,7 @@ export async function createDocumentFromMarkdoc(source: string, options: CreateD
     ...(headingFormats ? { headingFormats } : {}),
     ...(footnoteFormat ? { footnoteFormat } : {}),
     ...(smartQuotes ? { smartQuotes } : {}),
+    ...(emphasisFormats ? { emphasisFormats } : {}),
   };
   const certificate: CreationCertificate = {
     version: 1,
@@ -2155,6 +2166,8 @@ export async function createDocumentFromMarkdoc(source: string, options: CreateD
     checks,
     frontmatter: lowering.frontmatter,
     profile: lowering.profile,
+    ...(source.includes('signature-block') && !Object.hasOwn(options.profile ?? {}, 'signatureTabIn')
+      ? { signatureBlockDefaultColumn: true as const } : {}),
     blocks: lowering.blocks,
     footers: readback.footers,
     ...(readback.headers.some((entry) => entry !== null) ? { headers: readback.headers } : {}),

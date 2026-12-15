@@ -8,6 +8,7 @@ import { assertSuccess, openSession, registerCleanup } from '../testing/session-
 import { formatLayout } from './format_layout.js';
 import { insertParagraph } from './insert_paragraph.js';
 import { replaceText } from './replace_text.js';
+import { rejectAiEdits } from './reject_ai_edits.js';
 import { save } from './save.js';
 
 const WORDPROCESSING_ML_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -180,7 +181,9 @@ describe('tracked AI revisions through MCP tools', () => {
     expect(saved.xml).not.toContain('<w:del');
   });
 
-  test('new revision ids start after the highest pre-existing w:id in the document', async ({
+  test.conformance(
+    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.18' },
+  )('adjacent insertions keep their IDs for allocation and selective rejection after reopening', async ({
     given,
     when,
     then,
@@ -190,7 +193,8 @@ describe('tracked AI revisions through MCP tools', () => {
       `<w:document xmlns:w="${WORDPROCESSING_ML_NS}">` +
       `<w:body>` +
       `<w:p><w:r><w:t>Alpha Beta</w:t></w:r></w:p>` +
-      `<w:p><w:ins w:id="42" w:author="Existing" w:date="2026-01-01T00:00:00Z"><w:r><w:t>Prior revision</w:t></w:r></w:ins></w:p>` +
+      `<w:p><w:ins w:id="41" w:author="Existing" w:date="2026-01-01T00:00:00Z"><w:r><w:t>First</w:t></w:r></w:ins>` +
+      `<w:ins w:id="42" w:author="Existing" w:date="2026-01-02T00:00:00Z"><w:r><w:t>Second</w:t></w:r></w:ins></w:p>` +
       `</w:body></w:document>`;
 
     const opened = await given('a tracked session whose source document already contains revision id 42', () =>
@@ -221,6 +225,20 @@ describe('tracked AI revisions through MCP tools', () => {
 
     expect(ids.length).toBeGreaterThan(0);
     expect(ids.every((id) => id >= 43)).toBe(true);
+    const existing = findRevisionElements(saved.doc, 'ins', 'Existing');
+    expect(existing.map(el => [wordAttr(el, 'id'), wordAttr(el, 'date'), el.textContent])).toEqual([
+      ['41', '2026-01-01T00:00:00Z', 'First'],
+      ['42', '2026-01-02T00:00:00Z', 'Second'],
+    ]);
+
+    const reopened = createManager();
+    const file = path.join(opened.tmpDir, 'collision.docx');
+    const rejected = await rejectAiEdits(reopened, { file_path: file, revision_ids: [42] });
+    assertSuccess(rejected, 'reject second reviewer insertion after reopening');
+    expect(rejected.selected_revision_ids).toEqual(['42']);
+    const resolved = await saveCleanAndReadXml(reopened, file, path.join(opened.tmpDir, 'resolved.docx'));
+    expect(visibleDocumentText(resolved.doc)).toBe('Gamma BetaFirst');
+    expect(findRevisionElements(resolved.doc, 'ins', 'Existing').map(el => wordAttr(el, 'id'))).toEqual(['41']);
   });
 
   test('save reports AI-emitted revisions after multiple tracked MCP edits', async ({
