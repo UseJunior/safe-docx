@@ -45,16 +45,13 @@ describe('creation edge cases', () => {
     expect(parseCreationFrontmatter('title:   Plain')).toMatchObject({ title: 'Plain' });
   });
 
-  it('rejects malformed frontmatter, section attributes and page-break placement', async () => {
+  it('rejects malformed frontmatter and block attributes', async () => {
     for (const [source, expected] of [
       ['---\npage-numbers: maybe\n---\n\nBody', 'UNSUPPORTED_CREATION_FRONTMATTER'],
       ['---\ndate: 2026-13-45\n---\n\nBody', 'UNSUPPORTED_CREATION_FRONTMATTER'],
       ['---\ntitle:\n---\n\nBody', 'UNSUPPORTED_CREATION_FRONTMATTER'],
       ['A\n\n{% section footer="" /%}\n\nB', 'INVALID_SECTION'],
       ['A\n\n{% section page-numbers="yes" /%}\n\nB', 'INVALID_SECTION'],
-      ['A\n\n{% page-break /%}\n\n{% table %}\n* x\n{% /table %}', 'PAGE_BREAK_BEFORE_TABLE'],
-      ['A\n\n{% page-break /%}\n\n{% page-break /%}\n\nB', 'DUPLICATE_PAGE_BREAK'],
-      ['A\n\n{% page-break /%}\n\n{% section /%}\n\nB', 'PAGE_BREAK_BEFORE_SECTION'],
       ['{% signer name="" /%}', 'INVALID_SIGNER'],
       ['{% signer name="A" date="" /%}', 'INVALID_SIGNER'],
       ['{% signer name="A" %}B{% /signer %}', 'INVALID_SIGNER'],

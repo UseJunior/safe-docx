@@ -2345,7 +2345,12 @@ such as an unclosed tag, and headings below `###`.
   dirty, so Word opens the file without a prompt. The certificate records the
   cached numbers (`tableOfContentsPages`), and `pull` rebuilds with them;
   page numbers Word updated in the edited DOCX are not edits.
-- `{% page-break /%}` starts the next block on a new page.
+- `{% page-break /%}` starts the next block on a new page, including a table.
+  Consecutive breaks collapse to one (`DUPLICATE_PAGE_BREAK`). A section
+  already starts a new page, so a break immediately before it is dropped
+  (`PAGE_BREAK_BEFORE_SECTION`). A final break with no following block is
+  dropped (`DANGLING_PAGE_BREAK`). Both `create` and `validate --create` report
+  these adjustments as warnings at the break line.
 - `{% section %}` starts a next-page section. With no `footer` or
   `page-numbers` attribute, the section keeps the previous section's footer.
   `page-numbers=false` alone gives the section its own empty footer. The
