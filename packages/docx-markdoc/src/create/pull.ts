@@ -1531,7 +1531,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
   // emphasisFormats (#1801): new bold or italic text is written in {% b %} or {% i %} where `**` or `*` sets otherwise.
   const emphasisFormats = input.base.lowering.profile.emphasisFormats;
   const emphasisTags: EmphasisTags = { bold: emphasisFormats?.strong !== undefined, italic: emphasisFormats?.emphasis !== undefined, strongEmphasis: emphasisFormats?.strongEmphasis !== undefined };
-  const expanded = markdownFootnotes(input.source).source;
+  const expanded = markdownFootnotes(input.source, true).source;
   const lineEndings = readLineEndings(expanded);
   // Pull plans on the source as create reads it: literal heading numbers (#1798) checked and removed, and the ids
   // they give written out, each on its own line, so line endings and source lines stay in step. A pulled source

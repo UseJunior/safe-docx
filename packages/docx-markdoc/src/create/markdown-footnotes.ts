@@ -1,7 +1,7 @@
 import Markdoc from '@markdoc/markdoc';
 import { signatureBlockNodes } from './signature-boundaries.js';
 
-const definition = /^ {0,3}\[\^([A-Za-z0-9_-]+)\]:(?:[ \t]+(.*)|$)/u;
+const definition = /^ {0,3}\[\^([A-Za-z0-9_-]+)\]:(?:[ \t]+(.*))?$/su;
 
 /** Expand only text. Leave escaped punctuation, code, tag attributes and literal spans alone. */
 function references(line: string, state: { literal: boolean }): string {
@@ -30,11 +30,11 @@ function references(line: string, state: { literal: boolean }): string {
 }
 
 /** Expand before Markdown can consume a one-word definition as a link destination. */
-export function markdownFootnotes(input: string) {
+export function markdownFootnotes(input: string, preserveEndings = false) {
   const lines = new Map<number, number>();
   if (!input.includes('[^')) return { source: input, lines };
-  const endings = input.match(/\r?\n/gu) ?? [];
-  const source = input.split(/\r?\n/u);
+  const endings = input.match(/\r\n|[\r\n]/gu) ?? [];
+  const source = input.split(/\r\n|[\r\n]/u);
   const protectedLines = new Set<number>();
   for (const token of new Markdoc.Tokenizer().tokenize(input)) {
     if (!token.map || !['frontmatter', 'fence'].includes(token.type)) continue;
@@ -78,5 +78,6 @@ export function markdownFootnotes(input: string) {
     }
     put('{% /footnote %}', i);
   }
-  return { source: out.join(''), lines };
+  const expanded = out.join('');
+  return { source: preserveEndings || expanded === input ? expanded : expanded.replace(/\r\n?/gu, '\n'), lines };
 }

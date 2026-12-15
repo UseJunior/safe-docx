@@ -35,7 +35,8 @@ describe('Markdown footnotes', () => {
     async () => {
       await expect(create('A[^a] and B[^b].\n\n[^a]: First.\n\n[^b]: Second.\n[^b]: Again.')).rejects.toThrow(/first at line 5/u);
       for (const [source, code, line] of [
-        ['Text[^n].\n\n[^n]: First.\n\u000B\n    Second.', 'INVALID_CHARACTER', 4],
+        ['Text[^n].\n\n[^n]: Before\u2028After\u0007.', 'INVALID_CHARACTER', 3],
+        ['Text[^n].\r\r[^n]: Before\u0007.', 'INVALID_CHARACTER', 3],
         ['Text.\n\nOther[^2].', 'FOOTNOTE_REFERENCE_WITHOUT_BODY', 3],
         ['Text[^n].\n\n[^n]: First.\n\u000B\n    Second.', 'INVALID_CHARACTER', 4],
         ['Text.\n\n[^a]: Unused', 'FOOTNOTE_BODY_WITHOUT_REFERENCE', 3],
@@ -51,6 +52,11 @@ describe('Markdown footnotes', () => {
   test.openspec('[SDX-MDOC-MDFN-03] Pull reports conversion to tags')(
     'Scenario: Pull reports conversion to tags',
     async () => {
+      const cr = 'Deliver Text now[^n].\r\n\r\n[^n]: Note.\r\rTrailing paragraph.\n';
+      const crBase = await create(cr);
+      expect(crBase.readback.paragraphs).toContain('Trailing paragraph.');
+      const crResult = await pullCreationEdits({ source: cr, base: crBase, edited: (await create(cr.replace('Text', 'Terms'))).docx });
+      expect(crResult.pulledSource, JSON.stringify(crResult.diagnostics)).toContain('{% /footnote %}\r\rTrailing paragraph.\n');
       const mixed = sample.replaceAll('\n', '\r\n') + '\n\nUnchanged paragraph.\n';
       const pulled = await pullCreationEdits({ source: mixed, base: await create(mixed), edited: (await create(mixed.replace('goods', 'items'))).docx });
       expect(pulled.pulledSource).toContain('{% /footnote %}\n\nUnchanged paragraph.\n');
