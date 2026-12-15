@@ -1,4 +1,5 @@
 import { describe, expect } from 'vitest';
+import { createRevisionIdState, wrapRunWithTrackChange } from './revisionMarkup.js';
 import fc from 'fast-check';
 import { XMLSerializer } from '@xmldom/xmldom';
 import { parseXml } from '@usejunior/docx-core';
@@ -39,6 +40,47 @@ function text(xml: string): string {
 }
 
 describe('tagged-tree shadow serializer', () => {
+  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '20.4.2.38' })('a deleted shape and its inner runs have independent deletion owners', () => {
+    const body = documentBody(
+      '<w:p><w:r><w:drawing xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" ' +
+      'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" ' +
+      'xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">' +
+      '<wp:inline><wp:extent cx="2000000" cy="500000"/><wp:docPr id="1" name="Box"/>' +
+      '<a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">' +
+      '<wps:wsp><wps:cNvSpPr txBox="1"/><wps:spPr/><wps:txbx><w:txbxContent>' +
+      `<w:p>${completeField(' REF Target ', 'Inside')}</w:p></w:txbxContent></wps:txbx><wps:bodyPr/></wps:wsp>` +
+      '</a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>',
+    );
+    const state = createRevisionIdState();
+    const remove = (run: Element) => wrapRunWithTrackChange({
+      run, state, author: 'T', dateStr: '2026-09-15T00:00:00Z', tagName: 'w:del', convertTextToDelText: true,
+    });
+    expect(remove(body.getElementsByTagNameNS(W_NS, 'r')[0]!)).toBe(true);
+    for (const [live, deleted] of [['instrText', 'delInstrText'], ['t', 'delText']] as const) {
+      const run = body.getElementsByTagNameNS(W_NS, live)[0]!.parentNode as Element;
+      expect(remove(run)).toBe(true);
+      expect(run.parentNode?.nodeName).toBe('w:del');
+      expect(run.getElementsByTagNameNS(W_NS, deleted)).toHaveLength(1);
+    }
+  });
+
+  test.conformance({ spec: 'ECMA-376', edition: 5, part: 4, section: '14.9.1.1' })('keeps a deleted shape’s nested table text in its own story', () => {
+    const table = `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tc><w:p>${completeField(' REF Target ', 'Inside')}</w:p></w:tc></w:tr></w:tbl>`;
+    const shape = `<w:pict xmlns:v="urn:schemas-microsoft-com:vml"><v:shape><v:textbox><w:txbxContent>${table}</w:txbxContent></v:textbox></v:shape></w:pict>`;
+    const original = documentBody(`<w:p><w:r><w:t>Outside</w:t>${shape}</w:r></w:p>`);
+    const revised = documentBody('');
+    const tree: BothNode = { tag: 'both', original, revised, children: [
+      { tag: 'original', node: elementChildren(original)[0]!, children: [], opaque: true },
+    ] };
+    const output = serializeTaggedTree(tree, createPreservePlan(original, revised, tree, { author: 'T', date: '2026-09-15T00:00:00Z' }));
+    const xml = parseXml(output);
+    expect(xml.getElementsByTagNameNS(W_NS, 'pict')[0]?.parentNode?.parentNode?.nodeName).toBe('w:del');
+    expect(Array.from(xml.getElementsByTagNameNS(W_NS, 'delText'), node => node.textContent)).toEqual(['Outside']);
+    expect(xml.getElementsByTagNameNS(W_NS, 'delInstrText')).toHaveLength(0);
+    expect(xml.getElementsByTagNameNS(W_NS, 'instrText')[0]?.textContent).toContain('REF Target');
+    expect(xml.getElementsByTagNameNS(W_NS, 't')[0]?.textContent).toBe('Inside');
+  });
+
   test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.18' }).openspec('Partial field controls retain their existing boundary treatment')('retains the partial-field control path across a paragraph boundary', () => {
     const first = `<w:p>${fldChar('begin')}${instrText(' REF Target ')}</w:p>`;
     const last = `<w:p>${fldChar('separate')}${resultText('RESULT')}${fldChar('end')}</w:p>`;
