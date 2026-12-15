@@ -918,9 +918,11 @@ function collectBlockSequenceErrors(children: MarkdocNode[], errors: CreationErr
 export function lowerCreationMarkdoc(rawSource: string, profileInput?: unknown, notesOptions: CreationNotesOptions = {}, options: CreationLoweringOptions = {}): CreationLowering {
   // With `auto-xref: true` (#1799) the source is lowered with its plain-text references linked; without it, as given.
   // Either way its ignorable x- tags (#1800) are removed first.
-  const auto = resolveAutoCrossReferences(rawSource, profileInput, notesOptions, options.scanBareReferences);
   const { originalLines, markerErrors } = removeIgnorableTags(rawSource);
-  const lowering = lowerSource(auto.source, profileInput, notesOptions, { ...options, originalLines, markerErrors }).lowering;
+  // A failed parse must reach the collector before signature expansion or link planning.
+  if (markerErrors?.length) return lowerSource(rawSource, profileInput, notesOptions, { ...options, markerErrors }).lowering;
+  const auto = resolveAutoCrossReferences(rawSource, profileInput, notesOptions, options.scanBareReferences);
+  const lowering = lowerSource(auto.source, profileInput, notesOptions, { ...options, originalLines }).lowering;
   const bareReferences = auto.partialLists.length === 0 ? lowering.bareReferences
     : [...lowering.bareReferences, ...auto.partialLists].sort((a, b) => (a.line ?? 0) - (b.line ?? 0));
   const authored = <T extends { line?: number }>(warning: T): T => {

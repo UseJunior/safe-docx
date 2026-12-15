@@ -62,13 +62,15 @@ describe('Table metadata', () => {
       }
       const duplicate = '{% table %}\n{% x-a n=3 n=4 /%}\n\n---\n\n* Body\n{% /table %}';
       await expect(createDocumentFromMarkdoc(duplicate)).rejects.toThrow(/line 2/u);
-      await expect(createDocumentFromMarkdoc('---\ntitel: Agreement\n---\n\n' + duplicate)).rejects.toMatchObject({
-        issues: expect.arrayContaining([
-          expect.objectContaining({ code: 'UNSUPPORTED_CREATION_FRONTMATTER' }),
-          expect.objectContaining({ code: 'INVALID_CREATION_MARKDOC', line: 6 }),
-        ]),
-        notRun: expect.arrayContaining([expect.objectContaining({ code: 'CREATION_CHECKS_NOT_RUN' })]),
-      });
+      for (const suffix of ['', '\n\n{% signature-block extra="Buyer" %}\nBy: __________\n{% /signature-block %}']) {
+        await expect(createDocumentFromMarkdoc('---\ntitel: Agreement\n---\n\n' + duplicate + suffix)).rejects.toMatchObject({
+          issues: expect.arrayContaining([
+            expect.objectContaining({ code: 'UNSUPPORTED_CREATION_FRONTMATTER' }),
+            expect.objectContaining({ code: 'INVALID_CREATION_MARKDOC', line: 6 }),
+          ]),
+          notRun: expect.arrayContaining([expect.objectContaining({ code: 'CREATION_CHECKS_NOT_RUN', message: expect.stringContaining('grammar checks did not run') })]),
+        });
+      }
       const bare = ['{% table %}', '| Label | Value |', '| --- | --- |', marker, '| Item | Section 9.01 |', '{% /table %}'];
       await expect(createDocumentFromMarkdoc(bare.join('\n'), { failOnBareXref: true })).rejects.toMatchObject({
         details: [{ line: 5 }],
