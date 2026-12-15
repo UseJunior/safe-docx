@@ -414,6 +414,10 @@ function stripTableMarkerLines(source: string, tokens: readonly Token[], markers
     erase.add(index);
   }
   if (depth || open.length || !removed) return { source, removed: 0 };
+  // Parsing just the balanced markers catches duplicate attributes before
+  // the table transform can discard their diagnostics.
+  const metadata = [...erase].map((index) => lines[index]!.trim()).join('\n');
+  if (parseErrors(Markdoc.parse(metadata)) !== '[]') return { source, removed: 0 };
   // Both pipe grids and continued cell paragraphs can end at a blank
   // line. Relocate marker newlines to the end of their table, retaining
   // the original row numbers for diagnostics within it.

@@ -57,9 +57,13 @@ describe('Table metadata', () => {
         const source = ['{% table %}', marker, first, '---', '* Body', '{% /table %}'].join('\n');
         await expect(createDocumentFromMarkdoc(source)).rejects.toThrow();
       }
-      for (const invalid of ['{% page-break /%}', '{% x-a %}', '{% x-a %}\n{% /x-b %}', '{% x-a n= /%}']) {
+      for (const invalid of ['{% page-break /%}', '{% x-a %}', '{% x-a %}\n{% /x-b %}', '{% x-a n= /%}', '{% x-a n=3 n=4 /%}']) {
         await expect(createDocumentFromMarkdoc(insert(6, invalid))).rejects.toThrow();
       }
+      const bare = ['{% table %}', '| Label | Value |', '| --- | --- |', marker, '| Item | Section 9.01 |', '{% /table %}'];
+      await expect(createDocumentFromMarkdoc(bare.join('\n'), { failOnBareXref: true })).rejects.toMatchObject({
+        details: [{ line: 5 }],
+      });
       await expect(createDocumentFromMarkdoc(insert(6, marker) + '\n\nBad <i>.')).rejects.toThrow(/line 13/u);
     },
   );

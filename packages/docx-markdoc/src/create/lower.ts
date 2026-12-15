@@ -922,7 +922,11 @@ export function lowerCreationMarkdoc(rawSource: string, profileInput?: unknown, 
   const lowering = lowerSource(auto.source, profileInput, notesOptions, { ...options, originalLines }).lowering;
   const bareReferences = auto.partialLists.length === 0 ? lowering.bareReferences
     : [...lowering.bareReferences, ...auto.partialLists].sort((a, b) => (a.line ?? 0) - (b.line ?? 0));
-  return { ...lowering, bareReferences, autoCrossReferences: auto.warnings };
+  const authored = <T extends { line?: number }>(warning: T): T => {
+    const line = warning.line === undefined ? undefined : originalLines?.get(warning.line);
+    return line === undefined ? warning : { ...warning, line };
+  };
+  return { ...lowering, bareReferences: bareReferences.map(authored), autoCrossReferences: auto.warnings.map(authored) };
 }
 
 type ResolvedAutoCrossReferences = {

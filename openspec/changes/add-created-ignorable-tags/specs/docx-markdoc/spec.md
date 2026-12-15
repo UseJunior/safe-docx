@@ -43,7 +43,7 @@ run. A typed reference with a tag inside it SHALL be found by `auto-xref` and
 
 Inside a table, complete marker-only lines verified against the tokenizer
 SHALL be cleared before the table parser checks the row lists. Their line
-endings SHALL remain in place. Paired markers on such lines SHALL balance
+endings SHALL move to the end of the table, with original row lines retained for diagnostics. Paired markers on such lines SHALL balance
 within the table. The following checks apply to the remaining source.
 
 The remaining markers SHALL be removed only when the tags found in the source text are,
