@@ -537,6 +537,7 @@ revisedParagraphId?: string | undefined
 ```ts
 contentControl?: UnrepresentedContentControlChange | undefined
 drawing?: UnrepresentedDrawingChange | undefined
+formatting?: { projection: "reject"; partPath: string; outputPartPath?: string; textBoxIndex?: number; paragraphIndex: number; properties: string[]; } | undefined
 kind: UnrepresentedChangeKind
 numbering?: UnrepresentedNumberingChange | undefined
 picture?: UnrepresentedPictureChange | undefined
@@ -557,7 +558,7 @@ table?: UnrepresentedTableChange | undefined
 ## `UnrepresentedChangeScope` (type)
 
 ```ts
-"header" | "footer" | "section" | "contentControl" | "picture" | "drawing" | "table" | "numbering" | "style" | "settings"
+"header" | "footer" | "formatting" | "section" | "contentControl" | "picture" | "drawing" | "table" | "numbering" | "style" | "settings"
 ```
 
 ## `UnrepresentedContentControlChange` (interface)
@@ -603,7 +604,7 @@ element: "object" | "drawing" | "pict"
 index: number
 name?: string | undefined
 partPath: string
-projection: "accept" | "reject"
+projection: "reject" | "accept"
 relationshipId: string
 story: "header" | "footer" | "footnote" | "endnote" | "body"
 target?: string | undefined
@@ -614,7 +615,7 @@ target?: string | undefined
 ```ts
 name: string
 partPath: string
-projection?: "accept" | "reject" | undefined
+projection?: "reject" | "accept" | undefined
 ```
 
 ## `UnrepresentedStyleChange` (interface)

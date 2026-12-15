@@ -20,6 +20,7 @@ import {
 import { compareDocuments, DocumentTooLargeError } from '../index.js';
 import { ComparisonTimeoutError } from '../errors.js';
 import { withTimeBudget } from '../timeBudget.js';
+import { renderFuzzDocx } from '../testing/structuralFuzz.js';
 import { compareDocumentsAtomizer } from './pipeline.js';
 import {
   alignsAsPlanned,
@@ -29,6 +30,7 @@ import {
   patienceAnchors,
   planAlignmentKeys,
   planUnchangedRunElision,
+  restoredParagraphIndexes,
 } from './unchangedRunElision.js';
 import { siblingAlignmentKeys } from './taggedTreeConstruction.js';
 import { computeNumberingIdentities } from './numberingIntegration.js';
@@ -100,6 +102,43 @@ async function compareBothWays(original: Buffer, revised: Buffer) {
 }
 
 describe('unchanged-run elision', () => {
+  test('restores the original paragraph number of a warning after an elided run', async () => {
+    // The final blank line of the list/table regression follows 65 stable
+    // clauses and one cell. Exercise the production gate with no test hooks.
+    const paragraph = (text: string) => ({
+      kind: 'p' as const, runs: [{ text, bold: false, italic: false }],
+    });
+    const prefix = Array.from({ length: 65 }, (_, i) => paragraph(`Clause ${i} covers obligation ${i}.`));
+    const table = (rows: string[]) => ({
+      kind: 'table' as const, columns: 1, verticalMergeFirstColumn: false,
+      rows: rows.map((text) => [{ text, span: 1 as const }]),
+    });
+    const original = await renderFuzzDocx({ blocks: [...prefix, table(['cell'])] });
+    const revised = await renderFuzzDocx({
+      blocks: [...prefix, { ...paragraph('intro'), listLevel: 0 }, table(['cell', 'row 1 0'])],
+    });
+    const { elided, full, operations } = await compareBothWays(original, revised);
+    expect(operations['elision.elidedBlocks']).toBeGreaterThan(20);
+    expect(operations['elision.restoreFallback']).toBeUndefined();
+    expect(elided.unrepresentedChanges).toEqual(full.unrepresentedChanges);
+    expect(elided.unrepresentedChanges).toMatchObject([{
+      formatting: { paragraphIndex: 66, properties: ['numbering'] },
+    }]);
+  });
+
+  test('maps reported original paragraphs past multiple restored runs', async () => {
+    const original = await buildDocxFromBodyXml(body(240));
+    const revised = await buildDocxFromBodyXml(body(240, (i) => i === 90 || i === 180 ? clause(i, 'Changed ' + i) : undefined));
+    const plan = await planUnchangedRunElision(original, revised);
+    expect(plan).toBeDefined();
+    const texts = paragraphTexts(parseXml(await documentXml(plan!.original)));
+    const indexes = restoredParagraphIndexes(plan!, texts);
+    for (const index of [90, 180]) {
+      const reduced = texts.findIndex((text) => text.startsWith(`Clause ${index} `));
+      expect(indexes[reduced]).toBe(index);
+    }
+  });
+
   test.openspec('a redline with unchanged runs set aside matches the full comparison')(
     'a long document with two edits: same redline and statistics as the full comparison, and both round trips hold',
     async () => {
