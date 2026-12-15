@@ -1209,6 +1209,10 @@ The Buyer may place orders. Each order is binding once accepted.
 - It may stand at block level or inline, anywhere text may: paragraphs,
   headings (beside a `{% #id %}` or a literal number), list items, table
   cells, footnotes, note-to-draft anchors and rationales.
+- Inside `{% table %}`, a line containing only ignorable markers can
+  stand between cells, on either side of a row separator, or beside the
+  opening or closing table tag on its own line. A matching pair on separate
+  lines may span rows. The cells keep their text and order.
 - The self-closing form `{% x-… /%}` renders nothing. Its attributes are not
   checked, beyond parsing as Markdoc.
 - The paired form `{% x-… %}…{% /x-… %}` renders what it holds as if the two

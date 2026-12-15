@@ -320,7 +320,8 @@ export type IgnorableTagRemoval = {
  * left holding nothing is joined to the text around it by
  * {@link joinMarkerLines}. The line count never changes.
  *
- * The markers are removed only when the scan finds exactly the ignorable
+ * Table marker lines are cleared before parsing. For the remaining source,
+ * the markers are removed only when the scan finds exactly the ignorable
  * tags Markdoc's tokenizer reads, in order and on their lines, removing them
  * changes no Markdoc parse error (an unclosed `{% x-a %}`, or
  * `{% x-a %}…{% /x-b %}`, is a parse error to report, not a tag to drop), and
@@ -357,7 +358,65 @@ export function removeIgnorableTags(source: string): IgnorableTagRemoval {
   return remember(removeMarkersIfVerified(source));
 }
 
-function removeMarkersIfVerified(source: string): IgnorableTagRemoval {
+/**
+ * Markdoc builds the table during parsing. Remove marker-only lines from
+ * its input first, retaining their newlines for source diagnostics. Only
+ * remove complete pairs within one table. Leave inline markers and markers
+ * around the entire table to the usual reading and parse-error checks.
+ */
+function stripTableMarkerLines(source: string, tokens: readonly Token[], markers: readonly Marker[]): IgnorableTagRemoval {
+  const lines = source.split('\n');
+  const byLine = new Map<number, Marker[]>();
+  for (const marker of markers) {
+    const group = byLine.get(marker.line);
+    if (group) group.push(marker);
+    else byLine.set(marker.line, [marker]);
+  }
+  const starts = new Map<number, number>();
+  for (const token of tokens) {
+    if (token.meta?.tag !== 'table' || !token.map) continue;
+    if (token.type === 'tag_open') starts.set(token.map[0]!, 1);
+    if (token.type === 'tag_close') starts.set(token.map[0]!, -1);
+  }
+  let depth = 0;
+  let offset = 0;
+  let removed = 0;
+  const open: Marker[] = [];
+  const erase = new Set<number>();
+  for (const [index, line] of lines.entries()) {
+    const start = offset;
+    offset += line.length + 1;
+    const boundary = starts.get(index);
+    if (boundary) {
+      if (open.length) return { source, removed: 0 };
+      depth += boundary;
+      continue;
+    }
+    const group = byLine.get(index);
+    if (depth !== 1 || !group) continue;
+    let at = start;
+    const onlyMarkers = group.every((marker) => {
+      const blank = marker.end < offset && isBlankLine(source.slice(at, marker.start));
+      at = marker.end;
+      return blank;
+    }) && isBlankLine(source.slice(at, offset - 1));
+    if (!onlyMarkers) continue;
+    for (const marker of group) {
+      if (marker.kind === 'close') {
+        if (open.pop()?.name !== marker.name) return { source, removed: 0 };
+      } else {
+        if (marker.kind === 'open') open.push(marker);
+        removed += 1;
+      }
+    }
+    erase.add(index);
+  }
+  if (depth || open.length || !removed) return { source, removed: 0 };
+  for (const index of erase) lines[index] = lines[index]!.endsWith('\r') ? '\r' : '';
+  return { source: lines.join('\n'), removed };
+}
+
+function removeMarkersIfVerified(source: string, checkTables = true): IgnorableTagRemoval {
   const unchanged = { source, removed: 0 };
   const markers = scanMarkers(source);
   if (markers.length === 0) return unchanged;
@@ -368,6 +427,13 @@ function removeMarkersIfVerified(source: string): IgnorableTagRemoval {
     return entry.key === `${marker.kind}:${marker.name}` && (entry.lines === null || (entry.lines[0] <= marker.line && marker.line < entry.lines[1]));
   });
   if (!placed) return unchanged;
+  if (checkTables && source.includes('table')) {
+    const table = stripTableMarkerLines(source, tokens, markers);
+    if (table.removed) {
+      const rest = removeMarkersIfVerified(table.source, false);
+      return { source: rest.source, removed: table.removed + rest.removed };
+    }
+  }
   const removal = removeMarkers(source, markers);
   const before = Markdoc.parse(tokens);
   const expected = { errors: parseErrors(before), reading: reading(before) };

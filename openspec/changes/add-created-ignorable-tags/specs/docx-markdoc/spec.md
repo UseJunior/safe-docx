@@ -41,7 +41,12 @@ those of the source as written for every block that does not hold a removed
 run. A typed reference with a tag inside it SHALL be found by `auto-xref` and
 `--warn-on-bare-xref` as the stripped text reads.
 
-The markers SHALL be removed only when the tags found in the source text are,
+Inside a table, complete marker-only lines verified against the tokenizer
+SHALL be cleared before the table parser checks the row lists. Their line
+endings SHALL remain in place. Paired markers on such lines SHALL balance
+within the table. The following checks apply to the remaining source.
+
+The remaining markers SHALL be removed only when the tags found in the source text are,
 in order and on their lines, the ignorable tags Markdoc's tokenizer reads;
 removing them changes no Markdoc parse error; and the stripped source reads
 the same as the source with the tags set aside (its frontmatter, text, code,
