@@ -74,6 +74,9 @@ describe('Table metadata', () => {
       await expect(createDocumentFromMarkdoc(insert(6, '{% x-a n=3 n=4 /%}'))).rejects.toMatchObject({
         issues: [{ code: 'INVALID_CREATION_MARKDOC', line: 7 }],
       });
+      await expect(createDocumentFromMarkdoc(duplicate.replace('n=3 n=4', 'n='))).rejects.toMatchObject({
+        issues: [{ code: 'INVALID_CREATION_MARKDOC', line: 2 }],
+      });
       const misplaced = duplicate.replace('/%}', '/%}\n{% page-break /%}');
       await expect(createDocumentFromMarkdoc(misplaced)).rejects.toMatchObject({
         issues: [

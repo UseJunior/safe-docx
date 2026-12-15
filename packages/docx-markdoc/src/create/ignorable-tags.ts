@@ -476,7 +476,19 @@ function removeMarkersIfVerified(source: string, checkTables = true): IgnorableT
     const marker = markers[index]!;
     return entry.key === `${marker.kind}:${marker.name}` && (entry.lines === null || (entry.lines[0] <= marker.line && marker.line < entry.lines[1]));
   });
-  if (!placed) return unchanged;
+  if (!placed) {
+    // A malformed block marker produces an error token instead of a tag.
+    // Recover its diagnostic before the table transform drops the first
+    // child. Never accept a removal when token verification failed.
+    if (checkTables && source.includes('table')) {
+      const errorLines = new Set(tokens.filter(token => token.type === 'error').map(token => token.map?.[0]));
+      if (markers.some(marker => errorLines.has(marker.line))) {
+        const table = stripTableMarkerLines(source, tokens, markers);
+        if (table.markerErrors) return table;
+      }
+    }
+    return unchanged;
+  }
   if (checkTables && source.includes('table')) {
     const table = stripTableMarkerLines(source, tokens, markers);
     if (table.markerErrors) return table;
