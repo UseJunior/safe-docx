@@ -304,6 +304,7 @@ let lastRemoval: { input: string; result: IgnorableTagRemoval } | undefined;
 
 export type IgnorableTagRemoval = {
   /** One-based original row lines for diagnostics inside compacted tables. */
+  markerErrors?: ReturnType<typeof makeCreationError>[];
   originalLines?: ReadonlyMap<number, number>;
   /** The source as create reads it: each ignorable tag removed, or the source as given when nothing was removed. */
   source: string;
@@ -419,13 +420,14 @@ function stripTableMarkerLines(source: string, tokens: readonly Token[], markers
   // the table transform can discard their diagnostics.
   const markerLines = [...erase];
   const metadata = Markdoc.parse(markerLines.map((index) => lines[index]!.trim()).join('\n'));
+  const markerErrors = [];
   for (const node of [metadata, ...metadata.walk()]) {
-    const error = node.errors[0];
-    if (error) {
+    for (const error of node.errors) {
       const index = markerLines[node.lines[0] ?? 0] ?? markerLines[0]!;
-      throw makeCreationError('INVALID_CREATION_MARKDOC', error.message, index + 1);
+      markerErrors.push(makeCreationError('INVALID_CREATION_MARKDOC', error.message, index + 1));
     }
   }
+  if (markerErrors.length) return { source, removed: 0, markerErrors };
   // Both pipe grids and continued cell paragraphs can end at a blank
   // line. Relocate marker newlines to the end of their table, retaining
   // the original row numbers for diagnostics within it.
@@ -469,6 +471,7 @@ function removeMarkersIfVerified(source: string, checkTables = true): IgnorableT
   if (!placed) return unchanged;
   if (checkTables && source.includes('table')) {
     const table = stripTableMarkerLines(source, tokens, markers);
+    if (table.markerErrors) return table;
     if (table.removed) {
       const rest = removeMarkersIfVerified(table.source, false);
       return { ...table, source: rest.source, removed: table.removed + rest.removed };

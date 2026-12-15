@@ -28,7 +28,7 @@ import { keepsPreviousWithNext, type KeepNextBlockKind } from './keep-next-rules
 import { HEADING_CLAUSE_ILVL, RUN_IN_NUM_ID_PREFIX, legalHeadingNumber, roman } from './list-numbering.js';
 import { CreationTheme, creationPlugins } from './theme.js';
 import { readLiteralHeadingNumbers } from './heading-literals.js';
-import { removeIgnorableTags } from './ignorable-tags.js';
+import { type IgnorableTagRemoval, removeIgnorableTags } from './ignorable-tags.js';
 import { findBareReferenceText, resolveBareReferences, type BareCrossReference } from './bare-references.js';
 import {
   applyAutoCrossReferenceEdits,
@@ -229,6 +229,7 @@ export type CreationLoweringOptions = {
 
 /** Internal options of one lowering pass. */
 type LoweringPassOptions = CreationLoweringOptions & {
+  markerErrors?: IgnorableTagRemoval['markerErrors'];
   originalLines?: ReadonlyMap<number, number> | undefined;
   /** Find the plain-text references `auto-xref` links and plan the source edits (#1799). */
   planAutoCrossReferences?: boolean;
@@ -918,8 +919,8 @@ export function lowerCreationMarkdoc(rawSource: string, profileInput?: unknown, 
   // With `auto-xref: true` (#1799) the source is lowered with its plain-text references linked; without it, as given.
   // Either way its ignorable x- tags (#1800) are removed first.
   const auto = resolveAutoCrossReferences(rawSource, profileInput, notesOptions, options.scanBareReferences);
-  const { originalLines } = removeIgnorableTags(rawSource);
-  const lowering = lowerSource(auto.source, profileInput, notesOptions, { ...options, originalLines }).lowering;
+  const { originalLines, markerErrors } = removeIgnorableTags(rawSource);
+  const lowering = lowerSource(auto.source, profileInput, notesOptions, { ...options, originalLines, markerErrors }).lowering;
   const bareReferences = auto.partialLists.length === 0 ? lowering.bareReferences
     : [...lowering.bareReferences, ...auto.partialLists].sort((a, b) => (a.line ?? 0) - (b.line ?? 0));
   const authored = <T extends { line?: number }>(warning: T): T => {
@@ -1103,7 +1104,8 @@ function lowerSource(rawSource: string, profileInput: unknown, notesOptions: Cre
     throw new Error('unreachable: a failed creation check recorded no error');
   };
   // A Markdoc parse error leaves a tree nothing else can be checked on (an unclosed tag swallows what follows).
-  if (collectParseErrors(ast.children, errors)) {
+  for (const error of options.markerErrors ?? []) errors.add(error);
+  if (collectParseErrors(ast.children, errors) || options.markerErrors?.length) {
     errors.notRun(PARSE_ERRORS_NOT_RUN);
     return failed();
   }
