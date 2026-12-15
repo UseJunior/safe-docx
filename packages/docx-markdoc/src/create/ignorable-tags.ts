@@ -415,6 +415,28 @@ function stripTableMarkerLines(source: string, tokens: readonly Token[], markers
   for (const index of erase) lines[index] = lines[index]!.endsWith('\r') ? '\r' : '';
   // A blank inside a continued cell can split its paragraph or expose a
   // Markdown link definition. Move those newlines past the continued text.
+  // A pipe grid ends at a blank line. Move its marker lines after the
+  // grid so metadata between rows cannot truncate the table.
+  let gridStart = -1;
+  for (const [line, boundary] of starts) {
+    if (boundary === 1) {
+      gridStart = line + 1;
+      continue;
+    }
+    if (gridStart < 0) continue;
+    const rows = lines.slice(gridStart, line);
+    const first = rows.find((row) => !isBlankLine(row));
+    if (first?.includes('|') && !/^\s*(?:[*+-]|\d+[.)])\s/u.test(first)) {
+      let at = gridStart;
+      const blanks: string[] = [];
+      for (const [i, row] of rows.entries()) {
+        if (erase.delete(gridStart + i)) blanks.push(row);
+        else lines[at++] = row;
+      }
+      for (const blank of blanks) lines[at++] = blank;
+    }
+    gridStart = -1;
+  }
   const joined = joinMarkerLines(lines.join('\n'), erase);
   // The table transform silently discards a non-list first child. Do not
   // expose a misplaced tag to that position by removing a preceding marker.
@@ -422,7 +444,7 @@ function stripTableMarkerLines(source: string, tokens: readonly Token[], markers
   for (const [index, token] of stripped.entries()) {
     if (token.type !== 'tag_open' || token.meta?.tag !== 'table') continue;
     const first = stripped[index + 1];
-    if (!first || !['bullet_list_open', 'ordered_list_open', 'hr'].includes(first.type)) return { source, removed: 0 };
+    if (!first || !['bullet_list_open', 'ordered_list_open', 'table_open', 'hr'].includes(first.type)) return { source, removed: 0 };
   }
   return { source: joined, removed };
 }

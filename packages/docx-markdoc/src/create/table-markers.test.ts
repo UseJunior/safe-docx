@@ -31,6 +31,12 @@ describe('Table metadata', () => {
         plainCell.splice(2, 0, '  {% x-a /%}');
         expect((await createDocumentFromMarkdoc(plainCell.join('\n'))).docx.equals(expected.docx)).toBe(true);
       }
+      const pipe = ['{% table %}', '| Label | Value |', '| --- | --- |', '| Item | One |', '{% /table %}'];
+      const grid = await createDocumentFromMarkdoc(pipe.join('\n'));
+      for (const index of [1, 2, 3, 4]) {
+        const marked = [...pipe.slice(0, index), marker, ...pipe.slice(index)];
+        expect((await createDocumentFromMarkdoc(marked.join('\n'))).docx.equals(grid.docx)).toBe(true);
+      }
       const paired = [...table.slice(0, 4), '{% x-a %}', ...table.slice(4, 9), '{% /x-a %}', table[9]!].join('\r\n');
       expect(removeIgnorableTags(paired).removed).toBe(1);
       expect((await createDocumentFromMarkdoc(paired)).docx.equals(plain.docx)).toBe(true);
