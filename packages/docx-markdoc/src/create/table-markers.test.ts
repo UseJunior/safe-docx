@@ -25,6 +25,12 @@ describe('Table metadata', () => {
         const marked = await createDocumentFromMarkdoc(insert(index, marker));
         expect(marked.docx.equals(plain.docx), String(index)).toBe(true);
       }
+      for (const continuation of ['Beta', '[keep]: /example']) {
+        const plainCell = ['{% table %}', '* Alpha', '  ' + continuation, '---', '* Body', '{% /table %}'];
+        const expected = await createDocumentFromMarkdoc(plainCell.join('\n'));
+        plainCell.splice(2, 0, '  {% x-a /%}');
+        expect((await createDocumentFromMarkdoc(plainCell.join('\n'))).docx.equals(expected.docx)).toBe(true);
+      }
       const paired = [...table.slice(0, 4), '{% x-a %}', ...table.slice(4, 9), '{% /x-a %}', table[9]!].join('\r\n');
       expect(removeIgnorableTags(paired).removed).toBe(1);
       expect((await createDocumentFromMarkdoc(paired)).docx.equals(plain.docx)).toBe(true);
@@ -35,6 +41,7 @@ describe('Table metadata', () => {
   test.openspec('[SDX-MDOC-TABLEMARK-02] table errors and original lines survive removal')(
     'Scenario: table errors and original lines survive removal',
     async () => {
+      await expect(createDocumentFromMarkdoc('{% table %}\n{% x-a /%}\n{% page-break /%}\n---\n* Body\n{% /table %}')).rejects.toThrow();
       for (const invalid of ['{% page-break /%}', '{% x-a %}', '{% x-a %}\n{% /x-b %}', '{% x-a n= /%}']) {
         await expect(createDocumentFromMarkdoc(insert(6, invalid))).rejects.toThrow();
       }

@@ -413,7 +413,18 @@ function stripTableMarkerLines(source: string, tokens: readonly Token[], markers
   }
   if (depth || open.length || !removed) return { source, removed: 0 };
   for (const index of erase) lines[index] = lines[index]!.endsWith('\r') ? '\r' : '';
-  return { source: lines.join('\n'), removed };
+  // A blank inside a continued cell can split its paragraph or expose a
+  // Markdown link definition. Move those newlines past the continued text.
+  const joined = joinMarkerLines(lines.join('\n'), erase);
+  // The table transform silently discards a non-list first child. Do not
+  // expose a misplaced tag to that position by removing a preceding marker.
+  const stripped = new Markdoc.Tokenizer().tokenize(joined);
+  for (const [index, token] of stripped.entries()) {
+    if (token.type !== 'tag_open' || token.meta?.tag !== 'table') continue;
+    const first = stripped[index + 1];
+    if (first?.type === 'tag' || first?.type === 'tag_open') return { source, removed: 0 };
+  }
+  return { source: joined, removed };
 }
 
 function removeMarkersIfVerified(source: string, checkTables = true): IgnorableTagRemoval {
