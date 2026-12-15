@@ -1,3 +1,4 @@
+import { signatureBlockDocument } from './signature-boundaries.js';
 import { expandSignatureBlocks } from './signature-block.js';
 import Markdoc, { type Node as MarkdocNode } from '@markdoc/markdoc';
 import { bookmarkNameForSlug, type BlockSpec, type DocumentSpec, type HeaderFooterSpec, type InlineSpec, type NumberingLevelSpec, type NumberingSpec, type ParagraphSpec, type SectionSpec } from '@usejunior/docx-core';
@@ -28,7 +29,7 @@ import { keepsPreviousWithNext, type KeepNextBlockKind } from './keep-next-rules
 import { HEADING_CLAUSE_ILVL, RUN_IN_NUM_ID_PREFIX, legalHeadingNumber, roman } from './list-numbering.js';
 import { CreationTheme, creationPlugins } from './theme.js';
 import { readLiteralHeadingNumbers } from './heading-literals.js';
-import { removeIgnorableTags } from './ignorable-tags.js';
+import { type IgnorableTagRemoval, removeIgnorableTags } from './ignorable-tags.js';
 import { findBareReferenceText, resolveBareReferences, type BareCrossReference } from './bare-references.js';
 import {
   applyAutoCrossReferenceEdits,
@@ -229,6 +230,8 @@ export type CreationLoweringOptions = {
 
 /** Internal options of one lowering pass. */
 type LoweringPassOptions = CreationLoweringOptions & {
+  markerErrors?: IgnorableTagRemoval['markerErrors'];
+  originalLines?: ReadonlyMap<number, number> | undefined;
   /** Find the plain-text references `auto-xref` links and plan the source edits (#1799). */
   planAutoCrossReferences?: boolean;
 };
@@ -916,11 +919,18 @@ function collectBlockSequenceErrors(children: MarkdocNode[], errors: CreationErr
 export function lowerCreationMarkdoc(rawSource: string, profileInput?: unknown, notesOptions: CreationNotesOptions = {}, options: CreationLoweringOptions = {}): CreationLowering {
   // With `auto-xref: true` (#1799) the source is lowered with its plain-text references linked; without it, as given.
   // Either way its ignorable x- tags (#1800) are removed first.
+  const { originalLines, markerErrors, diagnosticSource } = removeIgnorableTags(rawSource);
+  // A failed parse must reach the collector before signature expansion or link planning.
+  if (markerErrors?.length) return lowerSource(diagnosticSource ?? rawSource, profileInput, notesOptions, { ...options, markerErrors, originalLines }).lowering;
   const auto = resolveAutoCrossReferences(rawSource, profileInput, notesOptions, options.scanBareReferences);
-  const lowering = lowerSource(auto.source, profileInput, notesOptions, options).lowering;
+  const lowering = lowerSource(auto.source, profileInput, notesOptions, { ...options, originalLines }).lowering;
   const bareReferences = auto.partialLists.length === 0 ? lowering.bareReferences
     : [...lowering.bareReferences, ...auto.partialLists].sort((a, b) => (a.line ?? 0) - (b.line ?? 0));
-  return { ...lowering, bareReferences, autoCrossReferences: auto.warnings };
+  const authored = <T extends { line?: number }>(warning: T): T => {
+    const line = warning.line === undefined ? undefined : originalLines?.get(warning.line);
+    return line === undefined ? warning : { ...warning, line };
+  };
+  return { ...lowering, bareReferences: bareReferences.map(authored), autoCrossReferences: auto.warnings.map(authored) };
 }
 
 type ResolvedAutoCrossReferences = {
@@ -1078,26 +1088,32 @@ function lowerSource(rawSource: string, profileInput: unknown, notesOptions: Cre
   // renders until all have passed. A check that needs what an earlier error broke does not run, and the
   // error says so.
   const errors = new CreationErrorCollector();
+  // On a marker parse failure this pass receives unexpanded input. Signature
+  // wording is literal. Mask literal lines if expansion fails.
+  const expanded = options.markerErrors?.length ? errors.attempt(() => expandSignatureBlocks(rawSource, profileInput)) : undefined;
+  const unreadBody = Boolean(options.markerErrors?.length && !expanded);
+  if (expanded) rawSource = expanded.source;
   const key = validationKey(rawSource, profile, notesOptions);
   const validated = passedValidations.includes(key);
   if (!validated) errors.check(() => checkCreationSourceCharacters(rawSource));
   // Literal heading numbers (#1798) are removed first, so everything below reads the heading text alone; a number
   // that is not its heading's is reported only when the rest of the source has no error, as before (#1746).
   // When they cannot be read at all, that is reported and the rest is checked on the source as written.
-  const literals = errors.attempt(() => readLiteralHeadingNumbers(rawSource));
+  const literals = unreadBody ? undefined : errors.attempt(() => readLiteralHeadingNumbers(rawSource));
   for (const collision of literals?.collisions ?? []) errors.add(collision.error);
   const source = literals?.source ?? rawSource;
-  let ast = Markdoc.parse(source);
+  let ast = unreadBody ? signatureBlockDocument(source.split('\n')) : Markdoc.parse(source);
   const { frontmatter, failedKeys } = readCreationFrontmatter(ast.attributes.frontmatter as string | undefined, errors, frontmatterFirstLine(source, ast.attributes.frontmatter as string | undefined));
   if (failedKeys.has('fill-ins')) errors.notRun(FILL_INS_NOT_RUN);
   const failed = (): never => {
     // The plain-text reference scan reads the numbers the document renders, which a failing source never reaches.
     if (options.scanBareReferences) errors.notRun(BARE_REFERENCES_NOT_RUN);
-    errors.throwIfFailed();
+    errors.throwIfFailed(options.originalLines, options.markerErrors);
     throw new Error('unreachable: a failed creation check recorded no error');
   };
   // A Markdoc parse error leaves a tree nothing else can be checked on (an unclosed tag swallows what follows).
-  if (collectParseErrors(ast.children, errors)) {
+  for (const error of options.markerErrors ?? []) errors.add(error);
+  if (collectParseErrors(ast.children, errors) || options.markerErrors?.length) {
     errors.notRun(PARSE_ERRORS_NOT_RUN);
     return failed();
   }
