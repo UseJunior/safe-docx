@@ -890,6 +890,11 @@ export function compareFormattingFidelity(
   return measureFormattingFidelity(expectedDocumentXml, actualDocumentXml, {});
 }
 
+/** Bound stories retain empty paragraphs so moving spacing to another line is observable. */
+export function boundStoryFormattingMatches(expectedXml: string, actualXml: string): boolean {
+  return measureFormattingFidelity(expectedXml, actualXml, { includeEmpty: true, preserveBlankPositions: true }).score === 1;
+}
+
 /**
  * {@link compareFormattingFidelity}, optionally leaving out terminal
  * paragraph-mark residue: when `skipTerminalResidue` is set and the actual
@@ -904,7 +909,7 @@ export function compareFormattingFidelity(
 function measureFormattingFidelity(
   expectedDocumentXml: string,
   actualDocumentXml: string,
-  options: { readonly skipTerminalResidue?: boolean; readonly excuseFinalMarkMerges?: boolean; readonly includeEmpty?: boolean },
+  options: { readonly skipTerminalResidue?: boolean; readonly excuseFinalMarkMerges?: boolean; readonly includeEmpty?: boolean; readonly preserveBlankPositions?: boolean },
 ): FormattingFidelityReport {
   const expectedRoot = parseDocumentXml(
     normalizeVolatilePagerefCachesForComparison(expectedDocumentXml),
@@ -928,7 +933,7 @@ function measureFormattingFidelity(
 
   // Pair blank lines by position when both projections have the same topology.
   // Otherwise retain the placeholder convention, keeping original ordinals.
-  if (options.includeEmpty && expectedUnits.length !== actualUnits.length) {
+  if (options.includeEmpty && !options.preserveBlankPositions && expectedUnits.length !== actualUnits.length) {
     for (const units of [expectedUnits, actualUnits]) {
       for (let index = units.length - 1; index >= 0; index--) {
         const unit = units[index]!;

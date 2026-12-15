@@ -1,6 +1,6 @@
 import { createHash, RUN_PROPERTY_FRIENDLY_NAMES } from '@usejunior/docx-core';
 import { PARAGRAPH_PROPERTY_FRIENDLY_NAMES } from '../propertyNaming.js';
-import { compareFormattingFidelity } from './formattingFidelity.js';
+import { boundStoryFormattingMatches } from './formattingFidelity.js';
 import { readSettingsXml } from './settingsPart.js';
 import { posix } from '@usejunior/docx-core';
 import { XMLSerializer } from '@xmldom/xmldom';
@@ -6505,14 +6505,20 @@ export async function acceptedStoryBindingsMatch(
       const output = await resolve(actual.archive, other.targetPath, b);
       if (!source || !output || source.references !== output.references) return false;
       if (hyperlinkSpans(a) !== hyperlinkSpans(b)) return false;
-      if (compareFormattingFidelity(a, b).score !== 1) return false;
+      const formatted = (xml: string) => {
+        if (!displaced) return xml;
+        const doc = parseXml(xml);
+        stripDisplayNeutralMarkup(doc.documentElement, { finalParagraphAfterTable: true });
+        return serializer.serializeToString(doc);
+      };
+      if (!boundStoryFormattingMatches(formatted(a), formatted(b))) return false;
       // A text box is a separate story. The host paragraph's formatting
       // comparison cannot see the inner paragraphs' own properties.
       const originals = boxes(a);
       const candidates = boxes(b);
       if (originals.length !== candidates.length || originals.some((xml, index) =>
         projectedStoryContent(xml, 'accept') !== projectedStoryContent(candidates[index]!, 'accept') ||
-        compareFormattingFidelity(xml, candidates[index]!).score !== 1)) return false;
+        !boundStoryFormattingMatches(xml, candidates[index]!))) return false;
     }
   }
   return true;

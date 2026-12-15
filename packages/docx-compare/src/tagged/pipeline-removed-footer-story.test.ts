@@ -191,6 +191,11 @@ describe('relationship-selected story removed with its section (#754)', () => {
     const blank = (spacing: number) => fixture('footer1.xml', 'default',
       `<w:p><w:pPr><w:spacing w:after="${spacing}"/></w:pPr></w:p>`);
     expect(await acceptedStoryBindingsMatch(await blank(120), await blank(240))).toBe(false);
+    const spaced = '<w:p><w:pPr><w:spacing w:after="120"/></w:pPr></w:p>';
+    expect(await acceptedStoryBindingsMatch(
+      await fixture('footer1.xml', 'default', spaced + '<w:p/>'),
+      await fixture('footer1.xml', 'default', '<w:p/>' + spaced),
+    )).toBe(false);
     const linked = async (url?: string, second = false, withId = false) => {
       const id = withId ? ' xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" w14:paraId="00000001"' : '';
       const hyperlink = `<w:hyperlink xmlns:r="${R_NS}" r:id="link"><w:r><w:t>${second ? 'Beta' : 'Alpha'}</w:t></w:r></w:hyperlink>`;
