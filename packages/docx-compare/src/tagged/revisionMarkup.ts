@@ -330,6 +330,8 @@ export function formatDate(date: Date): string {
 }
 
 function convertToDeletedText(element: Element): void {
+  // An outer deletion cannot own deleted text inside another story (#1749).
+  if (element.namespaceURI === W_NS && element.localName === 'txbxContent') return;
   if (element.tagName === 'w:t' || element.tagName === 'w:instrText') {
     const replacement = createRevisionElement(
       element.tagName === 'w:t' ? 'w:delText' : 'w:delInstrText',
