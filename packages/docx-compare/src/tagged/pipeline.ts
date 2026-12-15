@@ -158,6 +158,7 @@ import { removeDuplicateParagraphIds } from './paragraphIdUniqueness.js';
 import {
   assembleTextBoxStoryComparison,
   assertAncillaryTextBoxStoryProjection,
+  acceptedStoryBindingsMatch,
   assertListedStoryPartsCompared,
   assertAssembledBodyRoundTrip,
   type BlankSlotParts,
@@ -555,6 +556,17 @@ export async function buildStandaloneTaggedPackage(
   revised: Buffer,
   options: StandaloneTaggedPackageOptions,
 ): Promise<StandaloneTaggedPackageResult> {
+  return buildTaggedPackage(original, revised, options);
+}
+
+type DeferStoryCheck = (failure: TaggedPublicationSafetyError) => void;
+
+async function buildTaggedPackage(
+  original: Buffer,
+  revised: Buffer,
+  options: StandaloneTaggedPackageOptions,
+  deferStoryCheck?: DeferStoryCheck,
+): Promise<StandaloneTaggedPackageResult> {
   const originalArchive = await DocxArchive.load(original);
   const revisedArchive = await DocxArchive.load(revised);
   await canonicalizeNoteArchiveIds(originalArchive);
@@ -878,6 +890,19 @@ export async function buildStandaloneTaggedPackage(
     changes: unrepresentedChanges,
     scopes: SECTION_SCOPE,
   });
+  // A deleted story can still be bound until its tracked deletion is
+  // assembled. Only the outer package can defer this vote to a final proof.
+  const reportedStoryBindingsOnly = deferStoryCheck && formattingFidelity.accept.score !== 1 && [formattingFidelity.accept, formattingFidelity.reject].every((report) =>
+    report.runFormatting.score === 1 && report.paragraphFormatting.score === 1 &&
+    report.tableFormatting.score === 1 && !report.unalignedExpectedParagraphs &&
+    !report.unalignedActualParagraphs && (report.score === 1 || report.divergences.length > 0) &&
+    report.divergences.every((entry) =>
+      (report === formattingFidelity.reject || STORY_SCOPE_BY_REFERENCE_PROPERTY[entry.property] !== undefined) &&
+      sectionDivergenceIsReported(entry, reportedChanges, report === formattingFidelity.reject ? {
+        projectedSectionCount: countSections(rejectedOriginalXml),
+        revisedSectionCount: countSections(acceptedRevisedXml),
+      } : undefined)),
+  ) && (formattingFidelity.accept.divergences.length > 0 || formattingFidelity.reject.divergences.length > 0);
   const drift = locatedRejectFormatting(
     formattingFidelity, publicationSafety.rejectPropertyIndexes ?? [],
     rejectedOriginalXml, acceptedRevisedXml, reportedChanges,
@@ -897,15 +922,17 @@ export async function buildStandaloneTaggedPackage(
     ...(checks.formattingFidelity ? [] : ['formattingFidelity' as const]),
   ];
   if (failedChecks.length > 0) {
-    throw new TaggedPublicationSafetyError({
+    const failure = new TaggedPublicationSafetyError({
       checks,
       failedChecks,
       failureDetails: publicationSafety.failureDetails,
       firstDiffSummary: publicationSafety.failureSummary,
       formattingFidelity,
     });
+    if (!reportedStoryBindingsOnly || failedChecks.length !== 1 || failedChecks[0] !== 'formattingFidelity') throw failure;
+    deferStoryCheck(failure);
   }
-  const changes = [...reportedChanges, ...(drift ?? [])];
+  const changes = [...reportedChanges, ...(options.formatDetection.detectFormatChanges ? drift ?? [] : [])];
   return {
     document: await resultArchive.save(),
     documentXml: taggedXml,
@@ -1849,9 +1876,10 @@ async function compareDocumentsTaggedCore(
   minimumRevisionId?: number,
   guardTableTopology = true,
   representPicturePayloadSwaps = false,
+  deferStoryCheck?: DeferStoryCheck,
 ): Promise<TaggedCompareResult> {
   checkTimeBudget('story');
-  const standalone = await buildStandaloneTaggedPackage(original, revised, {
+  const standalone = await buildTaggedPackage(original, revised, {
     author: options.author ?? 'Comparison',
     date: options.date ?? new Date(),
     moveDetection: {
@@ -1876,7 +1904,7 @@ async function compareDocumentsTaggedCore(
     minimumRevisionId,
     guardTableTopology,
     representPicturePayloadSwaps,
-  });
+  }, deferStoryCheck);
   return {
     document: standalone.document,
     stats: standalone.stats,
@@ -1915,7 +1943,9 @@ async function compareDocumentsTagged(
   original: Buffer,
   revised: Buffer,
   options: AtomizerOptions,
-  blankSlotParts?: BlankSlotParts,
+  blankSlotParts: BlankSlotParts,
+  deferStoryCheck: DeferStoryCheck,
+  displacedCopyPartPaths: Set<string>,
 ): Promise<TaggedCompareResult> {
   await assertTransitionalComparisonInputs(original, revised);
   revised = await withTextBoxCommentCollisionsResolved(original, revised);
@@ -1938,8 +1968,9 @@ async function compareDocumentsTagged(
       undefined,
       true,
       true,
+      deferStoryCheck,
     )
-    : await compareDocumentsTaggedCore(original, revised, options, undefined, undefined, true, true);
+    : await compareDocumentsTaggedCore(original, revised, options, undefined, undefined, true, true, deferStoryCheck);
   let sectionAligned: Awaited<ReturnType<typeof sectionAlignedOrdinaryStoryInputs>> | undefined;
   if (!preparedPlan) {
     // No text-box or topology-matched story to split out. A header/footer
@@ -1999,7 +2030,6 @@ async function compareDocumentsTagged(
   );
   const sectionAlignedStories = new Set<TextBoxStoryInput>();
   const representedPartPaths = new Set<string>();
-  const displacedCopyPartPaths = new Set<string>();
   const allocatedDrawingIds = new Set<number>();
   const allocatedShapeIds = new Set<number>();
   let nextPackageRevisionId = await firstAvailablePackageRevisionId(outerResult.document);
@@ -2757,10 +2787,14 @@ async function runTaggedComparison(
         .filter((slot) => slot.side === 'revised' && slot.copiedFrom === undefined)
         .map((slot) => slot.partPath)),
     };
+    const displacedCopyPartPaths = new Set<string>();
+    let deferredStoryFailure: TaggedPublicationSafetyError | undefined;
     const audited = await withPicturePayloadAudit(
       normalized.original,
       normalized.revised,
-      await compareDocumentsTagged(normalized.original, normalized.revised, options, blankSlotParts),
+      await compareDocumentsTagged(normalized.original, normalized.revised, options, blankSlotParts, (failure) => {
+        deferredStoryFailure = failure;
+      }, displacedCopyPartPaths),
     );
     checkTimeBudget('renumber');
     // Revision identifiers are unique across the document, not per part (#1466).
@@ -2792,6 +2826,9 @@ async function runTaggedComparison(
         numberingLevelChanges: numbering.recordCount,
       };
       numberingChanges = [...numbering.unrepresentedChanges, ...styles.unrepresentedChanges];
+    }
+    if (deferredStoryFailure && !await acceptedStoryBindingsMatch(normalized.revised, result.document, displacedCopyPartPaths)) {
+      throw deferredStoryFailure;
     }
     const reported = result.unrepresentedChanges && normalized.slots.length > 0
       ? { ...result, unrepresentedChanges: reportSlotChangesAgainstInputs(result.unrepresentedChanges, normalized.slots) }

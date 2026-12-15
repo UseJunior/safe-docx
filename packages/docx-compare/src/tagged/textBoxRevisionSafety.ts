@@ -1,5 +1,6 @@
 import { createHash, RUN_PROPERTY_FRIENDLY_NAMES } from '@usejunior/docx-core';
 import { PARAGRAPH_PROPERTY_FRIENDLY_NAMES } from '../propertyNaming.js';
+import { compareFormattingFidelity } from './formattingFidelity.js';
 import { readSettingsXml } from './settingsPart.js';
 import { posix } from '@usejunior/docx-core';
 import { XMLSerializer } from '@xmldom/xmldom';
@@ -5771,31 +5772,7 @@ async function displayedStoryProjectionInventory(
   documentXml: string,
   projection: 'accept' | 'reject',
 ): Promise<DisplayedStoryPage[]> {
-  const relationshipsXml = await archive.getFile('word/_rels/document.xml.rels');
-  const preliminary = auditSectPr(documentXml, relationshipsXml);
-  if (!preliminary.ok) {
-    throw new UnsupportedTextBoxRevisionError(
-      unsupportedBindingChanges(preliminary.issues),
-    );
-  }
-  const parts = new Map<string, string>();
-  for (const targetPath of new Set(
-    preliminary.bindings.map((binding) => binding.targetPath),
-  )) {
-    const xml = await archive.getFile(targetPath);
-    if (xml !== null) parts.set(targetPath, xml);
-  }
-  const bindings = resolveEffectiveStoryBindings({
-    documentXml,
-    relationshipsXml,
-    settingsXml: await readSettingsXml(archive),
-    packageParts: parts,
-  });
-  if (!bindings.ok) {
-    throw new UnsupportedTextBoxRevisionError(
-      unsupportedBindingChanges(bindings.issues),
-    );
-  }
+  const { bindings, parts } = await readBoundStories(archive, documentXml);
   const projectedParts = new Map<string, string | null>();
   const shown = (targetPath: string, displayOnly = false): string | null => {
     const key = `${displayOnly ? 'display' : 'exact'}|${targetPath}`;
@@ -6437,4 +6414,106 @@ export function assertAssembledBodyRoundTrip(
       ? 'assembled nested stories failed accept/reject round-trip validation in the body text outside its text boxes'
       : 'assembled nested stories failed accept/reject round-trip validation',
   }]);
+}
+
+
+async function readBoundStories(archive: DocxArchive, documentXml: string) {
+  const relationshipsXml = await archive.getFile('word/_rels/document.xml.rels');
+  const preliminary = auditSectPr(documentXml, relationshipsXml);
+  if (!preliminary.ok) {
+    throw new UnsupportedTextBoxRevisionError(
+      unsupportedBindingChanges(preliminary.issues),
+    );
+  }
+  const parts = new Map<string, string>();
+  for (const targetPath of new Set(
+    preliminary.bindings.map((binding) => binding.targetPath),
+  )) {
+    const xml = await archive.getFile(targetPath);
+    if (xml !== null) parts.set(targetPath, xml);
+  }
+  const bindings = resolveEffectiveStoryBindings({
+    documentXml,
+    relationshipsXml,
+    settingsXml: await readSettingsXml(archive),
+    packageParts: parts,
+  });
+  if (!bindings.ok) {
+    throw new UnsupportedTextBoxRevisionError(
+      unsupportedBindingChanges(bindings.issues),
+    );
+  }
+  return { archive, bindings, parts };
+}
+
+/** Link boundaries in story order, independent of paragraph IDs and run splits. */
+function hyperlinkSpans(xml: string): string {
+  const spans: unknown[] = [];
+  let offset = 0;
+  function visit(node: Element): void {
+    const name = node.namespaceURI === OOXML.W_NS ? node.localName : '';
+    const start = offset;
+    if (name === 't' || name === 'instrText') offset += node.textContent?.length ?? 0;
+    if (['p', 'tab', 'br', 'cr', 'drawing', 'pict', 'sym', 'fldChar'].includes(name)) offset++;
+    for (const child of directChildElements(node)) visit(child);
+    if (name === 'hyperlink') {
+      spans.push([start, offset, node.getAttributeNS(OOXML.W_NS, 'anchor'),
+        node.getAttributeNS(OOXML.W_NS, 'docLocation'), node.hasAttributeNS(RELATIONSHIPS_NS, 'id')]);
+    }
+  }
+  visit(parseXml(xml).documentElement);
+  return JSON.stringify(spans);
+}
+
+/**
+ * Prove every inherited slot after story assembly, including first and even
+ * roles a later section can activate. A deleted story may project to blank.
+ * @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+ * @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+ */
+export async function acceptedStoryBindingsMatch(
+  revised: Buffer,
+  compared: Buffer,
+  displacedCopyPartPaths: ReadonlySet<string> = new Set(),
+): Promise<boolean> {
+  async function read(bytes: Buffer) {
+    const archive = await DocxArchive.load(bytes);
+    return readBoundStories(archive, acceptAllChanges(await archive.getDocumentXml()));
+  }
+  const [expected, actual] = await Promise.all([read(revised), read(compared)]);
+  if (expected.bindings.sectionCount !== actual.bindings.sectionCount) return false;
+  const resolve = createResolvedStoryReader();
+  const boxes = (xml: string) => Array.from(parseXml(xml).getElementsByTagNameNS(OOXML.W_NS, 'txbxContent'),
+    (box) => serializer.serializeToString(box));
+  const checked = new Set<string>();
+  for (const [i, slot] of expected.bindings.slots.entries()) {
+    const other = actual.bindings.slots[i];
+    if (!other || slot.displayed !== other.displayed) return false;
+    const key = JSON.stringify([slot.targetPath, other.targetPath]);
+    if (checked.has(key)) continue;
+    checked.add(key);
+    const left = slot.targetPath && expected.parts.get(slot.targetPath);
+    const right = other.targetPath && actual.parts.get(other.targetPath);
+    if ((slot.targetPath && !left) || (other.targetPath && !right)) return false;
+    const displaced = other.targetPath !== undefined && displacedCopyPartPaths.has(other.targetPath);
+    const content = left ? projectedStoryContent(left, 'accept', displaced) : null;
+    if (content !== (right ? projectedStoryContent(right, 'accept', displaced) : null)) return false;
+    if (left && right && slot.targetPath && other.targetPath) {
+      const a = acceptAllChanges(left);
+      const b = acceptAllChanges(right);
+      const source = await resolve(expected.archive, slot.targetPath, a);
+      const output = await resolve(actual.archive, other.targetPath, b);
+      if (!source || !output || source.references !== output.references) return false;
+      if (hyperlinkSpans(a) !== hyperlinkSpans(b)) return false;
+      if (compareFormattingFidelity(a, b).score !== 1) return false;
+      // A text box is a separate story. The host paragraph's formatting
+      // comparison cannot see the inner paragraphs' own properties.
+      const originals = boxes(a);
+      const candidates = boxes(b);
+      if (originals.length !== candidates.length || originals.some((xml, index) =>
+        projectedStoryContent(xml, 'accept') !== projectedStoryContent(candidates[index]!, 'accept') ||
+        compareFormattingFidelity(xml, candidates[index]!).score !== 1)) return false;
+    }
+  }
+  return true;
 }
