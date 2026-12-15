@@ -2064,7 +2064,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
     diagnostics.push({ code: 'PULL_DOCUMENT_SETTINGS', message: `the document's layout settings changed (${built.settings || 'defaults'} to ${edited.settings || 'defaults'}); create does not write them, so they are not carried` });
   }
   if (edited.properties !== built.properties) {
-    diagnostics.push({ code: 'PULL_DOCUMENT_PROPERTIES', message: `the document properties changed (${built.properties} to ${edited.properties}); create writes the title and author from the frontmatter, so edit them there` });
+    diagnostics.push({ code: 'PULL_DOCUMENT_PROPERTIES', message: `the document properties changed (${built.properties} to ${edited.properties}); edit title, author, subject, description, keywords or category in the frontmatter` });
   }
   if (edited.pageSetup.length !== built.pageSetup.length) {
     diagnostics.push({ code: 'PULL_SECTION_STRUCTURE', message: `the edited DOCX has ${edited.pageSetup.length} section(s), the build ${built.pageSetup.length}; pull does not add or remove {% section %} tags` });

@@ -44,7 +44,7 @@ export const RUNNING_TEXT_KEYS = [
 ] as const;
 
 /** Every frontmatter key the creation grammar admits, in the order diagnostics list them. */
-export const CREATION_FRONTMATTER_KEYS: ReadonlySet<string> = new Set(['title', 'author', 'date', 'modified', 'last-modified-by', 'application', ...RUNNING_TEXT_KEYS, 'fill-ins', 'heading-numbers', 'notes', 'auto-xref']);
+export const CREATION_FRONTMATTER_KEYS: ReadonlySet<string> = new Set(['title', 'author', 'subject', 'description', 'keywords', 'category', 'date', 'modified', 'last-modified-by', 'application', ...RUNNING_TEXT_KEYS, 'fill-ins', 'heading-numbers', 'notes', 'auto-xref']);
 
 /**
  * A frontmatter line in the reserved metadata namespace: a key that starts
@@ -412,6 +412,10 @@ export type CreationFrontmatter = {
   title?: string;
   /** Written as the document's `dc:creator`. */
   author?: string;
+  subject?: string;
+  description?: string;
+  keywords?: string;
+  category?: string;
   /** Written as `dcterms:created`, and as `dcterms:modified` unless `modified` is set. Absent, both are 2006-01-01T00:00:00Z (`CREATION_EPOCH_ISO`). */
   date?: string;
   /** Written as `dcterms:modified` in place of `date`; never earlier than `date`. */

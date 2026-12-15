@@ -1394,6 +1394,10 @@ function lowerSource(rawSource: string, profileInput: unknown, notesOptions: Cre
     meta: {
       ...(title ? { title } : {}),
       ...(frontmatter.author ? { author: frontmatter.author } : {}),
+      ...(frontmatter.subject ? { subject: frontmatter.subject } : {}),
+      ...(frontmatter.description ? { description: frontmatter.description } : {}),
+      ...(frontmatter.keywords ? { keywords: frontmatter.keywords } : {}),
+      ...(frontmatter.category ? { category: frontmatter.category } : {}),
       createdIso: frontmatter.date ? creationTimestamp(frontmatter.date) : CREATION_EPOCH_ISO,
       ...(frontmatter.modified ? { modifiedIso: creationTimestamp(frontmatter.modified) } : {}),
       ...(frontmatter.lastModifiedBy ? { lastModifiedBy: frontmatter.lastModifiedBy } : {}),

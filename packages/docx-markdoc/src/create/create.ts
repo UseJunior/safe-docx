@@ -86,8 +86,8 @@ export type CreationCertificate = {
      * `dcterms:created` (date), `dcterms:modified` (modified, else date),
      * `cp:lastModifiedBy`, `Application` (absent or a name), and `dc:title`
      * when the frontmatter sets one. Without a `date` both dates are
-     * 2006-01-01T00:00:00Z. The negative control changes the expected
-     * Application.
+     * 2006-01-01T00:00:00Z. The controls vary Application, subject, description,
+     * keywords and category independently.
      */
     properties: CreationCheck & { values: Record<string, string | null>; negativeControlDetected: boolean };
     /**
@@ -1981,6 +1981,10 @@ export function expectedCreationProperties(frontmatter: CreationFrontmatter): Re
   return {
     ...(frontmatter.title ? { 'core.title': frontmatter.title } : {}),
     'core.creator': frontmatter.author ?? null,
+    'core.subject': frontmatter.subject ?? null,
+    'core.description': frontmatter.description ?? null,
+    'core.keywords': frontmatter.keywords ?? null,
+    'core.category': frontmatter.category ?? null,
     'core.created': created,
     'core.modified': frontmatter.modified ? creationTimestamp(frontmatter.modified) : created,
     'core.lastModifiedBy': frontmatter.lastModifiedBy ?? null,
@@ -1996,12 +2000,14 @@ function propertyMismatches(expected: Record<string, string | null>, actual: Doc
   });
 }
 
-/** The read-back document properties against the frontmatter, with a negative control on Application. */
+/** The read-back document properties against the frontmatter, with independent negative controls. */
 function propertiesCheck(frontmatter: CreationFrontmatter, actual: DocumentProperties): CreationCertificate['checks']['properties'] {
   const expected = expectedCreationProperties(frontmatter);
   const mismatches = propertyMismatches(expected, actual);
-  const application = expected['app.application'];
-  const negativeControlDetected = propertyMismatches({ ...expected, 'app.application': application === null ? 'safe-docx' : `${application}x` }, actual).length > 0;
+  const negativeControlDetected = ['app.application', 'core.subject', 'core.description', 'core.keywords', 'core.category'].every(key => {
+    const value = expected[key];
+    return propertyMismatches({ [key]: value === null ? 'safe-docx' : value + 'x' }, actual).length === 1;
+  });
   const passed = mismatches.length === 0 && negativeControlDetected;
   return {
     passed,

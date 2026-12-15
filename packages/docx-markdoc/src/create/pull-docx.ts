@@ -103,7 +103,7 @@ export type PullDocx = {
   evenAndOddHeaders: boolean;
   /** The layout settings of word/settings.xml that differ from their defaults, as a signature. */
   settings: string;
-  /** The document properties a person sets (title, author, subject, description, keywords), as a signature. */
+  /** The document properties a person sets (title, author, subject, description, keywords, category), as a signature. */
   properties: string;
 };
 
@@ -127,14 +127,14 @@ function settingsSignature(root: Element | undefined): string {
   return parts.join(';');
 }
 
-/** dc:title, dc:creator, dc:subject, dc:description and cp:keywords; Word's own save stamps (modified, revision) are left out. */
+/** dc:title, dc:creator, dc:subject, dc:description, cp:keywords and cp:category; Word's own save stamps (modified, revision) are left out. */
 function corePropertiesSignature(xml: string | null): string {
   if (xml === null) return '';
   const root = parseXml(xml).documentElement!;
-  return ['title', 'creator', 'subject', 'description', 'keywords']
+  return ['title', 'creator', 'subject', 'description', 'keywords', 'category']
     .map((name) => {
       const element = Array.from(root.childNodes).find((node): node is Element => node.nodeType === 1 && (node as Element).localName === name);
-      return `${name}=${(element?.textContent ?? '').trim()}`;
+      return `${name}=${JSON.stringify(element?.textContent ?? '')}`;
     })
     .join(';');
 }

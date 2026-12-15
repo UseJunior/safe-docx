@@ -1130,6 +1130,10 @@ builds the same bytes:
 | --- | --- | --- |
 | `title` | `dc:title` | the first `#` heading |
 | `author` | `dc:creator` | none |
+| `subject` | `dc:subject` | none |
+| `description` | `dc:description` | none |
+| `keywords` | `cp:keywords` | none |
+| `category` | `cp:category` | none |
 | `date` | `dcterms:created`, and `dcterms:modified` unless `modified` is set | 2006-01-01T00:00:00Z |
 | `modified` | `dcterms:modified`; not earlier than `date` | `date` |
 | `last-modified-by` | `cp:lastModifiedBy` | none |
@@ -1144,6 +1148,10 @@ last-modified-by: Outside Counsel
 application: none
 ---
 ```
+
+Use a single nonempty line for each property. Word calls `description`
+Comments. Pull keeps the source values and reports changes made in Word
+as `PULL_DOCUMENT_PROPERTIES`. Edit the frontmatter to adopt those changes.
 
 The summary line names the dates it wrote. Without `date`, it says that both
 are the fixed 2006 default, for example `properties ok (created and modified

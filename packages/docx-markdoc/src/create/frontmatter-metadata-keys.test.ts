@@ -110,7 +110,7 @@ describe('Traceability: unrendered x- metadata keys in creation frontmatter', ()
         expect(caught?.message, key).toContain(`Unsupported frontmatter line 2: '${key}: X'. Did you mean 'title'?`);
         expect(caught?.message, key).not.toContain(`x-${key}`);
       }
-      for (const key of ['description', 'version']) {
+      for (const key of ['revision', 'version']) {
         const caught = await failure(`---\ntitle: X\n${key}: 3\n---\n${body}`);
         expect(caught?.code, key).toBe('UNSUPPORTED_CREATION_FRONTMATTER');
         expect(caught?.message, key).not.toContain('Did you mean');

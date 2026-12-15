@@ -62,6 +62,10 @@ export type DocumentMetaSpec = {
   title?: string;
   /** Written as `dc:creator`. */
   author?: string;
+  subject?: string;
+  description?: string;
+  keywords?: string;
+  category?: string;
   /**
    * W3CDTF (ISO 8601) timestamp written as `dcterms:created`, and as
    * `dcterms:modified` unless `modifiedIso` is set. Generation never reads the clock.
