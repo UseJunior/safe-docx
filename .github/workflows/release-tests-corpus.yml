@@ -85,7 +85,7 @@ jobs:
         run: |
           existing=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
           for asset in tests-corpus.json tests-corpus.schema.json; do
-            if ! printf '%s\n' "$existing" | grep -Fxq "$asset"; then
+            if ! printf '%s\n' "$existing" | grep -Fx "$asset" >/dev/null; then
               gh release upload "$RELEASE_TAG" "$asset" --repo "$GITHUB_REPOSITORY"
             fi
           done
