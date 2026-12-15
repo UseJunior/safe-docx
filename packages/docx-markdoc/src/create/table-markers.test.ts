@@ -60,6 +60,8 @@ describe('Table metadata', () => {
       for (const invalid of ['{% page-break /%}', '{% x-a %}', '{% x-a %}\n{% /x-b %}', '{% x-a n= /%}', '{% x-a n=3 n=4 /%}']) {
         await expect(createDocumentFromMarkdoc(insert(6, invalid))).rejects.toThrow();
       }
+      const duplicate = '{% table %}\n{% x-a n=3 n=4 /%}\n\n---\n\n* Body\n{% /table %}';
+      await expect(createDocumentFromMarkdoc(duplicate)).rejects.toThrow(/line 2/u);
       const bare = ['{% table %}', '| Label | Value |', '| --- | --- |', marker, '| Item | Section 9.01 |', '{% /table %}'];
       await expect(createDocumentFromMarkdoc(bare.join('\n'), { failOnBareXref: true })).rejects.toMatchObject({
         details: [{ line: 5 }],

@@ -1,3 +1,4 @@
+import { makeCreationError } from './creation-errors.js';
 import { signatureBlockNodes } from './signature-boundaries.js';
 import Markdoc, { type Node as MarkdocNode } from '@markdoc/markdoc';
 
@@ -416,8 +417,15 @@ function stripTableMarkerLines(source: string, tokens: readonly Token[], markers
   if (depth || open.length || !removed) return { source, removed: 0 };
   // Parsing just the balanced markers catches duplicate attributes before
   // the table transform can discard their diagnostics.
-  const metadata = [...erase].map((index) => lines[index]!.trim()).join('\n');
-  if (parseErrors(Markdoc.parse(metadata)) !== '[]') return { source, removed: 0 };
+  const markerLines = [...erase];
+  const metadata = Markdoc.parse(markerLines.map((index) => lines[index]!.trim()).join('\n'));
+  for (const node of [metadata, ...metadata.walk()]) {
+    const error = node.errors[0];
+    if (error) {
+      const index = markerLines[node.lines[0] ?? 0] ?? markerLines[0]!;
+      throw makeCreationError('INVALID_CREATION_MARKDOC', error.message, index + 1);
+    }
+  }
   // Both pipe grids and continued cell paragraphs can end at a blank
   // line. Relocate marker newlines to the end of their table, retaining
   // the original row numbers for diagnostics within it.
