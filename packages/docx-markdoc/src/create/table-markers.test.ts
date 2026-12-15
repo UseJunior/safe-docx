@@ -37,6 +37,12 @@ describe('Table metadata', () => {
         const marked = [...pipe.slice(0, index), marker, ...pipe.slice(index)];
         expect((await createDocumentFromMarkdoc(marked.join('\n'))).docx.equals(grid.docx)).toBe(true);
       }
+      const numbered = ['{% table %}', '1. Label | Value', '| --- | --- |', '| Item | One |', '| Other | Two |', '{% /table %}'];
+      const numberedGrid = await createDocumentFromMarkdoc(numbered.join('\n'));
+      numbered.splice(4, 0, marker);
+      expect((await createDocumentFromMarkdoc(numbered.join('\n'))).docx.equals(numberedGrid.docx)).toBe(true);
+      numbered[5] = '| {% page-break /%} | Two |';
+      await expect(createDocumentFromMarkdoc(numbered.join('\n'))).rejects.toThrow(/line 6/u);
       const paired = [...table.slice(0, 4), '{% x-a %}', ...table.slice(4, 9), '{% /x-a %}', table[9]!].join('\r\n');
       expect(removeIgnorableTags(paired).removed).toBe(1);
       expect((await createDocumentFromMarkdoc(paired)).docx.equals(plain.docx)).toBe(true);

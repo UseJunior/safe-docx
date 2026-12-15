@@ -92,7 +92,7 @@ export class CreationErrorCollector {
    * order they were found in), an identical issue reported once, and the
    * first error found as its code, message and details.
    */
-  throwIfFailed(): void {
+  throwIfFailed(originalLines?: ReadonlyMap<number, number>): void {
     if (!this.failed) return;
     const seen = new Set<string>();
     const issues: ValidationIssue[] = [];
@@ -100,9 +100,13 @@ export class CreationErrorCollector {
       const key = JSON.stringify([issue.code, issue.message, issue.line ?? null]);
       if (seen.has(key)) continue;
       seen.add(key);
-      issues.push(issue);
+      const line = issue.line === undefined ? undefined : originalLines?.get(issue.line);
+      issues.push(line === undefined ? issue : { ...issue, line });
     }
-    throw new CreationValidationError(this.found[0]!.error, issues, [...this.skipped]);
+    const { error, issue } = this.found[0]!;
+    const line = issue.line === undefined ? undefined : originalLines?.get(issue.line);
+    const first = line === undefined ? error : makeCreationError(issue.code, issue.message, line);
+    throw new CreationValidationError(first, issues, [...this.skipped]);
   }
 }
 

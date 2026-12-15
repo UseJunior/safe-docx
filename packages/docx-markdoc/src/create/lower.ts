@@ -229,6 +229,7 @@ export type CreationLoweringOptions = {
 
 /** Internal options of one lowering pass. */
 type LoweringPassOptions = CreationLoweringOptions & {
+  originalLines?: ReadonlyMap<number, number> | undefined;
   /** Find the plain-text references `auto-xref` links and plan the source edits (#1799). */
   planAutoCrossReferences?: boolean;
 };
@@ -917,7 +918,8 @@ export function lowerCreationMarkdoc(rawSource: string, profileInput?: unknown, 
   // With `auto-xref: true` (#1799) the source is lowered with its plain-text references linked; without it, as given.
   // Either way its ignorable x- tags (#1800) are removed first.
   const auto = resolveAutoCrossReferences(rawSource, profileInput, notesOptions, options.scanBareReferences);
-  const lowering = lowerSource(auto.source, profileInput, notesOptions, options).lowering;
+  const { originalLines } = removeIgnorableTags(rawSource);
+  const lowering = lowerSource(auto.source, profileInput, notesOptions, { ...options, originalLines }).lowering;
   const bareReferences = auto.partialLists.length === 0 ? lowering.bareReferences
     : [...lowering.bareReferences, ...auto.partialLists].sort((a, b) => (a.line ?? 0) - (b.line ?? 0));
   return { ...lowering, bareReferences, autoCrossReferences: auto.warnings };
@@ -1093,7 +1095,7 @@ function lowerSource(rawSource: string, profileInput: unknown, notesOptions: Cre
   const failed = (): never => {
     // The plain-text reference scan reads the numbers the document renders, which a failing source never reaches.
     if (options.scanBareReferences) errors.notRun(BARE_REFERENCES_NOT_RUN);
-    errors.throwIfFailed();
+    errors.throwIfFailed(options.originalLines);
     throw new Error('unreachable: a failed creation check recorded no error');
   };
   // A Markdoc parse error leaves a tree nothing else can be checked on (an unclosed tag swallows what follows).

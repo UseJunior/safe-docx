@@ -302,6 +302,8 @@ function joinMarkerLines(text: string, markedLines: ReadonlySet<number>): string
 let lastRemoval: { input: string; result: IgnorableTagRemoval } | undefined;
 
 export type IgnorableTagRemoval = {
+  /** One-based original row lines for diagnostics inside compacted tables. */
+  originalLines?: ReadonlyMap<number, number>;
   /** The source as create reads it: each ignorable tag removed, or the source as given when nothing was removed. */
   source: string;
   /** How many ignorable tags were removed: a self-closing tag or an opening and closing pair counts once. */
@@ -412,32 +414,25 @@ function stripTableMarkerLines(source: string, tokens: readonly Token[], markers
     erase.add(index);
   }
   if (depth || open.length || !removed) return { source, removed: 0 };
-  for (const index of erase) lines[index] = lines[index]!.endsWith('\r') ? '\r' : '';
-  // A blank inside a continued cell can split its paragraph or expose a
-  // Markdown link definition. Move those newlines past the continued text.
-  // A pipe grid ends at a blank line. Move its marker lines after the
-  // grid so metadata between rows cannot truncate the table.
-  let gridStart = -1;
-  for (const [line, boundary] of starts) {
-    if (boundary === 1) {
-      gridStart = line + 1;
+  // Both pipe grids and continued cell paragraphs can end at a blank
+  // line. Relocate marker newlines to the end of their table, retaining
+  // the original row numbers for diagnostics within it.
+  const originalLines = new Map<number, number>();
+  let at = 0;
+  const blanks: string[] = [];
+  for (const [index, line] of lines.entries()) {
+    if (erase.has(index)) {
+      blanks.push(line.endsWith('\r') ? '\r' : '');
       continue;
     }
-    if (gridStart < 0) continue;
-    const rows = lines.slice(gridStart, line);
-    const first = rows.find((row) => !isBlankLine(row));
-    if (first?.includes('|') && !/^\s*(?:[*+-]|\d+[.)])\s/u.test(first)) {
-      let at = gridStart;
-      const blanks: string[] = [];
-      for (const [i, row] of rows.entries()) {
-        if (erase.delete(gridStart + i)) blanks.push(row);
-        else lines[at++] = row;
-      }
+    if (starts.get(index) === -1) {
       for (const blank of blanks) lines[at++] = blank;
+      blanks.length = 0;
     }
-    gridStart = -1;
+    if (at !== index) originalLines.set(at + 1, index + 1);
+    lines[at++] = line;
   }
-  const joined = joinMarkerLines(lines.join('\n'), erase);
+  const joined = lines.join('\n');
   // The table transform silently discards a non-list first child. Do not
   // expose a misplaced tag to that position by removing a preceding marker.
   const stripped = new Markdoc.Tokenizer().tokenize(joined);
@@ -446,7 +441,7 @@ function stripTableMarkerLines(source: string, tokens: readonly Token[], markers
     const first = stripped[index + 1];
     if (!first || !['bullet_list_open', 'ordered_list_open', 'table_open', 'hr'].includes(first.type)) return { source, removed: 0 };
   }
-  return { source: joined, removed };
+  return { source: joined, removed, originalLines };
 }
 
 function removeMarkersIfVerified(source: string, checkTables = true): IgnorableTagRemoval {
@@ -464,7 +459,7 @@ function removeMarkersIfVerified(source: string, checkTables = true): IgnorableT
     const table = stripTableMarkerLines(source, tokens, markers);
     if (table.removed) {
       const rest = removeMarkersIfVerified(table.source, false);
-      return { source: rest.source, removed: table.removed + rest.removed };
+      return { ...table, source: rest.source, removed: table.removed + rest.removed };
     }
   }
   const removal = removeMarkers(source, markers);
