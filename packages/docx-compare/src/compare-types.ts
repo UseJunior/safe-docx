@@ -251,6 +251,7 @@ export type ComparisonStrategyFallbackReason =
   | 'tagged_tree_publication_safety_check_failed';
 
 export type UnrepresentedChangeScope =
+  | 'formatting'
   | 'section'
   | 'header'
   | 'footer'
@@ -502,6 +503,15 @@ export interface UnrepresentedSettingChange {
  */
 export interface UnrepresentedChange {
   scope: UnrepresentedChangeScope;
+  /** Original projected story, with zero-based paragraph and optional text box ordinals. */
+  formatting?: {
+    projection: 'reject';
+    partPath: string;
+    outputPartPath?: string;
+    textBoxIndex?: number;
+    paragraphIndex: number;
+    properties: string[];
+  };
   kind: UnrepresentedChangeKind;
   /** Zero-based document-order section ordinal (the containing section for a content control). */
   sectionIndex: number;

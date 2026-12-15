@@ -1,4 +1,5 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, vi } from 'vitest';
+import * as comparison from '@usejunior/docx-compare';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createZipBuffer, DocxArchive } from '@usejunior/docx-core';
@@ -314,6 +315,33 @@ describe('compare_documents tool', () => {
       });
     },
   );
+
+  test('reports a located Reject All formatting warning in a successful response', async () => {
+    const dir = await createTrackedTempDir();
+    const original = path.join(dir, 'original.docx');
+    const revised = path.join(dir, 'revised.docx');
+    await fs.writeFile(original, await makeCompleteDocx(['First', 'Second']));
+    await fs.writeFile(revised, await makeCompleteDocx(['First', 'Revised']));
+    const change = {
+      scope: 'formatting' as const, kind: 'changed' as const, sectionIndex: 0,
+      formatting: { projection: 'reject' as const, partPath: 'word/document.xml', paragraphIndex: 1, properties: ['spacing'] },
+    };
+    const compare = comparison.compareDocuments;
+    const spy = vi.spyOn(comparison, 'compareDocuments').mockImplementationOnce(async (...args) => ({
+      ...await compare(...args), unrepresentedChanges: [change],
+    }));
+    try {
+      const result = await compareDocuments_tool(createTestSessionManager(), {
+        original_file_path: original, revised_file_path: revised, save_to_local_path: path.join(dir, 'redline.docx'),
+      });
+      assertSuccess(result, 'compare_documents');
+      expect(result.unrepresented_changes).toEqual([change]);
+      expect(result.warnings).toEqual([expect.stringMatching(/Reject All.*original paragraph 2.*spacing/u)]);
+      expect(result.message).toContain('WARNING');
+    } finally {
+      spy.mockRestore();
+    }
+  });
 
   // ── Unrepresented changes (issue #1029) ──────────────────────────
 
