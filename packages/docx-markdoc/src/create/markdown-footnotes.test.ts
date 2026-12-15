@@ -33,8 +33,11 @@ describe('Markdown footnotes', () => {
   test.openspec('[SDX-MDOC-MDFN-02] Footnote errors name authored lines')(
     'Scenario: Footnote errors name authored lines',
     async () => {
+      await expect(create('A[^a] and B[^b].\n\n[^a]: First.\n\n[^b]: Second.\n[^b]: Again.')).rejects.toThrow(/first at line 5/u);
       for (const [source, code, line] of [
+        ['Text[^n].\n\n[^n]: First.\n\u000B\n    Second.', 'INVALID_CHARACTER', 4],
         ['Text.\n\nOther[^2].', 'FOOTNOTE_REFERENCE_WITHOUT_BODY', 3],
+        ['Text[^n].\n\n[^n]: First.\n\u000B\n    Second.', 'INVALID_CHARACTER', 4],
         ['Text.\n\n[^a]: Unused', 'FOOTNOTE_BODY_WITHOUT_REFERENCE', 3],
         [sample + '\n[^1]: Again', 'DUPLICATE_FOOTNOTE_ID', 6],
         [sample + '\n\n    Nested[^2].', 'NESTED_FOOTNOTE', 7],
@@ -48,6 +51,9 @@ describe('Markdown footnotes', () => {
   test.openspec('[SDX-MDOC-MDFN-03] Pull reports conversion to tags')(
     'Scenario: Pull reports conversion to tags',
     async () => {
+      const mixed = sample.replaceAll('\n', '\r\n') + '\n\nUnchanged paragraph.\n';
+      const pulled = await pullCreationEdits({ source: mixed, base: await create(mixed), edited: (await create(mixed.replace('goods', 'items'))).docx });
+      expect(pulled.pulledSource).toContain('{% /footnote %}\n\nUnchanged paragraph.\n');
       const result = await pullCreationEdits({ source: sample, base: await create(sample), edited: (await create(sample.replace('goods', 'items'))).docx });
       expect(result).toMatchObject({ complete: true, markdownFootnotesConverted: true });
       expect(result.pulledSource).toContain('items.{% fnref id="1" /%}');

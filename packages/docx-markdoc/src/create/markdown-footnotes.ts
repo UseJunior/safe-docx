@@ -33,6 +33,7 @@ function references(line: string, state: { literal: boolean }): string {
 export function markdownFootnotes(input: string) {
   const lines = new Map<number, number>();
   if (!input.includes('[^')) return { source: input, lines };
+  const endings = input.match(/\r?\n/gu) ?? [];
   const source = input.split(/\r?\n/u);
   const protectedLines = new Set<number>();
   for (const token of new Markdoc.Tokenizer().tokenize(input)) {
@@ -49,6 +50,10 @@ export function markdownFootnotes(input: string) {
   const state = { literal: false };
   function put(text: string, index: number) {
     if (out.length !== index) lines.set(out.length + 1, index + 1);
+    if (out.length) {
+      const previous = (lines.get(out.length) ?? out.length) - 1;
+      out[out.length - 1] += endings[previous] ?? endings[previous - 1] ?? '\n';
+    }
     out.push(text);
   }
   for (let i = 0; i < source.length; i++) {
@@ -66,13 +71,12 @@ export function markdownFootnotes(input: string) {
     put(references(match[2] ?? '', state), i);
     while (i + 1 < source.length) {
       let next = i + 1;
-      while (next < source.length && !source[next]!.trim()) next++;
+      while (next < source.length && /^[ \t]*$/u.test(source[next]!)) next++;
       if (!source[next]?.startsWith('    ')) break;
-      while (++i < next) put('', i);
+      while (++i < next) put(source[i]!, i);
       put(references(source[i]!.slice(4), state), i);
     }
     put('{% /footnote %}', i);
   }
-  const normalized = out.join(input.includes('\r\n') ? '\r\n' : '\n');
-  return { source: lines.size || out.some((line, i) => line !== source[i]) ? normalized : input, lines };
+  return { source: out.join(''), lines };
 }

@@ -937,9 +937,11 @@ export function lowerCreationMarkdoc(rawSource: string, profileInput?: unknown, 
   } catch (error) {
     if (!(error instanceof DocxMarkdocError)) throw error;
     const line = (error.details as { line?: number } | undefined)?.line;
-    const first = line === undefined ? error : makeCreationError(error.code, error.message.replace(/ \(line \d+\)$/u, ''), lines.get(line) ?? line);
+    const message = (text: string) => text.replace(/\(first at line (\d+)\)/gu, (original, n: string) =>
+      lines.has(Number(n)) ? '(first at line ' + lines.get(Number(n)) + ')' : original);
+    const first = line === undefined ? error : makeCreationError(error.code, message(error.message).replace(/ \(line \d+\)$/u, ''), lines.get(line) ?? line);
     if (!(error instanceof CreationValidationError)) throw first;
-    throw new CreationValidationError(first, error.issues.map(authored), error.notRun);
+    throw new CreationValidationError(first, error.issues.map(issue => ({ ...authored(issue), message: message(issue.message) })), error.notRun);
   }
 }
 
