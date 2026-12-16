@@ -71,7 +71,11 @@ describe('creation edge cases', () => {
   });
 
   it('parses CLI arguments strictly and rejects a malformed profile file', async () => {
-    expect(parseCreateCliArgs(['a.mdoc', 'out', '--style-profile', 'p.json', '--replace'])).toMatchObject({ profilePath: 'p.json', replace: true, pdf: true });
+    expect(parseCreateCliArgs(['a.mdoc', 'out', '--style-profile', 'p.json', '--replace'])).toMatchObject({ profilePath: 'p.json', replace: true, pdf: false });
+    expect(parseCreateCliArgs(['a.mdoc', 'out', '--pdf'])).toMatchObject({ pdf: true, requirePdf: false });
+    expect(parseCreateCliArgs(['a.mdoc', 'out', '--require-pdf'])).toMatchObject({ pdf: true, requirePdf: true });
+    expect(() => parseCreateCliArgs(['a.mdoc', 'out', '--pdf', '--no-pdf'])).toThrow(/mutually exclusive/);
+    expect(() => parseCreateCliArgs(['a.mdoc', 'out', '--no-pdf', '--pdf'])).toThrow(/mutually exclusive/);
     for (const args of [['a.mdoc'], ['a.mdoc', 'out', 'extra'], ['a.mdoc', 'out', '--bogus'], ['a.mdoc', 'out', '--style-profile'], ['a.mdoc', 'out', '--style-profile', 'p', '--style-profile', 'q']]) {
       expect(() => parseCreateCliArgs(args), args.join(' ')).toThrow();
     }

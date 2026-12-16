@@ -178,9 +178,10 @@ describe('Traceability: page numbers in a created table of contents', () => {
       try {
         const file = path.join(dir, 'short.mdoc');
         await writeFile(file, SHORT);
-        const result = await runCreateCommand([file, path.join(dir, 'out'), '--no-pdf']);
+        const result = await runCreateCommand([file, path.join(dir, 'out')]);
+        expect(result.pdf).toEqual({ status: 'skipped' });
         expect(result.warnings).toEqual([expect.objectContaining({ code: TOC_PAGE_NUMBERS_WARNING, line: 7 })]);
-        expect(result.warnings[0]!.message).toContain('--no-pdf');
+        expect(result.warnings[0]!.message).toContain('--require-pdf');
         expect(result.created.certificate.tableOfContentsPages).toBeNull();
         expect(result.created.certificate.checks.tableOfContents).toMatchObject({ passed: true, pageNumbers: 'empty' });
         expect(await cachedPages(result.created.docx)).toEqual(['', '', '']);
@@ -190,7 +191,7 @@ describe('Traceability: page numbers in a created table of contents', () => {
         expect(await zip.file('word/settings.xml')!.async('string')).not.toContain('updateFields');
         // Missing PDF tools without --require-pdf build too, with the same warning; with --require-pdf they fail.
         const missing: PdfRenderTools = { resolve: () => null, run: async () => ({ code: 1, stdout: '', stderr: '' }) };
-        const unrendered = await runCreateCommand([file, path.join(dir, 'out2')], { renderTools: missing });
+        const unrendered = await runCreateCommand([file, path.join(dir, 'out2'), '--pdf'], { renderTools: missing });
         expect(unrendered.warnings[0]).toMatchObject({ code: TOC_PAGE_NUMBERS_WARNING });
         expect(unrendered.warnings[0]!.message).toContain('missing tools');
         await expect(runCreateCommand([file, path.join(dir, 'out3'), '--require-pdf'], { renderTools: missing })).rejects.toMatchObject({ code: 'CREATION_PDF_FAILED' });
@@ -198,7 +199,7 @@ describe('Traceability: page numbers in a created table of contents', () => {
         let sofficeLookups = 0;
         const vanishing = fakeRenderer(() => 3);
         const flaky: PdfRenderTools = { resolve: (name) => ((name === 'soffice' ? (sofficeLookups += 1) : sofficeLookups) > 1 ? null : vanishing.resolve(name)), run: vanishing.run };
-        const halfway = await runCreateCommand([file, path.join(dir, 'out5')], { renderTools: flaky });
+        const halfway = await runCreateCommand([file, path.join(dir, 'out5'), '--pdf'], { renderTools: flaky });
         expect(sofficeLookups).toBe(2);
         expect(halfway.pdf).toMatchObject({ status: 'not_run' });
         expect(await cachedPages(halfway.created.docx)).toEqual(['', '', '']);

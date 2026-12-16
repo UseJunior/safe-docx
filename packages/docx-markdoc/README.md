@@ -688,8 +688,28 @@ docx-markdoc create consent.mdoc outbound/draft --replace
 # created consent.docx: 26 paragraphs, 2 section(s); readback ok (negative control ok);
 # footers ok (negative control ok); deterministic; properties ok (created 2026-01-02T00:00:00Z;
 # application "safe-docx"; negative control ok); brownfield ok (26 anchored);
-# round trip ok (26 paragraphs; negative controls ok); pdf passed (2 pages); pdf words ok (201 source words)
+# round trip ok (26 paragraphs; negative controls ok); pdf skipped
 ```
+
+By default, `create` verifies the Word file without looking for LibreOffice or
+`pdftotext`. Choose a PDF mode if you want a preview, a check of its printed
+text, or prefilled page numbers in a table of contents.
+
+| Option | When PDF tools are available | When either tool is missing |
+|---|---|---|
+| No option or `--no-pdf` | Skip PDF generation | Skip PDF generation |
+| `--pdf` | Render and verify a PDF | Publish the Word build and record `not_run` |
+| `--require-pdf` | Render and verify a PDF | Fail the build |
+
+A render or verification failure blocks publication in either PDF mode.
+Explicit `--pdf-words fail` or `--pdf-words warn` also requests a PDF.
+The latter allows word mismatches with a warning. Combine either with
+`--require-pdf` to require the tools.
+
+Word paginates the DOCX and displays footer page numbers itself. Without a
+render, a page-numbered table of contents has empty page fields until you
+update the table in Word. The certificate records a skipped render as
+`pdf.status: skipped`.
 
 Lint a creation source without building it with `validate --create`:
 
@@ -1070,12 +1090,12 @@ word checks hold the fields to the source as for a hand-written xref.
   updating it after a renumbering) is written back as text, and pull reports
   the paragraph if the rebuild no longer links it the same way.
 
-`create` writes four files:
+`create` writes three files by default and a fourth for a successful PDF render.
 
 - `consent.docx`;
 - `consent.txt`, read back from the DOCX and never from the source;
-- `consent.pdf`, when LibreOffice and `pdftotext` are installed;
-- `consent.verification.json`.
+- `consent.verification.json`;
+- `consent.pdf` when requested and rendered.
 
 Outputs are staged privately and published together only after every check
 passes; any failure while publishing restores what was there before. If an
@@ -1091,8 +1111,8 @@ replacing the file in that instant. Without
 `--replace`, the build refuses if any of the four files already exists,
 including a PDF from an earlier build, and it never overwrites a file that
 appears while it runs. With `--replace`, the outputs are swapped in together,
-and a stale artifact this build did not produce (a PDF under `--no-pdf`) is
-removed.
+and a build without a PDF removes a previous PDF with the same stem.
+Use `--replace --require-pdf` to regenerate both files together.
 
 `--replace` rebuilds over `<stem>.docx` only when it is the DOCX the last
 build certified: its SHA-256 must equal `docxSha256` in a passing
@@ -1111,8 +1131,7 @@ complete pull, `--replace` accepts the edited DOCX when it builds exactly the
 pulled source.
 
 An output that would overwrite an input, including through a
-symlinked directory or a hard link, is refused. Use `--no-pdf` to skip the PDF, or
-`--require-pdf` to treat missing tools as a failure. `--style-profile
+symlinked directory or a hard link, is refused. `--style-profile
 house.json` overrides any of `font`, `sizePt`, `spacingAfterPt`,
 `lineSpacing`, `marginsIn`, `titleSizePt`, `signatureTabIn` and `justify`,
 and may define [named paragraph styles](#named-paragraph-styles) under
@@ -1525,7 +1544,7 @@ not explain. Otherwise the contents check refuses with
 `CREATION_PDF_TOC_PAGES_MISMATCH` and says the placement is uncertain, rather
 than cache a page taken from a stray copy of the heading. The certificate's `passed` stays `true`, as every DOCX check passed,
 so `--replace` rebuilds over a warned build. A word check that passes under
-`--pdf-words warn` leaves no warning and no mark. `--pdf-words fail` is the
+`--pdf-words warn` leaves no warning and no mark. PDF builds use `fail` by
 default; `--pdf-words` cannot be combined with `--no-pdf`.
 
 ```markdoc
@@ -2335,8 +2354,8 @@ such as an unclosed tag, and headings below `###`.
   `TOC \f \l "1-3"`, each entry ends in a tab, which the `toc 1`–`toc 3`
   styles lead with dots to a right tab at the right margin, and a
   `PAGEREF _Toc… \h` field to a hidden bookmark on the paragraph holding the
-  entry's TC field. The page numbers come from the LibreOffice render the PDF
-  check makes: the first build caches none, each later build caches the page
+  entry's TC field. With PDF generation enabled, LibreOffice supplies the page
+  numbers. The first build caches none. Each later build caches the page
   each heading was printed on in the render before (in its section's
   numerals, restarts included), and the build stops when a render prints
   every heading on the page its DOCX caches. The published PDF is that last
@@ -2352,9 +2371,9 @@ such as an unclosed tag, and headings below `###`.
   the PDF text, so the word check may fail such a document rather than
   guess. The pagination is
   LibreOffice's, and Word may lay the document out differently; updating
-  fields in Word recomputes the numbers. With `--no-pdf`, or without
+  fields in Word recomputes the numbers. By default, with `--no-pdf`, or without
   LibreOffice or pdftotext (and no `--require-pdf`), the DOCX is still built,
-  every page number is empty, and the build warns
+  each contents page number is empty, and the build warns
   `TOC_PAGE_NUMBERS_NOT_CACHED` (also when a later render does not run, as
   none of the measured numbers is then confirmed): the reader fills them by updating fields
   (in Word, Update Field, then Update page numbers only). No field is marked
@@ -3231,13 +3250,10 @@ The command writes these files into `outbound/draft/`:
 - `<slug>.docx`;
 - `<slug>.txt`, read back from the `.docx` and written beside it (not in a
   `text/` subfolder);
-- `<slug>.verification.json`;
-- `<slug>.pdf`, but only when LibreOffice (`soffice`) and `pdftotext` are
-  installed.
+- `<slug>.verification.json`.
 
-Without those tools, no PDF is written, the certificate records the PDF check
-as `not_run`, and the build still succeeds. Add `--require-pdf` to make
-missing tools a failure, or `--no-pdf` to skip the check. Nothing is
+Add `--pdf` to generate `<slug>.pdf` when LibreOffice and `pdftotext` are
+available. Use `--require-pdf` if a missing tool should fail the build. Nothing is
 published unless every check that ran passes; a mismatch leaves
 `<slug>.failed-verification.json` instead.
 

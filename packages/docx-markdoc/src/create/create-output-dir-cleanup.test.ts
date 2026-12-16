@@ -156,7 +156,7 @@ describe('create removes the output directories a failed run created (#1627)', (
       const source = path.join(dir, 'consent.mdoc');
       await writeFile(source, VALID);
       const out = path.join(dir, 'v', 'a', 'b');
-      const error = await failure(runCreateCommand([source, out], { renderTools: droppedWord }));
+      const error = await failure(runCreateCommand([source, out, '--pdf'], { renderTools: droppedWord }));
       expect(error.code).toBe('CREATION_PDF_WORDS_MISMATCH');
       expect(error.reportPath).toBe(path.join(out, 'consent.failed-verification.json'));
       expect(await readdir(out)).toEqual(['consent.failed-verification.json']);

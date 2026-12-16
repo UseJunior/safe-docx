@@ -10,7 +10,7 @@
  * number whose width rewraps the contents can move a heading back and forth). The final round's PDF is the one
  * published and checked word for word, contents page numbers included.
  *
- * Without a render (`--no-pdf`, or LibreOffice or pdftotext missing without `--require-pdf`) the DOCX is still built:
+ * Without a render (the default, explicit `--no-pdf`, or LibreOffice or pdftotext missing without `--require-pdf`) the DOCX is still built:
  * every PAGEREF field caches an empty result, the build warns with {@link TOC_PAGE_NUMBERS_WARNING}, and the reader
  * fills the numbers by updating fields. No field is marked dirty and `w:updateFields` is not set, so Word opens the
  * file without a prompt.

@@ -915,7 +915,7 @@ describe('Traceability: independent round-trip oracle for created documents', ()
         const source = path.join(dir, 'consent.mdoc');
         await writeFile(source, '# CONSENT\n\nThe Board approves the plan.\n\nThe officers may act.');
         const out = path.join(dir, 'out');
-        const first = await runCreateCommand([source, out], { renderTools: pdfText('CONSENT\nThe Board approves the plan.\nThe officers may act.\n\f') });
+        const first = await runCreateCommand([source, out, '--pdf'], { renderTools: pdfText('CONSENT\nThe Board approves the plan.\nThe officers may act.\n\f') });
         expect(first.pdf).toMatchObject({ status: 'passed', words: { passed: true, expectedWords: 10 } });
         expect(first.pdf).not.toHaveProperty('pageTexts');
         expect(first.summary).toContain('pdf words ok (10 source words)');
@@ -927,7 +927,7 @@ describe('Traceability: independent round-trip oracle for created documents', ()
 
         // The PDF passes the old first/last-paragraph check but drops a middle word.
         const dropped = pdfText('CONSENT\nThe Board approves plan.\nThe officers may act.\n\f');
-        const error = await runCreateCommand([source, out, '--replace'], { renderTools: dropped }).then(() => undefined, (caught: Error & { code?: string; reportPath?: string }) => caught);
+        const error = await runCreateCommand([source, out, '--replace', '--pdf'], { renderTools: dropped }).then(() => undefined, (caught: Error & { code?: string; reportPath?: string }) => caught);
         const report = path.join(out, 'consent.failed-verification.json');
         expect(error).toMatchObject({ code: 'CREATION_PDF_WORDS_MISMATCH', reportPath: report });
         expect(error!.message).toContain(`Mismatch report: ${report}`);
@@ -943,7 +943,7 @@ describe('Traceability: independent round-trip oracle for created documents', ()
 
         // The next failed build replaces the report.
         const extraWord = pdfText('CONSENT\nThe Board approves the whole plan.\nThe officers may act.\n\f');
-        await expect(runCreateCommand([source, out, '--replace'], { renderTools: extraWord })).rejects.toMatchObject({ code: 'CREATION_PDF_WORDS_MISMATCH' });
+        await expect(runCreateCommand([source, out, '--replace', '--pdf'], { renderTools: extraWord })).rejects.toMatchObject({ code: 'CREATION_PDF_WORDS_MISMATCH' });
         const replaced = JSON.parse(await readFile(report, 'utf8'));
         expect(replaced.details.words).toMatchObject({ missing: [], unexplainedExtra: [{ words: 'whole' }] });
         expect(await snapshot()).toEqual(before);
@@ -951,7 +951,7 @@ describe('Traceability: independent round-trip oracle for created documents', ()
         // While another run holds the stem lock, nothing is written: not even the report.
         const reportBytes = await readFile(report, 'utf8');
         await writeFile(path.join(out, '.consent.create.lock'), '1\n');
-        await expect(runCreateCommand([source, out, '--replace'], { renderTools: dropped })).rejects.toMatchObject({ code: 'CREATION_LOCKED' });
+        await expect(runCreateCommand([source, out, '--replace', '--pdf'], { renderTools: dropped })).rejects.toMatchObject({ code: 'CREATION_LOCKED' });
         await expect(runCreateCommand([source, out, '--replace', '--no-pdf'])).rejects.toMatchObject({ code: 'CREATION_LOCKED' });
         expect(await readFile(report, 'utf8')).toBe(reportBytes);
         await rm(path.join(out, '.consent.create.lock'));
@@ -959,7 +959,7 @@ describe('Traceability: independent round-trip oracle for created documents', ()
 
         // A verification failure in a new directory leaves only the report.
         const fresh = path.join(dir, 'fresh');
-        await expect(runCreateCommand([source, fresh], { renderTools: dropped })).rejects.toMatchObject({ code: 'CREATION_PDF_WORDS_MISMATCH' });
+        await expect(runCreateCommand([source, fresh, '--pdf'], { renderTools: dropped })).rejects.toMatchObject({ code: 'CREATION_PDF_WORDS_MISMATCH' });
         expect(await readdir(fresh)).toEqual(['consent.failed-verification.json']);
 
         // The next successful build removes the stale report.
@@ -968,7 +968,7 @@ describe('Traceability: independent round-trip oracle for created documents', ()
 
         // A report path occupied by a directory: the failure is still reported, naming why no report was written.
         await mkdir(path.join(out, 'consent.failed-verification.json'));
-        const blocked = await runCreateCommand([source, out, '--replace'], { renderTools: dropped }).then(() => undefined, (caught: Error & { reportPath?: string | null }) => caught);
+        const blocked = await runCreateCommand([source, out, '--replace', '--pdf'], { renderTools: dropped }).then(() => undefined, (caught: Error & { reportPath?: string | null }) => caught);
         expect(blocked).toMatchObject({ code: 'CREATION_PDF_WORDS_MISMATCH', reportPath: null });
         expect(blocked!.message).toMatch(/could not be written \(.*not a file\)/);
         expect((await readdir(out)).filter((name) => name.startsWith('.'))).toEqual([]);
