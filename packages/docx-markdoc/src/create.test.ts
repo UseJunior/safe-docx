@@ -163,7 +163,6 @@ describe('Traceability: Markdoc document creation without a template', () => {
       await expectCode('Body\n\n<center>Old</center>', 'LEGACY_MARKUP', /\{% center %\}.*line 3/);
       await expectCode('<signer>Jane Roe | Date: __</signer>', 'LEGACY_MARKUP', /\{% signer/);
       await expectCode('Body\n\n<!-- pagebreak -->', 'LEGACY_MARKUP', /\{% page-break \/%\}/);
-      await expectCode('Body\n\n{% page-break /%}', 'DANGLING_PAGE_BREAK');
     },
   );
 

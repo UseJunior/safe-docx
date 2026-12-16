@@ -52,7 +52,8 @@ describe('Caller-chosen document properties', () => {
   test.openspec('[SDX-GEN-136] meta writes the chosen modified date, last author and application, and null omits the application')(
     'Scenario: meta writes the chosen modified date, last author and application, and null omits the application',
     async ({ given, then, attachPrettyJson }: AllureBddContext) => {
-      const chosenSpec = spec({ ...BASE, modifiedIso: '2026-02-03T04:05:06Z', lastModifiedBy: 'Counsel', application: 'Acme Drafting' });
+      const descriptive = { subject: 'Terms & schedules', description: 'Sample <text>', keywords: 'alpha, beta', category: 'Draft' };
+      const chosenSpec = spec({ ...BASE, ...descriptive, modifiedIso: '2026-02-03T04:05:06Z', lastModifiedBy: 'Counsel', application: 'Acme Drafting' });
       const omittedSpec = spec({ ...BASE, application: null });
       const plainSpec = spec(BASE);
       let chosen!: Buffer;
@@ -80,6 +81,16 @@ describe('Caller-chosen document properties', () => {
         }
         expect(doc.getElementsByTagNameNS(CP, 'lastModifiedBy')[0]!.textContent).toBe('Counsel');
         expect(await applications(chosen)).toEqual(['Acme Drafting']);
+      });
+
+      await then('the four descriptive properties appear only when supplied', async () => {
+        const withProperties = await core(chosen);
+        const withoutProperties = await core(plain);
+        for (const [name, value] of Object.entries(descriptive)) {
+          const ns = name === 'subject' || name === 'description' ? 'http://purl.org/dc/elements/1.1/' : CP;
+          expect(withProperties.getElementsByTagNameNS(ns, name)[0]?.textContent).toBe(value);
+          expect(withoutProperties.getElementsByTagNameNS(ns, name)).toHaveLength(0);
+        }
       });
 
       await then('application null leaves the Application element out', async () => {

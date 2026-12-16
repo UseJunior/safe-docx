@@ -457,11 +457,34 @@ function buildParagraphUnit(
   return unit;
 }
 
+/** Map the measurement's filtered paragraphs back to the original story, including blank lines. */
+export function formattingLocations(xml: string) {
+  const root = parseDocumentXml(normalizeVolatilePagerefCachesForComparison(xml));
+  const measured: Element[] = [];
+  collectParagraphUnits(root, [], [], undefined, measured, true);
+  const locations = new Map<Element, { paragraphIndex: number; sectionIndex: number }>();
+  const topology = [];
+  let sectionIndex = 0;
+  for (const paragraph of Array.from(root.getElementsByTagName('w:p'))) {
+    let parent = paragraph.parentNode;
+    while (parent && parent !== root && parent.nodeName !== 'w:txbxContent') parent = parent.parentNode;
+    if (parent !== root) continue;
+    const location = { paragraphIndex: locations.size, sectionIndex };
+    locations.set(paragraph, location);
+    if (!isEmptiedContainerPlaceholder(paragraph) || paragraph.textContent?.trim()) topology.push(location);
+    const properties = findChildByTagName(paragraph, 'w:pPr');
+    if (properties && findChildByTagName(properties, 'w:sectPr')) sectionIndex++;
+  }
+  return { measured: measured.map((paragraph) => locations.get(paragraph)), topology };
+}
+
 function collectParagraphUnits(
   container: Element,
   chain: TableChainLevel[],
   out: ParagraphUnit[],
   skip?: Element,
+  locations?: Element[],
+  includeEmpty = false,
 ): void {
   for (const child of childElements(container)) {
     if (child === skip) continue;
@@ -478,9 +501,10 @@ function collectParagraphUnits(
       const placeholder = unit.text.length === 0 && isEmptiedContainerPlaceholder(child);
       if (
         !placeholder &&
-        (unit.text.length > 0 || unit.pPrProps.size > 0 || unit.tableChain.length > 0)
+        (includeEmpty || unit.text.length > 0 || unit.pPrProps.size > 0 || unit.tableChain.length > 0)
       ) {
         out.push(unit);
+        locations?.push(child);
       }
       continue;
     }
@@ -492,13 +516,13 @@ function collectParagraphUnits(
         for (const cell of childElements(row)) {
           if (cell.tagName !== 'w:tc') continue;
           const tcPr = findChildByTagName(cell, 'w:tcPr');
-          collectParagraphUnits(cell, [...chain, { tblPr, trPr, tcPr }], out, skip);
+          collectParagraphUnits(cell, [...chain, { tblPr, trPr, tcPr }], out, skip, locations, includeEmpty);
         }
       }
       continue;
     }
     // Recurse through sdt/customXml/revision wrappers that can hold blocks.
-    collectParagraphUnits(child, chain, out, skip);
+    collectParagraphUnits(child, chain, out, skip, locations, includeEmpty);
   }
 }
 
@@ -866,6 +890,11 @@ export function compareFormattingFidelity(
   return measureFormattingFidelity(expectedDocumentXml, actualDocumentXml, {});
 }
 
+/** Bound stories retain empty paragraphs so moving spacing to another line is observable. */
+export function boundStoryFormattingMatches(expectedXml: string, actualXml: string): boolean {
+  return measureFormattingFidelity(expectedXml, actualXml, { includeEmpty: true, preserveBlankPositions: true }).score === 1;
+}
+
 /**
  * {@link compareFormattingFidelity}, optionally leaving out terminal
  * paragraph-mark residue: when `skipTerminalResidue` is set and the actual
@@ -880,7 +909,7 @@ export function compareFormattingFidelity(
 function measureFormattingFidelity(
   expectedDocumentXml: string,
   actualDocumentXml: string,
-  options: { readonly skipTerminalResidue?: boolean; readonly excuseFinalMarkMerges?: boolean },
+  options: { readonly skipTerminalResidue?: boolean; readonly excuseFinalMarkMerges?: boolean; readonly includeEmpty?: boolean; readonly preserveBlankPositions?: boolean },
 ): FormattingFidelityReport {
   const expectedRoot = parseDocumentXml(
     normalizeVolatilePagerefCachesForComparison(expectedDocumentXml),
@@ -891,7 +920,7 @@ function measureFormattingFidelity(
 
   const expectedUnits: ParagraphUnit[] = [];
   const actualUnits: ParagraphUnit[] = [];
-  collectParagraphUnits(expectedRoot, [], expectedUnits);
+  collectParagraphUnits(expectedRoot, [], expectedUnits, undefined, undefined, options.includeEmpty);
   collectParagraphUnits(
     actualRoot,
     [],
@@ -899,8 +928,19 @@ function measureFormattingFidelity(
     options.skipTerminalResidue
       ? terminalResidueParagraph(expectedDocumentXml, actualDocumentXml, actualRoot)
       : undefined,
+    undefined, options.includeEmpty,
   );
 
+  // Pair blank lines by position when both projections have the same topology.
+  // Otherwise retain the placeholder convention, keeping original ordinals.
+  if (options.includeEmpty && !options.preserveBlankPositions && expectedUnits.length !== actualUnits.length) {
+    for (const units of [expectedUnits, actualUnits]) {
+      for (let index = units.length - 1; index >= 0; index--) {
+        const unit = units[index]!;
+        if (!unit.text && !unit.pPrProps.size && !unit.tableChain.length) units.splice(index, 1);
+      }
+    }
+  }
   const pairs = alignParagraphsByText(expectedUnits, actualUnits);
 
   const divergences: FormattingDivergence[] = [];
@@ -993,7 +1033,7 @@ export function compareSourceProjectedFormattingFidelity(
         markTerminalResidue: residue,
         markFinalMarkMerges: true,
       }),
-      { skipTerminalResidue: residue, excuseFinalMarkMerges: true },
+      { skipTerminalResidue: residue, excuseFinalMarkMerges: true, includeEmpty: projection === 'reject' },
     );
   };
   const accept = measure(revisedXml, 'w:del', 'accept');

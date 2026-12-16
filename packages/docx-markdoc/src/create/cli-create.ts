@@ -64,7 +64,7 @@ export type RecordedPdfVerdict = Omit<PlainPdfVerdict, 'pageTexts' | 'layoutPage
 export type PdfRenderCopyRecord = { substitutedBareReferenceFields: number; note: string };
 
 /** A warning a creation build prints on stderr: it never changes the outputs. */
-export type CreationWarning = BareCrossReference | AutoCrossReferenceWarning | RunInHeadingWarning | TableOfContentsPagesWarning | PdfWordsWarning;
+export type CreationWarning = CreationLowering['pageBreakWarnings'][number] | BareCrossReference | AutoCrossReferenceWarning | RunInHeadingWarning | TableOfContentsPagesWarning | PdfWordsWarning;
 
 export type CreateCliResult = {
   outputs: { docx: string; text: string; certificate: string; pdf?: string };
@@ -608,7 +608,7 @@ export async function lintCreationSource(markdocPath: string, options: { profile
   const scanBareReferences = options.warnOnBareXref === true || options.failOnBareXref === true;
   const lowering = lowerCreationMarkdoc(await readFile(markdocPath, 'utf8'), profile, options.notes ?? {}, { scanBareReferences });
   if (options.failOnBareXref && lowering.bareReferences.length > 0) throw bareCrossReferenceError(lowering.bareReferences);
-  const warnings = [...lowering.bareReferences, ...lowering.autoCrossReferences, ...lowering.runInHeadings];
+  const warnings = [...lowering.bareReferences, ...lowering.autoCrossReferences, ...lowering.runInHeadings, ...lowering.pageBreakWarnings];
   return {
     grammar: 'creation',
     valid: true,
@@ -1022,7 +1022,7 @@ async function createLocked(
       created,
       pdf,
       summary,
-      warnings: [...created.lowering.bareReferences, ...created.lowering.autoCrossReferences, ...created.lowering.runInHeadings, ...tocPageWarnings, ...pdfWordsWarnings],
+      warnings: [...created.lowering.bareReferences, ...created.lowering.autoCrossReferences, ...created.lowering.runInHeadings, ...created.lowering.pageBreakWarnings, ...tocPageWarnings, ...pdfWordsWarnings],
     };
   } catch (error) {
     // Keep staging when it holds originals that could not be restored or moved out.

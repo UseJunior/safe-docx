@@ -302,6 +302,10 @@ const either = (values: readonly string[]): string => values.join(' | ');
 const CREATION_KEY_VALUES: Readonly<Record<string, string>> = {
   title: '<text>: the document title property, not a visible paragraph (write a # heading for that); default the first # heading',
   author: '<text>: the document author property (dc:creator)',
+  subject: '<text>: the document subject property (dc:subject)',
+  description: '<text>: the document description property (dc:description)',
+  keywords: '<text>: the document keywords property (cp:keywords)',
+  category: '<text>: the document category property (cp:category)',
   date: 'YYYY-MM-DD or a UTC ISO timestamp: the created date, and the modified date unless modified is set; default 2006-01-01T00:00:00Z',
   modified: 'YYYY-MM-DD or a UTC ISO timestamp: the modified date, not earlier than date; default date',
   'last-modified-by': '<text>: the last-modified-by property',

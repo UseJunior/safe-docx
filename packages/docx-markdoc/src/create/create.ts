@@ -1,3 +1,4 @@
+import { markdownFootnotes } from './markdown-footnotes.js';
 import { expandSignatureBlocks } from './signature-block.js';
 import { createHash } from 'node:crypto';
 import Markdoc from '@markdoc/markdoc';
@@ -85,8 +86,8 @@ export type CreationCertificate = {
      * `dcterms:created` (date), `dcterms:modified` (modified, else date),
      * `cp:lastModifiedBy`, `Application` (absent or a name), and `dc:title`
      * when the frontmatter sets one. Without a `date` both dates are
-     * 2006-01-01T00:00:00Z. The negative control changes the expected
-     * Application.
+     * 2006-01-01T00:00:00Z. The controls vary Application, subject, description,
+     * keywords and category independently.
      */
     properties: CreationCheck & { values: Record<string, string | null>; negativeControlDetected: boolean };
     /**
@@ -1980,6 +1981,10 @@ export function expectedCreationProperties(frontmatter: CreationFrontmatter): Re
   return {
     ...(frontmatter.title ? { 'core.title': frontmatter.title } : {}),
     'core.creator': frontmatter.author ?? null,
+    'core.subject': frontmatter.subject ?? null,
+    'core.description': frontmatter.description ?? null,
+    'core.keywords': frontmatter.keywords ?? null,
+    'core.category': frontmatter.category ?? null,
     'core.created': created,
     'core.modified': frontmatter.modified ? creationTimestamp(frontmatter.modified) : created,
     'core.lastModifiedBy': frontmatter.lastModifiedBy ?? null,
@@ -1995,12 +2000,14 @@ function propertyMismatches(expected: Record<string, string | null>, actual: Doc
   });
 }
 
-/** The read-back document properties against the frontmatter, with a negative control on Application. */
+/** The read-back document properties against the frontmatter, with independent negative controls. */
 function propertiesCheck(frontmatter: CreationFrontmatter, actual: DocumentProperties): CreationCertificate['checks']['properties'] {
   const expected = expectedCreationProperties(frontmatter);
   const mismatches = propertyMismatches(expected, actual);
-  const application = expected['app.application'];
-  const negativeControlDetected = propertyMismatches({ ...expected, 'app.application': application === null ? 'safe-docx' : `${application}x` }, actual).length > 0;
+  const negativeControlDetected = ['app.application', 'core.subject', 'core.description', 'core.keywords', 'core.category'].every(key => {
+    const value = expected[key];
+    return propertyMismatches({ [key]: value === null ? 'safe-docx' : value + 'x' }, actual).length === 1;
+  });
   const passed = mismatches.length === 0 && negativeControlDetected;
   return {
     passed,
@@ -2048,7 +2055,8 @@ export async function createDocumentFromMarkdoc(source: string, options: CreateD
   const editable = readback.paragraphs.filter((paragraph, index) => paragraph.length > 0 || readback.inTableCell[index]).length;
 
   // The source as create reads it, ignorable x- tags (#1800) removed; the certificate still hashes the file as given.
-  const readSource = expandSignatureBlocks(removeIgnorableTags(source).source, options.profile).source;
+  const expanded = markdownFootnotes(source).source;
+  const readSource = expandSignatureBlocks(removeIgnorableTags(expanded).source, options.profile).source;
   const sourceProjection = projectSourceText(source, { notes: notesOptions, profile: options.profile, ...(options.tableOfContentsPages ? { tableOfContentsPages: options.tableOfContentsPages } : {}) });
   const roundTrip = roundTripCheck(sourceProjection, imported.markdoc, readback.footers.length, readback);
   const crossReferences = crossReferenceCheck(sourceProjection, readback);
@@ -2072,7 +2080,7 @@ export async function createDocumentFromMarkdoc(source: string, options: CreateD
   const smartQuotes = smartQuotesOn(resolvedProfile)
     ? smartQuotesCheck(source, { notes: notesOptions, profile: options.profile, ...(options.tableOfContentsPages ? { tableOfContentsPages: options.tableOfContentsPages } : {}) }, sourceProjection)
     : undefined;
-  const emphasisFormats = resolvedProfile.emphasisFormats ? await emphasisFormatsCheck(source, resolvedProfile, options.profile, lowering, docx) : undefined;
+  const emphasisFormats = resolvedProfile.emphasisFormats ? await emphasisFormatsCheck(expanded, resolvedProfile, options.profile, lowering, docx) : undefined;
   const placedReferences = readback.footnoteReferences.length;
   const referenceMismatches = footnoteReferenceMismatches(sourceProjection, placedReferences);
   const referenceControl = (sourceProjection.footnoteReferenceInventory?.length ?? 0) === 0

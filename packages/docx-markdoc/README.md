@@ -1149,6 +1149,10 @@ builds the same bytes:
 | --- | --- | --- |
 | `title` | `dc:title` | the first `#` heading |
 | `author` | `dc:creator` | none |
+| `subject` | `dc:subject` | none |
+| `description` | `dc:description` | none |
+| `keywords` | `cp:keywords` | none |
+| `category` | `cp:category` | none |
 | `date` | `dcterms:created`, and `dcterms:modified` unless `modified` is set | 2006-01-01T00:00:00Z |
 | `modified` | `dcterms:modified`; not earlier than `date` | `date` |
 | `last-modified-by` | `cp:lastModifiedBy` | none |
@@ -1163,6 +1167,10 @@ last-modified-by: Outside Counsel
 application: none
 ---
 ```
+
+Use a single nonempty line for each property. Word calls `description`
+Comments. Pull keeps the source values and reports changes made in Word
+as `PULL_DOCUMENT_PROPERTIES`. Edit the frontmatter to adopt those changes.
 
 The summary line names the dates it wrote. Without `date`, it says that both
 are the fixed 2006 default, for example `properties ok (created and modified
@@ -1228,6 +1236,10 @@ The Buyer may place orders. Each order is binding once accepted.
 - It may stand at block level or inline, anywhere text may: paragraphs,
   headings (beside a `{% #id %}` or a literal number), list items, table
   cells, footnotes, note-to-draft anchors and rationales.
+- Inside `{% table %}`, a line containing only ignorable markers can
+  stand between cells, on either side of a row separator, or beside the
+  opening or closing table tag on its own line. A matching pair on separate
+  lines may span rows. The cells keep their text and order.
 - The self-closing form `{% x-… /%}` renders nothing. Its attributes are not
   checked, beyond parsing as Markdoc.
 - The paired form `{% x-… %}…{% /x-… %}` renders what it holds as if the two
@@ -1621,8 +1633,12 @@ such as an unclosed tag, and headings below `###`.
   quote or table cell, but not inside `{% fill %}` or `{% literal %}`. Errors
   are `INVALID_FOOTNOTE`, `NESTED_FOOTNOTE`, `DUPLICATE_FOOTNOTE_ID`,
   `DUPLICATE_FOOTNOTE_REFERENCE`, `FOOTNOTE_REFERENCE_WITHOUT_BODY` and
-  `FOOTNOTE_BODY_WITHOUT_REFERENCE`, each with its line. Markdown `[^1]`
-  footnotes are not part of the grammar. A note's size, the space after it
+  `FOOTNOTE_BODY_WITHOUT_REFERENCE`, each with its line. You can also write `Delivery.[^1]`
+  and a separate definition line `[^1]: See Schedule A.` Labels accept ASCII
+  letters, digits, hyphens and underscores. Indent continuation lines by
+  four spaces and separate paragraphs with a blank line. Both forms can be
+  mixed. Escape the opening bracket as `\[^1]` for literal text. When pull
+  writes a source it uses the tag form and reports `MARKDOWN_FOOTNOTES_CONVERTED`. A note's size, the space after it
   and what follows its number are the style profile's
   [footnote format](#footnote-format), not the source's:
   `{% paragraph-layout %}` is not allowed in a footnote.
@@ -2364,7 +2380,12 @@ such as an unclosed tag, and headings below `###`.
   dirty, so Word opens the file without a prompt. The certificate records the
   cached numbers (`tableOfContentsPages`), and `pull` rebuilds with them;
   page numbers Word updated in the edited DOCX are not edits.
-- `{% page-break /%}` starts the next block on a new page.
+- `{% page-break /%}` starts the next block on a new page, including a table.
+  Consecutive breaks collapse to one (`DUPLICATE_PAGE_BREAK`). A section
+  already starts a new page, so a break immediately before it is dropped
+  (`PAGE_BREAK_BEFORE_SECTION`). A final break with no following block is
+  dropped (`DANGLING_PAGE_BREAK`). Both `create` and `validate --create` report
+  these adjustments as warnings at the break line.
 - `{% section %}` starts a next-page section. With no `footer` or
   `page-numbers` attribute, the section keeps the previous section's footer.
   `page-numbers=false` alone gives the section its own empty footer. The

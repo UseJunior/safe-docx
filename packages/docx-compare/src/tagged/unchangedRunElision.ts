@@ -1602,3 +1602,19 @@ export async function restoreElidedRuns(redline: Buffer, plan: ElisionPlan): Pro
   archive.setDocumentXml(result + xml.slice(at));
   return archive.save();
 }
+
+/** A marker stands for unchanged blocks without revisions, sections or nested stories. */
+export function restoredParagraphIndexes(plan: ElisionPlan, reduced: readonly string[]): number[] {
+  let offset = 0;
+  return reduced.map((text, index) => {
+    const ordinal = index + offset;
+    if (text.startsWith(MARKER_PREFIX) && text.endsWith(MARKER_SUFFIX)) {
+      const marker = Number(text.slice(MARKER_PREFIX.length, -MARKER_SUFFIX.length));
+      const fragment = plan.restore[marker]!;
+      offset += countWordprocessingParagraphs(
+        `${plan.restoreRoot}<w:body>${fragment}</w:body></w:document>`,
+      ) - 1;
+    }
+    return ordinal;
+  });
+}

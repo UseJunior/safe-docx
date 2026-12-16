@@ -447,6 +447,10 @@ const COMPATIBILITY_SETTINGS: ReadonlySet<string> = new Set(['doNotExpandShiftRe
 const META_PROPERTIES = {
   title: ['core', 'title'],
   author: ['core', 'creator'],
+  subject: ['core', 'subject'],
+  description: ['core', 'description'],
+  keywords: ['core', 'keywords'],
+  category: ['core', 'category'],
   createdIso: ['core', 'created'],
   modifiedIso: ['core', 'modified'],
   lastModifiedBy: ['core', 'lastModifiedBy'],

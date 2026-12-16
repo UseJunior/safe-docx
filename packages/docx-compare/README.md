@@ -26,13 +26,18 @@ The result holds `document` (the redline), `stats` (see Statistics),
 `diagnostics` (see Diagnostics), `unrepresentedChanges` (differences the
 redline does not track, when there are any) and `engine` (`'tagged-tree'`).
 
-Before a redline is returned, the package checks it with its own
-Accept/Reject implementation: Accept All must give the revised document and
-Reject All the original, compared on text, paragraph structure and
-properties, bookmarks, fields and formatting. A redline that fails is never
-returned; the call throws a `ComparisonProofFailure` (see Errors). The check
-uses this package's acceptor, not Word. Two kinds of difference fall outside
-it: those listed in `unrepresentedChanges`.
+Before returning a redline, the package projects Accept All and Reject All.
+Accept All must reproduce revised text, structure and formatting. Reject All
+must restore original text and structure. Both projections still undergo
+bookmark and field checks. The package uses its own acceptor for these checks.
+
+If only original formatting differs, the package returns the redline with
+one `unrepresentedChanges` entry per affected paragraph, regardless of count.
+Look for `scope: "formatting"`. Its `formatting` object gives the projection
+(`reject`), part path, optional text box index, original paragraph index and
+changed properties. Indexes start at zero. The MCP tool reports these in
+`unrepresented_changes` and `warnings`, with a WARNING in its success message.
+Unlocated failures and failed content checks still raise `ComparisonProofFailure`.
 
 ## Options
 

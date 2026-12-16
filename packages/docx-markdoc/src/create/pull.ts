@@ -1,3 +1,4 @@
+import { markdownFootnotes } from './markdown-footnotes.js';
 import { signatureBlockDocument } from './signature-boundaries.js';
 import { expandSignatureBlocks, restoreSignatureBlocks } from './signature-block.js';
 import Markdoc, { type Node as MarkdocNode } from '@markdoc/markdoc';
@@ -59,6 +60,7 @@ export type PullResult = {
    * reach the document, so `complete` does not depend on them.
    */
   ignorableTagsDropped: number;
+  markdownFootnotesConverted?: boolean;
   /**
    * Under smart quotes (#1801), how many straight quotes typed in Word the pulled source gains in `{% literal %}` tags
    * of their own, which keep them straight (the build would curl them). 0 when no pulled source is written. A notice, not a diagnostic: the
@@ -1529,7 +1531,8 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
   // emphasisFormats (#1801): new bold or italic text is written in {% b %} or {% i %} where `**` or `*` sets otherwise.
   const emphasisFormats = input.base.lowering.profile.emphasisFormats;
   const emphasisTags: EmphasisTags = { bold: emphasisFormats?.strong !== undefined, italic: emphasisFormats?.emphasis !== undefined, strongEmphasis: emphasisFormats?.strongEmphasis !== undefined };
-  const lineEndings = readLineEndings(input.source);
+  const expanded = markdownFootnotes(input.source, true).source;
+  const lineEndings = readLineEndings(expanded);
   // Pull plans on the source as create reads it: literal heading numbers (#1798) checked and removed, and the ids
   // they give written out, each on its own line, so line endings and source lines stay in step. A pulled source
   // therefore writes its headings without the numbers, which builds the same document. Ignorable x- tags (#1800) are
@@ -2061,7 +2064,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
     diagnostics.push({ code: 'PULL_DOCUMENT_SETTINGS', message: `the document's layout settings changed (${built.settings || 'defaults'} to ${edited.settings || 'defaults'}); create does not write them, so they are not carried` });
   }
   if (edited.properties !== built.properties) {
-    diagnostics.push({ code: 'PULL_DOCUMENT_PROPERTIES', message: `the document properties changed (${built.properties} to ${edited.properties}); create writes the title and author from the frontmatter, so edit them there` });
+    diagnostics.push({ code: 'PULL_DOCUMENT_PROPERTIES', message: `the document properties changed (${built.properties} to ${edited.properties}); edit title, author, subject, description, keywords or category in the frontmatter` });
   }
   if (edited.pageSetup.length !== built.pageSetup.length) {
     diagnostics.push({ code: 'PULL_SECTION_STRUCTURE', message: `the edited DOCX has ${edited.pageSetup.length} section(s), the build ${built.pageSetup.length}; pull does not add or remove {% section %} tags` });
@@ -2383,7 +2386,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
   }
   if (!differs) diagnostics.push(...structureDiagnostics(rebuiltDoc));
   if (differs && allApplied && diagnostics.length === 0) diagnostics.push({ code: 'PULL_REBUILD_DIFFERS', message: `${differs}; create --replace will not accept the rebuild over the edited DOCX` });
-  return { changes, diagnostics, pulledSource, complete: allApplied && diagnostics.length === 0 && differs === undefined, ignorableTagsDropped: ignorable.removed, straightQuotesKept: pulledSource === undefined ? 0 : straightQuotesKept };
+  return { changes, diagnostics, pulledSource, complete: allApplied && diagnostics.length === 0 && differs === undefined, ignorableTagsDropped: ignorable.removed, ...(expanded !== input.source ? { markdownFootnotesConverted: true } : {}), straightQuotesKept: pulledSource === undefined ? 0 : straightQuotesKept };
 }
 
 export { pairParagraphs, readLineEndings, slideCuts, spliceLineEndings, wordDiff, writeLineEndings };

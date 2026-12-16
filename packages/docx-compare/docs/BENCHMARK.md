@@ -134,3 +134,64 @@ On the two real documents the redline marks about seven times the minimal
 number of tokens. Which constructs account for the difference has not been
 broken down yet. The ratchet stops the ratios from getting worse; it does
 not drive them down.
+
+### Reproducing the original formatting refusal cohorts
+
+Use the [benchmark repository at 4383fbe4](https://github.com/jandira-tech/neurotic_docx_bench/tree/4383fbe412aaf18c930ca70e36db1796b498003e)
+and the [pinned fixtures at 984e64d8](https://huggingface.co/datasets/arthrod/neurotic_docx_bench-fixtures/tree/984e64d869803abea841e66364f7b82bb30b3a70).
+Check each input against the fixture SHA-256 manifest.
+
+- For the wider set, combine the 600 comparison keys in
+  `results/hub_redlines_0929_full/run/set-redline_600_pairs.csv`, the 800
+  keys in `word/pools/accept_reject_split.csv` and the 822 keys in the
+  `word_based`, `word_based_randomized` and `word_redlines_superdoc`
+  pools. Resolve the keys in `word/comparisons.csv` and deduplicate ordered
+  base and next document IDs. This gives 1,108 pairs.
+- For the ranked set, use the 688 scores and 75 failure keys on the
+  `script_redlines` row of run `01a005f7-6c58-71e3-a9ca-818c0d9cd7cc` in
+  `results/bench.jsonl`. Check the 40 holdout keys are absent. Match the
+  original comparison names after normalizing punctuation and case and
+  removing the redline suffix. For the seven unmatched names resolve both
+  original document names in `word/documents.csv`, excluding the separate
+  `nocomments` variants. Keep repeated pairs when counting the 763 entries.
+- Run the library with only `author: 'safe-docx'` specified. Count refusals,
+  successful comparisons and newly published comparisons that carry a
+  formatting warning separately. These are coverage measures. They do not
+  measure Word rendering quality.
+
+### Reject All formatting warnings (2026-12-14)
+
+The baseline was `c2d5d3a4` and the comparison candidate was `b8f2be62`.
+The cohorts overlap. Counts in the ranked row include repeated entries.
+
+| Cohort | Published before | Published after | Newly delivered with warnings | Newly blocked | Formatting check failures before → after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Wider (1,108) | 956 | 968 | 12 | 0 | 88 → 76 |
+| Ranked (763) | 684 | 692 | 8 | 0 | 53 → 45 |
+
+The 12 wider comparisons reported 21 affected locations. The eight ranked
+entries reported ten. A formatting check failure here includes mixed failures
+where a separate check also blocked publication. The wider cohort went from
+151 to 139 typed refusals plus one internal error on both versions. The
+ranked cohort went from 79 to 71 refusals. No remaining failure changed
+classification.
+
+Node 26.8.1 aborted during baseline JSON serialization for one wider pair
+(zero-based index 993, outside the ranked set). The isolated rerun with
+`--no-json-stringify-fast-path` returned `COMPARISON_INTERNAL_ERROR` on
+both versions. Neither version delivered a file for that pair.
+
+All 12 newly delivered wider redlines opened in Word for Mac without a
+repair or recovery prompt. Ten passed the independent final-package checks
+without a finding. Two results warrant separate reporting.
+
+- Both independent projectors saw a trailing empty paragraph after Reject
+  All on pair 652. The final paragraph mark resolves away, so the existing
+  terminal paragraph rule (#1027) admits this result. The strict package
+  comparison still records the extra blank paragraph.
+- The schema check flagged `w:rFonts` attributes `w:hint="cs"` and
+  `w:csTheme` on pair 824. Both diagnostics were present in the original
+  document. The output had no additional schema diagnostic.
+
+Pair indexes start at zero. Sort the union of wider comparison keys
+lexicographically and keep the first occurrence of each ordered pair. A clean Word open checks readability only.
