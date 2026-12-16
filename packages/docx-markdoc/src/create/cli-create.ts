@@ -330,6 +330,7 @@ export type PublishFileOps = {
   link: (from: string, to: string) => Promise<void>;
   rename: (from: string, to: string) => Promise<void>;
   unlink: (target: string) => Promise<void>;
+  exists?: (target: string) => Promise<boolean>;
 };
 const DEFAULT_FILE_OPS: PublishFileOps = { open, link, rename, unlink };
 
@@ -374,6 +375,11 @@ async function publish(
       const backup = path.join(backupDir, path.basename(target));
       await ops.rename(target, backup);
       backups.push({ target, backup });
+      // A writer can swap an output after preflight. Inspect the entry we
+      // actually moved before reading it or allowing staging cleanup to run.
+      if (await existingKind(backup) !== 'file') {
+        throw new DocxMarkdocError('CREATION_OUTPUT_NOT_FILE', `Refusing to replace non-file output ${target}.`);
+      }
       if (target === guard.target) {
         // Check the bytes actually moved aside, so an edit made after the
         // preflight check is caught too; a failure here restores everything.
@@ -401,19 +407,19 @@ async function publish(
       if (!current || current.dev !== dev || current.ino !== ino) continue;
       await ops.unlink(target).catch((unlinkError: Error) => problems.push(`could not remove ${target}: ${unlinkError.message}`));
     }
-    const unrestored: string[] = [];
     for (const { target, backup } of [...backups].reverse()) {
-      if (await exists(target)) {
-        unrestored.push(target);
-        problems.push(`${target} is occupied, so its original was not put back`);
-        continue;
+      try {
+        if (await (ops.exists ?? exists)(target)) {
+          problems.push(`${target} is occupied, so its original was not put back`);
+          continue;
+        }
+        await ops.rename(backup, target);
+      } catch (restoreError) {
+        // Even a failed destination lookup must preserve the original.
+        problems.push(`could not restore ${target}: ${restoreError instanceof Error ? restoreError.message : String(restoreError)}`);
       }
-      await ops.rename(backup, target).catch((restoreError: Error) => {
-        unrestored.push(target);
-        problems.push(`could not restore ${target}: ${restoreError.message}`);
-      });
     }
-    if (unrestored.length === 0 && problems.length === 0) throw error;
+    if (problems.length === 0) throw error;
     // Keep every original that was not restored: move the backups out of the staging directory.
     let keepStaging = false;
     let kept = recoveryDir;

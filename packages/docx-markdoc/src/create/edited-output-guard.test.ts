@@ -34,6 +34,51 @@ async function setup() {
 }
 
 describe('Traceability: create never silently replaces an edited DOCX', () => {
+  test('restores a directory swapped in for a stale PDF during a DOCX-only rebuild', async () => {
+    const { dir, source, out, snapshot } = await setup();
+    try {
+      const original = await snapshot();
+      const pdf = path.join(out, 'consent.pdf');
+      await writeFile(pdf, 'old PDF');
+      await writeFile(source, '# CONSENT\n\nRevised text.');
+      const swap = async (from: string, to: string) => {
+        if (from === pdf) {
+          await rename(pdf, path.join(dir, 'old.pdf'));
+          await mkdir(pdf);
+          await writeFile(path.join(pdf, 'keep.txt'), 'keep me');
+        }
+        await rename(from, to);
+      };
+      await expect(runCreateCommand([source, out, '--replace'], { fileOps: { rename: swap } }))
+        .rejects.toMatchObject({ code: 'CREATION_OUTPUT_NOT_FILE' });
+      expect(await readFile(path.join(pdf, 'keep.txt'), 'utf8')).toBe('keep me');
+      await rename(pdf, path.join(dir, 'restored'));
+      expect(await snapshot()).toEqual(original);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('keeps the original in recovery when the rollback destination cannot be inspected', async () => {
+    const { dir, source, out, docx, failure } = await setup();
+    try {
+      const original = await readFile(docx);
+      const error = await failure(runCreateCommand([source, out, '--replace'], { fileOps: {
+        link: async () => { throw new Error('publication failed'); },
+        exists: async (target) => {
+          if (target === docx) throw new Error('destination lookup failed');
+          return false;
+        },
+      } }));
+      expect(error).toMatchObject({ code: 'CREATION_PUBLISH_FAILED' });
+      expect(error?.message).toContain('destination lookup failed');
+      const recovery = (error as unknown as { details: { recoveryDir: string } }).details.recoveryDir;
+      expect(await readFile(path.join(recovery, 'consent.docx'))).toEqual(original);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   test.openspec('[SDX-MDOC-CREATE-14] --replace rebuilds only the DOCX the last build certified')(
     'Scenario: --replace rebuilds only the DOCX the last build certified',
     async () => {
