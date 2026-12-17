@@ -1,9 +1,9 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, vi } from 'vitest';
 import { itAllure as it } from '../../docx-core/src/testing/allure-test.js';
-import { buildSyntheticDocx } from '@usejunior/docx-core';
+import { buildSyntheticDocx, DocxDocument } from '@usejunior/docx-core';
 import { importDocxToMarkdoc } from './import.js';
 import { requireMarkdoc } from './markdoc.js';
-import { compileMarkdoc } from './compile.js';
+import { compileMarkdoc, validateMarkdocAgainstSource } from './compile.js';
 import { exportEditPairs } from './export.js';
 
 async function fixture() {
@@ -35,4 +35,20 @@ describe('authored before-state verification', () => {
       expect(exportEditPairs(result.ir)[0]!.before).toBe('Original provision.');
     }
   });
+});
+
+it('validates every scaffold entry using a single source-local index', async () => {
+  const input = await buildSyntheticDocx({ paragraphs: ['First', 'Second', 'Third'] });
+  const { anchoredSource, markdoc } = await importDocxToMarkdoc(input);
+  const build = vi.spyOn(DocxDocument.prototype, 'buildParagraphBookmarkIndex');
+  const lookup = vi.spyOn(DocxDocument.prototype, 'getParagraphElementById');
+  try {
+    const { ir } = await validateMarkdocAgainstSource(anchoredSource, markdoc);
+    expect(ir.scaffold).toHaveLength(3);
+    expect(build).toHaveBeenCalledTimes(1);
+    expect(lookup).not.toHaveBeenCalled();
+  } finally {
+    build.mockRestore();
+    lookup.mockRestore();
+  }
 });
