@@ -98,7 +98,6 @@ describe('resolveLocator — primary resolution', () => {
         const loc: Locator = { primary: { kind: 'regex', pattern: '\\[Z\\]' } };
         expect(resolveLocator(view, loc)).toEqual(resolveLocator(view, loc));
       }
-      void when;
     },
   );
 });
@@ -147,7 +146,6 @@ describe('resolveLocator — step kinds', () => {
         const bad = { primary: { kind: 'section', headingText: 'X' } } as unknown as Locator;
         expect(() => resolveLocator([makeNode({ clean_text: 'x' })], bad)).toThrow(/primary/i);
       }
-      void when;
     },
   );
 

@@ -70,6 +70,5 @@ describe('free buildDocumentView', () => {
       const project = (ns: typeof freeNodes) => ns.map((n) => ({ id: n.id, clean_text: n.clean_text, raw_text: n.raw_text }));
       expect(project(freeNodes)).toEqual(project(methodNodes));
     }
-    void when;
   });
 });
