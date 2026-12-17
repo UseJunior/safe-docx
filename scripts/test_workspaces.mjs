@@ -27,10 +27,14 @@ const ordinaryFilters = {
     '--testNamePattern', '^(?!.*ILPA corpus inplace results are stable across runs)',
   ],
   '@usejunior/docx-markdoc': [
-    '--testNamePattern', '^(?!.*(?:real LibreOffice|LibreOffice and Poppler))',
+    '--testNamePattern', '^(?!.*(?:real LibreOffice|LibreOffice and Poppler|rendered:))',
+  ],
+  '@usejunior/docx-render-verifier': [
+    '--testNamePattern', '^(?!.*renderer verifier real LibreOffice)',
   ],
   '@usejunior/odf-core': [
     '--exclude', 'src/**/lo_*.test.ts',
+    '--testNamePattern', '^(?!.*saved .odt opens in LibreOffice)',
   ],
 };
 

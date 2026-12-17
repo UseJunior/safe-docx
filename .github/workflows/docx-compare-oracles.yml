@@ -115,6 +115,9 @@ jobs:
       - name: ODF reader tests
         run: npm run test:run -w @usejunior/odf-core
 
+      - name: Release renderer tests
+        run: npm run test:run -w @usejunior/docx-render-verifier
+
       - name: Real corpus with LibreOffice Accept/Reject
         env:
           SAFE_DOCX_REAL_CORPUS_DIR: ${{ runner.temp }}/open-agreements-cache
