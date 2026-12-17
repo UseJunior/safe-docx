@@ -3,6 +3,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const root = new URL('../', import.meta.url);
+const npmEntry = process.env.npm_execpath;
 const packages = new URL('packages/', root);
 const workspaces = new Map();
 for (const entry of readdirSync(packages, { withFileTypes: true })) {
@@ -32,7 +33,8 @@ for (const name of order) {
   const { scripts } = workspaces.get(name);
   const script = scripts?.['build:workspace'] ? 'build:workspace' : 'build';
   if (!scripts?.[script]) continue;
-  const result = spawnSync('npm', ['run', script, '--workspace', name], {
+  const args = ['run', script, '--workspace', name];
+  const result = spawnSync(npmEntry ? process.execPath : 'npm', npmEntry ? [npmEntry, ...args] : args, {
     cwd: fileURLToPath(root),
     stdio: 'inherit',
   });

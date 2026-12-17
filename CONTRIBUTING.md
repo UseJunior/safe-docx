@@ -174,8 +174,11 @@ npm run test:run
 ```
 
 For a fast check of archive safety, paragraph formatting and comparison
-replay, run `npm run test:quick`. Use `npm run test:full` for the complete
-workspace suite.
+replay, run `npm run test:quick`. Use `npm run test:run` for routine local testing.
+`npm run test:full` adds production coverage, emitted schema validation, the
+pinned real-document corpus, and optional checks for installed readers. The
+[reader oracle workflow](.github/workflows/docx-compare-oracles.yml) requires
+LibreOffice for its comparison checks.
 
 Run one package while iterating:
 

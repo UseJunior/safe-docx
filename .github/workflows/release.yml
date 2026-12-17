@@ -160,22 +160,17 @@ jobs:
             sudo apt-get install -y --no-install-recommends libxml2-utils
           fi
 
-      - name: Test workspaces
-        run: npm run test
+      - name: Restore comparison corpus cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/open-agreements-cache
+          key: real-comparison-corpus-${{ hashFiles('packages/docx-compare/src/integration/real-corpus-manifest.json', 'packages/docx-compare/src/integration/real-corpus-pairs-manifest.json') }}
+          restore-keys: real-comparison-corpus-
 
-      - name: Package-level smoke tests
-        run: |
-          npm run test:run -w @usejunior/docx-core
-          npm run test:run -w @usejunior/docx-compare
-          npm run test:run -w @usejunior/docx-markdoc
-          npm run test:run -w @usejunior/docx-mcp
-          npm run test:run -w @usejunior/safe-docx
-          npm run test:run -w @usejunior/safedocx-mcpb
-
-      - name: Package coverage ratchet
-        run: |
-          npm run test:coverage:packages
-          npm run coverage:packages:check
+      - name: Run comprehensive workspace and corpus checks
+        env:
+          SAFE_DOCX_REAL_CORPUS_DIR: ${{ runner.temp }}/open-agreements-cache
+        run: npm run test:full -- --built
 
       - name: Validate conformance evidence
         run: npm run check:conformance-evidence

@@ -20,8 +20,10 @@
     "docs:generate:tools": "node --import tsx scripts/generate_tool_reference.ts",
     "test:conformance": "vitest run src/conformance/harness.test.ts",
     "test": "npm run build -w @usejunior/docx-core && npm run build -w @usejunior/docx-compare && npm run build -w @usejunior/odf-core --if-present && node ../../node_modules/vitest/vitest.mjs",
-    "test:run": "npm run build -w @usejunior/docx-core && npm run build -w @usejunior/docx-compare && npm run build -w @usejunior/odf-core --if-present && node ../../node_modules/vitest/vitest.mjs run",
-    "test:coverage": "npm run build -w @usejunior/docx-core && npm run build -w @usejunior/docx-compare && npm run build -w @usejunior/odf-core --if-present && node ../../node_modules/vitest/vitest.mjs run --coverage --coverage.reporter=text-summary --coverage.reporter=json-summary --coverage.reporter=lcov",
+    "test:run": "npm run build -w @usejunior/docx-core && npm run build -w @usejunior/docx-compare && npm run build -w @usejunior/odf-core --if-present && npm run test:built --",
+    "test:built": "node ../../node_modules/vitest/vitest.mjs run",
+    "test:coverage:built": "node ../../node_modules/vitest/vitest.mjs run --coverage --coverage.reporter=text-summary --coverage.reporter=json-summary --coverage.reporter=lcov",
+    "test:coverage": "npm run build -w @usejunior/docx-core && npm run build -w @usejunior/docx-compare && npm run build -w @usejunior/odf-core --if-present && npm run test:coverage:built --",
     "prepack": "npm run build",
     "lint": "tsc --noEmit --pretty false"
   },
