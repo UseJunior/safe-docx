@@ -67,6 +67,7 @@ import type {
   ValidationIssue,
   VerificationCertificate,
 } from './types.js';
+import { indexSourceEdits } from './source-edits.js';
 
 const FORMATTING_DIAGNOSTIC_LIMIT = 8;
 
@@ -1994,9 +1995,7 @@ function validateAgainstSource(ir: MarkdocEditIR, source: DocxDocument): { unsup
   if (nodes.length !== ir.source.paragraphs || ir.scaffold.length !== nodes.length) {
     throw new DocxMarkdocError('SCAFFOLD_DRIFT', `Expected ${nodes.length} source paragraphs, found ${ir.scaffold.length}.`);
   }
-  const replacements = new Map(bodyOperations
-    .filter((operation) => operation.kind === 'replace-source' || operation.kind === 'delete-source')
-    .map((operation) => [sourceOperationId(operation), operation]));
+  const editById = indexSourceEdits(bodyOperations);
   const unsupported = new Set<string>();
   const nodeById = new Map(nodes.map((node) => [node.id, node]));
   const cellForId = (id: string): Element | undefined => nearestTableCell(source.getParagraphElementById(id));
@@ -2010,7 +2009,8 @@ function validateAgainstSource(ir: MarkdocEditIR, source: DocxDocument): { unsup
     if (!contentFingerprintMatches(sourceText, projected.fingerprint)) {
       throw new DocxMarkdocError('FINGERPRINT_DRIFT', `Paragraph ${node.id} fingerprint does not match source.`);
     }
-    const replacement = replacements.get(node.id);
+    const edit = editById.get(node.id);
+    const replacement = edit?.kind === 'replace-source' || edit?.kind === 'delete-source' ? edit : undefined;
     // Only legacy source-only syntax omits the before state. A change block's
     // authored before text is evidence to verify, never a placeholder to replace.
     if (projected.originalTextFromSource && replacement?.originalTextFromSource) {
@@ -2022,7 +2022,7 @@ function validateAgainstSource(ir: MarkdocEditIR, source: DocxDocument): { unsup
     if (projected.originalText !== sourceText || (replacement && replacement.originalText !== sourceText)) {
       throw new DocxMarkdocError('SOURCE_TEXT_DRIFT', `Paragraph ${node.id} original projection does not match source.`);
     }
-    validateParagraphCrossReferences(source, node.id, projected, replacement ?? bodyOperations.find((operation) => sourceOperationId(operation) === node.id), bookmarks);
+    validateParagraphCrossReferences(source, node.id, projected, edit, bookmarks);
     if (node.table_context) unsupported.add('table-grid-operations');
     if (node.footnote_refs?.length) unsupported.add('footnotes');
     if (node.comments?.length) unsupported.add('comments');
