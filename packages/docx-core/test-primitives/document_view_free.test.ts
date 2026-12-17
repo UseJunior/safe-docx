@@ -3,7 +3,8 @@ import { testAllure, type AllureBddContext } from './helpers/allure-test.js';
 import { parseXml } from '../src/primitives/xml.js';
 import { OOXML } from '../src/primitives/namespaces.js';
 import { insertParagraphBookmarks } from '../src/primitives/bookmarks.js';
-import { buildDocumentView } from '../src/primitives/document_view.js';
+import { buildDocumentView, collectViewParagraphs } from '../src/primitives/document_view.js';
+import { buildDocxFromBodyXml } from '../src/testing/ooxml-fixtures.js';
 import { DocxDocument } from '../src/primitives/document.js';
 import { createZipBuffer } from '../src/primitives/zip.js';
 
@@ -42,6 +43,51 @@ async function makeDocxBuffer(bodyXml: string): Promise<Buffer> {
 }
 
 describe('free buildDocumentView', () => {
+  test('bookmarked paragraphs keep their elements and outer cell positions across a nested table', async ({ given, when, then }: AllureBddContext) => {
+    const body = await given('a mix of bookmarked and unbookmarked paragraphs in document order', () => {
+      const marked = (id: number) =>
+        `<w:bookmarkStart w:id="${id}" w:name="_bk_${id}"/>` +
+        `<w:p><w:r><w:t>Text ${id}</w:t></w:r></w:p><w:bookmarkEnd w:id="${id}"/>`;
+      return [
+        marked(1),
+        '<w:tbl><w:tr><w:tc><w:p/>',
+        `<w:tbl><w:tr><w:tc>${marked(2)}</w:tc></w:tr></w:tbl>`,
+        marked(3),
+        '</w:tc></w:tr></w:tbl>',
+        marked(4),
+      ].join('');
+    });
+    const documentXml = makeDocXml(body);
+    const paragraphs = documentXml.getElementsByTagNameNS(OOXML.W_NS, 'p');
+    const records = await when('the view collects the bookmarked paragraphs', () => collectViewParagraphs(documentXml));
+    await then('the unmarked paragraph counts toward the cell position but has no view record', () => {
+      expect(records.map(record => record.id)).toEqual(['_bk_1', '_bk_2', '_bk_3', '_bk_4']);
+      expect(records[0]!.p).toBe(paragraphs.item(0));
+      expect(records[1]!.p).toBe(paragraphs.item(2));
+      expect(records[2]!.p).toBe(paragraphs.item(3));
+      expect(records[3]!.p).toBe(paragraphs.item(4));
+      expect(records[0]).not.toHaveProperty('tableContext');
+      expect(records[3]).not.toHaveProperty('tableContext');
+      const cell = { table_index: 0, row_index: 0, col_index: 0, cell_para_count: 3 };
+      expect(records[1]!.tableContext).toMatchObject({ ...cell, para_in_cell: 1 });
+      expect(records[2]!.tableContext).toMatchObject({ ...cell, para_in_cell: 2 });
+    });
+    await then('both builders agree with formatting on and off', async () => {
+      const doc = await DocxDocument.load(await buildDocxFromBodyXml(body));
+      for (const showFormatting of [false, true]) {
+        const free = buildDocumentView({ documentXml, stylesXml: null, numberingXml: null, opts: { show_formatting: showFormatting } });
+        expect(doc.buildDocumentView({ showFormatting })).toEqual(free);
+      }
+    });
+  });
+
+  test('the view is empty without a body or canonical bookmarks', async ({ then }: AllureBddContext) => {
+    await then('both inputs yield an empty collection', () => {
+      expect(collectViewParagraphs(parseXml(`<w:document xmlns:w="${OOXML.W_NS}"/>`))).toEqual([]);
+      expect(collectViewParagraphs(makeDocXml(BODY))).toEqual([]);
+    });
+  });
+
   test.openspec('free function returns populated nodes')('Scenario: free function returns populated nodes', async ({ given, when, then }: AllureBddContext) => {
     let nodes: ReturnType<typeof buildDocumentView>['nodes'] = [];
     await given('a parsed document with inserted paragraph bookmarks', async () => {
