@@ -1,4 +1,4 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, vi } from 'vitest';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { itAllure } from '../../docx-core/src/testing/allure-test.js';
@@ -13,6 +13,32 @@ import { inspectMarkdocSource } from './inspect.js';
 import { parseMarkdoc, requireMarkdoc } from './markdoc.js';
 
 const tableEditTest = itAllure.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.4.38' });
+
+itAllure('inspection indexes only multi-record reads and preserves document order', async () => {
+  const { anchoredSource } = await importDocxToMarkdoc(await buildSyntheticDocx({ paragraphs: ['A', 'B', 'C'] }));
+  const build = vi.spyOn(DocxDocument.prototype, 'buildParagraphBookmarkIndex');
+  const lookup = vi.spyOn(DocxDocument.prototype, 'getParagraphElementById');
+  try {
+    const all = await inspectMarkdocSource(anchoredSource);
+    expect(all.map(record => record.text)).toEqual(['A', 'B', 'C']);
+    const first = all[0]!;
+    const last = all[2]!;
+    const select = (paragraphIds: string[]) => inspectMarkdocSource(anchoredSource, { paragraphIds });
+    expect(await select([last.id, first.id])).toEqual([first, last]);
+    expect(build).toHaveBeenCalledTimes(2);
+    expect(lookup).not.toHaveBeenCalled();
+    expect(await select([])).toEqual([]);
+    expect(await select([last.id, last.id])).toEqual([last]);
+    expect(build).toHaveBeenCalledTimes(2);
+    expect(lookup).toHaveBeenCalledTimes(1);
+    await expect(select([first.id, '_bk_missing'])).rejects.toMatchObject({
+      code: 'UNKNOWN_INSPECTION_ANCHOR', message: 'Unknown paragraph IDs: _bk_missing',
+    });
+  } finally {
+    build.mockRestore();
+    lookup.mockRestore();
+  }
+});
 
 function withBeforeAfterEdit(markdoc: string): string {
   const opening = /\{% para ([^\n]+) %\}\nThe Old Name\./;
