@@ -2,27 +2,17 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { childElements } from '../primitives/dom-helpers.js';
 import { parseNumberingXml, renderReferenceNumber } from '../primitives/numbering.js';
 import { parseXml } from '../primitives/xml.js';
 import { readZipText } from '../primitives/zip.js';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { refFieldInstruction } from '../testing/ooxml-fixtures.js';
 import { BookmarkNameError, bookmarkNameForSlug, bookmarkNamesForSlugs, isWordBookmarkName } from './bookmark-names.js';
 import { generateDocx } from './compile.js';
 import { GenerationSpecError } from './errors.js';
 import { checkGeneratedPackage } from './structural-checks.js';
 import type { BlockSpec, DocumentSpec, InlineSpec, NumberingSpec, ParagraphSpec, StyleSpec } from './types.js';
-
-const TEST_FEATURE = 'add-generated-cross-references';
-const test = testAllure.epic('Document Generation').withLabels({ feature: TEST_FEATURE });
-const bookmarkConforming = test
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.6.2' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.6.1' });
-const refConforming = test
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.5.51' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.18' });
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const EVIDENCE_PATH = path.resolve(__dirname, '../../../../scripts/oracle/word/evidence/issue-1236-word-16.114.json');
@@ -116,24 +106,21 @@ async function specError(spec: DocumentSpec): Promise<GenerationSpecError> {
 }
 
 describe('Traceability: generated cross-references', () => {
-  bookmarkConforming.openspec('[SDX-GEN-122] bookmarked paragraphs wrap their content in a bookmark with an annotation id of its own')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.1
+  test(
     'Scenario: bookmarked paragraphs wrap their content in a bookmark with an annotation id of its own',
-    async ({ given, when, then, and, attachPrettyJson }: AllureBddContext) => {
+    async () => {
       let spec!: DocumentSpec;
       let buffer!: Buffer;
-      await given('a numbered heading with a drafting note and a bookmark, a bookmarked table-cell paragraph and an empty bookmarked list item', async () => {
-        spec = doc([
-          para([text('Commented heading.')], { styleId: 'Heading2', bookmark: 'commented', note: { text: 'Check this.' } }),
-          para([text('Plain commented paragraph.')], { note: { text: 'And this.' } }),
-          { kind: 'table', columnWidthsTwips: [4000], rows: [{ cells: [{ blocks: [item(2, 'in a cell', { bookmark: 'in_cell' })] }] }] },
-          para([], { list: { numId: 'legal', ilvl: 2 }, bookmark: 'Empty_Item' }),
-        ]);
-        await attachPrettyJson('spec', spec);
-      });
-      await when('it is generated', async () => {
-        buffer = await generateDocx(spec);
-      });
-      await then('each bookmark starts after the paragraph properties and ends after the content, around the comment range', async () => {
+      spec = doc([
+        para([text('Commented heading.')], { styleId: 'Heading2', bookmark: 'commented', note: { text: 'Check this.' } }),
+        para([text('Plain commented paragraph.')], { note: { text: 'And this.' } }),
+        { kind: 'table', columnWidthsTwips: [4000], rows: [{ cells: [{ blocks: [item(2, 'in a cell', { bookmark: 'in_cell' })] }] }] },
+        para([], { list: { numId: 'legal', ilvl: 2 }, bookmark: 'Empty_Item' }),
+      ]);
+      buffer = await generateDocx(spec);
+      {
         const { document } = await parts(buffer);
         const first = document.getElementsByTagName('w:p').item(0)!;
         expect(childElements(first).map((child) => child.localName)).toEqual([
@@ -145,8 +132,8 @@ describe('Traceability: generated cross-references', () => {
         expect(starts.map((start) => start.getAttribute('w:name'))).toEqual(['commented', 'in_cell', 'Empty_Item']);
         const ends = Array.from(document.getElementsByTagName('w:bookmarkEnd'));
         expect(ends.map((end) => end.getAttribute('w:id'))).toEqual(starts.map((start) => start.getAttribute('w:id')));
-      });
-      await and('bookmark and comment ids come from one sequence, so none repeats', async () => {
+      }
+      {
         const { document } = await parts(buffer);
         const ids = [
           ...Array.from(document.getElementsByTagName('w:bookmarkStart')),
@@ -156,38 +143,33 @@ describe('Traceability: generated cross-references', () => {
         expect([...ids].sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5]);
         const comments = parseXml((await readZipText(buffer, 'word/comments.xml'))!);
         expect(Array.from(comments.getElementsByTagName('w:comment')).map((c) => c.getAttribute('w:id'))).toEqual(['1', '3']);
-      });
-      await and('the package passes the structural check, including bookmark pairing, and regenerates byte for byte', async () => {
-        expect((await checkGeneratedPackage(buffer)).issues).toEqual([]);
-        expect(Buffer.compare(buffer, await generateDocx(spec))).toBe(0);
-      });
-      await and('a spec without bookmarks keeps its comment ids and writes no bookmark', async () => {
+      }
+      expect((await checkGeneratedPackage(buffer)).issues).toEqual([]);
+      expect(Buffer.compare(buffer, await generateDocx(spec))).toBe(0);
+      {
         const plain = doc([para([text('One.')], { note: { text: 'n1' } }), para([text('Two.')], { note: { text: 'n2' } })]);
         const { document } = await parts(await generateDocx(plain));
         expect(document.getElementsByTagName('w:bookmarkStart').length).toBe(0);
         expect(Array.from(document.getElementsByTagName('w:commentRangeStart')).map((el) => el.getAttribute('w:id'))).toEqual(['1', '2']);
-      });
+      }
     },
   );
 
-  refConforming.openspec('[SDX-GEN-123] cross-references emit REF fields whose cached result is the target number')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  test(
     'Scenario: cross-references emit REF fields whose cached result is the target number',
-    async ({ given, when, then, and, attachPrettyJson }: AllureBddContext) => {
+    async () => {
       let spec!: DocumentSpec;
       let buffer!: Buffer;
-      await given('references before and after their targets, formatted, with both number forms, in a table cell and in a footnote', async () => {
-        spec = agreement([
-          para([text('See '), ref('adjustment_clause_b'), text(' and '), ref('adjustment_clause_b', { number: 'paragraph', bold: true }), text('.')]),
-          { kind: 'table', columnWidthsTwips: [4000], rows: [{ cells: [{ blocks: [para([ref('purchase_price_adjustment')])] }] }] },
-          para([text('Noted'), { kind: 'footnote', blocks: [para([text('As in '), ref('adjustment_clause_b_i'), text('.')])] }]),
-        ]);
-        spec.sections[0]!.blocks.push(para([text('Back to '), ref('purchase_and_sale', { number: 'fullContext' }), text(' and '), ref('defined_terms', { number: 'paragraph' })]));
-        await attachPrettyJson('spec', spec);
-      });
-      await when('it is generated', async () => {
-        buffer = await generateDocx(spec);
-      });
-      await then('each reference is a five-run REF field naming its bookmark with \\w or \\n and \\h', async () => {
+      spec = agreement([
+        para([text('See '), ref('adjustment_clause_b'), text(' and '), ref('adjustment_clause_b', { number: 'paragraph', bold: true }), text('.')]),
+        { kind: 'table', columnWidthsTwips: [4000], rows: [{ cells: [{ blocks: [para([ref('purchase_price_adjustment')])] }] }] },
+        para([text('Noted'), { kind: 'footnote', blocks: [para([text('As in '), ref('adjustment_clause_b_i'), text('.')])] }]),
+      ]);
+      spec.sections[0]!.blocks.push(para([text('Back to '), ref('purchase_and_sale', { number: 'fullContext' }), text(' and '), ref('defined_terms', { number: 'paragraph' })]));
+      buffer = await generateDocx(spec);
+      {
         const { document, footnotes } = await parts(buffer);
         const fields = [...readFields(document), ...readFields(footnotes!)];
         expect(fields.map((field) => field.instruction)).toEqual([
@@ -199,50 +181,45 @@ describe('Traceability: generated cross-references', () => {
           refFieldInstruction('adjustment_clause_b_i', 'w'),
         ]);
         for (const field of fields) expect(field.runs).toHaveLength(5);
-      });
-      await and('each cached result is the number Word shows after updating fields', async () => {
+      }
+      {
         const { document, footnotes } = await parts(buffer);
         expect([...readFields(document), ...readFields(footnotes!)].map((field) => field.result)).toEqual([
           'Section 2.02(b)', '(b)', 'Section 2.02', 'ARTICLE II', 'Section 1.01', 'Section 2.02(b)(i)',
         ]);
-      });
-      await and('every run of a formatted reference carries its formatting', async () => {
+      }
+      {
         const { document } = await parts(buffer);
         const bold = readFields(document)[1]!;
         for (const run of bold.runs) expect(run.getElementsByTagName('w:b').length).toBe(1);
-      });
-      await and('the package passes the structural check and regenerates byte for byte', async () => {
-        expect((await checkGeneratedPackage(buffer)).issues).toEqual([]);
-        expect(Buffer.compare(buffer, await generateDocx(spec))).toBe(0);
-      });
+      }
+      expect((await checkGeneratedPackage(buffer)).issues).toEqual([]);
+      expect(Buffer.compare(buffer, await generateDocx(spec))).toBe(0);
     },
   );
 
-  refConforming.openspec('[SDX-GEN-124] cached results equal Word results for every recorded numbering shape')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  test(
     'Scenario: cached results equal Word results for every recorded numbering shape',
-    async ({ given, when, then, and, attachPrettyJson }: AllureBddContext) => {
+    async () => {
       let evidence!: Evidence;
       let fields!: ReadField[];
-      await given('the spec and Word 16.114 after-update results recorded in the #1236 oracle evidence', async () => {
-        evidence = JSON.parse(readFileSync(EVIDENCE_PATH, 'utf8')) as Evidence;
-        expect(evidence.references.length).toBeGreaterThan(90);
-        await attachPrettyJson('references', evidence.references);
-      });
-      await when('the recorded spec is generated again', async () => {
+      evidence = JSON.parse(readFileSync(EVIDENCE_PATH, 'utf8')) as Evidence;
+      expect(evidence.references.length).toBeGreaterThan(90);
+      {
         const buffer = await generateDocx(evidence.spec);
         const { document, footnotes } = await parts(buffer);
         fields = [...readFields(document), ...readFields(footnotes!)];
-      });
-      await then('every field has the recorded instruction and a cached result equal to what Word showed', async () => {
-        expect(fields.map((field) => field.instruction)).toEqual(evidence.references.map((reference) => reference.instruction));
-        expect(fields.map((field) => field.result)).toEqual(evidence.references.map((reference) => reference.word));
-      });
-      await and('the instructions are the ones Word itself writes for a hyperlinked full-context or no-context cross-reference', async () => {
+      }
+      expect(fields.map((field) => field.instruction)).toEqual(evidence.references.map((reference) => reference.instruction));
+      expect(fields.map((field) => field.result)).toEqual(evidence.references.map((reference) => reference.word));
+      {
         for (const instruction of evidence.wordNativeCrossReferenceInstructions) {
           expect(fields.map((field) => field.instruction)).toContain(instruction);
         }
-      });
-      await and('letter numbers past z repeat the letter (aa, bb, zz, aaa), as Word shows them', async () => {
+      }
+      {
         const { numbering, references } = evidence.alphabeticPastZ;
         const marks = [26, 27, 28, 52, 53];
         const blocks: BlockSpec[] = [];
@@ -258,8 +235,8 @@ describe('Traceability: generated cross-references', () => {
         const generated = readFields(document).map((field) => ({ instruction: field.instruction, word: field.result }));
         expect(generated).toEqual(references);
         expect(generated.map((field) => field.word)).toContain('1(bb)');
-      });
-      await and('targets after skipped levels carry Word\'s results, ancestors at their start values (#1254 evidence)', async () => {
+      }
+      {
         const { fixtures } = JSON.parse(readFileSync(START_VALUE_EVIDENCE_PATH, 'utf8')) as StartValueEvidence;
         for (const name of ['legal_orphan_clause', 'legal_section_first', 'legal_l3_after_section', 'legal_l3_first']) {
           const { paragraphs } = fixtures[name]!;
@@ -268,8 +245,8 @@ describe('Traceability: generated cross-references', () => {
           const { document } = await parts(await generateDocx(doc([...blocks, para(runs)])));
           expect(readFields(document).map((field) => field.result), name).toEqual(paragraphs.flatMap((p) => [p.word.fullContext, p.word.paragraph]));
         }
-      });
-      await and('a full-context number passes over a silent parent level: deep2 reads "(a)" in both forms, as Word shows it', async () => {
+      }
+      {
         const { numbering: deep, references } = evidence.deeperLevelPlaceholders;
         const { document } = await parts(await generateDocx(doc([
           para([text('zero')], { list: { numId: 'deep', ilvl: 0 } }),
@@ -279,15 +256,14 @@ describe('Traceability: generated cross-references', () => {
         ], { numbering: [LEGAL, deep] })));
         const generated = readFields(document).map((field) => ({ instruction: field.instruction, word: field.result }));
         expect(generated).toEqual(references.filter((reference) => reference.instruction.includes('deep2')));
-      });
+      }
     },
   );
 
-  test.openspec('[SDX-GEN-125] invalid bookmarks and cross-references are rejected')(
+  test(
     'Scenario: invalid bookmarks and cross-references are rejected',
-    async ({ given, then, and }: AllureBddContext) => {
-      await given('specs that misuse bookmarks or cross-references', async () => {});
-      await then('bookmark names outside Word\'s dialog rules, repeated names and bookmarks outside the body fail at the bookmark', async () => {
+    async () => {
+      {
         for (const name of ['_hidden', '1st', 'has-hyphen', 'has space', 'a'.repeat(41), '']) {
           const error = await specError(doc([item(2, 'x', { bookmark: name })]));
           expect(error.path).toBe('/sections/0/blocks/0/bookmark');
@@ -300,8 +276,8 @@ describe('Traceability: generated cross-references', () => {
         const header = doc([item(2, 'x')]);
         header.sections[0]!.headers = { default: { blocks: [para([text('h')], { bookmark: 'head' })] } };
         expect((await specError(header)).path).toBe('/sections/0/headers/default/blocks/0/bookmark');
-      });
-      await and('a reference to an undeclared bookmark, in a footer, with an unknown number form or without a name fails at the reference', async () => {
+      }
+      {
         const dangling = await specError(doc([item(2, 'x', { bookmark: 'target' }), para([ref('Target')])]));
         expect(dangling.code).toBe('dangling_bookmark_reference');
         expect(dangling.path).toBe('/sections/0/blocks/1/runs/0/bookmark');
@@ -311,8 +287,8 @@ describe('Traceability: generated cross-references', () => {
         const unknownForm = await specError(doc([item(2, 'x', { bookmark: 'target' }), para([ref('target', { number: 'page' as never })])]));
         expect(unknownForm.path).toBe('/sections/0/blocks/1/runs/0/number');
         expect((await specError(doc([para([ref('' as string)])]))).path).toBe('/sections/0/blocks/0/runs/0/bookmark');
-      });
-      await and('a target without a list number, whose own level text names a deeper level or no level, or that renders empty fails at its bookmark', async () => {
+      }
+      {
         const unnumbered = await specError(doc([para([text('Plain.')], { bookmark: 'plain' }), para([ref('plain')])]));
         expect(unnumbered.path).toBe('/sections/0/blocks/0/bookmark');
         expect(unnumbered.message).toMatch(/without a list number/);
@@ -335,15 +311,14 @@ describe('Traceability: generated cross-references', () => {
         const silent: NumberingSpec = { numId: 'silent', levels: [{ ilvl: 0, numFmt: 'none', lvlText: '%1' }] };
         const empty = await specError(doc([para([text('x')], { list: { numId: 'silent', ilvl: 0 }, bookmark: 'silent' }), para([ref('silent')])], { numbering: [LEGAL, silent] }));
         expect(empty.message).toMatch(/renders as empty text/);
-      });
+      }
     },
   );
 
-  test.openspec('[SDX-GEN-126] kebab-case ids map to Word bookmark names and colliding ids fail')(
+  test(
     'Scenario: kebab-case ids map to Word bookmark names and colliding ids fail',
-    async ({ given, then, and }: AllureBddContext) => {
-      await given('ids short and long', async () => {});
-      await then('hyphens become underscores and a long id keeps 31 characters plus an 8-digit hash', async () => {
+    async () => {
+      {
         expect(bookmarkNameForSlug('purchase-price-adjustment')).toBe('purchase_price_adjustment');
         const long = 'indemnification-escrow-release-mechanics-and-conditions';
         const name = bookmarkNameForSlug(long);
@@ -353,13 +328,13 @@ describe('Traceability: generated cross-references', () => {
         expect(bookmarkNameForSlug(long)).toBe(name);
         expect(bookmarkNameForSlug('a'.repeat(40))).toBe('a'.repeat(40));
         expect(bookmarkNameForSlug('b'.repeat(30) + '--' + 'c'.repeat(20))).toMatch(new RegExp(`^${'b'.repeat(30)}_[0-9a-f]{8}$`));
-      });
-      await and('an id that cannot become a visible bookmark name is refused', async () => {
+      }
+      {
         for (const slug of ['-lead', '_hidden', '9lives', 'with space', '']) {
           expect(() => bookmarkNameForSlug(slug)).toThrow(BookmarkNameError);
         }
-      });
-      await and('ids that map to one name, regardless of case, fail with both ids named', async () => {
+      }
+      {
         expect([...bookmarkNamesForSlugs(['closing', 'closing-deliveries', 'closing']).entries()]).toEqual([
           ['closing', 'closing'],
           ['closing-deliveries', 'closing_deliveries'],
@@ -375,12 +350,12 @@ describe('Traceability: generated cross-references', () => {
           expect((caught as BookmarkNameError).code).toBe('name_collision');
           expect((caught as BookmarkNameError).slugs).toEqual(pair);
         }
-      });
-      await and('the full-context and paragraph number renderer reports an undefined level as no result', async () => {
+      }
+      {
         const numbering = parseNumberingXml(parseXml((await readZipText(await generateDocx(doc([item(2, 'x')])), 'word/numbering.xml'))!));
         expect(renderReferenceNumber(numbering, { numId: '99', ilvl: 0, levelValues: [1] }, 'paragraph')).toBeNull();
         expect(renderReferenceNumber(numbering, { numId: '1', ilvl: 2, levelValues: [2, 6, 2] }, 'fullContext')).toBe('Section 2.06(b)');
-      });
+      }
     },
   );
 

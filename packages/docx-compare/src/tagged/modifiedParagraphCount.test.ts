@@ -1,11 +1,9 @@
-import { describe, expect } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 import { compareDocuments } from '../index.js';
 
 // #1149: modifiedParagraphs is counted on the published redline, so it
 // agrees with what a reviewer sees.
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'Modified Paragraph Count' });
 
 const run = (text: string) => `<w:r><w:t xml:space="preserve">${text}</w:t></w:r>`;
 const p = (...runs: string[]) => `<w:p>${runs.join('')}</w:p>`;

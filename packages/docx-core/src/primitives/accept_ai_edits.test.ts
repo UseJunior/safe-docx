@@ -1,5 +1,4 @@
-import { describe, expect } from 'vitest';
-import { itAllure as it } from '../testing/allure-test.js';
+import { describe, expect, it } from 'vitest';
 import { parseXml, serializeXml } from './xml.js';
 import { DocxDocument } from './document.js';
 import { DocxZip } from './zip.js';

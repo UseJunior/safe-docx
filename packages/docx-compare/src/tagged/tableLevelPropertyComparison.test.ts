@@ -27,23 +27,13 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { XMLSerializer } from '@xmldom/xmldom';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { childElements, DocxArchive, DocxDocument, parseXml } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { testAllure } from '../testing/allure-test.js';
 import { compareDocuments } from '../index.js';
 import { acceptAllChanges, extractTextWithParagraphs, rejectAllChanges } from './trackChangesAcceptorAst.js';
 import { bodyTableFootprint } from './tableTopologyGuard.js';
 import { compareSourceProjectedFormattingFidelity } from './formattingFidelity.js';
-
-const TEST_FEATURE = 'Table Property Revision Comparison';
-const test = testAllure.epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.34' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.35' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.33' },
-  );
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const schemaScript = fileURLToPath(new URL('../../../../scripts/check_emitted_document_schema.mjs', import.meta.url));
@@ -161,7 +151,10 @@ function expectRowCompanions(xml: string): void {
 }
 
 describe('table property changes', () => {
-  test.openspec('[SDX-COMPTABLE-11] a table property change emits a native table-property revision')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.34
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.35
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.33
+  test(
     'redlines a table style change as w:tblPrChange with row-level w:tblPrExChange companions', async () => {
       const { result, xml } = await compareChecked(
         body(table(`<w:tblStyle w:val="TableGrid"/>${WIDTH}`, ROWS)),
@@ -184,7 +177,10 @@ describe('table property changes', () => {
     },
   );
 
-  test.openspec('[SDX-COMPTABLE-11] a table property change emits a native table-property revision')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.34
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.35
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.33
+  test(
     'redlines added table borders as w:tblPrChange holding the borderless properties', async () => {
       const { xml } = await compareChecked(
         body(table(WIDTH, ROWS)),
@@ -196,7 +192,10 @@ describe('table property changes', () => {
     },
   );
 
-  test.openspec('[SDX-COMPTABLE-11] a table property change emits a native table-property revision')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.34
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.35
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.33
+  test(
     'redlines a row exception change as w:tblPrExChange on the changed rows only', async () => {
       const { result, xml } = await compareChecked(
         body(table(WIDTH, [row(['Alpha', 'Bravo']), row(['Charlie', 'Delta'])])),
@@ -213,7 +212,10 @@ describe('table property changes', () => {
     },
   );
 
-  test.openspec('[SDX-COMPTABLE-11] a table property change emits a native table-property revision')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.34
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.35
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.33
+  test(
     'redlines removed row exceptions with a snapshot of the original ones', async () => {
       const { xml } = await compareChecked(
         body(table(WIDTH, [row(['Alpha', 'Bravo'], ROW_BORDER)])),
@@ -227,7 +229,10 @@ describe('table property changes', () => {
     },
   );
 
-  test.openspec('[SDX-COMPTABLE-11] a table property change emits a native table-property revision')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.34
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.35
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.33
+  test(
     'gives every row of the changed table a companion, including inserted and wrapped rows, but not nested tables', async () => {
       const nested = table(WIDTH, [row(['Inner', 'Cell'])]);
       const nestedRow = `<w:tr>${cell('Holder').replace('</w:tc>', `${nested}<w:p/></w:tc>`)}${cell('Side')}</w:tr>`;
@@ -249,7 +254,10 @@ describe('table property changes', () => {
     },
   );
 
-  test.openspec('[SDX-COMPTABLE-11] a table property change emits a native table-property revision')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.34
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.35
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.33
+  test(
     'keeps w:tblPr and w:tblGrid in schema order when a bookmark is added at the start of the table', async () => {
       const bookmarked = (tblPr: string, marker: string) =>
         table(tblPr, ROWS).replace('<w:tbl>', `<w:tbl>${marker}`).replace('</w:tbl>', `${marker ? '<w:bookmarkEnd w:id="7"/>' : ''}</w:tbl>`);
@@ -268,7 +276,10 @@ describe('table property changes', () => {
     },
   );
 
-  test.openspec('[SDX-COMPTABLE-11] a table property change emits a native table-property revision')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.34
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.35
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.33
+  test(
     'publishes the revised table properties without a record when formatting is ignored', async () => {
       const { xml } = await compareChecked(
         body(table(`<w:tblStyle w:val="TableGrid"/>${WIDTH}`, ROWS)),
@@ -296,7 +307,10 @@ describe('pending table-level records carried by one input', () => {
   ];
 
   for (const [label, name, withRecord, withoutRecord] of CASES) {
-    test.openspec('[SDX-COMPTABLE-11] a table property change emits a native table-property revision')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.34
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.35
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.33
+    test(
       `keeps an original-only pending ${label} with its attribution and a fresh ID`, async () => {
         const { xml } = await compareChecked(body(withRecord), body(withoutRecord));
         const kept = records(xml, name);
@@ -318,14 +332,20 @@ describe('pending table-level records carried by one input', () => {
       },
     );
 
-    test.openspec('[SDX-COMPTABLE-11] a table property change emits a native table-property revision')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.34
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.35
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.33
+    test(
       `drops a revised-only pending ${label}, which the original's reject projection does not hold`, async () => {
         const { xml } = await compareChecked(body(withoutRecord), body(withRecord));
         expect(records(xml, name)).toHaveLength(0);
       },
     );
 
-    test.openspec('[SDX-COMPTABLE-11] a table property change emits a native table-property revision')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.34
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.35
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.33
+    test(
       `keeps a pending ${label} that both inputs carry unchanged`, async () => {
         const { xml } = await compareChecked(body(withRecord), body(withRecord, editedIntro));
         const kept = records(xml, name);
@@ -337,6 +357,9 @@ describe('pending table-level records carried by one input', () => {
 });
 
 describe('docx-core resolution of the emitted records', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.34
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.35
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.33
   test('docx-core acceptChanges/rejectChanges resolve w:tblPrChange and w:tblPrExChange (#1401)', async () => {
     const original = await buildDocxFromBodyXml(body(table(`<w:tblStyle w:val="TableGrid"/>${WIDTH}`, ROWS)));
     const revised = await buildDocxFromBodyXml(body(table(`<w:tblStyle w:val="PlainTable1"/>${WIDTH}`, ROWS)));

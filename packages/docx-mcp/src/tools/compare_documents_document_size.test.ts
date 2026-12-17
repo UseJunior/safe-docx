@@ -9,10 +9,9 @@
  * @see https://github.com/UseJunior/safe-docx/issues/1725
  */
 
-import { afterEach, describe, expect } from 'vitest';
+import { afterEach, describe, expect, test } from 'vitest';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { testAllure } from '../testing/allure-test.js';
 import { createTestSessionManager, createTrackedTempDir, registerCleanup } from '../testing/session-test-utils.js';
 import { compareDocuments_tool } from './compare_documents.js';
 import { COMPARE_MAX_PARAGRAPHS_ENV } from './document_size_refusal.js';
@@ -23,7 +22,6 @@ const { buildDocxFromBodyXml }: {
   buildDocxFromBodyXml(body: string): Promise<Buffer>;
 } = await import(new URL('../../../docx-core/src/testing/ooxml-fixtures.ts', import.meta.url).href);
 
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'Compare Document Size Limit' });
 
 registerCleanup();
 

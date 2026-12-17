@@ -1,6 +1,5 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { XMLSerializer } from '@xmldom/xmldom';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { save } from './save.js';
 import { SessionManager } from '../session/manager.js';
 import { openDocument } from './open_document.js';
@@ -19,8 +18,6 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 const WORDPROCESSING_ML_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
-const TEST_FEATURE = 'update-safe-docx-save-defaults-and-stable-node-ids';
-
 const CONTENT_TYPES_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
   <Default Extension="xml" ContentType="application/xml"/>
@@ -60,7 +57,6 @@ function paragraphXml(documentXml: string, index: number): string {
 describe('save', () => {
   registerCleanup();
 
-  const test = testAllure.epic('Document Editing').withLabels({ feature: 'Save' });
 
   async function openTestDoc(texts: string[] = ['Hello World']) {
     const mgr = createTestSessionManager();
@@ -129,11 +125,9 @@ describe('save', () => {
    * @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
    * @see #609
    */
-  test
-    .conformance(
-      { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.6.1' },
-      { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.6.2' },
-    )(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+  test(
       'tracked save preserves run-spanning and paragraph-anchor bookmark pairs by default',
       async () => {
         const mgr = createTestSessionManager();
@@ -245,9 +239,8 @@ describe('save', () => {
       },
     );
 
-  test.conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.8.1' },
-  )('tracked save preserves untouched proofing markers, split hyperlink runs and relationships', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.8.1
+  test('tracked save preserves untouched proofing markers, split hyperlink runs and relationships', async () => {
     const mgr = new SessionManager({ defaultAiAuthor: 'Test Author' });
     const tmpDir = await createTrackedTempDir('save-tracked-minimal-');
     const originalDocumentXml =

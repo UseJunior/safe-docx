@@ -11,18 +11,11 @@
 
 import { DOMParser, type Element as XmlElement } from '@xmldom/xmldom';
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { stripXmlLeadingNoise } from '@usejunior/docx-core';
 import { compareDocuments } from '../index.js';
-import { testAllure } from '../testing/allure-test.js';
 import { finalPackageSchemaFailure } from '../testing/finalPackageProof.js';
 import { applyEdits, FUZZ_AUTHOR, FUZZ_DATE, type FuzzDocument, renderFuzzDocx } from '../testing/structuralFuzz.js';
-
-const TEST_FEATURE = 'docx-comparison';
-
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE, story: 'Move Range Placement', severity: 'critical' });
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 

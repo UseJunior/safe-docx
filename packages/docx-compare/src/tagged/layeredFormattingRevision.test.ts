@@ -28,21 +28,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { acceptChanges, DocxArchive, OOXML, parseXml, rejectChanges, serializeXml } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { compareDocumentsAtomizer } from './pipeline.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: 'Layered formatting revisions', severity: 'critical' })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.31' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.30' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.29' },
-  );
 
 const W_NS = OOXML.W_NS;
 const COMPARE_OPTIONS = { author: 'Comparison', date: new Date('2026-11-13T00:00:00.000Z') };
@@ -180,12 +171,10 @@ async function compareBodies(
 
 type Compared = Awaited<ReturnType<typeof compareBodies>>;
 
-async function expectFaithfulProjections({ then }: Pick<AllureBddContext, 'then'>, compared: Compared): Promise<void> {
-  await then('the compared package passes the emitted-document schema gate with one record per property element', async () => {
-    expectSingleRecords(compared.comparedXml);
-    await assertSchema(compared.result.document);
-  });
-  await then('Accept All shows the revised accepted view and Reject All the original rejected view, with both appliers', () => {
+async function expectFaithfulProjections(compared: Compared): Promise<void> {
+  expectSingleRecords(compared.comparedXml);
+  await assertSchema(compared.result.document);
+  {
     expect(compared.result.unrepresentedChanges).toBeUndefined();
     for (const applier of ['ast', 'core'] as const) {
       const accepted = formattingView(project(compared.comparedXml, 'accept', applier));
@@ -194,7 +183,7 @@ async function expectFaithfulProjections({ then }: Pick<AllureBddContext, 'then'
       expect(rejected).toEqual(formattingView(project(compared.originalXml, 'reject', applier)));
       expect(accepted).not.toEqual(rejected);
     }
-  });
+  }
 }
 
 describe('formatting change on a run that already carries a pending w:rPrChange (#1461)', { timeout: LOAD_SENSITIVE_TIMEOUT_MS }, () => {
@@ -228,11 +217,14 @@ describe('formatting change on a run that already carries a pending w:rPrChange 
     },
   ];
   for (const layered of losslessCases) {
-    test(`keeps both layers when ${layered.name}`, async ({ given, when, then }: AllureBddContext) => {
-      await given(layered.name, () => undefined);
-      const compared = await when('the pair is compared', () => compareBodies(layered.original, layered.revised));
-      await expectFaithfulProjections({ then }, compared);
-      await then('the run is a deleted copy with the original properties and an inserted copy with the revised ones', () => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.30
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+    test(`keeps both layers when ${layered.name}`, async () => {
+
+      const compared = await compareBodies(layered.original, layered.revised);
+      await expectFaithfulProjections(compared);
+      {
         const document = parseXml(compared.comparedXml);
         const deleted = Array.from(document.getElementsByTagNameNS(W_NS, 'del'));
         const inserted = Array.from(document.getElementsByTagNameNS(W_NS, 'ins'));
@@ -241,29 +233,30 @@ describe('formatting change on a run that already carries a pending w:rPrChange 
         for (const wrapper of [...deleted, ...inserted]) {
           expect(wrapper.getAttributeNS(W_NS, 'author')).toBe(COMPARE_OPTIONS.author);
         }
-      });
-      await then('rejecting only the comparison gives the original document, pending record included; accepting it gives the revised one', () => {
-        expect(formattingView(projectComparisonLayer(compared.comparedXml, 'reject'), true))
-          .toEqual(formattingView(compared.originalXml, true));
-        expect(formattingView(projectComparisonLayer(compared.comparedXml, 'accept'), true))
-          .toEqual(formattingView(compared.revisedXml, true));
-      });
+      }
+      expect(formattingView(projectComparisonLayer(compared.comparedXml, 'reject'), true))
+        .toEqual(formattingView(compared.originalXml, true));
+      expect(formattingView(projectComparisonLayer(compared.comparedXml, 'accept'), true))
+        .toEqual(formattingView(compared.revisedXml, true));
     });
   }
 
-  test('keeps the original record when the run cannot be repeated (a field character run)', async ({ given, when, then }: AllureBddContext) => {
-    await given('a page field whose runs carry a pending record; the revision makes them bold', () => undefined);
-    const compared = await when('the pair is compared', () => compareBodies(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.30
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  test('keeps the original record when the run cannot be repeated (a field character run)', async () => {
+
+    const compared = await compareBodies(
       paragraph(run('Page ') + pageField(`<w:rPr>${PRIOR_RUN}</w:rPr>`)),
       paragraph(run('Page ') + pageField(`<w:rPr><w:b/>${PRIOR_RUN}</w:rPr>`)),
-    ));
-    await expectFaithfulProjections({ then }, compared);
-    await then('each field run keeps the original pending record and no comparison record', () => {
+    );
+    await expectFaithfulProjections(compared);
+    {
       const document = parseXml(compared.comparedXml);
       const records = Array.from(document.getElementsByTagNameNS(W_NS, 'rPrChange'));
       expect(records.length).toBeGreaterThan(0);
       for (const record of records) expect(record.getAttributeNS(W_NS, 'author')).toBe('Prior');
-    });
+    }
   });
 });
 
@@ -280,30 +273,25 @@ describe('formatting change on a run that already carries a pending w:rPrChange 
  * @see https://github.com/UseJunior/safe-docx/issues/1488
  */
 describe('formatting change and a word replacement on a run with a pending w:rPrChange (#1488)', { timeout: LOAD_SENSITIVE_TIMEOUT_MS }, () => {
-  const spanTest = testAllure
-    .epic('Document Comparison')
-    .withLabels({ feature: 'Layered formatting revisions', severity: 'critical' })
-    .conformance(
-      { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.31' },
-      { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.14' },
-      { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.18' },
-    );
-  const SENTENCE = 'The Company is not bound by any agreement or understanding with any other person.';
+    const SENTENCE = 'The Company is not bound by any agreement or understanding with any other person.';
   const PRIOR_EMPTY = '<w:rPrChange w:id="101" w:author="Prior" w:date="2026-10-01T00:00:00Z"><w:rPr/></w:rPrChange>';
   const PRIOR_OTHER = '<w:rPrChange w:id="102" w:author="Prior" w:date="2026-10-01T00:00:00Z"><w:rPr/></w:rPrChange>';
   const wrappers = (xml: string, name: 'del' | 'ins'): Element[] =>
     Array.from(parseXml(xml).getElementsByTagNameNS(W_NS, name));
 
   for (const revisionGrouping of ['token-minimal', 'readable-semantic'] as const) {
-    spanTest(`keeps the layer to one pair per span of unchanged text with ${revisionGrouping} grouping`, async ({ given, when, then }: AllureBddContext) => {
-      await given('an underlined run with a pending record that gains bold and has one word replaced', () => undefined);
-      const compared = await when('the pair is compared', () => compareBodies(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+    test(`keeps the layer to one pair per span of unchanged text with ${revisionGrouping} grouping`, async () => {
+
+      const compared = await compareBodies(
         paragraph(run(SENTENCE, `<w:rPr><w:u w:val="single"/>${PRIOR_EMPTY}</w:rPr>`)),
         paragraph(run(SENTENCE.replace('bound', 'REVISEDTERM'), `<w:rPr><w:b/><w:u w:val="single"/>${PRIOR_EMPTY}</w:rPr>`)),
         revisionGrouping,
-      ));
-      await expectFaithfulProjections({ then }, compared);
-      await then('the paragraph holds at most three deleted/inserted pairs: two unchanged spans and the replaced word', () => {
+      );
+      await expectFaithfulProjections(compared);
+      {
         const deleted = wrappers(compared.comparedXml, 'del');
         const inserted = wrappers(compared.comparedXml, 'ins');
         expect(deleted.length).toBeLessThanOrEqual(3);
@@ -311,69 +299,74 @@ describe('formatting change and a word replacement on a run with a pending w:rPr
         expect(parseXml(compared.comparedXml).getElementsByTagNameNS(W_NS, 'rPrChange').length).toBeLessThanOrEqual(6);
         expect(deleted.map((wrapper) => wrapper.textContent)).toEqual(['The Company is not ', 'bound', ' by any agreement or understanding with any other person.']);
         expect(inserted.map((wrapper) => wrapper.textContent)).toEqual(['The Company is not ', 'REVISEDTERM', ' by any agreement or understanding with any other person.']);
-      });
-      await then('rejecting only the comparison gives the original document, pending record included; accepting it gives the revised one', () => {
-        expect(formattingView(projectComparisonLayer(compared.comparedXml, 'reject'), true))
-          .toEqual(formattingView(compared.originalXml, true));
-        expect(formattingView(projectComparisonLayer(compared.comparedXml, 'accept'), true))
-          .toEqual(formattingView(compared.revisedXml, true));
-      });
-    });
-  }
-
-  spanTest('does not join runs that hold distinct pending records into one copy', async ({ given, when, then }: AllureBddContext) => {
-    await given('two adjacent runs, each with its own pending record, that gain bold while a word in the second is replaced', () => undefined);
-    const compared = await when('the pair is compared', () => compareBodies(
-      paragraph(run('The Company is ', `<w:rPr>${PRIOR_EMPTY}</w:rPr>`) + run('not bound by any agreement.', `<w:rPr>${PRIOR_OTHER}</w:rPr>`)),
-      paragraph(run('The Company is ', `<w:rPr><w:b/>${PRIOR_EMPTY}</w:rPr>`) + run('not free of any agreement.', `<w:rPr><w:b/>${PRIOR_OTHER}</w:rPr>`)),
-    ));
-    await expectFaithfulProjections({ then }, compared);
-    await then('no deleted or inserted copy spans the boundary between the two pending records', () => {
-      for (const wrapper of [...wrappers(compared.comparedXml, 'del'), ...wrappers(compared.comparedXml, 'ins')]) {
-        expect(wrapper.textContent).not.toMatch(/is not/);
       }
-    });
-    await then('rejecting only the comparison gives the original document, pending records included', () => {
       expect(formattingView(projectComparisonLayer(compared.comparedXml, 'reject'), true))
         .toEqual(formattingView(compared.originalXml, true));
       expect(formattingView(projectComparisonLayer(compared.comparedXml, 'accept'), true))
         .toEqual(formattingView(compared.revisedXml, true));
     });
+  }
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test('does not join runs that hold distinct pending records into one copy', async () => {
+
+    const compared = await compareBodies(
+      paragraph(run('The Company is ', `<w:rPr>${PRIOR_EMPTY}</w:rPr>`) + run('not bound by any agreement.', `<w:rPr>${PRIOR_OTHER}</w:rPr>`)),
+      paragraph(run('The Company is ', `<w:rPr><w:b/>${PRIOR_EMPTY}</w:rPr>`) + run('not free of any agreement.', `<w:rPr><w:b/>${PRIOR_OTHER}</w:rPr>`)),
+    );
+    await expectFaithfulProjections(compared);
+    {
+      for (const wrapper of [...wrappers(compared.comparedXml, 'del'), ...wrappers(compared.comparedXml, 'ins')]) {
+        expect(wrapper.textContent).not.toMatch(/is not/);
+      }
+    }
+    expect(formattingView(projectComparisonLayer(compared.comparedXml, 'reject'), true))
+      .toEqual(formattingView(compared.originalXml, true));
+    expect(formattingView(projectComparisonLayer(compared.comparedXml, 'accept'), true))
+      .toEqual(formattingView(compared.revisedXml, true));
   });
 
-  spanTest('keeps directly adjacent spans of different revised formatting apart', async ({ given, when, then }: AllureBddContext) => {
-    await given('a run with a pending record whose first words gain bold and the rest italics, with a word replaced in the italic part', () => undefined);
-    const compared = await when('the pair is compared', () => compareBodies(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test('keeps directly adjacent spans of different revised formatting apart', async () => {
+
+    const compared = await compareBodies(
       paragraph(run(SENTENCE, `<w:rPr>${PRIOR_EMPTY}</w:rPr>`)),
       paragraph(
         run('The Company is not ', `<w:rPr><w:b/>${PRIOR_EMPTY}</w:rPr>`) +
         run('bound by any agreement or understanding with any other entity.', `<w:rPr><w:i/>${PRIOR_EMPTY}</w:rPr>`),
       ),
-    ));
-    await expectFaithfulProjections({ then }, compared);
-    await then('the bold span ends where the italic span begins', () => {
+    );
+    await expectFaithfulProjections(compared);
+    {
       const inserted = wrappers(compared.comparedXml, 'ins').map((wrapper) => wrapper.textContent);
       expect(inserted).toContain('The Company is not ');
       expect(inserted.some((content) => content?.startsWith('bound by any agreement'))).toBe(true);
-    });
+    }
   });
 
-  spanTest('keeps spans of different revised formatting apart', async ({ given, when, then }: AllureBddContext) => {
-    await given('a run with a pending record whose first words gain bold and last words gain italics, with a word replaced between them', () => undefined);
-    const compared = await when('the pair is compared', () => compareBodies(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test('keeps spans of different revised formatting apart', async () => {
+
+    const compared = await compareBodies(
       paragraph(run(SENTENCE, `<w:rPr>${PRIOR_EMPTY}</w:rPr>`)),
       paragraph(
         run('The Company is not ', `<w:rPr><w:b/>${PRIOR_EMPTY}</w:rPr>`) +
         run('free', `<w:rPr>${PRIOR_EMPTY}</w:rPr>`) +
         run(' by any agreement or understanding with any other person.', `<w:rPr><w:i/>${PRIOR_EMPTY}</w:rPr>`),
       ),
-    ));
-    await expectFaithfulProjections({ then }, compared);
-    await then('the bold span and the italic span are separate pairs', () => {
+    );
+    await expectFaithfulProjections(compared);
+    {
       const inserted = wrappers(compared.comparedXml, 'ins').map((wrapper) => wrapper.textContent);
       expect(inserted).toContain('The Company is not ');
       expect(inserted).toContain(' by any agreement or understanding with any other person.');
-    });
+    }
   });
 });
 
@@ -392,6 +385,9 @@ describe('formatting change and a word replacement on a run with a pending w:rPr
 // unusable LibreOffice.
 const reader = process.env.SAFE_DOCX_LAYERED_FORMATTING_READER_REQUIRED === '1' ? describe : describe.skip;
 reader('LibreOffice on a layered formatting span beside a word replacement (#1488)', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.30
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
   test('resolves a plain deletion and insertion but keeps both copies of a layered span on Accept All and Reject All', async () => {
     const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
     const sentence = 'The Company is not bound by any agreement or understanding with any other person.';
@@ -458,14 +454,17 @@ describe('formatting change on a paragraph mark or paragraph that already carrie
     },
   ];
   for (const layered of singleRecordCases) {
-    test(`keeps one record when ${layered.name}`, async ({ given, when, then }: AllureBddContext) => {
-      await given(layered.name, () => undefined);
-      const compared = await when('the pair is compared', () => compareBodies(layered.original, layered.revised));
-      await expectFaithfulProjections({ then }, compared);
-      await then(`the ${layered.record} record is the ${layered.author} one`, () => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.30
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+    test(`keeps one record when ${layered.name}`, async () => {
+
+      const compared = await compareBodies(layered.original, layered.revised);
+      await expectFaithfulProjections(compared);
+      {
         const records = Array.from(parseXml(compared.comparedXml).getElementsByTagNameNS(W_NS, layered.record));
         expect(records.map((record) => record.getAttributeNS(W_NS, 'author'))).toEqual([layered.author]);
-      });
+      }
     });
   }
 });
@@ -539,16 +538,17 @@ describe('section break gained or lost on a paragraph that carries a pending rec
       revised: body(paragraph(run('Hello'), `<w:pPr>${PRIOR_PPR}</w:pPr>`)),
     },
   ];
-  const sectionTest = test.conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.6.18' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.32' },
-  );
-  for (const layered of sectionCases) {
-    sectionTest(`keeps the original record when ${layered.name}`, async ({ given, when, then }: AllureBddContext) => {
-      await given(layered.name, () => undefined);
-      const compared = await when('the pair is compared', () => compareBodies(layered.original, layered.revised));
-      await expectFaithfulProjections({ then }, compared);
-      await then('the sections and their properties follow each side on Accept All and Reject All', () => {
+    for (const layered of sectionCases) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.30
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+    // @conformance ECMA-376 edition 5, Part 1 § 17.6.18
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+    test(`keeps the original record when ${layered.name}`, async () => {
+
+      const compared = await compareBodies(layered.original, layered.revised);
+      await expectFaithfulProjections(compared);
+      {
         // Each live section (not a w:sectPrChange snapshot) as its property children.
         const sections = (xml: string): string[] => Array.from(parseXml(xml).getElementsByTagNameNS(W_NS, 'sectPr'))
           .filter((section) => !isW(section.parentNode, 'sectPrChange'))
@@ -559,7 +559,7 @@ describe('section break gained or lost on a paragraph that carries a pending rec
           expect(sections(project(compared.comparedXml, 'reject', applier)))
             .toEqual(sections(project(compared.originalXml, 'reject', applier)));
         }
-      });
+      }
     });
   }
 });

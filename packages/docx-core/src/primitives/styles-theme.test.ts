@@ -1,10 +1,8 @@
-import { describe, expect } from 'vitest';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { OOXML } from './namespaces.js';
 import { extractEffectiveRunFormatting, parseStylesXml, parseThemeXml } from './styles.js';
 import { parseXml } from './xml.js';
 
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'Effective Run Formatting' });
 
 const THEME_XML =
   `<a:theme xmlns:a="${OOXML.A_NS}" name="Test"><a:themeElements>` +
@@ -28,40 +26,32 @@ function formatting(runProperties: string, withTheme = true) {
 }
 
 describe('theme-relative effective run formatting', () => {
-  test
-    .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.3.2.26' })(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.26
+  test(
       'minorHAnsi resolves through the theme font scheme with direct fallback when absent',
-      async ({ given, when, then }: AllureBddContext) => {
+      async () => {
         let themed!: ReturnType<typeof formatting>;
         let fallback!: ReturnType<typeof formatting>;
-        await given('a Word-default minorHAnsi reference and an explicit ASCII fallback', async () => {});
-        await when('the run is resolved with and without theme1.xml', async () => {
+        {
           const rFonts = '<w:rFonts w:ascii="Georgia" w:asciiTheme="minorHAnsi"/>';
           themed = formatting(rFonts);
           fallback = formatting(rFonts, false);
-        });
-        await then('the theme wins when available and the direct value survives without it', async () => {
-          expect(themed.fontName).toBe('Aptos');
-          expect(fallback.fontName).toBe('Georgia');
-        });
+        }
+        expect(themed.fontName).toBe('Aptos');
+        expect(fallback.fontName).toBe('Georgia');
       },
     );
 
-  test
-    .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.3.2.6' })(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.6
+  test(
       'theme colors resolve with the WordprocessingML tint and shade transforms',
-      async ({ given, when, then }: AllureBddContext) => {
+      async () => {
         let tint!: string | null;
         let shade!: string | null;
-        await given('accent1 C0504D with the standard 99 tint and 80 shade examples', async () => {});
-        await when('both theme-relative colors are resolved', async () => {
-          tint = formatting('<w:color w:themeColor="accent1" w:themeTint="99"/>').colorHex;
-          shade = formatting('<w:color w:themeColor="accent1" w:themeShade="80"/>').colorHex;
-        });
-        await then('the concrete colors match the normative examples', async () => {
-          expect(tint).toBe('D99694');
-          expect(shade).toBe('602827');
-        });
+        tint = formatting('<w:color w:themeColor="accent1" w:themeTint="99"/>').colorHex;
+        shade = formatting('<w:color w:themeColor="accent1" w:themeShade="80"/>').colorHex;
+        expect(tint).toBe('D99694');
+        expect(shade).toBe('602827');
       },
     );
 });

@@ -1,21 +1,13 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { testAllure } from './testing/allure-test.js';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..');
 
-const TEST_FEATURE = 'add-multi-platform-mcp-discovery';
-
 describe('Multi-platform MCP discovery docs', () => {
-  const test = testAllure.epic('Document Editing').withLabels({ feature: TEST_FEATURE });
-  const humanReadableTest = test.allure({
-    tags: ['human-readable'],
-    parameters: { audience: 'non-technical' },
-  });
 
-  humanReadableTest.openspec('Gemini CLI discovers SafeDocX via extension manifest')(
+  test(
     'Scenario: Gemini CLI discovers SafeDocX via extension manifest',
     async () => {
       const manifestPath = path.join(REPO_ROOT, 'gemini-extension.json');
@@ -29,7 +21,7 @@ describe('Multi-platform MCP discovery docs', () => {
     },
   );
 
-  humanReadableTest.openspec('Extension manifest is valid JSON with required fields')(
+  test(
     'Scenario: Extension manifest is valid JSON with required fields',
     async () => {
       const manifestPath = path.join(REPO_ROOT, 'gemini-extension.json');
@@ -55,7 +47,7 @@ describe('Multi-platform MCP discovery docs', () => {
     },
   );
 
-  humanReadableTest.openspec('AI agent configures SafeDocX from install guide')(
+  test(
     'Scenario: AI agent configures SafeDocX from install guide',
     async () => {
       const installGuidePath = path.join(REPO_ROOT, 'packages', 'docx-mcp', 'llms-install.md');
@@ -74,7 +66,7 @@ describe('Multi-platform MCP discovery docs', () => {
     },
   );
 
-  humanReadableTest.openspec('Gemini model reads context file for tool guidance')(
+  test(
     'Scenario: Gemini model reads context file for tool guidance',
     async () => {
       const geminiMdPath = path.join(REPO_ROOT, 'GEMINI.md');

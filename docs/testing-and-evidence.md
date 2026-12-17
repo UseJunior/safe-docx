@@ -26,16 +26,12 @@ Tests use shared DOCX builders and OOXML fixtures so repeated package shapes hav
 
 Automated tests cover named shapes. Diagnosing a comparison failure on a document outside the corpus is a separate procedure, because some failure classes leave extracted text unchanged and therefore pass every text-level check. The [comparison failure diagnosis guide](comparison-failure-diagnosis.md) states those classes, the structural detectors that catch them, and the criterion a diagnostic run has to clear before it counts as a pass.
 
-## Human-Readable Test Evidence
-
-Tests attach Allure metadata describing the capability, scenario, conformance citation, and business-readable steps. Generated reports make the exercised behavior easier to inspect without treating report prose as a separate source of requirements.
-
 ## ECMA-376 Evidence
 
 OOXML behavior can carry:
 
 - an `@conformance` source citation;
-- matching conformance metadata on tests;
+- matching `@conformance` comments on executable tests;
 - a registry entry with a normative schema reference;
 - structural validation against vendored schemas.
 
@@ -57,3 +53,12 @@ tests, including the [comparison formatting projection suite](../packages/docx-c
 
 See the [trust and conformance guide](trust-and-conformance.md) for evidence
 boundaries and the scope of the vendored schemas.
+
+## Public evidence URLs
+
+The CI Pages job stages the index and deep-link fallback for
+`tests.safedocx.com`. Keep that custom domain attached to the repository's
+GitHub Pages deployment. The legacy trust routes and
+`/tests-corpus.schema.json` are handled by `site/vercel.json`. Apply that
+configuration to the public site and verify both the extensionless and
+`index.html` traceability URLs after deployment.

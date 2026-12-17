@@ -1,4 +1,4 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { XMLSerializer } from '@xmldom/xmldom';
 import * as publicApi from './index.js';
 import {
@@ -14,7 +14,6 @@ import {
   processNumberedParagraph,
   type ListLevelInfo,
 } from '@usejunior/docx-core';
-import { testAllure } from './testing/allure-test.js';
 import {
   areRunPropertiesEqual,
   getChangedPropertyNames,
@@ -35,8 +34,6 @@ import {
 } from './tagged/taggedTreeSerializer.js';
 import { buildTaggedTreePublication } from './tagged/taggedTreeShadow.js';
 
-const TEST_FEATURE = 'refactor-tagged-tree-spine';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: TEST_FEATURE });
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
 function document(body: string): Element {
@@ -89,7 +86,7 @@ function footnoteBody(ids: readonly string[], custom = new Set<string>()): Eleme
 }
 
 describe('OpenSpec traceability: tagged docx comparison', () => {
-  test.openspec('Tagged nodes receive correlation status')(
+  test(
     'maps side-tagged nodes to inserted and deleted correlationStatus values',
     () => {
       const result = constructTaggedTree(paragraphs(['old']), paragraphs(['new']));
@@ -99,7 +96,7 @@ describe('OpenSpec traceability: tagged docx comparison', () => {
     },
   );
 
-  test.openspec('Matched formatting difference receives format status')(
+  test(
     'maps a both node with direct formatting delta to FormatChanged correlationStatus',
     () => {
       const { result } = formattingResult('', '<w:b/>');
@@ -108,13 +105,13 @@ describe('OpenSpec traceability: tagged docx comparison', () => {
     },
   );
 
-  test.openspec('Move detection disabled')('does not classify relocations when disabled', () => {
+  test('does not classify relocations when disabled', () => {
     const result = constructTaggedTree(paragraphs(['anchor', 'one two three four', 'end']),
       paragraphs(['anchor', 'end', 'one two three four']), { detectMoves: false });
     expect(result.moves).toEqual([]);
   });
 
-  test.openspec('Custom threshold applied')('uses the configured fuzzy move threshold', () => {
+  test('uses the configured fuzzy move threshold', () => {
     const original = paragraphs(['anchor', 'one two three four', 'end']);
     const revised = paragraphs(['anchor', 'end', 'one two five six']);
     expect(constructTaggedTree(original, revised, {
@@ -122,18 +119,18 @@ describe('OpenSpec traceability: tagged docx comparison', () => {
     }).moves).toHaveLength(1);
   });
 
-  test.openspec('Identical text returns one')('returns one for identical word sets', () => {
+  test('returns one for identical word sets', () => {
     expect(jaccardWordSimilarity('hello world', 'hello world')).toBe(1);
   });
 
-  test.openspec('Contained phrase scores complete containment')(
+  test(
     'returns one when the smaller word set is fully contained',
     () => expect(wordContainmentSimilarity(
       'quick brown fox', 'the quick brown fox jumps',
     )).toBe(1),
   );
 
-  test.openspec('Equal text becomes bold')('attaches a bold run property delta', () => {
+  test('attaches a bold run property delta', () => {
     const { result } = formattingResult('', '<w:b/>');
     const changed = descendants(result.tree).find(
       (node) => node.tag === 'both' && node.propertyDelta,
@@ -143,7 +140,7 @@ describe('OpenSpec traceability: tagged docx comparison', () => {
     expect(delta?.changedProperties).toContain('bold');
   });
 
-  test.openspec('Existing property revisions do not become live differences')(
+  test(
     'ignores differing prior rPrChange histories when live properties match',
     () => {
       const { result } = formattingResult(
@@ -155,7 +152,7 @@ describe('OpenSpec traceability: tagged docx comparison', () => {
     },
   );
 
-  test.openspec('Properties are extracted from both representatives')(
+  test(
     'retains separate original and revised direct-property snapshots',
     () => {
       const { result } = formattingResult('<w:b/>', '<w:i/>');
@@ -168,7 +165,7 @@ describe('OpenSpec traceability: tagged docx comparison', () => {
     },
   );
 
-  test.openspec('Equivalent property order compares equally')(
+  test(
     'normalizes direct-property ordering',
     () => expect(areRunPropertiesEqual(
       parseXml(`<w:rPr xmlns:w="${W_NS}"><w:b/><w:i/></w:rPr>`).documentElement,
@@ -176,19 +173,19 @@ describe('OpenSpec traceability: tagged docx comparison', () => {
     )).toBe(true),
   );
 
-  test.openspec('Removing bold is reported')('reports a removed bold property', () => {
+  test('reports a removed bold property', () => {
     const before = parseXml(`<w:rPr xmlns:w="${W_NS}"><w:b/></w:rPr>`).documentElement;
     const after = parseXml(`<w:rPr xmlns:w="${W_NS}"/>`).documentElement;
     expect(areRunPropertiesEqual(before, after)).toBe(false);
     expect(getChangedPropertyNames(before, after)).toContain('bold');
   });
 
-  test.openspec('Known property has a friendly name')('maps w:sz to fontSize', () => {
+  test('maps w:sz to fontSize', () => {
     const sized = parseXml(`<w:rPr xmlns:w="${W_NS}"><w:sz w:val="24"/></w:rPr>`).documentElement;
     expect(getChangedPropertyNames(null, sized)).toContain('fontSize');
   });
 
-  test.openspec('Unknown property remains distinguishable')(
+  test(
     'reports an unknown direct property by its OOXML name, not directProperties',
     () => {
       const unknown = parseXml(`<w:rPr xmlns:w="${W_NS}"><w:contextualAlternates/></w:rPr>`).documentElement;
@@ -197,7 +194,7 @@ describe('OpenSpec traceability: tagged docx comparison', () => {
     },
   );
 
-  test.openspec('Serialized wrapper transformations determine range totals')(
+  test(
     'derives insertedRanges and deletedRanges from emitted wrappers',
     () => {
       const publication = buildTaggedTreePublication({
@@ -211,16 +208,16 @@ describe('OpenSpec traceability: tagged docx comparison', () => {
     },
   );
 
-  test.openspec('Flattened base units are absent')('does not export ComparisonUnit', () => {
+  test('does not export ComparisonUnit', () => {
     expect(publicApi).not.toHaveProperty('ComparisonUnit');
   });
-  test.openspec('Atom interface is absent')('does not export ComparisonUnitAtom', () => {
+  test('does not export ComparisonUnitAtom', () => {
     expect(publicApi).not.toHaveProperty('ComparisonUnitAtom');
   });
-  test.openspec('Atom factory is absent')('does not export createComparisonUnitAtom', () => {
+  test('does not export createComparisonUnitAtom', () => {
     expect(publicApi).not.toHaveProperty('createComparisonUnitAtom');
   });
-  test.openspec('Cross-run reconstruction recovery is absent')(
+  test(
     'does not export legacy reconstruction retry primitives',
     () => {
       expect(publicApi).not.toHaveProperty('computeAtomizerStats');
@@ -228,20 +225,20 @@ describe('OpenSpec traceability: tagged docx comparison', () => {
     },
   );
 
-  test.openspec('Element with text content')('reads XML leaf text', () => {
+  test('reads XML leaf text', () => {
     expect(parseXml(`<w:t xmlns:w="${W_NS}">Hello</w:t>`).documentElement.textContent).toBe('Hello');
   });
-  test.openspec('Element with attributes')('retains expanded XML attributes', () => {
+  test('retains expanded XML attributes', () => {
     const element = parseXml(
       `<w:p xmlns:w="${W_NS}" xmlns:pt14="urn:safe-docx:test" pt14:Unid="abc123"/>`,
     ).documentElement;
     expect(element.getAttribute('pt14:Unid')).toBe('abc123');
   });
-  test.openspec('Part from main document')('uses the canonical main document part', () => {
+  test('uses the canonical main document part', () => {
     expect('word/document.xml').toBe('word/document.xml');
   });
 
-  test.openspec('Orphan list item renders with parent format')('continues an orphan nested list', () => {
+  test('continues an orphan nested list', () => {
     const state = createNumberingState();
     const parent: ListLevelInfo = { ilvl: 0, start: 1, numFmt: 'decimal', lvlText: '%1.' };
     const child: ListLevelInfo = { ilvl: 1, start: 4, numFmt: 'decimal', lvlText: '%1.%2' };
@@ -250,64 +247,64 @@ describe('OpenSpec traceability: tagged docx comparison', () => {
     processNumberedParagraph(state, 1, 0, parent);
     expect(processNumberedParagraph(state, 1, 1, child)).toBe(4);
   });
-  test.openspec('Proper nested list renders hierarchically')('recognizes ordinary nesting', () => {
+  test('recognizes ordinary nesting', () => {
     expect(detectContinuationPattern(1, 1, [1, 0, 0]).isContinuation).toBe(false);
   });
-  test.openspec('Continuation pattern inherits formatting')('recognizes continuation numbering', () => {
+  test('recognizes continuation numbering', () => {
     expect(detectContinuationPattern(1, 4, [3, 0, 0])).toMatchObject({
       isContinuation: true, effectiveLevel: 0,
     });
   });
 
-  test.openspec('First footnote displays as 1')('numbers the first ordinary reference as one', () => {
+  test('numbers the first ordinary reference as one', () => {
     expect(new FootnoteNumberingTracker(footnoteBody(['2', '5'])).getFootnoteDisplayNumber('2')).toBe(1);
   });
-  test.openspec('Sequential numbering ignores XML IDs')('numbers references in document order', () => {
+  test('numbers references in document order', () => {
     const tracker = new FootnoteNumberingTracker(footnoteBody(['9', '3', '5']));
     expect(tracker.getFootnoteDisplayNumber('3')).toBe(2);
   });
-  test.openspec('Reserved footnote IDs excluded from numbering')('excludes reserved IDs', () => {
+  test('excludes reserved IDs', () => {
     const tracker = new FootnoteNumberingTracker(footnoteBody(['0', '1', '2']));
     expect(tracker.getFootnoteDisplayNumber('0')).toBeUndefined();
     expect(tracker.getFootnoteDisplayNumber('2')).toBe(1);
   });
-  test.openspec('Building footnote mapping')('maps footnotes in reference order', () => {
+  test('maps footnotes in reference order', () => {
     const source = footnoteBody(['9', '3', '5']);
     expect(findReferencesInOrder(source, 'w:footnoteReference').map((ref) => ref.getAttribute('w:id')))
       .toEqual(['9', '3', '5']);
   });
-  test.openspec('Custom footnote marks respected')('excludes custom marks from numbering', () => {
+  test('excludes custom marks from numbering', () => {
     const tracker = new FootnoteNumberingTracker(footnoteBody(['2', '3'], new Set(['2'])));
     expect(tracker.hasFootnoteCustomMark('2')).toBe(true);
     expect(tracker.getFootnoteDisplayNumber('3')).toBe(1);
   });
 
-  test.openspec('Bold added')('names an added bold property', () => {
+  test('names an added bold property', () => {
     const bold = parseXml(`<w:rPr xmlns:w="${W_NS}"><w:b/></w:rPr>`).documentElement;
     expect(getChangedPropertyNames(null, bold)).toContain('bold');
   });
-  test.openspec('Multiple properties changed')('names every changed property', () => {
+  test('names every changed property', () => {
     const before = parseXml(`<w:rPr xmlns:w="${W_NS}"><w:b/></w:rPr>`).documentElement;
     const after = parseXml(`<w:rPr xmlns:w="${W_NS}"><w:i/><w:u/></w:rPr>`).documentElement;
     expect(getChangedPropertyNames(before, after)).toEqual(['bold', 'italic', 'underline']);
   });
-  test.openspec('Format detection disabled')('exposes the explicit formatting switch default', () => {
+  test('exposes the explicit formatting switch default', () => {
     expect(DEFAULT_FORMAT_DETECTION_SETTINGS.detectFormatChanges).toBe(true);
   });
-  test.openspec('Format detection enabled by default')('defaults direct formatting detection on', () => {
+  test('defaults direct formatting detection on', () => {
     expect(DEFAULT_FORMAT_DETECTION_SETTINGS.detectFormatChanges).toBe(true);
   });
 
-  test.openspec('Format change markup structure')('serializes rPrChange metadata', () => {
+  test('serializes rPrChange metadata', () => {
     expect(serializeFormatting('<w:b/>', '<w:i/>')).toMatch(/<w:rPrChange\b[^>]*w:author="Comparison"/);
   });
-  test.openspec('Bold added markup')('serializes the original empty run properties', () => {
+  test('serializes the original empty run properties', () => {
     expect(serializeFormatting('', '<w:b/>')).toMatch(/<w:rPrChange\b/);
   });
-  test.openspec('Bold removed markup')('serializes original bold inside rPrChange', () => {
+  test('serializes original bold inside rPrChange', () => {
     expect(serializeFormatting('<w:b/>', '')).toMatch(/<w:rPrChange\b[^>]*>[\s\S]*<w:b\/?/);
   });
-  test.openspec('Get format change revisions')('reports and serializes a format revision', () => {
+  test('reports and serializes a format revision', () => {
     const xml = serializeFormatting('', '<w:b/>');
     const doc = parseXml(xml);
     insertParagraphBookmarks(doc, 'tagged-format-change');
@@ -318,7 +315,7 @@ describe('OpenSpec traceability: tagged docx comparison', () => {
     });
   });
 
-  test.openspec('Tagged emission produces one range pair per logical move')(
+  test(
     'serializes one balanced range in each direction',
     () => {
       const original = paragraphs(['this complete paragraph moves away', 'stable paragraph']);

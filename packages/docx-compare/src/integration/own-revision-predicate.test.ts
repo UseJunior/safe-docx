@@ -11,16 +11,12 @@
  */
 
 import JSZip from 'jszip';
-import { afterEach, describe, expect, vi } from 'vitest';
+import { afterEach, describe, expect, vi, test } from 'vitest';
 import { parseXml } from '@usejunior/docx-core';
 import { compareDocuments } from '../index.js';
-import { testAllure } from '../testing/allure-test.js';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 import { duplicateRevisionIdsInPackage } from '../testing/revisionIdUniqueness.js';
 
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: 'DOCX Comparison', story: 'Deterministic Output', severity: 'critical' });
 
 const captured = vi.hoisted(() => ({ calls: [] as Array<{ document: Buffer; keep?: (element: Element) => boolean }> }));
 

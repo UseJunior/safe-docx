@@ -21,10 +21,9 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DocxArchive, DocxDocument, OOXML, parseXml } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { compareDocumentsAtomizer as compareDocumentsAtomizerRedacted } from './pipeline.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 import { UnsupportedTextBoxRevisionError } from './textBoxRevisionSafety.js';
@@ -34,21 +33,6 @@ import { UnsupportedTextBoxRevisionError } from './textBoxRevisionSafety.js';
 const compareDocumentsAtomizer: typeof compareDocumentsAtomizerRedacted = (original, revised, options = {}) =>
   compareDocumentsAtomizerRedacted(original, revised, { errorDetail: 'full', ...options });
 
-
-const TEST_FEATURE = 'Header/Footer Text-Box Lifecycle';
-
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE, severity: 'critical' })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 4, section: '14.9.1.1' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.18' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.14' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.20' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.15' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.10.3' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.10.4' },
-  );
 
 const W_NS = OOXML.W_NS;
 const MC_NS = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
@@ -358,76 +342,80 @@ describe('a header or footer that gains or loses a text box (#1384)', { timeout:
     const withoutBox: StoryPart = { ...slot, content: paragraph(text) };
     const withBox: StoryPart = { ...slot, content: `<w:p>${vmlBox(BOX)}${textRun(text)}</w:p>` };
 
-    test(`tracks a text box inserted into the ${label} as an insertion`, async ({
-      given, when, then, and,
-    }: AllureBddContext) => {
-      const original = await given(`a ${label} reading ${text}`, () =>
-        storyPackage([...companions(slot), withoutBox], ORIGINAL_BODY));
-      const revised = await given('the same part with a VML text box added, and a body edit', () =>
-        storyPackage([...companions(slot), withBox], REVISED_BODY));
-      const result = await when('the documents are compared', () =>
-        compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+    // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.4
+    test(`tracks a text box inserted into the ${label} as an insertion`, async () => {
+      const original = await storyPackage([...companions(slot), withoutBox], ORIGINAL_BODY);
+      const revised = await storyPackage([...companions(slot), withBox], REVISED_BODY);
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
       const output = await partXml(result.document, partPath(slot));
 
-      await then('the anchor run and every paragraph of the box are tracked as inserted', () => {
-        expect(trackedBoxes(output)).toEqual([insertedMarks]);
-        expect(result.unrepresentedChanges).toBeUndefined();
-      });
-      await and('Accept All is the revised document and Reject All the original', () =>
-        assertProjections(original, revised, result.document, [partPath(slot)]));
+      expect(trackedBoxes(output)).toEqual([insertedMarks]);
+      expect(result.unrepresentedChanges).toBeUndefined();
+      await assertProjections(original, revised, result.document, [partPath(slot)]);
     });
 
-    test(`tracks a text box deleted from the ${label} as a deletion`, async ({
-      given, when, then, and,
-    }: AllureBddContext) => {
-      const original = await given(`a ${label} holding a VML text box`, () =>
-        storyPackage([...companions(slot), withBox], ORIGINAL_BODY));
-      const revised = await given('the same part with the box removed, and a body edit', () =>
-        storyPackage([...companions(slot), withoutBox], REVISED_BODY));
-      const result = await when('the documents are compared', () =>
-        compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+    // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.4
+    test(`tracks a text box deleted from the ${label} as a deletion`, async () => {
+      const original = await storyPackage([...companions(slot), withBox], ORIGINAL_BODY);
+      const revised = await storyPackage([...companions(slot), withoutBox], REVISED_BODY);
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
       const output = await partXml(result.document, partPath(slot));
 
-      await then('the anchor run and every paragraph of the box are tracked as deleted', () => {
-        expect(trackedBoxes(output)).toEqual([deletedMarks]);
-        expect(result.unrepresentedChanges).toBeUndefined();
-      });
-      await and('Accept All is the revised document and Reject All the original', () =>
-        assertProjections(original, revised, result.document, [partPath(slot)]));
+      expect(trackedBoxes(output)).toEqual([deletedMarks]);
+      expect(result.unrepresentedChanges).toBeUndefined();
+      await assertProjections(original, revised, result.document, [partPath(slot)]);
     });
   }
 
-  test('tracks a twinned box inserted into the default footer and a box deleted from the first-page header in one comparison', async ({
-    given, when, then, and,
-  }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.4
+  test('tracks a twinned box inserted into the default footer and a box deleted from the first-page header in one comparison', async () => {
     const footer = { kind: 'footer', role: 'default' } as const;
     const header = { kind: 'header', role: 'first' } as const;
-    const original = await given('a plain default footer and a first-page header holding a box', () => storyPackage([
+    const original = await storyPackage([
       { ...footer, content: paragraph('Page footer') },
       { kind: 'header', role: 'default', content: paragraph('Default header') },
       { ...header, content: `<w:p>${drawingMlBox(BOX)}${textRun('Cover')}</w:p>` },
-    ], ORIGINAL_BODY));
-    const revised = await given('the footer gains a twinned box, the header loses its box, and the body is edited', () => storyPackage([
+    ], ORIGINAL_BODY);
+    const revised = await storyPackage([
       { ...footer, content: `${paragraph('Page footer')}<w:p>${twinnedBox(BOX)}</w:p>` },
       { kind: 'header', role: 'default', content: paragraph('Default header') },
       { ...header, content: paragraph('Cover') },
-    ], REVISED_BODY));
-    const result = await when('the documents are compared', () =>
-      compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+    ], REVISED_BODY);
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
 
-    await then('both stored copies of the footer box are inserted and the header box is deleted', async () => {
-      expect(trackedBoxes(await partXml(result.document, partPath(footer)))).toEqual([insertedMarks, insertedMarks]);
-      expect(trackedBoxes(await partXml(result.document, partPath(header)))).toEqual([deletedMarks]);
-      expect(result.unrepresentedChanges).toBeUndefined();
-    });
-    await and('Accept All is the revised document and Reject All the original', () =>
-      assertProjections(original, revised, result.document, [partPath(footer), partPath(header)]));
+    expect(trackedBoxes(await partXml(result.document, partPath(footer)))).toEqual([insertedMarks, insertedMarks]);
+    expect(trackedBoxes(await partXml(result.document, partPath(header)))).toEqual([deletedMarks]);
+    expect(result.unrepresentedChanges).toBeUndefined();
+    await assertProjections(original, revised, result.document, [partPath(footer), partPath(header)]);
   });
 
   for (const direction of ['inserted', 'deleted'] as const) {
-    test(`tracks a box ${direction} beside a footer box whose text changed, and the footer text edit`, async ({
-      given, when, then, and,
-    }: AllureBddContext) => {
+    // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.4
+    test(`tracks a box ${direction} beside a footer box whose text changed, and the footer text edit`, async () => {
       const slot = { kind: 'footer', role: 'default' } as const;
       const kept = (text: string): string => vmlBox([`Notice to: ${text}`], 'kept');
       const lifecycleBox = vmlBox(BOX, 'added');
@@ -439,17 +427,16 @@ describe('a header or footer that gains or loses a text box (#1384)', { timeout:
         ...slot,
         content: `<w:p>${kept(text)}${textRun(footerText)}</w:p>`,
       });
-      const original = await given('a footer with a box', () => storyPackage([
+      const original = await storyPackage([
         direction === 'inserted' ? withoutLifecycle('Old address', 'Page footer') : withLifecycle('Old address', 'Page footer'),
-      ], ORIGINAL_BODY));
-      const revised = await given(`the box edited, the footer text edited, and a second box ${direction}`, () => storyPackage([
+      ], ORIGINAL_BODY);
+      const revised = await storyPackage([
         direction === 'inserted' ? withLifecycle('New address', 'Revised footer') : withoutLifecycle('New address', 'Revised footer'),
-      ], REVISED_BODY));
-      const result = await when('the documents are compared', () =>
-        compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+      ], REVISED_BODY);
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
       const output = await partXml(result.document, partPath(slot));
 
-      await then('the edited box carries its edit inside, and the other box its lifecycle', () => {
+      {
         const boxes = trackedBoxes(output);
         expect(boxes).toHaveLength(2);
         expect(boxes[0]!.anchor).toBe('none');
@@ -458,16 +445,20 @@ describe('a header or footer that gains or loses a text box (#1384)', { timeout:
         expect(Array.from(keptBox.getElementsByTagNameNS(W_NS, 'delText')).map((text) => text.textContent).join(''))
           .toBe('Old');
         expect(result.unrepresentedChanges).toBeUndefined();
-      });
-      await and('Accept All is the revised document and Reject All the original', () =>
-        assertProjections(original, revised, result.document, [partPath(slot)]));
+      }
+      await assertProjections(original, revised, result.document, [partPath(slot)]);
     });
   }
 
   for (const direction of ['inserted', 'deleted'] as const) {
-    test(`keeps the hyperlink of a ${direction} footer box resolvable in both projections`, async ({
-      given, when, then,
-    }: AllureBddContext) => {
+    // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.4
+    test(`keeps the hyperlink of a ${direction} footer box resolvable in both projections`, async () => {
       const slot = { kind: 'footer', role: 'default' } as const;
       const link = 'https://example.com/notices';
       const withBox: StoryPart = {
@@ -476,14 +467,11 @@ describe('a header or footer that gains or loses a text box (#1384)', { timeout:
         link,
       };
       const withoutBox: StoryPart = { ...slot, content: paragraph('Page footer') };
-      const original = await given('a footer', () =>
-        storyPackage([direction === 'inserted' ? withoutBox : withBox], ORIGINAL_BODY));
-      const revised = await given(`the footer with a linked box ${direction}`, () =>
-        storyPackage([direction === 'inserted' ? withBox : withoutBox], REVISED_BODY));
-      const result = await when('the documents are compared', () =>
-        compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+      const original = await storyPackage([direction === 'inserted' ? withoutBox : withBox], ORIGINAL_BODY);
+      const revised = await storyPackage([direction === 'inserted' ? withBox : withoutBox], REVISED_BODY);
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
 
-      await then('the projection that shows the box resolves its link through the footer relationships', async () => {
+      {
         const shown = direction === 'inserted' ? 'accept' : 'reject';
         const document = await DocxDocument.load(result.document);
         if (shown === 'accept') await document.acceptChanges();
@@ -496,31 +484,35 @@ describe('a header or footer that gains or loses a text box (#1384)', { timeout:
         const hyperlinks = Array.from(parseXml(footerXml).getElementsByTagNameNS(W_NS, 'hyperlink'));
         expect(hyperlinks.map((hyperlink) => targets.get(hyperlink.getAttributeNS(R_NS, 'id')))).toEqual([link]);
         await assertProjections(original, revised, result.document, [partPath(slot)]);
-      });
+      }
     });
   }
 
-  test('tracks a header box the revised document already holds as a tracked insertion, beside an unchanged box', async ({
-    given, when, then,
-  }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.4
+  test('tracks a header box the revised document already holds as a tracked insertion, beside an unchanged box', async () => {
     const slot = { kind: 'header', role: 'default' } as const;
     const prior = (run: string): string =>
       `<w:ins w:id="900" w:author="Prior" w:date="2026-11-01T00:00:00Z">${run}</w:ins>`;
-    const original = await given('a header with one box', () => storyPackage([
+    const original = await storyPackage([
       { ...slot, content: `<w:p>${vmlBox(['Kept'], 'kept')}${textRun('Head')}</w:p>` },
-    ], ORIGINAL_BODY));
-    const revised = await given('the header with a second box inside an existing tracked insertion', () => storyPackage([
+    ], ORIGINAL_BODY);
+    const revised = await storyPackage([
       { ...slot, content: `<w:p>${vmlBox(['Kept'], 'kept')}${prior(vmlBox(BOX, 'added'))}${textRun('Head')}</w:p>` },
-    ], REVISED_BODY));
-    const result = await when('the documents are compared', () =>
-      compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+    ], REVISED_BODY);
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
 
-    await then('the added box reads as inserted and both projections hold', async () => {
+    {
       const boxes = trackedBoxes(await partXml(result.document, partPath(slot)));
       expect(boxes.map((box) => box.anchor)).toEqual(['none', 'ins']);
       expect(boxes[1]!.paragraphs.map((paragraph) => paragraph.mark)).toEqual(['ins', 'ins']);
       await assertProjections(original, revised, result.document, [partPath(slot)]);
-    });
+    }
   });
 
   const TOKEN_LIKE_BOXES: ReadonlyArray<readonly [label: string, box: string]> = [
@@ -535,59 +527,63 @@ describe('a header or footer that gains or loses a text box (#1384)', { timeout:
     [false, TOKEN_LIKE_BOXES[0]!],
     ...TOKEN_LIKE_BOXES.map((entry) => [true, entry] as const),
   ] as const) {
-    test(`keeps a box whose text reads like a placeholder token${spelling} apart from the compared box${lifecycle ? ', beside an inserted box' : ''}`, async ({
-      given, when, then,
-    }: AllureBddContext) => {
+    // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.4
+    test(`keeps a box whose text reads like a placeholder token${spelling} apart from the compared box${lifecycle ? ', beside an inserted box' : ''}`, async () => {
       const slot = { kind: 'header', role: 'default' } as const;
-      const original = await given('a header whose first box holds token-like text and whose second box reads Old', () => storyPackage([
+      const original = await storyPackage([
         { ...slot, content: `<w:p>${literal}${vmlBox(['Notice: Old'], 'edited')}${textRun('Head')}</w:p>` },
-      ], ORIGINAL_BODY));
-      const revised = await given('the second box edited to New', () => storyPackage([
+      ], ORIGINAL_BODY);
+      const revised = await storyPackage([
         {
           ...slot,
           content: `<w:p>${literal}${vmlBox(['Notice: New'], 'edited')}${textRun('Head')}</w:p>` +
             (lifecycle ? `<w:p>${vmlBox(BOX, 'added')}</w:p>` : ''),
         },
-      ], REVISED_BODY));
-      const result = await when('the documents are compared', () =>
-        compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+      ], REVISED_BODY);
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
 
-      await then('the token-like box is untouched and the edit lands in the edited box', async () => {
+      {
         const output = await partXml(result.document, partPath(slot));
         const boxes = Array.from(parseXml(output).getElementsByTagNameNS(W_NS, 'txbxContent'));
         expect(textOf(boxes[0]!)).toBe('__safe_docx_text_box_story_1__');
         expect(Array.from(boxes[1]!.getElementsByTagNameNS(W_NS, 'delText')).map((text) => text.textContent).join(''))
           .toBe('Old');
         await assertProjections(original, revised, result.document, [partPath(slot)]);
-      });
+      }
     });
   }
 
-  test('refuses a footer box inserted with a footnote reference in its story, naming the box', async ({
-    given, when, then,
-  }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.4
+  test('refuses a footer box inserted with a footnote reference in its story, naming the box', async () => {
     const slot = { kind: 'footer', role: 'default' } as const;
-    const original = await given('a plain footer', () =>
-      storyPackage([{ ...slot, content: paragraph('Page footer') }], ORIGINAL_BODY));
+    const original = await storyPackage([{ ...slot, content: paragraph('Page footer') }], ORIGINAL_BODY);
     const noteBox = vmlBox(['See note']).replace(
       '<w:t xml:space="preserve">See note</w:t></w:r>',
       '<w:t xml:space="preserve">See note</w:t></w:r><w:r><w:footnoteReference w:id="1"/></w:r>',
     );
-    const revised = await given('the footer with a box whose story cites a footnote', () =>
-      storyPackage([{ ...slot, content: `<w:p>${noteBox}${textRun('Page footer')}</w:p>` }], ORIGINAL_BODY));
-    const failure = await when('the documents are compared', () =>
-      compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS).then(() => undefined, (error: unknown) => error));
+    const revised = await storyPackage([{ ...slot, content: `<w:p>${noteBox}${textRun('Page footer')}</w:p>` }], ORIGINAL_BODY);
+    const failure = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS).then(() => undefined, (error: unknown) => error);
 
-    await then('the comparison names the inserted box and why', () => {
-      expect(failure).toBeInstanceOf(UnsupportedTextBoxRevisionError);
-      expect((failure as UnsupportedTextBoxRevisionError).changes).toEqual([
-        expect.objectContaining({
-          index: 0,
-          partPath: partPath(slot),
-          reason: 'inserted ancillary text box: nested w:footnoteReference is not supported in this story slice',
-        }),
-      ]);
-    });
+    expect(failure).toBeInstanceOf(UnsupportedTextBoxRevisionError);
+    expect((failure as UnsupportedTextBoxRevisionError).changes).toEqual([
+      expect.objectContaining({
+        index: 0,
+        partPath: partPath(slot),
+        reason: 'inserted ancillary text box: nested w:footnoteReference is not supported in this story slice',
+      }),
+    ]);
   });
 });
 
@@ -615,6 +611,13 @@ async function odtBoxTexts(odt: Buffer): Promise<string[]> {
 // unusable LibreOffice.
 const reader = process.env.SAFE_DOCX_HEADER_FOOTER_TEXT_BOX_READER_REQUIRED === '1' ? describe : describe.skip;
 reader('LibreOffice accepts and rejects a header/footer text-box lifecycle (#1384)', () => {
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.4
   test('a box inserted into or deleted from a footer or first-page header', async () => {
     const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
     const cases: Array<{ label: string; original: Buffer; revised: Buffer; compared: Buffer }> = [];

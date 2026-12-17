@@ -1,16 +1,15 @@
 ## ECMA-376 conformance
 
 safe-docx targets a defined subset of [ECMA-376 5th edition](spec-compliance/CONFORMANCE.md).
-Spec conformance is a foundational property of this repo, not a side concern, so the
-machinery lives at the repo root rather than under `openspec/`.
+The registry, normative schemas, and executable evidence live under `spec-compliance/`.
 
 - **Targeted sections + Non-Goals:** [`spec-compliance/registry/ecma-376.md`](spec-compliance/registry/ecma-376.md)
 - **Vendored normative schemas:** [`spec-compliance/ecma-376/schemas/`](spec-compliance/ecma-376/schemas/)
 - **Citation-hygiene rules + `@conformance` tag grammar:** [`spec-compliance/AGENTS.md`](spec-compliance/AGENTS.md)
 
 When editing OOXML behavior, lead conformance claims with a `@conformance ECMA-376 edition <N>, Part <N> § <SECTION>`
-JSDoc tag and demote internal `#NNN` issue references to `@see`. Cite the same section in an `@conformance` comment above the relevant test.
-The lint
+JSDoc tag and use `@see` for internal issue references. Cite the same section in
+an `@conformance` comment above the relevant test. The lint
 `npm run check:conformance-citations` enforces both.
 
 ## Workflow Conventions

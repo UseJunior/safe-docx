@@ -147,7 +147,6 @@ type Mutation = {
   diagnostics: string[];
 };
 
-const FIRST_SECTION_PARAGRAPH = '<w:p><w:pPr><w:pStyle w:val="Quote"/><w:sectPr>';
 
 const MUTATIONS: Mutation[] = [
   {

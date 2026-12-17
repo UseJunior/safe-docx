@@ -19,8 +19,7 @@
  *
  * Both stable and low-level comparison entry points now construct and publish
  * through this tagged-tree representation and the revised-base package path.
- * The migration record is archived at
- * `openspec/changes/archive/2026-08-19-refactor-tagged-tree-spine/`.
+ * See the migration record linked from `packages/docx-compare/docs/revision-contract.md`.
  */
 
 import type { WmlElement } from '@usejunior/docx-core';

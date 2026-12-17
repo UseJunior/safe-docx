@@ -1,5 +1,4 @@
-import { describe, expect } from 'vitest';
-import { testAllure } from './testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import {
   extractRoundTripComparisonText,
   pagerefComparisonIdentity,
@@ -7,15 +6,6 @@ import {
 import { classifyFieldInstruction } from './tagged/opaquePassthrough.js';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
-const TEST_FEATURE = 'add-scoped-field-evaluation';
-const test = testAllure.epic('Document Comparison').withLabels({
-  feature: TEST_FEATURE,
-});
-const conformanceTest = test.conformance(
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.5.45' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.5.51' },
-);
-
 function field(instruction: string, result: string): string {
   return '<w:r><w:fldChar w:fldCharType="begin"/></w:r>'
     + `<w:r><w:instrText xml:space="preserve">${instruction}</w:instrText></w:r>`
@@ -29,7 +19,9 @@ function documentXml(paragraphs: string): string {
 }
 
 describe('shared field classification in comparison', () => {
-  conformanceTest.openspec('[SDX-FIELD-EVAL-06] TOC PAGEREF identity uses shared classification')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.45
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'uses normalized PAGEREF identity instead of a volatile TOC page cache',
     () => {
       const instruction = ' pageref   &quot;_Toc 42&quot;  \\h ';
@@ -48,7 +40,9 @@ describe('shared field classification in comparison', () => {
     },
   );
 
-  conformanceTest.openspec('[SDX-FIELD-EVAL-07] Suppression boundary remains narrow')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.45
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'keeps ordinary PAGEREF and REF cached results visible outside a TOC',
     () => {
       const xml = documentXml(
@@ -60,7 +54,9 @@ describe('shared field classification in comparison', () => {
     },
   );
 
-  conformanceTest.openspec('[SDX-FIELD-EVAL-12] Retargeted TOC PAGEREF keeps its cache suppressed')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.45
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'suppresses a page-cache change when the instruction was rewritten under tracked changes',
     () => {
       // Shape taken from the committed atomizer_redline.docx fixture: the old
@@ -88,7 +84,9 @@ describe('shared field classification in comparison', () => {
     },
   );
 
-  conformanceTest.openspec('[SDX-FIELD-EVAL-13] Unclassifiable PAGEREF still suppresses its cache')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.45
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'derives an identity for PAGEREF switches the evaluation classifier rejects',
     () => {
       // Every instruction the pre-shared-classifier keyword match accepted must
@@ -111,7 +109,7 @@ describe('shared field classification in comparison', () => {
     },
   );
 
-  test.openspec('[SDX-FIELD-EVAL-07] Suppression boundary remains narrow')(
+  test(
     'preserves every instruction the pre-shared-classifier parser preserved',
     () => {
       // Oracle: the switch validator opaquePassthrough carried before it

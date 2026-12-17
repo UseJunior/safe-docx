@@ -4,17 +4,13 @@ import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {spawnSync} from 'node:child_process';
 import JSZip from 'jszip';
-import {expect} from 'vitest';
+import { expect, test } from 'vitest';
 import {DocxDocument,DocxArchive,parseXml,serializeXml,childElements,getParagraphBookmarkId,getParagraphText} from '@usejunior/docx-core';
 import {buildDocxFromBodyXml} from '../testing/ooxml-fixtures.js';
-import {testAllure} from '../testing/allure-test.js';
 import {compareDocuments} from '../index.js';
 import {acceptAllChanges,rejectAllChanges,extractTextWithParagraphs} from './trackChangesAcceptorAst.js';
 import {bodyTableFootprint} from './tableTopologyGuard.js';
 const W='http://schemas.openxmlformats.org/wordprocessingml/2006/main';
-const test=testAllure.epic('Document Comparison').withLabels({feature:'Table grid comparison'}).conformance(
- ...['17.13.5.33','17.13.5.34','17.13.5.35','17.13.5.36','17.13.5.37'].map(section=>({spec:'ECMA-376',edition:5,part:1,section})),
-);
 const schema=fileURLToPath(new URL('../../../../scripts/check_emitted_document_schema.mjs',import.meta.url));
 const xml=async(bytes:Buffer)=>(await DocxArchive.load(bytes)).getDocumentXml();
 const columns=(widths:number[])=>widths.map(width=>`<w:gridCol w:w="${width}"/>`).join('');
@@ -43,6 +39,11 @@ async function assertPair(original:Buffer,revised:Buffer,label:string,options:Pa
  if(process.env.SAFE_DOCX_GRID_COMPARISON_ARTIFACTS){const dir=process.env.SAFE_DOCX_GRID_COMPARISON_ARTIFACTS;await mkdir(dir,{recursive:true});for(const [suffix,bytes] of [['original',original],['revised',revised],['redline',result.document]] as const)await writeFile(join(dir,`${label}-${suffix}.docx`),bytes);}
  return {result,parsed};
 }
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.33
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.34
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.35
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.36
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.37
 test('column widths and a nearby text edit keep native formatting and content revisions',async()=>{
  const original=await docx(table([3000,3000]));const revised=await docx(table([4000,2000],'Revised'));
  const {result,parsed}=await assertPair(original,revised,'width-text');
@@ -51,10 +52,20 @@ test('column widths and a nearby text edit keep native formatting and content re
  expect(parsed.getElementsByTagNameNS(W,'tblPrExChange')).toHaveLength(2);
  expect(parsed.getElementsByTagNameNS(W,'trPrChange')).toHaveLength(2);
 });
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.33
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.34
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.35
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.36
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.37
 test('column insertion and deletion replace changed rows and keep inverse grids',async()=>{
  const before=await docx(table([3000,3000]));const after=await docx(table([3000,3000,3000]));
  for(const [original,revised,label] of [[before,after,'insert'],[after,before,'delete']] as const){const {result}=await assertPair(original,revised,label);expect(result.stats.insertedTableRows).toBe(2);expect(result.stats.deletedTableRows).toBe(2);}
 });
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.33
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.34
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.35
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.36
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.37
 test('grid companions exclude aliased row insertion markers from historical row properties',async()=>{
  const rowMarker='<q:ins xmlns:q="'+W+'" q:id="20" q:author="Prior"/>';
  const withPendingRow=(widths:number[])=>table(widths).replace('<w:tr>','<w:tr><w:trPr>'+rowMarker+'</w:trPr>');
@@ -64,9 +75,19 @@ test('grid companions exclude aliased row insertion markers from historical row 
   expect(record.getElementsByTagNameNS(W,'del')).toHaveLength(0);
  }
 });
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.33
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.34
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.35
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.36
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.37
 test('geometry remains structural when optional formatting is ignored',async()=>{
  await assertPair(await docx(table([3000,3000])),await docx(table([4000,2000])),'ignore-formatting',{ignoreFormatting:true});
 });
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.33
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.34
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.35
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.36
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.37
 test('grid companions stay on the changed table and omit dates when requested',async()=>{
  const nested=table([1000],'Nested');const {parsed}=await assertPair(await docx(table([3000,3000],'Alpha',nested)),await docx(table([4000,2000],'Alpha',nested)),'nested',{date:null});
  expect(parsed.getElementsByTagNameNS(W,'tblPrExChange')).toHaveLength(2);
@@ -91,6 +112,11 @@ async function realDocumentPairs(){
  const added=await resizeRealTable((await document.toBuffer({cleanBookmarks:false})).buffer,[3420,4850,1800]);
  return [[original,resized,'real-width'],[original,added,'real-insert'],[added,original,'real-delete']] as const;
 }
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.33
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.34
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.35
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.36
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.37
 test('public Mutual NDA supports real width edits and appended/deleted columns',async()=>{
  for(const [original,revised,label]of await realDocumentPairs())await assertPair(original,revised,label);
 },120000);

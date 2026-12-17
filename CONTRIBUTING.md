@@ -147,12 +147,7 @@ Implementation citations use:
 Tests use:
 
 ```ts
-testAllure.conformance({
-  spec: 'ECMA-376',
-  edition: 5,
-  part: 1,
-  section: '17.13.5.20',
-});
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
 ```
 
 Use `ooxml-fixtures.ts` for reusable field XML and `buildDocxFromBodyXml`. Use `buildSyntheticDocx` for paragraph-array packages with comment, footnote, or bookmark scaffolding. Inline XML is reserved for scenario-specific malformed or regression inputs.

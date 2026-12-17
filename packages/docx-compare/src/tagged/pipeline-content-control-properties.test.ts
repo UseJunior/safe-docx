@@ -4,21 +4,13 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { XMLSerializer } from '@xmldom/xmldom';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { testAllure } from '../testing/allure-test.js';
 import { acceptChanges, DocxArchive, parseXml, rejectChanges, serializeXml } from '@usejunior/docx-core';
 import { compareDocuments, formatUnrepresentedChangeWarnings } from '../index.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
-const test = testAllure.epic('Document Comparison')
-  .withLabels({ feature: 'Block Container Revisions' })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.5.2.38' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.14' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.18' },
-  );
 const P = (text: string) => `<w:p><w:r><w:t xml:space="preserve">${text}</w:t></w:r></w:p>`;
 const sdt = (properties: string, inner: string, endProperties = '') =>
   `<w:sdt>${properties === '' ? '' : `<w:sdtPr>${properties}</w:sdtPr>`}`
@@ -132,6 +124,9 @@ const cases = [
 
 describe('content-control property differences (#1095)', () => {
   for (const scenario of cases) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.38
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
     test(`${scenario.name}: schema-valid, disclosed, projections intact`, async () => {
       const original = await buildDocxFromBodyXml(scenario.original);
       const revised = await buildDocxFromBodyXml(scenario.revised);
@@ -174,6 +169,9 @@ describe('content-control property differences (#1095)', () => {
     });
   }
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.38
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
   test('an aligned control with unchanged properties is not reported', async () => {
     const original = await buildDocxFromBodyXml(P('Out') + sdt(TAG1, P('Inside text')));
     const revised = await buildDocxFromBodyXml(P('Out') + sdt(TAG1, P('Inside text edited')));
@@ -184,6 +182,9 @@ describe('content-control property differences (#1095)', () => {
     expect(result.stats.insertions).toBe(1);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.38
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
   test('reports the containing section and the control ordinal', async () => {
     const sectionBreak = '<w:p><w:pPr><w:sectPr><w:pgSz w:w="12240" w:h="15840"/></w:sectPr></w:pPr></w:p>';
     const first = (tag: string) => sdt(`<w:tag w:val="${tag}"/><w:id w:val="1"/>`, P('First control'));

@@ -5,7 +5,7 @@
  * without matching message text.
  */
 
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { XmlPartParseError } from '@usejunior/docx-core';
 import {
   compareDocuments,
@@ -16,15 +16,8 @@ import {
   UnsupportedTextBoxRevisionError,
 } from './index.js';
 import { comparisonOptionError, ComparisonTimeoutError, rethrowIfAborting, toComparisonError } from './errors.js';
-import { testAllure } from './testing/allure-test.js';
 import { buildDocxFromBodyXml } from './testing/ooxml-fixtures.js';
 import { FUZZ_AUTHOR, FUZZ_DATE, renderFuzzDocx } from './testing/structuralFuzz.js';
-
-const TEST_FEATURE = 'add-docx-compare-v1-contract';
-
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE, story: 'Comparison Error Families', severity: 'critical' });
 
 async function failureOf(run: Promise<unknown>): Promise<unknown> {
   return run.then(
@@ -34,7 +27,7 @@ async function failureOf(run: Promise<unknown>): Promise<unknown> {
 }
 
 describe('comparison error families', () => {
-  test.openspec('an unsupported construct is refused with its documented code')(
+  test(
     'a text box whose storage shape differs is UnsupportedContent with its code',
     async () => {
       const para = (text: string) => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`;
@@ -69,7 +62,7 @@ describe('comparison error families', () => {
   );
 
   /** The #1631 shape: the publication gate refuses its own result. */
-  test.openspec('a refused publication proof is a proof failure')(
+  test(
     'a refused publication is ComparisonProofFailure, never UnsupportedContent',
     async () => {
       const paragraph = '<w:p><w:r><w:t>the</w:t></w:r></w:p>';
@@ -109,7 +102,7 @@ describe('comparison error families', () => {
 });
 
 describe('toComparisonError at the public boundary', () => {
-  test.openspec('an unexpected internal error is wrapped once with its cause')(
+  test(
     'an unknown error is wrapped once as ComparisonInternalError with its cause',
     () => {
       const original = new RangeError('index out of range');

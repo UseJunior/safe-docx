@@ -262,56 +262,6 @@ jobs:
       - name: Validate MCPB manifest/tool contract
         run: npm run check:mcpb-manifest
 
-  allure-labels:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 20
-          cache: npm
-      - name: Install dependencies (npm ci with retry)
-        run: |
-          for attempt in 1 2 3; do
-            echo "npm ci attempt ${attempt}/3"
-            if npm ci; then
-              exit 0
-            fi
-            if [ "$attempt" -lt 3 ]; then
-              sleep $((attempt * 20))
-            fi
-          done
-          echo "npm ci failed after 3 attempts"
-          exit 1
-      - name: Validate Allure hierarchy labels
-        run: npm run check:allure-labels
-      - name: Enforce Allure filename migration policy
-        run: npm run check:allure-filenames
-
-  allure-quality:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 20
-          cache: npm
-      - name: Install dependencies (npm ci with retry)
-        run: |
-          for attempt in 1 2 3; do
-            echo "npm ci attempt ${attempt}/3"
-            if npm ci; then
-              exit 0
-            fi
-            if [ "$attempt" -lt 3 ]; then
-              sleep $((attempt * 20))
-            fi
-          done
-          echo "npm ci failed after 3 attempts"
-          exit 1
-      - name: Validate Allure quality conventions
-        run: npm run check:allure-quality
-
   codeql:
     runs-on: ubuntu-latest
     # Runs on every PR, docs-only ones included. The default branch has a

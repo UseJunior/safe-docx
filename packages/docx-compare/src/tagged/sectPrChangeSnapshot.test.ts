@@ -16,7 +16,7 @@
  */
 
 import { XMLSerializer } from '@xmldom/xmldom';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -32,7 +32,6 @@ import {
   serializeXml,
 } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { testAllure } from '../testing/allure-test.js';
 import { compareDocumentsAtomizer, sectionDivergenceIsReported } from './pipeline.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 
@@ -46,18 +45,6 @@ const COMPARE_OPTIONS = {
   date: new Date('2026-09-25T00:00:00.000Z'),
 };
 
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({
-    feature: 'DOCX Comparison',
-    story: 'Section Property Change Snapshots',
-    severity: 'critical',
-  })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.32' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.10.5' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.6.17' },
-  );
 
 interface StoryPart {
   id: string;
@@ -160,6 +147,9 @@ const REFERENCES =
   `<w:footerReference w:type="default" r:id="${FOOTER.id}"/>`;
 
 describe('w:sectPrChange snapshots are CT_SectPrBase (#944)', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.17
   test('body section: the snapshot drops header/footer references and the live section keeps them', async () => {
     const original = await packageWithStories(
       paragraph('Body'),
@@ -202,6 +192,9 @@ describe('w:sectPrChange snapshots are CT_SectPrBase (#944)', () => {
     ]);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.17
   test('paragraph section break: the pPr sectPr snapshot drops header/footer references', async () => {
     const sectionBreak = (pageSize: string): string =>
       `<w:p><w:pPr><w:sectPr>${REFERENCES}${pageSize}</w:sectPr></w:pPr>` +
@@ -242,6 +235,9 @@ describe('w:sectPrChange snapshots are CT_SectPrBase (#944)', () => {
     ]);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.17
   test('a reference the snapshot cannot carry is kept live and its story tracked as deleted content', async () => {
     const original = await packageWithStories(
       paragraph('Body'),
@@ -280,6 +276,9 @@ describe('w:sectPrChange snapshots are CT_SectPrBase (#944)', () => {
     ]);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.17
   test('the publication gate admits a reference divergence only for a reported story on that section', () => {
     const divergence = {
       scope: 'section' as const,
@@ -363,6 +362,9 @@ describe('sections that differ only in header/footer references emit no w:sectPr
   ];
 
   for (const scenario of cases) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+    // @conformance ECMA-376 edition 5, Part 1 § 17.6.17
     test(`body section, ${scenario.label}: no w:sectPrChange, formatChanges 0, difference tracked or disclosed`, async () => {
       const original = await packageWithStories(paragraph('Body'), scenario.originalSectPr, scenario.originalParts);
       const revised = await packageWithStories(paragraph('Body'), scenario.revisedSectPr, scenario.revisedParts);
@@ -392,6 +394,9 @@ describe('sections that differ only in header/footer references emit no w:sectPr
     });
   }
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.17
   test('paragraph section break that differs only in a footer reference emits no w:sectPrChange', async () => {
     const sectionBreak = (references: string): string =>
       `<w:p><w:pPr><w:sectPr>${references}${PORTRAIT}</w:sectPr></w:pPr>` +
@@ -424,6 +429,9 @@ describe('sections that differ only in header/footer references emit no w:sectPr
     await expectSchemaValidPackages(result.document);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.17
   test('a prior w:sectPrChange in the revised input is not republished when the sections agree', async () => {
     const original = await packageWithStories(paragraph('Body'), `<w:sectPr>${PORTRAIT}</w:sectPr>`, []);
     const revised = await packageWithStories(
@@ -442,6 +450,9 @@ describe('sections that differ only in header/footer references emit no w:sectPr
     await expectSchemaValidPackages(result.document);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.17
   test('paragraph section break: a prior w:sectPrChange is dropped when the paragraph properties change but the sections agree', async () => {
     const sectionBreak = (justification: string, priorChange: string): string =>
       `<w:p><w:pPr>${justification}<w:sectPr>${PORTRAIT}${priorChange}</w:sectPr></w:pPr>` +
@@ -472,6 +483,9 @@ describe('sections that differ only in header/footer references emit no w:sectPr
     await expectSchemaValidPackages(result.document);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.17
   test('control: a section that also changes page size keeps one w:sectPrChange with the prior page setup', async () => {
     const original = await packageWithStories(
       paragraph('Body'),
@@ -559,6 +573,9 @@ describe('a section break added beside a footer the final section gains (#1420)'
   ];
 
   for (const { label, original, revised, bindings, rejectedFinalFooter } of cases) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+    // @conformance ECMA-376 edition 5, Part 1 § 17.6.17
     test(`${label}: the comparison completes and tracks the final section's footer`, async () => {
       const originalBuffer = await original();
       const revisedBuffer = await revised();
@@ -592,6 +609,9 @@ describe('a section break added beside a footer the final section gains (#1420)'
     });
   }
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.17
   test('a Reject All reference divergence on the final section is matched to the revised final section', () => {
     const divergence = {
       scope: 'section' as const,

@@ -1,16 +1,11 @@
 import { XMLSerializer } from '@xmldom/xmldom';
 import { parseXml } from '@usejunior/docx-core';
-import { describe, expect } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { compareNoteDefinitions, findCorrespondingNotePairs } from './ancillaryNoteComparison.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 
-const TEST_FEATURE = 'Ancillary Note Comparison';
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const serializer = new XMLSerializer();
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE });
 
 function definition(runs: string[]): Element {
   const runXml = runs.map((text) => `<w:r><w:t>${text}</w:t></w:r>`).join('');
@@ -64,12 +59,14 @@ describe('ordinal note anchor pairing', () => {
   const pairs = (xml: string, kind: 'footnote' | 'endnote' = 'footnote') =>
     findCorrespondingNotePairs(xml, kind).map(({ originalId, revisedId, ordinal }) => `${ordinal}:${originalId}>${revisedId}`);
 
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.11.14' })('pairs every changed position of a several-anchor paragraph by ordinal', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.14
+  test('pairs every changed position of a several-anchor paragraph by ordinal', () => {
     const xml = story(`${del(ref('footnote', 1))}${ins(ref('footnote', 4))}${ref('footnote', 2)}${del(ref('footnote', 3))}${ins(ref('footnote', 5))}`);
     expect(pairs(xml)).toEqual(['0:1>4', '2:3>5']);
     expect(findCorrespondingNotePairs(xml, 'footnote')[0]).toMatchObject({ originalSequence: ['1', '2', '3'], revisedSequence: ['4', '2', '5'] });
   });
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.11.7' })('counts only the requested kind in a mixed paragraph', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.7
+  test('counts only the requested kind in a mixed paragraph', () => {
     const xml = story(`${del(ref('footnote', 1))}${ins(ref('footnote', 3))}${ref('endnote', 1)}${ref('footnote', 2)}`);
     expect(pairs(xml)).toEqual(['0:1>3']);
     expect(pairs(xml, 'endnote')).toEqual([]);

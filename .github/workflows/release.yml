@@ -180,13 +180,6 @@ jobs:
       - name: Validate conformance evidence
         run: npm run check:conformance-evidence
 
-      - name: Validate Allure hierarchy labels
-        run: npm run check:allure-labels
-      - name: Enforce Allure filename migration policy
-        run: npm run check:allure-filenames
-      - name: Validate Allure quality conventions
-        run: npm run check:allure-quality
-
       - name: Verify package contents (dry-run)
         run: |
           for pkg in packages/docx-core packages/docx-compare packages/docx-markdoc packages/odf-core packages/docx-mcp packages/google-docs-core packages/safe-docx; do

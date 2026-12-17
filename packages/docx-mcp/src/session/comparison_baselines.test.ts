@@ -1,14 +1,11 @@
 import path from 'node:path';
-import { afterEach, describe, expect, vi } from 'vitest';
+import { afterEach, describe, expect, vi, test } from 'vitest';
 import { DocxDocument, readZipText } from '@usejunior/docx-core';
 import { SessionManager, type DocxSession } from './manager.js';
-import { testAllure } from '../testing/allure-test.js';
 import { createTrackedTempDir, registerCleanup } from '../testing/session-test-utils.js';
 
 const { buildDocxFromBodyXml }: { buildDocxFromBodyXml(body: string): Promise<Buffer> } =
   await import(new URL('../../../docx-core/src/testing/ooxml-fixtures.ts', import.meta.url).href);
-const TEST_FEATURE = 'pair-comparison-baselines';
-const test = testAllure.epic('Document Editing').withLabels({ feature: TEST_FEATURE });
 const fragmented = '<w:p><w:r><w:t>By</w:t></w:r><w:r><w:t>laws</w:t></w:r></w:p>'
   + '<w:p><w:r><w:t>Un</w:t></w:r><w:r><w:t>touched</w:t></w:r></w:p>';
 
@@ -37,7 +34,7 @@ describe('paired comparison baseline resource', () => {
     expect(session.comparisonBaselineWithBookmarks).toBeNull();
   }
 
-  test.openspec('Shared paired success')('shares preparation and exposes neither half until both complete', async () => {
+  test('shares preparation and exposes neither half until both complete', async () => {
     const { manager, session } = await setup();
     const entered = gate();
     const resume = gate();
@@ -66,7 +63,7 @@ describe('paired comparison baseline resource', () => {
   });
 
   for (const stage of ['load', 'normalize', 'bookmarks', 'before clean', 'after clean', 'before bookmarked', 'after bookmarked'] as const) {
-    test.openspec('Shared failure and retry')(`shares failure at ${stage} and retries the entire pair`, async () => {
+    test(`shares failure at ${stage} and retries the entire pair`, async () => {
       const { manager, session } = await setup();
       const load = DocxDocument.load.bind(DocxDocument);
       const failure = new Error(`injected ${stage}`);
@@ -108,7 +105,7 @@ describe('paired comparison baseline resource', () => {
   }
 
   for (const retirement of ['close', 'clear all', 'expire', 'replace'] as const) {
-    test.openspec('Retirement or source replacement during preparation')(`rejects pending publication after ${retirement}`, async () => {
+    test(`rejects pending publication after ${retirement}`, async () => {
       const { manager, session } = await setup();
       const entered = gate();
       const resume = gate();
@@ -137,7 +134,7 @@ describe('paired comparison baseline resource', () => {
     });
   }
 
-  test.openspec('Retirement or source replacement during preparation')('an obsolete attempt cannot erase a newer source pair', async () => {
+  test('an obsolete attempt cannot erase a newer source pair', async () => {
     const { manager, session } = await setup();
     const entered = gate();
     const resume = gate();
@@ -166,7 +163,7 @@ describe('paired comparison baseline resource', () => {
     expect(await readZipText(pair.clean, 'word/document.xml')).toContain('Bylaws');
   });
 
-  test.openspec('Original baseline isolation')('an atomic live-document replacement during preparation keeps the original baseline', async () => {
+  test('an atomic live-document replacement during preparation keeps the original baseline', async () => {
     const { manager, session } = await setup();
     const entered = gate();
     const resume = gate();
@@ -196,7 +193,7 @@ describe('paired comparison baseline resource', () => {
   });
 
   for (const skipNormalization of [false, true]) {
-    test.openspec('Original baseline isolation')(`normalizes original and preserves edited live history (skip=${skipNormalization})`, async () => {
+    test(`normalizes original and preserves edited live history (skip=${skipNormalization})`, async () => {
       const { manager, session } = await setup(skipNormalization);
       const doc = session.doc;
       const original = Buffer.from(session.originalBuffer);

@@ -1,15 +1,13 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import {
   OOXML,
   W,
   createRevisionContext,
   createRevisionIdState,
 } from '@usejunior/docx-core';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { clearFormatting } from './clear_formatting.js';
 import { assertSuccess, openSession, registerCleanup } from '../testing/session-test-utils.js';
 
-const test = testAllure.epic('Document Editing').withLabels({ feature: 'Clear Formatting' });
 const W_NS = OOXML.W_NS;
 
 function makeDocXml(bodyXml: string): string {
@@ -88,21 +86,21 @@ function createCtx(author: string = 'SafeDocX AI') {
 describe('clear_formatting tracked run-property changes', () => {
   registerCleanup();
 
-  test('emits rPrChange with the prior run properties snapshot for tracked clears', async ({ given, when, then, and }: AllureBddContext) => {
+  test('emits rPrChange with the prior run properties snapshot for tracked clears', async () => {
     let opened: Awaited<ReturnType<typeof openSession>>;
     let cleared: Awaited<ReturnType<typeof clearFormatting>>;
     let rPr: Element;
     let rPrChange: Element;
     let previousRPr: Element;
 
-    await given('a run whose bold formatting will be cleared while italic remains', async () => {
+    {
       const xml = makeDocXml(
         `<w:p><w:r><w:rPr><w:b/><w:i/></w:rPr><w:t>Tracked</w:t></w:r></w:p>`,
       );
       opened = await openSession([], { xml, prefix: 'safe-docx-clear-formatting-' });
-    });
+    }
 
-    await when('clearFormatting clears bold with a revision context', async () => {
+    {
       cleared = await clearFormatting(
         opened.mgr,
         {
@@ -119,36 +117,32 @@ describe('clear_formatting tracked run-property changes', () => {
       rPr = firstDirectChild(run, W.rPr);
       rPrChange = firstDirectChild(rPr, 'rPrChange');
       previousRPr = firstDirectChild(rPrChange, W.rPr);
-    });
+    }
 
-    await then('the live run properties remove bold but keep italic', () => {
-      expect(cleared.paragraphs_modified).toBe(1);
-      expect(directChildrenByName(rPr, W.b)).toHaveLength(0);
-      expect(directChildrenByName(rPr, W.i)).toHaveLength(1);
-    });
+    expect(cleared.paragraphs_modified).toBe(1);
+    expect(directChildrenByName(rPr, W.b)).toHaveLength(0);
+    expect(directChildrenByName(rPr, W.i)).toHaveLength(1);
 
-    await and('the appended rPrChange is last and snapshots the prior bold+italic state', () => {
-      expect(wordAttr(rPrChange, 'id')).toBe('1');
-      expect(wordAttr(rPrChange, 'author')).toBe('SafeDocX AI');
-      expect(wordAttr(rPrChange, 'date')).toBe('2026-05-06T15:30:00Z');
-      expect(directChildren(rPr).at(-1)?.localName).toBe('rPrChange');
-      expect(directChildrenByName(previousRPr, W.b)).toHaveLength(1);
-      expect(directChildrenByName(previousRPr, W.i)).toHaveLength(1);
-    });
+    expect(wordAttr(rPrChange, 'id')).toBe('1');
+    expect(wordAttr(rPrChange, 'author')).toBe('SafeDocX AI');
+    expect(wordAttr(rPrChange, 'date')).toBe('2026-05-06T15:30:00Z');
+    expect(directChildren(rPr).at(-1)?.localName).toBe('rPrChange');
+    expect(directChildrenByName(previousRPr, W.b)).toHaveLength(1);
+    expect(directChildrenByName(previousRPr, W.i)).toHaveLength(1);
   });
 
-  test('preserves legacy direct-clear behavior when no revision context is provided', async ({ given, when, then }: AllureBddContext) => {
+  test('preserves legacy direct-clear behavior when no revision context is provided', async () => {
     let opened: Awaited<ReturnType<typeof openSession>>;
     let rPr: Element;
 
-    await given('a run with bold and italic formatting', async () => {
+    {
       const xml = makeDocXml(
         `<w:p><w:r><w:rPr><w:b/><w:i/></w:rPr><w:t>Legacy</w:t></w:r></w:p>`,
       );
       opened = await openSession([], { xml, prefix: 'safe-docx-clear-formatting-legacy-' });
-    });
+    }
 
-    await when('clearFormatting clears bold without a revision context', async () => {
+    {
       const cleared = await clearFormatting(opened.mgr, {
         file_path: opened.inputPath,
         paragraph_ids: [opened.firstParaId],
@@ -159,22 +153,20 @@ describe('clear_formatting tracked run-property changes', () => {
       const paragraph = await getParagraph(opened);
       const run = getRunByText(paragraph, 'Legacy');
       rPr = firstDirectChild(run, W.rPr);
-    });
+    }
 
-    await then('the bold is removed without emitting any rPrChange wrapper', () => {
-      expect(directChildrenByName(rPr, W.b)).toHaveLength(0);
-      expect(directChildrenByName(rPr, W.i)).toHaveLength(1);
-      expect(directChildrenByName(rPr, 'rPrChange')).toHaveLength(0);
-    });
+    expect(directChildrenByName(rPr, W.b)).toHaveLength(0);
+    expect(directChildrenByName(rPr, W.i)).toHaveLength(1);
+    expect(directChildrenByName(rPr, 'rPrChange')).toHaveLength(0);
   });
 
-  test('replaces a stale rPrChange instead of stacking multiple wrappers', async ({ given, when, then, and }: AllureBddContext) => {
+  test('replaces a stale rPrChange instead of stacking multiple wrappers', async () => {
     let opened: Awaited<ReturnType<typeof openSession>>;
     let rPr: Element;
     let rPrChange: Element;
     let previousRPr: Element;
 
-    await given('a run that already carries a prior rPrChange marker', async () => {
+    {
       const xml = makeDocXml(
         `<w:p>` +
           `<w:r>` +
@@ -189,9 +181,9 @@ describe('clear_formatting tracked run-property changes', () => {
         `</w:p>`,
       );
       opened = await openSession([], { xml, prefix: 'safe-docx-clear-formatting-stale-' });
-    });
+    }
 
-    await when('a new tracked clear runs on the same run properties', async () => {
+    {
       const cleared = await clearFormatting(
         opened.mgr,
         {
@@ -208,36 +200,32 @@ describe('clear_formatting tracked run-property changes', () => {
       rPr = firstDirectChild(run, W.rPr);
       [rPrChange] = directChildrenByName(rPr, 'rPrChange');
       previousRPr = firstDirectChild(rPrChange, W.rPr);
-    });
+    }
 
-    await then('exactly one rPrChange remains and it belongs to the latest author', () => {
-      expect(directChildrenByName(rPr, 'rPrChange')).toHaveLength(1);
-      expect(wordAttr(rPrChange, 'author')).toBe('Fresh Author');
-      expect(wordAttr(rPrChange, 'date')).toBe('2026-05-06T15:30:00Z');
-      expect(wordAttr(rPrChange, 'id')).toBe('1');
-    });
+    expect(directChildrenByName(rPr, 'rPrChange')).toHaveLength(1);
+    expect(wordAttr(rPrChange, 'author')).toBe('Fresh Author');
+    expect(wordAttr(rPrChange, 'date')).toBe('2026-05-06T15:30:00Z');
+    expect(wordAttr(rPrChange, 'id')).toBe('1');
 
-    await and('the new snapshot contains only the prior live run properties', () => {
-      expect(directChildrenByName(rPr, W.b)).toHaveLength(0);
-      expect(directChildrenByName(previousRPr, W.b)).toHaveLength(1);
-      expect(directChildrenByName(previousRPr, 'rPrChange')).toHaveLength(0);
-      expect(directChildren(rPr).at(-1)?.localName).toBe('rPrChange');
-    });
+    expect(directChildrenByName(rPr, W.b)).toHaveLength(0);
+    expect(directChildrenByName(previousRPr, W.b)).toHaveLength(1);
+    expect(directChildrenByName(previousRPr, 'rPrChange')).toHaveLength(0);
+    expect(directChildren(rPr).at(-1)?.localName).toBe('rPrChange');
   });
 
-  test('does not add rPrChange to runs that were not modified', async ({ given, when, then }: AllureBddContext) => {
+  test('does not add rPrChange to runs that were not modified', async () => {
     let opened: Awaited<ReturnType<typeof openSession>>;
     let cleared: Awaited<ReturnType<typeof clearFormatting>>;
     let rPr: Element;
 
-    await given('a run that has font metadata but no bold formatting to clear', async () => {
+    {
       const xml = makeDocXml(
         `<w:p><w:r><w:rPr><w:rFonts w:ascii="Calibri"/></w:rPr><w:t>NoOp</w:t></w:r></w:p>`,
       );
       opened = await openSession([], { xml, prefix: 'safe-docx-clear-formatting-noop-' });
-    });
+    }
 
-    await when('clearFormatting is asked to clear bold with a revision context', async () => {
+    {
       cleared = await clearFormatting(
         opened.mgr,
         {
@@ -252,21 +240,19 @@ describe('clear_formatting tracked run-property changes', () => {
       const paragraph = await getParagraph(opened);
       const run = getRunByText(paragraph, 'NoOp');
       rPr = firstDirectChild(run, W.rPr);
-    });
+    }
 
-    await then('the run remains unchanged and receives no tracked wrapper', () => {
-      expect(cleared.paragraphs_modified).toBe(0);
-      expect(directChildrenByName(rPr, W.rFonts)).toHaveLength(1);
-      expect(directChildrenByName(rPr, 'rPrChange')).toHaveLength(0);
-    });
+    expect(cleared.paragraphs_modified).toBe(0);
+    expect(directChildrenByName(rPr, W.rFonts)).toHaveLength(1);
+    expect(directChildrenByName(rPr, 'rPrChange')).toHaveLength(0);
   });
 
-  test('allocates unique revision IDs across multiple affected runs sharing one context', async ({ given, when, then }: AllureBddContext) => {
+  test('allocates unique revision IDs across multiple affected runs sharing one context', async () => {
     let opened: Awaited<ReturnType<typeof openSession>>;
     let emittedIds: string[];
     let plainRunRPr: Element;
 
-    await given('a paragraph with multiple runs where only some are bold', async () => {
+    {
       const xml = makeDocXml(
         `<w:p>` +
           `<w:r><w:rPr><w:b/></w:rPr><w:t>One</w:t></w:r>` +
@@ -275,9 +261,9 @@ describe('clear_formatting tracked run-property changes', () => {
         `</w:p>`,
       );
       opened = await openSession([], { xml, prefix: 'safe-docx-clear-formatting-ids-' });
-    });
+    }
 
-    await when('clearFormatting clears bold across the paragraph with one shared context', async () => {
+    {
       const cleared = await clearFormatting(
         opened.mgr,
         {
@@ -295,21 +281,19 @@ describe('clear_formatting tracked run-property changes', () => {
         .flatMap((rPr) => directChildrenByName(rPr, 'rPrChange'))
         .map((change) => wordAttr(change, 'id') ?? '');
       plainRunRPr = firstDirectChild(getRunByText(paragraph, 'Two'), W.rPr);
-    });
+    }
 
-    await then('each affected run gets a distinct tracked-change ID while unaffected runs get none', () => {
-      expect(emittedIds).toEqual(['1', '2']);
-      expect(new Set(emittedIds).size).toBe(2);
-      expect(directChildrenByName(plainRunRPr, 'rPrChange')).toHaveLength(0);
-    });
+    expect(emittedIds).toEqual(['1', '2']);
+    expect(new Set(emittedIds).size).toBe(2);
+    expect(directChildrenByName(plainRunRPr, 'rPrChange')).toHaveLength(0);
   });
 
-  test('emits a single rPrChange snapshot when multiple formatting flags are cleared together', async ({ given, when, then, and }: AllureBddContext) => {
+  test('emits a single rPrChange snapshot when multiple formatting flags are cleared together', async () => {
     let opened: Awaited<ReturnType<typeof openSession>>;
     let rPr: Element;
     let previousRPr: Element;
 
-    await given('a run with bold, italic, highlight, and color formatting', async () => {
+    {
       const xml = makeDocXml(
         `<w:p>` +
           `<w:r>` +
@@ -324,9 +308,9 @@ describe('clear_formatting tracked run-property changes', () => {
         `</w:p>`,
       );
       opened = await openSession([], { xml, prefix: 'safe-docx-clear-formatting-multi-' });
-    });
+    }
 
-    await when('clearFormatting clears several run properties in one call', async () => {
+    {
       const cleared = await clearFormatting(
         opened.mgr,
         {
@@ -344,30 +328,26 @@ describe('clear_formatting tracked run-property changes', () => {
       const run = getRunByText(paragraph, 'Multi');
       rPr = firstDirectChild(run, W.rPr);
       previousRPr = firstDirectChild(firstDirectChild(rPr, 'rPrChange'), W.rPr);
-    });
+    }
 
-    await then('the live run keeps uncleared properties and gets only one rPrChange child', () => {
-      expect(directChildrenByName(rPr, W.b)).toHaveLength(0);
-      expect(directChildrenByName(rPr, W.i)).toHaveLength(0);
-      expect(directChildrenByName(rPr, W.highlight)).toHaveLength(0);
-      expect(directChildrenByName(rPr, W.color)).toHaveLength(1);
-      expect(directChildrenByName(rPr, 'rPrChange')).toHaveLength(1);
-    });
+    expect(directChildrenByName(rPr, W.b)).toHaveLength(0);
+    expect(directChildrenByName(rPr, W.i)).toHaveLength(0);
+    expect(directChildrenByName(rPr, W.highlight)).toHaveLength(0);
+    expect(directChildrenByName(rPr, W.color)).toHaveLength(1);
+    expect(directChildrenByName(rPr, 'rPrChange')).toHaveLength(1);
 
-    await and('the prior snapshot captures every cleared property together', () => {
-      expect(directChildrenByName(previousRPr, W.b)).toHaveLength(1);
-      expect(directChildrenByName(previousRPr, W.i)).toHaveLength(1);
-      expect(directChildrenByName(previousRPr, W.highlight)).toHaveLength(1);
-      expect(directChildrenByName(previousRPr, W.color)).toHaveLength(1);
-    });
+    expect(directChildrenByName(previousRPr, W.b)).toHaveLength(1);
+    expect(directChildrenByName(previousRPr, W.i)).toHaveLength(1);
+    expect(directChildrenByName(previousRPr, W.highlight)).toHaveLength(1);
+    expect(directChildrenByName(previousRPr, W.color)).toHaveLength(1);
   });
 
-  test('legacy path (no ctx) removes property descendants recursively, including those nested inside an existing rPrChange', async ({ given, when, then }: AllureBddContext) => {
+  test('legacy path (no ctx) removes property descendants recursively, including those nested inside an existing rPrChange', async () => {
     let opened: Awaited<ReturnType<typeof openSession>>;
     let rPr: Element;
     let staleRPrChange: Element | undefined;
 
-    await given('a run whose rPr already carries a prior rPrChange snapshot containing bold', async () => {
+    {
       // The current bold AND a historical bold inside a prior rPrChange both exist.
       // The legacy (recursive) path is expected to remove BOTH; this test locks that in
       // so the tracked path's switch to direct-only removal is provably distinct.
@@ -385,9 +365,9 @@ describe('clear_formatting tracked run-property changes', () => {
         `</w:p>`,
       );
       opened = await openSession([], { xml, prefix: 'safe-docx-clear-formatting-legacy-nested-' });
-    });
+    }
 
-    await when('clearFormatting clears bold without a revision context', async () => {
+    {
       const cleared = await clearFormatting(opened.mgr, {
         file_path: opened.inputPath,
         paragraph_ids: [opened.firstParaId],
@@ -399,25 +379,25 @@ describe('clear_formatting tracked run-property changes', () => {
       const run = getRunByText(paragraph, 'NestedHistory');
       rPr = firstDirectChild(run, W.rPr);
       staleRPrChange = directChildrenByName(rPr, 'rPrChange')[0];
-    });
+    }
 
-    await then('both the live and the historical (snapshot-nested) bold tags are removed; the legacy recursive behavior is preserved', () => {
+    {
       // No <w:b> survives anywhere in the rPr subtree (including inside the inner rPrChange).
       const allBolds = Array.from(rPr.getElementsByTagNameNS(OOXML.W_NS, W.b));
       expect(allBolds).toHaveLength(0);
       // The stale rPrChange wrapper itself remains (legacy path only removes target tags,
       // not the wrapper).
       expect(staleRPrChange).toBeDefined();
-    });
+    }
   });
 
-  test('tracked clear_font with a stale rPrChange replaces the wrapper and snapshots the multi-name prior properties (rFonts/sz/szCs)', async ({ given, when, then, and }: AllureBddContext) => {
+  test('tracked clear_font with a stale rPrChange replaces the wrapper and snapshots the multi-name prior properties (rFonts/sz/szCs)', async () => {
     let opened: Awaited<ReturnType<typeof openSession>>;
     let rPr: Element;
     let rPrChange: Element;
     let previousRPr: Element;
 
-    await given('a run with rFonts/sz/szCs and a stale rPrChange from a prior tracked edit', async () => {
+    {
       const xml = makeDocXml(
         `<w:p>` +
           `<w:r>` +
@@ -434,9 +414,9 @@ describe('clear_formatting tracked run-property changes', () => {
         `</w:p>`,
       );
       opened = await openSession([], { xml, prefix: 'safe-docx-clear-formatting-font-stale-' });
-    });
+    }
 
-    await when('clearFormatting clears font with a fresh revision context', async () => {
+    {
       const cleared = await clearFormatting(
         opened.mgr,
         {
@@ -455,15 +435,13 @@ describe('clear_formatting tracked run-property changes', () => {
       expect(wrappers).toHaveLength(1);
       rPrChange = wrappers[0]!;
       previousRPr = firstDirectChild(rPrChange, W.rPr);
-    });
+    }
 
-    await then('all three font tags are removed from the live rPr', () => {
-      expect(directChildrenByName(rPr, W.rFonts)).toHaveLength(0);
-      expect(directChildrenByName(rPr, W.sz)).toHaveLength(0);
-      expect(directChildrenByName(rPr, W.szCs)).toHaveLength(0);
-    });
+    expect(directChildrenByName(rPr, W.rFonts)).toHaveLength(0);
+    expect(directChildrenByName(rPr, W.sz)).toHaveLength(0);
+    expect(directChildrenByName(rPr, W.szCs)).toHaveLength(0);
 
-    await and('the new rPrChange is attributed to the fresh author and snapshots all three prior tags; the stale wrapper is gone', () => {
+    {
       expect(rPrChange.getAttribute('w:author')).toBe('Fresh Author');
       // The new snapshot captures the LIVE prior state (rFonts/sz/szCs that existed
       // before this clear), not the stale rPrChange's older snapshot.
@@ -471,6 +449,6 @@ describe('clear_formatting tracked run-property changes', () => {
       expect(ascii?.getAttribute('w:ascii')).toBe('Arial');
       expect(directChildrenByName(previousRPr, W.sz)).toHaveLength(1);
       expect(directChildrenByName(previousRPr, W.szCs)).toHaveLength(1);
-    });
+    }
   });
 });

@@ -1,11 +1,9 @@
 import JSZip from 'jszip';
-import { describe, expect, vi } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { describe, expect, vi, test } from 'vitest';
 import { buildDocxFromBodyXml, paragraphWithText } from '../testing/ooxml-fixtures.js';
 import { DocxDocument } from './document.js';
 import { DocxZip, ZIP_EPOCH, readZipText } from './zip.js';
 
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'Serialization isolation' });
 
 describe('serialization snapshots', () => {
   test('overlapping exports keep independent bookmark policies', async () => {

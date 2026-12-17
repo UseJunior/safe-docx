@@ -1,6 +1,5 @@
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { buildDocxWithAncillaryParts } from '../testing/ooxml-fixtures.js';
 import { DocxDocument } from './document.js';
 import {
@@ -10,9 +9,6 @@ import {
   type SetHeaderFooterMutation,
 } from './header_footer.js';
 import { createRevisionContext, createRevisionIdState } from './track-changes-emitter.js';
-
-const TEST_FEATURE = 'header-footer-attach-primitive';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: TEST_FEATURE });
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const FOOTER_REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer';

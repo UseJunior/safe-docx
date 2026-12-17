@@ -283,9 +283,7 @@ function lintTestFile(file, registry) {
   }
 
   const mentionsEcma = /ECMA-?376/i.test(src) || /ECMA-?376/i.test(file.rel);
-  // Keep accepting legacy labels during the migration to plain Vitest.
-  const hasLegacyLabel = /\.conformance\s*\(/.test(src);
-  if (mentionsEcma && !hasConformanceComment && !hasLegacyLabel) {
+  if (mentionsEcma && !hasConformanceComment) {
     err(file.rel, 1, 'Test mentions ECMA-376 but has no @conformance citation.');
   }
 }

@@ -18,7 +18,7 @@ Describe any public contract or conformance claim that changed and link the pack
 
 - [ ] Not applicable: this does not change OOXML behavior.
 - [ ] Applicable: conformance claims use `@conformance ECMA-376 edition <N>, Part <N> § <SECTION>`.
-- [ ] Applicable: tests use `testAllure.conformance({ spec, edition, part, section })`.
+- [ ] Applicable: tests cite ECMA-376 in `@conformance` comments.
 
 ## Testing
 

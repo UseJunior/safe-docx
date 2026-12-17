@@ -32,10 +32,10 @@ test('snapshot passes when found loops equal expected (order-independent)', () =
 
 test('snapshot flags an unexpected package added to a release loop', () => {
   const found = EXPECTED_LOOPS.map((l) => [...l]);
-  found[1] = [...found[1], '@usejunior/allure-test-factory'];
+  found[1] = [...found[1], '@usejunior/internal-test-helper'];
   const errors = diffWorkflowSnapshot(found);
   assert.equal(errors.length, 1);
-  assert.match(errors[0], /unexpected package\(s\): @usejunior\/allure-test-factory/);
+  assert.match(errors[0], /unexpected package\(s\): @usejunior\/internal-test-helper/);
 });
 
 test('snapshot flags a missing suite package', () => {

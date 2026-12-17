@@ -1,8 +1,7 @@
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import JSZip from 'jszip';
-import { expect } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { expect, test } from 'vitest';
 import { parseXml, serializeXml } from '../primitives/xml.js';
 import { acceptChanges } from '../primitives/accept_changes.js';
 import { rejectChanges } from '../primitives/reject_changes.js';
@@ -10,12 +9,13 @@ import { acceptAllChanges, rejectAllChanges } from '@usejunior/docx-compare';
 import { childElements } from '../primitives/dom-helpers.js';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'Table revision resolution' }).conformance(
- ...['17.13.5.1', '17.13.5.2', '17.13.5.33', '17.13.5.35'].map(section => ({ spec: 'ECMA-376', edition: 5, part: 1, section })),
-);
 const source = new URL('../../../../tests/test_documents/open-agreements/mutual-nda.docx', import.meta.url);
 const nodes = (d: Document | Element, name: string) => Array.from(d.getElementsByTagNameNS(W, name));
 for (const kind of ['cellDel', 'cellIns', 'tblGridChange', 'tblPrExChange']) {
+ // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.1
+ // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.2
+ // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.33
+ // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.35
  test(`resolves ${kind} in the public Mutual NDA`, async () => {
   const zip = await JSZip.loadAsync(await readFile(source));
   const original = await zip.file('word/document.xml')!.async('string');

@@ -1,5 +1,4 @@
-import { describe, expect } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { insertParagraphBookmarks } from './bookmarks.js';
 import { getDirectChildrenByName } from './dom-helpers.js';
 import { acceptChanges } from './accept_changes.js';
@@ -12,16 +11,6 @@ import {
 import { createRevisionContext, createRevisionIdState } from './track-changes-emitter.js';
 import { parseXml, serializeXml } from './xml.js';
 import { OOXML, W } from './namespaces.js';
-
-const TEST_FEATURE = 'add-section-page-setup-formatting';
-const test = testAllure.epic('Document Comparison').withLabels({
-  feature: TEST_FEATURE,
-});
-const conformanceTest = test.conformance(
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.6.13' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.6.11' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.32' },
-);
 
 const W_NS = OOXML.W_NS;
 const R_NS = OOXML.R_NS;
@@ -58,7 +47,10 @@ function attr(element: Element, localName: string): string | null {
 }
 
 describe('OpenSpec: atomic section page setup primitive', () => {
-  conformanceTest.openspec('Existing page size receives a partial update')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.13
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.11
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
     'preserves height and paper code while changing width and orientation',
     () => {
       const doc = makeDocument(
@@ -75,7 +67,10 @@ describe('OpenSpec: atomic section page setup primitive', () => {
     },
   );
 
-  conformanceTest.openspec('Missing page size is created with explicit dimensions')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.13
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.11
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
     'inserts pgSz before pgMar and rejects orientation-only creation',
     () => {
       const doc = makeDocument(COMPLETE_MARGINS + '<w:pgNumType w:start="1"/>');
@@ -96,7 +91,10 @@ describe('OpenSpec: atomic section page setup primitive', () => {
     },
   );
 
-  conformanceTest.openspec('Existing margins receive a partial update')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.13
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.11
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
     'supports signed top/bottom and preserves unspecified attributes',
     () => {
       const doc = makeDocument(
@@ -118,7 +116,10 @@ describe('OpenSpec: atomic section page setup primitive', () => {
     },
   );
 
-  conformanceTest.openspec('Missing margins require the complete attribute set')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.13
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.11
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
     'creates all seven attributes before pgNumType and rejects partial creation',
     () => {
       const doc = makeDocument(
@@ -146,7 +147,7 @@ describe('OpenSpec: atomic section page setup primitive', () => {
     },
   );
 
-  test.openspec('Page setup values follow their OOXML domains')(
+  test(
     'rejects invalid values before mutation',
     () => {
       const doc = makeDocument(
@@ -169,7 +170,10 @@ describe('OpenSpec: atomic section page setup primitive', () => {
     },
   );
 
-  conformanceTest.openspec('Mixed page setup changes are atomic')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.13
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.11
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
     'records one snapshot of the state before all requested changes',
     () => {
       const doc = makeDocument(
@@ -204,7 +208,7 @@ describe('OpenSpec: atomic section page setup primitive', () => {
     },
   );
 
-  test.openspec('Identical page setup is a deterministic no-op')(
+  test(
     'leaves XML and revision allocation unchanged',
     () => {
       const doc = makeDocument(
@@ -226,7 +230,10 @@ describe('OpenSpec: atomic section page setup primitive', () => {
     },
   );
 
-  conformanceTest.openspec('Untargeted section properties survive page setup editing')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.13
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.11
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
     'preserves references, numbering, break type, columns, borders, and topology',
     () => {
       const doc = makeDocument(
@@ -261,7 +268,10 @@ describe('OpenSpec: atomic section page setup primitive', () => {
     },
   );
 
-  conformanceTest.openspec('Accept and reject preserve page setup semantics')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.13
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.11
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
     'keeps current values on accept and restores the complete prior section on reject',
     () => {
       const doc = makeDocument(

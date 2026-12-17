@@ -1,5 +1,4 @@
-import { describe, expect } from 'vitest';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import {
   collectSerializerBlocks,
   iterateSerializerBlocks,
@@ -12,10 +11,7 @@ import {
   collectSerializerBlocks as publicCollector, type SerializerBlockOptions,
 } from '../index.js';
 
-const TEST_FEATURE = 'refactor-serializer-block-boundaries';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: TEST_FEATURE });
-
-test.openspec('public iterator preserves input identity and empty paragraphs')(
+test(
   'package-root iterator preserves frozen input and node identity',
   async () => {
     const nodes = Object.freeze([
@@ -31,7 +27,7 @@ test.openspec('public iterator preserves input identity and empty paragraphs')(
   },
 );
 
-test.openspec('format-specific list interruptions preserve spacing and labels')(
+test(
   'HTML and Markdown close nested lists around blanks, headings and repeated table runs',
   async () => {
     const nodes = [
@@ -175,106 +171,96 @@ function createHeading(
 }
 
 describe('Document serializer block boundaries (iterateSerializerBlocks)', () => {
-  test.openspec('empty node sequence yields no blocks')(
+  test(
     'empty node sequence yields no blocks',
-    async ({ then }: AllureBddContext) => {
+    async () => {
       const blocks = collectSerializerBlocks([]);
-      await then('yields empty array', () => {
-        expect(blocks).toEqual([]);
-      });
+      expect(blocks).toEqual([]);
     },
   );
 
-  test.openspec('contiguous table cells with identical tableId form a single table block')(
+  test(
     'contiguous table cells with identical tableId form a single table block',
-    async ({ then }: AllureBddContext) => {
+    async () => {
       const n1 = createTableCell(0, 0, 'Cell A1', { tableId: 't1' });
       const n2 = createTableCell(0, 1, 'Cell B1', { tableId: 't1' });
       const n3 = createTableCell(1, 0, 'Cell A2', { tableId: 't1' });
       const blocks = collectSerializerBlocks([n1, n2, n3]);
 
-      await then('emits exactly one table block containing all contiguous cells', () => {
-        expect(blocks).toHaveLength(1);
-        expect(blocks[0]).toEqual({
-          kind: 'table',
-          tableId: 't1',
-          nodes: [n1, n2, n3],
-        });
+      expect(blocks).toHaveLength(1);
+      expect(blocks[0]).toEqual({
+        kind: 'table',
+        tableId: 't1',
+        nodes: [n1, n2, n3],
       });
     },
   );
 
-  test.openspec('repeated noncontiguous table IDs remain separate groups')(
+  test(
     'repeated noncontiguous table IDs remain separate groups',
-    async ({ then }: AllureBddContext) => {
+    async () => {
       const t1Cell1 = createTableCell(0, 0, 'Table 1 Run 1', { tableId: 'tbl_alpha' });
       const interveningPara = createNode({ tagged_text: 'Intervening Paragraph' });
       const t1Cell2 = createTableCell(0, 0, 'Table 1 Run 2', { tableId: 'tbl_alpha' });
 
       const blocks = collectSerializerBlocks([t1Cell1, interveningPara, t1Cell2]);
 
-      await then('emits separate table groups for the noncontiguous table runs', () => {
-        expect(blocks).toHaveLength(3);
-        expect(blocks[0]).toMatchObject({
-          kind: 'table',
-          tableId: 'tbl_alpha',
-          nodes: [t1Cell1],
-        });
-        expect(blocks[1]).toMatchObject({
-          kind: 'paragraph',
-          node: interveningPara,
-        });
-        expect(blocks[2]).toMatchObject({
-          kind: 'table',
-          tableId: 'tbl_alpha',
-          nodes: [t1Cell2],
-        });
+      expect(blocks).toHaveLength(3);
+      expect(blocks[0]).toMatchObject({
+        kind: 'table',
+        tableId: 'tbl_alpha',
+        nodes: [t1Cell1],
+      });
+      expect(blocks[1]).toMatchObject({
+        kind: 'paragraph',
+        node: interveningPara,
+      });
+      expect(blocks[2]).toMatchObject({
+        kind: 'table',
+        tableId: 'tbl_alpha',
+        nodes: [t1Cell2],
       });
     },
   );
 
-  test.openspec('contiguous table cells with different table IDs form separate groups')(
+  test(
     'contiguous table cells with different table IDs form separate groups',
-    async ({ then }: AllureBddContext) => {
+    async () => {
       const t1 = createTableCell(0, 0, 'Table 1', { tableId: 't1' });
       const t2 = createTableCell(0, 0, 'Table 2', { tableId: 't2' });
 
       const blocks = collectSerializerBlocks([t1, t2]);
 
-      await then('emits two adjacent table blocks', () => {
-        expect(blocks).toHaveLength(2);
-        expect(blocks[0]).toMatchObject({ kind: 'table', tableId: 't1', nodes: [t1] });
-        expect(blocks[1]).toMatchObject({ kind: 'table', tableId: 't2', nodes: [t2] });
-      });
+      expect(blocks).toHaveLength(2);
+      expect(blocks[0]).toMatchObject({ kind: 'table', tableId: 't1', nodes: [t1] });
+      expect(blocks[1]).toMatchObject({ kind: 'table', tableId: 't2', nodes: [t2] });
     },
   );
 
-  test.openspec('word-style headings become heading blocks and heuristic headings stay paragraphs')(
+  test(
     'word-style headings become heading blocks and heuristic headings stay paragraphs',
-    async ({ then }: AllureBddContext) => {
+    async () => {
       const structural = createHeading('Chapter 1', 1, 'word_style');
       const heuristic = createHeading('Important note:', 3, 'run_in_header');
 
       const blocks = collectSerializerBlocks([structural, heuristic]);
 
-      await then('classifies word_style as heading and heuristic as paragraph', () => {
-        expect(blocks).toHaveLength(2);
-        expect(blocks[0]).toEqual({
-          kind: 'heading',
-          node: structural,
-          level: 1,
-        });
-        expect(blocks[1]).toEqual({
-          kind: 'paragraph',
-          node: heuristic,
-        });
+      expect(blocks).toHaveLength(2);
+      expect(blocks[0]).toEqual({
+        kind: 'heading',
+        node: structural,
+        level: 1,
+      });
+      expect(blocks[1]).toEqual({
+        kind: 'paragraph',
+        node: heuristic,
       });
     },
   );
 
-  test.openspec('custom isHeading predicate preserves format-specific heading rules')(
+  test(
     'custom isHeading predicate preserves format-specific heading rules',
-    async ({ then }: AllureBddContext) => {
+    async () => {
       // ODF style: manual label takes precedence over word_style heading
       const manualLabelHeading = createHeading('Section 1.1 Scope', 2, 'word_style');
       manualLabelHeading.list_metadata = {
@@ -305,35 +291,31 @@ describe('Document serializer block boundaries (iterateSerializerBlocks)', () =>
         isHeading: odfHeadingPredicate,
       });
 
-      await then('treats manual label item as list item rather than heading in ODF mode', () => {
-        expect(blocks).toHaveLength(1);
-        expect(blocks[0]!.kind).toBe('list');
-      });
+      expect(blocks).toHaveLength(1);
+      expect(blocks[0]!.kind).toBe('list');
     },
   );
 
-  test.openspec('contiguous list items are grouped into a single list block defining list boundaries')(
+  test(
     'contiguous list items are grouped into a single list block defining list boundaries',
-    async ({ then }: AllureBddContext) => {
+    async () => {
       const item1 = createListItem('First item', 0);
       const item2 = createListItem('Nested item', 1);
       const item3 = createListItem('Second item', 0);
 
       const blocks = collectSerializerBlocks([item1, item2, item3]);
 
-      await then('groups contiguous items across different levels in a single list block', () => {
-        expect(blocks).toHaveLength(1);
-        expect(blocks[0]).toEqual({
-          kind: 'list',
-          nodes: [item1, item2, item3],
-        });
+      expect(blocks).toHaveLength(1);
+      expect(blocks[0]).toEqual({
+        kind: 'list',
+        nodes: [item1, item2, item3],
       });
     },
   );
 
-  test.openspec('lists are split cleanly by intervening paragraphs, headings, and tables')(
+  test(
     'lists are split cleanly by intervening paragraphs, headings, and tables',
-    async ({ then }: AllureBddContext) => {
+    async () => {
       const listA1 = createListItem('Item A1');
       const para = createNode({ tagged_text: 'Interruption' });
       const listB1 = createListItem('Item B1');
@@ -352,27 +334,25 @@ describe('Document serializer block boundaries (iterateSerializerBlocks)', () =>
         listD1,
       ]);
 
-      await then('produces 7 discrete blocks with distinct list runs', () => {
-        expect(blocks.map((b) => b.kind)).toEqual([
-          'list',
-          'paragraph',
-          'list',
-          'heading',
-          'list',
-          'table',
-          'list',
-        ]);
-        expect(blocks[0]).toMatchObject({ nodes: [listA1] });
-        expect(blocks[2]).toMatchObject({ nodes: [listB1] });
-        expect(blocks[4]).toMatchObject({ nodes: [listC1] });
-        expect(blocks[6]).toMatchObject({ nodes: [listD1] });
-      });
+      expect(blocks.map((b) => b.kind)).toEqual([
+        'list',
+        'paragraph',
+        'list',
+        'heading',
+        'list',
+        'table',
+        'list',
+      ]);
+      expect(blocks[0]).toMatchObject({ nodes: [listA1] });
+      expect(blocks[2]).toMatchObject({ nodes: [listB1] });
+      expect(blocks[4]).toMatchObject({ nodes: [listC1] });
+      expect(blocks[6]).toMatchObject({ nodes: [listD1] });
     },
   );
 
-  test.openspec('shouldBreakList hook allows format-specific list boundary splitting')(
+  test(
     'shouldBreakList hook allows format-specific list boundary splitting',
-    async ({ then }: AllureBddContext) => {
+    async () => {
       const item1 = createListItem('Item 1');
       const item2 = createListItem('Item 2');
       const item3 = createListItem('Item 3');
@@ -382,33 +362,29 @@ describe('Document serializer block boundaries (iterateSerializerBlocks)', () =>
         shouldBreakList: (current) => current.clean_text === 'Item 2',
       });
 
-      await then('splits into two list blocks', () => {
-        expect(blocks).toHaveLength(2);
-        expect(blocks[0]).toMatchObject({ kind: 'list', nodes: [item1] });
-        expect(blocks[1]).toMatchObject({ kind: 'list', nodes: [item2, item3] });
-      });
+      expect(blocks).toHaveLength(2);
+      expect(blocks[0]).toMatchObject({ kind: 'list', nodes: [item1] });
+      expect(blocks[1]).toMatchObject({ kind: 'list', nodes: [item2, item3] });
     },
   );
 
-  test.openspec('empty paragraphs are preserved as paragraph blocks')(
+  test(
     'empty paragraphs are preserved as paragraph blocks',
-    async ({ then }: AllureBddContext) => {
+    async () => {
       const p1 = createNode({ tagged_text: '' });
       const p2 = createNode({ tagged_text: 'Non-empty' });
       const p3 = createNode({ tagged_text: '   ' });
 
       const blocks = collectSerializerBlocks([p1, p2, p3]);
 
-      await then('yields each empty and non-empty paragraph as a paragraph block', () => {
-        expect(blocks).toHaveLength(3);
-        expect(blocks.every((b) => b.kind === 'paragraph')).toBe(true);
-      });
+      expect(blocks).toHaveLength(3);
+      expect(blocks.every((b) => b.kind === 'paragraph')).toBe(true);
     },
   );
 
-  test.openspec('generator and helper produce identical results')(
+  test(
     'generator and helper produce identical results',
-    async ({ then }: AllureBddContext) => {
+    async () => {
       const nodes = [
         createHeading('Title', 1),
         createListItem('Bullet A'),
@@ -421,10 +397,8 @@ describe('Document serializer block boundaries (iterateSerializerBlocks)', () =>
       const fromCollector = collectSerializerBlocks(nodes);
       const fromIterator = Array.from(iterateSerializerBlocks(nodes));
 
-      await then('both collections match exactly', () => {
-        expect(fromCollector).toEqual(fromIterator);
-        expect(fromCollector).toHaveLength(4);
-      });
+      expect(fromCollector).toEqual(fromIterator);
+      expect(fromCollector).toHaveLength(4);
     },
   );
 });
