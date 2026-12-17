@@ -184,6 +184,10 @@ npm run build
 npm run test:run
 ```
 
+For a fast check of archive safety, paragraph formatting and comparison
+replay, run `npm run test:quick`. Use `npm run test:full` for the complete
+workspace suite.
+
 Run one package while iterating:
 
 ```bash

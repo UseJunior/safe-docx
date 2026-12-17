@@ -6,7 +6,8 @@
   "type": "module",
   "main": "dist/index.js",
   "scripts": {
-    "build": "npm run build -w @usejunior/docx-core && npm run build -w @usejunior/docx-mcp && node esbuild.config.mjs",
+    "build": "npm run build -w @usejunior/docx-core && npm run build -w @usejunior/docx-mcp && npm run build:workspace",
+    "build:workspace": "node esbuild.config.mjs",
     "pack:mcpb": "npm run build && npx -y @anthropic-ai/mcpb@2.1.2 validate . && npx -y @anthropic-ai/mcpb@2.1.2 pack . safe-docx.mcpb",
     "check:manifest-contract": "vitest run src/manifest.test.ts",
     "test": "vitest",
