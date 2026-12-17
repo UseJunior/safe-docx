@@ -1,5 +1,4 @@
-import { describe, expect } from 'vitest';
-import { itAllure } from '../../docx-core/src/testing/allure-test.js';
+import { describe, expect, it } from 'vitest';
 import JSZip from 'jszip';
 import { buildSyntheticDocx, DocxDocument, getParagraphRuns } from '@usejunior/docx-core';
 import { compareDocuments } from '@usejunior/docx-compare';
@@ -38,7 +37,7 @@ function removeInsertedProperty(xml: string, pattern: RegExp, property: string):
 }
 
 describe('formatting-aware projection certificate', () => {
-  itAllure('[SDX-MDOC-114] blocks projection success when table topology certification fails', () => {
+  it('[SDX-MDOC-114] blocks projection success when table topology certification fails', () => {
     expect(projectionChecksPassed({
       sourceSha256Matches: true,
       scaffoldComplete: true,
@@ -60,7 +59,7 @@ describe('formatting-aware projection certificate', () => {
     })).toBe(false);
   });
 
-  itAllure('[SDX-MDOC-27] reports semantic formatting fidelity for both replay projections', async () => {
+  it('[SDX-MDOC-27] reports semantic formatting fidelity for both replay projections', async () => {
     const source = await buildSyntheticDocx({ paragraphs: ['Pinned text.'] });
     const imported = await importDocxToMarkdoc(source);
     const result = await compileMarkdoc(imported.anchoredSource, imported.markdoc);
@@ -82,7 +81,7 @@ describe('formatting-aware projection certificate', () => {
     ['highlight', /<w:highlight\b[^>]*\/>/u],
     ['underline', /<w:u\b[^>]*\/>/u],
   ] as const) {
-    itAllure(`[SDX-MDOC-28] blocks the accepted formatting projection when tracked ${property} is removed`, async () => {
+    it(`[SDX-MDOC-28] blocks the accepted formatting projection when tracked ${property} is removed`, async () => {
     const { source, clean, tracked } = await formattingFixture();
     const tampered = await replaceDocumentXml(tracked, (xml) => removeInsertedProperty(xml, pattern, property));
 

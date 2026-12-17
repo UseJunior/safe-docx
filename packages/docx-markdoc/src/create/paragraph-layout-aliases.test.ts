@@ -3,21 +3,13 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { parseXml } from '@usejunior/docx-core';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
 import { commandHelp } from '../cli-help.js';
 import { runCreateCommand } from './cli-create.js';
 import { createDocumentFromMarkdoc } from './create.js';
 import { projectSourceText } from './oracle.js';
 import { pullCreationEdits } from './pull.js';
-
-const TEST_FEATURE = 'add-created-paragraph-layout-aliases';
-const test = testAllure.epic('DOCX Markdoc').withLabels({
-  feature: TEST_FEATURE,
-  story: 'Issue 1640 OOXML aliases and descriptive attribute errors on paragraph layout',
-  severity: 'critical',
-});
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -75,7 +67,7 @@ async function editDocument(docx: Buffer, change: (xml: string) => string): Prom
 const layout = (attributes: string) => `{% paragraph-layout ${attributes} %}Text.{% /paragraph-layout %}\n`;
 
 describe('Traceability: OOXML aliases and descriptive attribute errors on created paragraph layout', () => {
-  test.openspec('[SDX-MDOC-PARALIAS-01] the OOXML flag names produce the same document')(
+  test(
     'Scenario: the OOXML flag names produce the same document',
     async () => {
       const ooxml = await createDocumentFromMarkdoc(NOTICES_OOXML);
@@ -103,7 +95,7 @@ describe('Traceability: OOXML aliases and descriptive attribute errors on create
     },
   );
 
-  test.openspec('[SDX-MDOC-PARALIAS-02] both spellings of one flag fail closed')(
+  test(
     'Scenario: both spellings of one flag fail closed',
     async () => {
       for (const [attributes, pattern] of [
@@ -131,7 +123,7 @@ describe('Traceability: OOXML aliases and descriptive attribute errors on create
     },
   );
 
-  test.openspec('[SDX-MDOC-PARALIAS-03] an OOXML name or a near miss names the attribute meant')(
+  test(
     'Scenario: an OOXML name or a near miss names the attribute meant',
     async () => {
       for (const [attributes, meant, hint] of [
@@ -160,7 +152,7 @@ describe('Traceability: OOXML aliases and descriptive attribute errors on create
     },
   );
 
-  test.openspec('[SDX-MDOC-PARALIAS-04] a value outside its list says what the attribute means and its unit')(
+  test(
     'Scenario: a value outside its list says what the attribute means and its unit',
     async () => {
       for (const [attributes, pattern] of [
@@ -176,7 +168,7 @@ describe('Traceability: OOXML aliases and descriptive attribute errors on create
     },
   );
 
-  test.openspec('[SDX-MDOC-PARALIAS-05] pull writes the canonical names back')(
+  test(
     'Scenario: pull writes the canonical names back',
     async () => {
       const source = '{% paragraph-layout keepNext=true keepLines=true %}Alpha.{% /paragraph-layout %}\n\nNext.\n';

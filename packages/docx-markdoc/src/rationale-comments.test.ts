@@ -1,27 +1,18 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, it, test } from 'vitest';
 import JSZip from 'jszip';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { buildSyntheticDocx, DocxDocument, getParagraphRuns, parseXml } from '@usejunior/docx-core';
-import { itAllure, testAllure } from '../../docx-core/src/testing/allure-test.js';
 import { compileMarkdoc } from './compile.js';
 import { importDocxToMarkdoc } from './import.js';
 import { requireMarkdoc } from './markdoc.js';
 
-const TEST_FEATURE = 'Refactor Tagged Tree Spine';
 const identity = {
   author: 'Synthetic Reviewer',
   initials: 'SR',
   date: new Date('2026-08-16T14:30:00.000Z'),
 };
 const compileOptions = { author: 'Synthetic Revision Author', date: identity.date, rationaleComments: identity };
-const openspecTest = testAllure
-  .epic('Document Comparison')
-  .withLabels({
-    feature: TEST_FEATURE,
-    story: 'Tagged Rationale Attribution',
-    severity: 'critical',
-  });
 
 function replaceOperation(markdoc: string, before: string, after: string, operationId = 'edit'): string {
   const paragraph = requireMarkdoc(markdoc).scaffold.find((item) => item.originalText === before);
@@ -82,7 +73,7 @@ function expectNonOverlappingCommentRanges(xml: string, expected: number): void 
 }
 
 describe('external-facing rationale comments', () => {
-  itAllure('[SDX-MDOC-49][SDX-MDOC-58] compiles attributed external comments from Markdoc alone', async () => {
+  it('[SDX-MDOC-49][SDX-MDOC-58] compiles attributed external comments from Markdoc alone', async () => {
     const source = await buildSyntheticDocx({ paragraphs: ['Alpha term.'] });
     const imported = await importDocxToMarkdoc(source);
     const markdoc = compilationProfile(replaceOperation(imported.markdoc, 'Alpha term.', 'Beta term.'))
@@ -102,7 +93,7 @@ describe('external-facing rationale comments', () => {
     });
   });
 
-  itAllure('[SDX-MDOC-52][SDX-MDOC-59] lets CLI policy suppress external comments with a warning', async () => {
+  it('[SDX-MDOC-52][SDX-MDOC-59] lets CLI policy suppress external comments with a warning', async () => {
     const source = await buildSyntheticDocx({ paragraphs: ['Alpha term.'] });
     const imported = await importDocxToMarkdoc(source);
     const markdoc = compilationProfile(replaceOperation(imported.markdoc, 'Alpha term.', 'Beta term.'))
@@ -120,7 +111,7 @@ describe('external-facing rationale comments', () => {
     });
   });
 
-  itAllure('[SDX-MDOC-53][SDX-MDOC-54] requires explicit dangerous API capability for internal comments', async () => {
+  it('[SDX-MDOC-53][SDX-MDOC-54] requires explicit dangerous API capability for internal comments', async () => {
     const source = await buildSyntheticDocx({ paragraphs: ['Alpha term.'] });
     const imported = await importDocxToMarkdoc(source);
     const markdoc = compilationProfile(replaceOperation(imported.markdoc, 'Alpha term.', 'Beta term.'))
@@ -136,7 +127,7 @@ describe('external-facing rationale comments', () => {
     expect(dangerous.certificate.commentRendering.internalCommentsIncluded).toBe(true);
   });
 
-  itAllure('[SDX-MDOC-34][SDX-MDOC-37] selects external visibility and emits deterministic identity', async () => {
+  it('[SDX-MDOC-34][SDX-MDOC-37] selects external visibility and emits deterministic identity', async () => {
     const source = await buildSyntheticDocx({ paragraphs: ['Alpha term.'] });
     const imported = await importDocxToMarkdoc(source);
     const markdoc = replaceOperation(imported.markdoc, 'Alpha term.', 'Beta term.')
@@ -153,7 +144,7 @@ describe('external-facing rationale comments', () => {
     expect(firstParts.comments).toContain('Synthetic explanation.');
   });
 
-  itAllure('[SDX-MDOC-36] rejects duplicate selected rationales before compilation', async () => {
+  it('[SDX-MDOC-36] rejects duplicate selected rationales before compilation', async () => {
     const source = await buildSyntheticDocx({ paragraphs: ['Alpha term.'] });
     const imported = await importDocxToMarkdoc(source);
     const markdoc = replaceOperation(imported.markdoc, 'Alpha term.', 'Beta term.')
@@ -165,7 +156,7 @@ describe('external-facing rationale comments', () => {
     });
   });
 
-  openspecTest.openspec('Private attribution data does not leak')(
+  test(
     '[SDX-MDOC-60] keeps internal reasoning private while exporting a paired external rationale',
     async () => {
     const source = await buildSyntheticDocx({ paragraphs: ['Alpha term.'] });
@@ -193,7 +184,7 @@ describe('external-facing rationale comments', () => {
     },
   );
 
-  itAllure('[SDX-MDOC-62] dangerous compilation renders both paired rationales as distinct comments', async () => {
+  it('[SDX-MDOC-62] dangerous compilation renders both paired rationales as distinct comments', async () => {
     const source = await buildSyntheticDocx({ paragraphs: ['Alpha term.'] });
     const imported = await importDocxToMarkdoc(source);
     const internalText = 'Private synthetic decision record.';
@@ -211,7 +202,7 @@ describe('external-facing rationale comments', () => {
     expect((output.comments.match(/<w:comment /g) ?? [])).toHaveLength(2);
   });
 
-  openspecTest.openspec('Multiple operations retain disjoint rationale ranges')(
+  test(
     '[SDX-MDOC-44][SDX-MDOC-60][SDX-MDOC-62] keeps paired attribution stable for multi-operation partial rewrites',
     async () => {
     const firstBefore = 'The purchaser shall ensure all personnel remain employees of the purchaser.';
@@ -260,7 +251,7 @@ describe('external-facing rationale comments', () => {
   );
 
   for (const visibility of ['internal', 'external-facing'] as const) {
-    itAllure(`[SDX-MDOC-61] rejects duplicate ${visibility} rationales`, async () => {
+    it(`[SDX-MDOC-61] rejects duplicate ${visibility} rationales`, async () => {
       const source = await buildSyntheticDocx({ paragraphs: ['Alpha term.'] });
       const imported = await importDocxToMarkdoc(source);
       const markdoc = replaceOperation(imported.markdoc, 'Alpha term.', 'Beta term.')
@@ -274,7 +265,7 @@ describe('external-facing rationale comments', () => {
   }
 
   for (const visibility of ['External-facing', 'external-facing ', '']) {
-    itAllure(`[SDX-MDOC-57] rejects ${visibility || 'unclassified'} rationale visibility`, async () => {
+    it(`[SDX-MDOC-57] rejects ${visibility || 'unclassified'} rationale visibility`, async () => {
       const source = await buildSyntheticDocx({ paragraphs: ['Alpha term.'] });
       const imported = await importDocxToMarkdoc(source);
       const visibilityAttribute = visibility ? ` visibility="${visibility}"` : '';
@@ -285,7 +276,7 @@ describe('external-facing rationale comments', () => {
     });
   }
 
-  itAllure('[SDX-MDOC-35][SDX-MDOC-51] leaves internal rationale passive without a warning', async () => {
+  it('[SDX-MDOC-35][SDX-MDOC-51] leaves internal rationale passive without a warning', async () => {
     const source = await buildSyntheticDocx({ paragraphs: ['Alpha term.'] });
     const imported = await importDocxToMarkdoc(source);
     const markdoc = replaceOperation(imported.markdoc, 'Alpha term.', 'Beta term.') + rationale('edit', 'internal');
@@ -294,7 +285,7 @@ describe('external-facing rationale comments', () => {
     expect(result.certificate.commentRendering.warnings).toEqual([]);
   });
 
-  itAllure('[SDX-MDOC-50][SDX-MDOC-56] rejects invalid compilation metadata identically before replay', async () => {
+  it('[SDX-MDOC-50][SDX-MDOC-56] rejects invalid compilation metadata identically before replay', async () => {
     const source = await buildSyntheticDocx({ paragraphs: ['Alpha term.'] });
     const imported = await importDocxToMarkdoc(source);
     const duplicate = imported.markdoc.replace('\n\n', [
@@ -311,7 +302,7 @@ describe('external-facing rationale comments', () => {
     expect(validateCode).toBe('INVALID_MARKDOC');
   });
 
-  itAllure('[SDX-MDOC-38] rejects missing or invalid comment identity without fallback', async () => {
+  it('[SDX-MDOC-38] rejects missing or invalid comment identity without fallback', async () => {
     const source = await buildSyntheticDocx({ paragraphs: ['Alpha term.'] });
     const imported = await importDocxToMarkdoc(source);
     const markdoc = replaceOperation(imported.markdoc, 'Alpha term.', 'Beta term.') + rationale('edit', 'external-facing');
@@ -320,7 +311,7 @@ describe('external-facing rationale comments', () => {
     })).rejects.toMatchObject({ code: 'INVALID_RATIONALE_COMMENT_IDENTITY' });
   });
 
-  itAllure('[SDX-MDOC-39] anchors insertion comments to inserted text only', async () => {
+  it('[SDX-MDOC-39] anchors insertion comments to inserted text only', async () => {
     const source = await buildSyntheticDocx({ paragraphs: ['Anchor text.', 'Tail text.'] });
     const imported = await importDocxToMarkdoc(source);
     const anchor = requireMarkdoc(imported.markdoc).scaffold[0]!;
@@ -330,7 +321,7 @@ describe('external-facing rationale comments', () => {
     expect(xml).toMatch(/commentRangeStart[\s\S]*?<w:ins\b[\s\S]*?Inserted synthetic text\.[\s\S]*?<\/w:ins>[\s\S]*?commentRangeEnd/u);
   });
 
-  itAllure('[SDX-MDOC-40] anchors deletion comments around deleted markup', async () => {
+  it('[SDX-MDOC-40] anchors deletion comments around deleted markup', async () => {
     const source = await buildSyntheticDocx({ paragraphs: ['Keep prefix obsolete words keep suffix.'] });
     const imported = await importDocxToMarkdoc(source);
     const markdoc = replaceOperation(imported.markdoc, 'Keep prefix obsolete words keep suffix.', 'Keep prefix keep suffix.', 'remove')
@@ -343,7 +334,7 @@ describe('external-facing rationale comments', () => {
     expect(range).toContain('words');
   });
 
-  itAllure('[SDX-MDOC-41][SDX-MDOC-44] replacement comments prefer inserted text and preserve projections', async () => {
+  it('[SDX-MDOC-41][SDX-MDOC-44] replacement comments prefer inserted text and preserve projections', async () => {
     const source = await buildSyntheticDocx({ paragraphs: ['Keep old value here.'] });
     const imported = await importDocxToMarkdoc(source);
     const markdoc = replaceOperation(imported.markdoc, 'Keep old value here.', 'Keep new value here.')
@@ -379,7 +370,7 @@ describe('external-facing rationale comments', () => {
     }
   });
 
-  itAllure('[SDX-MDOC-44] preserves boundary whitespace through tagged provenance stripping', async () => {
+  it('[SDX-MDOC-44] preserves boundary whitespace through tagged provenance stripping', async () => {
     const source = await buildSyntheticDocx({ paragraphs: ['Letter of Intent'] });
     const imported = await importDocxToMarkdoc(source);
     const markdoc = replaceOperation(imported.markdoc, 'Letter of Intent', 'Mutual Letter of Intent')
@@ -390,7 +381,7 @@ describe('external-facing rationale comments', () => {
     expect(result.certificate).toMatchObject({ acceptAllEqualsClean: true, rejectAllEqualsSource: true });
   });
 
-  itAllure('[SDX-MDOC-42] emits one bounded comment across a multi-paragraph insertion', async () => {
+  it('[SDX-MDOC-42] emits one bounded comment across a multi-paragraph insertion', async () => {
     const source = await buildSyntheticDocx({ paragraphs: ['Anchor text.', 'Tail text.'] });
     const imported = await importDocxToMarkdoc(source);
     const anchor = requireMarkdoc(imported.markdoc).scaffold[0]!;
@@ -403,7 +394,7 @@ describe('external-facing rationale comments', () => {
     expect(componentCounts((await parts(result.tracked)).document)).toEqual([1, 1, 1]);
   });
 
-  itAllure('[SDX-MDOC-43] fails closed when an operation has no anchorable tracked content', async () => {
+  it('[SDX-MDOC-43] fails closed when an operation has no anchorable tracked content', async () => {
     const source = await buildSyntheticDocx({ paragraphs: ['Unchanged synthetic text.'] });
     const imported = await importDocxToMarkdoc(source);
     const markdoc = replaceOperation(imported.markdoc, 'Unchanged synthetic text.', 'Unchanged synthetic text.')
@@ -412,7 +403,7 @@ describe('external-facing rationale comments', () => {
       .rejects.toMatchObject({ code: 'RATIONALE_ANCHOR_UNAVAILABLE' });
   });
 
-  itAllure('[SDX-MDOC-48] accept and reject retain balanced comments and collapse removed anchors', async () => {
+  it('[SDX-MDOC-48] accept and reject retain balanced comments and collapse removed anchors', async () => {
     const source = await buildSyntheticDocx({ paragraphs: ['Keep old value here.'] });
     const imported = await importDocxToMarkdoc(source);
     const markdoc = replaceOperation(imported.markdoc, 'Keep old value here.', 'Keep new value here.')
@@ -431,7 +422,7 @@ describe('external-facing rationale comments', () => {
     expect(getParagraphRuns(rejected.getParagraphs()[0]!).map((run) => run.text).join('')).toBe('Keep old value here.');
   });
 
-  itAllure('[SDX-MDOC-47] keeps rationale fixtures synthetic and public-safe', async () => {
+  it('[SDX-MDOC-47] keeps rationale fixtures synthetic and public-safe', async () => {
     const source = await buildSyntheticDocx({ paragraphs: ['Synthetic source text.'] });
     const imported = await importDocxToMarkdoc(source);
     const markdoc = replaceOperation(imported.markdoc, 'Synthetic source text.', 'Synthetic revised text.')
@@ -442,7 +433,7 @@ describe('external-facing rationale comments', () => {
     expect(serialized).not.toMatch(/matter|client|privileged|private corpus/iu);
   });
 
-  itAllure('[SDX-MDOC-13][SDX-MDOC-44][SDX-MDOC-60] attributes paired rationale modes on a real public agreement', async () => {
+  it('[SDX-MDOC-13][SDX-MDOC-44][SDX-MDOC-60] attributes paired rationale modes on a real public agreement', async () => {
     const fixture = fileURLToPath(new URL(
       '../../../tests/test_documents/open-agreements/letter-of-intent.docx',
       import.meta.url,

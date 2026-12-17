@@ -1,17 +1,9 @@
-import { describe, expect } from 'vitest';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { formatCliError } from '../cli-options.js';
 import { CreationValidationError } from '../errors.js';
 import { lowerCreationMarkdoc } from './lower.js';
 import type { CreationNotesOptions } from './notes.js';
 import { parseCreationFrontmatter } from './validate.js';
-
-const TEST_FEATURE = 'update-creation-validation-followups';
-const test = testAllure.epic('DOCX Markdoc').withLabels({
-  feature: TEST_FEATURE,
-  story: 'Issues 1829 1830 1831 1832 creation validation follow-ups',
-  severity: 'normal',
-});
 
 /** The error a source's creation checks throw, or undefined when it lowers. */
 function loweringError(source: string, notes: CreationNotesOptions = {}, profile?: unknown): CreationValidationError | undefined {
@@ -30,7 +22,7 @@ function codes(error: CreationValidationError | undefined): Array<[string, numbe
 }
 
 describe('creation validation follow-ups to #1746', () => {
-  test.openspec('[SDX-MDOC-ALLERR-09] notes to draft report every independent error')(
+  test(
     'Scenario: every independent note-to-draft error is reported with the rest of the source',
     () => {
       const source = [
@@ -130,7 +122,7 @@ describe('creation validation follow-ups to #1746', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-ALLERR-10] frontmatter value errors name their line')(
+  test(
     'Scenario: a frontmatter value error ends with the line of its key',
     () => {
       const source = [
@@ -161,7 +153,7 @@ describe('creation validation follow-ups to #1746', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-ALLERR-11] a footnotes-only source reports one error')(
+  test(
     'Scenario: a source holding only footnote bodies reports that it has no blocks, once',
     () => {
       const error = loweringError('{% footnote id="a" %}A note.{% /footnote %}\n\n{% footnote id="b" %}Another.{% /footnote %}\n');
@@ -172,7 +164,7 @@ describe('creation validation follow-ups to #1746', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-ALLERR-12] a validated source lowers the same from its cached verdict')(
+  test(
     'Scenario: lowering a source again reuses its validation and gives the same result, and other options are validated afresh',
     () => {
       const source = [

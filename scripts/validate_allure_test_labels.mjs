@@ -6,7 +6,7 @@ import { join } from 'node:path';
 const ROOT = process.cwd();
 const TEST_PATH_RE = /^packages\/[^/]+\/(src|test)\/.+\.test\.ts$/;
 // Packages that use plain Vitest.
-const ALLURE_EXEMPT_PACKAGES = new Set(['docx-release-verifier', 'docx-render-verifier', 'google-docs-core', 'odf-core', 'safe-docx-mcpb']);
+const ALLURE_EXEMPT_PACKAGES = new Set(['docx-markdoc', 'docx-release-verifier', 'docx-render-verifier', 'google-docs-core', 'odf-core', 'safe-docx-mcpb']);
 
 const helperImportRe = /from\s+['"][^'"]*allure-test\.(?:js|ts)['"]/;
 // The allure-test-factory package is the source of the shared helpers; its

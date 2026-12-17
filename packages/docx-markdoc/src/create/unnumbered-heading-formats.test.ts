@@ -2,9 +2,8 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
-import { afterEach, describe, expect } from 'vitest';
+import { afterEach, describe, expect, test } from 'vitest';
 import { parseXml, serializeXml } from '@usejunior/docx-core';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
 import { commandHelp } from '../cli-help.js';
 import { lintCreationSource } from './cli-create.js';
 import { createDocumentFromMarkdoc, headingFormatsCheck } from './create.js';
@@ -12,17 +11,6 @@ import { comparePdfWords, projectSourceText } from './oracle.js';
 import { resolveCreationProfile } from './profile.js';
 import { pullCreationEdits } from './pull.js';
 import { readCreatedDocx } from './readback.js';
-
-const TEST_FEATURE = 'add-created-unnumbered-heading-formats';
-const test = testAllure
-  .epic('DOCX Markdoc')
-  .withLabels({
-    feature: TEST_FEATURE,
-    story: 'Issue 1796 unnumbered # headings formatted apart from the document title',
-    severity: 'critical',
-  })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.7.4.17' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.3.2.38' });
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -111,7 +99,9 @@ afterEach(async () => {
 });
 
 describe('Traceability: unnumbered # headings formatted apart from the document title', () => {
-  test.openspec('[SDX-MDOC-UNNUMBERED-01] later # headings take the Unnumbered Heading style and keep Title-level behaviour')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.38
+  test(
     'Scenario: later # headings take the Unnumbered Heading style and keep Title-level behaviour',
     async () => {
       const created = await createDocumentFromMarkdoc(AGREEMENT, { profile: PROFILE });
@@ -178,7 +168,9 @@ describe('Traceability: unnumbered # headings formatted apart from the document 
     },
   );
 
-  test.openspec('[SDX-MDOC-UNNUMBERED-02] a profile without the keys builds the house title unchanged')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.38
+  test(
     'Scenario: a profile without the keys builds the house title unchanged',
     async () => {
       const house = await createDocumentFromMarkdoc(AGREEMENT);
@@ -208,7 +200,9 @@ describe('Traceability: unnumbered # headings formatted apart from the document 
     },
   );
 
-  test.openspec('[SDX-MDOC-UNNUMBERED-03] numbered-level keys, label underlines and a conflicting title size fail closed')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.38
+  test(
     'Scenario: numbered-level keys, label underlines and a conflicting title size fail closed',
     async () => {
       const refused = (headingFormats: unknown, message: string) => expect(createDocumentFromMarkdoc(AGREEMENT, { profile: { headingFormats } }), JSON.stringify(headingFormats)).rejects.toMatchObject({ code: 'INVALID_CREATION_PROFILE', message: expect.stringContaining(message) });
@@ -249,7 +243,9 @@ describe('Traceability: unnumbered # headings formatted apart from the document 
     },
   );
 
-  test.openspec('[SDX-MDOC-UNNUMBERED-04] verification reads the # heading styles and their placement from the profile')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.38
+  test(
     'Scenario: verification reads the # heading styles and their placement from the profile',
     async () => {
       const created = await createDocumentFromMarkdoc(AGREEMENT, { profile: PROFILE });
@@ -333,7 +329,9 @@ describe('Traceability: unnumbered # headings formatted apart from the document 
     },
   );
 
-  test.openspec('[SDX-MDOC-UNNUMBERED-05] pull reads an unnumbered heading as a # heading')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.38
+  test(
     'Scenario: pull reads an unnumbered heading as a # heading',
     async () => {
       const source = ['---', 'heading-numbers: legal', '---', '# Alpha Agreement', '', '# RECITALS {% #recitals %}', '', 'The Seller owns the Widget.', '', '# AGREEMENT', '', '## Definitions', '', 'Terms.', ''].join('\n');

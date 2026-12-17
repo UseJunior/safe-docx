@@ -2,9 +2,8 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
-import { afterEach, describe, expect } from 'vitest';
+import { afterEach, describe, expect, test } from 'vitest';
 import { parseXml, serializeXml } from '@usejunior/docx-core';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
 import { commandHelp } from '../cli-help.js';
 import { importDocxToMarkdoc } from '../import.js';
 import { lintCreationSource } from './cli-create.js';
@@ -12,17 +11,6 @@ import { createDocumentFromMarkdoc, footnoteFormatCheck } from './create.js';
 import { resolveCreationProfile } from './profile.js';
 import { pullCreationEdits } from './pull.js';
 import { readCreatedDocx } from './readback.js';
-
-const TEST_FEATURE = 'add-created-footnote-format';
-const test = testAllure
-  .epic('DOCX Markdoc')
-  .withLabels({
-    feature: TEST_FEATURE,
-    story: 'Issue 1784 footnote text size, space after and number separator from the style profile',
-    severity: 'critical',
-  })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.11.13' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.7.4.17' });
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -115,7 +103,9 @@ afterEach(async () => {
 });
 
 describe('Traceability: footnote text formatting from the style profile', () => {
-  test.openspec('[SDX-MDOC-FNFORMAT-01] footnoteFormat sets the size, the space after and a tab after the number for every footnote')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.13
+  // @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+  test(
     'Scenario: footnoteFormat sets the size, the space after and a tab after the number for every footnote',
     async () => {
       const created = await createDocumentFromMarkdoc(SOURCE, { profile: PROFILE });
@@ -185,7 +175,9 @@ describe('Traceability: footnote text formatting from the style profile', () => 
     },
   );
 
-  test.openspec('[SDX-MDOC-FNFORMAT-02] without footnoteFormat the footnotes are unchanged, and invalid values fail closed')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.13
+  // @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+  test(
     'Scenario: without footnoteFormat the footnotes are unchanged, and invalid values fail closed',
     async () => {
       // The house build: docx-core's built-in footnote text style (10 pt, no space after) and a single space after the number.
@@ -240,7 +232,9 @@ describe('Traceability: footnote text formatting from the style profile', () => 
     },
   );
 
-  test.openspec('[SDX-MDOC-FNFORMAT-03] verification reads the footnote text style and each separator back')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.13
+  // @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+  test(
     'Scenario: verification reads the footnote text style and each separator back',
     async () => {
       const created = await createDocumentFromMarkdoc(SOURCE, { profile: PROFILE });
@@ -362,7 +356,9 @@ describe('Traceability: footnote text formatting from the style profile', () => 
     },
   );
 
-  test.openspec('[SDX-MDOC-FNFORMAT-04] pull reads the formatted notes as built and reports a changed separator')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.13
+  // @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+  test(
     'Scenario: pull reads the formatted notes as built and reports a changed separator',
     async () => {
       const base = await createDocumentFromMarkdoc(SOURCE, { profile: PROFILE });

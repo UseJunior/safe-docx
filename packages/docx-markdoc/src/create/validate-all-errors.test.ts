@@ -1,8 +1,7 @@
 import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect } from 'vitest';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
+import { afterEach, describe, expect, test } from 'vitest';
 import { formatCliError } from '../cli-options.js';
 import { runCli } from '../cli-run.js';
 import { CreationValidationError, DocxMarkdocError } from '../errors.js';
@@ -10,13 +9,6 @@ import { lintCreationSource } from './cli-create.js';
 import { createDocumentFromMarkdoc } from './create.js';
 import { lowerCreationMarkdoc } from './lower.js';
 import { parseCreationFrontmatter } from './validate.js';
-
-const TEST_FEATURE = 'update-creation-validation-report-all-errors';
-const test = testAllure.epic('DOCX Markdoc').withLabels({
-  feature: TEST_FEATURE,
-  story: 'Issue 1746 creation validation reports every error in one run',
-  severity: 'normal',
-});
 
 /** The issue's repro: an xref to a missing id on line 8, HTML on line 10 and an image on line 12. */
 const REPRO = [
@@ -78,7 +70,7 @@ function lines(text: string): string[] {
 }
 
 describe('creation validation reports every error in one run', () => {
-  test.openspec('[SDX-MDOC-ALLERR-01] the issue repro reports all three errors in source order and create writes nothing')(
+  test(
     'Scenario: the issue repro reports all three errors in source order, and create writes nothing',
     async () => {
       const file = await sourceFile(REPRO);
@@ -101,7 +93,7 @@ describe('creation validation reports every error in one run', () => {
     30_000,
   );
 
-  test.openspec('[SDX-MDOC-ALLERR-02] the first error found stays the error code message and details')(
+  test(
     'Scenario: the library error keeps the first error found as its code, message and details and lists every issue',
     async () => {
       const error = loweringError(REPRO);
@@ -126,7 +118,7 @@ describe('creation validation reports every error in one run', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-ALLERR-03] frontmatter body and structure errors are all reported')(
+  test(
     'Scenario: every bad frontmatter line, body error and page-break or section error is reported, frontmatter first',
     async () => {
       const source = [
@@ -188,7 +180,7 @@ describe('creation validation reports every error in one run', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-ALLERR-04] a Markdoc parse error stops the later checks and says so')(
+  test(
     'Scenario: a Markdoc parse error is reported with a note that the grammar checks did not run, and nothing is guessed',
     async () => {
       const source = [
@@ -220,7 +212,7 @@ describe('creation validation reports every error in one run', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-ALLERR-05] a check that depends on an earlier one stops and one bad thing gives one error')(
+  test(
     'Scenario: dependent checks stop for their node, so one problem is reported once and not again as its consequences',
     async () => {
       // An xref whose own options are wrong is reported once, not again as naming no target.
@@ -299,7 +291,7 @@ describe('creation validation reports every error in one run', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-ALLERR-06] a frontmatter value later checks depend on stops them and says so')(
+  test(
     'Scenario: an unreadable heading-numbers or notes line stops the checks that depend on it, with a note',
     async () => {
       const numbered = [
@@ -342,7 +334,7 @@ describe('creation validation reports every error in one run', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-ALLERR-07] notes to draft that fail leave the rest of the source checked')(
+  test(
     'Scenario: a note-to-draft error is reported with the independent errors in the rest of the source',
     async () => {
       const source = [
@@ -370,7 +362,7 @@ describe('creation validation reports every error in one run', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-ALLERR-08] bare-reference flags keep their behaviour and say when the scan did not run')(
+  test(
     'Scenario: --warn-on-bare-xref and --fail-on-bare-xref behave as before on a clean source and note the scan on a failing one',
     async () => {
       const clean = [

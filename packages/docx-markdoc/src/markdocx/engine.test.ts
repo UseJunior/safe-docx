@@ -1,7 +1,6 @@
 import Markdoc from '@markdoc/markdoc';
 import type {BlockSpec, InlineSpec, ParagraphSpec} from '@usejunior/docx-core';
-import {describe, expect} from 'vitest';
-import {itAllure as it} from '../../../docx-core/src/testing/allure-test.js';
+import { describe, expect, it } from 'vitest';
 
 import {createMarkdocxRenderer, type InlineStyle, type Theme} from './engine.js';
 

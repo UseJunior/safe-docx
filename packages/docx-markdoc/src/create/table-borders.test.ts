@@ -3,24 +3,13 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { parseXml, serializeXml } from '@usejunior/docx-core';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
 import { creationGrammarHelp } from '../cli-help.js';
 import { defaultPdfRenderTools } from '../pdf/tools.js';
 import { runCreateCommand } from './cli-create.js';
 import { createDocumentFromMarkdoc } from './create.js';
 import { pullCreationEdits } from './pull.js';
-
-const TEST_FEATURE = 'add-created-table-borders';
-const test = testAllure
-  .epic('DOCX Markdoc')
-  .withLabels({
-    feature: TEST_FEATURE,
-    story: 'Issue 1197 borders on created tables',
-    severity: 'critical',
-  })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.4.38' });
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const EDGES = ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'] as const;
@@ -211,7 +200,8 @@ async function pdfWords(pdf: string): Promise<Array<{ page: number; xMin: number
 }
 
 describe('Traceability: borders on created tables', () => {
-  test.openspec('[SDX-MDOC-TABLEBORDERS-01] borders writes every table edge, with or without a line')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.38
+  test(
     'Scenario: borders writes every table edge, with or without a line',
     async () => {
       const line = 'single/4/000000';
@@ -241,7 +231,8 @@ describe('Traceability: borders on created tables', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-TABLEBORDERS-02] a borders value outside its list fails closed')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.38
+  test(
     'Scenario: a borders value outside its list fails closed',
     async () => {
       await expectCode(noticeTable('nil'), 'INVALID_TABLE_BORDERS', /"all".*"outer".*"none".*got "nil" \(w:val="nil" is borders="none"\)/u);
@@ -252,7 +243,8 @@ describe('Traceability: borders on created tables', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-TABLEBORDERS-03] pull keeps borders on a borderless table and writes cell edits back')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.38
+  test(
     'Scenario: pull keeps borders on a borderless table and writes cell edits back',
     async () => {
       const source = SIGNATURE_TABLE;
@@ -355,7 +347,8 @@ describe('Traceability: borders on created tables', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-TABLEBORDERS-04] a rendered page draws the lines borders asks for and no others')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.38
+  test(
     'Scenario: a rendered page draws the lines borders asks for and no others',
     async () => {
       if (!pdfToolsAvailable) return;

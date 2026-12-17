@@ -3,8 +3,7 @@ import { mkdtemp, readdir, readFile, realpath, rename, rm, writeFile } from 'nod
 import os from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { COMPLETE_PAGE_FIELD } from '../../../docx-core/src/testing/ooxml-fixtures.js';
 import { runCli } from '../cli-run.js';
 import type { PdfRenderTools } from '../pdf/tools.js';
@@ -13,13 +12,6 @@ import { createDocumentFromMarkdoc } from './create.js';
 import { pullCreationEdits, slideCuts, wordDiff, type PullChange, type PullResult } from './pull.js';
 import { readPullDocx, type PullParagraph, type PullStory } from './pull-docx.js';
 import { readCreatedDocx } from './readback.js';
-
-const TEST_FEATURE = 'add-markdoc-create-pull';
-const test = testAllure.epic('DOCX Markdoc').withLabels({
-  feature: TEST_FEATURE,
-  story: 'Issue 1223 pull Word edits on a create output back into its creation source',
-  severity: 'critical',
-});
 
 const noPdf: PdfRenderTools = { resolve: () => null, run: async () => ({ code: 1, stdout: '', stderr: '' }) };
 const sha256 = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
@@ -545,7 +537,7 @@ async function cli(argv: string[]): Promise<CliRun> {
 }
 
 describe('Traceability: pull brings Word edits on a create output back into its creation source', () => {
-  test.openspec('[SDX-MDOC-PULL-01] each known edit is reported at its source line and nothing is dropped silently')(
+  test(
     'Scenario: each known edit is reported at its source line and nothing is dropped silently',
     async () => {
       const base = await build();
@@ -595,7 +587,7 @@ describe('Traceability: pull brings Word edits on a create output back into its 
     60_000,
   );
 
-  test.openspec('[SDX-MDOC-PULL-01] each known edit is reported at its source line and nothing is dropped silently')(
+  test(
     'Scenario: a Word equation, inline or on its own line, is refused with the paragraph that holds it (issue 1827)',
     async () => {
       const base = await build();
@@ -668,7 +660,7 @@ describe('Traceability: pull brings Word edits on a create output back into its 
     expect(blocked.diagnostics).not.toHaveLength(0);
   });
 
-  test.openspec('[SDX-MDOC-PULL-02] pull --apply writes a new .mdoc that keeps the creation markup and rebuilds to the edited body')(
+  test(
     'Scenario: pull --apply writes a new .mdoc that keeps the creation markup and rebuilds to the edited body',
     async () => {
       const dir = await scratch('sdx-pull-apply-');
@@ -714,7 +706,7 @@ describe('Traceability: pull brings Word edits on a create output back into its 
     60_000,
   );
 
-  test.openspec('[SDX-MDOC-PULL-03] an edit across markup is split or diagnosed, never written into the markup')(
+  test(
     'Scenario: an edit across markup is split or diagnosed, never written into the markup',
     async () => {
       const source = ['Plain **bold words** tail and {% fill %}Name{% /fill %} here.', ''].join('\n');
@@ -750,7 +742,7 @@ describe('Traceability: pull brings Word edits on a create output back into its 
     60_000,
   );
 
-  test.openspec('[SDX-MDOC-PULL-03] text typed or deleted at either end of a formatted span is placed by its own formatting')(
+  test(
     'Scenario: text typed or deleted at either end of a formatted span is placed by its own formatting',
     async () => {
       // Word extends a run's formatting to text typed at its end, space included: " New" is underlined after "Middle".
@@ -798,7 +790,7 @@ describe('Traceability: pull brings Word edits on a create output back into its 
     60_000,
   );
 
-  test.openspec('[SDX-MDOC-PULL-03] words typed at the end of one formatted span and the start of the next, one plain space apart, go inside each span')(
+  test(
     'Scenario: words typed at the end of one formatted span and the start of the next, one plain space apart, go inside each span',
     async () => {
       // The word diff aligns "Left New" + " " + "New Right" as one insertion "New New " after the kept space, which no slide can place (issue 1638).
@@ -826,7 +818,7 @@ describe('Traceability: pull brings Word edits on a create output back into its 
     120_000,
   );
 
-  test.openspec('[SDX-MDOC-PULL-03] one insertion between two formatted spans stays one edit placed by its own formatting')(
+  test(
     'Scenario: one insertion between two formatted spans stays one edit placed by its own formatting',
     async () => {
       const source = 'Start **Left** {% u %}Right{% /u %} end.\n\nEnd.\n';
@@ -859,7 +851,7 @@ describe('Traceability: pull brings Word edits on a create output back into its 
     60_000,
   );
 
-  test.openspec('[SDX-MDOC-PULL-03] slid and split word hunks keep equal text between them and never change more formatting')(
+  test(
     'Scenario: slid and split word hunks keep equal text between them and never change more formatting',
     () => {
       // A seeded generator over a tiny alphabet, so kept characters repeat inside the edits as often as possible.
@@ -919,7 +911,7 @@ describe('Traceability: pull brings Word edits on a create output back into its 
     },
   );
 
-  test.openspec('[SDX-MDOC-PULL-04] tracked changes and a mismatched certificate or source are refused with exit code 1')(
+  test(
     'Scenario: tracked changes and a mismatched certificate or source are refused with exit code 1',
     async () => {
       const dir = await scratch('sdx-pull-refuse-');
@@ -1026,7 +1018,7 @@ describe('Traceability: pull brings Word edits on a create output back into its 
     60_000,
   );
 
-  test.openspec('[SDX-MDOC-PULL-05] create --replace accepts the edited DOCX only after a complete pull of exactly the source it builds')(
+  test(
     'Scenario: create --replace accepts the edited DOCX only after a complete pull of exactly the source it builds',
     async () => {
       const dir = await scratch('sdx-pull-replace-');
@@ -1084,7 +1076,7 @@ describe('Traceability: pull brings Word edits on a create output back into its 
     90_000,
   );
 
-  test.openspec('[SDX-MDOC-PULL-06] numbering, table structure, even-page running text and kept markup are never lost silently')(
+  test(
     'Scenario: numbering, table structure, even-page running text and kept markup are never lost silently',
     async () => {
       const base = await build();

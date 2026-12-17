@@ -1,9 +1,6 @@
-import { expect } from 'vitest';
-import { testAllure } from '../../docx-core/src/testing/allure-test.js';
+import { expect, test } from 'vitest';
 import { parseMarkdoc, requireMarkdoc } from './markdoc.js';
 
-const TEST_FEATURE = 'add-markdoc-table-columns';
-const test = testAllure.epic('DOCX Markdoc').withLabels({ feature: TEST_FEATURE });
 const source = `{% source sha256="${'0'.repeat(64)}" paragraphs=0 /%}\n`;
 const column = (attributes = '', cells = '{% column-cell text="Response" /%}') =>
   source + `{% insert-table-column anchor="_bk_table" width-twips=1800 edit="responses" ${attributes} %}\n${cells}\n{% /insert-table-column %}`;
@@ -21,7 +18,7 @@ test('parses appended and indexed columns with empty and multiple-paragraph cell
   }]);
 });
 
-test.openspec('[SDX-MDOC-COLUMN-03] ambiguous or unsupported column requests fail before output')(
+test(
   'rejects invalid widths, indices and cell syntax without discarding authored content', () => {
     for (const authored of [
       column().replace('width-twips=1800', 'width-twips=0'),
