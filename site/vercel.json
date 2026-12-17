@@ -6,9 +6,12 @@
   "cleanUrls": true,
   "trailingSlash": false,
   "redirects": [
+    { "source": "/tests-corpus.schema.json", "destination": "https://raw.githubusercontent.com/UseJunior/safe-docx/b28c8e6b7753836a844defae47a83ae2d4fd3335/tests-corpus.schema.json", "statusCode": 301 },
     { "source": "/", "destination": "https://usejunior.com/developer-tools/safe-docx", "statusCode": 301 },
     { "source": "/about", "destination": "https://usejunior.com/developer-tools/safe-docx", "statusCode": 301 },
     { "source": "/trust", "destination": "https://usejunior.com/developer-tools/safe-docx#trust", "statusCode": 301 },
+    { "source": "/trust/traceability/docx-core", "destination": "https://github.com/UseJunior/safe-docx/blob/main/spec-compliance/CONFORMANCE.md", "statusCode": 301 },
+    { "source": "/trust/traceability/safe-docx", "destination": "https://github.com/UseJunior/safe-docx/blob/main/packages/docx-mcp/docs/tool-reference.generated.md", "statusCode": 301 },
     { "source": "/trust/:path*", "destination": "https://usejunior.com/developer-tools/safe-docx#trust", "statusCode": 301 },
     { "source": "/((?!labs/docx-compare(?:/|$)).*)", "destination": "https://usejunior.com/developer-tools/safe-docx", "statusCode": 301 }
   ],

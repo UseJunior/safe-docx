@@ -79,3 +79,16 @@ A skill is a set of local instructions stored in a `SKILL.md` file.
 ### Available skills
 
 - `docx-editing`: Surgically edit existing (brownfield) .docx files with formatting preservation and tracked changes via the Safe-DOCX MCP server. Use when reading, searching, editing, commenting on, or comparing Word documents. (From-scratch generation lives in the `@usejunior/docx-core` library API, not in this MCP server.) (file: `skills/docx-editing/SKILL.md`)
+
+
+## Comparison regression evidence
+
+Preserve the tab-adjacent redline regression (#1017). Matching runs with identical
+formatting and unchanged tabs should refine changed text without deleting
+unchanged words or duplicating tabs. The comparator regression lives in
+`packages/docx-compare/src/tagged/pipeline-tab-adjacent-refinement.test.ts`.
+The independent minimality verifier covers the same boundary from the output
+side in `packages/docx-release-verifier/src/minimality.test.ts`.
+
+`GEMINI.md` is shipped as context for the Gemini extension. Repository
+contributor instructions live here.

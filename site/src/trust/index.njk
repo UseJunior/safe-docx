@@ -4,30 +4,21 @@ title: Trust | Safe DOCX
 ---
 <section class="hero">
   <p class="eyebrow">Trust</p>
-  <h1>Read the reliability summary first, then inspect the evidence.</h1>
-  <p>
-    Built for working developers: quick conclusion first, details after.
-  </p>
-  <a class="cta" href="traceability/safe-docx/index.html">View Traceability Matrix</a>
+  <h1>SafeDocX reliability evidence</h1>
 </section>
 
 <section class="grid reveal">
   <article class="card">
     <h3>Traceability</h3>
-    <p>Every scenario is mapped to concrete test files across both packages.</p>
+    <p>Find the tests associated with package behavior.</p>
     <a class="cta" href="traceability/safe-docx/index.html">Safe DOCX</a>
     <a class="cta" href="traceability/docx-core/index.html">DOCX Core</a>
   </article>
   <article class="card">
-    <h3>Test Results</h3>
-    <p>
-      <strong>{{ trustMetrics.allure.results_total_display }}</strong> recorded,
-      <strong>{{ trustMetrics.allure.pass_rate }}</strong> pass rate.
-    </p>
-    {% if trustMetrics.allure.latest_run_utc %}
-    <p class="meta">Latest run: {{ trustMetrics.allure.latest_run_utc }}</p>
-    {% endif %}
-    <a class="cta" href="{{ trustMetrics.reportUrl }}">View full test report</a>
+    <h3>Test evidence</h3>
+    <p>Inspect the CI runs and ECMA-376 conformance evidence.</p>
+    <a class="cta" href="https://github.com/UseJunior/safe-docx/actions/workflows/ci.yml">CI results</a>
+    <a class="cta" href="https://github.com/UseJunior/safe-docx/blob/main/spec-compliance/CONFORMANCE.md">ECMA-376 conformance</a>
   </article>
   <article class="card">
     <h3>Changelog</h3>

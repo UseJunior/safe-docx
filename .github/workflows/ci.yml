@@ -26,8 +26,7 @@ jobs:
   # `paths:` filter would leave them pending forever and block merge.
   #
   # Docs-only means every changed path (including a rename's old path) is a
-  # Markdown file at the repo root or under docs/, .claude/, .cursor/ or
-  # memory/, except GEMINI.md (the Gemini extension context file, whose
+  # Markdown file at the repo root or under docs/, except GEMINI.md (the Gemini extension context file, whose
   # contents a docx-mcp test asserts). Markdown elsewhere is NOT docs-only:
   # tests read openspec/**, packages/**/docs/** and other in-tree .md files.
   # Pushes to main, manual dispatches, and any classification error always
@@ -47,7 +46,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-          DOCS_ONLY_RE: '^([^/]+|(docs|\.claude|\.cursor|memory)/.+)\.md$'
+          DOCS_ONLY_RE: '^([^/]+|docs/.+)\.md$'
           # Markdown matched above that tests or builds read anyway.
           CODE_MD_RE: '^GEMINI\.md$'
         run: |
@@ -530,15 +529,6 @@ jobs:
           use_oidc: true
           fail_ci_if_error: false
           verbose: true
-      - name: Upload allure results
-        if: ${{ env.CI_RUN_HEAVY == 'true' && matrix.coverage }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: allure-results
-          if-no-files-found: error
-          path: |
-            packages/docx-core/allure-results/
-            packages/docx-mcp/allure-results/
 
   real-corpus-comparison:
     name: Real-corpus comparison gates
@@ -644,7 +634,7 @@ jobs:
           if-no-files-found: error
           path: packages/safe-docx-mcpb/safe-docx.mcpb
 
-  deploy-allure:
+  deploy-test-evidence:
     if: github.ref == 'refs/heads/main'
     needs: workspace-test
     runs-on: ubuntu-latest
@@ -659,36 +649,16 @@ jobs:
       cancel-in-progress: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 20
-          cache: npm
-      - name: Install dependencies (npm ci with retry)
+      - name: Prepare test evidence redirect
         run: |
-          for attempt in 1 2 3; do
-            echo "npm ci attempt ${attempt}/3"
-            if npm ci; then
-              exit 0
-            fi
-            if [ "$attempt" -lt 3 ]; then
-              sleep $((attempt * 20))
-            fi
-          done
-          echo "npm ci failed after 3 attempts"
-          exit 1
-      - name: Download allure results
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: allure-results
-          path: packages
-      - name: Generate Allure report
-        run: npm run allure:generate
-      - name: Brand Allure report
-        run: npm run allure:brand
+          mkdir -p test-evidence-public
+          cp site/test-evidence-redirect.html test-evidence-public/index.html
+          cp site/test-evidence-redirect.html test-evidence-public/404.html
+          printf '%s\n' tests.safedocx.com > test-evidence-public/CNAME
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
-          path: allure-report-repo
+          path: test-evidence-public
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
