@@ -47,6 +47,55 @@ describe('document-paragraph-id-stability-and-fingerprint — Optional Content F
     });
   });
 
+  test('inline markers share a stable paragraph collection with fingerprints', async ({ given, when, then }: AllureBddContext) => {
+    const { mgr, filePath } = await given('a document with a repeated paragraph', () =>
+      openSession(['Repeated clause', 'Repeated clause']),
+    );
+    const session = await mgr.getSessionByFilePath(filePath);
+    const doc = session!.doc;
+    const collect = vi.spyOn(doc, 'getParagraphs');
+    const read = async (fingerprints: boolean, inline: boolean) => {
+      collect.mockClear();
+      const result = await readFile(mgr, {
+        file_path: filePath, format: 'json', offset: 2, limit: 1,
+        comment_rendering: inline ? 'inline_markers' : 'none',
+        include_fingerprint: fingerprints, include_fingerprint_ordinal: fingerprints,
+      });
+      assertSuccess(result, 'read');
+      return JSON.parse(String(result.content));
+    };
+    await when('the two options are selected independently or together', async () => {
+      await read(false, false);
+      expect(collect).not.toHaveBeenCalled();
+      await read(false, true);
+      expect(collect).toHaveBeenCalledTimes(1);
+      const baseline = await read(true, false);
+      expect(collect).toHaveBeenCalledTimes(1);
+      expect(await read(true, true)).toEqual(baseline);
+      expect(collect).toHaveBeenCalledTimes(1);
+    });
+    await then('a failed comment read preserves the error and fingerprint ordinal', async () => {
+      vi.spyOn(doc, 'getComments').mockRejectedValueOnce(new Error('Unreadable comment part'));
+      const result = await readFile(mgr, {
+        file_path: filePath, format: 'json', offset: 2, limit: 1, comment_rendering: 'inline_markers',
+        include_fingerprint: true, include_fingerprint_ordinal: true,
+      });
+      assertSuccess(result, 'read with unavailable comments');
+      expect(result.comment_load_error).toBe('Unreadable comment part');
+      expect(JSON.parse(String(result.content))).toMatchObject([
+        { content_fingerprint_ordinal: 2, content_fingerprint_count_in_document: 2 },
+      ]);
+    });
+    await then('a mutation during comment loading requires fresh run positions', async () => {
+      vi.spyOn(doc, 'getComments').mockImplementationOnce(async () => {
+        doc.markMutated();
+        return [];
+      });
+      await read(true, true);
+      expect(collect).toHaveBeenCalledTimes(2);
+    });
+  });
+
   test.openspec('opt-in fingerprint adds field on JSON output')(
     'opt-in fingerprint adds field on JSON output',
     async ({ given, when, then }: AllureBddContext) => {
