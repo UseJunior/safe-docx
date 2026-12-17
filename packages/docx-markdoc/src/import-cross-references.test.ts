@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
+import { describe, expect, vi } from 'vitest';
 import { DocxDocument, buildParagraphIndex, parseXml } from '@usejunior/docx-core';
 import { testAllure } from '../../docx-core/src/testing/allure-test.js';
 import { compileMarkdoc } from './compile.js';
@@ -166,6 +166,37 @@ async function acceptedText(docx: Buffer, projection: 'accept' | 'reject'): Prom
 }
 
 describe('Traceability: cross-references survive import and compile', () => {
+  conforming('adjacent edits resolve each target once on the document being written', async () => {
+    const created = await createDocumentFromMarkdoc([
+      '---', 'title: Terms', 'heading-numbers: legal', '---', '',
+      '# AGREEMENT', '', '## Terms {% #terms %}', '',
+      'Remove this.', '', '**Bold** old text.', '', 'See {% xref to="terms" /%}.',
+    ].join('\n'));
+    const imported = await importDocxToMarkdoc(created.docx);
+    const removed = change(imported.markdoc, 'Remove this.', () => '', 'remove');
+    const revised = change(removed, 'old text', body => body.replace('old text', 'new text'), 'rewrite');
+    const edits = change(revised, 'See', body => body.replace('See', 'Read'), 'reference');
+    const lookup = vi.spyOn(DocxDocument.prototype, 'getParagraphElementById');
+    const write = vi.spyOn(DocxDocument.prototype, 'replaceTextAtRange');
+    try {
+      const result = await compileMarkdoc(imported.anchoredSource, edits);
+      const editedDocument = write.mock.contexts[0];
+      expect(editedDocument).toBeDefined();
+      const targets = lookup.mock.calls.filter((_, i) => lookup.mock.contexts[i] === editedDocument);
+      expect(targets).toEqual(result.ir.operations.map(op => ['id' in op ? op.id : op.anchorId]));
+      expect(result.certificate).toMatchObject({ passed: true, acceptAllEqualsClean: true, rejectAllEqualsSource: true });
+      const clean = await acceptedText(result.clean, 'accept');
+      expect(clean).not.toContain('Remove this.');
+      expect(clean).toContain('Bold new text.');
+      expect(clean).toContain('Read ');
+      expect(await acceptedText(result.tracked, 'accept')).toEqual(clean);
+      expect(await acceptedText(result.tracked, 'reject')).toEqual(await acceptedText(imported.anchoredSource, 'reject'));
+    } finally {
+      lookup.mockRestore();
+      write.mockRestore();
+    }
+  });
+
   conforming.openspec('[SDX-MDOC-XREFIMPORT-01] import restores each REF field as an xref tag and compile writes the same fields back')(
     'Scenario: import restores each REF field as an xref tag and compile writes the same fields back',
     async () => {
