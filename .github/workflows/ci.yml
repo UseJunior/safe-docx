@@ -26,8 +26,7 @@ jobs:
   # `paths:` filter would leave them pending forever and block merge.
   #
   # Docs-only means every changed path (including a rename's old path) is a
-  # Markdown file at the repo root or under docs/, .claude/, .cursor/ or
-  # memory/, except GEMINI.md (the Gemini extension context file, whose
+  # Markdown file at the repo root or under docs/, except GEMINI.md (the Gemini extension context file, whose
   # contents a docx-mcp test asserts). Markdown elsewhere is NOT docs-only:
   # tests read openspec/**, packages/**/docs/** and other in-tree .md files.
   # Pushes to main, manual dispatches, and any classification error always
@@ -47,7 +46,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-          DOCS_ONLY_RE: '^([^/]+|(docs|\.claude|\.cursor|memory)/.+)\.md$'
+          DOCS_ONLY_RE: '^([^/]+|docs/.+)\.md$'
           # Markdown matched above that tests or builds read anyway.
           CODE_MD_RE: '^GEMINI\.md$'
         run: |
