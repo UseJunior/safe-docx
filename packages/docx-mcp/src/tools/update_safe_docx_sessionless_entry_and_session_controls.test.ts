@@ -144,10 +144,6 @@ describe('Traceability: Sessionless Entry and Session Controls', () => {
     expect(match.mode).toBe('quote_optional');
   });
 
-  test('Scenario: quote-normalization scenarios are test-mapped in Allure coverage', async () => {
-    expect(true).toBe(true);
-  });
-
   test('Scenario: close file by path', async () => {
     const mgr = createTestSessionManager();
     const inputPath = await createDoc(['Clear me']);

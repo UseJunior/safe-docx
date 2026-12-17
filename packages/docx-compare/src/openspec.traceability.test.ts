@@ -291,9 +291,6 @@ describe('OpenSpec traceability: tagged docx comparison', () => {
   test('exposes the explicit formatting switch default', () => {
     expect(DEFAULT_FORMAT_DETECTION_SETTINGS.detectFormatChanges).toBe(true);
   });
-  test('defaults direct formatting detection on', () => {
-    expect(DEFAULT_FORMAT_DETECTION_SETTINGS.detectFormatChanges).toBe(true);
-  });
 
   test('serializes rPrChange metadata', () => {
     expect(serializeFormatting('<w:b/>', '<w:i/>')).toMatch(/<w:rPrChange\b[^>]*w:author="Comparison"/);

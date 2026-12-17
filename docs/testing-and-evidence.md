@@ -62,3 +62,16 @@ GitHub Pages deployment. The legacy trust routes and
 `/tests-corpus.schema.json` are handled by `site/vercel.json`. Apply that
 configuration to the public site and verify both the extensionless and
 `index.html` traceability URLs after deployment.
+
+## Redundant checks removed
+
+- The comparator had two identical checks for the default formatting switch.
+  The retained test failed when the default was temporarily changed to
+  `false`. The tagged-tree scope-mismatch test retains its structural assertions.
+- The MCP quote-normalization mapping case only asserted a constant. The
+  whitespace, smart-quote, and optional-quote matching cases still exercise
+  the matcher.
+- Core paragraph-merge tests still check the executable Accept and Reject
+  projections. The removed case checked wording in a historical reader report.
+  The comparator's historical rollback check is likewise recorded in its
+  [revision contract](../packages/docx-compare/docs/revision-contract.md).

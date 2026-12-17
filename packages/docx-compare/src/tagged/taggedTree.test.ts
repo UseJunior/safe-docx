@@ -93,8 +93,6 @@ describe('side-tagged comparison tree', () => {
       let wrong: ProjectionViolation[] = [];
       let right: ProjectionViolation[] = [];
 
-      expect(true).toBe(true);
-
       {
         const tree = bothTree(original, revised);
         tree.propertyDelta = {
