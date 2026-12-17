@@ -473,16 +473,16 @@ export function insertSingleParagraphBookmark(
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
  */
 export function findParagraphByBookmarkId(doc: Document, bookmarkId: string): Element | null {
-  const paragraphs = Array.from(doc.getElementsByTagNameNS(OOXML.W_NS, W.p));
-
-  // 1) Canonical path — byte-for-byte the pre-existing behavior.
-  for (const p of paragraphs) {
-    if (!isParagraph(p)) continue;
+  // This search is read-only, so the live collection stays in document order.
+  const paragraphs = doc.getElementsByTagNameNS(OOXML.W_NS, W.p);
+  for (let i = 0; i < paragraphs.length; i++) {
+    const p = paragraphs.item(i);
+    if (!p || !isParagraph(p)) continue;
     if (getParagraphBookmarkId(p) === bookmarkId) return p;
   }
   if (bookmarkId.startsWith('_bk_')) return null;
 
-  // 2) Foreign path — qualified by the real, id-paired range.
+  // Foreign names must cover exactly one paragraph in the id-paired range.
   const covered = paragraphsCoveredByBookmarkName(doc, bookmarkId);
   return covered.length === 1 ? (covered[0] ?? null) : null;
 }

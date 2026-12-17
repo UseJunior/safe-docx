@@ -1,6 +1,7 @@
 import { expect, vi, test } from 'vitest';
 import { documentXmlFromBodyXml } from '../testing/ooxml-fixtures.js';
 import {
+  findParagraphByBookmarkId,
   getParagraphBookmarkId,
   insertParagraphBookmarks,
   insertSingleParagraphBookmark,
@@ -130,6 +131,17 @@ const SINGLE_EXPECTED_STARTS: Array<{ id: string; name: string }> = [
   { id: '12', name: '_bk_e4e76ffacd' },
   { id: '13', name: '_bk_15098875c2' },
 ];
+
+test('canonical lookup returns the first matching element across table boundaries', () => {
+  const doc = parseBody([
+    '<w:tbl><w:tr><w:tc>',
+    `<w:bookmarkStart w:id="1" w:name="_bk_shared"/>${para('Cell')}<w:bookmarkEnd w:id="1"/>`,
+    '</w:tc></w:tr></w:tbl>',
+    `<w:bookmarkStart w:id="2" w:name="_bk_shared"/>${para('Body')}<w:bookmarkEnd w:id="2"/>`,
+  ].join(''));
+  const match = findParagraphByBookmarkId(doc, '_bk_shared');
+  expect(match).toBe(paragraphsOf(doc)[0]);
+});
 
 // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
 test('paragraph bookmark names and ids are unchanged on a mixed intrinsic/fallback document', async () => {
