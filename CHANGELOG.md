@@ -1,12 +1,23 @@
 # Changelog
 
-## Unreleased
+## 0.29.0
 
 - **Breaking change** — `docx-markdoc create` now skips PDF rendering by
   default. Pass `--pdf` to restore the previous behavior or `--require-pdf`
   to require a verified render. Explicit `--pdf-words` modes still request
   rendering. Without a render, update contents page numbers in Word.
-  A default `--replace` removes a previous PDF with the same stem.
+  A default `--replace` removes a previous PDF with the same stem. (#1874)
+- Redlines now identify where Reject All changes original formatting and
+  which properties differ. Formatting drift alone at those locations no
+  longer blocks delivery. Accept All must preserve revised formatting.
+  Text, structure and field checks still apply. (#1868)
+- Deleting a drawing keeps text inside its text box in the correct revision
+  scope, including when the drawing appears in a deleted note. (#1867)
+- `docx-markdoc create` accepts Markdown footnotes and verifies the
+  descriptive document properties supplied in the source. (#1871, #1872)
+- Creation handles redundant page breaks with warnings, lets a table
+  start on a new page without an extra body paragraph, and accepts
+  ignorable metadata lines within tables. (#1866, #1870)
 
 ## 0.28.0
 
