@@ -61,7 +61,7 @@ jobs:
           sudo apt-get update
           # libxml2-utils: xmllint, for the schema gate the corpus proofs run.
           sudo apt-get install -y --no-install-recommends libreoffice-writer poppler-utils libxml2-utils
-          for tool in soffice pdftotext xmllint; do
+          for tool in soffice pdftotext pdftoppm xmllint; do
             command -v "$tool" || { echo "::error::Required reader tool not found: $tool"; exit 1; }
           done
           probe_dir=$(mktemp -d)
