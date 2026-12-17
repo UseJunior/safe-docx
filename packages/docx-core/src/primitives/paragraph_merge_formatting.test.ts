@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect } from 'vitest';
 import { testAllure } from '../testing/allure-test.js';
 import { parseXml } from './xml.js';
@@ -42,13 +41,5 @@ describe('paragraph merge formatting', () => {
       expect(doc.getElementsByTagNameNS(W, 'p')[0]!.textContent).toBe('');
       expect(doc.getElementsByTagNameNS(W, 'jc')[0]!.getAttributeNS(W, 'val')).toBe('right');
     }
-  });
-  test.openspec('Reader evidence does not establish Word behavior')('keeps the documented Word evidence limitation explicit', () => {
-    const evidence = readFileSync(new URL('../../../../openspec/changes/archive/2026-09-17-repair-paragraph-merge-formatting/evidence.md', import.meta.url), 'utf8');
-    expect(evidence).toContain('Word is UNVERIFIED');
-    expect(evidence).toContain('LibreOffice 26.2.5.2');
-    const matrixRows = evidence.split('\n').filter(line => /^\| (Accept|Reject) \|/.test(line));
-    expect(matrixRows).toHaveLength(8);
-    expect(matrixRows.every(line => line.endsWith('| UNVERIFIED |'))).toBe(true);
   });
 });

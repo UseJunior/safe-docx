@@ -2,11 +2,12 @@
 
 Safe Docx documents intended behavior as scenarios and tests it at several boundaries. These layers provide different kinds of evidence; no single layer proves the entire implementation.
 
-## Behavioral Specifications
+## Behavioral Contracts
 
-OpenSpec files describe user-visible requirements with GIVEN, WHEN, and THEN scenarios. Tests attach matching scenario identifiers so CI can detect requirements without mapped coverage.
-
-OpenSpec is the repository's statement of intended behavior. It does not prove that an implementation is correct for every document.
+The owning package documents its public behavior. Use the linked tests, reader
+oracles, and schema evidence to check the claims. The [historical requirements
+and proposals](https://github.com/UseJunior/safe-docx/tree/b28c8e6b7753836a844defae47a83ae2d4fd3335/openspec)
+remain available in Git.
 
 ## Automated Tests
 
@@ -42,10 +43,17 @@ The generated [conformance report](../spec-compliance/CONFORMANCE.md) is the ind
 
 ## Independent Verification
 
-Release verification uses deterministic TypeScript package, replay,
-expectation, comment-integrity, mutation-control, and renderer-evidence gates.
-This validates properties of particular artifacts; it does not prove visual
-fidelity or the complete ECMA-376 standard.
+The [release verifier](../packages/docx-release-verifier) checks the finished
+DOCX independently of the generator. It checks exact Accept and Reject text,
+edit minimality, package and native-comment integrity, caller expectations, and
+renderer evidence bound to the artifact. Review the finished document before
+delivery.
 
-See the [invariant registry](../verification/INVARIANTS.md) and
-[trust and conformance guide](trust-and-conformance.md) for exact boundaries.
+The [LibreOffice oracle test](../packages/docx-core/src/integration/libreoffice-oracle-trust-boundary.test.ts)
+compares the characterized paragraph structure of Accept and Reject against
+the TypeScript engine. It requires a usable local LibreOffice installation.
+Its assertions cover paragraph structure. Formatting fidelity has separate
+tests, including the [comparison formatting projection suite](../packages/docx-compare/src/tagged/formattingFidelity.test.ts).
+
+See the [trust and conformance guide](trust-and-conformance.md) for evidence
+boundaries and the scope of the vendored schemas.

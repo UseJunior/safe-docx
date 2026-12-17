@@ -177,8 +177,8 @@ jobs:
           npm run test:coverage:packages
           npm run coverage:packages:check
 
-      - name: Validate OpenSpec traceability coverage
-        run: npm run check:spec-coverage
+      - name: Validate conformance evidence
+        run: npm run check:conformance-evidence
 
       - name: Validate Allure hierarchy labels
         run: npm run check:allure-labels

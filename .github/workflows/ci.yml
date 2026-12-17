@@ -28,7 +28,7 @@ jobs:
   # Docs-only means every changed path (including a rename's old path) is a
   # Markdown file at the repo root or under docs/, except GEMINI.md (the Gemini extension context file, whose
   # contents a docx-mcp test asserts). Markdown elsewhere is NOT docs-only:
-  # tests read openspec/**, packages/**/docs/** and other in-tree .md files.
+  # tests can read packages/**/docs/** and other in-tree Markdown files.
   # Pushes to main, manual dispatches, and any classification error always
   # run everything.
   changes:
@@ -181,14 +181,10 @@ jobs:
           done
           echo "npm ci failed after 3 attempts"
           exit 1
-      - name: Validate OpenSpec traceability coverage
-        run: npm run check:spec-coverage
-      - name: Verify ECMA-376 source artifacts and generated coverage
-        run: npm run check:ecma-376-coverage
-      - name: Verify ECMA-376 conformance citations
-        run: npm run check:conformance-citations
-      - name: Verify SafeDocX capability evidence projection
-        run: npm run check:capability-projection
+      - name: Validate conformance evidence
+        run: npm run check:conformance-evidence
+      - name: Run engine regression smoke checks
+        run: npm run test:quick
 
   site-check:
     runs-on: ubuntu-latest

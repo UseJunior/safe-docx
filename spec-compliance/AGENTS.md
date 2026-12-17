@@ -64,7 +64,7 @@ The citation-hygiene lint runs against TypeScript source under
 `packages/*/src/` only. It excludes:
 
 - `**/*.test.ts` and `**/__tests__/**` use the test-comment checks.
-- `docs/`, `verification/`, and `packages/docx-core/SUPPORT.md` (these
+- `docs/` and `packages/docx-core/SUPPORT.md` (these
   enumerate element vocabulary or design notes, not normative claims).
 - Lessons-learned files and namespace-reference comments where ECMA-376
   is named for context, not claimed.

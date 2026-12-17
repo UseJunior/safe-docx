@@ -18,7 +18,7 @@ All contributors must follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 - Keep pull requests focused on one concern.
 - Preserve unrelated changes in a dirty worktree.
 - Add test evidence for behavior changes.
-- Use OpenSpec for new capabilities, breaking changes, and architectural shifts.
+- Record public behavior changes in the owning package documentation and tests.
 - Follow the ECMA-376 citation rules when changing claimed OOXML behavior.
 - Do not force-push after review begins.
 
@@ -30,8 +30,6 @@ safe-docx/
 ├── skills/                Agent instructions for document editing
 ├── docs/                  User and maintainer guides
 ├── spec-compliance/       ECMA-376 registry, schemas, and reports
-├── verification/          Runtime and release-verification evidence
-├── openspec/              Requirements and change proposals
 ├── tests/                 Cross-package fixtures and integration tests
 └── site/                  Public documentation site
 ```
@@ -59,7 +57,6 @@ Agent affordances are appropriate when they solve a general model constraint, su
 
 Read the instructions closest to the code you will change:
 
-- [`openspec/AGENTS.md`](openspec/AGENTS.md) for proposals and specifications;
 - [`spec-compliance/AGENTS.md`](spec-compliance/AGENTS.md) for OOXML citations and conformance metadata;
 - [`packages/docx-core/src/testing/ooxml-fixtures.ts`](packages/docx-core/src/testing/ooxml-fixtures.ts) before adding field XML or minimal DOCX fixtures;
 - [`docs/architecture.md`](docs/architecture.md) for package boundaries.
@@ -68,8 +65,6 @@ Check active work before editing:
 
 ```bash
 git status --short --branch
-openspec list
-openspec list --specs
 ```
 
 ## Issues
@@ -133,11 +128,11 @@ Subjects begin with lowercase text unless the first word is an acronym. Commit b
 
 ## Add Or Change OOXML Behavior
 
-1. Identify the owning package and relevant OpenSpec capability.
+1. Identify the owning package and relevant public behavior.
 2. Check `packages/docx-core/src/testing/` for an existing fixture or builder.
 3. Add the implementation with an ECMA-376 citation where the repository makes a conformance claim.
 4. Add tests using shared OOXML or synthetic-DOCX fixtures.
-5. Attach conformance metadata to the tests.
+5. Cite the applicable ECMA-376 section in the tests.
 6. Run the package tests and conformance checks.
 
 Implementation citations use:
@@ -166,7 +161,7 @@ Use `ooxml-fixtures.ts` for reusable field XML and `buildDocxFromBodyXml`. Use `
 
 1. Update `packages/docx-mcp/src/tool_catalog.ts`.
 2. Implement dispatch and provider behavior at the appropriate layer.
-3. Add OpenSpec scenarios and tests.
+3. Document changes to tool behavior and add tests.
 4. Regenerate the tool reference.
 5. Check that tool documentation has no drift.
 
@@ -201,8 +196,8 @@ All repository checks must pass before pushing:
 ```bash
 npm run build && \
 npm run lint:workspaces && \
-npm run test:run && \
-npm run check:spec-coverage && \
+npm run test:full && \
+npm run check:conformance-evidence && \
 npm run check:conformance-citations && \
 npm run check:conformance-doc && \
 npm run check:cycles

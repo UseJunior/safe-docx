@@ -207,7 +207,7 @@ function main() {
   if (errors.length) {
     console.error('Release-surface guard FAILED:\n');
     for (const e of errors) console.error(`  - ${e}`);
-    console.error('\nSee openspec/changes/add-odf-release-isolation (revised) for the rationale.');
+    console.error('\nSee the release isolation guidance in CONTRIBUTING.md.');
     process.exit(1);
   }
   console.log('Release-surface guard passed: suite release lists match snapshot; all publish-list packages are publishable.');
