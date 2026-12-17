@@ -46,7 +46,6 @@ Package ownership:
 | `odf-core` | ODF editing and tracked changes |
 | `google-docs-core` | Google Docs reads, writes, and anchors |
 | `safe-docx` | Stable end-user executable name |
-| `test-narrative` | Shared human-readable test metadata |
 
 ## Domain Boundaries
 
