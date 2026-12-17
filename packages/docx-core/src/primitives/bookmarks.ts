@@ -454,11 +454,9 @@ export function insertSingleParagraphBookmark(
  *
  * Two strictly separated paths:
  *
- * 1. **Canonical `_bk_*`** — unchanged from before foreign anchors existed:
- *    the first paragraph whose reported id equals `bookmarkId`. A `_bk_*` anchor
- *    NEVER falls through to the foreign path, so widening cannot move an
- *    existing lookup (a paragraph can carry several `_bk_*` names; only the
- *    reported one may resolve it).
+ * 1. **Canonical `_bk_*`** — return the first paragraph whose reported id
+ *    equals `bookmarkId`. A paragraph can carry several names, but only its
+ *    reported canonical name can resolve it through this path.
  *
  * 2. **Foreign name** (a host application's own stable paragraph bookmark, or a
  *    Word `_Toc*`/`_Ref*`) — accepted ONLY when the `w:id`-paired bookmark range
@@ -473,6 +471,12 @@ export function insertSingleParagraphBookmark(
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
  */
 export function findParagraphByBookmarkId(doc: Document, bookmarkId: string): Element | null {
+  if (!bookmarkId.startsWith('_bk_')) {
+    // The name identifies the start marker. Its numeric w:id pairs it with the end.
+    const covered = paragraphsCoveredByBookmarkName(doc, bookmarkId);
+    return covered.length === 1 ? (covered[0] ?? null) : null;
+  }
+
   // This search is read-only, so the live collection stays in document order.
   const paragraphs = doc.getElementsByTagNameNS(OOXML.W_NS, W.p);
   for (let i = 0; i < paragraphs.length; i++) {
@@ -480,9 +484,5 @@ export function findParagraphByBookmarkId(doc: Document, bookmarkId: string): El
     if (!p || !isParagraph(p)) continue;
     if (getParagraphBookmarkId(p) === bookmarkId) return p;
   }
-  if (bookmarkId.startsWith('_bk_')) return null;
-
-  // Foreign names must cover exactly one paragraph in the id-paired range.
-  const covered = paragraphsCoveredByBookmarkName(doc, bookmarkId);
-  return covered.length === 1 ? (covered[0] ?? null) : null;
+  return null;
 }

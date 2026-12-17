@@ -1,4 +1,4 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, vi } from 'vitest';
 import { parseXml } from '../src/primitives/xml.js';
 import { OOXML } from '../src/primitives/namespaces.js';
 import {
@@ -39,6 +39,27 @@ function paragraphText(p: Element): string {
 }
 
 describe('Traceability: document-paragraph-id-stability-and-fingerprint — Foreign Bookmark Anchors', () => {
+  test.openspec('an anchor may be any bookmark name on the paragraph')(
+    'Scenario: foreign hits and misses skip the canonical name scan',
+    async ({ given, when, then }: AllureBddContext) => {
+      const doc = await given('a host bookmark after an unrelated paragraph', () =>
+        makeDoc('<w:p/>' + hostBookmarked('_Ref42', 'Target', 1)),
+      );
+      const paragraphs = doc.getElementsByTagNameNS(OOXML.W_NS, 'p');
+      const first = paragraphs.item(0)!;
+      const descendants = vi.spyOn(first, 'getElementsByTagNameNS');
+      const [hit, miss] = await when('a present and missing foreign name are resolved', () => [
+        findParagraphByBookmarkId(doc, '_Ref42'),
+        findParagraphByBookmarkId(doc, '_RefMissing'),
+      ]);
+      await then('neither lookup searches the first paragraph for canonical bookmarks', () => {
+        expect(hit).toBe(paragraphs.item(1));
+        expect(miss).toBeNull();
+        expect(descendants).not.toHaveBeenCalledWith(OOXML.W_NS, 'bookmarkStart');
+      });
+    },
+  );
+
   test.openspec('an anchor may be any bookmark name on the paragraph')(
     'Scenario: a host-owned bookmark resolves as an edit anchor',
     async ({ given, when, then }: AllureBddContext) => {
