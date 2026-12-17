@@ -3,8 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect } from 'vitest';
-import { itAllure, testAllure } from '../../docx-core/src/testing/allure-test.js';
+import { describe, expect, it } from 'vitest';
 import { buildDocxFromBodyXml, COMPLETE_PAGE_FIELD } from '../../docx-core/src/testing/ooxml-fixtures.js';
 import JSZip from 'jszip';
 import { defaultRendererTools, describeSofficeFailure, measurePixelBands, verifyRenderedMarkup } from './render.js';
@@ -111,11 +110,11 @@ const MULTI_PAGE_PDF = [
 ].join('\n');
 
 describe('renderer verifier', () => {
-  itAllure('counts broad blue and red pixel bands rather than requiring exact antialiasing pixels', () => {
+  it('counts broad blue and red pixel bands rather than requiring exact antialiasing pixels', () => {
     expect(measurePixelBands('0,0: #0a10ef\n1,0: #ef120c\n2,0: #202020\n')).toEqual({ sampledPixels: 3, bluePixels: 1, redPixels: 1 });
   });
 
-  itAllure('returns not_run rather than green when a required external tool is missing', async () => {
+  it('returns not_run rather than green when a required external tool is missing', async () => {
     const file = path.join(os.tmpdir(), `render-missing-${Date.now()}.docx`);
     await writeFile(file, 'tracked');
     const result = await verifyRenderedMarkup({
@@ -127,7 +126,7 @@ describe('renderer verifier', () => {
     expect(result).toMatchObject({ status: 'not_run', reason: expect.stringContaining('Missing renderer tool') });
   });
 
-  itAllure('binds caller markup text and calibrated configured/control colour measurements using fake tools', async () => {
+  it('binds caller markup text and calibrated configured/control colour measurements using fake tools', async () => {
     const root = path.join(os.tmpdir(), `render-fake-${Date.now()}`);
     const source = path.join(root, 'tracked.docx');
     await mkdir(root, { recursive: true });
@@ -150,7 +149,7 @@ describe('renderer verifier', () => {
     ]));
   });
 
-  itAllure('does not infer visible configured insertions from blue pixels in a deletion-only document', async () => {
+  it('does not infer visible configured insertions from blue pixels in a deletion-only document', async () => {
     const root = path.join(os.tmpdir(), `render-deletion-only-${Date.now()}`);
     const source = path.join(root, 'tracked.docx');
     await mkdir(root, { recursive: true });
@@ -162,7 +161,7 @@ describe('renderer verifier', () => {
     expect(result).toMatchObject({ status: 'fail', revisionVisibility: 'insufficient-contrast' });
   });
 
-  itAllure('does not diagnose hidden deletions when the tracked document has insertions only', async () => {
+  it('does not diagnose hidden deletions when the tracked document has insertions only', async () => {
     const root = path.join(os.tmpdir(), `render-insertion-only-${Date.now()}`);
     const source = path.join(root, 'tracked.docx');
     await mkdir(root, { recursive: true });
@@ -175,7 +174,7 @@ describe('renderer verifier', () => {
     expect(result.reason).not.toContain('hid configured deletions');
   });
 
-  itAllure('reports a text-binding failure alongside, not instead of, pixel-derived colour evidence', async () => {
+  it('reports a text-binding failure alongside, not instead of, pixel-derived colour evidence', async () => {
     const root = path.join(os.tmpdir(), `render-text-mismatch-${Date.now()}`);
     const source = path.join(root, 'tracked.docx');
     await mkdir(root, { recursive: true });
@@ -191,7 +190,7 @@ describe('renderer verifier', () => {
     expect(result.reason).toContain('colour bands');
   });
 
-  itAllure('does not diagnose hidden deletions from an empty property-only deletion wrapper', async () => {
+  it('does not diagnose hidden deletions from an empty property-only deletion wrapper', async () => {
     const root = path.join(os.tmpdir(), `render-empty-deletion-${Date.now()}`);
     const source = path.join(root, 'tracked.docx');
     await mkdir(root, { recursive: true });
@@ -204,7 +203,7 @@ describe('renderer verifier', () => {
     expect(result.reason).not.toContain('hid configured deletions');
   });
 
-  itAllure('recognizes visible deletion payload in a rendered header story', async () => {
+  it('recognizes visible deletion payload in a rendered header story', async () => {
     const root = path.join(os.tmpdir(), `render-header-deletion-${Date.now()}`);
     const source = path.join(root, 'tracked.docx');
     await mkdir(root, { recursive: true });
@@ -216,7 +215,7 @@ describe('renderer verifier', () => {
     expect(result).toMatchObject({ status: 'fail', revisionVisibility: 'hidden-deletions' });
   });
 
-  itAllure('ignores deletion payload in an orphaned unreferenced header part', async () => {
+  it('ignores deletion payload in an orphaned unreferenced header part', async () => {
     const root = path.join(os.tmpdir(), `render-orphan-header-${Date.now()}`);
     const source = path.join(root, 'tracked.docx');
     await mkdir(root, { recursive: true });
@@ -228,7 +227,7 @@ describe('renderer verifier', () => {
     expect(result).toMatchObject({ status: 'fail', revisionVisibility: 'insufficient-contrast' });
   });
 
-  itAllure('classifies deletion evidence from the disposable transformed input', async () => {
+  it('classifies deletion evidence from the disposable transformed input', async () => {
     const root = path.join(os.tmpdir(), `render-transform-add-deletion-${Date.now()}`);
     const source = path.join(root, 'tracked.docx');
     await mkdir(root, { recursive: true });
@@ -248,7 +247,7 @@ describe('renderer verifier', () => {
     expect(result).toMatchObject({ status: 'fail', revisionVisibility: 'hidden-deletions' });
   });
 
-  itAllure('does not use authoritative-source deletion evidence removed by a render transform', async () => {
+  it('does not use authoritative-source deletion evidence removed by a render transform', async () => {
     const root = path.join(os.tmpdir(), `render-transform-remove-deletion-${Date.now()}`);
     const source = path.join(root, 'tracked.docx');
     await mkdir(root, { recursive: true });
@@ -268,7 +267,7 @@ describe('renderer verifier', () => {
     expect(result).toMatchObject({ status: 'fail', revisionVisibility: 'insufficient-contrast' });
   });
 
-  itAllure('classifies blue-only revision output as hidden deletions and never passes it', async () => {
+  it('classifies blue-only revision output as hidden deletions and never passes it', async () => {
     const root = path.join(os.tmpdir(), `render-hidden-delete-${Date.now()}`);
     const source = path.join(root, 'tracked.docx');
     await mkdir(root, { recursive: true });
@@ -283,7 +282,7 @@ describe('renderer verifier', () => {
     });
   });
 
-  itAllure('refuses a transform that mutates the authoritative DOCX', async () => {
+  it('refuses a transform that mutates the authoritative DOCX', async () => {
     const root = path.join(os.tmpdir(), `render-transform-${Date.now()}`);
     const source = path.join(root, 'tracked.docx');
     await mkdir(root, { recursive: true });
@@ -307,7 +306,7 @@ describe('renderer verifier', () => {
     expect(await readFile(source, 'utf8')).toBe('mutated');
   });
 
-  itAllure('binds exact single-page text through the fixture body without pagination residue', async () => {
+  it('binds exact single-page text through the fixture body without pagination residue', async () => {
     const root = path.join(os.tmpdir(), `render-single-page-${Date.now()}`);
     const source = path.join(root, 'tracked.docx');
     await mkdir(root, { recursive: true });
@@ -321,7 +320,7 @@ describe('renderer verifier', () => {
     expect(result.textBinding).toMatchObject({ matched: true, pageCount: 1, missingTokenSample: [], unexplainedTokenSample: [] });
   });
 
-  itAllure('passes multi-page renders whose repeated header, footer, and page numbers are pagination artifacts', async () => {
+  it('passes multi-page renders whose repeated header, footer, and page numbers are pagination artifacts', async () => {
     const root = path.join(os.tmpdir(), `render-multi-page-${Date.now()}`);
     const source = path.join(root, 'tracked.docx');
     await mkdir(root, { recursive: true });
@@ -338,7 +337,7 @@ describe('renderer verifier', () => {
     expect(result.textBinding).toMatchObject({ matched: true, pageCount: 2 });
   });
 
-  itAllure('reserves punctuation-adjacent header revisions using the rendered paragraph token stream', async () => {
+  it('reserves punctuation-adjacent header revisions using the rendered paragraph token stream', async () => {
     const root = path.join(os.tmpdir(), `render-header-revision-token-stream-${Date.now()}`);
     const source = path.join(root, 'tracked.docx');
     await mkdir(root, { recursive: true });
@@ -355,7 +354,7 @@ describe('renderer verifier', () => {
     expect(result).toMatchObject({ status: 'pass', markupTextMatchesPdf: true });
   });
 
-  itAllure('does not let paragraph-stream header reservation hide a duplicate punctuation-adjacent token', async () => {
+  it('does not let paragraph-stream header reservation hide a duplicate punctuation-adjacent token', async () => {
     const root = path.join(os.tmpdir(), `render-header-revision-token-stream-duplicate-${Date.now()}`);
     const source = path.join(root, 'tracked.docx');
     await mkdir(root, { recursive: true });
@@ -373,32 +372,31 @@ describe('renderer verifier', () => {
     expect(result.textBinding?.unexplainedTokenSample).toContain('(17');
   });
 
-  testAllure
-    .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.18' })
-    ('excludes cached results from simple and complex header PAGE fields', async () => {
-      const root = path.join(os.tmpdir(), `render-header-page-caches-${Date.now()}`);
-      await mkdir(root, { recursive: true });
-      const body = 'Synthetic single page opening clause. inserted-alpha removed-beta 1';
-      for (const [shape, field] of [
-        ['simple', '<w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple>'],
-        ['complex', COMPLETE_PAGE_FIELD],
-        ['complex-deleted-instruction', COMPLETE_PAGE_FIELD.replace(/instrText/gu, 'delInstrText')],
-      ] as const) {
-        const source = path.join(root, `${shape}.docx`);
-        const header = `<w:hdr><w:p><w:r><w:t>Page </w:t></w:r>${field}</w:p></w:hdr>`;
-        await paginatedFixture(source, { body: await fixtureFragment('single-page-body.xml'), header });
-        const result = await verifyRenderedMarkup({
-          trackedDocxPath: source,
-          expectedMarkupText: body,
-          outputDir: path.join(root, shape),
-          tools: fakeTools(`Page 1\n${body}`),
-          configuredPixelFloor: 2,
-        });
-        expect(result, shape).toMatchObject({ status: 'pass', markupTextMatchesPdf: true });
-      }
-    });
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  it('excludes cached results from simple and complex header PAGE fields', async () => {
+    const root = path.join(os.tmpdir(), `render-header-page-caches-${Date.now()}`);
+    await mkdir(root, { recursive: true });
+    const body = 'Synthetic single page opening clause. inserted-alpha removed-beta 1';
+    for (const [shape, field] of [
+      ['simple', '<w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple>'],
+      ['complex', COMPLETE_PAGE_FIELD],
+      ['complex-deleted-instruction', COMPLETE_PAGE_FIELD.replace(/instrText/gu, 'delInstrText')],
+    ] as const) {
+      const source = path.join(root, `${shape}.docx`);
+      const header = `<w:hdr><w:p><w:r><w:t>Page </w:t></w:r>${field}</w:p></w:hdr>`;
+      await paginatedFixture(source, { body: await fixtureFragment('single-page-body.xml'), header });
+      const result = await verifyRenderedMarkup({
+        trackedDocxPath: source,
+        expectedMarkupText: body,
+        outputDir: path.join(root, shape),
+        tools: fakeTools(`Page 1\n${body}`),
+        configuredPixelFloor: 2,
+      });
+      expect(result, shape).toMatchObject({ status: 'pass', markupTextMatchesPdf: true });
+    }
+  });
 
-  itAllure('budgets one rendered value for a fragmented complex PAGE instruction', async () => {
+  it('budgets one rendered value for a fragmented complex PAGE instruction', async () => {
     const root = path.join(os.tmpdir(), `render-header-fragmented-page-field-${Date.now()}`);
     const source = path.join(root, 'tracked.docx');
     await mkdir(root, { recursive: true });
@@ -415,7 +413,7 @@ describe('renderer verifier', () => {
     expect(result).toMatchObject({ status: 'pass', markupTextMatchesPdf: true });
   });
 
-  itAllure('does not multiply the numeric budget for repeated instruction fragments in one field', async () => {
+  it('does not multiply the numeric budget for repeated instruction fragments in one field', async () => {
     const root = path.join(os.tmpdir(), `render-header-single-page-field-budget-${Date.now()}`);
     const source = path.join(root, 'tracked.docx');
     await mkdir(root, { recursive: true });
@@ -433,7 +431,7 @@ describe('renderer verifier', () => {
     expect(result.textBinding?.unexplainedTokenSample).toContain('1');
   });
 
-  itAllure('reserves cached results from non-pagination header fields', async () => {
+  it('reserves cached results from non-pagination header fields', async () => {
     const root = path.join(os.tmpdir(), `render-header-ordinary-field-results-${Date.now()}`);
     await mkdir(root, { recursive: true });
     const body = 'Synthetic single page opening clause. inserted-alpha removed-beta';
@@ -458,7 +456,7 @@ describe('renderer verifier', () => {
     }
   });
 
-  itAllure('reserves an outer ordinary result while budgeting a nested PAGE result', async () => {
+  it('reserves an outer ordinary result while budgeting a nested PAGE result', async () => {
     const root = path.join(os.tmpdir(), `render-header-nested-page-field-${Date.now()}`);
     const source = path.join(root, 'tracked.docx');
     await mkdir(root, { recursive: true });
@@ -475,7 +473,7 @@ describe('renderer verifier', () => {
     expect(result).toMatchObject({ status: 'pass', markupTextMatchesPdf: true });
   });
 
-  itAllure('reserves only the selected AlternateContent branch', async () => {
+  it('reserves only the selected AlternateContent branch', async () => {
     const root = path.join(os.tmpdir(), `render-header-alternate-content-${Date.now()}`);
     const source = path.join(root, 'tracked.docx');
     await mkdir(root, { recursive: true });
@@ -492,7 +490,7 @@ describe('renderer verifier', () => {
     expect(result).toMatchObject({ status: 'pass', markupTextMatchesPdf: true });
   });
 
-  itAllure('does not grant a numeric budget for a PAGE field in an unselected fallback', async () => {
+  it('does not grant a numeric budget for a PAGE field in an unselected fallback', async () => {
     const root = path.join(os.tmpdir(), `render-header-fallback-page-budget-${Date.now()}`);
     const source = path.join(root, 'tracked.docx');
     await mkdir(root, { recursive: true });
@@ -511,7 +509,7 @@ describe('renderer verifier', () => {
     expect(result.textBinding?.unexplainedTokenSample).toContain('1');
   });
 
-  itAllure('fails text binding when logical content is missing while keeping colour visibility truthful', async () => {
+  it('fails text binding when logical content is missing while keeping colour visibility truthful', async () => {
     const root = path.join(os.tmpdir(), `render-missing-content-${Date.now()}`);
     const source = path.join(root, 'tracked.docx');
     await mkdir(root, { recursive: true });
@@ -532,7 +530,7 @@ describe('renderer verifier', () => {
     expect(result.reason).not.toContain('colour bands');
   });
 
-  itAllure('fails rendered residue that no header, footer, or page field can account for', async () => {
+  it('fails rendered residue that no header, footer, or page field can account for', async () => {
     const root = path.join(os.tmpdir(), `render-unexplained-${Date.now()}`);
     const source = path.join(root, 'tracked.docx');
     await mkdir(root, { recursive: true });
@@ -552,7 +550,7 @@ describe('renderer verifier', () => {
     expect(result.textBinding?.unexplainedTokenSample).toContain('leaked-residue-sentence');
   });
 
-  itAllure('bounds repeated header residue by the rendered page count', async () => {
+  it('bounds repeated header residue by the rendered page count', async () => {
     const root = path.join(os.tmpdir(), `render-header-bound-${Date.now()}`);
     const source = path.join(root, 'tracked.docx');
     await mkdir(root, { recursive: true });
@@ -570,7 +568,7 @@ describe('renderer verifier', () => {
     expect(result.textBinding?.unexplainedTokenSample).toContain('Neutral');
   });
 
-  itAllure('rejects numeric residue when no rendered story declares a page field', async () => {
+  it('rejects numeric residue when no rendered story declares a page field', async () => {
     const root = path.join(os.tmpdir(), `render-no-page-field-${Date.now()}`);
     const source = path.join(root, 'tracked.docx');
     await mkdir(root, { recursive: true });
@@ -584,7 +582,7 @@ describe('renderer verifier', () => {
     expect(result.textBinding?.unexplainedTokenSample).toContain('7');
   });
 
-  itAllure('rejects numeric residue outside the rendered page-number range even when page fields exist', async () => {
+  it('rejects numeric residue outside the rendered page-number range even when page fields exist', async () => {
     const root = path.join(os.tmpdir(), `render-numeric-cap-${Date.now()}`);
     const source = path.join(root, 'tracked.docx');
     await mkdir(root, { recursive: true });
@@ -601,7 +599,7 @@ describe('renderer verifier', () => {
     expect(result.textBinding?.unexplainedTokenSample).toContain('7');
   });
 
-  itAllure('does not let a PAGE field launder a meaningful out-of-range number such as an amount', async () => {
+  it('does not let a PAGE field launder a meaningful out-of-range number such as an amount', async () => {
     const root = path.join(os.tmpdir(), `render-numeric-smuggle-${Date.now()}`);
     const source = path.join(root, 'tracked.docx');
     await mkdir(root, { recursive: true });
@@ -618,7 +616,7 @@ describe('renderer verifier', () => {
     expect(result.textBinding?.unexplainedTokenSample).toContain('999');
   });
 
-  itAllure('fails when repeated header vocabulary would otherwise mask a missing body token', async () => {
+  it('fails when repeated header vocabulary would otherwise mask a missing body token', async () => {
     const root = path.join(os.tmpdir(), `render-header-mask-${Date.now()}`);
     const source = path.join(root, 'tracked.docx');
     await mkdir(root, { recursive: true });
@@ -637,7 +635,7 @@ describe('renderer verifier', () => {
     expect(result.textBinding?.missingTokenSample).toContain('Draft');
   });
 
-  itAllure('grants a body PAGE field one rendered occurrence rather than one per page', async () => {
+  it('grants a body PAGE field one rendered occurrence rather than one per page', async () => {
     const root = path.join(os.tmpdir(), `render-body-field-${Date.now()}`);
     const source = path.join(root, 'tracked.docx');
     await mkdir(root, { recursive: true });
@@ -657,7 +655,7 @@ describe('renderer verifier', () => {
     expect(twoRenderings.textBinding?.unexplainedTokenSample).toContain('2');
   });
 
-  itAllure('reserves offset page numbers when the section declares an explicit numbering start', async () => {
+  it('reserves offset page numbers when the section declares an explicit numbering start', async () => {
     const root = path.join(os.tmpdir(), `render-pgnum-start-${Date.now()}`);
     const source = path.join(root, 'tracked.docx');
     await mkdir(root, { recursive: true });
@@ -674,7 +672,7 @@ describe('renderer verifier', () => {
     expect(result).toMatchObject({ status: 'pass', markupTextMatchesPdf: true });
   });
 
-  itAllure('accepts an insertion and deletion order swap as the documented order-insensitivity limitation', async () => {
+  it('accepts an insertion and deletion order swap as the documented order-insensitivity limitation', async () => {
     const root = path.join(os.tmpdir(), `render-order-swap-${Date.now()}`);
     const source = path.join(root, 'tracked.docx');
     await mkdir(root, { recursive: true });
@@ -688,7 +686,7 @@ describe('renderer verifier', () => {
     expect(result).toMatchObject({ status: 'pass', markupTextMatchesPdf: true });
   });
 
-  itAllure('accepts renderer-reordered text-box content because binding is order-independent', async () => {
+  it('accepts renderer-reordered text-box content because binding is order-independent', async () => {
     const root = path.join(os.tmpdir(), `render-text-box-${Date.now()}`);
     const source = path.join(root, 'tracked.docx');
     await mkdir(root, { recursive: true });
@@ -702,7 +700,7 @@ describe('renderer verifier', () => {
     expect(result).toMatchObject({ status: 'pass', markupTextMatchesPdf: true, revisionVisibility: 'visible' });
   });
 
-  itAllure('tolerates renderer-concatenated output at an OOXML-declared adjacent deletion/insertion junction', async () => {
+  it('tolerates renderer-concatenated output at an OOXML-declared adjacent deletion/insertion junction', async () => {
     const root = path.join(os.tmpdir(), `render-boundary-merge-${Date.now()}`);
     const source = path.join(root, 'tracked.docx');
     await mkdir(root, { recursive: true });
@@ -715,7 +713,7 @@ describe('renderer verifier', () => {
     expect(result.textBinding).toMatchObject({ matched: true, declaredRevisionBoundaryCount: 1, revisionBoundaryNormalizationCount: 1 });
   });
 
-  itAllure('binds separated renderer output at a declared junction without spending any normalization', async () => {
+  it('binds separated renderer output at a declared junction without spending any normalization', async () => {
     const root = path.join(os.tmpdir(), `render-boundary-separated-${Date.now()}`);
     const source = path.join(root, 'tracked.docx');
     await mkdir(root, { recursive: true });
@@ -728,7 +726,7 @@ describe('renderer verifier', () => {
     expect(result.textBinding).toMatchObject({ matched: true, declaredRevisionBoundaryCount: 1, revisionBoundaryNormalizationCount: 0 });
   });
 
-  itAllure('tolerates a renderer-created separator where the caller projection concatenates the junction', async () => {
+  it('tolerates a renderer-created separator where the caller projection concatenates the junction', async () => {
     const root = path.join(os.tmpdir(), `render-boundary-split-${Date.now()}`);
     const source = path.join(root, 'tracked.docx');
     await mkdir(root, { recursive: true });
@@ -741,7 +739,7 @@ describe('renderer verifier', () => {
     expect(result.textBinding).toMatchObject({ matched: true, revisionBoundaryNormalizationCount: 1 });
   });
 
-  itAllure('extends the junction tolerance through punctuation attached immediately after the insertion', async () => {
+  it('extends the junction tolerance through punctuation attached immediately after the insertion', async () => {
     const root = path.join(os.tmpdir(), `render-boundary-punct-${Date.now()}`);
     const source = path.join(root, 'tracked.docx');
     await mkdir(root, { recursive: true });
@@ -754,7 +752,7 @@ describe('renderer verifier', () => {
     expect(result.textBinding).toMatchObject({ matched: true, declaredRevisionBoundaryCount: 1, revisionBoundaryNormalizationCount: 1 });
   });
 
-  itAllure('normalizes only the junction-adjacent word of a multiword deletion against a single-word insertion', async () => {
+  it('normalizes only the junction-adjacent word of a multiword deletion against a single-word insertion', async () => {
     const root = path.join(os.tmpdir(), `render-boundary-multidel-${Date.now()}`);
     const source = path.join(root, 'tracked.docx');
     await mkdir(root, { recursive: true });
@@ -767,7 +765,7 @@ describe('renderer verifier', () => {
     expect(result.textBinding).toMatchObject({ matched: true, declaredRevisionBoundaryCount: 1, revisionBoundaryNormalizationCount: 1 });
   });
 
-  itAllure('normalizes only the junction-adjacent word of a multiword insertion against a single-word deletion', async () => {
+  it('normalizes only the junction-adjacent word of a multiword insertion against a single-word deletion', async () => {
     const root = path.join(os.tmpdir(), `render-boundary-multiins-${Date.now()}`);
     const source = path.join(root, 'tracked.docx');
     await mkdir(root, { recursive: true });
@@ -780,7 +778,7 @@ describe('renderer verifier', () => {
     expect(result.textBinding).toMatchObject({ matched: true, declaredRevisionBoundaryCount: 1, revisionBoundaryNormalizationCount: 1 });
   });
 
-  itAllure('declares no optional boundary at an unchanged ordinary-run split', async () => {
+  it('declares no optional boundary at an unchanged ordinary-run split', async () => {
     const root = path.join(os.tmpdir(), `render-run-split-${Date.now()}`);
     const source = path.join(root, 'tracked.docx');
     await mkdir(root, { recursive: true });
@@ -795,7 +793,7 @@ describe('renderer verifier', () => {
     expect(result.textBinding?.unexplainedTokenSample).toContain('fragmented');
   });
 
-  itAllure('declares no optional boundary between adjacent same-family insertion wrappers', async () => {
+  it('declares no optional boundary between adjacent same-family insertion wrappers', async () => {
     const root = path.join(os.tmpdir(), `render-same-family-${Date.now()}`);
     const source = path.join(root, 'tracked.docx');
     await mkdir(root, { recursive: true });
@@ -809,7 +807,7 @@ describe('renderer verifier', () => {
     expect(result.textBinding).toMatchObject({ declaredRevisionBoundaryCount: 0, revisionBoundaryNormalizationCount: 0 });
   });
 
-  itAllure('still fails a junction render that drops the insertion word entirely', async () => {
+  it('still fails a junction render that drops the insertion word entirely', async () => {
     const root = path.join(os.tmpdir(), `render-boundary-dropped-${Date.now()}`);
     const source = path.join(root, 'tracked.docx');
     await mkdir(root, { recursive: true });
@@ -823,7 +821,7 @@ describe('renderer verifier', () => {
     expect(result.textBinding).toMatchObject({ revisionBoundaryNormalizationCount: 0 });
   });
 
-  itAllure('still fails a junction render that duplicates the insertion word alongside the merge', async () => {
+  it('still fails a junction render that duplicates the insertion word alongside the merge', async () => {
     const root = path.join(os.tmpdir(), `render-boundary-duplicated-${Date.now()}`);
     const source = path.join(root, 'tracked.docx');
     await mkdir(root, { recursive: true });
@@ -837,7 +835,7 @@ describe('renderer verifier', () => {
     expect(result.textBinding).toMatchObject({ revisionBoundaryNormalizationCount: 0 });
   });
 
-  itAllure('still fails a punctuation change hidden inside a junction merge', async () => {
+  it('still fails a punctuation change hidden inside a junction merge', async () => {
     const root = path.join(os.tmpdir(), `render-boundary-punct-change-${Date.now()}`);
     const source = path.join(root, 'tracked.docx');
     await mkdir(root, { recursive: true });
@@ -850,7 +848,7 @@ describe('renderer verifier', () => {
     expect(result.textBinding).toMatchObject({ revisionBoundaryNormalizationCount: 0 });
   });
 
-  itAllure('spends at most one whitespace normalization per declared junction occurrence', async () => {
+  it('spends at most one whitespace normalization per declared junction occurrence', async () => {
     const root = path.join(os.tmpdir(), `render-boundary-budget-${Date.now()}`);
     const source = path.join(root, 'tracked.docx');
     await mkdir(root, { recursive: true });
@@ -864,7 +862,7 @@ describe('renderer verifier', () => {
     expect(result.textBinding?.unexplainedTokenSample).toContain('OldTermNewTerm');
   });
 
-  itAllure('keeps the junction tolerance from excusing an ordinary-run whitespace change elsewhere', async () => {
+  it('keeps the junction tolerance from excusing an ordinary-run whitespace change elsewhere', async () => {
     const root = path.join(os.tmpdir(), `render-boundary-elsewhere-${Date.now()}`);
     const source = path.join(root, 'tracked.docx');
     await mkdir(root, { recursive: true });
@@ -878,7 +876,7 @@ describe('renderer verifier', () => {
     expect(result.textBinding?.unexplainedTokenSample).toContain('Syntheticclause');
   });
 
-  itAllure('reports junction normalization separately from multi-page pagination reservation', async () => {
+  it('reports junction normalization separately from multi-page pagination reservation', async () => {
     const root = path.join(os.tmpdir(), `render-boundary-multipage-${Date.now()}`);
     const source = path.join(root, 'tracked.docx');
     await mkdir(root, { recursive: true });
@@ -905,7 +903,7 @@ describe('renderer verifier', () => {
     expect(result.textBinding).toMatchObject({ matched: true, pageCount: 2, declaredRevisionBoundaryCount: 1, revisionBoundaryNormalizationCount: 1 });
   });
 
-  itAllure('declares no boundary across a footnote reference mark between opposite revision spans', async () => {
+  it('declares no boundary across a footnote reference mark between opposite revision spans', async () => {
     const root = path.join(os.tmpdir(), `render-footnote-separator-${Date.now()}`);
     const source = path.join(root, 'tracked.docx');
     await mkdir(root, { recursive: true });
@@ -919,7 +917,7 @@ describe('renderer verifier', () => {
     expect(result.textBinding).toMatchObject({ declaredRevisionBoundaryCount: 0, revisionBoundaryNormalizationCount: 0 });
   });
 
-  itAllure('declares no boundary across an inline drawing between opposite revision spans', async () => {
+  it('declares no boundary across an inline drawing between opposite revision spans', async () => {
     const root = path.join(os.tmpdir(), `render-drawing-separator-${Date.now()}`);
     const source = path.join(root, 'tracked.docx');
     await mkdir(root, { recursive: true });
@@ -933,7 +931,7 @@ describe('renderer verifier', () => {
     expect(result.textBinding).toMatchObject({ declaredRevisionBoundaryCount: 0, revisionBoundaryNormalizationCount: 0 });
   });
 
-  itAllure('declares no boundary across a resultless field or symbol between opposite revision spans', async () => {
+  it('declares no boundary across a resultless field or symbol between opposite revision spans', async () => {
     const root = path.join(os.tmpdir(), `render-field-separator-${Date.now()}`);
     const source = path.join(root, 'tracked.docx');
     await mkdir(root, { recursive: true });
@@ -947,7 +945,7 @@ describe('renderer verifier', () => {
     expect(result.textBinding).toMatchObject({ declaredRevisionBoundaryCount: 0, revisionBoundaryNormalizationCount: 0 });
   });
 
-  itAllure('still declares a boundary across genuinely non-rendering range markers between opposite revision spans', async () => {
+  it('still declares a boundary across genuinely non-rendering range markers between opposite revision spans', async () => {
     const root = path.join(os.tmpdir(), `render-marker-separator-${Date.now()}`);
     const source = path.join(root, 'tracked.docx');
     await mkdir(root, { recursive: true });
@@ -961,7 +959,7 @@ describe('renderer verifier', () => {
     expect(result.textBinding).toMatchObject({ matched: true, declaredRevisionBoundaryCount: 1, revisionBoundaryNormalizationCount: 1 });
   });
 
-  itAllure('does not declare junctions from pagination-owned header stories', async () => {
+  it('does not declare junctions from pagination-owned header stories', async () => {
     const root = path.join(os.tmpdir(), `render-boundary-header-story-${Date.now()}`);
     const source = path.join(root, 'tracked.docx');
     await mkdir(root, { recursive: true });
@@ -976,7 +974,7 @@ describe('renderer verifier', () => {
     expect(result.textBinding).toMatchObject({ declaredRevisionBoundaryCount: 0, revisionBoundaryNormalizationCount: 0 });
   });
 
-  itAllure('falls back to strict zero-allowance binding when the rendered package is unreadable', async () => {
+  it('falls back to strict zero-allowance binding when the rendered package is unreadable', async () => {
     const root = path.join(os.tmpdir(), `render-unreadable-${Date.now()}`);
     const source = path.join(root, 'tracked.docx');
     await mkdir(root, { recursive: true });
@@ -1024,35 +1022,35 @@ async function verifyRealBoundaryFixture(fixture: string, expectedMarkupText: st
 const REAL_RENDER_TIMEOUT_MS = 300_000;
 
 describe('renderer verifier real LibreOffice adjacent revision boundaries', () => {
-  itAllure('binds an independently derived projection across a real alphanumeric deletion/insertion junction', async () => {
+  it('binds an independently derived projection across a real alphanumeric deletion/insertion junction', async () => {
     const result = await verifyRealBoundaryFixture('adjacent-revision-alnum', ALNUM_EXPECTED);
     if (result.status === 'not_run') { expect(result.reason).toContain('Missing renderer tool'); return; }
     expect(result).toMatchObject({ status: 'pass', markupTextMatchesPdf: true, revisionVisibility: 'visible' });
     expect(result.textBinding).toMatchObject({ matched: true, declaredRevisionBoundaryCount: 1 });
   }, REAL_RENDER_TIMEOUT_MS);
 
-  itAllure('binds a real junction whose insertion is immediately followed by punctuation', async () => {
+  it('binds a real junction whose insertion is immediately followed by punctuation', async () => {
     const result = await verifyRealBoundaryFixture('adjacent-revision-punctuation', 'Synthetic filing reference Formation Charter, synthetic continuation.');
     if (result.status === 'not_run') { expect(result.reason).toContain('Missing renderer tool'); return; }
     expect(result).toMatchObject({ status: 'pass', markupTextMatchesPdf: true });
     expect(result.textBinding).toMatchObject({ matched: true, declaredRevisionBoundaryCount: 1 });
   }, REAL_RENDER_TIMEOUT_MS);
 
-  itAllure('binds a real multiword deletion adjacent to a single-word insertion', async () => {
+  it('binds a real multiword deletion adjacent to a single-word insertion', async () => {
     const result = await verifyRealBoundaryFixture('adjacent-revision-multiword-deletion', 'Synthetic instrument label Certificate of Formation Charter synthetic closing.');
     if (result.status === 'not_run') { expect(result.reason).toContain('Missing renderer tool'); return; }
     expect(result).toMatchObject({ status: 'pass', markupTextMatchesPdf: true });
     expect(result.textBinding).toMatchObject({ matched: true, declaredRevisionBoundaryCount: 1 });
   }, REAL_RENDER_TIMEOUT_MS);
 
-  itAllure('binds a real single-word deletion adjacent to a multiword insertion', async () => {
+  it('binds a real single-word deletion adjacent to a multiword insertion', async () => {
     const result = await verifyRealBoundaryFixture('adjacent-revision-multiword-insertion', 'Synthetic venue label StateAlpha State Beta synthetic tail.');
     if (result.status === 'not_run') { expect(result.reason).toContain('Missing renderer tool'); return; }
     expect(result).toMatchObject({ status: 'pass', markupTextMatchesPdf: true });
     expect(result.textBinding).toMatchObject({ matched: true, declaredRevisionBoundaryCount: 1 });
   }, REAL_RENDER_TIMEOUT_MS);
 
-  itAllure('keeps ordinary-run splits strict in a real render while declaring no optional boundary', async () => {
+  it('keeps ordinary-run splits strict in a real render while declaring no optional boundary', async () => {
     const correct = await verifyRealBoundaryFixture('ordinary-run-split', ORDINARY_RUN_SPLIT_RENDERED);
     if (correct.status === 'not_run') { expect(correct.reason).toContain('Missing renderer tool'); return; }
     expect(correct).toMatchObject({ status: 'pass', markupTextMatchesPdf: true });
@@ -1064,7 +1062,7 @@ describe('renderer verifier real LibreOffice adjacent revision boundaries', () =
 });
 
 describe('LibreOffice render failure reasons', () => {
-  itAllure('name the exit code or signal and whether the PDF was written, dropping benign macOS lines', async () => {
+  it('name the exit code or signal and whether the PDF was written, dropping benign macOS lines', async () => {
     const benign = 'soffice[1] ApplePersistenceIgnoreState: Existing state will not be touched.\nsoffice[1] Task policy set failed: 4 ((os/kern) invalid argument)';
     expect(describeSofficeFailure({ code: 1, stdout: '', stderr: benign }, 'doc.pdf', false)).toBe('exit 1, no doc.pdf written (output: only known-benign macOS LibreOffice messages)');
     expect(describeSofficeFailure({ code: 0, stdout: '', stderr: '' }, 'doc.pdf', false)).toBe('exit 0, no doc.pdf written');
@@ -1075,7 +1073,7 @@ describe('LibreOffice render failure reasons', () => {
     expect(killed.signal).toBe('SIGTERM');
   });
 
-  itAllure('a signal-killed run through the default runner reports the signal without the Command failed echo', async () => {
+  it('a signal-killed run through the default runner reports the signal without the Command failed echo', async () => {
     const killed = await defaultRendererTools().run(process.execPath, ['-e', "process.stderr.write('Error: render aborted\\n'); process.kill(process.pid, 'SIGKILL')"]);
     expect(killed.signal).toBe('SIGKILL');
     expect(killed.stderr).not.toContain('Command failed');
@@ -1084,7 +1082,7 @@ describe('LibreOffice render failure reasons', () => {
     expect(describeSofficeFailure(silent, 'doc.pdf', false)).toBe('killed by SIGKILL, no doc.pdf written');
   });
 
-  itAllure('a non-zero exit through the default runner keeps stderr, drops benign lines and has no Command failed echo', async () => {
+  it('a non-zero exit through the default runner keeps stderr, drops benign lines and has no Command failed echo', async () => {
     const script = `process.stderr.write(${JSON.stringify('soffice[1] Task policy set failed: 4 ((os/kern) invalid argument)\nError: bad file\n')}); process.exit(81)`;
     const failed = await defaultRendererTools().run(process.execPath, ['-e', script]);
     expect(describeSofficeFailure(failed, 'doc.pdf', true)).toBe('exit 81, doc.pdf written (output: Error: bad file)');

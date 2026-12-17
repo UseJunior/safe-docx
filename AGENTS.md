@@ -28,8 +28,8 @@ machinery lives at the repo root rather than under `openspec/`.
 - **Citation-hygiene rules + `@conformance` tag grammar:** [`spec-compliance/AGENTS.md`](spec-compliance/AGENTS.md)
 
 When editing OOXML behavior, lead conformance claims with a `@conformance ECMA-376 edition <N>, Part <N> § <SECTION>`
-JSDoc tag and demote internal `#NNN` issue references to `@see`. Tests use
-`testAllure.conformance({ spec, edition, part, section })`. The lint
+JSDoc tag and demote internal `#NNN` issue references to `@see`. Cite the same section in an `@conformance` comment above the relevant test.
+The lint
 `npm run check:conformance-citations` enforces both.
 
 ## Workflow Conventions

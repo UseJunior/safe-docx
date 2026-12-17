@@ -3,6 +3,7 @@ import tsParser from '@typescript-eslint/parser';
 export default [
   {
     files: ['packages/**/*.test.ts'],
+    ignores: ['packages/docx-release-verifier/**', 'packages/docx-render-verifier/**'],
     languageOptions: {
       parser: tsParser,
       parserOptions: {
