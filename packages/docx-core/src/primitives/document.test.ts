@@ -1,5 +1,6 @@
 import { describe, expect } from 'vitest';
 import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
+import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 import { getParagraphBookmarkId } from './bookmarks.js';
 import { DocxDocument } from './document.js';
 import { getDirectChildrenByName } from './dom-helpers.js';
@@ -91,6 +92,31 @@ function trackedInsertionIds(document: DocxDocument): number[] {
   const cloned = document.getDocumentXmlClone();
   return Array.from(cloned.getElementsByTagNameNS(W_NS, 'ins')).map((element) => revisionId(element as Element));
 }
+
+test('the canonical index matches direct lookup and belongs to one document', async ({ given, when, then }: AllureBddContext) => {
+  const doc = await given('stacked names, a duplicate in a table and an unmarked paragraph', async () =>
+    DocxDocument.load(await buildDocxFromBodyXml([
+      '<w:bookmarkStart w:id="1" w:name="_bk_secondary"/>',
+      '<w:bookmarkStart w:id="2" w:name="_bk_first"/><w:p/><w:bookmarkEnd w:id="2"/>',
+      '<w:bookmarkEnd w:id="1"/><w:p/>',
+      '<w:tbl><w:tr><w:tc>',
+      '<w:bookmarkStart w:id="3" w:name="_bk_first"/><w:p/><w:bookmarkEnd w:id="3"/>',
+      '<w:p><w:bookmarkStart w:id="4" w:name="_bk_cell"/><w:r><w:t>Cell</w:t></w:r><w:bookmarkEnd w:id="4"/></w:p>',
+      '</w:tc></w:tr></w:tbl>',
+    ].join(''))),
+  );
+  const index = await when('the caller indexes canonical names', () => doc.buildParagraphBookmarkIndex());
+  await then('only reported names resolve and a fork points to its own elements', () => {
+    expect([...index.keys()]).toEqual(['_bk_first', '_bk_cell']);
+    for (const id of ['_bk_first', '_bk_cell', '_bk_secondary', '_bk_missing']) {
+      expect(index.get(id) ?? null).toBe(doc.getParagraphElementById(id));
+    }
+    const fork = doc.fork();
+    const cell = fork.buildParagraphBookmarkIndex().get('_bk_cell');
+    expect(cell).toBe(fork.getParagraphElementById('_bk_cell'));
+    expect(cell).not.toBe(index.get('_bk_cell'));
+  });
+});
 
 describe('DocxDocument.insertParagraph tracked-change emission', () => {
   test('emits paragraph-mark and run-level insertion revisions for tracked AFTER insertion', async ({ given, when, then }: AllureBddContext) => {
